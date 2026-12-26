@@ -4,8 +4,9 @@ category: 開発・貢献
 title: ドキュメントへ貢献
 description: Markdown本文を安全に変更し、ローカルで検証する手順です。
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-23"
 since: "v1.0.0"
+revision: "45f8ba5b11f9"
 ---
 
 ## 本文を編集する

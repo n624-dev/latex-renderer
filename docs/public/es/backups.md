@@ -4,8 +4,10 @@ category: Alojamiento propio
 title: Crear, verificar y restaurar copias de seguridad
 description: Compara copias periódicas y puntos de recuperación de actualizaciones, verifica un archivo y restaura datos.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "6fb746827338"
+translatedFrom: "5919926de283"
 ---
 
 ## Qué se guarda {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Crear una copia manualmente {#手動で作成する}
 
 1. Inicia sesión como propietario y abre **Administración → Sistema → Copias de seguridad**.
-2. Pulsa **Crear copia de seguridad** y espera a que termine.
-3. Pulsa **Verificar la última copia de seguridad** y comprueba el nombre del archivo y la hora en la última verificación. Se necesita la clave de descifrado en el servidor.
+2. Pulsa **Crear copia de seguridad** y actualiza la página para ver el resultado del servicio. En **Última copia de seguridad local**, comprueba el nombre y la hora del archivo. **Espacio libre para copias de seguridad** muestra el espacio disponible en el destino.
+3. Pulsa **Verificar última copia** y, en **Última verificación**, comprueba el nombre del archivo y la hora. Se necesita la clave de descifrado en el servidor.
 
 ### Crear y verificar desde la línea de comandos {#コマンドで作成-検証する}
 
-1. Crea una copia cifrada de inmediato en el servidor. En `/etc/latex-renderer/backup.env`, `BACKUP_DIRECTORY` especifica el destino, que por defecto es `/var/lib/latex-renderer/backups`. El temporizador `latex-renderer-backup.timer` realiza las copias periódicas.
+Configura en tu cliente la clave de Admin API de un propietario y solicita la copia.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. Copia el archivo `.tar.age` en un host Linux de verificación. Prepara GNU `tar`, `age`, una versión compatible de Node.js (24 o 26) con `node:sqlite` y la clave de descifrado. Para conservarlo a largo plazo, almacena el archivo y la clave por separado.
-3. [Descarga, verifica y extrae la distribución del servidor](/es/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondiente a la versión que creó la copia. Ajusta `asset=` según `version=`. Indica esa versión en el primer `version=`, asigna a `release_dir` la carpeta extraída y ejecuta el script de la distribución.
+Cuando termine, ejecuta `n624-latex admin backup verify`. Con `n624-latex admin backup status` puedes comprobar el nombre del archivo y la hora en `latestVerification`. El servidor guarda la copia en `BACKUP_DIRECTORY`, que por defecto es `/var/lib/latex-renderer/backups`. En clientes antiguos sin el comando `backup`, usa la página de administración anterior.
+
+En la sección **Capacidad y plazos** de la configuración del servidor puedes elegir cada día a las 02:15 (predeterminado), cada 12 horas a las 02:15 y 14:15 o cada domingo a las 02:15. Todas las horas usan la zona horaria del servidor.
+
+En la primera instalación, el asistente puede crear la primera copia y proponer límites de conservación según su tamaño y el espacio libre. Revisa y confirma los límites y la lista de eliminación para activar la limpieza. También puedes terminar la configuración y volver a este paso más adelante. En una instalación no interactiva, usa [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention).
+
+`n624-latex admin backup retention` muestra la programación configurada, los límites propuestos y el plan actual de conservación local. Indica juntos `--max-age-days`, `--max-generations` y `--max-total-bytes` para obtener una vista previa de la lista de eliminación y las advertencias. Tras revisarla, usa `backup retention set` con los mismos límites, el `previewToken` recibido en `--preview-token`, `--reason` y `--yes`. Después de una actualización, las políticas existentes también esperan esta confirmación. Al confirmar se limpia de inmediato y, a partir de entonces, después de cada copia correcta. El archivo más reciente y el último con restauración verificada están protegidos. Las copias enviadas a otro lugar siguen su propia política de conservación.
+
+Para dejar espacio libre a otras tareas, abre **Capacidad y plazos** → **Configuraciones avanzadas** en la configuración del servidor e indica en bytes las reservas del área temporal y del destino de las copias. Ambas son `0` por defecto y se suman al espacio estimado. Si las dos ubicaciones comparten un sistema de archivos, la comprobación suma ambas estimaciones y usa la reserva mayor. Los ajustes se aplican desde la próxima copia. Consulta las opciones equivalentes de `sudo n624-latex server config` en la [referencia de configuración del servidor](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Verificar en otro host {#別のホストで検証する}
+
+1. Copia el archivo `.tar.age` en un host Linux de verificación. Prepara GNU `tar`, `age`, una versión compatible de Node.js (24 o 26) con `node:sqlite` y la clave de descifrado. Para conservarlo a largo plazo, almacena el archivo y la clave por separado.
+2. [Descarga, verifica y extrae la distribución del servidor](/es/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondiente a la versión que creó la copia. Ajusta `asset=` según `version=`. Indica esa versión en el primer `version=`, asigna a `release_dir` la carpeta extraída y ejecuta el script de la distribución.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-La aparición de `restore_test.completed` indica que se ha completado la verificación. La prueba comprueba la coherencia de SQLite y los ZIP de entrada extraídos en espacio temporal. También puedes verificar una copia externa recuperándola desde su ubicación de almacenamiento.
+La aparición de `restore_test.completed` indica que se ha completado la verificación. La prueba comprueba la coherencia de SQLite y los ZIP de entrada extraídos en espacio temporal. En las copias recientes, `application.version` y `application.commit` identifican la versión que creó la copia. En las antiguas con `application: null`, consulta en tus registros qué versión se usaba entonces. También puedes verificar una copia externa recuperándola desde su ubicación de almacenamiento.
 
 ## v1.7.2 · Guardar una copia {#save-172}
 

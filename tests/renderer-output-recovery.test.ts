@@ -188,14 +188,15 @@ it("recovers an overlong attempt tree and makes its pool available again", async
     await mkdir(bin);
     await writeFile(join(bin, "docker"), "#!/bin/sh\nif [ \"$1\" = run ]; then printf '\\0%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13; fi\n", { mode: 0o755 });
     vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`);
-    const verify = vi.spyOn(rendererOutput, "assertRendererOutputDisk").mockReturnValue({
-      byteLimitEffective: true, fileCountLimitEffective: true,
-    });
+    const effective = { byteLimitEffective: true, fileCountLimitEffective: true };
+    const verify = vi.spyOn(rendererOutput, "assertRendererOutputDisk").mockReturnValue(effective);
+    const read = vi.spyOn(rendererOutput, "readOutputLimits").mockReturnValue(effective);
     try {
       await expect(assertRendererAdmission(f.config)).resolves.toBeUndefined();
       expect(await readdir(f.pool)).toEqual([]);
     } finally {
       verify.mockRestore();
+      read.mockRestore();
     }
   } finally {
     // Component-wise fixture removal also works when the implementation fails.

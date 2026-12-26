@@ -5,6 +5,7 @@ import {
   rendererRelayMaintenanceHeader,
 } from "@latex-renderer/contracts";
 import { pinPublicHttps } from "@latex-renderer/shared/public-https";
+import { currentGatewayRequestId } from "./request-context.js";
 
 export interface HttpsJsonRequest {
   url: URL;
@@ -53,6 +54,9 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
     if (endpoint === null) throw new Error("Untrusted HTTPS endpoint");
     const budget = acceptance?.remainingMs() ?? 0;
     if (acceptance && budget <= 0) throw new HttpsAcceptanceExpired();
+    // Only Renderer calls carry a bearer; client metadata fetches get no ID.
+    const requestId =
+      bearer === undefined ? undefined : currentGatewayRequestId();
     return await new Promise<unknown>((resolve, reject) => {
       const request = httpsRequest(
         {
@@ -84,6 +88,7 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             ...(bearer === undefined
               ? {}
               : { Authorization: `Bearer ${bearer}` }),
+            ...(requestId === undefined ? {} : { "X-Request-Id": requestId }),
           },
         },
         (response) => {

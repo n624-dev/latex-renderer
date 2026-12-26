@@ -4,8 +4,10 @@ category: Własny serwer
 title: HTTPS w sieci LAN z Akebi
 description: Uzyskaj dostęp do serwera pod adresem HTTPS utworzonym z jego lokalnego adresu IP.
 navOrder: 66
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.6.0"
+revision: "a9ec2cfbede7"
+translatedFrom: "8f9933a1fbf3"
 ---
 
 ## Dostęp przez adres IP w sieci LAN {#lan-の-ip-アドレスからアクセスする}

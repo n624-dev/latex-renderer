@@ -2,6 +2,10 @@ import { sign, type KeyObject } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
 import {
+  attachmentFrameBytes,
+  attachmentRelayVersion,
+  isAttachmentCall,
+  rendererRelayRequestSchema,
   rendererRelayAgentPaths,
   rendererRelaySocketMessage,
   rendererRelayVersion,
@@ -9,14 +13,36 @@ import {
 import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
 
 interface LiveChannel {
+  clientLabel: boolean;
   generation: string;
+  attachmentRelay: boolean;
   rpc: RelayRpc;
   closed: Promise<number>;
   close(): void;
 }
 
+function hideAttachmentTools(reply: unknown) {
+  const record = (value: unknown) =>
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const result = record(record(reply)?.result);
+  const body = record(record(result?.structuredContent)?.result);
+  const capabilities = record(body?.capabilities);
+  if (!capabilities) return;
+  capabilities.attachmentImport = false;
+  const connection = record(capabilities.connection);
+  if (Array.isArray(connection?.operations))
+    connection.operations = connection.operations.filter(
+      (name) =>
+        name !== "import_source_attachment" &&
+        name !== "request_attached_pdf_inspection",
+    );
+}
+
 export class AgentGatewayConnection {
   #control: LiveChannel | undefined;
+  #files: LiveChannel | undefined;
 
   constructor(
     private readonly options: {
@@ -27,7 +53,11 @@ export class AgentGatewayConnection {
       maximumBytes: number;
       capacity: number;
       timeoutMs: number;
-      execute: (method: string, payload: unknown) => Promise<unknown>;
+      execute: (
+        method: string,
+        payload: unknown,
+        signal: AbortSignal,
+      ) => Promise<unknown>;
     },
   ) {
     const origin = URL.parse(options.origin);
@@ -40,6 +70,10 @@ export class AgentGatewayConnection {
       throw new Error("Invalid outbound agent connection configuration");
   }
 
+  get supportsClientLabel(): boolean {
+    return this.#control?.clientLabel === true;
+  }
+
   get online(): boolean {
     return this.#control !== undefined && !this.#control.rpc.closed;
   }
@@ -50,11 +84,25 @@ export class AgentGatewayConnection {
     signal: AbortSignal,
   ): Promise<unknown> {
     if (!this.#control)
-      return Promise.reject(new Error("ChatGPT gateway is offline"));
+      return Promise.reject(new Error("AI connections gateway is offline"));
     return this.#control.rpc.call(
       method,
       payload,
       AbortSignal.any([signal, AbortSignal.timeout(this.options.timeoutMs)]),
+    );
+  }
+
+  async readAttachment(
+    payload: unknown,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    if (!this.#files?.attachmentRelay)
+      throw new Error("Attachment channel unavailable");
+    return this.#files.rpc.call(
+      "attachment.read.v1",
+      payload,
+      AbortSignal.any([signal, AbortSignal.timeout(this.options.timeoutMs)]),
+      true,
     );
   }
 
@@ -95,7 +143,9 @@ export class AgentGatewayConnection {
       try {
         const files = await this.#connect("files", generation, signal);
         backoff = 1_000;
+        this.#files = files;
         await files.closed;
+        this.#files = undefined;
       } catch {
         // The control connection can still accept cancellations while the file channel reconnects.
       }
@@ -147,6 +197,7 @@ export class AgentGatewayConnection {
       const closed = new Promise<number>((done) => {
         notifyClosed = done;
       });
+      let attachmentRelay = false;
       const rpc = new RelayRpc(
         (wire) => {
           if (
@@ -158,7 +209,37 @@ export class AgentGatewayConnection {
         },
         maximumBytes,
         capacity,
-        execute,
+        async (method, payload, signal) => {
+          if (
+            method === "renderer.call" ||
+            method === "renderer.attachment.v1"
+          ) {
+            const { operation } = rendererRelayRequestSchema.parse(payload);
+            if (
+              isAttachmentCall(operation) &&
+              (!attachmentRelay || method !== "renderer.attachment.v1")
+            )
+              return {
+                result: {
+                  isError: true,
+                  structuredContent: {
+                    success: false,
+                    error: { code: "GATEWAY_UPDATE_REQUIRED" },
+                  },
+                },
+              };
+            if (
+              !attachmentRelay &&
+              operation.method === "tools/call" &&
+              operation.name === "get_renderer_capabilities"
+            ) {
+              const reply = await execute(method, payload, signal);
+              hideAttachmentTools(reply);
+              return reply;
+            }
+          }
+          return execute(method, payload, signal);
+        },
       );
       let challengeSent = false,
         authenticated = false;
@@ -207,7 +288,15 @@ export class AgentGatewayConnection {
             typeof frame.nonce === "string" &&
             /^[A-Za-z0-9_-]{43}$/.test(frame.nonce)
           ) {
+            attachmentRelay =
+              kind === "files" &&
+              maximumBytes >= attachmentFrameBytes &&
+              "attachmentRelay" in frame &&
+              frame.attachmentRelay === attachmentRelayVersion;
             const proof = {
+              ...(attachmentRelay
+                ? ({ attachmentRelay: attachmentRelayVersion } as const)
+                : {}),
               version: rendererRelayVersion,
               instanceId,
               transportId,
@@ -239,7 +328,14 @@ export class AgentGatewayConnection {
             throw new Error("Unsupported gateway connection generation");
           authenticated = true;
           clearTimeout(timer);
-          resolve({ generation: frame.generation, rpc, closed, close: stop });
+          resolve({
+            generation: frame.generation,
+            clientLabel: "clientLabel" in frame && frame.clientLabel === true,
+            attachmentRelay,
+            rpc,
+            closed,
+            close: stop,
+          });
         } catch {
           ws.close(1008, "invalid gateway handshake");
         }

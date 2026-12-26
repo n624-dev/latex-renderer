@@ -248,6 +248,8 @@ details > :not(summary) { margin-inline: 0.9rem; margin-bottom: 0.75rem; }
 .render-result-card { border: 1px solid var(--border); border-radius: 0.75rem; padding: 1rem; background: var(--surface); }
 
 @media (max-width: 860px) {
+  .operation-progress li { grid-template-columns: 1.25rem minmax(0, 1fr); }
+  .operation-progress .step-state { grid-column: 2; }
   .page-heading { display: grid; }
   .page-heading .actions { justify-content: flex-start; }
   .table-wrap:has(.responsive-table) { overflow: visible; border: 0; }
@@ -282,6 +284,15 @@ dialog.wide { width: min(900px, calc(100% - 2rem)); }
 .dialog-error:empty { display: none; }
 .dialog-json { max-height: min(65vh, 720px); }
 .update-log { max-height: 24rem; }
+.operation-progress :is(h3, p, ol) { margin-block: 0.5rem 0; }
+.operation-progress ol { display: grid; gap: 0.35rem; list-style: none; max-width: 44rem; padding: 0; }
+.operation-progress li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: 0.25rem 0.5rem; }
+.operation-progress li[aria-current] .step-label { font-weight: 700; }
+.operation-progress .step-icon { text-align: center; }
+.operation-progress .step-state { font-variant-numeric: tabular-nums; }
+.operation-progress .notice { margin-top: 0.8rem; }
+.operation-progress .notice > :first-child { margin-top: 0; }
+.operation-progress .operation-error { white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-dialog[data-busy="true"] .dialog-close { visibility: hidden; }
 
 .docs-layout {
@@ -390,8 +401,6 @@ dialog.wide { width: min(900px, calc(100% - 2rem)); }
 }
 .code-block pre { margin: 0; border-radius: 0 0 0.65rem 0.65rem; }
 .code-copy { padding: 0.3rem 0.55rem; font-size: 0.83rem; }
-.endpoint { border-left: 4px solid var(--text); }
-.endpoint code:first-child { font-weight: 800; }
 
 @media (max-width: 1100px) {
   html { scroll-padding-block-start: 1rem; }

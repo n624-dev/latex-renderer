@@ -4,8 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Akebi sertifika hizmetini yönetme
 description: LAN alan adının DNS yetki devrini, sertifika vermeyi ve açık ya da davetli kaydı yapılandırın.
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "8af1bcc3a315"
+translatedFrom: "3f08c136d0bf"
 ---
 
 Bu kılavuz kendi sertifika hizmetini işleten yöneticiler içindir. LaTeX Renderer ile paylaşılan hizmeti kullanmak için [Akebi ile LAN’da HTTPS kullanma](/tr/docs/lan-https/) bölümüne bakın.

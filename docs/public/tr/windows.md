@@ -4,8 +4,10 @@ category: Kurulum
 title: Windows’ta CLI kurulumu
 description: CLI’yi PowerShell’den kurun, API anahtarınızı kaydedin ve PDF oluşturun.
 navOrder: 20
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "a8114e69fb46"
+translatedFrom: "0c13c21554ae"
 ---
 
 ## Kurulum {#インストール}
@@ -40,7 +42,7 @@ PowerShell’de `n624-latex setup` çalıştırıp ayarlar ekranından istemciyi
 
 > [!DETAILS] 履歴資料　v1.6.9 veya daha eski bir sürümden geçiş
 >
-> [Kurulum yönergelerindeki](#インストール) aynı yükleyiciyi `-SkipCredential` ile çalıştırın. Kayıtlı anahtar korunur ve `n624-latex` eklenir. Kurulum klasörünü değiştirdiyseniz [aynı konumu belirtin](/tr/docs/reference/#windowsの配置と保護). Mevcut betikler `latex-render` kullanmaya devam edebilir.
+> [Kurulum yönergelerindeki](#インストール) aynı yükleyiciyi `-SkipCredential` ile çalıştırın. Kayıtlı anahtar korunur ve `n624-latex` eklenir. Kurulum klasörünü değiştirdiyseniz [aynı konumu belirtin](/tr/docs/reference/#windowsの配置と保護).
 
 ## Yalnızca API anahtarını kaldırma {#apiキーだけを削除}
 

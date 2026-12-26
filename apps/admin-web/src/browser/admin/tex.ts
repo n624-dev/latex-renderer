@@ -1,5 +1,6 @@
 import type { AdminView } from "./view.js";
 import { formText, requireElement, required } from "./view.js";
+import { createOperationProgress, type ProgressOperation } from "./operation-progress.js";
 
 interface TexSelector {
   mode: string;
@@ -97,16 +98,10 @@ interface TexInventory {
   truncated?: boolean;
 }
 
-interface TexOperation {
-  id: string;
-  status: string;
-  type?: string;
-  log?: string;
-  error?: string | null;
-}
+type TexOperation = ProgressOperation;
 
 export function createTex({
-  adminMessage, adminAction, beginManagerWatch, confirmDialog, err, esc, fmt, jsonBody, me, ok, out, request, section, watchManagerOperation
+  adminMessage, adminAction, beginManagerWatch, bytes, confirmDialog, err, esc, fmt, jsonBody, me, ok, out, request, section, watchManagerOperation
 }: AdminView) {
 function texLanguageLabel(item: TexLanguage){return item.description||item.name||item.id}
 function texSelectorDisplay(selector: TexSelector | null | undefined) {
@@ -117,7 +112,29 @@ function texSelectorDisplay(selector: TexSelector | null | undefined) {
   return selector.value || selector.mode;
 }
 function texRuntimeCard(value: TexRuntime | null | undefined,title: string){if(!value)return '<article class="card"><h3>'+esc(title)+("</h3><p class=\"muted\">"+esc(adminMessage("none"))+"</p></article>");const selected=value.languages||[],effective=value.effectiveLanguageCollections||selected,dependencies=effective.filter(x=>!selected.includes(x));return '<article class="card"><h3>'+esc(title)+("</h3><dl class=\"details\"><dt>"+esc(adminMessage("version"))+"</dt><dd>")+esc(value.snapshotDate||texSelectorDisplay(value.selector))+("</dd><dt>"+esc(adminMessage("language"))+"</dt><dd>")+esc(selected.join(', ')||adminMessage("none"))+("</dd><dt>"+esc(adminMessage("appliedAt"))+"</dt><dd>")+esc(value.appliedAt?fmt(value.appliedAt):'—')+("</dd></dl><details><summary>"+esc(adminMessage("environmentDetails"))+"</summary><dl class=\"details\"><dt>Base digest</dt><dd><code>")+esc(value.baseDigest||'—')+("</code></dd><dt>Runtime</dt><dd>"+esc(adminMessage("builtAndVerifiedOnThisServer"))+"</dd><dt>"+esc(adminMessage("requiredLanguageCollections"))+"</dt><dd>")+esc(dependencies.join(', ')||adminMessage("none"))+'</dd></dl></details></article>'}
-function renderTexOperation(operation: TexOperation | null,reconnecting=false){const target=document.querySelector('#tex-operation');if(!target||!operation)return;const status=reconnecting?adminMessage("reconnectingToAdminApi"):operation.status==='running'?adminMessage("processing"):operation.status==='succeeded'?adminMessage("completedSuccessfully"):adminMessage("failed");let card=target.querySelector<HTMLElement>('[data-tex-operation]');if(!card||card.dataset.operationId!==operation.id){target.replaceChildren();card=document.createElement('article');card.className='card';card.dataset.texOperation='';card.dataset.operationId=operation.id||'';const strong=document.createElement('strong');strong.dataset.operationStatus='';const label=document.createElement('p');label.className='muted';label.dataset.operationLabel='';const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');summary.textContent=adminMessage("showDetailedLog");details.append(summary,pre);card.append(strong,label,details);target.append(card)}requireElement<HTMLElement>(card,'[data-operation-status]').textContent=status;requireElement<HTMLElement>(card,'[data-operation-label]').textContent=(operation.type||'Image operation')+' / '+(operation.id||'');const pre=requireElement<HTMLPreElement>(card,'pre'),nextLog=operation.log||adminMessage("noLogEntriesYet"),previousScrollTop=pre.scrollTop,followTail=pre.scrollHeight-pre.scrollTop-pre.clientHeight<8;if(pre.textContent!==nextLog){pre.textContent=nextLog;pre.scrollTop=followTail?pre.scrollHeight:previousScrollTop}}
+const operationProgress = createOperationProgress("tex", { adminMessage, bytes, err });
+// `state` is passed only when it was read after the operation ended.
+function renderTexOperation(operation: TexOperation, reconnecting = false, state?: TexState) {
+  const target = document.querySelector("#tex-operation");
+  if (!target) return;
+  const complete = operation.status === "succeeded";
+  operationProgress.render(operation, {
+    target,
+    reconnecting,
+    status: adminMessage(
+      operation.status === "running" ? "processing" : complete ? "completedSuccessfully" : "failed",
+    ),
+    pending: texOperationPending(operation),
+    complete,
+    current: state?.current
+      ? {
+          label: adminMessage("currentEnvironment"),
+          version: state.current.snapshotDate ?? texSelectorDisplay(state.current.selector),
+        }
+      : undefined,
+    rollback: state?.previous ? adminMessage("rollBackToPrevious") : undefined,
+  });
+}
 async function texEnvironment(){
   const signal=beginManagerWatch();
   const aborted=()=>signal.aborted;
@@ -211,6 +228,7 @@ async function texEnvironment(){
         <button type="submit" disabled>${esc(adminMessage("savePolicy"))}</button>
       ` : ""}
     </form>`;
+  operationProgress.remember();
   out.innerHTML=("<div class=\"page-heading\"><h1>"+esc(adminMessage("texEnvironment"))+"</h1></div>")+
     section(adminMessage("currentStatus"),advisoryNotices+(state.lastApplyError?("<div class=\"notice warning\"><strong>"+esc(adminMessage("thePreviousTexEnvironmentChangeFailed"))+"</strong><p>")+esc(state.lastApplyError)+'</p></div>':'')+'<div class="grid">'+texRuntimeCard(state.current,adminMessage("currentEnvironment"))+texRuntimeCard(state.previous,adminMessage("previousWorkingEnvironment"))+'</div>'+(images.registryUnavailable?("<p class=\"notice warning\">"+esc(adminMessage("couldNotFetchTheListOf"))+"</p>"):'')+("<details><summary>"+esc(adminMessage("distributionSourceDetails"))+"</summary><code>")+esc(images.repository||'—')+'</code></details>')+
     section(adminMessage("version"), `
@@ -261,9 +279,11 @@ async function texEnvironment(){
           <button id="tex-cleanup" class="secondary">${esc(adminMessage("cleanUpUnusedImages"))}</button>
         </div>
       </details>
-      <div id="tex-operation" class="stack" aria-live="polite"></div>`)+
+      <div id="tex-operation" class="stack"></div>`)+
     section(adminMessage("packagesAndFonts"),("<form id=\"tex-inventory-form\" class=\"form-grid\"><label>"+esc(adminMessage("type"))+"<select name=\"kind\"><option value=\"packages\">"+esc(adminMessage("packages"))+"</option><option value=\"fonts\">"+esc(adminMessage("fonts"))+"</option></select></label><label>"+esc(adminMessage("search"))+"<input name=\"query\" placeholder=\"tikz / Noto ...\"></label><button>"+esc(adminMessage("search"))+"</button></form><div id=\"tex-inventory-result\"></div>"));
 
+  const operationId=state.activeOperationId||state.lastOperationId;
+  operationProgress.restore(document.querySelector("#tex-operation"), operationId);
   const mode=requireElement<HTMLSelectElement>(document,'#tex-image-mode'),value=requireElement<HTMLInputElement>(document,'#tex-image-value');
   const placeholders: Record<string, string> = {
     date: "YYYY-MM-DD",
@@ -407,13 +427,12 @@ async function texEnvironment(){
     pre.textContent = data.items.join("\n");
     inventoryResult.replaceChildren(summary, pre);
   });
-  const operationId=state.activeOperationId||state.lastOperationId;
   if(operationId){
     const operation=await (request('/tex-environment/operations/'+encodeURIComponent(operationId),{signal}) as Promise<TexOperation>)
       .catch((error: unknown)=>{if(!signal.aborted)throw error;return undefined});
     if(aborted()||operation===undefined)return;
     if(texOperationPending(operation))startTexOperation(operation,signal);
-    else renderTexOperation(operation);
+    else renderTexOperation(operation,false,state);
   }
 }
 function collectTexApply() {

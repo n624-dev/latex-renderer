@@ -4,8 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "c815319f5c6f"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}

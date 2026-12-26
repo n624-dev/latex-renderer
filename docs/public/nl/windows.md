@@ -4,8 +4,10 @@ category: Installatie
 title: De CLI installeren op Windows
 description: Installeer de CLI vanuit PowerShell, sla je API-sleutel op en maak een PDF.
 navOrder: 20
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "c18ec1b06bb0"
+translatedFrom: "0c13c21554ae"
 ---
 
 ## Installatie {#インストール}
@@ -40,7 +42,7 @@ Voer `n624-latex setup` uit in PowerShell en werk de client bij in het instellin
 
 > [!DETAILS] 履歴資料　Overstappen vanaf v1.6.9 of ouder
 >
-> Voer hetzelfde installatieprogramma uit de [installatie-instructies](#インストール) uit met `-SkipCredential`. Je opgeslagen sleutel blijft behouden en `n624-latex` wordt toegevoegd. Heb je de installatiemap gewijzigd, [geef dan dezelfde locatie op](/nl/docs/reference/#windowsの配置と保護). Bestaande scripts kunnen `latex-render` blijven gebruiken.
+> Voer hetzelfde installatieprogramma uit de [installatie-instructies](#インストール) uit met `-SkipCredential`. Je opgeslagen sleutel blijft behouden en `n624-latex` wordt toegevoegd. Heb je de installatiemap gewijzigd, [geef dan dezelfde locatie op](/nl/docs/reference/#windowsの配置と保護).
 
 ## Alleen de API-sleutel verwijderen {#apiキーだけを削除}
 

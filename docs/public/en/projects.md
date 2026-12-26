@@ -2,10 +2,12 @@
 slug: projects
 category: Projects
 title: Prepare TeX files and ZIP archives
-description: Choose files to upload, check limits, and try a minimal LuaLaTeX project.
+description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "94175e39eaf4"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Project layout {#構成}
@@ -40,6 +42,22 @@ The default engine is **LuaLaTeX**. Try this Japanese document by saving it as `
 
 Search [Rendering environment](/app/environment/) for available packages and fonts. Deployment generates this list from the actual renderer container. Remote MCP searches the same list. If a package is missing, send your server administrator the relevant message from `compile.log`.
 
+## Templates and bibliographies by engine {#エンジン別のテンプレートと書誌}
+
+Start with `main.tex` in UTF-8. For an empty document, the editor offers `article` and `report` templates. It also offers a Japanese `jsarticle` template when you select pLaTeX or upLaTeX. The LuaLaTeX class `ltjsarticle` shown above needs an environment with the Japanese collection.
+
+| Engine | Example document class | Example font setup | Traditional BibTeX bibliography | Biber bibliography with `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` or `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Font maps in the Japanese runtime | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Font maps in the Japanese runtime | pBibTeX, `jplain` | Biber |
+
+pLaTeX and upLaTeX need the Japanese collection. `fontspec` works with LuaLaTeX and XeLaTeX. The examples in the table are tested in UTF-8. To edit Shift_JIS or EUC-JP files in the editor, see [preparing a UTF-8 copy](/en/docs/web/#ブラウザーで文書を編集する).
+
+The document chooses how its bibliography is processed. A traditional bibliography uses `\bibliographystyle{plain}` (`jplain` in the Japanese examples) and `\bibliography{references}`. For Biber, put `\usepackage[backend=biber]{biblatex}` and `\addbibresource{references.bib}` in the preamble and `\printbibliography` in the body. Both need `\cite{sample}` and a `.bib` file with the matching entry. The combinations in the table are the representative ones for which the renderer image CI checks resolved citations and bibliographies.
+
 ## Saved projects and revisions {#保存projectと改訂}
 
 The web app (`/app/`) saves converted documents in projects.
@@ -56,7 +74,7 @@ Use [`projects final`](/en/docs/cli/#project-final-version) to read the current 
 
 The same Project owner can use `GET` and `PATCH` on `/api/v1/projects/{projectId}/final-version` with an API key (`render:project:state:read` for reads, `render:project:state:write` for changes), or on `/app/api/v1/projects/{id}/final-version` with a browser session and the app’s same-origin check (`Origin`) and CSRF token header (`X-CSRF-Token`) for writes. In a PATCH body, send `expectedSelectionRevision` from the read (`null` if the selection has never changed) and `target` as `{ "revisionId": "...", "jobId": "..." }` or `null` to clear. If you receive `409 FINAL_VERSION_CHANGED`, read the selection again before retrying.
 
-### Shared Project Job access
+### Shared Project Job access {#共有-project-の-job-アクセス}
 
 This matrix applies to ordinary Jobs in a saved revision. The Project owner’s history includes Jobs created through all four surfaces. In MCP and HTTP history, `detailAccess: "different_connection"` marks a Job whose details are unavailable to the current connection. Jobs and Projects owned by another user are unavailable. An entry marked `available` still requires the operation’s scope and a Job in an eligible state.
 

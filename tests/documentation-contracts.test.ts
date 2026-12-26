@@ -255,7 +255,7 @@ describe("documentation implementation contracts", () => {
       `${schedule} retry`,
       `\`${recovery}\``,
       "admission lock",
-      "latex-render-admin update status --json",
+      "n624-latex admin update status --json",
       "`toolchain.apt.status`",
       "`toolchain.update.status`",
       "`toolchain.update.checkedAt`",

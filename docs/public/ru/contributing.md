@@ -4,8 +4,10 @@ category: Разработка и участие
 title: Как внести вклад в документацию
 description: Редактируйте руководства в Markdown и проверяйте изменения локально.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "1ce8eff17540"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Изменение руководства {#本文を編集する}

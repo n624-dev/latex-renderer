@@ -4,8 +4,9 @@ category: AI・MCP
 title: Codex・Claude Code で使う
 description: ローカルに保存した資格情報をCLIとMCPから共通利用します。
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "8628438c4d0c"
 ---
 
 ## Skillの導入
@@ -26,7 +27,7 @@ since: "v1.0.0"
 
 ## MCPの登録
 
-- **手元のファイルを扱う（Codex / Claude Code）**場合は Local MCP を使います。[手動登録の方法](/docs/mcp/#local-mcpの登録)と[登録状態の確認](/docs/client/#状態確認と修復)も参照できます。
+- **手元のファイルを扱う**（Codex / Claude Code）場合は Local MCP を使います。[手動登録の方法](/docs/mcp/#local-mcpの登録)と[登録状態の確認](/docs/client/#状態確認と修復)も参照できます。
 - **クラウド上の AI から使う場合（ChatGPT / Claude Web 等）**：API キー不要の[Remote MCPの接続手順](/docs/mcp/#通常はremote-mcpを使う)を使用します。
 
 ## 依頼例

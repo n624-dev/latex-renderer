@@ -138,6 +138,7 @@ export function installGatewayForwarding(
         return c.json(
           {
             error: {
+              requestId: c.get("requestId"),
               code: "RATE_LIMITED",
               message: localizedDiagnostic(
                 "Too many requests",
@@ -152,7 +153,7 @@ export function installGatewayForwarding(
       const target = new URL("http://127.0.0.1:3105");
       target.pathname = incoming.pathname;
       target.search = incoming.search;
-      const headers = new Headers();
+      const headers = new Headers({ "X-Request-Id": c.get("requestId") });
       for (const name of [
         "Authorization",
         "Content-Type",
@@ -171,6 +172,7 @@ export function installGatewayForwarding(
         return c.json(
           {
             error: {
+              requestId: c.get("requestId"),
               code: "REQUEST_TIMEOUT",
               message: localizedDiagnostic(
                 "Request body timed out",
@@ -185,6 +187,7 @@ export function installGatewayForwarding(
         return c.json(
           {
             error: {
+              requestId: c.get("requestId"),
               code: "REQUEST_TOO_LARGE",
               message: localizedDiagnostic(
                 "JSON request is too large",

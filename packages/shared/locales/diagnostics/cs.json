@@ -125,6 +125,7 @@
   "MCP request body is too large": "Překročen limit velikosti: tělo požadavku MCP",
   "Maintenance reason is required": "Vyžaduje se: důvod údržby",
   "New jobs are temporarily unavailable": "Dočasně nelze vytvářet nové úlohy.",
+  "New jobs are temporarily not accepted because the server has been short of resources for some time. Accepted jobs stay queued. Try again later.": "Server má delší dobu nedostatek prostředků, proto dočasně nepřijímá nové úlohy. Přijaté úlohy zůstávají ve frontě. Zkuste to později.",
   "No downloadable artifacts exist": "Žádné artefakty ke stažení.",
   "OAuth client is unknown": "Neznámý klient OAuth",
   "OAuth client metadata is invalid": "Neplatná hodnota: metadata klienta OAuth",

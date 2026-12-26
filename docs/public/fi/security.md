@@ -4,8 +4,10 @@ category: Vianmääritys ja tietoturva
 title: Tilien ja asiakirjojen suojaaminen
 description: Suojaa tunnistetiedot ja lähetettävät tiedostot. Tutustu käännöspalvelun ja hallinnan käyttöoikeusrajoihin.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "3b69b56002da"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - Jos API-avain paljastuu, pyydä ylläpitäjää heti mitätöimään se ja myöntämään uusi avain.
@@ -33,7 +35,7 @@ Julkiset ohjeet ja lataukset, kirjautumista edellyttävät sivut (`/app/` ja `/a
 
 ## Paikallinen asetusten verkkokäyttöliittymä {#local-setup-web-ui}
 
-`n624-latex setup --gui` (aiemmin `latex-render setup --gui`) kuuntelee vain oman tietokoneen osoitteen `127.0.0.1` satunnaista porttia.
+`n624-latex setup --gui` kuuntelee vain oman tietokoneen osoitteen `127.0.0.1` satunnaista porttia.
 
 - Komentorivityökalun avaaman osoitteen fragmentti (`#...`) sisältää kertakäyttöisen käynnistystunnisteen. Selain poistaa sen heti historiasta ja vaihtaa sen lyhytikäiseen istuntoon.
 - Jokainen API-toimi edellyttää tarkkaa `Origin`-vastaavuutta, Bearer-istuntoa ja erillistä CSRF-tunnistetta. CORS on poistettu käytöstä. Palvelu tarkistaa Host-otsakkeen ja asiakkaan paikallisen silmukkaosoitteen sekä käyttää tiukkaa CSP-käytäntöä ja asetuksia `frame-ancestors 'none'` ja `no-store`.

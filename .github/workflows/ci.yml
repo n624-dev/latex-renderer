@@ -168,6 +168,11 @@ jobs:
         run: node deploy/ci/measure-phase.mjs typecheck -- pnpm typecheck
       - name: Build all workspaces and client distributions once
         run: node deploy/ci/measure-phase.mjs build -- pnpm build:workspaces
+      - name: Lint
+        run: node deploy/ci/measure-phase.mjs lint -- pnpm lint
+      - name: Lint shell scripts and workflows
+        timeout-minutes: 10
+        run: bash deploy/ci/lint-scripts.sh
       - name: Compare bounded Source and artifact I/O candidates
         run: node deploy/ci/renderer-io-benchmark.mjs
       - name: Check generated public routing
@@ -182,8 +187,6 @@ jobs:
         env:
           CI_BASE_INDEX_PROBE: "1"
         run: node deploy/ci/check-base-index.mjs
-      - name: Lint
-        run: node deploy/ci/measure-phase.mjs lint -- pnpm lint
       - name: Install Chromium for Web regression tests
         timeout-minutes: 30
         run: node deploy/ci/measure-phase.mjs chromium -- pnpm exec playwright install --with-deps --only-shell chromium

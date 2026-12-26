@@ -4,8 +4,10 @@ category: Oma palvelin
 title: Varmuuskopioiden luominen, tarkistaminen ja palauttaminen
 description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspisteitä, tarkista arkisto ja palauta tiedot.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "5e31df999eaf"
+translatedFrom: "5919926de283"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Varmuuskopion luominen käsin {#手動で作成する}
 
 1. Kirjaudu omistajana ja avaa **Hallinta → Järjestelmä → Varmuuskopiot**.
-2. Valitse **Luo varmuuskopio** ja odota toiminnon päättymistä.
-3. Valitse **Tarkista uusin varmuuskopio**. Varmista viimeisimmän tarkistuksen tiedoista arkiston nimi ja ajankohta. Palvelimella täytyy olla purkuavain.
+2. Valitse **Luo varmuuskopio** ja päivitä sivu nähdäksesi palvelun tuloksen. Tarkista arkiston nimi ja ajankohta kohdasta **Uusin paikallinen varmuuskopio**. **Varmuuskopioiden vapaa tila** näyttää tallennuskohteen vapaan tilan.
+3. Valitse **Tarkista uusin varmuuskopio** ja tarkista tiedostonimi ja ajankohta kohdasta **Viimeisin tarkistus**. Palvelimella täytyy olla purkuavain.
 
 ### Luominen ja tarkistaminen komentoriviltä {#コマンドで作成-検証する}
 
-1. Luo salattu varmuuskopio heti palvelimella. Tiedostossa `/etc/latex-renderer/backup.env` asetus `BACKUP_DIRECTORY` määrittää tallennuspaikan. Oletus on `/var/lib/latex-renderer/backups`. Ajastin `latex-renderer-backup.timer` luo säännölliset kopiot.
+Määritä asiakasohjelmaan omistajan Admin API -avain ja pyydä sitten varmuuskopiota.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. Kopioi `.tar.age`-arkisto tarkistukseen käytettävälle Linux-koneelle. Tarvitset GNU `tar`- ja `age`-työkalut, tuetun Node.js-version (24 tai 26) ominaisuudella `node:sqlite` sekä purkuavaimen. Pidä pitkäaikaissäilytyksessä arkisto ja avain erillään.
-3. [Lataa, tarkista ja pura](/fi/docs/self-hosting/#v1-6-9をダウンロードして検証) sen palvelinversion jakelupaketti, joka loi kopion. Muuta `asset=` vastaamaan arvoa `version=`. Anna kyseinen versio ensimmäisessä `version=`-arvossa, aseta `release_dir` osoittamaan purettuun kansioon ja aja jakelun komentosarja.
+Kun kopio on valmis, suorita `n624-latex admin backup verify`. Tarkista komennolla `n624-latex admin backup status` tiedostonimi ja ajankohta kohdasta `latestVerification`. Palvelin tallentaa kopion hakemistoon `BACKUP_DIRECTORY`, joka on oletuksena `/var/lib/latex-renderer/backups`. Jos vanhassa asiakasohjelmassa ei ole komentoa `backup`, käytä yllä mainittua hallintasivua.
+
+Valitse palvelimen määrityksen osiossa **Kapasiteetti ja määräajat** ajankohdaksi joka päivä klo 02:15 (oletus), 12 tunnin välein klo 02:15 ja 14:15 tai joka sunnuntai klo 02:15. Ajat ovat palvelimen aikavyöhykkeellä.
+
+Ensiasennuksessa määritystyökalu voi luoda ensimmäisen varmuuskopion ja ehdottaa säilytysrajoja sen koon ja vapaan levytilan perusteella. Siivous otetaan käyttöön, kun tarkistat ja vahvistat rajat ja poistoluettelon. Voit myös viimeistellä asennuksen ja palata tähän myöhemmin. Ei-vuorovaikutteisessa asennuksessa käytä komentoa [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention).
+
+`n624-latex admin backup retention` näyttää aikataulun, ehdotetut rajat ja nykyisen paikallisen säilytyssuunnitelman. Kun annat valitsimet `--max-age-days`, `--max-generations` ja `--max-total-bytes` yhdessä, näet etukäteen poistoluettelon ja varoitukset. Käytä sitten komentoa `backup retention set` samoilla rajoilla, anna saatu `previewToken` valitsimella `--preview-token` ja lisää `--reason` ja `--yes`. Myös aiemmat käytännöt odottavat päivityksen jälkeen tätä vahvistusta. Vahvistus siivoaa heti ja jatkossa jokaisen onnistuneen varmuuskopion jälkeen. Uusin arkisto ja uusin palautustestattu arkisto on suojattu. Muualle lähetetyt kopiot noudattavat omaa säilytyskäytäntöään.
+
+Jos haluat jättää tilaa muille tehtäville, avaa palvelimen määrityksessä **Kapasiteetti ja määräajat** → **Edistyneet asetukset** ja anna varmuuskopioinnin työalueen ja kohteen varaukset tavuina. Kummankin oletus on `0`, ja ne lisätään arvioituun tilantarpeeseen. Jos molemmat sijaitsevat samassa tiedostojärjestelmässä, tarkistus laskee arviot yhteen ja käyttää suurempaa varausta. Asetukset vaikuttavat seuraavasta varmuuskopiosta alkaen. Vastaavat komennon `sudo n624-latex server config` asetukset ovat [palvelimen asetusten viiteohjeessa](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Tarkistus toisella isäntäkoneella {#別のホストで検証する}
+
+1. Kopioi `.tar.age`-arkisto tarkistukseen käytettävälle Linux-koneelle. Tarvitset GNU `tar`- ja `age`-työkalut, tuetun Node.js-version (24 tai 26) ominaisuudella `node:sqlite` sekä purkuavaimen. Pidä pitkäaikaissäilytyksessä arkisto ja avain erillään.
+2. [Lataa, tarkista ja pura](/fi/docs/self-hosting/#v1-6-9をダウンロードして検証) sen palvelinversion jakelupaketti, joka loi kopion. Muuta `asset=` vastaamaan arvoa `version=`. Anna kyseinen versio ensimmäisessä `version=`-arvossa, aseta `release_dir` osoittamaan purettuun kansioon ja aja jakelun komentosarja.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-Kun näkyviin tulee `restore_test.completed`, tarkistus on valmistunut. Testi tarkistaa SQLiten eheyden ja väliaikaistilaan puretut syöte-ZIP-tiedostot. Myös muualla säilytetyn kopion voi tarkistaa noutamalla sen tallennuspaikastaan.
+Kun näkyviin tulee `restore_test.completed`, tarkistus on valmistunut. Testi tarkistaa SQLiten eheyden ja väliaikaistilaan puretut syöte-ZIP-tiedostot. Uusissa varmuuskopioissa `application.version` ja `application.commit` kertovat, millä versiolla kopio luotiin. Jos vanhassa kopiossa on `application: null`, tarkista silloinen versio omista muistiinpanoistasi. Myös muualla säilytetyn kopion voi tarkistaa noutamalla sen tallennuspaikastaan.
 
 ## v1.7.2 · Tallenna kopio {#save-172}
 

@@ -4,8 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "1c8cf7bb3a81"
+translatedFrom: "070c91d5af01"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -24,20 +26,32 @@ OpenAPI tanımları [yer ayırma ve iş oluşturmayı (gateway.openapi.yaml)](/o
 Tüm kimlik bilgilerini HTTP `Authorization: Bearer <TOKEN>` üstbilgisinde gönderin.
 
 - **API anahtarı (`lrk_...`).** Girdi için yer ayırma, iş oluşturma, proje işlemleri, iş belirteçlerini yeniden verme (`job-tickets`) ve SVG’yi yeniden deneme için kullanılır.
-  - `render:create` iş oluşturma, proje oluşturma, yeniden adlandırma ve silme, revizyon kaydetme izni verir.
+  - `render:create` iş oluşturma, proje oluşturma, yeniden adlandırma ve silme, revizyon kaydetme ve revizyon korumasını ayarlama izni verir.
   - `render:read:own` kendi işlerinizin kısa ömürlü belirteçlerini yenilemeye ve proje ile geçmişi incelemeye izin verir.
+  - `render:project:read` — Kayıtlı revizyonların dosyalarını, farklarını ve Source ZIP’lerini okuma, projenin depolama kullanımını görme ve revizyon temizliğini planlama. Anahtarı oluştururken açıkça seçin.
+  - `render:project:state:read` — Belge koşullarını, benimsenen revizyonu ve PDF inceleme kayıtlarını okuma.
+  - `render:project:state:write` — Belge koşullarını değiştirme, revizyon benimseme ve PDF incelemesi kaydetme.
+  - `render:project:delete` — Kayıtlı revizyonların temizliğini uygulama.
+  - `render:draft:read` — Paylaşılan taslağın meta verilerini ve dosyalarını okuma.
+  - `render:draft:write` — Paylaşılan taslakları açma, düzenleme ve kaydetme.
+  - `render:pdf:inspect` — Bu anahtara ait işler için PDF denetimi isteme ve sonuçları okuma.
 - **Kısa ömürlü belirteçler (`uploadTicket` ve `jobTicket`).** ZIP yükleme, durum sorgulama, iptal, dosya indirme veya işi silme için kullanılır.
+
+Belge durumunu okuma veya değiştirme ve revizyon temizliğini uygulama izinlerini anahtarı oluştururken açıkça seçin.
 
 > [!WARNING]
 > API anahtarını, `uploadTicket` ve `jobTicket` değerlerini günlüklere, URL sorgu dizelerine veya girdi ZIP’lerine eklemeyin.
 
-> [!NOTE]
-> **İş, onu oluşturan anahtara aittir.** Aynı kullanıcı veya hizmet hesabına ait başka bir anahtar bile `job-tickets` yenileyemez, aynı `Idempotency-Key` ile oluşturma yanıtını tekrar alamaz veya SVG’yi yeniden deneyemez. Sunucu `404` döndürür. İlk anahtarın iptali sahipliği devretmez. Aynı kullanıcının anahtarları girdileri ve projeleri paylaşır. Başka bir anahtar paylaşılan girdiden yeni bir `Idempotency-Key` ile **yeni iş** oluşturabilir.
+Yönetim arayüzünde bir API anahtarını döndürdüğünüzde yeni anahtar mevcut işlerin belirteçlerini yenileyebilir, aynı `Idempotency-Key` ile oluşturma yanıtını yeniden alabilir ve SVG çıkarmayı yeniden deneyebilir. Eski anahtar ve belirteçleri hemen geçersiz olur. Yeni anahtarın işleme izni varsa kuyruktaki işler devam edebilir. Bu, yükseltmeden sonra yapılan anahtar döndürmeleri için geçerlidir.
+
+Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemlerde `404` alır. Ele geçirilen bir anahtarı iptal edin. Kullanıcı, girdilerini ve kayıtlı projelerini kendi anahtarları arasında paylaşır ve paylaşılan girdiden yeni iş oluşturabilir. Bir geçmiş kaydında `detailAccess: "different_connection"` varsa ayrıntıları işin sahibi olan bağlantıyla açın.
 
 ## API uç noktaları {#apiエンドポイント}
 
 | Yöntem | Yol | Amaç |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Gateway’in yanıt verip vermediğini denetleme. Kimlik doğrulama gerekmez. HEAD içerik döndürmez. |
+| `GET` | `/api/v1/source-tickets` | İşleme API anahtarıyla geçerli ZIP sınırlarını okuma |
 | `POST` | `/api/v1/source-tickets` | Girdi için yer ayırma veya aynı kullanıcının ZIP’ini yeniden kullanma |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Girdi ZIP’ini yükleyip doğrulama |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Tek seferlik render için oluşturulan kaynağın özgün ZIP arşivini indirir |
@@ -52,12 +66,47 @@ Tüm kimlik bilgilerini HTTP `Authorization: Bearer <TOKEN>` üstbilgisinde gön
 | `DELETE` | `/api/v1/jobs/{jobId}` | Tamamlanmış işi silinmek üzere işaretleme |
 | `GET` / `POST` | `/api/v1/projects` | Kayıtlı projeleri listeleme veya oluşturma |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Ayrıntı ve revizyon alma, projeyi yeniden adlandırma veya silme (kaydı gizleme) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Paylaşılan taslağın meta verilerini ve dosya listesini alma |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Belirtilen taslak sürümünden metin okuma |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Paylaşılan taslağı açma |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Tam olarak belirtilen taslak sürümüne toplu değişiklik uygulama |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Belirtilen sürümün PDF önizlemesini oluşturma veya yeniden kullanma |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Taslağı değişmez revizyon olarak kaydetme |
+| `GET` | `/api/v1/environment` | İşleme ortamını ve sınırları okuma |
+| `GET` | `/api/v1/environment/profiles` | Yazım profillerini ve doğrulama durumlarını okuma |
+| `POST` | `/api/v1/environment/packages/check` | Belirtilen paketlerin yüklü olup olmadığını denetleme |
+| `GET` | `/api/v1/environment/packages/search` | Paket adlarını arama |
+| `POST` | `/api/v1/environment/fonts/check` | Belirtilen yazı tiplerinin yüklü olup olmadığını denetleme |
+| `GET` | `/api/v1/environment/fonts/search` | Yazı tipi adlarını arama |
+| `POST` | `/api/v1/environment/requirements/check` | Belge gereksinimlerini Runtime ile karşılaştırma |
+| `POST` | `/api/v1/environment/requirements/probe` | Küçük bir deneme belgesini kuyruğa ekleme veya sonucunu okuma |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Tamamlanmış işin saklanan girdisi ve ayarlarıyla yeni bir işi kuyruğa ekleme |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Tanılamanın bir bölümünü okuma |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Günlüğü bayt konumuna veya satır numarasına göre okuma |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | İşin girdi, Runtime ve çıktı tanımlayıcılarını okuma |
+| `POST` | `/api/v1/pdf-inspections/compare` | İki PDF’nin denetim sonuçlarını karşılaştırma |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Belirtilen PDF’nin denetimini okuma veya isteme |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Hazır girdiyi değişmez revizyon olarak kaydetme |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Revizyonun iş geçmişini alma |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Kayıtlı revizyonun dosyalarını listeleme veya `path` vererek metin okuma |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Aynı projenin iki kayıtlı revizyonunda bir dosyayı karşılaştırma. `nextOffset` ile devam edin |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Revizyonu yeniden dönüştürme |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Koşulları, benimsemeyi ve isteğe bağlı olarak revizyon değişiklik geçmişini okuma |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Beklenen sürümde koşulları değiştirme |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Benimsenen revizyonu ayarlama veya kaldırma |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Kendi projenizin son sürümünü ve saklanan çıktıları okuma |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Tam olarak belirtilen son işi ayarlama, değiştirme veya kaldırma. Kaldırma, özgün sona erme zamanını geri getirir. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Projenin PDF incelemelerini listeleme veya kaydetme |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Projenin depolama kullanımını, sahibin görebildiği Source başvurularını ve hesap kotasını okuma |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Kayıtlı revizyonun açık korumasını ayarlama veya kaldırma |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Seçilen kayıtlı revizyonların temizliğini planlama |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Geçerli plan özetiyle temizliği uygulama. Aynı seçim ve özet 24 saat içinde yeniden gönderilirse özgün sonuç döner. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Temizlikten sonraki 24 saat içinde hangi revizyonların kaldırıldığını görmek için sorgu parametresi olarak `planHash` verin. Eksik veya süresi dolmuş sonuç `{"cleanup":null}` döndürür. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Kaydedilen Source ZIP’ini aynen indirme |
 
 > [!DETAILS] Kayıtlı projeler ve bakım modları
 >
+> - **Paylaşılan taslak önizlemesi.** `render:create` ve `render:draft:write` izinleri olan bir API anahtarıyla `version` gönderin. Dönen `jobId` için belirteç alındığında aynı kullanıcı önizlemenin durumunu ve çıktılarını okuyabilir. Paylaşılan önizleme belirteçleri iptal etme veya silme izni vermez.
 > - **Proje parametreleri.** Listelerde, ayrıntılarda ve iş geçmişinde sayfalamak için `cursor` ve `pageSize` kullanın. Revizyon kaydederken (`POST .../revisions`) `sourceId`, `entrypoint` (bir `.tex` dosyasına göreli yol), `displayName`, `originalFilename` ve `outputs` gönderin. Proje, girdi ve giriş noktası eşleşiyorsa mevcut revizyon kullanılır. Revizyonu işleme (`POST .../render`) 16–200 karakterlik bir `Idempotency-Key` gerektirir. `outputs` verilmezse ilk ayarlar kullanılır.
 > - **Bakım kısıtları**
 >   - `reject-new-jobs` projeleri görüntülemeye, yeniden adlandırıp silmeye, revizyon kaydetmeye ve girdi hazırlamaya izin verir. Yeni işler reddedilir.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Hazır `sourceId` ile işi oluşturun. `entrypoint` için varsayılan değer `main.tex`, `outputs` için `["pdf"]` şeklindedir. Yalnızca `["svg"]` istenemez.
+3. Hazır `sourceId` ile işi oluşturun. `entrypoint` için varsayılan değer `main.tex`, `outputs` için `["pdf"]` şeklindedir. Yalnızca `["svg"]` istenemez. Boş alan ayarlanan alt sınırın altına düşerse yeni iş istekleri `503 STORAGE_PRESSURE` döndürür. Bu durum kayıtlı revizyonların dönüştürülmesi, yeni taslak önizlemeleri ve yalnızca SVG için yeniden denemelerde de geçerlidir. Eski tek işlik akıştaki rezervasyonlar alanı yükleme sırasında denetler. Bir yönetici otomatik sınırlamayı açtıysa uzun süren bir kaynak yetersizliğinde yeni iş istekleri `503 RESOURCE_SHORTAGE` döndürür. Kabul edilen işler ve aynı `Idempotency-Key` ile yinelenen istekler etkilenmez.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Her yeni iş kabul edildiğinde saklama ayarlarını kaydeder. Değişiklikler y
 
 ## Sık hatalar {#共通エラー}
 
+Hata bildirirken `X-Request-Id` yanıt başlığının değerini belirtin. Standart JSON hatalarında `error.requestId` alanı da aynı değeri içerir. MCP ve OAuth için yanıt başlığını kullanın.
+
+HTTP API’leri hem başarılı hem de hatalı yanıtlarda bu başlığı döndürür. Kimlik 1–128 ASCII karakterinden (harfler, rakamlar, `_`, `-`, `=`) oluşabilir. Kimlik yoksa, geçersizse veya bilinen bir kimlik doğrulama bilgisi biçimiyle eşleşiyorsa API bir UUID oluşturur. Bu başlık günlüğe kaydedildiğinden başlığa asla kimlik doğrulama bilgileri veya belge içeriği eklemeyin. Herkese açık MCP ağ geçidi her zaman yeni bir UUID atar ve kimliği doğrulanmış HTTPS çağrılarında bunu Renderer’a iletir.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | HTTP durumu | Anlam | Ne zaman yeniden denenir |

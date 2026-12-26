@@ -4,11 +4,15 @@ category: Kurulum
 title: CLI kurulumu
 description: CLI’yi Windows, macOS veya Linux’a kurun ve terminalden ilk PDF’nizi oluşturun.
 navOrder: 15
-updated: "2026-12-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "016b3cc6d675"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Desteklenen platformlar {#対応環境}
+
+Diğer adlar — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 CLI’yi sisteminize uygun yöntemle kurun ve yöneticiden aldığınız API anahtarını (`lrk_...`) kaydedin. LaTeX belgelerini sunucu derler.
 
@@ -57,12 +61,16 @@ API anahtarını ve MCP yapılandırmasını koruyabilirsiniz. Kabuğun önce ha
 
 `n624-latex` komutunun Homebrew sürümünü kullanması için kabuğun `PATH` değişkeninde Homebrew’un `bin` dizinini eski kurulumun önüne alın.
 
-Local MCP’yi de değiştirmek istiyorsanız yapay zekâ aracındaki `latex-renderer` kaydının komutunu Homebrew’un sağladığı `bin/latex-renderer-mcp` dosyasının mutlak yoluna ayarlayın. Kurulumu bulmak için `brew --prefix` kullanın.
+Local MCP’yi de değiştirmek istiyorsanız yapay zekâ aracındaki `latex-renderer` kaydının komutunu Homebrew’un sağladığı `bin/n624-latex` dosyasının mutlak yoluna ayarlayın. Kurulumu bulmak için `brew --prefix` kullanın. `args` değerini `["mcp"]` olarak ayarlayın.
 
 Eski sürümü kaldırmadan önce yapay zekâ aracını yeniden başlatıp Homebrew Local MCP bağlantısını denetleyin. Kaldırma işleminde eski başlatıcının mutlak yolunu belirtin ve anahtar ile becerileri koruyun. Varsayılan konuma kurulmuşsa şu komutu çalıştırın.
 
 ```sh
-"$HOME/.local/bin/latex-render" setup remove --yes --keep-credential --keep-skills
+launcher="$HOME/.local/bin/n624-latex"
+if [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/latex-render"
+fi
+"$launcher" setup remove --yes --keep-credential --keep-skills
 ```
 
 ## İndirilebilir yükleyiciyi hazırlama {#配布インストーラーの準備}
@@ -124,7 +132,7 @@ brew upgrade n624-dev/tap/n624-latex
 
 1. Node.js 24 veya üzerinin kullanılabilir olduğundan emin olun ve istemciyi [indirilebilir yükleyiciyle](#linux-macos) kurun.
 2. Kabuğun önce hangi başlatıcıyı bulduğunu `type -a n624-latex` ile denetleyin. Homebrew önce geliyorsa indirilen sürümün başlatıcısının bulunduğu dizini (varsayılan olarak `$HOME/.local/bin`) `PATH` değişkeninin başına alın. Yeni bir terminalde sıralamayı yeniden denetleyin ve CLI’yi `n624-latex --version` ile sınayın.
-3. Local MCP kullanıyorsanız mevcut kaydı `codex mcp get latex-renderer --json` veya `claude mcp get latex-renderer` ile denetleyin. `latex-renderer` kaydındaki `command` alanına indirilen sürümün MCP başlatıcısının tam yolunu yazın. Varsayılan yol `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp` şeklindedir. `~` yerine ev dizininizin mutlak yolunu yazın. Diğer ayarları koruyun, yapay zekâ aracını yeniden başlatın ve Local MCP bağlantısını doğrulayın.
+3. Local MCP kullanıyorsanız mevcut kaydı `codex mcp get latex-renderer --json` veya `claude mcp get latex-renderer` ile denetleyin. `args` değerini `["mcp"]` olarak ayarlayın. `latex-renderer` kaydındaki `command` alanına indirilen sürümün MCP başlatıcısının tam yolunu yazın. Varsayılan yol `~/Library/Application Support/LaTeXRenderer/bin/n624-latex` şeklindedir. `~` yerine ev dizininizin mutlak yolunu yazın. Diğer ayarları koruyun, yapay zekâ aracını yeniden başlatın ve Local MCP bağlantısını doğrulayın.
 4. Homebrew paketini `brew uninstall n624-dev/tap/n624-latex` komutuyla kaldırın. Kayıtlı API anahtarınız korunur.
 
 ### İndirilebilir yükleyici ile kurulan istemciyi güncelleme {#配布インストーラー版の更新}
@@ -135,9 +143,11 @@ brew upgrade n624-dev/tap/n624-latex
 n624-latex setup
 ```
 
+`latex-render setup`, ayarlar sayfasını açmadan istemciyi günceller.
+
 > [!DETAILS] 履歴資料　v1.6.9 veya daha eski istemcileri güncelleme
 >
-> Yalnızca `latex-render` kuruluysa kurulumu tekrarlayın. [Windows’ta kayıtlı anahtarı yeniden girmeden güncelleyebilirsiniz](/tr/docs/windows/#更新). macOS ve Linux’ta `latex-render setup` ile güncelleyip `latex-render setup repair` ile yeni komutu ekleyebilirsiniz. Mevcut betikler `latex-render` kullanmaya devam edebilir.
+> `n624-latex` komutunu eklemek için yükleyiciyi yeniden çalıştırın. [Windows’ta kayıtlı anahtarı yeniden girmeden güncelleyebilirsiniz](/tr/docs/windows/#更新).
 
 > [!DETAILS] Kurulum ve güncellemelerin işleyişi
 >
@@ -172,5 +182,9 @@ Homebrew paketini `brew uninstall n624-dev/tap/n624-latex` ile kaldırın. Kayı
 ```sh
 n624-latex setup remove --yes
 ```
+
+Elle eklediğiniz `n624-latex mcp` kayıtları yapay zekâ aracında kalır. Artık ihtiyacınız yoksa bu kayıtları aracın içinden silin.
+
+Linux veya macOS’ta v1.8.1 ya da daha eski bir sürüme dönerseniz geride kalan `~/.local/bin/latex-render-admin` bağlantısını silin.
 
 Kimlik bilgilerini veya becerileri korumak için sırasıyla `--keep-credential` veya `--keep-skills` ekleyin. Windows betiğiyle kaldırma için [Windows yönergelerine](/tr/docs/windows/#アンインストール) bakın.

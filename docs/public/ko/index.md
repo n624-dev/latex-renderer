@@ -4,8 +4,10 @@ category: 시작하기
 title: LaTeX Renderer 사용 안내
 description: 브라우저, 터미널 또는 AI 도구에서 LaTeX 문서를 PDF로 변환합니다.
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "f1b4afb5b5bf"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## 첫 PDF 만들기 {#最短でpdfを作る}

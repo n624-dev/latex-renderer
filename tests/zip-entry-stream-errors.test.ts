@@ -10,11 +10,12 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { errorLogFields } from "@latex-renderer/shared/request-diagnostics";
 import yazl from "yazl";
 import {
   extractValidatedSourceFiles,
@@ -48,6 +49,39 @@ afterEach(async () => {
 });
 
 describe("ZIP entry stream errors", () => {
+  it.each(["O'Brien", 'A"B', "A\x60B", "“A”", "「A」", "A\nB"])(
+    "keeps the entry name %j out of extraction diagnostics",
+    async (part) => {
+      const root = await temporaryRoot();
+      const name = `${part} Notes.tex`;
+      const archive = await validArchive(root, name);
+      const output = join(root, "output");
+      await mkdir(output);
+      await writeFile(join(output, name), "");
+      const error: unknown = await validateAndExtract(archive, output, limits).catch(
+        (cause: unknown) => cause,
+      );
+      const fields = errorLogFields(error, "extract");
+      if (name.includes("\n")) {
+        expect(error).toMatchObject({ code: "ZIP_CONTROL_CHARACTER" });
+        expect(fields).toEqual({ requestId: "extract" });
+      } else {
+        expect(error).toMatchObject({ code: "EEXIST", path: join(output, name) });
+        expect(fields).toEqual({
+          requestId: "extract",
+          errorName: "Error",
+          systemCode: "EEXIST",
+          syscall: "open",
+          errno: -constants.errno.EEXIST,
+          stack: [
+            expect.stringMatching(/^async writeEntry \(packages\/zip-validation\/(src|dist)\/index\.[jt]s:\d+:\d+\)$/),
+            expect.stringMatching(/^async validateAndExtract \(packages\/zip-validation\/(src|dist)\/index\.[jt]s:\d+:\d+\)$/),
+          ],
+        });
+      }
+    },
+  );
+
   it("rejects a full extraction when an entry holds more bytes than it declares", async () => {
     const root = await temporaryRoot();
     const archive = await sizeMismatchArchive(root);
@@ -125,11 +159,11 @@ async function temporaryRoot(): Promise<string> {
   return root;
 }
 
-async function validArchive(root: string): Promise<string> {
+async function validArchive(root: string, name = "main.tex"): Promise<string> {
   const path = join(root, "valid.zip");
   const zip = new yazl.ZipFile();
   const done = pipeline(zip.outputStream, createWriteStream(path));
-  zip.addBuffer(Buffer.alloc(4096, "a"), "main.tex");
+  zip.addBuffer(Buffer.alloc(4096, "a"), name);
   zip.end();
   await done;
   return path;

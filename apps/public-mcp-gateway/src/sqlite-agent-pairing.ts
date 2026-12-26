@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { RendererMcpScope } from "@latex-renderer/contracts";
+import { callbackHost } from "./oauth-redirects.js";
 import type { VerifiedAgentChannel } from "./agent-channels.js";
 import {
   pairingLifetimeMs,
@@ -7,18 +8,15 @@ import {
   type ClaimedPairing,
   type LocalPairingApproval,
   type PairingAttemptLimits,
-  type PairingPreview,
+  type ApprovedPairing,
 } from "./agent-pairing.js";
 import { decodeStoredScopes } from "./connections.js";
-import type {
-  ConsentProof,
-  OAuthAuthorizationRequest,
+import {
+  authorizationLifetimeMs,
+  type ConsentProof,
+  type OAuthAuthorizationRequest,
+  type SwitchPairingRequest,
 } from "./oauth-tokens.js";
-
-interface ApprovedPairing extends PairingPreview {
-  transportId: string;
-  localGrantId: string;
-}
 
 export class SqliteAgentPairing implements AgentPairingStore {
   constructor(
@@ -29,7 +27,7 @@ export class SqliteAgentPairing implements AgentPairingStore {
   start(
     proof: ConsentProof,
     codeHash: string,
-    request: OAuthAuthorizationRequest,
+    request: OAuthAuthorizationRequest | SwitchPairingRequest,
     now: number,
     expiresAt: number,
   ): "created" | "collision" | "unavailable" {
@@ -65,7 +63,14 @@ export class SqliteAgentPairing implements AgentPairingStore {
           JSON.stringify(request.scopes),
           Math.min(expiresAt, consent.expires_at),
         );
-      return inserted.changes === 1 ? "created" : "collision";
+      if (inserted.changes !== 1) return "collision";
+      const switching = "authorizationId" in request;
+      if (switching)
+        this.db.prepare("INSERT INTO switch_pairings (consent_id) VALUES (?)").run(proof.id);
+      const host = switching ? request.callbackHost : callbackHost(request.redirectUri);
+      if (host)
+        this.db.prepare("INSERT INTO pairing_callbacks VALUES (?, ?)").run(proof.id, host);
+      return "created";
     });
   }
 
@@ -97,7 +102,11 @@ export class SqliteAgentPairing implements AgentPairingStore {
           }
         | undefined;
       if (!row) return undefined;
+      const host = this.db
+        .prepare("SELECT host FROM pairing_callbacks WHERE consent_id = ?")
+        .get(row.consent_id)?.host;
       return {
+        ...(typeof host === "string" ? { callbackHost: host } : {}),
         id: row.consent_id,
         nonce,
         clientId: row.client_id,
@@ -128,8 +137,18 @@ export class SqliteAgentPairing implements AgentPairingStore {
         .get(...binding);
       if (typeof row?.scopes !== "string") return false;
       const requested = decodeStoredScopes(row.scopes);
-      if (approval.scopes.some((scope) => !requested.includes(scope)))
+      if (approval.scopes.some((scope) => !requested.includes(scope))) {
+        this.db.prepare("UPDATE switch_pairings SET refused = 1 WHERE consent_id = ?").run(approval.id);
         return false;
+      }
+      if (this.db.prepare("SELECT 1 FROM switch_pairings WHERE consent_id = ?").get(approval.id)) {
+        // Hold delivery while the pairing is live. Expiry or cancellation releases
+        // the revocation even if the browser or gateway has since closed.
+        if (this.db.prepare("SELECT 1 FROM authorizations WHERE instance_id = ? AND local_grant_id = ?")
+          .get(agent.instanceId, approval.localGrantId)) return false;
+        if (!this.db.prepare("INSERT OR IGNORE INTO agent_revocations VALUES (?, ?, ?)")
+          .run(agent.transportId, approval.localGrantId, now + authorizationLifetimeMs).changes) return false;
+      }
       return (
         this.db
           .prepare(
@@ -142,13 +161,6 @@ export class SqliteAgentPairing implements AgentPairingStore {
           ).changes === 1
       );
     });
-  }
-
-  approved(proof: ConsentProof, now: number): PairingPreview | undefined {
-    const approved = this.approvedGrant(proof, now);
-    if (!approved) return undefined;
-    const { instanceId, localProfileId, scopes } = approved;
-    return { instanceId, localProfileId, scopes };
   }
 
   approvedGrant(proof: ConsentProof, now: number): ApprovedPairing | undefined {

@@ -125,6 +125,7 @@
   "MCP request body is too large": "Boyut sınırı aşıldı: MCP istek gövdesi",
   "Maintenance reason is required": "Gerekli: bakım nedeni",
   "New jobs are temporarily unavailable": "Şu anda yeni iş oluşturulamıyor.",
+  "New jobs are temporarily not accepted because the server has been short of resources for some time. Accepted jobs stay queued. Try again later.": "Sunucu bir süredir yetersiz kaynakla çalışıyor, bu yüzden geçici olarak yeni iş kabul edilmiyor. Kabul edilen işler kuyrukta kalır. Daha sonra tekrar deneyin.",
   "No downloadable artifacts exist": "İndirilecek çıktı yok.",
   "OAuth client is unknown": "Bilinmeyen OAuth istemcisi",
   "OAuth client metadata is invalid": "Geçersiz değer: OAuth istemci meta verileri",

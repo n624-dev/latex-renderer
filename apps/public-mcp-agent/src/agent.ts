@@ -1,11 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createAdaptorServer } from "@hono/node-server";
 import {
+  attachmentReadSchema,
+  attachmentRelayHeader,
+  attachmentRelayVersion,
   rendererRelayAgentDownloadPath,
   rendererRelayAgentOperationPath,
   rendererRelayAgentRevokePath,
   rendererRelayDownloadRequestSchema,
-  rendererRelayRequestSchema,
 } from "@latex-renderer/contracts";
 import { readBoundedBody } from "@latex-renderer/shared/bounded-body";
 import { AgentGatewayConnection } from "./gateway-connection.js";
@@ -30,9 +32,11 @@ export function createAgent(
   async function executeLocally(
     method: string,
     payload: unknown,
+    signal: AbortSignal,
   ): Promise<unknown> {
+    const attachment = method === "renderer.attachment.v1";
     const path =
-      method === "renderer.call"
+      method === "renderer.call" || attachment
         ? rendererRelayAgentOperationPath
         : method === "renderer.revoke"
           ? rendererRelayAgentRevokePath
@@ -41,8 +45,6 @@ export function createAgent(
             : undefined;
     if (
       path === undefined ||
-      (method === "renderer.call" &&
-        !rendererRelayRequestSchema.safeParse(payload).success) ||
       (method === "renderer.download" &&
         !rendererRelayDownloadRequestSchema.safeParse(payload).success)
     )
@@ -50,20 +52,32 @@ export function createAgent(
     const response = await localFetch(`http://127.0.0.1:3104${path}`, {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(options.timeoutMs),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${options.secret}`,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(
+        attachment
+          ? { ...(payload as object), attachmentRelay: attachmentRelayVersion }
+          : payload,
+      ),
     });
     if (!response.ok) {
       await response.body?.cancel();
       return { relayStatus: response.status };
     }
-    return JSON.parse(
+    const reply: unknown = JSON.parse(
       await readBoundedBody(response, "application/json", options.maximumBytes),
-    ) as unknown;
+    );
+    if (
+      response.headers.get(attachmentRelayHeader) ===
+        String(attachmentRelayVersion) &&
+      reply &&
+      typeof reply === "object"
+    )
+      return { ...reply, attachmentRelay: attachmentRelayVersion };
+    return reply;
   }
 
   const secret = digest(`Bearer ${options.secret}`);
@@ -91,6 +105,24 @@ export function createAgent(
           return Response.json({ error: "agent_unavailable" }, { status: 503 });
         }
       }
+      if (request.method === "POST" && pathname === "/attachment/read") {
+        try {
+          const input = attachmentReadSchema.parse(
+            JSON.parse(
+              await readBoundedBody(request, "application/json", 1024),
+            ) as unknown,
+          );
+          return Response.json(
+            await connection.readAttachment(input, request.signal),
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        } catch {
+          return Response.json(
+            { error: "ATTACHMENT_UNAVAILABLE" },
+            { status: 503 },
+          );
+        }
+      }
       const method =
         pathname === "/pair/claim"
           ? "pair.claim"
@@ -105,6 +137,14 @@ export function createAgent(
         const value: unknown = JSON.parse(
           await readBoundedBody(request, "application/json", 4096),
         );
+        // Both the local Renderer and this control session must opt in.
+        if (
+          method === "pair.claim" &&
+          request.headers.get("Relay-Client-Label") === "1" &&
+          connection.supportsClientLabel &&
+          value && typeof value === "object"
+        )
+          Object.assign(value, { clientLabel: true });
         const result = await connection.call(method, value, request.signal);
         return Response.json(result);
       } catch {

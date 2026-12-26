@@ -4,8 +4,10 @@ category: Beheer en ontwikkeling
 title: Naslag voor beheerders en ontwikkelaars
 description: Lees hoe de client resultaten opslaat en herstelt, hoe MCP-authenticatie werkt en hoe je versies migreert.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "9cd684af2665"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Resultaten opslaan en herstellen {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Specificaties en procedures
 >
 > Geeft een statusverzoek een tijdelijke HTTP `502`, `503`, `504` of ongeldige JSON terug, dan herhaalt de CLI uitsluitend de statuscontrole voor dezelfde taak, **maximaal 5 keer**, na 1, 2, 4, 8 en 8 seconden zonder de totale wachttijd te verlengen. Het aanmaken van taken, uploaden, vernieuwen van tokens en verifiëren van bestanden worden niet automatisch herhaald. Authenticatie- en rechtenfouten worden onmiddellijk teruggegeven. Als de CLI stopt met wachten, kan de server nog doorwerken.
+>
+> Zolang een taak op serverbronnen wacht, wordt de status minder vaak opgevraagd. Normaal vragen de CLI en Local MCP de status elke seconde op en webpagina’s elke 1–4 seconden. Tijdens het wachten op bronnen gebeurt dat elke 3–5 seconden, en als het wachten langer dan 2 minuten duurt elke 10–15 seconden. De tussentijd varieert binnen elk bereik. Een verborgen webpagina gebruikt het volgende, langere bereik en een verborgen editor onderbreekt de controles. Het begin of einde van de verwerking kan daardoor tot 5 seconden later verschijnen, of tot 15 seconden later na 2 minuten wachten of op een verborgen pagina die op bronnen wacht. Zodra een statuswijziging is gezien, geldt weer de normale tussentijd. Als u de pagina weer toont, vernieuwt of de taak annuleert, wordt de status direct opgevraagd. Tijdslimieten veranderen niet. Remote MCP wacht niet en geeft bij elke aanroep de huidige status terug.
 
 ## JSON-formaat van de CLI {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   Is onzeker of de taak is geaccepteerd, dan bevatten renderfouten `admissionUncertain` en `idempotencyKey`, plus de ID van de betreffende invoer, opgeslagen revisie of te herhalen taak. Is er een taak-ID, dan kun je de taak met `jobId` en `lastStatus` blijven volgen. Is `lastStatus` null, dan heeft de client de status nog niet gelezen.
 > - **Taak voltooid met een fout, bijvoorbeeld een LaTeX-fout (afsluitcode `2`).** `result` bevat de taakgegevens en opgeslagen paden. Het antwoord bevat `success: false`.
 
 ## Migratie en herstel van eerdere versies {#旧版からの移行と特殊復旧}

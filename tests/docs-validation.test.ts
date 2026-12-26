@@ -13,15 +13,15 @@ import {
 import { repositoryDocsValidationInput } from "../docs-check.js";
 
 const cliHelp = new Map([
-  ["auth login", "Usage: latex-render auth login\n--api-key-stdin"],
-  ["auth status", "Usage: latex-render auth status"],
-  ["auth logout", "Usage: latex-render auth logout\n--remove-legacy"],
-  ["render", "Usage: latex-render render\n--open"],
+  ["auth login", "Usage: n624-latex auth login\n--api-key-stdin"],
+  ["auth status", "Usage: n624-latex auth status"],
+  ["auth logout", "Usage: n624-latex auth logout\n--remove-legacy"],
+  ["render", "Usage: n624-latex render\n--open"],
   ["compile", "Usage: n624-latex compile\n--output"],
-  ["jobs get", "Usage: latex-render jobs get"],
-  ["jobs cancel", "Usage: latex-render jobs cancel"],
-  ["jobs download", "Usage: latex-render jobs download\n--output"],
-  ["jobs delete", "Usage: latex-render jobs delete\n--yes"],
+  ["jobs get", "Usage: n624-latex jobs get"],
+  ["jobs cancel", "Usage: n624-latex jobs cancel"],
+  ["jobs download", "Usage: n624-latex jobs download\n--output"],
+  ["jobs delete", "Usage: n624-latex jobs delete\n--yes"],
 ]);
 
 describe("public documentation CI validation", () => {
@@ -46,9 +46,7 @@ describe("public documentation CI validation", () => {
         '`outputDirectory: "<job-output-directory>", previewPages: [2, 5]`',
       );
 
-    const followsOriginal = guides.filter((markdown) => markdown.includes("--preview-page 2 3"));
-    expect(followsOriginal).toHaveLength(2);
-    for (const markdown of [local, ...followsOriginal]) {
+    for (const markdown of [local, ...guides]) {
       expect(markdown).toContain("`structuredContent.result.outputDirectory`");
       const preview = markdown.split("\n").find(
         (line) => line.includes("--preview-page 2 3"),
@@ -79,6 +77,7 @@ describe("public documentation CI validation", () => {
   });
 
   it.each([
+    ["mcp", "ai-connections"],
     ["web", "outputs"],
     ["cli", "outputs"],
     ["self-hosting", "server-setup"],
@@ -128,7 +127,7 @@ describe("public documentation CI validation", () => {
         ? {
             ...doc,
             markdown: doc.markdown.replace(
-              "codex mcp add latex-renderer -- latex-renderer-mcp",
+              "codex mcp add latex-renderer -- n624-latex mcp",
               "codex mcp add latex-renderer -- wrong-mcp",
             ),
           }

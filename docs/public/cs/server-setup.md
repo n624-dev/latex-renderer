@@ -4,8 +4,10 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "2dc37a7789a0"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -69,6 +71,69 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 Výstup je JSON. Návratové kódy jsou 0 pro úspěch, 2 pro neplatný vstup nebo schválení, 3 pro ověření či oprávnění, 4 pro selhání a 5 pro nutnou obnovu. Po přerušení zkontrolujte `server config status` a podle potřeby použijte `server config recover`. Před změnou ověřování připravte vlastníka příkazem `server auth prepare-owner`. Tajné údaje předávejte přes standardní vstup nebo soukromé soubory. [První instalace, soukromý vstup a formát JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Změna limitu fronty za provozu {#稼働中のキュー上限を変更する}
+
+Příkaz `system config` zobrazí u každého nastavení platnou hodnotu, zdroj, výchozí hodnotu hostitele, jednotku a povolený rozsah. Chcete-li například omezit všechny nedokončené úlohy, čekající i běžící, na 50, spusťte tyto příkazy.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+Tímto příkazem přepsání zrušíte a obnovíte výchozí hodnotu hostitele.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+Platnou hodnotu, zdroj a výchozí hodnotu hostitele ukazuje také stránka systému ve webové správě. Přepsání zrušíte volbou **Obnovit výchozí hodnotu hostitele**, zadáním důvodu a potvrzením. Nastavení i zrušení vyžaduje právo zápisu do Admin API. Limit může zvýšit pouze vlastník.
+
+### Podmínky pro spuštění vykreslování {#start-conditions}
+
+Před spuštěním Worker zkontroluje volnou RAM, tlak na paměť, tlak na diskové I/O a volné místo v úložišti. Dokud některá podmínka není splněna, nové úlohy čekají ve frontě. Po splnění všech podmínek se spustí automaticky. Běžící úlohy pokračují. Kontroly nerezervují paměť a nemění paměťový limit běžícího vykreslování.
+
+Tlak (PSI v Linuxu) je podíl posledních 10 sekund, kdy všechny aktivní procesy stály a čekaly na paměť nebo diskové I/O. Výchozí limity jsou 10 % pro paměť a 50 % pro diskové I/O. Zadejte procento větší než 0 a nejvýše 100, nebo `off`, chcete-li kontrolu vynechat. Kontrola volné RAM platí i nadále.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+Klíč pro tlak na paměť je `renderer_memory_psi_limit_percent`. Při vysokém limitu nebo hodnotě `off` může práce začít, i když hostiteli chybí paměť nebo je jeho úložiště přetížené. Vykreslování pak může zpomalit jiné služby nebo vyčerpat paměť. Zvýšit limit nebo kontrolu vypnout může jen Owner. Na hostitelích bez podpory PSI se tyto kontroly vynechají.
+
+Tuto zátěž před spuštěním kontrolují také plánované zálohy, plánované aktualizace TeXu, automatické vyčištění obrazů a dodatečné vyčištění souborů s prošlou platností. Záloha a práce s obrazy se také nespouštějí současně. Plánovaná záloha čeká nejvýše 30 minut, aktualizace TeXu a vyčištění obrazů nejvýše 24 hodin. Potom se spustí i při zátěži. Pokud je však stále málo volného úložiště, aktualizace TeXu místo toho ohlásí chybu. Dodatečné vyčištění souborů převezme hodinové čištění, které se spouští vždy. Bezpečnostní aktualizace, obnova, aktualizace aplikace a ručně spuštěné úlohy nečekají. Čekající úlohy a důvody uvádí [stránka Systém](/admin/system/).
+
+### Provozní stavy a metriky {#operating-states}
+
+Panel **Provozní stavy** na stránce Systém ve správě a `health` v `n624-latex admin system status --json` ukazují odděleně služby, Worker, Docker, příjem nových úloh a spouštění vykreslování.
+
+- Pohotovost je normální zastavení. Službu spustí další požadavek nebo úloha.
+- Dokud hostiteli chybí prostředky, vykreslování čeká a začne samo, jakmile jich je opět dost. Nejde o poruchu a žádnou službu není třeba restartovat.
+- **Nezkontrolováno** znamená, že nejsou aktuální informace. Docker se kontroluje jen tehdy, když ho Worker použije.
+
+Server může také poskytovat metriky Prometheus monitorovacímu systému. Ve výchozím stavu jsou vypnuté. Po zapnutí je mohou číst jen správci tohoto hostitele přes místní soket. Nejsou dostupné na webu ani přes API. Server neuchovává historii a nic neodesílá ven. Použití nastavení restartuje Worker.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+Význam hodnot, příklad pro Prometheus node exporter a omezení popisuje stránka [provozní stavy a metriky (anglicky)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md).
+
+### Omezení nových úloh při dlouhém nedostatku prostředků {#shortage-limit}
+
+Ve výchozím nastavení server přijímá úlohy i při nedostatku prostředků a nechává je čekat. Můžete také nastavit, aby přestal přijímat nové úlohy, když po zadaný počet minut v řadě nemohla začít žádná úloha. Zadejte 5 až 1440 minut. Výchozí hodnota `0` omezení vypíná.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Dokud je omezení aktivní, nové úlohy, nové náhledy konceptů a opakování vracejí `503 RESOURCE_SHORTAGE`. Přijaté úlohy dál čekají a úlohy lze i nadále kontrolovat, rušit a stahovat jejich výsledky. Omezení skončí, když měření ukáže, že práce může začít, když prostředky nelze přečíst nebo když dvě minuty neproběhlo žádné měření. Znovu se aktivuje až po uplynutí celé doby. Režimy údržby jsou nezávislé a omezení je nikdy nemění.
+
+Zda je omezení aktivní, ukazuje [stránka Systém](/admin/system/). Prodloužit dobu nebo omezení vypnout může pouze vlastník. Uvedených 30 minut je příklad, nikoli naměřené doporučení. Sledujte na této stránce položku **Doba čekání** a zvolte dobu delší, než jak dlouho nedostatek na vašem hostiteli obvykle trvá.
 
 ### Uchovávání výstupů a vstupů {#render-retention-controls}
 

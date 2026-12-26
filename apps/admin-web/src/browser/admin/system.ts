@@ -1,26 +1,33 @@
 import type { MaintenanceMode } from "@latex-renderer/contracts";
 import type { RendererOutputStatus } from "../../../../../deploy/scripts/renderer-output-settings.mjs";
-import type { WorkerHealth } from "../../../../../deploy/scripts/worker-health.mjs";
-import type { resolveRuntimeSetting } from "../../../../../packages/server-setup-core/src/runtime-settings.mjs";
+import type { HealthComponents, WorkerHealth } from "../../../../../deploy/scripts/worker-health.mjs";
+import type { AdmissionStatus } from "../../../../../deploy/scripts/host-resources.mjs";
+import type { WaitingWork } from "../../../../../deploy/scripts/management-work.mjs";
+import type { EffectiveRuntimeSetting } from "../../../../../packages/server-setup-core/src/runtime-settings.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import { createBackups } from "./backups.js";
+import { healthStatus } from "./health-status.js";
+import { managementWork } from "./management-work.js";
+import { resourceStatus, type ShortageLimit } from "./resource-status.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import { formText, required, requireElement, type AdminView } from "./view.js";
 import { workerUnavailableLabel } from "./worker-status.js";
 import { outputStatusRows } from "../../../../../packages/server-setup-core/src/output-status-view.mjs";
 
-type RuntimeLimit = ReturnType<typeof resolveRuntimeSetting>;
+type RuntimeLimit = EffectiveRuntimeSetting;
 
 interface SystemStatus {
   maintenance: MaintenanceMode;
   worker: string;
   writeEnabled: boolean;
   reverseProxyWarning?: unknown;
-  rendering?: (Pick<WorkerHealth, "state" | "reason"> & { output?: RendererOutputStatus }) | null;
+  rendering?: (Pick<WorkerHealth, "state" | "reason"> & { output?: RendererOutputStatus; admission?: AdmissionStatus | null; shortageLimit?: ShortageLimit }) | null;
+  health?: HealthComponents | null;
   httpServices?: {
     managed: boolean;
     services: { service: string; state: string }[];
   } | null;
+  managementWork?: WaitingWork[];
 }
 
 interface TicketKeys {
@@ -112,6 +119,9 @@ export function createSystem(view: AdminView) {
         "concurrentConversionLimitPerServiceAccount",
       ),
       max_user_storage_bytes: t("storageQuotaPerUser"),
+      renderer_memory_psi_limit_percent: t("memoryPsiLimit"),
+      renderer_io_psi_limit_percent: t("ioPsiLimit"),
+      resource_shortage_limit_minutes: t("shortageLimit"),
       source_orphan_retention_minutes: t("retentionForUnusedInputFiles"),
       artifact_retention_hours: t("oneOffArtifactRetention"),
       source_retention_hours: t("oneOffSourceRetention"),
@@ -136,22 +146,23 @@ export function createSystem(view: AdminView) {
       // MiB. Choose the unit from the values an operator sets and sees, and
       // round the maximum down to the largest whole unit below it.
       const scale =
-        isBytes && [value, fallback, minimum].every((n) => n % mib === 0)
+        isBytes && [value, fallback, minimum].every((n) => Number(n) % mib === 0)
           ? mib
           : 1;
       let unit = "";
       if (isBytes) unit = scale === mib ? "MiB" : "B";
       if (entry.unit === "minutes") unit = t("min");
+      if (entry.unit === "percent") unit = "%";
       const timeUnit = entry.unit === "hours" ? "hour" : entry.unit === "days" ? "day" : null;
       const time = timeUnit && new Intl.NumberFormat(document.documentElement.lang || undefined, {
         style: "unit", unit: timeUnit,
       });
-      const format = (n: number) =>
-        time ? time.format(n) : unit ? `${n / scale} ${unit}` : String(n / scale);
+      const format = (n: number | "off") =>
+        n === "off" || (n === 0 && entry.minimumEnabled !== undefined) ? t("resourceOff") : time ? time.format(n) : unit ? `${n / scale} ${unit}` : String(n / scale);
       return {
         ...entry,
         label: settingLabels[key] ?? key,
-        value: value / scale,
+        value: value === "off" ? value : value / scale,
         min: minimum / scale,
         max: Math.floor(maximum / scale),
         scale,
@@ -227,6 +238,15 @@ export function createSystem(view: AdminView) {
     out.innerHTML =
       reverseProxyWarning(view, status.reverseProxyWarning) +
       statusSection +
+      (status.health === undefined
+        ? ""
+        : panel("healthStates", healthStatus(view, status.health))) +
+      (status.rendering?.admission === undefined
+        ? ""
+        : panel("resourceStatus", resourceStatus(view, status.rendering.admission, status.rendering.shortageLimit))) +
+      (status.managementWork?.length
+        ? panel("managementWorkWaiting", managementWork(view, status.managementWork))
+        : "") +
       httpServices +
       panel("settings", settingsTable) +
       panel(
@@ -250,7 +270,7 @@ export function createSystem(view: AdminView) {
     const statusJson = requireElement(out, "#system-json");
     statusJson.textContent = JSON.stringify(status, null, 2);
 
-    const setConfig = (key: string, value: number, reason: FormDataEntryValue | null) =>
+    const setConfig = (key: string, value: number | string, reason: FormDataEntryValue | null) =>
       request("/system/config", { method: "PATCH", ...view.jsonBody({ key, value, reason }) });
     const resetConfig = (key: string, reason: FormDataEntryValue | null) =>
       post("/system/config/reset", { key, reason });
@@ -303,8 +323,27 @@ export function createSystem(view: AdminView) {
       );
       const range = config.appliesToNewJobs
         ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.format(config.minimum)}` : `${config.format(config.minimum)} – ${config.format(config.max * config.scale)}`}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
+        : config.minimumEnabled !== undefined ? t("shortageLimitHelp")
         : t("ownerRequiredToIncreaseLimit", { min: config.min, max: config.max, unit: config.unit });
       const title = t("editSetting", { setting: config.label });
+      if (config.allowOff) {
+        formDialog({
+          title,
+          description: t("currentValue2") + " " + config.display,
+          fields: `<label>${label("newValue")} (%)
+            <input name="value" pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off" value="${esc(config.value)}" required autofocus>
+            <small>${label("psiLimitHelp")}</small></label>
+            <p class="notice warning wide">${label("psiLimitRisk")}</p>
+            <label class="wide">${label("reasonForChange")}<input name="reason" required maxlength="500"></label>`,
+          submitLabel: t("saveSettings"),
+          successMessage: t("settingsUpdated"),
+          onSubmit: (form) => {
+            const value = form.get("value");
+            return setConfig(config.key, value === "off" ? value : Number(value), form.get("reason"));
+          },
+        });
+        return;
+      }
       const field = `<label>${label("newValue")}${config.unit ? " (" + esc(config.unit) + ")" : ""}
         <input name="value" type="number" min="${esc(config.min)}" max="${esc(config.max)}" value="${esc(config.value)}" required autofocus>
         <small>${esc(range)}</small></label>`;
@@ -495,7 +534,8 @@ export function createSystem(view: AdminView) {
           [
             [t("date"), (item) => view.fmt(item.created_at)],
             [t("actor"), (item) => typeLabel("actor", item.actor_type)],
-            [t("actions"), "action"],
+            [t("actions"), (item) => item.action === "application_update.policy_switched"
+              ? t("systemPolicySwitch") : item.action],
             [t("target"), (item) => typeLabel("target", item.target_type)],
             [t("result"), (item) => displayLabel(item.result)],
           ],

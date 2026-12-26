@@ -4,8 +4,10 @@ category: IA et MCP
 title: Utiliser Codex ou Claude Code
 description: Utilisez les mêmes identifiants locaux pour la CLI et MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "a18b7d549dda"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Installer la compétence {#skillの導入}

@@ -4,8 +4,10 @@ category: 自托管
 title: 在局域网中使用 HTTPS（Akebi）
 description: 通过根据服务器局域网 IP 地址生成的 HTTPS URL 访问服务。
 navOrder: 66
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.6.0"
+revision: "03edbf3aa131"
+translatedFrom: "8f9933a1fbf3"
 ---
 
 ## 使用局域网地址连接 {#lan-の-ip-アドレスからアクセスする}

@@ -4,8 +4,10 @@ category: KI und MCP
 title: Codex oder Claude Code verwenden
 description: Verwenden Sie dieselben lokal gespeicherten Zugangsdaten für CLI und MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "24f2dff934c0"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Skill installieren {#skillの導入}

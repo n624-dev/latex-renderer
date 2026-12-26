@@ -4,8 +4,9 @@ category: Web・CLI
 title: PDF・PNG・SVG を取得する
 description: PDF の保存、ページ画像の取得、数式や TikZ の SVG 出力と再試行の手順です。
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-23"
 since: "v1.5.0"
+revision: "e97403b09546"
 ---
 
 ## PDF を開く・保存する

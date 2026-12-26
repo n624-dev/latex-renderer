@@ -4,8 +4,10 @@ category: Egen server
 title: Veiviser for serveroppsett
 description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort server fra nettleseren eller terminalen.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "04fdd965ca4f"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -69,6 +71,69 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 Utdata er JSON. Returkodene er 0 for suksess, 2 for ugyldig inndata eller godkjenning, 3 for autentisering eller tillatelser, 4 for feil og 5 når gjenoppretting kreves. Etter et avbrudd sjekker du `server config status` og bruker `server config recover` ved behov. Klargjør eieren med `server auth prepare-owner` før du bytter metode. Oppgi hemmeligheter via standard inndata eller private filer. [Førstegangsoppsett, private inndata og JSON-format](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Endre køgrensen på en server i drift {#稼働中のキュー上限を変更する}
+
+`system config` viser gjeldende verdi, kilde, vertsstandard, enhet og tillatt område for hver innstilling. Hvis du for eksempel vil begrense alle ufullførte jobber, både i kø og under kjøring, til 50, kjører du disse kommandoene.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+Denne kommandoen fjerner overstyringen og gjenoppretter vertens standard.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+Systemsiden i webadministrasjonen viser også gjeldende verdi, kilde og vertens standard. Fjern overstyringen ved å velge **Gjenopprett vertens standardverdi**, oppgi en årsak og bekrefte. Å angi eller fjerne en overstyring krever skrivetilgang til Admin API. Bare en eier kan øke en grense.
+
+### Vilkår for å starte en rendering {#start-conditions}
+
+Før en rendering starter, kontrollerer Worker ledig RAM, minnepress, press på disk-I/O og ledig lagringsplass. Så lenge et vilkår ikke er oppfylt, blir nye jobber stående i køen. De starter automatisk når alle vilkårene er oppfylt. Jobber som kjører, fortsetter. Kontrollene reserverer ikke minne og endrer ikke minnegrensen for en rendering som kjører.
+
+Press (PSI i Linux) er andelen av de siste 10 sekundene der alle aktive prosesser sto stille og ventet på minne eller disk-I/O. Standardgrensene er 10 % for minne og 50 % for disk-I/O. Angi en prosentandel over 0 og opptil 100, eller `off` for å hoppe over kontrollen. Kontrollen av ledig RAM gjelder fortsatt.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+Nøkkelen for minnepress er `renderer_memory_psi_limit_percent`. Med en høy grense eller `off` kan arbeid starte mens verten mangler minne eller lagringen er overbelastet. Rendering kan da gjøre andre tjenester tregere eller gå tom for minne. Bare en Owner kan heve en grense eller slå av en kontroll. På verter uten PSI hoppes disse kontrollene over.
+
+Planlagte sikkerhetskopieringer, planlagte TeX-oppdateringer, automatisk opprydding av avbildninger og ekstra opprydding av utløpte filer kontrollerer også denne belastningen før de starter. En sikkerhetskopiering og arbeid med avbildninger unngår også å starte samtidig. En planlagt sikkerhetskopiering venter i opptil 30 minutter. TeX-oppdateringer og opprydding av avbildninger venter i opptil 24 timer. Deretter starter de også under belastning, men en TeX-oppdatering melder en feil hvis det fortsatt er for lite ledig lagringsplass. Ekstra opprydding av filer overlates til oppryddingen hver time, som alltid kjører. Sikkerhetsoppdateringer, gjenoppretting, programoppdateringer og oppgaver du starter manuelt, venter ikke. [Systemsiden](/admin/system/) viser ventende oppgaver og årsakene.
+
+### Driftsstatus og måleverdier {#operating-states}
+
+Panelet **Driftsstatus** på systemsiden i administrasjonen og `health` i `n624-latex admin system status --json` viser tjenestene, Worker, Docker, mottaket av nye jobber og starten av renderinger hver for seg.
+
+- Ventemodus er en normal stopp. Neste forespørsel eller jobb starter tjenesten.
+- Så lenge verten mangler ressurser, venter renderinger og starter av seg selv når det igjen er nok. Dette er ikke en feil, og ingen tjeneste trenger omstart.
+- **Ikke kontrollert** betyr at det ikke finnes oppdatert informasjon. Docker kontrolleres bare når Worker bruker det.
+
+Serveren kan også levere Prometheus-måleverdier til et overvåkingssystem. De er slått av som standard. Når de er slått på, kan bare administratorer av denne verten lese dem via en lokal socket. De er ikke tilgjengelige på nettstedet eller via API-et. Serveren lagrer ingen historikk og sender ingenting ut. Når innstillingen tas i bruk, startes Worker på nytt.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+Se [driftsstatus og måleverdier (på engelsk)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for hva hver verdi betyr, et eksempel for Prometheus node exporter og begrensningene.
+
+### Begrens nye jobber under en lang ressursmangel {#shortage-limit}
+
+Som standard tar serveren fortsatt imot jobber under en ressursmangel og lar dem vente. Du kan også få den til å slutte å ta imot nye jobber når ingen jobb har kunnet starte på et angitt antall minutter på rad. Angi 5 til 1440 minutter. Standardverdien `0` slår dette av.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Mens begrensningen er aktiv, returnerer nye jobber, nye forhåndsvisninger av utkast og nye forsøk `503 RESOURCE_SHORTAGE`. Mottatte jobber venter fortsatt, og du kan fremdeles kontrollere og avbryte jobber og laste ned resultater. Begrensningen opphører når en måling viser at arbeid kan starte, når ressursene ikke kan leses, eller når det ikke har vært noen måling på to minutter. Den blir først aktiv igjen når hele tiden har gått på nytt. Vedlikeholdsmoduser er uavhengige, og begrensningen endrer dem aldri.
+
+[Siden System](/admin/system/) viser om begrensningen er aktiv. Bare en eier kan angi en lengre tid eller slå den av. De 30 minuttene ovenfor er et eksempel og ikke en målt anbefaling. Følg med på **Ventetid** på siden, og velg en tid som er lengre enn de vanlige periodene med ressursmangel på verten.
 
 ### Oppbevaring av resultater og inndata {#render-retention-controls}
 

@@ -4,11 +4,15 @@ category: Asennus
 title: Komentorivityökalun asentaminen
 description: Asenna komentorivityökalu Windowsiin, macOS:ään tai Linuxiin ja luo ensimmäinen PDF päätteessä.
 navOrder: 15
-updated: "2026-12-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "94c7448a5f86"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Tuetut alustat {#対応環境}
+
+Aliakset — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 Asenna komentorivityökalu käyttöjärjestelmällesi sopivalla tavalla ja tallenna ylläpitäjältä saamasi API-avain (`lrk_...`). Palvelin kääntää LaTeX-asiakirjat.
 
@@ -57,12 +61,16 @@ Voit säilyttää API-avaimen ja MCP-asetukset. Tarkista komennolla `type -a n62
 
 Jos haluat komennon `n624-latex` käyttävän Homebrew-versiota, aseta komentotulkin `PATH`-muuttujassa Homebrew’n `bin`-hakemisto ennen vanhaa asennusta.
 
-Jos vaihdat myös paikallisen MCP:n, muuta tekoälytyökalun `latex-renderer`-määrityksen komennoksi Homebrew’n komennon `bin/latex-renderer-mcp` absoluuttinen polku. Löydät asennuspolun komennolla `brew --prefix`.
+Jos vaihdat myös paikallisen MCP:n, muuta tekoälytyökalun `latex-renderer`-määrityksen komennoksi Homebrew’n komennon `bin/n624-latex` absoluuttinen polku. Löydät asennuspolun komennolla `brew --prefix`. Aseta `args`-kentän arvoksi `["mcp"]`.
 
 Ennen kuin poistat vanhan version, käynnistä tekoälytyökalu uudelleen ja varmista, että se saa yhteyden Homebrew’n paikalliseen MCP:hen. Käytä poistossa vanhan käynnistimen absoluuttista polkua ja säilytä avain ja taidot. Jos käytit oletussijaintia, aja seuraava komento.
 
 ```sh
-"$HOME/.local/bin/latex-render" setup remove --yes --keep-credential --keep-skills
+launcher="$HOME/.local/bin/n624-latex"
+if [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/latex-render"
+fi
+"$launcher" setup remove --yes --keep-credential --keep-skills
 ```
 
 ## Ladattavan asennusohjelman valmistelu {#配布インストーラーの準備}
@@ -124,7 +132,7 @@ brew upgrade n624-dev/tap/n624-latex
 
 1. Varmista, että Node.js 24 tai uudempi on käytettävissä, ja asenna asiakasohjelma [ladattavalla asennusohjelmalla](#linux-macos).
 2. Tarkista komennolla `type -a n624-latex`, minkä käynnistimen komentotulkki löytää ensin. Jos Homebrew tulee ensin, siirrä ladattavan version käynnistimen kansio (oletuksena `$HOME/.local/bin`) `PATH`-muuttujan alkuun. Tarkista järjestys uudessa päätteessä ja testaa komentorivityökalu komennolla `n624-latex --version`.
-3. Jos käytät paikallista MCP:tä, tarkista nykyinen rekisteröinti komennolla `codex mcp get latex-renderer --json` tai `claude mcp get latex-renderer`. Aseta `latex-renderer`-määrityksen `command`-kenttään ladattavan version käynnistimen koko polku. Oletuspolku on `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Korvaa `~` kotihakemistosi absoluuttisella polulla. Säilytä muut asetukset, käynnistä tekoälytyökalu uudelleen ja varmista, että se saa yhteyden paikalliseen MCP:hen.
+3. Jos käytät paikallista MCP:tä, tarkista nykyinen rekisteröinti komennolla `codex mcp get latex-renderer --json` tai `claude mcp get latex-renderer`. Aseta `args`-kentän arvoksi `["mcp"]`. Aseta `latex-renderer`-määrityksen `command`-kenttään ladattavan version käynnistimen koko polku. Oletuspolku on `~/Library/Application Support/LaTeXRenderer/bin/n624-latex`. Korvaa `~` kotihakemistosi absoluuttisella polulla. Säilytä muut asetukset, käynnistä tekoälytyökalu uudelleen ja varmista, että se saa yhteyden paikalliseen MCP:hen.
 4. Poista Homebrew-paketti komennolla `brew uninstall n624-dev/tap/n624-latex`. Tallennettu API-avain säilyy.
 
 ### Ladattavalla asennusohjelmalla asennetun asiakkaan päivittäminen {#配布インストーラー版の更新}
@@ -135,9 +143,11 @@ Aja seuraava komento tai toista alkuperäinen asennuskomento.
 n624-latex setup
 ```
 
+`latex-render setup` päivittää asiakasohjelman avaamatta asetussivua.
+
 > [!DETAILS] 履歴資料　Version v1.6.9 tai sitä vanhemman asiakkaan päivittäminen
 >
-> Jos vain `latex-render` on asennettu, suorita asennus uudelleen. [Windowsissa voit päivittää syöttämättä tallennettua avainta uudelleen](/fi/docs/windows/#更新). macOS:ssä ja Linuxissa voit myös päivittää komennolla `latex-render setup` ja lisätä uuden komennon komennolla `latex-render setup repair`. Vanhat komentosarjat voivat edelleen käyttää komentoa `latex-render`.
+> Lisää `n624-latex` suorittamalla asennusohjelma uudelleen. [Windowsissa voit päivittää syöttämättä tallennettua avainta uudelleen](/fi/docs/windows/#更新).
 
 > [!DETAILS] Asennuksen ja päivitysten toiminta
 >
@@ -172,5 +182,9 @@ Jos käytit ladattavaa asennusohjelmaa, aja seuraava komento.
 ```sh
 n624-latex setup remove --yes
 ```
+
+Käsin lisätyt `n624-latex mcp` -rekisteröinnit säilyvät tekoälytyökalussa. Jos et enää tarvitse niitä, poista ne työkalusta.
+
+Jos palaat Linuxissa tai macOS:ssä versioon v1.8.1 tai vanhempaan, poista jäljelle jäänyt linkki `~/.local/bin/latex-render-admin`.
 
 Säilytä tunnistetiedot lisäämällä `--keep-credential` tai taidot lisäämällä `--keep-skills`. Katso Windows-komentosarjalla poistaminen [Windows-ohjeesta](/fi/docs/windows/#アンインストール).

@@ -14,6 +14,8 @@ import type {
 import type { setupTexts } from "./setup-messages.mjs";
 import type { RendererOutputStatus } from "./renderer-output-settings.mjs";
 import { outputModeLabel, outputStatusRows } from "../../packages/server-setup-core/src/output-status-view.mjs";
+import { resourceFindingText } from "../../packages/server-setup-core/src/resource-finding-view.mjs";
+import type { ResourceFinding } from "./host-resources.mjs";
 import type {
   SetupBackupRequest,
   SetupBackupResult,
@@ -67,6 +69,7 @@ type Preview = Pick<
   outputStorage?: RendererOutputStatus;
   tmpfsOutputWarning?: string;
   outputMemoryWarning?: string;
+  resourceFindings?: ResourceFinding[];
   trustLoopbackProxy?: boolean;
   ownerPreparation:
     | (Pick<SetupOwnerRequest, "method"> & {
@@ -865,6 +868,8 @@ function installSetup() {
     }
     if (value.tmpfsOutputWarning) add(summary, "p", t("outputTmpfsWarning"));
     if (value.outputMemoryWarning) add(summary, "p", value.outputMemoryWarning);
+    for (const finding of value.resourceFindings ?? [])
+      add(summary, "p", resourceFindingText(finding, t));
     if (
       value.trustLoopbackProxy !== undefined &&
       !value.diff.some(({ name }) => name === "operator.trustLoopbackProxy")

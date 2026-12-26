@@ -8,7 +8,8 @@ import type {
   RenderStorageLimits,
 } from "@latex-renderer/database";
 import type { TicketService } from "@latex-renderer/ticket";
-import type { WorkerHealth } from "../../../deploy/scripts/worker-health.mjs";
+import type { WaitingWork } from "../../../deploy/scripts/management-work.mjs";
+import type { HealthComponents, WorkerHealth } from "../../../deploy/scripts/worker-health.mjs";
 import type { ImageManagerClient } from "./services/image-manager.js";
 import type { UpdateManagerClient } from "./services/update-manager.js";
 
@@ -32,7 +33,10 @@ export interface HttpServices {
 
 export interface AdminDependencies extends RenderStorageLimits {
   workerStatus?: () => WorkerHealth | Promise<WorkerHealth>;
+  healthComponents?: () => Promise<HealthComponents | null>;
   httpServices?: () => HttpServices | Promise<HttpServices>;
+  /** Scheduled management tasks that wait for the host load to fall. */
+  managementWork?: () => WaitingWork[];
   database: RendererDatabase;
   apiKeys: ApiKeyService;
   browserAuth: BrowserAuthenticationService;

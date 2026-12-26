@@ -33,6 +33,11 @@ func run() error {
 	bin := commandDirectory(launcher)
 	entry := ""
 	public := "0"
+	arguments := os.Args[1:]
+	if name == "n624-latex.exe" && len(arguments) > 0 && arguments[0] == "mcp" {
+		name = "latex-renderer-mcp.exe"
+		arguments = arguments[1:]
+	}
 	switch name {
 	case "n624-latex.exe":
 		entry, public = "latex-render.cjs", "1"
@@ -46,7 +51,7 @@ func run() error {
 		return fmt.Errorf("unexpected launcher name %q", name)
 	}
 
-	args := append([]string{filepath.Join(directory, "app", entry)}, os.Args[1:]...)
+	args := append([]string{filepath.Join(directory, "app", entry)}, arguments...)
 	child := exec.Command(filepath.Join(directory, "runtime", "node.exe"), args...)
 	child.Env = append(os.Environ(),
 		"N624_LATEX_COMMAND="+public,

@@ -105,7 +105,7 @@ describe("renderer route contract", () => {
     expect(blocked.headers.get("Retry-After")).toBe("1");
     expect(blocked.headers.get(gatewayForwardingHeader)).toBe("1");
     await expect(blocked.json()).resolves.toEqual({
-      error: { code: "RATE_LIMITED", message: "Too many requests" },
+      error: { code: "RATE_LIMITED", message: "Too many requests", requestId: blocked.headers.get("X-Request-Id") },
     });
     expect(upstream).toHaveBeenCalledTimes(21);
     expect((await request(paths[0], "192.0.2.16")).status).toBe(204);

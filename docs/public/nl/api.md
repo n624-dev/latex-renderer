@@ -4,8 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "26bc65c52dbb"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -24,20 +26,32 @@ De OpenAPI-definities beschrijven [reserveringen en taken maken (gateway.openapi
 Geef alle toegangsgegevens mee in de HTTP-header `Authorization: Bearer <TOKEN>`.
 
 - **API-sleutel (`lrk_...`).** Voor invoer reserveren, taken aanmaken, projecten beheren, een taaktoken opnieuw uitgeven (`job-tickets`) en de SVG-extractie opnieuw proberen.
-  - `render:create` staat toe om taken en projecten te maken, projecten te hernoemen of te verwijderen en revisies op te slaan.
+  - `render:create` staat toe om taken en projecten te maken, projecten te hernoemen of te verwijderen, revisies op te slaan en de bescherming ervan in te stellen.
   - `render:read:own` staat toe om kortlevende tokens van eigen taken te vernieuwen en projecten en geschiedenis op te vragen.
+  - `render:project:read` — Bestanden, verschillen en Source-ZIP’s van opgeslagen revisies lezen, het opslaggebruik van het project bekijken en het opschonen van revisies plannen. Selecteer dit uitdrukkelijk bij het uitgeven van de sleutel.
+  - `render:project:state:read` — Documentvoorwaarden, de goedgekeurde revisie en vastgelegde PDF-beoordelingen lezen.
+  - `render:project:state:write` — Documentvoorwaarden wijzigen, een revisie goedkeuren en een PDF-beoordeling vastleggen.
+  - `render:project:delete` — Opgeslagen revisies opschonen.
+  - `render:draft:read` — De metagegevens en bestanden van het gedeelde concept lezen.
+  - `render:draft:write` — Gedeelde concepten openen, bewerken en opslaan.
+  - `render:pdf:inspect` — PDF-inspecties aanvragen en lezen voor taken van die sleutel.
 - **Kortlevende tokens (`uploadTicket` en `jobTicket`).** Voor het uploaden van een ZIP, status opvragen, annuleren, bestanden downloaden of een taak verwijderen.
+
+Selecteer bij het uitgeven van de sleutel uitdrukkelijk de rechten om de documentstatus te lezen of te wijzigen en revisies op te schonen.
 
 > [!WARNING]
 > Houd de API-sleutel, `uploadTicket` en `jobTicket` uit logbestanden, URL-querystrings en invoer-ZIP's.
 
-> [!NOTE]
-> **Een taak hoort bij de sleutel waarmee deze is gemaakt.** Met een andere sleutel, zelfs van dezelfde gebruiker of hetzelfde serviceaccount, kun je `job-tickets` niet vernieuwen, het aanmaakantwoord niet herhalen met dezelfde `Idempotency-Key` en SVG niet opnieuw proberen. De server geeft `404` terug. Intrekken van de oorspronkelijke sleutel draagt het eigendom niet over. Invoer en projecten worden wel gedeeld tussen sleutels van dezelfde gebruiker. Met een andere sleutel kun je voor gedeelde invoer een **nieuwe taak** maken met een nieuwe `Idempotency-Key`.
+Als je in het beheer een API-sleutel roteert, kan de nieuwe sleutel voor bestaande taken tokens vernieuwen, het aanmaakantwoord met dezelfde `Idempotency-Key` opnieuw ophalen en de SVG-extractie opnieuw proberen. De oude sleutel en de bijbehorende tokens vervallen direct. Taken in de wachtrij kunnen doorgaan als de nieuwe sleutel renderrechten heeft. Dit geldt voor rotaties die na de upgrade zijn uitgevoerd.
+
+Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze bij hetzelfde serviceaccount horen. Trek een gecompromitteerde sleutel in. Een gebruiker deelt invoer en opgeslagen projecten tussen de eigen sleutels en kan van gedeelde invoer een nieuwe taak maken. Staat er bij een item in de geschiedenis `detailAccess: "different_connection"`, open de details dan met de verbinding waarvan de taak is.
 
 ## API-endpoints {#apiエンドポイント}
 
 | Methode | Pad | Doel |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Controleren of de gateway antwoordt. Geen authenticatie nodig. HEAD geeft geen inhoud terug. |
+| `GET` | `/api/v1/source-tickets` | Huidige ZIP-limieten opvragen met een API-sleutel voor renderen |
 | `POST` | `/api/v1/source-tickets` | Invoer reserveren of een ZIP van dezelfde gebruiker hergebruiken |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | De invoer-ZIP uploaden en verifiëren |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Download het originele ZIP-bestand van een bron voor een losse renderopdracht |
@@ -52,12 +66,47 @@ Geef alle toegangsgegevens mee in de HTTP-header `Authorization: Bearer <TOKEN>`
 | `DELETE` | `/api/v1/jobs/{jobId}` | Een voltooide taak voor verwijdering markeren |
 | `GET` / `POST` | `/api/v1/projects` | Opgeslagen projecten opvragen of maken |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Details en revisies opvragen, het project hernoemen of verwijderen (de vermelding verbergen) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Metagegevens en bestandslijst van het gedeelde concept ophalen |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Tekst uit de opgegeven conceptversie lezen |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Een gedeeld concept openen |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Een reeks wijzigingen op precies de opgegeven conceptversie toepassen |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Een PDF-voorbeeld van de opgegeven versie maken of hergebruiken |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Een concept als onveranderlijke revisie opslaan |
+| `GET` | `/api/v1/environment` | De renderomgeving en limieten opvragen |
+| `GET` | `/api/v1/environment/profiles` | Schrijfprofielen en hun controlestatus opvragen |
+| `POST` | `/api/v1/environment/packages/check` | Controleren of de opgegeven pakketten zijn geïnstalleerd |
+| `GET` | `/api/v1/environment/packages/search` | Pakketnamen zoeken |
+| `POST` | `/api/v1/environment/fonts/check` | Controleren of de opgegeven lettertypen zijn geïnstalleerd |
+| `GET` | `/api/v1/environment/fonts/search` | Lettertypenamen zoeken |
+| `POST` | `/api/v1/environment/requirements/check` | Documentvereisten met de Runtime vergelijken |
+| `POST` | `/api/v1/environment/requirements/probe` | Een klein proefdocument in de wachtrij zetten of het resultaat lezen |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Een nieuwe taak in de wachtrij zetten met de bewaarde invoer en instellingen van een voltooide taak |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Een deel van de diagnose lezen |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Het logboek lezen op bytepositie of regelnummer |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | De identificaties van invoer, Runtime en uitvoer van de taak lezen |
+| `POST` | `/api/v1/pdf-inspections/compare` | De inspectieresultaten van twee PDF’s vergelijken |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Een inspectie van de opgegeven PDF lezen of aanvragen |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Voorbereide invoer als onveranderlijke revisie opslaan |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Taakgeschiedenis van een revisie opvragen |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Bestanden van een opgeslagen revisie weergeven of tekst lezen met `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Eén bestand vergelijken tussen twee opgeslagen revisies van hetzelfde project. Ga verder met `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Een revisie opnieuw converteren |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Voorwaarden, goedkeuring en desgewenst de wijzigingsgeschiedenis van revisies lezen |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Voorwaarden vervangen bij de verwachte versie |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | De goedgekeurde revisie instellen of wissen |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | De definitieve versie van je eigen project en de bewaarde uitvoer lezen |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Precies de opgegeven definitieve taak instellen, vervangen of wissen. Wissen herstelt de oorspronkelijke vervaltijd. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-beoordelingen van het project weergeven of vastleggen |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Opslaggebruik van het project, voor de eigenaar zichtbare Source-verwijzingen en accountquotum opvragen |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Expliciete bescherming van een opgeslagen revisie instellen of opheffen |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Opschonen van geselecteerde opgeslagen revisies plannen |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Opschonen met de hash van het huidige plan. Herhaal binnen 24 uur dezelfde selectie en hash om het oorspronkelijke resultaat op te halen. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Geef `planHash` mee als queryparameter om tot 24 uur na het opschonen te zien welke revisies zijn verwijderd. Een ontbrekend of verlopen resultaat geeft `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Precies de opgeslagen Source-ZIP downloaden |
 
 > [!DETAILS] Opgeslagen projecten en onderhoudsmodi
 >
+> - **Voorbeeld van het gedeelde concept.** Stuur `version` met een API-sleutel die `render:create` en `render:draft:write` heeft. Met het token voor de ontvangen `jobId` kan dezelfde gebruiker de status en uitvoer van het voorbeeld lezen. Tokens voor gedeelde voorbeelden geven geen recht om te annuleren of te verwijderen.
 > - **Projectparameters.** Gebruik `cursor` en `pageSize` om te bladeren in lijsten, details en taakgeschiedenis. Om een revisie op te slaan (`POST .../revisions`), verstuur je `sourceId`, `entrypoint` (relatief pad naar een `.tex`), `displayName`, `originalFilename` en `outputs`. Een revisie wordt hergebruikt als project, invoer en invoerbestand overeenkomen. Renderen van een revisie (`POST .../render`) vereist een `Idempotency-Key` van 16 tot 200 tekens. Laat je `outputs` weg, dan gelden de oorspronkelijke instellingen.
 > - **Beperkingen tijdens onderhoud**
 >   - `reject-new-jobs` staat het bekijken, hernoemen en verwijderen van projecten, het opslaan van revisies en het voorbereiden van invoer toe. Nieuwe taken worden geweigerd.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Maak een taak met de voorbereide `sourceId`. De standaardwaarde van `entrypoint` is `main.tex` en die van `outputs` is `["pdf"]`. Alleen `["svg"]` aanvragen is niet toegestaan.
+3. Maak een taak met de voorbereide `sourceId`. De standaardwaarde van `entrypoint` is `main.tex` en die van `outputs` is `["pdf"]`. Alleen `["svg"]` aanvragen is niet toegestaan. Als de vrije ruimte onder het ingestelde minimum komt, geven nieuwe taakaanvragen `503 STORAGE_PRESSURE` terug. Dat geldt ook voor het omzetten van opgeslagen revisies, nieuwe conceptvoorbeelden en nieuwe pogingen voor alleen SVG. Reserveringen in de oudere werkwijze met één taak controleren de ruimte bij het uploaden. Als een beheerder de automatische limiet heeft ingeschakeld, geven nieuwe taakverzoeken bij een langdurig tekort aan bronnen `503 RESOURCE_SHORTAGE` terug. Dit geldt niet voor aangenomen taken en herhaalde verzoeken met dezelfde `Idempotency-Key`.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Elke nieuwe opdracht legt de bewaartermijnen vast bij acceptatie. Wijzigingen ge
 
 ## Veelvoorkomende fouten {#共通エラー}
 
+Vermeld bij een foutmelding de waarde van de antwoordheader `X-Request-Id`. Bij standaardfouten in JSON bevat `error.requestId` dezelfde waarde. Gebruik voor MCP en OAuth de header.
+
+De HTTP-API’s sturen deze header mee bij zowel geslaagde als mislukte verzoeken. Ze accepteren een ID van 1 tot 128 ASCII-tekens (letters, cijfers, `_`, `-`, `=`). Als de ID ontbreekt, ongeldig is of overeenkomt met een bekend formaat voor toegangsgegevens, genereren ze een UUID. De header wordt gelogd. Neem er daarom nooit toegangsgegevens of documentinhoud in op. De openbare MCP-gateway kent altijd een nieuwe UUID toe en geeft deze bij geauthenticeerde HTTPS-aanroepen door aan Renderer.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | HTTP-status | Betekenis | Wanneer opnieuw proberen? |

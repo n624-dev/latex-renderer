@@ -4,8 +4,10 @@ category: Drift og udvikling
 title: Reference til drift og udvikling
 description: Find oplysninger om lagring og gendannelse af klientoutput, MCP-godkendelse og migrering.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "fe2d12706cd0"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Gem og gendan resultater {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Specifikationer og fremgangsmåder
 >
 > Hvis en statusforespørgsel får en forbigående HTTP-fejl `502`, `503`, `504` eller ugyldig JSON, gentager CLI kun statuskontrollen for det samme job **højst 5 gange** med 1, 2, 4, 8 og 8 sekunders ventetid uden at forlænge den samlede ventetid. Oprettelse af job, upload, tokenfornyelse og filverifikation gentages ikke automatisk. Godkendelses- og rettighedsfejl returneres straks. Når CLI holder op med at vente, kan jobbet stadig køre på serveren.
+>
+> Mens et job venter på serverressourcer, kontrolleres status sjældnere. Normalt kontrollerer CLI og Local MCP hvert sekund og websider hvert 1.–4. sekund. Under ventetid på ressourcer sker det hvert 3.–5. sekund, og når ventetiden overstiger 2 minutter, hvert 10.–15. sekund. Intervallet varierer inden for hvert område. En skjult webside bruger det næste, længere område, og en skjult editor sætter kontrollerne på pause. Der kan derfor gå op til 5 sekunder, før behandlingens start eller afslutning vises, eller op til 15 sekunder efter 2 minutters ventetid eller på en skjult side, der venter på ressourcer. Når en statusændring er registreret, bruges det normale interval igen. Når du viser siden igen, opdaterer den eller annullerer jobbet, kontrolleres status straks. Tidsfristerne ændres ikke. Remote MCP venter ikke, men returnerer den aktuelle status ved hvert kald.
 
 ## CLI's JSON-format {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   Når det er uklart, om jobbet blev accepteret, indeholder renderingsfejl `admissionUncertain` og `idempotencyKey` samt id’et for det relevante input, den gemte revision eller det gentagne job. Når et job-id er kendt, kan du fortsat følge jobbet med `jobId` og `lastStatus`. Hvis `lastStatus` er null, har klienten endnu ikke læst status.
 > - **Job afsluttet med fejl, f.eks. en LaTeX-fejl (afslutningskode `2`).** `result` indeholder jobdata og gemte stier. Svaret indeholder `success: false`.
 
 ## Migrering og gendannelse af tidligere versioner {#旧版からの移行と特殊復旧}
@@ -204,7 +209,7 @@ Ved opgradering fra v1.7.4 til og med v1.7.8 skal du først køre forhåndskontr
 > - Kombinationen af input, hoveddokument, motor og outputformater identificerer revisionen. Revisioner med forskelligt output kan dele input. Formater valgt under **Konverter igen** gælder kun for den pågældende kørsel. Vælg de oprindelige indstillinger for at bruge revisionens gemte output.
 > - **Sletning af projekt.** Når sletningen er gennemført, forsvinder projektet. Samme transaktion sletter kladden, rydder ændringsbeskrivelser og PDF-gennemgangsnoter og fjerner dokumentbetingelser, som ingen ændring eller gennemgang henviser til. Teksten i refererede betingelser samt revisions-, gennemgangs- og auditposter bevares. For projekter slettet før migrering 034 behandler planlagt oprydning op til 100 projekter pr. kørsel på samme måde.
 > - **Inputfiler og kvote.** ZIP-filer, som aktive revisioner, kladder eller bevarede job bruger, kan bevares efter deres udløb. Efter udløb kan automatisk oprydning fjerne en ZIP-fil, når aktive referencer og backupbeskyttelse ophører. Ved en tilladt sletteanmodning fra en administrator fjerner oprydningen filen. Projektmetadata tæller ikke med i kvoten. Inputfilens størrelse tæller med, indtil filen er slettet.
-> - **Databaserækker for input.** Som standard kan en række fjernes 30 dage efter filsletning (`SOURCE_HISTORY_RETENTION_DAYS)). Oprydning sletter op til 1.000 rækker pr. kørsel. Referencer fra revisioner af slettede projekter eller stadig gyldige poster for gentagne anmodninger bevarer rækken. Rækker med slettede filer bruger ingen kvote.
+> - **Databaserækker for input.** Som standard kan en række fjernes 30 dage efter filsletning (`SOURCE_HISTORY_RETENTION_DAYS`). Oprydning sletter op til 1.000 rækker pr. kørsel. Referencer fra revisioner af slettede projekter eller stadig gyldige poster for gentagne anmodninger bevarer rækken. Rækker med slettede filer bruger ingen kvote.
 > - **Gendannelse.** Brugere kan ikke fortryde en projektsletning. Planlagte sikkerhedskopier indeholder databasen og ZIP-filerne til aktive revisioner, kladder og forhåndsvisninger under behandling. Tidligere sikkerhedskopier kan indeholde de data, der fandtes ved kopieringen, så længe kopierne beholdes.
 
 ## Grænsefladesprog {#表示言語}

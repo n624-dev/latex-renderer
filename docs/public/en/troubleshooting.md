@@ -4,8 +4,10 @@ category: Troubleshooting and security
 title: Troubleshooting
 description: Diagnose problems with sign-in, installation, conversion, and downloads.
 navOrder: 60
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "6fad61265861"
+translatedFrom: "e5ae8bbeddd2"
 ---
 
 ## Where to start {#確認する順序}
@@ -18,7 +20,7 @@ since: "v1.0.0"
 
 ### Installation and sign-in {#インストール-ログイン}
 
-- **The shell cannot find `n624-latex` (or `latex-render`).**
+- **The shell cannot find `n624-latex`.**
   Open a new terminal or PowerShell window. If the problem persists, check [PATH on Linux or macOS](/en/docs/client/#linux-macos) or the [Windows installation instructions](/en/docs/windows/#インストール).
 - **You cannot sign in to the web app.**
   Use the registered account and sign-in method specified by your administrator (password, OIDC, or Cloudflare Access). For ChatGPT or Claude connection issues, see [Check a Remote MCP connection](/en/docs/mcp/#chatgptなどの接続を確認する).
@@ -65,6 +67,38 @@ systemctl restart latex-renderer-output.service
 ```
 
 Recheck the effective mode and verification result. For mode changes and prerequisites, see [Render output storage](/en/docs/self-hosting/#output-storage).
+
+## A service restarts at its memory limit {#service-memory-limits}
+
+Run `systemctl show -p Result,NRestarts,MemoryCurrent UNIT` and read the service journal with `journalctl -u UNIT`. The public MCP gateway logs to its own journal namespace, so add `--namespace=latex-renderer-mcp-gateway` for it.
+
+- **`Result=oom-kill`.** The kernel killed a process in the unit. A host-wide OOM can cause this even when the unit is below `MemoryMax`.
+- **The journal shows `Reached heap limit` or `JavaScript heap out of memory`.** Node.js ran out of JavaScript heap, which `MemoryHigh` caps. The process stops itself, so `Result` shows `core-dump` or `signal` instead of `oom-kill`.
+- **The service slows down without restarting.** Its memory use is staying above `MemoryHigh`, and the kernel is reclaiming memory from it.
+
+For an OOM kill, compare changes in `/sys/fs/cgroup/system.slice/<unit>/memory.events` with the kernel log (`journalctl -k`) at the time of the restart. The `oom_kill` counter counts victims of either kind of OOM. An increase in `max` indicates pressure at the unit’s hard limit. Counters can reset when the cgroup is recreated.
+
+- If the log shows `Memory cgroup out of memory`, check that the constrained cgroup is the unit itself. Only raise its `MemoryHigh` and `MemoryMax` with a drop-in if it breached its own limit and the host has RAM to spare.
+- If the log shows a global `Out of memory`, reduce load or add RAM. Raising the unit limit will not help.
+
+For the public MCP gateway and the agent, also check whether `GATEWAY_MAX_*` or `RENDERER_RELAY_MAX_*` was raised. See [Service memory limits](/en/docs/self-hosting/#service-memory-limits).
+
+## Jobs wait for server resources {#resource-wait}
+
+A job that waits for server resources stays queued and starts automatically once the conditions are met. Waiting alone does not make it fail. You can cancel it if you no longer need it.
+
+Administrators can see the unmet conditions, the measured and required values, and the time of the reading under **Start condition** on the [System page](/admin/system/), or in `rendering.admission` from `n624-latex admin system status --json`. To inspect the host, run these commands.
+
+```sh
+free -m
+cat /proc/pressure/memory /proc/pressure/io
+df -h
+df -i
+```
+
+- **Free RAM is low.** Stop services you do not need or add RAM. If the required free RAM exceeds the host’s RAM, no job can start. A warning appears in this case, so review the setting.
+- **Pressure is high.** Look for backups, large copies and swapping with `vmstat 5`. Find the cause before you raise a limit.
+- **A reading fails.** If PSI cannot be read, jobs wait up to 30 seconds and then start without that check. The page shows **not checked**.
 
 ## Get help {#問い合わせ}
 

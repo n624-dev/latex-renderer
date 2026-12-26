@@ -1,6 +1,14 @@
+import { requestIdOptions } from "@latex-renderer/contracts/request-id";
+import { routePath } from "hono/route";
 import { cleanupRecovery } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts";
+import {
+  errorBodyRequestId,
+  errorLogFields,
+  requestIdHeader,
+} from "@latex-renderer/shared/request-diagnostics";
 import { Hono } from "hono";
+import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { AppError, safeError } from "@latex-renderer/shared";
 import {
@@ -13,6 +21,12 @@ import type { InternalApiDependencies } from "./types.js";
 export type { InternalApiDependencies } from "./types.js";
 export function createInternalApp(deps: InternalApiDependencies): Hono {
   const app = new Hono();
+  app.use("*", requestId(requestIdOptions));
+  // Raw Response objects (including downloads) bypass Hono's prepared headers.
+  app.use("*", async (c, next) => {
+    await next();
+    c.res.headers.set(requestIdHeader, c.get("requestId"));
+  });
   app.use("*", secureHeaders());
   app.use("*", async (c, next) => {
     c.header(
@@ -30,7 +44,12 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
   app.onError((error, c) => {
     const { code, message, status } = safeError(error);
     console.error(
-      JSON.stringify({ event: "internal_api.error", code, path: c.req.path }),
+      JSON.stringify({
+        event: "internal_api.error",
+        code,
+        path: routePath(c, -1),
+        ...errorLogFields(error, c.get("requestId")),
+      }),
     );
     const currentVersion =
       error instanceof AppError &&
@@ -52,11 +71,13 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         error: {
           code,
           message:
-            code === "USER_STORAGE_QUOTA" || (extended && isDraftReplyQuotaErrorCode(code))
+            code === "USER_STORAGE_QUOTA" ||
+            (extended && isDraftReplyQuotaErrorCode(code))
               ? localizedDiagnostic(message, language)
               : message,
           details: localizedStorageQuotaDetails(error, language, extended),
           ...recovery,
+          ...errorBodyRequestId(c.get("requestId")),
           ...cleanupRecovery(
             code,
             error instanceof AppError
@@ -69,7 +90,16 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
     );
   });
   app.notFound((c) =>
-    c.json({ error: { code: "NOT_FOUND", message: "Route not found" } }, 404),
+    c.json(
+      {
+        error: {
+          code: "NOT_FOUND",
+          message: "Route not found",
+          ...errorBodyRequestId(c.get("requestId")),
+        },
+      },
+      404,
+    ),
   );
   return app;
 }

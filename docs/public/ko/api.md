@@ -4,8 +4,10 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "365b320522a0"
+translatedFrom: "070c91d5af01"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -24,20 +26,32 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 모든 인증 정보는 HTTP 헤더 `Authorization: Bearer <TOKEN>`로 보냅니다.
 
 - **API 키(`lrk_...`) 사용.** 소스 예약, 작업 생성, 저장 프로젝트 관리, 작업 토큰 재발행(`job-tickets`), SVG 재시도에 사용합니다.
-  - `render:create`는 작업 생성, 프로젝트 생성·이름 변경·삭제 및 버전 저장을 허용합니다.
+  - `render:create`는 작업 생성, 프로젝트 생성·이름 변경·삭제, 버전 저장 및 버전 보호 설정을 허용합니다.
   - `render:read:own`는 자신의 작업을 위한 단기 토큰 갱신 및 프로젝트와 기록 조회를 허용합니다.
+  - `render:project:read` — 저장된 버전의 파일, 차이, Source ZIP을 읽고 프로젝트 저장 용량을 확인하며 버전 정리를 계획합니다. 키를 발급할 때 명시적으로 선택하세요.
+  - `render:project:state:read` — 문서 조건, 채택한 버전, PDF 검토 기록을 읽습니다.
+  - `render:project:state:write` — 문서 조건을 변경하고 버전을 채택하며 PDF 검토를 기록합니다.
+  - `render:project:delete` — 저장된 버전 정리를 실행합니다.
+  - `render:draft:read` — 공유 초안의 메타데이터와 파일을 읽습니다.
+  - `render:draft:write` — 공유 초안을 열고 편집하고 저장합니다.
+  - `render:pdf:inspect` — 해당 키가 소유한 작업의 PDF 검사를 요청하고 읽습니다.
 - **단기 토큰(`uploadTicket`, `jobTicket`) 사용.** ZIP 업로드, 작업 상태 조회, 취소, 결과 다운로드 및 삭제에 사용합니다.
+
+문서 상태를 읽거나 변경하는 권한과 버전 정리를 실행하는 권한은 키를 발급할 때 명시적으로 선택하세요.
 
 > [!WARNING]
 > API 키, `uploadTicket` 및 `jobTicket`을 로그, URL 쿼리 또는 업로드할 소스 ZIP에 포함하지 마세요.
 
-> [!NOTE]
-> **작업은 생성한 API 키에 귀속됩니다.** 같은 사용자나 같은 서비스 계정의 다른 키로 기존 작업의 `job-tickets` 갱신, 같은 `Idempotency-Key`를 사용한 생성 응답 재조회 또는 SVG 재시도를 요청하면 `404`가 반환됩니다. 원래 키를 폐기해도 소유권이 넘어가지는 않습니다. 소스와 저장 프로젝트는 같은 사용자 안에서 공유되므로 다른 키와 새 `Idempotency-Key`로 공유 소스에서 **새 작업**을 만들 수 있습니다.
+관리 화면에서 API 키를 교체하면 새 키로 기존 작업의 토큰을 갱신하고, 같은 `Idempotency-Key`로 생성 응답을 다시 받고, SVG 추출을 재시도할 수 있습니다. 이전 키와 그 토큰은 즉시 만료됩니다. 새 키에 렌더링 권한이 있으면 대기 중인 작업은 계속될 수 있습니다. 이는 업그레이드 후 수행한 키 교체에 적용됩니다.
+
+별도로 발급한 키는 같은 서비스 계정에 속해도 이러한 작업에서 `404`를 받습니다. 키가 유출되었다면 폐기하세요. 사용자는 자신의 키 사이에서 소스와 저장된 프로젝트를 공유하며, 공유 소스로 새 작업을 만들 수 있습니다. 기록 항목에 `detailAccess: "different_connection"`이 있으면 작업을 소유한 연결로 세부 정보를 여세요.
 
 ## API 엔드포인트 {#apiエンドポイント}
 
 | 메서드 | 경로 | 용도 |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | 게이트웨이가 응답하는지 확인. 인증 불필요. HEAD는 본문을 반환하지 않음 |
+| `GET` | `/api/v1/source-tickets` | 렌더링 API 키로 현재 ZIP 제한 조회 |
 | `POST` | `/api/v1/source-tickets` | 소스 예약 또는 같은 사용자의 기존 ZIP 재사용 |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | 소스 ZIP 업로드 및 검증 |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | 일회성 렌더링용 소스의 원본 ZIP 다운로드 |
@@ -52,12 +66,47 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `DELETE` | `/api/v1/jobs/{jobId}` | 종료된 작업을 삭제 대상으로 전환 |
 | `GET` / `POST` | `/api/v1/projects` | 저장 프로젝트 목록 조회 또는 생성 |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | 프로젝트 상세 및 버전 기록 조회, 이름 변경 또는 삭제(기록 숨김) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | 공유 초안의 메타데이터와 파일 목록 조회 |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | 지정한 초안 버전의 텍스트 읽기 |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | 공유 초안 열기 |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | 정확히 지정한 초안 버전에 변경 사항을 일괄 적용 |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | 지정한 버전의 PDF 미리보기 생성 또는 재사용 |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | 초안을 변경 불가능한 버전으로 저장 |
+| `GET` | `/api/v1/environment` | 렌더링 환경과 제한 조회 |
+| `GET` | `/api/v1/environment/profiles` | 작성 프로필과 검증 상태 조회 |
+| `POST` | `/api/v1/environment/packages/check` | 지정한 패키지의 설치 여부 확인 |
+| `GET` | `/api/v1/environment/packages/search` | 패키지 이름 검색 |
+| `POST` | `/api/v1/environment/fonts/check` | 지정한 글꼴의 설치 여부 확인 |
+| `GET` | `/api/v1/environment/fonts/search` | 글꼴 이름 검색 |
+| `POST` | `/api/v1/environment/requirements/check` | 문서 요구 사항과 Runtime 비교 |
+| `POST` | `/api/v1/environment/requirements/probe` | 작은 시험 문서를 대기열에 추가하거나 결과 읽기 |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | 종료된 작업의 보관된 소스와 설정으로 새 작업을 대기열에 추가 |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | 진단의 일부 범위 읽기 |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | 바이트 위치나 줄 번호로 로그 읽기 |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | 작업의 입력, Runtime, 결과물 식별자 읽기 |
+| `POST` | `/api/v1/pdf-inspections/compare` | 두 PDF의 검사 결과 비교 |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | 지정한 PDF의 검사 결과 읽기 또는 검사 요청 |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | 준비된 소스를 변경 불가능한 버전으로 저장 |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | 특정 버전의 작업 기록 조회 |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | 저장된 버전의 파일 목록 조회 또는 `path`를 지정해 텍스트 읽기 |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | 같은 프로젝트의 저장된 두 버전에서 파일 하나를 비교. `nextOffset`으로 계속 조회 |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | 특정 버전 다시 렌더링 |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | 조건, 채택 상태, 선택적으로 버전 변경 기록 읽기 |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 예상한 버전에서 조건 교체 |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 채택한 버전 설정 또는 해제 |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | 소유한 프로젝트의 최종 버전과 보관된 결과물 조회 |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | 최종 작업을 정확히 지정하거나 교체 또는 해제. 해제하면 원래 만료 시각이 복원됨 |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 프로젝트의 PDF 검토 목록 조회 또는 기록 |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | 프로젝트 저장 용량, 소유자가 볼 수 있는 Source 참조, 계정 할당량 조회 |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | 저장된 버전의 명시적 보호 설정 또는 해제 |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | 선택한 저장 버전의 정리 계획 |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | 현재 계획 해시로 정리 실행. 24시간 안에 같은 선택과 해시를 다시 보내면 원래 결과를 반환 |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | 쿼리 매개변수 `planHash`로 정리 후 24시간 동안 삭제된 버전을 조회. 결과가 없거나 만료되면 `{"cleanup":null}` 반환 |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | 저장된 Source ZIP을 그대로 다운로드 |
 
 > [!DETAILS] 저장 프로젝트 API와 유지보수 모드
 >
+> - **공유 초안 미리보기.** `render:create`와 `render:draft:write`가 있는 API 키로 `version`을 보냅니다. 반환된 `jobId`의 토큰을 받으면 같은 사용자가 미리보기의 상태와 결과물을 읽을 수 있습니다. 공유 미리보기 토큰에는 취소·삭제 권한이 없습니다.
 > - **프로젝트 매개변수.** 목록, 상세 정보 및 작업 기록은 `cursor`와 `pageSize`로 페이지를 나눕니다. 버전 저장(`POST .../revisions`)에는 `sourceId`, `entrypoint`(상대 `.tex` 경로), `displayName`, `originalFilename`, `outputs`를 보냅니다. 프로젝트·소스·진입점이 같으면 기존 버전을 재사용합니다. 버전 렌더링(`POST .../render`)에는 16~200자의 `Idempotency-Key`가 필수이며 `outputs`을 생략하면 해당 버전의 초기 설정을 사용합니다.
 > - **유지보수 제한**
 >   - `reject-new-jobs`에서는 프로젝트 조회·이름 변경·삭제·버전 저장 및 소스 준비가 가능하며 새 작업은 거부합니다.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. 준비된 `sourceId`에서 작업을 생성합니다. `entrypoint`의 기본값은 `main.tex`, `outputs`의 기본값은 `["pdf"]`이며 `["svg"]`만 단독으로 요청할 수 없습니다.
+3. 준비된 `sourceId`에서 작업을 생성합니다. `entrypoint`의 기본값은 `main.tex`, `outputs`의 기본값은 `["pdf"]`이며 `["svg"]`만 단독으로 요청할 수 없습니다. 여유 공간이 설정된 하한보다 적으면 새 작업 요청은 `503 STORAGE_PRESSURE`를 반환합니다. 저장된 버전의 렌더링, 새 초안 미리보기, SVG만 재시도하는 경우도 마찬가지입니다. 기존 단일 작업 흐름의 예약은 업로드할 때 여유 공간을 확인합니다. 관리자가 자동 접수 제한을 켠 경우, 자원 부족이 오래 계속되는 동안 새 작업 요청은 `503 RESOURCE_SHORTAGE`를 반환합니다. 접수된 작업과 같은 `Idempotency-Key`로 반복한 요청에는 영향이 없습니다.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Content-Length: <ZIP size in bytes>
 
 ## 공통 오류 {#共通エラー}
 
+오류를 신고할 때 응답 헤더 `X-Request-Id`의 값을 함께 알려 주세요. 표준 JSON 오류에서는 `error.requestId`에도 같은 값이 들어 있습니다. MCP와 OAuth에서는 응답 헤더를 확인하세요.
+
+HTTP API는 요청의 성공 여부와 관계없이 이 헤더를 반환합니다. ID에는 ASCII 문자(영문자, 숫자, `_`, `-`, `=`)를 1~128자까지 사용할 수 있습니다. ID가 없거나 유효하지 않거나 알려진 인증 정보 형식과 일치하면 UUID를 생성합니다. 이 헤더는 로그에 기록되므로 인증 정보나 문서 내용을 절대 넣지 마세요. 공개 MCP 게이트웨이는 항상 새 UUID를 할당하고 인증된 HTTPS 호출 시 Renderer에 전달합니다.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | HTTP 상태 | 의미 | 재시도 기준 |

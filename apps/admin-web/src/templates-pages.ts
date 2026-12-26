@@ -5,7 +5,10 @@ import { escapeHtml, shell } from "./templates-shared.js";
 import { formatStatusTime } from "./status-time.js";
 import type { StatusSnapshot } from "./status-probe.js";
 
-export function homePage(locale: DisplayLocale = "ja"): string {
+export function homePage(
+  locale: DisplayLocale = "ja",
+  origin?: string,
+): string {
   const t = siteText(locale);
   const doc = (slug: string) => docUrl(slug, locale);
   const methods = siteText(locale, escapeHtml)("homeMethods", {
@@ -18,7 +21,13 @@ export function homePage(locale: DisplayLocale = "ja"): string {
     t("home"),
     `<div class="hero" data-public-page="home"><h1>${escapeHtml(t("convert"))}</h1><p>${escapeHtml(t("homeDescription"))}</p><div class="actions"><a class="button" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="button secondary" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a><a class="button ghost" href="${doc("index")}">${escapeHtml(t("readGuides"))}</a></div></div><section><h2>${escapeHtml(t("getStarted"))}</h2><p>${escapeHtml(t("homeSignIn"))} ${methods}</p><p>${escapeHtml(t("homeFailure"))}</p></section>`,
     locale,
-    { languageUrl: (choice) => `/${choice}/` },
+    {
+      languageUrl: (choice) => `/${choice}/`,
+      search: {
+        description: `${t("convert")} – ${t("homeDescription")}`,
+        origin,
+      },
+    },
   );
 }
 
@@ -40,6 +49,7 @@ export function downloadsPage(
   archiveName: string,
   mcpbName?: string,
   locale: DisplayLocale = "ja",
+  origin?: string,
 ): string {
   const t = siteText(locale);
   const doc = (slug: string) => docUrl(slug, locale);
@@ -56,7 +66,13 @@ export function downloadsPage(
     ${mcpbSection}
     <details><summary>${escapeHtml(t("directDownloads"))}</summary><div class="actions"><a class="button secondary" href="/downloads/client/install.mjs" download>${escapeHtml(t("commonInstaller"))}</a><a class="button secondary" href="/downloads/client/latest.zip" download>${escapeHtml(t("latestZip"))}</a></div><p><a href="/downloads/client/${encodeURIComponent(archiveName)}" download>${escapeHtml(archiveName)}</a>${mcpbName === undefined ? "" : ` / <a href="/downloads/mcpb/${encodeURIComponent(mcpbName)}" download>${escapeHtml(mcpbName)}</a>`}</p></details>`,
     locale,
-    { languageUrl: (choice) => `/${choice}/downloads/` },
+    {
+      languageUrl: (choice) => `/${choice}/downloads/`,
+      search: {
+        description: `${t("installCli")} – ${t("chooseOs")}`,
+        origin,
+      },
+    },
   );
 }
 

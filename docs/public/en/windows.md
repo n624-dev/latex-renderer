@@ -4,8 +4,10 @@ category: Installation
 title: Install the CLI on Windows
 description: Install the CLI in PowerShell, register an API key, and create a PDF.
 navOrder: 20
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "751313fcf445"
+translatedFrom: "0c13c21554ae"
 ---
 
 ## Install {#インストール}
@@ -40,7 +42,7 @@ Run `n624-latex setup` in PowerShell and update the client from the setup screen
 
 > [!DETAILS] 履歴資料　Migrate from v1.6.9 or earlier
 >
-> Run the same installer as in the [installation steps](#インストール) with `-SkipCredential`. It adds `n624-latex` and retains the saved API key. If you chose a custom installation directory, [specify the same location](/en/docs/reference/#windowsの配置と保護). Existing scripts can continue to use `latex-render`.
+> Run the same installer as in the [installation steps](#インストール) with `-SkipCredential`. It adds `n624-latex` and retains the saved API key. If you chose a custom installation directory, [specify the same location](/en/docs/reference/#windowsの配置と保護).
 
 ## Remove only the API key {#apiキーだけを削除}
 

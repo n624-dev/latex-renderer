@@ -21,8 +21,14 @@ The generated files are written to `dist/`. Public templates and assets remain
 owned by `@latex-renderer/web`, so the VPS and Static Assets builds do not fork
 the page implementation.
 
+Set `PUBLIC_ORIGIN` while building a public site to add canonical links and the
+links between its languages. The production deployment scripts already do so.
+Release builds leave it unset.
+
 ## Intentionally left on the VPS
 
+- `/robots.txt` and `/sitemap.xml`, which use the origin configured on the host
+- pages below a language prefix such as `/en/`
 - `/status/*`, because it performs live health probes
 - `/admin/*` and `/admin/api/*`
 - Renderer API, upload, job, and artifact routes

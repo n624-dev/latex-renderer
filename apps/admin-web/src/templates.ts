@@ -21,7 +21,7 @@ export {
   projectsDocsPage,
   troubleshootingDocsPage,
   windowsDocsPage,
-} from "./docs-pages.js";
+} from "./markdown-docs.js";
 export {
   downloadsPage,
   homePage,

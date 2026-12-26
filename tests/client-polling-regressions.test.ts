@@ -280,6 +280,116 @@ describe("polling deadlines and ticket renewal", () => {
   });
 });
 
+describe("status polling while a Job waits for host resources", () => {
+  afterEach(() => vi.useRealTimers());
+  const waiting = { ...completed, status: "queued", errorCode: "HOST_RESOURCE_WAIT" } as JobResponse;
+  const running = { ...completed, status: "running" } as JobResponse;
+
+  /** A simulated Job whose status depends on the simulated time. */
+  function simulation(statusAt: (time: number) => JobResponse) {
+    const clock = { time: 0, reads: [] as number[], delays: [] as number[] };
+    return {
+      clock,
+      client: transport(() => {
+        clock.reads.push(clock.time);
+        return Promise.resolve(statusAt(clock.time));
+      }),
+      options: {
+        now: () => clock.time,
+        random: () => 0.5,
+        sleep: (delay: number) => {
+          clock.delays.push(delay);
+          clock.time += delay;
+          return Promise.resolve();
+        },
+      },
+    };
+  }
+  const longLived = () => ({ ...ticket(), expiresAt: new Date(86_400_000).toISOString() });
+
+  it("extends the interval in steps, returns to normal and stops at the end", async () => {
+    const { client, clock, options } = simulation(time =>
+      time < 2_000 ? running : time < 150_000 ? waiting : time < 160_000 ? running : completed);
+    const result = await pollUntilTerminal(client, longLived(), options);
+    assert.equal(result.job.status, "succeeded");
+    assert.deepEqual(clock.delays, [
+      1000, 1000,
+      ...Array<number>(30).fill(4000), 12_500, 12_500, 12_500,
+      1000,
+    ]);
+    assert.equal(clock.reads.length, clock.delays.length + 1);
+  });
+
+  it("asks far less often during a 30-minute wait than with the former fixed interval", async () => {
+    const statusAt = (time: number) => time < 1_800_000 ? waiting : completed;
+    const adaptive = simulation(statusAt), fixed = simulation(statusAt);
+    await pollUntilTerminal(adaptive.client, longLived(), adaptive.options);
+    await pollUntilTerminal(fixed.client, longLived(), { ...fixed.options, pollIntervalMs: 1000 });
+    assert.equal(fixed.clock.reads.length, 1801);
+    assert.equal(adaptive.clock.reads.length, 166);
+  });
+
+  it("keeps an explicit interval", async () => {
+    const { client, clock, options } = simulation(time => time < 300_000 ? waiting : completed);
+    await pollUntilTerminal(client, longLived(), { ...options, pollIntervalMs: 2000 });
+    assert.deepEqual(new Set(clock.delays), new Set([2000]));
+  });
+
+  it("keeps the bounded retry of failed reads separate from the resource interval", async () => {
+    let reads = 0;
+    const delays: number[] = [];
+    await assert.rejects(pollUntilTerminal(transport(() => {
+      reads++;
+      return reads === 1
+        ? Promise.resolve(waiting)
+        : Promise.reject(new AppError("MAINTENANCE", "maintenance", 503));
+    }), ticket(), { random: () => 0, sleep: delay => { delays.push(delay); return Promise.resolve(); } }), { code: "MAINTENANCE" });
+    assert.deepEqual(delays, [3000, 1000, 2000, 4000, 8000, 8000]);
+  });
+
+  it("renews a ticket which expires between two distant reads", async () => {
+    let renewals = 0;
+    const { client, options } = simulation(time => time < 400_000 ? waiting : completed);
+    const result = await pollUntilTerminal({ ...client, renewJobTicket: () => {
+      renewals++;
+      return Promise.resolve({ jobTicket: "new", expiresAt: new Date(86_400_000).toISOString() });
+    } }, { ...ticket(), expiresAt: new Date(300_000).toISOString() }, options);
+    assert.equal(renewals, 1);
+    assert.equal(result.jobTicket, "new");
+  });
+
+  it.each(["pollTimeoutMs", "remainingMs"] as const)("still reads the status shortly before a deadline given by %s", async (kind) => {
+    const deadline = 200_000;
+    const { client, clock, options } = simulation(time => time < deadline - 2000 ? waiting : completed);
+    const result = await pollUntilTerminal(client, longLived(), {
+      ...options,
+      ...(kind === "pollTimeoutMs" ? { pollTimeoutMs: deadline } : { remainingMs: () => deadline - clock.time }),
+    });
+    assert.equal(result.job.status, "succeeded");
+    assert.equal(clock.time, deadline - 1000);
+  });
+
+  it("does not exceed a deadline and keeps the last status", async () => {
+    const { client, clock, options } = simulation(() => waiting);
+    await assert.rejects(pollUntilTerminal(client, longLived(), { ...options, pollTimeoutMs: 200_000 }), {
+      code: "RENDER_POLL_TIMEOUT", details: { jobId: "job_test", lastStatus: "queued" },
+    });
+    assert.equal(clock.time, 200_000);
+  });
+
+  it("ends a long resource wait at once when it is interrupted", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController(), reason = new AppError("CLIENT_OPERATION_INTERRUPTED", "interrupted", 499);
+    const result = assert.rejects(pollUntilTerminal(transport(() => Promise.resolve(waiting)), ticket(), {
+      signal: controller.signal, random: () => 0,
+    }), reason);
+    await vi.advanceTimersByTimeAsync(1000);
+    controller.abort(reason);
+    await result;
+    assert.equal(vi.getTimerCount(), 0);
+  });
+});
+
 function networkFailure(code: string) {
   return new TypeError("fetch failed", { cause: Object.assign(new Error("connection failed"), { code }) });
 }

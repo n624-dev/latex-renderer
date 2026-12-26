@@ -1,6 +1,7 @@
 """Durable installed-host preflight, loaded by the signed package guard."""
 from contextlib import ExitStack
 import base64
+from datetime import datetime, timezone
 import fcntl
 import fnmatch
 import grp
@@ -255,7 +256,12 @@ if sys.argv[1] in ('notify', 'confirm'):
             os.fsync(fd)
         finally:
             os.close(fd)
-print(json.dumps(s['policy']))
+if sys.argv[1] == 'pending':
+    receipt = json.load(sys.stdin)
+    print(json.dumps(None if s['policy']['mode'] == 'automatic' else receipt is not None and
+                     (s.get('policyPreflightId') != receipt or s.get('policyReason') == 'preflight')))
+else:
+    print(json.dumps(s['policy']))
 """
 
 
@@ -515,7 +521,7 @@ class Preflight:
                     raise Unsettled("Expected a supervised listener.")
             else:
                 require((peer, uid) == (pid, self.user.pw_uid), "Expected the supervised controller peer.")
-            body = b'{"channel":"stable","mode":"notify"}' if notify else b""
+            body = b'{"channel":"stable","mode":"notify","preflight":true}' if notify else b""
             method = "POST /v1/policy" if notify else "GET /v1/state"
             client.sendall((f"{method} HTTP/1.0\r\nAuthorization: Bearer {token}\r\n"
                             f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body)
@@ -538,7 +544,7 @@ class Preflight:
         require(pid > 0 and state["activeOperationId"] is None and state["persistenceError"] is None
                 and updater["status"] == "ready" and not updater["pending"]
                 and updater["running"]["slotId"] == updater["selectedSlotId"] == slot
-                and (not ready or state["policy"]["mode"] == "notify"), "Wait for a ready, idle controller.")
+                and (not ready or state["policy"]["mode"] == self.ready_mode), "Wait for a ready, idle controller.")
         if state["lastError"] is not None:
             self.state("compare", [state["lastOperationId"], state["lastError"]])
         process = Path("/proc") / str(pid)
@@ -548,6 +554,30 @@ class Preflight:
             require(os.readlink(process / "cwd") == str(APP / "updater/slots" / slot),
                     "Expected the selected controller process.")
         return state["policy"]
+
+    def pending_restore(self):
+        """Whether the return to automatic is pending. None if updates are automatic already."""
+        path = POLICY.parent / "preflight-policy.json"
+        try:
+            with self.rt.open_sealed(str(path)) as (_, fd):
+                info = os.fstat(fd)
+                if info.st_size > 512 or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o644:
+                    raise ValueError()
+                raw = os.read(fd, 513)
+                entry = json.loads(raw)
+                if (not isinstance(entry, dict) or set(entry) != {"version", "mode", "id", "at"}
+                        or type(entry["version"]) is not int or entry["version"] != 1 or entry["mode"] != "automatic"
+                        or not re.fullmatch("[a-f0-9]{32}", entry["id"]) or encode(entry) != raw
+                        or not re.fullmatch(r"[0-9-]{10}T[0-9:]{8}\.[0-9]{3}Z", entry["at"])):
+                    raise ValueError()
+                datetime.strptime(entry["at"], "%Y-%m-%dT%H:%M:%S.%fZ")
+            receipt = entry["id"]
+        except FileNotFoundError:
+            receipt = None
+        except (OSError, ValueError, TypeError):
+            print("Ignoring invalid preflight policy record.", flush=True)
+            receipt = None
+        return self.state("pending", receipt)
 
     def close_admission(self):
         # Released controllers serialize /v1/policy with startOperation. Commit
@@ -622,6 +652,14 @@ class Preflight:
     def selected(self, names):
         return tuple(name for name in names if name in self.record.get("affected", UNITS) or name in RECOVERY)
 
+    def managed_release(self, root):
+        version = json.loads(self.read(Path(root) / ".latex-renderer-release.json"))["version"]
+        if version in self.rt.PREFLIGHT_VERSIONS:
+            return False
+        match = re.fullmatch(rf"({self.rt.VERSION})(?:-rc\.[1-9][0-9]*)?", version)
+        require(match and tuple(map(int, match[1].split("."))) > (1, 7, 8), "Check the installed application release.")
+        return True
+
     def snapshot(self):
         units = self.units()
         require(units[MANAGER]["loaded"] and not any(units[name]["active"] for name in WORK),
@@ -631,8 +669,8 @@ class Preflight:
         if units[MANAGER]["active"]:
             require(policy == self.query(slot["current"], units[MANAGER]["pid"]), "Controller state changed.")
         with self.rt.open_sealed(str(APP / "current"), stat.S_ISDIR, links=self.rt.release_links(str(APP))) as (root, _):
-            version = json.loads(self.read(Path(root) / ".latex-renderer-release.json"))["version"]
-            require(self.record or version in self.rt.PREFLIGHT_VERSIONS,
+            self.managed = self.managed_release(root)
+            require(self.record or not self.managed,
                     "This preflight requires an installed v1.7.4 through v1.7.8 application.")
             self.rt.check_recovery_release(root)
         self.idle()
@@ -1041,14 +1079,28 @@ class Preflight:
                             self.record["release"] == self.pending["release"], "Check preflight intent.")
                 else:
                     self.record = dict(self.pending, helper=helper, phase="started")
+                    if not self.managed and self.record["policy"]["mode"] == "automatic":
+                        self.record["policySwitch"] = {
+                            "version": 1, "mode": self.record["policy"]["mode"], "id": os.urandom(16).hex(),
+                            "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                        }
+                    if self.managed:
+                        # Every released helper refuses an Apply from here on. Earlier
+                        # controllers do not check the markers themselves.
+                        self.save("started")
                     atomic(intent, encode(self.record), 0o600)
-                self.close_admission()
+                # Managed refreshes rely on the mutation lock, durable fences and admission markers.
+                if not self.managed:
+                    # The old controller rewrites state.json from memory. Keep the receipt outside it.
+                    if self.record.get("policySwitch") and self.record["policy"]["mode"] == "automatic":
+                        atomic(POLICY.parent / "preflight-policy.json", encode(self.record["policySwitch"]), 0o644)
+                    self.close_admission()
                 self.save("started")
             else:
                 print("Resuming update preflight at", self.record["phase"], flush=True)
+                self.managed = self.managed_release(self.record["release"])
                 require(set(self.affected(self.units())).issubset(self.record["affected"]),
                         "Check changed host dependencies before retrying.")
-            remove(POLICY / "intent.json")
             phase = PHASES.index(self.record["phase"])
             self.fence(FENCED, True)
             if phase == 0:
@@ -1078,11 +1130,12 @@ class Preflight:
                 verifier.close()
                 if phase < 3:
                     self.save("installed")
-                self.state("notify")
+                self.ready_mode = self.state("read" if self.managed else "notify")["mode"]
                 self.save("notify")
                 self.ready()
                 self.restore()
                 atomic(POLICY / "completing", b"1\n", 0o600)
+                remove(POLICY / "intent.json")
                 self.save("complete")
                 self.policy_batch("commit")
 
@@ -1106,6 +1159,29 @@ class Preflight:
             remove(POLICY / "completing")
 
 
+def completion_message(package, pending):
+    key = "preflightAutomatic" if pending is None else "policyPreflight" if pending else "preflightNotifyOnly"
+    configured = os.environ.get("PREFLIGHT_LOCALE", "")
+    languages = os.environ.get("PREFLIGHT_LANGUAGES", "").split(":")
+    if not re.match(r"^(C|POSIX)([.@]|$)", configured, re.I):
+        for tag in [*languages, configured]:
+            tag = re.split("[.@]", tag.lower().replace("_", "-"))[0]
+            lang = tag.split("-")[0]
+            if lang == "en":
+                break
+            if lang == "zh" and not re.search("-(hant|hk|mo|tw)", tag):
+                lang = "zh-CN"
+            message = package.get("messages", {}).get("no" if lang == "nb" else lang, {}).get(key)
+            if message:
+                return message
+    if pending is None:
+        return "Preflight complete. Automatic updates are enabled."
+    if pending:
+        return ("Preflight switched updates to notify only. Automatic updates resume "
+                "after the application and Updater both succeed.")
+    return "Preflight complete. Updates remain set to notify only."
+
+
 def main(runtime):
     def message(status, error):
         if host and host.paused_services:
@@ -1122,6 +1198,7 @@ def main(runtime):
     try:
         host = Preflight(runtime)
         host.execute()
+        pending = host.pending_restore()
     except (Busy, TimeoutError, subprocess.TimeoutExpired, runtime.GenerationBusy) as error:
         paused = ((POLICY / "intent.json").exists() or (POLICY / "completing").exists()
                   or (RECORD.exists() and (not host or not host.record or host.record["phase"] != "complete")))
@@ -1130,4 +1207,4 @@ def main(runtime):
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError,
             subprocess.SubprocessError, http.client.HTTPException) as error:
         raise ValueError(message("Update preflight paused.", error)) from None
-    print("Update preflight complete. Keep updates in Check and notify only until cutover.")
+    print(completion_message(host.package, pending))

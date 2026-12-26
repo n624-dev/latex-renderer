@@ -4,8 +4,9 @@ category: セルフホスト
 title: Akebi の証明書サービスを自分で運用する
 description: LAN 用ドメインの DNS 委任、証明書発行、招待制または自動登録を設定します。
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-23"
 since: "v1.6.0"
+revision: "3f08c136d0bf"
 ---
 
 このページは、独自の証明書サービスを運用する管理者向けです。共通サービスで LaTeX Renderer を LAN に公開する手順は [LAN で HTTPS を使う（Akebi）](/docs/lan-https/)にあります。

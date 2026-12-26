@@ -17,10 +17,30 @@ type PngSource = {
   path: (page: number) => string;
 };
 
+type AssetStatus = { missing: boolean };
+type AssetKind = "cMapUrl" | "standardFontDataUrl" | "wasmUrl";
+
+/** PDF.js draws a page without the affected text when this data is missing. */
+function binaryDataFactory(status: AssetStatus) {
+  return class {
+    constructor(private readonly urls: Record<AssetKind, string | null>) {}
+
+    async fetch({ kind, filename }: { kind: AssetKind; filename: string }) {
+      const response = await fetch(`${this.urls[kind] ?? ""}${filename}`);
+      if (response.status === 404) status.missing = true;
+      if (!response.ok) throw new Error(`Unable to load ${filename}`);
+      return new Uint8Array(await response.arrayBuffer());
+    }
+  };
+}
+
+class RetiredAssetsError extends Error {}
+
 /** Paint one page at a time and keep the last complete preview on a failed build. */
 export class EditorPreview {
   private document?: PDFDocumentProxy;
   private displayed?: PDFDocumentLoadingTask;
+  private assetStatus: AssetStatus = { missing: false };
   private loading?: () => Promise<void>;
   private painting?: RenderTask;
   private png?: PngSource;
@@ -34,6 +54,8 @@ export class EditorPreview {
     private readonly message: (
       key: "pngUnavailable" | "pdfUnavailable",
     ) => string,
+    /** The displayed PDF cannot show this page without its old release. */
+    private readonly retired: (page: number) => void,
   ) {
     controls.previous.addEventListener("click", () => void this.navigate(-1));
     controls.next.addEventListener("click", () => void this.navigate(1));
@@ -49,6 +71,7 @@ export class EditorPreview {
       void dispose?.();
     };
     signal.addEventListener("abort", abort, { once: true });
+    const assetStatus: AssetStatus = { missing: false };
     let accepted = false;
     try {
       const pdf = (await import(resource)) as typeof import("pdfjs-dist");
@@ -62,6 +85,9 @@ export class EditorPreview {
         iccUrl: assets + "iccs/",
         wasmUrl: assets + "wasm/",
         useWasm: false,
+        // Fetch on the page to detect assets removed by a server update.
+        useWorkerFetch: false,
+        BinaryDataFactory: binaryDataFactory(assetStatus),
         disableAutoFetch: true,
         disableStream: true,
         canvasMaxAreaInBytes: 16 * 1024 * 1024,
@@ -71,12 +97,16 @@ export class EditorPreview {
       this.loading = dispose;
       const document = await task.promise;
       const page = Math.min(this.page, document.numPages);
-      if (!(await this.paint(document, page, current)) || !current())
+      if (
+        !(await this.paint(document, page, current, assetStatus)) ||
+        !current()
+      )
         return false;
       const previous = this.displayed;
       delete this.png;
       this.document = document;
       this.displayed = task;
+      this.assetStatus = assetStatus;
       this.page = page;
       this.controls.download.href = url;
       this.controls.download.hidden = false;
@@ -95,11 +125,15 @@ export class EditorPreview {
     }
   }
 
-  async showPng(source: PngSource, signal: AbortSignal): Promise<boolean> {
+  async showPng(
+    source: PngSource,
+    signal: AbortSignal,
+    requestedPage = this.page,
+  ): Promise<boolean> {
     const generation = this.startDisplay();
     const abort = () => this.finishDisplay(generation);
     signal.addEventListener("abort", abort, { once: true });
-    const page = Math.min(this.page, source.pageCount);
+    const page = Math.min(requestedPage, source.pageCount);
     try {
       if (
         !(await this.paintPng(source, page, signal, generation)) ||
@@ -143,14 +177,17 @@ export class EditorPreview {
     }
     if (!doc || page < 1 || page > doc.numPages) return;
     const generation = ++this.generation;
+    const current = () => generation === this.generation;
     try {
-      if (await this.paint(doc, page, () => generation === this.generation)) {
+      if (await this.paint(doc, page, current, this.assetStatus)) {
         this.page = page;
         this.controls.error.hidden = true;
         this.updateButtons();
       }
     } catch (error) {
-      if (generation === this.generation) this.report(error);
+      if (!current()) return;
+      if (error instanceof RetiredAssetsError) this.retired(page);
+      else this.report(error);
     }
   }
 
@@ -215,6 +252,7 @@ export class EditorPreview {
     doc: PDFDocumentProxy,
     number: number,
     current: () => boolean,
+    assetStatus: AssetStatus,
   ) {
     if (!current()) return false;
     const page = await doc.getPage(number);
@@ -235,6 +273,15 @@ export class EditorPreview {
     try {
       await task.promise;
       if (!current()) return false;
+      // The worker loads image decoders itself and reports a failure as null.
+      const undecoded = [...page.objs, ...page.commonObjs].some(
+        ([, data]) => data === null,
+      );
+      if (assetStatus.missing || undecoded) {
+        if (await this.assetsMissing(AbortSignal.timeout(5000)))
+          throw new RetiredAssetsError(this.message("pdfUnavailable"));
+        if (!current()) return false;
+      }
       this.canvas.width = candidate.width;
       this.canvas.height = candidate.height;
       this.canvas.getContext("2d")?.drawImage(candidate, 0, 0);

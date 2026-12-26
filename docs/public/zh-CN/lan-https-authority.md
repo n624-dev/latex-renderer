@@ -4,8 +4,10 @@ category: 自托管
 title: 自行运行 Akebi 证书服务
 description: 配置局域网域名的 DNS 委派、证书签发，以及邀请制或自动注册。
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "80b37bb91951"
+translatedFrom: "3f08c136d0bf"
 ---
 
 本指南面向自行运营证书服务的管理员。若要使用共享服务在局域网提供 LaTeX Renderer，请参见[在局域网中使用 HTTPS（Akebi）](/zh-CN/docs/lan-https/)。

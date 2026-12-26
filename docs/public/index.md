@@ -4,8 +4,9 @@ category: はじめる
 title: LaTeX Renderer の使い方
 description: LaTeX 文書を PDF に変換します。ブラウザ、ターミナル、AI から使えます。
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "76ae4ece5608"
 ---
 
 ## 最短でPDFを作る

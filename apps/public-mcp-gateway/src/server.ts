@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
-import { isIP } from "node:net";
 import { PLATFORM_VERSION } from "@latex-renderer/shared";
-import { z } from "zod";
 import { pairingLifetimeMs } from "./agent-pairing.js";
+import { parseGatewayClientConfig } from "./client-config.js";
 import { downloadLinkLifetimeMs } from "./downloads.js";
 import { createGateway } from "./gateway.js";
 import { HttpsCredentialKeys } from "./https-credential-keys.js";
+import { createPeerRateLimiter } from "./rate-limit.js";
 import { SqliteConnectionStore } from "./sqlite-connections.js";
 
 function required(name: string): string {
@@ -29,27 +29,16 @@ function key(name: string): Buffer {
   return bytes;
 }
 
-const approvedClients = z
-  .object({
-    dcr: z.array(z.url()).min(1),
-    cimd: z
-      .array(
-        z
-          .object({
-            id: z.url(),
-            jwksUri: z.url(),
-            redirectUris: z.array(z.url()).min(1),
-          })
-          .strict(),
-      )
-      .min(1),
-  })
-  .strict();
-const clients = approvedClients.parse(
-  JSON.parse(readFileSync(required("GATEWAY_CLIENTS_FILE"), "utf8")) as unknown,
-);
 const origin = required("GATEWAY_PUBLIC_ORIGIN"),
   port = integer("GATEWAY_PORT", 65535);
+const clients = parseGatewayClientConfig(
+  JSON.parse(readFileSync(required("GATEWAY_CLIENTS_FILE"), "utf8")) as unknown,
+  origin,
+);
+for (const warning of clients.warnings)
+  console.warn(
+    JSON.stringify({ event: "public_mcp_gateway.client_config", warning }),
+  );
 const store = new SqliteConnectionStore(required("GATEWAY_DATABASE"));
 const maxTimerMs = 2_147_483_647;
 const limits = {
@@ -61,6 +50,7 @@ const limits = {
   maxSockets: integer("GATEWAY_MAX_AGENT_SOCKETS"),
   concurrency: integer("GATEWAY_MAX_OPERATIONS"),
   registrations: integer("GATEWAY_MAX_REGISTRATIONS"),
+  pendingPerPeer: integer("GATEWAY_MAX_PENDING_PER_IP", Number.MAX_SAFE_INTEGER, 8),
   timeoutMs: integer("GATEWAY_TIMEOUT_MS", maxTimerMs, 60_000),
   pairingLifetimeMs: integer("GATEWAY_PAIRING_LIFETIME_MS", maxTimerMs, pairingLifetimeMs),
   downloadLinkLifetimeMs: integer("GATEWAY_DOWNLOAD_LINK_LIFETIME_MS", maxTimerMs, downloadLinkLifetimeMs),
@@ -70,14 +60,21 @@ const limits = {
     total: integer("GATEWAY_PAIR_ATTEMPTS_TOTAL", Number.MAX_SAFE_INTEGER, 100),
   },
 };
-const routes = new Map<string, number>();
-const registrationRate = integer("GATEWAY_REGISTRATIONS_PER_IP_MINUTE");
-let window = 0;
+// Both limits key on the address the reverse proxy supplies in X-Real-IP.
+const allowRegistration = createPeerRateLimiter({
+  perMinute: integer("GATEWAY_REGISTRATIONS_PER_IP_MINUTE"),
+  maxPeers: limits.pending,
+});
+const allowAuthorization = createPeerRateLimiter({
+  perMinute: integer("GATEWAY_AUTHORIZATIONS_PER_IP_MINUTE", Number.MAX_SAFE_INTEGER, 30),
+  maxPeers: 4096,
+});
 const gateway = createGateway({
   store,
   origin,
   version: PLATFORM_VERSION,
   limits,
+  fileOrigins: process.env.GATEWAY_FILE_ORIGINS,
   secrets: {
     refresh: key("GATEWAY_REFRESH_KEY_FILE"),
     pairing: key("GATEWAY_PAIRING_KEY_FILE"),
@@ -87,27 +84,15 @@ const gateway = createGateway({
       new Map([["current", key("GATEWAY_HTTPS_KEY_FILE")]]),
     ),
   },
-  dcrRedirectUris: new Set(clients.dcr),
-  cimdClients: new Map(
-    clients.cimd.map((client) => [
-      client.id,
-      { jwksUri: client.jwksUri, redirectUris: new Set(client.redirectUris) },
-    ]),
-  ),
-  allowRegistration(request) {
-    const peer = request.headers.get("X-Real-IP");
-    if (!peer || !isIP(peer)) return false;
-    const minute = Math.floor(Date.now() / 60_000);
-    if (window !== minute) {
-      routes.clear();
-      window = minute;
-    }
-    if (!routes.has(peer) && routes.size >= limits.pending) return false;
-    const used = routes.get(peer) ?? 0;
-    if (used >= registrationRate) return false;
-    routes.set(peer, used + 1);
-    return true;
-  },
+  clientMode: clients.mode,
+  legacyPins: clients.legacyPins,
+  blockedHosts: clients.blockedHosts,
+  auditClient: (host) =>
+    console.info(JSON.stringify({ event: "public_mcp_gateway.oauth_consent", clientHost: host })),
+  dcrRedirectUris: clients.dcrRedirectUris,
+  cimdClients: clients.cimdClients,
+  allowRegistration,
+  allowAuthorization,
 });
 
 gateway.cleanup();

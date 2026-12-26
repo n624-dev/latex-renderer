@@ -2,10 +2,12 @@
 slug: projects
 category: Projekty
 title: Przygotowanie plików TeX i ZIP
-description: Przygotuj źródła, sprawdź limity i przetestuj minimalny projekt LuaLaTeX.
+description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "577ad918df46"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Struktura projektu {#構成}
@@ -40,6 +42,22 @@ Domyślnym silnikiem jest **LuaLaTeX**. Aby przetestować dokument japoński, za
 
 Dostępne pakiety i czcionki znajdziesz w [środowisku renderowania](/app/environment/). Lista powstaje na podstawie kontenera serwera podczas wdrażania i jest używana również do wyszukiwania przez Remote MCP. Jeśli brakuje pakietu, przekaż administratorowi odpowiedni komunikat z `compile.log`.
 
+## Szablony i bibliografia według silnika {#エンジン別のテンプレートと書誌}
+
+Zacznij od pliku `main.tex` w UTF-8. Dla pustego dokumentu edytor udostępnia szablony `article` i `report`. Po wybraniu pLaTeX lub upLaTeX dostępny jest także japoński szablon `jsarticle`. Pokazana wyżej klasa LuaLaTeX `ltjsarticle` wymaga środowiska z kolekcją japońską.
+
+| Silnik | Przykładowa klasa dokumentu | Przykładowa konfiguracja czcionek | Tradycyjna bibliografia BibTeX | Bibliografia Biber z `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` lub `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Mapy czcionek w japońskim środowisku uruchomieniowym | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Mapy czcionek w japońskim środowisku uruchomieniowym | pBibTeX, `jplain` | Biber |
+
+pLaTeX i upLaTeX wymagają kolekcji japońskiej. `fontspec` działa z LuaLaTeX i XeLaTeX. Przykłady z tabeli są testowane w UTF-8. Jeśli chcesz edytować w edytorze pliki Shift_JIS lub EUC-JP, zobacz, [jak przygotować kopię w UTF-8](/pl/docs/web/#ブラウザーで文書を編集する).
+
+Sposób przetwarzania bibliografii określa dokument. Tradycyjna bibliografia używa `\bibliographystyle{plain}` (w przykładach japońskich `jplain`) i `\bibliography{references}`. W przypadku Bibera umieść w preambule `\usepackage[backend=biber]{biblatex}` i `\addbibresource{references.bib}`, a w treści `\printbibliography`. W obu przypadkach potrzebne są `\cite{sample}` i plik `.bib` z odpowiednim wpisem. Kombinacje z tabeli to reprezentatywne przykłady, dla których CI obrazu renderera sprawdza rozwiązane cytowania i bibliografię.
+
 ## Zapisane projekty i rewizje {#保存projectと改訂}
 
 Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w projektach.
@@ -56,7 +74,7 @@ Odczytaj `selectionRevision` za pomocą [`projects final`](/pl/docs/cli/#project
 
 Właściciel może też użyć `GET` i `PATCH` pod `/api/v1/projects/{projectId}/final-version` z kluczem API lub pod `/app/api/v1/projects/{id}/final-version` z sesją przeglądarki. Klucz API wymaga uprawnienia `render:project:state:read` do odczytu i `render:project:state:write` do wprowadzania zmian. Przy żądaniu PATCH w sesji przeglądarki aplikacja wymaga zgodnego pochodzenia w nagłówku `Origin` i tokenu CSRF w nagłówku `X-CSRF-Token`. W PATCH prześlij odczytaną wartość jako `expectedSelectionRevision` (`null`, jeśli wybór nigdy się nie zmienił) oraz `target` z polami `revisionId` i `jobId`. Aby cofnąć wybór, użyj `target: null`. Po błędzie `409 FINAL_VERSION_CHANGED` odczytaj wybór ponownie.
 
-### Dostęp do zadań w projektach współdzielonych
+### Dostęp do zadań w projektach współdzielonych {#共有-project-の-job-アクセス}
 
 Tabela dotyczy zwykłych zadań przypisanych do zapisanej rewizji. Właściciel projektu widzi w historii zadania utworzone na wszystkie cztery sposoby. W historii MCP i HTTP wartość `detailAccess: "different_connection"` oznacza zadanie, którego szczegółów nie można otworzyć w bieżącym połączeniu. Zadania i projekty innych użytkowników są niedostępne. Wpis oznaczony jako `available` nadal wymaga uprawnienia do danej operacji oraz stanu zadania, który na nią pozwala.
 

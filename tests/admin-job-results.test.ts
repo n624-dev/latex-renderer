@@ -21,6 +21,7 @@ import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import { readOpenApi } from "./helpers/http-route-contract.js";
 import { responseContract } from "./helpers/openapi-response.js";
+import { measuredShortage } from "./helpers/resource-shortage.js";
 
 const adminResponse = responseContract("admin");
 const appResponse = responseContract("app");
@@ -914,6 +915,91 @@ describe("administrator Job results and Sources", () => {
         )
         .all(),
     ).toEqual(expected);
+  });
+
+  it("limits every new Job during a long shortage without touching accepted ones", async () => {
+    const f = await registrationFixture();
+    const { database, sourceId, project, internal, remote, post, actor, identity } = f;
+    const { projectId, revisionId } = project;
+    f.setFreeBytes(1);
+    const shortage = { code: "RESOURCE_SHORTAGE", status: 503 };
+    const limited = async (response: Response) => {
+      expect(response.status).toBe(503);
+      const body = await response.json() as { error: object };
+      expect(body).toMatchObject({ error: { code: "RESOURCE_SHORTAGE" } });
+      expect(body.error).not.toHaveProperty("details");
+      // The time of the recovery is unknown.
+      expect(response.headers.has("Retry-After")).toBe(false);
+    };
+    const key = ["shortage", "test", "request"].join("-");
+    const upload = { size: 1, sha256: hash(Buffer.from("x")) };
+    const ready = { sourceId, engine: "xelatex" as const, outputs: ["pdf", "svg"] as ("pdf" | "svg")[] };
+    // Each entry adds one Job through a different client path.
+    const http = (suffix: string): Record<string, () => Response | Promise<Response>> => ({
+      adminReserved: () => post("/admin/api/v1/jobs/render-tickets", `a-${key}${suffix}`, { ...upload, apiKeyId: actor.apiKeyId }),
+      adminReady: () => post("/admin/api/v1/jobs/render-tickets", `b-${key}${suffix}`, { ...ready, apiKeyId: actor.apiKeyId }),
+      webProject: () => post(`/app/api/v1/projects/${projectId}/revisions/${revisionId}/render`, `c-${key}${suffix}`),
+    });
+    const api = (suffix: string): Record<string, () => Promise<unknown>> => ({
+      reserved: () => internal.create(actor, upload, `d-${key}${suffix}`),
+      ready: () => internal.create(actor, { ...ready, project }, `e-${key}${suffix}`),
+      remoteSource: () => remote.createRender(identity, { sourceId }, `f-${key}${suffix}`),
+      remoteProject: () => remote.renderProjectRevision(identity, projectId, revisionId, undefined, `g-${key}${suffix}`),
+    });
+    const draft = (previewKey: string) =>
+      post(`/app/api/v1/projects/${projectId}/draft/preview`, previewKey, { version: 1 });
+    database.settings.upsert("max_service_account_active_jobs", 100, "test", new Date().toISOString());
+
+    for (const create of Object.values(http(""))) expect((await create()).status).toBe(201);
+    for (const create of Object.values(api(""))) await create();
+    const { jobId: draftId } = await (await draft(`draft-${key}`)).json() as { jobId: string };
+    const { jobId } = (await internal.create(actor, { ...ready, project }, `e-${key}`)).value;
+    const { id: remoteId } = await remote.createRender(identity, { sourceId }, `f-${key}`);
+    const { id: retried } = await remote.createRender(identity, { sourceId }, `r-${key}`);
+    database.raw.prepare("UPDATE jobs SET status='failed',render_status='failed' WHERE id=?").run(retried);
+    const counts = () => database.raw.prepare(
+      "SELECT (SELECT COUNT(*) FROM jobs) AS jobs, (SELECT COUNT(*) FROM sources) AS sources, (SELECT COUNT(*) FROM audit_logs) AS audits",
+    ).get();
+    const before = counts(), active = database.jobs.countActive();
+
+    measuredShortage(database);
+    for (const create of Object.values(http("-new"))) await limited(await create());
+    for (const [name, create] of Object.entries(api("-new")))
+      await expect(create(), name).rejects.toMatchObject(shortage);
+    await expect(
+      remote.createRender(identity, { inlineSource: "\\documentclass{article}" }, `i-${key}`),
+    ).rejects.toMatchObject(shortage);
+    await limited(await post(`/admin/api/v1/jobs/${retried}/retry`, key));
+    await limited(await post(`/app/api/v1/jobs/${retried}/retry`, `web-${key}`));
+    expect(() => remote.retryRender(identity, retried, key)).toThrow(expect.objectContaining(shortage));
+    await limited(await post(`/admin/api/v1/jobs/${jobId}/retry-svg`, key));
+    expect(() => remote.retrySvgRender(identity, remoteId, key)).toThrow(expect.objectContaining(shortage));
+    expect(counts()).toEqual(before);
+    expect(database.jobs.countActive()).toBe(active);
+
+    // Replays and reused results are not new admissions.
+    for (const create of Object.values(http(""))) expect((await create()).status).toBe(200);
+    for (const create of Object.values(api(""))) await create();
+    await expect((await draft(`draft-${key}`)).json()).resolves.toMatchObject({ jobId: draftId });
+    await expect((await draft(`draft-reuse-${key}`)).json()).resolves.toMatchObject({ jobId: draftId, reused: true });
+    expect(database.jobs.countActive()).toBe(active);
+
+    // Saving a Draft continues, while a preview of its new version adds a Job.
+    f.drafts.update(f.projectActor, projectId, { version: 1, files: [] });
+    await limited(await post(`/app/api/v1/projects/${projectId}/draft/preview`, `draft-new-${key}`, { version: 2 }));
+    expect(() => remote.queueSharedDraftPreview(identity, projectId, 2)).toThrow(expect.objectContaining(shortage));
+    expect(database.jobs.get(draftId)?.status).toBe("queued");
+    await expect(internal.create(actor, { ...ready, project }, `e-${key}-new`)).rejects.toMatchObject(shortage);
+
+    // Accepted Jobs can still be read and canceled.
+    expect(remote.job({ ...identity, scopes: ["mcp:read"] }, remoteId)).toMatchObject({ status: "queued" });
+    expect((await post(`/admin/api/v1/jobs/${jobId}/cancel`, `cancel-${key}`)).status).toBe(202);
+    expect(database.jobs.get(jobId)?.status).toBe("canceled");
+
+    database.settings.upsert("worker_admission", {
+      state: "ready", reasons: [], checkedAt: new Date().toISOString(), shortageSince: null,
+    }, "system", new Date().toISOString());
+    expect((await post(`/admin/api/v1/jobs/${retried}/retry`, key)).status).toBe(202);
   });
 
   it("defers storage admission for both legacy reservations until upload", async () => {

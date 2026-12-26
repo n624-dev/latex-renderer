@@ -4,8 +4,10 @@ category: Installation
 title: Installér CLI i Windows
 description: Installér CLI fra PowerShell, gem din API-nøgle, og opret en PDF.
 navOrder: 20
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "f52ef66e0b26"
+translatedFrom: "0c13c21554ae"
 ---
 
 ## Installation {#インストール}
@@ -40,7 +42,7 @@ Kør `n624-latex setup` i PowerShell, og opdater klienten på indstillingssiden.
 
 > [!DETAILS] 履歴資料　Skift fra v1.6.9 eller tidligere
 >
-> Kør det samme installationsprogram som i [installationsvejledningen](#インストール) med `-SkipCredential`. Den gemte nøgle bevares, og `n624-latex` tilføjes. Har du ændret installationsmappen, skal du [angive samme placering](/da/docs/reference/#windowsの配置と保護). Eksisterende scripts kan fortsat bruge `latex-render`.
+> Kør det samme installationsprogram som i [installationsvejledningen](#インストール) med `-SkipCredential`. Den gemte nøgle bevares, og `n624-latex` tilføjes. Har du ændret installationsmappen, skal du [angive samme placering](/da/docs/reference/#windowsの配置と保護).
 
 ## Fjern kun API-nøglen {#apiキーだけを削除}
 

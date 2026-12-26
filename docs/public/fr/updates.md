@@ -4,8 +4,10 @@ category: Auto-hébergement
 title: Mettre à jour le serveur ou revenir à la version précédente
 description: Appliquez une version stable, vérifiez le résultat et choisissez une procédure de récupération en cas d’échec.
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.3.6"
+revision: "cd6e2d4c9299"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Avant la mise à jour {#更新する前に}
@@ -25,11 +27,11 @@ since: "v1.3.6"
 
 1. Installez [`n624-latex`](/fr/docs/client/#debian-ubuntu-の-apt-パッケージ) depuis le dépôt APT signé. L’installation du paquet seule ne modifie pas le serveur. [Préparer le serveur](/fr/docs/self-hosting/#準備するもの)
 2. Exécutez `sudo /usr/bin/n624-latex server update-preflight` puis `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` en remplaçant `VERSION` par la version publiée souhaitée.
-3. Une fois l’Updater actif, appliquez la même [`VERSION`](#正式版を適用する) à l’application. Le mode **Vérifier et notifier uniquement** reste sélectionné jusqu’à ce que vous réactiviez l’application automatique.
+3. Une fois l’Updater actif, appliquez la même [`VERSION`](#正式版を適用する) à l’application. Si les mises à jour automatiques étaient activées, la vérification préalable les suspend jusqu’à la mise à jour réussie de l’application et de l’Updater. Enregistrer la politique ou revenir manuellement en arrière annule la reprise.
 
 Le contrôle préalable enregistre automatiquement les outils installés séparément si l’exécutable de Node.js et l’intégralité du paquet Corepack correspondent aux archives officielles indiquées. Pour les autres versions prises en charge ou si le serveur est hors ligne, [enregistrez manuellement les outils vérifiés](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools), puis relancez le contrôle. Si le contrôle préalable ne peut pas réutiliser la version requise de GitHub CLI, le serveur doit avoir accès à GitHub Releases pour la télécharger.
 
-## Versions antérieures
+## Versions antérieures {#旧版からの更新}
 
 Vérifiez la version active d’Updater après chaque étape.
 
@@ -39,7 +41,7 @@ Vérifiez la version active d’Updater après chaque étape.
 
 ## Si la mise à jour s’interrompt {#更新が失敗した場合}
 
-Consultez l’identifiant de l’opération et l’étape en échec dans le journal détaillé.
+La page affiche **Étape en échec** ou **Dernière étape confirmée**, la cause, la version actuelle et les actions possibles. Sous **Journal détaillé**, vous pouvez consulter et copier l’identifiant de l’opération, l’erreur technique et le journal.
 
 - Sur l’ancienne page, `Release vX has no latex-renderer-server-X.tar.gz asset` indique qu’un contrôle préalable est nécessaire. Après une tentative d’installation, vérifiez que la recherche de mises à jour aboutit.
 - `Update preflight paused.` Si le contrôle s’interrompt, terminez les opérations ou la restauration demandée et relancez-le. Si un outil est signalé, réparez-le ou réinstallez-le depuis un paquet de confiance avant de réessayer.
@@ -52,16 +54,28 @@ Consultez l’identifiant de l’opération et l’étape en échec dans le jour
 1. Connectez-vous en tant que propriétaire et ouvrez **Administration → Mises à jour** (`/admin/updates/`).
 2. À chaque mise à jour, saisissez la version cible exacte et sélectionnez **Rechercher des mises à jour**. Saisissez-la à nouveau juste avant l’application et vérifiez-la dans la boîte de dialogue.
 3. Sélectionnez **Télécharger, vérifier et mettre à jour**, indiquez le motif du changement et sélectionnez **Lancer la mise à jour**.
-4. Notez l’**identifiant de l’opération** et vérifiez que l’état indique qu’elle s’est terminée avec succès.
+4. Suivez les étapes et le temps écoulé jusqu’à ce que l’état soit **Terminé avec succès**. L’**identifiant de l’opération** se trouve sous **Journal détaillé**.
    - Si l’application est à jour mais que le programme de mise à jour doit changer, consultez le résultat de la même opération et les détails du programme.
-   - L’opération continue même si vous fermez le navigateur. Si une erreur `502` apparaît lors d’un redémarrage, attendez la reconnexion de l’interface.
+   - L’opération continue même si vous fermez le navigateur. Si une erreur `502` apparaît lors d’un redémarrage, attendez la reconnexion de l’interface. D’ici là, la page conserve la dernière progression confirmée.
+   - Si le programme de mise à jour qui exécute l’opération n’enregistre pas encore les étapes, seuls l’état et le journal apparaissent. Les mises à jour et retours en arrière de l’environnement TeX dans l’administration affichent leur progression de la même façon.
 5. Connectez-vous dans un autre navigateur ou une fenêtre privée. Convertissez un document représentatif, vérifiez le téléchargement du PDF et les versions de l’application et du programme de mise à jour.
+
+Exécutez `n624-latex admin update status --json` pour consulter dans `toolchain.node` la version de Node.js utilisée par l’Updater en cours d’exécution et les versions majeures prises en charge. `toolchain.corepack` indique la version de Corepack installée, ou `null` si elle ne peut pas être déterminée.
+
+### Proxys inverses autonomes lors de la mise à jour depuis v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+
+L’Updater de l’application ne modifie pas les règles de proxy installées. La Renderer API mise à jour transmet à la passerelle autonome les requêtes d’environnement, de comparaison de PDF et de téléchargement ponctuel de Source que les proxys de v1.7.2 envoient encore au port 3100. Ce chemin accepte 120 requêtes par minute, avec une rafale de 20, par adresse cliente, puis renvoie HTTP `429`.
+
+Si le tableau de bord ou la page Système de l’administration, `n624-latex admin system status` ou l’état du système dans l’Admin API indique que **la configuration du proxy inverse est obsolète**, actualisez les règles. Si l’assistant gère l’accès, y compris avec Akebi LAN HTTPS, relancez `sudo /usr/bin/n624-latex server setup --web --ingress` et appliquez les réglages vérifiés.
+
+Si vous gérez vous-même Nginx, Caddy ou Apache, reprenez les règles correspondantes de l’exemple `deploy/reverse-proxy/` de la nouvelle version, validez la configuration et rechargez le proxy. Les nouvelles règles envoient `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` et `/api/v1/sources/downloads/*` directement à `127.0.0.1:3105`. Conservez le nom d’hôte, les réglages TLS et les contrôles d’accès.
 
 ## Notifications et mises à jour automatiques {#通知と自動更新}
 
 La politique de mise à jour permet de choisir entre la vérification avec notification (par défaut) et l’application automatique après vérification.
 
 - Seules les versions stables sont appliquées automatiquement.
+- Lorsqu’une mise à jour automatique démarre, son service systemd attend qu’elle se termine. Il réussit une fois l’application et l’Updater basculés, et consigne un échec si la mise à jour s’arrête ou échoue.
 - Pour tester une version candidate dans un environnement de test dédié, indiquez son étiquette publiée au format `vX.Y.Z-rc.N`.
 
 ## Revenir à la version précédente {#前の版へ戻す}
@@ -73,5 +87,11 @@ La valeur maximale de `schema_migrations.version` doit correspondre au numéro d
 **[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Ces versions prennent en charge les avis de sécurité signés de TeX. Supprimez les éventuelles dérogations du Runtime pour la v1.7.2 encore présentes. Image Manager lèvera toute suspension en cours après une nouvelle vérification. La suspension peut se poursuivre tant qu’aucun catalogue d’avis n’est publié. Dans ce cas, elle prend fin après la publication ou la mise à jour vers la v1.8 ou une version ultérieure.
 
 Uniquement pour **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, conservez le Runtime à l’aide de dérogations de configuration et enregistrez la sortie de `--record-recovery-pause` dans le journal de récupération.
+
+Tant que v1.7.2 est active, la vérification des avis de sécurité TeX signés, la protection à l’activation, les correctifs et nouvelles tentatives automatiques ainsi que la vérification automatique des images sont suspendus. Évitez **Rechercher la dernière version**, **Appliquer les modifications** et le retour arrière de l’environnement TeX. Ces opérations manuelles peuvent remplacer la Runtime sans vérification signée.
+
+Pour rétablir la protection, passez à la v1.8 ou ultérieure. Avec les v1.7.3–v1.7.8, la suspension peut durer jusqu’à la publication d’un catalogue d’avis. Le résultat de la nouvelle vérification s’affiche dans **Administration → Environnement TeX**. Image Manager compare la Runtime active au point de contrôle signé actuel. S’il ne peut pas remplacer sans risque une Runtime concernée, la conversion continue et un avertissement s’affiche. Les mises à jour de sécurité automatiques réessaient si elles sont activées.
+
+La création et l’exécution des Runtimes TeX reposent sur la confiance accordée au compte du worker et à son démon Docker rootless. La conversion utilise ce même démon. Si le compte ou le démon est compromis, les preuves de correctifs signés qu’Image Manager en a tirées ne sont donc plus fiables non plus. Un builder appartenant à Image Manager est prévu dans [l’issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
 
 Consultez [Migration et récupération d’anciennes versions](/fr/docs/reference/#旧版からの移行と特殊復旧) et la [spécification et la politique de conservation du programme de mise à jour](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

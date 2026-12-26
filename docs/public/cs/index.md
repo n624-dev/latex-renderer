@@ -4,8 +4,10 @@ category: Začínáme
 title: Průvodce službou LaTeX Renderer
 description: Převádějte dokumenty LaTeX do PDF v prohlížeči, terminálu nebo s pomocí asistenta AI.
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "1dbe658571c0"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## Vytvořte první PDF {#最短でpdfを作る}

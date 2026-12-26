@@ -57,11 +57,19 @@ ${revision === undefined ? "" : `  revision ${revision}\n`}
         "LATEX_RENDER_INSTALL_DIRECTORY" => opt_libexec.to_s,
         "LATEX_RENDER_BIN_DIRECTORY"     => (HOMEBREW_PREFIX/"bin").to_s,
       }
-      settings["N624_LATEX_COMMAND"] = "1" if name == "n624-latex"
       if name == "latex-renderer-mcp"
         settings["LATEX_RENDER_CLI_PATH"] = (HOMEBREW_PREFIX/"bin/latex-render").to_s
       end
       exports = settings.map { |key, value| "export #{key}=#{Shellwords.escape(value)}" }
+      if name == "n624-latex"
+        mcp = Shellwords.join([node.to_s, (libexec/"app/latex-renderer-mcp.cjs").to_s])
+        exports << 'if [ "$1" = mcp ]; then'
+        exports << '  shift'
+        exports << "  export LATEX_RENDER_CLI_PATH=#{Shellwords.escape((HOMEBREW_PREFIX/"bin/latex-render").to_s)}"
+        exports << "  exec #{mcp} \\"$@\\""
+        exports << 'fi'
+        exports << 'export N624_LATEX_COMMAND=1'
+      end
       command = Shellwords.join([node.to_s, (libexec/"app"/entry).to_s])
       launcher = bin/name
       launcher.write(["#!/bin/sh", *exports, "exec #{command} \\"$@\\"", ""].join("\\n"))

@@ -17,6 +17,13 @@ Environment=TICKET_SIGNING_KEY_DIR=/etc/latex-renderer/ticket-keys
 ExecStart=/usr/local/bin/node apps/renderer-api/dist/server.js
 Restart=on-failure
 RestartSec=5
+# Provisional limits (#614), pending production measurement. To override
+# them, run `systemctl edit` on the unit name that is actually running.
+OOMPolicy=stop
+MemoryHigh=1G
+MemoryMax=1536M
+MemorySwapMax=0
+TasksMax=256
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

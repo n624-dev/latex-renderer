@@ -4,8 +4,10 @@ category: Dépannage et sécurité
 title: Sécurité des comptes et des documents
 description: Protégez vos identifiants et vos fichiers et découvrez les limites d’accès au moteur de rendu et à l’administration.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "f335b55b526f"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - Si une clé d’API est divulguée, demandez immédiatement à l’administrateur de la révoquer et d’en émettre une autre.
@@ -33,7 +35,7 @@ La documentation et les téléchargements publics, les pages authentifiées (`/a
 
 ## Interface web de configuration locale {#local-setup-web-ui}
 
-`n624-latex setup --gui` (anciennement `latex-render setup --gui`) écoute uniquement sur un port aléatoire de `127.0.0.1` sur la machine locale.
+`n624-latex setup --gui` écoute uniquement sur un port aléatoire de `127.0.0.1` sur la machine locale.
 
 - Le fragment (`#...`) de l’URL ouverte par la CLI contient un jeton de démarrage à usage unique. Le navigateur l’efface immédiatement de l’historique et l’échange contre une session de courte durée.
 - Toutes les opérations de l’API exigent une correspondance exacte de `Origin`, une session Bearer et un jeton CSRF distinct. CORS est désactivé, l’en-tête Host et l’adresse de bouclage du client sont vérifiés et une CSP stricte, `frame-ancestors 'none'` et `no-store` sont appliqués.

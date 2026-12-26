@@ -4,8 +4,10 @@ category: Alojamiento propio
 title: Asistente de configuración del servidor
 description: Configura la autenticación, HTTPS y los límites de ejecución en un servidor preparado desde un navegador o una terminal.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "ad5ac8d7b909"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -69,6 +71,69 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 La salida es JSON. Los códigos de salida son 0 para éxito, 2 para entrada o aprobación no válida, 3 para autenticación o permisos, 4 para error y 5 si se requiere recuperación. Tras una interrupción, consulta `server config status` y usa `server config recover` si es necesario. Prepara al propietario con `server auth prepare-owner` antes de cambiar de método. Proporciona los secretos por la entrada estándar o en archivos privados. [Primera instalación, entradas privadas y referencia JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Cambiar el límite de la cola en un servidor en marcha {#稼働中のキュー上限を変更する}
+
+`system config` muestra el valor efectivo de cada ajuste, su origen, el valor predeterminado del host, la unidad y el intervalo admitido. Por ejemplo, para limitar a 50 todos los trabajos sin terminar, en cola y en ejecución, usa estos comandos.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+Este comando quita el cambio y restaura el valor predeterminado del host.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+La página del sistema de la administración web también muestra el valor efectivo, el origen y el valor predeterminado del host. Para quitar el cambio, elige **Restablecer el valor predeterminado del servidor**, indica un motivo y confirma. Establecer o quitar un cambio requiere acceso de escritura a la Admin API. Solo un propietario puede aumentar un límite.
+
+### Condiciones para iniciar un renderizado {#start-conditions}
+
+Antes de empezar, el Worker comprueba la RAM libre, la presión de memoria, la presión de E/S de disco y el espacio de almacenamiento libre. Mientras no se cumpla alguna condición, los trabajos nuevos permanecen en cola. Empiezan automáticamente cuando se cumplen todas. Los trabajos en curso continúan. Estas comprobaciones no reservan memoria ni cambian el límite de memoria de un renderizado en curso.
+
+La presión (PSI de Linux) es la proporción de los últimos 10 segundos en la que todas las tareas activas estuvieron detenidas a la espera de memoria o E/S de disco. Los límites predeterminados son 10 % para la memoria y 50 % para la E/S de disco. Indica un porcentaje mayor que 0 y de hasta 100, u `off` para omitir esa comprobación. La comprobación de la RAM libre se mantiene.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+La clave de la presión de memoria es `renderer_memory_psi_limit_percent`. Con un límite alto u `off`, el trabajo puede empezar aunque al servidor le falte memoria o su almacenamiento esté sobrecargado. El renderizado puede ralentizar otros servicios o quedarse sin memoria. Solo un Owner puede subir un límite o desactivar una comprobación. En servidores sin PSI, estas comprobaciones se omiten.
+
+Las copias de seguridad programadas, las actualizaciones programadas de TeX, la limpieza automática de imágenes y la limpieza adicional de archivos caducados también comprueban esta carga antes de comenzar. Además, se evita que una copia de seguridad y el trabajo con imágenes comiencen a la vez. Una copia de seguridad programada espera hasta 30 minutos. Las actualizaciones de TeX y la limpieza de imágenes esperan hasta 24 horas. Después comienzan aunque haya carga, pero una actualización de TeX muestra un error si aún falta espacio libre. La limpieza adicional de archivos queda para la limpieza de cada hora, que siempre se ejecuta. Las actualizaciones de seguridad, la recuperación, las actualizaciones de la aplicación y las tareas iniciadas manualmente no esperan. La [página Sistema](/admin/system/) muestra las tareas en espera y los motivos.
+
+### Estados de funcionamiento y métricas {#operating-states}
+
+El panel **Estados de funcionamiento** de la página Sistema de la administración y `health` en `n624-latex admin system status --json` muestran por separado los servicios, el Worker, Docker, la admisión de trabajos nuevos y el inicio de los renderizados.
+
+- La espera es una parada normal. La siguiente solicitud o el siguiente trabajo inicia el servicio.
+- Mientras faltan recursos en el host, los renderizados esperan y empiezan por sí solos cuando se recuperan. No es un fallo y no hace falta reiniciar ningún servicio.
+- **Sin comprobar** significa que no hay información actual. Docker solo se comprueba cuando el Worker lo utiliza.
+
+El servidor también puede ofrecer métricas de Prometheus para un sistema de supervisión. Están desactivadas de forma predeterminada. Una vez activadas, solo los administradores de este host pueden leerlas mediante un socket local. No están disponibles en el sitio web ni en la API. El servidor no guarda historial ni envía nada al exterior. Al aplicar el ajuste se reinicia el Worker.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+Consulte [estados de funcionamiento y métricas (en inglés)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) para conocer el significado de cada valor, un ejemplo con el node exporter de Prometheus y los límites.
+
+### Limitar los trabajos nuevos durante una falta prolongada de recursos {#shortage-limit}
+
+De forma predeterminada, el servidor sigue aceptando trabajos cuando faltan recursos y los deja en espera. También puede dejar de aceptar trabajos nuevos cuando ninguno haya podido empezar durante un número determinado de minutos seguidos. Indica de 5 a 1440 minutos. El valor predeterminado `0` lo desactiva.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Mientras el límite está activo, los trabajos nuevos, las nuevas vistas previas de borradores y los reintentos devuelven `503 RESOURCE_SHORTAGE`. Los trabajos aceptados siguen en espera, y todavía puedes consultar y cancelar trabajos y descargar resultados. El límite termina cuando una medición indica que se puede empezar a trabajar, cuando no se pueden leer los recursos o cuando pasan dos minutos sin mediciones. Solo vuelve a activarse después de transcurrir otra vez todo el tiempo. Los modos de mantenimiento son independientes y el límite nunca los cambia.
+
+La [página Sistema](/admin/system/) muestra si el límite está activo. Solo un propietario puede fijar un tiempo mayor o desactivarlo. Los 30 minutos de arriba son un ejemplo, no una recomendación basada en mediciones. Observa el **Tiempo de espera** en esa página y elige un tiempo mayor que las faltas de recursos habituales de tu host.
 
 ### Retención de resultados y fuentes {#render-retention-controls}
 

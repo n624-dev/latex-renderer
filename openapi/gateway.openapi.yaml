@@ -84,6 +84,7 @@ paths:
   /api/v1/projects:
     get:
       summary: List saved Projects owned by the API key's user
+      description: Requires the render:read:own scope.
       security: [{ renderApiKey: [] }]
       parameters:
         - { in: query, name: cursor, schema: { type: string } }
@@ -97,6 +98,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       summary: Create a saved Project
+      description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -130,6 +132,7 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     get:
       summary: Read a saved Project's revisions and bounded Job history
+      description: Requires the render:read:own scope and ownership of the Project.
       security: [{ renderApiKey: [] }]
       parameters:
         - { in: query, name: cursor, schema: { type: string } }
@@ -144,6 +147,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       summary: Rename a saved Project without rewriting revisions
+      description: Requires the render:create scope and ownership of the Project.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -161,6 +165,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       summary: Hide a saved Project; Source and Job retention remains independent
+      description: Requires the render:create scope and ownership of the Project.
       security: [{ renderApiKey: [] }]
       responses:
         "200": { description: "Project ID and deleted flag", content: { application/json: { schema: { type: object, required: [id, deleted], properties: { id: { type: string }, deleted: { const: true } } } } } }
@@ -709,6 +714,8 @@ paths:
         "413": { $ref: "#/components/responses/Error" }
         "422":
           description: DRAFT_REPLY_TOO_LARGE when the serialized reply exceeds 3 MiB.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -716,6 +723,8 @@ paths:
           description: >-
             DRAFT_REPLY_STORAGE_QUOTA when storing a new reply would exceed the 32 MiB
             per-user or 128 MiB database-wide quota for retained Draft replies.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -723,6 +732,8 @@ paths:
           description: >-
             DRAFT_REPLY_STORAGE_RETRY when expired Draft replies are still being
             reclaimed to make room. Retry the request.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -732,7 +743,7 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     post:
       summary: Queue or reuse a PDF preview of the exact shared draft version
-      description: Requires both render:create and render:draft:write. A reused preview belongs to the same user. A new preview returns 503 STORAGE_PRESSURE if free storage falls below the configured minimum.
+      description: Requires both render:create and render:draft:write. A reused preview belongs to the same user. A new preview returns 503 STORAGE_PRESSURE if free storage falls below the configured minimum. It returns 503 RESOURCE_SHORTAGE while the optional automatic limit is active.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -800,7 +811,7 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     post:
       summary: Attach an owned ready Source as an immutable Project revision
-      description: Same Project, Source and entrypoint reuse the existing revision. This does not queue a Job.
+      description: Requires the render:create scope and ownership of the Project. Same Project, Source and entrypoint reuse the existing revision. This does not queue a Job.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -818,6 +829,7 @@ paths:
       - { $ref: "#/components/parameters/RevisionId" }
     get:
       summary: Page through Jobs associated with one Project revision
+      description: Requires the render:read:own scope and ownership of the Project.
       security: [{ renderApiKey: [] }]
       parameters:
         - { in: query, name: cursor, schema: { type: string } }
@@ -932,7 +944,7 @@ paths:
       - { $ref: "#/components/parameters/RevisionId" }
     post:
       summary: Queue a Job bound to this exact Project revision
-      description: A new render returns 503 STORAGE_PRESSURE if free storage falls below the configured minimum.
+      description: Requires the render:create scope and ownership of the Project. A new render returns 503 STORAGE_PRESSURE if free storage falls below the configured minimum. It returns 503 RESOURCE_SHORTAGE while the optional automatic limit is active.
       security: [{ renderApiKey: [] }]
       parameters:
         - in: header
@@ -960,6 +972,7 @@ paths:
   /api/v1/source-tickets:
     get:
       summary: Read the current Source ZIP upload and extraction limits
+      description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
       responses:
         "200":
@@ -985,6 +998,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       summary: Reserve or deduplicate an immutable Source
+      description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
       parameters:
         - in: header
@@ -1015,7 +1029,7 @@ paths:
   /api/v1/render-tickets:
     post:
       summary: Create a render job
-      description: Queue a render from a ready Source, retry the SVG stage of an existing job, or reserve a job using the ZIP size and SHA-256. New queued work returns 503 STORAGE_PRESSURE if free storage falls below the configured minimum. ZIP reservations check free storage at upload.
+      description: Requires the render:create scope. Queue a render from a ready Source, retry the SVG stage of an existing job, or reserve a job using the ZIP size and SHA-256. New queued work returns 503 STORAGE_PRESSURE if free storage falls below the configured minimum. It returns 503 RESOURCE_SHORTAGE while the optional automatic limit is active. ZIP reservations check free storage at upload.
       security: [{ renderApiKey: [] }]
       parameters:
         - in: header
@@ -2372,12 +2386,19 @@ components:
           properties:
             code: { type: string }
             message: { type: string }
-            requestId: { type: string }
+            requestId: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
             cleanupRetention: { $ref: "#/components/schemas/CleanupRetention" }
             details: { $ref: "#/components/schemas/StorageQuotaDiagnostic" }
+  headers:
+    RequestId:
+      description: Request identifier returned on success and failure. Matches error.requestId in standard JSON errors.
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
   responses:
     Error:
       description: Error response
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/RequestId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

@@ -60,8 +60,19 @@ function previewFailureDetails(row: PreviewRequest) {
   return { previewErrorCode, retryable };
 }
 
-export function previewFailure(row: PreviewRequest): AppError {
-  const details = previewFailureDetails(row);
+/** A failed page can be requested again after this delay, within its attempts. */
+const previewRetryDelayMs = 60_000;
+
+export function previewFailure(row: PreviewRequest, timestamp: string): AppError {
+  const failure = previewFailureDetails(row);
+  const waitMs =
+    Date.parse(row.updated_at) + previewRetryDelayMs - Date.parse(timestamp);
+  const details = {
+    ...failure,
+    ...(failure.retryable && waitMs > 0
+      ? { retryAfterSeconds: Math.ceil(waitMs / 1000) }
+      : {}),
+  };
   let message = "Preview could not be generated. The original PDF is still available.";
   if (details.previewErrorCode === "PREVIEW_RUNTIME_AFFECTED")
     message = "The preview Runtime is affected by a security advisory and no verified replacement is available. The original PDF is still available.";
@@ -224,10 +235,10 @@ export class PreviewsRepository {
     const prior = this.get(jobId, page);
     if (prior && prior.status !== "failed") return;
     if (prior) {
-      const failure = previewFailure(prior);
+      const failure = previewFailure(prior, timestamp);
       if (
         failure.details?.retryable !== true ||
-        Date.parse(timestamp) - Date.parse(prior.updated_at) < 60_000
+        Date.parse(timestamp) - Date.parse(prior.updated_at) < previewRetryDelayMs
       )
         throw failure;
     }
@@ -239,7 +250,9 @@ export class PreviewsRepository {
       )
       .get(jobId) as { total: number; owned: number };
     if (queued.total >= 32 || queued.owned >= 8)
-      throw new AppError("PREVIEW_QUEUE_FULL", "Preview queue is full", 503);
+      throw new AppError("PREVIEW_QUEUE_FULL", "Preview queue is full", 503, {
+        retryAfterSeconds: 2,
+      });
     this.db
       .prepare(
         `INSERT INTO job_preview_requests(job_id,page,status,created_at,updated_at) VALUES (?,?,'queued',?,?)

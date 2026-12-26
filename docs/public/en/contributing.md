@@ -4,8 +4,10 @@ category: Development and contributions
 title: Contribute to the documentation
 description: Edit the Markdown guides and check your changes locally.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "d2e7deab92b1"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Edit a guide {#本文を編集する}

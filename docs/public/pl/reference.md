@@ -4,8 +4,10 @@ category: Administracja i programowanie
 title: Dokumentacja dla administratorów i programistów
 description: Zapis i odzyskiwanie wyników klienta, uwierzytelnianie MCP i procedury migracji.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "165fcafa59ba"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Zapis i odzyskiwanie wyników {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Specyfikacje i procedury
 >
 > Jeśli sprawdzenie stanu zwróci przejściowy błąd HTTP `502`, `503`, `504` lub nieprawidłowy JSON, CLI ponowi tylko zapytanie o to samo zadanie **do 5 razy**, po 1, 2, 4, 8 i 8 sekundach, bez wydłużania łącznego czasu oczekiwania. Tworzenie zadania, przesyłanie, odnawianie tokenu i weryfikacja plików nie są automatycznie ponawiane. Błędy uwierzytelniania i uprawnień są zwracane od razu. Zakończenie oczekiwania przez CLI nie oznacza zatrzymania zadania na serwerze.
+>
+> Gdy zadanie czeka na zasoby serwera, jego stan jest sprawdzany rzadziej. Zwykle CLI i Local MCP sprawdzają go co sekundę, a strony internetowe co 1–4 sekundy. Podczas oczekiwania na zasoby stan jest sprawdzany co 3–5 sekund, a gdy oczekiwanie przekroczy 2 minuty, co 10–15 sekund. Odstęp zmienia się w granicach danego zakresu. Ukryta strona używa kolejnego, dłuższego zakresu, a ukryty edytor wstrzymuje sprawdzanie. Dlatego rozpoczęcie lub zakończenie przetwarzania może pojawić się z opóźnieniem do 5 sekund, a po 2 minutach oczekiwania lub na ukrytej stronie czekającej na zasoby do 15 sekund. Po wykryciu zmiany stanu wraca zwykły odstęp. Ponowne wyświetlenie strony, jej odświeżenie lub anulowanie zadania powoduje natychmiastowe sprawdzenie. Limity czasu się nie zmieniają. Remote MCP nie czeka i przy każdym wywołaniu zwraca bieżący stan.
 
 ## Format JSON CLI {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   Gdy nie wiadomo, czy zadanie zostało przyjęte, błędy renderowania zawierają `admissionUncertain` i `idempotencyKey` oraz identyfikator danych wejściowych, zapisanej rewizji lub ponawianego zadania. Jeśli identyfikator zadania jest znany, `jobId` i `lastStatus` pozwalają dalej je śledzić. Wartość null w `lastStatus` oznacza, że klient nie odczytał jeszcze stanu.
 > - **Zadanie zakończone błędem, np. LaTeX (kod zakończenia `2`).** `result` zawiera dane zadania i zapisane ścieżki. Odpowiedź zawiera `success: false`.
 
 ## Migracja i odzyskiwanie starszych wersji {#旧版からの移行と特殊復旧}

@@ -5,6 +5,7 @@ import {
 } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
 import { expect, it, onTestFinished, vi } from "vitest";
+import type { WaitingWork } from "../deploy/scripts/management-work.mjs";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
@@ -203,7 +204,23 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
+  const managementWork: WaitingWork[] = [{
+    work: "tex_update", reasons: ["io_pressure", "management_work_active"],
+    since: "2026-12-24T00:00:00.000Z", until: "2026-12-25T00:00:00.000Z", checkedAt: "2026-12-24T01:00:00.000Z",
+  }];
   const app = createAdminApp({
+    healthComponents: () => Promise.resolve({
+      checkedAt: "2026-11-27T00:00:00.000Z",
+      api: { state: "idle" },
+      authentication: { state: "running" },
+      gateway: { state: "running" },
+      worker: { state: "unavailable", reason: "health_outdated" },
+      docker: { state: "ready", checkedAt: "2026-11-27T00:00:00.000Z" },
+      jobIntake: { state: "blocked", reasons: ["storage_low", "configuration"] },
+      renderStart: { state: "unavailable", reasons: ["worker_unavailable"] },
+      metrics: { enabled: false, access: "host-administrator" },
+    }),
+    managementWork: () => managementWork,
     database,
     apiKeys,
     browserAuth,
@@ -487,6 +504,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   ]);
   expect(concurrentStatus).toEqual(outdatedStatus);
   expect(outdatedStatus).toMatchObject({
+    managementWork,
     reverseProxyWarning: {
       code: "REVERSE_PROXY_OUTDATED",
       message: "reverse proxy configuration is outdated",
@@ -647,6 +665,34 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   await check("POST", "/updates/refresh", 200, { reason: "test" });
   await check("POST", "/updates/apply", 202, { reason: "test" });
   await check("POST", "/updates/rollback", 202, { reason: "test" });
+  conform.expectComplete([
+    // browser-auth-method-policy.test.ts
+    "POST /users/{id}/password",
+    // admin-backup-retention.test.ts
+    "GET /backups/status",
+    "POST /backups/create",
+    "POST /backups/verify",
+    "GET /backups/retention",
+    "POST /backups/retention",
+    // admin-job-results.test.ts
+    "GET /jobs/render-capabilities",
+    "POST /jobs/render-tickets",
+    "POST /jobs/source-tickets",
+    "POST /jobs/source-refs",
+    "GET /jobs/{id}",
+    "DELETE /jobs/{id}",
+    "POST /jobs/{id}/cancel",
+    "POST /jobs/{id}/retry",
+    "POST /jobs/{id}/access-ticket",
+    "POST /jobs/{id}/retry-svg",
+    "GET /jobs/{id}/artifacts/{path}",
+    "GET /jobs/{id}/archive",
+    "GET /jobs/{id}/previews/{name}",
+    "GET /sources/{id}",
+    "DELETE /sources/{id}",
+    "POST /sources/{id}/render",
+    "POST /sources/{id}/source-ref",
+  ]);
 });
 
 it("limits issued and rotated admin API key scopes to the calling key's scopes", async () => {

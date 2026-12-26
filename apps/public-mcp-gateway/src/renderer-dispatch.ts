@@ -18,6 +18,8 @@ export class DispatchFailure extends Error {
       | "connection_offline"
       | "operation_expired"
       | "outcome_unknown"
+      | "agent_upgrade_required"
+      | "attachment_unsupported"
       | "renderer_upgrade_required"
       | "reauthentication_required"
       | "renderer_unavailable"

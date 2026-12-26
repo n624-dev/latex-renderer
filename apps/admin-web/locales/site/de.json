@@ -77,6 +77,7 @@
   "statusGuide": "Anleitung zur Fehlerbehebung",
   "website": "Website",
   "renderingService": "Render-Dienst",
+  "docsTranslationBehind": "Diese Übersetzung ist möglicherweise nicht aktuell. Die aktuelle Fassung gibt es in dieser Sprache: {language}.",
   "notFound": "Seite nicht gefunden",
   "returnHome": "zur Startseite zurückkehren",
   "notFoundInstruction": "Prüfen Sie die URL oder {homeLink}.",

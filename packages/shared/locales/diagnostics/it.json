@@ -125,6 +125,7 @@
   "MCP request body is too large": "Limite di dimensione superato: corpo della richiesta MCP",
   "Maintenance reason is required": "Elemento richiesto: motivo della manutenzione",
   "New jobs are temporarily unavailable": "Al momento non è possibile creare nuovi processi.",
+  "New jobs are temporarily not accepted because the server has been short of resources for some time. Accepted jobs stay queued. Try again later.": "Al server mancano risorse da qualche tempo e temporaneamente non accetta nuovi processi. I processi accettati restano in coda. Riprova più tardi.",
   "No downloadable artifacts exist": "Nessun artefatto da scaricare.",
   "OAuth client is unknown": "Client OAuth sconosciuto",
   "OAuth client metadata is invalid": "Valore non valido: metadati del client OAuth",

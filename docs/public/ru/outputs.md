@@ -4,8 +4,10 @@ category: Веб-приложение и CLI
 title: Получение PDF, PNG и SVG
 description: Сохраните PDF, скачайте изображения страниц и экспортируйте или повторно извлеките формулы и рисунки TikZ в SVG.
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.5.0"
+revision: "67d49aac1e53"
+translatedFrom: "e97403b09546"
 ---
 
 ## Открытие и сохранение PDF {#pdf-を開く-保存する}

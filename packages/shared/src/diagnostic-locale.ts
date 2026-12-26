@@ -2,14 +2,16 @@ import { readFileSync } from "node:fs";
 import { isDraftReplyQuotaErrorCode } from "./draft-reply-quota.js";
 import { AppError } from "./index.js";
 import {
+  displayLocales,
   preferredDisplayLanguages,
   resolveDisplayLocale,
   type DisplayLocale,
 } from "./locale.js";
+import { LruCache } from "./lru-cache.js";
 
-let cached:
-  | { locale: DisplayLocale; messages: Readonly<Record<string, string>> }
-  | undefined;
+const catalogs = new LruCache<DisplayLocale, Readonly<Record<string, string>>>(
+  displayLocales.length,
+);
 
 /** Translate recognized, user-visible diagnostics. Codes and arbitrary logs
  * are handled by their callers and are never used as translation templates. */
@@ -21,21 +23,15 @@ export function localizedDiagnostic(
     preferred: preferredDisplayLanguages(acceptLanguage),
   });
   if (locale === "en") return message;
-  if (cached?.locale !== locale) {
+  const messages = catalogs.getOrCreate(locale, () => {
     const file = new URL(
       `../locales/diagnostics/${locale}.json`,
       import.meta.url,
     );
-    cached = {
-      locale,
-      messages: JSON.parse(readFileSync(file, "utf8")) as Record<
-        string,
-        string
-      >,
-    };
-  }
-  return Object.hasOwn(cached.messages, message)
-    ? (cached.messages[message] ?? message)
+    return JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
+  });
+  return Object.hasOwn(messages, message)
+    ? (messages[message] ?? message)
     : message;
 }
 

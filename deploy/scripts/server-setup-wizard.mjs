@@ -14,6 +14,7 @@ import {
 import { reviewRendererOutput } from "./prepare-renderer-output.mjs";
 import { isWorkerHeartbeatFresh, readWorkerOutputState } from "./worker-health.mjs";
 import { outputModeLabel } from "../../packages/server-setup-core/src/output-status-view.mjs";
+import { setupResourceFindings } from "./setup-resource-review.mjs";
 import { readSetupDatabase, setupDatabasePath } from "./server-setup-state.mjs";
 
 const definitions = {
@@ -93,6 +94,10 @@ const definitions = {
   "runtime.maximumMemoryBytes": ["executionRam", "executionRamHelp"],
   "runtime.maximumSwapBytes": ["swapLimit", "swapHelp"],
   "runtime.admissionWaitSeconds": ["longWait", "admissionWaitHelp"],
+  "operator.memoryPsiLimitPercent": ["memoryPsiLimit", "psiLimitHelp"],
+  "operator.ioPsiLimitPercent": ["ioPsiLimit", "psiLimitHelp"],
+  "operator.metricsEnabled": ["metricsOutput", "metricsOutputHelp"],
+  "operator.resourceShortageLimitMinutes": ["shortageLimit", "shortageLimitHelp"],
   "idle.runtimeMode": ["runtimeMode", "runtimeModeHelp"],
   "idle.httpEnabled": ["httpIdle", "httpIdleHelp"],
   "idle.httpTimeoutSeconds": ["httpIdleTimeout", "httpIdleTimeoutHelp"],
@@ -240,6 +245,7 @@ export function wizardConfirmation(state, checked) {
       outputMemoryWarning: tmpfsOutputPreflight(environment, Math.min(totalmem(), process.constrainedMemory() || Infinity)),
     }),
     tmpfsOutputWarning,
+    resourceFindings: setupResourceFindings(review, overrides),
     diff,
     unchanged: wizard?.unchanged ?? diff.length === 0,
     services: wizard?.units ?? [],

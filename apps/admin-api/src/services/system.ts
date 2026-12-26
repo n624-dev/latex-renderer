@@ -5,17 +5,21 @@ import {
   isWorkerHeartbeatFresh,
   isWorkerOutputUnavailable,
 } from "../../../../deploy/scripts/worker-health.mjs";
+import { parsePsiLimit, type PsiLimit } from "../../../../packages/server-setup-core/src/psi-limit.mjs";
+import { admissionStatus, type AdmissionSnapshot } from "../../../../deploy/scripts/host-resources.mjs";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import { createReverseProxyStatus } from "./reverse-proxy-status.js";
 import {
   draftRetentionPolicyRevisionKey,
   resolveSettingDefinition,
+  resourceShortageLimit,
   runtimeSettingDefinitions,
   runtimeSettingKeys,
   type AuditLogQuery,
   type RetentionSettingKey,
   type RuntimeSettingDefinition,
   type RuntimeSettingKey,
+  type RuntimeSettingValue,
   type SettingRow,
 } from "@latex-renderer/database";
 
@@ -29,9 +33,9 @@ function invalidConfigState(): AppError {
   );
 }
 
-function effectiveConfigEntry(
-  key: RuntimeSettingKey,
-  definition: RuntimeSettingDefinition,
+function effectiveConfigEntry<K extends RuntimeSettingKey>(
+  key: K,
+  definition: RuntimeSettingDefinition<RuntimeSettingValue<K>>,
   row?: SettingRow,
 ) {
   try {
@@ -41,8 +45,16 @@ function effectiveConfigEntry(
   }
 }
 
-function validateConfigValue(value: number, { minimum, maximum }: RuntimeSettingDefinition) {
-  if (!Number.isSafeInteger(value) || value < minimum || value > maximum)
+function validateConfigValue(
+  value: PsiLimit,
+  { minimum, maximum, minimumEnabled = 0, allowOff }: RuntimeSettingDefinition<PsiLimit>,
+) {
+  if (
+    allowOff
+      ? parsePsiLimit(value) !== value
+      : typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum || value > maximum ||
+        (value !== 0 && value < minimumEnabled)
+  )
     throw new AppError(
       "CONFIG_OUT_OF_RANGE",
       "Configuration value is outside its safe range",
@@ -52,10 +64,14 @@ function validateConfigValue(value: number, { minimum, maximum }: RuntimeSetting
 
 function requireOwnerToRaiseLimit(
   actor: AdminActor,
-  previous: number,
-  value: number,
+  previous: PsiLimit,
+  value: PsiLimit,
+  { minimumEnabled }: RuntimeSettingDefinition<PsiLimit>,
 ): void {
-  if (value > previous && actor.role !== "owner")
+  // Turning a check off is less restrictive than every other value.
+  const allowed = (limit: PsiLimit) =>
+    limit === "off" || (limit === 0 && minimumEnabled !== undefined) ? Infinity : limit;
+  if (allowed(value) > allowed(previous) && actor.role !== "owner")
     throw new AppError(
       "OWNER_REQUIRED",
       "Only an owner can relax resource limits",
@@ -74,7 +90,11 @@ export class AdminSystemService {
   }
 
   async status() {
-    const rendering = await this.renderingHealth();
+    const [rendering, health, httpServices] = await Promise.all([
+      this.renderingHealth(),
+      this.deps.healthComponents?.() ?? null,
+      this.deps.httpServices?.() ?? { managed: false, services: [] },
+    ]);
     const heartbeat = this.deps.database.settings.value<{ at?: string; stopping?: boolean; output?: RendererOutputState } | null>("worker_heartbeat", null);
     const output = isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true
       ? heartbeat?.output : undefined;
@@ -88,16 +108,19 @@ export class AdminSystemService {
       rendering: {
         ...rendering,
         queues: this.deps.database.worker.queueStatus(),
+        admission: admissionStatus(
+          this.deps.database.settings.value<Partial<AdmissionSnapshot> | null>("worker_admission", null),
+        ),
+        shortageLimit: resourceShortageLimit(this.deps.database),
         output: rendererOutputStatus(rendererOutputReportedState(process.env, output)),
       },
       jobs: this.deps.database.jobs.statusCounts(),
       cleanupBacklog: this.deps.database.cleanupBacklog(
         this.deps.artifactRetentionHours,
       ),
-      httpServices: (await this.deps.httpServices?.()) ?? {
-        managed: false,
-        services: [],
-      },
+      httpServices,
+      health,
+      managementWork: this.deps.managementWork?.() ?? [],
     };
   }
   config() {
@@ -192,7 +215,7 @@ export class AdminSystemService {
     actor: AdminActor,
     input: {
       key: RuntimeSettingKey;
-      value: number;
+      value: PsiLimit;
       reason: string;
     },
   ): void {
@@ -203,7 +226,7 @@ export class AdminSystemService {
         input.key, definition, this.deps.database.settings.get(input.key),
       ).value;
       if (!definition.appliesToNewJobs)
-        requireOwnerToRaiseLimit(actor, previous, input.value);
+        requireOwnerToRaiseLimit(actor, previous, input.value, definition);
       this.deps.database.settings.upsert(
         input.key,
         input.value,
@@ -229,7 +252,7 @@ export class AdminSystemService {
     return database.transaction(() => {
       const previous = effectiveConfigEntry(key, definition, database.settings.get(key)).value;
       const entry = effectiveConfigEntry(key, definition);
-      if (!definition.appliesToNewJobs) requireOwnerToRaiseLimit(actor, previous, entry.value);
+      if (!definition.appliesToNewJobs) requireOwnerToRaiseLimit(actor, previous, entry.value, definition);
       database.settings.delete(key);
       this.advanceDraftRetentionPolicy(key, previous, entry.value, actor.id);
       this.auditConfigChange(actor, "system.config.reset", key, {
@@ -243,7 +266,7 @@ export class AdminSystemService {
   }
 
   private advanceDraftRetentionPolicy(
-    key: RuntimeSettingKey, previous: number, next: number, actorId: string,
+    key: RuntimeSettingKey, previous: PsiLimit, next: PsiLimit, actorId: string,
   ): void {
     if (previous === next || (
       key !== "draft_preview_retention_hours" &&
@@ -263,7 +286,7 @@ export class AdminSystemService {
     actor: AdminActor,
     action: "system.config_updated" | "system.config.reset",
     key: RuntimeSettingKey,
-    metadata: { oldValue: number; newValue: number; reason: string; existingItemsChanged?: number },
+    metadata: { oldValue: PsiLimit; newValue: PsiLimit; reason: string; existingItemsChanged?: number },
   ): void {
     this.deps.database.audit({
       actorType: actor.type,

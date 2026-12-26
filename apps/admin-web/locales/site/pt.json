@@ -77,6 +77,7 @@
   "statusGuide": "guia de solução de problemas",
   "website": "Site",
   "renderingService": "Serviço de renderização",
+  "docsTranslationBehind": "Esta tradução pode estar desatualizada. A versão atual está disponível neste idioma: {language}.",
   "notFound": "Página não encontrada",
   "returnHome": "volte para a página inicial",
   "notFoundInstruction": "Verifique o URL ou {homeLink}.",

@@ -4,11 +4,15 @@ category: AI en MCP
 title: ChatGPT of Claude verbinden
 description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestanden via Local MCP.
 navOrder: 45
-updated: "2026-11-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "1f10f1b6301f"
+translatedFrom: "796241a3a226"
 ---
 
 ## Verbinding maken via Remote MCP {#通常はremote-mcpを使う}
+
+Zie [AI-verbindingen](/nl/docs/ai-connections/) voor toegang tot je eigen server via de openbare gateway.
 
 Gebruik **Remote MCP** om ChatGPT of Claude (web of desktop) met de server te verbinden. Je hebt een account met toegang tot de webapp nodig, maar geen API-sleutel. Zie [Werken met lokale bestanden](#ローカルファイルを直接扱う) als je een lokale map wilt lezen of er bestanden wilt opslaan.
 
@@ -22,6 +26,30 @@ Gebruik **Remote MCP** om ChatGPT of Claude (web of desktop) met de server te ve
 3. Kies **OAuth** als om een authenticatiemethode wordt gevraagd. Kies voor de clientregistratie **dynamische clientregistratie (DCR)**. De client vindt zelf de URL's voor autorisatie, tokens en registratie.
 4. Meld je volgens de aanwijzingen van de beheerder aan wanneer de browser de aanmeldpagina van LaTeX Renderer opent. Controleer de rechten en keur de verbinding goed.
 5. Ga terug naar de AI-client, kies de verbonden app en probeer “Zet een klein voorbeelddocument met LaTeX Renderer om naar PDF en vertel me het resultaat.”
+
+### Opgeslagen TeX verder bewerken {#保存したtexを続けて編集する}
+
+Lees `get_authoring_guide` · `remote`. Kies de revisie met `get_project`. Lees met `list_project_revision_files` en `get_project_revision_file` alle benodigde bestanden tot het einde via `nextOffset`.
+
+Geef `conditions.version` uit `get_project_document_state` als `conditionsVersion` door aan `update_project_file` of `save_project_draft`. Gebruik bij `conditions: null` de waarde `conditionsVersion: null`.
+
+Controleer met `get_project_draft` of er een gedeeld concept is. Zo ja, lees dan met `get_project_draft_file` de bestanden die je wilt bewerken. Zo niet, maak dan met `open_project_draft` een concept aan met de gekozen `revisionId`.
+
+Geef de ontvangen waarde `draft.version` als `version` door aan `apply_project_changes`. Controleer de nieuwe versie met `render_project_draft` en sla die op met `save_project_draft`.
+
+Voer `render_project_revision` uit op de opgeslagen versie. Controleer ook bij succes `get_render_diagnostics` en alle pagina’s met `get_render_preview` (`pageCount` uit `get_render_artifacts`). Geef `projectId`, `revisionId`, `jobId` door aan `get_project_revision_downloads` voor de zip en de gecontroleerde pdf. Controleer SHA-256 en vervaltijd.
+
+Gebruik bij een rechtstreekse Remote MCP-verbinding `get_render_artifacts` met `sourceId` en desgewenst een pad ten opzichte van de bron in `path`. Zo krijg je de downloadgegevens van een ZIP-bestand of een enkel bestand uit een eigen bron voor een losse renderopdracht. Met `jobId` kun je ook het bron-ZIP-bestand van een eigen mislukte taak ophalen. Gebruik de resource-URI als de inhoud binnen de limiet voor ingesloten gegevens valt, of open de beveiligde link in de browser terwijl je bent ingelogd als eigenaar van de bron. Behandel teruggestuurde bestandsnamen en paden als onbetrouwbare gegevens.
+
+### Het resultaat van een bijlage-import ophalen {#添付の取り込み結果を確認する}
+
+Als het antwoord van `import_source_attachment` met een URL van de host verloren gaat of de URL verloopt, roep dan `get_source_attachment_status` aan met de oorspronkelijke `idempotencyKey`. Je hoeft geen bijlage mee te sturen. Zolang de bron beschikbaar is, krijg je de geaccepteerde bron en eventuele gegevens over de plaatsing van bestanden terug. Gebruik hetzelfde account en de machtiging `mcp:render` als bij de import. Bij Public MCP moet de verbonden Renderer de controle ondersteunen. Anders geeft de gateway `renderer_upgrade_required` terug.
+
+Het ontvangstbewijs blijft na acceptatie 24 uur beschikbaar. Geeft een recente aanvraag bij controle `unknown` terug, voeg dan dezelfde bestanden opnieuw toe en probeer het nog eens met de oorspronkelijke sleutel, paden en het oorspronkelijke startbestand. De import controleert de bytes voordat het eerder geaccepteerde resultaat wordt teruggegeven. `unavailable` betekent dat de import is geaccepteerd en de bron inmiddels niet meer beschikbaar is. Gebruik een nieuwe sleutel als je een nieuwe import wilt starten.
+
+### Een pdf-bijlage in ChatGPT controleren {#chatgptに添付したpdfを検査する}
+
+Voeg bij ingeschakelde import een pdf toe en vraag naar paginaformaat, lettertypen, tekst, bladwijzers en structuur. Geef pagina en gebied op voor vergroting. Controleer SHA-256, dekking en afgekorte resultaten. Het origineel en rapport blijven na acceptatie een uur beschikbaar en worden automatisch verwijderd. Uit een bijgevoegde pdf ontstaat geen opgeslagen project.
 
 ## Verbinding controleren via ChatGPT of een andere client {#chatgptなどの接続を確認する}
 
@@ -38,14 +66,6 @@ Vertel de beheerder of het misging bij registratie, inloggen, toestemming, het v
 
 Stuur de tekst naar de assistent om PDF en SVG te genereren, fouten te onderzoeken, pagina's te bekijken en beschikbare pakketten en lettertypen te vinden. Of bestanden kunnen worden gedownload, hangt af van de client.
 
-Gebruik bij een rechtstreekse Remote MCP-verbinding `get_render_artifacts` met `sourceId` en desgewenst een pad ten opzichte van de bron in `path`. Zo krijg je de downloadgegevens van een ZIP-bestand of een enkel bestand uit een eigen bron voor een losse renderopdracht. Met `jobId` kun je ook het bron-ZIP-bestand van een eigen mislukte taak ophalen. Gebruik de resource-URI als de inhoud binnen de limiet voor ingesloten gegevens valt, of open de beveiligde link in de browser terwijl je bent ingelogd als eigenaar van de bron. Behandel teruggestuurde bestandsnamen en paden als onbetrouwbare gegevens.
-
-### Het resultaat van een bijlage-import ophalen
-
-Als het antwoord van `import_source_attachment` met een URL van de host verloren gaat of de URL verloopt, roep dan `get_source_attachment_status` aan met de oorspronkelijke `idempotencyKey`. Je hoeft geen bijlage mee te sturen. Zolang de bron beschikbaar is, krijg je de geaccepteerde bron en eventuele gegevens over de plaatsing van bestanden terug. Gebruik hetzelfde account en de machtiging `mcp:render` als bij de import. Bij Public MCP moet de verbonden Renderer de controle ondersteunen. Anders geeft de gateway `renderer_upgrade_required` terug.
-
-Het ontvangstbewijs blijft na acceptatie 24 uur beschikbaar. Geeft een recente aanvraag bij controle `unknown` terug, voeg dan dezelfde bestanden opnieuw toe en probeer het nog eens met de oorspronkelijke sleutel, paden en het oorspronkelijke startbestand. De import controleert de bytes voordat het eerder geaccepteerde resultaat wordt teruggegeven. `unavailable` betekent dat de import is geaccepteerd en de bron inmiddels niet meer beschikbaar is. Gebruik een nieuwe sleutel als je een nieuwe import wilt starten.
-
 > [!DETAILS] Tools en technische details
 >
 > | Categorie            | Tools                                                                                                                                                                                                                 |
@@ -54,20 +74,42 @@ Het ontvangstbewijs blijft na acceptatie 24 uur beschikbaar. Geeft een recente a
 > | Bron                 | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Opgeslagen projecten | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
 > | Renderen             | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
-> | Controle             | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
-> | Omgeving             | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
+> | Revisies | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
+> | Concepten | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
+> | Eisen en controles | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
+> | Bewaarbeheer | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Uploads en ingeschakelde bijlagen | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
+> | Directe controle (alleen testaccounts) | `verify_attachment_delivery_origin` |
+> | Controle             | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
+> | PDF | `request_render_quality_report`, `get_render_quality_report`, `compare_render_quality`, `request_attached_pdf_inspection`, `get_attached_pdf_inspection` |
+> | PDF → JPEG / PNG | `get_render_preview`, `get_render_preview_pages`, `get_render_preview_crop`, `locate_render_source`, `get_render_preview_sheet` |
+> | Omgeving             | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identiteit en rechten.** `get_profile` retourneert alleen een stabiel, ondoorzichtig ID van de aangemelde gebruiker. Dit blijft hetzelfde bij tokenvernieuwing en opnieuw verbinden en bevat geen e-mailadres of weergavenaam. Elke tool vermeldt zijn OAuth-scopes in de lijst en controleert ze bij uitvoering.
 > - **Invoer maken en limieten**
 >   - Roep voor een kleine set bestanden `create_source` aan met tekst of base64. De maxima zijn 4 MiB totaal, 1 MiB per bestand en 100 bestanden. Lagere serverlimieten hebben voorrang. Ook de uiteindelijke ZIP wordt gecontroleerd.
+>   - `import_source_attachment` · `archiveReceipt` geeft de zipnaam (`null` indien onbekend) en SHA-256, `source.paths` de paden. `receipts` geeft naam, pad en SHA-256 per los bestand. `nonUtf8Paths` noemt teksten met ongeldige UTF-8. Ontbreekt dit veld, dan is geen controle vastgelegd. De bytes blijven behouden.
 >   - Reserveer een grotere ZIP met `begin_source_upload`, stuur base64-delen van maximaal 512 KiB met `upload_source_chunk` op volgorde van offset en sluit af met `finalize_source_upload`. De standaardlimieten zijn 20 MiB per ZIP, 100 MiB uitgepakt, 500 bestanden en 20 MiB per bestand. Onvoltooide uploads verlopen na 10 minuten. Raadpleeg `get_renderer_capabilities` voor de directe limieten `directBytes`, `directFiles`, `directFileBytes` en de ZIP-limieten `uploadBytes`, `files`, `fileBytes`.
 >   - Als een bestandswijziging in een revisie de groottelimiet overschrijdt, vermeldt de fout de limiet in bytes en verwijst deze naar uploaden in delen. Als `finalize_source_upload` een ZIP weigert wegens overschrijding van een limiet, worden de reservering en de delen direct verwijderd.
 >   - `update_source_file` en `delete_source_file` behouden de eerdere invoer en geven een nieuwe onveranderlijke revisie terug. Invoer uit Remote MCP is rechtstreeks te renderen met `sourceId`. Gebruik `create_source_ref` alleen om een `sourceRef` te maken als je toegang voor dezelfde eigenaar gedurende 15 minuten wilt overdragen aan een andere interface.
 > - **Projecten en revisies.** Maak het doelproject met `create_project` en sla de voorbereide invoer als vaste revisie op met `attach_project_revision`. Bewerk met `update_project_file` of `delete_project_file` om nieuwe invoer en een nieuwe revisie samen op te slaan en de vorige te behouden. `render_project_revision` maakt een conversie die in de geschiedenis verschijnt. De gebruiker deelt deze projecten met de webapp, CLI en openbare API. Dit is te combineren met tijdelijke invoer en taken. Verwijder alleen op uitdrukkelijk verzoek van de gebruiker.
 > - **Vroege PDF en nieuwe SVG-pogingen.** Download de PDF zodra deze definitief is. `stages.pdf` en `stages.svg` beschrijven de afzonderlijke fasen, de taakstatus het totale resultaat. Mislukt alleen SVG, dan herhaalt `retry_svg_render` de extractie met behoud van de PDF, het taak-ID en de invoer. Gebruik dezelfde `idempotencyKey` bij het nogmaals versturen van hetzelfde verzoek en een andere voor een nieuwe poging. Er zijn maximaal 8 pogingen inclusief de eerste en de bewaartermijn van de PDF wordt niet verlengd. Gebruik `retry_render` voor oudere taken zonder controlepunt. Geef in `get_render_diagnostics` voor `stage` de waarde `pdf` of `svg` op om het logboek van die fase te lezen. Zonder instelling krijgt de SVG-fout voorrang.
+> - Herhaal voor `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` dezelfde invoer en `idempotencyKey` binnen 24 uur om het resultaat op te halen. Daarna volgt `IDEMPOTENCY_EXPIRED` tot dag zeven. Gebruik voor nieuwe bewerkingen een nieuwe sleutel. `retry_render` werkt voor verlopen taken met beschikbare bron. Maak bij `STORAGE_PRESSURE` (`503`) ruimte vrij.
 > - **Voorbeelden en resources.** Eerst wordt pagina 1 gegenereerd. Vraag aanvullende pagina's op met `get_render_preview` of via de voorbeeldresource. Is een pagina in voorbereiding, vraag dezelfde taak en pagina opnieuw op. Ook oudere taken met alle pagina's al gegenereerd worden ondersteund. `previewPages` en de `pageCount` van de PDF geven het totaalaantal aan. De bestandenlijst bevat alleen werkelijke grootten en SHA-256-waarden van bestaande bestanden. Clients die het ondersteunen, halen volledige PDF's, logboeken en SVG's als resources op. Zie [MCP-resultaten en -resources](/nl/docs/reference/#mcpの結果とresource).
-> - **Werkwijze en zoeken in de omgeving.** Zonder de webapp te openen kun je `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` of `get_render_preview` → invoer aanpassen → `retry_render` of nieuwe conversie → resource lezen doorlopen. De weblink is bedoeld voor menselijke controle. Deze werkwijze gebruikt `lualatex` zonder opdrachtuitvoering of extern netwerk. Zoekopdrachten naar pakketten en lettertypen geven maximaal 50 resultaten en alleen een cursor als er nog meer zijn.
+> - **Werkwijze en zoeken in de omgeving.** Zonder de webapp te openen kun je `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` of `get_render_preview` → invoer aanpassen → `retry_render` of nieuwe conversie → resource lezen doorlopen. De weblink is bedoeld voor menselijke controle. Bekijk de beschikbare engines en uitvoerformaten met `get_renderer_capabilities`. De standaardengine is `lualatex`. Zoekopdrachten naar pakketten en lettertypen geven maximaal 50 resultaten en alleen een cursor als er nog meer zijn.
+> - `check_document_requirements` met `inspectEntrypoint` toont statische kandidaten en `unknown` met regelnummer. Herhaal `probe_document_requirements` ongewijzigd. Resultaten (`incompatible_engine`, `missing_import`, `not_checked`) hangen af van omgeving, engine, invoer en `checkerVersion`. Probeer bij `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` later opnieuw. Samengestelde tekenreeksen blijven ongecontroleerd. Local MCP gebruikt `Prefer: document-requirements-evidence` en accepteert oudere antwoorden.
+> - `get_render_preview_sheet` toont maximaal vier pagina’s. `locate_render_source` meet in punten vanaf linksboven vóór draaien en bijsnijden. `compare_render_quality` vergelijkt maximaal twaalf pagina’s. LuaLaTeX gebruikt via `reproducibility` de starttijd per uitvoering (`latest`) of vaste UTC-tijd (`fixed`). Taken van vóór deze optie gebruiken het tijdstip waarop ze zijn geaccepteerd, ook als alleen SVG opnieuw wordt uitgevoerd. Zie `workerObservations[].appliedReproducibility` in het manifest.
 > - **Limieten en fouten.** Bij overschrijding van het maximum per minuut voor een tool wordt `REMOTE_MCP_RATE_LIMIT` (status `429`) geretourneerd, met het aantal te wachten seconden in zowel `structuredContent` als de standaard-`content`. Taken en invoer van anderen worden behandeld alsof ze niet bestaan.
+
+### Rechten per verbinding {#接続方式ごとの操作と権限}
+
+| Verbinding | Toegang | Taken |
+| --- | --- | --- |
+| Local MCP (stdio) | API-sleutel en taaktickets | Map verwerken en bestanden opslaan |
+| Remote MCP (HTTPS) | Renderer + OAuth | Revisies lezen, concepten bewerken en pdf’s controleren |
+| [AI-verbindingen](/nl/docs/ai-connections/) | Toestemming per verbinding | Maken, renderen en downloaden |
+
+Controleer de tools en `get_renderer_capabilities`. Lokaal toont het rapport beschikbaarheid en alternatieven met elke actieve rendersleutel. Zonder rapport is ondersteuning onzeker. Omgeving en ziplimieten vereisen `render:create`. Controleer onderstaande rechten.
 
 ## Werken met lokale bestanden {#ローカルファイルを直接扱う}
 
@@ -88,20 +130,36 @@ n624-latex doctor --json
 Andere registraties met dezelfde naam blijven behouden. Gebruik voor APT of een handmatige registratie de volgende opdrachten.
 
 ```sh
-codex mcp add latex-renderer -- latex-renderer-mcp
-claude mcp add --scope user latex-renderer -- latex-renderer-mcp
+codex mcp add latex-renderer -- n624-latex mcp
+claude mcp add --scope user latex-renderer -- n624-latex mcp
 ```
 
 Gebruik `n624-latex setup repair` om ongewijzigde registraties van het downloadbare installatieprogramma te herstellen.
 
 ## Local MCP-tools {#local-mcpのツール}
 
+Lees `get_authoring_guide` · `local`. Controleer diagnostiek en alle pagina’s (`get_render_status` → `previewPageCount`). Geef voor extra pagina’s `jobId`, `previewPages` en de waarde `structuredContent.result.outputDirectory` als `outputDirectory` door aan `download_render_artifacts`. Kies een eigen taakmap bij een onbekende of bezette bestemming. CLI-voorbeeld · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+
 | Tool                                                                                                       | Bewerking                                                                                                                       |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `upload_source`                                                                                            | Een map of ZIP als invoer voorbereiden                                                                                          |
 | `create_render_job`                                                                                        | Een taak maken met `sourceId + entrypoint` en eventueel SVG aanvragen via `outputs`                                             |
 | `render_project`                                                                                           | Invoer voorbereiden, converteren en downloaden in één aanroep, met optionele SVG via `outputs`                                  |
+| `get_authoring_guide` | Handleiding lezen |
 | `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Projecten, revisies en taakgeschiedenis opvragen                                                                                |
+| `list_project_revision_files` / `get_project_revision_file` | Bestanden tonen en lezen (`render:project:read`) |
+| `get_project_revision_diff` | Bestand vergelijken en doorgaan met `nextOffset` (`render:project:read`) |
+| `get_project_revision_downloads` | `<revisionId>.zip` opslaan in `outputDirectory` (standaard `.render`), pad en SHA-256 (`render:project:read`) ophalen. Gebruik `download_render_artifacts` voor pdf (`render:read:own`) |
+| `get_project_document_state` / `list_project_pdf_reviews` | Eisen, gekozen versie, geschiedenis en pdf-controles lezen (`render:project:state:read`) |
+| `update_project_document_conditions` / `adopt_project_revision` / `record_project_pdf_review` | Eisen wijzigen, versie kiezen en controle vastleggen (`render:project:state:write`) |
+| `get_project_storage_usage` / `plan_project_revision_cleanup` | Opslag bekijken en opruiming plannen. Opnieuw plannen bij gewijzigde verwijzingen (`render:project:read`) |
+| `protect_project_revision` | Bescherming wijzigen (`render:create`) |
+| `apply_project_revision_cleanup` | Bevestigde verwijzingen verwijderen en actie vastleggen. Redenen voor behoud controleren. Selectie en `planHash` binnen 24 uur herhalen (`render:project:delete`) |
+| `get_project_revision_cleanup_status` | Verwijderingen binnen 24 uur bekijken met `projectId` en `planHash` (`render:project:read`) |
+| `get_project_draft` / `get_project_draft_file` | Gedeeld concept lezen (`render:draft:read`) |
+| `open_project_draft` / `apply_project_changes` / `save_project_draft` | Concept openen, bewerken en opslaan (`render:draft:write`) |
+| `render_project_draft` | Een voorbeeld van het gedeelde concept weergeven (`render:create` + `render:draft:write`) |
+| `request_render_quality_report` / `get_render_quality_report` | Eigen pdf’s controleren (`render:pdf:inspect`) |
 | `create_project` / `rename_project` / `delete_project`                                                     | Opgeslagen projecten beheren                                                                                                    |
 | `attach_project_revision` / `render_project_revision`                                                      | Geüploade invoer opslaan en een taak maken vanuit een vaste revisie                                                             |
 | `get_render_status`                                                                                        | Taakstatus opvragen                                                                                                             |
@@ -110,8 +168,9 @@ Gebruik `n624-latex setup repair` om ongewijzigde registraties van het downloadb
 | `check_document_requirements` / `probe_document_requirements`                                              | Documentvereisten controleren of een testrun inplannen (`render:create`)                                                        |
 | `retry_render` / `retry_svg_render`                                                                        | De hele taak of alleen de SVG-stap opnieuw uitvoeren (`render:create`)                                                          |
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Diagnostiek, logfragmenten en het manifest van een eigen taak lezen (`render:read:own`)                                         |
+| `get_render_preview_pages` | De voorbeeldstatus per pagina controleren (`render:pdf:inspect`) |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF-voorbeelden bijsnijden of groeperen, posities opzoeken met SyncTeX of inspectierapporten vergelijken (`render:pdf:inspect`) |
-| `download_render_artifacts`                                                                                | PDF, SVG, logboeken en gestructureerde fouten downloaden                                                                        |
+| `download_render_artifacts`                                                                                | PDF, SVG, logboeken en gestructureerde fouten downloaden (`render:read:own`) |
 | `download_source` | Slaat een bron voor een losse renderopdracht op als `<sourceId>.zip` of slaat met `path` één bestand op, met behoud van de relatieve mappenstructuur onder `outputDirectory` (standaard `.render`). Controleert de grootte en SHA-256 en geeft `OUTPUT_CONFLICT` terug als de bestemming al bestaat. Vereist `render:read:own` en een Renderer die het downloaden van bronnen ondersteunt. |
 | `cancel_render`                                                                                            | Een actieve taak annuleren                                                                                                      |
 | `delete_render`                                                                                            | Een voltooide taak verwijderen                                                                                                  |

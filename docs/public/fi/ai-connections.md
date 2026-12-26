@@ -1,0 +1,79 @@
+---
+slug: ai-connections
+category: Tekoäly ja MCP
+title: Tekoäly-yhteydet
+description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
+navOrder: 46
+updated: "2026-12-25"
+since: "v1.9.0"
+revision: "cc5958fdfb9f"
+translatedFrom: "893d60f9aa8c"
+---
+
+Yhteinen yhdyskäytävä välittää pyynnöt. Asiakirjojen käsittelyyn tarvitset tilin omalla LaTeX Renderer -palvelimella, jolla tekoäly-yhteydet ovat käytössä. Asiakirjat, työt ja tulokset tallentuvat omaan Rendereriin.
+
+## Lisää sovellus {#アプリを追加する}
+
+- **ChatGPT** · Luo oma sovellus verkkoversion sovellusasetuksissa. Ota tarvittaessa kehittäjätila käyttöön.
+- **Claude** · Lisää mukautettu yhdistin yhdistimien asetuksissa.
+
+Integraatiota ei vielä ole kummassakaan hakemistossa. Tarkista tilauksesi ja työtilan asetukset. Anna MCP-palvelimen osoitteeksi `https://latex-mcp.n624.jp/mcp` ja aloita yhteyden muodostus OAuthilla.
+
+Tarkista verkkotunnus kohdasta **Hyväksynnän jälkeen palataan osoitteeseen** ja mahdollinen **Pyytäjä**. Älä luota pelkkään nimeen (**Sovelluksen ilmoittama nimi (ei vahvistettu)**). Valitse **Peruuta**, jos pyyntö tai paluu paikalliseen sovellukseen on odottamaton.
+
+## Valitse yhteystapa {#renderer-への接続方式を選ぶ}
+
+### HTTPS {#https}
+
+Jos ylläpitäjä on määrittänyt julkisen HTTPS-yhteyden yhdyskäytävälle porttiin 443, anna palvelimen osoite, jonka lopussa on `/mcp`, kohtaan **Rendererin HTTPS-osoite**, esimerkiksi `https://renderer.example.com/mcp`. Valitse **Yhdistä HTTPS:llä**, kirjaudu Rendereriin ja hyväksy käyttöoikeudet.
+
+### Agentti {#エージェント}
+
+Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
+
+1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Käytä yhteyskoodia**.
+2. Kirjaudu Rendereriin ja avaa **Tekoäly-yhteydet** osoitteessa `/oauth/relay`. Syötä kahdeksan numeroa kohtaan **Yhteyskoodi** ja valitse **Jatka**. Hyväksymisaika on oletuksena viisi minuuttia hyväksymissivun avaamisesta. Sen jälkeen koodi vanhenee.
+3. Tarkista sovellus ja oikeudet. Valitse **Salli käyttö** ja alkuperäisessä selaimessa **Tarkista hyväksyntä**.
+
+### Käyttöoikeudet {#権限}
+
+Oletukset ovat **Asiakirjojen lukeminen** ja **Asiakirjojen luominen, muokkaaminen ja renderöinti**. Valitse **Salli renderöintitöiden peruuttaminen** tarvittaessa, jos se on tarjolla. **Tallennetun sisällön poistaminen** vaatii erillisen hyväksynnän luku- tai renderöintioikeuden myöntämisen jälkeen.
+
+Tarkista yhdyskäytävässä **Asennus**, **Tili** ja **Käyttöoikeudet**. Valitse **Vahvista yhteys**.
+
+## Liitteet ja lataukset {#添付とダウンロード}
+
+Jos tuonti ChatGPT:stä on käytössä, liitä yksi TeX-ZIP-arkisto, 2–100 erillistä tiedostoa tai yksi tarkastettava PDF (enintään 20 MiB). PDF ja raportti ovat käytettävissä tunnin hyväksymisestä.
+
+Rendererin oletusraja on 20 MiB ZIP-arkistoa kohti ja purettuna yhteensä 100 MiB ja enintään 500 tiedostoa.
+
+HTTPS-yhteydellä liitteet hakee Renderer, agenttiyhteydellä yhdyskäytävä.
+
+Clauden oma tiedostonsiirto edellyttää hakemistomerkintää, hyväksyttyä palvelinta ja sopivaa tiliä. Kun siirto on käytössä, Claude hyväksyy kerralla yhden ZIP-arkiston, 1–10 tiedostoa, joissa on sisältöä, tai yhden tarkastettavan PDF:n. Vastauksesta voi ladata enintään kymmenen tiedostoa.
+
+Esimerkkiasetuksilla agentin kautta voi tuoda kerralla yhteensä 20 MiB ja ladata enintään 200 MiB tiedostoa kohti. Myös sovelluksen ja palvelimen rajat pätevät. Avaa suojatut PDF- ja ZIP-linkit hyväksyntään käyttämässäsi selaimessa. Älä jaa niitä. Pyydä uusi linkki vanhentuneen tilalle (oletusaika kymmenen minuuttia). Käytä suurille tiedostoille Rendererin verkkosovellusta.
+
+## Hallitse yhteyksiä {#接続を管理する}
+
+Avaa [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) selaimessa, jossa hyväksyit yhteyden. Muodosta yhteys sovelluksesta uudelleen luvan vanhennuttua (enintään 30 päivää).
+
+- **Katkaise yhteys** · Katkaisee yhteyden ja säilyttää asiakirjat. Poista sitten merkintä valitsemalla **Unohda yhteys**.
+- **Vaihda yhteystapaa** · Vahvista toinen tapa samassa asennuksessa samalla tilillä. Oikeuksia ei voi laajentaa eikä voimassaoloa jatkaa.
+- **Kirjaudu uudelleen** · Hyväksy pyydettäessä samat HTTPS-oikeudet alkuperäisellä tilillä ja valitse **Vahvista kirjautuminen**.
+
+Yhdyskäytävä tallentaa yhteystiedot, tilien tunnisteet, valtuutukset ja salatut HTTPS-tunnukset. Agentin yksityinen avain pysyy palvelimellasi. Yhdyskäytävä välittää lähdetiedostot, liitteet ja tulokset tallentamatta niitä pysyvästi. Tarkista myös tekoälypalvelun tietosuojakäytäntö.
+
+## Vianmääritys {#接続できないとき}
+
+- **Yhteyttä Rendereriin ei voitu vahvistaa** · Tarkista julkinen HTTPS-osoite, Renderer-versio ja välitysasetukset ja yritä uudelleen.
+- `agent_upgrade_required` / `renderer_upgrade_required` · Pyydä ylläpitäjää päivittämään agentti ja Renderer.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Pyydä ylläpitäjää tarkistamaan tuontiasetukset. Jos linkki on vanhentunut, tarkista tuonnin onnistuminen ennen kuin liität samat tiedostot uudelleen.
+- Jos saat virheen `invalid_client`, tarkista osoite ja rekisteröi sovellus uudelleen.
+- Jos koodi ei kelpaa, aloita alusta. Jos näet tilan **Ei verkkoyhteyttä**, pyydä ylläpitäjää tarkistamaan agentti.
+- Odota, jos näet ilmoituksen **Huolto käynnissä** tai `429`. Tarkista työn tila katkoksen jälkeen ennen uutta lähetystä.
+
+## Palvelimen ylläpito {#管理者向けの操作}
+
+`server ai` toimii myös vanhalla nimellä `server chatgpt`. Valinta `--skip` lykkää määritystä. Rekisteröi agentti komennolla `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Määritä ja käynnistä palvelu erikseen. Tarkista tila komennolla `sudo n624-latex server ai --status`.
+
+`--stop` pysäyttää palvelun ja poistaa sen käytöstä. `--retire-key` mitätöi ensin avaimen ja sen jälkeen pysäyttää palvelun ja poistaa sen käytöstä. Vaihda avain lisäämällä rekisteröintikomentoon `--rotate-agent-key`. Kun avaimen vaihto on onnistunut, käynnistä agenttipalvelu uudelleen. Jos rekisteröit uudelleen `--retire-key`-valinnan jälkeen, suorita sen sijaan `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

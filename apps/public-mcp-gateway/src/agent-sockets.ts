@@ -3,6 +3,9 @@ import type { Server } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 import { z } from "zod";
 import {
+  attachmentFrameBytes,
+  attachmentRelayVersion,
+  isAttachmentCall,
   rendererRelayAgentPaths,
   rendererRelayScopeSchema,
   rendererRelaySocketMessage,
@@ -11,8 +14,11 @@ import {
   type RendererRelayDownloadRequest,
 } from "@latex-renderer/contracts";
 import { RelayRpc, RelayRpcError } from "@latex-renderer/shared/relay-rpc";
+import { registeredClientLabel } from "./oauth-clients.js";
+import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
+import { AttachmentRelay } from "./attachment-relay.js";
 import { ConnectedAgents } from "./agent-channels.js";
-import type { GatewayAgentPairing } from "./agent-pairing.js";
+import type { ApprovedPairing, GatewayAgentPairing } from "./agent-pairing.js";
 import { verifySignature } from "./agent-enrollment-proof.js";
 import type { ConnectionStore } from "./connections.js";
 import {
@@ -25,10 +31,12 @@ interface Channel {
   rpc: RelayRpc;
   generation: string;
   productionDownloads: boolean;
+  attachmentRelay: boolean;
 }
 
 const pairClaim = z
   .object({
+    clientLabel: z.literal(true).optional(),
     code: z.string().regex(/^\d{8}$/),
     localProfileId: z.string().max(256).min(1),
   })
@@ -48,11 +56,20 @@ export function createGatewayAgentSockets(options: {
   store: ConnectionStore;
   pairing: GatewayAgentPairing;
   maxFrameBytes: number;
+  maxSourceBytes?: number;
+  fileOrigins?: string | undefined;
   capacity: number;
   maxSockets: number;
   timeoutMs: number;
   heartbeatMs: number;
 }) {
+  const attachments = new AttachmentRelay(
+    options.store,
+    options.capacity,
+    options.maxSourceBytes ?? DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
+    options.fileOrigins,
+  );
+  const fitsAttachment = options.maxFrameBytes >= attachmentFrameBytes;
   const agents = new ConnectedAgents<Channel, Channel>(options.store);
   const sockets = new WebSocketServer({
     noServer: true,
@@ -155,26 +172,62 @@ export function createGatewayAgentSockets(options: {
           instanceId: transport.instanceId,
           publicKey: transport.endpoint.publicKey,
         };
-        const rpc = new RelayRpc(
-          (message) => {
+        // Socket writes complete in order. An attachment read waits for queued
+        // writes before reading upstream and again before it replies.
+        let drained = Promise.resolve();
+        const drain = async () => {
+          let last;
+          do {
+            last = drained;
+            await last;
+          } while (last !== drained);
+        };
+        const rpc: RelayRpc = new RelayRpc(
+          (message, replyTo) => {
             if (
               ws.readyState !== WebSocket.OPEN ||
               ws.bufferedAmount + Buffer.byteLength(message) >
                 options.maxFrameBytes
-            )
+            ) {
+              if (channel.attachmentRelay && replyTo === "attachment.read.v1")
+                ws.terminate();
               throw new Error("Relay output is full");
-            ws.send(message);
+            }
+            if (!channel.attachmentRelay) return ws.send(message);
+            drained = new Promise<void>((resolve, reject) => {
+              ws.send(message, (error) => {
+                if (error) reject(error);
+                else resolve();
+              });
+            }).catch(() => channel.close());
           },
           options.maxFrameBytes,
           options.capacity,
-          (method, payload) => {
+          async (method, payload, signal) => {
+            if (
+              method === "attachment.read.v1" &&
+              channel.attachmentRelay &&
+              fileChannel(transport.id) === channel
+            ) {
+              await drain();
+              signal.throwIfAborted();
+              return attachments.read(transport.id, rpc, payload, signal, drain);
+            }
             if (kind !== "control" || agents.control(transport.id) !== channel)
               throw new Error("Agent control is unavailable");
             if (method === "pair.claim") {
-              const { code, localProfileId } = pairClaim.parse(payload);
-              return Promise.resolve(
-                options.pairing.claim(identity, localProfileId, code),
-              );
+              const { code, localProfileId, clientLabel } = pairClaim.parse(payload);
+              const claim = options.pairing.claim(identity, localProfileId, code);
+              // Older Renderers expect the original strict response shape.
+              if (!claim) return Promise.resolve(undefined);
+              const { callbackHost, ...original } = claim;
+              if (!clientLabel) return Promise.resolve(original);
+              const files = fileChannel(transport.id);
+              return Promise.resolve({
+                ...original,
+                ...(callbackHost ? { clientLabel: registeredClientLabel(callbackHost) } : {}),
+                ...(files && !files.productionDownloads ? { updateRequired: true } : {}),
+              });
             }
             if (method === "pair.approve")
               return Promise.resolve(
@@ -205,6 +258,10 @@ export function createGatewayAgentSockets(options: {
         const channel: Channel = {
           rpc,
           generation: proof.generation ?? "",
+          attachmentRelay:
+            kind === "files" &&
+            fitsAttachment &&
+            proof.attachmentRelay === attachmentRelayVersion,
           productionDownloads:
             kind === "files" && proof.productionDownloads === true,
           close: () => {
@@ -261,6 +318,7 @@ export function createGatewayAgentSockets(options: {
         ws.send(
           JSON.stringify({
             generation: channel.generation,
+            ...(kind === "control" ? { clientLabel: true } : {}),
             version: rendererRelayVersion,
           }),
         );
@@ -273,7 +331,12 @@ export function createGatewayAgentSockets(options: {
       JSON.stringify({
         nonce,
         version: rendererRelayVersion,
-        ...(kind === "files" ? { productionDownloads: true } : {}),
+        ...(kind === "files"
+          ? {
+              productionDownloads: true,
+              ...(fitsAttachment && { attachmentRelay: attachmentRelayVersion }),
+            }
+          : {}),
       }),
     );
   }
@@ -294,21 +357,46 @@ export function createGatewayAgentSockets(options: {
         ? agents.control(transport.id)
         : fileChannel(transport.id);
     if (!channel) throw new DispatchFailure("connection_offline");
+    const deadline = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(options.timeoutMs),
+    ]);
+    const attachment =
+      operation.method === "tools/call" && isAttachmentCall(operation);
+    if (attachment && !channel.attachmentRelay)
+      throw new DispatchFailure("agent_upgrade_required");
+    if (attachment && !attachments.enabled)
+      throw new DispatchFailure("attachment_unsupported");
+    const transfer = attachment
+      ? attachments.begin(authorization, channel.rpc, operation, deadline)
+      : undefined;
     const result = await channel.rpc
       .call(
-        "renderer.call",
+        transfer ? "renderer.attachment.v1" : "renderer.call",
         {
           version: rendererRelayVersion,
           instanceId: authorization.instanceId,
           grant: authorization.localGrantId,
           scopes: authorization.scopes,
-          operation,
+          operation: transfer?.operation ?? operation,
         },
-        AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]),
+        deadline,
+        Boolean(transfer),
       )
+      .finally(() => transfer?.close())
       .catch((error: unknown) => {
         if (error instanceof RelayRpcError && error.code === "busy")
           throw new DispatchFailure("gateway_busy");
+        if (
+          transfer &&
+          !transfer.delivered() &&
+          error instanceof RelayRpcError
+        ) {
+          if (error.code === "disconnected")
+            throw new DispatchFailure("connection_offline");
+          if (error.code === "request_ended")
+            throw new DispatchFailure("operation_expired");
+        }
         if (error instanceof RelayRpcError && error.code === "send_failed")
           throw new DispatchFailure("connection_offline");
         if (error instanceof Error) throw error;
@@ -320,13 +408,14 @@ export function createGatewayAgentSockets(options: {
       "relayStatus" in result
     ) {
       if (result.relayStatus === 401) {
-        options.store.requireReauthentication(authorization.id);
+        options.store.requireAgentReauthentication(authorization);
         throw new DispatchFailure("reauthentication_required");
       }
       if (result.relayStatus === 403)
         throw new DispatchFailure("insufficient_scope");
       if (
         result.relayStatus === 404 ||
+        (result.relayStatus === 400 && transfer) ||
         (result.relayStatus === 400 &&
           operation.method === "tools/call" &&
           operation.name === "get_source_attachment_status")
@@ -340,9 +429,39 @@ export function createGatewayAgentSockets(options: {
   return {
     listen,
     dispatch,
+    async verifyGrant(approved: ApprovedPairing, signal: AbortSignal) {
+      const channel = fileChannel(approved.transportId);
+      if (!channel) throw new DispatchFailure("connection_offline");
+      const result = await channel.rpc.call(
+        "renderer.call",
+        {
+          version: rendererRelayVersion,
+          instanceId: approved.instanceId,
+          grant: approved.localGrantId,
+          scopes: approved.scopes,
+          operation: {
+            method: "tools/call",
+            name: "verify_relay_grant",
+            arguments: { profile: approved.localProfileId },
+          },
+        },
+        AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]),
+      );
+      if (typeof result === "object" && result !== null && "relayStatus" in result) {
+        if (result.relayStatus === 400)
+          throw new DispatchFailure("renderer_upgrade_required");
+        if (result.relayStatus === 503)
+          throw new DispatchFailure("gateway_busy");
+      }
+      if (channel !== fileChannel(approved.transportId))
+        throw new DispatchFailure("connection_offline");
+      return result === true;
+    },
     online(transportId: string): boolean {
       return Boolean(fileChannel(transportId));
     },
+    supportsAttachments: (transportId: string) =>
+      attachments.enabled && fileChannel(transportId)?.attachmentRelay === true,
     supportsProductionDownloads: (transportId: string) =>
       fileChannel(transportId)?.productionDownloads === true,
     deliverRevocations,

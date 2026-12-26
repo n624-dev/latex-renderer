@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { requestId } from "hono/request-id";
 import { getRequestListener, type HttpBindings } from "@hono/node-server";
 import { createServer } from "node:http";
 import {
@@ -11,6 +11,7 @@ import {
   errorResponse,
   GATEWAY_RESPONSE_HEADERS,
   gatewayRoute,
+  requestIdOptions,
   proxyGatewayJson,
 } from "@latex-renderer/gateway-core";
 import {
@@ -25,26 +26,33 @@ const upstream = exactInternalOrigin(
   process.env.INTERNAL_API_URL ?? "http://127.0.0.1:3103",
 );
 const app = new Hono<{ Bindings: HttpBindings }>();
+app.use("*", requestId(requestIdOptions));
 app.use("*", secureHeaders());
 app.use("*", async (c, next) => {
   for (const [name, value] of Object.entries(GATEWAY_RESPONSE_HEADERS))
     c.header(name, value);
   await next();
+  c.res.headers.set("X-Request-Id", c.get("requestId"));
 });
 app.all("*", async (c) => {
+  const id = c.get("requestId");
   const route = gatewayRoute(c.req.path, c.req.method);
   if (route === "health") return c.json({ status: "ok" });
   if (route === "invalid-job")
-    return errorResponse("INVALID_JOB_ID", "Job id is invalid", 400);
+    return errorResponse("INVALID_JOB_ID", "Job id is invalid", 400, id);
   if (route === "method-not-allowed")
-    return errorResponse("METHOD_NOT_ALLOWED", "Method is not allowed", 405);
+    return errorResponse(
+      "METHOD_NOT_ALLOWED",
+      "Method is not allowed",
+      405,
+      id,
+    );
   if (route === undefined)
-    return errorResponse("NOT_FOUND", "Route not found", 404);
-  const requestId = randomUUID();
+    return errorResponse("NOT_FOUND", "Route not found", 404, id);
   try {
     const response = await proxyGatewayJson({
       request: c.req.raw,
-      requestId,
+      requestId: id,
       upstreamPath: route.upstreamPath,
       idempotencyRequired: route.idempotencyRequired,
       bodyRequired: route.bodyRequired,
@@ -68,11 +76,11 @@ app.all("*", async (c) => {
     console.error(
       JSON.stringify({
         event: "standalone_gateway.error",
-        requestId,
-        message: error instanceof Error ? error.message : "unknown",
+        requestId: id,
+        errorName: error instanceof TypeError ? "TypeError" : "Error",
       }),
     );
-    return errorResponse("GATEWAY_ERROR", "Gateway request failed", 502);
+    return errorResponse("GATEWAY_ERROR", "Gateway request failed", 502, id);
   }
 });
 

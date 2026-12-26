@@ -4,8 +4,10 @@ category: Troubleshooting and security
 title: Account and document security
 description: Protect credentials and uploaded documents and understand the renderer and administration boundaries.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "5b9e624a94c1"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - If an API key is exposed, immediately ask your server administrator to revoke it and issue a replacement.
@@ -33,7 +35,7 @@ Public documentation and downloads, authenticated web pages (`/app/` and `/admin
 
 ## Local setup web interface {#local-setup-web-ui}
 
-`n624-latex setup --gui` (formerly `latex-render setup --gui`) listens only on a random port at `127.0.0.1` on your computer.
+`n624-latex setup --gui` listens only on a random port at `127.0.0.1` on your computer.
 
 - The CLI opens a URL with a one-time bootstrap token in its fragment (`#...`). The browser immediately clears it from history and exchanges it for a short-lived session.
 - Every operation API requires an exact `Origin` match, a Bearer session, and a separate CSRF token. The interface disables CORS, validates the Host and loopback peer, and enforces a strict CSP, `frame-ancestors 'none'`, and `no-store`.

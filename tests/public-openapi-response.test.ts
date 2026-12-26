@@ -71,7 +71,11 @@ it("validates real Gateway replies for health, Projects, Drafts, environment and
   const privateResponse = await request("GET", privatePath);
   expect(privateResponse.status).toBe(404);
   await expect(privateResponse.json()).resolves.toEqual({
-    error: { code: "NOT_FOUND", message: "Route not found" },
+    error: {
+      code: "NOT_FOUND",
+      message: "Route not found",
+      requestId: privateResponse.headers.get("X-Request-Id"),
+    },
   });
 
   const proxyEnv = {
@@ -642,6 +646,15 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     await transfer("DELETE", jobPath, job.jobTicket),
     202,
   );
+  gatewayResponse.expectComplete([
+    // Checked by the preceding test.
+    "GET /api/v1/health",
+    "HEAD /api/v1/health",
+    // source-download.test.ts
+    "GET /api/v1/sources/downloads/{sourceId}/archive",
+    "GET /api/v1/sources/downloads/{sourceId}/file",
+  ]);
+  rendererResponse.expectComplete();
 });
 
 function gatewayRequest(f: Awaited<ReturnType<typeof sourcePipelineFixture>>) {

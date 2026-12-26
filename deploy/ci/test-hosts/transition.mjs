@@ -129,7 +129,7 @@ async function hostPolicy() {
   await capture("/etc/tmpfiles.d/latex-renderer-image-manager.conf");
   await capture(local);
   for (const [directory, match] of [
-    [app + "/updater", /^host-policy-/],
+    [app + "/updater", /^(?:host-policy-|preflight-policy\.json$)/],
     ["/etc/systemd/system", /^latex-renderer-/],
     ["/usr/local/libexec", /^(latex-renderer-|privileged-runtime\.py$|install-github-cli\.py$)/],
     ["/etc/latex-renderer", /\.(env|json)$/],
@@ -252,7 +252,10 @@ async function ready(slots, installed, target) {
   const { state } = await verifySelectedUpdater(slots, target);
   const info = await waitForInstalledController(await installedController());
   verifyControllerIdentity(info, installed, state.current, { expectedUpdater: target });
-  assert.equal(info.policy.mode, "notify");
+  const applied = installed.version === target.version;
+  assert.equal(info.policy.mode, applied ? "automatic" : "notify");
+  if (applied)
+    assert.deepEqual(info.policyEvents.map((event) => event.cause), ["preflight", "restore"]);
   assert.equal(info.activeOperationId, null);
   assert.equal(info.persistenceError, null);
   assert.equal(active(listener), mode === "compact");
@@ -316,6 +319,8 @@ async function rollbackApplication(target, restore) {
   }
   await rollbackRequest(call, reason);
   assert.deepEqual(await snapshot(), before);
+  // Full recovery bypasses the controller's manual rollback policy switch.
+  await call("/v1/policy", { channel: "stable", mode: "notify" });
   await stage("full-recovery");
   await restore();
   return "full-recovery";

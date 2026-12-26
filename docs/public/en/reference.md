@@ -4,8 +4,10 @@ category: Operations and development
 title: Operations and developer reference
 description: Look up client storage and recovery behavior, MCP authentication, and migration procedures for older releases.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "4017a5d505e2"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Artifact storage and recovery {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Specifications and procedures
 >
 > While waiting for a job, the CLI retries temporary HTTP `502`, `503`, `504`, and invalid JSON responses only for status checks on the same job. It retries **up to 5 times** after 1, 2, 4, 8, and 8 seconds without extending the overall timeout. Job creation, uploads, token renewal, and artifact verification are not retried automatically. Authentication and authorization errors are returned immediately. A CLI wait error may leave the server job running.
+>
+> While a job waits for server resources, status checks become less frequent. Normally, the CLI and Local MCP check every second and web pages every 1–4 seconds. During a wait for resources they check every 3–5 seconds, and once the wait exceeds 2 minutes, every 10–15 seconds. The delay varies within each range. A hidden web page uses the next longer range, and a hidden editor pauses its checks. The start or end of processing can therefore take up to 5 seconds to appear, or up to 15 seconds after a 2-minute wait or on a hidden page that is waiting for resources. Checks return to the normal interval once a status change is seen. Showing the page again, refreshing it, or canceling the job triggers an immediate check. Deadlines stay the same. Remote MCP does not wait and returns the current status on each call.
 
 ## CLI JSON format {#cliのjson形式}
 

@@ -862,6 +862,11 @@ export class RendererClient {
         this.previewUrl(jobId, `page-${page}.png`),
       ),
       deadline = Date.now() + 60_000;
+    let waiting = new AppError(
+      "PREVIEW_PENDING",
+      "Preview is not ready; retry shortly",
+      503,
+    );
     for (let attempt = 0; attempt < 6 && Date.now() < deadline; attempt++) {
       options.signal?.throwIfAborted();
       const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now())),
@@ -878,7 +883,11 @@ export class RendererClient {
         await response.body?.cancel();
         return;
       }
-      if (response.status !== 503) await throwResponse(response);
+      const retryAfter = response.headers.get("Retry-After");
+      if (response.status !== 503)
+        await throwResponse(response).catch((error: unknown) => {
+          throw withRetryAfter(error, retryAfter);
+        });
       const body = await readJsonBody(response);
       const error =
         typeof body === "object" && body !== null && "error" in body
@@ -894,6 +903,17 @@ export class RendererClient {
         )
       )
         throwFromValue(response.status, body);
+      // Report whether the page is still pending or the queue stayed busy.
+      waiting = withRetryAfter(
+        new AppError(
+          error.code,
+          "message" in error && typeof error.message === "string"
+            ? error.message
+            : waiting.message,
+          503,
+        ),
+        retryAfter,
+      );
       if (attempt < 5 && Date.now() + 2000 < deadline)
         await delay(
           2000,
@@ -901,11 +921,7 @@ export class RendererClient {
           options.signal ? { signal: options.signal } : undefined,
         );
     }
-    throw new AppError(
-      "PREVIEW_PENDING",
-      "Preview is not ready; retry shortly",
-      503,
-    );
+    throw waiting;
   }
   async download(
     url: string,

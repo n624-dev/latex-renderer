@@ -1,6 +1,11 @@
+import { routePath } from "hono/route";
 import { OidcProviderError } from "@latex-renderer/auth";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
+import {
+  errorBodyRequestId,
+  errorLogFields,
+} from "@latex-renderer/shared/request-diagnostics";
 import {
   localizedDiagnostic,
   localizedStorageQuotaDetails,
@@ -21,13 +26,15 @@ export function handleAdminError(error: Error, c: Context): Response {
         event: "admin_api.oidc_provider_failure",
         stage: error.stage,
         kind: error.kind,
+        requestId: c.get("requestId"),
       }),
     );
   console.error(
     JSON.stringify({
       event: "admin_api.error",
       code: safe.code,
-      path: c.req.path,
+      path: routePath(c, -1),
+      ...errorLogFields(error, c.get("requestId")),
     }),
   );
   return c.json(
@@ -37,6 +44,7 @@ export function handleAdminError(error: Error, c: Context): Response {
         message: localizedDiagnostic(safe.message, language),
         details: localizedStorageQuotaDetails(error, language, extended),
         ...publicPreviewErrorDetails(error),
+        ...errorBodyRequestId(c.get("requestId")),
       },
     },
     safe.status as ContentfulStatusCode,

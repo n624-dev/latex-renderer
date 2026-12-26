@@ -156,6 +156,7 @@ it("returns 408 and closes the connection while a forwarded body is still trickl
     expect(JSON.parse(await text(response))).toMatchObject({
       error: {
         code: "REQUEST_TIMEOUT",
+        requestId: response.headers["x-request-id"],
         message: "リクエスト本文の読み取りがタイムアウトしました",
       },
     });
@@ -212,6 +213,7 @@ it("forwards a complete small body with its original bytes", async () => {
   expect(forward).toHaveBeenCalledOnce();
   const upstream = forward.mock.lastCall?.[0];
   assert(upstream instanceof Request);
+  expect(upstream.headers.get("X-Request-Id")).toBe(response.headers["x-request-id"]);
   expect(upstream.headers.get("Content-Length")).toBe(
     String(Buffer.byteLength(body)),
   );

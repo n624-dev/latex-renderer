@@ -4,6 +4,10 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { retentionSettingDefinitions } from "../packages/server-setup-core/src/runtime-settings.mjs";
+import { createAdmissionPublisher } from "../apps/renderer-worker/src/admission.js";
+import { createResourceMonitor } from "../deploy/scripts/host-resources.mjs";
+import { hostResources } from "./helpers/host-resources.js";
+import { responseContract } from "./helpers/openapi-response.js";
 import type {
   AdminActor,
   AdminDependencies,
@@ -316,6 +320,119 @@ it("previews and audits Admin retention changes and resets within host limits", 
       oldValue: 336, newValue: 120, reason: "Restore host settings", existingItemsChanged: 0, restartRequired: false,
     }),
   }));
+});
+
+it("changes PSI limits with owner approval for relaxing and shows the applied measurement to administrators only", async () => {
+  const { app, database, createKey } = resetFixture();
+  const conform = responseContract("admin");
+  const admin = createKey("admin"), owner = createKey("owner");
+  const key = "renderer_memory_psi_limit_percent";
+  const call = async (operation: string, status: number, token: string, body?: object) => {
+    const [method = "", path = ""] = operation.split(" ");
+    const response = await app.request("/admin/api/v1" + path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    await conform(operation, response.clone(), status);
+    return await response.json() as Record<string, unknown>;
+  };
+  const set = (value: unknown, token: string, status: number) =>
+    call("PATCH /system/config", status, token, { key, value, reason: "review" });
+
+  expect((await call("GET /system/config", 200, admin.token)).effective).toContainEqual({
+    key, value: 10, source: "default", unit: "percent", minimum: 0.01, maximum: 100,
+    fallback: 10, environment: "RENDERER_MEMORY_PSI_LIMIT_PERCENT", allowOff: true,
+  });
+  await set(5.5, admin.token, 200);
+  for (const value of [10, "off"]) await set(value, admin.token, 403);
+  for (const value of [0, 100.5, 1.234, "10", "none", null]) await set(value, owner.token, 400);
+  await set("off", owner.token, 200);
+  // A percentage is stricter than off, so an admin can turn the check on again.
+  await set(100, admin.token, 200);
+  await set("off", owner.token, 200);
+  expect(await call("POST /system/config/reset", 200, admin.token, { key, reason: "Default" }))
+    .toMatchObject({ value: 10, source: "default" });
+  expect(database.auditLogs.list()).toHaveLength(5);
+
+  expect(await call("GET /system/status", 200, admin.token)).toMatchObject({ rendering: { admission: null } });
+  const monitor = createResourceMonitor({
+    read: () => hostResources(1, { memoryPsi: { status: "failed" }, ioPsi: { status: "unsupported" }, storage: [{
+      roles: ["data"], status: "ok", totalBytes: 10, availableBytes: 5, availableInodes: null, writable: null,
+    }] }),
+    limits: () => ({ memory: 10, io: 50 }),
+  });
+  createAdmissionPublisher(database, {
+    startMemoryBytes: 2, maximumMemoryBytes: 3, maximumSwapBytes: 1, minFreeStorageBytes: 20,
+  }, () => undefined)(monitor.assess({ memoryBytes: 2 }), 3);
+  expect(await call("GET /system/status", 200, admin.token)).toMatchObject({
+    rendering: { admission: {
+      state: "memory_low", reasons: ["memory_low", "metrics_unavailable"], fresh: true,
+      memoryPsi: { result: "unknown", status: "failed", percent: null },
+      ioPsi: { result: "unsupported" },
+      findings: [
+        { code: "start_memory_below_render_limit" }, { code: "swap_missing" },
+        { code: "free_storage_exceeds_capacity", severity: "blocking" },
+      ],
+    } },
+  });
+});
+
+it("changes the automatic limit for new Jobs and shows its state to administrators", async () => {
+  const { app, database, createKey } = resetFixture();
+  const conform = responseContract("admin");
+  const admin = createKey("admin"), owner = createKey("owner");
+  const key = "resource_shortage_limit_minutes";
+  const call = async (operation: string, status: number, token: string, body?: object) => {
+    const [method = "", path = ""] = operation.split(" ");
+    const response = await app.request("/admin/api/v1" + path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    await conform(operation, response.clone(), status);
+    return await response.json() as Record<string, unknown>;
+  };
+  const set = (value: unknown, token: string, status: number) =>
+    call("PATCH /system/config", status, token, { key, value, reason: "review" });
+  const limit = async () =>
+    (await call("GET /system/status", 200, admin.token)).rendering as { shortageLimit: object };
+
+  expect((await call("GET /system/config", 200, admin.token)).effective).toContainEqual({
+    key, value: 0, source: "default", unit: "minutes", minimum: 0, maximum: 1440, minimumEnabled: 5,
+    fallback: 0, environment: "RESOURCE_SHORTAGE_LIMIT_MINUTES",
+  });
+  expect(await limit()).toMatchObject({ shortageLimit: { minutes: 0, active: false, shortageSince: null } });
+  for (const value of [-1, 1, 4, 1441, 7.5, "off", "30", null]) await set(value, owner.token, 400);
+  // Turning the limit on or shortening the time restricts more, the rest needs an owner.
+  await set(60, admin.token, 200);
+  await set(30, admin.token, 200);
+  for (const value of [0, 31]) await set(value, admin.token, 403);
+  expect((await call("POST /system/config/reset", 403, admin.token, { key, reason: "Off" })).error)
+    .toMatchObject({ code: "OWNER_REQUIRED" });
+  await set(31, owner.token, 200);
+  expect(database.auditLogs.list()).toHaveLength(3);
+
+  let time = Date.now() - 40 * 60_000;
+  const monitor = createResourceMonitor({
+    now: () => time, read: () => hostResources(1), limits: () => ({ memory: 10, io: 50 }),
+  });
+  // A new publisher continues the stored shortage, as after a Worker restart.
+  const publisher = () => createAdmissionPublisher(database, {
+    startMemoryBytes: 2, maximumMemoryBytes: 3, maximumSwapBytes: 0, minFreeStorageBytes: 0,
+  }, () => undefined);
+  const shortageSince = new Date(time).toISOString();
+  for (; time <= Date.now(); time += 60_000) {
+    monitor.sample(0);
+    publisher()(monitor.assess({ memoryBytes: 2 }), 3);
+  }
+  expect(await limit()).toMatchObject({
+    shortageLimit: { minutes: 31, active: true, shortageSince },
+  });
+  expect(database.settings.value("maintenance_mode", null)).toBe("normal");
+  expect(await call("POST /system/config/reset", 200, owner.token, { key, reason: "Off" }))
+    .toMatchObject({ value: 0, source: "default" });
+  expect(await limit()).toMatchObject({ shortageLimit: { minutes: 0, active: false } });
 });
 
 it.each([undefined, "24"])("caps Draft preview retention with ARTIFACT_RETENTION_HOURS=%s", async (cap) => {

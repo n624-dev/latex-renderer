@@ -4,8 +4,10 @@ category: Verkkosovellus
 title: Asiakirjan muuntaminen selaimessa
 description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele aiempien muunnosten tuloksia.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "64ae82b0d658"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}

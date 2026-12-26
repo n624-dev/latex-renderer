@@ -4,8 +4,10 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "000237daacab"
+translatedFrom: "5919926de283"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Ręczne tworzenie kopii {#手動で作成する}
 
 1. Zaloguj się jako właściciel i otwórz **Administracja → System → Kopie zapasowe**.
-2. Kliknij **Utwórz kopię zapasową** i poczekaj na zakończenie.
-3. Kliknij **Zweryfikuj najnowszą kopię** i sprawdź nazwę archiwum oraz czas ostatniej weryfikacji. Na serwerze musi znajdować się klucz deszyfrujący.
+2. Kliknij **Utwórz kopię zapasową** i odśwież stronę, aby sprawdzić wynik usługi. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
+3. Kliknij **Zweryfikuj najnowszą kopię** i w sekcji **Ostatnia weryfikacja** sprawdź nazwę pliku oraz czas. Na serwerze musi być dostępny klucz deszyfrujący.
 
 ### Tworzenie i sprawdzanie kopii z wiersza poleceń {#コマンドで作成-検証する}
 
-1. Utwórz teraz zaszyfrowaną kopię na serwerze. W `/etc/latex-renderer/backup.env` zmienna `BACKUP_DIRECTORY` określa miejsce docelowe, domyślnie `/var/lib/latex-renderer/backups`. Za kopie okresowe odpowiada czasomierz `latex-renderer-backup.timer`.
+Skonfiguruj w kliencie klucz Admin API właściciela, a następnie zleć utworzenie kopii.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. Skopiuj archiwum `.tar.age` na host weryfikacyjny z systemem Linux. Przygotuj GNU `tar`, `age`, obsługiwaną wersję Node.js (24 lub 26) z `node:sqlite` oraz klucz deszyfrujący. Przy długim przechowywaniu umieść archiwum i klucz osobno.
-3. [Pobierz, zweryfikuj i rozpakuj dystrybucję serwera](/pl/docs/self-hosting/#v1-6-9をダウンロードして検証) w wersji użytej do utworzenia kopii. Dostosuj `asset=` do wartości `version=`. Podaj tę wersję w pierwszym `version=`, ustaw `release_dir` na rozpakowany katalog i uruchom skrypt z dystrybucji.
+Po utworzeniu kopii uruchom `n624-latex admin backup verify`. Poleceniem `n624-latex admin backup status` sprawdź nazwę pliku i czas w `latestVerification`. Serwer zapisuje kopię w `BACKUP_DIRECTORY`, domyślnie `/var/lib/latex-renderer/backups`. W starszych klientach bez polecenia `backup` użyj opisanej wyżej strony administracyjnej.
+
+W sekcji **Pojemność i terminy** konfiguracji serwera wybierz codziennie o 02:15 (domyślnie), co 12 godzin o 02:15 i 14:15 albo co tydzień w niedzielę o 02:15. Godziny podano w strefie czasowej serwera.
+
+Przy pierwszej instalacji kreator może utworzyć pierwszą kopię i na podstawie jej rozmiaru oraz wolnego miejsca zaproponować limity przechowywania. Sprawdź i zatwierdź limity oraz listę do usunięcia, aby włączyć czyszczenie. Możesz też zakończyć konfigurację i wrócić do tego kroku później. Przy instalacji nieinteraktywnej użyj [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention).
+
+`n624-latex admin backup retention` pokazuje ustawiony harmonogram, proponowane limity i bieżący plan lokalnego przechowywania. Podaj razem `--max-age-days`, `--max-generations` i `--max-total-bytes`, aby zobaczyć podgląd listy do usunięcia i ostrzeżeń. Po sprawdzeniu użyj `backup retention set` z tymi samymi limitami, zwróconym `previewToken` w `--preview-token`, `--reason` i `--yes`. Po aktualizacji również istniejące zasady czekają na to zatwierdzenie. Zatwierdzenie od razu uruchamia czyszczenie, a potem powtarza je po każdej udanej kopii. Najnowsze archiwum oraz najnowsze archiwum ze sprawdzonym odtworzeniem są chronione. Przesłane kopie podlegają własnym zasadom przechowywania.
+
+Aby pozostawić wolne miejsce dla innych zadań, otwórz w konfiguracji serwera **Pojemność i terminy** → **Ustawienia zaawansowane** i podaj w bajtach rezerwy dla obszaru roboczego i miejsca docelowego kopii. Obie wynoszą domyślnie `0` i są dodawane do szacowanego miejsca. Jeśli obie lokalizacje są w tym samym systemie plików, kontrola sumuje oba oszacowania i stosuje większą rezerwę. Ustawienia obowiązują od następnej kopii. Odpowiednie ustawienia `sudo n624-latex server config` opisano w [dokumentacji konfiguracji serwera](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Sprawdzenie na innym hoście {#別のホストで検証する}
+
+1. Skopiuj archiwum `.tar.age` na host weryfikacyjny z systemem Linux. Przygotuj GNU `tar`, `age`, obsługiwaną wersję Node.js (24 lub 26) z `node:sqlite` oraz klucz deszyfrujący. Przy długim przechowywaniu umieść archiwum i klucz osobno.
+2. [Pobierz, zweryfikuj i rozpakuj dystrybucję serwera](/pl/docs/self-hosting/#v1-6-9をダウンロードして検証) w wersji użytej do utworzenia kopii. Dostosuj `asset=` do wartości `version=`. Podaj tę wersję w pierwszym `version=`, ustaw `release_dir` na rozpakowany katalog i uruchom skrypt z dystrybucji.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-Komunikat `restore_test.completed` wskazuje na zakończenie weryfikacji. Test sprawdza spójność SQLite i wejściowych ZIP rozpakowanych w miejscu tymczasowym. Możesz też sprawdzić kopię zewnętrzną, pobierając ją z miejsca przechowywania.
+Komunikat `restore_test.completed` wskazuje na zakończenie weryfikacji. Test sprawdza spójność SQLite i wejściowych ZIP rozpakowanych w miejscu tymczasowym. W nowszych kopiach `application.version` i `application.commit` wskazują wersję, która utworzyła kopię. W przypadku starszych kopii z `application: null` sprawdź używaną wtedy wersję we własnych zapisach. Możesz też sprawdzić kopię zewnętrzną, pobierając ją z miejsca przechowywania.
 
 ## v1.7.2 · Zapisz kopię {#save-172}
 

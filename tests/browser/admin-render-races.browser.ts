@@ -7,6 +7,7 @@ import type { Browser, Route } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
+import { holdLongTimers } from "../helpers/held-timers.js";
 import {
   localizedAdminRenderScript,
   localizedAdminScript,
@@ -550,6 +551,40 @@ it.each(
     }
   },
 );
+
+it("shows a cancellation at once during a longer wait for resources", async () => {
+  let canceled = false;
+  const f = await fixture(async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/cancel")) {
+      canceled = true;
+      await route.fulfill({ status: 202, json: { status: "canceled" } });
+      return true;
+    }
+    if (path === `/api/v1/jobs/${jobId(1)}`) {
+      await route.fulfill({
+        json: canceled
+          ? job(jobId(1), "canceled")
+          : { ...job(jobId(1), "queued"), errorCode: "HOST_RESOURCE_WAIT" },
+      });
+      return true;
+    }
+    return false;
+  });
+  await prepare(f.page);
+  const timers = await holdLongTimers(f.page);
+  await f.page.locator("#start-render").click();
+  await expect.poll(timers.delays).toHaveLength(1);
+  const [delay = 0] = await timers.delays();
+  expect(delay).toBeGreaterThanOrEqual(3_000);
+  expect(delay).toBeLessThanOrEqual(5_000);
+  await f.page.locator("#cancel-all-render").click();
+  await expect
+    .poll(() => f.page.locator("#render-status").textContent())
+    .toBe("すべての処理が終了しました。");
+  expect(await timers.delays()).toHaveLength(1);
+  expect(f.errors).toEqual([]);
+});
 
 it("keeps monitoring a running Job when an inspection submit is forced", async () => {
   let completed = false,

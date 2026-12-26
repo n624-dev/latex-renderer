@@ -4,8 +4,10 @@ category: Web ve CLI
 title: PDF, PNG ve SVG alma
 description: PDF’yi kaydedin, sayfa görüntülerini indirin ve denklemlerle TikZ çizimlerini SVG olarak dışa aktarın veya yeniden çıkarın.
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.5.0"
+revision: "3bc7f5c4cb12"
+translatedFrom: "e97403b09546"
 ---
 
 ## PDF açma ve kaydetme {#pdf-を開く-保存する}

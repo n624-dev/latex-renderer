@@ -4,8 +4,10 @@ category: 自托管
 title: 在自己的服务器上运行
 description: 了解支持的部署架构，准备服务器，并完成初始设置、更新和备份。
 navOrder: 63
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.2.0"
+revision: "a0effc62adfd"
+translatedFrom: "5593018946d8"
 ---
 
 ## 安装方式 {#現在の提供状況}
@@ -80,6 +82,22 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 - **Web 和 Remote MCP 用户。** 在管理界面的**用户**中创建账号，登记对应登录方式的身份信息，并向用户提供 Web 应用 URL。
 - **CLI、Local MCP 和 HTTP API 用户。** 在管理界面创建与用户关联的**服务账号**。在 **API 密钥 → 签发 API 密钥**中，签发具有 `render:create` 和 `render:read:own` 权限的渲染密钥（`lrk_...`），通过安全渠道交给用户。
 
+### 更换未收到密钥内容的 API 密钥 {#発行済み-api-キーのシークレットを受け取れなかった場合}
+
+如果密钥已签发，但仅显示一次的密钥内容未送达接收者，请撤销该密钥，并为同一服务账号创建具有所需权限的新密钥。
+
+在管理 CLI 中查找已签发密钥的 ID、服务账号和权限。示例将重新签发一个渲染密钥，请替换为自己的 ID、名称和权限。
+
+```bash
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+  --name render-client --scope render:create render:read:own
+```
+
+在 `/admin/` 中打开 **API 密钥**，按名称和前缀找到该密钥。在**详情**中核对密钥 ID、服务账号和权限。点击该行的**撤销**并确认。然后选择**签发API 密钥**，选择服务账号、密钥类型和所需权限，输入名称并点击**签发**。使用**复制并关闭**取得密钥内容，并通过安全渠道交付。
+
 ## 更新与回滚 {#更新とロールバック}
 
 ### 更新应用 {#アプリケーションを更新する}
@@ -122,6 +140,59 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 | 更新后立即出现问题 | 暂停接收新作业，检查新旧发行版及运行环境，再决定是否回滚 |
 
 调查时请记录操作 ID、失败阶段以及可安全分享的错误代码。另见[故障排查](/zh-CN/docs/troubleshooting/)、[账号与文档安全](/zh-CN/docs/security/)及[部署架构与配置文件清单（DEPLOYMENT.md）](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md)。
+
+## 服务内存上限 {#service-memory-limits}
+
+长期运行的服务采用暂定的内存和任务数上限。这些值将在生产主机上测量后进行调整。
+
+| 服务 | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1.5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1.5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+每个服务还设置了 `TasksMax=256`、`MemorySwapMax=0` 和 `OOMPolicy=stop`。如果内核为释放内存而终止该单元中的进程，systemd 会停止并重新启动服务。
+
+这些上限用于限制单个失控的服务。它们按单元生效，不会预留内存，也不能防止整个主机内存不足。三个 API、远程 MCP 和 Web 的 `MemoryMax` 合计约 7 GiB，加上独立网关为 8 GiB，已超过小型主机的内存。如果公共 MCP 网关和代理程序安装在同一主机上，还要分别增加 2 GiB 和 1 GiB。在小型主机上，请降低上限，为渲染 Worker、渲染作业和操作系统留出足够的内存。
+
+Node.js 根据这些上限确定 JavaScript 堆的大小。因此 `MemoryHigh` 实际上会把堆限制在其值的一半略多：768 MiB 时约为 432 MiB，1 GiB 时为 560 MiB，1.5 GiB 时为 864 MiB。早期版本则根据主机内存确定堆大小。
+
+要更改上限，请对实际运行的单元名称运行 `sudo systemctl edit UNIT`，添加新值并重新启动服务：
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+在引入统一 Web 服务之前安装的主机上，Web 服务名为 `latex-renderer-admin-web.service`。请使用该名称创建 drop-in。`systemctl status latex-renderer-web.service latex-renderer-admin-web.service` 会显示加载的是哪一个。更新应用时，`/etc/systemd/system/UNIT.d/` 下的 drop-in 会保留。
+
+公共 MCP 网关和代理程序的上限必须能够满足所配置的请求上限。提高 `gateway.env` 中的 `GATEWAY_MAX_*` 或 `agent-limits.env` 中的 `RENDERER_RELAY_MAX_*` 时，请同时提高同一服务的 `MemoryHigh` 和 `MemoryMax`。如何区分故障类型，请参阅故障排除中的[服务内存上限](/zh-CN/docs/troubleshooting/#service-memory-limits)。
+
+## 渲染输出存储 {#output-storage}
+
+输出存储用于存放渲染阶段运行期间的临时文件。Worker 在接受结果前，还会检查输出的逻辑大小以及文件和目录数量。已保存的文档和输出文件另有存储上限。
+
+| 模式 | 主机条件与输出保护 |
+| --- | --- |
+| `auto` — 自动（推荐） | 依次尝试 **ext4 卷** 和**项目配额**，两项文件系统上限都必须通过验证。如果都不可用，则使用**监控**，使渲染能在没有可用 loop 设备或项目配额的主机（例如 LXC 客户机）上继续进行。 |
+| `ext4-volume` — ext4 卷 | 经 Worker 验证后为**完整**。需要可用的 loop 设备、磁盘空间以及 `e2fsprogs` 和 `quota` 工具。主机服务会准备一个带有字节和 inode 上限的专用 ext4 卷。 |
+| `project-quota` — 项目配额 | Worker 确认现有 ext4 或 XFS 文件系统强制执行字节和 inode 硬性上限后为**完整**。设置向导会将上限分配给专用目录。如果是软配额，或 Worker 无法读取配额，则相应上限视为未验证。XFS 可使用 `prjquota`。ext4 需要 `project` 和 `quota` 功能，并启用项目配额。 |
+| `zfs-quota` — ZFS 配额 | 最高为**部分**。需要 OpenZFS 工具和 POSIX ACL 支持。经过验证的数据集 `quota` 或 `refquota` 可提供共享的字节上限。ZFS 项目的字节和对象上限采用异步方式执行，因此单独显示。 |
+| `btrfs-quota` — Btrfs 配额 | 最高为**部分**。需要 `btrfs-progs`、专用子卷以及 Worker 可读取的配额信息。经过验证的 qgroup 或简单配额可提供共享的字节上限。Btrfs 在此不提供文件数量上限。配额统计可能增加开销，尤其是在使用共享 extent 和快照时。 |
+| `external-storage` — 外部存储 | 根据 Worker 能够验证的内容，为**部分**或**仅监控**。请使用预先准备的挂载点或目录，例如 Proxmox LXC 挂载点、专用分区、LVM 卷、数据集、子卷或配额目录。上限适用于共享的存储空间。 |
+| `tmpfs` — tmpfs（不推荐） | Worker 验证挂载后为**完整**。TeX 与其输出共用主机内存，因此大型文档可能会耗尽内存。设置向导会将输出额度分别加到 TeX 内存上限和可用内存阈值上，如果主机内存上限无法同时满足两者，则会发出警告。 |
+| `monitoring` — 监控 | **仅监控**。Worker 在渲染期间检查输出，并停止超过上限的阶段。两次检查之间，用量可能超过上限。 |
+
+**完整**表示文件系统对工作区强制执行字节上限，以及文件和目录的 inode 上限。**部分**表示在共享存储上至少有一项适用的上限已通过验证。**仅监控**表示对于所配置的输出额度，两项文件系统上限均未通过验证。自动模式优先使用专用卷，因为这样无需更改现有文件系统即可设置两项上限。使用项目配额时，可以利用已启用项目配额的文件系统。ZFS、Btrfs 和外部存储模式使用共享空间，必须明确选择。若要将 `tmpfs` 用于完整渲染，也必须明确选择。对于使用磁盘的 Worker，输出额度较小的阶段可以使用私有 tmpfs，它具有自己的字节上限，占用的内存也会计入统计。
+
+如果明确选择的模式变为不可用，状态中会显示原因，Worker 会等待该模式恢复后再开始新的渲染。请在服务器设置中更改模式。
+
+使用 ZFS、Btrfs 或外部存储时，请在 `/var/lib/latex-renderer/output-storage` 准备单独的路径，由 root 拥有，且组和其他用户没有写入权限。Worker 和 rootless Docker 容器映射的 UID 必须能够进入上级目录。设置向导会在其中管理自己的工作区和权限，不会更改主机的分区、文件系统、挂载或配额。即使主机是 LXC 客户机，Docker 也保持 rootless。
+
+在管理网页中打开 **系统 → 状态**，检查**配置的输出模式**、**实际使用的输出模式**、**输出文件系统**、两项上限、**输出保护**和**最近一次输出验证**；如有显示，也请查看**回退或失败原因**。`n624-latex admin system status --json` 的 `rendering.output` 中包含相同的数据。在主机上，`sudo n624-latex server config status` 以 `output` 显示这些信息，`sudo /usr/bin/n624-latex server setup --plan` 也包含输出状态和警告。
+
+要更改模式，请打开 `sudo /usr/bin/n624-latex server setup --web` 或 `--cui`，然后选择 **产能和时间限制 → 输出存储模式**。检查并应用更改，再到管理网页确认实际使用的模式和上限。如需自动化，请先使用 `server config preview` 预览 `--set runtime.outputMode=MODE`，再将相同的更改和返回的 `--approval` ID 传给 `server config apply`。
 
 ## 配置 TeX 环境 {#tex環境の初期設定}
 
@@ -266,6 +337,8 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 > ```
 >
 > ### 创建主机专属配置 {#ホスト固有設定を作成}
+>
+> 新的手动安装请在 `renderer.env` 中设置 `RENDERER_OUTPUT_MODE`，默认值为 `auto`。各模式的条件以及如何更改由设置向导管理的安装，请参阅[渲染输出存储](/zh-CN/docs/self-hosting/#output-storage)。
 >
 > 所有模式均需创建 `renderer.env`，设置 `PUBLIC_ORIGIN`、`DEPLOYMENT_MODE` 和 `AUTH_MODE`。没有 `ADMIN_ALLOWED_ORIGINS` 等替代设置，浏览器操作的来源必须与 `PUBLIC_ORIGIN` 完全一致。
 >

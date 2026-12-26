@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { constants } from "node:fs";
 import { createServer } from "node:http";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
@@ -24,7 +25,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setInterval } from "node:timers";
 import { acquireMutationLock } from "./mutation-lock.mjs";
-import { ensureHostMutationReady } from "./host-mutation-boot.mjs";
+import { ensureHostMutationReady, optionalStat, policyRoot } from "./host-mutation-boot.mjs";
 import {
   applyPreparationExitCode,
   waitPrivilegedProcess,
@@ -32,7 +33,15 @@ import {
 import { githubJson as readGitHubJson } from "./github-json.mjs";
 import { collectUpdateLogs, updateLogPolicy } from "./update-log-retention.mjs";
 import {
+  createProgress,
+  createProgressFile,
   createUpdateManagerState,
+  dropUnreported,
+  helperProgressPath,
+  mergeHelperProgress,
+  settleProgress,
+  startStep,
+  storedProgress,
   UpdateManagerWriteError,
 } from "./update-manager-state.mjs";
 import { syncDirectory } from "./durable-storage.mjs";
@@ -171,6 +180,9 @@ if (
 await chmod(stagingRoot, 0o700);
 const statePath = join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
+const progressFile = createProgressFile(join(stateRoot, "progress.json"), {
+  readFile, writeFile,
+});
 let activationPending = await hasPendingUpdaterActivation();
 if (activationPending && await hasPendingSlot()) {
   await checkDeploymentAccountForActivation();
@@ -207,6 +219,9 @@ const emptyState = () => ({
   updatedAt: new Date().toISOString(),
 });
 const persistedState = await loadState();
+// Merge only after the legacy switch is visible. During bootstrap the
+// controller can serve probes, but must not write the activation snapshot.
+if (persistedState) await importPreflightPolicy(persistedState);
 const managerState = createUpdateManagerState(persistedState ?? emptyState(), (next) =>
   writeAtomic(statePath, next),
 );
@@ -217,6 +232,7 @@ let unconfirmedOperation = null;
 let logCollection = Promise.resolve();
 let logCollectionFailed = false;
 await recoverInterruptedOperation();
+await restorePolicy();
 await cleanupStagingRoot();
 await cleanupOperationLogs();
 
@@ -271,6 +287,45 @@ async function cleanupStagingRoot() {
   } finally {
     await lock.release();
   }
+}
+
+async function preflightPolicy() {
+  const path = "/opt/latex-renderer/updater/preflight-policy.json";
+  try {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || info.uid !== 0 || info.nlink !== 1 ||
+          (info.mode & 0o7777) !== 0o644 || info.size > 512)
+        throw new Error("Unsafe record");
+      const buffer = Buffer.alloc(513);
+      const { bytesRead } = await file.read(buffer);
+      const raw = buffer.toString("utf8", 0, bytesRead);
+      const { at, id, mode, version } = JSON.parse(raw);
+      // Require the canonical encoding written by preflight, including
+      // field order. Reject duplicate keys and unknown versions or fields.
+      if (version !== 1 || mode !== "automatic" || typeof id !== "string" ||
+          !/^[a-f0-9]{32}$/.test(id) || new Date(at).toISOString() !== at ||
+          raw !== JSON.stringify({ at, id, mode, version }) + "\n")
+        throw new Error("Invalid record");
+      return { at, id, mode };
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") console.warn("Ignoring invalid preflight policy record");
+    return null;
+  }
+}
+
+async function importPreflightPolicy(state) {
+  const receipt = await preflightPolicy();
+  if (state.policyReason === "preflight" && (!receipt || receipt.id !== state.policyPreflightId))
+    state.policyReason = null;
+  if (!receipt || state.policyPreflightId === receipt.id || state.policy.mode !== "notify") return;
+  const before = { ...state, policy: { ...state.policy, mode: receipt.mode } };
+  Object.assign(state, policyChange(before, "notify", "preflight", receipt.id, receipt.at),
+    { policyPreflightId: receipt.id });
 }
 
 async function loadState() {
@@ -437,7 +492,10 @@ async function runLogged(operation, command, args, options = {}) {
 async function runPrivileged(operation, request, rollbackUpdater) {
   if (request.verb === "rollback") {
     await requireRollbackVerifier(join(releaseRoot, request.releaseId), stagingRoot);
-    await managerState.update(({ policy }) => ({ policy: { ...policy, mode: "notify" } }));
+    await managerState.update((state) =>
+      !rollbackUpdater && state.policy.mode === "notify"
+        ? null : policyChange(state, "notify", "rollback"),
+    );
     // Automatic rollback retains the original deployment identity.
     if (rollbackUpdater) {
       operation.expectedUpdater = rollbackUpdater;
@@ -455,6 +513,10 @@ async function runPrivileged(operation, request, rollbackUpdater) {
     // A new verb is essential: legacy helpers must reject the request rather
     // than silently ignore an unfamiliar protocol field and mutate unlocked.
     request = { ...request, verb: `${request.verb}-locked`, lockProtocol: 2 };
+    // Only the operation's own deployment reports steps. The helper removes
+    // an earlier record when it restores the previous release after a failure.
+    if (operation.helperProgress === undefined)
+      request.operationId = operation.id;
     await operation.mutationLock.release();
   }
   try {
@@ -464,7 +526,90 @@ async function runPrivileged(operation, request, rollbackUpdater) {
     if (rollbackUpdater && error?.code === "UPDATE_PREPARATION_FAILED")
       operation.expectedUpdater = null;
     throw error;
+  } finally {
+    if (request.operationId) {
+      operation.helperProgress = await readHelperProgress(operation);
+      void progressFile.save(operation.id, operation.progress);
+    }
   }
+}
+
+const updateSteps = [
+  "check", "download", "verify", "build", "backup",
+  "preflight", "switch", "health", "finalize",
+];
+const updaterSteps = ["updater-wait", "updater-switch", "updater-check"];
+const progressSteps = {
+  apply: updateSteps,
+  "automatic-apply": updateSteps,
+  rollback: ["check", "backup", "preflight", "switch", "health", "finalize"],
+};
+
+function beginStep(operation, id) {
+  startStep(operation.progress, id);
+  void progressFile.save(operation.id, operation.progress);
+}
+
+function recordVersions(operation, fromVersion, toVersion) {
+  if (operation.progress) Object.assign(operation.progress, { fromVersion, toVersion });
+}
+
+// Read-only for the controller; a missing or foreign file adds nothing.
+async function readHelperProgress(operation, progress = operation.progress) {
+  try {
+    return mergeHelperProgress(progress, operation.id, await readFile(helperProgressPath, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/** Progress for display. Updater steps follow the confirmed outcome only. */
+async function progressView(operation, outcome, updater) {
+  const progress = storedProgress(operation.progress);
+  if (!progress) return undefined;
+  if (operation.status === "running" && operation.helperProgress === undefined)
+    await readHelperProgress(operation, progress);
+  if (operation.status === "unconfirmed") settleProgress(progress, "unconfirmed");
+  if (operation.type !== "rollback") {
+    const states = updaterStepStates(operation, progress, outcome, updater);
+    progress.steps.push(...states.map((status, index) => ({
+      id: updaterSteps[index], status,
+      ...(index === 0 && status === "running" ? { startedAt: operation.finishedAt } : {}),
+    })));
+  }
+  return { ...progress, observedAt: new Date().toISOString() };
+}
+
+function updaterStepStates(operation, progress, outcome, updater) {
+  if (operation.status === "running") return updaterSteps.map(() => "planned");
+  if (operation.status !== "succeeded") {
+    // The switch is scheduled at the end of the application update.
+    const last = progress.steps.find((step) => step.id === "finalize")?.status;
+    const scheduled = ["succeeded", "interrupted", "unconfirmed"].includes(last);
+    return updaterSteps.map(() => (scheduled ? "unconfirmed" : "not-run"));
+  }
+  if (outcome?.updater === "succeeded") return updaterSteps.map(() => "succeeded");
+  if (outcome?.updater === "needs-attention") return updaterSteps.map(() => "unconfirmed");
+  if (outcome?.updater !== "activating") return [];
+  const current = updater.pending
+    ? 1
+    : updater.candidateSlotId === operation.expectedUpdater.slotId ? 0 : 2;
+  return updaterSteps.map((_, index) =>
+    index < current ? "succeeded" : index === current ? "running" : "planned");
+}
+
+function policyChange(state, mode, cause, id = randomUUID().replaceAll("-", ""), at = new Date().toISOString()) {
+  const oldMode = state.policy.mode;
+  const policy = { ...state.policy, mode };
+  const events = Array.isArray(state.policyEvents) ? state.policyEvents : [];
+  return {
+    policy,
+    policyReason: mode === "notify" ? cause : null,
+    policyRestoreOperationId: null,
+    policyEvents: oldMode === mode ? events : [
+      ...events.slice(-15), { id, at, oldMode, newMode: mode, cause },
+    ],
+  };
 }
 
 async function callPrivilegedHelper(request, onOutput) {
@@ -499,6 +644,7 @@ function operationView(operation) {
     finishedAt: operation.finishedAt ?? null,
     error: operation.error ?? null,
     expectedUpdater: operation.expectedUpdater ?? null,
+    ...(operation.progress ? { progress: operation.progress } : {}),
   };
 }
 
@@ -578,6 +724,7 @@ async function recoverInterruptedOperation() {
     throw error;
   }
   if (operation.status !== "running") return;
+  operation.progress = (await progressFile.load(operation.id)) ?? storedProgress(operation.progress);
   recoveringOperation = operation;
   let lock;
   try {
@@ -592,6 +739,8 @@ async function recoverInterruptedOperation() {
     const message =
       "Update Manager restarted while this operation was running; inspect the active release before retrying";
     await managerState.update({ lastError: message });
+    await readHelperProgress(operation);
+    settleProgress(operation.progress, "interrupted");
     await writeAtomic(path, {
       ...operation,
       status: "failed",
@@ -645,17 +794,20 @@ async function operationWithLog(id, includeLog = true) {
       if (error?.code !== "ENOENT") throw error;
     }
   }
+  const latest = id === managerState.current.lastOperationId;
+  const updater = latest && operation.status === "succeeded" ? await updaterStatus() : null;
+  const outcome = latest
+    ? updateOutcome(operation, updater)
+    : {
+        application: applicationOutcome(operation),
+        updater: "historical",
+        complete: false,
+      };
   return {
     ...operationView(operation),
+    progress: await progressView(operation, outcome, updater),
     log,
-    outcome:
-      id === managerState.current.lastOperationId
-        ? updateOutcome(operation, operation.status === "succeeded" ? await updaterStatus() : null)
-        : {
-            application: applicationOutcome(operation),
-            updater: "historical",
-            complete: false,
-          },
+    outcome,
   };
 }
 
@@ -826,6 +978,9 @@ async function publicAttestationBundle(release, stage) {
 }
 
 async function downloadBundle(operation, release, path) {
+  beginStep(operation, "download");
+  const step = operation.progress?.steps.find(({ id }) => id === "download") ?? {};
+  Object.assign(step, { receivedBytes: 0, totalBytes: release.size });
   const response = await globalThis.fetch(release.url, {
     redirect: "follow",
     headers: { "User-Agent": "latex-renderer-update-manager" },
@@ -841,6 +996,7 @@ async function downloadBundle(operation, release, path) {
   const limiter = new Transform({
     transform(chunk, _encoding, callback) {
       bytes += chunk.length;
+      step.receivedBytes = bytes;
       if (bytes > maxBundleBytes)
         return callback(
           new Error("Release bundle exceeds the configured size limit"),
@@ -859,6 +1015,7 @@ async function downloadBundle(operation, release, path) {
   } finally {
     await handle.close().catch(() => {});
   }
+  beginStep(operation, "verify");
   if (bytes !== release.size)
     throw new Error(
       `Release bundle size mismatch: expected ${release.size}, received ${bytes}`,
@@ -1044,6 +1201,8 @@ async function deployPrepared(operation, release, prepared) {
       operation,
       "Deployment failed; attempting to restore the previous known-good release.\n",
     );
+    settleProgress(operation.progress, failedStepStatus(operation));
+    beginStep(operation, "restore");
     try {
       await runPrivileged(operation, {
         verb: "rollback",
@@ -1051,11 +1210,13 @@ async function deployPrepared(operation, release, prepared) {
         expectedReleaseId: (await installedRelease())?.releaseId,
       });
     } catch (rollbackError) {
+      settleProgress(operation.progress, "failed");
       throw new Error(
         `Deployment failed and automatic rollback also failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}. ${fullRecoveryRequired} Original failure: ${deploymentError.message}`,
         { cause: rollbackError },
       );
     }
+    settleProgress(operation.progress, "succeeded");
     throw new Error(
       `Deployment failed and the previous release was restored: ${deploymentError instanceof Error ? deploymentError.message : String(deploymentError)}`,
       { cause: deploymentError },
@@ -1089,6 +1250,7 @@ async function applyRelease(operation, requestedVersion) {
     "Application release installation",
   );
   const installed = await installedRelease();
+  recordVersions(operation, installed?.version, release.version);
   if (installed?.version === release.version)
     throw new Error(`v${release.version} is already installed`);
   if (installed && compareVersions(release.version, installed.version) < 0) {
@@ -1122,6 +1284,8 @@ async function rollbackRelease(operation) {
   if (!(await rollbackTargetAvailable(releaseId)))
     throw new Error(fullRecoveryRequired);
   const current = await installedRelease();
+  const targetVersion = /^v(\d+\.\d+\.\d+(?:-rc\.\d+)?)-[a-f0-9]{12}$/.exec(releaseId)?.[1];
+  recordVersions(operation, current?.version, targetVersion);
   const updater = await updaterStatus();
   if (
     !updater.running ||
@@ -1158,7 +1322,7 @@ async function setPolicy(input) {
       "INVALID_UPDATE_MODE",
       "Update mode must be notify or automatic",
     );
-  const applied = await managerState.update(async () => {
+  const applied = await managerState.update(async (state) => {
     requireWritableState();
     await requireActivationComplete();
     if (activeOperationId())
@@ -1172,12 +1336,60 @@ async function setPolicy(input) {
       if (installed && !managedRelease(installed.version))
         throw httpError(409, "UPDATE_ACTIVATION_REQUIRED", "Finish the managed application update before enabling automatic updates");
     }
-    return { policy: { channel, mode } };
+    if (input?.preflight === true && mode === "notify") {
+      const next = { ...state, policy: { channel, mode } };
+      await importPreflightPolicy(next);
+      return next;
+    }
+    // An explicit save, even of notify again, consumes the same receipt.
+    return { policy: { channel, mode }, policyReason: null, policyRestoreOperationId: null };
   });
   return applied.policy;
 }
 
+// Only an Apply admitted with this receipt can release the hold. The
+// operation journal is durable before we change mode. Retry the same commit
+// on restart or after activation, never as part of automatic admission.
+async function restorePolicy(finishing = null) {
+  const busy = () => activeOperation !== finishing || recoveringOperation || persistenceError();
+  const observed = managerState.current;
+  if (observed.policyReason !== "preflight" || observed.policy.mode !== "notify" ||
+      !observed.policyRestoreOperationId || observed.policyRestoreOperationId !== observed.lastOperationId ||
+      observed.lastError || busy()) return;
+  let lock;
+  try {
+    const operation = await readOperation(observed.lastOperationId);
+    if (operation?.id !== observed.lastOperationId || operation.type !== "apply" ||
+        operation.status !== "succeeded" || operation.interrupted || operation.error ||
+        !operation.expectedUpdater || await hasPendingUpdaterActivation()) return;
+    // The recovery store is root-private. Its reader takes its own host
+    // locks, so run it before acquiring the controller's mutation lock.
+    await callPrivilegedHelper({ verb: "check-policy-recovery" }, () => {});
+    lock = await acquireMutationLock();
+    if (busy() || await hasPendingUpdaterActivation()) return;
+    const installed = await installedRelease();
+    if (!installed || !managedRelease(installed.version) ||
+        installed.version !== operation.expectedUpdater.version ||
+        installed.releaseId !== `v${installed.version}-${operation.expectedUpdater.commit.slice(0, 12)}` ||
+        !updateOutcome(operation, await updaterStatus()).complete ||
+        (await preflightPolicy())?.id !== observed.policyPreflightId) return;
+    await managerState.update((state) => {
+      if (state.policyReason !== "preflight" || state.policy.mode !== "notify" ||
+          state.policyPreflightId !== observed.policyPreflightId ||
+          state.lastOperationId !== operation.id || state.lastError || busy())
+        return null;
+      return policyChange(state, "automatic", "restore");
+    });
+  } catch (error) {
+    if (error.code !== "MUTATION_LOCK_BUSY") console.warn("Update policy restore deferred", error);
+  } finally {
+    await lock?.release().catch(() => {});
+  }
+}
+
 async function refreshPolicy() {
+  const automatic = managerState.current.policy.mode === "automatic";
+  if (!automatic) await restorePolicy();
   const release = await checkRelease();
   const installed = await installedRelease();
   if (!installed || compareVersions(release.version, installed.version) > 0) {
@@ -1188,7 +1400,7 @@ async function refreshPolicy() {
         reason: release.unavailableReason,
       };
     }
-    if (managerState.current.policy.mode === "automatic") {
+    if (automatic && managerState.current.policy.mode === "automatic") {
       try {
         const operation = await startOperation(
           "automatic-apply",
@@ -1209,7 +1421,7 @@ async function startOperation(type, requestedVersion, task) {
   let mutationLock;
   let operation;
   try {
-    await managerState.update(async ({ policy }) => {
+    await managerState.update(async ({ policy, policyReason }) => {
       requireWritableState();
       if (activeOperationId())
         throw httpError(
@@ -1231,6 +1443,10 @@ async function startOperation(type, requestedVersion, task) {
         throw error;
       }
       await requireActivationComplete();
+      // A stopped preflight releases the lock even if its timer has already restarted.
+      if (type === "automatic-apply" &&
+          (await optionalStat(join(policyRoot, "intent.json")) || await optionalStat(join(policyRoot, "completing"))))
+        throw httpError(409, "UPDATE_POLICY_CHANGED", "Finish update preflight before automatic updates");
       if (type === "apply" || type === "automatic-apply") {
         const installed = await installedRelease();
         if (installed && !managedRelease(installed.version)) {
@@ -1250,14 +1466,20 @@ async function startOperation(type, requestedVersion, task) {
         requestedVersion,
         startedAt: new Date().toISOString(),
         mutationLock,
+        progress: createProgress(progressSteps[type]),
       };
+      startStep(operation.progress, "check", { at: operation.startedAt });
       operation.logPath = join(operationsRoot, `${operation.id}.log`);
       activeOperation = operation;
       // The journal and bounded diagnostic storage must be ready before
       // committing the operation ID or starting work.
       await saveOperation(operation);
       await cleanupOperationLogs();
-      return { lastOperationId: operation.id, lastError: null };
+      return {
+        lastOperationId: operation.id, lastError: null,
+        ...(policyReason === "preflight" && type === "apply"
+          ? { policyRestoreOperationId: operation.id } : {}),
+      };
     });
     // The admitted operation now owns the lock through task cleanup.
     mutationLock = undefined;
@@ -1299,6 +1521,9 @@ async function startOperation(type, requestedVersion, task) {
           operation.status === "succeeded" &&
           ["apply", "automatic-apply", "rollback"].includes(operation.type);
         if (restartForNewCode) {
+          // The locked helper has released admission. Keep the operation
+          // active through reconciliation so an idle result includes policy.
+          if (managerState.current.policyReason === "preflight") await restorePolicy(operation);
           try {
             await runPrivileged(operation, {
               verb: "schedule-manager-restart",
@@ -1317,14 +1542,22 @@ async function startOperation(type, requestedVersion, task) {
         lastOperationCompleted = Date.now();
       }),
   )();
-  return operationView(operation);
+  return { ...operationView(operation), progress: await progressView(operation) };
+}
+
+// Without the helper's record, only the last recorded step is known.
+function failedStepStatus(operation) {
+  return operation.helperProgress === false ? "unconfirmed" : "failed";
 }
 
 async function finishOperation(operation, status, error) {
   const finishedAt = new Date().toISOString();
+  const progress = storedProgress(operation.progress);
+  if (status === "succeeded") dropUnreported(progress);
+  settleProgress(progress, status === "failed" ? failedStepStatus(operation) : status, finishedAt);
   await managerState.update({ lastError: error });
-  await saveOperation({ ...operation, status, error, finishedAt });
-  Object.assign(operation, { status, error, finishedAt });
+  await saveOperation({ ...operation, status, error, finishedAt, progress });
+  Object.assign(operation, { status, error, finishedAt, progress });
 }
 
 function httpError(status, code, message) {
@@ -1513,6 +1746,7 @@ setInterval(() => {
   if (!activeOperationId() && !persistenceError())
     void cleanupStagingRoot().catch(() => {});
   void cleanupOperationLogs().catch(() => {});
+  void restorePolicy();
 }, logPolicy.intervalMs).unref();
 console.log(
   JSON.stringify({

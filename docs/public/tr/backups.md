@@ -4,8 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "7b46966c3feb"
+translatedFrom: "5919926de283"
 ---
 
 ## Neler kaydedilir {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Elle yedek oluşturma {#手動で作成する}
 
 1. Sahip olarak giriş yapıp **Yönetim → Sistem → Yedeklemeler** bölümünü açın.
-2. **Yedekleme oluştur** düğmesine basıp tamamlanmasını bekleyin.
-3. **Son yedeklemeyi doğrula** düğmesine basın ve son doğrulamadaki arşiv adını ve zamanı kontrol edin. Sunucuda şifre çözme anahtarı bulunmalıdır.
+2. **Yedekleme oluştur** düğmesine tıklayın ve hizmetin sonucunu görmek için sayfayı yenileyin. **En son yerel yedek** altında arşivin adını ve saatini denetleyin. **Yedekler için boş alan** hedefteki kullanılabilir alanı gösterir.
+3. **Son yedeklemeyi doğrula** düğmesine tıklayın ve **Son doğrulama** altında dosya adını ve saati denetleyin. Şifre çözme anahtarı sunucuda bulunmalıdır.
 
 ### Komut satırından oluşturma ve doğrulama {#コマンドで作成-検証する}
 
-1. Sunucuda hemen şifrelenmiş bir yedek oluşturun. `/etc/latex-renderer/backup.env` içinde `BACKUP_DIRECTORY` hedefi belirtir, varsayılan hedef `/var/lib/latex-renderer/backups` şeklindedir. Düzenli yedekleri `latex-renderer-backup.timer` zamanlayıcısı alır.
+İstemcinizde bir sahibin Admin API anahtarını ayarlayın, ardından yedeği isteyin.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. `.tar.age` dosyasını doğrulama için bir Linux makinesine kopyalayın. GNU `tar`, `age`, `node:sqlite` destekli bir Node.js sürümü (24 veya 26) ve şifre çözme anahtarını hazırlayın. Uzun süreli saklama için arşivi ve anahtarı ayrı yerlerde tutun.
-3. Yedeği oluşturan sürüme karşılık gelen [sunucu dağıtımını indirin, doğrulayın ve çıkarın](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証). `asset=` değerini `version=` ile eşleştirin. İlk `version=` içinde sürümü belirtin, `release_dir` değerini çıkarılan klasöre ayarlayıp dağıtımın betiğini çalıştırın.
+Yedek oluşturulunca `n624-latex admin backup verify` komutunu çalıştırın. `n624-latex admin backup status` ile `latestVerification` içindeki dosya adını ve saati denetleyin. Sunucu yedeği `BACKUP_DIRECTORY` dizinine kaydeder. Varsayılan değer `/var/lib/latex-renderer/backups` dizinidir. `backup` komutu bulunmayan eski istemcilerde yukarıdaki yönetim sayfasını kullanın.
+
+Sunucu kurulumunun **Kapasite ve zaman limitleri** bölümünde her gün 02:15 (varsayılan), 12 saatte bir 02:15 ve 14:15 ya da her pazar 02:15 seçeneklerinden birini seçin. Tüm saatler sunucunun saat dilimine göredir.
+
+İlk kurulumda sihirbaz ilk yedeği oluşturabilir ve boyutuyla boş alana göre saklama sınırları önerebilir. Temizliği etkinleştirmek için sınırları ve silinecekler listesini gözden geçirip onaylayın. Kurulumu bitirip bu adıma daha sonra da dönebilirsiniz. Etkileşimsiz kurulumda [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention) komutunu kullanın.
+
+`n624-latex admin backup retention` ayarlı zamanlamayı, önerilen sınırları ve geçerli yerel saklama planını gösterir. Silinecekler listesini ve uyarıları önizlemek için `--max-age-days`, `--max-generations` ve `--max-total-bytes` seçeneklerini birlikte verin. İnceledikten sonra `backup retention set` komutunu aynı sınırlar, dönen `previewToken` değerini içeren `--preview-token`, `--reason` ve `--yes` ile çalıştırın. Yükseltmeden sonra mevcut ilkeler de bu onayı bekler. Onay, temizliği hemen ve sonrasında her başarılı yedeklemenin ardından yapar. En yeni arşiv ile geri yüklemesi doğrulanmış en yeni arşiv korunur. Yüklenen kopyalar kendi saklama ilkelerine uyar.
+
+Diğer işler için boş alan bırakmak istiyorsanız sunucu kurulumunda **Kapasite ve zaman limitleri** → **Gelişmiş Ayarlar** bölümünü açın ve yedekleme çalışma alanı ile hedefi için ayrılacak alanı bayt olarak girin. İkisinin de varsayılanı `0` değeridir ve tahminî yedek alanına eklenir. İki konum aynı dosya sistemindeyse denetim iki tahmini toplar ve büyük olan ayrılmış alanı kullanır. Ayarlar bir sonraki yedeklemeden itibaren geçerlidir. Karşılık gelen `sudo n624-latex server config` ayarları için [sunucu yapılandırma başvurusuna](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings) bakın.
+
+### Başka bir ana makinede doğrulama {#別のホストで検証する}
+
+1. `.tar.age` dosyasını doğrulama için bir Linux makinesine kopyalayın. GNU `tar`, `age`, `node:sqlite` destekli bir Node.js sürümü (24 veya 26) ve şifre çözme anahtarını hazırlayın. Uzun süreli saklama için arşivi ve anahtarı ayrı yerlerde tutun.
+2. Yedeği oluşturan sürüme karşılık gelen [sunucu dağıtımını indirin, doğrulayın ve çıkarın](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証). `asset=` değerini `version=` ile eşleştirin. İlk `version=` içinde sürümü belirtin, `release_dir` değerini çıkarılan klasöre ayarlayıp dağıtımın betiğini çalıştırın.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-`restore_test.completed` iletisi doğrulamanın bittiğini gösterir. Test, geçici alana çıkarılan SQLite ve girdi ZIP’lerinin tutarlılığını denetler. Harici bir yedeği de saklandığı yerden geri alarak doğrulayabilirsiniz.
+`restore_test.completed` iletisi doğrulamanın bittiğini gösterir. Test, geçici alana çıkarılan SQLite ve girdi ZIP’lerinin tutarlılığını denetler. Yeni yedeklerde `application.version` ve `application.commit`, yedeği oluşturan sürümü gösterir. `application: null` içeren eski yedeklerde o sırada kullanılan sürümü kendi kayıtlarınızdan bulun. Harici bir yedeği de saklandığı yerden geri alarak doğrulayabilirsiniz.
 
 ## v1.7.2 · Kopyasını kaydet {#save-172}
 

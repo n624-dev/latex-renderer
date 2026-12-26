@@ -21,6 +21,6 @@ For a client installed with the standalone installer, run `n624-latex setup remo
 
 Add `--json` to any CLI operation to emit one structured result on stdout. Structured output never contains API keys, upload tickets, or job tickets.
 
-Run `n624-latex setup` to open the local settings page and save a connection, then run `n624-latex main.tex` to create your first PDF. Run `n624-latex doctor --json` for a read-only diagnosis. The existing `latex-render` command remains available for scripts. See the [client guide](https://latex-render.n624.jp/docs/client/) for installation and update instructions.
+Run `n624-latex setup` to open the local settings page and save a connection, then run `n624-latex main.tex` to create your first PDF. Run `n624-latex doctor --json` for a read-only diagnosis. Start Local MCP with `n624-latex mcp`. The aliases `latex-render` and `latex-render-admin` remain available for `n624-latex` and `n624-latex admin`. With the downloadable installer, `latex-render setup` updates the client without opening the settings page. See the [client guide](https://latex-render.n624.jp/docs/client/) for installation and update instructions.
 
 On Linux and macOS, relative `--install-directory` and `--bin-directory` values are resolved against the working directory before creating launchers or saving installation state. MCP removal requires an exact command and argument match. Edited registrations and unrecognized CLI output are preserved and reported instead of inferred from a matching path substring.

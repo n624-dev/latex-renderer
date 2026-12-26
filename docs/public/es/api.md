@@ -4,8 +4,10 @@ category: API
 title: API pública
 description: Envía un ZIP por HTTP, consulta el estado de la conversión y descarga el PDF.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "23f5aac1ed10"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Flujo de trabajo {#利用の流れ}
@@ -24,20 +26,32 @@ Las definiciones OpenAPI cubren [reservas y creación de trabajos (gateway.opena
 Envía todas las credenciales en la cabecera HTTP `Authorization: Bearer <TOKEN>`.
 
 - **Clave de API (`lrk_...`).** Se usa para reservar entradas, crear trabajos, operar con proyectos, reemitir tokens de trabajo (`job-tickets`) y reintentar SVG.
-  - `render:create` permite crear trabajos, crear, renombrar y eliminar proyectos y guardar revisiones.
+  - `render:create` permite crear trabajos, crear, renombrar y eliminar proyectos, guardar revisiones y configurar su protección.
   - `render:read:own` permite renovar tokens de corta duración de trabajos propios y consultar proyectos e historial.
+  - `render:project:read` — Leer archivos, diferencias y ZIP de Source de revisiones guardadas, consultar el almacenamiento del proyecto y planificar la limpieza de revisiones. Selecciónalo expresamente al emitir la clave.
+  - `render:project:state:read` — Leer las condiciones del documento, la revisión adoptada y los registros de revisión del PDF.
+  - `render:project:state:write` — Cambiar las condiciones del documento, adoptar una revisión y registrar una revisión del PDF.
+  - `render:project:delete` — Aplicar la limpieza de revisiones guardadas.
+  - `render:draft:read` — Leer los metadatos y archivos del borrador compartido.
+  - `render:draft:write` — Abrir, editar y guardar borradores compartidos.
+  - `render:pdf:inspect` — Solicitar y leer inspecciones de PDF de los trabajos que pertenecen a esa clave.
 - **Tokens de corta duración (`uploadTicket` y `jobTicket`).** Se usan para subir el ZIP, consultar estado, cancelar, descargar archivos o eliminar un trabajo.
+
+Selecciona expresamente, al emitir la clave, los permisos para leer o cambiar el estado del documento y para aplicar la limpieza de revisiones.
 
 > [!WARNING]
 > Mantén la clave de API, `uploadTicket` y `jobTicket` fuera de registros, cadenas de consulta de URL y ZIP de entrada.
 
-> [!NOTE]
-> **El trabajo pertenece a la clave que lo creó.** Otra clave, aunque sea del mismo usuario o cuenta de servicio, no puede renovar `job-tickets`, repetir la respuesta de creación con la misma `Idempotency-Key` ni reintentar SVG: el servidor devuelve `404`. La propiedad no se transfiere si se revoca la clave original. Las entradas y los proyectos sí se comparten entre claves del mismo usuario. Otra clave puede crear un **trabajo nuevo** a partir de una entrada compartida usando una `Idempotency-Key` nueva.
+Al rotar una clave de API en la administración, la nueva clave puede renovar tokens, recuperar la respuesta de creación con la misma `Idempotency-Key` y reintentar la extracción de SVG de los trabajos existentes. La clave anterior y sus tokens caducan de inmediato. Los trabajos en cola pueden continuar si la nueva clave tiene permiso de renderizado. Esto se aplica a las rotaciones realizadas después de la actualización.
+
+Las claves emitidas por separado reciben `404` en estas operaciones, aunque pertenezcan a la misma cuenta de servicio. Revoca una clave si se ha visto comprometida. Un usuario comparte las entradas y los proyectos guardados entre sus claves y puede crear un trabajo nuevo a partir de una entrada compartida. Si un elemento del historial tiene `detailAccess: "different_connection"`, usa la conexión propietaria del trabajo para abrir los detalles.
 
 ## Endpoints de la API {#apiエンドポイント}
 
 | Método | Ruta | Objetivo |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Comprobar si el gateway responde. No requiere autenticación. HEAD no devuelve contenido. |
+| `GET` | `/api/v1/source-tickets` | Consultar los límites actuales de ZIP con una clave de API de renderizado |
 | `POST` | `/api/v1/source-tickets` | Reservar una entrada o reutilizar un ZIP del mismo usuario |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Subir y verificar el ZIP de entrada |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Descargar el ZIP original de una fuente de un renderizado puntual |
@@ -52,12 +66,47 @@ Envía todas las credenciales en la cabecera HTTP `Authorization: Bearer <TOKEN>
 | `DELETE` | `/api/v1/jobs/{jobId}` | Marcar un trabajo finalizado para su eliminación |
 | `GET` / `POST` | `/api/v1/projects` | Listar o crear proyectos guardados |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consultar detalles y revisiones, renombrar o eliminar el proyecto (ocultar el registro) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Obtener los metadatos y la lista de archivos del borrador compartido |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Leer texto de la versión indicada del borrador |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Abrir un borrador compartido |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Aplicar un conjunto de cambios a la versión exacta del borrador |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Generar o reutilizar una vista previa en PDF de la versión indicada |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Guardar un borrador como revisión inmutable |
+| `GET` | `/api/v1/environment` | Consultar el entorno de renderizado y los límites |
+| `GET` | `/api/v1/environment/profiles` | Consultar los perfiles de redacción y su estado de verificación |
+| `POST` | `/api/v1/environment/packages/check` | Comprobar si los paquetes indicados están instalados |
+| `GET` | `/api/v1/environment/packages/search` | Buscar nombres de paquetes |
+| `POST` | `/api/v1/environment/fonts/check` | Comprobar si las fuentes indicadas están instaladas |
+| `GET` | `/api/v1/environment/fonts/search` | Buscar nombres de fuentes |
+| `POST` | `/api/v1/environment/requirements/check` | Comparar los requisitos del documento con la Runtime |
+| `POST` | `/api/v1/environment/requirements/probe` | Poner en cola un pequeño documento de prueba o leer su resultado |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Poner en cola un trabajo nuevo con la entrada y los ajustes conservados de un trabajo finalizado |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Leer una parte de los diagnósticos |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Leer el registro por posición en bytes o número de línea |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Leer los identificadores de las entradas, la Runtime y las salidas del trabajo |
+| `POST` | `/api/v1/pdf-inspections/compare` | Comparar los resultados de inspección de dos PDF |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Leer o solicitar la inspección del PDF indicado |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Guardar una entrada lista como revisión inmutable |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Obtener el historial de trabajos de una revisión |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Listar los archivos de una revisión guardada o leer texto indicando `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Comparar un archivo entre dos revisiones guardadas del mismo proyecto. Continúa con `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Volver a convertir una revisión |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Leer las condiciones, la adopción y, si se pide, el historial de cambios de revisiones |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Sustituir las condiciones en la versión esperada |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Establecer o quitar la revisión adoptada |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Leer la versión final del proyecto propio y las salidas conservadas |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Establecer, sustituir o quitar el trabajo final exacto. Al quitarlo se restablece su caducidad original. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Listar o registrar revisiones de PDF del proyecto |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Consultar el almacenamiento del proyecto, las referencias de Source visibles para el propietario y la cuota de la cuenta |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Establecer o quitar la protección explícita de una revisión guardada |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Planificar la limpieza de las revisiones guardadas seleccionadas |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Aplicar la limpieza con el hash del plan actual. Repite la misma selección y el mismo hash antes de 24 horas para recuperar el resultado original. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Pasa `planHash` como parámetro de consulta para saber, durante las 24 horas posteriores a la limpieza, qué revisiones se eliminaron. Si el resultado falta o ha caducado, devuelve `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Descargar el ZIP exacto de Source guardado |
 
 > [!DETAILS] Proyectos guardados y modos de mantenimiento
 >
+> - **Vista previa del borrador compartido.** Con una clave de API que tenga `render:create` y `render:draft:write`, envía `version`. Al obtener el token del `jobId` devuelto, el mismo usuario puede leer el estado y las salidas de la vista previa. Los tokens de vistas previas compartidas no permiten cancelar ni eliminar.
 > - **Parámetros de proyecto.** Usa `cursor` y `pageSize` para paginar listas, detalles e historial de trabajos. Para guardar una revisión (`POST .../revisions`), envía `sourceId`, `entrypoint` (ruta relativa a un `.tex`), `displayName`, `originalFilename` y `outputs`. Se reutiliza la revisión si coinciden proyecto, entrada y punto de entrada. El renderizado de una revisión (`POST .../render`) requiere una `Idempotency-Key` de 16 a 200 caracteres. Si omites `outputs`, se usan los ajustes iniciales.
 > - **Restricciones de mantenimiento**
 >   - `reject-new-jobs` permite ver, renombrar y eliminar proyectos, guardar revisiones y preparar entradas. Se rechazan los trabajos nuevos.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Crea el trabajo con el `sourceId` listo. `entrypoint` toma por defecto `main.tex` y `outputs` toma `["pdf"]`. No se admite solicitar solo `["svg"]`.
+3. Crea el trabajo con el `sourceId` listo. `entrypoint` toma por defecto `main.tex` y `outputs` toma `["pdf"]`. No se admite solicitar solo `["svg"]`. Si el espacio libre es inferior al mínimo configurado, las nuevas solicitudes de trabajo devuelven `503 STORAGE_PRESSURE`. También ocurre con la conversión de revisiones guardadas, las nuevas vistas previas de borradores y los reintentos solo de SVG. Las reservas del flujo anterior de un solo trabajo comprueban el espacio durante la carga. Si un administrador ha activado el límite automático, las solicitudes de trabajos nuevos devuelven `503 RESOURCE_SHORTAGE` durante una falta prolongada de recursos. No afecta a los trabajos aceptados ni a las solicitudes repetidas con la misma `Idempotency-Key`.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Cada trabajo nuevo guarda la configuración de retención en el momento de su ad
 
 ## Errores habituales {#共通エラー}
 
+Al comunicar un error, incluya el valor de la cabecera de respuesta `X-Request-Id`. En los errores JSON estándar, `error.requestId` contiene el mismo valor. Para MCP y OAuth, consulte la cabecera.
+
+Las API HTTP devuelven esta cabecera tanto si la solicitud se procesa correctamente como si falla. Admiten identificadores de 1 a 128 caracteres ASCII (letras, dígitos, `_`, `-`, `=`). Si el identificador falta, no es válido o coincide con un formato de credenciales conocido, generan un UUID. La cabecera se guarda en los registros, por lo que nunca debe incluir credenciales ni contenido de documentos. La pasarela MCP pública siempre asigna un UUID nuevo y lo envía a Renderer en las llamadas HTTPS autenticadas.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | Estado HTTP | Significado | Cuándo reintentar |

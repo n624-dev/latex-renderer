@@ -4,8 +4,10 @@ category: Nettapp
 title: Konverter dokumenter i nettleseren
 description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "29ff75c68f9e"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}

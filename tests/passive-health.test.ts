@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
 import {
+  readHealthComponents,
   readPassiveWorkerHealth,
   readWorkerHealth,
   type WorkerHealth,
@@ -179,6 +180,55 @@ Id=latex-renderer-worker.socket`
     }
   },
 );
+
+it.skipIf(process.platform === "win32").each([
+  {
+    status: 200,
+    body: {
+      checkedAt: "2026-11-27T00:00:00.000Z",
+      api: { state: "running" },
+      authentication: { state: "running" },
+      worker: { state: "idle" },
+      docker: { state: "idle" },
+      jobIntake: { state: "accepting" },
+      renderStart: { state: "ready" },
+      metrics: { enabled: false },
+    },
+  },
+  // Another release may leave out a part that this one shows.
+  {
+    status: 200,
+    body: { checkedAt: "2026-11-27T00:00:00.000Z", worker: { state: "idle" } },
+    missing: true,
+  },
+  { status: 200, body: {}, missing: true },
+  // A responder from an earlier release does not know the path.
+  { status: 404, body: { error: "NOT_FOUND" }, missing: true },
+])("reads the separate states or reports them as missing ($status)", async ({ status, body, missing }) => {
+  const directory = mkdtempSync(join(tmpdir(), "passive-health-"));
+  const socketPath = join(directory, "status.sock");
+  const paths: (string | undefined)[] = [];
+  const server = http.createServer((request, response) => {
+    paths.push(request.url);
+    response.writeHead(status);
+    response.end(JSON.stringify(body));
+  });
+  requestPassiveHealth.mockImplementationOnce((options, callback) =>
+    http.request({ ...options, socketPath }, callback),
+  );
+  try {
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    expect(await readHealthComponents()).toEqual(missing ? null : body);
+    expect(paths).toEqual(["/health/components"]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(directory, { recursive: true, force: true });
+  }
+  requestPassiveHealth.mockImplementationOnce((options, callback) =>
+    http.request({ ...options, socketPath }, callback),
+  );
+  expect(await readHealthComponents()).toBeNull();
+});
 
 it.skipIf(process.platform === "win32").each([
   { reply: "larger than the size limit" },

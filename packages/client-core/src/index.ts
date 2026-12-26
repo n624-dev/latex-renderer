@@ -233,8 +233,14 @@ interface RenderSubmissionOptions extends ClientCoreOptions {
 export interface RenderOptions extends RenderSubmissionOptions {
   entrypoint?: string;
   outputDirectory?: string;
+  /** Fixed delay between status reads. By default the delay is 1 second, and
+   * longer while the Job waits for host resources. */
   pollIntervalMs?: number;
   pollTimeoutMs?: number;
+  /** Time left before the caller aborts `signal` at its own deadline. */
+  remainingMs?: (() => number) | undefined;
+  /** Source of the interval jitter; defaults to Math.random. */
+  random?: (() => number) | undefined;
 }
 
 export async function renderProject(
@@ -295,7 +301,12 @@ export async function compileProjectPdf(
   input: string,
   options: Pick<
     RenderOptions,
-    "pollIntervalMs" | "pollTimeoutMs" | "onEvent" | "engine" | "signal"
+    | "pollIntervalMs"
+    | "pollTimeoutMs"
+    | "remainingMs"
+    | "onEvent"
+    | "engine"
+    | "signal"
   > & {
     projectRoot?: string;
     output?: string;

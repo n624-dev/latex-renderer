@@ -227,6 +227,29 @@ const english = {
   freeRamHelp: "Available RAM required before starting a job.",
   executionRamHelp: "Maximum RAM a running job can use.",
   swapHelp: "Additional host swap allowed per running job.",
+  memoryPsiLimit: "Memory pressure limit (PSI)",
+  ioPsiLimit: "I/O pressure limit (PSI)",
+  psiLimitHelp:
+    "New rendering work waits while full avg10 is at or above this percentage. Enter a percentage above 0 and up to 100, or off. Off removes only this check.",
+  psiLimitRisk:
+    "With a high limit or off, work can start while the host is short of memory or its storage is overloaded. Rendering can then slow down other services or run out of memory.",
+  metricsOutput: "Metrics output",
+  metricsOutputHelp:
+    "Provides Prometheus metrics on the local status socket for administrators of this host. They are never available on a public route.",
+  shortageLimit: "Automatic limit for new Jobs",
+  shortageLimitHelp:
+    "New Jobs are not accepted after no Job could start for this many minutes in a row because server resources are short. Enter 5 to 1440, or 0 to turn this off. Accepted Jobs keep waiting. Maintenance modes do not change.",
+  resourceStartMemoryExceedsHost:
+    "The free memory required to start exceeds the memory of this host, so rendering cannot start. Lower the requirement or add memory.",
+  resourceStartMemoryExceedsCgroup:
+    "The free memory required to start exceeds the memory limit of the container environment. Rendering can run out of memory.",
+  resourceRenderMemoryExceedsHost:
+    "The memory limit for rendering exceeds the memory of this host.",
+  resourceStartMemoryBelowRenderLimit:
+    "The free memory required to start is lower than the memory limit for rendering. A large document can run out of host memory.",
+  resourceSwapMissing: "A swap limit is set, but this host has no swap.",
+  resourceFreeStorageExceedsCapacity:
+    "The free storage to keep exceeds the capacity of the storage, so new Jobs cannot be accepted. Lower the value or add storage.",
   admissionWaitHelp:
     "Delay before a job waiting on resources reports a long wait.",
   runtimeMode: "Runtime mode",
@@ -250,11 +273,11 @@ const english = {
   managerIdleTimeout: "Manager idle timeout",
   managerIdleTimeoutHelp: "Idle time before managers stop in Compact mode.",
 
-  optionalChatGptConnection: "Connect ChatGPT (optional)",
+  optionalChatGptConnection: "AI connections (optional)",
   enableChatGptFromTerminal:
     "To enable the connection, run this command on the server:",
   skipChatGptConnection: "Skip for now",
-  skippedChatGptConnection: "Setup complete. You can enable ChatGPT later.",
+  skippedChatGptConnection: "Setup complete. You can enable AI connections later.",
   acceptTheSelectedCertificateAuthorityS:
     "Accept the selected certificate authority’s terms",
   additionalSwapLimit0DisablesIt: "Additional swap limit (0 disables it)",

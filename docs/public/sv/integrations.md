@@ -4,8 +4,10 @@ category: AI och MCP
 title: Använd Codex eller Claude Code
 description: Använd de lokalt sparade inloggningsuppgifterna både i CLI och MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "3ec1bd7f8340"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Installera en skill {#skillの導入}

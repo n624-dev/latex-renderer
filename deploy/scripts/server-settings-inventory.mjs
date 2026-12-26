@@ -67,7 +67,6 @@ const readOnly = {
     BACKUP_SOURCE_COORDINATION_DIR: ["/run/latex-renderer-backup-coordination", released],
     WORKER_ID: [null, "Defaults to a generated ID for each Worker start."],
     WORKER_HEALTH_FILE: ["/run/latex-renderer-worker-health/state.json", released],
-    PUBLIC_DOCS_SOURCE: ["markdown", "Managed Web documentation bundle."],
     RENDERING_HEALTH_URL: ["http://127.0.0.1:3102/health/rendering", released],
     STATUS_PROBE_TIMEOUT_MS: [1500, released],
     INTERNAL_API_URL: ["http://127.0.0.1:3103", released],

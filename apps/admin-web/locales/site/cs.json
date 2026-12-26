@@ -77,6 +77,7 @@
   "statusGuide": "postup řešení potíží",
   "website": "Web",
   "renderingService": "Služba vykreslování",
+  "docsTranslationBehind": "Tento překlad nemusí být aktuální. Aktuální verze je k dispozici v tomto jazyce: {language}.",
   "notFound": "Stránka nenalezena",
   "returnHome": "vraťte se na úvodní stránku",
   "notFoundInstruction": "Zkontrolujte adresu URL nebo {homeLink}.",

@@ -4,8 +4,10 @@ category: 开发与贡献
 title: 参与完善文档
 description: 修改 Markdown 指南并在本地验证更改。
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "4a71610112db"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## 编辑指南 {#本文を編集する}

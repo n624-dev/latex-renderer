@@ -57,9 +57,10 @@ $temporaryInstaller = Join-Path ([IO.Path]::GetTempPath()) (
   if ($LASTEXITCODE -ne 0) { throw 'Client installation failed.' }
 
   $bin = Join-Path $InstallDirectory 'bin'
+  $launcher = (Join-Path $bin 'n624-latex.cmd').Replace("'", "''")
   Write-Output 'Restart Codex/Claude and open a new terminal before first use.'
-  Write-Output "Codex MCP: codex mcp add latex-renderer -- `"$(Join-Path $bin 'latex-renderer-mcp.cmd')`""
-  Write-Output "Claude MCP: claude mcp add --scope user latex-renderer -- cmd /c `"$(Join-Path $bin 'latex-renderer-mcp.cmd')`""
+  Write-Output "Codex MCP: codex mcp add latex-renderer -- '$launcher' mcp"
+  Write-Output "Claude MCP: claude mcp add --scope user latex-renderer -- cmd /c '$launcher' mcp"
 } finally {
   Remove-Item -LiteralPath $temporaryInstaller -Force -ErrorAction SilentlyContinue
 }

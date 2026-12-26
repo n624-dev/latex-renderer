@@ -4,8 +4,10 @@ category: Web og CLI
 title: Hent PDF, PNG og SVG
 description: Gem PDF-filen, hent sidebilleder, og eksportér formler og TikZ-figurer til SVG eller gentag udtrækket.
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.5.0"
+revision: "8ac9617ff365"
+translatedFrom: "e97403b09546"
 ---
 
 ## Åbn og gem en PDF {#pdf-を開く-保存する}

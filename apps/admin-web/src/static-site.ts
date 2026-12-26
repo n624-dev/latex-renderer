@@ -12,6 +12,8 @@ import { publicDocsSearchJson } from "./markdown-docs.js";
 import { favicon } from "./favicon.js";
 import { downloadsPage, homePage, publicPage404 } from "./templates.js";
 
+export { siteOrigin } from "./search-metadata.js";
+
 export interface StaticAsset {
   path: string;
   content: string | Uint8Array;
@@ -109,6 +111,7 @@ function redirects(archiveName: string): string {
 
 export function createPublicStaticAssets(
   distribution: ClientDistribution,
+  origin?: string,
 ): readonly StaticAsset[] {
   const assets = [
     { path: "assets/styles.css", content: styles },
@@ -119,21 +122,25 @@ export function createPublicStaticAssets(
       content: publicDocsSearchJson(locale),
     })),
   ];
-  const docAsset = ({ url, render }: { url: string; render: () => string }) => ({
+  const docAsset = ({ url, render }: {
+    url: string;
+    render: (origin?: string) => string;
+  }) => ({
     path: `${url.slice(1)}index.html`,
-    content: render(),
+    content: render(origin),
   });
   return [
-    { path: "index.html", content: localizedEntry(homePage("en"), "/") },
+    { path: "index.html", content: localizedEntry(homePage("en", origin), "/") },
     ...publicDocumentationPages.map(docAsset),
     ...localizedDocumentation.flatMap(({ locale, pages }) => [
       ...pages.map(docAsset),
-      { path: `${locale}/index.html`, content: homePage(locale) },
+      { path: `${locale}/index.html`, content: homePage(locale, origin) },
       { path: `${locale}/downloads/index.html`, content: downloadsPage(
         distribution.version,
         distribution.archiveName,
         distribution.mcpbName,
         locale,
+        origin,
       ) },
     ]),
     ...assets,
@@ -144,6 +151,7 @@ export function createPublicStaticAssets(
         distribution.archiveName,
         distribution.mcpbName,
         "en",
+        origin,
       ), "/downloads/"),
     },
     {

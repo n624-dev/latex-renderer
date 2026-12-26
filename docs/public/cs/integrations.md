@@ -4,8 +4,10 @@ category: AI a MCP
 title: Použití Codex nebo Claude Code
 description: Používejte stejné místně uložené přihlašovací údaje v CLI a MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "c5b4c15c13f7"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Instalace dovednosti {#skillの導入}

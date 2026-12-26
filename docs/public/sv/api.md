@@ -4,8 +4,10 @@ category: API
 title: Publikt API
 description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämta PDF-filen.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "ca2b2fcb8a13"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -24,20 +26,32 @@ OpenAPI-definitionerna täcker [reservation och skapande av jobb (gateway.openap
 Skicka alla åtkomstuppgifter i HTTP-huvudet `Authorization: Bearer <TOKEN>`.
 
 - **API-nyckel (`lrk_...`).** Används för att reservera underlag, skapa jobb, hantera projekt, utfärda jobbtoken på nytt (`job-tickets`) och göra nya SVG-försök.
-  - `render:create` låter dig skapa jobb, skapa, byta namn på och ta bort projekt samt spara revisioner.
+  - `render:create` låter dig skapa jobb, skapa, byta namn på och ta bort projekt, spara revisioner och ställa in skydd för dem.
   - `render:read:own` låter dig förnya kortlivade token för egna jobb och läsa projekt och historik.
+  - `render:project:read` — Läsa filer, skillnader och Source-ZIP-filer i sparade revisioner, se projektets lagringsanvändning och planera rensning av revisioner. Välj den uttryckligen när nyckeln utfärdas.
+  - `render:project:state:read` — Läsa dokumentvillkor, antagen revision och registrerade PDF-granskningar.
+  - `render:project:state:write` — Ändra dokumentvillkor, anta en revision och registrera en PDF-granskning.
+  - `render:project:delete` — Utföra rensning av sparade revisioner.
+  - `render:draft:read` — Läsa det delade utkastets metadata och filer.
+  - `render:draft:write` — Öppna, redigera och spara delade utkast.
+  - `render:pdf:inspect` — Begära och läsa PDF-kontroller för jobb som ägs av nyckeln.
 - **Kortlivade token (`uploadTicket` och `jobTicket`).** För att ladda upp ZIP, kontrollera status, avbryta, hämta filer eller ta bort ett jobb.
+
+Välj uttryckligen behörigheterna för att läsa eller ändra dokumentets tillstånd och för att rensa revisioner när nyckeln utfärdas.
 
 > [!WARNING]
 > Håll API-nyckeln, `uploadTicket` och `jobTicket` borta från loggar, frågesträngar i webbadresser och ZIP-indata.
 
-> [!NOTE]
-> **Jobbet tillhör nyckeln som skapade det.** En annan nyckel, även för samma användare eller tjänstekonto, kan inte förnya `job-tickets`, hämta samma skapandesvar genom att skicka samma `Idempotency-Key` eller göra ett nytt SVG-försök. Servern returnerar `404`. Ägarskapet överförs inte när den ursprungliga nyckeln återkallas. Underlag och projekt delas däremot mellan samma användares nycklar. En annan nyckel kan skapa ett **nytt jobb** från delat underlag med ett nytt `Idempotency-Key`.
+När en API-nyckel roteras i administrationen kan den nya nyckeln för befintliga jobb förnya token, hämta svaret från skapandet igen med samma `Idempotency-Key` och göra ett nytt försök med SVG-extrahering. Den gamla nyckeln och dess token upphör genast att gälla. Köade jobb kan fortsätta om den nya nyckeln har behörighet för rendering. Detta gäller rotationer som görs efter uppgraderingen.
+
+Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hör till samma tjänstkonto. Återkalla en nyckel som har komprometterats. En användare delar underlag och sparade projekt mellan sina nycklar och kan skapa ett nytt jobb från ett delat underlag. Om en post i historiken har `detailAccess: "different_connection"` öppnar du detaljerna med den anslutning som äger jobbet.
 
 ## API-ändpunkter {#apiエンドポイント}
 
 | Metod | Sökväg | Syfte |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Kontrollera om gatewayen svarar. Kräver ingen autentisering. HEAD returnerar inget innehåll. |
+| `GET` | `/api/v1/source-tickets` | Läs aktuella ZIP-gränser med en API-nyckel för rendering |
 | `POST` | `/api/v1/source-tickets` | Reservera underlag eller återanvänd samma användares ZIP |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Ladda upp och verifiera ZIP-underlaget |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Hämta det ursprungliga ZIP-arkivet för en fristående renderings underlag |
@@ -52,12 +66,47 @@ Skicka alla åtkomstuppgifter i HTTP-huvudet `Authorization: Bearer <TOKEN>`.
 | `DELETE` | `/api/v1/jobs/{jobId}` | Markera ett slutfört jobb för borttagning |
 | `GET` / `POST` | `/api/v1/projects` | Lista eller skapa sparade projekt |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Visa detaljer och revisioner, byt namn på eller ta bort projektet (dölj posten) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Hämta metadata och fillista för det delade utkastet |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Läs text från den angivna utkastversionen |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Öppna ett delat utkast |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Tillämpa en uppsättning ändringar på exakt den angivna utkastversionen |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Skapa eller återanvänd en PDF-förhandsvisning av den angivna versionen |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Spara ett utkast som en oföränderlig revision |
+| `GET` | `/api/v1/environment` | Läs renderingsmiljön och gränserna |
+| `GET` | `/api/v1/environment/profiles` | Läs skrivprofiler och deras kontrollstatus |
+| `POST` | `/api/v1/environment/packages/check` | Kontrollera om de angivna paketen är installerade |
+| `GET` | `/api/v1/environment/packages/search` | Sök efter paketnamn |
+| `POST` | `/api/v1/environment/fonts/check` | Kontrollera om de angivna typsnitten är installerade |
+| `GET` | `/api/v1/environment/fonts/search` | Sök efter typsnittsnamn |
+| `POST` | `/api/v1/environment/requirements/check` | Jämför dokumentets krav med Runtime |
+| `POST` | `/api/v1/environment/requirements/probe` | Köa ett litet provdokument eller läs resultatet |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Köa ett nytt jobb med ett avslutat jobbs bevarade underlag och inställningar |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Läs ett avsnitt av diagnostiken |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Läs loggen efter byteposition eller radnummer |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Läs identifierarna för jobbets underlag, Runtime och resultat |
+| `POST` | `/api/v1/pdf-inspections/compare` | Jämför kontrollresultaten för två PDF-filer |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Läs eller begär kontroll av den angivna PDF-filen |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Spara ett färdigt underlag som oföränderlig revision |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Hämta jobbhistoriken för en revision |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Lista filerna i en sparad revision eller läs text genom att ange `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Jämför en fil i två sparade revisioner av samma projekt. Fortsätt med `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Konvertera en revision på nytt |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Läs villkor, antagande och vid behov revisionernas ändringshistorik |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Ersätt villkoren vid förväntad version |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Ange eller ta bort den antagna revisionen |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Läs slutversionen av ditt eget projekt och bevarade resultat |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Ange, ersätt eller ta bort exakt det angivna slutjobbet. När det tas bort gäller den ursprungliga giltighetstiden igen. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lista eller registrera projektets PDF-granskningar |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Läs projektets lagringsanvändning, Source-referenser som ägaren kan se och kontots kvot |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Ange eller ta bort uttryckligt skydd för en sparad revision |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Planera rensning av valda sparade revisioner |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Utför rensning med den aktuella planens hash. Samma urval och hash ger det ursprungliga resultatet på nytt inom 24 timmar. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Ange `planHash` som frågeparameter för att inom 24 timmar efter rensningen se vilka revisioner som togs bort. Ett saknat eller utgånget resultat returnerar `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Hämta exakt den sparade Source-ZIP-filen |
 
 > [!DETAILS] Sparade projekt och underhållslägen
 >
+> - **Förhandsvisning av delat utkast.** Skicka `version` med en API-nyckel som har `render:create` och `render:draft:write`. När token för returnerat `jobId` hämtas kan samma användare läsa förhandsvisningens status och resultat. Token för delade förhandsvisningar ger inte behörighet att avbryta eller ta bort.
 > - **Projektparametrar.** Använd `cursor` och `pageSize` för att bläddra i listor, detaljer och jobbhistorik. För att spara en revision (`POST .../revisions`) skickar du `sourceId`, `entrypoint` (relativ sökväg till en `.tex`), `displayName`, `originalFilename` och `outputs`. Revisionen återanvänds om projekt, underlag och startfil matchar. Rendering av en revision (`POST .../render`) kräver `Idempotency-Key` med 16–200 tecken. Utelämnas `outputs` används de ursprungliga inställningarna.
 > - **Begränsningar vid underhåll**
 >   - `reject-new-jobs` tillåter att visa, byta namn på och ta bort projekt, spara revisioner och förbereda underlag. Nya jobb avvisas.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Skapa jobbet med färdigt `sourceId`. Standardvärdet för `entrypoint` är `main.tex` och för `outputs` är det `["pdf"]`. Det går inte att begära enbart `["svg"]`.
+3. Skapa jobbet med färdigt `sourceId`. Standardvärdet för `entrypoint` är `main.tex` och för `outputs` är det `["pdf"]`. Det går inte att begära enbart `["svg"]`. Om det lediga utrymmet underskrider den inställda gränsen returnerar nya jobbförfrågningar `503 STORAGE_PRESSURE`. Det gäller även konvertering av sparade revisioner, nya utkastförhandsvisningar och nya försök med enbart SVG. Reservationer i det äldre flödet med ett jobb kontrollerar utrymmet vid uppladdning. Om en administratör har slagit på den automatiska begränsningen returnerar nya jobbförfrågningar `503 RESOURCE_SHORTAGE` under en lång resursbrist. Mottagna jobb och upprepade förfrågningar med samma `Idempotency-Key` påverkas inte.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Varje nytt jobb sparar lagringsinställningarna när det tas emot. Ändringar g�
 
 ## Vanliga fel {#共通エラー}
 
+Ange värdet i svarshuvudet `X-Request-Id` när du rapporterar ett fel. Vid standardfel i JSON har `error.requestId` samma värde. Använd svarshuvudet för MCP och OAuth.
+
+HTTP-API:erna returnerar svarshuvudet både när begäran lyckas och när den misslyckas. De godtar ett id på 1–128 ASCII-tecken (bokstäver, siffror, `_`, `-`, `=`). Om id:t saknas, är ogiltigt eller följer ett känt format för inloggningsuppgifter genererar de ett UUID. Huvudet loggas, så ange aldrig inloggningsuppgifter eller dokumentinnehåll där. Den offentliga MCP-gatewayen tilldelar alltid ett nytt UUID och skickar det vidare till Renderer vid autentiserade HTTPS-anrop.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | HTTP-status | Betydelse | När ska klienten försöka igen? |

@@ -33,8 +33,24 @@ import {
   readBackupApplicationIdentity,
   validateBackupArchive,
 } from "./backup-boundary.mjs";
-import { runPostBackupRetention } from "./backup-retention.mjs";
+import {
+  backupRequestPath,
+  runPostBackupRetention,
+  verificationReceiptPath,
+} from "./backup-retention.mjs";
 import { protectBackupFiles } from "./backup-source-protection.mjs";
+import {
+  backupRecords,
+  backupTimerTrigger,
+  backupWasRequested,
+  createStartCheck,
+  decideStart,
+  imageOperationIsRunning,
+  processIdentity,
+  readWorkRecords,
+  saveWorkRecord,
+  waitForStart,
+} from "./management-work.mjs";
 import {
   closeBackupStaging,
   encryptedCandidate,
@@ -50,7 +66,7 @@ const destination = absolutePath(
 const mode = process.argv[2];
 if (mode === "--retention-only") await retainBackups();
 else if (mode === undefined || mode === "--create-only")
-  await createBackup(mode === "--create-only");
+  await coordinateBackup(() => createBackup(mode === "--create-only"));
 else throw new Error("Unknown backup operation");
 
 async function retainBackups(statePath) {
@@ -60,6 +76,68 @@ async function retainBackups(statePath) {
     statePath,
   });
   if (result.status === "failed") process.exitCode = 1;
+}
+
+// Only a start by the timer waits, and it does so before the backup takes any
+// lock. Manual starts and the backup before an update run at once.
+async function coordinateBackup(create) {
+  const directory = process.env.BACKUP_SOURCE_COORDINATION_DIR;
+  if (!directory) return create();
+  const path = backupRecords(directory);
+  const previous = readWorkRecords(path).backup;
+  const scheduled = backupTimerTrigger(previous);
+  const record = {
+    trigger: scheduled ?? previous?.trigger ?? null,
+    process: processIdentity(),
+  };
+  if (scheduled !== null) await waitForScheduledBackup(path, record, previous);
+  saveWorkRecord(path, "backup", { ...record, state: "running" });
+  try {
+    await create();
+  } finally {
+    // A trigger during this backup joined it and is not a start of its own.
+    const trigger = backupTimerTrigger(record) ?? record.trigger;
+    saveWorkRecord(path, "backup", { ...record, trigger, state: "finished" });
+  }
+}
+
+async function waitForScheduledBackup(path, record, previous) {
+  const requested = new globalThis.AbortController();
+  // A request to create a backup now ends the wait. See backup-control.mjs.
+  const request = () => requested.abort();
+  process.on("SIGCONT", request);
+  try {
+    const profile = process.env.BACKUP_PREFLIGHT_PROFILE;
+    const environment = profile ? parseEnv(await readFile(profile, "utf8")) : process.env;
+    const since = new Date().toISOString();
+    let waited = false;
+    const { outcome, reasons } = await waitForStart({
+      work: "backup",
+      check: createStartCheck({
+        environment,
+        databasePath,
+        previous,
+        otherWork: () => imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT),
+      }),
+      onWait(result) {
+        const { until } = decideStart("backup", result, since);
+        if (!waited)
+          console.log(JSON.stringify({ event: "backup.waiting", reasons: result.reasons, until }));
+        waited = true;
+        const saved = saveWorkRecord(path, "backup", {
+          ...record, ...result, state: "waiting", since, until, checkedAt: new Date().toISOString(),
+        });
+        // A request before this record sent no signal.
+        if (backupWasRequested(backupRequestPath(verificationReceiptPath), record.trigger)) request();
+        return saved;
+      },
+      requested: requested.signal,
+    });
+    if (waited || outcome !== "ready")
+      console.log(JSON.stringify({ event: "backup.wait_ended", outcome, reasons }));
+  } finally {
+    process.off("SIGCONT", request);
+  }
 }
 
 async function createBackup(createOnly) {

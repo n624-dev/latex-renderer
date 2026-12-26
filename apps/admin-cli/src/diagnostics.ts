@@ -94,7 +94,7 @@ export function reportAdminError(error: unknown, json: boolean): number {
     json
       ? `${JSON.stringify({ error: diagnostic })}\n`
       : [
-          `latex-render-admin: ${diagnostic.code}: ${humanDiagnostic(diagnostic.message)}`,
+          `n624-latex admin: ${diagnostic.code}: ${humanDiagnostic(diagnostic.message)}`,
           diagnostic.details?.storageUsage,
           diagnostic.details?.storageGuidance,
         ]

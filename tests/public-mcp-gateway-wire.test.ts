@@ -2,6 +2,15 @@ import { createHash, createPublicKey, sign } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
+import { signedIngressTlsFixture } from "./fixtures/server-ingress.js";
+import { createAgent } from "../apps/public-mcp-agent/src/agent.js";
+import {
+  legacyGateway,
+  legacyRequest,
+  legacyResponse,
+} from "../apps/public-mcp-gateway/testing/v178-pairing.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RendererDatabase } from "@latex-renderer/database";
@@ -48,7 +57,7 @@ import {
   type DispatchTransport,
 } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
-import { publicGatewayBearer, publicGatewayTokenPair } from "./helpers/public-mcp.js";
+import { publicGatewayBearer, publicGatewayTokenPair, switchToHttps } from "./helpers/public-mcp.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import {
   loweredSourceLimits,
@@ -580,13 +589,15 @@ describe("public gateway wire", () => {
     });
   });
 
-  it.each(["https", "agent"] as const)(
+  it.each(["https", "agent", "agent with lost completion", "switch during PUT", "switch after PUT"] as const)(
     "streams native ZIP, loose files and PDF through the %s dispatch path with bound completion",
-    async (kind) => {
+    async (route) => {
+      const kind = route === "https" ? "https" : "agent";
+      let expectedRoute = kind;
       const quota = 4096;
       await using fixture = await rendererFixture(undefined, undefined, quota);
       const { store, database } = fixture;
-      const { auth } = authorization(store, kind);
+      const { auth, keys } = authorization(store, kind);
       const other = store.createAuthorization(
         { ...auth, localGrantId: "other-grant" },
         Date.now(),
@@ -602,16 +613,24 @@ describe("public gateway wire", () => {
       let loseChunkReply = true;
       let loseFinalizeReply = true;
       let chunksSent = 0;
+      let switchOnChunk = false;
       let pdfCompletions = 0;
       let stagedImportKey: unknown;
       const batchReservations: unknown[] = [];
       let loseLooseReply = true;
       let losePdfReply = false;
       const forward: DispatchTransport = async (input) => {
-        expect(input.transport.endpoint.kind).toBe(kind);
+        expect(input.transport.endpoint.kind).toBe(expectedRoute);
         const reply = await fixture.gateway.forward(input);
         if (input.operation.method === "tools/call") {
-          if (input.operation.name === "upload_source_chunk") chunksSent++;
+          if (input.operation.name === "upload_source_chunk") {
+            chunksSent++;
+            if (switchOnChunk) {
+              switchOnChunk = false;
+              switchToHttps(store, auth, keys.instancePrivateKey);
+              expectedRoute = "https";
+            }
+          }
           if (input.operation.name === "request_attached_pdf_inspection") pdfCompletions++;
           if (input.operation.name === "begin_source_upload" && "nativeAttachments" in input.operation.arguments)
             batchReservations.push(reply);
@@ -635,10 +654,9 @@ describe("public gateway wire", () => {
         }
         return reply;
       };
-      const reject: DispatchTransport = () => Promise.reject(new Error("Unexpected fallback"));
       const dispatch = new RendererDispatch(
         store,
-        { https: kind === "https" ? forward : reject, agent: kind === "agent" ? forward : reject },
+        { https: forward, agent: forward },
         2,
       );
       let now = Date.now();
@@ -712,6 +730,11 @@ describe("public gateway wire", () => {
       expect(listing.result.tools.find((tool) => tool.name === name)).toMatchObject({
         inputSchema: { properties: { file: { "x-mcp-file": { maxSize: 4096 } } } },
       });
+      // Native intake only adds new Sources or inspection requests.
+      for (const tool of ["import_attached_tex_zip", "import_attached_source_files", "inspect_attached_pdf"])
+        expect(listing.result.tools.find((item) => item.name === tool)).toMatchObject({
+          annotations: { readOnlyHint: false, destructiveHint: false },
+        });
       const lookupTool = listing.result.tools.find(({ name }) => name === "get_source_attachment_status");
       expect(lookupTool?.description).toContain("host-URL import_source_attachment");
       expect(await rpc(toolsCall, params, { capability: false, status: 400 })).toMatchObject({
@@ -752,8 +775,24 @@ describe("public gateway wire", () => {
       expect(await put(url, changed)).toBe(422);
       expect(database.sources.list()[0]?.upload_received_bytes).toBeLessThan(bytes.length);
       // Discard the first successful HTTP acknowledgement and retry the same PUT.
-      await put(url);
+      switchOnChunk = route === "switch during PUT";
+      const beforePut = chunksSent;
+      expect(await put(url)).toBe(204);
       const acceptedChunks = chunksSent;
+      expect(acceptedChunks - beforePut).toBeGreaterThan(1);
+      if (route === "switch after PUT") {
+        switchToHttps(store, auth, keys.instancePrivateKey);
+        expectedRoute = "https";
+        expect(await put(url)).toBe(204);
+        const current = store.authorization(auth.id);
+        if (!current) throw new Error("Expected switched authorization");
+        const lookup = vi.spyOn(store, "authorization");
+        for (const change of [{ profileId: "other" }, { instanceId: "other" }, { scopes: ["mcp:read"] as const }]) {
+          lookup.mockReturnValueOnce({ ...current, ...change });
+          expect(await put(url)).toBe(404);
+        }
+        lookup.mockRestore();
+      }
       expect(await put(url, changed)).toBe(422);
       expect(await put(url)).toBe(204);
       expect(chunksSent).toBe(acceptedChunks);
@@ -768,11 +807,11 @@ describe("public gateway wire", () => {
       });
       const renewed = tokens.refresh("test-client", new URLSearchParams({
         refresh_token: pair.refresh_token, resource: tokens.resource,
-      })).access_token;
-      const completed = await rpc<ToolReply>(toolsCall, reordered, { bearer: renewed });
+      }));
+      const completed = await rpc<ToolReply>(toolsCall, reordered, { bearer: renewed.access_token });
       expect(returnedReference(completed, "source")).toMatch(/^lrref_/);
       expect(database.sources.list()).toMatchObject([{ status: "ready", size: bytes.length }]);
-      expect(await rpc(toolsCall, second, { bearer: renewed })).toEqual(completed);
+      expect(await rpc(toolsCall, second, { bearer: renewed.access_token })).toEqual(completed);
       expect(await put(url)).toBe(204);
       expect(chunksSent).toBe(acceptedChunks);
 
@@ -964,13 +1003,21 @@ describe("public gateway wire", () => {
       await expectStagingDiscarded(pdfIds);
       // The first successful response is dropped on the client side. The
       // retry must recover the exact reference without calling the Renderer.
+      if (route === "agent with lost completion") {
+        switchToHttps(store, auth, keys.instancePrivateKey);
+        expectedRoute = "https";
+      }
       const droppedPdfReply = await rpc<ToolReply>(toolsCall, pdfCompletion);
       expect(await rpc(toolsCall, pdfCompletion, { bearer: otherToken }))
         .toMatchObject({ error: { code: -32602 } });
       expect(await rpc(toolsCall, {
         ...pdfCompletion, arguments: { file: { ...pdfCompletion.arguments.file, name: "changed.pdf" } },
       })).toMatchObject({ error: { code: -32602 } });
-      const retriedPdf = await rpc<ToolReply>(toolsCall, pdfCompletion, { bearer: renewed });
+      if (route === "agent") {
+        switchToHttps(store, auth, keys.instancePrivateKey);
+        expectedRoute = "https";
+      }
+      const retriedPdf = await rpc<ToolReply>(toolsCall, pdfCompletion, { bearer: renewed.access_token });
       expect(retriedPdf).toEqual(droppedPdfReply);
       expect(pdfCompletions - beforePdf).toBe(2);
       const acceptedPdf = retriedPdf.result.structuredContent.result;
@@ -980,6 +1027,13 @@ describe("public gateway wire", () => {
         name: "get_attached_pdf_inspection",
         arguments: { uploadId: acceptedPdf?.uploadId, pdfSha256: target.sha256 },
       })).toMatchObject({ result: { structuredContent: { result: { pdfSha256: target.sha256 } } } });
+
+      const reduced = tokens.refresh("test-client", new URLSearchParams({
+        refresh_token: renewed.refresh_token, resource: tokens.resource, scope: "mcp:read",
+      }));
+      expect(await rpc(toolsCall, pdfCompletion, { bearer: reduced.access_token })).toMatchObject({
+        result: { structuredContent: { error: { code: "insufficient_scope" } } },
+      });
 
       const expiring = await rpc<Handshake>(toolsCall, params);
       now += 20 * 60_000 + 1;
@@ -1423,10 +1477,19 @@ describe("public gateway wire", () => {
       offset: 0,
       base64: bytes.subarray(0, 4).toString("base64"),
     };
-    expect(
-      (await gateway.call(uploadTool, { uploadId, ...chunk })).result
-        .structuredContent,
-    ).toMatchObject({ result: { upload: { receivedBytes: 4 } } });
+    const received = await gateway.call(uploadTool, { uploadId, ...chunk });
+    expect(received.result.structuredContent).toMatchObject({
+      result: { upload: { receivedBytes: 4 } },
+    });
+    const text = ({ result }: ToolReply) =>
+      result.content.map((item) => item.text).join("\n");
+    expect(text(received)).toContain("Received bytes: 4 / 8");
+    gateway.forward.mockRejectedValueOnce(new Error("The reply was lost"));
+    const lost = await gateway.call(uploadTool, { uploadId, ...chunk });
+    expect(lost.result.structuredContent.error).toEqual({ code: "outcome_unknown" });
+    expect(text(lost)).toContain("get_source_upload_status");
+    const status = await gateway.call("get_source_upload_status", { uploadId });
+    expect(text(status)).toMatch(/Upload ID: lrref_\S+\nStatus: uploading\nReceived bytes: 4 \/ 8/);
     const next = { offset: 0, base64: bytes.subarray(4).toString("base64") };
     const offsetError = { code: "SOURCE_UPLOAD_OFFSET", expectedOffset: 4 };
     const directMismatch = await direct(uploadTool, {
@@ -1456,6 +1519,91 @@ describe("public gateway wire", () => {
         })
       ).result.structuredContent,
     ).toMatchObject({ result: { upload: { receivedBytes: 8 } } });
+  });
+
+  it("shows the accepted Job in gateway text and returns it for a repeated keyed request", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, database } = fixture;
+    const input = {
+      inlineSource: "\\documentclass{article}",
+      idempotencyKey: "gateway-replay-fixture-001",
+    };
+    const submit = async () => {
+      const reply = await gateway.call("create_render", input);
+      const id = returnedReference(reply, "job");
+      const text = reply.result.content.map((item) => item.text).join("\n");
+      expect(text).toContain(`Job ID: ${id}\nStatus: queued`);
+      expect(text).toContain("get_render_status");
+      const jobId = gateway.open(id);
+      expect(text).not.toContain(jobId);
+      return jobId;
+    };
+    const accepted = await submit();
+    expect(await submit()).toBe(accepted);
+    expect(database.jobs.countActive()).toBe(1);
+    expect(
+      (await gateway.call("create_render", { ...input, engine: "xelatex" })).result
+        .structuredContent.error,
+    ).toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+  });
+
+  it("shows diagnostics coverage and usable log continuations in gateway text", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, database, renders, storage, userId } = fixture;
+    const job = await renders.createRender(
+      { userId, scopes: ["mcp:read", "mcp:render"] },
+      { inlineSource: "Log fixture" },
+    );
+    const timestamp = new Date().toISOString();
+    database.raw
+      .prepare("UPDATE jobs SET status='failed', completed_at=? WHERE id=?")
+      .run(timestamp, job.id);
+    const log = Buffer.from(
+      `first\n${`${"x".repeat(50)}\n`.repeat(200)}./main.tex:7: Undefined control sequence.\nlast\n`,
+    );
+    const sha256 = createHash("sha256").update(log).digest("hex");
+    const output = join(storage, "jobs", job.id, "output");
+    await mkdir(output, { recursive: true });
+    await writeFile(join(output, "compile.log"), log);
+    database.artifacts.insert({
+      id: `artifact_${"b".repeat(32)}`,
+      job_id: job.id,
+      type: "log",
+      relative_path: "compile.log",
+      size: log.length,
+      sha256,
+      created_at: timestamp,
+    });
+    const reference = gateway.seal(job.id);
+    const textOf = (reply: ToolReply) =>
+      reply.result.content.map((item) => item.text).join("\n");
+
+    const diagnostics = textOf(
+      await gateway.call("get_render_diagnostics", { jobId: reference }),
+    );
+    expect(diagnostics).toContain("Parser coverage is unknown.");
+    expect(diagnostics).toContain(`Log SHA-256 ${sha256}`);
+    expect(diagnostics).toContain("Undefined control sequence.");
+    expect(diagnostics).not.toContain(job.id);
+
+    const range = await gateway.call("read_render_log", {
+      jobId: reference,
+      startLine: 2,
+      endLine: 200,
+    });
+    const text = textOf(range);
+    expect(text).not.toContain(job.id);
+    expect(text).toContain("clipped by the byte limit");
+    const cursor = /and cursor (\S+)\.\n/.exec(text)?.[1];
+    expect(cursor).toMatch(/^lrref_/);
+    const next = await gateway.call("read_render_log", {
+      jobId: reference,
+      cursor,
+    });
+    expect(next.result.structuredContent).toMatchObject({
+      success: true,
+      result: { log: { startByte: "first\n".length + 8192 } },
+    });
   });
 
   it("returns the same crop error for foreign and missing Jobs on both MCP routes", async () => {
@@ -1589,6 +1737,7 @@ describe("public gateway wire", () => {
         code: "PREVIEW_FAILED",
         previewErrorCode: "PREVIEW_CONVERSION_FAILED",
         retryable: true,
+        retryAfterSeconds: 60,
       };
       expect(directFailure.result.structuredContent.error).toMatchObject(
         previewError,
@@ -2632,6 +2781,33 @@ describe("public gateway wire", () => {
     }
   });
 
+  it("pulls subsequent download chunks through the new grant", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const { auth, keys } = authorization(store, "agent");
+      const bytes = Buffer.alloc(512 * 1024 + 7, 1);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const routes: string[] = [];
+      const downloads = createDownloads({
+        origin, store, references: new RelayReferences(key), capacity: 1, maxBytes: bytes.length,
+        pull: (_authorization, transport, { grant, offset, limit }) => {
+          if (limit) routes.push(transport.endpoint.kind + "/" + grant);
+          if (limit && !offset) switchToHttps(store, auth, keys.instancePrivateKey, ["mcp:read"]);
+          return Promise.resolve({
+            sha256, mimeType: "application/pdf", size: bytes.length, offset,
+            data: bytes.subarray(offset, offset + limit).toString("base64"),
+          });
+        },
+      });
+      const url = downloads.link(auth, { ...target, sha256 }) ?? "";
+      const response = await downloads.handle(new Request(url));
+      expect((await response?.arrayBuffer())?.byteLength).toBe(bytes.length);
+      expect(routes).toEqual(["agent/local-grant", "https/https-grant"]);
+    } finally {
+      store.close();
+    }
+  });
+
   it.each([undefined, 75_000])("serves ranges and expires download URLs with a lifetime override of %s", async (lifetimeMs) => {
     const store = new SqliteConnectionStore(":memory:");
     try {
@@ -3397,6 +3573,85 @@ describe("public gateway wire", () => {
     },
   );
 
+  it.each(["v1.7.8", "current"])("negotiates one claim over the %s gateway control channel", async (version) => {
+    const tls = signedIngressTlsFixture();
+    const trust = getCACertificates();
+    setDefaultCACertificates([...trust, tls.ca.toString()]);
+    const server = createHttpsServer({ cert: tls.certificate, key: tls.key });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No gateway listener");
+    const gatewayOrigin = `https://127.0.0.1:${address.port}`;
+    const store = new SqliteConnectionStore(":memory:");
+    const { keys, transport } = authorization(store, "agent");
+    const pairing = new GatewayAgentPairing(store.agentPairing, key, {
+      perTransport: 2, perInstance: 2, total: 5,
+    });
+    const claims: unknown[] = [];
+    const sockets = version === "v1.7.8"
+      ? legacyGateway(server, claims)
+      : createGatewayAgentSockets({
+          origin: gatewayOrigin, store, pairing, maxFrameBytes: 8192,
+          capacity: 2, maxSockets: 4, timeoutMs: 2000, heartbeatMs: 1000,
+        });
+    if ("listen" in sockets) sockets.listen(server);
+    const options = {
+      origin: gatewayOrigin, transportId: transport.id, instanceId: keys.instanceId,
+      key: keys.agentPrivateKey, maximumBytes: 8192, capacity: 2, timeoutMs: 2000,
+      localPort: 0, secret: "fixture", adminSecret: "admin-fixture",
+    };
+    const agent = createAgent(options);
+    const stop = new AbortController();
+    const running = agent.connection.run(stop.signal);
+    try {
+      agent.server.listen(0, "127.0.0.1");
+      await once(agent.server, "listening");
+      const local = agent.server.address();
+      if (!local || typeof local === "string") throw new Error("No agent listener");
+      options.localPort = local.port;
+      await vi.waitFor(() => expect(agent.connection.online).toBe(true), { timeout: 3000 });
+      const tokens = new GatewayOAuthTokens(gatewayOrigin, store.oauth, key, 60_000);
+      const request = {
+        clientId: "registered", redirectUri: "http://localhost:4000/callback",
+        resource: tokens.resource, codeChallenge: "c".repeat(43),
+        state: null, scopes: ["mcp:read"] as const,
+      };
+      const claim = async (labels: boolean) => {
+        const consent = tokens.beginConsent(request, { lifetimeMs: 60_000, capacity: 5 });
+        const code = pairing.start(consent, request);
+        const body = legacyRequest.parse({ code, localProfileId: "local-user" });
+        const result = await fetch(`http://127.0.0.1:${local.port}/pair/claim`, {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer fixture", "Content-Type": "application/json",
+            ...(labels ? { "Relay-Client-Label": "1" } : {}),
+          },
+          body: JSON.stringify(body),
+        });
+        expect(result.status).toBe(200);
+        if (version === "v1.7.8") expect(claims).toEqual([body]);
+        return result.json() as Promise<unknown>;
+      };
+      const result = await claim(true);
+      if (version === "v1.7.8") {
+        expect(legacyResponse.parse(result).clientId).toBe("legacy");
+      } else {
+        expect(result).toMatchObject({ clientLabel: "localhost:4000" });
+        expect(legacyResponse.parse(await claim(false)).clientId).toBe(request.clientId);
+      }
+    } finally {
+      stop.abort();
+      await running;
+      agent.server.close();
+      sockets.close();
+      server.close();
+      store.close();
+      setDefaultCACertificates(trust);
+      tls.cleanup();
+    }
+  });
+
   it("authenticates both real socket channels and keeps control available after file disconnect", async () => {
     const server = createServer();
     server.listen(0, "127.0.0.1");
@@ -3522,6 +3777,14 @@ describe("public gateway wire", () => {
       expect(await sockets.dispatch({ ...request, operation: read })).toEqual({
         channel: "files",
       });
+      await expect(sockets.dispatch({
+        ...request,
+        operation: {
+          method: "tools/call",
+          name: "import_source_attachment",
+          arguments: { file: { file_id: "file", download_url: "https://files.example.test/file" } },
+        },
+      })).rejects.toMatchObject({ code: "agent_upgrade_required" });
       file.execute.mockResolvedValueOnce({ relayStatus: 400 });
       await expect(sockets.dispatch({
         ...request,
@@ -3590,9 +3853,11 @@ describe("public gateway wire", () => {
       ]);
       const reconnected = await connect("control", null);
       await vi.waitFor(() => {
-        expect(reconnected.execute).toHaveBeenCalledWith("renderer.revoke", {
-          grant: auth.localGrantId,
-        });
+        expect(reconnected.execute).toHaveBeenCalledWith(
+          "renderer.revoke",
+          { grant: auth.localGrantId },
+          expect.any(AbortSignal),
+        );
         expect(store.pendingAgentRevocations(transport.id, Date.now())).toEqual(
           [],
         );

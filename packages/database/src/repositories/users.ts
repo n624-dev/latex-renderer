@@ -197,16 +197,37 @@ export class UsersRepository {
     timestamp: string,
   ): number {
     if (input.displayName !== undefined) assertStorableName(input.displayName);
+    const emailProvided = input.email !== undefined ? 1 : 0,
+      email = input.email ?? null,
+      role = input.role ?? null;
+    // Browser sessions, Remote MCP OAuth codes and tokens, local relay grants
+    // and job tickets are bound to security_version. Only permission-relevant
+    // attributes (email, role) advance it here; display-name edits and
+    // unchanged values keep them valid. Status, credential and external
+    // identity changes advance it through their own methods.
+    // COLLATE NOCASE on users.email lets case-only edits keep security_version.
     return Number(
       this.db
         .prepare(
-          "UPDATE users SET email=CASE WHEN ?=1 THEN ? ELSE email END,display_name=COALESCE(?,display_name),role=COALESCE(?,role),security_version=security_version+1,updated_at=? WHERE id=?",
+          `UPDATE users SET
+             security_version=security_version+CASE
+               WHEN (?=1 AND email IS NOT ?) OR (? IS NOT NULL AND role IS NOT ?)
+               THEN 1 ELSE 0 END,
+             email=CASE WHEN ?=1 THEN ? ELSE email END,
+             display_name=COALESCE(?,display_name),
+             role=COALESCE(?,role),
+             updated_at=?
+           WHERE id=?`,
         )
         .run(
-          input.email !== undefined ? 1 : 0,
-          input.email ?? null,
+          emailProvided,
+          email,
+          role,
+          role,
+          emailProvided,
+          email,
           input.displayName ?? null,
-          input.role ?? null,
+          role,
           timestamp,
           id,
         ).changes,

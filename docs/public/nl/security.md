@@ -4,8 +4,10 @@ category: Problemen oplossen en beveiliging
 title: Beveiliging van accounts en documenten
 description: Bescherm inloggegevens en ingezonden bestanden en lees hoe de toegang tot de renderer en het beheer is afgebakend.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "a4811087c929"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - Vraag de beheerder onmiddellijk om een gelekte API-sleutel in te trekken en een nieuwe uit te geven.
@@ -33,7 +35,7 @@ Openbare documentatie en downloads, afgeschermde pagina's (`/app/` en `/admin/`)
 
 ## Lokaal webscherm voor instellingen {#local-setup-web-ui}
 
-`n624-latex setup --gui` (voorheen `latex-render setup --gui`) luistert alleen op een willekeurige poort van `127.0.0.1` op de lokale computer.
+`n624-latex setup --gui` luistert alleen op een willekeurige poort van `127.0.0.1` op de lokale computer.
 
 - Het fragment (`#...`) van de URL die de CLI opent, bevat een eenmalig starttoken. De browser verwijdert het direct uit de geschiedenis en wisselt het in voor een kortdurende sessie.
 - Elke API-bewerking vereist een exacte overeenkomst van `Origin`, een Bearer-sessie en een afzonderlijk CSRF-token. CORS is uitgeschakeld, de Host en het loopbackadres van de client worden gecontroleerd en er gelden een strikt CSP-beleid, `frame-ancestors 'none'` en `no-store`.

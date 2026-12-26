@@ -3,6 +3,7 @@ import {
   type AdminRenderMessage,
 } from "./admin-render-messages.js";
 import { UploadDiagnostic, type UploadMessages } from "./upload-messages.js";
+import { checkJobStatusNow, jobStatusWait } from "../browser/job-status-wait.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import {
   describeHostResourceWait,
@@ -1877,6 +1878,7 @@ export function installRenderWorkflow(
           cancelRenderJob(fetcher, origin, jobId, ticket),
         );
         if (!TERMINAL_JOB_STATUSES.has(task.state)) task.state = "canceling";
+        checkJobStatusNow(task.jobId);
       } catch (caught) {
         task.state = "failed-local";
         task.message = message("couldNotConfirmCancellation", {
@@ -1954,6 +1956,7 @@ export function installRenderWorkflow(
   };
   const poll = async (task: Task, current: number) => {
     let failures = 0;
+    const waitForNextCheck = jobStatusWait(task.jobId ?? "");
     while (current === generation && task.jobId && task.jobTicket) {
       try {
         const job = await withTicket(task, (ticket, jobId) =>
@@ -1968,11 +1971,12 @@ export function installRenderWorkflow(
         delete task.message;
         renderRows();
         if (TERMINAL_JOB_STATUSES.has(job.status)) return;
+        await waitForNextCheck(job, 1500);
       } catch (caught) {
         failures += 1;
         if (failures >= 3) throw caught;
+        await sleep(1500);
       }
-      await sleep(1500);
     }
   };
   const resumeMonitoring = async (task: Task) => {

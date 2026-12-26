@@ -4,8 +4,10 @@ category: Ylläpito ja kehitys
 title: Ylläpidon ja kehityksen viiteopas
 description: Tarkista asiakkaan tallennus ja palautus, MCP-tunnistautuminen sekä versioiden väliset siirtomenettelyt.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "92189e282d1d"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Tulosten tallennus ja palautus {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Määritykset ja menettelyt
 >
 > Jos tilakysely palauttaa tilapäisen HTTP-virheen `502`, `503` tai `504` tai virheellistä JSONia, komentorivityökalu toistaa vain saman työn tilakyselyn **enintään viisi kertaa**. Odotusajat ovat 1, 2, 4, 8 ja 8 sekuntia, eikä kokonaisaika pitene. Työn luontia, lähetystä, tunnisteen uusimista tai tiedoston tarkistusta ei toisteta automaattisesti. Tunnistautumis- ja käyttöoikeusvirheet palautetaan heti. Työ voi jatkua palvelimella, vaikka komentorivityökalu lakkaisi odottamasta.
+>
+> Kun työ odottaa palvelimen resursseja, sen tila tarkistetaan harvemmin. Tavallisesti komentorivityökalu ja Local MCP tarkistavat tilan sekunnin välein ja verkkosivut 1–4 sekunnin välein. Resursseja odotettaessa tila tarkistetaan 3–5 sekunnin välein ja odotuksen ylitettyä 2 minuuttia 10–15 sekunnin välein. Väli vaihtelee kunkin alueen sisällä. Piilotettu verkkosivu käyttää seuraavaa, pidempää aluetta, ja piilotettu editori keskeyttää tarkistukset. Käsittelyn alkaminen tai päättyminen voi siksi näkyä enintään 5 sekunnin viiveellä tai enintään 15 sekunnin viiveellä, kun odotus on kestänyt 2 minuuttia tai piilotettu sivu odottaa resursseja. Kun tilan muutos havaitaan, tavallinen väli palautuu. Kun näytät sivun uudelleen, päivität sen tai peruutat työn, tila tarkistetaan heti. Määräajat eivät muutu. Remote MCP ei odota, vaan palauttaa nykyisen tilan jokaisella kutsulla.
 
 ## Komentorivityökalun JSON-muoto {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   Kun työn hyväksyntä on epävarma, renderöintivirheissä on `admissionUncertain` ja `idempotencyKey` sekä kyseisen syötteen, tallennetun version tai uusittavan työn tunniste. Kun työn tunnus on tiedossa, voit jatkaa työn seuraamista arvoilla `jobId` ja `lastStatus`. Jos `lastStatus` on null, asiakas ei ole vielä lukenut tilaa.
 > - **Virheeseen päättynyt työ, esimerkiksi LaTeX-virhe (paluuarvo `2`).** `result` sisältää työn tiedot ja tallennuspolut. Vastaukseen sisältyy `success: false`.
 
 ## Vanhojen versioiden siirto ja palautus {#旧版からの移行と特殊復旧}

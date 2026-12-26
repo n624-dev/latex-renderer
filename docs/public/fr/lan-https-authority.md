@@ -4,8 +4,10 @@ category: Auto-hébergement
 title: Administrer un service de certificats Akebi
 description: Configurez la délégation DNS du domaine local, l’émission de certificats et l’inscription ouverte ou sur invitation.
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "e35c9ffd44c2"
+translatedFrom: "3f08c136d0bf"
 ---
 
 Ce guide concerne les administrateurs qui exploitent leur propre service de certificats. Pour utiliser le service partagé avec LaTeX Renderer, consultez [Utiliser HTTPS sur le réseau local avec Akebi](/fr/docs/lan-https/).

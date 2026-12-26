@@ -4,8 +4,10 @@ category: Hosting in proprio
 title: Gestire un servizio di certificati Akebi
 description: Configura la delega DNS del dominio LAN, l’emissione dei certificati e la registrazione libera o su invito.
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "00c962a9d358"
+translatedFrom: "3f08c136d0bf"
 ---
 
 Questa guida è rivolta agli amministratori che gestiscono un proprio servizio di certificati. Per usare quello condiviso con LaTeX Renderer, consulta [Usare HTTPS nella LAN con Akebi](/it/docs/lan-https/).

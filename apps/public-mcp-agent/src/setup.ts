@@ -19,7 +19,7 @@ import {
 const [action, gatewayOrigin, directory, ...extra] = process.argv.slice(2);
 const rotate = extra.length === 1 && extra[0] === "--rotate-agent-key";
 if (action === "--skip" && gatewayOrigin === undefined) {
-  console.log("ChatGPT integration skipped. You can enable it later.");
+  console.log("AI connections skipped. You can enable them later.");
 } else if (
   action === "--retire-key" &&
   gatewayOrigin &&

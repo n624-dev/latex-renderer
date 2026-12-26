@@ -23,6 +23,7 @@ import {
   connectionSchema,
   connectionSchemaVersion,
   httpsContactSchema,
+  httpsMaintenanceSchema,
 } from "../apps/public-mcp-gateway/src/sqlite-schema.js";
 import { publicGatewayBearer } from "./helpers/public-mcp.js";
 
@@ -317,7 +318,7 @@ describe("public MCP connection storage", () => {
     expect(revokeHttps).not.toHaveBeenCalled();
   });
 
-  it.each([2, 3, 4])("migrates a populated version %i database and preserves DCR authorization references", async (version) => {
+  it.each([2, 3, 4, 5])("migrates a populated version %i database and preserves DCR authorization references", async (version) => {
     const dir = await mkdtemp(join(tmpdir(), "public-mcp-legacy-database-"));
     directories.push(dir);
     const path = join(dir, "legacy.sqlite");
@@ -355,16 +356,18 @@ describe("public MCP connection storage", () => {
         )
         .run(liveUntil);
       if (version >= 3) legacy.exec(connectionRetentionSchema);
-      if (version === 4) {
+      if (version >= 4) {
         legacy.exec(httpsContactSchema);
+        if (version === 5) legacy.exec(httpsMaintenanceSchema);
         legacy.prepare("UPDATE transports SET last_contact_at = ? WHERE id = 'https'").run(now - 2);
       }
     } finally {
       legacy.close();
     }
     const store = open(path);
+    expect(store.authorizationClient("legacy-approval")).toEqual({ id: clientId });
     expect(store.transport("https")).toMatchObject({
-      lastContactAt: version === 4 ? now - 2 : null, httpsMaintenance: false,
+      lastContactAt: version >= 4 ? now - 2 : null, httpsMaintenance: false,
     });
     store.recordHttpsContact("https", now, true);
     store.recordHttpsContact("https", now - 1, false);
@@ -414,10 +417,70 @@ describe("public MCP connection storage", () => {
         connectionSchemaVersion,
       );
       expect(migrated.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      if (version === 5) {
+        expect(connectionSchemaVersion).toBe(5);
+        for (const table of ["switch_pairings", "switch_https_revocations"])
+          expect(migrated.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
+      }
     } finally {
       migrated.close();
     }
+    if (version === 5) {
+      const grant = store.authorization("legacy-approval");
+      if (!grant) throw new Error("Missing migrated connection");
+      const staged = {
+        id: "pending", authorizationId: grant.id, mcpUrl: "https://renderer.example.com/mcp",
+        generation: 1, envelope: "sealed-fixture",
+      };
+      store.stageHttpsRevocation(staged, aged + 100, aged);
+      expect(reopened.dueHttpsRevocations(aged)).toEqual([]);
+      expect(store.switchTransport(grant, {
+        kind: "https", id: staged.id, instance: { id: grant.instanceId, publicKey: "instance-key" },
+        localProfileId: "user", localGrantId: "new-grant", scopes: grant.scopes, contactedAt: aged,
+      }, aged)).toBe(true);
+      const after = open(path);
+      expect(after.oauth.accessAuthorization("new-access-hash", `${issuer}/mcp`, aged)).toMatchObject({
+        id: grant.id, localGrantId: "new-grant", profileId: grant.profileId, scopes: grant.scopes,
+      });
+      expect(after.pendingAgentRevocations("agent", aged)).toEqual(["local-grant"]);
+      expect(after.dueHttpsRevocations(aged + 100)).toEqual([]);
+    }
   });
+  it("distinguishes an older connected agent from an offline agent", async () => {
+    const { store, agent, input } = fixture();
+    const auth = store.createAuthorization({ ...input, transportId: agent.id }, 0);
+    const key = Buffer.alloc(32, 6);
+    const origin = "https://gateway.example.com";
+    const references = new RelayReferences(key);
+    const proof = references.seal(auth, "manage-connection", auth.id);
+    let online = false;
+    let needsUpdate = true;
+    const { handle } = createBrowserConsent({
+      tokens: new GatewayOAuthTokens(origin, store.oauth, key, 300_000, () => 1),
+      store,
+      references,
+      pairing: new GatewayAgentPairing(store.agentPairing, key, {
+        perTransport: 2, perInstance: 2, total: 5,
+      }),
+      keys: new HttpsCredentialKeys("test", new Map([["test", key]])),
+      capacity: 5,
+      timeoutMs: 1000,
+      maxMetadataBytes: 8192,
+      agentOnline: () => online,
+      agentNeedsUpdate: () => needsUpdate,
+      revokeHttps: () => Promise.resolve(),
+      deliverAgentRevocations: () => Promise.resolve(),
+    });
+    const list = async () => (await handle(new Request(origin + "/oauth/connection", {
+      headers: { Cookie: `relay_manage_${auth.id}=${proof}` },
+    })))?.text();
+    expect(await list()).toContain("Offline · Agent");
+    online = true;
+    expect(await list()).toContain("Update required · Agent");
+    needsUpdate = false;
+    expect(await list()).toContain("Connected · Agent");
+  });
+
   it("forgets one approval and retains only its pending revocation while an agent is offline", () => {
     const { store, agent, profile, input } = fixture();
     const first = store.createAuthorization(

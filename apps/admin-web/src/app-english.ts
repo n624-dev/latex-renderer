@@ -147,11 +147,11 @@ export const english = {
   resourceWaitIoPressure:
     "Waiting for server resources because disk I/O pressure is high.",
   resourceWaitMetricsUnavailable:
-    "Waiting for server resources because memory information is unavailable.",
-  resourceWaitMemory:
-    "Available memory: {available} MiB. Required to start: {required} MiB.",
-  resourceWaitMemoryUnknown:
-    "Available memory: unknown. Required to start: {required} MiB.",
+    "Waiting for server resources because resource information is unavailable.",
+  resourceWaitStorageLow:
+    "Waiting for server resources because free storage is low.",
+  resourceWaitStorageUnavailable:
+    "Waiting for server resources because storage is not writable.",
   resourceWaitStartsAutomatically:
     "The Job starts automatically when resources are available. You can cancel it if it is no longer needed.",
   resourceWaitLong:
@@ -200,6 +200,8 @@ export const english = {
     "The conversion queue is currently busy. Please wait and try again.",
   theServerIsLowOnDisk:
     "The server is low on disk space. Contact your administrator.",
+  newConversionsPausedByShortage:
+    "The server has been short of resources for some time, so new conversions are not accepted right now. Please try again later.",
   theServerReturnedHttpStatus: "The server returned HTTP {status}.",
   themeSystem: "Theme: System",
   thisConversionResultHasExpiredAnd:

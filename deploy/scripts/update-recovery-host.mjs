@@ -5,7 +5,14 @@ import {
 } from "./http-services.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { execFileSync } from "node:child_process";
-import { lstat, readFile, realpath, rm } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { RecoveryStore, recoveryPolicy } from "./update-recovery.mjs";
@@ -179,6 +186,41 @@ async function restoreUnits(original, run = systemctl) {
     );
 }
 
+const agent = "latex-renderer-public-mcp-agent.service";
+
+// The remote MCP socket starts the enabled agent. Keep an agent that was
+// stopped by hand down until the units are restored. The condition also ends
+// with this process. Returns a function that removes it.
+export async function holdStoppedAgent(
+  run = rawSystemctl,
+  directory = `/run/systemd/system/${agent}.d`,
+) {
+  const state = run("show", "--property=ActiveState,UnitFileState", agent);
+  if (
+    !/^ActiveState=inactive$/m.test(state) ||
+    !/^UnitFileState=enabled$/m.test(state)
+  )
+    return undefined;
+  const path = join(directory, "90-recovery.conf");
+  const release = async () => {
+    await rm(path, { force: true });
+    run("daemon-reload");
+  };
+  await mkdir(directory, { recursive: true, mode: 0o755 });
+  await writeFile(
+    path,
+    `[Unit]\nConditionPathExists=!/proc/${process.pid}\n`,
+    { mode: 0o644 },
+  );
+  try {
+    run("daemon-reload");
+  } catch (error) {
+    await rm(path, { force: true });
+    throw error;
+  }
+  return release;
+}
+
 // Injection is for isolated tests; the privileged CLI exposes no paths, unit
 // names, executable arguments, or untrusted helper verbs.
 export async function withQuiescedRecovery(
@@ -190,6 +232,7 @@ export async function withQuiescedRecovery(
     owner = ownerIdentity,
     preflight,
     zipIntake,
+    holdAgent,
   },
   action,
 ) {
@@ -238,12 +281,20 @@ export async function withQuiescedRecovery(
   };
   await store.atomic("operation.json", journal);
   let point,
+    releaseAgent,
     completed = false;
   try {
+    // Without the active socket, the agent stopped together with it.
+    if (original.includes("latex-renderer-remote-mcp.service"))
+      releaseAgent = await holdAgent?.();
     for (const unit of timers) if (original.includes(unit)) run("stop", unit);
-    if (maintenance.some(inspect))
+    const busy = maintenance.filter(inspect);
+    if (busy.length)
       throw new Error(
-        "Recovery waits for active backup/cleanup/export to finish",
+        "Recovery waits for active backup/cleanup/export to finish" +
+          (busy.includes("latex-renderer-backup.service")
+            ? ". A scheduled backup can wait up to 30 minutes while the host is under load. Run `n624-latex admin backup create` to start it now, then retry when it has finished"
+            : ""),
       );
     for (const unit of writers)
       if (original.includes(unit) || inspect(unit)) run("stop", unit);
@@ -263,7 +314,15 @@ export async function withQuiescedRecovery(
       );
     throw error;
   } finally {
-    await restoreUnits(original, run);
+    try {
+      await restoreUnits(original, run);
+    } finally {
+      await releaseAgent?.().catch(() =>
+        console.error(
+          "Could not remove the temporary MCP agent start condition; it ends with this process",
+        ),
+      );
+    }
     if (completed || !point) {
       await rm(journalPath);
       await store.sync();
@@ -382,6 +441,7 @@ export async function withHostRecovery(
         ? () => assertNormalMaintenanceForDeployment()
         : undefined,
       zipIntake: { releasePath: source, storage: applicationStorage },
+      holdAgent: holdStoppedAgent,
     },
     async (point) => {
       console.log(

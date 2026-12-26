@@ -33,13 +33,38 @@ export function shell(
   options?: {
     docsRoot?: string;
     languageUrl?: (locale: DisplayLocale) => string;
+    /** Public pages which `languageUrl` gives a permanent address. */
+    search?: { description: string; origin?: string | undefined };
   },
 ): string {
   const t = siteText(language);
   const root = options?.docsRoot ?? (language === "ja" ? "/docs/" : `/${language}/docs/`);
   const languagePicker = options?.languageUrl && siteLanguagePicker(language, options.languageUrl);
+  const search =
+    options?.search && options.languageUrl
+      ? searchMetadata(language, options.languageUrl, options.search)
+      : "";
   const nav = `<nav aria-label="${escapeHtml(t("navigation"))}"><a href="${root}">${escapeHtml(t("guides"))}</a><a href="${root}api/">API</a><a href="/${language}/downloads/">${escapeHtml(t("downloads"))}</a><a href="/status/?locale=${language}">${escapeHtml(t("status"))}</a></nav>`;
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title><link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}"><script data-cfasync="false" src="${publicAssetUrl("/assets/site.js", readBrowserAsset("site"))}"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="site-header"><strong><a href="/${language}/">LaTeX Renderer</a></strong>${nav}<div class="header-meta">${languagePicker ?? ""}<button type="button" class="secondary" data-theme-toggle>${escapeHtml(t("themeLabel", { theme: t("themeSystem") }))}</button></div></header><main id="main-content">${body}</main></body></html>`;
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title>${search}<link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}"><script data-cfasync="false" src="${publicAssetUrl("/assets/site.js", readBrowserAsset("site"))}"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="site-header"><strong><a href="/${language}/">LaTeX Renderer</a></strong>${nav}<div class="header-meta">${languagePicker ?? ""}<button type="button" class="secondary" data-theme-toggle>${escapeHtml(t("themeLabel", { theme: t("themeSystem") }))}</button></div></header><main id="main-content">${body}</main></body></html>`;
+}
+
+function searchMetadata(
+  language: DisplayLocale,
+  url: (locale: DisplayLocale) => string,
+  { description, origin }: { description: string; origin?: string | undefined },
+): string {
+  const summary = `<meta name="description" content="${escapeHtml(description)}">`;
+  if (origin === undefined) return summary;
+  const link = (attributes: string, locale: DisplayLocale) =>
+    `<link ${attributes} href="${escapeHtml(origin + url(locale))}">`;
+  return [
+    summary,
+    link('rel="canonical"', language),
+    ...displayLocales.map((locale) =>
+      link(`rel="alternate" hreflang="${locale}"`, locale),
+    ),
+    link('rel="alternate" hreflang="x-default"', "en"),
+  ].join("");
 }
 
 export function siteMessageMetadata(
@@ -59,16 +84,6 @@ export function siteMessageMetadata(
     ? `<meta name="regional-web-fonts" content="${escapeHtml(JSON.stringify(regionalFontStylesheets))}">`
     : "";
   return `<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg"><meta name="site-messages" content="${escapeHtml(JSON.stringify(messages))}"><link rel="stylesheet" href="${escapeHtml(fontStylesheet)}">${regional}${switcher}`;
-}
-
-export function endpoint(
-  method: string,
-  path: string,
-  description: string,
-  headers: string,
-  request = "",
-): string {
-  return `<section class="endpoint"><h2><code>${method} ${path}</code></h2><p>${description}</p><pre><code>${headers}</code></pre>${request ? `<h3>リクエスト</h3><pre><code>${request}</code></pre>` : ""}</section>`;
 }
 
 export function escapeHtml(value: string): string {

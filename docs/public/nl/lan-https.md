@@ -4,8 +4,10 @@ category: Eigen server
 title: HTTPS op het LAN met Akebi
 description: Open de server via een HTTPS-URL die is afgeleid van het lokale IP-adres.
 navOrder: 66
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.6.0"
+revision: "70200dd3d489"
+translatedFrom: "8f9933a1fbf3"
 ---
 
 ## Toegang via het IP-adres op het LAN {#lan-の-ip-アドレスからアクセスする}

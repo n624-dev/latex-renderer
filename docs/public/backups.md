@@ -4,8 +4,9 @@ category: セルフホスト
 title: バックアップを作成・検証・復旧する
 description: 定期バックアップと更新時の復旧点の違い、確認方法、データ復旧の流れです。
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
+revision: "5919926de283"
 ---
 
 ## 何が保存されるか

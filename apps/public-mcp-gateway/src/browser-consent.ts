@@ -1,3 +1,4 @@
+import { consentIdBytes, cookieSecretBytes, relayConsentCookiePrefix } from "@latex-renderer/contracts/request-id";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { RendererMcpScope } from "@latex-renderer/contracts";
 import { readBoundedBody } from "@latex-renderer/shared/bounded-body";
@@ -9,25 +10,38 @@ import {
   type ConsentSession,
   type OAuthAuthorizationRequest,
 } from "./oauth-tokens.js";
-import type { GatewayAgentPairing } from "./agent-pairing.js";
+import type { ApprovedPairing, GatewayAgentPairing } from "./agent-pairing.js";
 import { browserMessages, type BrowserMessage } from "./browser-messages.js";
-import { expiredConnectionRetentionMs } from "./oauth-clients.js";
+import {
+  expiredConnectionRetentionMs,
+  displayClientName,
+  registeredCallbackHosts,
+  registeredClientLabel,
+  type DcrClientStore,
+  type ConsentClient,
+} from "./oauth-clients.js";
+import { callbackHost, isLoopbackRedirect } from "./oauth-redirects.js";
+import { peerKey } from "./rate-limit.js";
 import { discoverRendererHttps } from "./renderer-https-discovery.js";
 import {
   RendererHttpsOAuth,
   type RendererAuthorizationAttempt,
 } from "./renderer-https-oauth.js";
-import type { ConnectionAuthorization, ConnectionStore } from "./connections.js";
+import type { ConnectionAuthorization, ConnectionStore, HttpsRevocation } from "./connections.js";
 import {
   HttpsCredentialKeys,
   type HttpsCredentials,
 } from "./https-credential-keys.js";
-import type { HttpsJsonClient } from "./https-json.js";
+import { DispatchFailure } from "./renderer-dispatch.js";
+import { HttpsResponseError, type HttpsJsonClient } from "./https-json.js";
 import { recordHttpsContact, verifyHttpsRenderer } from "./https-dispatch.js";
 import type { RelayReferences } from "./relay-references.js";
 
-interface PendingFlow {
+import { createTransportSwitch, type PendingSwitch } from "./transport-switch.js";
+
+export interface PendingFlow {
   session: ConsentSession;
+  peer: string | undefined;
   expiresAt: number;
   view:
     | { kind: "choose" }
@@ -46,34 +60,56 @@ interface PendingFlow {
 type Pending = PendingFlow & {
   purpose: "connect";
   authorization: OAuthAuthorizationRequest;
+  client: ConsentClient;
 };
 type PendingReauthentication = PendingFlow & {
   purpose: "reauthenticate";
   authorizationId: string;
 };
 
-export function createBrowserConsent(options: {
+export interface BrowserOptions {
   tokens: GatewayOAuthTokens;
   pairing: GatewayAgentPairing;
-  store: ConnectionStore;
+  store: ConnectionStore & Pick<DcrClientStore, "dcrClient">;
   keys: HttpsCredentialKeys;
   references: RelayReferences;
   capacity: number;
+  /** Unfinished consent requests one caller address may hold at a time. */
+  capacityPerPeer?: number;
   timeoutMs: number;
   maxMetadataBytes: number;
   request?: HttpsJsonClient;
-  revokeHttps: (authorizationId: string, mcpUrl: string) => Promise<void>;
+  revokeHttps: (authorizationId: string, mcpUrl: string, detached?: HttpsRevocation | HttpsCredentials) => Promise<void>;
+  verifyAgentGrant?: (grant: ApprovedPairing, signal: AbortSignal) => Promise<boolean>;
+  agentNeedsUpdate?: (transportId: string) => boolean;
   agentOnline: (transportId: string) => boolean;
   deliverAgentRevocations: (transportId: string) => Promise<void>;
-}) {
+}
+
+export function createBrowserConsent(options: BrowserOptions) {
   const { tokens } = options;
-  const pending = new Map<string, Pending | PendingReauthentication>();
+  const pending = new Map<string, Pending | PendingReauthentication | PendingSwitch>();
   const callback = `${tokens.issuer}/oauth/renderer/callback`;
+
+  const switches = createTransportSwitch(options, {
+    browserView, escape, cookie, redirect, pending, get, atCapacity, prune, startHttps,
+  });
 
   function prune(): void {
     const now = tokens.clock();
     for (const [id, entry] of pending)
       if (entry.expiresAt <= now) pending.delete(id);
+  }
+
+  /** Every kind of unfinished flow counts toward the caller's share. */
+  function atCapacity(peer: string | undefined): boolean {
+    return (
+      pending.size >= options.capacity ||
+      (options.capacityPerPeer !== undefined &&
+        peer !== undefined &&
+        [...pending.values()].filter((entry) => entry.peer === peer).length >=
+          options.capacityPerPeer)
+    );
   }
 
   function get(request: Request, id: string | null) {
@@ -82,7 +118,7 @@ export function createBrowserConsent(options: {
     const entry = pending.get(id);
     return entry &&
       equal(
-        readCookie(request, `relay_consent_${id}`),
+        readCookie(request, `${relayConsentCookiePrefix}${id}`),
         entry.session.browserSecret,
       )
       ? entry
@@ -90,13 +126,32 @@ export function createBrowserConsent(options: {
   }
 
   function show(request: Request, entry: Pending): Response {
-    const { text, page, paragraph, button, permissions } = browserView(request);
+    const view = browserView(request);
+    const { text, paragraph, button, permissions } = view;
     const id = entry.session.id;
-    const clientHost = escape(
-      new URL(entry.authorization.redirectUri).hostname,
-    );
+    const { redirectUri } = entry.authorization;
+    // Every page of this flow can end with a redirect to the client callback.
+    const page = (key: BrowserMessage, content: string) =>
+      view.page(key, content, 200, redirectUri);
+    // The hosts come from verified URLs. The name is only what the client says.
+    const identity = [
+      ...(entry.client.clientIdHost === null
+        ? []
+        : [
+            `${text("requestedBy")} · <strong>${escape(entry.client.clientIdHost)}</strong>`,
+          ]),
+      `${text("returnsTo")} · <strong>${escape(callbackHost(redirectUri))}</strong>`,
+      ...(entry.client.declaredName === null
+        ? []
+        : [
+            `<small>${text("declaredName")} · ${escape(entry.client.declaredName)}</small>`,
+          ]),
+    ].join("<br>");
+    const localApp = isLoopbackRedirect(redirectUri)
+      ? `<p><strong>${text("localAppWarning")}</strong></p>`
+      : "";
     const form = (content: string) =>
-      `<p><strong>${clientHost}</strong></p><form method="post" action="/oauth/authorize"><input type="hidden" name="flow" value="${id}">${content}</form>`;
+      `<p>${identity}</p>${localApp}<form method="post" action="/oauth/authorize"><input type="hidden" name="flow" value="${id}">${content}</form>`;
     if (entry.view.kind === "choose")
       return page(
         "connect",
@@ -138,11 +193,12 @@ export function createBrowserConsent(options: {
   function showConsent(
     request: Request,
     authorization: OAuthAuthorizationRequest,
+    client: ConsentClient,
   ): Promise<Response> {
     const { page } = browserView(request);
     prune();
-    if (pending.size >= options.capacity)
-      return Promise.resolve(page("busy", "", 503));
+    const peer = peerKey(request);
+    if (atCapacity(peer)) return Promise.resolve(page("busy", "", 503));
     const session = tokens.beginConsent(authorization, {
       lifetimeMs: options.pairing.lifetimeMs,
       capacity: options.capacity,
@@ -151,6 +207,8 @@ export function createBrowserConsent(options: {
       purpose: "connect",
       session,
       authorization,
+      client,
+      peer,
       expiresAt: tokens.clock() + options.pairing.lifetimeMs,
       view: { kind: "choose" },
     };
@@ -159,7 +217,7 @@ export function createBrowserConsent(options: {
     response.headers.append(
       "Set-Cookie",
       cookie(
-        `relay_consent_${session.id}`,
+        `${relayConsentCookiePrefix}${session.id}`,
         session.browserSecret,
         options.pairing.lifetimeMs,
       ),
@@ -287,7 +345,7 @@ export function createBrowserConsent(options: {
 
   async function startHttps(
     request: Request,
-    entry: Pending | PendingReauthentication,
+    entry: Pending | PendingReauthentication | PendingSwitch,
     renderer: string,
     scopes: readonly RendererMcpScope[],
   ): Promise<Response> {
@@ -375,10 +433,11 @@ export function createBrowserConsent(options: {
     const endpoint = reauthenticationAvailable(authorization);
     if (!endpoint) return page("cannotRenew", "", 409);
     prune();
-    if (pending.size >= options.capacity) return page("busy", "", 503);
+    const peer = peerKey(request);
+    if (atCapacity(peer)) return page("busy", "", 503);
     const session = {
-      id: randomBytes(24).toString("base64url"),
-      browserSecret: randomBytes(32).toString("base64url"),
+      id: randomBytes(consentIdBytes).toString("base64url"),
+      browserSecret: randomBytes(cookieSecretBytes).toString("base64url"),
     };
     const lifetimeMs = Math.min(
       options.pairing.lifetimeMs,
@@ -388,6 +447,7 @@ export function createBrowserConsent(options: {
       purpose: "reauthenticate",
       authorizationId: authorization.id,
       session,
+      peer,
       expiresAt: tokens.clock() + lifetimeMs,
       view: { kind: "choose" },
     };
@@ -403,7 +463,7 @@ export function createBrowserConsent(options: {
         response.headers.append(
           "Set-Cookie",
           cookie(
-            `relay_consent_${session.id}`,
+            `${relayConsentCookiePrefix}${session.id}`,
             session.browserSecret,
             Math.max(0, entry.expiresAt - tokens.clock()),
           ),
@@ -472,6 +532,8 @@ export function createBrowserConsent(options: {
         entry.purpose === "reauthenticate"
           ? managedAuthorization(request, entry.authorizationId)
           : undefined;
+      if (entry.purpose === "switch" && !switches.current(entry, managedAuthorization(request, entry.original.id)))
+        return page("requestExpired", "", 400);
       if (
         entry.purpose === "reauthenticate" &&
         (!existing || !reauthenticationAvailable(existing))
@@ -490,7 +552,9 @@ export function createBrowserConsent(options: {
         tokens.clock,
       );
       try {
-        const credentials = await client.exchange(attempt, url, signal);
+        const credentials = await client.exchange(attempt, url, signal, entry.purpose === "switch"
+          ? (received) => switches.stage(entry, attempt.connection.resource, received)
+          : undefined);
         const identity = await verifyHttpsRenderer(
           attempt.connection.issuer,
           credentials,
@@ -504,6 +568,8 @@ export function createBrowserConsent(options: {
         );
         if (profile.id !== identity.profile)
           throw new Error("Renderer account evidence did not match");
+        if (entry.purpose === "switch")
+          return await switches.reviewHttps(request, entry, identity, credentials, attempt.connection.resource);
         if (get(request, entry.session.id)?.view.kind !== "verifying-https")
           return page("requestExpired", "", 400);
         if (
@@ -529,8 +595,16 @@ export function createBrowserConsent(options: {
               "confirmRendererSignIn",
               `<p>${text("installation")} · ${escape(attempt.connection.issuer)}<br>${text("account")} · ${escape(identity.profile)}<br>${text("permissions")} · ${permissions(credentials.scopes)}</p><form method="post" action="/oauth/connection"><input type="hidden" name="id" value="${entry.authorizationId}"><input type="hidden" name="flow" value="${entry.session.id}">${button("confirm-reauthentication", "confirmSignIn")}</form>${connectionsLink}`,
             );
-      } catch {
+      } catch (error) {
+        if (entry.purpose === "switch") {
+          const failure = await switches.failed(request, entry, error);
+          if (failure) return failure;
+        }
         if (entry.purpose === "reauthenticate") pending.delete(entry.session.id);
+        if (
+          (error instanceof DispatchFailure && error.code === "renderer_upgrade_required") ||
+          (error instanceof HttpsResponseError && error.status === 426)
+        ) return page("updateRequired", paragraph("checkRenderer"), 400);
         return page(
           "rendererNotVerified",
           paragraph("checkRenderer"),
@@ -550,6 +624,19 @@ export function createBrowserConsent(options: {
         const transport =
           authorization && options.store.transport(authorization.transportId);
         if (!authorization || !transport) return [];
+        const client = options.store.authorizationClient(authorization.id);
+        const clientHost = client && URL.parse(client.id)?.hostname;
+        const registration = client && !clientHost ? options.store.dcrClient(client.id) : undefined;
+        const identity = clientHost || (client?.callbackHost && registeredClientLabel(client.callbackHost));
+        const declared = registration && displayClientName(registration.clientName);
+        let clientLabel = `<br>${text("unknownClient")}`;
+        if (identity) {
+          clientLabel = `<br>${text(clientHost ? "requestedBy" : "returnsTo")} · <strong>${escape(identity)}</strong>`;
+        } else if (registration) {
+          clientLabel = `<br>${text("registeredHosts")} · <strong>${escape(registeredCallbackHosts(registration))}</strong>`;
+        }
+        if (declared)
+          clientLabel += `<br><small>${text("declaredName")} · ${escape(declared)}</small>`;
         const profile = options.store.profile(authorization.profileId);
         const label =
           profile?.displayName ||
@@ -562,7 +649,8 @@ export function createBrowserConsent(options: {
           : disconnected ? "disconnected"
           : authorization.reauthRequired ? "signInAgain"
           : transport.endpoint.kind === "agent"
-            ? options.agentOnline(transport.id) ? "connected" : "offline"
+            ? !options.agentOnline(transport.id) ? "offline"
+              : options.agentNeedsUpdate?.(transport.id) ? "updateRequired" : "connected"
             : "authorized";
         const maintenance = !expired && !disconnected && transport.httpsMaintenance;
         const statusText = maintenance
@@ -577,7 +665,7 @@ export function createBrowserConsent(options: {
             : text("unavailable")}`
           : "";
         return [
-          `<form method="post"><p><strong>${label ? escape(label) : text("privateRenderer")}</strong><br>${statusText} · ${transport.endpoint.kind === "https" ? "HTTPS" : text("agent")}<br>${permissions(authorization.scopes)}${lastContact}</p><input name="id" type="hidden" value="${authorization.id}">${reauthenticationAvailable(authorization) ? button("reauthenticate", "signInAgain") : ""}${authorization.revokedAt === null && !expired ? button("disconnect", "disconnect") : button("forget", "forget")}</form>`,
+          `<form method="post"><p><strong>${label ? escape(label) : text("privateRenderer")}</strong>${clientLabel}<br>${statusText} · ${transport.endpoint.kind === "https" ? "HTTPS" : text("agent")}<br>${permissions(authorization.scopes)}${lastContact}</p><input name="id" type="hidden" value="${authorization.id}">${!expired && !disconnected && !authorization.reauthRequired ? button("switch", "changeMethod") : ""}${reauthenticationAvailable(authorization) ? button("reauthenticate", "signInAgain") : ""}${authorization.revokedAt === null && !expired ? button("disconnect", "disconnect") : button("forget", "forget")}</form>`,
         ];
       });
       return page(
@@ -597,6 +685,8 @@ export function createBrowserConsent(options: {
     const authorization = managedAuthorization(request, fields.get("id") ?? "");
     if (!authorization) return page("connectionUnavailable", "", 404);
     const action = fields.get("action");
+    if (action === "switch" || action?.startsWith("switch-"))
+      return switches.submit(request, authorization, action, fields);
     if (action === "reauthenticate")
       return startReauthentication(request, authorization);
     if (action === "confirm-reauthentication")
@@ -641,7 +731,7 @@ export function createBrowserConsent(options: {
     return response;
   }
 
-  return { showConsent, submitConsent, handle, managedAuthorization };
+  return { showConsent, submitConsent, handle, managedAuthorization, cleanup: switches.cleanup };
 }
 
 function equal(left: string, right: string): boolean {
@@ -664,6 +754,20 @@ function cookie(name: string, value: string, lifetimeMs: number): string {
 }
 
 function redirect(location: string | URL): Response {
+  // CSP host sources cannot express IPv6 literals. End the form submission
+  // before navigating to this callback, keeping form-action limited to HTTPS.
+  if (location instanceof URL && location.protocol === "http:" && location.hostname === "[::1]")
+    return new Response(
+      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${escape(location.href)}">`,
+      {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        },
+      },
+    );
   return new Response(null, {
     status: 303,
     headers: {
@@ -684,6 +788,18 @@ function escape(value: string): string {
   );
 }
 
+export interface SwitchRouting {
+  browserView: typeof browserView;
+  escape: typeof escape;
+  cookie: typeof cookie;
+  redirect: typeof redirect;
+  pending: Map<string, Pending | PendingReauthentication | PendingSwitch>;
+  get(request: Request, id: string | null): Pending | PendingReauthentication | PendingSwitch | undefined;
+  atCapacity(peer: string | undefined): boolean;
+  prune(): void;
+  startHttps(request: Request, entry: PendingSwitch, renderer: string, scopes: readonly RendererMcpScope[]): Promise<Response>;
+}
+
 function browserView(request: Request) {
   const locale = resolveDisplayLocale({
     preferred: preferredDisplayLanguages(request.headers.get("Accept-Language") ?? undefined),
@@ -699,8 +815,12 @@ function browserView(request: Request) {
 
   return {
     text,
-    page: (key: BrowserMessage, content = "", status = 200) =>
-      page(locale, messages[key], content, status),
+    page: (
+      key: BrowserMessage,
+      content = "",
+      status = 200,
+      clientRedirectUri?: string,
+    ) => page(locale, messages[key], content, status, clientRedirectUri),
     paragraph: (key: BrowserMessage) => `<p>${text(key)}</p>`,
     button: (action: string, key: BrowserMessage) =>
       `<button name="action" value="${action}">${text(key)}</button>`,
@@ -714,9 +834,27 @@ function browserView(request: Request) {
   };
 }
 
-function page(locale: DisplayLocale, title: string, content: string, status: number): Response {
+// Browsers that apply form-action to the redirect after a submission need the
+// client's callback to be an allowed target. HTTPS callbacks are allowed by
+// scheme. A loopback callback adds only its own origin.
+function formActionSources(clientRedirectUri: string | undefined): string {
+  if (clientRedirectUri === undefined || !isLoopbackRedirect(clientRedirectUri))
+    return "https:";
+  const redirect = new URL(clientRedirectUri);
+  // A host source cannot name an IPv6 literal.
+  if (redirect.hostname === "[::1]" || redirect.protocol === "https:") return "https:";
+  return `https: ${redirect.origin}`;
+}
+
+function page(
+  locale: DisplayLocale,
+  title: string,
+  content: string,
+  status: number,
+  clientRedirectUri?: string,
+): Response {
   return new Response(
-    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title><style>body{font:1rem system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem;color-scheme:light dark}form,label{display:grid;gap:.75rem}input,button{font:inherit;padding:.55rem}.code{font:bold 2rem monospace;letter-spacing:.15em}</style><main><h1>${escape(title)}</h1>${content}</main></html>`,
+    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title><style>body{font:1rem system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem;color-scheme:light dark;overflow-wrap:anywhere}form,label{display:grid;gap:.75rem}input,button{font:inherit;padding:.55rem}.code{font:bold 2rem monospace;letter-spacing:.15em}</style><main><h1>${escape(title)}</h1>${content}</main></html>`,
     {
       status,
       headers: {
@@ -724,9 +862,10 @@ function page(locale: DisplayLocale, title: string, content: string, status: num
         "Content-Language": locale,
         Vary: "Accept-Language",
         "Cache-Control": "no-store",
-        "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy":
-          "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action https:; frame-ancestors 'none'",
+        // Keep Origin on same-origin form POSTs without sending query parameters.
+        // The callback response itself sets no-referrer.
+        "Referrer-Policy": "strict-origin",
+        "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action ${formActionSources(clientRedirectUri)}; frame-ancestors 'none'`,
       },
     },
   );

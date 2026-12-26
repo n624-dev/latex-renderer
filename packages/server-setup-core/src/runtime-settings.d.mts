@@ -1,3 +1,5 @@
+import type { PsiLimit } from "./psi-limit.mjs";
+
 export const defaultMaxUserActiveJobs: 20;
 export const defaultMaxServiceAccountActiveJobs: 5;
 export const defaultSourceOrphanRetentionMinutes: 60;
@@ -23,38 +25,56 @@ export const runtimeSettingKeys: readonly [
   "max_user_active_jobs",
   "max_service_account_active_jobs",
   "source_orphan_retention_minutes",
+  "renderer_memory_psi_limit_percent",
+  "renderer_io_psi_limit_percent",
+  "resource_shortage_limit_minutes",
   ...typeof retentionSettingKeys,
 ];
 export type RuntimeSettingKey = (typeof runtimeSettingKeys)[number];
+export type PsiSettingKey =
+  | "renderer_memory_psi_limit_percent"
+  | "renderer_io_psi_limit_percent";
+export type RuntimeSettingValue<K extends RuntimeSettingKey = RuntimeSettingKey> =
+  K extends PsiSettingKey ? PsiLimit : number;
 interface RuntimeSettingLimits {
   maxQueueLength: number;
   maxUserStorageBytes: number;
 }
-export interface RuntimeSettingDefinition {
+export interface RuntimeSettingDefinition<V extends PsiLimit = number> {
   unit: string;
   minimum: number;
   maximum: number;
-  fallback: number;
+  fallback: V;
   environment: string | null;
   host?: boolean;
   appliesToNewJobs?: true;
+  allowOff?: true;
+  /** Zero turns the setting off; every other value starts here. */
+  minimumEnabled?: number;
 }
+/** The host value of the automatic limit. Zero means off. */
+export function resourceShortageLimitMinutes(environment: NodeJS.ProcessEnv): number;
 export function runtimeSettingDefinitions(
   limits: RuntimeSettingLimits,
   environment?: NodeJS.ProcessEnv,
-): Record<RuntimeSettingKey, RuntimeSettingDefinition>;
-export function resolveRuntimeSetting(
-  key: RuntimeSettingKey,
+): {
+  [K in RuntimeSettingKey]: RuntimeSettingDefinition<RuntimeSettingValue<K>>;
+};
+export function resolveRuntimeSetting<K extends RuntimeSettingKey>(
+  key: K,
   limits: RuntimeSettingLimits,
   row: { value_json: string } | undefined,
-): EffectiveRuntimeSetting;
-export function resolveSettingDefinition(
-  key: RuntimeSettingKey,
-  definition: RuntimeSettingDefinition,
+): EffectiveRuntimeSetting<K>;
+export function resolveSettingDefinition<K extends RuntimeSettingKey>(
+  key: K,
+  definition: RuntimeSettingDefinition<RuntimeSettingValue<K>>,
   row?: { value_json: string },
-): EffectiveRuntimeSetting;
-export type EffectiveRuntimeSetting = Omit<RuntimeSettingDefinition, "host"> & {
-  key: RuntimeSettingKey;
-  value: number;
+): EffectiveRuntimeSetting<K>;
+export type EffectiveRuntimeSetting<K extends RuntimeSettingKey = RuntimeSettingKey> = Omit<
+  RuntimeSettingDefinition<RuntimeSettingValue<K>>,
+  "host"
+> & {
+  key: K;
+  value: RuntimeSettingValue<K>;
   source: "database" | "host" | "default";
 };

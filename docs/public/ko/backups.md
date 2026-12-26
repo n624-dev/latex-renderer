@@ -4,8 +4,10 @@ category: 자체 호스팅
 title: 백업 생성, 검증 및 복구
 description: 정기 백업과 업데이트 복구 지점을 구분하고 백업을 검증한 뒤 데이터를 복구합니다.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "dcba41503588"
+translatedFrom: "5919926de283"
 ---
 
 ## 백업에 포함되는 내용 {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## 수동 백업 만들기 {#手動で作成する}
 
 1. 소유자로 로그인하여 **관리 → 시스템 → 백업**을 엽니다.
-2. **백업 생성**을 누르고 완료될 때까지 기다립니다.
-3. **최신 백업 검증**을 눌러 마지막 검증에 파일명과 검증 시각이 표시되는지 확인합니다. 검증하려면 서버에 복호화 키가 있어야 합니다.
+2. **백업 생성**을 누른 뒤 페이지를 새로 고쳐 서비스 결과를 확인합니다. **최신 로컬 백업**에서 아카이브 이름과 시각을 확인하세요. **백업 저장소의 여유 공간**에는 백업 저장 위치의 여유 공간이 표시됩니다.
+3. **최신 백업 검증**을 누르고 **최근 검증**에서 파일 이름과 검증 시각을 확인합니다. 서버에 복호화 키가 있어야 합니다.
 
 ### 명령줄에서 생성 및 검증 {#コマンドで作成-検証する}
 
-1. 서버에서 암호화 백업을 즉시 생성합니다. `/etc/latex-renderer/backup.env`의 `BACKUP_DIRECTORY`가 저장 경로이며 기본값은 `/var/lib/latex-renderer/backups`입니다. 정기 실행은 `latex-renderer-backup.timer`가 담당합니다.
+클라이언트에 소유자의 Admin API 키를 설정한 뒤 백업을 요청합니다.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. 생성한 `.tar.age` 아카이브를 검증용 Linux 호스트로 복사합니다. GNU `tar`, `age`, `node:sqlite`를 사용할 수 있는 Node.js 24 또는 26, 복호화 키를 준비합니다. 장기 보관 시 아카이브와 키를 따로 보관합니다.
-3. [수동 다운로드 및 검증 절차](/ko/docs/self-hosting/#v1-6-9をダウンロードして検証)로 백업을 만든 애플리케이션 버전에 맞는 서버 배포본을 받아 압축을 풉니다. 해당 버전에 맞게 `version=`과 `asset=`을 설정합니다. `release_dir`에 압축을 푼 디렉터리를 지정하고 배포본의 스크립트를 실행합니다.
+생성이 끝나면 `n624-latex admin backup verify`를 실행합니다. `n624-latex admin backup status`의 `latestVerification`에서 파일 이름과 시각을 확인하세요. 서버는 백업을 `BACKUP_DIRECTORY`에 저장하며 기본값은 `/var/lib/latex-renderer/backups`입니다. `backup` 명령이 없는 이전 클라이언트에서는 위의 관리 페이지를 사용하세요.
+
+서버 설정의 **용량 및 시간 제한** 항목에서 매일 02:15(기본값), 12시간마다 02:15와 14:15, 매주 일요일 02:15 중에서 선택합니다. 모든 시각은 서버의 시간대를 따릅니다.
+
+처음 설치할 때 설정 마법사에서 첫 백업을 만들 수 있으며, 백업 크기와 여유 공간에 따라 보관 한도가 제안됩니다. 한도와 삭제 목록을 검토하고 확정하면 정리가 활성화됩니다. 설정을 먼저 마치고 나중에 이 단계로 돌아올 수도 있습니다. 비대화형 설치에서는 [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention)을 사용하세요.
+
+`n624-latex admin backup retention`은 설정된 일정, 제안 한도, 현재 로컬 보관 계획을 표시합니다. `--max-age-days`, `--max-generations`, `--max-total-bytes`를 함께 지정하면 삭제 목록과 경고를 미리 볼 수 있습니다. 검토한 뒤 `backup retention set`에 같은 한도, 반환된 `previewToken`을 지정한 `--preview-token`, `--reason`, `--yes`를 전달합니다. 업그레이드 후에는 기존 보관 정책도 이 확정을 기다립니다. 확정하면 즉시 정리하고, 이후 백업에 성공할 때마다 정리합니다. 최신 아카이브와 복원 검증에 성공한 최신 아카이브는 보호됩니다. 업로드한 사본에는 저장 위치의 보관 정책이 적용됩니다.
+
+다른 작업을 위해 여유 공간을 남기려면 서버 설정에서 **용량 및 시간 제한** → **고급 설정**을 열고 백업 작업 영역과 저장 위치에 남길 공간을 바이트로 지정합니다. 둘 다 기본값은 `0`이며 백업에 필요한 예상 공간에 더해집니다. 두 위치가 같은 파일 시스템에 있으면 두 예상 공간을 합하고 더 큰 예약값을 사용합니다. 설정은 다음 백업부터 적용됩니다. 해당하는 `sudo n624-latex server config` 설정은 [서버 설정 참조](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings)를 확인하세요.
+
+### 다른 호스트에서 검증 {#別のホストで検証する}
+
+1. 생성한 `.tar.age` 아카이브를 검증용 Linux 호스트로 복사합니다. GNU `tar`, `age`, `node:sqlite`를 사용할 수 있는 Node.js 24 또는 26, 복호화 키를 준비합니다. 장기 보관 시 아카이브와 키를 따로 보관합니다.
+2. [수동 다운로드 및 검증 절차](/ko/docs/self-hosting/#v1-6-9をダウンロードして検証)로 백업을 만든 애플리케이션 버전에 맞는 서버 배포본을 받아 압축을 풉니다. 해당 버전에 맞게 `version=`과 `asset=`을 설정합니다. `release_dir`에 압축을 푼 디렉터리를 지정하고 배포본의 스크립트를 실행합니다.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-`restore_test.completed`가 표시되면 검증이 끝난 것입니다. 테스트는 임시 공간에 푼 SQLite와 입력 ZIP의 무결성을 검사합니다. 외부 저장소에 보관한 백업도 그 위치에서 꺼내 검증할 수 있습니다.
+`restore_test.completed`가 표시되면 검증이 끝난 것입니다. 테스트는 임시 공간에 푼 SQLite와 입력 ZIP의 무결성을 검사합니다. 최근 백업에서는 `application.version`과 `application.commit`으로 백업을 만든 버전을 확인할 수 있습니다. `application: null`인 이전 백업은 생성 당시 사용한 버전을 자체 기록에서 확인하세요. 외부 저장소에 보관한 백업도 그 위치에서 꺼내 검증할 수 있습니다.
 
 ## v1.7.2 · 복사본 저장 {#save-172}
 

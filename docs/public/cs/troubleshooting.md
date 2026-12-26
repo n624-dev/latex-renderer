@@ -4,8 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Řešení potíží
 description: Najděte příčinu chyb přihlášení, instalace, převodu a stahování.
 navOrder: 60
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "acf1f46808a7"
+translatedFrom: "e5ae8bbeddd2"
 ---
 
 ## Kde začít {#確認する順序}
@@ -18,7 +20,7 @@ since: "v1.0.0"
 
 ### Instalace a přihlášení {#インストール-ログイン}
 
-- **Nelze najít `n624-latex` nebo `latex-render`.**
+- **Nelze najít `n624-latex`.**
   Otevřete nový terminál nebo okno PowerShellu. Pokud potíže trvají, zkontrolujte [PATH v Linuxu či macOS](/cs/docs/client/#linux-macos) nebo [pokyny k instalaci ve Windows](/cs/docs/windows/#インストール).
 - **Nelze se přihlásit k webové aplikaci.**
   Použijte zaregistrovaný účet a metodu určenou správcem (heslo, OIDC nebo Cloudflare Access). Pokud uvázlo připojení z ChatGPT či Claude, viz [Kontrola připojení Remote MCP](/cs/docs/mcp/#chatgptなどの接続を確認する).
@@ -47,7 +49,61 @@ since: "v1.0.0"
 - **Výsledek vypršel nebo došlo místo.**
   Po vypršení platnosti převeďte znovu uloženou revizi nebo místní soubory. Pokud jste vyčerpali kvótu, smažte nepotřebné dokončené úlohy. Je-li plný disk serveru, obraťte se na správce.
 
+## Úložiště výstupů vykreslování na vlastním serveru {#output-storage}
+
+Ve webové správě otevřete **Systém → Stav** nebo spusťte `n624-latex admin system status --json`. Porovnejte **Nastavený režim výstupu** s **Aktivní režim výstupu** a zkontrolujte **Ochrana výstupu**, oba limity a **Poslední kontrola výstupu**. Pokud je důvod znám, najdete jej pod **Důvod náhrady nebo selhání**. Stejné údaje zobrazí souhrn nastavení, `sudo n624-latex server config status` a `sudo /usr/bin/n624-latex server setup --plan`.
+
+- **Automatický režim ukazuje Sledování.** Vykreslování může pokračovat. Worker zastaví úlohu, když zjistí překročení limitu, do té doby však může využití limit přesáhnout. Zkontrolujte, zda má hostitel použitelná loop zařízení nebo stávající úložiště ext4 či XFS s vynucenými projektovými kvótami. Někteří hosté LXC nenabízejí ani jedno. Ponechte Docker v režimu rootless a použijte režim, který lze na hostiteli ověřit.
+- **Výslovně zvolený režim ukazuje Nedostupné nebo poslední kontrola selhala.** Přečtěte si důvod selhání a protokoly výstupní služby a workeru. U připraveného úložiště ověřte, že je připojené a zapisovatelné a že se worker i mapované UID kontejneru dostanou do pracovní oblasti. Opravte zvolený režim nebo v nastavení serveru vyberte jiný. Z výslovně zvoleného režimu worker sám nepřepíná.
+- **ZFS, Btrfs nebo externí úložiště ukazuje Částečná nebo Pouze sledování.** Zkontrolujte uvedené sdílené limity a to, zda se vynucují pro nastavené množství výstupu. Kvůli příliš velkému přidělení, asynchronnímu účtování projektů v ZFS nebo údajům o kvótách skrytým hostitelem kontejneru může při zápisu zůstat jedinou kontrolou průběžné sledování.
+- **tmpfs varuje před nedostatkem paměti nebo selže velký dokument.** Předběžná kontrola přičte výstupní příděl tmpfs k paměťovému limitu TeX i k prahu pro spuštění a obě hodnoty porovná s paměťovým limitem hostitele. Volbou **Automaticky (doporučeno)** se výstupy do tmpfs neukládají.
+
+Po splnění požadavků hostitele spusťte jako root tyto příkazy. Pomocný skript před zastavením workeru zastaví aktivační socket a potom podle nastaveného režimu spustí worker nebo jeho socket.
+
+```sh
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs stop latex-renderer-worker.service
+systemctl restart latex-renderer-output.service
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs start latex-renderer-worker.service
+```
+
+Znovu zkontrolujte aktivní režim a výsledek ověření. Změnu režimu a požadavky popisuje [Úložiště výstupů vykreslování](/cs/docs/self-hosting/#output-storage).
+
+## Služba se restartuje po dosažení paměťového limitu {#service-memory-limits}
+
+Spusťte `systemctl show -p Result,NRestarts,MemoryCurrent UNIT` a přečtěte si žurnál služby pomocí `journalctl -u UNIT`. Veřejná brána MCP zapisuje do vlastního jmenného prostoru žurnálu, proto pro ni přidejte `--namespace=latex-renderer-mcp-gateway`.
+
+- **`Result=oom-kill`.** Jádro ukončilo proces jednotky. Při nedostatku paměti celého hostitele se to může stát, i když je jednotka pod `MemoryMax`.
+- **Žurnál obsahuje `Reached heap limit` nebo `JavaScript heap out of memory`.** Node.js došla halda JavaScriptu, kterou omezuje `MemoryHigh`. Proces se ukončí sám, proto `Result` ukazuje `core-dump` nebo `signal` místo `oom-kill`.
+- **Služba se zpomaluje, ale nerestartuje.** Využití paměti zůstává nad `MemoryHigh` a jádro jí paměť odebírá.
+
+Při ukončení kvůli nedostatku paměti porovnejte změny v `/sys/fs/cgroup/system.slice/<unit>/memory.events` s protokolem jádra (`journalctl -k`) v době restartu. Čítač `oom_kill` počítá oběti obou druhů nedostatku paměti. Nárůst `max` znamená tlak na pevný limit jednotky. Po opětovném vytvoření cgroup se čítače mohou vynulovat.
+
+- Pokud protokol obsahuje `Memory cgroup out of memory`, ověřte, že omezenou cgroup je sama jednotka. Hodnoty `MemoryHigh` a `MemoryMax` zvyšte pomocí drop-in jen tehdy, když překročila vlastní limit a hostitel má dost volné RAM.
+- Pokud obsahuje globální `Out of memory`, snižte zátěž nebo přidejte RAM. Zvýšení limitu jednotky nepomůže.
+
+U veřejné brány MCP a agenta zkontrolujte také, zda nebyly zvýšeny `GATEWAY_MAX_*` nebo `RENDERER_RELAY_MAX_*`. Viz [Paměťové limity služeb](/cs/docs/self-hosting/#service-memory-limits).
+
+## Úlohy čekají na prostředky serveru {#resource-wait}
+
+Úloha čekající na prostředky serveru zůstává ve frontě a po splnění podmínek se spustí automaticky. Samotné čekání ji neukončí chybou. Pokud ji už nepotřebujete, můžete ji zrušit.
+
+Správci najdou nesplněné podmínky, naměřené a požadované hodnoty i čas měření na [stránce Systém](/admin/system/) v položce **Podmínka spuštění** nebo v `rendering.admission` ve výstupu `n624-latex admin system status --json`. Stav hostitele zjistíte těmito příkazy.
+
+```sh
+free -m
+cat /proc/pressure/memory /proc/pressure/io
+df -h
+df -i
+```
+
+- **Málo volné RAM.** Zastavte nepotřebné služby nebo přidejte RAM. Pokud požadovaná volná RAM přesahuje RAM hostitele, žádná úloha se nespustí. V takovém případě se zobrazí varování a nastavení je třeba upravit.
+- **Vysoký tlak.** Pomocí `vmstat 5` zjistěte, zda neběží zálohování nebo velké kopírování a zda se nepoužívá swap. Limit zvyšujte až po zjištění příčiny.
+- **Měření selhalo.** Když PSI nelze přečíst, úlohy čekají nejvýše 30 sekund a pak se spustí bez této kontroly. Stránka zobrazí **nekontrolováno**.
+
 ## Žádost o pomoc {#問い合わせ}
 
 - **Správce serveru.** Uveďte čas potíží, operaci, která se zastavila, kód chyby a případně ID úlohy (`job_...`).
-- **Veřejné hlášení na GitHubu.** Uveďte minimální postup pro zopakování chyby bez tajných údajů či osobních dokumentů. **Nikdy nezveřejňujte klíče API, soubory cookie, původní dokument, PDF ani úplné neočištěné protokoly.**
+- **Chybu nebo návrh na zlepšení** zapište do [veřejného seznamu hlášení](https://github.com/n624-dev/latex-renderer/issues). Popište, co jste dělali, kroky a podmínky potřebné k zopakování a případný kód chyby. Odstraňte citlivé údaje.
+- **Soukromou pomoc s oficiálním pluginem ChatGPT** získáte na adrese [contact@n624.jp](mailto:contact@n624.jp). Slouží také pro dotazy k soukromí a žádosti o smazání údajů o připojení. V první zprávě popište operaci a případně uveďte kód chyby.
+
+Klíče API, soubory cookie, původní dokumenty, PDF ani úplné neupravené protokoly nevkládejte do veřejných hlášení ani do prvního e-mailu.

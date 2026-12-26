@@ -228,6 +228,9 @@ importers:
       '@codemirror/view':
         specifier: 6.44.3
         version: 6.44.3
+      '@latex-renderer/client-core':
+        specifier: workspace:*
+        version: link:../../packages/client-core
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438

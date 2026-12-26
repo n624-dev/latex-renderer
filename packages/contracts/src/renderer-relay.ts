@@ -88,6 +88,40 @@ export type RendererRelayDownloadChunk = z.infer<
 export const rendererRelayAgentIdSchema = z
   .string()
   .regex(/^transport_[a-f0-9]{32}$/);
+export const attachmentRelayVersion = 1;
+export const attachmentChunkBytes = 128 * 1024;
+// Reserve space for the RPC id, JSON envelope and maximum decimal offset.
+export const attachmentFrameBytes = Math.ceil(attachmentChunkBytes / 3) * 4 + 128;
+export const attachmentRelayHeader = "Renderer-Attachment-Relay";
+export const attachmentReadSchema = z.strictObject({
+  handle: z.uuid(),
+  offset: z.int().nonnegative(),
+  maxBytes: z.int().nonnegative(),
+});
+export const attachmentReplySchema = z.union([
+  z.strictObject({
+    offset: z.int().nonnegative(),
+    data: z.string().min(1).max(Math.ceil(attachmentChunkBytes / 3) * 4),
+  }),
+  z.strictObject({
+    size: z.int().nonnegative(),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
+  z.strictObject({
+    error: z.enum([
+      "ATTACHMENT_ORIGIN_INVALID", "ATTACHMENT_EXPIRED", "ATTACHMENT_UNAVAILABLE",
+      "SOURCE_ARCHIVE_SIZE", "PDF_UPLOAD_SIZE",
+    ]),
+  }),
+]);
+
+export function isAttachmentCall(operation: RendererRelayOperation) {
+  return operation.method === "tools/call" &&
+    (operation.name === "import_source_attachment" ||
+      operation.name === "request_attached_pdf_inspection") &&
+    ("file" in operation.arguments || "files" in operation.arguments);
+}
+
 export const rendererRelaySocketProofSchema = z
   .object({
     version: z.literal(rendererRelayVersion),
@@ -98,6 +132,7 @@ export const rendererRelaySocketProofSchema = z
       .regex(/^[A-Za-z0-9_-]{32}$/)
       .nullable(),
     productionDownloads: z.literal(true).optional(),
+    attachmentRelay: z.literal(attachmentRelayVersion).optional(),
     signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
   })
   .strict();
@@ -120,6 +155,7 @@ export function rendererRelaySocketMessage(
     proof.transportId,
     proof.generation,
     ...(proof.productionDownloads ? [proof.productionDownloads] : []),
+    ...(proof.attachmentRelay ? ["attachmentRelay", proof.attachmentRelay] : []),
   ]);
 }
 export const rendererRelayScopeSchema = z.enum(rendererMcpScopes);

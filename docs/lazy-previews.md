@@ -21,7 +21,7 @@
 - CLIの通常ダウンロードとLocal MCPは生成済みPNGだけを保存します。
   Local MCPの `get_render_status` も、判明している場合は `previewPageCount`
   に総ページ数を返します。未確定の場合は省略し、生成済み件数から推測しません。
-  `latex-render jobs download JOB --output <job-output-directory> --preview-page 2 5`、または
+  `n624-latex jobs download JOB --output <job-output-directory> --preview-page 2 5`、または
   `download_render_artifacts` の `outputDirectory: "<job-output-directory>", previewPages: [2, 5]` で追加要求できます。
   同じJobの保存先を指定し、保存先が不明ならJob専用のディレクトリを使います。
   取得後に実際の成果物メタデータを再読込し、従来のサイズ・SHA-256照合を行います。

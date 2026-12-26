@@ -9,7 +9,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MCP_TOOL_NAMES,
   assertValidMcpOutput,
@@ -121,6 +121,81 @@ describe("MCP core", () => {
           : undefined,
       );
       expect(assertValidMcpOutput(output)).toEqual(output);
+    },
+  );
+  it.each([true, false])(
+    "reads the status before the deadline of a synchronous call during a resource wait (finished=%s)",
+    async (finished) => {
+      const id = `job_${"a".repeat(32)}`,
+        root = await pathFixture(false);
+      const waiting: JobResponse = {
+        id,
+        status: "queued",
+        sourceSize: 1,
+        sourceSha256: "b".repeat(64),
+        createdAt: "2026-12-24T00:00:00Z",
+        updatedAt: "2026-12-24T00:00:00Z",
+        errorCode: "HOST_RESOURCE_WAIT",
+        errorMessage: "Waiting for host resources",
+        retentionExpiresAt: null,
+        artifacts: [],
+        previews: [],
+      };
+      const reads: number[] = [];
+      let observed!: () => void;
+      const firstRead = new Promise<void>((resolve) => {
+        observed = resolve;
+      });
+      class FixtureClient extends RendererClient {
+        override renewJobTicket() {
+          return Promise.resolve({
+            jobTicket: "fixture-ticket",
+            expiresAt: "2099-01-01T00:00:00Z",
+          });
+        }
+        override job() {
+          reads.push(performance.now());
+          observed();
+          return Promise.resolve(
+            finished && reads.length > 1
+              ? { ...waiting, status: "failed" as const, errorCode: "LATEX_FAILED" }
+              : waiting,
+          );
+        }
+      }
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "performance"],
+      });
+      try {
+        const started = performance.now();
+        // The shortest resource interval is 3 seconds.
+        const result = createMcpOperations({
+          allowedRoots: [root],
+          renderTimeoutMs: 2_500,
+          clientFactory: () =>
+            Promise.resolve(
+              new FixtureClient("https://renderer.invalid", "fixture-key"),
+            ),
+        })
+          .downloadRenderArtifacts(id, join(root, "out"))
+          .catch((error: unknown) => error);
+        await firstRead;
+        await vi.advanceTimersByTimeAsync(1_500);
+        expect(reads.map((time) => time - started)).toEqual([0, 1_500]);
+        if (finished)
+          expect(await result).toMatchObject({
+            result: { job: { id, status: "failed" } },
+          });
+        else {
+          await vi.advanceTimersByTimeAsync(1_000);
+          expect(await result).toMatchObject({
+            code: "CLIENT_OPERATION_TIMEOUT",
+          });
+          expect(reads).toHaveLength(2);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
     },
   );
   it("accepts explicit PDF/SVG and bounded preview pages without weakening strict tool arguments", () => {

@@ -4,8 +4,10 @@ category: Aan de slag
 title: Handleiding voor LaTeX Renderer
 description: Zet LaTeX-documenten om naar PDF in de browser, vanuit de terminal of met een AI-assistent.
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "21bee839ae23"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## Maak je eerste PDF {#最短でpdfを作る}

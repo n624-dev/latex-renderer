@@ -4,8 +4,10 @@ category: Self-hosting
 title: Create, verify, and restore backups
 description: Compare scheduled backups with update recovery points, verify an archive, and restore data.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "0e1a938f18ee"
+translatedFrom: "5919926de283"
 ---
 
 ## What each backup contains {#何が保存されるか}
@@ -44,7 +46,7 @@ Use `n624-latex admin backup retention` to see the configured schedule, suggeste
 
 To leave free space for other workloads, open **Capacity and time limits** → **Advanced settings** in server setup. Set the backup temporary and destination reserves in bytes. Both default to `0` and are added to the estimated backup space. If both locations share one filesystem, the check adds the two space estimates and uses the larger reserve. The next backup uses the new settings. For the corresponding `sudo n624-latex server config` settings, see the [server configuration reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
-### Verify on a separate host
+### Verify on a separate host {#別のホストで検証する}
 
 1. Copy the resulting `.tar.age` archive to a Linux verification host. Prepare GNU `tar`, `age`, a supported Node.js version (24 or 26) with `node:sqlite`, and the decryption key. For long-term storage, keep the archive and key separately.
 2. [Download, verify, and extract the server distribution](/en/docs/self-hosting/#v1-6-9をダウンロードして検証) for the application version that created the backup. Set `version=` to that version and `asset=` to its archive name. Set `release_dir` to the extracted directory and run the script from the distribution.

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { measuredShortage } from "./helpers/resource-shortage.js";
 import {
   pipelineDocument,
   sourcePipelineFixture,
@@ -200,5 +203,36 @@ describe("normal-user CLI whole-Job retry", () => {
         .prepare("SELECT id FROM jobs WHERE retry_of_job_id=?")
         .all(jobId),
     ).toEqual([]);
+  }, 30_000);
+
+  it("reports a long resource shortage while existing results stay available", async () => {
+    const f = await sourcePipelineFixture();
+    onTestFinished(f.close);
+    const source = await f.renders.createSource(
+      { userId: "pipeline_user", scopes: ["mcp:render"] },
+      [{ path: entrypoint, text: pipelineDocument() }],
+    );
+    const submit = (key: string) => f.client.createSourceJob(source.id, entrypoint, key, ["pdf"], "xelatex");
+    const accepted = await submit("create-before-shortage");
+    await f.runNext();
+    measuredShortage(f.database);
+    const rejected = { code: "RESOURCE_SHORTAGE", status: 503, details: undefined };
+    await expect(submit("create-during-shortage")).rejects.toMatchObject(rejected);
+    await expect(f.client.retryJob(accepted.jobId, "retry-during-shortage")).rejects.toMatchObject(rejected);
+    const result = await cli(f.origin, f.token)(accepted.jobId, "--json");
+    expect(result).toMatchObject({ code: 1, stderr: "" });
+    expect(JSON.parse(result.stdout) as unknown).toMatchObject({
+      success: false, command: "jobs.retry", error: { code: "RESOURCE_SHORTAGE", status: 503 },
+    });
+    expect(f.database.jobs.countActive()).toBe(0);
+
+    const replay = await submit("create-before-shortage");
+    expect(replay.jobId).toBe(accepted.jobId);
+    const job = await f.client.job(replay.jobId, replay.jobTicket);
+    const pdf = job.artifacts.find(({ type }) => type === "pdf");
+    assert.ok(pdf);
+    const target = join(f.root, "during-shortage.pdf");
+    await f.client.download(f.client.artifactUrl(replay.jobId, pdf.relativePath), replay.jobTicket, target, pdf);
+    expect((await stat(target)).size).toBe(pdf.size);
   }, 30_000);
 });

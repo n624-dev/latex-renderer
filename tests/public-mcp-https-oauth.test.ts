@@ -282,6 +282,33 @@ describe("downstream HTTPS OAuth", () => {
     ).toBe(false);
   });
 
+  it.each([
+    ["renewed", { ...approved, scope: "mcp:read mcp:render" }],
+    ["temporarily unavailable", new HttpsResponseError(503)],
+    ["revoked", new HttpsResponseError(400, "invalid_grant")],
+  ] as const)("renews before a write when its token could expire in transit (%s)", async (outcome, reply) => {
+    let now = originalExpiry - 2_000;
+    const operations: unknown[] = [];
+    const request = vi.fn<HttpsJsonClient>().mockImplementation(({ url, bearer }) => {
+      if (url.href === connection.tokenEndpoint)
+        return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply);
+      operations.push(bearer);
+      // The request reaches the Renderer after a transfer delay.
+      now += 1_999;
+      return Promise.resolve({ accepted: true });
+    });
+    using fixture = dispatchFixture(request, () => now);
+    const call = fixture.call("create_project");
+    if (outcome === "revoked")
+      await expect(call).rejects.toMatchObject({ code: "reauthentication_required" });
+    else await expect(call).resolves.toEqual({ accepted: true });
+    expect(operations).toEqual(
+      outcome === "revoked" ? [] : [outcome === "renewed" ? approved.access_token : "stale-token"],
+    );
+    expect(request.mock.calls.filter(([input]) => input.url.href === connection.tokenEndpoint)).toHaveLength(1);
+    expect(fixture.store.authorization(fixture.authorization.id)?.reauthRequired).toBe(outcome === "revoked");
+  });
+
   it("coalesces overlapping 401 recoveries and commits the rotated credentials once", async () => {
     const rejected = deferred<undefined>();
     const refresh = deferred<typeof approved>();

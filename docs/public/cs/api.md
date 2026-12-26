@@ -4,8 +4,10 @@ category: API
 title: Veřejné API
 description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "b8c2fd3d56f1"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -24,20 +26,32 @@ Definice OpenAPI pokrývají [rezervaci a vytváření úloh (gateway.openapi.ya
 Všechny přihlašovací údaje předávejte v hlavičce HTTP `Authorization: Bearer <TOKEN>`.
 
 - **Klíč API (`lrk_...`).** Slouží k rezervaci vstupů, vytváření úloh, práci s projekty, opětovnému vydání tokenu úlohy (`job-tickets`) a opakování SVG.
-  - `render:create` umožňuje vytvářet úlohy, vytvářet, přejmenovávat a mazat projekty a ukládat revize.
+  - `render:create` umožňuje vytvářet úlohy, vytvářet, přejmenovávat a mazat projekty, ukládat revize a nastavovat jejich ochranu.
   - `render:read:own` umožňuje obnovovat krátkodobé tokeny vlastních úloh a číst projekty a historii.
+  - `render:project:read` — čtení souborů, rozdílů a ZIP Source uložených revizí, zjištění využitého místa projektu a plánování čištění revizí. Při vydání klíče jej vyberte výslovně.
+  - `render:project:state:read` — čtení podmínek dokumentu, přijaté revize a záznamů o kontrole PDF.
+  - `render:project:state:write` — změna podmínek dokumentu, přijetí revize a záznam kontroly PDF.
+  - `render:project:delete` — provedení čištění uložených revizí.
+  - `render:draft:read` — čtení metadat a souborů sdíleného konceptu.
+  - `render:draft:write` — otevírání, úpravy a ukládání sdílených konceptů.
+  - `render:pdf:inspect` — vyžádání a čtení kontrol PDF pro úlohy, které patří danému klíči.
 - **Krátkodobé tokeny (`uploadTicket` a `jobTicket`).** Slouží k nahrání ZIP, čtení stavu, zrušení, stažení souborů nebo odstranění úlohy.
+
+Oprávnění ke čtení nebo změně stavu dokumentu a k provedení čištění revizí vyberte při vydání klíče výslovně.
 
 > [!WARNING]
 > Klíč API, `uploadTicket` ani `jobTicket` nevkládejte do protokolů, řetězců dotazů URL ani vstupních ZIP.
 
-> [!NOTE]
-> **Úloha patří klíči, který ji vytvořil.** Jiný klíč, byť stejného uživatele nebo účtu služby, nemůže obnovit `job-tickets`, přehrát odpověď na vytvoření se stejným `Idempotency-Key` ani zopakovat SVG. Server vrátí `404`. Odvolání původního klíče nepřenáší vlastnictví. Vstupy a projekty však klíče stejného uživatele sdílejí. Jiný klíč může ze sdíleného vstupu s novým `Idempotency-Key` vytvořit **novou úlohu**.
+Při rotaci klíče API ve správě může nový klíč u stávajících úloh obnovovat tokeny, znovu získat odpověď na vytvoření se stejnou `Idempotency-Key` a opakovat extrakci SVG. Starý klíč a jeho tokeny okamžitě přestanou platit. Úlohy ve frontě mohou pokračovat, pokud má nový klíč oprávnění k vykreslování. Platí to pro rotace provedené po aktualizaci.
+
+Samostatně vydané klíče dostanou u těchto operací `404`, i když patří ke stejnému servisnímu účtu. Kompromitovaný klíč zneplatněte. Uživatel sdílí vstupy a uložené projekty mezi svými klíči a ze sdíleného vstupu může vytvořit novou úlohu. Pokud má položka historie `detailAccess: "different_connection"`, otevřete podrobnosti připojením, kterému úloha patří.
 
 ## Koncové body API {#apiエンドポイント}
 
 | Metoda | Cesta | Účel |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Kontrola, zda brána odpovídá. Bez ověření. HEAD nevrací tělo. |
+| `GET` | `/api/v1/source-tickets` | Zjištění aktuálních limitů ZIP pomocí klíče API pro vykreslování |
 | `POST` | `/api/v1/source-tickets` | Rezervace vstupu nebo opětovné použití ZIP stejného uživatele |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Nahrání a ověření vstupního ZIP |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Stáhne původní ZIP vstupu pro jednorázové vykreslení |
@@ -52,12 +66,47 @@ Všechny přihlašovací údaje předávejte v hlavičce HTTP `Authorization: Be
 | `DELETE` | `/api/v1/jobs/{jobId}` | Označení dokončené úlohy k odstranění |
 | `GET` / `POST` | `/api/v1/projects` | Výpis nebo vytvoření uložených projektů |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Čtení podrobností a revizí, přejmenování nebo odstranění projektu (skrytí záznamu) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Získání metadat a seznamu souborů sdíleného konceptu |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Čtení textu ze zadané verze konceptu |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Otevření sdíleného konceptu |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Použití sady změn na přesně určenou verzi konceptu |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Vytvoření nebo opětovné použití náhledu PDF zadané verze |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Uložení konceptu jako neměnné revize |
+| `GET` | `/api/v1/environment` | Zjištění prostředí pro vykreslování a limitů |
+| `GET` | `/api/v1/environment/profiles` | Čtení profilů pro tvorbu dokumentů a stavu jejich ověření |
+| `POST` | `/api/v1/environment/packages/check` | Kontrola, zda jsou zadané balíčky nainstalované |
+| `GET` | `/api/v1/environment/packages/search` | Vyhledávání názvů balíčků |
+| `POST` | `/api/v1/environment/fonts/check` | Kontrola, zda jsou zadaná písma nainstalovaná |
+| `GET` | `/api/v1/environment/fonts/search` | Vyhledávání názvů písem |
+| `POST` | `/api/v1/environment/requirements/check` | Porovnání požadavků dokumentu s Runtime |
+| `POST` | `/api/v1/environment/requirements/probe` | Zařazení malého zkušebního dokumentu do fronty nebo čtení výsledku |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Zařazení nové úlohy s uchovaným vstupem a nastavením dokončené úlohy |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Čtení části diagnostiky |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Čtení protokolu podle posunu v bajtech nebo čísla řádku |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Čtení identifikátorů vstupů, Runtime a výstupů úlohy |
+| `POST` | `/api/v1/pdf-inspections/compare` | Porovnání výsledků kontroly dvou PDF |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Čtení nebo vyžádání kontroly zadaného PDF |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Uložení připraveného vstupu jako neměnné revize |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Získání historie úloh revize |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Seznam souborů uložené revize nebo čtení textu pomocí `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Porovnání jednoho souboru ve dvou uložených revizích téhož projektu. Pokračujte pomocí `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Opětovný převod revize |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Čtení podmínek, přijetí a volitelně historie změn revizí |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Nahrazení podmínek v očekávané verzi |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Nastavení nebo zrušení přijaté revize |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Čtení finální verze vlastního projektu a uchovaných výstupů |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Nastavení, nahrazení nebo zrušení přesně určené finální úlohy. Zrušení obnoví její původní platnost. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Seznam nebo zápis kontrol PDF projektu |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Zjištění místa využitého projektem, odkazů na Source viditelných vlastníkovi a kvóty účtu |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Nastavení nebo zrušení výslovné ochrany uložené revize |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Plánování čištění vybraných uložených revizí |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Provedení čištění s aktuálním hashem plánu. Opakování stejného výběru a hashe do 24 hodin vrátí původní výsledek. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Zadáním parametru `planHash` zjistíte do 24 hodin po čištění, které revize byly odstraněny. Chybějící nebo prošlý výsledek vrátí `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Stažení přesného ZIP Source uložené revize |
 
 > [!DETAILS] Uložené projekty a režimy údržby
 >
+> - **Náhled sdíleného konceptu.** S klíčem API, který má `render:create` a `render:draft:write`, odešlete `version`. Po získání tokenu pro vrácené `jobId` může stejný uživatel číst stav a výstupy náhledu. Tokeny sdílených náhledů nemají oprávnění ke zrušení ani smazání.
 > - **Parametry projektu.** Seznamy, podrobnosti a historii úloh stránkujte pomocí `cursor` a `pageSize`. Pro uložení revize (`POST .../revisions`) odešlete `sourceId`, `entrypoint` (relativní cesta k `.tex`), `displayName`, `originalFilename` a `outputs`. Při shodě projektu, vstupu a hlavního souboru se použije existující revize. Vykreslení revize (`POST .../render`) vyžaduje `Idempotency-Key` o délce 16 až 200 znaků. Pokud vynecháte `outputs`, použijí se počáteční nastavení.
 > - **Omezení během údržby**
 >   - `reject-new-jobs` povoluje čtení, přejmenování a odstranění projektů, ukládání revizí a přípravu vstupů. Nové úlohy se odmítají.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Z připraveného `sourceId` vytvořte úlohu. Výchozí hodnotou `entrypoint` je `main.tex` a výchozí hodnotou `outputs` je `["pdf"]`. Samotné `["svg"]` nelze požadovat.
+3. Z připraveného `sourceId` vytvořte úlohu. Výchozí hodnotou `entrypoint` je `main.tex` a výchozí hodnotou `outputs` je `["pdf"]`. Samotné `["svg"]` nelze požadovat. Pokud volné místo klesne pod nastavené minimum, nové požadavky na úlohy vrátí `503 STORAGE_PRESSURE`. Totéž platí pro převody uložených revizí, nové náhledy konceptů a opakování samotného SVG. Rezervace ve starším postupu pro jednu úlohu kontrolují místo při odesílání. Pokud správce zapnul automatické omezení, nové požadavky na úlohy vrátí při dlouhém nedostatku prostředků `503 RESOURCE_SHORTAGE`. Přijatých úloh a opakovaných požadavků se stejným `Idempotency-Key` se to netýká.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Každá nová úloha si při přijetí uloží nastavení uchování. Změny pla
 
 ## Časté chyby {#共通エラー}
 
+Při hlášení chyby uveďte hodnotu hlavičky odpovědi `X-Request-Id`. Ve standardní chybové odpovědi JSON má stejnou hodnotu i pole `error.requestId`. U MCP a OAuth použijte hlavičku.
+
+Rozhraní HTTP API vracejí tuto hlavičku při úspěchu i při chybě. Přijímají ID o délce 1 až 128 znaků ASCII (písmena, číslice, `_`, `-`, `=`). Pokud ID chybí, není platné nebo odpovídá známému formátu přihlašovacích údajů, vygenerují UUID. Hodnota hlavičky se zapisuje do protokolu, proto do ní nikdy nevkládejte přihlašovací údaje ani obsah dokumentů. Veřejná brána MCP vždy přidělí nové UUID a předá ho službě Renderer při ověřených voláních přes HTTPS.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | Stav HTTP | Význam | Kdy opakovat |

@@ -16,6 +16,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { readZipBytes, readZipTextFiles } from "./fixtures/zip-text-files.mjs";
@@ -60,6 +61,7 @@ import {
   sha256Hex,
   type ResourceLimits,
 } from "@latex-renderer/shared";
+import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import { displayLocales } from "@latex-renderer/shared/locale";
 import { RendererDrafts } from "../packages/renderer-core/src/drafts.js";
 import { RendererSourceStore } from "../packages/renderer-core/src/source-store.js";
@@ -126,6 +128,25 @@ afterEach(async () => {
 });
 
 describe("Remote MCP HTTP server", () => {
+  it("correlates relay errors with the gateway UUID and replaces unsafe IDs", async () => {
+    const { app } = await createFixture();
+    using log = vi.spyOn(console, "info").mockImplementation(() => {});
+    const uuid = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+    for (const supplied of [uuid, "invalid id", "a".repeat(36), "-".repeat(36)]) {
+      const response = await app.request("/mcp/relay/missing", {
+        headers: { Host: "latex.example.com", "X-Request-Id": supplied },
+      });
+      expect(response.status).toBe(404);
+      const id = response.headers.get("X-Request-Id");
+      expect(id).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/);
+      if (supplied === uuid) expect(id).toBe(uuid);
+      expect(await response.json()).toMatchObject({ error: { requestId: id } });
+      expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({
+        stage: "relay", requestId: id,
+      });
+    }
+  });
+
   it("uses the shared operation scopes for the complete wire catalogue", async () => {
     vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
     vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "user_test");
@@ -1963,6 +1984,128 @@ describe("Remote MCP HTTP server", () => {
         },
       },
     });
+  });
+
+  it("accepts one Job when keyed creations and retries race across two server instances", async () => {
+    const f = await createFixture(undefined, false, ORIGIN, true);
+    const otherDatabase = new RendererDatabase(join(f.storage, "renderer.sqlite3"));
+    databases.push(otherDatabase);
+    const other = remoteFixtureServices(otherDatabase, f.storage, ORIGIN);
+    const token = issueAccessToken(f.oauth);
+    let id = 0;
+    const race = async (name: string, args: Record<string, unknown>) => {
+      const replies = await Promise.all(
+        [f.app, other.app].map((app) =>
+          callTool(app, token, ++id, name, args),
+        ),
+      );
+      const jobs = replies.map((reply) =>
+        contentIdentifier(reply, "Job ID", /^job_[a-f0-9]{32}$/),
+      );
+      expect(new Set(jobs).size).toBe(1);
+      return jobs[0] ?? "";
+    };
+    const reservations = () =>
+      f.database.raw
+        .prepare("SELECT id FROM jobs WHERE reserved_output_bytes>0 ORDER BY id")
+        .all()
+        .map(({ id }) => id);
+    const idempotencyKey = ["render", "race", "fixture", "001"].join("-");
+    const created = await race("create_render", {
+      inlineSource: "\\documentclass{article}",
+      idempotencyKey,
+    });
+    expect(reservations()).toEqual([created]);
+    f.database.raw
+      .prepare("UPDATE jobs SET status='failed', reserved_output_bytes=0 WHERE id=?")
+      .run(created);
+    // A key belongs to one operation, so a retry can use the same value.
+    const retried = await race("retry_render", { jobId: created, idempotencyKey });
+    expect(retried).not.toBe(created);
+    expect(reservations()).toEqual([retried]);
+    expect(f.database.raw.prepare("SELECT id FROM jobs").all()).toHaveLength(2);
+    expect(
+      await race("retry_render", {
+        jobId: created,
+        idempotencyKey: ["render", "race", "fixture", "002"].join("-"),
+      }),
+    ).not.toBe(retried);
+  });
+
+  it("reports each upload state to its owner without changing the upload", async () => {
+    const f = await createFixture();
+    const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const bytes = await testZip([{ path: "main.tex", bytes: Buffer.from("fixture") }]);
+    const begin = () =>
+      f.renders.beginSourceUpload(identity, bytes.length, digest(bytes));
+    const row = (uploadId: string) =>
+      f.database.raw.prepare("SELECT * FROM sources WHERE id=?").get(uploadId);
+    const status = (uploadId: string) => {
+      const before = row(uploadId);
+      const result = f.renders.sourceUploadStatus(identity, uploadId);
+      expect(row(uploadId)).toEqual(before);
+      return result;
+    };
+    const split = 10;
+    const send = (uploadId: string, offset: number, end: number) =>
+      f.renders.uploadSourceChunk(
+        identity,
+        uploadId,
+        offset,
+        bytes.subarray(offset, end).toString("base64"),
+      );
+
+    const { uploadId, expiresAt } = await begin();
+    expect(status(uploadId)).toMatchObject({
+      status: "uploading",
+      receivedBytes: 0,
+      expectedBytes: bytes.length,
+      expiresAt,
+    });
+    await send(uploadId, 0, split);
+    expect(status(uploadId)).toMatchObject({ status: "uploading", receivedBytes: split, expiresAt });
+    await expect(send(uploadId, split + 1, bytes.length)).rejects.toMatchObject({
+      code: "SOURCE_UPLOAD_OFFSET",
+      details: { expectedOffset: split },
+    });
+    await send(uploadId, split, bytes.length);
+    await f.renders.finalizeSourceUpload(identity, uploadId);
+    expect(status(uploadId)).toMatchObject({
+      status: "ready",
+      sourceId: uploadId,
+      receivedBytes: bytes.length,
+    });
+    // A reply lost around completion can be recovered with the same calls.
+    await expect(send(uploadId, 0, split)).resolves.toMatchObject({ receivedBytes: bytes.length });
+    await expect(f.renders.finalizeSourceUpload(identity, uploadId)).resolves.toMatchObject({
+      id: uploadId,
+      status: "ready",
+    });
+
+    const set = (uploadId: string, column: "status" | "expires_at", value: string) =>
+      f.database.raw.prepare(`UPDATE sources SET ${column}=? WHERE id=?`).run(value, uploadId);
+    set(uploadId, "status", "deleting");
+    expect(status(uploadId)).toMatchObject({ status: "deleting" });
+    const abandoned = await begin();
+    set(abandoned.uploadId, "expires_at", new Date(Date.now() - 1_000).toISOString());
+    expect(status(abandoned.uploadId)).toMatchObject({ status: "expired", receivedBytes: 0 });
+
+    const otherUserId = "user_upload_other";
+    f.database.users.insertInvitation({
+      id: otherUserId,
+      email: "upload-other@example.test",
+      displayName: "Other user",
+      role: "user",
+      createdBy: "test",
+      timestamp: new Date().toISOString(),
+    });
+    for (const [userId, id] of [
+      [otherUserId, abandoned.uploadId],
+      [identity.userId, `source_${"0".repeat(32)}`],
+    ] as const)
+      expect(() => f.renders.sourceUploadStatus({ ...identity, userId }, id)).toThrow(
+        expect.objectContaining({ code: "SOURCE_NOT_FOUND", status: 404 }),
+      );
   });
 
   it.each([false, true])(
@@ -3946,8 +4089,17 @@ describe("Remote MCP HTTP server", () => {
       join(packageRoot, "client/build-authoring-plugin.mjs"),
     );
     await cp(
+      "client/plugin-package-checks.mjs",
+      join(packageRoot, "client/plugin-package-checks.mjs"),
+    );
+    await cp(
       "integrations/latex-renderer",
       join(packageRoot, "integrations/latex-renderer"),
+      { recursive: true },
+    );
+    await cp(
+      "integrations/listing",
+      join(packageRoot, "integrations/listing"),
       { recursive: true },
     );
     await symlink(
@@ -4361,6 +4513,124 @@ describe("Remote MCP HTTP server", () => {
     ).rejects.toMatchObject({
       code: "PROJECT_REVISION_NOT_FOUND",
     });
+  });
+
+  it("opens v1.7.8 grants and removes labels with revoked or expired grants", async () => {
+    const { storage } = await createFixture();
+    const path = join(storage, "grants.sqlite");
+    using db = new DatabaseSync(path);
+    db.exec(`CREATE TABLE local_relay_grants (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, security_version INTEGER NOT NULL,
+      scopes_json TEXT NOT NULL, expires_at INTEGER NOT NULL
+    ) STRICT;
+    INSERT INTO local_relay_grants VALUES ('original', 'user', 1, '["mcp:read"]', 1000);`);
+    const grants = new LocalRelayGrants(path);
+    try {
+      expect(grants.list("user", 0)).toMatchObject([
+        { id: "original", scopes: ["mcp:read"], clientLabel: null },
+      ]);
+      const create = (now: number) => grants.create("user", 1, ["mcp:read"], now, "client.example.com");
+      const first = create(1);
+      const second = create(2);
+      const labels = db.prepare("SELECT id FROM local_relay_clients");
+      expect(grants.revoke(first, "user")).toBe(true);
+      expect(labels.all()).toEqual([{ id: second }]);
+      const third = create(2 + 30 * 86_400_000);
+      expect(labels.all()).toEqual([{ id: third }]);
+      db.exec(`CREATE TRIGGER unavailable BEFORE INSERT ON local_relay_clients
+        BEGIN SELECT RAISE(ABORT, 'Label unavailable'); END;`);
+      expect(() => create(3 + 60 * 86_400_000)).toThrow("Label unavailable");
+      expect(db.prepare("SELECT id FROM local_relay_grants").all()).toEqual([{ id: third }]);
+      expect(labels.all()).toEqual([{ id: third }]);
+    } finally {
+      grants.close();
+    }
+  });
+
+  it("localizes local approval, agent status and saved connections", async () => {
+    const f = await createFixture();
+    const browserAuth = legacyTestBrowserAuth(f.database, {
+      verify: () => Promise.resolve({
+        provider: "cloudflare-access",
+        issuer: "https://team.cloudflareaccess.com",
+        subject: "access-subject",
+        payload: { sub: "access-subject" },
+      }),
+    }, { enforceExactOrigin: true });
+    await browserAuth.establishSession(new Request(ORIGIN, {
+      headers: { "Cf-Access-Jwt-Assertion": "fixture" },
+    }));
+    const grants = new LocalRelayGrants(":memory:");
+    using relay = {
+      ...createLocalRelay({
+        database: f.database, browserAuth, mcp: createRemoteMcpHandler(f.renders, "test"), publicOrigin: ORIGIN,
+      }, {
+        grants, secret: "fixture", instanceId: "instance", agentOrigin: "http://127.0.0.1:3111",
+        relayFetch: (input, init) => {
+          if (!(input instanceof URL) || typeof init?.body !== "string")
+            throw new Error("Expected an agent URL and JSON body");
+          if (input.pathname === "/pair/approve") return Promise.resolve(Response.json(true));
+          const fields = JSON.parse(init.body) as { code: string };
+          expect(fields).toEqual({ code: fields.code, localProfileId: "user_test" });
+          expect(new Headers(init.headers).get("Relay-Client-Label")).toBe("1");
+          if (fields.code === "11111111") return Promise.resolve(new Response(null, { status: 426 }));
+          if (fields.code === "22222222") return Promise.resolve(new Response(null, { status: 503 }));
+          return Promise.resolve(Response.json({
+            id: "claim", nonce: "nonce", expiresAt: Date.now() + 60_000,
+            scopes: ["mcp:read", "mcp:cancel"],
+            ...(fields.code === "33333333"
+              ? { clientId: "opaque-client", clientLabel: "Claude (claude.ai)", updateRequired: true }
+              : fields.code === "44444444"
+                ? { clientId: "opaque-client" }
+                : { clientId: "https://client.example.org/metadata.json" }),
+          }));
+        },
+      }),
+      [Symbol.dispose]: () => grants.close(),
+    };
+    for (const locale of displayLocales) {
+      const messages = aiMessages[locale];
+      const headers = { Cookie: "test_browser_session=1", "Accept-Language": locale };
+      const form = await relay.handle(new Request(ORIGIN + "/oauth/relay", { headers }));
+      expect(form.headers.get("Content-Language")).toBe(locale);
+      const html = await form.text();
+      expect(html).toContain(`<h1>${messages.connections}</h1>`);
+      expect(html).toContain(messages.code);
+      const csrf = /relay_csrf=([^;]+)/.exec(form.headers.get("Set-Cookie") ?? "")?.[1] ?? "";
+      const post = async (fields: Record<string, string>) => {
+        const response = await relay.handle(new Request(ORIGIN + "/oauth/relay", {
+          method: "POST", headers: { ...headers, Origin: ORIGIN, Cookie: headers.Cookie + "; relay_csrf=" + csrf },
+          body: new URLSearchParams({ csrf, action: "claim", ...fields }),
+        }));
+        return response.text();
+      };
+      expect(await post({ code: "1" })).toContain(messages.invalidCode);
+      expect(await post({ code: "11111111" })).toContain(messages.updateRequired);
+      expect(await post({ code: "22222222" })).toContain(messages.connectionUnavailable);
+      const review = await post({ code: "12345678" });
+      expect(review).toContain(`${messages.requestedBy} · <strong>client.example.org</strong>`);
+      expect(review).not.toContain("metadata.json");
+      expect(review).toContain(messages.readScope);
+      expect(review).toContain(messages.allowCancel);
+      expect(await post({ action: "approve", claim: "claim" })).toContain(messages.approved);
+      const registered = await post({ code: "33333333" });
+      expect(registered).toContain(`${messages.returnsTo} · <strong>Claude (claude.ai)</strong>`);
+      expect(await post({ action: "approve", claim: "claim" })).toContain(messages.approved);
+      expect(registered).not.toContain("opaque-client");
+      expect(registered).toContain(messages.updateRequired);
+      expect(await post({ code: "44444444" })).toContain(messages.unknownClient);
+    }
+    expect(f.database.users.setDisplayLocale("user_test", "ja")).toBe(true);
+    grants.create("user_test", 1, ["mcp:read"], Date.now(), "legacy.example.org");
+    const list = await relay.handle(new Request(ORIGIN + "/oauth/relay", {
+      headers: { Cookie: "test_browser_session=1; latex_renderer_locale=de" },
+    }));
+    const html = await list.text();
+    expect(html).toContain("AI連携");
+    expect(html).toContain("接続を要求しているアプリ · <strong>client.example.org</strong>");
+    expect(html).toContain("承認後の戻り先 · <strong>Claude (claude.ai)</strong>");
+    expect(html).toContain("<p><strong>legacy.example.org</strong></p>");
+    expect(html).not.toMatch(/metadata.json|mcp:cancel/);
   });
 
   it("uses the same real Renderer procedures for HTTPS and agent relay tools and downloads", async () => {

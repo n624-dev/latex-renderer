@@ -4,8 +4,10 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "31ec622b466a"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}

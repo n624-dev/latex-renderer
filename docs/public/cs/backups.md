@@ -4,8 +4,10 @@ category: Vlastní server
 title: Vytváření, ověřování a obnova záloh
 description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, ověřte archiv a obnovte data.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "e1a4567ec5fb"
+translatedFrom: "5919926de283"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Ruční vytvoření zálohy {#手動で作成する}
 
 1. Přihlaste se jako vlastník a otevřete **Správa → Systém → Zálohy**.
-2. Klikněte na **Vytvořit zálohu** a vyčkejte na dokončení.
-3. Klikněte na **Ověřit nejnovější zálohu** a zkontrolujte název archivu a čas posledního ověření. Na serveru je k tomu potřeba dešifrovací klíč.
+2. Klikněte na **Vytvořit zálohu** a obnovením stránky zkontrolujte výsledek služby. V části **Poslední místní záloha** ověřte název a čas archivu. **Volné místo pro zálohy** ukazuje volné místo v cíli záloh.
+3. Klikněte na **Ověřit nejnovější zálohu** a v části **Poslední ověření** zkontrolujte název souboru a čas ověření. Na serveru je k tomu potřeba dešifrovací klíč.
 
 ### Vytvoření a ověření z příkazové řádky {#コマンドで作成-検証する}
 
-1. Vytvořte na serveru okamžitou šifrovanou zálohu. V `/etc/latex-renderer/backup.env` určuje `BACKUP_DIRECTORY` cílové umístění, výchozí je `/var/lib/latex-renderer/backups`. Pravidelné zálohy spouští časovač `latex-renderer-backup.timer`.
+V klientovi nastavte klíč Admin API vlastníka a poté si zálohu vyžádejte.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. Zkopírujte archiv `.tar.age` na ověřovací hostitel s Linuxem. Připravte GNU `tar`, `age`, podporovaný Node.js (24 nebo 26) s `node:sqlite` a dešifrovací klíč. Pro dlouhodobé uchování uložte archiv a klíč odděleně.
-3. [Stáhněte, ověřte a rozbalte distribuci serveru](/cs/docs/self-hosting/#v1-6-9をダウンロードして検証) ve verzi použité k vytvoření zálohy. Přizpůsobte `asset=` hodnotě `version=`. Uveďte ji v prvním `version=`, nastavte `release_dir` na rozbalenou složku a spusťte skript z distribuce.
+Po vytvoření spusťte `n624-latex admin backup verify`. Pomocí `n624-latex admin backup status` zkontrolujte název souboru a čas v `latestVerification`. Server ukládá zálohu do `BACKUP_DIRECTORY`, ve výchozím nastavení `/var/lib/latex-renderer/backups`. U starších klientů bez příkazu `backup` použijte výše uvedenou stránku správy.
+
+V části **Kapacita a lhůty** v nastavení serveru zvolte denně v 02:15 (výchozí), každých 12 hodin v 02:15 a 14:15 nebo týdně v neděli v 02:15. Všechny časy platí v časovém pásmu serveru.
+
+Při první instalaci může průvodce vytvořit první zálohu a podle její velikosti a volného místa navrhnout limity uchování. Čištění zapnete kontrolou a potvrzením limitů a seznamu ke smazání. Nastavení můžete také dokončit a k tomuto kroku se vrátit později. Při neinteraktivní instalaci použijte [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention).
+
+`n624-latex admin backup retention` zobrazí nastavený plán, navržené limity a aktuální plán místního uchování. Zadejte společně `--max-age-days`, `--max-generations` a `--max-total-bytes`, abyste si prohlédli seznam ke smazání a varování. Po kontrole použijte `backup retention set` se stejnými limity, vráceným `previewToken` v `--preview-token`, `--reason` a `--yes`. Po upgradu čekají na toto potvrzení i dosavadní zásady. Potvrzení provede čištění ihned a zapne je po každé úspěšné záloze. Nejnovější archiv a nejnovější archiv s ověřenou obnovou jsou chráněné. Odeslané kopie se řídí vlastními zásadami uchování.
+
+Chcete-li ponechat volné místo pro jiné úlohy, otevřete v nastavení serveru **Kapacita a lhůty** → **Pokročilé nastavení** a zadejte v bajtech rezervu pro pracovní oblast a cíl záloh. Obě mají výchozí hodnotu `0` a přičítají se k odhadovanému místu pro zálohu. Pokud jsou obě umístění na stejném souborovém systému, kontrola sečte oba odhady a použije větší rezervu. Nastavení platí od příští zálohy. Odpovídající volby `sudo n624-latex server config` najdete v [přehledu konfigurace serveru](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Ověření na jiném hostiteli {#別のホストで検証する}
+
+1. Zkopírujte archiv `.tar.age` na ověřovací hostitel s Linuxem. Připravte GNU `tar`, `age`, podporovaný Node.js (24 nebo 26) s `node:sqlite` a dešifrovací klíč. Pro dlouhodobé uchování uložte archiv a klíč odděleně.
+2. [Stáhněte, ověřte a rozbalte distribuci serveru](/cs/docs/self-hosting/#v1-6-9をダウンロードして検証) ve verzi použité k vytvoření zálohy. Přizpůsobte `asset=` hodnotě `version=`. Uveďte ji v prvním `version=`, nastavte `release_dir` na rozbalenou složku a spusťte skript z distribuce.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-Zpráva `restore_test.completed` označuje dokončené ověření. Test kontroluje konzistenci SQLite a vstupních ZIP rozbalených v dočasném prostoru. Zálohu mimo server můžete ověřit také jejím stažením z úložiště.
+Zpráva `restore_test.completed` označuje dokončené ověření. Test kontroluje konzistenci SQLite a vstupních ZIP rozbalených v dočasném prostoru. U novějších záloh určují verzi, která zálohu vytvořila, hodnoty `application.version` a `application.commit`. U starších záloh s `application: null` zjistěte tehdy používanou verzi ze svých záznamů. Zálohu mimo server můžete ověřit také jejím stažením z úložiště.
 
 ## v1.7.2 · Uložit kopii {#save-172}
 

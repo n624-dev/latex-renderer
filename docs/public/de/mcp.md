@@ -4,11 +4,15 @@ category: KI und MCP
 title: ChatGPT oder Claude verbinden
 description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MCP direkt mit lokalen Dateien.
 navOrder: 45
-updated: "2026-11-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "f9fd6799a0b6"
+translatedFrom: "796241a3a226"
 ---
 
 ## Verbindung mit Remote MCP {#通常はremote-mcpを使う}
+
+Für den Zugang zum eigenen Server über das öffentliche Gateway siehe [KI-Verbindungen](/de/docs/ai-connections/).
 
 Mit **Remote MCP** verbinden Sie ChatGPT oder Claude (Web oder Desktop) mit dem Server. Ein Konto mit Zugang zur Webanwendung genügt, ein API-Schlüssel ist nicht erforderlich. Zum Lesen und Schreiben in lokalen Ordnern siehe [Mit lokalen Dateien arbeiten](#ローカルファイルを直接扱う).
 
@@ -22,6 +26,30 @@ Mit **Remote MCP** verbinden Sie ChatGPT oder Claude (Web oder Desktop) mit dem 
 3. Wählen Sie bei der Frage nach dem Authentifizierungsverfahren **OAuth**. Für die Clientregistrierung wählen Sie **dynamische Clientregistrierung (DCR)**. Der Client ermittelt die URLs für Autorisierung, Token und Registrierung.
 4. Öffnet der Browser die Anmeldung von LaTeX Renderer, melden Sie sich nach Vorgabe der Administration an, prüfen Sie die Berechtigungen und genehmigen Sie die Verbindung.
 5. Wechseln Sie zum KI-Client, wählen Sie die verbundene App und versuchen Sie beispielsweise: „Wandle mit LaTeX Renderer ein kleines Beispieldokument in PDF um und teile mir das Ergebnis mit.“
+
+### Gespeichertes TeX weiterbearbeiten {#保存したtexを続けて編集する}
+
+Lesen Sie `get_authoring_guide` · `remote`. Wählen Sie mit `get_project` die Revision und lesen Sie mit `list_project_revision_files` und `get_project_revision_file` alle benötigten Dateien bis zum Ende (`nextOffset`).
+
+Übergeben Sie vor Änderungen den Wert `conditions.version` aus `get_project_document_state` als `conditionsVersion` an `update_project_file` oder `save_project_draft`. Bei `conditions: null` gilt `conditionsVersion: null`.
+
+Prüfen Sie mit `get_project_draft`, ob ein gemeinsamer Entwurf vorliegt. Falls ja, lesen Sie die zu bearbeitenden Dateien mit `get_project_draft_file`. Andernfalls erstellen Sie mit `open_project_draft` einen Entwurf für die gewählte `revisionId`.
+
+Übergeben Sie den Rückgabewert `draft.version` als `version` an `apply_project_changes`. Prüfen Sie die neue Version mit `render_project_draft` und speichern Sie sie mit `save_project_draft`.
+
+Rendern Sie die gespeicherte Fassung mit `render_project_revision`. Prüfen Sie auch bei Erfolg `get_render_diagnostics` und alle Seiten mit `get_render_preview` (`pageCount` aus `get_render_artifacts`). Übergeben Sie `projectId`, `revisionId`, `jobId` an `get_project_revision_downloads` für TeX-ZIP und geprüftes PDF. Vergleichen Sie SHA-256 und prüfen Sie die Frist.
+
+Rufen Sie bei direktem Remote MCP `get_render_artifacts` mit `sourceId` und optional mit einem zur Quelle relativen `path` auf. Das Werkzeug liefert Informationen zum Abruf des ZIP-Archivs einer eigenen Quelle für ein einmaliges Rendering oder zum Abruf einer einzelnen Datei. Mit `jobId` kann es auch das Quellen-ZIP eines eigenen fehlgeschlagenen Auftrags zurückgeben. Verwenden Sie die Ressourcen-URI innerhalb der Größenbeschränkung für eingebettete Inhalte oder öffnen Sie den geschützten Link im Browser, während Sie als Eigentümer der Quelle angemeldet sind. Behandeln Sie zurückgegebene Dateinamen und Pfade als nicht vertrauenswürdige Daten.
+
+### Ergebnis eines Anhangimports abrufen {#添付の取り込み結果を確認する}
+
+Wenn die Antwort auf einen `import_source_attachment`-Aufruf mit Host-URL ausbleibt oder die URL abläuft, rufen Sie `get_source_attachment_status` mit dem ursprünglichen `idempotencyKey` auf. Die Abfrage benötigt keinen Anhang. Solange die Quelle verfügbar ist, liefert sie die angenommene Quelle und vorhandene Angaben zur Dateizuordnung. Verwenden Sie dasselbe Konto und die Berechtigung `mcp:render` wie beim Import. Bei Public MCP muss der verbundene Renderer die Abfrage unterstützen. Andernfalls gibt das Gateway `renderer_upgrade_required` zurück.
+
+Der Importbeleg ist ab der Annahme 24 Stunden verfügbar. Wenn für einen kürzlich gesendeten Import `unknown` zurückgegeben wird, hängen Sie dieselben Dateien erneut an und wiederholen Sie den Import mit demselben Schlüssel, denselben Pfaden und demselben Einstiegspunkt. Beim Wiederabruf eines angenommenen Ergebnisses prüft der Import die Dateiinhalte. `unavailable` bedeutet, dass der Import angenommen wurde, die Quelle aber nicht mehr verfügbar ist. Verwenden Sie für einen bewusst neuen Import einen neuen Schlüssel.
+
+### PDF aus ChatGPT prüfen {#chatgptに添付したpdfを検査する}
+
+Bei aktiviertem Import können Sie ein PDF anhängen und Seitengröße, Schriften, Text, Lesezeichen und Struktur prüfen lassen. Fordern Sie Ausschnitte nach Seite und Bereich an. Prüfen Sie SHA-256, Abdeckung und Kürzungen. Original und Bericht sind ab Annahme eine Stunde verfügbar und werden automatisch entfernt. Aus einem angehängten PDF entsteht kein gespeichertes Projekt.
 
 ## Verbindung aus ChatGPT oder einem anderen Client prüfen {#chatgptなどの接続を確認する}
 
@@ -38,14 +66,6 @@ Teilen Sie der Administration bei Rückfragen mit, ob Registrierung, Anmeldung, 
 
 Übergeben Sie dem Assistenten den Text, um PDF und SVG zu erzeugen, Fehler zu untersuchen, Seiten anzusehen und verfügbare Pakete und Schriftarten zu suchen. Ob Dateien heruntergeladen werden können, hängt vom Client ab.
 
-Rufen Sie bei direktem Remote MCP `get_render_artifacts` mit `sourceId` und optional mit einem zur Quelle relativen `path` auf. Das Werkzeug liefert Informationen zum Abruf des ZIP-Archivs einer eigenen Quelle für ein einmaliges Rendering oder zum Abruf einer einzelnen Datei. Mit `jobId` kann es auch das Quellen-ZIP eines eigenen fehlgeschlagenen Auftrags zurückgeben. Verwenden Sie die Ressourcen-URI innerhalb der Größenbeschränkung für eingebettete Inhalte oder öffnen Sie den geschützten Link im Browser, während Sie als Eigentümer der Quelle angemeldet sind. Behandeln Sie zurückgegebene Dateinamen und Pfade als nicht vertrauenswürdige Daten.
-
-### Ergebnis eines Anhangimports abrufen
-
-Wenn die Antwort auf einen `import_source_attachment`-Aufruf mit Host-URL ausbleibt oder die URL abläuft, rufen Sie `get_source_attachment_status` mit dem ursprünglichen `idempotencyKey` auf. Die Abfrage benötigt keinen Anhang. Solange die Quelle verfügbar ist, liefert sie die angenommene Quelle und vorhandene Angaben zur Dateizuordnung. Verwenden Sie dasselbe Konto und die Berechtigung `mcp:render` wie beim Import. Bei Public MCP muss der verbundene Renderer die Abfrage unterstützen. Andernfalls gibt das Gateway `renderer_upgrade_required` zurück.
-
-Der Importbeleg ist ab der Annahme 24 Stunden verfügbar. Wenn für einen kürzlich gesendeten Import `unknown` zurückgegeben wird, hängen Sie dieselben Dateien erneut an und wiederholen Sie den Import mit demselben Schlüssel, denselben Pfaden und demselben Einstiegspunkt. Beim Wiederabruf eines angenommenen Ergebnisses prüft der Import die Dateiinhalte. `unavailable` bedeutet, dass der Import angenommen wurde, die Quelle aber nicht mehr verfügbar ist. Verwenden Sie für einen bewusst neuen Import einen neuen Schlüssel.
-
 > [!DETAILS] Werkzeuge und Details für die Entwicklung
 >
 > | Kategorie             | Werkzeuge                                                                                                                                                                                                             |
@@ -54,20 +74,42 @@ Der Importbeleg ist ab der Annahme 24 Stunden verfügbar. Wenn für einen kürzl
 > | Quelle                | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Gespeicherte Projekte | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
 > | Rendern               | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
-> | Prüfung               | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
-> | Umgebung              | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
+> | Revisionen | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
+> | Entwürfe | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
+> | Vorgaben und Prüfungen | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
+> | Aufbewahrung | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Uploads und Anhänge (falls aktiviert) | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
+> | Verbindungsprüfung (nur direkte Testkonten) | `verify_attachment_delivery_origin` |
+> | Prüfung               | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
+> | PDF | `request_render_quality_report`, `get_render_quality_report`, `compare_render_quality`, `request_attached_pdf_inspection`, `get_attached_pdf_inspection` |
+> | PDF → JPEG / PNG | `get_render_preview`, `get_render_preview_pages`, `get_render_preview_crop`, `locate_render_source`, `get_render_preview_sheet` |
+> | Umgebung              | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identität und Berechtigungen.** `get_profile` gibt nur eine stabile, undurchsichtige Benutzerkennung zurück. Sie bleibt nach Tokenerneuerung oder Neuverbindung erhalten und enthält weder E-Mail-Adresse noch Anzeigenamen. Jedes Werkzeug gibt seine OAuth-Berechtigungsbereiche in der Auflistung an und prüft sie bei der Ausführung.
 > - **Quellen erstellen und Grenzen**
 >   - Rufen Sie für kleine Eingaben mit mehreren Dateien `create_source` mit Text oder Base64 auf. Die Grenzen betragen 4 MiB insgesamt, 1 MiB pro Datei und 100 Dateien. Niedrigere Servergrenzen haben Vorrang. Auch das fertige ZIP wird geprüft.
+>   - `import_source_attachment` · `archiveReceipt` nennt ZIP-Name (`null` ohne Angabe) und SHA-256, `source.paths` die Pfade. `receipts` nennt für einzelne Dateien Name, Pfad und SHA-256. `nonUtf8Paths` zeigt Textdateien mit ungültigem UTF-8. Fehlt das Feld, ist keine Prüfung dokumentiert. Die Bytes bleiben erhalten.
 >   - Reservieren Sie ein größeres ZIP mit `begin_source_upload`, senden Sie Base64-Blöcke von höchstens 512 KiB mit `upload_source_chunk` in der Reihenfolge ihrer Offsets und schließen Sie mit `finalize_source_upload` ab. Standard sind 20 MiB pro ZIP, 100 MiB entpackt, 500 Dateien und 20 MiB pro Datei. Unvollständige Uploads verfallen nach 10 Minuten. `get_renderer_capabilities` nennt die Direktgrenzen `directBytes`, `directFiles`, `directFileBytes` sowie die ZIP-Grenzen `uploadBytes`, `files`, `fileBytes`.
 >   - Überschreitet eine Dateiänderung in einer Revision das Größenlimit, nennt die Fehlermeldung das Limit in Byte und verweist auf den Upload in Blöcken. Lehnt `finalize_source_upload` eine ZIP-Datei wegen eines überschrittenen Limits ab, werden die Reservierung und die hochgeladenen Blöcke sofort entfernt.
 >   - `update_source_file` und `delete_source_file` behalten die bisherigen Quellen bei und liefern eine neue unveränderliche Revision. Mit Remote MCP erzeugte Quellen lassen sich unmittelbar mit `sourceId` rendern. Erstellen Sie mit `create_source_ref` nur dann ein `sourceRef`, wenn Sie den Zugriff für 15 Minuten an eine andere Oberfläche desselben Eigentümers übertragen möchten.
 > - **Projekte und Revisionen.** Erstellen Sie das Ziel mit `create_project` und speichern Sie die vorbereiteten Quellen mit `attach_project_revision` als feste Revision. Überarbeiten Sie diese mit `update_project_file` oder `delete_project_file`, um neue Quellen und Revision gemeinsam zu speichern und die vorige Revision zu behalten. `render_project_revision` erstellt die Umwandlung mit Verknüpfung zum Verlauf. Web, CLI und öffentliche API teilen die Projekte des Benutzers. Der Ablauf ist mit temporären Quellen und Aufträgen kombinierbar. Löschen Sie nur auf ausdrücklichen Benutzerwunsch.
 > - **Frühes PDF und SVG-Wiederholungen.** Laden Sie das PDF herunter, sobald es fertiggestellt ist. `stages.pdf` und `stages.svg` zeigen die Ergebnisse der einzelnen Phasen, der Auftragsstatus das Gesamtergebnis. Scheitert nur SVG, wiederholt `retry_svg_render` die Extraktion mit unverändertem PDF, Auftrag und Quellen. Verwenden Sie dieselbe `idempotencyKey` zum erneuten Senden derselben Anfrage und eine neue für einen weiteren Versuch. Es sind höchstens 8 Versuche einschließlich des ersten möglich, ohne die PDF-Aufbewahrung zu verlängern. Bei älteren Aufträgen ohne Kontrollpunkt verwenden Sie `retry_render`. Geben Sie in `get_render_diagnostics` für `stage` den Wert `pdf` oder `svg` an, um das Protokoll der jeweiligen Phase zu lesen. Ohne Angabe hat der SVG-Fehler Vorrang.
+> - Bei `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` stellen gleiche Eingaben und derselbe `idempotencyKey` binnen 24 Stunden das Ergebnis wieder her. Danach gilt bis Tag sieben `IDEMPOTENCY_EXPIRED`. Für neue Vorgänge neue Schlüssel verwenden. `retry_render` funktioniert bei abgelaufenem Auftrag mit verfügbarer Quelle. Bei `STORAGE_PRESSURE` (`503`) Speicher freigeben.
 > - **Vorschauen und Ressourcen.** Zunächst wird nur die erste Seite erzeugt. Weitere Seiten fordern Sie mit `get_render_preview` oder der Vorschauressource an. Wird eine Seite vorbereitet, fragen Sie dieselbe Seite desselben Auftrags erneut an. Ältere Aufträge mit bereits vollständig erzeugten Seiten werden unterstützt. `previewPages` und der `pageCount` des PDF zeigen die Gesamtzahl. Die Dateiliste enthält tatsächliche Größen und SHA-256-Werte nur für vorhandene Dateien. Geeignete Clients können vollständige PDFs, Protokolle und SVGs über Ressourcen abrufen. Siehe [MCP-Ergebnisse und Ressourcen](/de/docs/reference/#mcpの結果とresource).
-> - **Ablauf und Umgebungssuche.** Ohne das Web zu öffnen, können Sie `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` oder `get_render_preview` → Quellen überarbeiten → `retry_render` oder erneut umwandeln → Ressource lesen ausführen. Der Weblink dient zur Einsicht durch Personen. Der Motor für diesen Ablauf ist `lualatex` bei deaktivierter Befehlsausführung und externem Netzwerk. Paket- und Schriftartensuche liefern bis zu 50 Treffer und nur bei weiteren Treffern einen Cursor.
+> - **Ablauf und Umgebungssuche.** Ohne das Web zu öffnen, können Sie `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` oder `get_render_preview` → Quellen überarbeiten → `retry_render` oder erneut umwandeln → Ressource lesen ausführen. Der Weblink dient zur Einsicht durch Personen. Verfügbare Satzmotoren und Ausgabeformate zeigt `get_renderer_capabilities`. Der Standard ist `lualatex`. Paket- und Schriftartensuche liefern bis zu 50 Treffer und nur bei weiteren Treffern einen Cursor.
+> - `check_document_requirements` mit `inspectEntrypoint` meldet statische Kandidaten und `unknown` mit Zeile. Wiederholen Sie `probe_document_requirements` unverändert. Ergebnisse (`incompatible_engine`, `missing_import`, `not_checked`) hängen von Laufzeit, Engine, Eingaben und `checkerVersion` ab. Bei `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` später wiederholen. Zeichenfolgen bleiben ungeprüft. Local MCP nutzt `Prefer: document-requirements-evidence` auch mit älteren Antwortformaten.
+> - `get_render_preview_sheet` zeigt bis zu vier Seiten. `locate_render_source` nutzt Punkte ab der linken oberen Ecke vor Drehung und Beschnitt. `compare_render_quality` vergleicht bis zu zwölf Seiten. LuaLaTeX bestimmt mit `reproducibility` die Zeit je Durchlauf (`latest`) oder fest in UTC (`fixed`). Aufträge aus der Zeit vor dieser Option verwenden ihren Annahmezeitpunkt, auch wenn nur SVG wiederholt wird. Prüfen Sie `workerObservations[].appliedReproducibility` im Manifest.
 > - **Grenzen und Fehler.** Bei Überschreiten des Minutenlimits eines Werkzeugs werden `REMOTE_MCP_RATE_LIMIT` (Status `429`) und die Wartezeit in Sekunden sowohl in `structuredContent` als auch im standardmäßigen `content` zurückgegeben. Aufträge und Quellen anderer Eigentümer werden als nicht vorhanden behandelt.
+
+### Zugriffsrechte je Verbindung {#接続方式ごとの操作と権限}
+
+| Verbindung | Zugang | Aufgaben |
+| --- | --- | --- |
+| Local MCP (stdio) | API-Schlüssel und Auftragstickets | Ordner rendern, Dateien speichern |
+| Remote MCP (HTTPS) | Renderer + OAuth | Revisionen lesen, Entwürfe ändern, PDF prüfen |
+| [KI-Verbindungen](/de/docs/ai-connections/) | Freigabe je Verbindung | Dokumente erstellen, rendern und herunterladen |
+
+Prüfen Sie die Werkzeugliste und `get_renderer_capabilities`. Lokal zeigt der Bericht Verfügbarkeit und Alternativen. Ohne Bericht ist die Unterstützung unklar. Jeder aktive Rendering-Schlüssel kann ihn lesen. Laufzeit und ZIP-Grenzen erfordern `render:create`, weitere Funktionen die unten genannten Rechte.
 
 ## Mit lokalen Dateien arbeiten {#ローカルファイルを直接扱う}
 
@@ -88,20 +130,36 @@ n624-latex doctor --json
 Andere gleichnamige Einträge bleiben erhalten. Für APT oder die manuelle Registrierung verwenden Sie diese Befehle.
 
 ```sh
-codex mcp add latex-renderer -- latex-renderer-mcp
-claude mcp add --scope user latex-renderer -- latex-renderer-mcp
+codex mcp add latex-renderer -- n624-latex mcp
+claude mcp add --scope user latex-renderer -- n624-latex mcp
 ```
 
 Unveränderte Einträge des heruntergeladenen Installationsprogramms können Sie mit `n624-latex setup repair` reparieren.
 
 ## Werkzeuge von Local MCP {#local-mcpのツール}
 
+Lesen Sie `get_authoring_guide` · `local`. Prüfen Sie Diagnose und alle Seiten (`get_render_status` → `previewPageCount`). Für weitere Seiten übergeben Sie `jobId`, `previewPages` und `structuredContent.result.outputDirectory` als `outputDirectory` an `download_render_artifacts`. Bei unklarem oder belegtem Ziel wählen Sie einen eigenen Auftragsordner. CLI-Beispiel · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+
 | Werkzeug                                                                                                   | Vorgang                                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `upload_source`                                                                                            | Ordner oder ZIP als Eingabe vorbereiten                                                                                               |
 | `create_render_job`                                                                                        | Auftrag aus `sourceId + entrypoint` erstellen und optional SVG in `outputs` anfordern                                                 |
 | `render_project`                                                                                           | Eingabe vorbereiten, umwandeln und herunterladen in einem Aufruf, optional SVG über `outputs`                                         |
+| `get_authoring_guide` | Leitfaden lesen |
 | `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Projekte, Revisionen und Auftragsverlauf abrufen                                                                                      |
+| `list_project_revision_files` / `get_project_revision_file` | Dateien auflisten und lesen (`render:project:read`) |
+| `get_project_revision_diff` | Datei vergleichen, mit `nextOffset` fortsetzen (`render:project:read`) |
+| `get_project_revision_downloads` | `<revisionId>.zip` in `outputDirectory` speichern (Standard `.render`), Pfad und SHA-256 (`render:project:read`) erhalten. PDF über `download_render_artifacts` (`render:read:own`) |
+| `get_project_document_state` / `list_project_pdf_reviews` | Vorgaben, gewählte Fassung, Verlauf und PDF-Prüfungen lesen (`render:project:state:read`) |
+| `update_project_document_conditions` / `adopt_project_revision` / `record_project_pdf_review` | Vorgaben ändern, Fassung übernehmen, Prüfung erfassen (`render:project:state:write`) |
+| `get_project_storage_usage` / `plan_project_revision_cleanup` | Speicher prüfen und Bereinigung planen. Bei geänderten Verweisen neu planen (`render:project:read`) |
+| `protect_project_revision` | Schutz ändern (`render:create`) |
+| `apply_project_revision_cleanup` | Bestätigte Verweise entfernen und protokollieren. Verbleibende Daten und Gründe prüfen. Dieselbe Auswahl mit `planHash` binnen 24 Stunden erneut abrufen (`render:project:delete`) |
+| `get_project_revision_cleanup_status` | Entfernte Revisionen mit `projectId` und `planHash` binnen 24 Stunden prüfen (`render:project:read`) |
+| `get_project_draft` / `get_project_draft_file` | Gemeinsamen Entwurf lesen (`render:draft:read`) |
+| `open_project_draft` / `apply_project_changes` / `save_project_draft` | Entwurf öffnen, ändern und speichern (`render:draft:write`) |
+| `render_project_draft` | Gemeinsamen Entwurf zur Vorschau rendern (`render:create` + `render:draft:write`) |
+| `request_render_quality_report` / `get_render_quality_report` | Eigene Auftrags-PDFs prüfen (`render:pdf:inspect`) |
 | `create_project` / `rename_project` / `delete_project`                                                     | Gespeicherte Projekte verwalten                                                                                                       |
 | `attach_project_revision` / `render_project_revision`                                                      | Hochgeladene Eingabe speichern und Auftrag aus einer festen Revision erstellen                                                        |
 | `get_render_status`                                                                                        | Auftragsstatus abfragen                                                                                                               |
@@ -110,8 +168,9 @@ Unveränderte Einträge des heruntergeladenen Installationsprogramms können Sie
 | `check_document_requirements` / `probe_document_requirements`                                              | Dokumentanforderungen prüfen oder einen Testlauf einreihen (`render:create`)                                                          |
 | `retry_render` / `retry_svg_render`                                                                        | Den gesamten Auftrag oder nur die SVG-Stufe erneut ausführen (`render:create`)                                                        |
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Diagnosen, Protokollausschnitte und Manifest eines eigenen Auftrags lesen (`render:read:own`)                                         |
+| `get_render_preview_pages` | Vorschaustatus je Seite prüfen (`render:pdf:inspect`) |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF-Ausschnitte und Seitenübersichten abrufen, Positionen mit SyncTeX suchen oder PDF-Prüfberichte vergleichen (`render:pdf:inspect`) |
-| `download_render_artifacts`                                                                                | PDF, SVGs, Protokolle und strukturierte Fehler herunterladen                                                                          |
+| `download_render_artifacts`                                                                                | PDF, SVGs, Protokolle und strukturierte Fehler herunterladen (`render:read:own`) |
 | `download_source` | Speichert die Quelle eines einmaligen Renderings als `<sourceId>.zip` oder mit `path` eine einzelne Datei. Die relative Verzeichnisstruktur unter `outputDirectory` bleibt erhalten (Standard `.render`). Prüft Größe und SHA-256 und meldet `OUTPUT_CONFLICT`, wenn das Ziel bereits existiert. Erfordert `render:read:own` und einen Renderer mit Unterstützung für Quell-Downloads. |
 | `cancel_render`                                                                                            | Aktiven Auftrag abbrechen                                                                                                             |
 | `delete_render`                                                                                            | Abgeschlossenen Auftrag löschen                                                                                                       |

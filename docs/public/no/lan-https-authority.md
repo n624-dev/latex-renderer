@@ -4,8 +4,10 @@ category: Egen server
 title: Drift av egen Akebi-sertifikattjeneste
 description: Sett opp DNS-delegering for LAN-domenet, sertifikatutstedelse og åpen registrering eller registrering med invitasjon.
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "2dcbabb4b5d3"
+translatedFrom: "3f08c136d0bf"
 ---
 
 Veiledningen er for administratorer som driver egen sertifikattjeneste. Vil du bruke den delte tjenesten med LaTeX Renderer, se [HTTPS i lokalnettet med Akebi](/no/docs/lan-https/).

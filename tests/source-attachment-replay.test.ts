@@ -127,6 +127,30 @@ describe("ChatGPT ZIP attachment replay", () => {
     await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
   });
 
+  it("keeps the import place of a timed-out host lookup until it ends", async () => {
+    const endLookup: (() => void)[] = [];
+    const fetch = download(await archive("first"));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      fetch.mockImplementationOnce((...args) => {
+        args[6]?.(new Promise<void>((resolve) => endLookup.push(resolve)));
+        return Promise.reject(
+          new AppError("ATTACHMENT_UNAVAILABLE", "Timed out", 504),
+        );
+      });
+      await expect(importZip(firstFile)).rejects.toMatchObject({
+        code: "ATTACHMENT_UNAVAILABLE",
+      });
+    }
+    await expect(importZip(firstFile)).rejects.toMatchObject({
+      code: "ATTACHMENT_IMPORT_BUSY",
+    });
+    endLookup[0]?.();
+    await Promise.resolve();
+    await expect(importZip(firstFile)).resolves.toMatchObject({
+      status: "ready",
+    });
+  });
+
   it("verifies reissued bytes against the Source for an existing URL-bound record", async () => {
     const original = await archive("legacy");
     const accepted = await sources.storeReadySource(

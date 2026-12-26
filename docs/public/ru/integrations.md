@@ -4,8 +4,10 @@ category: ИИ и MCP
 title: Работа с Codex или Claude Code
 description: Используйте одни и те же локально сохранённые учётные данные для CLI и MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "a399c18fc8d7"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Установка навыка {#skillの導入}

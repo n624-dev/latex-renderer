@@ -40,6 +40,18 @@ export const httpsMaintenanceSchema = `
   ALTER TABLE transports ADD COLUMN https_maintenance_observed_at INTEGER;
 `;
 
+// Optional display metadata keeps the version 5 tables usable across gateway upgrades.
+export const callbackSchema = `
+  CREATE TABLE IF NOT EXISTS pairing_callbacks (
+    consent_id TEXT PRIMARY KEY REFERENCES agent_pairings (consent_id) ON DELETE CASCADE,
+    host TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS authorization_callbacks (
+    authorization_id TEXT PRIMARY KEY REFERENCES authorizations (id) ON DELETE CASCADE,
+    host TEXT NOT NULL
+  ) STRICT;
+`;
+
 export const connectionSchema = `
   CREATE TABLE instances (
     id TEXT PRIMARY KEY,
@@ -168,5 +180,32 @@ export const connectionSchema = `
     access_expires_at INTEGER NOT NULL,
     consumed_at INTEGER,
     UNIQUE (authorization_id, sequence)
+  ) STRICT;
+`;
+
+// Optional on v5. Assertions without a host belong to clients the operator listed.
+export const assertionHostSchema = `
+  CREATE TABLE IF NOT EXISTS client_assertion_hosts (
+    hash TEXT PRIMARY KEY REFERENCES client_assertions (hash) ON DELETE CASCADE,
+    host TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS client_assertion_hosts_host_idx ON client_assertion_hosts (host);
+`;
+
+// Optional on v5. Neither table is consulted to authorize a request.
+export const switchSchema = `
+  CREATE TABLE IF NOT EXISTS switch_pairings (
+    consent_id TEXT PRIMARY KEY REFERENCES agent_pairings (consent_id) ON DELETE CASCADE,
+    refused INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+
+  CREATE TABLE IF NOT EXISTS switch_https_revocations (
+    id TEXT PRIMARY KEY,
+    authorization_id TEXT NOT NULL,
+    mcp_url TEXT NOT NULL,
+    envelope TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    due_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
   ) STRICT;
 `;

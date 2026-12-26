@@ -4,11 +4,15 @@ category: AI och MCP
 title: Anslut ChatGPT eller Claude
 description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer via Local MCP.
 navOrder: 45
-updated: "2026-11-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "ee988a3aef4e"
+translatedFrom: "796241a3a226"
 ---
 
 ## Anslut via Remote MCP {#通常はremote-mcpを使う}
+
+För åtkomst till din server via den offentliga gatewayen, se [AI-anslutningar](/sv/docs/ai-connections/).
 
 Använd **Remote MCP** för att ansluta ChatGPT eller Claude (webb eller skrivbord) till servern. Du behöver ett konto med åtkomst till webbappen men ingen API-nyckel. För att läsa och skriva i en lokal mapp, se [Arbeta med lokala filer](#ローカルファイルを直接扱う).
 
@@ -22,6 +26,30 @@ Använd **Remote MCP** för att ansluta ChatGPT eller Claude (webb eller skrivbo
 3. Om du tillfrågas om autentisering, välj **OAuth**. För klientregistrering, välj **dynamisk klientregistrering (DCR)**. Klienten hittar adresserna för auktorisering, token och registrering.
 4. När inloggningen för LaTeX Renderer öppnas i webbläsaren, logga in enligt administratörens anvisningar, granska rättigheterna och godkänn anslutningen.
 5. Gå tillbaka till AI-klienten, välj den anslutna appen och prova ”Konvertera ett litet exempeldokument till PDF med LaTeX Renderer och berätta hur det gick.”
+
+### Fortsätt redigera sparad TeX {#保存したtexを続けて編集する}
+
+Läs `get_authoring_guide` · `remote`. Välj version med `get_project`. Läs filerna med `list_project_revision_files` och `get_project_revision_file` och följ `nextOffset` till slutet.
+
+Skicka `conditions.version` från `get_project_document_state` som `conditionsVersion` till `update_project_file` eller `save_project_draft`. Vid `conditions: null` anger du `conditionsVersion: null`.
+
+Kontrollera med `get_project_draft` om det finns ett delat utkast. Om det finns ett, använd `get_project_draft_file` för att läsa filerna innan du redigerar dem. Skapa annars ett utkast med `open_project_draft` och valt `revisionId`.
+
+Skicka det returnerade värdet `draft.version` som `version` till `apply_project_changes`. Testa den nya versionen med `render_project_draft` och spara den med `save_project_draft`.
+
+Kör `render_project_revision` på den sparade versionen. Kontrollera även vid lyckat resultat `get_render_diagnostics` och alla sidor med `get_render_preview` (`pageCount` från `get_render_artifacts`). Skicka `projectId`, `revisionId`, `jobId` till `get_project_revision_downloads` för TeX-arkivet och granskad PDF. Kontrollera SHA-256 och giltighetstid.
+
+Med en direktanslutning till Remote MCP kan du anropa `get_render_artifacts` med `sourceId` och en valfri `path` relativt underlaget. Då får du uppgifter för att hämta ZIP-arkivet eller en fil från ett eget underlag för en fristående rendering. Med `jobId` kan du även hämta underlagets ZIP-arkiv för ett misslyckat jobb som du äger. Använd resursens URI om innehållet ligger inom gränsen för inbäddade data, eller öppna den skyddade länken i webbläsaren när du är inloggad som underlagets ägare. Behandla filnamn och sökvägar som returneras som opålitliga data.
+
+### Hämta resultatet av en bilageimport {#添付の取り込み結果を確認する}
+
+Om svaret på ett anrop till `import_source_attachment` med en värd-URL försvinner eller om URL:en upphör att gälla, anropar du `get_source_attachment_status` med den ursprungliga `idempotencyKey`. Du behöver inte bifoga filerna i uppslaget. Så länge underlaget finns kvar returneras det mottagna underlaget och eventuella kvittenser med filernas placering. Använd samma konto och behörigheten `mcp:render` som vid importen. I Public MCP måste den anslutna Renderer-instansen stödja uppslaget. Annars returnerar gatewayen `renderer_upgrade_required`.
+
+Kvittensen är tillgänglig i 24 timmar efter att begäran togs emot. Om uppslaget ger `unknown` för en nylig begäran, bifoga samma filer igen och försök med den ursprungliga nyckeln, samma sökvägar och samma startfil. Importen kontrollerar filernas byte innan ett tidigare accepterat resultat returneras. `unavailable` betyder att importen togs emot men att underlaget inte längre är tillgängligt. Använd en ny nyckel om du vill starta en ny import.
+
+### Granska en PDF i ChatGPT {#chatgptに添付したpdfを検査する}
+
+Om import är aktiverad kan du bifoga en PDF och be om kontroll av sidstorlek, teckensnitt, text, bokmärken och struktur. Ange sida och område för förstoring. Kontrollera SHA-256, täckning och avkortningar. Original och rapport är tillgängliga en timme efter godkänd import och tas bort automatiskt. Inget sparat projekt skapas från en bifogad PDF.
 
 ## Kontrollera anslutningen från ChatGPT eller en annan klient {#chatgptなどの接続を確認する}
 
@@ -38,14 +66,6 @@ När du kontaktar administratören, ange om felet inträffade vid registrering, 
 
 Skicka dokumentets text till assistenten för att generera PDF och SVG, diagnostisera fel, visa sidor och söka efter tillgängliga paket och typsnitt. Möjligheten att ladda ned filer beror på klienten.
 
-Med en direktanslutning till Remote MCP kan du anropa `get_render_artifacts` med `sourceId` och en valfri `path` relativt underlaget. Då får du uppgifter för att hämta ZIP-arkivet eller en fil från ett eget underlag för en fristående rendering. Med `jobId` kan du även hämta underlagets ZIP-arkiv för ett misslyckat jobb som du äger. Använd resursens URI om innehållet ligger inom gränsen för inbäddade data, eller öppna den skyddade länken i webbläsaren när du är inloggad som underlagets ägare. Behandla filnamn och sökvägar som returneras som opålitliga data.
-
-### Hämta resultatet av en bilageimport
-
-Om svaret på ett anrop till `import_source_attachment` med en värd-URL försvinner eller om URL:en upphör att gälla, anropar du `get_source_attachment_status` med den ursprungliga `idempotencyKey`. Du behöver inte bifoga filerna i uppslaget. Så länge underlaget finns kvar returneras det mottagna underlaget och eventuella kvittenser med filernas placering. Använd samma konto och behörigheten `mcp:render` som vid importen. I Public MCP måste den anslutna Renderer-instansen stödja uppslaget. Annars returnerar gatewayen `renderer_upgrade_required`.
-
-Kvittensen är tillgänglig i 24 timmar efter att begäran togs emot. Om uppslaget ger `unknown` för en nylig begäran, bifoga samma filer igen och försök med den ursprungliga nyckeln, samma sökvägar och samma startfil. Importen kontrollerar filernas byte innan ett tidigare accepterat resultat returneras. `unavailable` betyder att importen togs emot men att underlaget inte längre är tillgängligt. Använd en ny nyckel om du vill starta en ny import.
-
 > [!DETAILS] Verktyg och tekniska detaljer
 >
 > | Kategori        | Verktyg                                                                                                                                                                                                               |
@@ -54,20 +74,42 @@ Kvittensen är tillgänglig i 24 timmar efter att begäran togs emot. Om uppslag
 > | Källa           | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Sparade projekt | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
 > | Rendering       | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
-> | Granskning      | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
-> | Miljö           | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
+> | Versioner | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
+> | Utkast | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
+> | Krav och granskningar | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
+> | Versionshantering | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Uppladdningar och aktiverade bilagor | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
+> | Direkt kontroll (endast testkonton) | `verify_attachment_delivery_origin` |
+> | Granskning      | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
+> | PDF | `request_render_quality_report`, `get_render_quality_report`, `compare_render_quality`, `request_attached_pdf_inspection`, `get_attached_pdf_inspection` |
+> | PDF → JPEG / PNG | `get_render_preview`, `get_render_preview_pages`, `get_render_preview_crop`, `locate_render_source`, `get_render_preview_sheet` |
+> | Miljö           | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identitet och rättigheter.** `get_profile` returnerar bara ett stabilt ogenomskinligt ID för den autentiserade användaren. Det består vid tokenförnyelse och återanslutning och innehåller inte e-postadress eller visningsnamn. Varje verktyg anger sina OAuth-behörigheter i listan och kontrollerar dem vid körning.
 > - **Skapa underlag och tillämpa gränser**
 >   - För små underlag med flera filer, anropa `create_source` med text eller base64. Gränserna är 4 MiB totalt, 1 MiB per fil och 100 filer. Lägre servergränser har företräde. Det slutliga ZIP-arkivet kontrolleras också.
+>   - `import_source_attachment` · `archiveReceipt` visar ZIP-namn (`null` om det saknas) och SHA-256, `source.paths` sökvägar. `receipts` visar namn, sökväg och SHA-256 per separat fil. `nonUtf8Paths` listar texter med ogiltig UTF-8. Utan fältet finns ingen registrerad kontroll. Byten bevaras.
 >   - Reservera ett större arkiv med `begin_source_upload`, skicka base64-delar om högst 512 KiB med `upload_source_chunk` i ordning efter offset och slutför med `finalize_source_upload`. Standardgränserna är 20 MiB per ZIP, 100 MiB uppackat, 500 filer och 20 MiB per fil. Oavslutade uppladdningar går ut efter 10 minuter. I `get_renderer_capabilities` hittar du de direkta gränserna `directBytes`, `directFiles`, `directFileBytes` och ZIP-gränserna `uploadBytes`, `files`, `fileBytes`.
 >   - Om en filuppdatering i en revision överskrider storleksgränsen anger felet gränsen i byte och hänvisar till uppladdning i delar. Om `finalize_source_upload` avvisar en ZIP-fil som överskrider en gräns tas reservationen och de uppladdade delarna bort direkt.
 >   - `update_source_file` och `delete_source_file` behåller det tidigare underlaget och returnerar en ny oföränderlig revision. Underlag som skapats i Remote MCP kan renderas direkt med `sourceId`. Använd `create_source_ref` för att skapa en `sourceRef` endast om åtkomsten behöver föras över till ett annat gränssnitt för samma ägare under 15 minuter.
 > - **Projekt och revisioner.** Skapa målprojektet med `create_project` och spara det förberedda underlaget som fast revision med `attach_project_revision`. Redigera med `update_project_file` eller `delete_project_file` för att registrera nytt underlag och ny revision tillsammans och behålla den tidigare. `render_project_revision` skapar en konvertering kopplad till historiken. Användarens projekt delas med webbappen, CLI och det publika API:t. Detta kan kombineras med tillfälliga underlag och jobb. Ta bara bort data om användaren uttryckligen ber om det.
 > - **Tidig PDF och nya SVG-försök.** Hämta PDF-filen så snart den är färdig. `stages.pdf` och `stages.svg` visar respektive fas medan jobbstatus visar helhetsresultatet. Om bara SVG misslyckas upprepar `retry_svg_render` extraktionen och behåller PDF, jobb-ID och underlag. Använd samma `idempotencyKey` vid omsändning av samma begäran och ett nytt för ett annat försök. Högst 8 försök inklusive det första tillåts utan att PDF-filens lagringstid förlängs. För äldre jobb utan kontrollpunkt, använd `retry_render`. I `get_render_diagnostics` sätter du `stage` till `pdf` eller `svg` för att läsa fasens logg. Utan angivet värde prioriteras SVG-felet.
+> - För `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` kan du återfå resultatet med samma indata och `idempotencyKey` inom 24 timmar. Därefter ges `IDEMPOTENCY_EXPIRED` till dag sju. Använd ny nyckel för nya åtgärder. `retry_render` fungerar för utgångna jobb med tillgänglig källa. Frigör utrymme vid `STORAGE_PRESSURE` (`503`).
 > - **Förhandsvisningar och resurser.** Första sidan genereras från början. Begär fler sidor med `get_render_preview` eller förhandsvisningsresursen. Om en sida förbereds, begär samma jobb och sida igen. Äldre jobb med alla sidor färdiga stöds också. `previewPages` och PDF-filens `pageCount` visar det totala antalet. Fillistan returnerar faktiska storlekar och SHA-256 enbart för filer som finns. Klienter med stöd för resurser kan hämta fullständiga PDF-filer, loggar och SVG-filer. Se [MCP-resultat och resurser](/sv/docs/reference/#mcpの結果とresource).
-> - **Arbetsgång och sökning i miljön.** Utan att öppna webbappen kan du följa `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → korrigera underlaget → `retry_render` eller ny konvertering → läs resursen. Webblänken är avsedd för användarens granskning. Flödet använder `lualatex` med kommandokörning och externt nätverk avstängda. Sökningar efter paket och typsnitt ger högst 50 träffar och en markör bara om fler träffar finns.
+> - **Arbetsgång och sökning i miljön.** Utan att öppna webbappen kan du följa `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → korrigera underlaget → `retry_render` eller ny konvertering → läs resursen. Webblänken är avsedd för användarens granskning. Se tillgängliga motorer och utdataformat med `get_renderer_capabilities`. Standardmotorn är `lualatex`. Sökningar efter paket och typsnitt ger högst 50 träffar och en markör bara om fler träffar finns.
+> - `check_document_requirements` med `inspectEntrypoint` visar statiska kandidater och `unknown` med radnummer. Upprepa `probe_document_requirements` oförändrat. Resultaten (`incompatible_engine`, `missing_import`, `not_checked`) beror på miljö, motor, indata och `checkerVersion`. Försök senare vid `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`. Kombinerade teckenföljder kontrolleras inte. Local MCP använder `Prefer: document-requirements-evidence` och godtar äldre svar.
+> - `get_render_preview_sheet` visar upp till fyra sidor. `locate_render_source` mäter i punkter från övre vänstra hörnet före rotation och beskärning. `compare_render_quality` jämför upp till tolv sidor. LuaLaTeX använder via `reproducibility` starttiden för varje körning (`latest`) eller fast UTC-tid (`fixed`). Jobb som skapades före det här alternativet använder tidpunkten då de togs emot, även när bara SVG körs om. Se `workerObservations[].appliedReproducibility` i manifestet.
 > - **Gränser och fel.** När verktygets minutgräns överskrids returneras `REMOTE_MCP_RATE_LIMIT` (status `429`) med sekunder till nästa försök i både `structuredContent` och vanligt `content`. Andra användares jobb och underlag behandlas som om de inte finns.
+
+### Behörigheter per anslutning {#接続方式ごとの操作と権限}
+
+| Anslutning | Åtkomst | Uppgifter |
+| --- | --- | --- |
+| Local MCP (stdio) | API-nyckel och jobbiljetter | Bearbeta mappar och spara filer |
+| Remote MCP (HTTPS) | Renderer + OAuth | Läsa versioner, ändra utkast och granska PDF |
+| [AI-anslutningar](/sv/docs/ai-connections/) | Godkännande per anslutning | Skapa, rendera och hämta |
+
+Kontrollera verktygen och `get_renderer_capabilities`. Lokalt visar rapporten tillgänglighet och alternativ för alla aktiva renderingsnycklar. Utan rapport är stödet okänt. Miljö och ZIP-gränser kräver `render:create`. Kontrollera behörigheterna nedan.
 
 ## Arbeta med lokala filer {#ローカルファイルを直接扱う}
 
@@ -88,20 +130,36 @@ n624-latex doctor --json
 Andra registreringar med samma namn bevaras. För APT eller manuell registrering, kör följande kommandon.
 
 ```sh
-codex mcp add latex-renderer -- latex-renderer-mcp
-claude mcp add --scope user latex-renderer -- latex-renderer-mcp
+codex mcp add latex-renderer -- n624-latex mcp
+claude mcp add --scope user latex-renderer -- n624-latex mcp
 ```
 
 För att reparera oförändrade registreringar som skapats av det nedladdade installationsprogrammet, använd `n624-latex setup repair`.
 
 ## Verktyg i Local MCP {#local-mcpのツール}
 
+Läs `get_authoring_guide` · `local`. Kontrollera diagnostik och alla sidor (`get_render_status` → `previewPageCount`). För fler sidor skickar du `jobId`, `previewPages` och värdet `structuredContent.result.outputDirectory` som `outputDirectory` till `download_render_artifacts`. Välj en egen jobbmapp om målet är okänt eller upptaget. CLI-exempel · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+
 | Verktyg                                                                                                    | Åtgärd                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `upload_source`                                                                                            | Förbered en mapp eller ett ZIP-arkiv som underlag                                                                                       |
 | `create_render_job`                                                                                        | Skapa ett jobb från `sourceId + entrypoint` och begär eventuellt SVG i `outputs`                                                        |
 | `render_project`                                                                                           | Förbered underlag, konvertera och hämta i ett anrop, med valfri SVG i `outputs`                                                         |
+| `get_authoring_guide` | Läs guiden |
 | `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Läs projekt, revisioner och jobbhistorik                                                                                                |
+| `list_project_revision_files` / `get_project_revision_file` | Lista och läs filer (`render:project:read`) |
+| `get_project_revision_diff` | Jämför en fil och fortsätt med `nextOffset` (`render:project:read`) |
+| `get_project_revision_downloads` | Spara `<revisionId>.zip` i `outputDirectory` (normalt `.render`), hämta sökväg och SHA-256 (`render:project:read`). För PDF används `download_render_artifacts` (`render:read:own`) |
+| `get_project_document_state` / `list_project_pdf_reviews` | Läs krav, vald version, historik och PDF-granskningar (`render:project:state:read`) |
+| `update_project_document_conditions` / `adopt_project_revision` / `record_project_pdf_review` | Ändra krav, välj version och registrera granskning (`render:project:state:write`) |
+| `get_project_storage_usage` / `plan_project_revision_cleanup` | Kontrollera utrymme och planera rensning. Planera om vid ändrade referenser (`render:project:read`) |
+| `protect_project_revision` | Ändra skydd (`render:create`) |
+| `apply_project_revision_cleanup` | Ta bort bekräftade referenser och logga åtgärden. Kontrollera varför data finns kvar. Upprepa urval och `planHash` inom 24 timmar (`render:project:delete`) |
+| `get_project_revision_cleanup_status` | Kontrollera borttagningar med `projectId` och `planHash` inom 24 timmar (`render:project:read`) |
+| `get_project_draft` / `get_project_draft_file` | Läs delat utkast (`render:draft:read`) |
+| `open_project_draft` / `apply_project_changes` / `save_project_draft` | Öppna, ändra och spara utkast (`render:draft:write`) |
+| `render_project_draft` | Förhandsvisa det delade utkastet (`render:create` + `render:draft:write`) |
+| `request_render_quality_report` / `get_render_quality_report` | Granska egna PDF-filer (`render:pdf:inspect`) |
 | `create_project` / `rename_project` / `delete_project`                                                     | Hantera sparade projekt                                                                                                                 |
 | `attach_project_revision` / `render_project_revision`                                                      | Spara uppladdat underlag och skapa ett jobb från en fast revision                                                                       |
 | `get_render_status`                                                                                        | Kontrollera jobbstatus                                                                                                                  |
@@ -110,8 +168,9 @@ För att reparera oförändrade registreringar som skapats av det nedladdade ins
 | `check_document_requirements` / `probe_document_requirements`                                              | Kontrollera dokumentkrav eller köa en provkörning (`render:create`)                                                                     |
 | `retry_render` / `retry_svg_render`                                                                        | Försök igen med hela jobbet eller bara SVG-steget (`render:create`)                                                                     |
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Läs diagnostik, loggutdrag och manifest för ett eget jobb (`render:read:own`)                                                           |
+| `get_render_preview_pages` | Kontrollera status för förhandsvisningen av varje sida (`render:pdf:inspect`) |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Beskär eller sammanställ PDF-förhandsvisningar, slå upp positioner med SyncTeX eller jämför inspektionsrapporter (`render:pdf:inspect`) |
-| `download_render_artifacts`                                                                                | Hämta PDF, SVG, loggar och strukturerade fel                                                                                            |
+| `download_render_artifacts`                                                                                | Hämta PDF, SVG, loggar och strukturerade fel (`render:read:own`) |
 | `download_source` | Sparar underlag för en fristående rendering som `<sourceId>.zip` eller sparar en enskild fil med `path`, med den relativa mappstrukturen kvar under `outputDirectory` (normalt `.render`). Kontrollerar storlek och SHA-256 och returnerar `OUTPUT_CONFLICT` om målet redan finns. Kräver `render:read:own` och en Renderer som låter dig hämta underlag. |
 | `cancel_render`                                                                                            | Avbryt ett aktivt jobb                                                                                                                  |
 | `delete_render`                                                                                            | Ta bort ett slutfört jobb                                                                                                               |

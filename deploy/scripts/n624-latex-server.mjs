@@ -664,7 +664,15 @@ async function main() {
     return;
   }
   const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server config --help | server auth --help | server recovery status | server recovery acknowledge POINT_ID";
+    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server recovery status | server recovery acknowledge POINT_ID";
+  const ai = args[0] === "ai" || args[0] === "chatgpt";
+  const aiUsage =
+    "Usage: n624-latex server ai --skip | --status | --stop | --retire-key | --connect GATEWAY_HTTPS_ORIGIN [--rotate-agent-key]";
+  if (ai && args.length === 2 && args[1] === "--help") {
+    if (args[0] === "chatgpt") process.exitCode = 1;
+    console.log(aiUsage);
+    return;
+  }
   if (args.join(" ") === "setup --help") {
     console.log([usage, "", ...rendererOutputModeHelp, tmpfsOutputWarning].join("\n"));
     return;
@@ -687,11 +695,11 @@ async function main() {
     run("/usr/bin/python3", ["-I", "-B", "-S", await controlled(recovery), "recovery-point", ...args.slice(1)]);
     return;
   }
-  if (args[0] === "chatgpt") {
+  if (ai) {
     const unit = "latex-renderer-public-mcp-agent.service";
     const action = args[1];
     if (args.length === 2 && args[1] === "--skip") {
-      console.log("ChatGPT integration skipped. You can enable it later.");
+      console.log("AI connections skipped. You can enable them later.");
       return;
     }
     if (args.length === 2 && action === "--status") {
@@ -716,9 +724,7 @@ async function main() {
     const origin = args[2];
     const rotate = args.length === 4 && args[3] === "--rotate-agent-key";
     if ((args.length !== 3 && !rotate) || args[1] !== "--connect" || !origin)
-      throw new Error(
-        "Usage: n624-latex server chatgpt --skip | --connect GATEWAY_HTTPS_ORIGIN [--rotate-agent-key]",
-      );
+      throw new Error(aiUsage);
     const release = await installedRelease();
     if (!release) throw new Error("Complete Renderer setup first.");
     await setupCommand(["setup", "agent", release, "--connect", origin,

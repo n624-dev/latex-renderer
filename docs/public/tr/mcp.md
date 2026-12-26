@@ -4,11 +4,15 @@ category: Yapay zekâ ve MCP
 title: ChatGPT veya Claude’u bağlama
 description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğrudan çalışmak için Local MCP kullanın.
 navOrder: 45
-updated: "2026-11-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "5715aa155aa6"
+translatedFrom: "796241a3a226"
 ---
 
 ## Remote MCP ile bağlanma {#通常はremote-mcpを使う}
+
+Kendi sunucunuza ortak ağ geçidi üzerinden erişmek için [Yapay zekâ bağlantıları](/tr/docs/ai-connections/) kılavuzuna bakın.
 
 ChatGPT veya Claude’u (web ya da masaüstü) sunucuya bağlamak için **Remote MCP** kullanın. Web uygulamasına giriş yapabilen bir hesap yeterlidir, API anahtarı gerekmez. Yerel klasörlerde okuma ve yazma için [Yerel dosyalarla çalışma](#ローカルファイルを直接扱う) bölümüne bakın.
 
@@ -22,6 +26,30 @@ ChatGPT veya Claude’u (web ya da masaüstü) sunucuya bağlamak için **Remote
 3. Kimlik doğrulama yöntemi sorulursa **OAuth** seçin. İstemci kaydı için **dinamik istemci kaydı (DCR)** seçin. İstemci yetkilendirme, belirteç ve kayıt URL’lerini keşfeder.
 4. Tarayıcı LaTeX Renderer girişini açtığında yöneticinin belirttiği şekilde giriş yapın, izinleri inceleyip bağlantıyı onaylayın.
 5. Yapay zekâ istemcisine dönün, bağlanan uygulamayı seçin ve “LaTeX Renderer ile kısa bir örnek belgeyi PDF’ye dönüştür ve sonucu söyle” gibi bir istek deneyin.
+
+### Kayıtlı TeX belgesini düzenlemeye devam etme {#保存したtexを続けて編集する}
+
+`get_authoring_guide` · `remote` konusunu okuyun. `get_project` ile sürümü seçin. `list_project_revision_files` ve `get_project_revision_file` ile gerekli dosyaları `nextOffset` değerini izleyerek sonuna kadar okuyun.
+
+`get_project_document_state` sonucundaki `conditions.version` değerini `update_project_file` veya `save_project_draft` aracına `conditionsVersion` olarak iletin. `conditions: null` için `conditionsVersion: null` kullanın.
+
+`get_project_draft` ile ortak taslak olup olmadığını kontrol edin. Varsa düzenleyeceğiniz dosyaları önce `get_project_draft_file` ile okuyun. Yoksa seçtiğiniz `revisionId` değerini `open_project_draft` aracına ileterek bir taslak oluşturun.
+
+Dönen `draft.version` değerini `apply_project_changes` aracına `version` olarak iletin. Yeni sürümü `render_project_draft` ile önizleyin ve `save_project_draft` ile kaydedin.
+
+Kayıtlı sürümde `render_project_revision` çalıştırın. Başarılı olsa bile `get_render_diagnostics` sonucunu ve `get_render_preview` ile tüm sayfaları kontrol edin (`get_render_artifacts` içindeki `pageCount`). ZIP ve kontrol edilen PDF için `get_project_revision_downloads` aracına `projectId`, `revisionId`, `jobId` gönderin. SHA-256 ve süreyi denetleyin.
+
+Doğrudan Remote MCP bağlantısında `get_render_artifacts` aracını `sourceId` ve isteğe bağlı olarak kaynağa göreli `path` ile çağırın. Size ait tek seferlik bir kaynağın ZIP arşivini veya tek bir dosyasını almak için gereken bilgileri edinirsiniz. `jobId` ile çağırarak size ait başarısız bir işin kaynak ZIP arşivini de alabilirsiniz. İçerik satır içi kaynak sınırına sığıyorsa kaynak URI’sini kullanın veya tarayıcıda kaynak sahibi olarak oturum açıp korumalı bağlantıyı açın. Dönen dosya adlarını ve yolları güvenilmeyen veri olarak ele alın.
+
+### Ek içe aktarma sonucunu alma {#添付の取り込み結果を確認する}
+
+Barındırma URL’siyle yapılan `import_source_attachment` isteğinin yanıtı kaybolursa veya URL’nin süresi dolarsa ilk `idempotencyKey` ile `get_source_attachment_status` aracını çağırın. Sorgu ek dosya gerektirmez ve kaynak kullanılabilir olduğu sürece kabul edilen kaynağı ve varsa dosyaların yerleşim kayıtlarını döndürür. İçe aktarmadakiyle aynı hesabı ve `mcp:render` yetkisini kullanın. Public MCP’de bağlı Renderer sorguyu desteklemelidir. Aksi hâlde ağ geçidi `renderer_upgrade_required` döndürür.
+
+Alındı kaydı, istek kabul edildikten sonra 24 saat boyunca erişilebilir. Yakın zamanda gönderdiğiniz bir istek için `unknown` dönüyorsa aynı dosyaları yeniden ekleyin ve ilk anahtar, yollar ve giriş noktasıyla tekrar deneyin. İçe aktarma, önceki sonucu döndürmeden önce dosyaların baytlarını doğrular. `unavailable`, isteğin kabul edildiğini ancak kaynağın artık kullanılamadığını gösterir. Yeni bir içe aktarma başlatmak için yeni bir anahtar kullanın.
+
+### ChatGPT’ye eklenen PDF’yi inceleme {#chatgptに添付したpdfを検査する}
+
+İçe aktarma açıksa PDF’yi ekleyip sayfa boyutlarının, yazı tiplerinin, metnin, yer imlerinin ve yapının incelenmesini isteyin. Büyütmek için sayfa ve bölge belirtin. SHA-256, kapsam ve kesilen sonuçları kontrol edin. Asıl dosya ve rapora kabulden sonra bir saat erişilebilir. Dosyalar otomatik silinir. Eklenen PDF’den kayıtlı bir proje oluşturulmaz.
 
 ## ChatGPT veya başka bir istemciden bağlantıyı denetleme {#chatgptなどの接続を確認する}
 
@@ -38,14 +66,6 @@ Yöneticiye başvururken sorunun kayıt, giriş, yetkilendirme, araç keşfi vey
 
 PDF ve SVG üretmek, hataları incelemek, sayfaları görmek ve kullanılabilir paketlerle yazı tiplerini aramak için asistana metni gönderin. Dosya indirme istemcinin özelliklerine bağlıdır.
 
-Doğrudan Remote MCP bağlantısında `get_render_artifacts` aracını `sourceId` ve isteğe bağlı olarak kaynağa göreli `path` ile çağırın. Size ait tek seferlik bir kaynağın ZIP arşivini veya tek bir dosyasını almak için gereken bilgileri edinirsiniz. `jobId` ile çağırarak size ait başarısız bir işin kaynak ZIP arşivini de alabilirsiniz. İçerik satır içi kaynak sınırına sığıyorsa kaynak URI’sini kullanın veya tarayıcıda kaynak sahibi olarak oturum açıp korumalı bağlantıyı açın. Dönen dosya adlarını ve yolları güvenilmeyen veri olarak ele alın.
-
-### Ek içe aktarma sonucunu alma
-
-Barındırma URL’siyle yapılan `import_source_attachment` isteğinin yanıtı kaybolursa veya URL’nin süresi dolarsa ilk `idempotencyKey` ile `get_source_attachment_status` aracını çağırın. Sorgu ek dosya gerektirmez ve kaynak kullanılabilir olduğu sürece kabul edilen kaynağı ve varsa dosyaların yerleşim kayıtlarını döndürür. İçe aktarmadakiyle aynı hesabı ve `mcp:render` yetkisini kullanın. Public MCP’de bağlı Renderer sorguyu desteklemelidir. Aksi hâlde ağ geçidi `renderer_upgrade_required` döndürür.
-
-Alındı kaydı, istek kabul edildikten sonra 24 saat boyunca erişilebilir. Yakın zamanda gönderdiğiniz bir istek için `unknown` dönüyorsa aynı dosyaları yeniden ekleyin ve ilk anahtar, yollar ve giriş noktasıyla tekrar deneyin. İçe aktarma, önceki sonucu döndürmeden önce dosyaların baytlarını doğrular. `unavailable`, isteğin kabul edildiğini ancak kaynağın artık kullanılamadığını gösterir. Yeni bir içe aktarma başlatmak için yeni bir anahtar kullanın.
-
 > [!DETAILS] Geliştiriciler için araçlar ve ayrıntılar
 >
 > | Kategori         | Araçlar                                                                                                                                                                                                               |
@@ -54,20 +74,42 @@ Alındı kaydı, istek kabul edildikten sonra 24 saat boyunca erişilebilir. Yak
 > | Kaynak           | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Kayıtlı projeler | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
 > | Derleme          | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
-> | İnceleme         | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
-> | Ortam            | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
+> | Sürümler | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
+> | Taslaklar | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
+> | Koşullar ve incelemeler | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
+> | Saklama | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Yüklemeler ve etkin ekler | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
+> | Doğrudan bağlantı testi (yalnızca test hesapları) | `verify_attachment_delivery_origin` |
+> | İnceleme         | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
+> | PDF | `request_render_quality_report`, `get_render_quality_report`, `compare_render_quality`, `request_attached_pdf_inspection`, `get_attached_pdf_inspection` |
+> | PDF → JPEG / PNG | `get_render_preview`, `get_render_preview_pages`, `get_render_preview_crop`, `locate_render_source`, `get_render_preview_sheet` |
+> | Ortam            | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Kimlik ve izinler.** `get_profile` yalnızca giriş yapan kullanıcının sabit, içeriği anlam taşımayan kimliğini döndürür. Belirteç yenilenince veya yeniden bağlanılınca değişmez, e-posta ve görünen adı içermez. Her araç OAuth kapsamlarını listede bildirir ve çağrıldığında denetler.
 > - **Girdi oluşturma ve sınırlar**
 >   - Birden fazla dosyalı küçük girdiler için `create_source` aracını metin veya base64 ile çağırın. Sınır toplam 4 MiB, dosya başına 1 MiB ve 100 dosyadır. Sunucu sınırı daha düşükse o geçerlidir. Son ZIP de denetlenir.
+>   - `import_source_attachment` · `archiveReceipt` ZIP adını (yoksa `null`) ve SHA-256 değerini, `source.paths` yolları gösterir. `receipts` her ayrı dosyanın adını, yolunu ve SHA-256 değerini verir. `nonUtf8Paths` geçersiz UTF-8 metinlerini listeler. Alan yoksa kontrol kaydı yoktur. Baytlar korunur.
 >   - Daha büyük ZIP için `begin_source_upload` ile yer ayırın, en fazla 512 KiB’lik base64 parçalarını `upload_source_chunk` ile konum sırasına göre gönderip `finalize_source_upload` ile bitirin. Varsayılan sınırlar ZIP başına 20 MiB, açıldıktan sonra toplam 100 MiB, 500 dosya ve dosya başına 20 MiB’dir. Tamamlanmamış yüklemeler 10 dakikada sona erer. `get_renderer_capabilities` aracından doğrudan gönderim sınırlarını (`directBytes`, `directFiles`, `directFileBytes`) ve ZIP sınırlarını (`uploadBytes`, `files`, `fileBytes`) öğrenebilirsiniz.
 >   - Bir revizyondaki dosya güncellemesi boyut sınırını aşarsa hata, sınırı bayt olarak belirtir ve parçalı yüklemeye yönlendirir. `finalize_source_upload` bir sınırı aşan ZIP dosyasını reddederse rezervasyon ve yüklenen parçalar hemen silinir.
 >   - `update_source_file` ve `delete_source_file` önceki girdiyi koruyup yeni bir değişmez revizyon döndürür. Remote MCP’de oluşturulan girdiler `sourceId` ile doğrudan işlenebilir. Yalnızca erişimi aynı sahibin başka bir arayüzüne 15 dakika için devredecekseniz `create_source_ref` ile bir `sourceRef` oluşturun.
 > - **Projeler ve revizyonlar.** Hedefi `create_project` ile oluşturun ve hazırlanmış girdiyi `attach_project_revision` ile sabit revizyon olarak kaydedin. `update_project_file` veya `delete_project_file` ile düzenleyerek önceki revizyonu koruyup yeni girdiyle revizyonu birlikte kaydedin. `render_project_revision` geçmişe bağlanan dönüştürme işini oluşturur. Kullanıcının projeleri web, CLI ve genel API ile ortaktır. Bu akışı geçici girdiler ve işlerle birlikte kullanabilirsiniz. Yalnızca kullanıcı açıkça isterse silin.
 > - **Erken PDF ve SVG’yi yeniden deneme.** PDF kesinleştiğinde indirin. `stages.pdf` ve `stages.svg` aşamaları, iş durumu da genel sonucu bildirir. Yalnızca SVG başarısızsa `retry_svg_render` PDF’yi, iş kimliğini ve girdiyi koruyarak çıkarmayı yineler. Bir isteği yeniden gönderirken aynı `idempotencyKey`, yeni bir denemede farklı bir değer kullanın. İlk deneme dahil en fazla 8 deneme yapılabilir, PDF’nin saklama süresi uzamaz. Denetim noktası olmayan eski işler için `retry_render` kullanın. `get_render_diagnostics` içinde `stage` değerini `pdf` veya `svg` yaparak her aşamanın günlüğünü okuyun. Belirtilmezse SVG hatası önceliklidir.
+> - `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` için aynı girdileri ve `idempotencyKey` değerini 24 saat içinde yineleyerek sonucu alın. Ardından yedinci güne kadar `IDEMPOTENCY_EXPIRED` döner. Yeni işlem için yeni anahtar kullanın. Kaynak duruyorsa `retry_render` süresi dolmuş işlerde de çalışır. `STORAGE_PRESSURE` (`503`) durumunda yer açın.
 > - **Önizlemeler ve kaynaklar.** Başlangıçta ilk sayfa üretilir. Ek sayfaları `get_render_preview` veya önizleme kaynağından isteyin. Hazırlanıyorsa aynı işi ve sayfayı yeniden isteyin. Tüm sayfaları önceden üretilmiş eski işler de desteklenir. `previewPages` ve PDF’nin `pageCount` alanı toplamı gösterir. Dosya listesi yalnızca var olan dosyaların gerçek boyut ve SHA-256 değerlerini döndürür. Uyumlu istemciler tam PDF, günlük ve SVG’leri kaynaklardan indirir. [MCP sonuçları ve kaynakları](/tr/docs/reference/#mcpの結果とresource) bölümüne bakın.
-> - **Akış ve ortam araması.** Web’i açmadan `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ya da `get_render_preview` → girdiyi düzeltme → `retry_render` veya yeniden dönüştürme → kaynak okuma yolunu izleyebilirsiniz. Web bağlantısı insanların incelemesi içindir. Bu akışın motoru `lualatex` olup komut yürütme ve dış ağ kapalıdır. Paket ve yazı tipi aramaları en fazla 50 sonuç ve yalnızca devamı varsa imleç döndürür.
+> - **Akış ve ortam araması.** Web’i açmadan `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ya da `get_render_preview` → girdiyi düzeltme → `retry_render` veya yeniden dönüştürme → kaynak okuma yolunu izleyebilirsiniz. Web bağlantısı insanların incelemesi içindir. Kullanılabilir motorları ve çıktı biçimlerini `get_renderer_capabilities` ile kontrol edin. Varsayılan motor `lualatex` motorudur. Paket ve yazı tipi aramaları en fazla 50 sonuç ve yalnızca devamı varsa imleç döndürür.
+> - `check_document_requirements` aracı `inspectEntrypoint` ile statik adayları ve satır numaralı `unknown` sonuçlarını verir. `probe_document_requirements` çağrısını değiştirmeden yineleyin. Sonuçlar (`incompatible_engine`, `missing_import`, `not_checked`) ortama, motora, girdilere ve `checkerVersion` değerine bağlıdır. `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` durumunda sonra deneyin. Birleşik karakter dizileri denetlenmez. Local MCP `Prefer: document-requirements-evidence` kullanır ve eski yanıtları kabul eder.
+> - `get_render_preview_sheet` en fazla dört sayfa gösterir. `locate_render_source` döndürme ve kırpma öncesinde sol üstten punto cinsinden ölçer. `compare_render_quality` en fazla on iki sayfayı karşılaştırır. LuaLaTeX, `reproducibility` ayarına göre her çalışmanın başlangıcını (`latest`) veya sabit UTC zamanını (`fixed`) kullanır. Bu seçenekten önce oluşturulan işler, yalnızca SVG yeniden denendiğinde de kabul edildikleri zamanı kullanır. Bildirimde `workerObservations[].appliedReproducibility` alanına bakın.
 > - **Sınırlar ve hatalar.** Bir aracın dakika sınırı aşılırsa `REMOTE_MCP_RATE_LIMIT` (`429` durumu) ve bekleme süresi saniye cinsinden hem `structuredContent` hem de standart `content` içinde döner. Başkasına ait işler ve girdiler yokmuş gibi işlenir.
+
+### Bağlantıya göre izinler {#接続方式ごとの操作と権限}
+
+| Bağlantı | Erişim | İşlemler |
+| --- | --- | --- |
+| Local MCP (stdio) | API anahtarı ve iş biletleri | Klasörü işleme ve dosyaları kaydetme |
+| Remote MCP (HTTPS) | Renderer + OAuth | Sürüm okuma, taslak düzenleme ve PDF inceleme |
+| [Yapay zekâ bağlantıları](/tr/docs/ai-connections/) | Her bağlantı için onay | Oluşturma, derleme ve indirme |
+
+Araçları ve `get_renderer_capabilities` sonucunu kontrol edin. Yerel raporda her etkin oluşturma anahtarıyla kullanılabilir araçlar ve alternatifleri görülebilir. Rapor yoksa destek belirsizdir. Ortam ve ZIP sınırları `render:create` gerektirir. Aşağıdaki izinlere bakın.
 
 ## Yerel dosyalarla çalışma {#ローカルファイルを直接扱う}
 
@@ -88,20 +130,36 @@ n624-latex doctor --json
 Aynı adlı diğer kayıtlar korunur. APT veya elle kayıt için şu komutları çalıştırın.
 
 ```sh
-codex mcp add latex-renderer -- latex-renderer-mcp
-claude mcp add --scope user latex-renderer -- latex-renderer-mcp
+codex mcp add latex-renderer -- n624-latex mcp
+claude mcp add --scope user latex-renderer -- n624-latex mcp
 ```
 
 İndirilebilir yükleyicinin oluşturduğu ve değiştirilmemiş kayıtları onarmak için `n624-latex setup repair` kullanın.
 
 ## Local MCP araçları {#local-mcpのツール}
 
+`get_authoring_guide` · `local` konusunu okuyun. Tanı bilgilerini ve tüm sayfaları (`get_render_status` → `previewPageCount`) inceleyin. Ek sayfalar için `download_render_artifacts` aracına `jobId`, `previewPages` ile birlikte `outputDirectory` olarak `structuredContent.result.outputDirectory` değerini verin. Hedef belirsiz veya doluysa işe özel klasör seçin. CLI örneği · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+
 | Araç                                                                                                       | İşlem                                                                                                                           |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `upload_source`                                                                                            | Klasör veya ZIP’i girdi olarak hazırlama                                                                                        |
 | `create_render_job`                                                                                        | `sourceId + entrypoint` ile iş oluşturma ve isteğe bağlı olarak `outputs` içinde SVG isteme                                     |
 | `render_project`                                                                                           | Tek çağrıda girdiyi hazırlama, dönüştürme ve indirme; isteğe bağlı SVG için `outputs`                                           |
+| `get_authoring_guide` | Kılavuzu okuma |
 | `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Projeleri, revizyonları ve iş geçmişini inceleme                                                                                |
+| `list_project_revision_files` / `get_project_revision_file` | Dosyaları listeleme ve okuma (`render:project:read`) |
+| `get_project_revision_diff` | Dosyayı karşılaştırıp `nextOffset` ile devam etme (`render:project:read`) |
+| `get_project_revision_downloads` | `<revisionId>.zip` dosyasını `outputDirectory` içine kaydetme (varsayılan `.render`), yol ve SHA-256 (`render:project:read`) alma. PDF için `download_render_artifacts` kullanın (`render:read:own`) |
+| `get_project_document_state` / `list_project_pdf_reviews` | Koşulları, seçili sürümü, geçmişi ve PDF incelemelerini okuma (`render:project:state:read`) |
+| `update_project_document_conditions` / `adopt_project_revision` / `record_project_pdf_review` | Koşulları değiştirme, sürüm seçme ve incelemeyi kaydetme (`render:project:state:write`) |
+| `get_project_storage_usage` / `plan_project_revision_cleanup` | Alanı kontrol edip temizliği planlama. Başvurular değişirse planı yenileyin (`render:project:read`) |
+| `protect_project_revision` | Korumayı değiştirme (`render:create`) |
+| `apply_project_revision_cleanup` | Onaylı başvuruları kaldırma ve günlüğe yazma. Saklama nedenlerini inceleyin. Seçimi ve `planHash` değerini 24 saat içinde yineleyin (`render:project:delete`) |
+| `get_project_revision_cleanup_status` | Kaldırılanları `projectId` ve `planHash` ile 24 saat içinde kontrol etme (`render:project:read`) |
+| `get_project_draft` / `get_project_draft_file` | Ortak taslağı okuma (`render:draft:read`) |
+| `open_project_draft` / `apply_project_changes` / `save_project_draft` | Taslağı açma, düzenleme ve kaydetme (`render:draft:write`) |
+| `render_project_draft` | Ortak taslağı önizleme (`render:create` + `render:draft:write`) |
+| `request_render_quality_report` / `get_render_quality_report` | Kendi işlerinizin PDF’lerini inceleme (`render:pdf:inspect`) |
 | `create_project` / `rename_project` / `delete_project`                                                     | Kayıtlı projeleri yönetme                                                                                                       |
 | `attach_project_revision` / `render_project_revision`                                                      | Yüklenmiş girdiyi kaydetme ve sabit revizyondan iş oluşturma                                                                    |
 | `get_render_status`                                                                                        | İş durumunu sorgulama                                                                                                           |
@@ -110,8 +168,9 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 | `check_document_requirements` / `probe_document_requirements`                                              | Belge gereksinimlerini denetleme veya bir denemeyi kuyruğa alma (`render:create`)                                               |
 | `retry_render` / `retry_svg_render`                                                                        | İşin tamamını veya yalnızca SVG aşamasını yeniden deneme (`render:create`)                                                      |
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Anahtarın sahibi olduğu işin tanılarını, günlük aralıklarını ve manifestosunu okuma (`render:read:own`)                         |
+| `get_render_preview_pages` | Her sayfanın önizleme durumunu kontrol etme (`render:pdf:inspect`) |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF önizlemelerini kırpma veya gruplama, SyncTeX ile konum arama veya inceleme raporlarını karşılaştırma (`render:pdf:inspect`) |
-| `download_render_artifacts`                                                                                | PDF, SVG, günlük ve yapılandırılmış hataları indirme                                                                            |
+| `download_render_artifacts`                                                                                | PDF, SVG, günlük ve yapılandırılmış hataları indirme (`render:read:own`) |
 | `download_source` | Tek seferlik render kaynağını `<sourceId>.zip` olarak ya da `path` ile belirtilen tek dosyayı kaydeder. `outputDirectory` (varsayılan `.render`) altında göreli dizin yapısını korur. Boyutu ve SHA-256’yı doğrular, hedef zaten varsa `OUTPUT_CONFLICT` döndürür. `render:read:own` yetkisi ve kaynak indirmelerini destekleyen bir Renderer gerekir. |
 | `cancel_render`                                                                                            | Etkin işi iptal etme                                                                                                            |
 | `delete_render`                                                                                            | Tamamlanmış işi silme                                                                                                           |

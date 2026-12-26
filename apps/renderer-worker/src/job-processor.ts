@@ -31,6 +31,7 @@ import {
   spawnRenderer,
 } from "./docker.js";
 import { generateMetadata, observeRendererTelemetry } from "./metadata.js";
+import { containerOomKills } from "./metrics.js";
 import {
   assertSourceDirectoriesFitOutput,
   listSourceDirectories,
@@ -300,6 +301,8 @@ export async function processJob(
         clearTimeout(timeout);
       }
       await monitorRun;
+      const oomKills = containerOomKills(spawned.observation?.(), readTelemetry());
+      if (oomKills !== undefined) config.observeContainerOomKills?.(oomKills);
       // A failed Docker CLI is not proof that its daemon container stopped.
       // Do this before cancel/finalization can release the durable Job lease.
       if (rendererState.uncertain || spawned.releaseOutput) {

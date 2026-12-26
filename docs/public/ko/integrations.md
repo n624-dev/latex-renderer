@@ -4,8 +4,10 @@ category: AI 및 MCP
 title: Codex와 Claude Code에서 사용하기
 description: CLI와 MCP가 로컬에 저장된 자격 증명을 함께 사용합니다.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "a45db29a7b8a"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## 스킬 설치 {#skillの導入}

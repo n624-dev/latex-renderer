@@ -4,8 +4,10 @@ category: 安装
 title: 在 Windows 上安装 CLI
 description: 使用 PowerShell 安装 CLI、注册 API 密钥并生成 PDF。
 navOrder: 20
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "76d8ce44a961"
+translatedFrom: "0c13c21554ae"
 ---
 
 ## 安装 {#インストール}
@@ -40,7 +42,7 @@ n624-latex main.tex
 
 > [!DETAILS] 履歴資料　从 v1.6.9 或更早版本迁移
 >
-> 按[安装步骤](#インストール)运行相同的安装程序，并加上 `-SkipCredential`。这会保留已保存的 API 密钥并添加 `n624-latex`。如果之前更改过安装目录，请[指定相同的位置](/zh-CN/docs/reference/#windowsの配置と保護)。现有脚本仍可使用 `latex-render`。
+> 按[安装步骤](#インストール)运行相同的安装程序，并加上 `-SkipCredential`。这会保留已保存的 API 密钥并添加 `n624-latex`。如果之前更改过安装目录，请[指定相同的位置](/zh-CN/docs/reference/#windowsの配置と保護)。
 
 ## 仅删除 API 密钥 {#apiキーだけを削除}
 
