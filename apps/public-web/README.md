@@ -28,7 +28,8 @@ Release builds leave it unset.
 The server publishes the privacy policy and terms in `policies/` at
 `/privacy/` and `/terms/`, also below `/ja/` and `/en/`, only when its origin is
 the project origin in `packages/shared/src/version.ts`. The pages without a
-prefix are Japanese.
+prefix are Japanese. Update the server before publishing a website that
+links to them.
 
 ## Intentionally left on the VPS
 
