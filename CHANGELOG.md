@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.9.0-rc.2 - 2026-12-26
+
+Includes all changes of 1.9.0-rc.1.
+
 - Servers on v1.8.1 and v1.8.2 can update again. Version 1.9.0-rc.1 stopped with `Installed bootstrap v1 differs` and kept the previous version running. If you tried it, check that the server works, then [release the protected recovery point](docs/update-recovery.md) before applying a later version.
 
 ## 1.9.0-rc.1 - 2026-12-26
