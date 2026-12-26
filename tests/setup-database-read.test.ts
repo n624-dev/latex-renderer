@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   copyFileSync,
@@ -134,13 +135,14 @@ it("keeps the empty write-ahead log of an idle service", () => {
 it("keeps the write-ahead log of a service that starts during the read", () => {
   const { path, writer } = fixture();
   writer.close();
-  let service: DatabaseSync | undefined;
+  const services: DatabaseSync[] = [];
   let reads = 0;
   try {
     const result = readSetupDatabase(path, (db: DatabaseSync) => {
       reads += 1;
-      if (!service) {
-        service = new DatabaseSync(path);
+      if (services.length === 0) {
+        const service = new DatabaseSync(path);
+        services.push(service);
         service.prepare(count).get();
       }
       return db.prepare(count).get();
@@ -148,10 +150,10 @@ it("keeps the write-ahead log of a service that starts during the read", () => {
     expect(result).toEqual({ count: 0 });
     expect(reads).toBe(2);
     expect(statSync(`${path}-wal`).size).toBe(0);
-    service!.prepare("INSERT INTO events(value) VALUES (?)").run("later");
+    services[0]?.prepare("INSERT INTO events(value) VALUES (?)").run("later");
     expect(countElsewhere(path)).toBe("1");
   } finally {
-    service?.close();
+    for (const service of services) service.close();
   }
 });
 
@@ -180,4 +182,38 @@ it("reads commits that remain only in the write-ahead log", () => {
     readSetupDatabase(copy, (db: DatabaseSync) => db.prepare(count).get()),
   ).toEqual({ count: 1 });
   expect(statSync(`${copy}-wal`).size).toBeGreaterThan(0);
+});
+
+it("waits for another process that briefly holds the database locked", async () => {
+  const { path, writer } = fixture();
+  writer.close();
+  const child = spawn(
+    process.execPath,
+    [
+      "--no-warnings",
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(process.argv[1]);
+      db.prepare(process.argv[2]).get();
+      db.exec("PRAGMA locking_mode=EXCLUSIVE; INSERT INTO events(value) VALUES ('locked')");
+      process.stdout.write("locked");
+      setTimeout(() => db.exec("PRAGMA locking_mode=NORMAL; SELECT 1 FROM events"), 700);
+      process.stdin.on("end", () => db.close()).resume();`,
+      path,
+      count,
+    ],
+    { stdio: ["pipe", "pipe", "inherit"] },
+  );
+  const exited = once(child, "exit");
+  try {
+    await once(child.stdout, "data");
+    const started = performance.now();
+    expect(
+      readSetupDatabase(path, (db: DatabaseSync) => db.prepare(count).get()),
+    ).toEqual({ count: 1 });
+    expect(performance.now() - started).toBeGreaterThan(200);
+  } finally {
+    child.stdin.end();
+    await exited;
+  }
 });

@@ -52,7 +52,8 @@ export function readSetupDatabase(path, read) {
     let failure;
     let db;
     try {
-      db = new DatabaseSync(url.href, { readOnly: true });
+      // Wait while another connection recovers or closes the WAL.
+      db = new DatabaseSync(url.href, { readOnly: true, timeout: 5_000 });
       db.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;");
       result = read(db);
     } catch (error) {
