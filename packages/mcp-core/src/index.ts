@@ -63,6 +63,8 @@ import {
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   AppError,
+  isConnectionFailure,
+  isKnownConnectionCause,
   nextStatusCheck,
   publicPreviewErrorDetails,
   safeError,
@@ -1039,6 +1041,7 @@ export function mcpFailure<
 >(
   operation: T,
   error: unknown,
+  diagnostic?: (message: string) => string,
 ): {
   success: false;
   operation: T;
@@ -1046,20 +1049,32 @@ export function mcpFailure<
 } {
   const normalized = safeError(error);
   const quota = quotaDiagnostic(error);
-  // MCP errors carry no free-form details, so keep the connection cause code
-  // visible in the message.
+  const recovery = renderFailureRecovery(error);
   const connectionCause = reportedConnectionCause(error);
+  // Translate the sentence before adding a cause. A direct AppError can
+  // contain arbitrary text in details.cause, even for a connection failure.
+  let message = redactSecrets(normalized.message);
+  if (diagnostic) {
+    const translated = diagnostic(message);
+    message =
+      translated === message ? diagnostic("The operation failed.") : translated;
+  }
+  if (isKnownConnectionCause(connectionCause)) {
+    if (!diagnostic) message += ` Cause: ${connectionCause}.`;
+    else if (
+      isConnectionFailure(error) ||
+      normalized.code === "RENDER_ADMISSION_UNCERTAIN" ||
+      recovery?.admissionUncertain
+    )
+      message += ` (${connectionCause})`;
+  }
   return {
     success: false,
     operation,
     error: {
       ...normalized,
-      message: redactSecrets(
-        connectionCause === undefined
-          ? normalized.message
-          : `${normalized.message} Cause: ${connectionCause}.`,
-      ),
-      ...renderFailureRecovery(error),
+      message,
+      ...recovery,
       ...previewFailureRecovery(error),
       ...(quota && {
         details: {

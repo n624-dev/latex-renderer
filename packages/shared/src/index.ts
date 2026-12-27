@@ -186,6 +186,14 @@ const permanentConnectionCauses: ReadonlySet<string> = new Set([
   "EAI_FAIL",
 ]);
 
+export function isKnownConnectionCause(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    (retryableConnectionCauses.has(value) ||
+      permanentConnectionCauses.has(value))
+  );
+}
+
 /**
  * Return the connection-level cause code of a failed fetch or body read, or
  * undefined for any other error. Aborts, timeouts requested by the caller and
@@ -198,9 +206,7 @@ export function connectionFailureCause(error: unknown): string | undefined {
     typeof cause === "object" &&
     cause !== null &&
     "code" in cause &&
-    typeof cause.code === "string" &&
-    (retryableConnectionCauses.has(cause.code) ||
-      permanentConnectionCauses.has(cause.code))
+    isKnownConnectionCause(cause.code)
   )
     return cause.code;
   return undefined;
@@ -250,11 +256,7 @@ export function reportedConnectionCause(error: unknown): string | undefined {
   const direct = connectionFailureCode(error);
   if (direct !== undefined || !(error instanceof AppError)) return direct;
   const cause = error.details?.cause;
-  return typeof cause === "string" &&
-    (retryableConnectionCauses.has(cause) ||
-      permanentConnectionCauses.has(cause))
-    ? cause
-    : undefined;
+  return isKnownConnectionCause(cause) ? cause : undefined;
 }
 
 /** True when the error is a normalized or raw connection-level failure. */

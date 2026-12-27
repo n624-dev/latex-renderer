@@ -7,7 +7,7 @@ navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "276bd4afbb43"
-translatedFrom: "b556dfad1276"
+translatedFrom: "4cf884e4bd9d"
 ---
 
 ## 브라우저에서 PDF 만들기 {#ブラウザでpdfへ変換}

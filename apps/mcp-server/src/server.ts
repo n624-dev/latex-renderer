@@ -52,7 +52,7 @@ import {
   downloadSourceOutputSchema,
   getRenderStatusOutputSchema,
   jobInputSchema,
-  mcpFailure as failureForTool,
+  mcpFailure,
   renderRecoveryMessage,
   renderProjectInputSchema,
   renderProjectOutputSchema,
@@ -79,7 +79,10 @@ const locale = terminalDisplayLocale(process.env);
 const diagnostic =
   locale === "en"
     ? undefined
-    : (message: string) => inputErrorTexts[locale][message] ?? message;
+    : (message: string) =>
+        Object.hasOwn(inputErrorTexts[locale], message)
+          ? (inputErrorTexts[locale][message] ?? message)
+          : message;
 function withMcpInputErrors<T extends z.ZodType>(schema: T) {
   return validateMcpInput(schema, diagnostic);
 }
@@ -351,21 +354,6 @@ export function createLatexRendererMcpServer(
   return server;
 }
 
-function mcpFailure<T extends Parameters<typeof failureForTool>[0]>(
-  operation: T,
-  error: unknown,
-) {
-  const failure = failureForTool(operation, error);
-  if (diagnostic) {
-    const message = diagnostic(failure.error.message);
-    failure.error.message =
-      message === failure.error.message
-        ? diagnostic("The operation failed.")
-        : message;
-  }
-  return failure;
-}
-
 function localTool<
   Definition extends {
     title: string;
@@ -535,7 +523,9 @@ function registerAuthoringTools(
                   locale,
                   structure.status === "not_checked"
                     ? "pdfCheckUnavailable"
-                    : "pdfStructureNotice",
+                    : structure.text?.trim() === "requires_review"
+                      ? "pdfReviewNotice"
+                      : "pdfStructureNotice",
                 ) +
                 "\n" +
                 (report.version < 8 && structure.text?.trim() === "failed"
@@ -699,7 +689,7 @@ function registerAuthoringTools(
             structuredContent,
           };
         } catch (error) {
-          const failure = mcpFailure(name, error);
+          const failure = mcpFailure(name, error, diagnostic);
           const currentVersion =
             error instanceof AppError &&
             (error.code === "DRAFT_VERSION_CONFLICT" ||
@@ -782,19 +772,18 @@ function registerSavedRevisionFileTools(
             }),
           };
         } catch (error) {
+          const failure = mcpFailure(name, error, diagnostic);
           return {
             content: [
               {
                 type: "text" as const,
                 text: diagnostic
-                  ? name + " " + diagnostic("The operation failed.")
+                  ? name + " " + failure.error.message
                   : "Could not list saved revision files.",
               },
             ],
             isError: true,
-            structuredContent: definition.outputSchema.parse(
-              mcpFailure(name, error),
-            ),
+            structuredContent: definition.outputSchema.parse(failure),
           };
         }
       },
@@ -830,19 +819,18 @@ function registerSavedRevisionFileTools(
             }),
           };
         } catch (error) {
+          const failure = mcpFailure(name, error, diagnostic);
           return {
             content: [
               {
                 type: "text" as const,
                 text: diagnostic
-                  ? name + " " + diagnostic("The operation failed.")
+                  ? name + " " + failure.error.message
                   : "Could not read the saved revision file.",
               },
             ],
             isError: true,
-            structuredContent: definition.outputSchema.parse(
-              mcpFailure(name, error),
-            ),
+            structuredContent: definition.outputSchema.parse(failure),
           };
         }
       },
@@ -1013,7 +1001,7 @@ async function runTool(
   try {
     output = assertValidMcpOutput(await callback());
   } catch (error) {
-    output = assertValidMcpOutput(mcpFailure(operation, error));
+    output = assertValidMcpOutput(mcpFailure(operation, error, diagnostic));
   }
   return {
     content: [{ type: "text" as const, text: shortSummary(output) }],

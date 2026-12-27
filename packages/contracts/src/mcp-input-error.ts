@@ -47,11 +47,41 @@ function choices(values: readonly unknown[], translate?: Translate): string {
   return `one of the listed values (e.g. ${options.slice(0, 3).join(", ")}). See the tool schema for all choices`;
 }
 
+// Only translate known schema descriptions. Literal choices and field names
+// must keep their wire spelling even when they look like a type name.
+function typeDescription(type: string, t: Translate): string {
+  switch (type) {
+    case "nonoptional":
+      return t("a required value");
+    case "string":
+      return t("a string");
+    case "number":
+      return t("a number");
+    case "int":
+    case "integer":
+      return t("an integer");
+    case "boolean":
+      return t("a boolean (true or false)");
+    case "array":
+    case "tuple":
+      return t("an array");
+    case "object":
+    case "record":
+      return t("an object");
+    case "null":
+      return "null";
+    case "date":
+      return t("a date");
+    default:
+      return t("the format shown in tools/list");
+  }
+}
+
 function expected(issue: Issue, translate?: Translate): string {
   switch (issue.code) {
     case "invalid_type":
-      if (issue.expected === "nonoptional")
-        return translate ? "required" : "a required value";
+      if (translate) return typeDescription(issue.expected, translate);
+      if (issue.expected === "nonoptional") return "a required value";
       return issue.expected === "int" ? "integer" : issue.expected;
     case "invalid_value":
       return choices(issue.values, translate);
@@ -59,44 +89,55 @@ function expected(issue: Issue, translate?: Translate): string {
     case "too_big": {
       const small = issue.code === "too_small";
       const limit = String(small ? issue.minimum : issue.maximum);
-      if (translate) {
-        const sign = issue.exact
-          ? "="
-          : small
-            ? issue.inclusive
-              ? "≥"
-              : ">"
-            : issue.inclusive
-              ? "≤"
-              : "<";
-        const unit =
-          issue.origin === "array"
-            ? "array.length "
-            : issue.origin === "string"
-              ? "string.length "
-              : "";
-        return `${unit}${sign} ${limit}`;
-      }
-      const bound = issue.exact
-        ? "exactly"
+      const condition = issue.exact
+        ? "exactly {limit}"
         : small
           ? issue.inclusive
-            ? "at least"
-            : "more than"
+            ? "at least {limit}"
+            : "more than {limit}"
           : issue.inclusive
-            ? "at most"
-            : "less than";
+            ? "at most {limit}"
+            : "less than {limit}";
+      const bound = (translate?.(condition) ?? condition).replace(
+        "{limit}",
+        limit,
+      );
+      if (translate) {
+        if (issue.origin === "array")
+          return translate("an array (item count: {bound})").replace(
+            "{bound}",
+            bound,
+          );
+        if (issue.origin === "string")
+          return translate("a string (character count: {bound})").replace(
+            "{bound}",
+            bound,
+          );
+        return bound;
+      }
       const unit =
         issue.origin === "array"
           ? " items"
           : issue.origin === "string"
             ? " characters"
             : "";
-      return `${bound} ${limit}${limit === "1" ? unit.replace(/s$/, "") : unit}`;
+      return bound + (limit === "1" ? unit.replace(/s$/, "") : unit);
     }
     case "invalid_format":
-      if (translate)
-        return issue.format === "regex" ? "pattern (tools/list)" : issue.format;
+      if (translate) {
+        switch (issue.format) {
+          case "regex":
+            return translate("a string matching the pattern in tools/list");
+          case "date":
+            return translate("a date");
+          case "datetime":
+            return translate("a date and time");
+          case "url":
+            return translate("a URL");
+          default:
+            return translate("the format shown in tools/list");
+        }
+      }
       return issue.format === "regex"
         ? "a string matching the tool's pattern"
         : issue.format;
@@ -104,7 +145,9 @@ function expected(issue: Issue, translate?: Translate): string {
       if ("options" in issue && issue.options.length)
         return choices(issue.options, translate);
   }
-  return translate ? "tools/list" : "the format shown in the tool schema";
+  return translate
+    ? translate("the format shown in tools/list")
+    : "the format shown in the tool schema";
 }
 
 // Field names and literal values are part of the protocol, in every language.
@@ -146,8 +189,6 @@ function constraint(hint: string, t: Translate) {
       return t("Keep the crop inside the displayed page.");
     case "Select distinct page numbers":
       return t("Use distinct values.");
-    case "Use letters, digits, spaces and . _ + - without a leading or trailing space":
-      return "pattern (tools/list)";
     default: {
       const translated = t(hint);
       return translated === hint

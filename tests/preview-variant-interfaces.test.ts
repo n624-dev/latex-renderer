@@ -218,6 +218,8 @@ describe("PNG sizes through the public relay", () => {
     const authorization = {
       instanceId: `instance_${"1".repeat(32)}`,
       profileId: "profile",
+      id: "authorization-a",
+      oauthClientId: "test-client",
     } as Parameters<RelayReferences["result"]>[0];
     const resourceUri = `latex-renderer://jobs/${jobId}/artifact/previews%2Fdpi-300%2Fpage-1.png`;
     const targets: unknown[] = [];

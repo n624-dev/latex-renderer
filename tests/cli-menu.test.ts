@@ -7,7 +7,10 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { uploadProjectSource } from "../packages/client-core/src/index.js";
 import { clientConnections } from "@latex-renderer/setup-core";
 import { AppError } from "@latex-renderer/shared";
-import { structureCheckLines } from "../apps/cli/src/menu-results.js";
+import {
+  comparisonLines,
+  structureCheckLines,
+} from "../apps/cli/src/menu-results.js";
 import { clientMenu } from "../apps/cli/src/menu.js";
 import {
   pipelineDocument,
@@ -15,17 +18,26 @@ import {
 } from "./helpers/source-pipeline.js";
 
 it.each([
-  ["passed", "Passed"],
-  ["failed", "Failed"],
-  ["requires_review", "Needs review"],
-  ["not_checked", "Could not check the PDF structure."],
-])("translates the saved structure check %s", (status, label) => {
+  ["passed", "Passed", undefined],
+  [
+    "failed",
+    "Failed",
+    "The PDF may still open even if the structure check fails.",
+  ],
+  [
+    "requires_review",
+    "Needs review",
+    "Open the PDF and review each page before submitting it.",
+  ],
+  ["not_checked", "Could not check the PDF structure.", undefined],
+])("translates the saved structure check %s", (status, label, advice) => {
   const lines = structureCheckLines({
     production: {
       qualityReport: { structure: { status, reasons: [], truncated: false } },
     },
   });
   expect(lines.slice(0, 2)).toEqual(["PDF structure check", label]);
+  expect(lines[2]).toBe(advice);
   expect(lines.length).toBe(
     status === "passed" || status === "not_checked" ? 2 : 3,
   );
@@ -42,6 +54,58 @@ it("warns about read errors in older failed checks", () => {
     },
   });
   expect(lines.join("\n")).toContain("a read error");
+  expect(lines).toEqual([
+    "PDF structure check",
+    "Failed",
+    "The PDF may still open even if the structure check fails.",
+    "Before version 8, a read error could appear as a failed check. Request a new report.",
+  ]);
+});
+
+it("keeps the full font report separate from the recorded PDF and pinned font details", () => {
+  const comparison = {
+    before: { jobId: "first", pdfSha256: "a" },
+    after: { jobId: "second", pdfSha256: "b" },
+    samePdfBytes: false,
+    fontInventory: "changed_observation",
+    visualCoverage: { comparedPages: 0, changedPreviewPages: [] },
+  };
+  const recorded = {
+    before: "recorded",
+    after: "recorded",
+    added: [],
+    removed: [],
+    changed: [],
+  };
+  const lines = comparisonLines({
+    ...comparison,
+    fontDiff: { pdf: recorded, pinned: recorded },
+  });
+  const details = "Font names, embedding and subset status match.";
+  const start = lines.indexOf("PDF font report — Different");
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(lines.slice(start, start + 5)).toEqual([
+    "PDF font report — Different",
+    "Fonts PDF",
+    details,
+    "Pinned fonts",
+    "Same",
+  ]);
+  const incomplete = comparisonLines({
+    ...comparison,
+    fontInventory: "not_checked",
+    fontDiff: {
+      pdf: { ...recorded, before: "partial", after: "not_recorded" },
+      pinned: recorded,
+    },
+  });
+  expect(incomplete).toContain("PDF font report — Not checked");
+  expect(incomplete).toContain("first Partial record");
+  expect(incomplete).toContain("second Not recorded");
+  expect(incomplete).not.toContain(details);
+  const older = comparisonLines(comparison);
+  expect(older).toContain("PDF font report — Different");
+  expect(older).not.toContain(details);
 });
 
 const createdAt = "2026-12-26T10:30:00Z";
@@ -139,6 +203,54 @@ it("names the installed spelling of a package", async () => {
   expect(output).toContain("shell escape");
 });
 
+it.each([
+  ["bundle.sty", {}, "", false],
+  ["bundle.cls", { suggestedName: "Bundle" }, " → Bundle Available", true],
+  [
+    "bundle",
+    { suggestedNames: ["Bundle", "BUNDLE"], suggestionsTruncated: true },
+    " → Bundle, BUNDLE … Available",
+    false,
+  ],
+] as const)(
+  "separates TeX Live ownership from spelling suggestions for %s",
+  async (name, spelling, correction, providesTruncated) => {
+    const { output } = await drive(["9", "3", name, "0", "0"], () => ({
+      packages: [
+        {
+          name,
+          available: false,
+          reason: "distribution_only",
+          provides: ["article", "tikz"],
+          providesTruncated,
+          ...spelling,
+        },
+      ],
+    }));
+    const lines = output.split("\n");
+    const result = name + " Unavailable TeX Live" + correction;
+    expect(lines).toContain(result);
+    expect(lines[lines.indexOf(result) + 1]).toBe(
+      "Package and class names in this TeX Live distribution — article, tikz" +
+        (providesTruncated ? " …" : ""),
+    );
+  },
+);
+
+it.each([
+  ["dual.sty", "\\usepackage"],
+  ["dual.cls", "\\documentclass"],
+  ["dual", "\\usepackage / \\documentclass"],
+])(
+  "shows the matching commands for %s when both kinds are installed",
+  async (name, usage) => {
+    const { output } = await drive(["9", "3", name, "0", "0"], () => ({
+      packages: [{ name, available: true, kind: "both" }],
+    }));
+    expect(output.split("\n")).toContain(name + " Available " + usage);
+  },
+);
+
 it("distinguishes an unchecked package from an unavailable name and shows class usage", async () => {
   const { output } = await drive(["9", "3", "article", "0", "0"], () => ({
     packages: [
@@ -162,6 +274,12 @@ it("distinguishes an unchecked package from an unavailable name and shows class 
   expect(output).toContain("article Available \\documentclass");
   expect(output).toContain("\\documentclass{article}");
   expect(output).toContain("\\usepackage{tikz}");
+  expect(output.split("\n")).toContain(
+    "article.sty Unavailable \\documentclass{article}",
+  );
+  expect(output.split("\n")).toContain(
+    "tikz.cls Unavailable \\usepackage{tikz}",
+  );
   expect(output).toContain("path, Path");
   expect(output).toContain("missing Not checked");
 });

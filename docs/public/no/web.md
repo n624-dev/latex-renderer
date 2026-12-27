@@ -7,7 +7,7 @@ navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "4b5f6e630080"
-translatedFrom: "b556dfad1276"
+translatedFrom: "4cf884e4bd9d"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}

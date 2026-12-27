@@ -52,6 +52,7 @@ import { RelayReferences } from "../apps/public-mcp-gateway/src/relay-references
 import {
   connectionCode,
   publicGatewayBearer,
+  publicGatewaySession,
   switchToHttps,
 } from "./helpers/public-mcp.js";
 import { hasPreviousRelay, previousRelay } from "./helpers/previous-relay.js";
@@ -208,7 +209,7 @@ async function fixture(
     const profile = store.profileFor(instanceId, "user");
     const scopes = ["mcp:read", "mcp:render"] as const;
     const grant = grants.create("user", 1, scopes, Date.now());
-    const auth = store.createAuthorization(
+    const pending = store.createAuthorization(
       {
         profileId: profile.id,
         transportId: transport.id,
@@ -218,7 +219,10 @@ async function fixture(
       },
       Date.now(),
     );
-    const bearer = publicGatewayBearer(gateway.tokens, auth);
+    const { auth, token: bearer } = publicGatewaySession(
+      gateway.tokens,
+      pending,
+    );
     const secret = "a".repeat(43);
     const localFetch = vi.fn<typeof fetch>((url, init) => {
       const request = new Request(url, init);
@@ -1895,18 +1899,29 @@ it.skipIf(!hasPreviousRelay)(
     const previous = await previousRelay<{
       createGateway: typeof createGateway;
     }>("public-mcp-gateway", "gateway");
+    const legacy = await previousRelay<{
+      RelayReferences: typeof RelayReferences;
+    }>("public-mcp-gateway", "relay-references");
     const f = await oneOffSource({ gateway: previous.createGateway });
+    const key = Buffer.alloc(32, 7);
+    const references = new legacy.RelayReferences(key);
     const job = await f.renders.createRender(f.owner, { sourceId: f.id });
     f.database.raw
       .prepare("UPDATE jobs SET status='failed' WHERE id=?")
       .run(job.id);
-    const reply = await f.invoke("get_render_artifacts", {
+    const current = await f.invoke("get_render_artifacts", {
       jobId: f.seal(job.id),
     });
+    expect(current.error?.code).toBe("invalid_reference");
+
+    // Use references issued by the same release as the gateway under test.
+    const jobId = references.seal(f.auth, "object", job.id);
+    const sourceId = references.seal(f.auth, "object", f.id);
+    expect(new RelayReferences(key).open(f.auth, "object", jobId)).toBe(job.id);
+    const reply = await f.invoke("get_render_artifacts", { jobId });
     expect(Object.keys(reply.result ?? {})).toEqual(["job"]);
     expect(
-      (await f.invoke("get_render_artifacts", { sourceId: f.seal(f.id) })).error
-        ?.code,
+      (await f.invoke("get_render_artifacts", { sourceId })).error?.code,
     ).toBe("invalid_operation");
   },
 );

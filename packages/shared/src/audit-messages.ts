@@ -2330,7 +2330,12 @@ export function auditLabels(
     "remote_mcp.render.queued": "MCP — " + m["render.queued"],
     "remote_mcp.render.retried": "MCP — " + m["render.retried"],
   });
-  for (const tool of [...tools, "read_source_resource", "read_render_resource"])
+  for (const tool of [
+    ...tools,
+    "read_source_resource",
+    "read_render_resource",
+    "read_job_archive",
+  ])
     actions["remote_mcp.tool." + tool] =
       m.tool + " (" + tool.replaceAll("_", " ") + ")";
   return {

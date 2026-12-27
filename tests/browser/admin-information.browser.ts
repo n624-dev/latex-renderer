@@ -1479,7 +1479,7 @@ it("resets an override on Settings after confirmation", async () => {
     messages("edit"),
   ]);
   expect(await page.getByText("524288001 B", { exact: true }).count()).toBe(2);
-  expect(await page.getByText("ホスト設定", { exact: true }).count()).toBe(1);
+  expect(await page.getByText("サーバー設定", { exact: true }).count()).toBe(1);
   expect(
     await page.getByText("組み込みの既定値", { exact: true }).count(),
   ).toBe(3);
@@ -1497,14 +1497,16 @@ it("resets an override on Settings after confirmation", async () => {
   expect(await reason.getAttribute("required")).not.toBeNull();
   expect(mutations).toEqual([]);
   await reason.fill("設定を見直したため");
-  await dialog.getByRole("button", { name: "ホスト既定値に戻す" }).click();
+  await dialog.getByRole("button", { name: "サーバーの既定値に戻す" }).click();
   await page
     .locator("#success")
-    .filter({ hasText: "ホスト既定値に戻しました。" })
+    .filter({ hasText: "サーバーの既定値に戻しました。" })
     .waitFor();
-  await queue.getByText("ホスト設定", { exact: true }).waitFor();
+  await queue.getByText("サーバー設定", { exact: true }).waitFor();
   expect(await queue.getByText("32", { exact: true }).count()).toBe(2);
-  expect(await queue.getByText("ホスト設定", { exact: true }).count()).toBe(1);
+  expect(await queue.getByText("サーバー設定", { exact: true }).count()).toBe(
+    1,
+  );
   expect(mutations).toEqual([
     {
       path: "/admin/api/v1/system/config/reset",
@@ -2007,6 +2009,28 @@ it("discards an in-flight issuance response after the administrator changes", as
     releaseResponse();
   }
 });
+
+it.each([
+  ["tr", "Vazgeç", "API anahtarını iptal et"],
+  ["ja", "キャンセル", "APIキーを失効"],
+] as const)(
+  "distinguishes cancel from API key revocation in %s",
+  async (locale, cancel, revoke) => {
+    const { page, errors, mutations } = await fixture("keys", { locale });
+    await page.locator(".row-options summary").first().click();
+    const action = page.locator("[data-k-revoke]");
+    expect(await action.innerText()).toBe(revoke);
+    await action.click();
+    const dialog = page.getByRole("dialog");
+    expect(await dialog.locator('button[type="submit"]').innerText()).toBe(
+      revoke,
+    );
+    await dialog.getByRole("button", { name: cancel, exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
 
 it.each([
   ["keys", "[data-k-revoke]", "/admin/api/v1/api-keys/key-fixture/revoke"],

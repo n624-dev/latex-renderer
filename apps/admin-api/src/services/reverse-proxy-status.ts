@@ -31,19 +31,19 @@ export function createReverseProxyStatus(
   let pending: Promise<Result> | undefined;
   let completed: { result: Result; refreshAt: number } | undefined;
   async function probe(): Promise<Result> {
-    // Use the configured origin even for status requests made over the local API.
-    const signal = AbortSignal.timeout(3_000);
     const check = async ([
       method,
       path,
     ]: (typeof movedGatewayOperations)[number]) => {
       try {
+        // Use the configured origin even for status requests made over the local API.
         const response = await request(new URL(path, publicOrigin), {
           method,
           redirect: "error",
           credentials: "omit",
           headers: { Authorization: standaloneProbeAuthorization },
-          signal,
+          // Waiting for rate or connection capacity is outside this request's timeout.
+          signal: AbortSignal.timeout(3_000),
         });
         await response.body?.cancel();
         if (response.headers.get(gatewayForwardingHeader) === "1")
@@ -62,13 +62,22 @@ export function createReverseProxyStatus(
     // Nginx allows 20 connections and 21 immediate requests per peer.
     // Start the refill interval after a reply, so DNS/TLS setup doesn't
     // consume the second needed for two more requests at 120/min.
-    const first = movedGatewayOperations.slice(0, 12).map(check);
-    await Promise.race(first);
-    await delay(1_100, undefined, { signal }).catch(() => {});
-    const routes = await Promise.all([
-      ...first,
-      ...movedGatewayOperations.slice(12).map(check),
-    ]);
+    const active = new Set<ReturnType<typeof check>>();
+    const start = (operation: (typeof movedGatewayOperations)[number]) => {
+      const pending = check(operation);
+      active.add(pending);
+      return pending.finally(() => {
+        active.delete(pending);
+      });
+    };
+    const probes = movedGatewayOperations.slice(0, 12).map(start);
+    await Promise.race(probes);
+    await delay(1_100);
+    for (const operation of movedGatewayOperations.slice(12)) {
+      if (active.size >= 20) await Promise.race(active);
+      probes.push(start(operation));
+    }
+    const routes = await Promise.all(probes);
     if (routes.includes("forwarded")) return warning;
     return routes.every((route) => route === "direct") ? null : unknown;
   }

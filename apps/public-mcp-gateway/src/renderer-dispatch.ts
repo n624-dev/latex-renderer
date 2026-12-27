@@ -80,6 +80,7 @@ export class RendererDispatch {
   }>();
   #active = 0;
   #activeCancellation = 0;
+  #activeStatusWaits = 0;
 
   constructor(
     private readonly store: Pick<
@@ -231,16 +232,26 @@ export class RendererDispatch {
       operation.name === "get_render_status"
     ) {
       const { waitSeconds, ...args } = operation.arguments;
-      if (typeof waitSeconds === "number")
-        return waitForJobStatus(
-          (readSignal) =>
-            this.call(token, { ...operation, arguments: args }, readSignal),
-          (reply) =>
-            statusReply.safeParse(reply).data?.result.structuredContent.result
-              .job.status,
-          waitSeconds,
-          AbortSignal.any([signal, this.#shutdown.signal]),
-        );
+      if (typeof waitSeconds === "number") {
+        // Only the wait reservation spans the sleeps between reads.
+        const waiting = waitSeconds > 0;
+        if (waiting && this.#activeStatusWaits >= this.capacity)
+          throw new DispatchFailure("gateway_busy");
+        if (waiting) this.#activeStatusWaits++;
+        try {
+          return await waitForJobStatus(
+            (readSignal) =>
+              this.call(token, { ...operation, arguments: args }, readSignal),
+            (reply) =>
+              statusReply.safeParse(reply).data?.result.structuredContent.result
+                .job.status,
+            waitSeconds,
+            AbortSignal.any([signal, this.#shutdown.signal]),
+          );
+        } finally {
+          if (waiting) this.#activeStatusWaits--;
+        }
+      }
     }
     const now = this.clock();
     const authorization = this.store.authorization(token.id);

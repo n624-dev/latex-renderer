@@ -840,6 +840,60 @@ describe("CLI structured output", () => {
     });
   });
   it.each([
+    [["--pdf-only"]],
+    [["--preview-page", "1"]],
+    [["--dpi", "300"]],
+    [["--width-px", "640"]],
+    [["--height-px", "480"]],
+    [["--long-edge-px", "2048"]],
+  ])("rejects --bundle with %j before resolving credentials", (options) => {
+    const result = run(
+      [
+        "jobs",
+        "download",
+        `job_${"a".repeat(32)}`,
+        "--bundle",
+        ...options,
+        "--json",
+      ],
+      undefined,
+      { LATEX_RENDER_API_KEY: undefined },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toEqual({
+      success: false,
+      command: "jobs.download",
+      error: {
+        code: "INVALID_REQUEST",
+        status: 400,
+        message:
+          "--bundle cannot be combined with --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px or --height-px.",
+      },
+    });
+  });
+
+  it("explains a bundle conflict in the terminal language", () => {
+    const result = run(
+      [
+        "jobs",
+        "download",
+        `job_${"a".repeat(32)}`,
+        "--height-px",
+        "480",
+        "--bundle",
+      ],
+      undefined,
+      { LC_ALL: "ja_JP.UTF-8", LANGUAGE: "", LATEX_RENDER_API_KEY: undefined },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(
+      "--bundle は --pdf-only、--preview-page、--dpi、--long-edge-px、--width-px、--height-px と併用できません。",
+    );
+  });
+
+  it.each([
     [["--preview-page", "1", "--dpi", "1.5"]],
     [["--preview-page", "1", "--dpi", "300", "--width-px", "640"]],
     [["--long-edge-px", "2048"]],

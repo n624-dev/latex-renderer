@@ -7,7 +7,7 @@ navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "75f1a18714e3"
-translatedFrom: "b556dfad1276"
+translatedFrom: "4cf884e4bd9d"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}

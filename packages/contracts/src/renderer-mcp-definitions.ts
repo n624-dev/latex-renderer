@@ -1405,9 +1405,8 @@ function rendererMcpRenderToolDefinitions(
     },
     get_source_upload_status: {
       _meta: oauthToolMeta("get_source_upload_status"),
-      title: "Get Source upload status",
-      description:
-        "After an interrupted upload, check the owner-scoped upload ID and resume at receivedBytes. This read does not extend the upload deadline.",
+      title: translate("getSourceUploadStatus"),
+      description: translate("getSourceUploadStatusDescription"),
       inputSchema: z.object({ uploadId: sourceId }).strict(),
       outputSchema: operationOutput(
         "get_source_upload_status",

@@ -154,6 +154,7 @@ function changeLines(
   diff: FontDiff[keyof FontDiff],
   before: string,
   after: string,
+  unchanged: string,
 ) {
   const lines: string[] = [];
   for (const [status, id] of [
@@ -171,7 +172,7 @@ function changeLines(
     lines.push(
       t.fontChanged + " " + fontLine(row.before) + " → " + fontLine(row.after),
     );
-  return [title, ...(lines.length ? lines : [t.same])];
+  return [title, ...(lines.length ? lines : [unchanged])];
 }
 export function structureCheckLines(value: unknown) {
   const quality = (
@@ -193,7 +194,7 @@ export function structureCheckLines(value: unknown) {
       ? [t.pdfCheckUnavailable]
       : [
           check.status === "failed" ? t.pdfCheckFailed : t.pdfCheckReview,
-          t.pdfStructureNotice,
+          check.status === "failed" ? t.pdfStructureNotice : t.pdfReviewNotice,
         ]),
     ...(check.status === "failed" && quality.inspectorVersion < 8
       ? [t.pdfCheckLegacy]
@@ -266,6 +267,7 @@ export function comparisonLines(value: unknown) {
     item.after.pdfSha256,
     "PDF · " + (item.samePdfBytes ? t.same : t.different),
     t.text + " · " + observation(item.extractedText),
+    t.pdfFontInfo + " — " + observation(item.fontInventory),
     ...(item.fontDiff
       ? [
           ...changeLines(
@@ -273,15 +275,17 @@ export function comparisonLines(value: unknown) {
             item.fontDiff.pdf,
             item.before.jobId,
             item.after.jobId,
+            t.pdfFontDetailsSame,
           ),
           ...changeLines(
             t.pinnedFonts,
             item.fontDiff.pinned,
             item.before.jobId,
             item.after.jobId,
+            t.same,
           ),
         ]
-      : [t.fonts + " · " + observation(item.fontInventory)]),
+      : []),
     "Source · " + observation(item.sourceComparison),
     t.preview +
       " · " +

@@ -165,7 +165,12 @@ it("names the actions and classifies the results found in production writers", (
       actions.add(prefix + "." + name);
   for (const name of ["create", "verify"])
     actions.add("backup." + name + "_requested");
-  for (const tool of [...tools, "read_source_resource", "read_render_resource"])
+  for (const tool of [
+    ...tools,
+    "read_source_resource",
+    "read_render_resource",
+    "read_job_archive",
+  ])
     actions.add("remote_mcp.tool." + tool);
   expect([...actions]).toEqual(
     expect.arrayContaining([

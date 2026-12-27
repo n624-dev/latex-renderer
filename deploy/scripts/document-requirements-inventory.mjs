@@ -189,11 +189,23 @@ async function scanRequirements(runtime, capture) {
         owners=/opt/renderer/resource-inventory.tsv
         if [ -f "$owners" ] && command -v awk >/dev/null; then
           find /opt/texlive/2026/texmf-dist/tex -type f \( -name '*.sty' -o -name '*.cls' \) -print > "$matches"
+          # As in compile.sh, conflicting owners or revisions make a path ambiguous.
           awk -F '\t' 'NR==FNR { files[$0]=1; next }
             NF==3 && ($1 in files) && $2 ~ /^[A-Za-z0-9._+-]+$/ {
-              kind=($1 ~ /\.sty$/ ? "package" : "class")
-              sub(/^.*\//,"",$1); sub(/\.(sty|cls)$/,"",$1)
-              print "owner\t" $2 "\t" kind "\t" $1
+              owner=$2 "\t" $3
+              if (!($1 in owners)) order[++count]=$1
+              else if (owners[$1]!=owner) ambiguous[$1]=1
+              owners[$1]=owner
+            }
+            END {
+              for (i=1; i<=count; i++) {
+                path=order[i]
+                if (path in ambiguous) continue
+                split(owners[path], fields, "\t")
+                kind=(path ~ /\.sty$/ ? "package" : "class")
+                sub(/^.*\//,"",path); sub(/\.(sty|cls)$/,"",path)
+                print "owner\t" fields[1] "\t" kind "\t" path
+              }
             }' "$matches" "$owners"
         fi
         # These lookups use sets of basenames. Group related names for gzip.

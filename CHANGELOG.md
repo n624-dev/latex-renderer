@@ -4,6 +4,7 @@
 
 ## 1.11.0-rc.3 - 2026-12-27
 
+- New public MCP references are specific to an app on a Renderer profile. The gateway uses the OAuth client ID in place of the individual authorization proposed in #434 so you can continue a conversation after reconnecting the same app. Current permissions still apply.
 - Choose whether a connection may cancel jobs or delete saved work and change how long results are kept. Each permission has a short label and an explanation. The shorter MCP tool list shows only permitted tools.
 - Check exact package and class names, see the correct extension and LaTeX command, and get spelling suggestions. Document checks can use the server’s default engine. On older TeX images, search results are marked as unverified.
 - Ask for a short status or diagnostics summary, or wait up to ten seconds for a job. Errors identify invalid fields and explain in your language how to retry.
@@ -20,6 +21,8 @@
 - The web app uses your local day for Source searches and shows UTC offsets when the clocks change. The API, CLI and MCP accept an exact UTC time range. File name searches tell you how many Sources lacked recorded names and how to find them.
 - ZIP downloads of a saved project's result contain the exact revision that was used. For drafts, the file list explains how to get the input.
 - Dialogs ask before discarding changes and close at once when nothing changed.
+- The web app warns when releasing saved results could make them expire immediately. Before deletion, it lists one-off results and project results separately.
+- Administration limits how many reverse proxy routes it checks at once and gives each request its own timeout.
 - Worker logs identify why a renderer container could not start. Private startup details stay out of job results.
 
 ## 1.11.0-rc.2 - 2026-12-27

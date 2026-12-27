@@ -14,6 +14,116 @@ describe("MCP input guidance", () => {
   const local = rendererApiAuthoringTools("mcp");
   const secret = "private-document-content";
 
+  it.each(displayLocales.filter((locale) => locale !== "en"))(
+    "localizes type and format descriptions in %s but leaves choices literal",
+    (locale) => {
+      const translate = (key: string) => localizedDiagnostic(key, locale);
+      const base = { path: ["value"], message: secret };
+      for (const [expected, key] of [
+        ["nonoptional", "a required value"],
+        ["string", "a string"],
+        ["number", "a number"],
+        ["int", "an integer"],
+        ["boolean", "a boolean (true or false)"],
+        ["array", "an array"],
+        ["object", "an object"],
+      ] as const) {
+        const message = mcpInputError(
+          [{ ...base, code: "invalid_type", expected }],
+          {},
+          translate,
+        );
+        expect(translate(key)).not.toBe(key);
+        expect(message).toBe(
+          translate("Missing {field}. Expected {expected}.")
+            .replace("{field}", "value")
+            .replace("{expected}", translate(key)),
+        );
+      }
+      for (const [format, key] of [
+        ["regex", "a string matching the pattern in tools/list"],
+        ["date", "a date"],
+        ["datetime", "a date and time"],
+        ["url", "a URL"],
+        [secret, "the format shown in tools/list"],
+      ] as const) {
+        const message = mcpInputError(
+          [{ ...base, code: "invalid_format", format, pattern: secret }],
+          { value: secret },
+          translate,
+        );
+        expect(translate(key)).not.toBe(key);
+        expect(message).toContain(translate(key));
+        expect(message).not.toContain(secret);
+      }
+      expect(
+        mcpInputError(
+          [
+            {
+              ...base,
+              code: "invalid_value",
+              values: ["string", "required", "pdf"],
+            },
+          ],
+          {},
+          translate,
+        ),
+      ).toContain("string, required, pdf");
+    },
+  );
+
+  it.each([
+    ["number", "too_small", false, false, "more than 1", "1より大きい値"],
+    ["number", "too_big", false, false, "less than 1", "1未満"],
+    [
+      "array",
+      "too_small",
+      true,
+      false,
+      "at least 1 item",
+      "要素数が1以上の配列",
+    ],
+    ["array", "too_big", true, false, "at most 1 item", "要素数が1以下の配列"],
+    [
+      "string",
+      "too_small",
+      true,
+      true,
+      "exactly 1 character",
+      "文字数がちょうど1の文字列",
+    ],
+    [
+      "string",
+      "too_big",
+      true,
+      false,
+      "at most 1 character",
+      "文字数が1以下の文字列",
+    ],
+  ] as const)(
+    "describes %s %s bounds (%s inclusive, %s exact)",
+    (origin, code, inclusive, exact, english, japanese) => {
+      const base = {
+        origin,
+        inclusive,
+        exact,
+        path: ["items", 0],
+        message: secret,
+      };
+      const issue =
+        code === "too_small"
+          ? { ...base, code, minimum: 1 }
+          : { ...base, code, maximum: 1 };
+      const input = { items: [secret] };
+      expect(mcpInputError([issue], input)).toBe(
+        `Invalid items[0]. Expected ${english}.`,
+      );
+      expect(
+        mcpInputError([issue], input, (key) => localizedDiagnostic(key, "ja")),
+      ).toBe(`items[0] が正しくありません。${japanese} を指定してください。`);
+    },
+  );
+
   it("shares one bounded description across gateway and SDK validators", async () => {
     const input = {
       engine: secret,

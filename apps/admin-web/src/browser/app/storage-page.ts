@@ -539,6 +539,28 @@ function installInputs(
     fetcher,
   );
 }
+function resultReview(items: Choice[]) {
+  const suffixes = items.map((item) => item.id.slice(-8));
+  function row(item: Choice) {
+    const suffix = item.id.slice(-8);
+    const id =
+      suffixes.indexOf(suffix) === suffixes.lastIndexOf(suffix)
+        ? suffix
+        : item.id;
+    const project = item.oneOff ? "" : `<bdi>${escape(item.project)}</bdi> — `;
+    return `<li>${project}<bdi>${escape(item.name)}</bdi> <br><span class="muted">${escape(date(item.createdAt))} (ID <bdi>${escape(id)}</bdi>)</span></li>`;
+  }
+  function group(oneOff: boolean) {
+    const jobs = items.filter((item) => !!item.oneOff === oneOff);
+    if (!jobs.length) return "";
+    const label = oneOff ? "storage-lose-tex" : "storage-keep-tex";
+    const warning = oneOff
+      ? `<strong>${t("storageLoseTex", { count: jobs.length })}</strong>`
+      : t("storageKeepTex");
+    return `<div><p id="${label}">${warning}</p><ul class="planlist" aria-labelledby="${label}">${jobs.map(row).join("")}</ul></div>`;
+  }
+  return group(true) + group(false);
+}
 function installAccount(
   root: HTMLElement,
   fetcher: Fetcher,
@@ -660,16 +682,12 @@ function installAccount(
   };
   window.addEventListener("popstate", changeOrder);
   selection.review.onclick = () => {
-    const items = selection.selected(),
-      oneOff = items.filter((item) => item.oneOff);
+    const items = selection.selected();
     const title = msg("storageDeleteResults", { count: items.length });
-    const warning = oneOff.length
-      ? `<p><strong>${t("storageLoseTex", { count: oneOff.length })}</strong> ${escape(oneOff.map((i) => i.name).join(", "))}</p>`
-      : "";
     selection.setDialog(
       projectDialog(
         msg("projectQuestion", { action: title }),
-        `${names(items)}<dl class="kv end">${estimate(sum(items))}</dl><p>${t("storageEffect")}</p>${warning}${oneOff.length < items.length ? `<p>${t("storageKeepTex")}</p>` : ""}`,
+        `${resultReview(items)}<dl class="kv end">${estimate(sum(items))}</dl><p>${t("storageEffect")}</p>`,
         title,
         async () => {
           selection.sending(true);

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {
+  cliCatalog,
   humanText,
   humanDiagnostic,
   humanJobStatus,
@@ -1439,6 +1440,17 @@ jobs
         heightPx?: string;
       },
     ) => {
+      if (
+        options.bundle &&
+        (options.pdfOnly ||
+          options.previewPage !== undefined ||
+          previewResolutionModes.some((mode) => options[mode] !== undefined))
+      )
+        throw new AppError(
+          "INVALID_REQUEST",
+          cliCatalog("en").jobBundleConflict,
+          400,
+        );
       const previewResolution = Object.fromEntries(
         previewResolutionModes.flatMap((mode) => {
           const value = options[mode];
@@ -1455,11 +1467,6 @@ jobs
               signal,
               remainingMs,
               ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
-              ...(options.pdfOnly && { pdfOnly: true }),
-              ...(options.previewPage && {
-                previewPages: options.previewPage.map(Number),
-              }),
-              previewResolution,
             });
           let source: Awaited<ReturnType<typeof saveJobSource>> | undefined;
           const downloaded = await downloadJobArtifacts(

@@ -83,7 +83,7 @@ function overview(value: Manifest) {
   ${field(appMessage("document"), value.entrypoint)}
   ${field(appMessage("kind"), value.inputKind === "source_zip" ? "ZIP" : value.inputKind === "draft_manifest" ? appMessage("draftInput") : null)}
   ${field("SHA-256", value.inputSha256)}
-  ${field("Source", value.sourceId)}
+  ${field(appMessage("sourceId"), value.sourceId)}
   ${field(appMessage("projectRevisions"), value.projectRevisionId)}
   ${field(appMessage("outputFormat"), value.outputs.join(" + ").toUpperCase())}
   </dl></section>
@@ -96,7 +96,7 @@ function overview(value: Manifest) {
   </dl></section>
   <section><h3>${m("date")}</h3><dl class="details">
   ${field(appMessage("createdTime"), date(timing.createdAt))}
-  ${field(appMessage("queued"), date(timing.queuedAt))}
+  ${field(appMessage("queuedTime"), date(timing.queuedAt))}
   ${field(appMessage("startedTime"), date(timing.startedAt))}
   ${field(appMessage("finishedTime"), date(timing.finishedAt))}
   ${profile("requestedDate", value.reproducibility)}
@@ -141,7 +141,11 @@ function fontRow(font: FontItem) {
 
 export function fontComparison(diff?: FontDiff) {
   if (!diff) return "";
-  function section(title: string, group: FontDiff[keyof FontDiff]) {
+  function section(
+    title: string,
+    group: FontDiff[keyof FontDiff],
+    unchanged: AppMessage,
+  ) {
     const rows: string[] = [];
     for (const side of ["before", "after"] as const) {
       if (group[side] !== "recorded")
@@ -167,12 +171,12 @@ export function fontComparison(diff?: FontDiff) {
           " → " +
           fontRow(after),
       );
-    if (!rows.length) rows.push(m("pdfSame"));
+    if (!rows.length) rows.push(m(unchanged));
     return `<h3>${title}</h3><ul class="files">${rows.map((row) => `<li>${row}</li>`).join("")}</ul>`;
   }
   return (
-    section(m("fonts") + " (PDF)", diff.pdf) +
-    section(m("pinnedFonts"), diff.pinned)
+    section(m("fonts") + " (PDF)", diff.pdf, "pdfFontDetailsSame") +
+    section(m("pinnedFonts"), diff.pinned, "pdfSame")
   );
 }
 
@@ -256,7 +260,7 @@ export function productionDetails(fetcher: Fetcher, id: string) {
   const details = document.createElement("details");
   details.className = "production";
   details.innerHTML = `<summary>${m("productionDetails")}</summary>
-    <div class="stack"><div class="actions"><a class="btn" download="${escape(id)}-manifest.json" href="/app/api/v1/jobs/${encodeURIComponent(id)}/manifest">${m("saveFile")} JSON</a></div>
+    <div class="stack"><div class="actions"><a class="btn" download="${escape(id)}-manifest.json" href="/app/api/v1/jobs/${encodeURIComponent(id)}/manifest">${m("saveJson")}</a></div>
     <div class="stack" data-records></div><div class="actions"><button class="btn" hidden>${m("fontMore")}</button><span role="status"></span></div></div>`;
   const more = required(details.querySelector("button"), "button"),
     status = required(details.querySelector("span"), "status"),

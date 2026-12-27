@@ -465,17 +465,43 @@ export function modelReadableContent(
       );
     case "get_source_upload_status": {
       const upload = recordField(result, "upload");
-      return textContent([
-        `Upload ID: ${stringField(upload, "uploadId")}`,
-        `Status: ${stringField(upload, "status")}`,
-        `Received bytes: ${numberField(upload, "receivedBytes")} / ${numberField(upload, "expectedBytes")}`,
-        `Deadline (uploading) or orphan retention (ready): ${stringField(upload, "expiresAt")}`,
-      ]);
+      const status = stringField(upload, "status");
+      const received = numberField(upload, "receivedBytes");
+      const expected = numberField(upload, "expectedBytes");
+      const lines = [
+        mcpText(locale, "uploadIdValue", {
+          value: stringField(upload, "uploadId"),
+        }),
+        mcpText(locale, "statusValue", { value: status }),
+        mcpText(locale, "receivedBytesValue", {
+          value: `${received} / ${expected}`,
+        }),
+      ];
+      const expiry = { value: stringField(upload, "expiresAt") };
+      if (status === "uploading") {
+        lines.push(mcpText(locale, "uploadDeadlineValue", expiry));
+        if (received === expected)
+          lines.push(mcpText(locale, "finalizeUpload"));
+      } else if (status === "ready") {
+        lines.push(
+          mcpText(locale, "orphanRetentionValue", expiry),
+          mcpText(locale, "uploadReady"),
+          mcpText(locale, "sourceIdValue", {
+            value: stringField(upload, "sourceId"),
+          }),
+        );
+      } else {
+        lines.push(mcpText(locale, "expiresAtValue", expiry));
+        if (status === "expired") lines.push(mcpText(locale, "uploadExpired"));
+      }
+      return textContent(lines);
     }
     case "begin_source_upload":
       if (Array.isArray(result.uploads))
         return textContent([
-          `Reserved ${result.uploads.length} attachment uploads.`,
+          mcpText(locale, "attachmentUploadsReserved", {
+            value: result.uploads.length,
+          }),
         ]);
       return uploadContent(locale, operation, recordField(result, "upload"));
     case "upload_source_chunk":
@@ -610,7 +636,9 @@ export function modelReadableContent(
                 locale,
                 structure.status === "not_checked"
                   ? "pdfCheckUnavailable"
-                  : "pdfStructureNotice",
+                  : stringField(structure, "text").trim() === "requires_review"
+                    ? "pdfReviewNotice"
+                    : "pdfStructureNotice",
               ),
               ...(typeof report.version === "number" &&
               report.version < 8 &&
@@ -650,6 +678,7 @@ export function modelReadableContent(
       return textContent([
         `PDF byte equality: ${String(result.samePdfBytes === true)}.`,
         `Extracted text: ${stringField(result, "extractedText")}. Page information: ${stringField(result, "pageInfo")}. PDF metadata: ${stringField(result, "pdfMetadata")}. Navigation: ${stringField(result, "navigation")}.`,
+        `${mcpText(locale, "pdfFontInfo")}: ${stringField(result, "fontInventory")}.`,
         ...(result.fontDiff
           ? ["pdf", "pinned"].map((key) => {
               const group = recordField(asRecord(result.fontDiff), key);
@@ -664,7 +693,7 @@ export function modelReadableContent(
                   : "")
               );
             })
-          : [`Fonts: ${stringField(result, "fontInventory")}.`]),
+          : []),
         mcpText(locale, "renderQualityComparisonDetails"),
         `Visual sample: ${stringField(result, "visual")}.`,
       ]);
@@ -898,6 +927,14 @@ export function modelReadableFailure(
   const storageQuota =
     error.code === "USER_STORAGE_QUOTA" ||
     error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED";
+  const offsetGuidance =
+    error.expectedOffset === undefined
+      ? []
+      : [
+          mcpText(locale, "uploadOffsetGuidance", {
+            value: error.expectedOffset,
+          }),
+        ];
   if (locale !== "en") {
     const { code, status, message, ...details } = error;
     return textContent([
@@ -916,9 +953,7 @@ export function modelReadableFailure(
               ? "get_project_document_state"
               : "get_project_draft",
           ]),
-      ...(error.expectedOffset === undefined
-        ? []
-        : ["get_source_upload_status"]),
+      ...offsetGuidance,
       ...(error.retryAfterSeconds === undefined
         ? []
         : [
@@ -947,11 +982,7 @@ export function modelReadableFailure(
       : [
           `Current version: ${String(error.currentVersion)}. ${error.code === "DOCUMENT_CONDITIONS_CONFLICT" ? "Call get_project_document_state" : "Call get_project_draft"} before retrying.`,
         ]),
-    ...(error.expectedOffset === undefined
-      ? []
-      : [
-          `Resume at byte ${error.expectedOffset}, or call get_source_upload_status.`,
-        ]),
+    ...offsetGuidance,
     ...(error.previewErrorCode === undefined
       ? []
       : [

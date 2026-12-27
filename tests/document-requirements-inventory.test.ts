@@ -101,7 +101,10 @@ async function collect(
     `,
     find: String.raw`
       case "$*" in
-        *'*.sty'*'*.cls'*) printf '/runtime/luatexja-fontspec.sty\n/runtime/ltjsarticle.cls\n'; exit 0 ;;
+        *'*.sty'*'*.cls'*)
+          printf '/runtime/luatexja-fontspec.sty\n/runtime/ltjsarticle.cls\n'
+          printf '/runtime/alt/luatexja-fontspec.sty\n/runtime/alt/ltjsarticle.cls\n'
+          exit 0 ;;
         *'*.tfm'*) scan=metrics; cat "$TMPDIR/metrics.tsv" ;;
         *'*.fd'*) scan=nfss; printf 'nfss\tOT1cmr.fd\nnfss\tOT1cmr.fd\n' ;;
         *'*.sty'*) scan=packages; printf 'package\tluatexja-fontspec.sty\n' ;;
@@ -301,6 +304,59 @@ describe.skipIf(process.platform !== "linux")(
           providesTruncated: false,
         },
       ]);
+    });
+
+    it("omits conflicting owners and revisions for the same installed path", async () => {
+      await writeFile(
+        join(root, "owners.tsv"),
+        [
+          "/runtime/luatexja-fontspec.sty\tluatexja\t1",
+          "/runtime/ltjsarticle.cls\tluatexja\t1",
+          "/runtime/luatexja-fontspec.sty\tother\t1",
+          "/runtime/ltjsarticle.cls\tluatexja\t2",
+          "/runtime/luatexja-fontspec.sty\tluatexja\t1",
+        ].join("\n"),
+      );
+      const inventory = await collect(root);
+      expect(JSON.parse(inventory)).not.toHaveProperty("ownership");
+      await writeFile(join(root, "document-requirements.json"), inventory);
+      const env = new RendererEnvironment(
+        root,
+        runtime,
+        DEFAULT_RESOURCE_LIMITS,
+        100,
+      );
+      const [distribution, pkg, cls] = await env.checkPackages([
+        "luatexja",
+        "luatexja-fontspec.sty",
+        "ltjsarticle.cls",
+      ]);
+      expect(distribution).toMatchObject({ reason: "distribution_only" });
+      expect(distribution).not.toHaveProperty("provides");
+      expect(pkg).toMatchObject({ available: true, kind: "package" });
+      expect(cls).toMatchObject({ available: true, kind: "class" });
+    });
+
+    it("keeps repeated records and distinct paths with the same basename", async () => {
+      await writeFile(
+        join(root, "owners.tsv"),
+        [
+          "/runtime/luatexja-fontspec.sty\tluatexja\t1",
+          "/runtime/alt/luatexja-fontspec.sty\tother\t2",
+          "/runtime/luatexja-fontspec.sty\tluatexja\t1",
+          "/runtime/ltjsarticle.cls\tluatexja\t1",
+          "/runtime/ltjsarticle.cls\tluatexja\t1",
+          "/runtime/alt/ltjsarticle.cls\tother\t2",
+        ].join("\n"),
+      );
+      expect(JSON.parse(await collect(root))).toMatchObject({
+        ownership: [
+          "luatexja\tpackage\tluatexja-fontspec",
+          "other\tpackage\tluatexja-fontspec",
+          "luatexja\tclass\tltjsarticle",
+          "other\tclass\tltjsarticle",
+        ].join("\n"),
+      });
     });
 
     it("uses only corroborated ownership and bounds the provider list", async () => {

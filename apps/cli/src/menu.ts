@@ -592,41 +592,34 @@ export async function clientMenu(
     const prefix = "renderer " + resource;
     environment.push(
       [
-        label + " · " + t.search,
+        label + " / " + t.search,
         async () => list(prefix + " search", [await ask(t.search)]),
       ],
       [
-        label + " · " + t.check,
+        label + " / " + t.check,
         async () => {
           const result = (await run(prefix + " check", [
             await ask(t.name),
           ])) as Record<typeof resource, PackageCheck[]>;
           for (const item of result[resource]) {
-            const alternatives = item.suggestedNames ?? item.provides;
             const suggestion =
-              item.suggestedName ??
-              (alternatives &&
-                alternatives.join(", ") +
-                  (item.suggestionsTruncated || item.providesTruncated
-                    ? " …"
-                    : ""));
+              item.suggestedName ?? item.suggestedNames?.join(", ");
             const usage =
               (item.available || item.reason === "wrong_kind") && item.kind
                 ? [
-                    item.kind !== "class" && "\\usepackage",
-                    item.kind !== "package" && "\\documentclass",
+                    item.kind !== "class" &&
+                      !(item.available && item.name.endsWith(".cls")) &&
+                      "\\usepackage",
+                    item.kind !== "package" &&
+                      !(item.available && item.name.endsWith(".sty")) &&
+                      "\\documentclass",
                   ]
                     .filter(Boolean)
                     .join(" / ")
                 : "";
-            const extended =
-              usage ||
-              suggestion ||
-              item.state === "not_checked" ||
-              item.reason === "distribution_only";
             write(
               item.name +
-                (extended ? " " : " · ") +
+                " " +
                 (item.state === "not_checked"
                   ? t.unchecked
                   : item.available
@@ -641,8 +634,17 @@ export async function clientMenu(
                   : item.reason === "distribution_only"
                     ? " TeX Live"
                     : "") +
-                (suggestion ? ` → ${suggestion} ${t.available}` : ""),
+                (suggestion
+                  ? ` → ${suggestion}${item.suggestionsTruncated ? " …" : ""} ${t.available}`
+                  : ""),
             );
+            if (item.provides?.length)
+              write(
+                t.distributionNames +
+                  " — " +
+                  item.provides.join(", ") +
+                  (item.providesTruncated ? " …" : ""),
+              );
             if (item.externalProcessing?.state === "depends_on_use")
               write(
                 humanText(

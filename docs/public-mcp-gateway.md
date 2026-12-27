@@ -15,6 +15,8 @@ For the browser steps, see [AI connections](public/en/ai-connections.md). Neithe
 - A DCR registration that never opens the consent page expires after one day. A registration that reached consent and has no authorization expires after seven days. Used registrations remain available while an authorization is active and for seven days after the last authorization ends. A browser can review or remove an expired connection for seven days. Automatic cleanup keeps only the profile identifier needed to recognize the same Renderer user upon reconnection.
 - On a new installation or a deliberate clone, generate a new installation identity. The installation key and agent key serve different purposes. Loss of both keys requires new enrollment.
 
+New references are specific to the Renderer installation, profile, OAuth client ID and reference kind. This differs from the per-authorization binding proposed in #434 so a conversation in the same app can continue after reconnection. Each operation still requires its current permissions. Without a recorded client ID, new references work only within that authorization. Older references retain their original installation, profile and kind checks.
+
 ## OAuth clients
 
 `GATEWAY_CLIENTS_FILE` decides which MCP clients may start a connection. Its `mode` is `open` or `restricted`. A file without `mode` is treated as `restricted` and the gateway logs a `public_mcp_gateway.client_config` warning at startup. Use `"mode": "open"` for the project-operated gateway and new installations, as in the [client example](../deploy/public-mcp/clients.json.example).

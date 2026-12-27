@@ -159,19 +159,20 @@ export function registerJobResources(
           ProtocolErrorCode.InvalidParams,
           resourceError(identity, "Invalid Job archive", "jobId"),
         );
-      renders.enforceRateLimit(identity.userId, "read_job_archive", 60);
+      const operation = "read_job_archive";
       try {
+        renders.enforceRateLimit(identity.userId, operation, 60);
         const result = binaryResource(
           uri,
           await renders.jobArchiveResource(identity, id, digest, signal),
         );
-        renders.auditToolCall(identity, "read_job_archive", "success", {
+        renders.auditToolCall(identity, operation, "success", {
           jobId: id,
         });
         return result;
       } catch (error) {
         const { code, status } = safeError(error);
-        renders.auditToolCall(identity, "read_job_archive", "failure", {
+        renders.auditToolCall(identity, operation, "failure", {
           jobId: id,
           code,
           status,

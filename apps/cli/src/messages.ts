@@ -158,6 +158,7 @@ const english = {
   downloadOneSourceFile:
     "save only this file, using a path shown by source get",
   jobBundle: "Save the original source and results in one ZIP",
+  jobBundleConflict: "--bundle cannot be combined with --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px or --height-px.",
   includeJobSource: "also save the original Source ZIP of the Job",
   downloadRevisionSource: "save the Source ZIP of a saved revision",
   showOutputRetention: "Show Project output retention",
@@ -351,6 +352,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneOffSource: "単発変換の入力データの原本ZIPまたは1ファイルを保存します",
     downloadOneSourceFile: "source getで表示されたパスのファイルだけを保存します",
     jobBundle: "元の入力と結果を1つのZIPに保存",
+    jobBundleConflict: "--bundle は --pdf-only、--preview-page、--dpi、--long-edge-px、--width-px、--height-px と併用できません。",
     includeJobSource: "ジョブの元の入力ファイルもZIPで保存します",
     downloadRevisionSource: "保存版の入力ファイルをZIPで保存します",
     showOutputRetention: "プロジェクトの成果物の保持設定を表示",
@@ -533,6 +535,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneOffSource: "保存单次渲染源文件的原始 ZIP 或其中一个文件",
     downloadOneSourceFile: "仅保存此文件，路径以 source get 显示的为准",
     jobBundle: "将原始输入和结果保存到同一个 ZIP",
+    jobBundleConflict: "--bundle 不能与 --pdf-only、--preview-page、--dpi、--long-edge-px、--width-px 或 --height-px 一起使用。",
     includeJobSource: "同时保存任务的原始源文件 ZIP",
     downloadRevisionSource: "保存已保存修订的源文件 ZIP",
     showOutputRetention: "查看项目输出保留设置",
@@ -718,6 +721,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneOffSource: "일회성 렌더링용 소스의 원본 ZIP 또는 파일 하나를 저장",
     downloadOneSourceFile: "source get에 표시된 경로의 파일만 저장",
     jobBundle: "원본과 결과를 ZIP 하나로 저장",
+    jobBundleConflict: "--bundle은 --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px 또는 --height-px와 함께 사용할 수 없습니다.",
     includeJobSource: "작업의 원본 소스 ZIP도 저장",
     downloadRevisionSource: "저장된 리비전의 소스 ZIP 저장",
     showOutputRetention: "프로젝트 결과 보관 설정 보기",
@@ -920,6 +924,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Guardar solo este archivo, con una ruta mostrada por source get",
     jobBundle: "Guardar el original y los resultados en un solo ZIP",
+    jobBundleConflict: "No se puede combinar --bundle con --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ni --height-px.",
     includeJobSource:
       "Guardar también el ZIP original de la fuente del trabajo",
     downloadRevisionSource:
@@ -1132,6 +1137,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Salvar apenas este arquivo, com um caminho mostrado por source get",
     jobBundle: "Guardar o original e os resultados num único ZIP",
+    jobBundleConflict: "Não é possível combinar --bundle com --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ou --height-px.",
     includeJobSource: "Salvar também o ZIP original da fonte da tarefa",
     downloadRevisionSource: "Salvar o ZIP da fonte de uma revisão salva",
     showOutputRetention: "Ver a retenção de resultados do projeto",
@@ -1341,6 +1347,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Enregistrer uniquement ce fichier, avec un chemin affiché par source get",
     jobBundle: "Enregistrer la source originale et les résultats dans un seul ZIP",
+    jobBundleConflict: "--bundle ne peut pas être utilisé avec --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ou --height-px.",
     includeJobSource:
       "Enregistrer aussi le ZIP d’origine de la source de la tâche",
     downloadRevisionSource:
@@ -1553,6 +1560,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Nur diese Datei speichern, mit einem Pfad aus source get",
     jobBundle: "Original und Ergebnisse in einer ZIP-Datei speichern",
+    jobBundleConflict: "--bundle lässt sich nicht mit --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px oder --height-px kombinieren.",
     includeJobSource: "Auch das Original-ZIP der Quelle des Auftrags speichern",
     downloadRevisionSource: "Quell-ZIP einer gespeicherten Revision speichern",
     showOutputRetention: "Aufbewahrung der Projektergebnisse anzeigen",
@@ -1762,6 +1770,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Salvare solo questo file, con un percorso mostrato da source get",
     jobBundle: "Salvare l’originale e i risultati in un unico ZIP",
+    jobBundleConflict: "Non è possibile combinare --bundle con --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px o --height-px.",
     includeJobSource:
       "Salvare anche lo ZIP originale della sorgente del processo",
     downloadRevisionSource: "Salvare lo ZIP sorgente di una revisione salvata",
@@ -1972,6 +1981,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Сохранить только этот файл, указав путь из source get",
     jobBundle: "Сохранить исходник и результаты в одном ZIP-архиве",
+    jobBundleConflict: "Нельзя использовать --bundle вместе с --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px или --height-px.",
     includeJobSource: "Также сохранить исходный ZIP-архив задания",
     downloadRevisionSource: "Сохранить ZIP исходных файлов сохранённой ревизии",
     showOutputRetention: "Показать настройки хранения результатов проекта",
@@ -2176,6 +2186,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Yalnızca source get ile gösterilen yoldaki bu dosyayı kaydet",
     jobBundle: "Kaynağı ve sonuçları tek ZIP dosyasına kaydet",
+    jobBundleConflict: "--bundle ile --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px veya --height-px birlikte kullanılamaz.",
     includeJobSource: "İşin özgün kaynak ZIP arşivini de kaydet",
     downloadRevisionSource: "Kayıtlı bir revizyonun kaynak ZIP arşivini kaydet",
     showOutputRetention: "Proje çıktılarının saklama ayarlarını göster",
@@ -2381,6 +2392,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Zapisz tylko ten plik, podając ścieżkę z source get",
     jobBundle: "Zapisz oryginał i wyniki w jednym pliku ZIP",
+    jobBundleConflict: "Nie można łączyć --bundle z --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ani --height-px.",
     includeJobSource: "Zapisz także oryginalny ZIP wejścia zadania",
     downloadRevisionSource: "Zapisz ZIP źródeł zapisanej rewizji",
     showOutputRetention: "Pokaż zasady przechowywania wyników projektu",
@@ -2585,6 +2597,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Uložit jen tento soubor s cestou zobrazenou příkazem source get",
     jobBundle: "Uložit originál a výsledky do jednoho souboru ZIP",
+    jobBundleConflict: "Volbu --bundle nelze kombinovat s --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ani --height-px.",
     includeJobSource: "Uložit také původní ZIP vstupu úlohy",
     downloadRevisionSource: "Uložit zdrojový ZIP uložené revize",
     showOutputRetention: "Zobrazit uchování výstupů projektu",
@@ -2787,6 +2800,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Alleen dit bestand opslaan, met een pad uit source get",
     jobBundle: "Het origineel en de resultaten in één ZIP opslaan",
+    jobBundleConflict: "Je kunt --bundle niet combineren met --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px of --height-px.",
     includeJobSource: "Ook de originele bron-ZIP van de taak opslaan",
     downloadRevisionSource: "Bron-ZIP van een opgeslagen revisie opslaan",
     showOutputRetention: "Bewaarinstellingen van projectresultaten tonen",
@@ -2995,6 +3009,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Spara bara den här filen, med en sökväg som visas av source get",
     jobBundle: "Spara originalet och resultaten i en ZIP-fil",
+    jobBundleConflict: "--bundle kan inte kombineras med --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px eller --height-px.",
     includeJobSource: "Spara även jobbets ursprungliga ZIP-arkiv",
     downloadRevisionSource: "Spara käll-ZIP för en sparad revision",
     showOutputRetention: "Visa hur projektresultat sparas",
@@ -3204,6 +3219,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Lagre bare denne filen, med en bane vist av source get",
     jobBundle: "Lagre originalen og resultatene i én ZIP-fil",
+    jobBundleConflict: "--bundle kan ikke kombineres med --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px eller --height-px.",
     includeJobSource: "Lagre også jobbens opprinnelige ZIP-fil",
     downloadRevisionSource: "Lagre kilde-ZIP for en lagret revisjon",
     showOutputRetention: "Vis hvordan prosjektresultater lagres",
@@ -3410,6 +3426,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Gem den oprindelige ZIP-fil eller én fil fra en enkeltstående konvertering",
     downloadOneSourceFile: "Gem kun denne fil med en sti vist af source get",
     jobBundle: "Gem originalen og resultaterne i én ZIP-fil",
+    jobBundleConflict: "--bundle kan ikke kombineres med --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px eller --height-px.",
     includeJobSource: "Gem også jobbets oprindelige ZIP-fil",
     downloadRevisionSource: "Gem kilde-ZIP for en gemt revision",
     showOutputRetention: "Vis hvordan projektresultater gemmes",
@@ -3613,6 +3630,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneSourceFile:
       "Tallenna vain tämä tiedosto; käytä source get -komennon näyttämää polkua",
     jobBundle: "Tallenna alkuperäinen lähde ja tulokset yhteen ZIP-tiedostoon",
+    jobBundleConflict: "Valitsinta --bundle ei voi käyttää yhdessä valitsimien --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px tai --height-px kanssa.",
     includeJobSource: "Tallenna myös työn alkuperäinen ZIP-paketti",
     downloadRevisionSource: "Tallenna tallennetun version lähde-ZIP",
     showOutputRetention: "Näytä projektin tulosten säilytysasetukset",
@@ -3707,6 +3725,7 @@ export function humanText(
 
 const diagnostics: Readonly<Record<string, Message>> = {
   "File could not be added": "invalidAuthoringInput",
+  [english.jobBundleConflict]: "jobBundleConflict",
   [english.fontMissing]: "fontMissing",
   [english.fontSize]: "fontSize",
   [english.artifactsExpired]: "artifactsExpired",

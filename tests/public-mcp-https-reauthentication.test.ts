@@ -26,10 +26,7 @@ import {
   RendererDispatch,
   type DispatchTransport,
 } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
-import {
-  connectionCode,
-  publicGatewayTokenPair,
-} from "./helpers/public-mcp.js";
+import { connectionCode, publicGatewaySession } from "./helpers/public-mcp.js";
 
 const gateway = "https://gateway.example.com";
 const renderer = "https://renderer.example.com";
@@ -74,7 +71,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     mcpUrl: resource,
   });
   const profile = store.profileFor(instance.id, "local-user");
-  const authorization = store.createAuthorization(
+  const pending = store.createAuthorization(
     {
       profileId: profile.id,
       transportId: transport.id,
@@ -92,8 +89,11 @@ function fixture(renew = true, lifetimeMs = 120_000) {
         expiresAt: renew ? now : now + 600_000,
       }),
   );
-  const pair = publicGatewayTokenPair(tokens, authorization);
-  const token = pair.access_token;
+  const {
+    pair,
+    token,
+    auth: authorization,
+  } = publicGatewaySession(tokens, pending);
   if (renew) store.requireReauthentication(authorization.id, 1);
   const registration = "renderer-new-client";
   let codeChallenge: string | null = null;
@@ -597,6 +597,11 @@ describe("starting a connection in the browser", () => {
     expect((await submit("approve")).status).toBe(503);
     const approval = await submit("approve", "", { allow_delete: "1" });
     expect(approval.status).toBe(303);
+    const cookie = approval.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+    const managed = await f.browser.handle(
+      new Request(manage, { headers: { Cookie: cookie } }),
+    );
+    expect(await managed?.text()).toContain(browserMessages.en.renderScope);
     const codeValue =
       new URL(approval.headers.get("Location") ?? "").searchParams.get(
         "code",

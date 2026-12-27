@@ -1,4 +1,8 @@
-import { AppError, normalizeConnectionFailure } from "@latex-renderer/shared";
+import {
+  AppError,
+  normalizeConnectionFailure,
+  RENDERER_CONNECTION_FAILED_MESSAGE,
+} from "@latex-renderer/shared";
 import {
   mkdtemp,
   mkdir,
@@ -354,8 +358,20 @@ describe("MCP core", () => {
       code: "RENDERER_CONNECTION_FAILED",
       status: 503,
     });
-    expect(result.error.message).toContain("ECONNREFUSED");
+    expect(result.error.message).toBe(
+      `${RENDERER_CONNECTION_FAILED_MESSAGE} Cause: ECONNREFUSED.`,
+    );
     expect(assertValidMcpOutput(result)).toEqual(result);
+  });
+
+  it("does not append private connection details as a cause code", () => {
+    const result = mcpFailure(
+      "get_render_status",
+      new AppError("RENDERER_CONNECTION_FAILED", "Connection failed", 503, {
+        cause: "ECONNREFUSED at private-host",
+      }),
+    );
+    expect(result.error.message).toBe("Connection failed");
   });
 
   it("requires a bounded positive render timeout", () => {

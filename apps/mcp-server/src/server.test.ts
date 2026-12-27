@@ -765,6 +765,21 @@ describe("local MCP v2", () => {
           },
         ],
       });
+      const review = { ...structure, text: "requires_review\n" };
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          ...base,
+          inspectorVersion: 8,
+          report: { ...report, version: 8, checks: { structure: review } },
+        }),
+      );
+      const result = asRecord(await call("get_render_quality_report", target));
+      const advice = asRecordArray(result.content)[0]?.text;
+      expect(advice).toContain(
+        "Open the PDF and review each page before submitting it.",
+      );
+      expect(advice).toContain("bad offset");
+      expect(advice).not.toContain("structure check fails");
     } finally {
       fetch.mockRestore();
     }
