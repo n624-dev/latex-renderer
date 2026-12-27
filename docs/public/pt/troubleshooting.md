@@ -4,10 +4,10 @@ category: Solução de problemas e segurança
 title: Solução de problemas
 description: Diagnostique falhas de login, instalação, conversão e download.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9f20a36b4763"
-translatedFrom: "af8be4538ef1"
+revision: "530c10258d31"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Por onde começar {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 Abra [Notificações](/admin/notifications/) no menu de administração para ver os problemas em aberto e o histórico. O número indica quantas notificações em aberto ainda não foram lidas. Use o link de cada uma para investigar. Marcar como lida para todos não encerra o problema.
 
 Administradores podem executar `n624-latex admin notifications list` ou escolher `notifications` no menu `n624-latex admin`. Adicione `--all` para ver o histórico. `n624-latex admin notifications get ID` mostra os detalhes. `n624-latex admin notifications seen ID --yes` marca a notificação como lida para todos. Ela é encerrada após a recuperação. Só os proprietários veem alertas de backup.
+
+[Envio de notificações](/pt/docs/server-setup/#notification-delivery) — O servidor avisa quando um problema surge ou é resolvido, com até cinco tentativas. Os proprietários podem verificar falhas e a fila, corrigir as configurações e enviar um teste.
 
 ## Problemas frequentes {#代表的な問題}
 

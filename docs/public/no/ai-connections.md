@@ -6,8 +6,8 @@ description: Koble ChatGPT eller Claude til din egen Renderer og administrer til
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "66594f69f56c"
-translatedFrom: "b603d0658bd2"
+revision: "cbd6f9524d67"
+translatedFrom: "73262aaff6c1"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -59,7 +59,16 @@ Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
 ### Tillatelser {#権限}
 
-Standardvalgene er **Lese dokumenter** og **Opprette, redigere og rendre dokumenter**. Merk av for **Tillat avbrudd av renderingsjobber** hvis valget finnes og du trenger det. **Slette lagret innhold** krever separat godkjenning etter at du har tillatt lesing eller gjengivelse.
+Standardvalgene er `mcp:read` og `mcp:render`. I Renderer velger du separat om appen kan avbryte jobber eller slette lagrede prosjekter og resultater. Begge valgene er av som standard. Sletting krever lese- eller renderingstilgang som du kan gi samtidig. Koble til på nytt for å legge til tillatelser. Bare tillatte verktøy vises. Oppdater listen i appen hvis den er utdatert.
+
+- **Se dokumenter og resultater** (`mcp:read`) — Appen kan også lese logger og innstillinger og laste ned filer.
+- **Opprette, redigere og konvertere dokumenter** (`mcp:render`) — Appen kan også legge til og fjerne filer i dokumentet.
+- **Tillat å stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe konverteringer i kø og under behandling.
+- **Tillat sletting av prosjekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisjoner, endre hvor lenge resultatene lagres og velge endelig versjon.
+
+Med eldre Renderer over HTTPS viser gatewayen en tom avkrysningsboks for avbryting bare hvis appen ber om det. Sletting krever en uttrykkelig forespørsel og tidligere lese- eller gjengivelsestilgang.
+
+Hvis du blir bedt om å velge en tillatelse, går du tilbake og velger en. Når du kobler til med kode via en eldre agent, viser Renderer en tom avkrysningsboks for avbryting bare hvis appen ber om det. Du kan ikke tillate sletting på denne måten.
 
 Sjekk **Server**, **Konto** og **Tillatelser** på gatewayen. Velg **Bekreft tilkoblingen**.
 
@@ -99,6 +108,10 @@ Gatewayen lagrer tilkoblingsdata, konto-ID-er, visningsnavn hvis Renderer oppgir
 - Vent ved **Under vedlikehold** eller `429`. Sjekk jobben etter avbrudd før du sender den på nytt.
 
 ## Serveradministrasjon {#管理者向けの操作}
+
+Åpne **HTTPS-relé** i serveroppsettet for å sjekke den offentlige adressen. `/mcp` og `/.well-known/oauth-protected-resource/mcp` må være tilgjengelige via HTTPS på port 443.
+
+Du kan også sjekke status med `sudo n624-latex server ai https status --json`. Se gjennom endringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable` og gjenta kommandoen med `--approval ID` for å godkjenne. Vanligvis starter Remote MCP på nytt. Hvis tjenesten er stoppet eller har krasjet, lagres innstillingen uten å starte tjenesten. Reléet er fortsatt slått av ved neste oppstart. Nøkkelen som deles med agenten, beholdes når du slår av reléet.
 
 `server ai` godtar også det gamle navnet `server chatgpt`. Utsett oppsettet med `--skip`. Registrer agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, konfigurer og start tjenesten separat. Sjekk status med `sudo n624-latex server ai --status`.
 

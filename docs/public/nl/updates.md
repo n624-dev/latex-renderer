@@ -6,8 +6,8 @@ description: Installeer een stabiele versie, controleer het resultaat en kies ee
 navOrder: 68
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "be1d9f2f43de"
-translatedFrom: "acf2f759367d"
+revision: "f843e1025662"
+translatedFrom: "62db26115570"
 ---
 
 ## Voor het bijwerken {#更新する前に}
@@ -63,13 +63,15 @@ De pagina toont **Mislukte stap** of **Laatst bevestigde stap**, de oorzaak, de 
 
 Voer `n624-latex admin update status --json` uit om in `toolchain.node` te zien welke Node.js-versie de actieve Updater gebruikt en welke hoofdversies worden ondersteund. `toolchain.corepack` toont de geïnstalleerde Corepack-versie, of `null` als die niet kan worden bepaald.
 
-### Zelfstandige reverse proxy’s bij het bijwerken vanaf v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+### Zelfstandige reverse proxy’s bij het bijwerken vanaf v1.7.2–v1.10.x {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
 
 De Updater van de applicatie laat geïnstalleerde proxyregels ongemoeid. De bijgewerkte Renderer API stuurt aanvragen voor de omgeving, PDF-vergelijking en eenmalige Source-downloads, die proxy’s van v1.7.2 nog naar poort 3100 sturen, door naar de zelfstandige Gateway. Via deze route zijn per clientadres 120 aanvragen per minuut met een burst van 20 toegestaan. Daarna volgt HTTP `429`.
 
+Met proxyregels tot en met v1.10.x stuurt de Renderer-API ook aanvragen voor lettertypen door. Behoud `Content-Length` bij uploads.
+
 Meldt het dashboard of het systeemscherm van het webbeheer, `n624-latex admin system status` of de systeemstatus van de Admin API dat **de configuratie van de reverse proxy is verouderd**, werk dan de regels bij. Beheert de installatiewizard de toegang, ook bij Akebi LAN HTTPS, voer dan `sudo /usr/bin/n624-latex server setup --web --ingress` opnieuw uit en pas de gecontroleerde instellingen toe.
 
-Beheer je Nginx, Caddy of Apache zelf, neem dan de bijbehorende regels over uit het voorbeeld in `deploy/reverse-proxy/` van de nieuwe versie, valideer de configuratie en laad de proxy opnieuw. De nieuwe regels sturen `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` en `/api/v1/sources/downloads/*` rechtstreeks naar `127.0.0.1:3105`. Behoud de hostnaam, TLS-instellingen en toegangscontrole.
+Beheer je Nginx, Caddy of Apache zelf, neem dan de bijbehorende regels over uit het voorbeeld in `deploy/reverse-proxy/` van de nieuwe versie, valideer de configuratie en laad de proxy opnieuw. De nieuwe regels sturen `/api/v1/fonts`, `/api/v1/fonts/*`, `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` en `/api/v1/sources/downloads/*` rechtstreeks naar `127.0.0.1:3105`. Behoud de hostnaam, TLS-instellingen en toegangscontrole.
 
 ## Meldingen en automatische updates {#通知と自動更新}
 

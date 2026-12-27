@@ -211,6 +211,19 @@ describe("server setup runtime review", () => {
     expect(f.active.has("latex-renderer-worker.service")).toBe(true);
   });
 
+  it("imports host pinning, default mode and existing cleanup settings", () => {
+    const current = importServerSetupReview(
+      before +
+        "ALLOW_PROJECT_ARTIFACT_PINNING=0\nPROJECT_OUTPUT_MODE=3\nSOURCE_HISTORY_RETENTION_DAYS=47\nAUDIT_LOG_RETENTION_DAYS=500\n",
+    );
+    expect(current.operator).toMatchObject({
+      allowProjectArtifactPinning: 0,
+      projectOutputMode: 3,
+      sourceHistoryRetentionDays: 47,
+      auditLogRetentionDays: 500,
+    });
+  });
+
   it("applies and re-imports a Source retention reset and admits a Job with legacy retention", async () => {
     const f = await fixture();
     const installed =

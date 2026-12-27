@@ -6,10 +6,10 @@ export function createPeriodicLeaseRecovery(
   database: RendererDatabase,
   config: WorkerConfig,
   intervalMs = 10_000,
-): () => Promise<void> {
+): (force?: boolean) => Promise<void> {
   let nextRecoveryAt = Date.now() + intervalMs;
-  return async () => {
-    if (Date.now() < nextRecoveryAt) return;
+  return async (force = false) => {
+    if (!force && Date.now() < nextRecoveryAt) return;
     try {
       await recoverStaleLeases(database, config);
     } catch (error) {

@@ -11,6 +11,33 @@ import {
 
 export * from "./preview-resolution-limits.js";
 
+export const previewLimitsSchema = z.object({
+  maxDpi: z.int().min(defaultPreviewDpi).max(previewResolutionLimits.maxDpi),
+  maxEdgePixels: z.int().positive().max(previewResolutionLimits.maxEdgePixels),
+  maxPixels: z.int().positive().max(previewResolutionLimits.maxPixels),
+  maxFileBytes: z.int().positive().max(previewResolutionLimits.maxFileBytes),
+  maxVariantsPerPage: z
+    .int()
+    .positive()
+    .max(previewResolutionLimits.maxVariantsPerPage),
+  maxVariantsPerJob: z
+    .int()
+    .positive()
+    .max(previewResolutionLimits.maxVariantsPerJob),
+});
+
+export const previewPageSizesSchema = z
+  .array(
+    z
+      .object({
+        width: z.number().positive().max(1_000_000),
+        height: z.number().positive().max(1_000_000),
+      })
+      .nullable(),
+  )
+  .min(1)
+  .max(100);
+
 const pixelValue = z
   .int()
   .min(1)

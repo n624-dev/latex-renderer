@@ -1,3 +1,7 @@
+import {
+  retentionWord,
+  retentionOptions,
+} from "../../packages/server-setup-core/src/retention-options.mjs";
 import { activeRuntimeBuilder } from "./runtime-builder-image.mjs";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
@@ -114,6 +118,7 @@ const readOnly = {
       30,
       "Cleanup recovery deadline. Changing it separately from upload tickets can expire live uploads.",
     ],
+    RENDERER_RELAY_HTTPS_ENABLED: [null, "Managed in server setup."],
     RENDERER_RELAY_INSTANCE_ID: [null, "External gateway enrollment."],
     RENDERER_RELAY_INSTANCE_KEY_FILE: [
       null,
@@ -532,13 +537,19 @@ export function setupEnvironmentInventory(
   );
 }
 
-export function inventoryLine(row) {
-  const value = row.secret ? "[redacted]" : (row.effective ?? "—");
+export function inventoryLine(row, translate) {
+  const display = (value) =>
+    retentionWord(row.environment, value, translate) ?? value ?? "—";
+  const value = row.secret ? "[redacted]" : display(row.effective);
   const scopes = Object.entries(row.changes)
     .map(
       ([channel, values]) =>
         `${channel.toUpperCase()} ${values.join(", ") || "—"}`,
     )
     .join(" / ");
-  return `${row.environment} (${row.file}) · ${value} · ${row.source} · default ${row.default ?? "—"} · ${scopes} · ${row.reason}`;
+  const reason =
+    (translate &&
+      retentionOptions(row.environment)?.map(display).join(" / ")) ||
+    row.reason;
+  return `${row.environment} (${row.file}) ${value} ${row.source} default ${display(row.default)} ${scopes} ${reason}`;
 }

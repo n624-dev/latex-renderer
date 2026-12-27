@@ -96,7 +96,7 @@ applying. For automation, use `server config preview --scope ingress` and
 ## Application updates and older Nginx routes
 
 Application updates leave the dedicated Nginx configuration in place. When
-older rules still route environment, PDF comparison, or one-off Source download
+older rules still route font, environment, PDF comparison, or one-off Source download
 requests through the Renderer, it forwards them to the Gateway with a
 per-client limit of 120 requests per minute and a burst of 20.
 

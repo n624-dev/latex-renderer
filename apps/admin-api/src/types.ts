@@ -37,6 +37,7 @@ export interface HttpServices {
 
 export interface AdminDependencies extends RenderStorageLimits {
   backupControls?: ReturnType<typeof createBackupControls>;
+  notificationDelivery?: import("./services/notification-delivery.js").NotificationDelivery;
   refreshNotifications?: () => Promise<void>;
   workerStatus?: () => WorkerHealth | Promise<WorkerHealth>;
   healthComponents?: () => Promise<HealthComponents | null>;

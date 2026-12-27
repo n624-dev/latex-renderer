@@ -6,8 +6,8 @@ description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspistei
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "dc3f45563205"
-translatedFrom: "811486560638"
+revision: "c282ca060f77"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}
@@ -39,6 +39,8 @@ Määritä asiakasohjelmaan omistajan Admin API -avain ja pyydä sitten varmuusk
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+Hallintasivu ja pääte näyttävät systemd:n ajastamat seuraavan varmuuskopioinnin, tarkistuksen ja järjestelmän siivouksen ajankohdat. Odottaville tehtäville näytetään tila ajan sijaan. Oletuksena tarkistus käynnistetään käsin.
 
 Kun kopio on valmis, suorita `n624-latex admin backup verify`. Tarkista komennolla `n624-latex admin backup status` tiedostonimi ja ajankohta kohdasta `latestVerification`. Palvelin tallentaa kopion hakemistoon `BACKUP_DIRECTORY`, joka on oletuksena `/var/lib/latex-renderer/backups`. Jos vanhassa asiakasohjelmassa ei ole komentoa `backup`, käytä yllä mainittua hallintasivua.
 

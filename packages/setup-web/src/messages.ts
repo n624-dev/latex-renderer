@@ -78,7 +78,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
   ja: () => ({
     showKey: "キーを表示",
     hideKey: "キーを隠す",
-    appearanceLanguage:"外観・言語",
+    appearanceLanguage:"外観と言語",
 themeSystem:"自動",
 themeLight:"ライト",
 themeDark:"ダーク",
@@ -119,7 +119,7 @@ healthy: "正常",
     configureIntegrations: "連携を設定",
     repairAndIntegrate: "選んだ連携を設定",
     testTheFullPathFromAuthentication:
-      "決まった日本語・英語のサンプルで、認証からPDF生成まで確かめます。",
+      "決まった日本語と英語のサンプルで、認証からPDF生成まで確かめます。",
     onlyTheSelectedIntegrationsAreConfigured:
       "選択した連携だけを設定します。他の設定は削除しません。",
     clientSettingsLatexRenderer: "クライアント設定 | LaTeX Renderer",
@@ -261,7 +261,7 @@ healthy: "정상",
     configureIntegrations: "연동 설정",
     repairAndIntegrate: "선택한 연동 설정",
     testTheFullPathFromAuthentication:
-      "고정된 일본어·영어 샘플로 인증부터 PDF 생성까지 확인합니다.",
+      "고정된 일본어와 영어 샘플로 인증부터 PDF 생성까지 확인합니다.",
     onlyTheSelectedIntegrationsAreConfigured:
       "선택한 연동만 설정합니다. 다른 설정은 유지됩니다.",
     clientSettingsLatexRenderer: "클라이언트 설정 | LaTeX Renderer",

@@ -6,8 +6,8 @@ description: Selecione os arquivos para envio, confira os limites e configure mo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1272ab067089"
-translatedFrom: "26f06487f778"
+revision: "2ca969a114a6"
+translatedFrom: "3ceff86ed245"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -42,6 +42,9 @@ O mecanismo padrão é **LuaLaTeX**. Para testar um documento com japonês, salv
 
 Pesquise os pacotes e fontes disponíveis no [ambiente de renderização](/app/environment/). A lista é obtida do contêiner real durante o deploy e também é usada pelas pesquisas do Remote MCP. Se faltar algum pacote, envie ao administrador a mensagem correspondente de `compile.log`.
 
+- **Pacotes e classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Tipos de letra** — `Harano Aji`
+
 ## Modelos e bibliografias por motor {#エンジン別のテンプレートと書誌}
 
 Comece com `main.tex` em UTF-8. Para um documento vazio, o editor oferece os modelos `article` e `report`. Ao selecionar pLaTeX ou upLaTeX, ele também oferece o modelo japonês `jsarticle`. A classe `ltjsarticle` do LuaLaTeX mostrada acima precisa de um ambiente com a coleção japonesa.
@@ -73,6 +76,12 @@ No menu da revisão (…), veja as conversões e escolha a versão final. Exclui
 Se faltar espaço, escolha um projeto e remova revisões antigas. As revisões somem de imediato e para sempre. O espaço é liberado após o prazo e a proteção dos backups.
 
 ### Alterar a retenção de resultados {#project-output-retention}
+
+**Excluir resultados sem proteção** — Confirme em até 15 minutos. Apenas os resultados marcados para exclusão nesta página ficam indisponíveis imediatamente. A limpeza pode liberar espaço mais tarde. Cada página mostra até quando você pode aplicar as alterações. O prazo de retenção de cada resultado aparece separadamente.
+
+**Próxima página sem excluir** mantém esta página sem alterações. O botão de exclusão mostra quantos resultados serão excluídos apenas desta página. Após confirmar, confira a quantidade excluída. Se houver outra página, escolha **Revisar os candidatos restantes**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata.
 
@@ -150,5 +159,5 @@ Acompanhe a compilação e as prévias no próprio editor.
 - Use até 10 componentes por caminho, incluindo o arquivo. Cada nome aceita até 200 caracteres e 255 bytes UTF-8. Renomeie caminhos que só diferem em maiúsculas ou normalização Unicode.
 - **Tamanhos padrão.** 20 MiB por ZIP enviado, 100 MiB no total após a extração e 20 MiB por arquivo.
 - **Ponto de entrada.** Caminho relativo de um `.tex` na entrada. O padrão é `main.tex` na raiz.
-- **Segurança.** O acesso ao shell a partir do TeX (incluindo `\write18`), a execução de comandos externos e as conexões externas estão desativados. Pacotes que executam programas externos, como o `minted`, não funcionam.
+- **Segurança.** O acesso ao shell a partir do TeX (incluindo `\write18`), a execução de comandos externos e as conexões externas estão desativados. As funções que executam programas externos estão indisponíveis.
 - **Recursos.** Aplicam-se os limites de tempo, armazenamento por usuário e retenção definidos pelo administrador.

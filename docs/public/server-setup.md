@@ -6,7 +6,7 @@ description: 準備済みサーバーで端末またはブラウザーから認�
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "3e80c4b9cb27"
+revision: "ba855a5512d8"
 ---
 
 ## どの手順を使うか
@@ -25,7 +25,7 @@ revision: "3e80c4b9cb27"
 sudo /usr/bin/n624-latex server setup --web
 ```
 
-1. 新規構築では、表示された準備内容を確認し、進める場合は `PREPARE` と入力します。署名付きリリースの取得、サービスの準備、最初の TeX 実行環境の構築・検証が完了するまで待ちます。
+1. 新規構築では、表示された準備内容を確認し、進める場合は `PREPARE` と入力します。署名付きリリースの取得、サービスの準備、最初の TeX 実行環境の構築して検証が完了するまで待ちます。
 2. 端末に表示された一回限りの専用 URL（有効期限 **5 分**）を確認します。
 3. サーバー上のブラウザーで開くか、手元の PC に同じポートを **SSH ポート転送**して開きます。表示されたポートが `41234` の場合は、手元の PC の別ターミナルで次を実行します。その後、ウィザードが表示した URL をブラウザーで開きます。
 
@@ -77,7 +77,7 @@ sudo n624-latex server config preview --scope existing --set runtime.maxQueueLen
 sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-既定は JSON です。表で読むには `--format text` を付けます。終了コードは成功 0、入力・承認の不備 2、認証・権限の不足 3、操作失敗 4、復旧が必要 5 です。中断したら `server config status` で確認し、必要に応じて `server config recover` を使います。認証を切り替える前に `server auth prepare-owner` で移行先の認証方法を既存 Owner に準備します。秘密情報は標準入力か権限を制限したファイルで渡します。 [初回設定・秘密情報の渡し方・JSON 仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+既定は JSON です。表で読むには `--format text` を付けます。終了コードは成功 0、入力、承認の不備 2、認証、権限の不足 3、操作失敗 4、復旧が必要 5 です。中断したら `server config status` で確認し、必要に応じて `server config recover` を使います。認証を切り替える前に `server auth prepare-owner` で移行先の認証方法を既存 Owner に準備します。秘密情報は標準入力か権限を制限したファイルで渡します。 [初回設定、秘密情報の渡し方、JSON 仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### 稼働中のキュー上限を変更する
 
@@ -95,6 +95,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [設定](/admin/settings/) → **最大キュー長** → **編集**。上書きを解除するときは「ホスト既定値に戻す」を選び、理由を入力して確定します。上書きと解除には管理APIの書き込み権限が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
+
+管理画面の「ユーザー」で対象者の「使用量と上限」を開くと、保存容量と未完了ジョブ数の使用量、上限、設定元を確認できます。引き上げには解除で上がる場合も含めて所有者権限が必要です。引き下げてもデータは削除されず、受付済みのジョブは続行します。自分の上限は保存容量の画面と `n624-latex projects storage <project-id>` で確認できます。
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### レンダリングの開始条件 {#start-conditions}
 
@@ -155,20 +163,40 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### レンダリングと Source の保持 {#render-retention-controls}
 
-`--user` でサーバーの上限内で利用者別に制限できます。`allow_project_artifact_pinning` を 0 にすると新しい長期保存を禁止します。保存済みの成果物は残ります。禁止を解除できるのはオーナーだけです。
+**既存データに保持設定を適用** — `POST /system/retention`、`admin:jobs:write`
+
+- **変更するデータ** — 変換結果 (`outputs`) / 入力ファイル (`sources`)
+- **適用範囲** — 1人の利用者 (`--user <user-id>`) / 全員
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+利用者の上限画面で保持時間と長期保存の許可を変更できます。解除を含む履歴の延長はオーナーのみ可能です。
+
+- 次回の整理 — 入力履歴の保存期間 (`source_history_retention_days`), 監査ログの保存期間 (`audit_log_retention_days`).
+- 新規プロジェクト (`project_output_mode`) — 期限付き `timed`, 最終版のみ `final`, 選んだ変換 `individual`, 成功した最新の変換 `latest`, 成功した変換すべて `all`
+- 長期保存 (`allow_project_artifact_pinning`) — はい `allow`, いいえ `deny`
+
+`--user` でサーバーの上限内で利用者別に制限できます。`allow_project_artifact_pinning` を `deny` にすると新しい長期保存を禁止します。保存済みの成果物は残ります。禁止を解除できるのはオーナーだけです。
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 [管理画面の設定](/admin/settings/)で現在の設定を確認し、変更の影響をプレビューできます。CLI では `n624-latex admin system config preview <key> [value]` を使用します。単発の成果物、Project の成果物、単発 Source の保持期間を個別に設定でき、新規ジョブに受付時の値が記録されます。下書きプレビューにも受付時の保持設定が記録されます。新たに受け付けるジョブに適用されます。保持設定が記録されていない古い項目は、ホストの既定値に従って整理されます。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
 
-### 旧版・手動配置の場合
+### 旧版、手動配置の場合
 
 > [!DETAILS] server-setup.mjs を直接実行する手順
 >
-> APT を使わず、専用ユーザー・Node.js・rootless Docker を用意して `/opt/latex-renderer/current` に検証済みリリースを手動配置したサーバーでは、`server-setup.mjs` を直接呼び出します（未構築サーバーの手動準備は[セルフホストの手動手順](/docs/self-hosting/#現在の提供状況)を参照）。
+> APT を使わず、専用ユーザー、Node.js、rootless Docker を用意して `/opt/latex-renderer/current` に検証済みリリースを手動配置したサーバーでは、`server-setup.mjs` を直接呼び出します（未構築サーバーの手動準備は[セルフホストの手動手順](/docs/self-hosting/#現在の提供状況)を参照）。
 >
 > | したいこと                 | 起動時の引数 | 条件                                                                    |
 > | -------------------------- | ------------ | ----------------------------------------------------------------------- |
@@ -200,3 +228,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 復旧待ち：`sudo n624-latex server config recover`
+
+## 通知の送信 {#notification-delivery}
+
+既定では送信しません。導入後にサーバー所有者が Web または端末で送信先ごとに種類を選び、保存してテストします。HTTPS と32文字以上の HMAC 鍵、または SMTP を設定します。SMTP は接続時から TLS を使う方式（通常465番）か、STARTTLS で暗号化する方式（通常587番）を選びます。
+
+種類を選びます。宛先欄をすべて空にすると現在の宛先を維持します。変更または無効化すると送信待ちを削除します。宛先を変えない場合は、選択を外した種類の送信待ちだけを削除します。
+
+テストは保存済みの宛先に送ります。先にその送信方法の変更を適用し、確認画面で ID を確認してください。ID は宛先を変更すると変わります。アドレスは表示しません。
+
+送信待ちはテストの受け付けを示します。到着は宛先で確認してください。受け付けたか不明な場合は、再試行の前に管理 Web の通知画面で送信状況を確認してください。
+
+確認中にその送信方法の宛先や通知の種類が変わると、保存、停止、テストは中止されます。「通知の送信」を開き直し、最新の設定を確認してください。
+
+発生と解決を送信します。失敗時は最大5回まで試行します。所有者は送信待ち件数と失敗を確認し、設定を直してテストしてください。
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

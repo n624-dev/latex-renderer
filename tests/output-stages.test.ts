@@ -50,7 +50,9 @@ function fixture() {
   expect(
     db.outputStages.initialize(id, "worker", 1, `sha256:${"e".repeat(64)}`),
   ).toBe(true);
-  db.worker.transitionOwned(id, "worker", 1, ["validating"], "running", now);
+  db.worker.transitionOwned(id, "worker", 1, ["validating"], "running", now, {
+    started_at: now,
+  });
   return db;
 }
 function pdf(db: RendererDatabase) {
@@ -76,6 +78,50 @@ function pdf(db: RendererDatabase) {
   });
 }
 describe("independent output checkpoints", () => {
+  it.each([false, true])(
+    "keeps the start only when recovery retains the PDF (%s)",
+    (published) => {
+      const db = fixture();
+      if (published) pdf(db);
+      expect(
+        db.outputStages.start(id, published ? "svg" : "pdf", "worker", 1),
+      ).toBe(true);
+      expect(
+        db.worker.recoverQueued(id, "worker", 1, new Date().toISOString()),
+      ).toBe(1);
+      expect(db.jobs.get(id)).toMatchObject({
+        status: "queued",
+        started_at: published ? now : null,
+        queued_at: now,
+      });
+      const resumed = "2026-10-19T01:00:02.000Z";
+      db.worker.setQueuedAdmissionReason({
+        message: "short",
+        longWaitMessage: "long",
+        longWaitBefore: "2026-10-19T00:59:00.000Z",
+        timestamp: resumed,
+      });
+      expect(db.jobs.get(id)?.error_message).toBe("short");
+      expect(db.worker.queueStatus(resumed).render).toEqual({
+        depth: 1,
+        oldestWaitMs: 2000,
+      });
+      expect(db.worker.nextQueued()?.queued_at).toBe(
+        "2026-10-19T01:00:00.000Z",
+      );
+      expect(db.worker.admissionCandidates()[0]?.queued_at).toBe(
+        "2026-10-19T01:00:00.000Z",
+      );
+      expect(
+        db.worker.claimNext("worker", resumed, "2099-01-01T00:00:00.000Z")
+          ?.queueWaitMs,
+      ).toBe(2000);
+      expect(db.outputStages.checkpoint(id)).toMatchObject({
+        pdf_status: published ? "succeeded" : "queued",
+        svg_status: "queued",
+      });
+    },
+  );
   it("lets an internal check account retry its own SVG without exposing the Job to users or other accounts", () => {
     const db = fixture();
     pdf(db);
@@ -114,6 +160,7 @@ describe("independent output checkpoints", () => {
       id,
       reused: false,
     });
+    expect(db.jobs.get(id)?.started_at).toBeNull();
     expect(db.jobs.getVisible(id)).toBeUndefined();
   });
   it("deduplicates SVG retry requests and enforces ownership, maintenance, quotas, and immutable bindings", () => {

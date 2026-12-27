@@ -4,10 +4,10 @@ category: Dépannage et sécurité
 title: Dépannage
 description: Diagnostiquez les problèmes de connexion, d’installation, de conversion et de téléchargement.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "308245e633d7"
-translatedFrom: "af8be4538ef1"
+revision: "8217dd5d5c54"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Premières vérifications {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 Dans le menu d’administration, ouvrez [Notifications](/admin/notifications/) pour voir les problèmes en cours et l’historique. Le nombre indique les notifications en cours non lues. Suivez le lien de chaque notification pour examiner le problème. Le marquage comme lu pour tous ne clôt pas le problème.
 
 Les administrateurs peuvent lancer `n624-latex admin notifications list` ou choisir `notifications` dans le menu `n624-latex admin`. Ajoutez `--all` pour voir l’historique. `n624-latex admin notifications get ID` affiche les détails. `n624-latex admin notifications seen ID --yes` marque la notification comme lue pour tous. Elle se ferme une fois le problème résolu. Seuls les propriétaires voient les alertes de sauvegarde.
+
+[Envoi des notifications](/fr/docs/server-setup/#notification-delivery) — Le serveur signale l’ouverture et la résolution des incidents et fait jusqu’à cinq tentatives. Les propriétaires peuvent vérifier les échecs et la file d’attente, corriger les paramètres et envoyer un test.
 
 ## Problèmes fréquents {#代表的な問題}
 

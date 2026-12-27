@@ -25,6 +25,7 @@ import {
 } from "@latex-renderer/shared";
 import { createAdminApp, type AdminDependencies } from "./app.js";
 import { createBackupControls } from "./routes/backups.js";
+import { NotificationDelivery } from "./services/notification-delivery.js";
 import { createNotificationMonitor } from "./services/notification-monitor.js";
 import { ImageManagerClient } from "./services/image-manager.js";
 import { UpdateManagerClient } from "./services/update-manager.js";
@@ -143,12 +144,17 @@ const deps: AdminDependencies = {
   },
 };
 deps.backupControls = createBackupControls(deps.minFreeStorageBytes);
+const delivery = new NotificationDelivery(
+  database,
+  authentication.publicOrigin,
+);
+deps.notificationDelivery = delivery;
 const monitor = createNotificationMonitor(deps);
 const app = createAdminApp({ ...deps, refreshNotifications: monitor.refresh });
 const activity = createHttpActivity();
 // Catch up on each start and occasionally while running. In compact mode both
 // services sleep, and each read wakes the controller, so keep the interval long.
-let monitorTimer: ReturnType<typeof setInterval> | undefined;
+let deliveryTimer: ReturnType<typeof setInterval> | undefined;
 startHttpService(
   createAdaptorServer({
     fetch: activity.track(app.fetch),
@@ -158,18 +164,21 @@ startHttpService(
     activity,
     port: validPortEnvironment(process.env, "PORT", 3102),
     name: "admin_api",
-    busyUntil: () => authentication.browserAuth.idleBlockedUntil(),
+    busyUntil: () =>
+      Math.max(
+        authentication.browserAuth.idleBlockedUntil(),
+        delivery.busyUntil(),
+        monitor.busyUntil(),
+      ),
     onIdle: () => {
       monitor.stop();
-      clearInterval(monitorTimer);
+      clearInterval(deliveryTimer);
       database.close();
     },
     onListening: (info) => {
-      void monitor.refresh();
-      monitorTimer = setInterval(
-        () => void monitor.refresh(),
-        60 * 60_000,
-      ).unref();
+      monitor.start();
+      void delivery.tick();
+      deliveryTimer = setInterval(() => void delivery.tick(), 10_000).unref();
       console.log(
         JSON.stringify({
           event: "admin_api.started",

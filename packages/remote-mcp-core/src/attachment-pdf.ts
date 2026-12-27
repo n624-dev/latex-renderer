@@ -1,3 +1,4 @@
+import { parseStoredReport } from "@latex-renderer/renderer-core";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
@@ -51,7 +52,7 @@ export async function readUploadedPdfInspection(
         "The PDF inspection report is unavailable",
         410,
       );
-    return JSON.parse(await handle.readFile("utf8")) as unknown;
+    return parseStoredReport(await handle.readFile("utf8"));
   } finally {
     await handle.close();
   }

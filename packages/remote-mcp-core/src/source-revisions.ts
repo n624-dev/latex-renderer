@@ -31,7 +31,7 @@ import {
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import {
   assertTexSource,
-  summarizeSource,
+  summarizeSourceWithRetention,
   type RemoteSourceFileInput,
   type RemoteSourceSummary,
 } from "./source-ingest.js";
@@ -224,7 +224,7 @@ export class RemoteSourceRevisions {
       const saved = projects.revision(actor, projectId, savedRevisionId);
       return result(
         saved.revision,
-        summarizeSource(
+        summarizeSourceWithRetention(
           this.database,
           saved.source,
           selected.revision.source_id,
@@ -370,7 +370,7 @@ export class RemoteSourceRevisions {
             ...(saveProjectRevision && { onReady: saveProjectRevision }),
           },
         );
-        return summarizeSource(this.database, revision, source.id);
+        return summarizeSourceWithRetention(this.database, revision, source.id);
       },
     );
   }

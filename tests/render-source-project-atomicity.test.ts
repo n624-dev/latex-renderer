@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { RendererDatabase } from "@latex-renderer/database";
+import { RendererDatabase, retentionFor } from "@latex-renderer/database";
 
 const databases: RendererDatabase[] = [];
 
@@ -108,6 +108,9 @@ describe("Render Source and Project atomicity", () => {
         .prepare("UPDATE sources SET expires_at=? WHERE id=?")
         .run(now, sourceId);
       expect(database.sources.blockingReferenceCount(sourceId)).toBe(1);
+      expect(
+        retentionFor(database, { kind: "source", id: sourceId }).reasons,
+      ).toEqual(["host"]);
       expect(database.sources.isRetained(sourceId)).toBe(false);
       expect(database.sources.getReady(sourceId, now)).toBeUndefined();
       expect(
@@ -182,6 +185,142 @@ describe("Render Source and Project atomicity", () => {
     expect(insertQueued(fixture)).toBe(0);
     expect(fixture.database.jobs.get(fixture.jobId)).toBeUndefined();
   });
+
+  it("protects a transfer without extending access or exposing its identity", () => {
+    const { database: db, sourceId, now } = setup();
+    const expires = new Date(Date.parse(now) + 7200000).toISOString();
+    const source = db.sources.get(sourceId);
+    if (!source) throw new Error("Missing Source");
+    db.transaction(() =>
+      db.sources.createLease("private", source, now, expires),
+    );
+    expect(retentionFor(db, { kind: "source", id: sourceId }, now)).toEqual({
+      deadline: source.expires_at,
+      state: "timed",
+      origin: "host",
+      reasons: ["host", "download"],
+    });
+    expect(
+      retentionFor(db, { kind: "source", id: sourceId }, expires).reasons,
+    ).toEqual(["host"]);
+  });
+
+  it("keeps the winning Source and result origins after settings change", () => {
+    const fixture = setup(),
+      { database: db, userId, sourceId, jobId, now } = fixture;
+    db.settings.setUserRetention(userId, "source_retention_hours", 12);
+    db.settings.setUserRetention(userId, "artifact_retention_hours", 8);
+    expect(insertQueued(fixture)).toBe(1);
+    db.settings.setUserRetention(userId, "source_retention_hours", 2);
+    db.settings.setUserRetention(userId, "artifact_retention_hours");
+    expect(insertQueued({ ...fixture, jobId: "job_second" })).toBe(1);
+    const source = () => retentionFor(db, { kind: "source", id: sourceId });
+    expect(source()).toEqual({
+      origin: "user",
+      state: "timed",
+      deadline: new Date(Date.parse(now) + 12 * 3600000).toISOString(),
+      reasons: ["user", "job"],
+    });
+    const job = () => {
+      const row = db.jobs.get(jobId);
+      if (!row) throw new Error("Missing Job");
+      return retentionFor(db, {
+        kind: "job",
+        row,
+        stages: undefined,
+        hours: 24,
+      });
+    };
+    expect(job()).toMatchObject({ state: "unknown", deadline: null });
+    db.transitionJob(jobId, ["queued"], "succeeded", { completed_at: now });
+    expect(job()).toMatchObject({
+      state: "timed",
+      deadline: new Date(Date.parse(now) + 8 * 3600000).toISOString(),
+      reasons: ["user"],
+    });
+    db.raw
+      .prepare("UPDATE jobs SET artifact_origin=NULL WHERE id=?")
+      .run(jobId);
+    expect(job()).toMatchObject({
+      state: "timed",
+      origin: "unknown",
+      reasons: ["unknown"],
+    });
+    db.projects.insert({
+      id: "project_hidden",
+      ownerUserId: userId,
+      displayName: "Secret",
+      timestamp: now,
+    });
+    db.projects.insertRevision({
+      id: "revision_hidden",
+      projectId: "project_hidden",
+      sourceId,
+      displayName: "Secret",
+      originalFilename: "main.tex",
+      entrypoint: "main.tex",
+      timestamp: now,
+    });
+    expect(source()).toEqual({
+      state: "none",
+      origin: "user",
+      deadline: null,
+      reasons: ["revision", "job"],
+    });
+  });
+
+  it.each(["direct", "upload"])(
+    "ends a reviewed cleanup only when %s admission extends the Source deadline",
+    (admission) => {
+      const fixture = setup();
+      const { database: db, jobId, sourceId, userId, now } = fixture;
+      const time = (hours: number) =>
+        new Date(Date.parse(now) + hours * 3600000).toISOString();
+      db.raw
+        .prepare(
+          "UPDATE sources SET reviewed_cleanup='{}',render_retained_until=?,render_origin='host' WHERE id=?",
+        )
+        .run(time(4), sourceId);
+      const read = () =>
+        db.raw
+          .prepare(
+            "SELECT reviewed_cleanup,render_retained_until,render_origin FROM sources WHERE id=?",
+          )
+          .get(sourceId);
+      db.settings.setUserRetention(userId, "source_retention_hours", 2);
+      expect(insertQueued({ ...fixture, jobId: "job_short" })).toBe(1);
+      expect(read()).toEqual({
+        reviewed_cleanup: "{}",
+        render_retained_until: time(4),
+        render_origin: "host",
+      });
+      db.settings.setUserRetention(userId, "source_retention_hours", 12);
+      if (admission === "direct") {
+        expect(insertQueued(fixture)).toBe(1);
+      } else {
+        db.jobs.insertReserved({
+          id: jobId,
+          userId,
+          sourceId,
+          serviceAccountId: "sa_atomic",
+          apiKeyId: "key_atomic",
+          rendererVersion: "renderer:test",
+          sourceSize: 10,
+          sourceSha256: "a".repeat(64),
+          timestamp: now,
+          reservedOutputBytes: 0,
+        });
+        db.transitionJob(jobId, ["reserved"], "uploading");
+        expect(read()?.reviewed_cleanup).toBe("{}");
+        db.transitionJob(jobId, ["uploading"], "queued", { queued_at: now });
+      }
+      expect(read()).toEqual({
+        reviewed_cleanup: null,
+        render_retained_until: time(12),
+        render_origin: "user",
+      });
+    },
+  );
 
   it("makes a committed queued Job fence Source deletion", () => {
     const fixture = setup();

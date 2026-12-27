@@ -6,8 +6,8 @@ description: 应用正式版本、验证更新，并在失败时选择恢复或�
 navOrder: 68
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "b163cbd97948"
-translatedFrom: "acf2f759367d"
+revision: "c18cd7eff057"
+translatedFrom: "62db26115570"
 ---
 
 ## 更新前的准备 {#更新する前に}
@@ -63,13 +63,15 @@ translatedFrom: "acf2f759367d"
 
 运行 `n624-latex admin update status --json` 可在 `toolchain.node` 中查看当前 Updater 使用的 Node.js 版本和支持的主版本。`toolchain.corepack` 显示已安装的 Corepack 版本，无法确定时为 `null`。
 
-### 从 v1.7.2 更新时的独立反向代理 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+### 从 v1.7.2–v1.10.x 更新时的独立反向代理 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
 
 应用的 Updater 不会更改已安装的代理规则。更新后的 Renderer API 会把 v1.7.2 代理仍发送到 3100 端口的环境信息、PDF 比较和一次性 Source 下载请求转发到独立 Gateway。该转发路径对每个客户端地址允许每分钟 120 个请求、突发 20 个，超出后返回 HTTP `429`。
 
+使用 v1.10.x 及更早版本的代理规则时，Renderer API 还会转发字体请求。上传时请保留 `Content-Length`。
+
 如果管理网页的仪表板或系统页面、`n624-latex admin system status` 或 Admin API 的系统状态提示 **反向代理配置已过时**，请更新规则。如果由设置向导管理入口（包括 Akebi LAN HTTPS），请重新运行 `sudo /usr/bin/n624-latex server setup --web --ingress`，并应用核对后的设置。
 
-如果自行管理 Nginx、Caddy 或 Apache，请从新版本的 `deploy/reverse-proxy/` 示例中合并相应规则，验证配置后重新加载代理。新规则会把 `/api/v1/environment`、`/api/v1/environment/*`、`/api/v1/pdf-inspections/compare` 和 `/api/v1/sources/downloads/*` 直接发送到 `127.0.0.1:3105`。请保留主机名、TLS 设置和访问控制。
+如果自行管理 Nginx、Caddy 或 Apache，请从新版本的 `deploy/reverse-proxy/` 示例中合并相应规则，验证配置后重新加载代理。新规则会把 `/api/v1/fonts`、`/api/v1/fonts/*`、`/api/v1/environment`、`/api/v1/environment/*`、`/api/v1/pdf-inspections/compare` 和 `/api/v1/sources/downloads/*` 直接发送到 `127.0.0.1:3105`。请保留主机名、TLS 设置和访问控制。
 
 ## 通知和自动更新 {#通知と自動更新}
 

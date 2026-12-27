@@ -1,3 +1,10 @@
+import {
+  projectModes,
+  retentionOptions,
+  retentionCode,
+  retentionWord,
+} from "../../../../../packages/server-setup-core/src/retention-options.mjs";
+import { displayError } from "../errors.js";
 import { loginLink } from "../login-link.js";
 import {
   sessionRecovery,
@@ -12,6 +19,7 @@ import {
   startRefresh,
   type RefreshEvent,
   type RefreshOptions,
+  type RefreshSource,
 } from "@latex-renderer/client-core/browser-refresh";
 import { formatDate, timeZoneLabel } from "../format.js";
 import { escape } from "../html.js";
@@ -21,9 +29,52 @@ import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
 import type { createControls } from "./controls.js";
 
+export function selectOptions(
+  entries: readonly (readonly [string, string, boolean?])[],
+  selected?: string,
+) {
+  return entries
+    .map(
+      ([value, name, disabled]) =>
+        `<option value="${escape(value)}"${disabled ? " disabled" : ""}${selected === value ? " selected" : ""}>${escape(name)}</option>`,
+    )
+    .join("");
+}
+
+export function retentionSettingLabel(
+  name: string,
+  t: AdminInput["adminMessage"],
+) {
+  const options = retentionOptions(name);
+  if (!options) return;
+  return options === projectModes
+    ? t("projectOutputMode")
+    : t("pinningSetting");
+}
+
+export function retentionSelect(
+  key: string,
+  value: number | "off",
+  maximum: number,
+  t: AdminInput["adminMessage"],
+) {
+  const options = retentionOptions(key);
+  if (!options) return;
+  const choices = options.map(
+    (word) =>
+      [
+        word,
+        retentionWord(key, word, t) ?? word,
+        Number(retentionCode(key, word)) > maximum,
+      ] as const,
+  );
+  return `<select name="value" required autofocus>${selectOptions(choices, retentionWord(key, value))}</select>`;
+}
+
 export interface AdminRequestOptions extends RequestInit {
   allowUnconfirmedOperationReceipt?: boolean;
   retryInitialRead?: boolean;
+  download?: boolean;
 }
 
 export interface AdminIdentity {
@@ -220,6 +271,52 @@ export function stopDaily() {
   reading?.stop();
   reading = undefined;
 }
+export interface AdminRefreshSource extends RefreshSource {
+  /** Return true when an unavailable panel already explains this failure. */
+  showInvalid?: () => boolean;
+}
+
+// Refresh errors normally become connection notices. Keep a malformed
+// answer visible until this reader receives a valid snapshot again.
+export function reportInvalidReads(
+  out: HTMLElement,
+  t: Translate,
+  sources: readonly AdminRefreshSource[],
+) {
+  const invalid = t("theServerReturnedAnInvalidResponse");
+  const failures = new Set<RefreshSource>();
+  function recovered(source: RefreshSource) {
+    if (!failures.delete(source) || failures.size) return;
+    const error = out.ownerDocument.getElementById("error");
+    if (error?.textContent === invalid) error.textContent = "";
+  }
+  return sources.map((source) => ({
+    ...source,
+    failed(error: unknown) {
+      if (
+        error instanceof SyntaxError ||
+        (error instanceof Error && error.message === invalid)
+      ) {
+        if (source.showInvalid?.()) return;
+        failures.add(source);
+        out.querySelector("[data-admin-loading]")?.remove();
+        const alert = out.ownerDocument.getElementById("error");
+        if (alert) displayError(alert, invalid);
+      }
+      if (source.failed) return source.failed(error);
+      throw error;
+    },
+    change(value: unknown) {
+      const result = source.change(value);
+      recovered(source);
+      return result;
+    },
+    unchanged() {
+      source.unchanged?.();
+      recovered(source);
+    },
+  }));
+}
 export function watchDaily(
   out: HTMLElement,
   t: Translate,
@@ -235,6 +332,7 @@ export function watchDaily(
   main.querySelector("[data-pending]")?.remove();
   reading = startRefresh({
     ...options,
+    sources: reportInvalidReads(out, t, options.sources),
     ...(options.immediate ? {} : { initialSuccess: Date.now() }),
     headers: { "Accept-Language": document.documentElement.lang || "en" },
     event(event) {

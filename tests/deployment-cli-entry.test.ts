@@ -242,6 +242,11 @@ it.skipIf(process.platform !== "linux")(
     const hook = join(root, "uid-fixture.mjs");
     await writeFile(hook, "process.geteuid=()=>0;\n");
     const entry = "deploy/scripts/n624-latex-server.mjs";
+    const relay = invoke(entry, ["ai", "https", "--help"], ["--import", hook]);
+    expect(relay.status).toBe(0);
+    expect(relay.stdout).toContain(
+      "server ai https status|enable|disable [--approval ID] [--json]",
+    );
     for (const [option, status] of [
       ["--help", 0],
       ["--skip", 0],
@@ -264,7 +269,7 @@ it.skipIf(process.platform !== "linux")(
 );
 
 it.skipIf(process.platform !== "linux")(
-  "completes the agent key option after an HTTPS origin in Bash",
+  "completes ticket-keys and the agent key option after an HTTPS origin in Bash",
   () => {
     const result = spawnSync("bash", ["--noprofile", "--norc", "-i"], {
       encoding: "utf8",
@@ -276,17 +281,73 @@ it.skipIf(process.platform !== "linux")(
       },
       input: [
         "source deploy/apt/n624-latex.bash",
-        'n624-latex() { echo "$2 $5"; }',
+        'n624-latex() { echo "$2${5:+ $5}"; }',
+        "n624-latex server tick\t",
         "n624-latex server ai --connect https://gateway.example.com --rot\t",
         "n624-latex server chatgpt --connect https://gateway.example.com:8443 --rot\t",
+        'n624-latex() { echo "$*"; }',
+        "n624-latex server not\t",
         "exit",
         "",
       ].join("\n"),
     });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim().split("\n")).toEqual([
+      "ticket-keys",
       "ai --rotate-agent-key",
       "chatgpt --rotate-agent-key",
+      "server notifications",
     ]);
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
+  "offers only valid notification completions at each argument in Bash",
+  () => {
+    function complete(...args: string[]) {
+      const result = spawnSync(
+        "bash",
+        [
+          "--noprofile",
+          "--norc",
+          "-c",
+          [
+            "source deploy/apt/n624-latex.bash || exit 1",
+            'COMP_WORDS=(n624-latex server notifications "$@")',
+            "COMP_CWORD=$((${#COMP_WORDS[@]} - 1))",
+            "COMPREPLY=()",
+            "_n624_latex_server_completion || exit 1",
+            'printf "%s\\n" "${COMPREPLY[@]}"',
+          ].join("\n"),
+          "bash",
+          ...args,
+        ],
+        { encoding: "utf8", timeout: 10_000 },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      return result.stdout.trim().split("\n").filter(Boolean);
+    }
+
+    expect(complete("")).toEqual([
+      "status",
+      "set",
+      "test",
+      "disable",
+      "--help",
+    ]);
+    for (const action of ["status", "--help", "unknown"]) {
+      expect(complete(action, "")).toEqual([]);
+    }
+    for (const action of ["set", "test", "disable"]) {
+      expect(complete(action, "")).toEqual(["webhook", "smtp"]);
+      expect(complete(action, "unknown", "")).toEqual([]);
+    }
+    for (const channel of ["webhook", "smtp"]) {
+      expect(complete("set", channel, "")).toEqual(["--stdin"]);
+      expect(complete("test", channel, "")).toEqual([]);
+      expect(complete("disable", channel, "")).toEqual(["--yes"]);
+      expect(complete("set", channel, "--stdin", "")).toEqual([]);
+      expect(complete("disable", channel, "--yes", "")).toEqual([]);
+    }
   },
 );

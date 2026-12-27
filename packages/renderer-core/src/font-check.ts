@@ -13,14 +13,13 @@ import {
 } from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import { readValidatedSourceFile } from "@latex-renderer/zip-validation";
-import { DocumentRequirementInventory } from "./document-requirements.js";
+import { fontFamilyKey as key } from "./document-requirements.js";
 import { RendererEnvironment } from "./environment.js";
 import { fontRequests, metricCommand, unsupported } from "./font-requests.js";
 import { RendererSavedSources } from "./saved-sources.js";
 import type { RendererSourceStore } from "./source-store.js";
 
 type Report = ReturnType<typeof fontReportSchema.parse>;
-const key = (value: string) => value.normalize("NFC").toLowerCase();
 
 export async function checkFonts(
   deps: {
@@ -72,16 +71,13 @@ export async function checkFonts(
     return new TextDecoder("utf8", { fatal: true }).decode(data);
   });
   const root = deps.environmentRoot ?? "/var/lib/latex-renderer/environment";
-  const inventory = new DocumentRequirementInventory(
-    root,
-    deps.rendererVersion,
-  );
   const environment = new RendererEnvironment(
     root,
     deps.rendererVersion,
     sources.resourceLimits,
     0,
   );
+  const inventory = environment.requirements;
   const capabilities = await environment.verifiedCapabilities();
   const engineMissing =
     capabilities.engineVerification === "verified" &&

@@ -219,6 +219,7 @@ it("offers every input of the Admin API operations that a command uses", () => {
     );
   const derived = new Set([
     "GET /jobs/{id}/artifacts/{path} disposition", // Browser display only.
+    "POST /sources/{id}/download sha256", // Browser detail pins displayed metadata.
     "POST /jobs/source-tickets size",
     "POST /jobs/source-tickets sha256",
     "POST /users password", // Read from stdin.
@@ -283,7 +284,7 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
         res.writeHead(204).end();
         return;
       }
-      if (/\/(archive|artifacts\/[^/]+|previews\/[^/]+)$/.test(path)) {
+      if (/\/(download|archive|artifacts\/[^/]+|previews\/[^/]+)$/.test(path)) {
         res
           .writeHead(200, { "Content-Type": "application/octet-stream" })
           .end("artifact");
@@ -374,6 +375,8 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
                   : updateOperation;
               case "./project":
                 return inputFolder;
+              case "./main.tex":
+                return output + ".tex";
               case "./result.pdf":
                 return output;
               default:
@@ -387,6 +390,19 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
       );
       // Exercise the extra routes selected by transfer or language options.
       if (name === "jobs download") {
+        await run(
+          [
+            "jobs",
+            "download",
+            jobId,
+            "--reason",
+            "Support",
+            "--include-source",
+            "--output",
+            output + ".bundle.zip",
+          ],
+          env,
+        );
         await run(
           ["jobs", "download", jobId, "--output", output + ".zip"],
           env,

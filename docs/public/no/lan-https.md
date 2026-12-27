@@ -7,7 +7,7 @@ navOrder: 66
 updated: "2026-12-23"
 since: "v1.6.0"
 revision: "e99c57b924e2"
-translatedFrom: "9dbc89a79cf6"
+translatedFrom: "9028dd54959a"
 ---
 
 ## Tilgang via IP-adressen i lokalnettet {#lan-の-ip-アドレスからアクセスする}

@@ -11,10 +11,13 @@ import {
 } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  recoveryInventory,
   collectDocumentRequirementsInventory,
   documentRequirementsInventoryMaxBytes,
   documentRequirementsTransferMaxBytes,
 } from "../deploy/scripts/document-requirements-inventory.mjs";
+import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
+import { RendererEnvironment } from "../packages/renderer-core/src/environment.js";
 import { DocumentRequirementInventory } from "../packages/renderer-core/src/document-requirements.js";
 
 const runtime = `sha256:${"a".repeat(64)}`;
@@ -98,6 +101,10 @@ async function collect(
     `,
     find: String.raw`
       case "$*" in
+        *'*.sty'*'*.cls'*)
+          printf '/runtime/luatexja-fontspec.sty\n/runtime/ltjsarticle.cls\n'
+          printf '/runtime/alt/luatexja-fontspec.sty\n/runtime/alt/ltjsarticle.cls\n'
+          exit 0 ;;
         *'*.tfm'*) scan=metrics; cat "$TMPDIR/metrics.tsv" ;;
         *'*.fd'*) scan=nfss; printf 'nfss\tOT1cmr.fd\nnfss\tOT1cmr.fd\n' ;;
         *'*.sty'*) scan=packages; printf 'package\tluatexja-fontspec.sty\n' ;;
@@ -137,18 +144,29 @@ async function collect(
       runtime,
       "-ec",
     ]);
-    return execFileSync("/bin/sh", args.slice(-2), {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 10_000,
-      maxBuffer: documentRequirementsTransferMaxBytes + 1,
-      env: {
-        ...process.env,
-        TMPDIR: root,
-        PATH: [root, process.env.PATH ?? "/usr/bin:/bin"].join(delimiter),
-        INVENTORY_FAILURE: failure,
+    return execFileSync(
+      "/bin/sh",
+      args
+        .slice(-2)
+        .map((arg) =>
+          arg.replace(
+            "/opt/renderer/resource-inventory.tsv",
+            '"$TMPDIR/owners.tsv"',
+          ),
+        ),
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 10_000,
+        maxBuffer: documentRequirementsTransferMaxBytes + 1,
+        env: {
+          ...process.env,
+          TMPDIR: root,
+          PATH: [root, process.env.PATH ?? "/usr/bin:/bin"].join(delimiter),
+          INVENTORY_FAILURE: failure,
+        },
       },
-    });
+    );
   });
 }
 
@@ -161,6 +179,247 @@ describe.skipIf(process.platform !== "linux")(
     });
     afterEach(async () => {
       await rm(root, { recursive: true, force: true });
+    });
+
+    it("searches legacy lists without verifying matches against a missing, damaged or foreign inventory", async () => {
+      const env = new RendererEnvironment(
+        root,
+        runtime,
+        DEFAULT_RESOURCE_LIMITS,
+        100,
+      );
+      const path = join(root, "document-requirements.json");
+      await writeFile(join(root, "packages.txt"), "tikz\nhelper\n");
+      await writeFile(join(root, "fonts.txt"), "Latin Modern\n");
+      for (const file of [
+        undefined,
+        "{",
+        JSON.stringify(storedInventory(1, "broken")),
+        JSON.stringify({
+          ...storedInventory(3, "package\ttikz\n"),
+          runtime: "another",
+        }),
+        JSON.stringify({ ...storedInventory(3, "package\ttikz\n"), crc32: -1 }),
+      ]) {
+        if (file !== undefined) await writeFile(path, file);
+        expect(await env.checkPackages(["tikz"])).toEqual([
+          {
+            name: "tikz",
+            available: false,
+            state: "not_checked",
+            reason: "no_matching_runtime_inventory",
+          },
+        ]);
+        expect(await env.searchPackages("TikZ")).toEqual({
+          query: "TikZ",
+          matches: ["tikz"],
+          nextCursor: null,
+          state: "not_checked",
+        });
+        expect(await env.searchPackages("help")).toMatchObject({
+          matches: ["helper"],
+          state: "not_checked",
+        });
+        expect(await env.searchFonts("latin")).toMatchObject({
+          matches: ["Latin Modern"],
+          state: "not_checked",
+        });
+        expect(
+          await env.requirements.check([{ kind: "package", name: "tikz" }]),
+        ).toMatchObject({
+          inventoryVersion: null,
+          items: [{ state: "not_checked" }],
+        });
+      }
+    });
+
+    it("paginates legacy results and stops using them once a matching inventory appears", async () => {
+      const env = new RendererEnvironment(
+        root,
+        runtime,
+        DEFAULT_RESOURCE_LIMITS,
+        100,
+      );
+      const names = Array.from(
+        { length: 51 },
+        (_, i) => `item${String(i).padStart(2, "0")}`,
+      );
+      await writeFile(join(root, "packages.txt"), names.join("\n"));
+      expect(await env.searchPackages("ITEM")).toMatchObject({
+        state: "not_checked",
+        matches: names.slice(0, 50),
+        nextCursor: "50",
+      });
+      expect(await env.searchPackages("ITEM", 50)).toMatchObject({
+        state: "not_checked",
+        matches: names.slice(50),
+        nextCursor: null,
+      });
+      for (const query of ["item07.sty", "Item07.CLS"])
+        expect(await env.searchPackages(query)).toEqual({
+          query,
+          matches: ["item07"],
+          nextCursor: null,
+          state: "not_checked",
+        });
+      await writeFile(
+        join(root, "document-requirements.json"),
+        JSON.stringify(storedInventory(3, "package\ttikz\n")),
+      );
+      expect(await env.searchPackages("ITEM")).toEqual({
+        query: "ITEM",
+        matches: [],
+        nextCursor: null,
+      });
+      expect(await env.checkPackages([" tikz "])).toMatchObject([
+        { name: "tikz", available: true, state: "installed" },
+      ]);
+      expect(await env.searchPackages("tikz")).toEqual({
+        query: "tikz",
+        matches: ["tikz"],
+        nextCursor: null,
+      });
+    });
+
+    it("collects only installed runfile paths owned by the distribution", async () => {
+      await writeFile(
+        join(root, "owners.tsv"),
+        "/runtime/luatexja-fontspec.sty\tluatexja\t1\n/elsewhere/ltjsarticle.cls\tluatexja\t1\n",
+      );
+      await writeFile(
+        join(root, "document-requirements.json"),
+        await collect(root),
+      );
+      const env = new RendererEnvironment(
+        root,
+        runtime,
+        DEFAULT_RESOURCE_LIMITS,
+        100,
+      );
+      expect(await env.checkPackages(["luatexja"])).toMatchObject([
+        {
+          name: "luatexja",
+          available: false,
+          provides: ["luatexja-fontspec"],
+          providesTruncated: false,
+        },
+      ]);
+    });
+
+    it("omits conflicting owners and revisions for the same installed path", async () => {
+      await writeFile(
+        join(root, "owners.tsv"),
+        [
+          "/runtime/luatexja-fontspec.sty\tluatexja\t1",
+          "/runtime/ltjsarticle.cls\tluatexja\t1",
+          "/runtime/luatexja-fontspec.sty\tother\t1",
+          "/runtime/ltjsarticle.cls\tluatexja\t2",
+          "/runtime/luatexja-fontspec.sty\tluatexja\t1",
+        ].join("\n"),
+      );
+      const inventory = await collect(root);
+      expect(JSON.parse(inventory)).not.toHaveProperty("ownership");
+      await writeFile(join(root, "document-requirements.json"), inventory);
+      const env = new RendererEnvironment(
+        root,
+        runtime,
+        DEFAULT_RESOURCE_LIMITS,
+        100,
+      );
+      const [distribution, pkg, cls] = await env.checkPackages([
+        "luatexja",
+        "luatexja-fontspec.sty",
+        "ltjsarticle.cls",
+      ]);
+      expect(distribution).toMatchObject({ reason: "distribution_only" });
+      expect(distribution).not.toHaveProperty("provides");
+      expect(pkg).toMatchObject({ available: true, kind: "package" });
+      expect(cls).toMatchObject({ available: true, kind: "class" });
+    });
+
+    it("keeps repeated records and distinct paths with the same basename", async () => {
+      await writeFile(
+        join(root, "owners.tsv"),
+        [
+          "/runtime/luatexja-fontspec.sty\tluatexja\t1",
+          "/runtime/alt/luatexja-fontspec.sty\tother\t2",
+          "/runtime/luatexja-fontspec.sty\tluatexja\t1",
+          "/runtime/ltjsarticle.cls\tluatexja\t1",
+          "/runtime/ltjsarticle.cls\tluatexja\t1",
+          "/runtime/alt/ltjsarticle.cls\tother\t2",
+        ].join("\n"),
+      );
+      expect(JSON.parse(await collect(root))).toMatchObject({
+        ownership: [
+          "luatexja\tpackage\tluatexja-fontspec",
+          "other\tpackage\tluatexja-fontspec",
+          "luatexja\tclass\tltjsarticle",
+          "other\tclass\tltjsarticle",
+        ].join("\n"),
+      });
+    });
+
+    it("uses only corroborated ownership and bounds the provider list", async () => {
+      const env = new RendererEnvironment(
+        root,
+        runtime,
+        DEFAULT_RESOURCE_LIMITS,
+        100,
+      );
+      const names = Array.from({ length: 12 }, (_, i) => `part${i}`);
+      const rows = names.map((name) => "package\t" + name);
+      const ownership = [
+        "bundle\tclass\twrong",
+        "bundle\tpackage\tmissing",
+        ...rows.map((row) => "bundle\t" + row),
+      ].join("\n");
+      const inventory = storedInventory(
+        3,
+        ["distribution\tbundle", "package\twrong", ...rows].join("\n"),
+      );
+      await writeFile(
+        join(root, "document-requirements.json"),
+        JSON.stringify({
+          ...inventory,
+          ownership,
+          ownershipCrc32: crc32(ownership),
+        }),
+      );
+      expect(await env.checkPackages(["bundle"])).toMatchObject([
+        {
+          available: false,
+          reason: "distribution_only",
+          provides: names.slice(0, 10),
+          providesTruncated: true,
+        },
+      ]);
+    });
+
+    it("keeps distinct spellings during guarded recovery and folds font families at lookup", async () => {
+      const lists = await recoveryInventory(runtime, (args: string[]) => {
+        const command = args[args.indexOf("--entrypoint") + 1];
+        if (command === "tlmgr") return "name: Path\n";
+        if (command === "fc-list") return "École,ÉCOLE\n";
+        return args.includes("*.sty") ? "path.sty\npath.sty\n" : "";
+      });
+      expect(lists.packages).toBe("Path\npath\n");
+      expect(lists.fonts.trim().split("\n")).toHaveLength(2);
+      await writeFile(join(root, "fonts.txt"), lists.fonts);
+      await writeFile(
+        join(root, "document-requirements.json"),
+        JSON.stringify(storedInventory(3, "font\tÉcole\tRegular\t41")),
+      );
+      const env = new RendererEnvironment(
+        root,
+        runtime,
+        DEFAULT_RESOURCE_LIMITS,
+        100,
+      );
+      const name = "E\u0301cole";
+      expect(await env.checkFonts([name])).toEqual([{ name, available: true }]);
+      expect(
+        await env.requirements.check([{ kind: "font", name }]),
+      ).toMatchObject({ items: [{ state: "installed" }] });
     });
 
     it("requests bounded scratch space and serializes a complete scan", async () => {

@@ -272,6 +272,11 @@ const cases: Record<string, Case | null> = {
     `GET /sources/${source}?pageSize=20&cursor=opaque`,
     `${source} --page-size 20 --cursor opaque`,
   ),
+  "sources download": api(
+    `POST /sources/${source}/download`,
+    `${source} --file main.tex --reason Support --output ${output}`,
+    { id: source, output, file: "main.tex" },
+  ),
   "sources create": {
     args: `${input} --key key_fixture --yes`,
     requests: ["GET /jobs/render-targets", "POST /jobs/source-tickets"],
@@ -318,6 +323,11 @@ const cases: Record<string, Case | null> = {
     ...config,
     effective: [{ ...config.effective[0], hostDefault: 60, adminOverride: 40 }],
   }),
+  "system plan-retention": api("POST /system/retention", "outputs"),
+  "system apply-retention": api(
+    "POST /system/retention",
+    `sources --user user_1 --plan-hash ${"a".repeat(64)} ${reason}`,
+  ),
   "system config preview": api(
     retentionPreviewRequest,
     "source_retention_hours 336",
@@ -489,6 +499,9 @@ async function fixture(
         "POST /tex-environment/apply",
         "POST /tex-environment/rollback",
         "PATCH /system/config",
+        "POST /system/retention",
+        `POST /sources/${source}/download`,
+        `POST /jobs/${job}/download`,
         "POST /system/config/reset",
       ].includes(call)
     ) {
@@ -511,6 +524,7 @@ async function fixture(
       path.endsWith("/rotate")
     )
       return send(res, oneTime);
+    if (path.endsWith("/download")) return res.end("fixture source");
     if (path.endsWith("/artifacts/result.pdf")) return res.end("fixture PDF");
     if (call === "POST /jobs/source-tickets")
       return send(res, {
@@ -563,6 +577,32 @@ async function fixture(
   }
 }
 
+it("shows backup timers in text and preserves the wire values in JSON", async () => {
+  const state = {
+    backup: { active: "inactive", result: "success" },
+    verification: { active: "inactive", result: "success" },
+    latestVerification: null,
+    nextRuns: {
+      backup: "2030-01-01T02:27:43.000Z",
+      verification: null,
+      cleanup: "waiting",
+    },
+  };
+  await fixture(
+    async (env) => {
+      const text = await run(["backup", "status", "--format", "text"], env);
+      expect(text.stdout).toContain("Next backup: 2030-01-01T02:27:43.000Z");
+      expect(text.stdout).toContain("Next backup verification: Not scheduled");
+      expect(text.stdout).toContain(
+        "Next system cleanup: Waiting for other work to finish",
+      );
+      const json = await run(["backup", "status", "--json"], env);
+      expect(JSON.parse(json.stdout)).toEqual(state);
+    },
+    (_call, res) => send(res, state),
+  );
+});
+
 it("audits every registered command for help and a non-TTY JSON invocation", async () => {
   const registered = new Map<string, Command>();
   function visit(command: Command, path: string) {
@@ -606,6 +646,7 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
     }
     const project = join(directory, "project");
     const destination = join(directory, "result.pdf");
+    const sourceDestination = join(directory, "main.tex");
     await mkdir(project);
     await writeFile(join(project, "main.tex"), "fixture");
     for (const [path, command] of registered) {
@@ -645,18 +686,41 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         continue;
       }
       const args = words(test.args).map((arg) =>
-        arg === input ? project : arg === output ? destination : arg,
+        arg === input
+          ? project
+          : arg === output
+            ? path === "sources download"
+              ? sourceDestination
+              : destination
+            : arg,
       );
       const names = words(path);
       if (path === "backup retention set") names.splice(2, 0, ...words(limits));
       const invoked = await invoke([...names, ...args, "--json"], test.stdin);
       expect(invoked.code, `${path}: ${invoked.stderr}`).toBe(0);
       expect(JSON.parse(invoked.stdout), path).toEqual(
-        path === "jobs download"
-          ? { ...(test.result as object), output: destination }
-          : test.result,
+        path === "sources download"
+          ? { ...(test.result as object), output: sourceDestination }
+          : path === "jobs download"
+            ? { ...(test.result as object), output: destination }
+            : test.result,
       );
       expect(requests.splice(0), path).toEqual(test.requests);
+      if (path === "sources download")
+        expect(texBodies.splice(0)).toEqual([
+          { reason: "Support", file: "main.tex" },
+        ]);
+      if (path === "system plan-retention")
+        expect(texBodies.splice(0)).toEqual([{ kind: "outputs" }]);
+      if (path === "system apply-retention")
+        expect(texBodies.splice(0)).toEqual([
+          {
+            kind: "sources",
+            userId: "user_1",
+            planHash: "a".repeat(64),
+            reason: "Maintenance",
+          },
+        ]);
       if (path === "system config set")
         expect(texBodies.splice(0)).toEqual([
           { key: "max_queue_length", value: 40, reason: "Maintenance" },
@@ -768,13 +832,74 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
       code: 0,
       stderr: "",
       stdout:
-        "source_retention_hours · 168 hours → 336 hours\n" +
+        "source_retention_hours 168 hours → 336 hours\n" +
         "Existing items changed: 0. Applies to newly admitted jobs.\n" +
         "A future one-off render can extend the deadline of an existing shared Source.\n",
     });
     expect(requests.splice(0)).toEqual([retentionPreviewRequest]);
+    expect(await readFile(sourceDestination, "utf8")).toBe("fixture source");
     expect(await readFile(destination, "utf8")).toBe("fixture PDF");
   });
+});
+
+it("sends a reason only for a Job ZIP including the Source", async () => {
+  await fixture(async (env, directory, requests, bodies) => {
+    const destination = join(directory, "bundle.zip");
+    const args = ["jobs", "download", job, "--output", destination];
+    for (const flags of [
+      ["--reason", "Support"],
+      ["--include-source"],
+      ["--include-source", "--reason", "Support", "--artifact", "result.pdf"],
+    ]) {
+      const bad = await run([...args, ...flags, "--json"], env);
+      expect(bad.code).not.toBe(0);
+    }
+    expect(requests).toEqual([]);
+    const result = await run(
+      [...args, "--include-source", "--reason", "Support"],
+      env,
+    );
+    expect(result.code, result.stderr).toBe(0);
+    expect(requests).toEqual([`POST /jobs/${job}/download`]);
+    expect(bodies).toEqual([{ includeSource: true, reason: "Support" }]);
+    expect(await readFile(destination, "utf8")).toBe("fixture source");
+  });
+});
+
+it("displays account usage and sends the selected user with both limit operations", async () => {
+  const key = "max_user_active_jobs",
+    userId = "user_1",
+    reason = "review";
+  const limit = { key, used: 4, value: 3, source: "user", hostValue: 20 };
+  await fixture(
+    async (env, _path, requests, bodies) => {
+      const detail = await run(
+        ["users", "get", userId, "--format", "text"],
+        env,
+      );
+      expect(detail.code, detail.stderr).toBe(0);
+      expect(detail.stdout).toMatch(/max_user_active_jobs\s+4\s+3\s+user\s+20/);
+      const flags = ["--user", userId, "--reason", reason, "--yes"];
+      for (const args of [
+        ["set", key, "3"],
+        ["reset", key],
+      ]) {
+        const result = await run(["system", "config", ...args, ...flags], env);
+        expect(result.code, result.stderr).toBe(0);
+      }
+      expect(requests).toEqual([
+        "GET /users/user_1",
+        "PATCH /system/config",
+        "POST /system/config/reset",
+      ]);
+      expect(bodies).toEqual([
+        { key, userId, value: 3, reason },
+        { key, userId, reason },
+      ]);
+    },
+    (call, res) =>
+      send(res, call === "GET /users/user_1" ? { limits: [limit] } : limit),
+  );
 });
 
 it("sends the user scope for a retention preview, update and reset", async () => {
@@ -844,9 +969,9 @@ it("shows localized configured and capped retention durations", async () => {
         code: 0,
         stderr: "",
         stdout:
-          "log_retention_hours · Configuré · 24\u00a0heures → 48\u00a0heures\n" +
-          "Durée effective des tâches ponctuelles · 12\u00a0heures → 12\u00a0heures\n" +
-          "Durée effective des tâches de projet · 24\u00a0heures → 36\u00a0heures\n" +
+          "log_retention_hours Configuré 24\u00a0heures → 48\u00a0heures\n" +
+          "Durée effective des tâches ponctuelles 12\u00a0heures → 12\u00a0heures\n" +
+          "Durée effective des tâches de projet 24\u00a0heures → 36\u00a0heures\n" +
           "Éléments existants affectés : 0. S’applique aux nouvelles tâches acceptées.\n",
       });
     },

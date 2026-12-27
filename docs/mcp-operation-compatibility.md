@@ -1,12 +1,18 @@
 # MCP操作対応表
 
+管理者による他の利用者の入力ファイルや入力を含む一括ZIPの取得は管理画面、管理CLI、Admin API専用です。取得許可の確認と変更にはオーナーのブラウザーセッションが必要です。MCPと公開APIでは、他の利用者の入力ファイルの取得も、取得許可の確認や変更もできません。
+
+HTTPS リレーの状態確認と有効化、無効化は、サーバーの設定ウィザードか `server ai https` で行います。Remote MCP が停止中でも、次回起動時の無効化を設定できます。MCP には公開しません。
+
 チケット署名鍵の交換と削除はサーバーの設定ウィザードか `server ticket-keys` で行います。鍵の失効を含め、MCP には公開しません。
 
 管理画面と `admin audit list --format text` で MCP の操作と結果を確認できます。監査ログの検索は管理 API 専用で、MCP からは利用できません。
 
+バックアップ、検証、システム整理の次回日時と待機状態は管理Web、管理CLI（端末メニューを含む）、管理APIで確認できます。MCPには公開しません。
+
 定期バックアップの復元は確認・承認・登録フォントの復元・中断後の復旧を含め、サーバー端末の root 専用です。MCP・HTTP API・Web には公開しません。
 
-[管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。どのMCPにも公開しません。
+[管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。外部送信の設定と保存済みの宛先へのテスト送信は `server setup` または `server notifications` に限ります。通知と送信状態を含め、どのMCPにも公開しません。
 
 外部ログインの利用申請はWebで行います。承認・却下・既存アカウントへの紐付けは[管理Web・管理CLI・管理API](admin-operation-compatibility.md)で行い、MCPツールには公開しません。
 
@@ -44,21 +50,51 @@ Webアプリの変換履歴では、所有者が保存期限の切れた変換�
 
 `render_project_revision` は保存したエンジンと追加フォントを現在の Runtime で使います。`get_render_status` のジョブ情報には `engine` と実行時の `runtimeDigest` が含まれます。ジョブ全体の再試行では元のジョブ、保存版の再実行では同じ版の直前の記録と異なる場合に `previousRuntimeDigest` も返します。以前の記録がなければ比較できません。
 
+Source、ジョブ、保存版のダウンロード情報の `retention` は、保存期限と理由を示します。`state` は `timed`（期限あり）、`none`（期限なし）、`unknown`（情報不足）です。`origin` は通常期限の設定元です。`reasons` は設定、最終版、個別保存、別のジョブや保存版の参照、転送中の保護を識別し、参照先の ID は返しません。リンクの `linkExpiresAt` は保存期限とは別です。
+
+`list_projects` で取得した Source の `retention.reasons` には、保存版や下書きでの使用を示す `revision`、ジョブでの使用を示す `job` が含まれます。期限の有無は `retention.state` で確認できます。プロジェクトの整理計画では、`plan.cleanup.expiresAt` がそのページの変更を適用できる期限です。`reasons` が空でない項目は変更しません。保存期限のある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。
+
+`import_source_attachment` は旧版の `retention` がない応答も受け付けます。現行版で同じキーを使って再試行すると、保存済みの Source から期限と理由を取得します。
+
 ## ツール一覧のスキーマ
+
+Remote MCP と公開ゲートウェイの `tools/list` は、接続の権限で使えるツールだけを返します。下表は対応する操作の全体です。`mcp:cancel` は変換の中止、`mcp:delete` はプロジェクト、改訂、結果の削除と、結果の保存期間や最終版の変更を許可します。個々のファイルの編集と削除は `mcp:render` に含みます。中止と削除は Renderer の承認画面で個別に選択し、既定ではどちらもオフです。削除に必要な読み取りかレンダリングの権限も同時に許可できます。承認画面では各権限の下に説明を表示し、接続一覧では削除の説明だけを残します。既存の接続には権限を追加しません。追加するには接続し直し、アプリに古い一覧が残っていれば再読み込みしてください。権限のない直接呼び出しも拒否されます。
+
+権限を選ばずに承認した場合は、有効期限内なら戻って選び直せます。承認または拒否が完了した後は同じ画面から再送できません。
+
+旧版のエージェントで新しくコード接続する場合、中止はアプリが要求したときだけ Renderer で選べます（既定はオフ）。削除は許可できません。選べる権限がない場合は、有効期限内なら同じコードを対応版で使えます。
+
+個別選択に未対応の旧RendererとのHTTPS接続では、アプリが要求した場合だけ、公開ゲートウェイの確認画面で中止を選べます（既定はオフ）。削除にはアプリの要求と、同じアカウントへの既存の読み取りまたは描画権限が必要です。
 
 `tools/list` の入力と出力はそれぞれ独立した JSON Schema です。`$ref` は同じスキーマの `$defs` を参照します。公開ゲートウェイでは、ID を公開用の参照に置き換えてから重複をまとめます。
 
-直接 Remote MCP と Local MCP の共通ツールでは、`outputSchema` で応答の最上位の必須項目と操作名を検証できます。`result` と `error` の中は項目名と説明、オブジェクトや配列の構造を示します。入れ子の必須指定、任意項目の一部の型、列挙値や範囲などの詳細な制約はサーバーで検証します。入力の制約、権限、実際の応答は変わりません。
+直接 Remote MCP と Local MCP の共通ツールでは、`outputSchema` で応答の最上位の必須項目と操作名を検証できます。`result` と `error` の中は項目名と説明、オブジェクトや配列の構造を示します。入れ子のオブジェクトは `properties` だけで示すことがあり、各項目や配列要素の型も一部省略します。必須項目、型、列挙値や範囲はサーバーで検証します。入力の制約、権限、実際の応答は変わりません。
+
+直接接続の全表示言語と公開ゲートウェイで、一覧の応答が 256 KiB の 90% に達すると、テストが失敗して容量の大きいツールを表示します。[ツール別の計測結果](mcp-catalog-measurements.md)も参照してください。
+
+3接続とも、既知のツールの引数が不正な場合は、足りない項目、未知の項目、型や範囲などの誤りと修正方法を英語で最大5件まで返します。入力値は含めません。公開ゲートウェイは `invalid_operation` を保ち、未知のツールの場合は `tools/list` を案内します。直接 Remote MCP と Local MCP は SDK のツールエラーに同じ説明を含めます。
+
+MCP の `check_document_requirements` では `engine` を省略するとサーバーの既定値を使い、結果の `engine` に使用した値を返します。HTTP API では引き続き必須です。`get_project_draft_file` の `version` など競合確認に使う値は省略できません。
+
+3接続とも `check_packages` は `check_document_requirements` と同じ実行環境の一覧で大文字と小文字を区別します。`.sty` はパッケージ、`.cls` はクラスを指定します。拡張子を付けなければ両方が対象です。`kind` は `package`、`class`、`both` のいずれかです。`state: installed` の場合だけ `available: true` を返します。実際の読み込みは `probe_document_requirements` で確認してください。
+
+一致しない場合は `state: not_found` と `reason` を返します。表記の候補が1つなら `suggestedName`、複数なら `suggestedNames` に返します。配布名だけでは利用できません。TeX Live の所有情報がある場合は `provides` にファイルの基本名を返します。どちらの一覧も最大10件で、残りがあれば `suggestionsTruncated` または `providesTruncated` が真になります。
+
+一覧がない、破損している、または実行環境が違う場合は `state: not_checked` です。旧クライアントが未確認の名前を使えると判断しないよう、`available` は偽にします。この場合も `search_packages` は `packages.txt`、`search_fonts` は `fonts.txt` を検索し、`search.state` に `not_checked` を返します。旧一覧には配布名や補助ファイルも含まれるため、検索結果だけでは利用できるか判断できません。検索とフォントファミリーの照合は大文字と小文字を区別しません。
 
 `search_fonts` の `check` に Source とメインファイル・エンジン、または Project と保存版の ID を渡すと、`report` に要求、候補と選択状態を返します。Local には `render:fonts:read` と `render:project:read`、Remote 系には `mcp:read` が必要です。失敗時は `get_render_diagnostics` の `missingFonts` を確認します。パックの入出力と修復は MCP の対象外です。
 
 ## 保存容量の応答形式
+
+すべての接続方法で、利用者別の保存容量と未完了ジョブ数の実効上限を適用します。`get_project_storage_usage` の `user.quotaBytes` は個別設定を反映します。上限を下げても既存のデータは削除されません。上限の変更は管理画面、管理 CLI、管理 API で行います。CLI の `projects storage` は HTTP の `Prefer: storage-diagnostics-v2, user-limits` でジョブ数と上限も取得します。MCP の応答形式は従来どおりです。
 
 `get_project_storage_usage` と `apply_project_changes` は、ツール一覧に `storageDiagnostics` がある場合、引数に `"storageDiagnostics": "v2"` を指定できます。HTTP APIでは `Prefer: storage-diagnostics-v2` を送ります。指定を省略すると、v1.7.4の応答形式が返ります。更新前のHTTPサーバーからは、指定しても従来の応答形式が返ります。
 
 拡張応答の `user.totalBytes` に `user.quotaOnly` の保持中のジョブ入力メタデータとその他の内部使用量を足すと、判定に使われる `user.quotaUsedBytes` になります。下書き応答の保存上限に達した場合は、`draftReplyQuota.reason` が `account`（アカウントの上限）または `server`（サーバー全体の上限）を示します。バイト数は自分のアカウントの使用量と上限です。
 
 ## 保存版の整理計画の容量
+
+公開ゲートウェイは、成果物の整理の確認、実行結果にある `entries[].userId` と `affectedUsers` の各IDを接続専用の参照に置き換えます。
 
 `plan_project_revision_cleanup` の `estimatedSourceBytes` は、選択した保存版を外すと参照がなくなるSourceの容量です。他の保存版・Draft・Jobが参照しているために残る容量は、直接Remote MCPと公開MCPではテキスト応答の `Source bytes that other references keep`、CLIの `projects plan-cleanup` とWebの `POST /app/api/v1/projects/:id/revision-cleanup/plan` では `sharedSourceBytes` に示します。構造化応答とHTTP APIでは、`reasons` が空の項目をSourceごとにまとめ、`references` が選択件数より多いSourceの `sourceBytes` を合計すると同じ値になります。
 
@@ -84,14 +120,16 @@ Jobの操作では読み取り専用の状態確認だけを再試行します�
 | `get_authoring_guide`         | 制作ガイド                             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Localは同梱版を読む                                |
 | `get_renderer_capabilities`   | エンジン・出力・制限・添付対応         |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`（Localの添付取り込みは無効） |
 | `list_authoring_profiles`     | 制作プロファイル一覧                   |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
-| `check_packages`              | 指定パッケージの有無                   |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
-| `search_packages`             | パッケージ検索                         |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
+| `check_packages`              | パッケージとクラスの有無                   |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
+| `search_packages`             | パッケージとクラスの検索                         |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
 | `check_fonts`                 | 指定フォントの有無                     |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
 | `search_fonts`                | フォント検索・登録一覧・詳細・依存検査                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`（検索）、`render:fonts:read`（一覧・詳細）、依存検査にはさらに `render:project:read`                              |
 | `check_document_requirements` | クラス・パッケージ・フォントの要件確認 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`。Localの `renderedPdf` には `render:pdf:inspect` も必要。旧サーバーは `renderedPdf` を受け付けず、`externalProcessing` を返さない |
 | `probe_document_requirements` | 検証用文書を描画して要件確認           |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`                            |
 
 ## 入力ファイル
+
+同じ所有者のZIPでも原本がない場合やサイズが異なる場合は再利用の対象から外します。ほかに候補がなければ新しいSourceに保存し、分割送信は先頭から始めます。元のIDでの状態確認や完了処理の再送は `SOURCE_NOT_READY` を返します。
 
 | ツール                              | 操作                                        | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                                               |
 | ----------------------------------- | ------------------------------------------- | :-------: | :------------: | :-----: | ---------------------------------------------------------------------------------------- |
@@ -110,11 +148,13 @@ Jobの操作では読み取り専用の状態確認だけを再試行します�
 
 ## Project・保存版・共有下書き
 
+`get_project_draft` は引数が `projectId` だけなら従来通り全件を返します。ファイルが多い場合は `pageSize`（1〜50）で `draft.files` をパス順に取得し、応答の `nextCursor` が `null` になるまで同じ接続とプロジェクトで `cursor` に渡します。長いパスがあると指定件数より少なくなる場合があります。`DRAFT_VERSION_CONFLICT` が返ったら取得済みのページを破棄し、`cursor` なしで最初から読み直します。
+
 CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`requirements`、`renderer` は対応するLocal MCP操作と同じHTTP APIと権限を使います。`draft put` は `apply_project_changes` で指定ファイルを一括反映します。メニューは共有下書き・文書条件の現在の版を読み、表示した版で送ります。版が競合した場合は自動再送せず、新しい版を別ファイルに取得し、手元の変更と統合してから送ります。
 
 | ツール                               | 操作                             | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                                                                 |
 | ------------------------------------ | -------------------------------- | :-------: | :------------: | :-----: | ---------------------------------------------------------------------------------------------------------- |
-| `list_projects`                      | 保存Project一覧                  |     ○     |       ○        |    ○    | Remote系 `mcp:read`                                                                                        |
+| `list_projects` | 保存Projectと自分の単発Source | ○ | ○ | ○ | Local `render:read:own`、Remote系 `mcp:read`。`sources=true` で一覧。検索条件は `fileName`、`project`、UTCの `date` またはUTC日時の範囲（`createdFrom` 以上 `createdBefore` 未満）。`skippedFileNameCount` はそのページでファイル名を検索できなかった件数。`sourceId` または失敗時を含む `jobId` で詳細、ファイル一覧。公開接続では同じ接続の参照を使う。 |
 | `get_project`                        | Project詳細と保存版一覧          |     ○     |       ○        |    ○    | Remote系 `mcp:read`                                                                                        |
 | `create_project`                     | Projectを作成                    |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`。同じ名前と `idempotencyKey` で24時間以内に再送すると同じIDを返します。 |
 | `rename_project`                     | Projectを改名                    |     ○     |       ○        |    ○    | Remote系 `mcp:render`                                                                                      |
@@ -144,11 +184,21 @@ CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`req
 | `apply_project_revision_cleanup`     | 確認済みの保存版整理を実行       |     ○     |       ○        |    ○    | Remote系 `mcp:delete`。Local `render:project:delete`                                                        |
 | `get_project_revision_cleanup_status` | 整理済みの保存版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:read` |
 | `get_project_output_retention` | 成果物の保存方式、保持時間・上限、長期保存の可否・容量とジョブを確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:state:read` |
-| `update_project_output_retention` | 保存方式・時間の変更、個別保存、一括解除 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。`hours` で保持時間を設定、`inherit` で継承。新規ジョブが対象。`target` で既存の1件を指定する場合は `plan.job` の期限と即時失効を確認。`release-all` は最終版を保護。件数・バイト数・即時失効件数を確認してから同じ条件で `planHash` を送信 |
+| `update_project_output_retention` | 保存方式、時間の変更、個別保存、一括解除、未保護の結果の整理 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。`hours` で保持時間を設定、`inherit` で継承。新規ジョブが対象。`target` で既存の1件を指定する場合は `plan.job` の期限と即時失効を確認。`cleanup` は `plan.cleanup` で保護理由と失効対象を確認し、15分以内にページごとに確定。次は `nextCursor` を `cursor` に指定。`release-all` は最終版を保護。件数、バイト数、即時失効件数を確認してから同じ条件で `planHash` を送信 |
 | `get_project_final_version` | 期限なしで保存する最終版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:state:read` |
 | `update_project_final_version` | 最終版を設定、差し替え、解除 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。差し替えと解除では以前のファイルが元の期限に戻る |
 
 ## 描画・成果物・プレビュー
+
+Local、Remote、Public MCP の `get_render_status` は `waitSeconds`（0〜10の整数、省略時は0）まで待ち、ジョブが終了したら早めに返します。未完了なら `result.nextCheckSeconds` 秒後に再確認します。接続を切ってもジョブは続きます。Public は待機中に中継枠を占有せず、個々の読み取りに通常の回数制限が適用されます。ゲートウェイまたはエージェントが混雑している場合は `gateway_busy` の `error.retryAfterSeconds` を目安にします。結果が不明な場合は先に状態を確認します。
+
+`job.observedAt` は状態の取得時刻です。3接続とも診断は成功時にログを省き、失敗時は最初のエラーの前後を返します。詳しくは `read_render_log` を使います。前の TeX 処理の警告はページ分割前に除外し、件数を `earlierWarningsOmitted` に返します。`includeEarlierPasses: true` で表示できます。処理回数が不明な警告は残ります。Local の詳細は `Prefer: diagnostics-v2` で取得できます。旧形式も読み取れます。
+
+`retryable` と `retryReason` は同じ入力で改善の見込みがあるかを示します。TeX の時間切れやメモリ上限は先に入力や上限を確認します。`retry_render` と `retry_svg_render` の利用条件は変わりません。`check_packages` でも外部処理が必要な場合は `externalProcessing` と `hint` を確認します。
+
+3接続とも `get_render_status` と `get_render_diagnostics` で `compact: true` を指定できます。状態は成果物一覧の代わりに種類ごとの件数と判明したPDFページ数を返します。診断はログを省き、エラーと警告を最大25件、件数と省略の有無を返します。`coverage.nextOffset` を次の `offset` とし、同じ `limit` で続けます。Local は `Prefer: diagnostics-compact` を使います。旧サーバーで種類別の総数が分からないときは `totals` が `null` になります。詳細は `compact` を省略して取得します。Public で旧Rendererが短縮形式に対応していない場合は `renderer_upgrade_required` が返ります。
+
+サイズを指定したPNGの実効上限は、各接続の `get_renderer_capabilities` の `capabilities.connection.previewLimits` で確認できます。Local は `Prefer: operation-availability, preview-limits` で取得し、旧サーバーには従来の形式で再要求します。Local の `get_render_status` も `job.previewLimits` を返します。通常の150 DPIと生成済みファイルの取得は上限の引き下げ後も利用できます。
 
 | ツール                      | 操作                                               | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                                                    |
 | --------------------------- | -------------------------------------------------- | :-------: | :------------: | :-----: | --------------------------------------------------------------------------------------------- |
@@ -163,14 +213,14 @@ CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`req
 | `delete_render`             | 終了済みJobを削除                                  |     ○     |       ○        |    ○    | Remote系 `mcp:delete`。Local のチケット更新には `render:read:own`、操作には `render:create` も必要。 |
 | `get_render_diagnostics`    | 診断一覧とページング                               |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
 | `read_render_log`           | ログの範囲読み取り                                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
-| `get_render_manifest`       | 入力、資源、工程別の計測と再現条件 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`。`offset`、`limit` で各一覧を取得。成果物は `download_render_artifacts` |
-| `get_render_artifacts`      | 成果物情報と取得用参照                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。`sourceId` と任意の `path` で単発Sourceを取得。公開MCPでは未対応の旧Rendererとエージェントに `renderer_upgrade_required` を返す。Localは `download_render_artifacts` または `download_source` |
-| `download_render_artifacts` | ローカルにPDF・SVG・ログ・指定PNGを保存            |     ○     |       ×        |    ×    | PNGは `previewPages` と `dpi`・`longEdgePx`・`widthPx`・`heightPx` のいずれかでサイズを指定可 |
+| `get_render_manifest`       | 入力、資源、工程別の計測、再現条件と保存済みPDF構造検査の結果 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`。構造検査は `render:pdf:inspect` と `Prefer: render-production-v5` で取得（v4は検査できた結果、v3は問題のみ）。`offset`、`limit` で各一覧を取得。成果物は `download_render_artifacts` |
+| `get_render_artifacts`      | 成果物情報と取得用参照                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。`jobId` と `bundle: true` で単発または保存版のJobの原本、成果物、`manifest.json` を1つのZIPで取得。`sourceId` と任意の `path` で単発Sourceを取得。公開MCPでは未対応の旧Rendererとエージェントに `renderer_upgrade_required` を返す。Localは `download_render_artifacts` または `download_source` |
+| `download_render_artifacts` | ローカルにPDF、SVG、ログ、指定PNGを保存            |     ○     |       ×        |    ×    | `bundle: true` で同じZIPを許可先に保存。保存版の原本には `render:project:read` も必要。下書きでは `omitted` に理由と取得方法を記載。PNGは `previewPages` と `dpi`、`longEdgePx`、`widthPx`、`heightPx` のいずれかでサイズを指定可 |
 | `download_source`           | 単発Sourceの原本ZIPまたは個別ファイルを保存        |     ○     |       ×        |    ×    | Local `render:read:own`。出力先の既存ファイルは保護される                                      |
 | `get_render_preview`        | 個別のページプレビュー                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。Localは成果物ダウンロードで指定ページのPNGを保存可。`dpi`・`longEdgePx`・`widthPx`・`heightPx` のいずれかでサイズを指定可 |
 | `get_render_preview_pages`  | 指定ページ群のプレビュー                           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect` で所有Jobの各ページの状態を取得。PNGは `download_render_artifacts` で保存可 |
 | `get_render_preview_crop`   | ページの指定領域を拡大                             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。`compareTo` に別のJobとPDFのSHA-256を指定すると、両方から同じ物理ページ番号と正規化矩形を切り出す。Local `render:pdf:inspect` |
-| `get_render_preview_sheet`  | 複数ページを並べたプレビュー                       |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                               |
+| `get_render_preview_sheet`  | 複数ページを並べたプレビュー。各ページの長辺は `sheet.longEdgePx` で384、512、768 pxから選択。省略時のみ自動縮小。結果の `pixelWidth` と `pixelHeight` は画像全体の実寸。 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                               |
 | `locate_render_source`      | プレビュー位置に対応するTeXソース候補              |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                               |
 
 Local MCP の `download_render_artifacts` はサイズを指定した PNG の生成待ちや混雑時に、ページごとに最長100秒、サーバーの `Retry-After` に従って再試行します。呼び出しがキャンセルされた場合はその時点で停止します。
@@ -180,10 +230,10 @@ Local MCP の `download_render_artifacts` はサイズを指定した PNG の生
 | ツール                            | 操作                        | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                                               |
 | --------------------------------- | --------------------------- | :-------: | :------------: | :-----: | ---------------------------------------------------------------------------------------- |
 | `request_render_quality_report`   | 描画済みPDFの検査を要求     |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                          |
-| `get_render_quality_report`       | 描画済みPDFの検査結果       |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                          |
-| `compare_render_quality`          | 2つのJobの入力、実行条件、PDFの検査結果を比較 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                          |
+| `get_render_quality_report`       | 描画済みPDFの検査結果。構造検査の理由は `checks.structure.reasons` に最大6行、合計1024バイト。省略は `truncated` に表示。読み取りや実行ができない場合は `checks.structure.status` が `not_checked`。失敗してもPDFを開ける場合がある。 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                          |
+| `compare_render_quality`          | 2つのJobの入力、実行条件、PDFの検査結果、フォントの埋め込みと固定した版を比較 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                          |
 | `request_attached_pdf_inspection` | チャット添付PDFの検査を要求 |     ×     |       ○        |    ○    | Remote系 `mcp:render`。接続先の添付設定が必要。公開MCPのカタログには設定にかかわらず掲載 |
-| `get_attached_pdf_inspection`     | 添付PDFの検査結果・領域拡大 |     ×     |       ○        |    ○    | Remote系 `mcp:read`。接続先の添付設定が必要。公開MCPのカタログには設定にかかわらず掲載   |
+| `get_attached_pdf_inspection`     | 添付PDFの検査結果、領域拡大。検査できない場合は `not_checked`。理由は描画済みPDFと同じ上限。 |     ×     |       ○        |    ○    | Remote系 `mcp:read`。接続先の添付設定が必要。公開MCPのカタログには設定にかかわらず掲載   |
 
 ## リソースと成果物の受け取り
 
@@ -205,5 +255,5 @@ Local MCPの `get_renderer_capabilities` は、対応サーバーで `operationA
 
 - [Local MCPの登録](../apps/mcp-server/src/server.ts)
 - [直接Remote MCPの登録](../apps/remote-mcp/src/mcp.ts)
-- [公開MCPの登録](../apps/public-mcp-gateway/src/public-mcp.ts) · [公開ツールの選定](../apps/public-mcp-gateway/src/renderer-dispatch.ts)
-- [共通ツール定義](../packages/contracts/src/renderer-mcp-definitions.ts) · [OAuthスコープ](../packages/contracts/src/renderer-mcp.ts)
+- [公開MCPの登録](../apps/public-mcp-gateway/src/public-mcp.ts), [公開ツールの選定](../apps/public-mcp-gateway/src/renderer-dispatch.ts)
+- [共通ツール定義](../packages/contracts/src/renderer-mcp-definitions.ts), [OAuthスコープ](../packages/contracts/src/renderer-mcp.ts)

@@ -29,7 +29,7 @@ export async function inspectFreshHost({
   arch = process.arch,
 } = {}) {
   if (process.geteuid?.() !== 0) throw new Error("Root required");
-  const show = (label, ok) => print?.(label + " · " + (ok ? "✓" : "×"));
+  const show = (label, ok) => print?.(label + " " + (ok ? "✓" : "×"));
 
   const os = await read("/etc/os-release", "utf8");
   const id = /^ID="?([a-z]+)"?$/m.exec(os)?.[1];
@@ -37,7 +37,7 @@ export async function inspectFreshHost({
   const unsupported =
     !(id === "debian" && ["12", "13"].includes(version)) &&
     !(id === "ubuntu" && ["24.04", "26.04"].includes(version));
-  show("Debian 12/13 · Ubuntu 24.04/26.04", !unsupported);
+  show("Debian 12/13 Ubuntu 24.04/26.04", !unsupported);
   if (unsupported)
     throw new Error(
       "Server setup supports Debian 12/13 and Ubuntu 24.04/26.04",
@@ -60,7 +60,7 @@ export async function inspectFreshHost({
     if (report) report[path] = Number(bytes);
     const enough = bytes >= 5n * 1024n ** 3n;
     show(
-      `${path} · ${Number((bytes * 100n) / 1024n ** 3n) / 100} GiB / 5 GiB`,
+      `${path} ${Number((bytes * 100n) / 1024n ** 3n) / 100} GiB / 5 GiB`,
       enough,
     );
     if (!enough) {

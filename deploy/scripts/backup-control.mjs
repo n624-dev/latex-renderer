@@ -6,8 +6,8 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openBackupFile } from "./backup-boundary.mjs";
 import { readFreeFilesystemBytes } from "./disk-space.mjs";
-import { readBackupSchedule } from "./backup-schedule.mjs";
-import { requestWaitingBackup } from "./management-work.mjs";
+import { backupTimer, readBackupSchedule } from "./backup-schedule.mjs";
+import { requestWaitingBackup, waitingWork } from "./management-work.mjs";
 import {
   backupRequestPath,
   backupRetentionCandidates,
@@ -32,8 +32,76 @@ const verify = "latex-renderer-backup-verify.service";
 function systemctl(args) {
   return execFileSync("/usr/bin/systemctl", args, {
     encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
     timeout: 5000,
   });
+}
+
+function nextStart(timer) {
+  let text;
+  try {
+    text = systemctl([
+      "show",
+      "--property=LoadState,UnitFileState,ActiveState,NextElapseUSecRealtime",
+      timer,
+    ]);
+  } catch (error) {
+    // Some versions exit nonzero after reporting a missing unit.
+    if (/^LoadState=(not-found|masked)$/m.test(error.stdout ?? "")) return null;
+    return undefined;
+  }
+  if (
+    /^LoadState=(not-found|masked)$/m.test(text) ||
+    /^UnitFileState=(disabled|masked|masked-runtime)$/m.test(text) ||
+    /^ActiveState=(inactive|failed)$/m.test(text)
+  )
+    return null;
+  if (!/^LoadState=loaded$/m.test(text) || !/^ActiveState=active$/m.test(text))
+    return undefined;
+  const value = /^NextElapseUSecRealtime=(.*)$/m.exec(text)?.[1];
+  if (!value || value === "n/a") return undefined;
+  // systemctl formats realtime timestamps in the caller's time zone.
+  const match = /^[A-Z][a-z]{2} (\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC$/.exec(
+    value,
+  );
+  if (!match) return undefined;
+  const stamp = `${match[1]}T${match[2]}.000Z`;
+  const date = new Date(stamp);
+  return Number.isFinite(date.getTime()) && date.toISOString() === stamp
+    ? stamp
+    : undefined;
+}
+
+function nextRuns() {
+  const cleanup = "latex-renderer-cleanup.service";
+  const waiting = new Set();
+  try {
+    const jobs = systemctl([
+      "list-jobs",
+      "--no-legend",
+      "--plain",
+      backup,
+      verify,
+      cleanup,
+    ]);
+    for (const line of jobs.split("\n")) {
+      const [, unit, type, state] = line.trim().split(/\s+/);
+      if (type === "start" && state === "waiting") waiting.add(unit);
+    }
+  } catch {
+    // Older hosts may not support filtering jobs by unit.
+  }
+  for (const { work } of waitingWork()) {
+    if (work === "backup") waiting.add(backup);
+    if (work === "cleanup_follow_up") waiting.add(cleanup);
+  }
+  const read = (unit, timer) =>
+    waiting.has(unit) ? "waiting" : nextStart(timer);
+  return {
+    backup: read(backup, backupTimer),
+    verification: read(verify, "latex-renderer-backup-verify.timer"),
+    cleanup: read(cleanup, "latex-renderer-cleanup.timer"),
+  };
 }
 
 function state(unit) {
@@ -259,6 +327,7 @@ export async function handleBackupRequest(
   return {
     backup: createState,
     verification: verifyState,
+    nextRuns: nextRuns(),
     auditOperations,
     latestVerification: await readVerificationReceipt(receiptPath, { fs }),
   };

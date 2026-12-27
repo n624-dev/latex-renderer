@@ -1,15 +1,11 @@
+import { publicRenderMessage } from "@latex-renderer/contracts";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
   pinnedFontIds,
-  artifactHoursForJob,
-  artifactRetentionExpiresAt,
+  retentionFor,
   type ArtifactRow,
 } from "@latex-renderer/database";
-import type {
-  JobArtifact,
-  JobResponse,
-  JobStatus,
-} from "@latex-renderer/contracts";
+import type { JobArtifact, JobResponse } from "@latex-renderer/contracts";
 import type { TicketClaims } from "@latex-renderer/ticket";
 import type { RendererApiDependencies } from "../types.js";
 
@@ -20,6 +16,12 @@ export class RendererJobsService {
     if (row === undefined || row.status === "deleted")
       throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
     const stages = this.deps.database.outputStages.publicState(id);
+    const retention = retentionFor(this.deps.database, {
+      kind: "job",
+      row,
+      stages,
+      hours: this.deps.artifactRetentionHours,
+    });
     const listed = this.deps.database.artifacts.listDownloadable(id, {
         retentionHours: this.deps.artifactRetentionHours,
       }),
@@ -36,6 +38,10 @@ export class RendererJobsService {
     } = this.deps.database.previews.resultMetadata(id, {
       retentionHours: this.deps.artifactRetentionHours,
     });
+    const pageSizes =
+      previewDocument && !previewExpired
+        ? this.deps.database.previews.pageSizes(previewDocument)
+        : undefined;
     const previewVariants = this.deps.database.previews.variantDetails(
       id,
       { retentionHours: this.deps.artifactRetentionHours },
@@ -43,6 +49,7 @@ export class RendererJobsService {
     );
     return {
       id: row.id,
+      observedAt: nowIso(),
       status: row.status,
       sourceSize: row.source_size,
       sourceSha256: row.source_sha256,
@@ -54,22 +61,17 @@ export class RendererJobsService {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       errorCode: row.error_code,
-      errorMessage: row.error_message,
-      retentionExpiresAt: this.deps.database.artifacts.hasKeptOutputs(id)
-        ? null
-        : retentionExpiresAt(
-            stages?.pdf.status === "succeeded" &&
-              !["deleting", "deleted"].includes(row.status)
-              ? "succeeded"
-              : row.status,
-            this.deps.database.outputStages.retentionStart(
-              id,
-              row.completed_at ?? row.updated_at,
-            ),
-            artifactHoursForJob(row, this.deps.artifactRetentionHours),
-          ),
+      errorMessage: publicRenderMessage(
+        row.error_message,
+        row.exit_code,
+        row.error_code?.startsWith("SVG_"),
+      ),
+      retention,
+      retentionExpiresAt: retention.deadline,
       artifacts,
       previews,
+      previewLimits: this.deps.database.settings.previewLimits(),
+      ...(pageSizes && { previewPageSizes: pageSizes }),
       ...(previewVariants.length > 0 && { previewVariants }),
       ...(previewDocument && !previewExpired
         ? { previewPageCount: previewDocument.page_count }
@@ -130,23 +132,6 @@ export class RendererJobsService {
   }
 }
 
-const RETAINED_STATUSES: ReadonlySet<JobStatus> = new Set([
-  "succeeded",
-  "failed",
-  "timeout",
-  "canceled",
-  "rejected",
-  "expired",
-]);
-function retentionExpiresAt(
-  status: JobStatus,
-  terminalAt: string,
-  hours: number,
-): string | null {
-  return RETAINED_STATUSES.has(status)
-    ? artifactRetentionExpiresAt(terminalAt, hours)
-    : null;
-}
 function artifactItem(jobId: string, row: ArtifactRow): JobArtifact {
   const leaf =
       row.type === "preview"

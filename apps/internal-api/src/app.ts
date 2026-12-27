@@ -128,6 +128,9 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
             code === "PROJECT_HAS_KEPT_OUTPUTS" ||
             code === "RETENTION_CHANGED" ||
             code === "RETENTION_CONFLICT" ||
+            (code === "DRAFT_VERSION_CONFLICT" &&
+              c.req.method === "GET" &&
+              c.req.path.endsWith("/draft")) ||
             (extended && isDraftReplyQuotaErrorCode(code))
               ? localizedDiagnostic(message, language)
               : message,

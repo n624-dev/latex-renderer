@@ -572,6 +572,80 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
+  function runtimeSetting(printed: string[], key: string) {
+    const setting = printed.findLast((line) =>
+      line.includes(terminalSetupText(key) + " ["),
+    );
+    if (!setting) throw new Error(`Missing setting ${key}`);
+    return setting.split(".")[0] ?? "";
+  }
+
+  it("chooses and reviews long-term storage and Project mode by name", async () => {
+    const f = fixture();
+    const printed: string[] = [];
+    const answers = [
+      () => "2",
+      () => runtimeSetting(printed, "pinningSetting"),
+      () => "deny",
+      () => runtimeSetting(printed, "projectOutputMode"),
+      () => "latest",
+      () => "",
+      () => "4",
+      () => "APPLY",
+    ];
+    await runServerSetupCui(f.host, {
+      ask: () => Promise.resolve(answers.shift()?.() ?? ""),
+      print: (line) => printed.push(line),
+    });
+    expect(f.preview.mock.calls[0]?.[0].operator).toMatchObject({
+      allowProjectArtifactPinning: 0,
+      projectOutputMode: 4,
+    });
+    expect(printed.join("\n")).toContain(
+      terminalSetupText("storageYes") + " → " + terminalSetupText("storageNo"),
+    );
+    expect(printed.join("\n")).toContain(
+      terminalSetupText("finalOnly") +
+        " → " +
+        terminalSetupText("latestSuccess"),
+    );
+  });
+
+  it("shows the edited quota in bytes and GiB and previews the exact byte count", async () => {
+    const f = fixture();
+    const printed: string[] = [];
+    const answers = [
+      () => "2",
+      () => runtimeSetting(printed, "userQuota"),
+      (prompt: string) => {
+        expect(prompt).toContain("1073741824 B (1 GiB)");
+        return "1610612737";
+      },
+      () => "",
+      () => "4",
+      () => "",
+    ];
+    await runServerSetupCui(f.host, {
+      ask: (prompt) => Promise.resolve(answers.shift()?.(prompt) ?? ""),
+      print: (line) => printed.push(line),
+    });
+    expect(printed).toContain(terminalSetupText("quotaHelp"));
+    expect(
+      printed.some((line) =>
+        line.includes(
+          `${terminalSetupText("userQuota")} [1610612737 B (1.5 GiB)]`,
+        ),
+      ),
+    ).toBe(true);
+    expect(printed).toContain(
+      `${terminalSetupText("userQuota")}  1 GiB → 1.5 GiB`,
+    );
+    expect(
+      f.preview.mock.calls[0]?.[0].runtime.limits.maxUserStorageBytes,
+    ).toBe(1610612737);
+    expect(f.apply).not.toHaveBeenCalled();
+  });
+
   it("resets a Source retention override with the default choice", async () => {
     const f = fixture();
     f.current.mockReturnValue(
@@ -584,15 +658,7 @@ describe("CUI adapter", () => {
     const ask = vi.fn((prompt: string) => {
       const answers = [
         () => "2",
-        () => {
-          const setting = printed.findLast((line) =>
-            line.includes(
-              terminalSetupText("web_SOURCE_RETENTION_HOURS") + " [",
-            ),
-          );
-          if (!setting) throw new Error("Source retention menu item missing");
-          return setting.split(".")[0];
-        },
+        () => runtimeSetting(printed, "web_SOURCE_RETENTION_HOURS"),
         () => {
           expect(prompt).toContain("336");
           expect(prompt).toContain("/ default");
@@ -611,6 +677,14 @@ describe("CUI adapter", () => {
     expect(
       f.preview.mock.calls[0]?.[0].operator?.sourceRetentionHours,
     ).toBeNull();
+    expect(
+      printed.some((line) =>
+        line.startsWith(terminalSetupText("web_SOURCE_RETENTION_HOURS")),
+      ),
+    ).toBe(true);
+    expect(
+      printed.some((line) => line.startsWith(terminalSetupText("trustProxy"))),
+    ).toBe(false);
     expect(f.apply).toHaveBeenCalledOnce();
   });
 
@@ -1328,6 +1402,103 @@ describe("short-lived loopback Web adapter", () => {
   });
 });
 
+it("limits relay checks to the installed host and consumes each foreground approval once", async () => {
+  const setupRelay = vi.fn(({ approval }: Record<string, string>) =>
+    Promise.resolve(approval ? { enabled: true } : { approval: "plan" }),
+  );
+  const f = await webFixture({ dashboard: { setupRelay } });
+  const path = "/api/relay-https",
+    input = { action: "enable", approval: "" },
+    approved = { ...input, approval: "plan" };
+  for (const headers of [
+    { ...f.headers, "X-CSRF-Token": "" },
+    { ...f.headers, "X-Background-Refresh": "1" },
+  ])
+    expect((await f.post(path, input, headers)).status).toBe(403);
+  for (const body of [
+    approved,
+    { ...input, origin: "https://other.example" },
+    { ...input, action: "rotate" },
+  ])
+    expect((await f.post(path, body, f.headers)).ok).toBe(false);
+  expect(setupRelay).not.toHaveBeenCalled();
+  expect((await f.post(path, input, f.headers)).ok).toBe(true);
+  expect(
+    (await f.post(path, { ...approved, action: "disable" }, f.headers)).ok,
+  ).toBe(false);
+  expect((await f.post(path, approved, f.headers)).ok).toBe(true);
+  expect((await f.post(path, approved, f.headers)).ok).toBe(false);
+  expect(setupRelay).toHaveBeenCalledTimes(2);
+});
+
+it("restricts notification changes to the foreground setup session and redacts responses", async () => {
+  const secret = "private-webhook-secret";
+  const setupNotifications = vi.fn(() =>
+    Promise.resolve({
+      kinds: ["storage_low"],
+      fields: {},
+      webhook: ["storage_low"],
+      smtp: [],
+      destination: secret,
+      saved: { webhook: "abcd1234-0123", smtp: secret, extra: secret },
+      versions: { webhook: "a".repeat(64), smtp: secret, extra: secret },
+    }),
+  );
+  const f = await webFixture({ dashboard: { setupNotifications } });
+  const path = "/api/notifications";
+  const input = {
+    action: "set",
+    channel: "webhook",
+    kinds: ["storage_low"],
+    destination: { key: secret },
+    expectedId: null,
+    expectedVersion: "b".repeat(64),
+  };
+  for (const headers of [
+    { ...f.headers, "X-CSRF-Token": "" },
+    { ...f.headers, "X-Background-Refresh": "1" },
+  ])
+    expect((await f.post(path, input, headers)).status).toBe(403);
+  for (const action of ["set", "test", "disable"]) {
+    const request = { ...input, action, expectedId: "abcd1234-0123" };
+    for (const missing of [
+      { expectedId: undefined, expectedVersion: undefined },
+      { expectedId: undefined },
+      { expectedVersion: undefined },
+      { expectedId: secret },
+      ...(action === "set" ? [] : [{ expectedId: null }]),
+      { expectedVersion: null },
+      { expectedVersion: secret },
+      { expectedVersion: [input.expectedVersion] },
+    ]) {
+      const rejected = await f.post(
+        path,
+        { ...request, ...missing },
+        f.headers,
+      );
+      expect(rejected.status).toBe(400);
+      expect(await rejected.json()).toEqual({ code: "INVALID_REQUEST" });
+    }
+  }
+  expect(setupNotifications).not.toHaveBeenCalled();
+  const status = await f.post(path, { action: "status" }, f.headers);
+  expect(await status.json()).toHaveProperty("versions", {
+    webhook: "a".repeat(64),
+    smtp: null,
+  });
+  const saved = await f.post(path, input, f.headers);
+  expect(saved.ok).toBe(true);
+  const response = await saved.text();
+  expect(response).not.toContain(secret);
+  expect(JSON.parse(response)).toHaveProperty("saved", {
+    webhook: "abcd1234-0123",
+    smtp: null,
+  });
+  setupNotifications.mockRejectedValueOnce(new Error(secret));
+  const failed = await f.post(path, input, f.headers);
+  expect(failed.status).toBe(400);
+  expect(await failed.text()).not.toContain(secret);
+});
 it("binds ticket approval to the foreground setup session", async () => {
   const setupTickets = vi.fn(() => Promise.resolve({ approval: "plan" }));
   const f = await webFixture({ dashboard: { setupTickets } });

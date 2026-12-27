@@ -23,6 +23,18 @@ interface SourceDownloadTransport {
   ): Promise<{ size: number; sha256: string }>;
 }
 
+export async function downloadDirectory(outputDirectory: string) {
+  const requested = resolve(outputDirectory);
+  const names = [basename(requested)];
+  let parent = dirname(requested);
+  while ((await optionalOutputStat(parent)) === undefined) {
+    names.unshift(basename(parent));
+    parent = dirname(parent);
+  }
+  const root = await realpath(parent);
+  return { root, output: join(root, ...names) };
+}
+
 /** Save a Source below a directory chosen by the user. Existing files are kept. */
 export async function saveSourceDownload(
   client: SourceDownloadTransport,
@@ -32,18 +44,11 @@ export async function saveSourceDownload(
 ) {
   // The nearest existing parent may be reached through a link. The output
   // directory itself and everything below it may not.
-  const requested = resolve(outputDirectory);
-  const names = [basename(requested)];
-  let parent = dirname(requested);
-  while ((await optionalOutputStat(parent)) === undefined) {
-    names.unshift(basename(parent));
-    parent = dirname(parent);
-  }
-  const root = await realpath(parent);
+  const { root, output } = await downloadDirectory(outputDirectory);
   return withSourceDownloadDestination(
     source,
     root,
-    join(root, ...names),
+    output,
     options.signal,
     async ({ path, save }) => {
       const { size, sha256 } = await client.downloadSource(

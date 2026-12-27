@@ -56,6 +56,7 @@ const databasePrefixes = [
 const entityPrefix: Record<string, readonly string[]> = {
   font: ["font"],
   job: ["job"],
+  user: ["user"],
   project: ["project"],
   revision: ["revision"],
   source: ["source"],
@@ -207,6 +208,7 @@ describe("public MCP relay reference fields", () => {
   it("reads the server's ID prefixes from source", () => {
     expect(databasePrefixes).toEqual(
       expect.arrayContaining([
+        "user",
         "font",
         "job",
         "project",
@@ -225,6 +227,8 @@ describe("public MCP relay reference fields", () => {
   });
 
   it.each([
+    ["userId", "user"],
+    ["affectedUsers", "user"],
     ["fontId", "font"],
     ["fontIds", "font"],
     ["unavailable", "font"],

@@ -29,6 +29,7 @@ export type ClientMetadataFetcher = (
   limits: {
     maxBytes: number;
     signal: AbortSignal;
+    timeoutMs?: number;
     onPendingLookup?: (pending: Promise<unknown>) => void;
   },
 ) => Promise<FetchedClientMetadata>;
@@ -111,8 +112,8 @@ export async function lookupPublicDns(
 }
 
 /**
- * Reads one JSON document from a public HTTPS server on port 443. The address
- * is resolved once, must be publicly routable, and is used for the connection.
+ * Reads one JSON document from a public HTTPS server on port 443. The name
+ * is resolved once and connections are pinned to publicly routable addresses.
  * Redirects are not followed and no cookies or credentials are sent.
  */
 export function createClientMetadataFetcher(
@@ -127,7 +128,7 @@ export function createClientMetadataFetcher(
 ): ClientMetadataFetcher {
   const pin = dependencies.pin ?? pinPublicHttps;
   const send = dependencies.request ?? httpsRequest;
-  return async (url, { maxBytes, signal, onPendingLookup }) => {
+  return async (url, { maxBytes, signal, timeoutMs, onPendingLookup }) => {
     if (
       !Number.isSafeInteger(maxBytes) ||
       maxBytes < 1 ||
@@ -143,6 +144,7 @@ export function createClientMetadataFetcher(
         signal,
         onPendingLookup,
         dependencies.lookup,
+        timeoutMs ?? clientMetadataLimits.timeoutMs,
       );
       signal.throwIfAborted();
     } catch {
@@ -391,6 +393,7 @@ export class ClientMetadataCache<T> {
       fetched = await this.options.fetch(target, {
         maxBytes: this.options.maxBytes,
         signal: AbortSignal.timeout(timeoutMs),
+        timeoutMs,
         onPendingLookup: (pending) => {
           pendingLookup = pending;
         },

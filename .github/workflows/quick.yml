@@ -1,0 +1,49 @@
+name: quick
+
+# Temporary branches only: runs the test files listed in .github/quick-tests.
+on:
+  push:
+    branches: ["quick/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quick-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    if: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium]
+        shard: [1]
+    env:
+      TEST_BROWSER: ${{ matrix.browser }}
+      TEST_BROWSER_TOUCH: ${{ matrix.browser == 'webkit' && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.13.0"
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: |
+          bash deploy/ci/prepare-apt.sh browser
+          pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Run the listed browser tests
+        run: |
+          mapfile -t files < <(grep '^tests/browser/' .github/quick-tests)
+          pnpm exec vitest run -t "captures v112 " --config vitest.browser.config.ts --shard=${{ matrix.shard }}/1 "${files[@]}" || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots
+          path: shots
+          retention-days: 1

@@ -24,6 +24,8 @@ import {
   maintenanceMode,
   draftRetentionPolicyRevisionKey,
   pinningKey,
+  userLimitKeys,
+  type UserLimitKey,
   userRetentionKeys,
   type UserRetentionKey,
   resolveSettingDefinition,
@@ -82,6 +84,7 @@ function validateConfigValue(
       "CONFIG_OUT_OF_RANGE",
       "Configuration value is outside its safe range",
       400,
+      { minimum, maximum },
     );
 }
 
@@ -102,6 +105,56 @@ function requireOwnerToRaiseLimit(
       "Only an owner can relax resource limits",
       403,
     );
+}
+
+function userLimit(
+  database: AdminDependencies["database"],
+  userId: string,
+  key: UserLimitKey,
+  { unit, minimum, maximum, fallback }: RuntimeSettingDefinition,
+) {
+  const limit = database.settings.userLimit(userId, key, fallback);
+  if (!Number.isSafeInteger(limit.hostValue) || limit.hostValue <= 0)
+    throw invalidConfigState();
+  const used =
+    key === "max_user_storage_bytes"
+      ? database.jobs.storageUsageForUser(userId)
+      : database.jobs.countActiveForUser(userId);
+  return { ...limit, used, unit, minimum, maximum };
+}
+
+export function userRetention(deps: AdminDependencies, userId: string) {
+  const definitions = runtimeSettingDefinitions(deps);
+  const settings = deps.database.settings;
+  const overrides = settings.userRetention(userId);
+  return userRetentionKeys.map((key) => {
+    const inherited = effectiveConfigEntry(
+      key,
+      definitions[key],
+      settings.get(key),
+    );
+    const override = overrides.get(key) ?? null;
+    return {
+      key,
+      hostValue: inherited.value,
+      override,
+      value: Math.min(inherited.value, override ?? Infinity),
+      source:
+        override !== null && override <= inherited.value
+          ? "user"
+          : inherited.source,
+      minimum: inherited.minimum,
+      maximum: inherited.value,
+      unit: inherited.unit,
+    };
+  });
+}
+
+export function userLimits(deps: AdminDependencies, userId: string) {
+  const definitions = runtimeSettingDefinitions(deps);
+  return userLimitKeys.map((key) =>
+    userLimit(deps.database, userId, key, definitions[key]),
+  );
 }
 
 export class AdminSystemService {
@@ -215,8 +268,71 @@ export class AdminSystemService {
     };
   }
 
-  scopedRetention(
-    key: RuntimeSettingKey | typeof pinningKey,
+  private changeUserLimit(
+    actor: AdminActor,
+    userId: string,
+    key: UserLimitKey,
+    value: number | undefined,
+    reason: string,
+  ) {
+    const { database } = this.deps;
+    return database.transaction(() => {
+      const principal = database.users.get(actor.userId);
+      if (principal?.status !== "active" || principal.role !== actor.role)
+        throw new AppError(
+          "ADMIN_FORBIDDEN",
+          "Admin access is not permitted",
+          403,
+        );
+      const target = database.users.get(userId);
+      if (!target)
+        throw new AppError("USER_NOT_FOUND", "User does not exist", 404);
+      if (target.role === "owner" && actor.role !== "owner")
+        throw new AppError(
+          "OWNER_REQUIRED",
+          "Only an owner can perform this operation",
+          403,
+        );
+      const definition = runtimeSettingDefinitions(this.deps)[key];
+      if (value !== undefined) validateConfigValue(value, definition);
+      const before = database.settings.userLimit(
+        userId,
+        key,
+        definition.fallback,
+      );
+      const next = value ?? before.hostValue;
+      requireOwnerToRaiseLimit(
+        actor,
+        Math.min(before.value, before.hostValue),
+        next,
+        definition,
+      );
+      database.settings.setUserLimit(
+        userId,
+        key,
+        value,
+        actor.role === "owner",
+      );
+      const result = userLimit(database, userId, key, definition);
+      this.auditConfigChange(
+        actor,
+        value === undefined ? "system.config.reset" : "system.config_updated",
+        key,
+        {
+          userId,
+          oldValue: before.value,
+          newValue: result.value,
+          oldOverride: before.override,
+          newOverride: result.override,
+          reason,
+        },
+      );
+      return { userId, ...result };
+    });
+  }
+
+  scopedConfig(
+    key: RuntimeSettingKey,
     userId: string | undefined,
     value: PsiLimit | undefined,
     write?: { actor: AdminActor; reason: string },
@@ -227,31 +343,49 @@ export class AdminSystemService {
         "Configuration value is outside its safe range",
         400,
       );
+    const limit = userLimitKeys.find((name) => name === key);
+    if (limit && userId !== undefined && write)
+      return this.changeUserLimit(
+        write.actor,
+        userId,
+        limit,
+        value,
+        write.reason,
+      );
     const setting = userRetentionKeys.find((name) => name === key);
     if (!setting || (userId === undefined && setting !== pinningKey))
       throw new AppError("INVALID_REQUEST", "Unsupported retention scope", 400);
     const { database } = this.deps;
     const run = () => {
       const { settings } = database;
-      if (userId !== undefined && !database.users.get(userId))
-        throw new AppError("USER_NOT_FOUND", "User does not exist", 404);
+      if (userId !== undefined) {
+        const target = database.users.get(userId);
+        if (!target)
+          throw new AppError("USER_NOT_FOUND", "User does not exist", 404);
+        if (write && target.role === "owner" && write.actor.role !== "owner")
+          throw new AppError(
+            "OWNER_REQUIRED",
+            "Only an owner can perform this operation",
+            403,
+          );
+      }
       const pinning = setting === pinningKey;
-      const inherited = pinning
-        ? userId === undefined
-          ? 1
-          : settings.value<number>(pinningKey, 1)
-        : this.serverHours(setting);
+      const inherited =
+        userId === undefined
+          ? runtimeSettingDefinitions(this.deps)[pinningKey].fallback
+          : this.serverRetention(setting);
       const override =
         userId === undefined
           ? settings.value<number | null>(pinningKey, null)
           : (settings.userRetention(userId).get(setting) ?? null);
-      const currentValue = Math.min(inherited, override ?? inherited);
+      const maximum = userId === undefined ? 1 : inherited;
+      const currentValue = Math.min(maximum, override ?? inherited);
       const proposedValue = value ?? inherited;
       if (
         typeof proposedValue !== "number" ||
         !Number.isSafeInteger(proposedValue) ||
         proposedValue < (pinning ? 0 : 1) ||
-        proposedValue > inherited
+        proposedValue > maximum
       )
         throw new AppError(
           "CONFIG_OUT_OF_RANGE",
@@ -266,7 +400,8 @@ export class AdminSystemService {
         proposedValue,
         unit: pinning ? "flag" : "hours",
         minimum: pinning ? 0 : 1,
-        maximum: inherited,
+        maximum,
+        inherited,
         existingItemsChanged: 0,
         ...(setting === "source_retention_hours" && {
           sharedSourceDeadlineMayExtend: true,
@@ -275,7 +410,12 @@ export class AdminSystemService {
       if (!write) return preview;
       const { actor, reason } = write;
       // Resetting a dormant ban while the server also bans pinning is a relaxation.
-      if (actor.role !== "owner" && pinning && (value ?? 1) > (override ?? 1))
+      if (
+        actor.role !== "owner" &&
+        pinning &&
+        (proposedValue > currentValue ||
+          (userId !== undefined && (value ?? 1) > (override ?? 1)))
+      )
         throw new AppError(
           "OWNER_REQUIRED",
           "Only an owner can relax resource limits",
@@ -305,7 +445,7 @@ export class AdminSystemService {
     return write ? database.transaction(run) : database.readSnapshot(run);
   }
 
-  private serverHours(key: Exclude<UserRetentionKey, typeof pinningKey>) {
+  private serverRetention(key: UserRetentionKey) {
     return effectiveConfigEntry(
       key,
       runtimeSettingDefinitions(this.deps)[key],
@@ -345,7 +485,12 @@ export class AdminSystemService {
       currentValue,
       proposedValue,
       unit: definition.unit,
-      existingItemsChanged: 0,
+      ...(definition.appliesToNewJobs
+        ? { existingItemsChanged: 0 }
+        : {
+            appliesTo:
+              key === "project_output_mode" ? "new_projects" : "cleanup",
+          }),
       ...(key === "log_retention_hours" || key === "preview_retention_hours"
         ? {
             effectiveHours: {
@@ -453,6 +598,9 @@ export class AdminSystemService {
     action: "system.config_updated" | "system.config.reset",
     key: RuntimeSettingKey,
     metadata: {
+      userId?: string;
+      oldOverride?: number | null;
+      newOverride?: number | null;
       oldValue: PsiLimit;
       newValue: PsiLimit;
       reason: string;

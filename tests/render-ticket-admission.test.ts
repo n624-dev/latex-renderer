@@ -1957,6 +1957,111 @@ describe("render ticket admission", () => {
     },
   );
 
+  it.each(["max_user_active_jobs", "max_user_storage_bytes"] as const)(
+    "serializes the last reservation under the account override for %s",
+    async (key) => {
+      const mib = 1024 ** 2;
+      const {
+        services,
+        actor,
+        databases: [database],
+      } = await concurrentFixture({
+        maxStorage: 512 * mib,
+        maxQueue: 20,
+        maxOutput: 60 * mib,
+      });
+      database.settings.setUserLimit(
+        actor.userId,
+        key,
+        key === "max_user_active_jobs" ? 1 : 100 * mib,
+        false,
+      );
+      const results = await Promise.allSettled(
+        services.map((service, index) =>
+          service.create(
+            actor,
+            { size: 1, sha256: String(index + 3).repeat(64) },
+            `override-concurrency-${index}`,
+          ),
+        ),
+      );
+      expect(rejectionCodes(results)).toEqual([
+        key === "max_user_active_jobs"
+          ? "USER_QUEUE_LIMIT"
+          : "USER_STORAGE_QUOTA",
+      ]);
+      expect(database.jobs.countActiveForUser(actor.userId)).toBe(1);
+      expect(database.jobs.storageUsageForUser(actor.userId)).toBe(
+        60 * mib + 1,
+      );
+    },
+  );
+
+  it("preserves reservations and replays after an account goes over quota", async () => {
+    const mib = 1024 ** 2;
+    const { database, service, actor } = fixture({
+      maxStorage: 100 * mib,
+      maxQueue: 20,
+      maxOutput: 60 * mib,
+    });
+    database.settings.upsert(
+      "max_user_active_jobs",
+      1,
+      "test",
+      new Date().toISOString(),
+    );
+    database.settings.setUserLimit(
+      actor.userId,
+      "max_user_active_jobs",
+      3,
+      true,
+    );
+    database.settings.setUserLimit(
+      actor.userId,
+      "max_user_storage_bytes",
+      200 * mib,
+      true,
+    );
+    const create = (n: number) =>
+      service.create(
+        actor,
+        { size: 1, sha256: String(n).repeat(64) },
+        `override-replay-request-${n}`,
+      );
+    await create(1);
+    await create(2);
+    database.settings.setUserLimit(
+      actor.userId,
+      "max_user_storage_bytes",
+      100 * mib,
+      false,
+    );
+    database.settings.setUserLimit(
+      actor.userId,
+      "max_user_active_jobs",
+      1,
+      false,
+    );
+    await expect(create(1)).resolves.toBeDefined();
+    await expect(create(3)).rejects.toMatchObject({
+      code: "USER_QUEUE_LIMIT",
+      status: 429,
+    });
+    database.settings.setUserLimit(
+      actor.userId,
+      "max_user_active_jobs",
+      3,
+      true,
+    );
+    await expect(create(3)).rejects.toMatchObject({
+      code: "USER_STORAGE_QUOTA",
+      status: 429,
+      details: { used: 120 * mib + 2, maximum: 100 * mib },
+    });
+    expect(database.jobs.countActiveForUser(actor.userId)).toBe(2);
+    expect(database.jobs.storageUsageForUser(actor.userId)).toBe(120 * mib + 2);
+  });
+
   it("atomically reserves per-user storage across database connections", async () => {
     const {
       services,
