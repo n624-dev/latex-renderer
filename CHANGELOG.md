@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.11.0-rc.5 - 2026-12-28
+
+- Corrects the release update tests. The server and clients are unchanged from 1.11.0-rc.4.
+
 ## 1.11.0-rc.4 - 2026-12-28
 
 - Package and class checks work again with older TeX images whose font list contains names that span lines. 1.11.0-rc.3 reported their packages as not checked.
