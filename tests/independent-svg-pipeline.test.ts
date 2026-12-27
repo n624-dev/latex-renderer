@@ -266,6 +266,88 @@ describe.skipIf(realPipelineImage !== undefined)(
         await f.close();
       }
     });
+    it("resumes the original attempt after a lost SVG lease without counting the PDF as waiting time", async () => {
+      const f = await sourcePipelineFixture();
+      const inspect = vi.spyOn(docker, "runDocker").mockResolvedValue("");
+      try {
+        const job = await f.renders.createRender(identity, {
+          inlineSource: pipelineDocument(),
+          outputs: ["pdf", "svg"],
+        });
+        f.failNextSvg(79);
+        vi.mocked(docker.dockerStopVerified).mockRejectedValueOnce(
+          new Error("Uncertain cleanup"),
+        );
+        await expect(f.runNext()).rejects.toBeInstanceOf(
+          docker.RendererCleanupDeferred,
+        );
+        const start = f.database.jobs.get(job.id)?.started_at;
+        const pdf = f.database.outputStages.checkpoint(
+          job.id,
+        )?.pdf_completed_at;
+        expect(start).toBeTruthy();
+        expect(pdf && start && start <= pdf).toBe(true);
+        f.database.raw
+          .prepare("UPDATE jobs SET lease_expires_at=? WHERE id=?")
+          .run("2000-01-01T00:00:00.000Z", job.id);
+        // A new process can see an empty Job-label inventory while the
+        // disk helper still owns the original lease's exact container name.
+        const replacement = {
+          ...f.config,
+          workerId: "replacement",
+          outputDisk: { blocks: 5, inodes: 8 },
+        };
+        const verify = vi.mocked(docker.dockerStopVerified);
+        verify.mockRejectedValueOnce(new Error("helper still present"));
+        await recoverStaleLeases(f.database, replacement);
+        expect(verify).toHaveBeenLastCalledWith(
+          docker.rendererContainerName(job.id, 1),
+          true,
+        );
+        expect(
+          f.database.worker.claimNext(
+            "other",
+            new Date().toISOString(),
+            "2099-01-01T00:00:00.000Z",
+          ),
+        ).toBeUndefined();
+        expect(f.database.jobs.get(job.id)).toMatchObject({
+          status: "running",
+          lease_generation: 2,
+          started_at: start,
+        });
+        verify.mockResolvedValueOnce(undefined);
+        await recoverStaleLeases(f.database, replacement);
+        expect(verify).toHaveBeenLastCalledWith(
+          docker.rendererContainerName(job.id, 1),
+          true,
+        );
+        expect(f.database.jobs.get(job.id)).toMatchObject({
+          status: "queued",
+          started_at: start,
+        });
+        await f.runNext();
+        expect(f.database.jobs.get(job.id)).toMatchObject({
+          status: "succeeded",
+          started_at: start,
+        });
+        expect(
+          f.database.outputStages.checkpoint(job.id)?.pdf_completed_at,
+        ).toBe(pdf);
+        expect(f.database.jobs.stageObservations(job.id)).toMatchObject([
+          { stage: "pdf", queueWaitMs: expect.any(Number) as unknown },
+          { stage: "svg", queueWaitMs: expect.any(Number) as unknown },
+        ]);
+        expect(
+          vi
+            .mocked(docker.spawnRenderer)
+            .mock.calls.map((call) => call[7]?.mode),
+        ).toEqual(["pdf", "svg", "svg"]);
+      } finally {
+        inspect.mockRestore();
+        await f.close();
+      }
+    });
     it("never starts the PDF compiler again across repeated failed SVG retries", async () => {
       const f = await sourcePipelineFixture();
       try {
@@ -278,8 +360,15 @@ describe.skipIf(realPipelineImage !== undefined)(
         const first = f.database.outputStages.checkpoint(job.id),
           pdf = await f.renders.artifact(identity, job.id, "result.pdf");
         f.renders.retrySvgRender(identity, job.id, randomUUID());
+        expect(f.database.jobs.get(job.id)?.started_at).toBeNull();
         f.failNextSvg(84);
         await f.runNext();
+        const retried = f.database.jobs.get(job.id);
+        expect(
+          retried?.started_at &&
+            retried.queued_at &&
+            retried.started_at >= retried.queued_at,
+        ).toBe(true);
         expect(f.renders.job(identity, job.id)).toMatchObject({
           status: "failed",
           stages: {
@@ -522,8 +611,23 @@ describe.skipIf(realPipelineImage !== undefined)(
         const bytes = await f.renders.artifact(identity, job.id, "result.pdf");
         expect(digest(bytes.bytes)).toBe(state.stages?.pdf.sha256);
         expect(state.previewAvailable).toBe(true);
+        const first = f.database.jobs.get(job.id);
+        const waiting = await f.renders.createRender(identity, {
+          inlineSource: pipelineDocument(),
+        });
+        expect(f.database.worker.nextQueued()?.id).toBe(waiting.id);
+        expect(first?.lease_generation).toBe(1);
+        expect(
+          first?.started_at &&
+            first.started_at <= (state.stages?.pdf.completedAt ?? ""),
+        ).toBe(true);
         await f.releaseRenderer();
         await running;
+        expect(f.database.jobs.get(job.id)).toMatchObject({
+          started_at: first?.started_at,
+          lease_generation: 1,
+        });
+        expect(f.database.worker.nextQueued()?.id).toBe(waiting.id);
         expect(f.renders.job(identity, job.id)).toMatchObject({
           status: "succeeded",
           stages: {

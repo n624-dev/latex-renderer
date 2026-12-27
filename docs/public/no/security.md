@@ -6,8 +6,8 @@ description: Beskytt påloggingsopplysninger og innsendte filer, og bli kjent me
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "68625c6d20d1"
-translatedFrom: "2ab665266fea"
+revision: "abfffd59f5c5"
+translatedFrom: "5c13542f7d46"
 ---
 
 - Hvis en API-nøkkel lekker, be straks administratoren trekke den tilbake og utstede en ny.
@@ -24,6 +24,10 @@ translatedFrom: "2ab665266fea"
 Alle LaTeX-kilder og vedlegg behandles som ikke-klarerte inndata. Symbolske lenker, skalltilgang fra TeX, kjøring av eksterne kommandoer og nettverksforbindelser ut av containeren er deaktivert. Følg reglene for isolasjon, tidsgrenser og filgrenser.
 
 ## Offentlige sider og administrasjon {#公開領域と管理領域}
+
+**Tillatelse til å laste ned inndatafiler** — Kontroller visningsnavnet eller nøkkelnavnet, ID-en og gjeldende tillatelse før du tillater nedlasting av andre brukeres inndatafiler. Bare eiere kan gi administratorer og API-nøkler for administrasjon tilgang hver for seg. Tilgang er slått av som standard, også for `admin:*`. Årsak og resultat logges for hver nedlasting. Bare eiere kan laste ned eieres inndatafiler. Hvis tilgangen endres før du bekrefter, åpner du vinduet på nytt og kontrollerer gjeldende innstilling. Å fjerne tillatelsen tilbakekaller ikke API-nøkkelen.
+
+Bare aktive administratorer og eiere kan få tilgang. Administratornøkkelen må være gyldig, og tjenestekontoen må være aktiv og tilhøre en av disse brukerne. Du kan trekke tilbake tilgangen selv etter at nøkkelen er utløpt.
 
 Offentlig dokumentasjon og nedlastinger, innloggingsbeskyttede sider (`/app/` og `/admin/`) og renderings-API-et har separate stier under ett kanonisk HTTPS-opphav.
 

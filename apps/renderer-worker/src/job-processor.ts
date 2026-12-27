@@ -32,6 +32,7 @@ import {
   assertRendererOutput,
   dockerStop,
   dockerStopVerified,
+  observeRendererStderr,
   RendererCleanupDeferred,
   rendererContainerLimits,
   spawnRenderer,
@@ -42,10 +43,10 @@ import {
   assertSourceDirectoriesFitOutput,
   listSourceDirectories,
 } from "./renderer-output.js";
-import { classifyRenderResult } from "./render-result.js";
+import { classifyRenderResult, documentFailure } from "./render-result.js";
 import { resolveRenderDate } from "./render-date.js";
 import { processStagedJob } from "./staged-job-processor.js";
-import { previewPageCount } from "./preview-metadata.js";
+import { previewMetadata } from "./preview-metadata.js";
 import { warnIfRunningAffectedImage } from "./preview-runtime-policy.js";
 import { rendererRuntimeDigest } from "./config.js";
 import {
@@ -265,11 +266,7 @@ async function runAttempt(
           datePolicyVersion: date?.datePolicyVersion ?? null,
         },
       );
-      let stderr = "";
-      spawned.process.stderr.setEncoding("utf8");
-      spawned.process.stderr.on("data", (chunk: string) => {
-        if (stderr.length < 16_384) stderr += chunk;
-      });
+      observeRendererStderr(spawned.process, job.id, "pdf", rendererState);
       let monitoring = false,
         monitorFailure: unknown,
         monitorRun: Promise<void> | undefined;
@@ -295,7 +292,8 @@ async function runAttempt(
               job.lease_generation,
               nowIso(),
             );
-          if (!rendererClosed()) spawned.verifyOutput?.();
+          if (!rendererClosed() && spawned.process.exitCode !== 0)
+            spawned.verifyOutput?.();
           if (config.outputMonitored)
             await inspectOutputTree(renderConfig, staging);
           if (spawned.monitoredDirectory)
@@ -314,10 +312,9 @@ async function runAttempt(
               JSON.stringify({
                 event: "renderer_worker.monitor_failed",
                 jobId: job.id,
-                message:
-                  error instanceof Error
-                    ? error.message
-                    : "Unknown monitor error",
+                ...(error instanceof RendererCleanupDeferred
+                  ? error.details
+                  : { message: "Renderer monitor failed" }),
               }),
             );
             await dockerStop(spawned.containerName).catch(() => undefined);
@@ -376,6 +373,7 @@ async function runAttempt(
           throw new RendererCleanupDeferred(
             "Renderer container cleanup could not be verified",
             { cause: error },
+            { stage: "pdf", exitCode, timedOut: rendererState.timedOut },
           );
         }
       }
@@ -410,11 +408,7 @@ async function runAttempt(
       }
       if (!rendererState.timedOut)
         assertRendererOutput(rendererOutput, exitCode, config);
-      const result = classifyRenderResult(
-        exitCode,
-        rendererState.timedOut,
-        stderr,
-      );
+      const result = classifyRenderResult(exitCode, rendererState.timedOut);
       const validationBegan = performance.now();
       const compileMs = Math.round(validationBegan - renderBegan);
       config.diagnostic?.({
@@ -441,7 +435,7 @@ async function runAttempt(
             throw error;
           },
         ));
-      await generateMetadata(
+      const parsed = await generateMetadata(
         staging,
         result.status === "timeout" && exitCode === 0 ? 124 : exitCode,
         config.maxLogBytes,
@@ -452,15 +446,16 @@ async function runAttempt(
           ? (result.errorMessage ?? undefined)
           : undefined,
       );
+      result.errorMessage = documentFailure(result, parsed);
       const artifacts = await validateArtifacts(
         renderConfig,
         staging,
         result.status === "succeeded",
         result.status === "succeeded" && outputs.includes("svg"),
       );
-      const pageCount =
+      const metadataForPreview =
         result.status === "succeeded"
-          ? await previewPageCount(staging, artifacts, deferFirstPreview)
+          ? await previewMetadata(staging, artifacts, deferFirstPreview)
           : undefined;
       const publishBegan = performance.now();
       await publishArtifacts(staging, candidateOutput, artifacts);
@@ -576,12 +571,12 @@ async function runAttempt(
           });
           if (artifact.type === "pdf" && sourceMap !== undefined)
             sourceMapArtifactId = artifactId;
-          if (artifact.type === "pdf" && pageCount !== undefined)
+          if (artifact.type === "pdf" && metadataForPreview !== undefined)
             database.previews.register({
               job_id: job.id,
               pdf_artifact_id: artifactId,
               pdf_sha256: artifact.sha256,
-              page_count: pageCount,
+              ...metadataForPreview,
               runtime_image: config.image,
               created_at: timestamp,
             });
@@ -703,6 +698,14 @@ async function runAttempt(
     }
   }
   try {
+    // A late error can leave the committed generation selected in SQLite.
+    if (
+      needsOutputCleanup() &&
+      database.artifacts
+        .referencedGenerations(job.id)
+        .includes(job.lease_generation)
+    )
+      committed = true;
     if (needsOutputCleanup())
       await rm(output, { recursive: true, force: true });
     if (!attemptState.removed)
@@ -711,7 +714,11 @@ async function runAttempt(
       database.drafts.releaseWorkCache(job.id, job.lease_generation);
     releaseInput();
   } catch (cause) {
-    throw new RendererCleanupDeferred("Attempt cleanup deferred", { cause });
+    throw new RendererCleanupDeferred(
+      "Attempt cleanup deferred",
+      { cause },
+      { reason: "attempt_cleanup" },
+    );
   }
   const finalState = database.worker.runtimeState(job.id);
   if (

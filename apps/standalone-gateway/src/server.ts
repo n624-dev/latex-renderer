@@ -61,7 +61,8 @@ app.all("*", async (c) => {
         url.protocol = upstream.protocol;
         url.hostname = upstream.hostname;
         url.port = upstream.port;
-        return fetch(url, init);
+        // A streamed upload cannot be replayed on a 401. The API key is explicit.
+        return fetch(url, { ...init, credentials: "omit" });
       },
     });
     response.headers.set(

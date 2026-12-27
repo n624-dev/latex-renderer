@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "49b75111c981"
-translatedFrom: "3e80c4b9cb27"
+revision: "6341e92e6b62"
+translatedFrom: "25f7e4c32e21"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Settings](/admin/settings/) → **Maximum queue length** → **Edit**. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
 
+In Administration → Users, open **Usage and limits** to see storage and unfinished Jobs, their limits and where they come from. Only owners can raise limits, including by a reset. Lowering a limit keeps files and accepted Jobs. Users can check their limits in Storage or with `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Conditions for starting a render {#start-conditions}
 
 Before a render starts, the Worker checks free RAM, memory pressure, disk I/O pressure and free storage. While any of them falls short, new jobs stay queued. They start automatically once all conditions are met. Running jobs continue. The checks do not reserve memory or change the memory limit of a running render.
@@ -156,12 +164,29 @@ The [System page](/admin/system/) shows whether the limit is active. Only an own
 
 ### Render and Source retention {#render-retention-controls}
 
-Use `--user` for a user limit within the server limit. Set `allow_project_artifact_pinning` to 0 to block new holds. Existing holds remain. Only an owner can lift the ban.
+**Apply retention to existing data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / All users
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Change hours and long-term storage under user limits. Only an owner can extend history retention, including by reset.
+
+- Next cleanup — Input history retention (`source_history_retention_days`), Audit log retention (`audit_log_retention_days`).
+- New projects (`project_output_mode`) — Timed `timed`, Final version only `final`, Selected conversions `individual`, Latest successful conversion `latest`, All successful conversions `all`
+- Long-term storage (`allow_project_artifact_pinning`) — Yes `allow`, No `deny`
+
+Use `--user` for a user limit within the server limit. Set `allow_project_artifact_pinning` to `deny` to block new holds. Existing holds remain. Only an owner can lift the ban.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Open [Settings in Admin](/admin/settings/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. Applies to newly accepted jobs. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
 
@@ -201,3 +226,20 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Recovery pending — `sudo n624-latex server config recover`
+
+## Notification delivery {#notification-delivery}
+
+Delivery is off by default. After installation, the host owner can select events per destination in the browser or terminal, save and send a test. Use HTTPS with an HMAC key of at least 32 characters or SMTP. For SMTP, choose TLS from the start (usually port 465) or STARTTLS (usually port 587).
+
+Select events. Leave all destination fields blank to keep the saved destination. Replacing or disabling it clears pending messages. If you keep the destination, only pending messages for deselected events are deleted.
+
+Tests use the saved destination. Apply changes to that channel first. Check the ID before confirming. It changes when you replace the destination and reveals no address.
+
+The server sends openings and resolutions and tries up to five times. Owners can check failures and queue counts, correct the settings and send a test.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

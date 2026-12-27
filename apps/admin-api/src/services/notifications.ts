@@ -1,3 +1,4 @@
+import type { NotificationDelivery } from "./notification-delivery.js";
 import { randomUUID } from "node:crypto";
 import type { RendererDatabase } from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
@@ -5,6 +6,8 @@ import { z } from "zod";
 import type { AdminActor } from "../types.js";
 
 const causes = {
+  delivery_failed: { severity: "critical", audience: "owner" },
+  font_unavailable: { severity: "warning", audience: "owner" },
   sign_in_pending: { severity: "warning", audience: "users" },
   update_failed: { severity: "critical", audience: "update" },
   update_withheld: { severity: "warning", audience: "update" },
@@ -58,7 +61,20 @@ function present(item: Entry) {
 }
 
 export class Notifications {
-  constructor(private readonly database: RendererDatabase) {}
+  constructor(
+    private readonly database: RendererDatabase,
+    private readonly delivery?: NotificationDelivery,
+  ) {}
+
+  open(cause: Cause) {
+    return this.read().entries.find(
+      (item) => item.cause === cause && !item.closedAt,
+    );
+  }
+
+  hasOpen(cause: Cause) {
+    return this.open(cause) !== undefined;
+  }
 
   private read(): State {
     return stateSchema.parse(
@@ -99,18 +115,32 @@ export class Notifications {
         const open = state.entries.find(
           (item) => item.cause === cause && !item.closedAt,
         );
-        if (active && !open)
-          state.entries.unshift({
-            id: randomUUID(),
-            cause,
-            openedAt: at,
-            seenAt: null,
-            closedAt: null,
-          });
-        if (!active && open) {
+        if (Boolean(active) === Boolean(open)) continue;
+        const item = open ?? {
+          id: randomUUID(),
+          cause,
+          openedAt: at,
+          seenAt: null,
+          closedAt: null,
+        };
+        if (open) {
           open.closedAt = at;
           state.entries.splice(state.entries.indexOf(open), 1);
-          state.entries.unshift(open);
+        }
+        state.entries.unshift(item);
+        if (
+          this.delivery &&
+          cause !== "sign_in_pending" &&
+          cause !== "delivery_failed"
+        ) {
+          // A failed write also undoes the transition, so the next poll repeats it.
+          this.delivery.enqueue({
+            id: item.id,
+            kind: cause,
+            severity: causes[cause].severity,
+            state: active ? "opened" : "resolved",
+            time: at,
+          });
         }
       }
       if (!changed) return;

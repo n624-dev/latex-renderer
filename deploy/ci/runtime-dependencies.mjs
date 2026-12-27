@@ -81,6 +81,11 @@ export async function verifyRuntimeAssembly({
     );
   assert((await readFile(join(copy, "pnpm-lock.yaml"))).equals(before));
   await lstat(join(copy, "node_modules/vitest"));
+  const restored = createRequire(join(copy, "package.json"));
+  assert.equal(
+    restored("wrangler/package.json").version,
+    restored("./package.json").devDependencies.wrangler,
+  );
   await assert.rejects(lstat(join(assembly, "node_modules/vitest")), {
     code: "ENOENT",
   });

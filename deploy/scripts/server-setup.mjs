@@ -256,6 +256,8 @@ async function main() {
         );
   if (mode === "--cui") {
     const operations = {
+      notifications: (await import("./setup-notifications.mjs"))
+        .setupNotifications,
       agent: setupAgent,
       diagnostics: setupDiagnostics,
       recovery: setupUpdateRecovery,

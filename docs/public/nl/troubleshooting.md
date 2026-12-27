@@ -4,10 +4,10 @@ category: Problemen oplossen en beveiliging
 title: Problemen oplossen
 description: Achterhaal de oorzaak van problemen met inloggen, installeren, converteren en downloaden.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "befd519bf975"
-translatedFrom: "af8be4538ef1"
+revision: "025edaf669db"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Waar begin je? {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 Open [Meldingen](/admin/notifications/) in het beheermenu voor openstaande problemen en de geschiedenis. Het getal geeft aan hoeveel openstaande meldingen ongelezen zijn. Volg de link in de melding om het probleem te onderzoeken. Als u de melding voor iedereen als gelezen markeert, blijft het probleem open.
 
 Beheerders kunnen `n624-latex admin notifications list` uitvoeren of `notifications` kiezen in het menu `n624-latex admin`. Voeg `--all` toe voor de geschiedenis. `n624-latex admin notifications get ID` toont de details. `n624-latex admin notifications seen ID --yes` markeert de melding voor iedereen als gelezen. Na herstel sluit de melding automatisch. Alleen eigenaars zien meldingen over back-ups.
+
+[Meldingen versturen](/nl/docs/server-setup/#notification-delivery) — De server meldt het begin en einde van een probleem en doet maximaal vijf pogingen. Eigenaren kunnen fouten en de wachtrij controleren, de instellingen aanpassen en een test versturen.
 
 ## Veelvoorkomende problemen {#代表的な問題}
 

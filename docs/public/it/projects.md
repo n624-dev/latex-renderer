@@ -6,8 +6,8 @@ description: Scegli i file da inviare, controlla i limiti e configura modelli e 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b656e29a9090"
-translatedFrom: "26f06487f778"
+revision: "5af6274f012e"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Struttura del progetto {#構成}
@@ -42,6 +42,9 @@ Il motore predefinito è **LuaLaTeX**. Per provare un documento in giapponese, s
 
 Cerca i pacchetti e i caratteri disponibili nell’[ambiente di rendering](/app/environment/). L’elenco viene generato dal contenitore del server durante il deployment ed è usato anche per le ricerche di Remote MCP. Se manca un pacchetto, invia all’amministratore il messaggio pertinente di `compile.log`.
 
+- **Pacchetti e classi** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Caratteri** — `Harano Aji`
+
 ## Modelli e bibliografie per motore {#エンジン別のテンプレートと書誌}
 
 Inizia con `main.tex` in UTF-8. Per un documento vuoto, l’editor offre i modelli `article` e `report`. Se scegli pLaTeX o upLaTeX, offre anche il modello giapponese `jsarticle`. La classe LuaLaTeX `ltjsarticle` mostrata sopra richiede un ambiente con la raccolta giapponese.
@@ -73,6 +76,10 @@ Dal menu della revisione (…) consulta le conversioni e scegli la versione fina
 Se serve spazio, scegli un progetto e rimuovi le vecchie revisioni. Le revisioni spariscono subito e per sempre. Lo spazio si libera dopo la scadenza e la fine della protezione dei backup.
 
 ### Cambia la conservazione dei risultati {#project-output-retention}
+
+**Elimina risultati non protetti** — Conferma ogni pagina entro 15 minuti. I risultati protetti restano disponibili. Gli altri diventano subito inaccessibili. Lo spazio si libera con la pulizia. Ogni pagina indica entro quando puoi applicare le modifiche. La scadenza di conservazione di ogni risultato è indicata separatamente.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito.
 
@@ -150,5 +157,5 @@ L’editor mostra lo stato di compilazione e l’anteprima mentre lavori.
 - Usa fino a 10 componenti per percorso, file incluso. Ogni nome può avere al massimo 200 caratteri e 255 byte UTF-8. Rinomina i percorsi che differiscono solo per maiuscole o normalizzazione Unicode.
 - **Dimensioni predefinite.** 20 MiB per lo ZIP, 100 MiB in totale dopo l’estrazione e 20 MiB per file.
 - **Punto di ingresso.** Percorso relativo a un file `.tex` nei sorgenti. Il valore predefinito è `main.tex` nella radice.
-- **Sicurezza.** Sono disattivati l’accesso alla shell da TeX (incluso `\write18`), l’esecuzione di comandi esterni e le connessioni alla rete esterna. I pacchetti che avviano programmi esterni, come `minted`, non funzionano.
+- **Sicurezza.** Sono disattivati l’accesso alla shell da TeX (incluso `\write18`), l’esecuzione di comandi esterni e le connessioni alla rete esterna. Le funzioni che avviano programmi esterni non sono disponibili.
 - **Risorse.** L’amministratore definisce limiti di tempo, spazio per utente e conservazione degli output.

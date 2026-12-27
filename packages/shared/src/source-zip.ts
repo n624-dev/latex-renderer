@@ -39,14 +39,16 @@ export function sortZipFiles<T>(
 ) {
   return files
     .map((file) => ({ file, name: zipPath(path(file)) }))
-    .sort((a, b) => {
-      const length = Math.min(a.name.length, b.name.length);
-      for (let i = 0; i < length; i++) {
-        const difference = (a.name[i] ?? 0) - (b.name[i] ?? 0);
-        if (difference !== 0) return difference;
-      }
-      return a.name.length - b.name.length;
-    });
+    .sort((a, b) => compareZipPaths(a.name, b.name));
+}
+
+export function compareZipPaths(a: Uint8Array, b: Uint8Array): number {
+  const length = Math.min(a.length, b.length);
+  for (let i = 0; i < length; i++) {
+    const difference = (a[i] ?? 0) - (b[i] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return a.length - b.length;
 }
 
 // A fixed chunk sequence makes compression independent of how bytes arrive.
@@ -128,12 +130,19 @@ export class SourceZipWriter {
     }
   }
 
-  member(compress = true): ZipMember {
+  member(compress = true, reservedBytes = 0): ZipMember {
     return new ZipMember(
       compress,
-      this.maximum - this.offset - this.directorySize,
+      this.maximum - this.offset - this.directorySize - reservedBytes,
       this.tooLarge,
     );
+  }
+
+  /** Reuse a generated classic ZIP record. Only its local offset can change. */
+  addExisting(local: Uint8Array, central: Uint8Array): void {
+    const record = new Uint8Array(central);
+    new DataView(record.buffer).setUint32(42, this.offset, true);
+    this.addRecord(record, local.length);
   }
 
   add(name: Uint8Array, member: ZipMember): Uint8Array[] {
@@ -176,12 +185,16 @@ export class SourceZipWriter {
     record.set(name, 46);
     record.set(timestamp, 46 + name.length);
     record.set(centralExtra, 46 + name.length + timestamp.length);
+    this.addRecord(record, local.length + compressedSize);
+    return [local, ...member.chunks];
+  }
+
+  private addRecord(record: Uint8Array, localSize: number): void {
     this.central.push(record);
     this.count++;
     this.directorySize += record.length;
-    this.offset += local.length + compressedSize;
+    this.offset += localSize;
     this.checkSize(22);
-    return [local, ...member.chunks];
   }
 
   finish(): Uint8Array[] {

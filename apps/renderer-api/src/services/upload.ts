@@ -1,5 +1,5 @@
 import { renameSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, join } from "node:path";
 import { mkdir, rm } from "node:fs/promises";
 import {
   AppError,
@@ -10,6 +10,8 @@ import {
 import type { SourceTicketClaims, TicketClaims } from "@latex-renderer/ticket";
 import {
   assertMinimumFreeStorage,
+  assertSourceArchivePresent,
+  sourceStoragePath,
   assertSourceWritable,
   sourceOrphanRetentionMinutes,
 } from "@latex-renderer/database";
@@ -72,6 +74,7 @@ async function uploadSharedSource(
     throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
   if (source.status === "ready" && source.sha256 === claims.sha256) {
     if (sizeError) throw sizeError;
+    assertSourceArchivePresent(deps.storageRoot, source);
     return;
   }
   if (source.status !== "reserved")
@@ -79,15 +82,6 @@ async function uploadSharedSource(
       "SOURCE_NOT_UPLOADABLE",
       "Source is not awaiting upload",
       409,
-    );
-  if (
-    isAbsolute(source.storage_key) ||
-    source.storage_key.split("/").includes("..")
-  )
-    throw new AppError(
-      "SOURCE_STORAGE_INVALID",
-      "Source storage path is invalid",
-      500,
     );
   const limits = {
     maxExtractedBytes:
@@ -98,7 +92,7 @@ async function uploadSharedSource(
     maxDepth: 10,
     maxNameLength: 200,
   };
-  const finalPath = join(deps.storageRoot, source.storage_key),
+  const finalPath = sourceStoragePath(deps.storageRoot, source.storage_key),
     directory = dirname(finalPath);
   await withZipIntake(
     deps.storageRoot,
@@ -306,9 +300,14 @@ async function uploadLegacyJobSource(
   const sizeError = validateUploadRequest(deps, request, claims);
   assertSourceWritable(deps.database);
   const current = deps.database.jobs.getUploadState(jobId),
-    finalPath = join(deps.storageRoot, "jobs", jobId, "input", "source.zip");
+    storageKey = `jobs/${jobId}/input/source.zip`,
+    finalPath = sourceStoragePath(deps.storageRoot, storageKey);
   if (current?.status === "queued" && current.source_sha256 === claims.sha256) {
     if (sizeError) throw sizeError;
+    assertSourceArchivePresent(deps.storageRoot, {
+      storage_key: storageKey,
+      size: claims.size as number,
+    });
     return;
   }
   if (current?.status !== "reserved")

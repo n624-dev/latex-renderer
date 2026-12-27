@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "050db16d216d"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 Diese Anleitung richtet sich an die Administration eines eigenen Zertifikatsdienstes. Zur Nutzung des gemeinsamen Dienstes mit LaTeX Renderer siehe [HTTPS im LAN mit Akebi verwenden](/de/docs/lan-https/).

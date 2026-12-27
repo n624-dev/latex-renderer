@@ -6,8 +6,8 @@ description: Vergelijk periodieke back-ups en herstelpunten bij updates, verifie
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "4286eee00451"
-translatedFrom: "811486560638"
+revision: "7391a9037b84"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Wat wordt bewaard? {#何が保存されるか}
@@ -39,6 +39,8 @@ Stel op je client de Admin API-sleutel van een eigenaar in en vraag daarna de ba
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+De beheerpagina en de terminal tonen wanneer systemd de volgende back-up, controle en systeemopschoning heeft gepland. Bij wachtende taken staat de status in plaats van de tijd. Standaard start je de controle handmatig.
 
 Voer na het maken `n624-latex admin backup verify` uit. Controleer met `n624-latex admin backup status` de bestandsnaam en tijd in `latestVerification`. De server bewaart de back-up in `BACKUP_DIRECTORY`, standaard `/var/lib/latex-renderer/backups`. Heeft een oudere client geen opdracht `backup`, gebruik dan de beheerpagina hierboven.
 

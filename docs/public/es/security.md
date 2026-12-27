@@ -6,8 +6,8 @@ description: Protege las credenciales y los archivos enviados y conoce los lími
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5585ed2fd83c"
-translatedFrom: "2ab665266fea"
+revision: "83ec6f4b5c19"
+translatedFrom: "5c13542f7d46"
 ---
 
 - Si se filtra una clave de API, pide de inmediato al administrador que la revoque y emita otra.
@@ -24,6 +24,10 @@ translatedFrom: "2ab665266fea"
 El sistema trata todas las fuentes LaTeX y los adjuntos como entradas no fiables. Desactiva los enlaces simbólicos, el acceso al intérprete desde TeX, la ejecución de comandos externos y las conexiones de red fuera del contenedor. Respeta el aislamiento, los tiempos máximos y los límites de archivos.
 
 ## Áreas públicas y de administración {#公開領域と管理領域}
+
+**Permiso para descargar archivos de entrada** — Antes de permitir la descarga de archivos de entrada de otros usuarios, comprueba el nombre visible o el de la clave, el ID y el permiso actual. Solo los propietarios pueden dar acceso por separado a administradores y claves de API de administración. Está desactivado por defecto, incluso para `admin:*`. Se registran el motivo y el resultado de cada descarga. Solo los propietarios pueden descargar archivos de entrada de propietarios. Si el acceso cambia antes de confirmar, vuelve a abrir el cuadro de diálogo y revisa la configuración actual. Retirar el permiso no revoca la clave de API.
+
+Solo los administradores y propietarios activos pueden recibir acceso. La clave de administración debe ser válida y su cuenta de servicio debe estar activa y pertenecer a uno de esos usuarios. Puedes retirar el acceso incluso después de que caduque la clave.
 
 La documentación y las descargas públicas, las páginas autenticadas (`/app/` y `/admin/`) y la API de renderizado tienen rutas separadas en un único origen HTTPS canónico.
 

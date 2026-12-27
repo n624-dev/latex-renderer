@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "d9878ca499f4"
-translatedFrom: "3e80c4b9cb27"
+revision: "9a28a9c432f5"
+translatedFrom: "25f7e4c32e21"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Ayarlar](/admin/settings/) → **En uzun kuyruk** → **Düzenle**. Geçersiz kılmayı kaldırmak için **Sunucu varsayılanına dön** seçeneğini seçin, bir neden girin ve onaylayın. Ayarlamak veya kaldırmak için Admin API yazma erişimi gerekir. Bir sınırı yalnızca sahip artırabilir.
 
+Yönetim → Kullanıcılar bölümünde **Kullanım ve sınırlar** seçeneğini açın. Depolama kullanımını, tamamlanmamış işleri, sınırları ve kaynaklarını görebilirsiniz. Sıfırlama yoluyla da olsa sınırları yalnızca sahipler artırabilir. Sınırı düşürmek dosyaları ve kabul edilen işleri korur. Kullanıcılar kendi sınırlarını Depolama bölümünde veya `projects storage` ile görebilir.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### İşlemeyi başlatma koşulları {#start-conditions}
 
 Worker, başlamadan önce boş RAM’i, bellek baskısını, disk G/Ç baskısını ve boş depolama alanını denetler. Koşullardan biri karşılanmadığı sürece yeni işler kuyrukta kalır. Tüm koşullar karşılanınca otomatik olarak başlar. Çalışan işler devam eder. Bu denetimler bellek ayırmaz ve çalışan bir işlemenin bellek sınırını değiştirmez.
@@ -156,12 +164,29 @@ Sınırlama etkinken yeni işler, yeni taslak önizlemeleri ve yeniden denemeler
 
 ### Çıktıların ve kaynakların saklanması {#render-retention-controls}
 
-Sunucu sınırını aşmadan kullanıcı sınırı koymak için `--user` kullanın. `allow_project_artifact_pinning` değerini 0 yapmak yeni uzun süreli saklamaları engeller. Mevcut kayıtlar korunur. Engeli yalnızca sahip kaldırabilir.
+**Saklama ayarlarını mevcut verilere uygula** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Tüm kullanıcılar
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Saatleri ve uzun süre saklama iznini kullanıcı sınırlarında ayarlayın. Sıfırlamada bile geçmiş süresini yalnızca sahip uzatabilir.
+
+- Sonraki temizlik — Girdi geçmişini saklama süresi (`source_history_retention_days`), Denetim kaydını saklama süresi (`audit_log_retention_days`).
+- Yeni projeler (`project_output_mode`) — Süreli `timed`, Yalnızca son sürüm `final`, Seçilen dönüştürmeler `individual`, En son başarılı dönüştürme `latest`, Tüm başarılı dönüştürmeler `all`
+- Uzun süre saklama (`allow_project_artifact_pinning`) — Evet `allow`, Hayır `deny`
+
+Sunucu sınırını aşmadan kullanıcı sınırı koymak için `--user` kullanın. `allow_project_artifact_pinning` değerini `deny` yapmak yeni uzun süreli saklamaları engeller. Mevcut kayıtlar korunur. Engeli yalnızca sahip kaldırabilir.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Ayarlar sayfasında](/admin/settings/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yeni kabul edilen işler için geçerlidir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
 
@@ -201,3 +226,20 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Kurtarma bekliyor — `sudo n624-latex server config recover`
+
+## Bildirim gönderimi {#notification-delivery}
+
+Gönderim varsayılan olarak kapalıdır. Kurulumdan sonra sunucu sahibi tarayıcıda veya terminalde her hedef için olayları seçip kaydedebilir ve test gönderebilir. En az 32 karakterlik HMAC anahtarıyla HTTPS veya SMTP kullanın. SMTP için başlangıçtan itibaren TLS (genellikle 465 numaralı bağlantı noktası) veya STARTTLS (genellikle 587 numaralı bağlantı noktası) seçin.
+
+Olayları seçin. Hedefi korumak için tüm hedef alanlarını boş bırakın. Hedefi değiştirmek veya kapatmak bekleyen iletileri siler. Hedefi korursanız yalnızca seçimini kaldırdığınız olayların bekleyen iletileri silinir.
+
+Test kayıtlı hedefe gönderilir. Önce kanalın değişikliklerini uygulayın. Onaylamadan önce kimliği kontrol edin. Hedef değiştirildiğinde kimlik değişir ve adresi göstermez.
+
+Sunucu sorun başladığında ve çözüldüğünde bildirim gönderir ve en fazla beş kez dener. Sahipler hataları ve kuyruk sayısını kontrol edip ayarları düzeltebilir ve test gönderebilir.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

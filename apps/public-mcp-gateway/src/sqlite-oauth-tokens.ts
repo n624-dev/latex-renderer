@@ -168,7 +168,7 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
         this.consumeConsent(input.consent, input.now);
       } else if (paired)
         throw new Error("Paired authorization could not be issued");
-      return stored ? grant : undefined;
+      return stored ? { ...grant, oauthClientId: clientId } : undefined;
     });
   }
 

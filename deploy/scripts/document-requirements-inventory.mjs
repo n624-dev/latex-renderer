@@ -100,14 +100,9 @@ export async function recoveryInventory(runtime, capture) {
   );
   const fonts = await scanFonts(runtime, capture, "%{family}\\n");
   function sorted(lines) {
-    const values = new Map();
-    for (const line of lines) {
-      const key = line.replace(/[a-z]/g, (ch) => ch.toUpperCase());
-      if (line.trim() && !values.has(key)) values.set(key, line);
-    }
-    return [...values.keys()]
+    return [...new Set(lines.filter((line) => line.trim()))]
       .sort()
-      .map((key) => values.get(key) + "\n")
+      .map((line) => line + "\n")
       .join("");
   }
   return {
@@ -189,6 +184,18 @@ async function scanRequirements(runtime, capture) {
         sed 's/\.sty$//' "$matches"
         find /opt/texlive/2026/texmf-dist/tex -type f -name '*.cls' -printf 'class\t%f\n' > "$matches"
         sed 's/\.cls$//' "$matches"
+        # Optional ownership evidence from the installed TeX Live database.
+        # Match paths before reducing them to names. Older images lack this file.
+        owners=/opt/renderer/resource-inventory.tsv
+        if [ -f "$owners" ] && command -v awk >/dev/null; then
+          find /opt/texlive/2026/texmf-dist/tex -type f \( -name '*.sty' -o -name '*.cls' \) -print > "$matches"
+          awk -F '\t' 'NR==FNR { files[$0]=1; next }
+            NF==3 && ($1 in files) && $2 ~ /^[A-Za-z0-9._+-]+$/ {
+              kind=($1 ~ /\.sty$/ ? "package" : "class")
+              sub(/^.*\//,"",$1); sub(/\.(sty|cls)$/,"",$1)
+              print "owner\t" $2 "\t" kind "\t" $1
+            }' "$matches" "$owners"
+        fi
         # These lookups use sets of basenames. Group related names for gzip.
         find /opt/texlive/2026/texmf-dist/fonts -type f -name '*.tfm' -printf 'metric\t%f\n' > "$matches"
         find /opt/texlive/2026/texmf-dist/tex -type f -name '*.fd' -printf 'nfss\t%f\n' >> "$matches"
@@ -244,7 +251,7 @@ function joinedRows(raw) {
 
 // Keep the first occurrence of each face. Only adjacent faces with identical
 // families and coverage can share styles without changing lookup preference.
-function compactScan(raw) {
+function compactScan(raw, owners) {
   if (Buffer.byteLength(raw) > maxUncompressedBytes)
     throw new RangeError(
       "Uncompressed document requirements inventory exceeds the expansion limit",
@@ -257,7 +264,8 @@ function compactScan(raw) {
     if (!row.startsWith("font\t")) {
       previous = undefined;
       // Fonts come last. Any other row after them is part of a font name.
-      if (!seen.size) result.push(row);
+      if (!seen.size && row.startsWith("owner\t")) owners.add(row.slice(6));
+      else if (!seen.size) result.push(row);
       continue;
     }
     if (seen.has(row)) continue;
@@ -302,13 +310,25 @@ export async function collectDocumentRequirementsInventory(
     : await scanRequirements(runtime, dockerCapture);
   // A single CJK charset can exceed gzip's 32 KiB history. Brotli can reuse
   // distant ranges without reordering faces or introducing row references.
-  const data = Buffer.from(compactScan(raw));
+  const owners = new Set();
+  const data = Buffer.from(compactScan(raw, owners));
   const compressed = await compress(data, {
     params: { [constants.BROTLI_PARAM_QUALITY]: 9 },
   });
   const entries = compressed.toString("base64");
   checkSize(entries, documentRequirementsInventoryMaxBytes, "storage");
-  return (
-    JSON.stringify({ version: 3, runtime, entries, crc32: crc32(data) }) + "\n"
-  );
+  // Keep v3 entries readable by earlier versions and give the required data priority.
+  const inventory = { version: 3, runtime, entries, crc32: crc32(data) };
+  if (owners.size) {
+    const ownership = [...owners].join("\n");
+    const file =
+      JSON.stringify({
+        ...inventory,
+        ownership,
+        ownershipCrc32: crc32(ownership),
+      }) + "\n";
+    if (Buffer.byteLength(file) <= documentRequirementsInventoryMaxBytes)
+      return file;
+  }
+  return JSON.stringify(inventory) + "\n";
 }

@@ -215,6 +215,9 @@ export class ProjectOperations {
         displayName,
         timestamp,
       });
+      const mode = this.database.settings.defaultOutputMode(actor.userId);
+      if (mode !== "final")
+        this.database.settings.setProjectMode(id, mode, false, newId("policy"));
       this.database.audit({
         actorType: actor.type,
         actorId: actor.id,

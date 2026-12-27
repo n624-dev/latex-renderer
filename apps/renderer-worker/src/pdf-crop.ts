@@ -13,7 +13,7 @@ export function pdfCropProgram(crop: PdfCropRequest): string {
   return String.raw`
 umask 0007
 export LC_ALL=C.UTF-8
-pdf=/work/pdf/result.pdf
+pdf=/mnt/pdf/result.pdf
 page=${crop.page}
 x_fraction=${crop.x.toFixed(6)}
 y_fraction=${crop.y.toFixed(6)}
@@ -52,17 +52,24 @@ timeout -k 2 8 identify -format '%w %h' crop.jpg > pixels
 `;
 }
 
+export async function readImageGeometry(
+  directory: string,
+  name: "geometry" | "pixels",
+) {
+  const path = join(directory, name);
+  const stat = await lstat(path);
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > 256)
+    throw new Error("Invalid image geometry output");
+  return (await readFile(path, "utf8")).trim().split(/\s+/).map(Number);
+}
+
 export async function readPdfCrop(directory: string, crop: PdfCropRequest) {
-  const metadata = async (name: string) => {
-    const path = join(directory, name);
-    const stat = await lstat(path);
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 256)
-      throw new Error("Invalid crop geometry output");
-    return (await readFile(path, "utf8")).trim().split(/\s+/).map(Number);
-  };
   const [dpi, x, y, width, height, rotation, pointsWide, pointsHigh] =
-    await metadata("geometry");
-  const [pixelWidth, pixelHeight] = await metadata("pixels");
+    await readImageGeometry(directory, "geometry");
+  const [pixelWidth, pixelHeight] = await readImageGeometry(
+    directory,
+    "pixels",
+  );
   const path = join(directory, "crop.jpg");
   const stat = await lstat(path);
   if (!stat.isFile() || stat.nlink !== 1 || stat.size > maxInspectionImageBytes)

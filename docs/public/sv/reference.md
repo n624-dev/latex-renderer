@@ -7,7 +7,7 @@ navOrder: 90
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "e74b5d317180"
-translatedFrom: "229685a8abae"
+translatedFrom: "f43191573d43"
 ---
 
 ## Lagra och återställ resultat {#成果物の保存-復旧の仕様}

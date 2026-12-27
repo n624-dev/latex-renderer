@@ -131,6 +131,13 @@ describe("renderer route contract", () => {
       },
     });
     expect(upstream).toHaveBeenCalledTimes(21);
+    for (const path of ["/api/v1/fonts", "/api/v1/fonts/import"]) {
+      const limited = await request(path, "192.0.2.15");
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get("Retry-After")).toBe("1");
+      expect(limited.headers.get(gatewayForwardingHeader)).toBe("1");
+      expect((await request(path, "192.0.2.16")).status).toBe(204);
+    }
     expect((await request(paths[0], "192.0.2.16")).status).toBe(204);
     expect(
       (await app.request("/health")).headers.has(gatewayForwardingHeader),
@@ -278,10 +285,63 @@ describe("renderer route contract", () => {
       movedGatewayOperations
         .map(
           ([method, path]) =>
-            `${method} ${path.split("?", 1)[0]?.replace(/source_[a-f0-9]{32}/, "{sourceId}") ?? ""}`,
+            `${method} ${path.split("?", 1)[0]?.replace(/(source|font)_[a-f0-9]{32}/, "{$1Id}") ?? ""}`,
         )
         .sort(),
     ).toEqual(expected);
+  });
+
+  it("forwards all font methods only in Standalone and preserves Gateway errors", async () => {
+    const forward = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        Response.json(
+          { error: { code: "UNAUTHORIZED" } },
+          {
+            status: 401,
+            headers: { [standaloneGatewayHeader]: "direct" },
+          },
+        ),
+      ),
+    );
+    vi.stubGlobal("fetch", forward);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const deps = { database: normalDatabase() } as never;
+    const standalone = createRendererApp(deps, true);
+    const cloudflare = createRendererApp(deps);
+    for (const { path, methods } of gatewayRoutes.filter(({ path }) =>
+      path.startsWith("/api/v1/fonts"),
+    )) {
+      for (const method of methods) {
+        const url =
+          gatewayPathFixture(path) +
+          (method === "GET" && path === "/api/v1/fonts"
+            ? "?cursor=a%2Fb&pageSize=2"
+            : "");
+        const response = await standalone.request(url, { method });
+        expect(response.status).toBe(401);
+        expect(await response.json()).toEqual({
+          error: { code: "UNAUTHORIZED" },
+        });
+        expect(response.headers.get(gatewayForwardingHeader)).toBe("1");
+        expect(response.headers.has(standaloneGatewayHeader)).toBe(false);
+        expect(forward.mock.lastCall?.[0]).toMatchObject({
+          url: `http://127.0.0.1:3105${url}`,
+          method,
+          redirect: "manual",
+        });
+        expect((await cloudflare.request(url, { method })).status).toBe(404);
+      }
+    }
+    forward.mockClear();
+    expect((await standalone.request("/api/v1/fonts-other")).status).toBe(404);
+    const loop = await standalone.request("/api/v1/fonts", {
+      headers: { [gatewayForwardingHeader]: "1" },
+    });
+    expect(loop.status).toBe(502);
+    expect(loop.headers.get(gatewayForwardingHeader)).toBe("1");
+    expect(forward).not.toHaveBeenCalled();
   });
 
   it("forwards Gateway routes that v1.7.2 sent to the Renderer only in Standalone", async () => {

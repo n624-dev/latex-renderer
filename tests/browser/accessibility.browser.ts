@@ -1,4 +1,11 @@
 import { checkScreenSpacing } from "../helpers/browser-layout.js";
+import { createWebApp } from "../../apps/admin-web/src/app.js";
+import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
+import {
+  jobId,
+  projectId,
+  sourceId,
+} from "../fixtures/accessibility-answers.js";
 import { adminPageRoutes } from "../../apps/admin-web/src/browser-pages.js";
 import { describe, expect, it } from "vitest";
 import { staticContentSecurityPolicy } from "../../apps/admin-web/src/content-security-policy.js";
@@ -81,6 +88,23 @@ describe("Accessibility", () => {
       "/admin/render/",
     ])
       expect(paths.has(route), route).toBe(true);
+  });
+  it("covers each web app route", () => {
+    const app = createWebApp({
+      archive: new Uint8Array(),
+    } as ClientDistribution);
+    const paths = new Set(
+      Object.values(screens).map(({ path }) =>
+        path
+          .replace(projectId, ":id")
+          .replace(jobId, ":id")
+          .replace(sourceId, ":id"),
+      ),
+    );
+    // Canonical pages end in a slash. The other GET routes serve redirects or assets.
+    for (const { method, path } of app.routes)
+      if (method === "GET" && path.startsWith("/app/") && path.endsWith("/"))
+        expect(paths.has(path), path).toBe(true);
   });
   it.each(Object.entries(screens))(
     "%s has no serious violations",

@@ -9,7 +9,7 @@ if [ "${1-}" = server ]; then
   shift
   case "${1-}" in
     --help) [ "$#" -eq 1 ] || exit 64; set -- setup --help ;;
-    setup|ai|chatgpt|config|auth|ticket-keys|restore|recovery) ;;
+    setup|ai|chatgpt|config|auth|ticket-keys|notifications|restore|recovery) ;;
     *) exit 64 ;;
   esac
   guard=/usr/local/libexec/privileged-runtime.py

@@ -1,8 +1,13 @@
-import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
+import { inputErrorTexts } from "./input-error-texts.js";
+import {
+  sourceSearchNotice,
+  terminalDisplayLocale,
+} from "@latex-renderer/shared/locale";
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import { AppError } from "@latex-renderer/shared";
 import {
   projectDisplayNameSchema,
+  projectBrowseInputSchema,
   type StorageQuotaDiagnostic,
   projectIdSchema,
   projectRevisionIdSchema,
@@ -12,7 +17,10 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   authoringGuideToolDefinition,
+  compactDiagnostics,
+  statusOptions,
   compactMcpInputJsonSchema,
+  withMcpInputErrors as validateMcpInput,
   jobHistoryInput,
   projectCreationKey,
   cleanupRecovery,
@@ -25,7 +33,10 @@ import {
   savedRevisionFileTools,
   type RendererApiAuthoringTool,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
-import { rendererMcpEnglishText } from "@latex-renderer/contracts/renderer-mcp-messages";
+import {
+  rendererMcpEnglishText,
+  localizeRetryReason,
+} from "@latex-renderer/contracts/renderer-mcp-messages";
 import { getAuthoringGuide } from "@latex-renderer/contracts/authoring-guide";
 import {
   assertValidMcpOutput,
@@ -65,6 +76,16 @@ import {
 } from "@latex-renderer/mcp-core";
 
 const locale = terminalDisplayLocale(process.env);
+const diagnostic =
+  locale === "en"
+    ? undefined
+    : (message: string) =>
+        Object.hasOwn(inputErrorTexts[locale], message)
+          ? (inputErrorTexts[locale][message] ?? message)
+          : message;
+function withMcpInputErrors<T extends z.ZodType>(schema: T) {
+  return validateMcpInput(schema, diagnostic);
+}
 
 const instructions = [
   "Render LaTeX projects through the authenticated latex-renderer client.",
@@ -90,7 +111,7 @@ export function createLatexRendererMcpServer(
     {
       title: mcpText(locale, "uploadLatexSource"),
       description: mcpText(locale, "packageALocalProjectDirectoryOr"),
-      inputSchema: uploadSourceInputSchema,
+      inputSchema: withMcpInputErrors(uploadSourceInputSchema),
       outputSchema: uploadSourceOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -110,7 +131,7 @@ export function createLatexRendererMcpServer(
         mcpText(locale, "createOneRenderJobFromAn") +
         " fontIds — " +
         mcpText(locale, "fontSelection"),
-      inputSchema: createRenderJobInputSchema,
+      inputSchema: withMcpInputErrors(createRenderJobInputSchema),
       outputSchema: createRenderJobOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -144,7 +165,7 @@ export function createLatexRendererMcpServer(
         mcpText(locale, "packageAndSecurelyRenderALocal") +
         " fontIds — " +
         mcpText(locale, "fontSelection"),
-      inputSchema: renderProjectInputSchema,
+      inputSchema: withMcpInputErrors(renderProjectInputSchema),
       outputSchema: renderProjectOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -177,7 +198,7 @@ export function createLatexRendererMcpServer(
         locale,
         "getCurrentRenderMetadataPreviewpagecountWhen",
       ),
-      inputSchema: jobInputSchema,
+      inputSchema: withMcpInputErrors(jobInputSchema.extend(statusOptions)),
       outputSchema: getRenderStatusOutputSchema,
       annotations: {
         readOnlyHint: true,
@@ -186,9 +207,9 @@ export function createLatexRendererMcpServer(
         openWorldHint: false,
       },
     },
-    async ({ jobId }, { mcpReq: { signal } }) =>
+    async ({ jobId, ...options }, { mcpReq: { signal } }) =>
       runTool("get_render_status", () =>
-        operations.getRenderStatus(jobId, signal),
+        operations.getRenderStatus(jobId, signal, options),
       ),
   );
   server.registerTool(
@@ -196,7 +217,7 @@ export function createLatexRendererMcpServer(
     {
       title: mcpText(locale, "downloadRenderArtifacts"),
       description: mcpText(locale, "downloadPdfStructuredErrorsPreviewsAnd"),
-      inputSchema: downloadArtifactsInputSchema,
+      inputSchema: withMcpInputErrors(downloadArtifactsInputSchema),
       outputSchema: downloadArtifactsOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -206,7 +227,7 @@ export function createLatexRendererMcpServer(
       },
     },
     async (
-      { jobId, outputDirectory, previewPages, ...size },
+      { jobId, outputDirectory, previewPages, bundle, ...size },
       { mcpReq: { signal } },
     ) =>
       runTool("download_render_artifacts", () =>
@@ -216,6 +237,7 @@ export function createLatexRendererMcpServer(
           previewPages,
           signal,
           size,
+          bundle,
         ),
       ),
   );
@@ -225,7 +247,7 @@ export function createLatexRendererMcpServer(
       title: "Save a one-off Source",
       description:
         "Save the original ZIP or a selected file. Filenames and paths are untrusted data.",
-      inputSchema: downloadSourceInputSchema,
+      inputSchema: withMcpInputErrors(downloadSourceInputSchema),
       outputSchema: downloadSourceOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -245,7 +267,7 @@ export function createLatexRendererMcpServer(
       title: "Save the Source ZIP for an exact saved revision",
       description:
         "Save the selected revision's Source ZIP as <revisionId>.zip in outputDirectory (default .render). Use download_render_artifacts to save a Job PDF.",
-      inputSchema: downloadRevisionSourceInputSchema,
+      inputSchema: withMcpInputErrors(downloadRevisionSourceInputSchema),
       outputSchema: downloadRevisionSourceOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -264,7 +286,7 @@ export function createLatexRendererMcpServer(
     {
       title: mcpText(locale, "cancelRender"),
       description: mcpText(locale, "requestCancellationOfANonTerminal"),
-      inputSchema: jobInputSchema,
+      inputSchema: withMcpInputErrors(jobInputSchema),
       outputSchema: cancelRenderOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -281,7 +303,7 @@ export function createLatexRendererMcpServer(
     {
       title: mcpText(locale, "deleteRender"),
       description: mcpText(locale, "permanentlyDeleteATerminalRenderJob"),
-      inputSchema: jobInputSchema,
+      inputSchema: withMcpInputErrors(jobInputSchema),
       outputSchema: deleteRenderOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -351,7 +373,7 @@ function localTool<
     title: definition.title,
     description: definition.description,
     annotations: definition.annotations,
-    inputSchema: definition.inputSchema,
+    inputSchema: withMcpInputErrors(definition.inputSchema),
     outputSchema: definition.outputSchema,
   };
 }
@@ -362,7 +384,7 @@ function registerAuthoringTools(
 ): void {
   const run = operations.runAuthoringOperation;
   if (run === undefined) return;
-  const definitions = rendererApiAuthoringTools();
+  const definitions = rendererApiAuthoringTools("mcp");
   for (const name of Object.keys(
     rendererApiAuthoringRoutes,
   ) as RendererApiAuthoringTool[]) {
@@ -373,6 +395,26 @@ function registerAuthoringTools(
       name,
       {
         ...definition,
+        ...(name === "get_render_diagnostics" && {
+          description: mcpText(locale, "returnOwnedJobErrorsWarningsAnd"),
+        }),
+        ...(name === "check_document_requirements" && {
+          description: mcpText(locale, "checkDocumentRequirements"),
+        }),
+        ...(name === "check_packages" && {
+          title: mcpText(locale, "checkLatexPackageAvailability"),
+          description: mcpText(locale, "checkUpTo50ExactPackage"),
+        }),
+        ...(name === "search_packages" && {
+          title: mcpText(locale, "searchAvailableLatexPackages"),
+          description: mcpText(locale, "searchPackageAndImportNamesIn"),
+        }),
+        ...(name === "check_fonts" && {
+          description: mcpText(locale, "checkUpTo50ExactInstalled"),
+        }),
+        ...(name === "get_project_draft" && {
+          description: mcpText(locale, "draftFilePages"),
+        }),
         ...(name === "search_fonts" && {
           description:
             mcpText(locale, "registeredFontSearch") +
@@ -382,6 +424,9 @@ function registerAuthoringTools(
         ...(name === "get_render_manifest" && {
           title: mcpText(locale, "jobManifest"),
           description: mcpText(locale, "manifestDetails"),
+        }),
+        ...(name === "get_render_preview_sheet" && {
+          description: mcpText(locale, "pdfSheetDetails"),
         }),
         ...(name === "compare_render_quality" && {
           title: mcpText(locale, "compareJobs"),
@@ -410,7 +455,15 @@ function registerAuthoringTools(
       },
       async (input, { mcpReq: { signal } }) => {
         try {
-          const response = await run(name, input, { signal });
+          const compact =
+            name === "get_render_diagnostics" && input.compact === true;
+          const response = await run(
+            name,
+            compact && input.limit === undefined && input.offset === undefined
+              ? { ...input, limit: 25 }
+              : input,
+            { signal },
+          );
           const route = rendererApiAuthoringRoutes[name];
           const { result, image } =
             "inspectionParam" in route
@@ -421,6 +474,16 @@ function registerAuthoringTools(
             operation: name,
             result,
           });
+          // Older HTTP servers ignore the preference and return a full page.
+          if (
+            compact &&
+            structuredContent.operation === "get_render_diagnostics" &&
+            structuredContent.result &&
+            !("compact" in structuredContent.result.diagnostics)
+          )
+            structuredContent.result.diagnostics = compactDiagnostics(
+              structuredContent.result.diagnostics,
+            );
           const capabilityResult =
             structuredContent.operation === "get_renderer_capabilities"
               ? structuredContent.result
@@ -444,6 +507,34 @@ function registerAuthoringTools(
             structuredContent.operation === "get_project_revision_diff"
               ? structuredContent.result
               : undefined;
+          const report =
+            structuredContent.operation === "get_render_quality_report" ||
+            structuredContent.operation === "request_render_quality_report"
+              ? structuredContent.result?.report
+              : undefined;
+          const structure = report?.checks.structure;
+          const inspection =
+            structure &&
+            (structure.status === "not_checked" ||
+              ["failed", "requires_review"].includes(
+                structure.text?.trim() ?? "",
+              ))
+              ? mcpText(
+                  locale,
+                  structure.status === "not_checked"
+                    ? "pdfCheckUnavailable"
+                    : structure.text?.trim() === "requires_review"
+                      ? "pdfReviewNotice"
+                      : "pdfStructureNotice",
+                ) +
+                "\n" +
+                (report.version < 8 && structure.text?.trim() === "failed"
+                  ? mcpText(locale, "pdfCheckLegacy") + "\n"
+                  : "") +
+                JSON.stringify(structure)
+              : structuredContent.operation === "get_render_preview_sheet"
+                ? JSON.stringify(structuredContent.result)
+                : undefined;
           const pageStates =
             structuredContent.operation === "get_render_preview_pages"
               ? structuredContent.result?.pages
@@ -472,6 +563,9 @@ function registerAuthoringTools(
             ({ state }) => state !== "listed",
           );
           const requirementsSummary = [
+            ...(requirements
+              ? [mcpText(locale, "engineUsed", { engine: requirements.engine })]
+              : []),
             ...(externalPackages?.length
               ? [
                   `Normal use of ${externalPackages.map(({ name }) => name).join(", ")} needs a program that this Renderer does not run. See externalProcessing.`,
@@ -491,10 +585,36 @@ function registerAuthoringTools(
               ? ["Entrypoint inspection was truncated."]
               : []),
           ].join(" ");
+          if (
+            structuredContent.operation === "check_packages" &&
+            structuredContent.result
+          )
+            for (const item of structuredContent.result.packages)
+              if (item.externalProcessing?.state === "depends_on_use")
+                item.hint = mcpText(
+                  locale,
+                  item.externalProcessing.requires === "shell_escape"
+                    ? "packageShell"
+                    : "packageProgram",
+                );
+          if (
+            structuredContent.operation === "get_render_diagnostics" &&
+            structuredContent.result?.diagnostics.retryReason
+          ) {
+            structuredContent.result.diagnostics.retryReason =
+              localizeRetryReason(
+                structuredContent.result.diagnostics.retryReason,
+                (key) => mcpText(locale, key),
+              );
+          }
           const diagnostics =
             structuredContent.operation === "get_render_diagnostics" &&
             structuredContent.result !== undefined
-              ? renderDiagnosticsText(structuredContent.result.diagnostics)
+              ? "compact" in structuredContent.result.diagnostics
+                ? JSON.stringify(structuredContent.result.diagnostics)
+                : renderDiagnosticsText(structuredContent.result.diagnostics, {
+                    earlierWarnings: mcpText(locale, "earlierWarnings"),
+                  })
               : undefined;
           const renderLog =
             structuredContent.operation === "read_render_log" &&
@@ -537,11 +657,19 @@ function registerAuthoringTools(
                           ),
                           diff.text,
                         ].join("\n")
-                      : (pageStates ??
+                      : (inspection ??
+                        pageStates ??
                         diagnostics ??
                         renderLog ??
                         finalVersion ??
-                        (name === "get_project_output_retention" ||
+                        ((structuredContent.operation === "get_project_draft" &&
+                          structuredContent.result?.nextCursor !== undefined) ||
+                        name === "check_packages" ||
+                        ((structuredContent.operation === "search_packages" ||
+                          structuredContent.operation === "search_fonts") &&
+                          structuredContent.result?.search.state ===
+                            "not_checked") ||
+                        name === "get_project_output_retention" ||
                         name === "update_project_output_retention"
                           ? JSON.stringify(structuredContent.result)
                           : undefined) ??
@@ -561,7 +689,7 @@ function registerAuthoringTools(
             structuredContent,
           };
         } catch (error) {
-          const failure = mcpFailure(name, error);
+          const failure = mcpFailure(name, error, diagnostic);
           const currentVersion =
             error instanceof AppError &&
             (error.code === "DRAFT_VERSION_CONFLICT" ||
@@ -577,10 +705,15 @@ function registerAuthoringTools(
               {
                 type: "text" as const,
                 text:
-                  failure.error.code === "USER_STORAGE_QUOTA" ||
-                  failure.error.details
-                    ? storageQuotaSummary(failure.error)
-                    : `${definition.title} failed (${failure.error.code}).`,
+                  name === "get_project_draft" &&
+                  failure.error.code === "DRAFT_VERSION_CONFLICT"
+                    ? mcpText(locale, "restartDraftFiles")
+                    : failure.error.code === "USER_STORAGE_QUOTA" ||
+                        failure.error.details
+                      ? storageQuotaSummary(failure.error)
+                      : diagnostic
+                        ? `${name} (${failure.error.code}) ${failure.error.message}`
+                        : `${definition.title} failed (${failure.error.code}).`,
               },
             ],
             isError: true,
@@ -639,17 +772,18 @@ function registerSavedRevisionFileTools(
             }),
           };
         } catch (error) {
+          const failure = mcpFailure(name, error, diagnostic);
           return {
             content: [
               {
                 type: "text" as const,
-                text: "Could not list saved revision files.",
+                text: diagnostic
+                  ? name + " " + failure.error.message
+                  : "Could not list saved revision files.",
               },
             ],
             isError: true,
-            structuredContent: definition.outputSchema.parse(
-              mcpFailure(name, error),
-            ),
+            structuredContent: definition.outputSchema.parse(failure),
           };
         }
       },
@@ -685,17 +819,18 @@ function registerSavedRevisionFileTools(
             }),
           };
         } catch (error) {
+          const failure = mcpFailure(name, error, diagnostic);
           return {
             content: [
               {
                 type: "text" as const,
-                text: "Could not read the saved revision file.",
+                text: diagnostic
+                  ? name + " " + failure.error.message
+                  : "Could not read the saved revision file.",
               },
             ],
             isError: true,
-            structuredContent: definition.outputSchema.parse(
-              mcpFailure(name, error),
-            ),
+            structuredContent: definition.outputSchema.parse(failure),
           };
         }
       },
@@ -726,21 +861,23 @@ function registerProjectTools(
     {
       title: mcpText(locale, "listSavedProjects"),
       description: mcpText(locale, "listOwnerScopedSavedProjectsShared"),
-      inputSchema: projectPageInputSchema,
+      inputSchema: withMcpInputErrors(projectBrowseInputSchema),
       outputSchema: listProjectsOutputSchema,
       annotations: readOnly,
     },
-    (options) =>
-      runTool("list_projects", () => operations.listProjects(options)),
+    (options, { mcpReq: { signal } }) =>
+      runTool("list_projects", () => operations.listProjects(options, signal)),
   );
   server.registerTool(
     "get_project",
     {
       title: mcpText(locale, "getSavedProject"),
       description: mcpText(locale, "readImmutableRevisionsSourceIdsAnd"),
-      inputSchema: projectPageInputSchema.extend({
-        projectId: projectIdInputSchema.shape.projectId,
-      }),
+      inputSchema: withMcpInputErrors(
+        projectPageInputSchema.extend({
+          projectId: projectIdInputSchema.shape.projectId,
+        }),
+      ),
       outputSchema: getProjectOutputSchema,
       annotations: readOnly,
     },
@@ -754,7 +891,7 @@ function registerProjectTools(
     {
       title: mcpText(locale, "listProjectRevisionJobs"),
       description: mcpText(locale, "pageThroughJobHistoryForOne"),
-      inputSchema: jobHistoryInput(1024),
+      inputSchema: withMcpInputErrors(jobHistoryInput(1024)),
       outputSchema: getProjectRevisionJobsOutputSchema,
       annotations: readOnly,
     },
@@ -777,9 +914,11 @@ function registerProjectTools(
     {
       title: mcpText(locale, "createSavedProject"),
       description: mcpText(locale, "createAProjectTemporaryRendersRemain"),
-      inputSchema: z
-        .object({ displayName: name, idempotencyKey: projectCreationKey })
-        .strict(),
+      inputSchema: withMcpInputErrors(
+        z
+          .object({ displayName: name, idempotencyKey: projectCreationKey })
+          .strict(),
+      ),
       outputSchema: createProjectOutputSchema,
       annotations: mutate,
     },
@@ -793,7 +932,9 @@ function registerProjectTools(
     {
       title: mcpText(locale, "renameSavedProject"),
       description: mcpText(locale, "changeOnlyTheProjectDisplayName"),
-      inputSchema: projectIdInputSchema.extend({ displayName: name }),
+      inputSchema: withMcpInputErrors(
+        projectIdInputSchema.extend({ displayName: name }),
+      ),
       outputSchema: renameProjectOutputSchema,
       annotations: mutate,
     },
@@ -807,7 +948,7 @@ function registerProjectTools(
     {
       title: mcpText(locale, "deleteSavedProject"),
       description: mcpText(locale, "hideASavedProjectOnlyAfter"),
-      inputSchema: projectIdInputSchema,
+      inputSchema: withMcpInputErrors(projectIdInputSchema),
       outputSchema: deleteProjectOutputSchema,
       annotations: { ...mutate, destructiveHint: true },
     },
@@ -822,7 +963,7 @@ function registerProjectTools(
         mcpText(locale, "attachAnAlreadyUploadedImmutableSource") +
         " fontIds — " +
         mcpText(locale, "fontSelection"),
-      inputSchema: attachProjectRevisionInputSchema,
+      inputSchema: withMcpInputErrors(attachProjectRevisionInputSchema),
       outputSchema: attachProjectRevisionOutputSchema,
       annotations: mutate,
     },
@@ -836,10 +977,12 @@ function registerProjectTools(
     {
       title: mcpText(locale, "renderProjectRevision"),
       description: mcpText(locale, "queueAJobForAnExact"),
-      inputSchema: projectIdInputSchema.extend({
-        revisionId,
-        idempotencyKey: renderIdempotencyKeySchema,
-      }),
+      inputSchema: withMcpInputErrors(
+        projectIdInputSchema.extend({
+          revisionId,
+          idempotencyKey: renderIdempotencyKeySchema,
+        }),
+      ),
       outputSchema: renderProjectRevisionOutputSchema,
       annotations: mutate,
     },
@@ -858,7 +1001,7 @@ async function runTool(
   try {
     output = assertValidMcpOutput(await callback());
   } catch (error) {
-    output = assertValidMcpOutput(mcpFailure(operation, error));
+    output = assertValidMcpOutput(mcpFailure(operation, error, diagnostic));
   }
   return {
     content: [{ type: "text" as const, text: shortSummary(output) }],
@@ -872,6 +1015,37 @@ function shortSummary(output: McpToolOutput): string {
     const error = output.error;
     const quota =
       error && (error.code === "USER_STORAGE_QUOTA" || error.details);
+    if (diagnostic && error) {
+      return [
+        output.operation,
+        error.code,
+        quota ? storageQuotaSummary(error) : error.message,
+        ...(error.previewErrorCode ? [error.previewErrorCode] : []),
+        ...(error.retryable === undefined
+          ? []
+          : [`retryable=${String(error.retryable)}`]),
+        ...(error.retryAfterSeconds === undefined
+          ? []
+          : [`retryAfterSeconds=${error.retryAfterSeconds}`]),
+        ...(error.jobId
+          ? [
+              `get_render_status (jobId=${error.jobId})`,
+              diagnostic("Check the status before retrying."),
+            ]
+          : []),
+        ...(error.jobId && !error.admissionUncertain
+          ? [diagnostic("The client did not cancel this job.")]
+          : []),
+        ...(error.idempotencyKey
+          ? [
+              `idempotencyKey=${error.idempotencyKey}`,
+              diagnostic(
+                "If acceptance is uncertain, repeat the same request with the same key within 24 hours.",
+              ),
+            ]
+          : []),
+      ].join(" ");
+    }
     const summary = [
       quota
         ? storageQuotaSummary(error)
@@ -895,6 +1069,17 @@ function shortSummary(output: McpToolOutput): string {
   }
   switch (output.operation) {
     case "list_projects":
+      if (output.result && !("page" in output.result)) {
+        const notice =
+          "sources" in output.result &&
+          sourceSearchNotice(
+            locale,
+            output.result.sources.skippedFileNameCount,
+          );
+        return [notice, JSON.stringify(output.result)]
+          .filter(Boolean)
+          .join("\n");
+      }
       return mcpText(locale, "foundValueProjectS", {
         value: output.result?.page.items.length ?? 0,
       });
@@ -924,7 +1109,9 @@ function shortSummary(output: McpToolOutput): string {
     case "render_project":
       return `Render ${output.result?.job.id ?? "completed"}: ${outputStageLabel(output.result?.job, "completed")}.`;
     case "get_render_status":
-      return `Render ${output.result?.job.id ?? "status"}: ${outputStageLabel(output.result?.job, "available")}.`;
+      if (output.result && "compact" in output.result.job)
+        return JSON.stringify(output.result);
+      return `Render ${output.result?.job.id ?? "status"}: ${outputStageLabel(output.result?.job, "available")}.${output.result?.job.errorMessage ? ` errorMessage=${JSON.stringify(output.result.job.errorMessage)}` : ""}${output.result?.job.observedAt ? ` observedAt=${output.result.job.observedAt}` : ""}${output.result?.nextCheckSeconds ? ` nextCheckSeconds=${output.result.nextCheckSeconds}` : ""}`;
     case "download_render_artifacts":
       return mcpText(locale, "artifactsDownloadedForValue1Value2", {
         value1: output.result?.job.id ?? "render job",
@@ -958,7 +1145,7 @@ function storageQuotaSummary(error: {
     error.details?.storageGuidance,
     isDraftReplyQuotaErrorCode(error.code)
       ? "get_project_storage_usage"
-      : "get_project_storage_usage · plan_project_revision_cleanup",
+      : "get_project_storage_usage, plan_project_revision_cleanup",
   ]
     .filter(Boolean)
     .join("\n");

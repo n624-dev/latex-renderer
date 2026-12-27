@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+import {
+  retentionCode,
+  retentionOptions,
+  retentionWord,
+  readableRetentionRow,
+} from "../../../packages/server-setup-core/src/retention-options.mjs";
 import { humanText } from "./messages.js";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -21,10 +27,14 @@ import { addAbortSignal, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
-import { textView } from "../../../packages/server-setup-core/src/text-view.mjs";
+import {
+  textView,
+  wrapTerminal,
+} from "../../../packages/server-setup-core/src/text-view.mjs";
 import { RendererClient } from "@latex-renderer/api-client";
 import { uploadProjectSource } from "@latex-renderer/client-core";
 import {
+  adminMutationReasonSchema,
   defaultRenderEngine,
   previewResolutionModes,
   renderEngineSchema,
@@ -48,6 +58,8 @@ import {
   record as asRecord,
   reportAdminError,
 } from "./diagnostics.js";
+import { formatTerminal } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
+import { locale as terminalLocale, words } from "./terminal.js";
 import { configureAdminHelp } from "./help.js";
 import { auditText } from "./audit.js";
 import { openAdminMenu } from "./menu.js";
@@ -120,7 +132,14 @@ auth.command("logout").action(async () => {
   );
   if (environmentKey)
     process.stderr.write(
-      "LATEX_RENDER_ADMIN_API_KEY is still set and will be used.\n",
+      terminalLocale === "en"
+        ? "LATEX_RENDER_ADMIN_API_KEY is still set and will be used.\n"
+        : wrapTerminal(
+            formatTerminal(words.env, {
+              variable: "LATEX_RENDER_ADMIN_API_KEY",
+            }),
+            process.stderr.columns,
+          ) + "\n",
     );
 });
 
@@ -397,6 +416,11 @@ jobs
   )
   .argument("<id>")
   .requiredOption("--output <path>")
+  .option(
+    "--reason <reason>",
+    formatTerminal(words.reason, { option: "--reason" }),
+  )
+  .option("--include-source", words.includeInput)
   .option("--artifact <name>", "relative artifact path, for example result.pdf")
   .option("--dpi <number>")
   .option("--long-edge-px <number>")
@@ -405,12 +429,28 @@ jobs
   .action(
     async (
       id: string,
-      options: { output: string; artifact?: string } & Partial<
-        Record<(typeof previewResolutionModes)[number], string>
-      >,
+      options: {
+        output: string;
+        artifact?: string;
+        reason?: string;
+        includeSource?: boolean;
+      } & Partial<Record<(typeof previewResolutionModes)[number], string>>,
     ) => {
       if (!/^job_[a-f0-9]{32}$/.test(id))
         throw new AppError("INVALID_JOB_ID", "A valid Job ID is required", 400);
+      if (options.includeSource && options.artifact !== undefined)
+        throw new AppError(
+          "INVALID_OPTION",
+          "Choose either --include-source or --artifact.",
+          400,
+        );
+      if (!options.includeSource && options.reason !== undefined)
+        throw new AppError(
+          "INVALID_OPTION",
+          "Use --reason only with --include-source.",
+          400,
+        );
+      if (options.includeSource) requireDownloadReason(options.reason);
       const name = options.artifact;
       const base = `/jobs/${encodeURIComponent(id)}`;
       const size = previewResolutionModes.flatMap((mode) => {
@@ -443,7 +483,12 @@ jobs
           Object.fromEntries(size),
         );
       }
-      await download(path, options.output);
+      if (options.includeSource)
+        await download(base + "/download", options.output, {
+          reason: options.reason,
+          includeSource: true,
+        });
+      else await download(path, options.output);
       print({ id, output: options.output, artifact: name ?? null });
     },
   );
@@ -650,6 +695,38 @@ addReadCommands(
   ["--page-size <size>", "--cursor <cursor>"],
 );
 sources
+  .command("download")
+  .description(words.inputDownload)
+  .argument("<id>")
+  .requiredOption(
+    "--reason <reason>",
+    formatTerminal(words.reason, { option: "--reason" }),
+  )
+  .requiredOption("--output <path>", words.target)
+  .option(
+    "--file <path>",
+    formatTerminal(words.artifact, { command: "sources get <id>" }),
+  )
+  .action(
+    async (
+      id: string,
+      options: { output: string; reason: string; file?: string },
+    ) => {
+      if (!/^source_[a-f0-9]{32}$/.test(id))
+        throw new AppError(
+          "INVALID_SOURCE_ID",
+          "Provide a valid sourceId.",
+          400,
+        );
+      requireDownloadReason(options.reason);
+      await download(`/sources/${id}/download`, options.output, {
+        file: options.file,
+        reason: options.reason,
+      });
+      print({ id, output: options.output, file: options.file ?? null });
+    },
+  );
+sources
   .command("create")
   .description(humanText("registerAndOptionallyRenderSource"))
   .argument("<path>")
@@ -816,20 +893,71 @@ const systemConfig = system.command("config").action(async () => {
     });
     return;
   }
-  for (const { appliesToNewJobs, ...entry } of effective) {
-    const source = humanText(configSourceLabels[entry.source]);
-    process.stdout.write(
-      entry.key +
-        "\n  " +
-        humanText("runtimeSettingSummary", { ...entry, source }) +
-        (appliesToNewJobs
-          ? "\n  " + humanText("retentionImpact", { count: 0 })
-          : "") +
-        "\n",
-    );
-  }
+  for (const entry of effective) process.stdout.write(settingSummary(entry));
 });
-function configInteger(raw: string): number {
+
+function settingSummary({ appliesToNewJobs, ...entry }: EffectiveSetting) {
+  const source = humanText(configSourceLabels[entry.source]);
+  const scope =
+    entry.key === "project_output_mode"
+      ? humanText("projectOutputMode")
+      : entry.key === "allow_project_artifact_pinning"
+        ? humanText("pinningSetting")
+        : entry.key === "source_history_retention_days" ||
+            entry.key === "audit_log_retention_days"
+          ? humanText("nextSystemCleanup")
+          : "";
+  const options = retentionOptions(entry.key);
+  if (options) {
+    const describe = (value: number | "off") =>
+      [
+        retentionWord(entry.key, value, humanText),
+        retentionWord(entry.key, value),
+      ]
+        .filter(Boolean)
+        .join(" ");
+    return `${entry.key} ${scope} (${options.join(" | ")})\n  ${describe(entry.value)} (${source}) ${humanText("hostSetting")} ${describe(entry.fallback)}\n`;
+  }
+  return (
+    entry.key +
+    (scope ? " " + scope : "") +
+    "\n  " +
+    humanText("runtimeSettingSummary", { ...entry, source }) +
+    (appliesToNewJobs
+      ? "\n  " + humanText("retentionImpact", { count: 0 })
+      : "") +
+    "\n"
+  );
+}
+
+async function menuSettings(signal: AbortSignal) {
+  try {
+    const { effective } = asRecord(
+      await request(
+        "GET",
+        "/system/config",
+        undefined,
+        {},
+        AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+      ),
+    );
+    if (Array.isArray(effective))
+      return (effective as EffectiveSetting[]).map(settingSummary).join("");
+  } catch {
+    // A write-only key can still supply the setting by name.
+    signal.throwIfAborted();
+  }
+  return "";
+}
+
+function configInteger(key: string, raw: string): number {
+  const options = retentionOptions(key);
+  if (options) {
+    const code = retentionCode(key, raw);
+    if (code !== undefined) return code;
+    if (!/^[0-9]+$/.test(raw))
+      throw new AppError("INVALID_OPTION", options.join(" | "), 400);
+  }
   const value = Number(raw);
   if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value))
     throw new AppError(
@@ -840,7 +968,7 @@ function configInteger(raw: string): number {
   return value;
 }
 function configValue(key: string, raw: string): number | "off" {
-  if (!key.endsWith("_psi_limit_percent")) return configInteger(raw);
+  if (!key.endsWith("_psi_limit_percent")) return configInteger(key, raw);
   if (raw === "off") return raw;
   if (!/^[0-9]{1,3}(?:\.[0-9]{1,2})?$/.test(raw))
     throw new AppError(
@@ -851,11 +979,57 @@ function configValue(key: string, raw: string): number | "off" {
   return Number(raw);
 }
 
+for (const action of ["plan", "apply"] as const) {
+  const command = system
+    .command(action + "-retention")
+    .argument("<kind>", "outputs | sources")
+    .option("--user <id>", words.userId)
+    .option(
+      "--cursor <cursor>",
+      formatTerminal(words.cursor, { field: "nextCursor" }),
+    );
+  if (action === "apply")
+    command
+      .requiredOption("--plan-hash <hash>", words.reviewedPlanHash)
+      .requiredOption("--reason <reason>")
+      .requiredOption("--yes");
+  command.action(
+    async (
+      kind: string,
+      options: {
+        user?: string;
+        cursor?: string;
+        reason?: string;
+        planHash?: string;
+      },
+    ) => {
+      print(
+        await request("POST", "/system/retention", {
+          kind,
+          userId: options.user,
+          cursor: options.cursor,
+          reason: options.reason,
+          planHash: options.planHash,
+        }),
+      );
+    },
+  );
+}
+function printSetting(key: string, value: unknown) {
+  if (!jsonOutput() && retentionOptions(key)) {
+    process.stdout.write(
+      textView(readableRetentionRow(asRecord(value), undefined, key)),
+    );
+    return;
+  }
+  print(value);
+}
+const retentionHelp = `${humanText("pinningSetting")} (allow | deny) ${humanText("projectOutputMode")} (timed | final | individual | latest | all)`;
 systemConfig
   .command("preview")
   .description(humanText("previewRetentionChange"))
   .argument("<key>")
-  .argument("[value]", humanText("previewRetentionReset"))
+  .argument("[value]", humanText("previewRetentionReset") + " " + retentionHelp)
   .option("--user <id>", humanText("retentionUser"))
   .action(
     async (
@@ -867,16 +1041,23 @@ systemConfig
         "GET",
         withQuery("/system/config/preview", {
           key,
-          ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
+          ...(raw === undefined
+            ? {}
+            : { value: String(configInteger(key, raw)) }),
           ...(options.user !== undefined && { userId: options.user }),
         }),
       );
       if (
         jsonOutput() ||
         options.user !== undefined ||
-        key === "allow_project_artifact_pinning"
+        [
+          "allow_project_artifact_pinning",
+          "source_history_retention_days",
+          "audit_log_retention_days",
+          "project_output_mode",
+        ].includes(key)
       ) {
-        print(result);
+        printSetting(key, result);
         return;
       }
       const {
@@ -928,12 +1109,12 @@ systemConfig
       const range = (current: number, proposed: number) =>
         `${number.format(current)} → ${number.format(proposed)}`;
       const lines = [
-        `${key} · ${effectiveHours ? humanText("retentionConfigured") + " · " : ""}${range(currentValue, proposedValue)}`,
+        `${key} ${effectiveHours ? humanText("retentionConfigured") + " " : ""}${range(currentValue, proposedValue)}`,
       ];
       if (effectiveHours) {
         lines.push(
-          `${humanText("retentionOneOffEffective")} · ${range(oneOff.current as number, oneOff.proposed as number)}`,
-          `${humanText("retentionProjectEffective")} · ${range(project.current as number, project.proposed as number)}`,
+          `${humanText("retentionOneOffEffective")} ${range(oneOff.current as number, oneOff.proposed as number)}`,
+          `${humanText("retentionProjectEffective")} ${range(project.current as number, project.proposed as number)}`,
         );
       }
       lines.push(humanText("retentionImpact", { count: existingItemsChanged }));
@@ -945,7 +1126,7 @@ systemConfig
 systemConfig
   .command("set")
   .argument("<key>")
-  .argument("<value>")
+  .argument("<value>", retentionHelp)
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
   .option("--user <id>", humanText("retentionUser"))
@@ -956,7 +1137,8 @@ systemConfig
       options: { reason: string; user?: string },
     ) => {
       const value = configValue(key, raw);
-      print(
+      printSetting(
+        key,
         await request("PATCH", "/system/config", {
           userId: options.user,
           key,
@@ -974,7 +1156,8 @@ systemConfig
   .requiredOption("--yes")
   .option("--user <id>", humanText("retentionUser"))
   .action(async (key: string, options: { reason: string; user?: string }) =>
-    print(
+    printSetting(
+      key,
       await request("POST", "/system/config/reset", {
         userId: options.user,
         key,
@@ -993,15 +1176,41 @@ function requestBackup(method: string, path: string, body?: unknown) {
   );
 }
 
+function printBackupStatus(value: unknown) {
+  const { nextRuns, ...status } = asRecord(value);
+  if (
+    !nextRuns ||
+    jsonOutput() ||
+    (!inMenu && program.opts<{ format?: string }>().format !== "text")
+  )
+    return print(value);
+  const runs = asRecord(nextRuns);
+  const fields: Record<string, string> = {};
+  for (const [key, label] of [
+    ["backup", "nextBackup"],
+    ["verification", "nextBackupVerification"],
+    ["cleanup", "nextSystemCleanup"],
+  ] as const) {
+    const run = runs[key];
+    if (run === null) fields[humanText(label)] = humanText("notScheduled");
+    else if (typeof run === "string")
+      fields[humanText(label)] =
+        run === "waiting" ? humanText("workWaiting") : run;
+  }
+  process.stdout.write(textView({ ...status, ...fields }));
+}
+
 const backup = program.command("backup");
 backup
   .command("status")
-  .action(async () => print(await requestBackup("GET", "/backups/status")));
+  .action(async () =>
+    printBackupStatus(await requestBackup("GET", "/backups/status")),
+  );
 for (const action of ["create", "verify"] as const)
   backup
     .command(action)
     .action(async () =>
-      print(await requestBackup("POST", `/backups/${action}`)),
+      printBackupStatus(await requestBackup("POST", `/backups/${action}`)),
     );
 
 const retention = backup
@@ -1098,7 +1307,14 @@ tex.command("status").action(async () => {
   );
   if (!jsonOutput() && advisoryIdentifiers.length)
     process.stderr.write(
-      `WARNING: Running an affected image (${advisoryIdentifiers.join(", ")}).\n`,
+      terminalLocale === "en"
+        ? `WARNING: Running an affected image (${advisoryIdentifiers.join(", ")}).\n`
+        : wrapTerminal(
+            formatTerminal(words.advisory, {
+              ids: advisoryIdentifiers.join(", "),
+            }),
+            process.stderr.columns,
+          ) + "\n",
     );
   print(state);
 });
@@ -1267,7 +1483,7 @@ tex.command("history").action(async () => {
       502,
     );
   process.stdout.write(
-    humanText("texHistory") + " · " + String(items.length) + "\n",
+    humanText("texHistory") + " " + String(items.length) + "\n",
   );
   for (const item of items) {
     const { id, type, startedAt, updateReason, status } = asRecord(item);
@@ -1469,6 +1685,8 @@ function printNotifications(value: unknown) {
     storage_low: humanText("storage_low"),
     worker_unavailable: humanText("worker_unavailable"),
     sign_in_pending: humanText("sign_in_pending"),
+    delivery_failed: humanText("delivery_failed"),
+    font_unavailable: humanText("font_unavailable"),
     updater_unavailable: humanText("updater_unavailable"),
   };
   const describe = (input: unknown) => {
@@ -1478,10 +1696,15 @@ function printNotifications(value: unknown) {
       ? { message: labels[cause as keyof typeof labels], ...item }
       : item;
   };
-  const { items } = asRecord(value);
+  const { items, delivery } = asRecord(value);
   process.stdout.write(
     textView(
-      Array.isArray(items) ? { items: items.map(describe) } : describe(value),
+      Array.isArray(items)
+        ? {
+            items: items.map(describe),
+            ...(Array.isArray(delivery) ? { delivery } : {}),
+          }
+        : describe(value),
     ),
   );
 }
@@ -1535,7 +1758,11 @@ async function run(argv: string[], stdin: AdminStdin): Promise<void> {
     await program.parseAsync(argv);
     return;
   }
-  const invocation = await openAdminMenu(program, loadRenderEngines);
+  const invocation = await openAdminMenu(
+    program,
+    loadRenderEngines,
+    menuSettings,
+  );
   if (invocation === undefined) return;
   inMenu = true;
   terminalSecret = invocation.secret;
@@ -1565,14 +1792,34 @@ function addReadCommands(
   );
   const get = group.command("get").argument("<id>");
   for (const flag of getFlags) get.option(flag);
-  get.action(async (id: string, filters: Record<string, string>) =>
-    print(
-      await request(
-        "GET",
-        withQuery(`${path}/${encodeURIComponent(id)}`, filters),
-      ),
-    ),
-  );
+  get.action(async (id: string, filters: Record<string, string>) => {
+    const result = await request(
+      "GET",
+      withQuery(`${path}/${encodeURIComponent(id)}`, filters),
+    );
+    if (
+      path === "/users" &&
+      !jsonOutput() &&
+      (inMenu || program.opts<{ format?: string }>().format === "text")
+    ) {
+      const user = asRecord(result);
+      const retention = user.retention;
+      process.stdout.write(
+        textView(
+          Array.isArray(retention)
+            ? {
+                ...user,
+                retention: retention.map((row: unknown) =>
+                  readableRetentionRow(asRecord(row)),
+                ),
+              }
+            : result,
+        ),
+      );
+      return;
+    }
+    print(result);
+  });
 }
 
 function withQuery(
@@ -1771,14 +2018,33 @@ async function prepareAdminRequest(
   ];
 }
 
-async function download(path: string, destination: string): Promise<void> {
+function requireDownloadReason(reason: string | undefined) {
+  if (!adminMutationReasonSchema.safeParse(reason).success)
+    throw new AppError(
+      "INVALID_OPTION",
+      "Give a reason with --reason using 1–500 characters.",
+      400,
+    );
+}
+
+async function download(
+  path: string,
+  destination: string,
+  body?: unknown,
+): Promise<void> {
   const temporary = await mkdtemp(
     join(dirname(destination), ".latex-renderer-download-"),
   );
   const signal = AbortSignal.timeout(TRANSFER_TIMEOUT_MS);
   try {
     const response = await fetchAdmin(
-      await prepareAdminRequest("GET", path, undefined, {}, signal),
+      await prepareAdminRequest(
+        body === undefined ? "GET" : "POST",
+        path,
+        body,
+        {},
+        signal,
+      ),
       signal,
     );
     if (!response.ok) throw await readAdminHttpError(response);
@@ -1854,6 +2120,14 @@ function operationProgress(
     process.stderr.write(
       humanText("texEnvironmentReconnectingToAdminApi") + "\n",
     );
+    return;
+  }
+  if (terminalLocale !== "en") {
+    const line =
+      status === undefined
+        ? formatTerminal(words.operation, { id: operationId })
+        : formatTerminal(words.operationState, { id: operationId, status });
+    process.stderr.write(wrapTerminal(line, process.stderr.columns) + "\n");
     return;
   }
   const label = kind === "tex" ? "TeX environment" : "Application update";

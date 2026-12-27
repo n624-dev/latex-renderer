@@ -1,3 +1,4 @@
+import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import { displayLocales } from "@latex-renderer/shared/locale";
 import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
@@ -137,6 +138,19 @@ describe("Markdown public documentation", () => {
       const direct = pages.find(({ slug }) => slug === "mcp");
       const index = pages.find(({ slug }) => slug === "index");
       expect(direct?.title).not.toBe(guide?.title);
+      const messages = aiMessages[locale];
+      for (const page of [guide, direct]) {
+        for (const key of ["read", "render", "cancel", "delete"] as const) {
+          const line = page?.markdown
+            .split("\n")
+            .find(
+              (row) =>
+                row.startsWith("- ") && row.includes("`mcp:" + key + "`"),
+            );
+          expect(line).toContain(messages[`${key}Scope`]);
+          expect(line).toContain(messages[`${key}Hint`]);
+        }
+      }
       expect(direct?.markdown.trimStart().split("\n")[0]).toContain(
         "/docs/ai-connections/",
       );
@@ -145,7 +159,7 @@ describe("Markdown public documentation", () => {
       );
       for (const target of ["mcp", "ai-connections"])
         expect(index?.markdown).toContain("/docs/" + target + "/");
-      for (const page of pages) expect(page.markdown).not.toContain("·");
+      for (const page of pages) expect(page.markdown).not.toMatch(/[·・]/);
       const markdown = guide?.markdown ?? "";
       const tables = markdown
         .split("\n\n")
