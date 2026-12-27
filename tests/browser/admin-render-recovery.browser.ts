@@ -170,8 +170,9 @@ it.each([true, false])(
       expect(keys.size).toBe(1);
       expect(keys.has(undefined)).toBe(false);
     } else {
-      expect(reservations).toBe(1);
+      // The click returns before the page sends its first request.
       await expect.poll(() => jobs).toBe(2);
+      expect(reservations).toBe(1);
       await expect
         .poll(() => page.locator("#render-status").textContent())
         .toBe("すべての処理が終了しました。");
