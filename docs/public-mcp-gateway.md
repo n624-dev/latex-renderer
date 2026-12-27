@@ -20,7 +20,7 @@ For the browser steps, see [AI connections](public/en/ai-connections.md). Neithe
 
 The gateway supports two [MCP registration methods](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration).
 
-- **Client ID Metadata Document (CIMD).** The `client_id` is an HTTPS URL that serves the client's metadata. The client example includes entries for hosted Claude and ChatGPT. The gateway advertises CIMD in open mode or when there is a configured CIMD client. MCP revision `2026-07-28` recommends CIMD for new clients.
+- **Client ID Metadata Document (CIMD).** The `client_id` is an HTTPS URL that serves the client's metadata. The client example includes entries for hosted Claude and ChatGPT and for Codex. The gateway advertises CIMD in open mode or when there is a configured CIMD client. MCP revision `2026-07-28` recommends CIMD for new clients.
 - **Dynamic Client Registration (DCR).** The client registers at `/oauth/register`. MCP revision `2026-07-28` deprecates DCR. The gateway keeps it for clients that still need it.
 
 | | `open` | `restricted` |

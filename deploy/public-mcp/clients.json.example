@@ -14,6 +14,13 @@
     {
       "id": "https://claude.ai/oauth/mcp-oauth-client-metadata",
       "redirectUris": ["https://claude.ai/api/mcp/auth_callback"]
+    },
+    {
+      "id": "https://chatgpt.com/oauth/codex/client.json",
+      "redirectUris": [
+        "http://127.0.0.1/callback",
+        "http://localhost/callback"
+      ]
     }
   ]
 }

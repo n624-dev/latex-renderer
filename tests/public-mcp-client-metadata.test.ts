@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import {
   createServer,
   request as httpRequest,
@@ -14,6 +15,7 @@ import {
   ClientMetadataUnavailable,
   clientMetadataLimits,
   createClientMetadataFetcher,
+  hasIpv4Route,
   lookupPublicDns,
   type ClientMetadataFetcher,
   type FetchedClientMetadata,
@@ -385,6 +387,41 @@ describe("client metadata name lookups", () => {
         resolver as never,
       ),
     ).resolves.toEqual([{ address: "2606:4700::1", family: 6 }]);
+  });
+
+  it.each([
+    [true, [4, 6]],
+    [false, [6, 4]],
+  ])("orders both families by the IPv4 route (%s)", async (routed, order) => {
+    const reachable = vi.fn(() => Promise.resolve(routed));
+    const answers = await lookupPublicDns(
+      "client.example.com",
+      new AbortController().signal,
+      {
+        resolve4: () => Promise.resolve(["104.18.32.47"]),
+        resolve6: () => Promise.resolve(["2606:4700::1"]),
+        cancel: () => undefined,
+      } as never,
+      reachable,
+    );
+    expect(answers.map(({ family }) => family)).toEqual(order);
+    expect(reachable).toHaveBeenCalledWith("104.18.32.47");
+  });
+
+  it("finds a route without listing the network interfaces", async () => {
+    // The service unit allows only IPv4 and IPv6 sockets, so listing the
+    // interfaces fails there and would refuse every unlisted client.
+    const unit = await readFile(
+      "deploy/systemd/latex-renderer-public-mcp-gateway.service",
+      "utf8",
+    );
+    expect(unit).toContain("RestrictAddressFamilies=AF_INET AF_INET6\n");
+    const source = await readFile(
+      "apps/public-mcp-gateway/src/client-metadata.ts",
+      "utf8",
+    );
+    expect(source).not.toContain("networkInterfaces(");
+    await expect(hasIpv4Route("127.0.0.1")).resolves.toBe(true);
   });
 });
 

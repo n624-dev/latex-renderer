@@ -203,9 +203,7 @@ export class TicketService {
   ): Promise<string> {
     const readOnly =
       authScope === "render:read:own" &&
-      !permitsJobChanges(
-        this.database.apiKeys.get(subject.apiKeyId)?.scopes_json ?? "[]",
-      );
+      !permitsJobChanges(this.keyScopes(subject.apiKeyId));
     return this.sign(
       subject,
       readOnly
@@ -214,6 +212,14 @@ export class TicketService {
       ttlSeconds,
       { auth_scope: authScope },
     );
+  }
+
+  /** Includes internal keys, which the user-facing key lookup leaves out. */
+  private keyScopes(apiKeyId: string): string {
+    const row = this.database.raw
+      .prepare("SELECT scopes_json FROM api_keys WHERE id=?")
+      .get(apiKeyId) as { scopes_json: string } | undefined;
+    return row?.scopes_json ?? "[]";
   }
 
   async issueDraftPreview(
