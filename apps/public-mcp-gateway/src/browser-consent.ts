@@ -1,3 +1,7 @@
+import {
+  permissionChoice,
+  permissionList,
+} from "@latex-renderer/shared/ai-messages";
 import { consentStyle } from "./consent-style.js";
 import {
   consentIdBytes,
@@ -5,7 +9,12 @@ import {
   relayConsentCookiePrefix,
 } from "@latex-renderer/contracts/request-id";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { RendererMcpScope } from "@latex-renderer/contracts";
+import {
+  hasMcpBase,
+  mcpConsentOptions,
+  optionalMcpScope,
+  type RendererMcpScope,
+} from "@latex-renderer/contracts";
 import { readBoundedBody } from "@latex-renderer/shared/bounded-body";
 import {
   preferredDisplayLanguages,
@@ -15,6 +24,7 @@ import {
 import { DEFAULT_NEGOTIATED_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import {
   authorizationLifetimeMs,
+  consentProof,
   GatewayOAuthTokens,
   type ConsentSession,
   type OAuthAuthorizationRequest,
@@ -174,8 +184,16 @@ export function createBrowserConsent(options: BrowserOptions) {
     address = "",
     error?: BrowserMessage,
   ): Response {
-    const { text, page, button, row, review, codePanel, addressField } =
-      browserView(request);
+    const {
+      text,
+      page,
+      button,
+      row,
+      review,
+      codePanel,
+      addressField,
+      cancelChoice,
+    } = browserView(request);
     const { redirectUri } = entry.authorization;
     const { clientIdHost, declaredName } = entry.client;
     const destination = callbackHost(redirectUri);
@@ -230,21 +248,20 @@ export function createBrowserConsent(options: BrowserOptions) {
     }
     if (entry.view.kind === "review-https") {
       const { attempt, identity, credentials } = entry.view;
-      const required = credentials.scopes.filter(
-        (scope) => scope !== "mcp:cancel",
-      );
-      const cancellation = credentials.scopes.includes("mcp:cancel")
-        ? `<label><input name="allow_cancel" type="checkbox" value="1"> ${text("allowCancel")}</label>`
-        : "";
+      const legacyCancel =
+        !attempt.connection.permissionChoices &&
+        credentials.scopes.includes("mcp:cancel");
       return form(
         "confirm",
         review(
           new URL(attempt.connection.issuer).hostname,
           identity.profile,
-          required,
+          legacyCancel
+            ? credentials.scopes.filter((scope) => scope !== "mcp:cancel")
+            : credentials.scopes,
           entry.view.displayName,
         ),
-        cancellation + confirm,
+        (legacyCancel ? cancelChoice() : "") + confirm,
       );
     }
     return form("waiting", "", cancel);
@@ -331,13 +348,25 @@ export function createBrowserConsent(options: BrowserOptions) {
     }
     if (action !== "approve") return page("invalidRequest", "", 400);
     if (entry.view.kind === "pair") {
-      const approved = options.pairing.approved(
-        entry.session,
-        entry.authorization,
+      const approved = options.pairing.approvedGrant(
+        consentProof(entry.session, entry.authorization),
       );
       if (!approved) return show(request, entry);
+      // A lost approval acknowledgement can leave a pairing in the gateway
+      // after the Renderer has revoked the grant. Verify it before issuing
+      // optional permissions, just as we do for a method change.
+      if (approved.scopes.some(optionalMcpScope)) {
+        const verified = await options
+          .verifyAgentGrant?.(approved, request.signal)
+          .catch(() => false);
+        if (!verified || request.signal.aborted)
+          return page("connectionUnavailable", "", 503);
+        if (get(request, entry.session.id) !== entry)
+          return page("requestExpired", "", 400);
+      }
       if (
         approved.scopes.includes("mcp:delete") &&
+        !hasMcpBase(approved.scopes) &&
         !options.store.hasBaseAccess(
           approved.instanceId,
           approved.localProfileId,
@@ -356,12 +385,19 @@ export function createBrowserConsent(options: BrowserOptions) {
     if (entry.view.kind !== "review-https")
       return page("requestExpired", "", 400);
     const { attempt, identity, credentials, contactedAt } = entry.view;
-    const scopes = credentials.scopes.filter(
-      (scope) => scope !== "mcp:cancel" || fields.get("allow_cancel") === "1",
-    );
+    // Older Renderers approve the whole request. Narrow that grant here.
+    const cancel = fields.getAll("allow_cancel");
+    const scopes = attempt.connection.permissionChoices
+      ? credentials.scopes
+      : credentials.scopes.filter(
+          (scope) =>
+            scope !== "mcp:cancel" ||
+            (cancel.length === 1 && cancel[0] === "1"),
+        );
     if (scopes.length === 0) return page("selectPermission", "", 400);
     if (
       scopes.includes("mcp:delete") &&
+      (!attempt.connection.permissionChoices || !hasMcpBase(scopes)) &&
       !options.store.hasBaseAccess(
         identity.instance.id,
         identity.profile,
@@ -398,6 +434,7 @@ export function createBrowserConsent(options: BrowserOptions) {
         entry.authorization,
         authorization.id,
         scopes,
+        attempt.connection.permissionChoices ? credentials.scopes : [],
       );
     } catch (error) {
       options.store.revokeAuthorization(authorization.id, now);
@@ -434,7 +471,14 @@ export function createBrowserConsent(options: BrowserOptions) {
     prune();
     if (pending.get(entry.session.id) !== entry || entry.view.kind !== "choose")
       return browserView(request).page("requestExpired", "", 400);
-    const attempt = client.authorize(clientId, callback, scopes);
+    // Only a Renderer with independent choices can offer additional scopes.
+    const offered =
+      entry.purpose === "connect" && connection.permissionChoices
+        ? mcpConsentOptions(scopes, true)
+        : scopes;
+    if (!offered.length)
+      return browserView(request).page("updateHint", "", 400);
+    const attempt = client.authorize(clientId, callback, offered);
     entry.view = { kind: "https", attempt, address: renderer };
     return redirect(attempt.authorizationUrl);
   }
@@ -826,7 +870,7 @@ export function createBrowserConsent(options: BrowserOptions) {
               ? `<time datetime="${contact}" title="${contact}">${formatDate(contact)} UTC</time>`
               : text("unavailable"),
           ),
-          row("permissions", permissions(authorization.scopes)),
+          row("permissions", permissions(authorization.scopes, "overview")),
         ];
         const actions = [
           !expired && !disconnected && !authorization.reauthRequired
@@ -1025,17 +1069,12 @@ function browserView(request: Request) {
   });
   const messages = browserMessages[locale];
   const text = (key: BrowserMessage) => escape(messages[key]);
-  const scopeLabels = {
-    "mcp:read": "readScope",
-    "mcp:render": "renderScope",
-    "mcp:cancel": "cancelScope",
-    "mcp:delete": "deleteScope",
-  } as const satisfies Record<RendererMcpScope, BrowserMessage>;
-
   const row = (key: BrowserMessage, value: string) =>
     `<dt>${text(key)}</dt><dd>${value}</dd>`;
-  const permissions = (scopes: readonly RendererMcpScope[]) =>
-    `<ul>${scopes.map((scope) => `<li>${text(scopeLabels[scope])}</li>`).join("")}</ul>`;
+  const permissions = (
+    scopes: readonly RendererMcpScope[],
+    view: "approval" | "overview",
+  ) => permissionList(scopes, locale, escape, view);
   const formatDate = (iso: string) =>
     escape(
       new Intl.DateTimeFormat(locale, {
@@ -1054,6 +1093,8 @@ function browserView(request: Request) {
   return {
     row,
     accountLabel,
+    cancelChoice: () =>
+      permissionChoice("allow_cancel", "mcp:cancel", locale, escape),
     permissions,
     formatDate,
     addressError,
@@ -1063,7 +1104,7 @@ function browserView(request: Request) {
       scopes: readonly RendererMcpScope[],
       displayName?: string | null,
     ) =>
-      `<dl>${row("installation", escape(server))}${row("account", accountLabel(account, displayName))}${row("permissions", permissions(scopes))}</dl>`,
+      `<dl>${row("installation", escape(server))}${row("account", accountLabel(account, displayName))}${row("permissions", permissions(scopes, "approval"))}</dl>`,
     codePanel: (code: string, expiresAt: number, now: number) => {
       const iso = new Date(expiresAt).toISOString();
       const minutes = Math.ceil((expiresAt - now) / 60_000);

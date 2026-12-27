@@ -37,6 +37,7 @@ run_smoke_container() (
   docker create --name "$smoke_name" --user 10000:10000 \
     --security-opt no-new-privileges \
     --mount "type=volume,src=$smoke_volume,dst=/work/output,volume-nocopy" \
+    --mount "type=volume,src=$smoke_volume,dst=/mnt/pdf,volume-nocopy,readonly" \
     "$@" >/dev/null
   smoke_result=0
   docker start --attach "$smoke_name" || smoke_result=$?

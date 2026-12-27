@@ -6,11 +6,13 @@ description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und V
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "35bae3e781d1"
-translatedFrom: "c2338acf1948"
+revision: "2448dc84fdb1"
+translatedFrom: "0b99bd6f65cb"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
+
+Hilfe in der Terminalsprache erhalten Sie mit `n624-latex render --help` oder `n624-latex admin --help`. Auf dem Server verwenden Sie `sudo n624-latex server config --help --format text`. Die Serverkonfiguration gibt standardmäßig JSON aus. In Skripten ergänzen Sie Dokument- und Verwaltungsbefehle um `--json`.
 
 Starten Sie `n624-latex` ohne Argumente oder `n624-latex menu` (`latex-render menu`) im Terminal. Wählen Sie eine Nummer. Esc oder Strg+C führt zurück oder beendet das Menü. Die Verbindung wechselt nur für diese Sitzung. Die Eingabetaste lehnt das Löschen oder Ersetzen ab. Mit `--json` oder bei umgeleiteter Ein- oder Ausgabe bleibt das Menü geschlossen.
 
@@ -175,8 +177,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 Sie können auch das Ablaufdatum und die Dateien hochgeladener Quellen anzeigen und das Original-ZIP oder eine einzelne Datei speichern. Ist bereits eine Datei mit diesem Namen vorhanden, bricht der Befehl ab, ohne sie zu ersetzen. Für eine Revision eines gespeicherten Projekts verwenden Sie `projects source`.
 
+Suchen Sie nach einem Teil des Dateipfads, Projektname oder ID und Erstellungsdatum (UTC). Die Filter lassen sich kombinieren. Behalten Sie die Filter bei und folgen Sie `nextCursor` auch bei leeren Seiten.
+
+Statt `--date` können Sie zwei UTC-Zeitpunkte angeben. Der Zeitraum beginnt mit `--created-from` und endet vor `--created-before`.
+
+`skippedFileNameCount` — Jede Seite zeigt, wie viele Quellen die Dateinamensuche wegen fehlender Dateilisten übersprungen hat.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +225,13 @@ n624-latex projects delete <projectId> --yes
 
 Verwenden Sie die Version aus `show`. Laden Sie UTF-8-Text in eine neue Datei, bearbeiten Sie diese und senden Sie Entwurfspfad und lokale Datei paarweise. Nutzen Sie die zurückgegebene Version für die Vorschau oder zum Speichern. Bei Konflikten laden Sie eine zweite Kopie und führen beide zusammen.
 
+`draft show` — Mit `--page-size` (1–50) lesen Sie die Dateiliste des Entwurfs seitenweise. Übergeben Sie `nextCursor` als `--cursor`, bis `nextCursor` den Wert `null` hat. Bei `DRAFT_VERSION_CONFLICT` verwerfen Sie die bisherigen Seiten und beginnen ohne `--cursor` von vorn.
+
 `draft put` — Je Änderung bis zu 100 Dateien mit je 1 MiB und insgesamt 4 MiB.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -242,6 +253,8 @@ n624-latex requirements check ./check.json
 
 ### Funktionen, Pakete und Schriften des Renderers {#cli-renderer}
 
+Ergebnisse mit `not_checked` sind ungeprüft. Die Paketsuche kann auch Namen von Distributionen und Hilfsdateien finden.
+
 ```sh
 n624-latex renderer capabilities
 n624-latex renderer packages search <query> [--cursor <nextCursor>]
@@ -251,6 +264,8 @@ n624-latex renderer fonts check <name...>
 ```
 
 ### Aufbewahrung der Ergebnisse ändern {#project-output-retention}
+
+`cleanup` — Ungeschützte Ergebnisse löschen. Bestätigen Sie jede Seite innerhalb von 15 Minuten. Geschützte Ergebnisse bleiben erhalten. Die übrigen sind sofort nicht mehr verfügbar. Speicherplatz wird bei der Bereinigung frei.
 
 `hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen.
 
@@ -262,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual
@@ -319,15 +336,24 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Eingaben, Bedingungen und Messwerte je Schritt anzeigen. Mit `--limit` die Anzahl festlegen und für die nächste Seite `page.nextOffset` als `--offset` übergeben.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Eingaben, Bedingungen und Messwerte je Schritt anzeigen. Mit `--limit` die Anzahl festlegen und für die nächste Seite `page.nextOffset` als `--offset` übergeben. Mit `render:pdf:inspect` können Sie auch gespeicherte qpdf-Meldungen lesen. Die PDF lässt sich auch bei fehlgeschlagener Strukturprüfung möglicherweise öffnen.
+  - **PDF-Strukturprüfung**
+    - `passed` — Bestanden
+    - `failed` — Fehlgeschlagen
+    - `requires_review` — Überprüfung erforderlich
+    - `not_checked` — Die PDF-Struktur konnte nicht geprüft werden. Vor Version 8 konnte ein Lesefehler als fehlgeschlagene Prüfung erscheinen. Fordern Sie einen neuen Bericht an.
 - `jobs compare` (`render:pdf:inspect`) — Fordern Sie zuerst für beide PDFs eine Prüfung an und warten Sie auf beide Berichte. Beide Prüfberichte mit Auftrags-ID und PDF-SHA-256 vergleichen. Metadaten, Text und Seitenbilder getrennt prüfen. Ein Hash allein garantiert keine Reproduzierbarkeit. PDF und SVG können voneinander abweichen.
+  Schriftnamen, Einbettung und Teilmengen im PDF werden getrennt von den pro Auftrag festgelegten registrierten Schriftversionen verglichen. Es startet keine neue Prüfung. Fehlende oder unvollständige Einträge werden übersprungen.
 
 - **Herunterladen und warten.** Diese Befehle verwenden den API-Schlüssel, um ein kurzlebiges Token zu erneuern. `jobs download` wartet auf den Abschluss des Auftrags, bevor die gespeicherten Dateien ersetzt werden. Scheitert das Warten oder wird es unterbrochen, bleiben die bisherigen Dateien erhalten. `delete` gilt nur für abgeschlossene Aufträge.
 - **Quellen mitspeichern.** `jobs download --include-source` speichert das Original-ZIP der Quellen als `<sourceId>.zip` zusammen mit den Ausgaben. Sind die Quellen nicht verfügbar, nennt der Befehl den Grund und speichert nichts.
+- **`--bundle`** — Original und Ergebnisse in einer ZIP-Datei speichern. `manifest.json` enthält Auftrag, Engine, Zeitangaben, Produktionsdaten, Dateigrößen, SHA-256-Prüfsummen und Gründe für fehlende Dateien. `source.zip` bleibt unverändert.
+  Bei gespeicherten Projekten enthält das ZIP die `source.zip` der für den Auftrag verwendeten Revision. Für diese Revision ist zusätzlich `render:project:read` erforderlich. Bei Entwürfen enthält `omitted` den Grund `unsaved_draft` und Hinweise zum Abruf. Ist die Version noch aktuell, speichern Sie sie als Revision und laden Sie diese herunter.
 - **Ganzen Auftrag wiederholen.** `jobs retry` stellt einen neuen Auftrag mit Quelle, Einstiegsdatei, Satzmotor und Ausgabeformaten des beendeten Auftrags in die Warteschlange. Nötig sind die noch gespeicherte Quelle und der aktive Render-Schlüssel des Auftrags (auch ein durch Rotation entstandener Nachfolger) mit der Berechtigung `render:create`. Wiederholen Sie innerhalb von 24 Stunden dieselbe Auftrags-ID mit demselben `--idempotency-key`, erhalten Sie denselben neuen Auftrag zurück. Schlüssel bestehen aus 16 bis 200 ASCII-Buchstaben, Ziffern, `.`, `_`, `:` oder `-` und beginnen mit einem Buchstaben oder einer Ziffer. Ohne Angabe erzeugt die CLI einen Schlüssel und nennt ihn in der Fehlermeldung, falls sie die Annahme nicht bestätigen kann. Mit `--json` enthält das Ergebnis `jobId`, `retryOfJobId` und den aktuellen `status`. Exitcode `0` steht für Annahme oder erfolgreiche Wiederholung, `1` für einen CLI- oder API-Fehler und `130` für Strg+C während des Absendens. Den Abschluss prüfen Sie mit `jobs get` und der neuen ID.
 - **Zeitlimit für Vorgänge.** Für Hochladen, Rendern und Herunterladen gilt zusammen ein Limit von 30 Minuten. Der Server kann einen angenommenen Auftrag danach weiter bearbeiten. Setzen Sie mit derselben Auftrags-ID über `jobs get` oder `jobs download` fort.
 - **Weitere PNG-Vorschauen abrufen.** Zunächst wird nur die erste Seite erzeugt. Ein normaler Download ruft bereits vorhandene PNGs ab. Mit beispielsweise `--preview-page 2 5` können Sie die angegebenen Seiten erzeugen, Größe und SHA-256 prüfen und sie speichern. Das PDF wird nicht erneut kompiliert und die Aufbewahrungsfrist nicht verlängert.
@@ -342,7 +368,7 @@ Zum vorzeitigen PDF-Download, zur Auswahl von PNG-Seiten und zum Wiederholen von
 | --- | --- |
 | `.render/result.pdf` | Erfolgreich erstelltes PDF |
 | `.render/compile.log` | LaTeX-Kompilierungsprotokoll |
-| `.render/errors.json` | Strukturierte Fehlerdetails |
+| `.render/errors.json` | Fehler und Warnungen aller Durchläufe. Frühere Warnungen werden getrennt gezählt. |
 | `.render/job.json` | Endzustand des Auftrags |
 | `.render/previews/page-N.png` | Vorschauen für bis zu 100 Seiten |
 | `.render/svg/manifest.json` | Zuordnung von SVGs zu Quellpositionen und PDF-Koordinaten |

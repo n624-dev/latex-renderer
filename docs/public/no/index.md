@@ -7,7 +7,7 @@ navOrder: 10
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "26b820ecd2e9"
-translatedFrom: "6aaa8f02aaef"
+translatedFrom: "226573e38ae5"
 ---
 
 ## Lag din første PDF {#最短でpdfを作る}

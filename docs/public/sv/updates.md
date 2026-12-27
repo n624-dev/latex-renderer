@@ -6,8 +6,8 @@ description: Installera en stabil version, verifiera resultatet och välj en åt
 navOrder: 68
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "7dd3d9da0118"
-translatedFrom: "acf2f759367d"
+revision: "eb01ab8679f3"
+translatedFrom: "62db26115570"
 ---
 
 ## Före uppdateringen {#更新する前に}
@@ -63,13 +63,15 @@ Sidan visar **Misslyckat steg** eller **Senast bekräftade steg**, orsaken, den 
 
 Kör `n624-latex admin update status --json` för att i `toolchain.node` se vilken Node.js-version den aktiva Updater använder och vilka huvudversioner som stöds. `toolchain.corepack` visar den installerade Corepack-versionen, eller `null` om den inte kan fastställas.
 
-### Fristående omvända proxyer vid uppdatering från v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+### Fristående omvända proxyer vid uppdatering från v1.7.2–v1.10.x {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
 
 Programmets Updater lämnar installerade proxyregler orörda. Den uppdaterade Renderer API vidarebefordrar förfrågningar om miljö, PDF-jämförelse och enstaka Source-nedladdning, som proxyer från v1.7.2 fortfarande skickar till port 3100, till den fristående gatewayen. Vägen tillåter 120 förfrågningar per minut med en skur på 20 per klientadress och svarar därefter med HTTP `429`.
 
+Med proxyregler till och med v1.10.x vidarebefordrar Renderer API även förfrågningar om teckensnitt. Behåll `Content-Length` vid uppladdning.
+
 Om översikten eller systemsidan i webbadministrationen, `n624-latex admin system status` eller systemstatusen i Admin API meddelar att **konfigurationen för den omvända proxyn är föråldrad** ska du uppdatera reglerna. Om installationsguiden hanterar åtkomsten, även med Akebi LAN HTTPS, kör du `sudo /usr/bin/n624-latex server setup --web --ingress` igen och tillämpar de granskade inställningarna.
 
-Om du själv hanterar Nginx, Caddy eller Apache för du in motsvarande regler från exemplet i den nya versionens `deploy/reverse-proxy/`, validerar konfigurationen och läser in proxyn på nytt. De nya reglerna skickar `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` och `/api/v1/sources/downloads/*` direkt till `127.0.0.1:3105`. Behåll värdnamn, TLS-inställningar och åtkomstkontroll.
+Om du själv hanterar Nginx, Caddy eller Apache för du in motsvarande regler från exemplet i den nya versionens `deploy/reverse-proxy/`, validerar konfigurationen och läser in proxyn på nytt. De nya reglerna skickar `/api/v1/fonts`, `/api/v1/fonts/*`, `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` och `/api/v1/sources/downloads/*` direkt till `127.0.0.1:3105`. Behåll värdnamn, TLS-inställningar och åtkomstkontroll.
 
 ## Aviseringar och automatiska uppdateringar {#通知と自動更新}
 

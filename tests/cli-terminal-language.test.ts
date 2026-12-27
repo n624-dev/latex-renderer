@@ -1,0 +1,449 @@
+import { spawnSync } from "node:child_process";
+import { expect, it, vi } from "vitest";
+import { ticketCommand } from "../deploy/scripts/ticket-key-command.mjs";
+import { restoreCommand } from "../deploy/scripts/restore-command.mjs";
+import { displayLocales } from "../packages/shared/src/locale.js";
+import { menuText } from "../apps/cli/src/menu-messages.js";
+import { reviewFiles } from "../apps/cli/src/preflight.js";
+import { recoveryMessages } from "../apps/cli/src/terminal.js";
+import {
+  formatTerminal,
+  terminalMessages,
+} from "../packages/server-setup-core/src/terminal-messages.mjs";
+import {
+  terminalWidth,
+  wrapTerminal,
+} from "../packages/server-setup-core/src/text-view.mjs";
+import { adminKeys } from "../apps/admin-cli/src/web-keys.js";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
+import { renderRecoveryMessage } from "../packages/client-core/src/index.js";
+
+const separators = /\u00b7|[\u2190-\u21ff]|[-=]>/u;
+const slots = (message: string) =>
+  message.match(/\{\w+\}|--[a-z-]+/g)?.sort() ?? [];
+it.each(displayLocales)(
+  "keeps terminal keys and placeholders in %s",
+  (locale) => {
+    const en = terminalMessages("en"),
+      catalog = terminalMessages(locale);
+    if (locale !== "en") expect(catalog.usage).not.toBe(en.usage);
+    expect(Object.keys(catalog).sort()).toEqual(Object.keys(en).sort());
+    for (const [key, value] of Object.entries(catalog)) {
+      expect(value.trim(), key).not.toBe("");
+      expect(value, key).not.toMatch(separators);
+      expect(value, key).not.toContain("{undefined}");
+      expect(slots(value), key).toEqual(slots(en[key as keyof typeof en]));
+    }
+    for (const key of [
+      "listOneOffSources",
+      "sourceFileName",
+      "sourceProject",
+      "sourceDate",
+      "jobDownload",
+      "jobBundle",
+      "showOutputRetention",
+      "outputHours",
+      "immediateCleanup",
+      "reviewedPlanHash",
+      "planRetention",
+      "applyRetention",
+    ] as const) {
+      expect(catalog[key], key).toMatch(/[.。]$/u);
+      if (locale !== "en") expect(catalog[key], key).not.toBe(en[key]);
+    }
+    for (const line of [
+      catalog.inputDownload,
+      catalog.inputGrant,
+      catalog.includeInput,
+    ])
+      expect(line).toMatch(/[.。]$/u);
+    const web = adminCatalog(locale);
+    for (const key of adminKeys) {
+      expect(web[key].trim(), key).not.toBe("");
+      expect(slots(web[key]), key).toEqual(slots(adminCatalog("en")[key]));
+    }
+  },
+);
+
+it("counts terminal cells and preserves flags, indentation and explicit breaks", () => {
+  expect(terminalWidth("文A한e\u0301")).toBe(6);
+  const text =
+    "  描画設定を変更します。--approvalを指定してください。\n\n  한국어 설정";
+  const lines = wrapTerminal(text, 14).split("\n");
+  expect(lines.every((line) => terminalWidth(line) <= 14)).toBe(true);
+  expect(lines.join("")).toContain("--approval");
+  expect(lines).toContain("");
+  expect(lines.filter(Boolean).every((line) => line.startsWith("  "))).toBe(
+    true,
+  );
+  expect(wrapTerminal("文".repeat(42), 80)).toBe("文".repeat(40) + "\n文文");
+  expect(wrapTerminal("文".repeat(42), undefined)).toBe("文".repeat(42));
+});
+
+function run(
+  entry: string,
+  locale: string,
+  args: string[],
+  columns?: number,
+  fixture = false,
+) {
+  const tty =
+    columns === undefined
+      ? []
+      : [
+          "--import",
+          "data:text/javascript," +
+            encodeURIComponent(
+              `Object.defineProperties(process.stdout,{isTTY:{value:true},columns:{value:${columns}}});`,
+            ),
+        ];
+  if (fixture)
+    tty.push(
+      "--import",
+      "data:text/javascript," +
+        encodeURIComponent(
+          "globalThis.fetch=async()=>Response.json({apiKey:null});",
+        ),
+    );
+  const result = spawnSync(
+    process.execPath,
+    ["--import", "tsx", ...tty, entry, ...args],
+    {
+      env: {
+        ...process.env,
+        LATEX_RENDER_ADMIN_API_KEY: "fixture-private-value",
+        LATEX_RENDER_BASE_URL: undefined,
+        LATEX_RENDER_ADMIN_API_URL: undefined,
+        CF_ACCESS_CLIENT_ID: undefined,
+        CF_ACCESS_CLIENT_SECRET: undefined,
+        LC_ALL: locale,
+        LANGUAGE: "",
+        N624_SETUP_LOCALE: locale,
+        NO_COLOR: "1",
+        FORCE_COLOR: undefined,
+      },
+      encoding: "utf8",
+      input: "",
+      timeout: 20000,
+    },
+  );
+  expect(result.error).toBeUndefined();
+  return result;
+}
+const admin = "apps/admin-cli/src/index.ts";
+const document = "apps/cli/src/index.ts";
+const server = "deploy/scripts/n624-latex-server.mjs";
+
+it.each(["en", "ja"] as const)(
+  "explains source search, bundles and retention in %s",
+  (locale) => {
+    const t = terminalMessages(locale);
+    for (const [entry, args, sentences] of [
+      [
+        document,
+        ["source", "list"],
+        [t.listOneOffSources, t.sourceFileName, t.sourceProject, t.sourceDate],
+      ],
+      [document, ["jobs", "download"], [t.jobDownload, t.jobBundle]],
+      [document, ["projects", "retention"], [t.showOutputRetention]],
+      [
+        document,
+        ["projects", "set-retention"],
+        ["cleanup", t.immediateCleanup, t.outputHours, t.reviewedPlanHash],
+      ],
+      [admin, ["system", "plan-retention"], [t.planRetention]],
+      [
+        admin,
+        ["system", "apply-retention"],
+        [t.applyRetention, t.reviewedPlanHash],
+      ],
+    ] as const) {
+      const { status, stdout, stderr } = run(entry, locale, [
+        ...args,
+        "--help",
+      ]);
+      expect(status, stderr).toBe(0);
+      for (const sentence of sentences)
+        expect(stdout.replace(/\s+/g, "")).toContain(
+          sentence.replace(/\s+/g, ""),
+        );
+    }
+  },
+  90000,
+);
+
+it.each(["ja", "zh-CN", "ko", "de", "fr"] as const)(
+  "shows localized help in %s with unchanged options",
+  (locale) => {
+    const t = terminalMessages(locale);
+    for (const [entry, args, flag] of [
+      [admin, ["users", "create"], "--password-stdin"],
+      [document, ["projects", "mark-final"], "--expected-selection-revision"],
+      [server, ["setup"], "--ingress"],
+    ] as const) {
+      const { status, stdout, stderr } = run(entry, locale, [
+        ...args,
+        "--help",
+      ]);
+      expect(status, stderr).toBe(0);
+      expect(stdout).toContain(t.usage + ":");
+      expect(stdout).toContain(flag);
+      expect(stdout).not.toMatch(separators);
+      expect(stdout).not.toMatch(/\{[a-zA-Z][a-zA-Z0-9]*\}/);
+      expect(stdout).not.toMatch(
+        /undefined|display help for command|Keep an exact saved|Supply at least|Automatic \(recommended\)/,
+      );
+      if (entry === admin) {
+        expect(stdout).toContain(t.required);
+        expect(stdout).toContain(t.example + ": n624-latex admin users create");
+      }
+    }
+  },
+  90000,
+);
+
+it("explains how to include the input files in the admin download", () => {
+  const t = terminalMessages("ja");
+  for (const resource of ["sources", "jobs"]) {
+    const help = run(admin, "ja", [resource, "download", "--help"]);
+    expect(help.status, help.stderr).toBe(0);
+    expect(help.stdout.replace(/\s/g, "")).toContain(
+      t.inputGrant.replace(/\s/g, ""),
+    );
+    expect(help.stdout).toContain(
+      resource === "jobs" ? "--include-source" : "--file",
+    );
+  }
+  const invalid = run(
+    admin,
+    "ja",
+    [
+      "jobs",
+      "download",
+      "job_" + "a".repeat(32),
+      "--reason",
+      "Support",
+      "--output",
+      "bundle.zip",
+    ],
+    undefined,
+    true,
+  );
+  expect(invalid.status).not.toBe(0);
+  expect(invalid.stderr).toContain(
+    formatTerminal(t.requires, {
+      option: "--reason",
+      required: "--include-source",
+    }),
+  );
+}, 90000);
+
+it.each(displayLocales)(
+  "shows key and restore advice in %s",
+  async (locale) => {
+    vi.stubEnv("N624_SETUP_LOCALE", locale);
+    try {
+      const output: string[] = [];
+      const print = (line: string) => {
+        output.push(line);
+      };
+      await ticketCommand(["--help"], print);
+      await restoreCommand(["--help"], print, undefined);
+      const [keys = "", restore = ""] = output;
+      const t = terminalMessages(locale);
+      const unwrapped = (line: string) => line.replace(/\s/g, "");
+      expect(unwrapped(keys)).toContain(unwrapped(t.leak));
+      expect(keys).not.toMatch(separators);
+      expect(restore).not.toMatch(separators);
+      if (locale !== "en")
+        expect(unwrapped(restore)).toContain(
+          unwrapped(
+            formatTerminal(t.restore, { command: "server restore recover" }),
+          ),
+        );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it("wraps Japanese descriptions on narrow terminals", () => {
+  const { stdout, status } = run(
+    admin,
+    "ja",
+    ["users", "create", "--help"],
+    44,
+  );
+  expect(status).toBe(0);
+  expect(stdout).toContain("--password-stdin");
+  for (const line of stdout.split("\n"))
+    expect(terminalWidth(line), line).toBeLessThanOrEqual(44);
+}, 30000);
+
+it.each([admin, document])(
+  "keeps JSON parser failures unchanged for %s",
+  (entry) => {
+    const args = ["--json", "auth", "login"];
+    const english = run(entry, "C", args);
+    const translated = run(entry, "ja", args);
+    expect(english.status).toBe(1);
+    expect(translated.status).toBe(english.status);
+    expect(translated.stderr).toBe(english.stderr);
+    expect(translated.stdout).toBe(english.stdout);
+    expect(JSON.parse(translated.stdout || translated.stderr)).toHaveProperty(
+      "error",
+    );
+    const human = run(entry, "ja", args.slice(1));
+    expect(human.stderr.replace(/\s/g, "")).toContain(
+      formatTerminal(terminalMessages("ja").missing, {
+        option: "--api-key-stdin",
+      }).replace(/\s/g, ""),
+    );
+  },
+  90000,
+);
+
+it("substitutes named values once, in the order chosen by the translation", () => {
+  expect(
+    formatTerminal("{path} {command}", { command: "get {path}", path: "$&" }),
+  ).toBe("$& get {path}");
+});
+
+it("keeps missing file details and separates the human hint from JSON", () => {
+  const items = [
+    {
+      path: "fig",
+      source: "main.tex",
+      line: 2,
+      extensions: [".pdf", ".png"],
+      canAdd: true,
+    },
+  ];
+  const human = reviewFiles({ checkFiles: true });
+  const json = reviewFiles({ checkFiles: true }, undefined, true);
+  expect(() => human?.(items)).toThrow(
+    /--add-file <path=local>.*\nfig \(main.tex:2\), \.pdf, \.png$/,
+  );
+  expect(() => json?.(items)).toThrow(
+    expect.objectContaining({
+      code: "MISSING_FILES",
+      status: 400,
+      message: `${menuText.missing} --add-file <path=local>\nfig (main.tex:2) .pdf .png`,
+      details: { missingFiles: items },
+    }),
+  );
+});
+
+it("explains conflicting admin options without a menu label", () => {
+  const args = [
+    "users",
+    "update",
+    "example",
+    "--yes",
+    "--email",
+    "a@example.org",
+    "--clear-email",
+  ];
+  const { status, stderr } = run(admin, "de", args, undefined, true);
+  expect(status).toBe(1);
+  expect(stderr.replace(/\s+/g, " ")).toContain(
+    formatTerminal(terminalMessages("de").fieldUpdate, {
+      set: "--email",
+      clear: "--clear-email",
+    }),
+  );
+  expect(stderr).not.toMatch(separators);
+}, 30000);
+
+it.each(displayLocales)(
+  "gives complete recovery instructions in %s",
+  (locale) => {
+    const t = terminalMessages(locale);
+    const labels = recoveryMessages(t);
+    const key = "example-retry-key";
+    const command =
+      "n624-latex jobs retry job_example --idempotency-key " + key;
+    const guidance = renderRecoveryMessage(
+      {
+        admissionUncertain: true,
+        retryOfJobId: "job_example",
+        idempotencyKey: key,
+      },
+      "n624-latex",
+      labels,
+    );
+    expect(guidance).toBe(formatTerminal(t.replay, { command }));
+    expect(guidance).toContain(command);
+    expect(
+      renderRecoveryMessage(
+        {
+          admissionUncertain: true,
+          projectId: "project_example",
+          idempotencyKey: key,
+        },
+        "n624-latex",
+        labels,
+      ),
+    ).toBe(formatTerminal(t.draftRetry, { option: "--idempotency-key", key }));
+    expect(
+      renderRecoveryMessage(
+        { jobId: "job_example", lastStatus: "running" },
+        "n624-latex",
+        labels,
+      ),
+    ).toBe(
+      formatTerminal(t.checkJob, {
+        command: "n624-latex jobs get job_example",
+        status: "running",
+      }),
+    );
+    expect(
+      renderRecoveryMessage(
+        { jobId: "job_example", lastStatus: null },
+        "n624-latex",
+        labels,
+      ),
+    ).toBe(
+      formatTerminal(t.run, { command: "n624-latex jobs get job_example" }),
+    );
+  },
+);
+
+it.each(["created", "rotated"])(
+  "localizes uncertain key receipt for %s without changing JSON",
+  (action) => {
+    const args =
+      action === "created"
+        ? [
+            "api-keys",
+            "create",
+            "--service-account",
+            "fixture",
+            "--name",
+            "private-name",
+            "--scope",
+            "render:create",
+          ]
+        : ["api-keys", "rotate", "private-id", "--yes"];
+    const human = run(admin, "ja", args, undefined, true);
+    expect(human.status).toBe(1);
+    expect(human.stderr).toContain("API_KEY_RECEIPT_UNCERTAIN");
+    expect(human.stderr.replaceAll("\n", "")).toContain("監査ログ");
+    expect(human.stderr).not.toMatch(separators);
+    expect(human.stderr.replace(/\s+/g, " ")).toContain(
+      "audit list --action api_key." + action,
+    );
+    expect(human.stderr.replace(/\s+/g, " ")).toContain(
+      "api-keys revoke <id> --yes",
+    );
+    expect(human.stderr).not.toMatch(
+      /fixture-private-value|private-name|private-id/,
+    );
+    const json = run(admin, "ja", ["--json", ...args], undefined, true);
+    expect(json.stderr).toBe(
+      run(admin, "C", ["--json", ...args], undefined, true).stderr,
+    );
+    expect(json.stderr).toContain("API key receipt is uncertain.");
+  },
+  90000,
+);

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import {
+  retentionFor,
   assertSourceWritable,
   createSourceReference,
   sourceRetentionDeadline,
@@ -41,6 +42,7 @@ export interface RemoteSourceSummary {
   paths: readonly string[];
   createdAt: string;
   expiresAt: string;
+  retention?: import("@latex-renderer/contracts").Retention;
   revisionOf: string | null;
   downloadUnavailableReason?: "legacy_origin";
 }
@@ -146,7 +148,7 @@ export class RemoteSourceIngest {
     assertTexSource(prepared.map((file) => file.path));
     const source = await this.validateAndStoreSource(identity.userId, prepared);
     return {
-      ...summarizeSource(this.database, source, null),
+      ...summarizeSourceWithRetention(this.database, source, null),
       ...(source.legacy_origin_unknown === 1 && source.one_off_download === 0
         ? { downloadUnavailableReason: "legacy_origin" }
         : {}),
@@ -247,6 +249,19 @@ export class RemoteSourceIngest {
   }
 }
 
+export function summarizeSourceWithRetention(
+  database: RendererDatabase,
+  source: SourceRow,
+  revisionOf: string | null,
+): RemoteSourceSummary {
+  return {
+    ...summarizeSource(database, source, revisionOf),
+    retention: retentionFor(database, { kind: "source", id: source.id }),
+  };
+}
+
+// Older attachment handlers rebuild staged receipts with this export during
+// rollback. Their strict output schema accepts only the original fields.
 export function summarizeSource(
   database: RendererDatabase,
   source: SourceRow,

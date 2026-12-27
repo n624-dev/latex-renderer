@@ -6,6 +6,10 @@ import { dirname, join } from "node:path";
 import { artifactStoragePath } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished, vi } from "vitest";
+import {
+  createMcpOperations,
+  downloadArtifactsOutputSchema,
+} from "../packages/mcp-core/src/index.js";
 import gateway from "../apps/gateway-worker/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { readZipBytes } from "./fixtures/zip-text-files.mjs";
@@ -19,10 +23,14 @@ type Fixture = Awaited<ReturnType<typeof sourcePipelineFixture>>;
 const contract = responseContract("gateway");
 const operation = "GET /api/v1/job-tickets/{jobId}/archive";
 
-async function setup() {
+async function setup(
+  authoringScopes: (
+    "render:project:read" | "render:draft:write" | "render:draft:read"
+  )[] = [],
+) {
   const f = await sourcePipelineFixture(
     {},
-    { inProcess: true, authoringScopes: [] },
+    { inProcess: true, authoringScopes },
   );
   onTestFinished(f.close);
   return f;
@@ -132,6 +140,27 @@ async function stored(f: Fixture, jobId: string) {
   return files;
 }
 
+async function checkBundle(bytes: Buffer, expected: Map<string, Buffer>) {
+  const actual = await readZipBytes(bytes);
+  const metadata = actual.get("manifest.json");
+  assert.ok(metadata);
+  actual.delete("manifest.json");
+  expect(actual).toEqual(expected);
+  const manifest = JSON.parse(metadata.toString()) as {
+    files: { path: string; size: number; sha256: string }[];
+  };
+  expect(manifest.files).toHaveLength(actual.size);
+  for (const [path, file] of actual)
+    expect(manifest.files).toContainEqual(
+      expect.objectContaining({
+        path,
+        size: file.length,
+        sha256: sha256Hex(file),
+      }),
+    );
+  return manifest;
+}
+
 it("returns the exact outputs, with the original Source only on request", async () => {
   const f = await setup();
   const { zip, id } = await upload(f);
@@ -147,9 +176,24 @@ it("returns the exact outputs, with the original Source only on request", async 
   );
   expect(plain.headers.get("Cache-Control")).toContain("no-store");
   expect(plain.headers.get("X-Accel-Buffering")).toBe("no");
-  expect(await readZipBytes(Buffer.from(await plain.arrayBuffer()))).toEqual(
-    outputs,
-  );
+  expect(
+    await checkBundle(Buffer.from(await plain.arrayBuffer()), outputs),
+  ).toMatchObject({
+    jobId,
+    engine: "xelatex",
+    entrypoint: "main.tex",
+    sourceId: id,
+    inputSha256: sha256Hex(zip),
+    production: { rendererVersion: expect.any(String) as unknown },
+    recordedTiming: {
+      createdAt: expect.any(String) as unknown,
+      finishedAt: expect.any(String) as unknown,
+    },
+    omitted: expect.arrayContaining([
+      { path: "source.zip", reason: "not_requested" },
+      { path: "svg/manifest.json", reason: "not_requested" },
+    ]) as unknown,
+  });
 
   // Through the Gateway Worker application as well.
   const edge = await gateway.request(
@@ -163,9 +207,7 @@ it("returns the exact outputs, with the original Source only on request", async 
   );
   const body = await contract(operation, edge, 200);
   assert.ok(Buffer.isBuffer(body));
-  expect(await readZipBytes(body)).toEqual(
-    new Map([["source.zip", zip], ...outputs]),
-  );
+  await checkBundle(body, new Map([["source.zip", zip], ...outputs]));
 
   const destination = join(f.root, "job.zip");
   await f.client.downloadJobArchive(jobId, destination, {
@@ -182,9 +224,247 @@ it("returns the exact outputs, with the original Source only on request", async 
   await f.runNext();
   const failed = await get(f, url(failedId));
   expect(failed.status).toBe(200);
-  expect(await readZipBytes(Buffer.from(await failed.arrayBuffer()))).toEqual(
-    new Map([["source.zip", zip], ...(await stored(f, failedId))]),
+  expect(
+    await checkBundle(
+      Buffer.from(await failed.arrayBuffer()),
+      new Map([["source.zip", zip], ...(await stored(f, failedId))]),
+    ),
+  ).toMatchObject({
+    jobId: failedId,
+    status: "failed",
+    omitted: expect.arrayContaining([
+      { path: "result.pdf", reason: "failed" },
+    ]) as unknown,
+  });
+});
+
+it("reports expired logs and only embeds current inspection evidence without requesting more", async () => {
+  const f = await setup();
+  const { id } = await upload(f);
+  const jobId = await queue(f, id, "job-archive-expiry");
+  await f.runNext();
+  const past = new Date(Date.now() - 2 * 3600000).toISOString();
+  f.database.raw
+    .prepare(
+      "UPDATE jobs SET completed_at=?,artifact_retention_hours=24,log_retention_hours=1 WHERE id=?",
+    )
+    .run(past, jobId);
+  f.database.raw
+    .prepare("UPDATE job_output_stages SET pdf_completed_at=? WHERE job_id=?")
+    .run(past, jobId);
+  const pdf = f.database.artifacts.recordedPdf(jobId);
+  assert.ok(pdf);
+  const timestamp = new Date().toISOString();
+  const report = f.database.pdfInspections.request(
+    pdf,
+    new Date(Date.now() + 60000).toISOString(),
+    timestamp,
   );
+  const json = '{"checks":{}}';
+  f.database.raw
+    .prepare(
+      "UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?",
+    )
+    .run(json, report.id);
+  const request = vi.spyOn(f.database.pdfInspections, "request");
+  onTestFinished(() => request.mockRestore());
+  const download = async () => {
+    const reply = await get(f, url(jobId, false));
+    const files = await readZipBytes(Buffer.from(await reply.arrayBuffer()));
+    expect(files.has("compile.log")).toBe(false);
+    return JSON.parse(files.get("manifest.json")?.toString() ?? "") as Record<
+      string,
+      unknown
+    >;
+  };
+  expect(await download()).toMatchObject({
+    qualityReport: { checks: {} },
+    production: { qualityReport: { sha256: sha256Hex(json) } },
+    omitted: expect.arrayContaining([
+      { path: "compile.log", reason: "expired" },
+    ]) as unknown,
+  });
+  f.database.raw
+    .prepare("UPDATE pdf_inspections SET expires_at=? WHERE id=?")
+    .run(past, report.id);
+  const expired = await download();
+  expect(expired).not.toHaveProperty("qualityReport");
+  expect(expired.omitted).toContainEqual({
+    path: "quality-report.json",
+    reason: "expired",
+  });
+  f.database.raw
+    .prepare(
+      "UPDATE pdf_inspections SET status='failed',error_code='PDF_INSPECTION_OUTPUT_LIMIT',result_json=NULL,expires_at=? WHERE id=?",
+    )
+    .run(new Date(Date.now() + 60000).toISOString(), report.id);
+  expect((await download()).omitted).toContainEqual({
+    path: "quality-report.json",
+    reason: "too_large",
+  });
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("saves the combined ZIP exclusively under an allowed Local MCP root", async () => {
+  const f = await setup();
+  const { id, zip } = await upload(f);
+  const jobId = await queue(f, id, "job-archive-local");
+  await f.runNext();
+  const operations = createMcpOperations({
+    clientFactory: () => Promise.resolve(f.client),
+    allowedRoots: [f.root],
+  });
+  const save = (directory: string) =>
+    operations.downloadRenderArtifacts(
+      jobId,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+  await expect(save(dirname(f.root))).rejects.toMatchObject({
+    code: "OUTSIDE_ALLOWED_ROOT",
+  });
+  const output = join(f.root, "local");
+  const result = downloadArtifactsOutputSchema.parse(await save(output)).result;
+  assert.ok(result?.bundle);
+  const bytes = await readFile(result.bundle.path);
+  expect(result.bundle).toMatchObject({
+    size: bytes.length,
+    sha256: sha256Hex(bytes),
+  });
+  await checkBundle(
+    bytes,
+    new Map([["source.zip", zip], ...(await stored(f, jobId))]),
+  );
+  await expect(save(output)).rejects.toMatchObject({ code: "OUTPUT_CONFLICT" });
+  expect(await readFile(result.bundle.path)).toEqual(bytes);
+});
+
+it.each([false, true])(
+  "requires revision access for the exact saved Job ZIP (project read %s)",
+  async (allowed) => {
+    const f = await setup(allowed ? ["render:project:read"] : []);
+    const { id, zip } = await upload(f);
+    const project = await f.client.createProject("Paper");
+    const revision = await f.client.attachProjectRevision({
+      projectId: project.id,
+      sourceId: id,
+      entrypoint: "main.tex",
+      engine: "xelatex",
+      displayName: "Original",
+      originalFilename: "paper.zip",
+    });
+    const { jobId } = await f.client.renderProjectRevision(
+      project.id,
+      revision.id,
+      "job-archive-revision",
+    );
+    await f.runNext();
+    f.database.raw
+      .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+      .run(id);
+    const plain = await get(f, url(jobId, false));
+    await checkBundle(
+      Buffer.from(await plain.arrayBuffer()),
+      await stored(f, jobId),
+    );
+    const response = await get(f, url(jobId));
+    if (!allowed) {
+      await failure(f, response, 403, "INSUFFICIENT_SCOPE");
+      return;
+    }
+    const expected = new Map([
+      ["source.zip", zip] as const,
+      ...(await stored(f, jobId)),
+    ]);
+    expect(
+      await checkBundle(Buffer.from(await response.arrayBuffer()), expected),
+    ).toMatchObject({
+      projectRevisionId: revision.id,
+      sourceId: id,
+    });
+    const operations = createMcpOperations({
+      clientFactory: () => Promise.resolve(f.client),
+      allowedRoots: [f.root],
+    });
+    const local = downloadArtifactsOutputSchema.parse(
+      await operations.downloadRenderArtifacts(
+        jobId,
+        join(f.root, "saved"),
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+    assert.ok(local.result?.bundle);
+    await checkBundle(await readFile(local.result.bundle.path), expected);
+    f.database.raw
+      .prepare("UPDATE jobs SET entrypoint='another.tex' WHERE id=?")
+      .run(jobId);
+    await failure(f, await get(f, url(jobId)), 409, "DELIVERY_TARGET_MISMATCH");
+    f.database.raw
+      .prepare("UPDATE projects SET deleted_at=? WHERE id=?")
+      .run(new Date().toISOString(), project.id);
+    await failure(f, await get(f, url(jobId)), 404, "SOURCE_NOT_FOUND");
+  },
+);
+
+it("explains how to recover the rendered draft version without substituting the base revision", async () => {
+  const f = await setup([
+    "render:project:read",
+    "render:draft:read",
+    "render:draft:write",
+  ]);
+  const { id } = await upload(f);
+  const { id: projectId } = await f.client.createProject("Draft");
+  const revision = await f.client.attachProjectRevision({
+    projectId,
+    sourceId: id,
+    entrypoint: "main.tex",
+    engine: "xelatex",
+    displayName: "Base",
+    originalFilename: "draft.zip",
+  });
+  await f.client.runAuthoringOperation("open_project_draft", {
+    projectId,
+    revisionId: revision.id,
+  });
+  const { jobId } = (await f.client.runAuthoringOperation(
+    "render_project_draft",
+    { projectId, version: 1 },
+  )) as { jobId: string };
+  await f.runNext();
+  const reply = await get(f, url(jobId));
+  expect(reply.status).toBe(200);
+  const manifest = await checkBundle(
+    Buffer.from(await reply.arrayBuffer()),
+    await stored(f, jobId),
+  );
+  expect(manifest).toMatchObject({
+    inputKind: "draft_manifest",
+    omitted: expect.arrayContaining([
+      {
+        path: "source.zip",
+        reason: "unsaved_draft",
+        recovery: {
+          projectId,
+          requiredDraftVersion: 1,
+          ifCurrent: {
+            cli: [
+              "n624-latex draft save <projectId> <requiredDraftVersion> <name>",
+              "n624-latex projects source <projectId> <revisionId>",
+            ],
+            mcp: ["save_project_draft", "get_project_revision_downloads"],
+          },
+          otherwise: "use_original_files",
+        },
+      },
+    ]) as unknown,
+  });
+  await idle(f);
 });
 
 it("answers HEAD like the Source download routes and keeps no lease", async () => {

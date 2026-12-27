@@ -4,10 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Řešení potíží
 description: Najděte příčinu chyb přihlášení, instalace, převodu a stahování.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "41717e1cf305"
-translatedFrom: "af8be4538ef1"
+revision: "84e9ce9cc15b"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Kde začít {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 V nabídce správy otevřete [Oznámení](/admin/notifications/) a zobrazte otevřené problémy a historii. Číslo udává počet nepřečtených otevřených oznámení. Pro kontrolu použijte odkaz v oznámení. Označení za přečtené pro všechny problém neuzavře.
 
 Správci mohou spustit `n624-latex admin notifications list` nebo vybrat `notifications` v nabídce `n624-latex admin`. Pro historii přidejte `--all`. `n624-latex admin notifications get ID` zobrazí podrobnosti. `n624-latex admin notifications seen ID --yes` označí oznámení všem jako přečtené. Po odstranění problému se oznámení zavře. Upozornění na zálohy vidí jen vlastníci.
+
+[Odesílání oznámení](/cs/docs/server-setup/#notification-delivery) — Server hlásí vznik i vyřešení problému a provede až pět pokusů. Vlastníci mohou zkontrolovat chyby a délku fronty, opravit nastavení a odeslat test.
 
 ## Časté potíže {#代表的な問題}
 

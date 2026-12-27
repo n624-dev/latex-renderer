@@ -39,12 +39,23 @@ export const tables = `
 @media(min-width:721px) { .list.stack { display:table; } .list.jobs .sub { word-break:keep-all; } }
 main:has(.livebar.stale) .state[data-icon=success]::before {color:var(--text-muted);}
 
+#app-source-jobs:not([data-source-ready]) [data-bundle],
+#app-source-jobs[data-history-stale] [data-bundle] { display:none; }
+#app-source-jobs td, #app-source-jobs .btn { overflow-wrap:anywhere; white-space:normal; max-inline-size:100%; }
+/* Keep downloads above the title link that covers a phone row. */
+#app-source-jobs .actions { position:relative; z-index:1; }
+@media(max-width:720px) {
+  #app-source-jobs .outputs { flex-basis:100%; }
+}
+
 /* The project list shares its width between all columns. */
 @media (min-width: 721px) { .list.proj th:nth-child(1) { inline-size: 48%; } .list.proj th:nth-child(2) { inline-size: 24%; } .list.proj th:nth-child(3) { inline-size: 14%; } }
 
 .usage-note, h2 .muted { font-weight: 400; }
 .filter { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-block-end: 0.75rem; }
 .filter .field { flex: 0 1 11rem; }
+#app-environment-search .field:first-child { flex: 0 0 max-content; max-inline-size: 100%; }
+@media(min-width:721px) { #app-environment-search select { inline-size: auto; } }
 .filter .field.q { flex: 1 1 16rem; max-inline-size: 26rem; }
 
 
@@ -112,6 +123,7 @@ body:is([data-app-page="storage"],[data-app-page="projects"]) .list .menu > div 
 #app-storage .crumb {block-size:auto}
 #app-storage .usage .left::before {inline-size:1.75rem;block-size:1.75rem}
 #app-storage .after-block {margin-block-start:0.75rem}
+#app-storage .filter-bar + .after-block {margin-block-start:1rem}
 #app-storage .list.sel .main label {display:block}
 #app-storage .list.sel input {margin:0}
 main:has(.livebar.stale) .state[data-icon]::before {color:var(--text-muted)}

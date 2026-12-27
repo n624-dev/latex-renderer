@@ -4,6 +4,11 @@ export const ciPrivateKey: string;
 export const standaloneSmokeArgs: string[];
 export function standaloneEnvironment(template: string): string;
 export function standaloneProxy(template: string): string;
+export function gatewayLocations(proxy: string): {
+  key: string;
+  route: string;
+  matches: (urlPath: string) => boolean;
+}[];
 export function applyWithPredecessorProxy(
   proxy: string,
   apply: () => Promise<unknown>,

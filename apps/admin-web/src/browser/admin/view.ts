@@ -1,3 +1,9 @@
+import {
+  projectModes,
+  retentionOptions,
+  retentionCode,
+  retentionWord,
+} from "../../../../../packages/server-setup-core/src/retention-options.mjs";
 import { loginLink } from "../login-link.js";
 import {
   sessionRecovery,
@@ -21,9 +27,52 @@ import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
 import type { createControls } from "./controls.js";
 
+export function selectOptions(
+  entries: readonly (readonly [string, string, boolean?])[],
+  selected?: string,
+) {
+  return entries
+    .map(
+      ([value, name, disabled]) =>
+        `<option value="${escape(value)}"${disabled ? " disabled" : ""}${selected === value ? " selected" : ""}>${escape(name)}</option>`,
+    )
+    .join("");
+}
+
+export function retentionSettingLabel(
+  name: string,
+  t: AdminInput["adminMessage"],
+) {
+  const options = retentionOptions(name);
+  if (!options) return;
+  return options === projectModes
+    ? t("projectOutputMode")
+    : t("pinningSetting");
+}
+
+export function retentionSelect(
+  key: string,
+  value: number | "off",
+  maximum: number,
+  t: AdminInput["adminMessage"],
+) {
+  const options = retentionOptions(key);
+  if (!options) return;
+  const choices = options.map(
+    (word) =>
+      [
+        word,
+        retentionWord(key, word, t) ?? word,
+        Number(retentionCode(key, word)) > maximum,
+      ] as const,
+  );
+  return `<select name="value" required autofocus>${selectOptions(choices, retentionWord(key, value))}</select>`;
+}
+
 export interface AdminRequestOptions extends RequestInit {
   allowUnconfirmedOperationReceipt?: boolean;
   retryInitialRead?: boolean;
+  download?: boolean;
 }
 
 export interface AdminIdentity {

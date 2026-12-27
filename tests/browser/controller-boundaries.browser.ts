@@ -159,8 +159,11 @@ describe("Served browser controllers", () => {
               const loading = page.locator(
                 "[data-app-loading], [data-admin-loading]",
               );
-              expect(await loading.innerText()).toBe(
-                admin ? adminCatalog("en").loading2 : appCatalog("en").loading,
+              const label = admin
+                ? adminCatalog("en").loading2
+                : appCatalog("en").loading;
+              expect(await loading.allInnerTexts()).toEqual(
+                path.startsWith("/app/sources/") ? [label, label] : [label],
               );
             }
           } finally {

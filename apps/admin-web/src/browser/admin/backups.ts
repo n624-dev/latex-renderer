@@ -15,6 +15,9 @@ interface BackupUnitState {
 }
 
 interface BackupStatus {
+  nextRuns?: Partial<
+    Record<"backup" | "verification" | "cleanup", string | null>
+  >;
   backup: BackupUnitState;
   verification: BackupUnitState;
   latestVerification: { archive: string; verifiedAt: string } | null;
@@ -116,7 +119,10 @@ export function createBackups(view: AdminView) {
       (data.latestBackup?.archive === name
         ? data.latestBackup.modifiedAt
         : undefined);
-    if (!date) return "—";
+    return date ? dateTime(date, list) : "—";
+  }
+
+  function dateTime(date: string, list = false) {
     const value = list
       ? formatDate(date, document.documentElement.lang, "list")
       : fmt(date);
@@ -291,13 +297,36 @@ export function createBackups(view: AdminView) {
             ? statusBadge("success", t("latestVerified"))
             : statusBadge("partial", t("backupNotVerified"));
       const actions = [
-        operation(data.backup, false),
-        operation(data.verification, true),
+        data.nextRuns?.backup === "waiting"
+          ? ""
+          : operation(data.backup, false),
+        data.nextRuns?.verification === "waiting"
+          ? ""
+          : operation(data.verification, true),
       ].filter(Boolean);
       // The units have no start or finish time. Label the time of the status read.
       return `<div class="head"><div><div class="counts" role="status">${lead}</div>
         ${actions.length ? `<div class="small">${actions.join("<br>")}<p class="muted">${esc(t("backupStatusChecked", { time: fmt(checkedAt) }))}</p>${busy() ? `<p class="continues">${label("progressContinues")}</p>` : ""}</div>` : ""}</div>
         <div class="actions"><button data-backup="verify" ${busy() || (retention && !retention.latestBackup) ? "disabled" : ""}>${label("verifyLatestBackup")}</button><button class="primary" data-backup="create" ${busy() ? "disabled" : ""}>${label("createBackup")}</button></div></div>`;
+    }
+
+    function nextRuns(runs: BackupStatus["nextRuns"]) {
+      if (!runs) return "";
+      const row = (key: AdminMessage, run: string | null | undefined) => {
+        if (run === undefined) return "";
+        const value =
+          run === null
+            ? label("notScheduled")
+            : run === "waiting"
+              ? label("workWaiting")
+              : dateTime(run);
+        return `<dt>${label(key)}</dt><dd>${value}</dd>`;
+      };
+      const rows =
+        row("nextBackup", runs.backup) +
+        row("nextBackupVerification", runs.verification) +
+        row("nextSystemCleanup", runs.cleanup);
+      return rows ? `<dl class="kv num">${rows}</dl>` : "";
     }
 
     function overview(
@@ -325,7 +354,7 @@ export function createBackups(view: AdminView) {
         : (retention?.latestVerification ?? null);
       const verified =
         !!last && last.archive === retention?.latestBackup?.archive;
-      return `<div>${status ? headline(status, verified) : warn("backupStatusUnavailable")}</div>
+      return `<div>${status ? headline(status, verified) + nextRuns(status.nextRuns) : warn("backupStatusUnavailable")}</div>
       <div>${retention?.confirmationRequired ? warn("retentionReview") : ""}</div>
       <div class="pair" id="retention-summary">${retention ? overview(retention, last, verified) + retentionSummary(retention, busy()) : status ? "" : warn("retentionUnavailable")}</div>
       ${retention ? archives(retention, retention.latestVerification === undefined ? last?.archive : retention.latestVerification?.archive, visible) : ""}`;
@@ -350,7 +379,12 @@ export function createBackups(view: AdminView) {
             )
               throw new Error(t("theServerReturnedAnInvalidResponse"));
             const next = value as BackupStatus;
-            if (JSON.stringify(next) !== JSON.stringify(status))
+            const target = (s: BackupStatus | null) => [
+              s?.backup,
+              s?.verification,
+              s?.latestVerification,
+            ];
+            if (JSON.stringify(target(next)) !== JSON.stringify(target(status)))
               invalidateDialog(view);
             status = next;
             checkedAt = new Date().toISOString();

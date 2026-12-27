@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { brotliDecompressSync, crc32, gunzipSync } from "node:zlib";
@@ -28,8 +29,61 @@ export type DocumentRequirement =
     }
   | { kind: "feature"; name: "network" | "shell_escape" };
 
+type LoadKind = "package" | "class";
+function installed(
+  entries: ReadonlySet<string>,
+  kind: LoadKind | "distribution",
+  name: string,
+) {
+  return entries.has(`${kind}\t${name}`);
+}
+
+function indexInventory(data: string, ownership: unknown, checksum: unknown) {
+  const entries = new Set(data.split("\n"));
+  const names = new Set<string>();
+  for (const line of entries) {
+    if (line.startsWith("package\t") || line.startsWith("class\t"))
+      names.add(line.slice(line.indexOf("\t") + 1));
+  }
+  // Older images have no ownership data. Only use explicit TeX Live runfiles
+  // corroborated by both the distribution and the exact file inventories.
+  const providers = new Map<string, Set<string>>();
+  if (typeof ownership === "string" && crc32(ownership) === checksum) {
+    for (const row of ownership.split("\n")) {
+      const [owner, kind, name, extra] = row.split("\t", 4);
+      if (
+        !owner ||
+        !name ||
+        extra !== undefined ||
+        (kind !== "package" && kind !== "class") ||
+        !installed(entries, "distribution", owner) ||
+        !installed(entries, kind, name)
+      )
+        continue;
+      const files = providers.get(owner) ?? new Set<string>();
+      files.add(name);
+      providers.set(owner, files);
+    }
+  }
+  const sorted = [...names].sort((a, b) => a.localeCompare(b, "en"));
+  const spellings = new Map<string, string[]>();
+  for (const name of sorted) {
+    const folded = name.toLowerCase();
+    const variants = spellings.get(folded) ?? [];
+    variants.push(name);
+    spellings.set(folded, variants);
+  }
+  return { entries, names: sorted, providers, spellings };
+}
+
+export function fontFamilyKey(name: string) {
+  return name.normalize("NFC").toLocaleLowerCase("en");
+}
+
 export class DocumentRequirementInventory {
-  private cached?: { fingerprint: string; version: 1 | 2 | 3; data: string };
+  private cached?: { fingerprint: string; version: 1 | 2 | 3 } & ReturnType<
+    typeof indexInventory
+  >;
   constructor(
     private readonly root: string,
     private readonly runtime: string,
@@ -51,11 +105,50 @@ export class DocumentRequirementInventory {
     };
   }
 
+  async packageIndex() {
+    const inventory = await this.read();
+    if (!inventory) return undefined;
+    const { entries, names, providers, spellings } = inventory;
+    return {
+      names,
+      spellings: (name: string) => spellings.get(name.toLowerCase()) ?? [],
+      kind(name: string): LoadKind | "both" | undefined {
+        const sty = installed(entries, "package", name),
+          cls = installed(entries, "class", name);
+        if (sty) return cls ? "both" : "package";
+        return cls ? "class" : undefined;
+      },
+      distribution: (name: string) => installed(entries, "distribution", name),
+      providedNames: (name: string) => providers.get(name),
+    };
+  }
+
+  async hasInventory() {
+    return (await this.read()) !== undefined;
+  }
+
+  async searchPackages(query: string) {
+    const index = await this.packageIndex();
+    if (!index) return undefined;
+    const folded = query.trim().toLowerCase();
+    const kind = folded.endsWith(".sty")
+      ? "package"
+      : folded.endsWith(".cls")
+        ? "class"
+        : undefined;
+    const text = kind ? folded.slice(0, -4) : folded;
+    return index.names.filter(
+      (name) =>
+        name.toLowerCase().includes(text) &&
+        (!kind || index.kind(name) === kind || index.kind(name) === "both"),
+    );
+  }
+
   async check(requirements: readonly DocumentRequirement[]) {
     const inventory = await this.read();
     const inventoryVersion = inventory?.version ?? null;
     if (requirements.length === 0) return { items: [], inventoryVersion };
-    const data = new Set(inventory?.data.split("\n") ?? []);
+    const data = inventory?.entries ?? new Set<string>();
     const indexedFaces = [...data].flatMap((line) => {
       if (!line.startsWith("font\t")) return [];
       const [, names, styles, charset] = line.split("\t");
@@ -81,20 +174,20 @@ export class DocumentRequirementInventory {
           ...external,
         };
       if (requirement.kind !== "font") {
-        const installed = data.has(`${requirement.kind}\t${requirement.name}`);
+        const found = installed(data, requirement.kind, requirement.name);
         return {
           ...requirement,
-          state: installed ? "installed" : "not_found",
-          canonicalName: installed ? requirement.name : null,
+          state: found ? "installed" : "not_found",
+          canonicalName: found ? requirement.name : null,
           loadable: "not_checked",
           evidence: "runtime_inventory",
           ...external,
         };
       }
-      const family = requirement.name.toLocaleLowerCase("en");
+      const family = fontFamilyKey(requirement.name);
       const faces = indexedFaces.flatMap(({ names, styles, charset }) => {
         const name = names.find(
-          (candidate) => candidate.toLocaleLowerCase("en") === family,
+          (candidate) => fontFamilyKey(candidate) === family,
         );
         return name === undefined ? [] : [{ name, styles, charset }];
       });
@@ -166,7 +259,7 @@ export class DocumentRequirementInventory {
     const inventory = await this.read();
     const metrics = new Set<string>();
     const definitions = new Set<string>();
-    for (const line of inventory?.data.split("\n") ?? []) {
+    for (const line of inventory?.entries ?? []) {
       if (line.startsWith("metric\t")) metrics.add(line.slice(7));
       if (line.startsWith("nfss\t"))
         definitions.add(line.slice(5).toLowerCase());
@@ -178,12 +271,12 @@ export class DocumentRequirementInventory {
     try {
       const file = await open(
         join(this.root, "document-requirements.json"),
-        "r",
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
       );
       try {
         const stat = await file.stat();
         if (!stat.isFile() || stat.size > 4 * 1024 * 1024) return undefined;
-        const fingerprint = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+        const fingerprint = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
         if (this.cached?.fingerprint === fingerprint) return this.cached;
         const bytes = Buffer.alloc(stat.size);
         if ((await file.read(bytes)).bytesRead !== stat.size) return undefined;
@@ -194,6 +287,8 @@ export class DocumentRequirementInventory {
           runtime?: string;
           entries?: string;
           crc32?: number;
+          ownership?: unknown;
+          ownershipCrc32?: unknown;
         } | null;
         if (
           (value?.version !== 1 &&
@@ -215,12 +310,14 @@ export class DocumentRequirementInventory {
             rejectGarbageAfterEnd: true,
           });
           if (version === 3 && crc32(decoded) !== value.crc32) return undefined;
-          data = new TextDecoder("utf-8", { fatal: version === 3 }).decode(
-            decoded,
-          );
+          data = new TextDecoder("utf-8", { fatal: true }).decode(decoded);
         }
         if (!validInventoryRows(data, version === 3)) return undefined;
-        this.cached = { fingerprint, version, data };
+        this.cached = {
+          fingerprint,
+          version,
+          ...indexInventory(data, value.ownership, value.ownershipCrc32),
+        };
         return this.cached;
       } finally {
         await file.close();
@@ -237,8 +334,8 @@ function validInventoryRows(data: string, strict: boolean) {
   if (rows.at(-1) === "") rows.pop();
   if (!rows.length || rows.length > maxInventoryRows) return false;
   // Earlier writers copied Fontconfig rows unchecked, including empty fields.
-  if (!strict) return true;
   for (const row of rows) {
+    if (!strict && row.startsWith("font\t")) continue;
     if (row.includes("\0") || row.includes("\r")) return false;
     const fields = row.split("\t", 5);
     const [kind, name, styles, charset] = fields;

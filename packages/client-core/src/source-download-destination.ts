@@ -21,6 +21,7 @@ import { basename, dirname, join, parse, relative, sep } from "node:path";
 import type { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
+  jobIdSchema,
   sourceDownloadTargetSchema,
   type SourceDownloadTarget,
 } from "@latex-renderer/contracts";
@@ -49,13 +50,17 @@ interface SourceDestination {
 }
 
 export async function withSourceDownloadDestination<T>(
-  source: SourceDownloadTarget,
+  source: SourceDownloadTarget | { jobId: string },
   root: string,
   outputDirectory: string,
   signal: AbortSignal,
   use: (destination: SourceDestination) => Promise<T>,
 ): Promise<T> {
-  const { sourceId, path } = sourceDownloadTargetSchema.parse(source);
+  const target =
+    "jobId" in source
+      ? { jobId: jobIdSchema.parse(source.jobId) }
+      : sourceDownloadTargetSchema.parse(source);
+  const path = "jobId" in target ? undefined : target.path;
   if (
     path !== undefined &&
     (validateSourceFilePath(path) !== path ||
@@ -66,7 +71,11 @@ export async function withSourceDownloadDestination<T>(
       "Source path cannot be saved as supplied",
       422,
     );
-  const destination = join(outputDirectory, path ?? `${sourceId}.zip`);
+  const archiveName =
+    "jobId" in target
+      ? `${target.jobId}-artifacts.zip`
+      : `${target.sourceId}.zip`;
+  const destination = join(outputDirectory, path ?? archiveName);
   const filename = basename(destination);
   const volume = parse(root).root;
   const outputParts = directoryParts(relative(root, dirname(destination)));

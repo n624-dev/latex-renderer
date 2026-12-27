@@ -6,8 +6,8 @@ description: Choisissez les fichiers à envoyer, vérifiez les limites et config
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "27853f2e4182"
-translatedFrom: "26f06487f778"
+revision: "7c0e870c585b"
+translatedFrom: "9d1e83578780"
 ---
 
 ## Structure du projet {#構成}
@@ -42,6 +42,9 @@ Le moteur par défaut est **LuaLaTeX**. Pour essayer un document en japonais, en
 
 Recherchez les paquets et polices disponibles dans l’[environnement de rendu](/app/environment/). La liste est établie à partir du conteneur du serveur lors du déploiement et sert également aux recherches dans Remote MCP. S’il manque un paquet, transmettez à l’administrateur le message correspondant de `compile.log`.
 
+- **Paquets et classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Polices** — `Harano Aji`
+
 ## Modèles et bibliographies par moteur {#エンジン別のテンプレートと書誌}
 
 Commencez avec un fichier `main.tex` en UTF-8. Pour un document vide, l’éditeur propose les modèles `article` et `report`. Si vous choisissez pLaTeX ou upLaTeX, il propose aussi le modèle japonais `jsarticle`. La classe LuaLaTeX `ltjsarticle` présentée ci-dessus nécessite un environnement avec la collection japonaise.
@@ -73,6 +76,10 @@ Le menu de la révision (…) affiche les conversions et permet de choisir la ve
 Si nécessaire, choisissez un projet et supprimez ses anciennes révisions. Suppression immédiate et définitive. L’espace sera libéré après expiration et fin de la protection des sauvegardes.
 
 ### Modifier la conservation des résultats {#project-output-retention}
+
+**Supprimer les résultats non protégés** — Confirmez chaque page dans les 15 minutes. Les résultats protégés sont conservés. Les autres deviennent immédiatement indisponibles. Le nettoyage libère de l’espace plus tard.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate.
 
@@ -150,5 +157,5 @@ L’éditeur affiche l’état de la compilation et l’aperçu pendant votre tr
 - Un chemin compte au plus 10 éléments, fichier compris. Limitez chaque nom à 200 caractères et 255 octets UTF-8. Renommez les chemins qui ne diffèrent que par la casse ou la normalisation Unicode.
 - **Tailles par défaut.** 20 Mio pour le ZIP, 100 Mio après extraction au total et 20 Mio par fichier.
 - **Point d’entrée.** Chemin relatif d’un fichier `.tex` dans les sources. La valeur par défaut est `main.tex` à la racine.
-- **Sécurité.** L’accès au shell depuis TeX (y compris `\write18`), l’exécution de commandes externes et les connexions au réseau extérieur sont désactivés. Les paquets qui lancent des programmes externes, comme `minted`, ne fonctionnent pas.
+- **Sécurité.** L’accès au shell depuis TeX (y compris `\write18`), l’exécution de commandes externes et les connexions au réseau extérieur sont désactivés. Les fonctions qui lancent des programmes externes sont indisponibles.
 - **Ressources.** L’administrateur fixe les limites de temps, de stockage par utilisateur et de conservation des résultats.

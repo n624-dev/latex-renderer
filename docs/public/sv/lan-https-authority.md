@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "fef5fc284a8b"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 Guiden är för administratörer som driver en egen certifikattjänst. För att använda den delade tjänsten med LaTeX Renderer, se [HTTPS på det lokala nätet med Akebi](/sv/docs/lan-https/).

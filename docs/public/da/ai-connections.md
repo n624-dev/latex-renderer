@@ -6,8 +6,8 @@ description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adg
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "8c1f0b667ae4"
-translatedFrom: "b603d0658bd2"
+revision: "41826aed60ee"
+translatedFrom: "23b369a3a63e"
 ---
 
 Brug denne vejledning til at oprette forbindelse til din egen server via den offentlige gateway. [AI-forbindelser (Dette websted)](/da/docs/mcp/)
@@ -59,7 +59,16 @@ Tjek, at du kan åbne Renderer, f.eks. via lokalnettet eller VPN.
 
 ### Tilladelser {#権限}
 
-Standardvalgene er **Læse dokumenter** og **Oprette, redigere og rendere dokumenter**. Markér **Tillad annullering af renderingsjob**, hvis muligheden findes og er nødvendig. **Slette gemt indhold** kræver særskilt godkendelse efter tilladelse til læsning eller gengivelse.
+Standardvalgene er `mcp:read` og `mcp:render`. Vælg separat i Renderer, om appen må annullere job eller slette gemte projekter og resultater. Begge valg er slået fra som standard. Sletning kræver adgang til læsning eller rendering, som du kan give samtidig. Opret forbindelse igen for at tilføje tilladelser. Kun tilladte værktøjer vises. Opdater listen i appen, hvis den er forældet.
+
+- **Se dokumenter og resultater** (`mcp:read`) — Appen kan også læse logfiler og indstillinger og hente filer.
+- **Opret, rediger og konverter dokumenter** (`mcp:render`) — Appen kan også tilføje og fjerne filer i dokumentet.
+- **Tillad at stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe både ventende og igangværende konverteringer.
+- **Tillad sletning af projekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisioner, ændre hvor længe resultaterne gemmes og vælge den endelige version.
+
+Med ældre Renderer via HTTPS viser gatewayen kun et tomt afkrydsningsfelt til annullering, hvis appen beder om det. Sletning kræver en udtrykkelig anmodning og tidligere læse- eller gengivelsesadgang.
+
+Hvis du bliver bedt om at vælge en tilladelse, skal du gå tilbage og vælge en. Når du opretter forbindelse med kode via en ældre agent, viser Renderer kun et tomt afkrydsningsfelt for annullering, hvis appen beder om det. Du kan ikke tillade sletning på denne måde.
 
 Kontrollér **Server**, **Konto** og **Tilladelser** på gatewayen. Vælg **Bekræft forbindelsen**.
 
@@ -99,6 +108,10 @@ Gatewayen gemmer forbindelsesdata, konto-id’er, eventuelle visningsnavne fra R
 - Vent ved **Under vedligeholdelse** eller `429`. Tjek jobbet efter en afbrydelse, inden du sender det igen.
 
 ## Serveradministration {#管理者向けの操作}
+
+Åbn **HTTPS-relæ** i serveropsætningen for at kontrollere den offentlige adresse. `/mcp` og `/.well-known/oauth-protected-resource/mcp` skal være tilgængelige via HTTPS på port 443.
+
+Du kan også se status med `sudo n624-latex server ai https status --json`. Gennemse ændringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable`, og gentag kommandoen med `--approval ID` for at godkende. Remote MCP genstarter. Den fælles nøgle til agenten bevares, når du slår relæet fra.
 
 `server ai` accepterer også det gamle navn `server chatgpt`. Udskyd opsætningen med `--skip`. Registrer agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, konfigurer og start tjenesten separat. Tjek status med `sudo n624-latex server ai --status`.
 

@@ -6,6 +6,7 @@ export * from "./content-disposition.js";
 export * from "./pagination.js";
 export * from "./resource-limits.js";
 export * from "./retry.js";
+import { sleep } from "./retry.js";
 export * from "./standalone-proxy.js";
 export {
   ApiKeyReceiptUncertainError,
@@ -311,6 +312,52 @@ export async function abortable<T>(
     return await Promise.race([operation(), aborted]);
   } finally {
     signal.removeEventListener("abort", onAbort);
+  }
+}
+
+export const terminalJobStatuses: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "timeout",
+  "canceled",
+  "rejected",
+  "deleted",
+  "expired",
+]);
+
+export function nextStatusCheck(status: string) {
+  return terminalJobStatuses.has(status) ? {} : { nextCheckSeconds: 2 };
+}
+
+/** A status read may wait for completion, but expiry returns the last observation.
+ * Each read owns its resources only until it resolves. */
+export async function waitForJobStatus<T>(
+  read: (signal: AbortSignal) => Promise<T>,
+  status: (value: T) => string | undefined,
+  seconds: number | undefined,
+  signal: AbortSignal,
+): Promise<T> {
+  signal.throwIfAborted();
+  if (!seconds) return read(signal);
+  const deadline = new AbortController();
+  const combined = AbortSignal.any([signal, deadline.signal]);
+  const timer = setTimeout(() => deadline.abort(), seconds * 1000);
+  let latest: T | undefined;
+  try {
+    for (;;) {
+      // The deadline limits the waiting. The first read always gets an answer.
+      const reading = latest === undefined ? signal : combined;
+      latest = await abortable(reading, () => read(reading));
+      const state = status(latest);
+      if (!state || terminalJobStatuses.has(state)) return latest;
+      await sleep(seconds === 1 ? 500 : 1000, combined);
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (deadline.signal.aborted && latest !== undefined) return latest;
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

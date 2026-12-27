@@ -623,6 +623,37 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     ]);
   });
 
+  it("a long inspection occupies a single turn before two waiting renders", async () => {
+    const f = schedulingFixture();
+    f.enqueue.render();
+    f.enqueue.render();
+    f.enqueue.inspection(f.at(-30_000));
+    const inspect = f.inspection.getMockImplementation();
+    if (!inspect) throw new Error("Missing inspection fixture");
+    f.inspection.mockImplementationOnce(async (...args) => {
+      await inspect(...args);
+      f.advance(49_000);
+      expect(f.database.worker.queueStatus(f.at()).render).toEqual({
+        depth: 2,
+        oldestWaitMs: 49_000,
+      });
+    });
+    await runWorker(f.database, f.config, f.abort.signal, {
+      idleDelay: () => {
+        f.abort.abort();
+        return Promise.resolve();
+      },
+    });
+    expect(f.dispatched).toEqual([
+      ["inspection", 0],
+      ["render", 49_000],
+      ["render", 49_000],
+    ]);
+    expect(f.processed.mock.calls.map((call) => call[2].queueWaitMs)).toEqual([
+      49_000, 49_000,
+    ]);
+  });
+
   it("gives both queues turns while aged auxiliary work is still waiting", async () => {
     const f = schedulingFixture();
     const { database, config, enqueue, at, dispatched, abort } = f;
@@ -1311,6 +1342,124 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     },
   );
 
+  it.each([false, true])(
+    "hands a deferred render to recovery immediately and serves older waits first (restart: %s)",
+    async (restart) => {
+      const f = schedulingFixture();
+      f.recover.mockRestore();
+      f.enqueue.render();
+      f.database.raw
+        .prepare("UPDATE jobs SET id=? WHERE id='job_queued_1'")
+        .run(job.id);
+      f.advance(100);
+      f.enqueue.render();
+      const inventory = vi.spyOn(docker, "runDocker").mockResolvedValue("");
+      const error = new docker.RendererCleanupDeferred(
+        "private /work/secret",
+        { cause: new Error("secret") },
+        { operation: "container_list", stage: "svg", attempts: 3, exitCode: 0 },
+      );
+      const oldWorker = f.config.workerId;
+      f.processed.mockImplementationOnce(() => {
+        f.advance(500);
+        if (restart) f.abort.abort();
+        return Promise.reject(error);
+      });
+      const start = async (abort: AbortController) =>
+        runWorker(f.database, f.config, abort.signal, {
+          idleDelay: () => {
+            abort.abort();
+            return Promise.resolve();
+          },
+        });
+      await start(f.abort);
+      if (restart) {
+        expect(inventory).not.toHaveBeenCalled();
+        expect(f.database.worker.staleLeases(f.at())).toMatchObject([
+          { id: job.id, lease_generation: 1 },
+        ]);
+        f.database.settings.upsert(
+          "worker_heartbeat",
+          { workerId: oldWorker },
+          "test",
+          f.at(),
+        );
+        f.config.workerId = "replacement";
+        await start(new AbortController());
+      }
+      expect(
+        f.processed.mock.calls.map(([, , r]) => [
+          r.id,
+          r.lease_generation,
+          r.queueWaitMs,
+        ]),
+      ).toEqual([
+        [job.id, 1, 100],
+        ["job_queued_2", 1, 500],
+        [job.id, 3, 0],
+      ]);
+      expect(inventory).toHaveBeenCalledOnce();
+      const logs = JSON.stringify(vi.mocked(console.error).mock.calls);
+      expect(logs).toContain("container_list");
+      expect(logs).toContain("recoveryRequested");
+      expect(logs).not.toContain("secret");
+      expect(f.at()).toBe(f.at(600));
+    },
+  );
+  it.each([false, true])(
+    "admits only an unrelated render when both private containers fit (capacity: %s)",
+    async (capacity) => {
+      const f = schedulingFixture();
+      f.config.minimumAvailableMemoryBytes = 256 * MIB;
+      f.config.maximumMemoryBytes = 512 * MIB;
+      f.config.outputTmpfs = true;
+      const free = (capacity ? 2048 : 800) * MIB;
+      vi.spyOn(admission, "readHostResources").mockReturnValue(
+        hostResources(free, {
+          cgroup: {
+            status: "ok",
+            availableBytes: free,
+            limitBytes: 4096 * MIB,
+            highBytes: null,
+            memoryPsiPercent: 0,
+            ioPsiPercent: 0,
+            oomKills: 0,
+          },
+          storage: [
+            {
+              roles: ["data", "docker"],
+              status: "ok",
+              totalBytes: 32 * 1024 * MIB,
+              availableBytes: 16 * 1024 * MIB,
+              availableInodes: 1_000_000,
+              writable: true,
+            },
+          ],
+        }),
+      );
+      f.enqueue.render();
+      f.enqueue.render();
+      f.processed.mockImplementationOnce(() => {
+        f.enqueue.inspection(f.at(-60_000));
+        return Promise.reject(
+          new docker.RendererCleanupDeferred("daemon unavailable"),
+        );
+      });
+      await runWorker(f.database, f.config, f.abort.signal, {
+        idleDelay: () => {
+          f.abort.abort();
+          return Promise.resolve();
+        },
+      });
+      expect(f.database.jobs.get("job_queued_1")?.status).toBe("validating");
+      expect(f.database.jobs.get("job_queued_2")?.status).toBe(
+        capacity ? "succeeded" : "queued",
+      );
+      expect(f.inspection).not.toHaveBeenCalled();
+      expect(f.processed).toHaveBeenCalledTimes(capacity ? 2 : 1);
+      expect(f.recover).toHaveBeenCalledTimes(2);
+    },
+  );
   it("keeps unknown container state out of failure publication and pauses new claims", async () => {
     const f = fixture();
     f.processed.mockRejectedValue(

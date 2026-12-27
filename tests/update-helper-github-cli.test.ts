@@ -261,13 +261,62 @@ describe.skipIf(process.platform !== "linux")(
       await expect(openGitHubCli(local)).rejects.toThrow("sealed");
     });
 
-    it("falls back from a local directory that does not meet host requirements", async () => {
-      await chmod(host.root + "/usr/local/bin", 0o2775);
+    async function expectDistroFallback() {
+      const openCandidate = vi.fn(openGitHubCli);
       const capture = vi.fn(() => Promise.resolve("gh version 2.99.0"));
-      const selected = await resolveGitHubCli({}, { capture });
-      expect(selected.path).toBe(distro);
-      expect(capture).toHaveBeenCalledTimes(2);
-      await selected.close();
+      const selected = await resolveGitHubCli({}, { openCandidate, capture });
+      try {
+        expect(openCandidate.mock.calls).toEqual([
+          [local, { allowLink: true }],
+          [distro, { allowLink: true }],
+        ]);
+        expect(selected.path).toBe(distro);
+        expect(capture.mock.calls).toEqual([
+          [selected, ["--version"], {}],
+          [selected, ["attestation", "verify", "--help"], {}],
+        ]);
+      } finally {
+        await selected.close();
+      }
+    }
+
+    it("falls back from a dangling local link", async () => {
+      await symlink("missing-gh", host.root + local);
+      await expectDistroFallback();
+    });
+
+    it("falls back from a link under an unsealed ancestor", async () => {
+      await symlink(distro, host.root + local);
+      await chmod(host.root + "/usr/local", 0o757);
+      await expectDistroFallback();
+    });
+
+    it("rejects a regular file in a group-writable directory before checking its package", async () => {
+      await writeFile(host.root + local, "fixture package\n", { mode: 0o755 });
+      await chmod(host.root + "/usr/local/bin", 0o2775);
+      await expect(openGitHubCli(local)).rejects.toThrow("unsealed directory");
+      await expectDistroFallback();
+    });
+
+    it("reports both paths when the supported link target is missing", async () => {
+      await symlink("../../bin/gh", host.root + local);
+      await rm(host.root + distro);
+      const capture = vi.fn();
+      await expect(resolveGitHubCli({}, { capture })).rejects.toThrow(
+        "Checked /usr/local/bin/gh (missing), /usr/bin/gh (missing).",
+      );
+      expect(capture).not.toHaveBeenCalled();
+    });
+
+    it("explains the directory requirement when neither candidate works", async () => {
+      await writeFile(host.root + local, "fixture package\n", { mode: 0o755 });
+      await chmod(host.root + "/usr/local/bin", 0o2775);
+      await rm(host.root + distro);
+      const capture = vi.fn();
+      await expect(resolveGitHubCli({}, { capture })).rejects.toThrow(
+        "GitHub CLI 2.98.0 or newer with attestation verify is required from a sealed, verified package. Checked /usr/local/bin/gh (unsealed directory, must be root-owned and writable only by root), /usr/bin/gh (missing).",
+      );
+      expect(capture).not.toHaveBeenCalled();
     });
 
     it("checks both package identities before probing", async () => {

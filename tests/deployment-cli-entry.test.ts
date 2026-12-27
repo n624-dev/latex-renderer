@@ -242,6 +242,11 @@ it.skipIf(process.platform !== "linux")(
     const hook = join(root, "uid-fixture.mjs");
     await writeFile(hook, "process.geteuid=()=>0;\n");
     const entry = "deploy/scripts/n624-latex-server.mjs";
+    const relay = invoke(entry, ["ai", "https", "--help"], ["--import", hook]);
+    expect(relay.status).toBe(0);
+    expect(relay.stdout).toContain(
+      "server ai https status|enable|disable [--approval ID] [--json]",
+    );
     for (const [option, status] of [
       ["--help", 0],
       ["--skip", 0],

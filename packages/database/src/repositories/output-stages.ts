@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { JobStages } from "@latex-renderer/contracts";
+import { publicRenderMessage, type JobStages } from "@latex-renderer/contracts";
 import { readySourceSql } from "../source-lifecycle.js";
 
 export interface OutputStageCheckpoint {
@@ -69,14 +69,14 @@ export class OutputStagesRepository {
         status: r.pdf_status,
         completedAt: r.pdf_completed_at,
         errorCode: r.pdf_error_code,
-        errorMessage: r.pdf_error_message,
+        errorMessage: publicRenderMessage(r.pdf_error_message, null, false),
         sha256: r.pdf_sha256,
       },
       svg: {
         status: r.svg_status,
         completedAt: r.svg_completed_at,
         errorCode: r.svg_error_code,
-        errorMessage: r.svg_error_message,
+        errorMessage: publicRenderMessage(r.svg_error_message, null, true),
         attempt: r.svg_attempt,
       },
     };
@@ -197,8 +197,8 @@ export class OutputStagesRepository {
   ): boolean {
     const changed = this.db
       .prepare(
-        `UPDATE jobs SET status='queued',render_status=NULL,queued_at=?,updated_at=?,
-      completed_at=NULL,error_code=NULL,error_message=NULL,exit_code=NULL,cancel_requested_at=NULL,reserved_output_bytes=?
+        `UPDATE jobs SET status='queued',render_status=NULL,requeued_at=NULL,queued_at=?,updated_at=?,
+      started_at=NULL,completed_at=NULL,error_code=NULL,error_message=NULL,exit_code=NULL,cancel_requested_at=NULL,reserved_output_bytes=?
       WHERE id=? AND user_id=? AND status IN ('failed','timeout','canceled') AND lease_owner IS NULL
       AND deletion_status='retained'
       AND EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=jobs.id AND p.pdf_status='succeeded'

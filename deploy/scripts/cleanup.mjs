@@ -1,9 +1,17 @@
 #!/usr/bin/env node
+import {
+  retentionSettingDefinitions,
+  resolveSettingDefinition,
+} from "../../packages/server-setup-core/src/runtime-settings.mjs";
 import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
+import {
+  collectionFiles,
+  recordCollection,
+} from "../../packages/database/dist/reviewed-retention.js";
 import { installAuditOutcomes } from "../../packages/database/dist/audit-outcomes.js";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
 import {
@@ -92,8 +100,6 @@ const draftProjectBytes = boundedIntegerEnvironment(
   Number.MAX_SAFE_INTEGER,
 );
 const historyDays = positive("JOB_HISTORY_RETENTION_DAYS", 30);
-const sourceHistoryDays = positive("SOURCE_HISTORY_RETENTION_DAYS", 30);
-const auditRetentionDays = positive("AUDIT_LOG_RETENTION_DAYS", 365);
 const auditPruneBatchSize = boundedIntegerEnvironment(
   process.env,
   "AUDIT_PRUNE_BATCH_SIZE",
@@ -110,7 +116,7 @@ const db = new DatabaseSync(databasePath, {
 db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
 // Resolve the current schema before any filesystem deletion. An interrupted
 // application migration must not erase outputs while SQL still cannot retire them.
-db.prepare(`SELECT jobs.outputs_expired,jobs.artifact_retention_hours,jobs.source_retention_hours,
+db.prepare(`SELECT jobs.reviewed_cleanup,sources.reviewed_cleanup,jobs.outputs_expired,jobs.artifact_retention_hours,jobs.source_retention_hours,
   jobs.auxiliary_retention_hours,jobs.log_retention_hours,
   jobs.history_expired_at,jobs.job_history_retention_days,jobs.draft_preview_keep_generations,
   jobs.draft_preview_max_retained_bytes_per_project,jobs.draft_retention_policy_revision,
@@ -118,6 +124,21 @@ db.prepare(`SELECT jobs.outputs_expired,jobs.artifact_retention_hours,jobs.sourc
   job_preview_variants.status,project_kept_jobs.job_id
   FROM jobs,sources,project_final_versions,job_preview_variants,project_kept_jobs LIMIT 0`);
 installAuditOutcomes(db);
+const liveSettings = retentionSettingDefinitions(process.env);
+function liveDays(key) {
+  return resolveSettingDefinition(
+    key,
+    liveSettings[key],
+    db.prepare("SELECT value_json FROM system_settings WHERE key=?").get(key),
+  ).value;
+}
+function historyCutoff(key) {
+  const cutoff = Date.now() - liveDays(key) * 86_400_000;
+  // Older installations can have lifetimes longer than the Date range.
+  return cutoff < Date.parse("0000-01-01T00:00:00.000Z")
+    ? ""
+    : new Date(cutoff).toISOString();
+}
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
 );
@@ -392,6 +413,24 @@ async function selectJobs() {
     return [];
   }
 }
+// Persist the measurement before removal. A retry after a power loss
+// must not count an already unlinked file as a zero-byte collection.
+function measureCollection(kind, id, storageKey) {
+  const table = kind === "job" ? "jobs" : "sources";
+  const value = db
+    .prepare(`SELECT reviewed_cleanup FROM ${table} WHERE id=?`)
+    .get(id)?.reviewed_cleanup;
+  if (!value) return null;
+  const receipt = JSON.parse(value);
+  if (receipt.freedBytes === undefined) {
+    receipt.freedBytes = collectionFiles(db, storageRoot, id, storageKey).bytes;
+    db.prepare(
+      `UPDATE ${table} SET reviewed_cleanup=? WHERE id=? AND reviewed_cleanup=?`,
+    ).run(JSON.stringify(receipt), id, value);
+  }
+  return receipt;
+}
+
 let jobsProcessed = 0;
 let artifactsDeleted = 0;
 let jobCleanupMadeProgress = false;
@@ -407,6 +446,7 @@ for await (const record of cleanupCandidates(selectJobs)) {
   }
   const jobRoot = join(storageRoot, "jobs", id);
   try {
+    const review = measureCollection("job", id);
     const jobSource = db
       .prepare(
         "SELECT 1 FROM sources WHERE storage_key=? AND status!='deleted'",
@@ -437,6 +477,7 @@ for await (const record of cleanupCandidates(selectJobs)) {
     const deleted = retireJob.run(now, now, id);
     if (deleted.changes !== 1)
       throw new Error("Job deletion ownership changed concurrently");
+    if (review) recordCollection(db, "job", id, review);
     db.exec("COMMIT");
     artifactsDeleted += 1;
     jobCleanupMadeProgress = true;
@@ -623,6 +664,7 @@ for await (const source of cleanupCandidates(claimSourceBatch)) {
   const claim = { id, claimedAt, claimAttempt: attempts + 1 };
   try {
     assertSafeSourceStorageKey(storageKey);
+    const review = measureCollection("source", id, storageKey);
     // Fence ownership and references across removal. The status is visible
     // to other connections only after the file has been removed.
     db.exec("BEGIN IMMEDIATE");
@@ -644,6 +686,7 @@ for await (const source of cleanupCandidates(claimSourceBatch)) {
       await rm(archive, { force: true });
       await syncRemovedAncestors(archive, storageRoot);
     }
+    if (review) recordCollection(db, "source", id, review);
     db.exec("COMMIT");
     sourcesDeleted += 1;
     sourceCleanupMadeProgress = true;
@@ -723,9 +766,7 @@ try {
 } catch (error) {
   recordFailure("pdf-source-map-cleanup", "bounded-batch", error);
 }
-const sourceHistoryCutoff = new Date(
-  Date.now() - sourceHistoryDays * 86_400_000,
-).toISOString();
+
 let sourceHistoryDeleted = 0;
 try {
   // Physical Source deletion can precede Job history expiry. Unlike file
@@ -746,7 +787,7 @@ try {
       ORDER BY s.deleted_at,s.id LIMIT 1000
     )`,
       )
-      .run(sourceHistoryCutoff).changes,
+      .run(historyCutoff("source_history_retention_days")).changes,
   );
 } catch (error) {
   recordFailure("source-history-delete", "bounded-batch", error);
@@ -758,9 +799,7 @@ try {
   const checkpoint = await readAuditCheckpoint(auditCheckpointPath);
   if (checkpoint.format === 3) {
     validateAuditCheckpoint(db, checkpoint);
-    const auditCutoff = new Date(
-      Date.now() - auditRetentionDays * 86_400_000,
-    ).toISOString();
+    const auditCutoff = historyCutoff("audit_log_retention_days");
     auditLogsDeleted = Number(
       db
         .prepare(

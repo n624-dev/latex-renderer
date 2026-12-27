@@ -28,8 +28,11 @@ export interface Conversion {
   hasOutputs?: boolean;
   stages?: Job["stages"];
   expiredAt?: string | null;
+  previewRetention?: import("@latex-renderer/contracts").Retention;
+  logRetention?: import("@latex-renderer/contracts").Retention;
   previewExpiresAt?: string | null;
   logExpiresAt?: string | null;
+  retention?: import("@latex-renderer/contracts").Retention;
   retentionExpiresAt?: string | null;
   isFinal?: boolean;
   keptReason?: "latest" | "all" | "individual";
