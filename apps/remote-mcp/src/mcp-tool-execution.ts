@@ -8,6 +8,7 @@ import {
   type PreviewResolutionInput,
 } from "@latex-renderer/contracts";
 import { requestedPreviewResolution } from "@latex-renderer/database";
+import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import {
   localizedDiagnostic,
@@ -158,12 +159,17 @@ function toolFailure(
       identity.locale,
       extendedStorageDiagnostics,
     ),
+    translated = localizedDiagnostic(safe.message, identity.locale),
     structuredError = {
       ...safe,
-      ...(message ? { message: mcpText(identity.locale, message) } : {}),
-      ...((quota || safe.code.startsWith("FONT_")) && {
-        message: localizedDiagnostic(safe.message, identity.locale),
+      message:
+        identity.locale !== "en" && translated === safe.message
+          ? mcpText(identity.locale, "toolOperationFailed")
+          : translated,
+      ...(safe.code === "INSUFFICIENT_SCOPE" && {
+        message: aiMessages[identity.locale].missingPermission,
       }),
+      ...(message ? { message: mcpText(identity.locale, message) } : {}),
       ...(quota?.storageQuota && {
         details: { storageQuota: quota.storageQuota },
       }),

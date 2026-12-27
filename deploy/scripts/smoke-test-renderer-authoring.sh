@@ -59,7 +59,10 @@ TEX
     --entrypoint /bin/sh --env LATEX_OUTPUTS=pdf --env "SAMPLE=$sample" "$@" \
     --mount "type=bind,src=$root/input,dst=/work/input,readonly" "$image" -ec '
       /opt/renderer/compile.sh
-      qpdf --check /work/output/result.pdf
+      if ! qpdf --check /mnt/pdf/result.pdf; then
+        echo "qpdf could not read or validate the generated PDF. For permission errors, check the host AppArmor log." >&2
+        exit 1
+      fi
       pdftotext -enc UTF-8 /work/output/result.pdf /tmp/smoke-text
       [ -s /tmp/smoke-text ]
       if [ -n "${EXPECTED_DATE_TEXT:-}" ]; then
@@ -89,7 +92,7 @@ TEX
         pdftotext -layout -enc UTF-8 /work/output/result.pdf /tmp/smoke-layout
         [ "$(grep -c "開始.*終了" /tmp/smoke-layout)" -ge 2 ]
         pdfinfo /work/output/result.pdf | grep -E "^Tagged: +yes$"
-        qpdf --json=2 --json-stream-data=none --json-key=qpdf /work/output/result.pdf > /tmp/smoke-structure
+        qpdf --json=2 --json-stream-data=none --json-key=qpdf /mnt/pdf/result.pdf > /tmp/smoke-structure
         perl /work/tagged-semantics.pl < /tmp/smoke-structure
       fi
     ' > "$root/$sample.log" 2>&1 || {

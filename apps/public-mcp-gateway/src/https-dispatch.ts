@@ -312,6 +312,23 @@ export function createHttpsDispatch(options: {
           throw error;
         });
         recordHttpsContact(options.store, transport.id, clock(), maintenance);
+        // A refresh may have narrowed the downstream token even on a peer
+        // that predates scope reporting in availability replies.
+        if (
+          probe &&
+          result &&
+          typeof result === "object" &&
+          "available" in result &&
+          result.available === true
+        ) {
+          const reported = "scopes" in result ? result.scopes : scopes;
+          return {
+            ...result,
+            scopes: scopes.filter(
+              (scope) => Array.isArray(reported) && reported.includes(scope),
+            ),
+          };
+        }
         return result;
       };
       try {

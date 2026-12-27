@@ -6,8 +6,8 @@ description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PD
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0e251be9ae0f"
-translatedFrom: "9de2033cef61"
+revision: "6c791c596bff"
+translatedFrom: "14633bc8c7aa"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -79,6 +79,8 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 
 ### Ambiente, fontes e diagnóstico {#api-environment}
 
+Os resultados com `not_checked` não foram verificados. A pesquisa de pacotes também pode incluir nomes de distribuições e ficheiros auxiliares.
+
 | Método | Caminho | Finalidade |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Consultar o ambiente de renderização e os limites |
@@ -106,9 +108,17 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 | `POST` | `/api/v1/pdf-inspections/compare` | Comparar os resultados de inspeção de dois PDFs |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Ler ou solicitar a inspeção do PDF indicado |
 
-Para incluir os detalhes da execução, envie o cabeçalho `Prefer: render-production-v1` em cada solicitação.
+Para incluir os detalhes da execução, envie o cabeçalho `Prefer: render-production-v2` em cada solicitação.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Veja as entradas, as condições e as medições de cada etapa. Use `limit` e passe `page.nextOffset` como `offset` na página seguinte.
+`fontEvidence` / `fontDiff` — Os nomes, a incorporação e os subconjuntos das fontes do PDF são comparados separadamente das versões registradas fixadas para cada tarefa. Nenhuma nova inspeção é iniciada. Registros ausentes ou incompletos são ignorados.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Veja as entradas, as condições e as medições de cada etapa. Use `limit` e passe `page.nextOffset` como `offset` na página seguinte. (`Prefer: render-production-v5`) Com `render:pdf:inspect`, você também pode ler as mensagens salvas do qpdf. O PDF pode abrir mesmo se a verificação da estrutura falhar.
+  - **Verificação da estrutura do PDF**
+    - `passed` — Aprovada
+    - `failed` — Falhou
+    - `requires_review` — Requer revisão
+    - `not_checked` — Não foi possível verificar a estrutura do PDF. Antes da versão 8, um erro de leitura podia aparecer como uma falha na verificação. Solicite um novo relatório.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — O relatório mostra até seis linhas do qpdf e indica se houve cortes. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Solicite primeiro uma inspeção de cada PDF e aguarde os dois relatórios. Compare os dois relatórios pelo ID do trabalho e SHA-256 do PDF. Confira separadamente os metadados, o texto e as imagens das páginas. O hash sozinho não garante a reprodução. O PDF e o SVG podem diferir.
 
 ### Revisões e armazenamento {#api-revisions}
@@ -124,7 +134,7 @@ Para incluir os detalhes da execução, envie o cabeçalho `Prefer: render-produ
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Substituir as condições na versão esperada |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Definir ou remover a revisão adotada |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Ver a retenção de resultados do projeto](/pt/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Excluir resultados sem proteção (`plan.cleanup`). Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Listar ou registrar revisões de PDF do projeto |
@@ -144,6 +154,8 @@ Para incluir os detalhes da execução, envie o cabeçalho `Prefer: render-produ
 >   - `read-only` — Permite consultas. Bloqueia alterações nos projetos e a gravação de arquivos de origem, inclusive envios já reservados.
 >   - `lockdown` (`503 LOCKDOWN`) — Novas solicitações, consultas e downloads são bloqueados. As transferências param. Os trabalhos em andamento voltam à fila até que um administrador retome o serviço. Mesmo com uma parada breve, as prévias, as verificações de PDF e os testes de documentos voltam à fila.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Para listar os arquivos do rascunho por página, defina `pageSize` (1–50). Passe `nextCursor` como `cursor` até que `nextCursor` seja `null`. Em caso de `DRAFT_VERSION_CONFLICT`, descarte as páginas anteriores e recomece sem `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtre por estado as tarefas da conta, incluindo as avulsas. As prévias de rascunhos ficam de fora. Próxima página — `status=failed&cursor=<nextCursor>`.
 
 Após a limpeza automática, os trabalhos ficam no histórico até o registro expirar. Se `status` e `detailAccess` forem `expired`, os detalhes ficam indisponíveis.
@@ -151,6 +163,16 @@ Após a limpeza automática, os trabalhos ficam no histórico até o registro ex
 **`POST /api/v1/projects`** O cabeçalho `Idempotency-Key` é opcional. Repita a solicitação com o mesmo nome e a mesma chave em até 24 horas para recuperar o ID do projeto. Se alterar `displayName`, o servidor devolve `409 IDEMPOTENCY_CONFLICT`. Se o projeto tiver sido eliminado, devolve `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Baixar uma fonte de renderização avulsa {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Pesquise por parte do caminho, nome ou ID do projeto ou data de criação (UTC). Pode combinar filtros. Mantenha os filtros e use `nextCursor` mesmo numa página vazia. `nextCursor` → `cursor`.
+
+Em vez de `date`, indique dois instantes em UTC. Inclui-se o início `createdFrom` e exclui-se o fim `createdBefore`.
+
+`skippedFileNameCount` — Cada página indica quantas fontes ficaram fora da pesquisa por nome por falta de uma lista de ficheiros.
+
+`retentionReason=project` — Guardado enquanto um projeto o utilizar. `retentionReason=job` — Guardado enquanto uma tarefa o utilizar.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Guardado enquanto um projeto o utilizar. `retention.reasons=["job"]` — Guardado enquanto uma tarefa o utilizar.
 
 Use uma chave da API de renderização com a permissão `render:read:own` e o ID da fonte, disponível na reserva, no status do trabalho ou no resultado de `create_source` (`source.id`) em uma conexão direta com o Remote MCP. Você pode baixar uma fonte de renderização avulsa que esteja pronta, seja sua e ainda esteja armazenada. Isso vale mesmo sem um trabalho associado ou após a falha de um trabalho. A elegibilidade é registrada na criação. Para fontes criadas ao editar ou salvar projetos, use as APIs de projetos.
 
@@ -160,7 +182,11 @@ Para baixar um arquivo, codifique o caminho relativo completo dentro do ZIP para
 
 `404` indica uma fonte desconhecida ou inacessível, ou um arquivo ausente. `409 SOURCE_NOT_READY` indica que o envio ainda não terminou. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` e `SOURCE_ARCHIVE_UNAVAILABLE` (arquivo ZIP ausente ou falha na verificação de integridade). `429 SOURCE_DOWNLOAD_LIMIT` indica que o proprietário ou o serviço atingiu o limite de downloads simultâneos. Tente novamente após a conclusão de uma transferência.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` retorna em um único ZIP os resultados de um trabalho concluído e a fonte original (`source.zip`). Basta a chave de API de renderização proprietária do trabalho, com `render:read:own`. Não é necessário um `jobTicket`. Sem `includeSource`, o ZIP contém apenas os resultados. São incluídos os resultados ainda retidos; prévias e logs podem expirar antes do PDF. Todos os arquivos são verificados antes do início da transferência e, se algum não estiver disponível, toda a solicitação falha. Um trabalho em execução retorna `409 JOB_NOT_FINISHED`, e resultados indisponíveis retornam `410 ARTIFACT_NOT_AVAILABLE`. Se a conexão for interrompida, o ZIP estará incompleto. Descarte-o e tente novamente.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` retorna em um único ZIP os resultados de um trabalho concluído e a fonte original (`source.zip`). É necessária a chave de API de renderização proprietária do trabalho, com `render:read:own`. Não é necessário um `jobTicket`. Sem `includeSource`, o ZIP contém apenas os resultados. São incluídos os resultados ainda retidos; prévias e logs podem expirar antes do PDF. Todos os arquivos são verificados antes do início da transferência e, se algum não estiver disponível, toda a solicitação falha. Um trabalho em execução retorna `409 JOB_NOT_FINISHED`, e resultados indisponíveis retornam `410 ARTIFACT_NOT_AVAILABLE`. Se a conexão for interrompida, o ZIP estará incompleto. Descarte-o e tente novamente.
+
+`manifest.json` indica a tarefa, o motor, os horários, os dados de produção, os tamanhos, os valores SHA-256 e os motivos das omissões. `source.zip` mantém-se intacto.
+
+Nos projetos guardados, o ZIP inclui o `source.zip` da revisão usada na tarefa. Para descarregar essa revisão também é necessário `render:project:read`. Nos rascunhos, `omitted` indica `unsaved_draft` e como obter os ficheiros. Se a versão ainda for a atual, guarde-a como revisão e descarregue-a.
 
 ## Criar um trabalho {#ジョブ作成}
 
@@ -177,7 +203,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Envie o ZIP somente quando `uploadRequired: true`. O tamanho e o SHA-256 devem coincidir exatamente com a reserva. A resposta de sucesso é HTTP `204`.
+2. Envie o ZIP somente quando `uploadRequired: true`. O tamanho e o SHA-256 devem coincidir exatamente com a reserva. A resposta de sucesso é HTTP `204`. Se o ZIP salvo estiver ausente ou tiver mudado de tamanho, use uma nova chave (`Idempotency-Key`) para enviá-lo novamente. Com a chave original, o servidor retorna `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -293,6 +319,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Em exclusão, excluído ou expirado | Criar outro, se necessário |
 
 ### Retenção e proteção dos downloads em andamento {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Prazo e motivos de retenção da entrada ou do resultado. O link expira separadamente. `none` = Sem prazo, `unknown` = Desconhecido.
 
 Após a limpeza automática dos resultados avulsos, é possível tentar novamente enquanto o Source e o histórico do trabalho estiverem disponíveis.
 

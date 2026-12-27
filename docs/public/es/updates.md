@@ -6,8 +6,8 @@ description: Aplica una versión estable, comprueba el resultado y elige una ví
 navOrder: 68
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "2c342b9c1804"
-translatedFrom: "acf2f759367d"
+revision: "4a62383ff206"
+translatedFrom: "62db26115570"
 ---
 
 ## Antes de actualizar {#更新する前に}
@@ -63,13 +63,15 @@ La página muestra **Paso con error** o **Último paso confirmado**, la causa, l
 
 Ejecuta `n624-latex admin update status --json` para ver en `toolchain.node` la versión de Node.js que usa el Updater en ejecución y las versiones principales admitidas. `toolchain.corepack` muestra la versión instalada de Corepack, o `null` si no se puede determinar.
 
-### Proxies inversos independientes al actualizar desde v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+### Proxies inversos independientes al actualizar desde v1.7.2–v1.10.x {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
 
 El Updater de la aplicación no modifica las reglas de proxy instaladas. La Renderer API actualizada reenvía al Gateway independiente las solicitudes de entorno, comparación de PDF y descarga puntual de Source que los proxies de v1.7.2 siguen enviando al puerto 3100. Esta ruta admite 120 solicitudes por minuto, con ráfagas de 20, por dirección de cliente y después devuelve HTTP `429`.
 
+Con las reglas de proxy hasta la versión v1.10.x incluida, la API de Renderer también reenvía las solicitudes de fuentes. Conserva `Content-Length` en las cargas.
+
 Si el panel o la pantalla del sistema de la administración web, `n624-latex admin system status` o el estado del sistema de la Admin API indican que **la configuración del proxy inverso está desactualizada**, actualiza las reglas. Si el asistente gestiona el acceso, también con Akebi LAN HTTPS, vuelve a ejecutar `sudo /usr/bin/n624-latex server setup --web --ingress` y aplica los ajustes revisados.
 
-Si gestionas Nginx, Caddy o Apache por tu cuenta, incorpora las reglas correspondientes del ejemplo de `deploy/reverse-proxy/` de la nueva versión, valida la configuración y recarga el proxy. Las nuevas reglas envían `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` y `/api/v1/sources/downloads/*` directamente a `127.0.0.1:3105`. Conserva el nombre de host, la configuración de TLS y los controles de acceso.
+Si gestionas Nginx, Caddy o Apache por tu cuenta, incorpora las reglas correspondientes del ejemplo de `deploy/reverse-proxy/` de la nueva versión, valida la configuración y recarga el proxy. Las nuevas reglas envían `/api/v1/fonts`, `/api/v1/fonts/*`, `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` y `/api/v1/sources/downloads/*` directamente a `127.0.0.1:3105`. Conserva el nombre de host, la configuración de TLS y los controles de acceso.
 
 ## Notificaciones y actualizaciones automáticas {#通知と自動更新}
 

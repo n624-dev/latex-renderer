@@ -30,6 +30,7 @@ export async function dispatchRelayOperation(options: {
     if (operation.name === "check_renderer_availability")
       return Response.json({
         available: true,
+        scopes,
         generation: requestGeneration(),
       });
     if (

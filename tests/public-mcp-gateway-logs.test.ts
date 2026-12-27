@@ -32,7 +32,7 @@ import {
   withGatewayRequestId,
 } from "../apps/public-mcp-gateway/src/request-context.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
-import { publicGatewayBearer } from "./helpers/public-mcp.js";
+import { publicGatewaySession } from "./helpers/public-mcp.js";
 
 const deploy = new URL("../deploy/", import.meta.url);
 const journalName = "journald@latex-renderer-mcp-gateway.conf";
@@ -249,7 +249,7 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     const profile = store.profileFor(instanceId, "local-user");
     const now = Date.now();
     const expiresAt = now + 60_000;
-    const auth = store.createAuthorization(
+    const pending = store.createAuthorization(
       {
         profileId: profile.id,
         transportId: transport.id,
@@ -267,13 +267,14 @@ it("keeps payloads out of gateway logs during requests and failed download strea
           scopes: ["mcp:read"],
         }),
     );
+    const { auth, token } = publicGatewaySession(gateway.tokens, pending);
     const rpcId = "private-mcp-request-id";
     const mcp = await send(
       "/mcp",
       JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: rpcId }),
       {
         Accept: "application/json, text/event-stream",
-        Authorization: `Bearer ${publicGatewayBearer(gateway.tokens, auth)}`,
+        Authorization: `Bearer ${token}`,
       },
     );
     expect(mcp.status).toBe(200);
@@ -444,6 +445,7 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       upstreamBody,
       ticket,
       auth.id,
+      "test-client",
     ])
       expect(output).not.toContain(value);
   } finally {

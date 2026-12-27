@@ -55,6 +55,13 @@ export const rendererRelayDownloadTargetSchema = z.discriminatedUnion("kind", [
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
   }),
   z.strictObject({
+    kind: z.literal("job_archive"),
+    jobId: z.string().regex(/^job_[a-f0-9]{32}$/),
+    size: z.number().int().positive(),
+    manifestSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
+  z.strictObject({
     kind: z.literal("one_off_source"),
     ...sourceDownloadTargetSchema.shape,
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -80,8 +87,9 @@ export const rendererRelayDownloadRequestSchema = z
   .strict()
   .refine(
     ({ target, transfer }) =>
-      (target.kind === "one_off_source") === (transfer !== undefined),
-    "Only one-off Source downloads use a transfer ID",
+      (target.kind === "one_off_source" || target.kind === "job_archive") ===
+      (transfer !== undefined),
+    "Only one-off downloads use a transfer ID",
   );
 export const rendererRelayDownloadChunkSchema = z
   .object({
@@ -165,6 +173,7 @@ export const rendererRelaySocketProofSchema = z
     productionDownloads: z.literal(true).optional(),
     attachmentRelay: z.literal(attachmentRelayVersion).optional(),
     sourceDownloads: z.literal(true).optional(),
+    jobArchives: z.literal(true).optional(),
     signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
   })
   .strict();
@@ -190,6 +199,7 @@ export function rendererRelaySocketMessage(
     ...(proof.attachmentRelay
       ? ["attachmentRelay", proof.attachmentRelay]
       : []),
+    ...(proof.jobArchives ? ["jobArchives", proof.jobArchives] : []),
     ...(proof.sourceDownloads
       ? ["sourceDownloads", proof.sourceDownloads]
       : []),

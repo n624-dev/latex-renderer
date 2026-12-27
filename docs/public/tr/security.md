@@ -6,8 +6,8 @@ description: Kimlik bilgilerini ve yüklenen dosyaları koruyun, işleyici ile y
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0f22f0e927eb"
-translatedFrom: "2ab665266fea"
+revision: "b393e687d068"
+translatedFrom: "5c13542f7d46"
 ---
 
 - API anahtarı açığa çıkarsa yöneticiden anahtarı derhal iptal etmesini ve yenisini vermesini isteyin.
@@ -24,6 +24,10 @@ translatedFrom: "2ab665266fea"
 Tüm LaTeX kaynakları ve ekler güvenilmeyen girdi olarak değerlendirilir. Sembolik bağlantılar, TeX’ten kabuk erişimi, dış komut yürütme ve kapsayıcı dışına ağ bağlantıları devre dışıdır. Yalıtıma, zaman aşımlarına ve dosya sınırlarına uyun.
 
 ## Herkese açık alanlar ve yönetim {#公開領域と管理領域}
+
+**Girdi dosyalarını indirme izni** — Diğer kullanıcıların girdi dosyalarını indirmeye izin vermeden önce görünen adı veya anahtar adını, kimliği ve mevcut izin durumunu kontrol edin. Yalnızca sahipler yöneticilere ve yönetim API anahtarlarına ayrı ayrı izin verebilir. Erişim `admin:*` için bile varsayılan olarak kapalıdır. Her indirmenin nedeni ve sonucu kaydedilir. Sahiplerin girdi dosyalarını yalnızca sahipler indirebilir. Onaylamadan önce erişim değişirse pencereyi yeniden açıp geçerli ayarı kontrol edin. İzni kaldırmak API anahtarını iptal etmez.
+
+Yalnızca etkin yöneticilere ve sahiplere erişim verilebilir. Yönetici anahtarı geçerli olmalı ve etkin bir hizmet hesabına bağlı olmalıdır. Hesap bu kullanıcılardan birine ait olmalıdır. Anahtarın süresi dolduktan sonra da erişimi kaldırabilirsiniz.
 
 Herkese açık belgeler ve indirmeler, kimlik doğrulamalı sayfalar (`/app/` ve `/admin/`) ve işleme API’si tek bir asıl HTTPS kaynağında farklı yollar kullanır.
 

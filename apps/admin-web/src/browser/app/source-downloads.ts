@@ -1,3 +1,4 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import { formatDate } from "../format.js";
 import type { AppMessage } from "../../app-messages.js";
 import { type Fetcher, json } from "./api.js";
@@ -13,6 +14,10 @@ const unavailable = {
   not_ready: "filesAreNotReadyYetWait",
   unavailable: "sourceDownloadUnavailable",
 } as const satisfies Record<string, AppMessage>;
+
+export function sourceBundleLink(jobPath: string, menu = false) {
+  return `<a class="${menu ? "item" : "btn quiet"}"${menu ? " hidden" : ""} data-bundle href="${escape(jobPath)}/archive?includeSource=true">${m("downloadSourceAndResults")}</a>`;
+}
 
 export function loadSourceDownloads(
   fetcher: Fetcher,
@@ -55,22 +60,31 @@ export function loadSourceDownloads(
     ? `<a class="btn quiet" href="/app/sources/${sourceId}/">${m("inputDetails")}</a>`
     : "";
   let previous = "";
+  let archive: string | null = null;
   status.textContent = appMessage("loading");
   function apply(raw: unknown) {
     const source = raw as {
       availability: "ready" | keyof typeof unavailable;
+      retention?: import("@latex-renderer/contracts").Retention;
       expiresAt: string | null;
       paths: string[];
     };
     const availability = permanent ?? source.availability;
     const signature = JSON.stringify([availability, source.paths]);
     const ready = availability === "ready";
+    const nextArchive = ready ? base + "/archive" : null;
+    if (archive !== nextArchive || !previous) {
+      archive = nextArchive;
+      onReady?.(archive);
+    }
     const text =
       availability === "not_eligible" && saved
         ? ""
         : ready
           ? source.expiresAt === null
-            ? appMessage("sourceDownloadRetained")
+            ? source.retention?.state === "unknown"
+              ? ""
+              : appMessage("sourceDownloadRetained")
             : appMessage("sourceDownloadExpiresAt", {
                 date: formatDate(source.expiresAt, appLanguage()),
               })
@@ -81,7 +95,16 @@ export function loadSourceDownloads(
       (held(body) || (actions && held(actions)))
     )
       return false;
-    if (!patchReadout(status, text)) return false;
+    const reason = ready
+      ? retentionLabel(source.retention, appLanguage(), false)
+      : "";
+    if (
+      !patchReadout(
+        status,
+        text && reason ? `${text} (${reason})` : text || reason,
+      )
+    )
+      return false;
     if (!resultPage && ready && source.paths.length) {
       const heading = panel.querySelector("h1");
       if (heading)
@@ -93,7 +116,6 @@ export function loadSourceDownloads(
     if (previous === signature) return;
     previous = signature;
     actions?.replaceChildren();
-    onReady?.(ready ? base + "/archive" : null);
     if (availability === "not_eligible" && saved) {
       body.innerHTML = saved;
       return;
@@ -139,6 +161,9 @@ export function loadSourceDownloads(
       mode: "list",
       sources: [{ url: base, read: fetcher, change: apply }],
       event(e) {
+        onReady?.(
+          e.state === "fresh" || e.state === "recovered" ? archive : null,
+        );
         if (!e.lastSuccess)
           status.textContent = appMessage("sourceDownloadUnavailable");
         if (e.status === 404) {

@@ -1,3 +1,4 @@
+import { retentionFor } from "./retention.js";
 import { createHash } from "node:crypto";
 import type { ProjectRetentionUpdate } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
@@ -22,12 +23,13 @@ export function reviewJobHours(
   projectId: string,
   target: Target,
   hours: number,
+  proposedOrigin: "project" | "user" | "host",
 ) {
   const now = Date.now();
   const row = db.raw
     .prepare(
       `SELECT j.source_id sourceId, j.source_sha256, j.status,
-      j.artifact_retention_hours hours, j.auxiliary_retention_hours, j.log_retention_hours,
+      j.artifact_origin,j.artifact_retention_hours hours, j.auxiliary_retention_hours, j.log_retention_hours,
       j.retention_revision, j.retention_overridden overridden, ${jobArtifactStartSql} started
     FROM jobs j JOIN project_revisions r ON r.id=j.project_revision_id
     JOIN sources s ON s.id=r.source_id
@@ -85,6 +87,17 @@ export function reviewJobHours(
       sourceId: row.sourceId,
       currentHours: row.hours,
       overridden: !!row.overridden,
+      currentRetention: retentionFor(db, {
+        kind: "original",
+        origin:
+          typeof row.artifact_origin === "string" ? row.artifact_origin : null,
+        deadline: currentExpiresAt,
+      }),
+      proposedRetention: retentionFor(db, {
+        kind: "original",
+        origin: proposedOrigin,
+        deadline: proposedExpiresAt,
+      }),
       currentExpiresAt,
       proposedExpiresAt,
       expiresNow,
@@ -99,7 +112,14 @@ export function reviewJobHours(
 // a PDF cannot reopen an expired preview or log.
 export function applyJobHours(
   db: RendererDatabase,
-  job: ReturnType<typeof reviewJobHours>["impact"],
+  job: Pick<
+    ReturnType<typeof reviewJobHours>["impact"],
+    | "jobId"
+    | "currentExpiresAt"
+    | "proposedExpiresAt"
+    | "expiresNow"
+    | "proposedRetention"
+  >,
   hours: number,
   override: boolean,
   revision: string,
@@ -119,7 +139,15 @@ export function applyJobHours(
       `UPDATE jobs SET
     auxiliary_retention_hours=MIN(artifact_retention_hours,COALESCE(auxiliary_retention_hours,artifact_retention_hours)),
     log_retention_hours=MIN(artifact_retention_hours,COALESCE(log_retention_hours,auxiliary_retention_hours,artifact_retention_hours)),
-    artifact_retention_hours=?,retention_revision=?,retention_overridden=? WHERE id=?`,
+    preview_origin=CASE WHEN artifact_retention_hours<auxiliary_retention_hours THEN artifact_origin ELSE preview_origin END,
+    log_origin=CASE WHEN artifact_retention_hours<log_retention_hours THEN artifact_origin ELSE log_origin END,
+    artifact_origin=?,artifact_retention_hours=?,retention_revision=?,retention_overridden=? WHERE id=?`,
     )
-    .run(hours, revision, Number(override), job.jobId);
+    .run(
+      job.proposedRetention.origin,
+      hours,
+      revision,
+      Number(override),
+      job.jobId,
+    );
 }

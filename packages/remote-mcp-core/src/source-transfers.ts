@@ -3,7 +3,10 @@ import { createHash, type Hash } from "node:crypto";
 import type { openSourceDownload } from "@latex-renderer/renderer-core";
 import { AppError } from "@latex-renderer/shared";
 
-type OpenSource = Awaited<ReturnType<typeof openSourceDownload>>;
+type OpenSource = Pick<
+  Awaited<ReturnType<typeof openSourceDownload>>,
+  "stream" | "closed" | "size" | "sha256"
+>;
 
 interface Transfer {
   controller: AbortController;
@@ -17,7 +20,7 @@ interface Transfer {
 }
 
 /**
- * Keeps one verified Source open while a gateway reads it in chunks. Each
+ * Keeps one verified Source or Job archive open while a gateway reads it in chunks. Each
  * transfer therefore holds one lease and one deadline, like a direct download.
  */
 export class SourceTransfers {

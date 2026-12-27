@@ -235,3 +235,33 @@ Migration 56 adds empty sign-in requests and rate limits. Manual identity
 registration clears a pending request for that exact identity. Snapshots
 include requests and cooldowns. Upgrade APIs and cleanup together. Restore
 the matching pre-upgrade database and storage to downgrade.
+
+Migration 57 indexes one-off Sources by owner, purpose, creation time and ID
+for paged searches. It leaves the stored Sources unchanged. Restore the
+matching pre-upgrade database and storage to downgrade.
+
+Migration 58 adds an empty table keyed by user and setting.
+Database snapshots include the limits. Upgrade all APIs and the Worker
+together. Restore the pre-upgrade database and storage to downgrade.
+
+Migration 59 stores optional dimensions on the existing
+PDF preview document. Existing rows keep a null value. Upgrade the Worker
+and APIs together. Restore the matching pre-upgrade database and storage
+to downgrade.
+
+Migration 60 (reviewed retention) adds nullable collection records to Jobs and Sources. Existing deadlines stay unchanged. Upgrade cleanup with the APIs. Downgrading requires the matching database and storage snapshot. A settings rollback cannot restore removed files.
+
+Migration 61 (retention origins) records which policy determined each new
+deadline. Existing timestamps and host settings stay in place. A missing
+historical origin remains unknown. A later extension still clears the earlier
+cleanup review. Upgrade the APIs, Worker and scheduled cleanup together.
+Restore the pre-upgrade database and matching storage to downgrade.
+
+Migration 62 (administrative Source grants) adds an empty table for grants to
+administrators and admin keys. No access is granted on upgrade. Upgrade all
+Admin API instances together. Restore the matching pre-upgrade database and
+storage to downgrade.
+
+Migration 63 records when a recovered Job returns to the queue. Existing
+Jobs retain their original queue times. Upgrade Workers together. Restore
+the matching pre-upgrade database and storage to downgrade.

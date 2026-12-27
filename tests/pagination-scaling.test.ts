@@ -99,6 +99,14 @@ describe("keyset pagination and query scaling", () => {
     const database = fixture(),
       root = mkdtempSync(join(tmpdir(), "latex-environment-cache-"));
     roots.push(root);
+    writeFileSync(
+      join(root, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: "renderer:test",
+        entries: "package\tlatexmk\n",
+      }),
+    );
     writeFileSync(join(root, "packages.txt"), "latexmk\n");
     writeFileSync(join(root, "fonts.txt"), "Harano Aji\n");
     const service = new RemoteRenderService(
@@ -113,14 +121,21 @@ describe("keyset pagination and query scaling", () => {
     const identity = { userId: "user_test", scopes: ["mcp:read"] as const };
     await expect(
       service.checkPackages(identity, ["latexmk", "new-package"]),
-    ).resolves.toEqual([
+    ).resolves.toMatchObject([
       { name: "latexmk", available: true },
       { name: "new-package", available: false },
     ]);
-    writeFileSync(join(root, "packages.txt"), "new-package\n");
+    writeFileSync(
+      join(root, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: "renderer:test",
+        entries: "package\tnew-package\n",
+      }),
+    );
     await expect(
       service.checkPackages(identity, ["latexmk", "new-package"]),
-    ).resolves.toEqual([
+    ).resolves.toMatchObject([
       { name: "latexmk", available: false },
       { name: "new-package", available: true },
     ]);

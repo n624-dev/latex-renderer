@@ -40,14 +40,14 @@ umask 0007
 export LC_ALL=C.UTF-8
 cd /work/input
 case "$1" in
-  pdf_to_source) timeout -k 2 10 synctex edit -o "$2:/work/pdf/result.pdf" ;;
+  pdf_to_source) timeout -k 2 10 synctex edit -o "$2:/mnt/pdf/result.pdf" ;;
   source_to_pdf)
     # The CLI can fall back to a basename. First require the selected exact
     # relative path in the map, so a similarly named file cannot stand in.
     # One file can be recorded under several equivalent spellings; query
     # each within a shared time budget. A failed query's output is dropped
     # without discarding the others; the lookup fails only when all fail.
-    recorded=$(timeout -k 1 4 gzip -cd /work/pdf/result.synctex.gz |
+    recorded=$(timeout -k 1 4 gzip -cd /mnt/pdf/result.synctex.gz |
       head -c 4194304 |
       SYNC_PATH="$3" awk '${syncInputLookupProgram}')
     count=0
@@ -62,7 +62,7 @@ SPELLINGS
       succeeded=0
       while IFS= read -r input; do
         if [ -n "$input" ] &&
-          answer=$(timeout -k 1 "$seconds" synctex view -i "$2:0:$input" -o /work/pdf/result.pdf); then
+          answer=$(timeout -k 1 "$seconds" synctex view -i "$2:0:$input" -o /mnt/pdf/result.pdf); then
           printf '%s\n' "$answer"
           succeeded=$((succeeded + 1))
         fi

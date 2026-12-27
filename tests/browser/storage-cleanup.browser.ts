@@ -1,3 +1,4 @@
+import { shot } from "../helpers/browser-engine.js";
 import type { Browser, Request } from "playwright";
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
@@ -44,6 +45,7 @@ const entry = {
   reasons: [],
 };
 const usage = {
+  activeJobs: { used: 2, limit: 3 },
   quotaBytes: 5000,
   quotaUsedBytes: 4096,
   outputReservationBytes: 1024,
@@ -63,11 +65,11 @@ const receipt = {
 
 async function fixture(
   path: string,
-  respond: (request: Request, url: URL) => unknown,
+  respond: (request: Request, url: URL) => unknown, locale='en',
 ) {
   const page = await newTestPage(browser, {
     viewport: { width: 390, height: 800 },
-    locale: "en",
+    locale,
   });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -144,7 +146,7 @@ async function fixture(
       return route.fulfill({ json: data });
     }
     const response = await web.request(url.href, {
-      headers: { "Accept-Language": "en" },
+      headers: { "Accept-Language": locale },
     });
     return route.fulfill({
       status: response.status,
@@ -197,6 +199,7 @@ it("keeps storage order in the URL across reload, pagination and Back without lo
   expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await target.click({ position: { x: 4, y: 4 } });
   expect(await checked.isChecked()).toBe(true);
+  await page.getByText("Active jobs: 2 / 3").waitFor();
   expect(await order.inputValue()).toBe("size");
   expect(await order.locator("option").allTextContents()).toEqual([
     text.storageLargest,
@@ -339,6 +342,88 @@ it("reviews exact results and one-off inputs, excludes final and separately kept
   await dialog.waitFor({ state: "hidden" });
   expect(await boxes.count()).toBe(3);
   expect(await boxes.first().isChecked()).toBe(true);
+});
+it("labels each storage review list with its TeX warning and distinguishes duplicate jobs on phones", async () => {
+  const entrypoint = "paper<draft>&.tex";
+  const projectName = "Research & <notes>";
+  const items = ["11111111", "22222222", "33333333", "44444444"].map(
+    (suffix, index) => ({
+      ...result("a".repeat(24) + suffix),
+      entrypoint,
+      projectId: index % 2 ? projectId : null,
+      projectName: index % 2 ? projectName : null,
+      sourceExpiresAt: timestamp,
+    }),
+  );
+  const page = await fixture("/app/storage/", () => ({
+    items,
+    nextCursor: null,
+  }));
+  const boxes = page.locator("#storage-rows input");
+  const date = await page
+    .locator("#storage-rows td:nth-child(5)")
+    .first()
+    .textContent();
+  expect(date).toBeTruthy();
+  const review = page.locator(".sum button");
+  const dialog = page.locator("dialog[open]");
+  const lose = text.storageLoseTex.replace("{count}", "2");
+  const oneOff = dialog.getByRole("list", { name: lose, exact: true });
+  const projects = dialog.getByRole("list", {
+    name: text.storageKeepTex,
+    exact: true,
+  });
+  async function cancel() {
+    await page.keyboard.press("Escape");
+    await page.locator("dialog").waitFor({ state: "detached" });
+  }
+  await boxes.nth(0).check();
+  await boxes.nth(2).check();
+  await review.click();
+  expect(await oneOff.locator("li").count()).toBe(2);
+  expect(await dialog.innerText()).not.toContain(text.storageKeepTex);
+  await cancel();
+
+  await boxes.nth(1).check();
+  await boxes.nth(3).check();
+  await review.click();
+  expect(await dialog.innerText()).toContain("4 KiB");
+  expect(await dialog.locator("li").count()).toBe(4);
+  expect(await oneOff.locator("li").allTextContents()).toEqual([
+    `${entrypoint} ${date} (ID 11111111)`,
+    `${entrypoint} ${date} (ID 33333333)`,
+  ]);
+  expect(await projects.locator("li").allTextContents()).toEqual([
+    `${projectName} — ${entrypoint} ${date} (ID 22222222)`,
+    `${projectName} — ${entrypoint} ${date} (ID 44444444)`,
+  ]);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await cancel();
+
+  await boxes.nth(0).uncheck();
+  await boxes.nth(2).uncheck();
+  await review.click();
+  expect(await projects.locator("li").count()).toBe(2);
+  expect(await dialog.innerText()).not.toContain(lose);
+});
+it("shows full IDs when selected results share a short ID", async () => {
+  const items = ["a", "b"].map((prefix) => ({
+    ...result(prefix.repeat(24) + "12345678"),
+    entrypoint: "paper.tex",
+  }));
+  const page = await fixture("/app/storage/", () => ({
+    items,
+    nextCursor: null,
+  }));
+  const boxes = page.locator("#storage-rows input");
+  await boxes.first().check();
+  await boxes.nth(1).check();
+  await page.locator(".sum button").click();
+  const rows = page.locator("dialog[open] li");
+  for (const [index, item] of items.entries())
+    expect(await rows.nth(index).innerText()).toContain(item.id);
 });
 it.each(["success", "changed", "lost"])(
   "reviews revisions before apply and reports %s",
@@ -607,7 +692,14 @@ it("keeps an edited name when the project changes and offers the latest ZIP befo
   await dialog.locator("[type=submit]:disabled").waitFor();
   expect(await dialog.locator("input").inputValue()).toBe("Unsaved title");
   await page.keyboard.press("Escape");
-  await page.locator("dialog").waitFor({ state: "detached" });
+  const question = page.getByRole("dialog", { name: "Discard your changes?" });
+  await question.getByRole("button", { name: "Keep editing" }).waitFor();
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
+  expect(await dialog.locator("input").inputValue()).toBe("Unsaved title");
+  await dialog.locator(".foot button").first().click();
+  await question.getByRole("button", { name: "Discard changes" }).click();
+  await expect.poll(() => page.locator("dialog").count()).toBe(0);
   await more.click();
   await page.locator("[data-delete]").click();
   expect(await dialog.innerText()).toContain(name);
@@ -617,3 +709,93 @@ it("keeps an edited name when the project changes and offers the latest ZIP befo
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
 });
+
+it.each(["ja","en","de"] as const)("captures v112 storage in %s",async(locale)=>{
+const deletes: string[] = [];
+  const page = await fixture("/app/storage/", (request, url) => {
+    if (request.method() === "DELETE") {
+      deletes.push(url.pathname);
+      return deletes.length === 1 ? null : "changed";
+    }
+    expect(url.searchParams.get("sort")).toBe("size");
+    return {
+      items: [1, 2, 3, 4]
+        .map((i) => ({
+          id: "job_" + String(i).repeat(32),
+          entrypoint: String(i) + ".tex",
+          createdAt: timestamp,
+          outputBytes: 1024,
+          isFinal: i === 3,
+          ...(i === 4 && { keptReason: "individual" }),
+          projectId: i === 1 ? null : projectId,
+          projectName: i === 1 ? null : "Research",
+          sourceExpiresAt: timestamp,
+        }))
+        .filter((item) => !deletes[0]?.endsWith(item.id)),
+      nextCursor: null,
+    };
+  },locale);
+  await page.locator("progress.full").waitFor();
+
+const boxes=page.locator("#storage-rows input");
+await boxes.first().check();await boxes.nth(1).check();
+await shot(page,"v112-storage-"+locale);
+
+await page.locator(".sum button").click();await page.locator("dialog[open]").waitFor();
+await shot(page,"v112-storage-review-"+locale);
+
+},60000);
+
+it.each(["ja","en","de"] as const)("captures v112 revisions in %s",async(locale)=>{
+const mode="success";
+const calls: string[] = [];
+    let protectedRevision = true;
+    const page = await fixture(
+      "/app/projects/" + projectId + "/storage/",
+      (request, url) => {
+        if (url.pathname.endsWith("/revision-protection")) {
+          protectedRevision = (request.postDataJSON() as { protected: boolean })
+            .protected;
+          return {};
+        }
+        if (url.pathname.endsWith("/plan")) {
+          calls.push("plan");
+          expect(request.postDataJSON()).toEqual({ revisionIds: [revisionId] });
+          return {
+            entries: [entry],
+            estimatedSourceBytes: 2048,
+            sharedSourceBytes: 0,
+            planHash,
+          };
+        }
+        if (url.pathname.endsWith("/apply")) {
+          calls.push("apply");
+          expect(request.postDataJSON()).toEqual({
+            revisionIds: [revisionId],
+            planHash,
+          });
+          return mode === "success" ? receipt : mode;
+        }
+        if (url.pathname.endsWith("/status")) {
+          calls.push("status");
+          expect(url.searchParams.get("planHash")).toBe(planHash);
+          return { cleanup: receipt };
+        }
+        return {
+          ...project,
+          cleanupEntries: [
+            { ...entry, reasons: protectedRevision ? ["protected"] : [] },
+          ],
+        };
+      },
+    locale);
+    await page.locator(".reasons summary").click();
+    const box = page.locator("#storage-rows input");
+    await box.waitFor();
+
+await shot(page,"v112-revisions-"+locale);
+
+await page.locator("td summary").click();await page.locator("[data-protect]").click();await box.check();await page.locator(".sum button").click();await page.locator("dialog[open]").waitFor();
+await shot(page,"v112-revision-review-"+locale);
+
+},60000);

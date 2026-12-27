@@ -7,7 +7,7 @@ navOrder: 63
 updated: "2026-12-27"
 since: "v1.2.0"
 revision: "e1a677b40d55"
-translatedFrom: "1789c12e7ebb"
+translatedFrom: "b6a31fc99c22"
 ---
 
 ## Варианты установки {#現在の提供状況}

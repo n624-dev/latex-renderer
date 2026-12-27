@@ -1,4 +1,22 @@
 import {
+  record,
+  isString,
+  isBoolean,
+  optional,
+  nullable,
+  arrayOf,
+  strings,
+  readResponseField,
+  isNumber,
+} from "./response-fields.js";
+import { hasText } from "./list-responses.js";
+import { isSystemStatus } from "./system-responses.js";
+import {
+  retentionWord,
+  retentionCode,
+  retentionAudit,
+} from "../../../../../packages/server-setup-core/src/retention-options.mjs";
+import {
   auditActionOptions,
   auditChoices,
   describeAudit,
@@ -17,26 +35,23 @@ import {
 } from "./management-refresh.js";
 import { formatBytes, formatDate, timeZoneLabel } from "../format.js";
 import { statusBadge } from "../status.js";
-import type { MaintenanceMode } from "@latex-renderer/contracts";
-import type { RendererOutputStatus } from "../../../../../deploy/scripts/renderer-output-settings.mjs";
-import type {
-  HealthComponents,
-  WorkerHealth,
-} from "../../../../../deploy/scripts/worker-health.mjs";
-import type { AdmissionStatus } from "../../../../../deploy/scripts/host-resources.mjs";
-import type { WaitingWork } from "../../../../../deploy/scripts/management-work.mjs";
+import { reviewRetention } from "./reviewed-retention.js";
 import type { EffectiveRuntimeSetting } from "../../../../../packages/server-setup-core/src/runtime-settings.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import { createBackups } from "./backups.js";
 import { healthStatus, serviceStatus, healthIssues } from "./health-status.js";
 import { managementWork } from "./management-work.js";
-import {
-  resourceReasonMessages,
-  resourceStatus,
-  type ShortageLimit,
-} from "./resource-status.js";
+import { resourceReasonMessages, resourceStatus } from "./resource-status.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
-import { formText, required, requireElement, type AdminView } from "./view.js";
+import {
+  formText,
+  required,
+  requireElement,
+  type AdminView,
+  retentionSelect,
+  retentionSettingLabel,
+  selectOptions,
+} from "./view.js";
 import { workerUnavailableLabel } from "./worker-status.js";
 import {
   outputStatusFields,
@@ -44,28 +59,6 @@ import {
 } from "../../../../../packages/server-setup-core/src/output-status-view.mjs";
 
 type RuntimeLimit = EffectiveRuntimeSetting;
-
-interface SystemStatus {
-  revokedTicketKids?: string[];
-  jobs?: { status: string; count: number }[];
-  maintenance: MaintenanceMode;
-  worker: string;
-  writeEnabled: boolean;
-  reverseProxyWarning?: unknown;
-  rendering?:
-    | (Pick<WorkerHealth, "state" | "reason"> & {
-        output?: RendererOutputStatus;
-        admission?: AdmissionStatus | null;
-        shortageLimit?: ShortageLimit;
-      })
-    | null;
-  health?: HealthComponents | null;
-  httpServices?: {
-    managed: boolean;
-    services: { service: string; state: string }[];
-  } | null;
-  managementWork?: WaitingWork[];
-}
 
 interface TicketKeys {
   activeKid: string;
@@ -80,6 +73,63 @@ interface AuditPage {
   totalPages: number;
 }
 
+export function isTicketKeys(v: unknown): v is TicketKeys {
+  return record(v) && isString(v.activeKid) && strings(v.verificationKids);
+}
+export function isSettings(v: unknown): v is { effective: RuntimeLimit[] } {
+  return (
+    record(v) &&
+    arrayOf(
+      (x) =>
+        record(x) &&
+        hasText(x, "key", "unit", "source") &&
+        ["database", "default", "host"].includes(x.source) &&
+        isNumber(x.minimum) &&
+        isNumber(x.maximum) &&
+        x.minimum <= x.maximum &&
+        optional(x.minimumEnabled, isNumber) &&
+        optional(x.allowOff, isBoolean) &&
+        optional(x.appliesToNewJobs, isBoolean) &&
+        [x.value, x.fallback].every(
+          (n) => isNumber(n) || (n === "off" && x.allowOff === true),
+        ),
+    )(v.effective)
+  );
+}
+export function isAuditPage(v: unknown): v is AuditPage {
+  return (
+    record(v) &&
+    [v.page, v.pageSize, v.total, v.totalPages].every(Number.isSafeInteger) &&
+    arrayOf(
+      (x) =>
+        record(x) &&
+        hasText(
+          x,
+          "id",
+          "created_at",
+          "actor_type",
+          "action",
+          "target_type",
+          "target_id",
+          "result",
+        ) &&
+        [
+          "actor_id",
+          "actor_name",
+          "target_name",
+          "metadata_json",
+          "outcome",
+        ].every((k) => nullable(x[k], isString)) &&
+        nullable(
+          x.completion,
+          (c) =>
+            record(c) &&
+            hasText(c, "result", "created_at") &&
+            nullable(c.metadata_json, isString),
+        ),
+    )(v.items)
+  );
+}
 const auditActorLabels: Readonly<Record<string, AdminMessage>> = {
   user: "user",
   password: "password",
@@ -152,23 +202,34 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
     draft_preview_retention_hours: t("draftPreviewRetention"),
     draft_preview_keep_generations: t("draftGenerations"),
     draft_preview_max_retained_bytes_per_project: t("draftPreviewSizeLimit"),
+    source_history_retention_days: t("inputHistory"),
+    audit_log_retention_days: t("auditRetention"),
+    project_output_mode: t("projectOutputMode"),
+    allow_project_artifact_pinning: t("pinningSetting"),
     job_history_retention_days: t("jobHistoryRetention"),
+    preview_max_dpi: t("pngSizeDpi"),
+    preview_max_edge_pixels: t("pngEdgeLimit"),
+    preview_max_pixels: t("pngSizeValuePixels"),
+    preview_max_variants_per_page: t("pngPageLimit"),
+    preview_max_variants_per_job: t("pngJobLimit"),
   } satisfies Record<RuntimeLimit["key"], string>;
 
   function settingName(item: AuditEntry) {
-    return item.target_type === "system_setting" &&
-      Object.hasOwn(settingLabels, item.target_id)
+    if (item.target_type !== "system_setting") return;
+    return Object.hasOwn(settingLabels, item.target_id)
       ? settingLabels[item.target_id]
-      : undefined;
+      : retentionSettingLabel(item.target_id, t);
   }
   async function settings() {
     const signal = view.beginManagerWatch();
     const live = managementRefresh(view, signal);
     let previous = "";
     const source = adminSource("/system/config", (value) => {
-      const response = value as { effective?: RuntimeLimit[] };
-      if (!Array.isArray(response.effective))
-        throw new Error(t("theServerReturnedAnInvalidResponse"));
+      const response = readResponseField(
+        value,
+        isSettings,
+        t("theServerReturnedAnInvalidResponse"),
+      );
       const next = JSON.stringify(response.effective);
       if (previous === next) return;
       if (previous) invalidateDialog(view);
@@ -204,6 +265,8 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         if (isBytes) unit = scale === mib ? "MiB" : "B";
         if (entry.unit === "minutes") unit = t("min");
         if (entry.unit === "percent") unit = "%";
+        if (entry.unit === "px" || entry.unit === "DPI" || entry.unit === "PNG")
+          unit = entry.unit;
         const timeUnit =
           entry.unit === "hours"
             ? "hour"
@@ -217,7 +280,8 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
             unit: timeUnit,
           });
         const format = (n: number | "off") =>
-          n === "off" || (n === 0 && entry.minimumEnabled !== undefined)
+          retentionWord(key, n, t) ??
+          (n === "off" || (n === 0 && entry.minimumEnabled !== undefined)
             ? t("resourceOff")
             : isBytes && scale === mib
               ? view.bytes(n)
@@ -230,7 +294,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
                   ? time.format(n)
                   : unit
                     ? `${n / scale} ${unit}`
-                    : String(n / scale);
+                    : String(n / scale));
         return {
           ...entry,
           label: settingLabels[key] ?? key,
@@ -275,6 +339,24 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           ],
         ],
         [
+          "pngLimits",
+          [
+            "preview_max_dpi",
+            "preview_max_edge_pixels",
+            "preview_max_pixels",
+            "preview_max_variants_per_page",
+            "preview_max_variants_per_job",
+          ],
+        ],
+        [
+          "historyAuditRetention",
+          ["source_history_retention_days", "audit_log_retention_days"],
+        ],
+        [
+          "projectArtifactRetention",
+          ["project_output_mode", "allow_project_artifact_pinning"],
+        ],
+        [
           "retentionSettings",
           [
             "source_orphan_retention_minutes",
@@ -294,7 +376,11 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
             .map((key) => configs.find((c) => c.key === key))
             .filter((c) => c !== undefined);
           if (!rows.length) return "";
-          return `<section class="sec"><h2>${label(heading)}</h2>${heading === "retentionSettings" ? `<p class="small muted">${label("newJobsOnly")}</p>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row">${(["settings", "effectiveValue", "configurationSource", "hostDefault", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map((c) => `<tr role="row"><td class="main" role="cell">${esc(c.label)}</td><td role="cell" class="val named" data-label="${label("effectiveValue")}">${esc(c.display)}</td><td role="cell" class="${c.source === "database" ? "over" : "sub"}">${esc(sourceLabels[c.source])}</td><td class="sub named" data-label="${label("hostDefault")}" role="cell">${esc(c.fallbackDisplay)}</td><td role="cell" class="act"><button class="btn quiet" data-config="${esc(c.key)}" aria-label="${esc(t("editSetting", { setting: c.label }))}">${label("edit")}</button></td></tr>`).join("")}</tbody></table></section>`;
+          const display = (value: string) =>
+            heading === "pngLimits"
+              ? `<span class="nowrap">${esc(value)}</span>`
+              : esc(value);
+          return `<section class="sec"><h2>${label(heading)}</h2>${heading === "retentionSettings" ? `<p class="small muted">${label("newJobsOnly")}</p><button class="btn" data-retention>${label("existingRetention")}</button>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row">${(["settings", "effectiveValue", "configurationSource", "hostDefault", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map((c) => `<tr role="row"><td class="main" role="cell">${esc(c.label)}</td><td role="cell" class="val named" data-label="${label("effectiveValue")}">${display(c.display)}</td><td role="cell" class="${c.source === "database" ? "over" : "sub"}">${esc(sourceLabels[c.source])}</td><td class="sub named" data-label="${label("hostDefault")}" role="cell">${display(c.fallbackDisplay)}</td><td role="cell" class="act"><button class="btn quiet" data-config="${esc(c.key)}" aria-label="${esc(t("editSetting", { setting: c.label }))}">${label("edit")}</button></td></tr>`).join("")}</tbody></table></section>`;
         })
         .join("");
       if (previous) {
@@ -314,9 +400,23 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       async function retentionImpact(key: string, value?: number) {
         const query = new URLSearchParams({ key });
         if (value !== undefined) query.set("value", String(value));
-        return (await request(
+        const result = await request(
           "/system/config/preview?" + query.toString(),
-        )) as {
+        );
+        const hours = (x: unknown) =>
+          record(x) && isNumber(x.current) && isNumber(x.proposed);
+        if (
+          !record(result) ||
+          !isNumber(result.currentValue) ||
+          !isNumber(result.proposedValue) ||
+          !optional(
+            result.effectiveHours,
+            (h) => record(h) && hours(h.oneOff) && hours(h.project),
+          ) ||
+          !optional(result.sharedSourceDeadlineMayExtend, isBoolean)
+        )
+          throw new Error(t("theServerReturnedAnInvalidResponse"));
+        return result as {
           currentValue: number;
           proposedValue: number;
           effectiveHours?: {
@@ -362,6 +462,13 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         });
       }
       out.onclick = (event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest("[data-retention]")
+        ) {
+          reviewRetention(view, live, signal);
+          return;
+        }
         const button =
           event.target instanceof Element
             ? event.target.closest<HTMLButtonElement>("[data-config]")
@@ -381,10 +488,21 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
                 unit: config.unit,
               });
         const title = t("editSetting", { setting: config.label });
+        const choice = retentionSelect(
+          config.key,
+          config.value,
+          me.role === "owner"
+            ? config.max
+            : Math.min(config.max, Number(config.value)),
+          t,
+        );
         const field = `<dl class="kv wide"><dt>${label("currentValue")}</dt><dd>${esc(config.display)}</dd><dt>${label("configurationSource")}</dt><dd>${esc(sourceLabels[config.source])}</dd><dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd></dl>
       <label class="wide">${label("newValue")} ${config.unit ? "(" + esc(config.unit) + ")" : ""}
-      <input name="value" ${config.allowOff ? 'pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off"' : `type="number" min="${config.min}" max="${config.max}"`} value="${esc(config.value)}" required autofocus>
-      <small>${config.allowOff ? label("psiLimitHelp") + " " + esc(range) : esc(range)}</small></label>
+      ${
+        choice ??
+        `<input name="value" ${config.allowOff ? 'pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off"' : `type="number" min="${config.min}" max="${config.max}"`} value="${esc(config.value)}" required autofocus>
+      <small>${config.allowOff ? label("psiLimitHelp") + " " + esc(range) : esc(range)}</small>`
+      }</label>
       ${config.allowOff ? `<p class="wide warnline" data-icon="warning">${label("psiLimitRisk")}</p>` : ""}
       ${config.appliesToNewJobs ? "" : `<label class="wide">${label("reasonForThisActionSavedIn")}<input name="reason" required maxlength="500"><small>${label("doNotEnterSecretsOrApi")}</small></label>`}
       ${config.source === "database" ? `<button class="quiet wide" data-config-reset="${esc(config.key)}" type="button">${label("returnToHostDefault")}</button>` : ""}`;
@@ -395,7 +513,11 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           submitLabel: t(config.appliesToNewJobs ? "preview" : "saveChanges"),
           onSubmit: async (form, dialog) => {
             const raw = formText(form, "value");
-            const value = raw === "off" ? "off" : Number(raw) * config.scale;
+            const value =
+              raw === "off"
+                ? "off"
+                : (retentionCode(config.key, raw) ??
+                  Number(raw) * config.scale);
             if (
               value !== "off" &&
               ((config.allowOff && (value <= 0 || value > 100)) ||
@@ -454,24 +576,24 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
   async function system() {
     const signal = view.beginManagerWatch();
     const initial = { signal, retryInitialRead: true };
-    let status = (await request("/system/status", initial)) as SystemStatus;
-    let keys =
+    const rawStatus = await request("/system/status", initial);
+    const aborted = () => signal.aborted;
+    if (aborted()) return;
+    const invalid = t("theServerReturnedAnInvalidResponse");
+    let status = readResponseField(rawStatus, isSystemStatus, invalid);
+    const rawKeys =
       me.role === "owner"
-        ? ((await request("/system/ticket-keys", initial)) as TicketKeys)
+        ? await request("/system/ticket-keys", initial)
         : null;
     if (signal.aborted) return;
+    let keys =
+      me.role === "owner"
+        ? readResponseField(rawKeys, isTicketKeys, invalid)
+        : null;
     const live = managementRefresh(view, signal);
     const sources = [
       adminSource("/system/status", (value) => {
-        if (
-          !value ||
-          typeof value !== "object" ||
-          !("maintenance" in value) ||
-          !("worker" in value) ||
-          typeof value.worker !== "string"
-        )
-          throw new Error(t("theServerReturnedAnInvalidResponse"));
-        const next = value as SystemStatus;
+        const next = readResponseField(value, isSystemStatus, invalid);
         if (
           JSON.stringify(status.revokedTicketKids) !==
             JSON.stringify(next.revokedTicketKids) ||
@@ -487,9 +609,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
     if (keys)
       sources.push(
         adminSource("/system/ticket-keys", (value) => {
-          const next = value as TicketKeys | null;
-          if (!Array.isArray(next?.verificationKids))
-            throw new Error(t("theServerReturnedAnInvalidResponse"));
+          const next = readResponseField(value, isTicketKeys, invalid);
           if (JSON.stringify(keys) !== JSON.stringify(next))
             invalidateDialog(view);
           keys = next;
@@ -765,13 +885,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
     const locale = document.documentElement.lang;
     const catalog = required(auditCatalog, "audit labels");
     const options = (entries: [string, string][]) =>
-      `<option value="">${label("all")}</option>` +
-      entries
-        .map(
-          ([value, name]) =>
-            `<option value="${esc(value)}">${esc(name)}</option>`,
-        )
-        .join("");
+      `<option value="">${label("all")}</option>` + selectOptions(entries);
 
     out.innerHTML = `<form id="audit-filter" class="filter audit">
       <label class="field">${label("actions")}<select name="action">${options(auditActionOptions(catalog, document.documentElement.lang))}</select></label>
@@ -844,9 +958,19 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         target,
       } = describeAudit(item, catalog);
       const name = settingName(item);
+      const transitions = retentionAudit(item, t)
+        ?.transitions.map((change) => {
+          const values = [change.before, change.after]
+            .filter(Boolean)
+            .join(" → ");
+          return esc(
+            `${retentionSettingLabel(change.name, t) ?? change.name}: ${values}`,
+          );
+        })
+        .join("<br>");
       const actorLabel = auditTypeLabel("actor", item.actor_type);
       const targetLabel = auditTypeLabel("target", item.target_type);
-      return `<tr role="row"><td role="cell" class="main">${esc(title)}</td>
+      return `<tr role="row"><td role="cell" class="main">${esc(title)}${transitions ? `<br>${transitions}` : ""}</td>
       <td role="cell">${statusBadge(outcome === "in_progress" ? "running" : outcome, result)}</td>
       <td class="sub" role="cell">${!item.actor_id && !item.actor_name ? esc(actorLabel ? t(actorLabel) : item.actor_type) : link(item.actor_type, item.actor_id, actor, Boolean(item.actor_name))}</td>
       <td class="sub" role="cell">${name ? link("system_setting", item.target_id, name, true) : item.target_name === undefined && target === item.target_id ? esc(targetLabel ? t(targetLabel) : item.target_type) : link(item.action.startsWith("backup.") ? "backup" : item.target_type, item.target_id, target, item.target_name !== null)}</td>
@@ -907,9 +1031,11 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       let first = true;
       live.watch("system", [
         adminSource("/audit-logs?" + query.toString(), (value) => {
-          const data = value as AuditPage | null;
-          if (!Array.isArray(data?.items))
-            throw new Error(t("theServerReturnedAnInvalidResponse"));
+          const data = readResponseField(
+            value,
+            isAuditPage,
+            t("theServerReturnedAnInvalidResponse"),
+          );
           if (first) {
             first = false;
             show(data);

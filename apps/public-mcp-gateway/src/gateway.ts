@@ -201,6 +201,7 @@ export function createGateway(options: {
     agentSupportsAttachments: agent.supportsAttachments,
     agentSupportsProductionDownloads: agent.supportsProductionDownloads,
     agentSupportsSourceDownloads: agent.supportsSourceDownloads,
+    agentSupportsJobArchives: agent.supportsJobArchives,
     download: downloads.link,
     browserDownload: downloads.browserLink,
     uploads,
@@ -328,6 +329,9 @@ export function createGateway(options: {
     tokens,
     pairing,
     cleanup,
-    closeConnections: () => agent.close(),
+    closeConnections: () => {
+      dispatch.close();
+      agent.close();
+    },
   };
 }

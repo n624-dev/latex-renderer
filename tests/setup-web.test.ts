@@ -277,7 +277,7 @@ describe("Local Setup Web UI", () => {
           for (const check of [
             {
               status: "pass",
-              message: `Renderer connection: work · ${origin}`,
+              message: `Renderer connection: work ${origin}`,
             },
             { status: "fail", message: "No renderer connection named work" },
           ]) {

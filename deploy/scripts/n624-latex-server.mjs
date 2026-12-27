@@ -4,6 +4,13 @@ import {
   runAgentCommand,
   runtimeGuard,
 } from "./server-host-commands.mjs";
+import {
+  outputHelp,
+  outputWarning,
+  serverLanguage,
+} from "./server-config-help.mjs";
+import { formatTerminal as format } from "../../packages/server-setup-core/src/terminal-messages.mjs";
+import { wrapTerminal } from "../../packages/server-setup-core/src/text-view.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { serverArchive } from "./release-build-policy.mjs";
 import { execFileSync, spawn } from "node:child_process";
@@ -450,10 +457,14 @@ async function prepareInitialApplication(
   await setupCommand(["setup", "docker", release], options);
   await setupCommand(["setup", "prepare", release], options);
   if (rendererImage) return rendererImage;
-  if (announce)
+  if (announce) {
+    const { english, t } = serverLanguage();
     console.log(
-      "Preparing and validating the first TeX Runtime. This can take several minutes.",
+      english
+        ? "Preparing and validating the first TeX Runtime. This can take several minutes."
+        : t.runtime,
     );
+  }
   const proxyEnvironment = Object.fromEntries(
     Object.entries(process.env).filter(([key]) =>
       /^(?:HTTPS?|FTP|ALL|NO)_PROXY$|^(?:https?|ftp|all|no)_proxy$/.test(key),
@@ -634,6 +645,130 @@ const configContext = {
   finish: (release) => finishSetup(release, true),
 };
 
+function serverError(error, { english, t, setup: s }) {
+  const message = error.message;
+  if (english || !message) return message;
+  if (message.startsWith(t.usage + ":"))
+    return wrapTerminal(
+      message.replaceAll(" | server ", "\n  server "),
+      process.stderr.columns,
+    );
+  const status = "server config status";
+  const setup = "sudo n624-latex server setup";
+  const existing = format(t.state, { command: status });
+  const changed = [s.SETTINGS_CHANGED, format(t.run, { command: setup })].join(
+    "\n",
+  );
+  const privilege = format(t.sudo, { command: "n624-latex server" });
+  if (String(error.code).startsWith("ERR_PARSE_ARGS_"))
+    return format(t.checkHelp, { command: "server setup --help" });
+  if (message.startsWith("Server setup requires at least 5 GiB free on "))
+    return format(t.space, {
+      path: message.slice(
+        "Server setup requires at least 5 GiB free on ".length,
+      ),
+    });
+  if (
+    message.startsWith("Untrusted setup") ||
+    message.startsWith("Untrusted system")
+  )
+    return format(t.untrusted, {
+      path: message.slice(message.indexOf(":") + 1).trim(),
+    });
+  if (
+    message.startsWith("Found an existing") ||
+    message.includes("setup state") ||
+    message.includes("interrupted setup directory")
+  )
+    return existing;
+  if (message.startsWith("Resume") || message.startsWith("Rerun setup")) {
+    const version = message.match(/v[0-9].*$/)?.[0];
+    return version ? format(t.staged, { version }) : t.resumeRelease;
+  }
+  if (message.includes("--candidate")) {
+    const option = message.match(/--candidate v[\w.-]+/)?.[0];
+    if (option) return format(t.rc, { option });
+    return message.includes("matching RC")
+      ? format(t.package, { package: "n624-latex (RC)" })
+      : format(t.initial, { option: "--candidate" });
+  }
+  if (message.includes("deployment account")) return t.account;
+  if (message.includes("APT package"))
+    return format(t.package, { package: "n624-latex (APT)" });
+  if (
+    message.includes("Invalid current release") ||
+    message.includes("guarded application release")
+  )
+    return format(t.mismatch, { component: "n624-latex" });
+  return (
+    new Map([
+      [
+        "Run server commands from the system installation with sudo on Debian or Ubuntu",
+        privilege,
+      ],
+      [
+        "Complete Renderer setup first.",
+        format(t.setupFirst, { command: setup }),
+      ],
+      [
+        "HTTPS reconfiguration requires an existing installation",
+        format(t.setupFirst, { command: setup }),
+      ],
+      [
+        "Complete initial setup recovery before changing HTTPS",
+        format(t.recovery, { status, recover: "server config recover" }),
+      ],
+      [
+        "Server setup uses an interactive terminal. Use --plan to inspect the mode.",
+        format(t.terminal, { option: "--plan" }),
+      ],
+      [
+        "Server setup supports Debian 12/13 and Ubuntu 24.04/26.04",
+        format(t.platform, {
+          requirements: "Debian 12/13, Ubuntu 24.04/26.04",
+        }),
+      ],
+      [
+        "Server setup requires systemd on amd64 or arm64",
+        format(t.platform, { requirements: "systemd (amd64, arm64)" }),
+      ],
+      ["Root required", privilege],
+      ["Host operation failed", format(t.operationFailed, { command: status })],
+      ["Invalid relay origin", s.relayOrigin],
+      ["Invalid recovery point", format(t.invalidId, { field: "POINT_ID" })],
+      [
+        "Invalid recovery status",
+        format(t.operationFailed, { command: "server recovery status" }),
+      ],
+      [
+        "Invalid application group",
+        format(t.invalidId, { field: "GID (latex-renderer)" }),
+      ],
+      [
+        "Invalid prepared TeX Runtime identity",
+        format(t.invalidId, { field: "TeX Runtime ID" }),
+      ],
+      [
+        "The installed release changed. Retry through the guarded server launcher.",
+        changed,
+      ],
+      ["Published release download failed", t.releaseFailed],
+      [
+        "Unexpected Debian package version",
+        format(t.mismatch, { component: "n624-latex (Debian)" }),
+      ],
+      [
+        "The copied Corepack package differs from the APT runtime",
+        format(t.mismatch, { component: "Corepack (APT)" }),
+      ],
+      [
+        "Installation state changed while acquiring the setup lock. Rerun setup.",
+        changed,
+      ],
+    ]).get(message) ?? message
+  );
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const published = process.env.LATEX_RENDERER_PREPARED_RELEASE;
@@ -649,22 +784,6 @@ async function main() {
     process.stdout.write(JSON.stringify(result));
     return;
   }
-  const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server ticket-keys --help | server restore --help | server recovery status | server recovery acknowledge POINT_ID";
-  const ai = args[0] === "ai" || args[0] === "chatgpt";
-  const aiUsage =
-    "Usage: n624-latex server ai --skip | --status | --stop | --retire-key | --connect GATEWAY_HTTPS_ORIGIN [--rotate-agent-key]";
-  if (ai && args.length === 2 && args[1] === "--help") {
-    if (args[0] === "chatgpt") process.exitCode = 1;
-    console.log(aiUsage);
-    return;
-  }
-  if (args.join(" ") === "setup --help") {
-    console.log(
-      [usage, "", ...rendererOutputModeHelp, tmpfsOutputWarning].join("\n"),
-    );
-    return;
-  }
   if (args[0] === "config" || args[0] === "auth") {
     process.exitCode = await runServerConfigCommand(args, configContext, {
       input: process.stdin,
@@ -673,19 +792,147 @@ async function main() {
     });
     return;
   }
+  const language = serverLanguage();
+  const { english, t, setup: s } = language;
+  const help = (lines) =>
+    console.log(
+      english
+        ? lines.join("\n")
+        : wrapTerminal(
+            lines.join("\n").replaceAll(" | server ", "\n  server "),
+            process.stdout.columns,
+          ),
+    );
+  const usage =
+    t.usage +
+    ": n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server notifications --help | server ticket-keys --help | server restore --help | server recovery status | server recovery acknowledge POINT_ID";
+  const ai = args[0] === "ai" || args[0] === "chatgpt";
+  const aiUsage =
+    t.usage +
+    ": n624-latex server ai --skip | --status | --stop | --retire-key | --connect GATEWAY_HTTPS_ORIGIN [--rotate-agent-key] | server ai https status|enable|disable [--approval ID] [--json]";
+  if (ai && args.length === 3 && args[1] === "https" && args[2] === "--help") {
+    help(
+      english
+        ? [aiUsage]
+        : [
+            aiUsage,
+            format(t.relay, {
+              status: "status",
+              enable: "enable",
+              disable: "disable",
+            }),
+            format(t.approval, { option: "--approval ID" }),
+          ],
+    );
+    return;
+  }
+  if (ai && args.length === 2 && args[1] === "--help") {
+    if (args[0] === "chatgpt") process.exitCode = 1;
+    help(
+      english
+        ? [aiUsage]
+        : [
+            aiUsage,
+            format(t.agentConnect, {
+              status: "--status",
+              connect: "--connect",
+              rotate: "--rotate-agent-key",
+            }),
+            format(t.agentStop, {
+              stop: "--stop",
+              retire: "--retire-key",
+              skip: "--skip",
+            }),
+          ],
+    );
+    return;
+  }
+  if (args.join(" ") === "notifications --help") {
+    help([
+      "n624-latex server notifications status | set webhook|smtp --stdin | test webhook|smtp | disable webhook|smtp --yes",
+      ...(english
+        ? []
+        : [
+            format(t.delivery, {
+              stdin: "--stdin",
+              test: "test",
+              disable: "disable --yes",
+            }),
+            s.deliveryHelp,
+          ]),
+    ]);
+    return;
+  }
+  if (args.join(" ") === "setup --help") {
+    help(
+      english
+        ? [usage, "", ...rendererOutputModeHelp, tmpfsOutputWarning]
+        : [
+            usage,
+            "",
+            format(t.interfaceHelp, {
+              web: "--web",
+              cui: "--cui",
+              plan: "--plan",
+            }),
+            format(t.ingress, { option: "--ingress" }),
+            format(t.initial, { option: "--candidate" }),
+            format(t.ack, {
+              status: "server recovery status",
+              command: "server recovery acknowledge POINT_ID",
+            }),
+            t.ackEffect,
+            "",
+            ...outputHelp(language),
+          ],
+    );
+    return;
+  }
   if (process.platform !== "linux" || process.geteuid?.() !== 0)
     throw new Error(
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
-  if (args[0] === "restore" || args[0] === "ticket-keys") {
+  const https = ai && args[1] === "https";
+  if (
+    https ||
+    ["restore", "ticket-keys", "notifications"].includes(args[0] ?? "")
+  ) {
     const release = await installedRelease();
     if (!release) {
       const { terminalSetupText } = await import("./setup-messages.mjs");
+      if (https && args.includes("--json")) {
+        console.log(
+          JSON.stringify({
+            error: "hostNotReady",
+            message: terminalSetupText("hostNotReady"),
+          }),
+        );
+        process.exitCode = 4;
+        return;
+      }
       throw new Error(
         terminalSetupText(
           args[0] === "restore" ? "restoreSetupRequired" : "hostNotReady",
         ),
       );
+    }
+    if (https) {
+      const { relayCommand } = await installedModule(
+        release,
+        "relay-https-command.mjs",
+      );
+      process.exitCode = await relayCommand(args.slice(2), (message) =>
+        console.log(message),
+      );
+      return;
+    }
+    if (args[0] === "notifications") {
+      const { notificationCommand } = await installedModule(
+        release,
+        "setup-notifications.mjs",
+      );
+      process.exitCode = await notificationCommand(args.slice(1));
+      return;
     }
     if (args[0] === "ticket-keys") {
       const { ticketCommand } = await installedModule(
@@ -716,7 +963,11 @@ async function main() {
   }
   if (ai) {
     if (args.length === 2 && args[1] === "--skip") {
-      console.log("AI connections skipped. You can enable them later.");
+      console.log(
+        english
+          ? "AI connections skipped. You can enable them later."
+          : t.skipped,
+      );
       return;
     }
     await runAgentCommand(
@@ -726,6 +977,11 @@ async function main() {
         agent: async (...flags) => {
           const release = await installedRelease();
           if (!release) throw new Error("Complete Renderer setup first.");
+          const { requireSetupIdle } = await installedModule(
+            release,
+            "server-setup-operations.mjs",
+          );
+          await requireSetupIdle();
           await setupCommand(["setup", "agent", release, ...flags]);
         },
       },
@@ -825,24 +1081,46 @@ async function main() {
   const missing = release ? [] : await inspectFreshHost({ print });
   if (plan) {
     console.log(
-      release
-        ? `Open the managed setup wizard (${scope.slice(2)})`
-        : `Prepare verified release v${version}, dedicated users, rootless Docker and local services`,
+      !english
+        ? release
+          ? format(t.wizard, { scope: scope.slice(2) })
+          : format(t.prepare, { version: "v" + version })
+        : release
+          ? `Open the managed setup wizard (${scope.slice(2)})`
+          : `Prepare verified release v${version}, dedicated users, rootless Docker and local services`,
     );
     if (missing.length)
-      console.log(`Prerequisites: install ${missing.join(", ")}`);
+      console.log(
+        english
+          ? `Prerequisites: install ${missing.join(", ")}`
+          : format(t.install, { packages: missing.join(", ") }),
+      );
     const api = release ? await configContext.installed(release) : null;
     const output =
       (await api?.setupHostOutputStatus?.()) ??
       rendererOutputStatus(readRendererOutputState());
     console.log(JSON.stringify({ output }, null, 2));
-    if (output.warning) console.log(output.warning);
-    if (output.backend !== "tmpfs") console.log(tmpfsOutputWarning);
+    if (output.warning)
+      console.log(
+        english
+          ? output.warning
+          : wrapTerminal(
+              outputWarning(output, language),
+              process.stdout.columns,
+            ),
+      );
+    if (output.backend !== "tmpfs")
+      console.log(english ? tmpfsOutputWarning : s.outputTmpfsWarning);
     return;
   }
   if (missing.length)
     throw new Error(
-      `Install the missing prerequisites (${missing.join(", ")}), then rerun n624-latex server setup`,
+      !english
+        ? [
+            format(t.install, { packages: missing.join(", ") }),
+            format(t.run, { command: "n624-latex server setup" }),
+          ].join("\n")
+        : `Install the missing prerequisites (${missing.join(", ")}), then rerun n624-latex server setup`,
     );
   if (!process.stdin.isTTY || !process.stdout.isTTY)
     throw new Error(
@@ -864,16 +1142,30 @@ async function main() {
       : shell
         ? "--cui"
         : (
-              await question("Setup interface: 1 terminal / 2 browser [1]: ")
+              await question(
+                !english
+                  ? t.interface + " [1] "
+                  : "Setup interface: 1 terminal / 2 browser [1]: ",
+              )
             ).trim() === "2"
           ? "--web"
           : "--cui";
     if (!release) {
       const identity = deploymentIdentity(process.env.SUDO_USER);
       console.log(
-        `Prepare signed application v${version}, required system packages, service Node.js paths, dedicated users and rootless Docker.`,
+        !english
+          ? format(t.prepare, { version: "v" + version })
+          : `Prepare signed application v${version}, required system packages, service Node.js paths, dedicated users and rootless Docker.`,
       );
-      if ((await question("Type PREPARE to apply: ")).trim() !== "PREPARE")
+      if (
+        (
+          await question(
+            english
+              ? "Type PREPARE to apply: "
+              : format(t.confirmSetup, { word: "PREPARE" }) + " ",
+          )
+        ).trim() !== "PREPARE"
+      )
         return;
       release = await initialise(identity, version);
       scope = "--initial";
@@ -913,7 +1205,11 @@ if (isMainModule(import.meta.url))
   try {
     await main();
   } catch (error) {
-    console.error(`n624-latex: ${error.message}`);
+    const language = serverLanguage();
+    const line = `n624-latex: ${serverError(error, language)}`;
+    console.error(
+      language.english ? line : wrapTerminal(line, process.stderr.columns),
+    );
     process.exitCode =
       Number.isInteger(error.status) && error.status > 0 && error.status <= 255
         ? error.status

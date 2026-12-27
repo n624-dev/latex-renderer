@@ -69,6 +69,24 @@ describe("authoring guide", () => {
     expect(operations(body).filter((name) => !known.has(name))).toEqual([]);
   });
 
+  it.each(["remote", "local"] as const)(
+    "explains bounded status waits and compact replies in %s",
+    async (topic) => {
+      const { body } = await getAuthoringGuide(topic);
+      for (const name of [
+        "check_packages",
+        "Omit `engine` for the server default",
+        ".sty",
+        ".cls",
+        "not_checked",
+        "waitSeconds",
+        "nextCheckSeconds",
+        "compact: true",
+        "get_render_diagnostics",
+      ])
+        expect(body).toContain(name);
+    },
+  );
   it("gives the diagnostics and troubleshooting topics steps for both connections", async () => {
     const { body } = await getAuthoringGuide("diagnostics");
     for (const name of ["get_render_diagnostics", "read_render_log"]) {

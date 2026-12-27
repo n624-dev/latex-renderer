@@ -600,6 +600,93 @@ describe.skipIf(process.platform === "win32")(
         database.close();
       }
     });
+    it.each(["renderer", "helper", "persistent"])(
+      "retains the exported SVG across transient removal checks (%s)",
+      async (failure) => {
+        const f = await fixture(`
+        import {existsSync,writeFileSync,unlinkSync} from "node:fs";
+        const args=process.argv.slice(2);
+        const marker=process.argv[1]+".helper";
+        const failed=process.argv[1]+".failed";
+        if(args[0]==="run"){
+          const dir=args.find(arg=>arg.includes("dst=/work/output")).match(/src=([^,]+)/)[1];
+          if(args.includes("latex-renderer.output-cleanup=1")){
+            unlinkSync(dir+"/scratch");
+            writeFileSync(marker,"");
+          }else writeFileSync(dir+"/scratch","");
+          process.stdout.write(Buffer.alloc(13));
+        }
+        if(args[0]==="ps" && (existsSync(marker) === ${failure !== "renderer"}) && (${failure === "persistent"} || !existsSync(failed))){
+          writeFileSync(failed,"");
+          console.error("private /work/path");
+          process.exitCode=1;
+        }
+      `);
+        const config = rendererEnvironment(f.root);
+        const database = new RendererDatabase(config.databasePath);
+        database.migrate();
+        const pool = join(f.root, "pool"),
+          staging = join(f.root, "staging");
+        await mkdir(pool);
+        await mkdir(staging);
+        delete config.outputTmpfs;
+        config.outputDisk = { pool, blocks: 5, inodes: 8 };
+        const restore = mockOutputLimits((spy) =>
+          spy.mockReturnValue(effective),
+        );
+        try {
+          const result = runRendererStage(
+            database,
+            config,
+            { id: "job_svg", lease_generation: 1, entrypoint: "main.tex" },
+            f.root,
+            staging,
+            { mode: "svg", pdfDirectory: f.root },
+            10_000,
+            { owns: () => true },
+          );
+          if (failure === "persistent") {
+            await expect(result).rejects.toMatchObject({
+              details: {
+                stage: "svg",
+                exitCode: 0,
+                transfer: "complete",
+                helper: true,
+                helperResult: "complete",
+                operation: "container_list",
+                attempts: 3,
+              },
+            });
+            expect(await readdir(pool)).toHaveLength(1);
+          } else {
+            await expect(result).resolves.toMatchObject({
+              exitCode: 0,
+              timedOut: false,
+            });
+            expect(await readdir(pool)).toEqual([]);
+          }
+          const calls = (await readFile(f.calls, "utf8"))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as string[]);
+          expect(calls.filter((args) => args[0] === "run")).toHaveLength(2);
+          expect(
+            calls.filter((args) =>
+              args.includes("latex-renderer.output-cleanup=1"),
+            ),
+          ).toHaveLength(1);
+          expect(calls.filter((args) => args[0] === "ps")).toHaveLength(
+            failure === "persistent" ? 4 : 3,
+          );
+          expect(
+            calls.some((args) => args[0] === "kill" || args[0] === "stop"),
+          ).toBe(false);
+        } finally {
+          restore();
+          database.close();
+        }
+      },
+    );
     it("verifies the exact name and rejects a still-present container", async () => {
       const f = await fixture(
         "if(process.argv[2]==='ps')console.log('abcdef123456');if(process.argv[2]==='inspect')console.log('running');",
@@ -655,12 +742,20 @@ describe.skipIf(process.platform === "win32")(
       },
     );
     it("does not treat a failed daemon query as confirmed absence", async () => {
-      await fixture(
+      const f = await fixture(
         "if(process.argv[2]==='ps'){console.error('fixture unavailable');process.exit(1)}",
       );
       await expect(
         dockerStopVerified("latex-render-job_fixture-g1"),
-      ).rejects.toThrow("fixture unavailable");
+      ).rejects.toMatchObject({
+        details: {
+          reason: "container_state_unavailable",
+          operation: "container_list",
+          attempts: 3,
+          causeCode: "docker_exit",
+        },
+      });
+      expect((await readFile(f.calls, "utf8")).match(/"ps"/g)).toHaveLength(3);
     });
     it("never sends an invalid container identifier to Docker", async () => {
       const f = await fixture("process.exit(0)");

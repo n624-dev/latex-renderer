@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "7047f0d334bb"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 자체 인증서 서비스를 운영할 관리자를 위한 안내입니다. 공용 서비스를 사용해 LAN에 LaTeX Renderer를 제공하려면 [LAN에서 HTTPS 사용하기](/ko/docs/lan-https/)를 참고하세요.

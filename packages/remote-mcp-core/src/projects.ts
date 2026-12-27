@@ -231,9 +231,17 @@ export class RemoteProjects {
     );
   }
 
-  getSharedDraft(identity: RemoteMcpIdentity, projectId: string) {
+  getSharedDraftListing(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    options: Parameters<RendererDrafts["getDraftListing"]>[2],
+  ) {
     requireScope(identity.scopes, "mcp:read");
-    return this.draftFiles.getDraft(projectActor(identity), projectId);
+    return this.draftFiles.getDraftListing(
+      projectActor(identity),
+      projectId,
+      options,
+    );
   }
 
   async startSharedDraft(

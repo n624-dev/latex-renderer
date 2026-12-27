@@ -6,8 +6,8 @@ description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigur
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "bb7b415cdd89"
-translatedFrom: "26f06487f778"
+revision: "942954fd9994"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Projektstruktur {#構成}
@@ -42,6 +42,9 @@ Standardmotoren er **LuaLaTeX**. Vil du prøve et japansk dokument, kan du gemme
 
 Søg efter tilgængelige pakker og skrifttyper i [renderingsmiljøet](/app/environment/). Listen dannes ud fra serverens container ved udrulning og bruges også til søgning i Remote MCP. Hvis en pakke mangler, skal du sende administratoren den tilhørende besked fra `compile.log`.
 
+- **Pakker og klasser** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Skrifttyper** — `Harano Aji`
+
 ## Skabeloner og litteraturlister efter motor {#エンジン別のテンプレートと書誌}
 
 Begynd med `main.tex` i UTF-8. Til et tomt dokument tilbyder editoren skabelonerne `article` og `report`. Når du vælger pLaTeX eller upLaTeX, tilbyder den også den japanske skabelon `jsarticle`. LuaLaTeX-klassen `ltjsarticle` ovenfor kræver et miljø med den japanske samling.
@@ -73,6 +76,10 @@ Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 Vælg om nødvendigt et projekt og slet gamle versioner. Versioner slettes straks og permanent. Plads frigives efter udløb og ophør af backupbeskyttelse.
 
 ### Skift hvordan resultater gemmes {#project-output-retention}
+
+**Slet ubeskyttede resultater** — Bekræft hver side inden for 15 minutter. Beskyttede resultater bevares. De øvrige bliver straks utilgængelige. Plads frigøres ved oprydning. Hver side viser fristen for at anvende ændringerne. Opbevaringsfristen for hvert resultat vises separat.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` angiver tiden for nye job. `inherit` gendanner den aktuelle standard. Tjek `plan.job`, før du ændrer et job med `target`. En kortere frist kan udløbe straks.
 
@@ -150,5 +157,5 @@ Editoren viser kompileringsstatus og forhåndsvisning, mens du arbejder.
 - Brug højst 10 dele i stien inklusive filnavnet. Hvert navn må fylde højst 200 tegn og 255 UTF-8-byte. Omdøb stier, der kun adskiller sig ved store og små bogstaver eller Unicode-normalisering.
 - **Standardstørrelser.** 20 MiB for ZIP-arkivet, 100 MiB i alt efter udpakning og 20 MiB per fil.
 - **Startfil.** Relativ sti til en `.tex` i inputtet. Som standard bruges `main.tex` i rodmappen.
-- **Sikkerhed.** Skaladgang fra TeX (herunder `\write18`), eksterne kommandoer og eksterne netværksforbindelser er deaktiveret. Pakker som `minted`, der starter eksterne programmer, virker ikke.
+- **Sikkerhed.** Skaladgang fra TeX (herunder `\write18`), eksterne kommandoer og eksterne netværksforbindelser er deaktiveret. Pakkefunktioner, der starter eksterne programmer, kan ikke bruges.
 - **Ressourcer.** Administratoren fastsætter tidsgrænser, lagerkvote per bruger og opbevaringstid for resultater.

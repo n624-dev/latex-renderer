@@ -6,7 +6,7 @@ description: LaTeX 文書を PDF に変換します。ブラウザー、ター�
 navOrder: 10
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6aaa8f02aaef"
+revision: "226573e38ae5"
 ---
 
 ## 最短でPDFを作る
@@ -26,7 +26,7 @@ Hello, LaTeX!
 
 - [日本語のサンプルと ZIP の作り方](/docs/projects/)
 - [Web アプリの詳しい使い方](/docs/web/)
-- [PDF や PNG を保存する・SVG を再試行する](/docs/outputs/)
+- [PDF や PNG を保存する、SVG を再試行する](/docs/outputs/)
 
 ターミナルから使う場合は、[お使いのOSにCLIをインストール](/docs/client/)します。`n624-latex setup` で接続を設定し、`main.tex` を保存したフォルダーで `n624-latex main.tex` を実行すると、`main.pdf` ができます。
 
@@ -35,9 +35,9 @@ Hello, LaTeX!
 | やりたいこと | 使う機能 | ガイド |
 | --- | --- | --- |
 | **ブラウザーで手軽に変換する** | Web アプリ | [ブラウザーで変換](/docs/web/) |
-| **ターミナルから変換して手元に保存する** | CLI（Windows・macOS・Linux） | [CLI のインストール](/docs/client/) |
+| **ターミナルから変換して手元に保存する** | CLI（Windows、macOS、Linux） | [CLI のインストール](/docs/client/) |
 | **ChatGPT や Claude から変換する** | Remote MCP（OAuth ログイン） | [AI連携（このサイト）](/docs/mcp/) / [AI連携（自分のサーバー）](/docs/ai-connections/) |
-| **Codex や Claude Code で手元の文書を扱う** | CLI ＋ Local MCP・Skill | [Codex・Claude Code で使う](/docs/integrations/) |
+| **Codex や Claude Code で手元の文書を扱う** | CLI ＋ Local MCP、Skill | [Codex、Claude Code で使う](/docs/integrations/) |
 | **独自アプリから自動変換する** | HTTP API | [公開API](/docs/api/) |
 | **自分の Linux サーバーで運用する** | セルフホスト | [自分のサーバーで運用する](/docs/self-hosting/) |
 

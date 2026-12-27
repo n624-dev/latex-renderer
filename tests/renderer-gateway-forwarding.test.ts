@@ -10,7 +10,11 @@ import {
 } from "node:http";
 import { buffer, text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
-import { gatewayForwardingHeader } from "@latex-renderer/shared";
+import {
+  gatewayForwardingHeader,
+  standaloneGatewayHeader,
+} from "@latex-renderer/shared";
+import { maxFontUploadBytes } from "../packages/contracts/src/font-upload.js";
 import { expect, it, onTestFinished, vi } from "vitest";
 import yazl from "yazl";
 import { normalDatabase } from "./helpers/normal-database.js";
@@ -221,6 +225,151 @@ it("forwards a complete small body with its original bytes", async () => {
     String(Buffer.byteLength(body)),
   );
   expect(await upstream.text()).toBe(body);
+});
+
+it.each(["/api/v1/fonts", "/api/v1/fonts/import"])(
+  "streams %s through both HTTP connections and preserves the Gateway rejection",
+  async (path) => {
+    const size = path.endsWith("/import") ? maxFontUploadBytes : 128 * 1024;
+    const hash = createHash("sha256");
+    let received = 0;
+    const upstream = await listen(
+      createRendererHttpServer(async (req) => {
+        assert(req.body);
+        const reader = req.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          hash.update(value);
+          received += value.length;
+        }
+        return Response.json(
+          { error: { code: "UNAUTHORIZED" } },
+          {
+            status: 401,
+            headers: { [standaloneGatewayHeader]: "direct" },
+          },
+        );
+      }),
+    );
+    const nativeFetch = globalThis.fetch;
+    const forward = gatewayFetch().mockImplementation((input, init) => {
+      assert(input instanceof Request);
+      return nativeFetch(new Request(upstream + path, input), init);
+    });
+    const app = createRendererApp(
+      { database: normalDatabase() } as never,
+      true,
+    );
+    const origin = await listen(createRendererHttpServer(app.fetch));
+    const client = request(origin + path, {
+      method: "POST",
+      headers: {
+        "Content-Length": String(size),
+        "Content-Type": "application/octet-stream",
+        Authorization: "Bearer fixture",
+        Cookie: "private=session",
+        "X-Latex-Renderer-Client-IP": "192.0.2.8",
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    onTestFinished(() => {
+      client.destroy();
+    });
+    const pending = readResponse(client);
+    const first = Buffer.from([0, 255, 10]);
+    client.write(first);
+    // Receiving the first bytes before client.end rules out full buffering.
+    await expect.poll(() => received, { timeout: 5000 }).toBe(first.length);
+    const rest = Buffer.alloc(size - first.length, 128);
+    client.end(rest);
+    const response = await pending;
+    expect(response.statusCode).toBe(401);
+    expect(JSON.parse(await text(response))).toEqual({
+      error: { code: "UNAUTHORIZED" },
+    });
+    expect(response.headers[gatewayForwardingHeader.toLowerCase()]).toBe("1");
+    expect(
+      response.headers[standaloneGatewayHeader.toLowerCase()],
+    ).toBeUndefined();
+    expect(received).toBe(size);
+    expect(hash.digest("hex")).toBe(
+      createHash("sha256").update(first).update(rest).digest("hex"),
+    );
+    expect(forward).toHaveBeenCalledOnce();
+    const sent = forward.mock.lastCall?.[0];
+    assert(sent instanceof Request);
+    expect(sent.headers.get("Content-Length")).toBe(String(size));
+    expect(sent.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(sent.headers.get("Authorization")).toBe("Bearer fixture");
+    expect(sent.headers.get(gatewayForwardingHeader)).toBe("1");
+    expect(sent.headers.has("Cookie")).toBe(false);
+    expect(sent.headers.has("X-Latex-Renderer-Client-IP")).toBe(false);
+  },
+);
+
+it("requires bounded font uploads and keeps the small JSON limit on other font operations", async () => {
+  const forward = gatewayFetch();
+  const app = createRendererApp({ database: normalDatabase() } as never, true);
+  for (const [path, length, status, code] of [
+    ["/api/v1/fonts", undefined, 411, "LENGTH_REQUIRED"],
+    ["/api/v1/fonts/import", maxFontUploadBytes + 1, 413, "REQUEST_TOO_LARGE"],
+    ["/api/v1/fonts/check", 65537, 413, "REQUEST_TOO_LARGE"],
+  ] as const) {
+    const response = await app.request(path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        ...(length && { "Content-Length": String(length) }),
+      },
+      body: new Uint8Array(2),
+    });
+    expect(response.status).toBe(status);
+    expect(response.headers.get(gatewayForwardingHeader)).toBe("1");
+    expect(await response.json()).toMatchObject({
+      error: { code, requestId: response.headers.get("X-Request-Id") },
+    });
+  }
+  expect(forward).not.toHaveBeenCalled();
+});
+
+it("streams a font pack export and passes through Gateway backoff", async () => {
+  const forward = gatewayFetch();
+  const app = createRendererApp({ database: normalDatabase() } as never, true);
+  const { readable, writable } = new TransformStream<Uint8Array>();
+  const writer = writable.getWriter();
+  forward.mockResolvedValueOnce(
+    new Response(readable, {
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Accel-Buffering": "no",
+      },
+    }),
+  );
+  const post = () =>
+    app.request("/api/v1/fonts/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+  const response = await post();
+  expect(response.headers.get("Content-Type")).toBe("application/octet-stream");
+  expect(response.headers.get("X-Accel-Buffering")).toBe("no");
+  const bytes = Uint8Array.of(0, 255, 10);
+  const result = response.arrayBuffer();
+  await writer.write(bytes);
+  await writer.close();
+  expect(new Uint8Array(await result)).toEqual(bytes);
+  forward.mockResolvedValueOnce(
+    Response.json(
+      { error: { code: "RATE_LIMITED" } },
+      { status: 429, headers: { "Retry-After": "60" } },
+    ),
+  );
+  const limited = await post();
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get("Retry-After")).toBe("60");
+  expect(await limited.json()).toEqual({ error: { code: "RATE_LIMITED" } });
 });
 
 it("streams a forwarded response past the request deadline and reuses the connection", async () => {

@@ -6,8 +6,8 @@ description: Lagre PDF-filen, last ned sidebilder og eksporter formler og TikZ-f
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "146873e6e05f"
-translatedFrom: "1d5631962c95"
+revision: "a8b6fe2d33f9"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## Åpne og lagre en PDF {#pdf-を開く-保存する}
@@ -41,6 +41,10 @@ PNG-filer har 150 DPI som standard. Angi nøyaktig én verdi for en annen størr
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+Nettappen og administrasjonssiden viser beregnet bredde og høyde på PNG-bildet. Hvis størrelsen overskrider en kjent grense, deaktiveres lagreknappen. Reduser verdien til den viste maksverdien eller lavere. Hvis sidemålene mangler, kan du prøve å lagre uten et anslag.
+
+Administratoren kan senke standardgrensene nedenfor. Du finner gjeldende grenser under `previewLimits` i jobbdetaljene i API og CLI eller under `capabilities.connection.previewLimits` i MCP.
 
 Du kan bruke opptil 1200 DPI eller 8192 px per side. Et bilde kan ha høyst 16 millioner piksler og 10 MiB, som er omtrent 400 DPI for A4. En større forespørsel gir en feil, aldri et mindre bilde. PDF-filen kompileres ikke på nytt. Du kan velge 8 ekstra størrelser per side og totalt 200 per jobb. Mislykkede forsøk teller i én time. Velg en eksisterende størrelse ved `PREVIEW_VARIANT_LIMIT`.
 

@@ -10,6 +10,9 @@ import {
 } from "@latex-renderer/shared/locale";
 
 const english = {
+  warningCounts: "Warnings {warnings} Earlier TeX warnings {earlierWarningsOmitted}",
+  packageShell: "Normal use requires shell escape, which is disabled.",
+  packageProgram: "Normal use requires a separate program that this server does not run.",
   checkFonts: "Check font dependencies",
   importFonts: "Import a font pack (Administrators only)",
   exportFonts: "Export a font pack (Administrators only)",
@@ -24,6 +27,7 @@ const english = {
   confirmReplace: "Confirm replacement",
   invalidAuthoringInput: "Invalid file or arguments.",
   invalidDraftFile: "Invalid Draft file received.",
+  restartDraftFiles: "The draft changed. Run draft show again without --cursor.",
   authoringConflict: "The version changed. Run {command}, compare both copies and merge before retrying.",
   manageFonts: "Additional fonts",
   uploadFont: "Upload a font",
@@ -143,18 +147,16 @@ const english = {
   manageSavedProjectsSharedWithWeb:
     "manage saved Projects shared with Web and MCP",
   revisionDisplayName: "revision display name",
-  listOneOffSources: "list one-off Sources, newest first",
+  sourceFrom: "Created at or after this UTC time",
+  sourceBefore: "Created before this UTC time",
   showOneOffSource: "show the state, expiry and files of a one-off Source",
   downloadOneOffSource: "save the original ZIP or one file of a one-off Source",
   downloadOneSourceFile:
     "save only this file, using a path shown by source get",
+  jobBundleConflict: "--bundle cannot be combined with --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px or --height-px.",
   includeJobSource: "also save the original Source ZIP of the Job",
   downloadRevisionSource: "save the Source ZIP of a saved revision",
-  showOutputRetention: "Show Project output retention",
-  outputHours: "Output lifetime in hours",
-  reviewOutputRetention: "Preview first. Explain the effect and repeat with --plan-hash only after confirmation. Release can expire outputs immediately. release-all removes all separate holds. The final version stays protected.",
-  immediateCleanup: "Delete the previous latest result when a later Job succeeds",
-  applyOutputRetention: "Apply the reviewed plan",
+  reviewOutputRetention: "Preview first. Explain the effect and repeat with --plan-hash only after confirmation. Release can expire outputs immediately. release-all removes all separate holds. The final version stays protected. cleanup deletes unprotected results.",
   showProjectStorage: "show the storage used by a Project and your account",
   protectRevision: "keep a saved revision out of cleanup",
   unprotectRevision: "remove the explicit protection of a saved revision",
@@ -189,6 +191,9 @@ const locale = terminalDisplayLocale(process.env);
 const select: Record<DisplayLocale, () => Catalog> = {
   en: () => english,
   ja: () => ({
+    warningCounts: "警告 {warnings} 前の処理でのTeXの警告 {earlierWarningsOmitted}",
+    packageShell: "通常の使い方には shell escape が必要ですが、無効になっています。",
+    packageProgram: "通常の使い方には、このサーバーで実行できない外部プログラムが必要です。",
     checkFonts: "必要なフォントを確認",
     importFonts: "フォントパックを取り込む (管理者のみ)",
     exportFonts: "フォントパックを書き出す (管理者のみ)",
@@ -199,10 +204,11 @@ const select: Record<DisplayLocale, () => Catalog> = {
     documentRequirements: "文書条件",
     jobManifest: "ジョブの制作情報を表示",
     compareJobs: "2つのジョブのPDFを比較",
-    rendererEnvironment: "描画環境の能力・パッケージ・フォント",
+    rendererEnvironment: "描画環境の能力、パッケージ、フォント",
     confirmReplace: "置き換えを承認する",
     invalidAuthoringInput: "ファイルまたは引数が無効です。",
     invalidDraftFile: "取得した下書きファイルが不正です。",
+    restartDraftFiles: "下書きが変わりました。--cursor を外してファイル一覧を最初から取得してください。",
     authoringConflict: "版が変わりました。{command} で確認し、両方の内容を比較して統合してから再実行してください。",
     manageFonts: "追加フォント",
     uploadFont: "フォントを登録",
@@ -254,7 +260,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     credentialIsConfigured: "認証情報：設定済みです。",
     idempotencyKeyHelp: "応答がなければ、送信から24時間以内に同じキーと入力で再試行してください。",
     manageConnections: "接続先を管理",
-    connectionMenu: "1. 接続先の追加・キーの交換  2. 既定にする  3. 旧キーを引き継ぐ  4. 削除  0. 終了",
+    connectionMenu: "1. 接続先の追加とキーの交換  2. 既定にする  3. 旧キーを引き継ぐ  4. 削除  0. 終了",
     connectionName: "接続名",
     connectionUrl: "接続先のURL",
     hiddenApiKey: "APIキー（非表示）",
@@ -311,7 +317,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmRemoval: "削除を確定します",
     keepTheStoredRenderApiKey: "保存済みのレンダリング用APIキーを保持します",
     keepInstalledCodexAndClaudeSkills:
-      "インストール済みのCodex・Claude用スキルを保持します",
+      "インストール済みのCodex と Claude 用スキルを保持します",
     managedClientIsNotInstalled:
       "管理対象のクライアントはインストールされていません。",
     diagnoseRuntimeInstallationCredentialSkillAnd:
@@ -320,24 +326,22 @@ const select: Record<DisplayLocale, () => Catalog> = {
     texEntrypoint: "TeXエントリーポイント",
     outputDirectory: "出力ディレクトリ",
     alsoExportEachOutermostMathAnd:
-      "最外層の数式・TikZオブジェクトをそれぞれSVGにも出力します",
+      "最外層の数式とTikZオブジェクトをそれぞれSVGにも出力します",
     openThePdfAfterSuccess: "成功後にPDFを開きます",
     pdfWasSavedButOpeningIt:
       "PDFは保存されましたが開けませんでした。保存したPDFを手動で開いてください。",
     manageSavedProjectsSharedWithWeb:
-      "Web・MCPと共用の保存済みプロジェクトを管理します",
+      "WebやMCPと共用の保存済みプロジェクトを管理します",
     revisionDisplayName: "リビジョンの表示名",
-    listOneOffSources: "単発変換の入力データを新しい順に一覧表示します",
+    sourceFrom: "作成日時の開始（UTC、この時刻を含む）",
+    sourceBefore: "作成日時の終了（UTC、この時刻を除く）",
     showOneOffSource: "単発変換の入力データの状態、有効期限、ファイルを表示します",
     downloadOneOffSource: "単発変換の入力データの原本ZIPまたは1ファイルを保存します",
     downloadOneSourceFile: "source getで表示されたパスのファイルだけを保存します",
+    jobBundleConflict: "--bundle は --pdf-only、--preview-page、--dpi、--long-edge-px、--width-px、--height-px と併用できません。",
     includeJobSource: "ジョブの元の入力ファイルもZIPで保存します",
     downloadRevisionSource: "保存版の入力ファイルをZIPで保存します",
-    showOutputRetention: "プロジェクトの成果物の保持設定を表示",
-    outputHours: "成果物の保持時間",
-    reviewOutputRetention: "先に影響を確認し、了承を得てから --plan-hash を付けて再送します。解除するとすぐに期限切れになる場合があります。 release-all で保存指定を一括解除します。最終版は保護されます。",
-    immediateCleanup: "後から受け付けたジョブが成功したら、直前の最新結果を削除",
-    applyOutputRetention: "確認した計画を適用",
+    reviewOutputRetention: "先に影響を確認し、了承を得てから --plan-hash を付けて再送します。解除するとすぐに期限切れになる場合があります。 release-all で保存指定を一括解除します。最終版は保護されます。 cleanup は保護されていない結果を削除します。",
     showProjectStorage: "プロジェクトとアカウントの保存量を表示します",
     protectRevision: "保存済みリビジョンを整理の対象から外して保護します",
     unprotectRevision: "保存済みリビジョンの明示的な保護を解除します",
@@ -377,6 +381,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "待ち時間が長くなっています。待機時間だけでジョブが失敗することはありません。不要な場合はキャンセルできます。",
   }),
   "zh-CN": () => ({
+    warningCounts: "警告 {warnings} 之前各轮的 TeX 警告 {earlierWarningsOmitted}",
+    packageShell: "通常需要 shell escape，但此功能已禁用。",
+    packageProgram: "通常需要运行此服务器不支持的外部程序。",
     checkFonts: "检查字体依赖",
     importFonts: "导入字体包 (仅限管理员)",
     exportFonts: "导出字体包 (仅限管理员)",
@@ -391,6 +398,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "确认替换",
     invalidAuthoringInput: "文件或参数无效。",
     invalidDraftFile: "收到的草稿文件无效。",
+    restartDraftFiles: "草稿已更改。请移除 --cursor，重新读取文件列表。",
     authoringConflict: "版本已更改。请运行 {command}，比较并合并两个版本后重试。",
     manageFonts: "附加字体",
     uploadFont: "上传字体",
@@ -499,17 +507,15 @@ const select: Record<DisplayLocale, () => Catalog> = {
     pdfWasSavedButOpeningIt: "PDF 已保存，但无法打开。请手动打开已保存的 PDF。",
     manageSavedProjectsSharedWithWeb: "管理与 Web 和 MCP 共用的已保存项目",
     revisionDisplayName: "修订显示名称",
-    listOneOffSources: "按从新到旧的顺序列出单次渲染的源文件",
+    sourceFrom: "创建时间不早于此时间（UTC）",
+    sourceBefore: "创建时间早于此时间（UTC）",
     showOneOffSource: "显示单次渲染源文件的状态、到期时间和文件",
     downloadOneOffSource: "保存单次渲染源文件的原始 ZIP 或其中一个文件",
     downloadOneSourceFile: "仅保存此文件，路径以 source get 显示的为准",
+    jobBundleConflict: "--bundle 不能与 --pdf-only、--preview-page、--dpi、--long-edge-px、--width-px 或 --height-px 一起使用。",
     includeJobSource: "同时保存任务的原始源文件 ZIP",
     downloadRevisionSource: "保存已保存修订的源文件 ZIP",
-    showOutputRetention: "查看项目输出保留设置",
-    outputHours: "输出保留小时数",
-    reviewOutputRetention: "先预览并说明影响，确认后再带上 --plan-hash 重发。取消保留可能导致输出立即过期。 release-all 取消所有单独保留。最终版本仍受保护。",
-    immediateCleanup: "后受理的任务成功时删除上次保留的最新结果",
-    applyOutputRetention: "应用已核对的计划",
+    reviewOutputRetention: "先预览并说明影响，确认后再带上 --plan-hash 重发。取消保留可能导致输出立即过期。 release-all 取消所有单独保留。最终版本仍受保护。 cleanup 会删除未受保护的结果。",
     showProjectStorage: "显示项目和账户的存储用量",
     protectRevision: "保护已保存修订，使其不被清理",
     unprotectRevision: "取消对已保存修订的显式保护",
@@ -542,6 +548,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "任务已等待较长时间，但仅等待不会导致任务失败。如果不再需要，可以取消。",
   }),
   ko: () => ({
+    warningCounts: "경고 {warnings} 이전 TeX 실행의 경고 {earlierWarningsOmitted}",
+    packageShell: "일반적인 사용에는 shell escape가 필요하지만 비활성화되어 있습니다.",
+    packageProgram: "일반적인 사용에는 이 서버에서 실행하지 않는 외부 프로그램이 필요합니다.",
     checkFonts: "글꼴 의존성 확인",
     importFonts: "글꼴 팩 가져오기 (관리자 전용)",
     exportFonts: "글꼴 팩 내보내기 (관리자 전용)",
@@ -556,6 +565,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "교체 확인",
     invalidAuthoringInput: "파일 또는 인수가 올바르지 않습니다.",
     invalidDraftFile: "받은 초안 파일이 올바르지 않습니다.",
+    restartDraftFiles: "초안이 변경되었습니다. --cursor를 빼고 파일 목록을 처음부터 다시 읽으세요.",
     authoringConflict: "버전이 바뀌었습니다. {command} 실행 후 두 버전을 비교하고 병합한 다음 다시 시도하세요.",
     manageFonts: "추가 글꼴",
     uploadFont: "글꼴 업로드",
@@ -674,17 +684,15 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "PDF는 저장했지만 열지 못했습니다. 저장된 PDF를 직접 여세요.",
     manageSavedProjectsSharedWithWeb: "웹 및 MCP와 공유되는 저장 프로젝트 관리",
     revisionDisplayName: "리비전 표시 이름",
-    listOneOffSources: "일회성 렌더링용 소스를 최신순으로 표시",
+    sourceFrom: "생성 시작 시각(UTC, 포함)",
+    sourceBefore: "생성 종료 시각(UTC, 제외)",
     showOneOffSource: "일회성 렌더링용 소스의 상태, 만료 시각, 파일 표시",
     downloadOneOffSource: "일회성 렌더링용 소스의 원본 ZIP 또는 파일 하나를 저장",
     downloadOneSourceFile: "source get에 표시된 경로의 파일만 저장",
+    jobBundleConflict: "--bundle은 --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px 또는 --height-px와 함께 사용할 수 없습니다.",
     includeJobSource: "작업의 원본 소스 ZIP도 저장",
     downloadRevisionSource: "저장된 리비전의 소스 ZIP 저장",
-    showOutputRetention: "프로젝트 결과 보관 설정 보기",
-    outputHours: "결과물 보관 시간",
-    reviewOutputRetention: "먼저 영향을 설명하고 확인을 받은 뒤 --plan-hash를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. release-all은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다.",
-    immediateCleanup: "나중에 접수된 작업이 성공하면 이전 최신 결과 삭제",
-    applyOutputRetention: "검토한 계획 적용",
+    reviewOutputRetention: "먼저 영향을 설명하고 확인을 받은 뒤 --plan-hash를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. release-all은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. cleanup은 보호되지 않은 결과를 삭제합니다.",
     showProjectStorage: "프로젝트와 계정의 저장 용량 표시",
     protectRevision: "저장된 리비전을 정리 대상에서 제외하여 보호",
     unprotectRevision: "저장된 리비전의 명시적 보호 해제",
@@ -721,6 +729,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "작업이 오래 기다리고 있지만 대기만으로 작업이 실패하지는 않습니다. 더 이상 필요하지 않으면 취소할 수 있습니다.",
   }),
   es: () => ({
+    warningCounts: "Avisos {warnings} Avisos de pasadas anteriores de TeX {earlierWarningsOmitted}",
+    packageShell: "El uso habitual requiere shell escape, que está desactivado.",
+    packageProgram: "El uso habitual requiere un programa externo que este servidor no ejecuta.",
     checkFonts: "Comprobar fuentes necesarias",
     importFonts: "Importar un paquete de fuentes (Solo administradores)",
     exportFonts: "Exportar un paquete de fuentes (Solo administradores)",
@@ -735,6 +746,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Confirmar sustitución",
     invalidAuthoringInput: "Archivo o argumentos no válidos.",
     invalidDraftFile: "El borrador recibido no es válido.",
+    restartDraftFiles: "El borrador cambió. Vuelve a leer la lista de archivos desde el principio sin --cursor.",
     authoringConflict: "La versión cambió. Ejecuta {command}, compara y combina ambas copias antes de reintentar.",
     manageFonts: "Fuentes adicionales",
     uploadFont: "Subir una fuente",
@@ -862,23 +874,20 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Gestionar proyectos guardados compartidos con Web y MCP",
     revisionDisplayName: "Nombre visible de la revisión",
-    listOneOffSources:
-      "Listar las fuentes de renderizados puntuales, de la más reciente a la más antigua",
+    sourceFrom: "Creado a partir de esta hora UTC",
+    sourceBefore: "Creado antes de esta hora UTC",
     showOneOffSource:
       "Mostrar el estado, la caducidad y los archivos de una fuente de un renderizado puntual",
     downloadOneOffSource:
       "Guardar el ZIP original o un archivo de una fuente de un renderizado puntual",
     downloadOneSourceFile:
       "Guardar solo este archivo, con una ruta mostrada por source get",
+    jobBundleConflict: "No se puede combinar --bundle con --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ni --height-px.",
     includeJobSource:
       "Guardar también el ZIP original de la fuente del trabajo",
     downloadRevisionSource:
       "Guardar el ZIP de la fuente de una revisión guardada",
-    showOutputRetention: "Ver la conservación de resultados del proyecto",
-    outputHours: "Horas de conservación de resultados",
-    reviewOutputRetention: "Revisa y explica el efecto. Repite con --plan-hash solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. release-all quita todas las protecciones adicionales. La versión final sigue protegida.",
-    immediateCleanup: "Borrar el último resultado guardado cuando tenga éxito un trabajo admitido después",
-    applyOutputRetention: "Aplicar el plan revisado",
+    reviewOutputRetention: "Revisa y explica el efecto. Repite con --plan-hash solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. release-all quita todas las protecciones adicionales. La versión final sigue protegida. cleanup elimina los resultados sin protección.",
     showProjectStorage:
       "Mostrar el almacenamiento usado por un proyecto y tu cuenta",
     protectRevision: "Proteger una revisión guardada frente a la limpieza",
@@ -923,6 +932,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "El trabajo lleva mucho tiempo esperando, pero la espera por sí sola no hace que falle. Puedes cancelarlo si ya no lo necesitas.",
   }),
   pt: () => ({
+    warningCounts: "Avisos {warnings} Avisos de execuções anteriores do TeX {earlierWarningsOmitted}",
+    packageShell: "O uso normal requer shell escape, que está desativado.",
+    packageProgram: "O uso normal requer um programa externo que este servidor não executa.",
     checkFonts: "Verificar fontes necessárias",
     importFonts: "Importar pacote de fontes (Só administradores)",
     exportFonts: "Exportar pacote de fontes (Só administradores)",
@@ -937,6 +949,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Confirmar substituição",
     invalidAuthoringInput: "Arquivo ou argumentos inválidos.",
     invalidDraftFile: "O rascunho recebido é inválido.",
+    restartDraftFiles: "O rascunho mudou. Leia a lista de arquivos desde o início sem --cursor.",
     authoringConflict: "A versão mudou. Execute {command}, compare e mescle as cópias antes de tentar novamente.",
     manageFonts: "Fontes adicionais",
     uploadFont: "Enviar uma fonte",
@@ -1064,21 +1077,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Gerir projetos guardados partilhados com Web e MCP",
     revisionDisplayName: "Nome de apresentação da revisão",
-    listOneOffSources:
-      "Listar as fontes de renderizações avulsas, da mais recente para a mais antiga",
+    sourceFrom: "Criado a partir desta hora UTC",
+    sourceBefore: "Criado antes desta hora UTC",
     showOneOffSource:
       "Mostrar o estado, a expiração e os arquivos de uma fonte de renderização avulsa",
     downloadOneOffSource:
       "Salvar o ZIP original ou um arquivo de uma fonte de renderização avulsa",
     downloadOneSourceFile:
       "Salvar apenas este arquivo, com um caminho mostrado por source get",
+    jobBundleConflict: "Não é possível combinar --bundle com --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ou --height-px.",
     includeJobSource: "Salvar também o ZIP original da fonte da tarefa",
     downloadRevisionSource: "Salvar o ZIP da fonte de uma revisão salva",
-    showOutputRetention: "Ver a retenção de resultados do projeto",
-    outputHours: "Horas de retenção dos resultados",
-    reviewOutputRetention: "Veja a prévia e explique o efeito. Repita com --plan-hash só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. release-all remove todas as proteções adicionais. A versão final continua protegida.",
-    immediateCleanup: "Apagar o último resultado salvo quando uma tarefa aceita depois for bem-sucedida",
-    applyOutputRetention: "Aplicar o plano revisto",
+    reviewOutputRetention: "Veja a prévia e explique o efeito. Repita com --plan-hash só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. release-all remove todas as proteções adicionais. A versão final continua protegida. cleanup exclui os resultados sem proteção.",
     showProjectStorage:
       "Mostrar o armazenamento usado por um projeto e pela sua conta",
     protectRevision: "Proteger uma revisão salva contra a limpeza",
@@ -1121,6 +1131,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "A tarefa está em espera há muito tempo. A espera por si só não causa falha. Se não precisar mais da tarefa, você pode cancelá-la.",
   }),
   fr: () => ({
+    warningCounts: "Avertissements {warnings} Avertissements des passes TeX précédentes {earlierWarningsOmitted}",
+    packageShell: "L’utilisation habituelle nécessite shell escape, qui est désactivé.",
+    packageProgram: "L’utilisation habituelle nécessite un programme externe que ce serveur n’exécute pas.",
     checkFonts: "Vérifier les polices requises",
     importFonts: "Importer un lot de polices (Administrateurs uniquement)",
     exportFonts: "Exporter un lot de polices (Administrateurs uniquement)",
@@ -1135,6 +1148,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Confirmer le remplacement",
     invalidAuthoringInput: "Fichier ou arguments incorrects.",
     invalidDraftFile: "Le brouillon reçu est invalide.",
+    restartDraftFiles: "Le brouillon a changé. Relisez la liste des fichiers depuis le début sans --cursor.",
     authoringConflict: "La version a changé. Exécutez {command}, comparez et fusionnez les deux copies avant de réessayer.",
     manageFonts: "Polices supplémentaires",
     uploadFont: "Envoyer une police",
@@ -1263,23 +1277,20 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Gérer les projets enregistrés partagés avec le Web et MCP",
     revisionDisplayName: "Nom affiché de la révision",
-    listOneOffSources:
-      "Lister les sources de rendu ponctuel, de la plus récente à la plus ancienne",
+    sourceFrom: "Créé à partir de cette heure UTC",
+    sourceBefore: "Créé avant cette heure UTC",
     showOneOffSource:
       "Afficher l’état, l’expiration et les fichiers d’une source de rendu ponctuel",
     downloadOneOffSource:
       "Enregistrer le ZIP d’origine ou un fichier d’une source de rendu ponctuel",
     downloadOneSourceFile:
       "Enregistrer uniquement ce fichier, avec un chemin affiché par source get",
+    jobBundleConflict: "--bundle ne peut pas être utilisé avec --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ou --height-px.",
     includeJobSource:
       "Enregistrer aussi le ZIP d’origine de la source de la tâche",
     downloadRevisionSource:
       "Enregistrer le ZIP source d’une révision enregistrée",
-    showOutputRetention: "Voir la conservation des résultats du projet",
-    outputHours: "Durée de conservation en heures",
-    reviewOutputRetention: "Vérifiez et expliquez les effets. Renvoyez avec --plan-hash après confirmation. La levée de la protection peut entraîner une expiration immédiate. release-all retire toutes les protections supplémentaires. La version finale reste protégée.",
-    immediateCleanup: "Supprimer le dernier résultat conservé quand une tâche acceptée plus tard réussit",
-    applyOutputRetention: "Appliquer le plan vérifié",
+    reviewOutputRetention: "Vérifiez et expliquez les effets. Renvoyez avec --plan-hash après confirmation. La levée de la protection peut entraîner une expiration immédiate. release-all retire toutes les protections supplémentaires. La version finale reste protégée. cleanup supprime les résultats non protégés.",
     showProjectStorage:
       "Afficher le stockage utilisé par un projet et votre compte",
     protectRevision: "Protéger une révision enregistrée du nettoyage",
@@ -1324,6 +1335,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "La tâche attend depuis longtemps, mais l’attente seule ne la fait pas échouer. Vous pouvez l’annuler si vous n’en avez plus besoin.",
   }),
   de: () => ({
+    warningCounts: "Warnungen {warnings} Warnungen aus früheren TeX-Durchläufen {earlierWarningsOmitted}",
+    packageShell: "Die übliche Nutzung erfordert Shell Escape. Diese Funktion ist deaktiviert.",
+    packageProgram: "Die übliche Nutzung erfordert ein externes Programm, das dieser Server nicht ausführt.",
     checkFonts: "Benötigte Schriften prüfen",
     importFonts: "Schriftpaket importieren (Nur für Administratoren)",
     exportFonts: "Schriftpaket exportieren (Nur für Administratoren)",
@@ -1338,6 +1352,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Ersetzen bestätigen",
     invalidAuthoringInput: "Ungültige Datei oder Argumente.",
     invalidDraftFile: "Ungültige Entwurfsdatei empfangen.",
+    restartDraftFiles: "Der Entwurf hat sich geändert. Lesen Sie die Dateiliste ohne --cursor von Anfang an.",
     authoringConflict: "Die Version hat sich geändert. Führen Sie {command} aus, vergleichen und vereinen Sie beide Kopien vor dem nächsten Versuch.",
     manageFonts: "Zusätzliche Schriften",
     uploadFont: "Schrift hochladen",
@@ -1465,21 +1480,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Mit Web und MCP gemeinsam genutzte gespeicherte Projekte verwalten",
     revisionDisplayName: "Anzeigename der Revision",
-    listOneOffSources:
-      "Quellen für einmalige Renderings auflisten, neueste zuerst",
+    sourceFrom: "Erstellt ab diesem Zeitpunkt (UTC)",
+    sourceBefore: "Erstellt vor diesem Zeitpunkt (UTC)",
     showOneOffSource:
       "Status, Ablaufzeit und Dateien einer Quelle für ein einmaliges Rendering anzeigen",
     downloadOneOffSource:
       "Original-ZIP oder eine Datei einer Quelle für ein einmaliges Rendering speichern",
     downloadOneSourceFile:
       "Nur diese Datei speichern, mit einem Pfad aus source get",
+    jobBundleConflict: "--bundle lässt sich nicht mit --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px oder --height-px kombinieren.",
     includeJobSource: "Auch das Original-ZIP der Quelle des Auftrags speichern",
     downloadRevisionSource: "Quell-ZIP einer gespeicherten Revision speichern",
-    showOutputRetention: "Aufbewahrung der Projektergebnisse anzeigen",
-    outputHours: "Aufbewahrungszeit in Stunden",
-    reviewOutputRetention: "Auswirkungen prüfen und erklären. Erst nach Bestätigung mit --plan-hash wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. release-all hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt.",
-    immediateCleanup: "Das letzte Ergebnis löschen, wenn ein später angenommener Auftrag erfolgreich ist",
-    applyOutputRetention: "Geprüften Plan anwenden",
+    reviewOutputRetention: "Auswirkungen prüfen und erklären. Erst nach Bestätigung mit --plan-hash wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. release-all hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. cleanup löscht ungeschützte Ergebnisse.",
     showProjectStorage:
       "Speicherverbrauch eines Projekts und des eigenen Kontos anzeigen",
     protectRevision: "Gespeicherte Revision vor der Bereinigung schützen",
@@ -1524,6 +1536,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Der Auftrag wartet schon lange, aber das Warten allein lässt ihn nicht fehlschlagen. Sie können ihn abbrechen, wenn Sie ihn nicht mehr benötigen.",
   }),
   it: () => ({
+    warningCounts: "Avvisi {warnings} Avvisi dei passaggi TeX precedenti {earlierWarningsOmitted}",
+    packageShell: "L’uso normale richiede shell escape, che è disattivato.",
+    packageProgram: "L’uso normale richiede un programma esterno che questo server non esegue.",
     checkFonts: "Verifica i font richiesti",
     importFonts: "Importa un pacchetto di font (Solo amministratori)",
     exportFonts: "Esporta un pacchetto di font (Solo amministratori)",
@@ -1538,6 +1553,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Conferma sostituzione",
     invalidAuthoringInput: "File o argomenti non validi.",
     invalidDraftFile: "File della bozza ricevuto non valido.",
+    restartDraftFiles: "La bozza è cambiata. Rileggi l’elenco dei file dall’inizio senza --cursor.",
     authoringConflict: "La versione è cambiata. Esegui {command}, confronta e unisci le due copie prima di riprovare.",
     manageFonts: "Font aggiuntivi",
     uploadFont: "Carica un font",
@@ -1664,22 +1680,19 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Gestisci i progetti salvati condivisi con Web e MCP",
     revisionDisplayName: "Nome visualizzato della revisione",
-    listOneOffSources:
-      "Elencare le sorgenti per rendering singoli, dalla più recente",
+    sourceFrom: "Creato a partire da questa ora UTC",
+    sourceBefore: "Creato prima di questa ora UTC",
     showOneOffSource:
       "Mostrare lo stato, la scadenza e i file di una sorgente per un rendering singolo",
     downloadOneOffSource:
       "Salvare lo ZIP originale o un file di una sorgente per un rendering singolo",
     downloadOneSourceFile:
       "Salvare solo questo file, con un percorso mostrato da source get",
+    jobBundleConflict: "Non è possibile combinare --bundle con --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px o --height-px.",
     includeJobSource:
       "Salvare anche lo ZIP originale della sorgente del processo",
     downloadRevisionSource: "Salvare lo ZIP sorgente di una revisione salvata",
-    showOutputRetention: "Mostra la conservazione dei risultati del progetto",
-    outputHours: "Ore di conservazione dei risultati",
-    reviewOutputRetention: "Controlla e spiega gli effetti. Ripeti con --plan-hash solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. release-all rimuove tutte le protezioni aggiuntive. La versione finale resta protetta.",
-    immediateCleanup: "Elimina l’ultimo risultato conservato quando un processo accettato più tardi riesce",
-    applyOutputRetention: "Applica il piano verificato",
+    reviewOutputRetention: "Controlla e spiega gli effetti. Ripeti con --plan-hash solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. release-all rimuove tutte le protezioni aggiuntive. La versione finale resta protetta. cleanup elimina i risultati non protetti.",
     showProjectStorage:
       "Mostra lo spazio usato da un progetto e dal tuo account",
     protectRevision: "Proteggi una revisione salvata dalla pulizia",
@@ -1722,6 +1735,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Il processo è in attesa da molto tempo, ma la sola attesa non lo fa fallire. Puoi annullarlo se non ti serve più.",
   }),
   ru: () => ({
+    warningCounts: "Предупреждения {warnings} Предупреждения предыдущих проходов TeX {earlierWarningsOmitted}",
+    packageShell: "Для обычного использования нужен shell escape, но он отключён.",
+    packageProgram: "Для обычного использования нужна внешняя программа, которую сервер не запускает.",
     checkFonts: "Проверить необходимые шрифты",
     importFonts: "Импортировать пакет шрифтов (Только для администраторов)",
     exportFonts: "Экспортировать пакет шрифтов (Только для администраторов)",
@@ -1736,6 +1752,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Подтвердить замену",
     invalidAuthoringInput: "Неверный файл или аргументы.",
     invalidDraftFile: "Получен неверный файл черновика.",
+    restartDraftFiles: "Черновик изменился. Прочитайте список файлов с начала без --cursor.",
     authoringConflict: "Версия изменилась. Выполните {command}, сравните и объедините обе копии перед повторной попыткой.",
     manageFonts: "Дополнительные шрифты",
     uploadFont: "Загрузить шрифт",
@@ -1864,21 +1881,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Управлять сохранёнными проектами, общими с веб-приложением и MCP",
     revisionDisplayName: "Отображаемое имя ревизии",
-    listOneOffSources:
-      "Показать исходные файлы для разовых сборок, сначала новые",
+    sourceFrom: "Создано не ранее этого времени (UTC)",
+    sourceBefore: "Создано до этого времени (UTC)",
     showOneOffSource:
       "Показать состояние, срок хранения и список файлов для разовой сборки",
     downloadOneOffSource:
       "Сохранить исходный ZIP или один файл для разовой сборки",
     downloadOneSourceFile:
       "Сохранить только этот файл, указав путь из source get",
+    jobBundleConflict: "Нельзя использовать --bundle вместе с --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px или --height-px.",
     includeJobSource: "Также сохранить исходный ZIP-архив задания",
     downloadRevisionSource: "Сохранить ZIP исходных файлов сохранённой ревизии",
-    showOutputRetention: "Показать настройки хранения результатов проекта",
-    outputHours: "Срок хранения результатов в часах",
-    reviewOutputRetention: "Проверьте и объясните последствия. Повторите с --plan-hash только после подтверждения. При снятии защиты срок может истечь сразу. release-all снимает всю дополнительную защиту. Итоговая версия остаётся под защитой.",
-    immediateCleanup: "Удалить последний результат при успехе задания, принятого позже",
-    applyOutputRetention: "Применить проверенный план",
+    reviewOutputRetention: "Проверьте и объясните последствия. Повторите с --plan-hash только после подтверждения. При снятии защиты срок может истечь сразу. release-all снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. cleanup удаляет незащищённые результаты.",
     showProjectStorage:
       "Показать объём хранилища, занятый проектом и вашей учётной записью",
     protectRevision: "Защитить сохранённую ревизию от очистки",
@@ -1920,6 +1934,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Задание ожидает уже долго, но само ожидание не приводит к его сбою. Если оно больше не нужно, его можно отменить.",
   }),
   tr: () => ({
+    warningCounts: "Uyarılar {warnings} Önceki TeX geçişlerindeki uyarılar {earlierWarningsOmitted}",
+    packageShell: "Normal kullanım için shell escape gerekir ancak bu özellik kapalıdır.",
+    packageProgram: "Normal kullanım için bu sunucunun çalıştırmadığı bir dış program gerekir.",
     checkFonts: "Gerekli yazı tiplerini denetle",
     importFonts: "Yazı tipi paketini içe aktar (Yalnızca yöneticiler)",
     exportFonts: "Yazı tipi paketini dışa aktar (Yalnızca yöneticiler)",
@@ -1934,6 +1951,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Değiştirmeyi onayla",
     invalidAuthoringInput: "Dosya veya bağımsız değişkenler geçersiz.",
     invalidDraftFile: "Alınan taslak dosyası geçersiz.",
+    restartDraftFiles: "Taslak değişti. Dosya listesini --cursor olmadan baştan okuyun.",
     authoringConflict: "Sürüm değişti. {command} komutunu çalıştırın, iki kopyayı karşılaştırıp birleştirdikten sonra yeniden deneyin.",
     manageFonts: "Ek yazı tipleri",
     uploadFont: "Yazı tipi yükle",
@@ -2058,21 +2076,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Web ve MCP ile paylaşılan kayıtlı projeleri yönet",
     revisionDisplayName: "Revizyonun görünen adı",
-    listOneOffSources:
-      "Tek seferlik render kaynaklarını yeniden eskiye listele",
+    sourceFrom: "Bu UTC saatinde veya sonrasında oluşturulanlar",
+    sourceBefore: "Bu UTC saatinden önce oluşturulanlar",
     showOneOffSource:
       "Tek seferlik render kaynağının durumunu, son kullanma zamanını ve dosyalarını göster",
     downloadOneOffSource:
       "Tek seferlik render kaynağının özgün ZIP arşivini veya bir dosyasını kaydet",
     downloadOneSourceFile:
       "Yalnızca source get ile gösterilen yoldaki bu dosyayı kaydet",
+    jobBundleConflict: "--bundle ile --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px veya --height-px birlikte kullanılamaz.",
     includeJobSource: "İşin özgün kaynak ZIP arşivini de kaydet",
     downloadRevisionSource: "Kayıtlı bir revizyonun kaynak ZIP arşivini kaydet",
-    showOutputRetention: "Proje çıktılarının saklama ayarlarını göster",
-    outputHours: "Çıktı saklama süresi (saat)",
-    reviewOutputRetention: "Önce etkisini inceleyip açıklayın. Onaydan sonra --plan-hash ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. release-all tüm ek korumaları kaldırır. Son sürüm korunur.",
-    immediateCleanup: "Daha sonra kabul edilen bir iş başarılı olunca önceki son sonucu sil",
-    applyOutputRetention: "İncelenen planı uygula",
+    reviewOutputRetention: "Önce etkisini inceleyip açıklayın. Onaydan sonra --plan-hash ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. release-all tüm ek korumaları kaldırır. Son sürüm korunur. cleanup korunmayan sonuçları siler.",
     showProjectStorage:
       "Bir projenin ve hesabınızın kullandığı depolama alanını göster",
     protectRevision: "Kayıtlı bir revizyonu temizliğe karşı koru",
@@ -2113,6 +2128,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "İş uzun süredir bekliyor, ancak yalnızca beklemek işin başarısız olmasına yol açmaz. Artık gerekmiyorsa iptal edebilirsiniz.",
   }),
   pl: () => ({
+    warningCounts: "Ostrzeżenia {warnings} Ostrzeżenia z poprzednich przebiegów TeX-a {earlierWarningsOmitted}",
+    packageShell: "Zwykłe użycie wymaga funkcji shell escape, która jest wyłączona.",
+    packageProgram: "Zwykłe użycie wymaga programu zewnętrznego, którego ten serwer nie uruchamia.",
     checkFonts: "Sprawdź wymagane czcionki",
     importFonts: "Importuj pakiet czcionek (Tylko administratorzy)",
     exportFonts: "Eksportuj pakiet czcionek (Tylko administratorzy)",
@@ -2127,6 +2145,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Potwierdź zastąpienie",
     invalidAuthoringInput: "Nieprawidłowy plik lub argumenty.",
     invalidDraftFile: "Otrzymano nieprawidłowy plik szkicu.",
+    restartDraftFiles: "Szkic się zmienił. Odczytaj listę plików od początku bez --cursor.",
     authoringConflict: "Wersja się zmieniła. Uruchom {command}, porównaj i połącz obie kopie przed ponowną próbą.",
     manageFonts: "Dodatkowe czcionki",
     uploadFont: "Prześlij czcionkę",
@@ -2253,21 +2272,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Zarządzaj zapisanymi projektami wspólnymi dla Web i MCP",
     revisionDisplayName: "Nazwa wyświetlana rewizji",
-    listOneOffSources:
-      "Pokaż wejścia do jednorazowego renderowania, od najnowszych",
+    sourceFrom: "Utworzono od tej godziny (UTC) włącznie",
+    sourceBefore: "Utworzono przed tą godziną (UTC)",
     showOneOffSource:
       "Pokaż stan, termin wygaśnięcia i pliki wejścia do jednorazowego renderowania",
     downloadOneOffSource:
       "Zapisz oryginalny ZIP lub jeden plik wejścia do jednorazowego renderowania",
     downloadOneSourceFile:
       "Zapisz tylko ten plik, podając ścieżkę z source get",
+    jobBundleConflict: "Nie można łączyć --bundle z --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ani --height-px.",
     includeJobSource: "Zapisz także oryginalny ZIP wejścia zadania",
     downloadRevisionSource: "Zapisz ZIP źródeł zapisanej rewizji",
-    showOutputRetention: "Pokaż zasady przechowywania wyników projektu",
-    outputHours: "Czas przechowywania wyników w godzinach",
-    reviewOutputRetention: "Sprawdź i wyjaśnij skutki. Powtórz z --plan-hash dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. release-all usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona.",
-    immediateCleanup: "Usuń ostatni wynik, gdy zadanie przyjęte później zakończy się sukcesem",
-    applyOutputRetention: "Zastosuj sprawdzony plan",
+    reviewOutputRetention: "Sprawdź i wyjaśnij skutki. Powtórz z --plan-hash dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. release-all usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. cleanup usuwa niechronione wyniki.",
     showProjectStorage: "Pokaż miejsce zajmowane przez projekt i Twoje konto",
     protectRevision: "Chroń zapisaną rewizję przed czyszczeniem",
     unprotectRevision: "Usuń jawną ochronę zapisanej rewizji",
@@ -2307,6 +2323,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Zadanie czeka już długo, ale samo oczekiwanie nie powoduje jego niepowodzenia. Możesz je anulować, jeśli nie jest już potrzebne.",
   }),
   cs: () => ({
+    warningCounts: "Varování {warnings} Varování z předchozích průchodů TeXu {earlierWarningsOmitted}",
+    packageShell: "Běžné použití vyžaduje funkci shell escape, která je vypnutá.",
+    packageProgram: "Běžné použití vyžaduje externí program, který tento server nespouští.",
     checkFonts: "Zkontrolovat potřebná písma",
     importFonts: "Importovat balíček písem (Pouze správci)",
     exportFonts: "Exportovat balíček písem (Pouze správci)",
@@ -2321,6 +2340,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Potvrdit nahrazení",
     invalidAuthoringInput: "Neplatný soubor nebo argumenty.",
     invalidDraftFile: "Přijatý soubor konceptu je neplatný.",
+    restartDraftFiles: "Koncept se změnil. Načtěte seznam souborů od začátku bez --cursor.",
     authoringConflict: "Verze se změnila. Spusťte {command}, porovnejte a slučte obě kopie před dalším pokusem.",
     manageFonts: "Další písma",
     uploadFont: "Nahrát písmo",
@@ -2447,21 +2467,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Spravovat uložené projekty sdílené s webem a MCP",
     revisionDisplayName: "Zobrazovaný název revize",
-    listOneOffSources:
-      "Vypsat vstupy pro jednorázové vykreslení od nejnovějších",
+    sourceFrom: "Vytvořeno od tohoto času včetně (UTC)",
+    sourceBefore: "Vytvořeno před tímto časem (UTC)",
     showOneOffSource:
       "Zobrazit stav, dobu platnosti a soubory vstupu pro jednorázové vykreslení",
     downloadOneOffSource:
       "Uložit původní ZIP nebo jeden soubor vstupu pro jednorázové vykreslení",
     downloadOneSourceFile:
       "Uložit jen tento soubor s cestou zobrazenou příkazem source get",
+    jobBundleConflict: "Volbu --bundle nelze kombinovat s --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ani --height-px.",
     includeJobSource: "Uložit také původní ZIP vstupu úlohy",
     downloadRevisionSource: "Uložit zdrojový ZIP uložené revize",
-    showOutputRetention: "Zobrazit uchování výstupů projektu",
-    outputHours: "Doba uchování výstupů v hodinách",
-    reviewOutputRetention: "Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s --plan-hash. Po zrušení ochrany může platnost ihned skončit. release-all zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná.",
-    immediateCleanup: "Smazat poslední výsledek po úspěchu později přijaté úlohy",
-    applyOutputRetention: "Použít ověřený plán",
+    reviewOutputRetention: "Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s --plan-hash. Po zrušení ochrany může platnost ihned skončit. release-all zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. cleanup smaže nechráněné výsledky.",
     showProjectStorage: "Zobrazit úložiště využité projektem a vaším účtem",
     protectRevision: "Chránit uloženou revizi před vyčištěním",
     unprotectRevision: "Zrušit výslovnou ochranu uložené revize",
@@ -2499,6 +2516,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Úloha čeká už dlouho, ale samotné čekání nezpůsobí její selhání. Pokud ji už nepotřebujete, můžete ji zrušit.",
   }),
   nl: () => ({
+    warningCounts: "Waarschuwingen {warnings} Waarschuwingen uit eerdere TeX-rondes {earlierWarningsOmitted}",
+    packageShell: "Normaal gebruik vereist shell escape. Deze functie is uitgeschakeld.",
+    packageProgram: "Normaal gebruik vereist een extern programma dat deze server niet uitvoert.",
     checkFonts: "Vereiste lettertypen controleren",
     importFonts: "Lettertypepakket importeren (Alleen beheerders)",
     exportFonts: "Lettertypepakket exporteren (Alleen beheerders)",
@@ -2513,6 +2533,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Vervanging bevestigen",
     invalidAuthoringInput: "Ongeldig bestand of ongeldige argumenten.",
     invalidDraftFile: "Ongeldig conceptbestand ontvangen.",
+    restartDraftFiles: "Het concept is gewijzigd. Lees de bestandslijst opnieuw vanaf het begin zonder --cursor.",
     authoringConflict: "De versie is gewijzigd. Voer {command} uit, vergelijk beide kopieën en voeg ze samen voordat u het opnieuw probeert.",
     manageFonts: "Extra lettertypen",
     uploadFont: "Lettertype uploaden",
@@ -2639,21 +2660,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Opgeslagen projecten beheren die met Web en MCP worden gedeeld",
     revisionDisplayName: "Weergavenaam van de revisie",
-    listOneOffSources:
-      "Bronnen voor losse renderopdrachten weergeven, nieuwste eerst",
+    sourceFrom: "Gemaakt vanaf dit tijdstip (UTC)",
+    sourceBefore: "Gemaakt vóór dit tijdstip (UTC)",
     showOneOffSource:
       "Status, vervaltijd en bestanden van een bron voor een losse renderopdracht tonen",
     downloadOneOffSource:
       "Originele ZIP of één bestand van een bron voor een losse renderopdracht opslaan",
     downloadOneSourceFile:
       "Alleen dit bestand opslaan, met een pad uit source get",
+    jobBundleConflict: "Je kunt --bundle niet combineren met --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px of --height-px.",
     includeJobSource: "Ook de originele bron-ZIP van de taak opslaan",
     downloadRevisionSource: "Bron-ZIP van een opgeslagen revisie opslaan",
-    showOutputRetention: "Bewaarinstellingen van projectresultaten tonen",
-    outputHours: "Bewaartermijn van uitvoer in uren",
-    reviewOutputRetention: "Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met --plan-hash. Na vrijgave kunnen resultaten direct verlopen. release-all heft alle extra bescherming op. De definitieve versie blijft beschermd.",
-    immediateCleanup: "Verwijder het laatste resultaat als een later geaccepteerde taak slaagt",
-    applyOutputRetention: "Gecontroleerd plan toepassen",
+    reviewOutputRetention: "Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met --plan-hash. Na vrijgave kunnen resultaten direct verlopen. release-all heft alle extra bescherming op. De definitieve versie blijft beschermd. cleanup verwijdert onbeschermde resultaten.",
     showProjectStorage: "Opslaggebruik van een project en je account tonen",
     protectRevision: "Een opgeslagen revisie tegen opschonen beschermen",
     unprotectRevision:
@@ -2696,6 +2714,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "De taak wacht al lang, maar alleen wachten laat de taak niet mislukken. Je kunt de taak annuleren als je die niet meer nodig hebt.",
   }),
   sv: () => ({
+    warningCounts: "Varningar {warnings} Varningar från tidigare TeX-körningar {earlierWarningsOmitted}",
+    packageShell: "Normal användning kräver shell escape, som är avstängt.",
+    packageProgram: "Normal användning kräver ett externt program som servern inte kör.",
     checkFonts: "Kontrollera nödvändiga teckensnitt",
     importFonts: "Importera teckensnittspaket (Endast administratörer)",
     exportFonts: "Exportera teckensnittspaket (Endast administratörer)",
@@ -2710,6 +2731,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Bekräfta ersättning",
     invalidAuthoringInput: "Ogiltig fil eller ogiltiga argument.",
     invalidDraftFile: "Den mottagna utkastfilen är ogiltig.",
+    restartDraftFiles: "Utkastet har ändrats. Läs fillistan från början utan --cursor.",
     authoringConflict: "Versionen har ändrats. Kör {command}, jämför och slå ihop båda kopiorna innan du försöker igen.",
     manageFonts: "Extra teckensnitt",
     uploadFont: "Ladda upp teckensnitt",
@@ -2838,20 +2860,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Hantera sparade projekt som delas med webb och MCP",
     revisionDisplayName: "Revisionens visningsnamn",
-    listOneOffSources: "Lista underlag för fristående renderingar, nyast först",
+    sourceFrom: "Skapad från och med denna tid (UTC)",
+    sourceBefore: "Skapad före denna tid (UTC)",
     showOneOffSource:
       "Visa status, utgångstid och filer för en fristående renderings underlag",
     downloadOneOffSource:
       "Spara ursprungligt ZIP-arkiv eller en fil för en fristående rendering",
     downloadOneSourceFile:
       "Spara bara den här filen, med en sökväg som visas av source get",
+    jobBundleConflict: "--bundle kan inte kombineras med --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px eller --height-px.",
     includeJobSource: "Spara även jobbets ursprungliga ZIP-arkiv",
     downloadRevisionSource: "Spara käll-ZIP för en sparad revision",
-    showOutputRetention: "Visa hur projektresultat sparas",
-    outputHours: "Lagringstid för resultat i timmar",
-    reviewOutputRetention: "Granska och förklara följderna. Upprepa med --plan-hash först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. release-all tar bort allt extra skydd. Slutversionen är fortfarande skyddad.",
-    immediateCleanup: "Ta bort det senaste resultatet när ett senare mottaget jobb lyckas",
-    applyOutputRetention: "Tillämpa granskad plan",
+    reviewOutputRetention: "Granska och förklara följderna. Upprepa med --plan-hash först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. release-all tar bort allt extra skydd. Slutversionen är fortfarande skyddad. cleanup tar bort oskyddade resultat.",
     showProjectStorage:
       "Visa lagringen som ett projekt och ditt konto använder",
     protectRevision: "Skydda en sparad revision från rensning",
@@ -2893,6 +2913,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Jobbet har väntat länge, men väntan i sig gör inte att det misslyckas. Du kan avbryta det om det inte längre behövs.",
   }),
   no: () => ({
+    warningCounts: "Advarsler {warnings} Advarsler fra tidligere TeX-kjøringer {earlierWarningsOmitted}",
+    packageShell: "Vanlig bruk krever shell escape, som er slått av.",
+    packageProgram: "Vanlig bruk krever et eksternt program som serveren ikke kjører.",
     checkFonts: "Kontroller nødvendige skrifter",
     importFonts: "Importer skriftpakke (Kun administratorer)",
     exportFonts: "Eksporter skriftpakke (Kun administratorer)",
@@ -2907,6 +2930,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Bekreft erstatning",
     invalidAuthoringInput: "Ugyldig fil eller ugyldige argumenter.",
     invalidDraftFile: "Mottatt utkastfil er ugyldig.",
+    restartDraftFiles: "Utkastet er endret. Les fillisten fra starten uten --cursor.",
     authoringConflict: "Versjonen er endret. Kjør {command}, sammenlign og slå sammen begge kopiene før du prøver igjen.",
     manageFonts: "Ekstra skrifter",
     uploadFont: "Last opp skrift",
@@ -3036,21 +3060,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Administrer lagrede prosjekter delt med nett og MCP",
     revisionDisplayName: "Revisjonens visningsnavn",
-    listOneOffSources:
-      "List opp inndata til enkeltstående konverteringer, nyeste først",
+    sourceFrom: "Opprettet fra og med dette tidspunktet (UTC)",
+    sourceBefore: "Opprettet før dette tidspunktet (UTC)",
     showOneOffSource:
       "Vis status, utløpstid og filer for inndata til en enkeltstående konvertering",
     downloadOneOffSource:
       "Lagre den opprinnelige ZIP-filen eller én fil fra en enkeltstående konvertering",
     downloadOneSourceFile:
       "Lagre bare denne filen, med en bane vist av source get",
+    jobBundleConflict: "--bundle kan ikke kombineres med --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px eller --height-px.",
     includeJobSource: "Lagre også jobbens opprinnelige ZIP-fil",
     downloadRevisionSource: "Lagre kilde-ZIP for en lagret revisjon",
-    showOutputRetention: "Vis hvordan prosjektresultater lagres",
-    outputHours: "Lagringstid for resultater i timer",
-    reviewOutputRetention: "Se gjennom og forklar konsekvensene. Gjenta med --plan-hash først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. release-all fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet.",
-    immediateCleanup: "Slett siste resultat når en jobb mottatt senere lykkes",
-    applyOutputRetention: "Bruk gjennomgått plan",
+    reviewOutputRetention: "Se gjennom og forklar konsekvensene. Gjenta med --plan-hash først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. release-all fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. cleanup sletter ubeskyttede resultater.",
     showProjectStorage:
       "Vis lagringsplassen som et prosjekt og kontoen din bruker",
     protectRevision: "Beskytt en lagret revisjon mot opprydding",
@@ -3092,6 +3113,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Jobben har ventet lenge, men venting alene får den ikke til å mislykkes. Du kan avbryte den hvis du ikke lenger trenger den.",
   }),
   da: () => ({
+    warningCounts: "Advarsler {warnings} Advarsler fra tidligere TeX-kørsler {earlierWarningsOmitted}",
+    packageShell: "Normal brug kræver shell escape, som er slået fra.",
+    packageProgram: "Normal brug kræver et eksternt program, som serveren ikke kører.",
     checkFonts: "Kontrollér nødvendige skrifttyper",
     importFonts: "Importér skrifttypepakke (Kun administratorer)",
     exportFonts: "Eksportér skrifttypepakke (Kun administratorer)",
@@ -3106,6 +3130,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Bekræft erstatning",
     invalidAuthoringInput: "Ugyldig fil eller ugyldige argumenter.",
     invalidDraftFile: "Den modtagne kladdefil er ugyldig.",
+    restartDraftFiles: "Udkastet er ændret. Læs fillisten fra starten uden --cursor.",
     authoringConflict: "Versionen er ændret. Kør {command}, sammenlign og flet begge kopier, før du prøver igen.",
     manageFonts: "Ekstra skrifttyper",
     uploadFont: "Upload skrifttype",
@@ -3233,20 +3258,17 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Administrér gemte projekter, som deles med web og MCP",
     revisionDisplayName: "Revisionens viste navn",
-    listOneOffSources:
-      "Vis input til enkeltstående konverteringer, nyeste først",
+    sourceFrom: "Oprettet fra og med dette tidspunkt (UTC)",
+    sourceBefore: "Oprettet før dette tidspunkt (UTC)",
     showOneOffSource:
       "Vis status, udløbstid og filer for input til en enkeltstående konvertering",
     downloadOneOffSource:
       "Gem den oprindelige ZIP-fil eller én fil fra en enkeltstående konvertering",
     downloadOneSourceFile: "Gem kun denne fil med en sti vist af source get",
+    jobBundleConflict: "--bundle kan ikke kombineres med --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px eller --height-px.",
     includeJobSource: "Gem også jobbets oprindelige ZIP-fil",
     downloadRevisionSource: "Gem kilde-ZIP for en gemt revision",
-    showOutputRetention: "Vis hvordan projektresultater gemmes",
-    outputHours: "Opbevaringstid for resultater i timer",
-    reviewOutputRetention: "Gennemgå og forklar følgerne. Gentag først med --plan-hash efter bekræftelse. Resultater kan udløbe straks efter frigivelse. release-all fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet.",
-    immediateCleanup: "Slet det seneste resultat, når et senere modtaget job lykkes",
-    applyOutputRetention: "Anvend den gennemgåede plan",
+    reviewOutputRetention: "Gennemgå og forklar følgerne. Gentag først med --plan-hash efter bekræftelse. Resultater kan udløbe straks efter frigivelse. release-all fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet. cleanup sletter ubeskyttede resultater.",
     showProjectStorage: "Vis lagerpladsen, som et projekt og din konto bruger",
     protectRevision: "Beskyt en gemt revision mod oprydning",
     unprotectRevision: "Fjern den udtrykkelige beskyttelse af en gemt revision",
@@ -3285,6 +3307,9 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Jobbet har ventet længe, men ventetiden alene får det ikke til at mislykkes. Du kan annullere det, hvis du ikke længere har brug for det.",
   }),
   fi: () => ({
+    warningCounts: "Varoitukset {warnings} Aiemmat TeX-varoitukset {earlierWarningsOmitted}",
+    packageShell: "Tavallinen käyttö edellyttää shell escape -toimintoa, joka on poistettu käytöstä.",
+    packageProgram: "Tavallinen käyttö edellyttää ulkoista ohjelmaa, jota palvelin ei suorita.",
     checkFonts: "Tarkista tarvittavat fontit",
     importFonts: "Tuo fonttipaketti (Vain ylläpitäjille)",
     exportFonts: "Vie fonttipaketti (Vain ylläpitäjille)",
@@ -3299,6 +3324,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmReplace: "Vahvista korvaaminen",
     invalidAuthoringInput: "Virheellinen tiedosto tai argumentit.",
     invalidDraftFile: "Vastaanotettu luonnostiedosto on virheellinen.",
+    restartDraftFiles: "Luonnos muuttui. Lue tiedostoluettelo alusta ilman --cursor-parametria.",
     authoringConflict: "Versio muuttui. Suorita {command}, vertaa ja yhdistä molemmat kopiot ennen uutta yritystä.",
     manageFonts: "Lisäfontit",
     uploadFont: "Lataa fontti palvelimelle",
@@ -3426,20 +3452,18 @@ const select: Record<DisplayLocale, () => Catalog> = {
     manageSavedProjectsSharedWithWeb:
       "Hallitse verkkosovelluksen ja MCP:n kanssa yhteisiä tallennettuja projekteja",
     revisionDisplayName: "Version näyttönimi",
-    listOneOffSources: "Luettele kertatöiden lähteet uusimmasta alkaen",
+    sourceFrom: "Luotu aikaisintaan tähän aikaan (UTC)",
+    sourceBefore: "Luotu ennen tätä aikaa (UTC)",
     showOneOffSource:
       "Näytä kertatyön lähteen tila, vanhenemisaika ja tiedostot",
     downloadOneOffSource:
       "Tallenna kertatyön alkuperäinen ZIP-paketti tai yksi tiedosto",
     downloadOneSourceFile:
       "Tallenna vain tämä tiedosto; käytä source get -komennon näyttämää polkua",
+    jobBundleConflict: "Valitsinta --bundle ei voi käyttää yhdessä valitsimien --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px tai --height-px kanssa.",
     includeJobSource: "Tallenna myös työn alkuperäinen ZIP-paketti",
     downloadRevisionSource: "Tallenna tallennetun version lähde-ZIP",
-    showOutputRetention: "Näytä projektin tulosten säilytysasetukset",
-    outputHours: "Tulosten säilytysaika tunteina",
-    reviewOutputRetention: "Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa --plan-hash. Suojauksen poisto voi vanhentaa tulokset heti. release-all poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna.",
-    immediateCleanup: "Poista viimeisin tulos, kun myöhemmin vastaanotettu työ onnistuu",
-    applyOutputRetention: "Ota tarkistettu suunnitelma käyttöön",
+    reviewOutputRetention: "Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa --plan-hash. Suojauksen poisto voi vanhentaa tulokset heti. release-all poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. cleanup poistaa suojaamattomat tulokset.",
     showProjectStorage: "Näytä projektin ja tilisi käyttämä tallennustila",
     protectRevision: "Suojaa tallennettu versio siivoukselta",
     unprotectRevision: "Poista tallennetun version erillinen suojaus",
@@ -3527,6 +3551,7 @@ export function humanText(
 
 const diagnostics: Readonly<Record<string, Message>> = {
   "File could not be added": "invalidAuthoringInput",
+  [english.jobBundleConflict]: "jobBundleConflict",
   [english.fontMissing]: "fontMissing",
   [english.fontSize]: "fontSize",
   [english.artifactsExpired]: "artifactsExpired",

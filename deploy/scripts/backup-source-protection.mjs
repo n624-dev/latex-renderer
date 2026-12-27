@@ -117,7 +117,11 @@ export function withBackupSourceProtection(
 }
 
 // Read existing leases under the guard. Null means protection could not be observed.
-async function withBackupProtection(directory, use, removeStale) {
+export async function withBackupProtection(
+  directory,
+  use,
+  removeStale = false,
+) {
   if (!directory) return use(new Set());
   const guard = join(directory, "snapshot.lock");
   const registration = await (

@@ -35,6 +35,10 @@ class FakeElement extends EventTarget {
 
 class FakeDialog extends FakeElement {
   open = false;
+  querySelectorAll() {
+    // The conflict dialog contains two read-only previews and action buttons.
+    return [];
+  }
   showModal() {
     this.open = true;
   }

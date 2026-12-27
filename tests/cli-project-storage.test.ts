@@ -39,13 +39,26 @@ it("shows storage and removes only planned, unprotected revisions", async () => 
     };
   };
 
+  f.database.settings.setUserLimit(
+    "pipeline_user",
+    "max_user_active_jobs",
+    4,
+    false,
+  );
+  f.database.settings.setUserLimit(
+    "pipeline_user",
+    "max_user_storage_bytes",
+    200 * 1024 ** 2,
+    true,
+  );
   expect(await run("storage", project)).toMatchObject({
     code: 0,
     command: "projects.storage",
     result: {
       projectId: project,
       project: { sourceCount: 3 },
-      user: { quotaOnly: {} },
+      activeJobs: { used: 0, limit: 4 },
+      user: { quotaOnly: {}, quotaBytes: 200 * 1024 ** 2 },
     },
   });
 

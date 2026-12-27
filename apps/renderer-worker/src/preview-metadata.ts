@@ -1,16 +1,17 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
+import { previewPageSizesSchema } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import type { ValidatedArtifact } from "./artifact-validator.js";
 
 /** Produced by sandboxed pdfinfo, never inferred from the input or PNG count.
  * Older Runtimes omit the file and keep their existing eager preview contract. */
-export async function previewPageCount(
+export async function previewMetadata(
   directory: string,
   artifacts: readonly ValidatedArtifact[],
   allowDeferred = false,
-): Promise<number | undefined> {
+) {
   let handle;
   try {
     handle = await open(
@@ -18,7 +19,7 @@ export async function previewPageCount(
       constants.O_RDONLY | constants.O_NOFOLLOW,
     );
     const info = await handle.stat();
-    if (!info.isFile() || info.nlink !== 1 || info.size > 256)
+    if (!info.isFile() || info.nlink !== 1 || info.size > 8192)
       throw new AppError(
         "PREVIEW_METADATA_INVALID",
         "Preview metadata is unsafe",
@@ -52,7 +53,14 @@ export async function previewPageCount(
         "PREVIEW_METADATA_INVALID",
         "Preview metadata is invalid",
       );
-    return Number(value.pages);
+    const sizes = previewPageSizesSchema.safeParse(value.pageSizes);
+    return {
+      page_count: Number(value.pages),
+      ...(sizes.success &&
+        sizes.data.length === value.pages && {
+          page_sizes_json: JSON.stringify(sizes.data),
+        }),
+    };
   } catch (error) {
     if (
       typeof error === "object" &&
