@@ -2,14 +2,13 @@
 
 ## Unreleased
 
-- Connection codes include a direct address for older servers. Setup keeps unrelated storage details out of reviews, and font warnings name the affected fonts and compatible engines.
+## 1.11.0-rc.1 - 2026-12-27
 
+- Connection codes include a direct address for older servers. Setup keeps unrelated storage details out of reviews, and font warnings name the affected fonts and compatible engines.
 - API key dialogs identify the service account and time zone. The audit log, setup screens and guides use the same wording for key rotation.
 - Setup shows only relevant storage warnings before installation and confirms signing key changes. Conversion results, editor search and setup controls have clearer labels and spacing.
-
 - Server setup puts your choices first, folds unchanged defaults and translates output storage warnings. Signing key confirmations identify both keys and the services that restart.
 - Web pages explain connection failures, distinguish revision counts on phones and keep conversion results beside the document name. The guides use the same revision terms as the web app.
-
 - Signed-in users can open AI connections from the account menu when the server offers connection codes. Declined access requests show when to apply again.
 - Web and administration pages name values on phones, explain conversion failures and show which services need attention. Failed updates open their logs even when no steps were reported. The editor separates conflict actions, and the audit log shows setting changes and reasons.
 - Server settings show ranges and changed values beside the inputs. Recovery points show their size and status, and private connections now show where to enter the code.
