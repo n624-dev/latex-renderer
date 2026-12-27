@@ -549,7 +549,9 @@ describe("public HTTPS relay setup", () => {
       ),
       "utf8",
     );
-    await writeFile(join(f.host.relayDirectory, "10-agent.conf"), agent);
+    await writeFile(join(f.host.relayDirectory, "10-agent.conf"), agent, {
+      mode: 0o644,
+    });
     await f.apply("disable");
     expect(await readFile(f.dropIn, "utf8")).toContain(
       "RENDERER_RELAY_HTTPS_ENABLED=0",
@@ -621,13 +623,13 @@ describe("public HTTPS relay setup", () => {
     const f = await fixture();
     const { instanceId } = await instance.createInstance(f.privateDir);
     const ino = (await stat(f.key)).ino;
-    await mkdir(f.host.relayDirectory);
+    await mkdir(f.host.relayDirectory, { mode: 0o755 });
     const manual = join(f.host.relayDirectory, "20-public-https-relay.conf");
     const config =
       '[Service]\nEnvironment="RENDERER_RELAY_INSTANCE_ID=' +
       instanceId +
       '"\nLoadCredential=relay-key:/etc/latex-renderer/chatgpt/instance.pem\nEnvironment=RENDERER_RELAY_INSTANCE_KEY_FILE=%d/relay-key\n';
-    await writeFile(manual, config);
+    await writeFile(manual, config, { mode: 0o644 });
     expect(await f.run({ action: "enable" })).toMatchObject({
       enabled: true,
       unchanged: true,

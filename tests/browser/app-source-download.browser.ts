@@ -136,7 +136,9 @@ async function fixture(
     void (async () => {
       const url = new URL(incoming.url ?? "/", origin);
       const method = incoming.method ?? "GET";
-      outgoing.on("close", () => cancel.abort());
+      outgoing.once("close", () => {
+        if (!outgoing.writableFinished) cancel.abort();
+      });
       const forwarded = new Headers();
       for (const [name, value] of Object.entries(incoming.headers)) {
         if (value !== undefined)
@@ -156,6 +158,13 @@ async function fixture(
           ? renderer
           : web;
       const response = await app.fetch(request);
+      // Navigation can close the connection during Source verification.
+      // A closed destination makes pipeline reject before it can handle
+      // the error emitted by Readable.fromWeb for an aborted body.
+      if (outgoing.destroyed) {
+        await response.body?.cancel();
+        return;
+      }
       const headers = Object.fromEntries(response.headers);
       delete headers["set-cookie"];
       outgoing.writeHead(response.status, {
