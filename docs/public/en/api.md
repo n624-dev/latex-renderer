@@ -6,8 +6,8 @@ description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b58cf2c387bd"
-translatedFrom: "7daaf424ce4c"
+revision: "0519857ef6fe"
+translatedFrom: "bcc04dcf25b3"
 ---
 
 ## Workflow {#利用の流れ}
@@ -201,7 +201,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Upload the ZIP only when `uploadRequired: true`. The size and SHA-256 must exactly match the reservation. Success returns HTTP `204`. If the stored ZIP is missing or its size has changed, use a new `Idempotency-Key` to upload again. Replaying the original request returns `409 SOURCE_NOT_READY`.
+**Repeating `POST` for the same operation with the same unexpired `Idempotency-Key`**
+
+Different size or SHA-256 → `409 IDEMPOTENCY_CONFLICT`. For an identical request, the response depends on the Source state.
+
+- Active reservation with a usable nonce → `200` (`uploadRequired: true`, `uploadTicket`)
+- Upload in progress → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — Stored ZIP present at the recorded size → `200` (`uploadRequired: false`)
+- `ready` — Stored ZIP missing or its size differs from the record → `409 SOURCE_NOT_READY`. Reserve again with a new key.
+
+2. Upload the ZIP only when `uploadRequired: true`. The size and SHA-256 must exactly match the reservation. A successful `PUT` returns HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

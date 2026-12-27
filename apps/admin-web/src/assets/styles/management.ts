@@ -23,7 +23,7 @@ ol.plain-ol, ul.plain-ul { padding-inline-start: 1.25rem; font-size: var(--font-
 ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 .over { color: var(--text); font-weight: 500; }
 .filter.audit { display: grid; grid-template-columns: repeat(4, minmax(0, 14rem)); }
-@media (min-width: 721px) { .set .val { inline-size: 7rem; white-space: nowrap; } .set td:nth-child(3) { inline-size: 13rem; } .set td:nth-child(4) { inline-size: 8rem; } .auditlist .main { inline-size: 34%; } }
+@media (min-width: 721px) { .set .val { inline-size: 7rem; white-space: nowrap; } .set td:nth-child(3) { inline-size: 13rem; } .set td:nth-child(4) { inline-size: 10rem; } .auditlist .main { inline-size: 34%; } }
 @media (max-width: 720px) {
   .lead-state { grid-template-columns: auto minmax(0, 1fr); }
   .lead-state > .actions { grid-column: 1 / -1; margin-block-start: 0.5rem; }
@@ -43,10 +43,13 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 .admin .list.health { table-layout:fixed; }
 .admin .pair .kv, .admin-dialog .kv {grid-template-columns:fit-content(45%) minmax(0,1fr)}
 .admin .list th,.admin .list .state > span {white-space:normal; word-break:normal;overflow-wrap:anywhere}
+.admin .auditlist th:last-child {overflow-wrap:normal}
 /* "anywhere" lets a column shrink to one character. Keep room for a short word. */
 .admin .list .state > span {min-inline-size:3em}
 .admin .list .act,.admin .list .act button {white-space:normal; word-break:keep-all;overflow-wrap:break-word}
-.admin .after-block, #retention-summary dl + .notice, #render-start :is(p + .btn, p + button) {margin-block-start:.75rem}
+.admin .after-block, #retention-summary section .notice, #render-start :is(p + .btn, p + button) {margin-block-start:.75rem}
+#retention-result:not(:empty), #backup-state > div:first-child > .notice { margin-block-end:.75rem; }
+#retention-result .notice + .notice { margin-block-start:.75rem; }
 .backup-limits { max-inline-size:32rem; }
 .backup-limits :is(th,td) { padding-block:.25rem; border:0; }
 .backup-limits :is(th,td):not(:last-child) { padding-inline-end:.5rem; }

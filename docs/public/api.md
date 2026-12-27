@@ -6,7 +6,7 @@ description: HTTP リクエストで ZIP を送り、変換の状態を確認し
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7daaf424ce4c"
+revision: "bcc04dcf25b3"
 ---
 
 ## 利用の流れ
@@ -201,7 +201,16 @@ Idempotency-Key: <16〜200文字>
 {"size":12345,"sha256":"64文字の小文字16進値"}
 ```
 
-2. `uploadRequired: true` の場合のみ、ZIP をアップロードします（予約時のサイズとSHA-256 と完全一致が必要。成功時は HTTP `204`）。保存済みの ZIP がない場合やサイズが異なる場合、新しい `Idempotency-Key` なら再アップロードできます。元のキーで再送すると `409 SOURCE_NOT_READY` が返ります。
+**同じ操作で元の `Idempotency-Key` が有効な間に `POST` を再送する場合**
+
+サイズまたは SHA-256 を変更 → `409 IDEMPOTENCY_CONFLICT`。同じ内容なら Source の状態で応答が決まります。
+
+- 予約が有効で nonce が使用可能 → `200` (`uploadRequired: true`, `uploadTicket`)
+- アップロード中 → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — 保存済み ZIP があり、記録したサイズと一致 → `200` (`uploadRequired: false`)
+- `ready` — 保存済み ZIP がないか、サイズが記録と異なる → `409 SOURCE_NOT_READY`。新しいキーで予約し直してください。
+
+2. `uploadRequired: true` の場合のみ、予約時のサイズと SHA-256 に一致する ZIP をアップロードします。`PUT` が成功すると HTTP `204` が返ります。
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

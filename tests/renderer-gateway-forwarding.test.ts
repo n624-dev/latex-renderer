@@ -308,6 +308,49 @@ it.each(["/api/v1/fonts", "/api/v1/fonts/import"])(
   },
 );
 
+it.each(["/api/v1/fonts", "/api/v1/fonts/import"])(
+  "checks declared lengths on bodyless %s probes before forwarding",
+  async (path) => {
+    const forward = gatewayFetch();
+    const app = createRendererApp(
+      { database: normalDatabase() } as never,
+      true,
+    );
+    const probe = (length: string) =>
+      app.request(path, {
+        method: "POST",
+        headers: { "Content-Length": length },
+      });
+    for (const length of ["0", "00"]) {
+      forward.mockResolvedValueOnce(
+        Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 }),
+      );
+      const response = await probe(length);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({
+        error: { code: "UNAUTHORIZED" },
+      });
+      const sent = forward.mock.lastCall?.[0];
+      assert(sent instanceof Request);
+      expect(new URL(sent.url).pathname).toBe(path);
+      expect(sent.body).toBeNull();
+    }
+    expect(forward).toHaveBeenCalledTimes(2);
+    forward.mockClear();
+    for (const [length, status, code] of [
+      ["0.0", 413, "REQUEST_TOO_LARGE"],
+      ["00000000000", 413, "REQUEST_TOO_LARGE"],
+      ["1", 400, "CONTENT_LENGTH_MISMATCH"],
+      ["01", 400, "CONTENT_LENGTH_MISMATCH"],
+    ] as const) {
+      const response = await probe(length);
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ error: { code } });
+    }
+    expect(forward).not.toHaveBeenCalled();
+  },
+);
+
 it("requires bounded font uploads and keeps the small JSON limit on other font operations", async () => {
   const forward = gatewayFetch();
   const app = createRendererApp({ database: normalDatabase() } as never, true);

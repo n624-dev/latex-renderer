@@ -16,6 +16,19 @@ it.each(displayLocales)(
   },
 );
 
+it("names the ZIP download separately from the outcome in each audit log", () => {
+  const action = "remote_mcp.tool.read_job_archive";
+  for (const locale of displayLocales) {
+    const label = auditLabels(locale, []).actions[action];
+    expect(label, locale).toContain("ZIP");
+    expect(label, locale).not.toMatch(/read[ _]job[ _]archive/i);
+    expect(auditLabels(locale, ["read_job_archive"]).actions[action]).toBe(
+      label,
+    );
+  }
+  expect(auditLabels("ja", []).actions[action]).toBe("変換記録のZIPを取得");
+});
+
 /** Production sources that can write audit entries. */
 function sources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

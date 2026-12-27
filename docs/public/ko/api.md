@@ -6,8 +6,8 @@ description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "cca11f4e990e"
-translatedFrom: "7daaf424ce4c"
+revision: "d63e98f30cbf"
+translatedFrom: "bcc04dcf25b3"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -201,7 +201,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. `uploadRequired: true`일 때만 ZIP을 업로드합니다. 예약한 크기 및 SHA-256과 정확히 일치해야 하며 성공 시 HTTP `204`를 반환합니다. 저장된 ZIP이 없거나 크기가 달라졌다면 새 `Idempotency-Key`로 다시 업로드하세요. 기존 키로 요청을 다시 보내면 `409 SOURCE_NOT_READY`가 반환됩니다.
+**같은 작업에 아직 유효한 동일한 `Idempotency-Key`로 `POST` 요청을 다시 보낼 때**
+
+크기 또는 SHA-256 변경 → `409 IDEMPOTENCY_CONFLICT`. 요청 내용이 같으면 Source 상태에 따라 응답이 달라집니다.
+
+- 예약이 유효하고 nonce 사용 가능 → `200` (`uploadRequired: true`, `uploadTicket`)
+- 업로드 진행 중 → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — 저장된 ZIP이 있고 크기가 기록과 일치 → `200` (`uploadRequired: false`)
+- `ready` — 저장된 ZIP이 없거나 크기가 기록과 다름 → `409 SOURCE_NOT_READY`. 새 키로 다시 예약하세요.
+
+2. `uploadRequired: true`일 때만 ZIP을 업로드합니다. 예약한 크기 및 SHA-256과 정확히 일치해야 합니다. `PUT` 요청이 성공하면 HTTP `204`를 반환합니다.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

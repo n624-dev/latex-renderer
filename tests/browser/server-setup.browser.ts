@@ -109,7 +109,7 @@ async function fixture(
   return { apply, preview, web, page, errors };
 }
 
-async function changeLanguage(page: Page, locale: "en" | "ja") {
+async function changeLanguage(page: Page, locale: "en" | "ja" | "de") {
   const menu = page.locator("header summary");
   await menu.click();
   await page.locator("header select").selectOption(locale);
@@ -369,6 +369,96 @@ describe("real server-settings Web flow", () => {
     },
   );
 
+  it("updates byte equivalents without rounding the quota input or changing validation", async () => {
+    const { page, preview, errors } = await fixture(true);
+    const quota = page.locator('[id="setting-runtime.maxUserStorageBytes"]');
+    const hint = page.locator('[id="bytes-runtime.maxUserStorageBytes"]');
+    const row = quota.locator("../..");
+    expect(await row.innerText()).toContain(setupText("ja")("quotaHelp"));
+    expect(await quota.inputValue()).toBe("1073741824");
+    expect(await hint.innerText()).toBe("1 GiB");
+    expect(
+      await page
+        .locator('[id="bytes-runtime.minFreeStorageBytes"]')
+        .innerText(),
+    ).toBe("5 GiB");
+    expect(
+      await page.locator('[id="bytes-runtime.maximumMemoryBytes"]').count(),
+    ).toBe(0);
+    await quota.fill("");
+    expect(await hint.isHidden()).toBe(true);
+    await quota.fill("1073741824.5");
+    expect(
+      await quota.evaluate(
+        (input: HTMLInputElement) => input.validity.stepMismatch,
+      ),
+    ).toBe(true);
+    expect(await hint.isHidden()).toBe(true);
+    await quota.fill("1610612737");
+    expect(await hint.innerText()).toBe("1.5 GiB");
+    expect(await row.locator(".current-value").innerText()).toContain("1 GiB");
+    await changeLanguage(page, "en");
+    expect(await row.innerText()).toContain(
+      "Input files, conversion results and reserved space",
+    );
+    const source = page.locator(
+      '#limits [data-group="serviceGroup"] > summary small',
+    );
+    expect(await source.innerText()).toBe("Default");
+    expect(
+      await source.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      }),
+    ).toBe(1);
+    expect(await quota.inputValue()).toBe("1610612737");
+    await page.locator("#review").click();
+    await page.locator("#confirmation").waitFor();
+    expect(preview.mock.calls[0]?.[0].runtime.limits.maxUserStorageBytes).toBe(
+      1610612737,
+    );
+    expect(await page.locator("#summary").innerText()).toContain(
+      "1 GiB → 1.5 GiB",
+    );
+    expect(errors).toEqual([]);
+  });
+
+  it("gives narrow setup headings room above the setting source", async () => {
+    const { page } = await fixture(true, {
+      current: () =>
+        patchServerSetupReview(
+          model(),
+          { "operator.sourceRetentionHours": 336 },
+          "existing",
+        ),
+      preview: (review) => ({ review }),
+      apply: vi.fn(),
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await changeLanguage(page, "de");
+    const summary = page.locator(
+      '#limits [data-group="retentionGroup"] > summary',
+    );
+    const heading = summary.locator("span");
+    expect(await heading.innerText()).toBe("Aufbewahrung");
+    const source = summary.locator("small");
+    expect(await source.innerText()).toBe("Host-Konfiguration");
+    const { lines, bottom } = await heading.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return {
+        lines: range.getClientRects().length,
+        bottom: el.getBoundingClientRect().bottom,
+      };
+    });
+    expect(lines).toBe(1);
+    const sourceTop = await source.evaluate(
+      (el) => el.getBoundingClientRect().top,
+    );
+    expect(sourceTop).toBeGreaterThanOrEqual(bottom);
+  });
+
   it("submits an explicit reset when the Source retention override is cleared", async () => {
     const current = patchServerSetupReview(
       model(),
@@ -399,6 +489,9 @@ describe("real server-settings Web flow", () => {
     expect(
       preview.mock.calls[0]?.[0].operator?.sourceRetentionHours,
     ).toBeNull();
+    const labels = await page.locator("#summary dt").allTextContents();
+    expect(labels).toContain(setupText("ja")("web_SOURCE_RETENTION_HOURS"));
+    expect(labels).not.toContain(setupText("ja")("trustProxy"));
     expect(errors).toEqual([]);
   });
 
@@ -701,6 +794,11 @@ describe("real server-settings Web flow", () => {
       const summary = await f.page.locator("#summary").innerText();
       const text = setupText("ja");
       expect(summary).toContain(text("outputMode"));
+      expect(
+        (await f.page.locator("#summary dt").allTextContents()).filter(
+          (label) => label === text("trustProxy"),
+        ),
+      ).toHaveLength(1);
       for (const key of [
         "outputEffective",
         "outputFilesystem",
@@ -1846,7 +1944,14 @@ it.each([
       changes.length > 0,
     );
     expect(summary?.includes(japanese("nginx"))).toBe(generated.length > 0);
-    expect(summary).toContain(japanese("trustProxy"));
+    const proxy = page
+      .locator("#summary dt")
+      .filter({ hasText: japanese("trustProxy") });
+    expect(await proxy.count()).toBe(1);
+    if (trustLoopback)
+      expect(
+        await proxy.locator("xpath=following-sibling::dd[1]").innerText(),
+      ).toBe(`${japanese("disabled")} → ${japanese("enabled")}`);
     if (unchanged) expect(await page.locator("#apply").isHidden()).toBe(true);
     else {
       const applied = page.waitForResponse((r) =>
@@ -1911,13 +2016,11 @@ it.each([
     );
     expect(lines.includes(`  ${text("nginx")}`)).toBe(generated.length > 0);
     expect(lines.includes(`  ${units[0]}`)).toBe(units.length > 0);
-    expect(
-      lines.some(
-        (line) =>
-          line.startsWith(text("trustProxy")) &&
-          line.endsWith(text(trustLoopback ? "enabled" : "disabled")),
-      ),
-    ).toBe(true);
+    expect(lines.filter((line) => line.startsWith(text("trustProxy")))).toEqual(
+      [
+        `${text("trustProxy")}  ${trustLoopback ? `${text("disabled")} → ${text("enabled")}` : text("disabled")}`,
+      ],
+    );
     if (stale) expect(lines).toContain(text("SETTINGS_CHANGED"));
     expect(lines.join("\n")).not.toContain(invitation);
     const expectedCredentials = changes.length

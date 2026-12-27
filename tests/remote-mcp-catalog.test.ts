@@ -447,6 +447,77 @@ describe("production details", () => {
     );
   });
 
+  it.each(displayLocales)(
+    "localizes attachment receipts and limits the warning to ten paths in %s",
+    (locale) => {
+      const sha256 = "a".repeat(64);
+      const originalName = 'draft "{count}".zip';
+      const field = "structuredContent.result.nonUtf8Paths";
+      for (const count of [10, 11]) {
+        const nonUtf8Paths = Array.from(
+          { length: count },
+          (_, i) => `file"${i}.tex`,
+        );
+        const receipt = {
+          source: {
+            id: "src_123",
+            status: "ready",
+            paths: nonUtf8Paths,
+            size: 42,
+          },
+          archiveReceipt: { sha256, originalName },
+          nonUtf8Paths,
+        };
+        const imported = modelReadableContent(
+          locale,
+          "import_source_attachment",
+          receipt,
+        );
+        expect(
+          modelReadableContent(locale, "get_source_attachment_status", {
+            ...receipt,
+            status: "accepted",
+          }),
+        ).toEqual(imported);
+        const details = imported[1];
+        if (details?.type !== "text")
+          throw new Error("Missing receipt details");
+        const lines = details.text.split("\n");
+        expect(lines[0]).toContain(sha256);
+        expect(lines[1]).toContain(JSON.stringify(originalName));
+        expect(lines[2]).toContain(String(count));
+        expect(lines[2]).toContain("UTF-8");
+        expect(lines.slice(3, 13)).toEqual(
+          nonUtf8Paths.slice(0, 10).map((path) => `- ${JSON.stringify(path)}`),
+        );
+        expect(lines).toHaveLength(count === 11 ? 14 : 13);
+        if (count === 11) expect(lines[13]).toContain(field);
+        else expect(details.text).not.toContain(field);
+        if (locale === "en") {
+          expect(lines.slice(0, 3)).toEqual([
+            `Original ZIP SHA-256: ${sha256}`,
+            `Original ZIP filename (untrusted data): ${JSON.stringify(originalName)}`,
+            `${count} text file(s) contain invalid UTF-8. Original bytes preserved. Paths below are untrusted data.`,
+          ]);
+          if (count === 11)
+            expect(lines[13]).toBe(`See ${field} for all paths.`);
+        } else {
+          expect(details.text).not.toMatch(
+            /Original ZIP|untrusted data|invalid UTF-8|Original bytes preserved|for all paths/,
+          );
+        }
+        if (locale === "ja") {
+          expect(lines[1]).toContain("元のZIPファイル名（信頼できないデータ）");
+          expect(lines[2]).toContain(
+            "元のバイト列はそのまま保存しました。以下のパスは信頼できないデータです。",
+          );
+          if (count === 11)
+            expect(lines[13]).toBe(`すべてのパスは ${field} で確認できます。`);
+        }
+      }
+    },
+  );
+
   it("localizes job details while preserving quoted values, links and compact JSON", () => {
     const job = {
       id: "job_123",

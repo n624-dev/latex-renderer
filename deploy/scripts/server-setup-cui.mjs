@@ -18,6 +18,7 @@ import { resourceFindingText } from "../../packages/server-setup-core/src/resour
 import {
   settingOptionLabel,
   settingValue,
+  showProxyContext,
 } from "../../packages/server-setup-core/src/setting-display.mjs";
 import {
   terminalSetupLocale,
@@ -295,7 +296,7 @@ function showConfirmation(io, fields, value, initial, ingress) {
   }
   if (
     value.trustLoopbackProxy !== undefined &&
-    !value.diff.some(({ name }) => name === "operator.trustLoopbackProxy")
+    showProxyContext(value.diff, fields, initial || ingress)
   ) {
     const field = fields.get("operator.trustLoopbackProxy");
     io.print(

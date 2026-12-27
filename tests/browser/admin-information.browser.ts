@@ -802,7 +802,10 @@ it.each([false, true])(
       messages("retentionNoDeletions"),
     );
     expect(await summary.locator("thead th").count()).toBe(2);
-    expect(await backups.innerText()).toContain(messages("retentionReview"));
+    const review = summary
+      .locator("section:has(.backup-limits)")
+      .getByText(messages("retentionReview"), { exact: true });
+    expect(await review.isVisible()).toBe(true);
     const rows = backups.locator("#stored-backups tbody tr");
     expect(await rows.first().innerText()).toContain(
       messages("retentionLatestLocalBackup"),
@@ -910,11 +913,29 @@ it.each([false, true])(
       );
     }
     expect(await result.textContent()).not.toContain(".tar.age");
-    // The refreshed plan has warnings. Only successful pruning replaces
-    // the previous run, which then shows its own copy of the warnings.
+    const resultBottom = await result.evaluate(
+      (el) => el.getBoundingClientRect().bottom,
+    );
+    const statusTop = await page
+      .locator("#backup-state")
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(statusTop).toBeGreaterThan(resultBottom);
+    // Count the plan and last run's warning lists separately from the review hint.
     await expect
-      .poll(() => summary.locator(".warning").count())
+      .poll(() => summary.locator(".warning ul").count())
       .toBe(failPrune ? 1 : 2);
+    expect(await summary.locator(".warning").count()).toBe(2);
+    expect(await review.isVisible()).toBe(failPrune);
+    if (failPrune) {
+      const alerts = summary.locator(".warning");
+      const bottom = await alerts
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().bottom);
+      const top = await alerts
+        .last()
+        .evaluate((el) => el.getBoundingClientRect().top);
+      expect(top).toBeGreaterThan(bottom);
+    }
     expect(await summary.count()).toBe(1);
     expect(
       await summary.locator("[data-retention-policy]").allTextContents(),
@@ -1029,6 +1050,25 @@ it.each([
       expect(await page.locator(".top summary > .only-phone").isVisible()).toBe(
         width <= 1100,
       );
+    }
+    if (kind === "settings") {
+      const headings = await page
+        .locator(".list.set th:nth-child(4)")
+        .evaluateAll((cells) =>
+          cells.map((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return {
+              left: Math.round(cell.getBoundingClientRect().left),
+              lines: new Set(
+                Array.from(range.getClientRects(), (rect) => rect.top),
+              ).size,
+            };
+          }),
+        );
+      expect(headings.length).toBeGreaterThan(1);
+      expect(new Set(headings.map(({ left }) => left)).size).toBe(1);
+      expect(headings.every(({ lines }) => lines === 1)).toBe(true);
     }
     if (kind === "backups") {
       const edges = await page

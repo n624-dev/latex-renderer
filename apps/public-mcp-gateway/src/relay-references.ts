@@ -374,8 +374,8 @@ function context(authorization: ConnectionAuthorization, kind: string): Buffer {
       authorization.instanceId,
       authorization.profileId,
       kind,
-      authorization.oauthClientId
-        ? ["client", authorization.oauthClientId]
+      authorization.clientId
+        ? ["client", authorization.clientId]
         : ["authorization", authorization.id],
     ]),
   );

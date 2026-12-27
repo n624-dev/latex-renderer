@@ -6,8 +6,8 @@ description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e969d540a0ae"
-translatedFrom: "7daaf424ce4c"
+revision: "cc9d5a6d572a"
+translatedFrom: "bcc04dcf25b3"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -201,7 +201,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Lähetä ZIP vain, kun `uploadRequired: true`. Sen koon ja SHA-256-tiivisteen on vastattava varausta täsmälleen. Onnistuneen vastauksen HTTP-tila on `204`. Jos tallennettu ZIP-tiedosto puuttuu tai sen koko on muuttunut, lähetä se uudelleen uudella avaimella (`Idempotency-Key`). Alkuperäisellä avaimella saat virheen `409 SOURCE_NOT_READY`.
+**Kun toistat saman toiminnon `POST`-pyynnön samalla voimassa olevalla `Idempotency-Key`-avaimella**
+
+Koko tai SHA-256 on muuttunut → `409 IDEMPOTENCY_CONFLICT`. Jos pyyntö on sama, vastaus riippuu Source-kohteen tilasta.
+
+- Varaus on voimassa ja nonce on käytettävissä → `200` (`uploadRequired: true`, `uploadTicket`)
+- Lähetys on käynnissä → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP-tiedosto löytyy ja sen koko vastaa kirjattua kokoa → `200` (`uploadRequired: false`)
+- `ready` — ZIP-tiedosto puuttuu tai sen koko poikkeaa kirjatusta → `409 SOURCE_NOT_READY`. Tee uusi varaus uudella avaimella.
+
+2. Lähetä ZIP vain, kun `uploadRequired: true`. Sen koon ja SHA-256-tiivisteen on vastattava varausta täsmälleen. Onnistunut `PUT`-pyyntö palauttaa tilakoodin HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

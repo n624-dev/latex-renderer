@@ -1719,9 +1719,18 @@ describe("public gateway wire", () => {
           },
         },
       };
-      expect(await rpc(toolsCall, reordered)).toMatchObject({
+      const uncertain = await rpc<ToolReply>(toolsCall, reordered, {
+        language: "en",
+      });
+      expect(uncertain).toMatchObject({
         result: { structuredContent: { error: { code: "outcome_unknown" } } },
       });
+      expect(uncertain.result.content[0]?.text).toContain(
+        "Retry the same completion call",
+      );
+      expect(JSON.stringify(uncertain)).not.toContain(
+        "get_source_upload_status",
+      );
       const renewed = tokens.refresh(
         "test-client",
         new URLSearchParams({
@@ -2683,6 +2692,112 @@ describe("public gateway wire", () => {
     }
   });
 
+  it.each(["upload_source_chunk", "finalize_source_upload"])(
+    "checks the same upload before retrying %s after a lost reply",
+    async (name) => {
+      const store = new SqliteConnectionStore(":memory:");
+      try {
+        const gateway = catalogFixture(store);
+        const raw = `source_${"c".repeat(32)}`;
+        const uploadId = gateway.seal(raw);
+        gateway.forward.mockRejectedValueOnce(new Error(raw));
+        const { result } = await toolRequest<ToolReply>(
+          gateway.mcp,
+          origin,
+          gateway.token,
+          "tools/call",
+          {
+            name,
+            arguments:
+              name === "upload_source_chunk"
+                ? { uploadId, offset: 0, base64: "QUJDRA==" }
+                : { uploadId },
+          },
+          "ja",
+        );
+        expect(result.isError).toBe(true);
+        expect(result.structuredContent).toEqual({
+          success: false,
+          error: { code: "outcome_unknown" },
+        });
+        expect(result.content[0]?.text).toContain(
+          "同じアップロードIDで get_source_upload_status を呼び出し、返された状態に応じた案内に従ってください。",
+        );
+        expect(JSON.stringify(result)).not.toContain(raw);
+        expect(result.content[0]?.text).not.toMatch(
+          /receivedBytes|再開|同じキー/,
+        );
+      } finally {
+        store.close();
+      }
+    },
+  );
+
+  it("explains offset conflicts in Japanese using only validated recovery fields", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const gateway = catalogFixture(store);
+      const raw = `source_${"c".repeat(32)}`;
+      const uploadId = gateway.seal(raw);
+      const mismatch = async (expectedOffset: number) => {
+        gateway.forward.mockResolvedValueOnce({
+          result: {
+            isError: true,
+            content: [{ type: "text", text: raw }],
+            structuredContent: {
+              error: {
+                code: "SOURCE_UPLOAD_OFFSET",
+                expectedOffset,
+                retryAfterSeconds: 3,
+                message: "/private/source",
+                uploadId: raw,
+              },
+            },
+          },
+        });
+        const { result } = await toolRequest<ToolReply>(
+          gateway.mcp,
+          origin,
+          gateway.token,
+          "tools/call",
+          {
+            name: "upload_source_chunk",
+            arguments: { uploadId, offset: 4, base64: "QUJDRA==" },
+          },
+          "ja",
+        );
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result)).not.toContain(raw);
+        expect(JSON.stringify(result)).not.toContain("/private/source");
+        expect(result.content[1]?.text).toContain(
+          "同じアップロードIDで get_source_upload_status",
+        );
+        return result;
+      };
+      const valid = await mismatch(0);
+      const error = {
+        code: "SOURCE_UPLOAD_OFFSET",
+        retryAfterSeconds: 3,
+        expectedOffset: 0,
+      };
+      expect(valid.structuredContent).toEqual({ success: false, error });
+      expect(JSON.parse(valid.content[0]?.text ?? "null")).toEqual(error);
+      expect(valid.content[1]?.text).toContain(
+        "チャンクのデータまたはオフセットが受信済みのソースと一致しません",
+      );
+      expect(valid.content[1]?.text).toContain(
+        "状態が uploading で、receivedBytes が 0 と一致し、expectedBytes 未満の場合のみ",
+      );
+      const invalid = await mismatch(-1);
+      expect(invalid.structuredContent.error).toEqual({
+        code: "SOURCE_UPLOAD_OFFSET",
+      });
+      expect(invalid.content[1]?.text).not.toContain("再開");
+    } finally {
+      store.close();
+    }
+  });
+
   it("recovers a real conditions conflict and upload offset using the direct and public reply fields", async () => {
     await using fixture = await rendererFixture();
     const { gateway, direct, renders, userId } = fixture;
@@ -2757,6 +2872,10 @@ describe("public gateway wire", () => {
       code: "outcome_unknown",
     });
     expect(text(lost)).toContain("get_source_upload_status");
+    expect(text(lost)).toContain(
+      "with the same upload ID and follow the instructions for the returned status",
+    );
+    expect(text(lost)).not.toContain("receivedBytes");
     const status = await gateway.call("get_source_upload_status", { uploadId });
     expect(text(status)).toMatch(
       /Upload ID: lrref_\S+\nStatus: uploading\nReceived bytes: 4 \/ 8\nSend the next chunk with offset set to receivedBytes\.$/,
@@ -2779,6 +2898,13 @@ describe("public gateway wire", () => {
       "Resume at byte 4",
     );
     expect(publicMismatch.result.structuredContent.error).toEqual(offsetError);
+    expect(publicMismatch.result.content[1]?.text).toContain(
+      "Chunk does not match the accepted Source data or offset\nCall get_source_upload_status with the same upload ID",
+    );
+    expect(publicMismatch.result.content[1]?.text).toContain(
+      "Resume at byte 4 only if the status is uploading, receivedBytes matches this offset and receivedBytes is less than expectedBytes.",
+    );
+    expect(JSON.stringify(publicMismatch)).not.toContain(upload.uploadId);
     const { expectedOffset } = JSON.parse(
       publicMismatch.result.content[0]?.text ?? "null",
     ) as { expectedOffset: number };
@@ -2991,7 +3117,7 @@ describe("public gateway wire", () => {
       throw new Error("Missing upload reference");
     expect(upload.uploadId).toMatch(/^lrref_/);
     expect(text(started)).toContain(
-      `ID de carga: ${upload.uploadId}\nBytes recibidos: 0 / 8\nSi no recibes respuesta, llama a get_source_upload_status con el mismo ID de carga y continúa desde receivedBytes.`,
+      `ID de carga: ${upload.uploadId}\nBytes recibidos: 0 / 8\nSi no recibes respuesta, llama a get_source_upload_status con el mismo ID de carga y sigue las instrucciones del estado devuelto.`,
     );
     expect(text(started)).not.toContain(gateway.open(upload.uploadId));
     const uploadId = upload.uploadId;

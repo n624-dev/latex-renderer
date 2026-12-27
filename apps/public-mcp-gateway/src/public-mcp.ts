@@ -230,21 +230,45 @@ export function createPublicMcp(options: {
                   "https"
               )
                 return failure("renderer_maintenance");
-              const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
-                body.error,
-              );
+              const { data: recovery } =
+                rendererMcpRecoveryDetailsSchema.safeParse(body.error);
               const retention = cleanupRecovery(
                 code,
                 isRecord(body.error) ? body.error.cleanupRetention : undefined,
               );
-              return failure(
+              const failed = failure(
                 code,
-                recovery.success ? recovery.data : undefined,
+                recovery,
                 false,
                 retention &&
                   options.references.result(authorization, retention)
                     .cleanupRetention,
               );
+              if (
+                !native &&
+                name === "upload_source_chunk" &&
+                code === "SOURCE_UPLOAD_OFFSET"
+              ) {
+                const offset = recovery?.expectedOffset;
+                // Keep the original recovery JSON in the first text block.
+                const lines = [
+                  localizedDiagnostic(
+                    offset === undefined
+                      ? "Chunk offset is invalid"
+                      : "Chunk does not match the accepted Source data or offset",
+                    locale,
+                  ),
+                  messages.checkUpload,
+                ];
+                if (offset !== undefined)
+                  lines.push(
+                    interpolateRendererMcpText(messages.resumeAtOffset, {
+                      value: offset,
+                    }),
+                  );
+                failed.content.push({ type: "text", text: lines.join("\n") });
+              }
+              return failed;
             }
             if (!isRecord(result.structuredContent))
               return failure("renderer_unavailable");
@@ -695,7 +719,7 @@ export function createPublicMcp(options: {
               content: [
                 {
                   type: "text",
-                  text: messages.sentUnknown + " " + messages.resumeUpload,
+                  text: messages.sentUnknown + " " + messages.checkUpload,
                 },
               ],
             };

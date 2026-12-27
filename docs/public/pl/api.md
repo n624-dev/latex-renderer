@@ -6,8 +6,8 @@ description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e2b43a889c28"
-translatedFrom: "7daaf424ce4c"
+revision: "3cdfa06e0cd4"
+translatedFrom: "bcc04dcf25b3"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -201,7 +201,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Prześlij ZIP tylko wtedy, gdy `uploadRequired: true`. Jego rozmiar i SHA-256 muszą dokładnie odpowiadać rezerwacji. Poprawna odpowiedź to HTTP `204`. Jeśli zapisanego pliku ZIP brakuje lub jego rozmiar się zmienił, użyj nowego klucza (`Idempotency-Key`), aby przesłać go ponownie. Użycie pierwotnego klucza zwraca `409 SOURCE_NOT_READY`.
+**Przy ponowieniu żądania `POST` dla tej samej operacji z tym samym ważnym kluczem `Idempotency-Key`**
+
+Inny rozmiar lub inna suma SHA-256 → `409 IDEMPOTENCY_CONFLICT`. Przy identycznym żądaniu odpowiedź zależy od stanu Source.
+
+- Aktywna rezerwacja z dostępną wartością nonce → `200` (`uploadRequired: true`, `uploadTicket`)
+- Przesyłanie w toku → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — Plik ZIP istnieje i ma zarejestrowany rozmiar → `200` (`uploadRequired: false`)
+- `ready` — Brak pliku ZIP lub rozmiar różni się od zarejestrowanego → `409 SOURCE_NOT_READY`. Ponów rezerwację z nowym kluczem.
+
+2. Prześlij ZIP tylko wtedy, gdy `uploadRequired: true`. Jego rozmiar i SHA-256 muszą dokładnie odpowiadać rezerwacji. Udane żądanie `PUT` zwraca HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

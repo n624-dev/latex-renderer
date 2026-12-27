@@ -43,7 +43,7 @@
   "noEligibleUsers": "このページに紐付けられるユーザーはいません。",
   "confirmLink": "このログインを {account} に紐付け、そのアカウントのすべての権限を付与します。",
   "notifications": "通知",
-  "notificationMark": "全員の既読にする",
+  "notificationMark": "全員分を既読にする",
   "notificationOpen": "未解決",
   "notificationPast": "解決済み",
   "notificationCritical": "重大",

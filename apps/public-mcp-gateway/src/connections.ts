@@ -53,8 +53,8 @@ export interface ConnectionTransport {
 
 export interface ConnectionAuthorization {
   id: string;
-  /** Gateway client recorded at code issuance. Never forward to the Renderer. */
-  oauthClientId: string | null;
+  /** Public OAuth client ID recorded at code issuance. Never forward to the Renderer. */
+  clientId: string | null;
   profileId: string;
   instanceId: string;
   transportId: string;

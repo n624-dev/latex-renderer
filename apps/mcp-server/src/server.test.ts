@@ -233,6 +233,158 @@ afterEach(async () => {
 });
 
 describe("local MCP v2", () => {
+  it.each([
+    {
+      language: "ja_JP.UTF-8",
+      source: `入力ID：${sourceId}`,
+      created: `変換ID：${jobId}。状態：待機中。`,
+      rendered: `変換ID：${jobId}。状態：成功。`,
+      status: `変換ID：${jobId}。PDF：成功。SVG：失敗。`,
+      downloaded: `${jobId} の成果物をダウンロードしました。PDF：成功。SVG：失敗。`,
+    },
+    {
+      language: "de_DE.UTF-8",
+      source: `Quell-ID: ${sourceId}`,
+      created: `Auftrags-ID: ${jobId}. In der Warteschlange.`,
+      rendered: `Auftrags-ID: ${jobId}. Erfolgreich.`,
+      status: `Auftrags-ID: ${jobId}. PDF: Erfolgreich, SVG: Fehlgeschlagen.`,
+      downloaded: `Artefakte für ${jobId} heruntergeladen. PDF: Erfolgreich, SVG: Fehlgeschlagen.`,
+    },
+    {
+      language: "C",
+      source: `Source ${sourceId}.`,
+      created: `Render ${jobId}: queued.`,
+      rendered: `Render ${jobId}: succeeded.`,
+      status: `Render ${jobId}: PDF succeeded; SVG failed.`,
+      downloaded: `Artifacts downloaded for ${jobId}. PDF: succeeded; SVG: failed.`,
+    },
+  ])(
+    "localizes summaries but keeps wire values in $language",
+    async (expected) => {
+      const stage = {
+        completedAt: job.updatedAt,
+        errorCode: null,
+        errorMessage: null,
+      };
+      const mixed = {
+        ...job,
+        stages: {
+          pdf: {
+            ...stage,
+            status: "succeeded" as const,
+            sha256: "a".repeat(64),
+          },
+          svg: { ...stage, status: "failed" as const, attempt: 1 },
+        },
+      };
+      const connection = await connectLocalized(expected.language, {
+        ...operations,
+        createRenderJob: () =>
+          Promise.resolve({
+            success: true,
+            operation: "create_render_job",
+            result: { job: { ...job, status: "queued" } },
+          }),
+        getRenderStatus: () =>
+          Promise.resolve({
+            success: true,
+            operation: "get_render_status",
+            result: { job: mixed },
+          }),
+        downloadRenderArtifacts: () =>
+          Promise.resolve({
+            success: true,
+            operation: "download_render_artifacts",
+            result: { job: mixed, outputDirectory: ".render", artifacts },
+          }),
+      });
+      const call = (name: McpToolName, args: Record<string, string>) =>
+        connection.request("tools/call", { name, arguments: args });
+      expect(await call("upload_source", { path: "." })).toMatchObject({
+        content: [{ type: "text", text: expected.source }],
+        structuredContent: { result: { source: { sourceId } } },
+      });
+      expect(await call("create_render_job", { sourceId })).toMatchObject({
+        content: [{ type: "text", text: expected.created }],
+        structuredContent: { result: { job: { id: jobId, status: "queued" } } },
+      });
+      expect(await call("render_project", { directory: "." })).toMatchObject({
+        content: [{ type: "text", text: expected.rendered }],
+        structuredContent: { result: { job } },
+      });
+      const status = asRecord(await call("get_render_status", { jobId }));
+      expect(status.content).toEqual([{ type: "text", text: expected.status }]);
+      expect(status.structuredContent).toEqual({
+        success: true,
+        operation: "get_render_status",
+        result: { job: mixed },
+      });
+      expect(await call("download_render_artifacts", { jobId })).toMatchObject({
+        content: [{ type: "text", text: expected.downloaded }],
+        structuredContent: { result: { job: mixed } },
+      });
+    },
+  );
+
+  it("keeps status metadata and compact JSON redacted in Japanese", async () => {
+    const client = new RendererClient("https://renderer.example.test", secret);
+    vi.spyOn(client, "renewJobTicket").mockResolvedValue({
+      jobTicket: "ticket",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    const observedAt = job.updatedAt;
+    const stage = { completedAt: null, errorCode: null, errorMessage: null };
+    vi.spyOn(client, "job").mockResolvedValue({
+      ...job,
+      status: "running",
+      observedAt,
+      errorMessage: `message "\n${secret}`,
+      stages: {
+        pdf: { ...stage, status: "running", sha256: null },
+        svg: { ...stage, status: "not_requested", attempt: 1 },
+      },
+    });
+    const connection = await connectLocalized(
+      "ja_JP.UTF-8",
+      createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
+    );
+    const request = async (compact: boolean) =>
+      asRecord(
+        await connection.request("tools/call", {
+          name: "get_render_status",
+          arguments: { jobId, compact },
+        }),
+      );
+    const full = await request(false);
+    const errorMessage = 'message "\n[redacted]';
+    expect(full.content).toEqual([
+      {
+        type: "text",
+        text: `変換ID：${jobId}。PDF：変換中。SVG：未指定。 errorMessage=${JSON.stringify(errorMessage)} observedAt=${observedAt} nextCheckSeconds=2`,
+      },
+    ]);
+    const compact = await request(true);
+    const result = asRecord(compact.structuredContent).result;
+    expect(result).toMatchObject({
+      job: {
+        id: jobId,
+        compact: true,
+        status: "running",
+        errorMessage,
+        observedAt,
+        stages: {
+          pdf: { status: "running" },
+          svg: { status: "not_requested" },
+        },
+      },
+      nextCheckSeconds: 2,
+    });
+    expect(compact.content).toEqual([
+      { type: "text", text: JSON.stringify(result) },
+    ]);
+    expect(JSON.stringify([full, compact])).not.toContain(secret);
+  });
+
   it("waits on one ticket, reports progress and projects compact status", async () => {
     const client = new RendererClient("https://renderer.example.test", secret);
     const renew = vi.spyOn(client, "renewJobTicket").mockResolvedValue({
@@ -2724,10 +2876,27 @@ describe("local MCP v2", () => {
   });
 });
 
-async function connect(value: McpOperations): Promise<McpConnection> {
+async function connectLocalized(language: string, value: McpOperations) {
+  // The server reads its terminal locale at module load.
+  vi.resetModules();
+  vi.stubEnv("LC_ALL", language);
+  vi.stubEnv("LANGUAGE", "");
+  try {
+    const server = await import("./server.js");
+    return await connect(value, server.createLatexRendererMcpServer);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+}
+
+async function connect(
+  value: McpOperations,
+  createServer = createLatexRendererMcpServer,
+): Promise<McpConnection> {
   const input = new PassThrough();
   const output = new PassThrough();
-  const server = createLatexRendererMcpServer(value, "0.2.0-test");
+  const server = createServer(value, "0.2.0-test");
   const transport = new StdioServerTransport(input, output);
   const pending = new Map<number, (value: unknown) => void>();
   const lines = createInterface({ input: output });

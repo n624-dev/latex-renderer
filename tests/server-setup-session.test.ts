@@ -572,6 +572,49 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
+  function runtimeSetting(printed: string[], key: string) {
+    const setting = printed.findLast((line) =>
+      line.includes(terminalSetupText(key) + " ["),
+    );
+    if (!setting) throw new Error(`Missing setting ${key}`);
+    return setting.split(".")[0] ?? "";
+  }
+
+  it("shows the edited quota in bytes and GiB and previews the exact byte count", async () => {
+    const f = fixture();
+    const printed: string[] = [];
+    const answers = [
+      () => "2",
+      () => runtimeSetting(printed, "userQuota"),
+      (prompt: string) => {
+        expect(prompt).toContain("1073741824 B (1 GiB)");
+        return "1610612737";
+      },
+      () => "",
+      () => "4",
+      () => "",
+    ];
+    await runServerSetupCui(f.host, {
+      ask: (prompt) => Promise.resolve(answers.shift()?.(prompt) ?? ""),
+      print: (line) => printed.push(line),
+    });
+    expect(printed).toContain(terminalSetupText("quotaHelp"));
+    expect(
+      printed.some((line) =>
+        line.includes(
+          `${terminalSetupText("userQuota")} [1610612737 B (1.5 GiB)]`,
+        ),
+      ),
+    ).toBe(true);
+    expect(printed).toContain(
+      `${terminalSetupText("userQuota")}  1 GiB → 1.5 GiB`,
+    );
+    expect(
+      f.preview.mock.calls[0]?.[0].runtime.limits.maxUserStorageBytes,
+    ).toBe(1610612737);
+    expect(f.apply).not.toHaveBeenCalled();
+  });
+
   it("resets a Source retention override with the default choice", async () => {
     const f = fixture();
     f.current.mockReturnValue(
@@ -584,15 +627,7 @@ describe("CUI adapter", () => {
     const ask = vi.fn((prompt: string) => {
       const answers = [
         () => "2",
-        () => {
-          const setting = printed.findLast((line) =>
-            line.includes(
-              terminalSetupText("web_SOURCE_RETENTION_HOURS") + " [",
-            ),
-          );
-          if (!setting) throw new Error("Source retention menu item missing");
-          return setting.split(".")[0];
-        },
+        () => runtimeSetting(printed, "web_SOURCE_RETENTION_HOURS"),
         () => {
           expect(prompt).toContain("336");
           expect(prompt).toContain("/ default");
@@ -611,6 +646,14 @@ describe("CUI adapter", () => {
     expect(
       f.preview.mock.calls[0]?.[0].operator?.sourceRetentionHours,
     ).toBeNull();
+    expect(
+      printed.some((line) =>
+        line.startsWith(terminalSetupText("web_SOURCE_RETENTION_HOURS")),
+      ),
+    ).toBe(true);
+    expect(
+      printed.some((line) => line.startsWith(terminalSetupText("trustProxy"))),
+    ).toBe(false);
     expect(f.apply).toHaveBeenCalledOnce();
   });
 

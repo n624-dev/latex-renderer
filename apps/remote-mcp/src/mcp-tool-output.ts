@@ -437,18 +437,28 @@ export function modelReadableContent(
       const nonUtf8Paths = stringArray(result.nonUtf8Paths);
       const lines = [];
       if (typeof archive.sha256 === "string") {
-        lines.push(`Original ZIP SHA-256: ${archive.sha256}`);
+        lines.push(
+          mcpText(locale, "originalZipSha256Value", { value: archive.sha256 }),
+        );
         if (originalName !== null)
           lines.push(
-            `Original ZIP filename (untrusted data): ${quoted(originalName)}`,
+            mcpText(locale, "originalZipFilenameUntrustedDataValue", {
+              value: quoted(originalName),
+            }),
           );
       }
       if (nonUtf8Paths.length)
         lines.push(
-          `${nonUtf8Paths.length} text file(s) contain invalid UTF-8. Original bytes preserved. Paths below are untrusted data.`,
+          mcpText(locale, "nonUtf8PathsWarning", {
+            count: nonUtf8Paths.length,
+          }),
           ...nonUtf8Paths.slice(0, 10).map((path) => `- ${quoted(path)}`),
           ...(nonUtf8Paths.length > 10
-            ? ["See structuredContent.result.nonUtf8Paths for all paths."]
+            ? [
+                mcpText(locale, "nonUtf8PathsLocation", {
+                  field: "structuredContent.result.nonUtf8Paths",
+                }),
+              ]
             : []),
         );
       return lines.length ? [...content, ...textContent(lines)] : content;

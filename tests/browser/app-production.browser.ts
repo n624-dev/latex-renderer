@@ -34,9 +34,11 @@ async function fixture(
     locale?: "en" | "ja" | "de";
     sameFontDetails?: boolean;
     oneOff?: boolean;
+    inspection?: "missing" | "older" | "passed" | "removed";
     unavailable?: boolean;
     failedVersion?: number;
     timed?: boolean;
+    expiresNow?: boolean;
     inherited?: boolean;
     pinningAllowed?: boolean;
     project?: boolean;
@@ -59,6 +61,7 @@ async function fixture(
     comparisons: unknown[] = [],
     changes: ProjectRetentionUpdate[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const expiresNow = options.expiresNow ?? true;
   const kept = {
     jobId: current,
     revisionId,
@@ -66,7 +69,7 @@ async function fixture(
     reason: "individual",
     final: false,
     bytes: 2048,
-    originalExpiresAt: createdAt,
+    originalExpiresAt: expiresNow ? createdAt : "2099-01-01T00:00:00.000Z",
     keptAt: createdAt,
   } as const;
   const state: ProjectRetention = {
@@ -119,7 +122,9 @@ async function fixture(
                 input.change === "release" || input.change === "pin"
                   ? kept
                   : null,
-              expiresOnRelease: input.change === "release",
+              expiresOnRelease:
+                expiresNow &&
+                (input.change === "release" || input.change === "release-all"),
               ...((input.change === "hours" || input.change === "inherit") && {
                 proposedHours: input.hours ?? (input.target ? 48 : 72),
                 ...(input.target && {
@@ -128,18 +133,24 @@ async function fixture(
                     bytes: 2048,
                     currentHours: 36,
                     currentExpiresAt: "2026-12-25T09:00:00.000Z",
-                    proposedExpiresAt: createdAt,
-                    expiresNow: true,
+                    proposedExpiresAt: kept.originalExpiresAt,
+                    expiresNow,
                   },
                 }),
               }),
               ...(input.change === "release-all" && {
-                releaseAll: { count: 74, bytes: 2048, expireNow: 71 },
+                releaseAll: {
+                  count: 74,
+                  bytes: 2048,
+                  expireNow: expiresNow ? 71 : 0,
+                },
               }),
             },
           });
         if (options.conflict)
           return send({ error: { code: "RETENTION_CHANGED" } }, 409);
+        if (input.change === "release" || input.change === "release-all")
+          state.keptJobs = [];
         if (input.change === "latest") {
           state.mode = "latest";
           state.immediate = !!input.immediate;
@@ -162,7 +173,7 @@ async function fixture(
             projectId,
             projectName: "Paper",
             revisionId,
-            ...(!options.timed && { keptReason: "individual" }),
+            ...(state.keptJobs.length > 0 && { keptReason: "individual" }),
           }),
     };
     if (path === "/app/api/v1/jobs") {
@@ -221,18 +232,17 @@ async function fixture(
     if (path.endsWith("/manifest")) {
       manifests.push(url.search);
       const offset = Number(url.searchParams.get("offset"));
-      if (offset && !failed) {
+      if (offset && !failed && options.inspection !== "removed") {
         failed = true;
         return send({}, 503);
       }
-      return send({
-        jobId: id,
-        production: {
-          projectId: options.wrongProject && id === other ? "other" : projectId,
-          rendererVersion: "1.12",
-          qualityReport: {
-            inspectorVersion: options.failedVersion ?? 8,
-            structure: {
+      const missing =
+        options.inspection === "missing" ||
+        (options.inspection === "removed" && manifests.length > 1);
+      const structure =
+        options.inspection === "passed"
+          ? { status: "passed", reasons: [], truncated: false }
+          : {
               status: options.unavailable
                 ? "not_checked"
                 : options.failedVersion
@@ -242,8 +252,19 @@ async function fixture(
                 ? ["Permission denied"]
                 : ["bad object <img src=x>"],
               truncated: true,
-            },
-          },
+            };
+      return send({
+        jobId: id,
+        production: {
+          projectId: options.wrongProject && id === other ? "other" : projectId,
+          rendererVersion: "1.12",
+          qualityReport: missing
+            ? null
+            : {
+                inspectorVersion: options.failedVersion ?? 8,
+                structure:
+                  options.inspection === "older" ? undefined : structure,
+              },
         },
         entrypoint: "main.tex",
         engine: "lualatex",
@@ -362,7 +383,15 @@ it.each([
   async (locale, source, queued, save) => {
     const { page } = await fixture({ oneOff: true, locale });
     const panel = page.locator(".production");
-    await panel.locator("summary").click();
+    const summary = panel.locator("summary");
+    const labels = appCatalog(locale);
+    const heading = await summary.innerText();
+    expect(heading).toContain(labels.productionDetails);
+    expect(heading).toContain(labels.pdfStructureCheck);
+    expect(heading).not.toContain(labels.pdfCheckPassed);
+    expect(heading).not.toContain(labels.pdfCheckReview);
+    expect(heading).not.toContain(labels.pdfCheckFailed);
+    await summary.click();
     await panel.getByText("Font A").waitFor();
     const detail = (label: string) =>
       panel
@@ -371,12 +400,35 @@ it.each([
     expect(await detail(source)).toBe("source_" + "3".repeat(32));
     expect(await detail(queued)).toMatch(/:\d{2}:17\b/);
     expect(await panel.locator("a[download]").innerText()).toBe(save);
+    await summary.click();
+    expect(await summary.innerText()).toContain(labels.pdfCheckReview);
+  },
+);
+
+it.each(["missing", "older", "passed"] as const)(
+  "only shows a pass for an explicit PDF check (%s)",
+  async (inspection) => {
+    const { page } = await fixture({ oneOff: true, inspection });
+    const panel = page.locator(".production");
+    const summary = panel.locator("summary");
+    const heading = await summary.innerText();
+    await summary.click();
+    await panel.getByText("Font A").waitFor();
+    expect(await summary.innerText()).toBe(heading);
+    const records = await panel.locator("[data-records]").innerText();
+    if (inspection === "passed") {
+      expect(records).toContain(text.pdfCheckPassed);
+    } else {
+      expect(records).not.toContain(text.pdfStructureCheck);
+      expect(records).not.toContain(text.pdfCheckPassed);
+    }
   },
 );
 
 it("shows a tool access problem separately from PDF failures", async () => {
   const { page } = await fixture({ oneOff: true, unavailable: true });
   const panel = page.locator(".production");
+  const heading = await panel.locator("summary").innerText();
   await panel.locator("summary").press("Enter");
   await panel
     .getByRole("heading", { name: text.pdfStructureCheck, exact: true })
@@ -398,11 +450,13 @@ it("shows a tool access problem separately from PDF failures", async () => {
     );
   });
   expect(gap).toBeGreaterThan(0);
+  expect(await panel.locator("summary").innerText()).toBe(heading);
   const content = await panel.innerText();
   expect(content).toContain("Permission denied");
   expect(content).not.toContain(text.pdfReviewNotice);
   expect(content).not.toContain(text.pdfStructureNotice);
   expect(content).not.toContain(text.pdfCheckFailed);
+  expect(content).not.toContain(text.pdfCheckPassed);
 });
 
 it.each([7, 8])(
@@ -418,11 +472,17 @@ it.each([7, 8])(
     const content = await panel.innerText();
     expect(content).not.toContain(text.pdfReviewNotice);
     expect(content).toContain("bad object");
-    expect(
-      content.indexOf(
-        failedVersion < 8 ? text.pdfCheckLegacy : text.pdfStructureNotice,
-      ),
-    ).toBeGreaterThan(content.indexOf("bad object"));
+    const advice =
+      failedVersion < 8 ? text.pdfCheckLegacy : text.pdfStructureNotice;
+    expect(content.indexOf(advice)).toBeGreaterThan(
+      content.indexOf("bad object"),
+    );
+    expect(content.indexOf(text.inputs)).toBeGreaterThan(
+      content.indexOf(advice),
+    );
+    const summary = panel.locator("summary");
+    await summary.click();
+    expect(await summary.innerText()).toContain(text.pdfCheckFailed);
   },
 );
 
@@ -435,7 +495,7 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   );
   await panel.locator("summary").press("Enter");
   await panel.getByText("Font A").waitFor();
-  const content = await panel.innerText();
+  const content = await panel.locator("[data-records]").innerText();
   for (const label of [
     text.fontSubset,
     text.pdfStructureCheck,
@@ -454,6 +514,12 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   ])
     expect(content).toContain(label);
   expect(await panel.locator("img").count()).toBe(0);
+  expect(content.indexOf(text.pdfReviewNotice)).toBeGreaterThan(
+    content.indexOf("bad object"),
+  );
+  expect(content.indexOf(text.inputs)).toBeGreaterThan(
+    content.indexOf(text.pdfReviewNotice),
+  );
   expect(await panel.locator("a[download]").getAttribute("href")).toBe(
     "/app/api/v1/jobs/" + current + "/manifest",
   );
@@ -461,6 +527,12 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   await page.locator("#app-error .notice").waitFor();
   await panel.locator("button").click();
   await panel.getByText("Font B").waitFor();
+  expect(await panel.locator("[role=status]").innerText()).toBe(
+    text.loadedRecords,
+  );
+  expect(await panel.locator("summary").innerText()).toContain(
+    text.pdfCheckReview,
+  );
   expect(manifests.slice(-2)).toEqual([
     "?offset=25&limit=25",
     "?offset=25&limit=25",
@@ -477,6 +549,30 @@ it("loads paged production evidence on demand and retries the same offset", asyn
     ),
   ).toBe(true);
   expect(errors).toEqual([]);
+});
+
+it("clears the PDF warning when a changed manifest invalidates the page", async () => {
+  const { page, manifests } = await fixture({
+    oneOff: true,
+    inspection: "removed",
+  });
+  const panel = page.locator(".production");
+  const summary = panel.locator("summary");
+  const heading = await summary.innerText();
+  await summary.click();
+  await panel.getByText("Font A").waitFor();
+  expect(await summary.innerText()).toContain(text.pdfCheckReview);
+  await panel.locator("button").click();
+  await page
+    .locator("#app-error .notice")
+    .filter({ hasText: text.changed })
+    .waitFor();
+  expect(await summary.innerText()).toBe(heading);
+  expect(await panel.locator("[data-records]").innerText()).toBe("");
+  await panel.locator("button").click();
+  await panel.getByText("Font A").waitFor();
+  expect(manifests.at(-1)).toBe("?offset=0&limit=25");
+  expect(await summary.innerText()).toBe(heading);
 });
 
 it.each(["en", "ja"] as const)(
@@ -694,6 +790,46 @@ it("shows the stored mode but offers only permitted changes when pinning is disa
   expect(changes).toEqual([{ change: "timed" }]);
 });
 
+it("keeps German retention labels whole on phones and aligns the preview values on desktop", async () => {
+  const { page } = await fixture({ locale: "de", pinningAllowed: false });
+  const panel = page.locator(".output-retention"),
+    dialog = page.locator("dialog[open]");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("release");
+  await panel.locator("[data-mutation]").click();
+  const label = dialog.locator("dt").first();
+  expect(await label.innerText()).toBe(appCatalog("de").conversionResult);
+  const cancel = dialog.locator(".foot [type=button]");
+  expect(await cancel.innerText()).toBe("Abbrechen");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const item of [label, cancel])
+      expect(
+        await item.evaluate((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getClientRects().length;
+        }),
+      ).toBe(1);
+    expect(
+      await dialog
+        .locator(".foot")
+        .evaluate((node) => getComputedStyle(node).flexWrap),
+    ).toBe("wrap");
+    expect(
+      await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const positions = await dialog
+    .locator("dl.kv dd:first-of-type")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().left),
+    );
+  expect(positions).toHaveLength(2);
+  expect(new Set(positions).size).toBe(1);
+});
+
 it("previews a release with pinning disabled and blocks repeat confirmation of a stale plan", async () => {
   const { page, changes, errors } = await fixture({
     conflict: true,
@@ -723,10 +859,12 @@ it("previews a release with pinning disabled and blocks repeat confirmation of a
   expect(changes).toEqual([input]);
   for (const label of [
     text.originalDeadline,
-    text.releaseDeadlines,
+    text.remainingDeadlines,
+    "Holds to release: 1 (2 KiB)",
     text.finalProtected,
   ])
     expect(await dialog.innerText()).toContain(label);
+  expect(await dialog.innerText()).not.toContain(text.releaseDeadlines);
   expect(await dialog.innerText()).not.toContain(text.newOutputsOnly);
   expect(await dialog.innerText()).toContain(
     text.expireNow.replace("{count}", "1"),
@@ -737,6 +875,7 @@ it("previews a release with pinning disabled and blocks repeat confirmation of a
     .filter({ hasText: text.retentionPreviewChanged })
     .waitFor();
   expect(await dialog.locator("[type=submit]").isDisabled()).toBe(true);
+  expect(await panel.locator("[role=status]").textContent()).toBe("");
   expect(changes).toEqual([input, { ...input, planHash: hash }]);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
@@ -765,12 +904,17 @@ it("keeps bulk release separate from applying the reviewed Project mode", async 
     "2 KiB",
     "71",
     text.finalProtected,
-    text.releaseDeadlines,
+    text.remainingDeadlines,
+    "Holds to release: 74 (2 KiB)",
+    text.expireNow.replace("{count}", "71"),
   ])
     expect(await dialog.innerText()).toContain(label);
+  expect(await dialog.innerText()).not.toContain(text.releaseDeadlines);
+  expect(await dialog.innerText()).not.toContain("Selected 74");
   expect(await dialog.innerText()).not.toContain(text.newOutputsOnly);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
+  expect(await panel.locator("[role=status]").textContent()).toBe("");
   await panel.locator("select").selectOption("latest");
   expect(await panel.innerText()).not.toContain(text.releaseDeadlines);
   await panel.locator("[type=checkbox]").check();
@@ -784,6 +928,69 @@ it("keeps bulk release separate from applying the reviewed Project mode", async 
   ]);
   expect(errors).toEqual([]);
 });
+
+it("does not report a release when confirmation fails", async () => {
+  const { page } = await fixture({ project: true });
+  const panel = page.locator(".output-retention"),
+    dialog = page.locator("dialog[open]");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("release-all");
+  await panel.locator("[data-mutation]").click();
+  await dialog.waitFor();
+  await page.route("**/output-retention", (route) =>
+    route.request().method() === "PATCH"
+      ? route.fulfill({ status: 500, json: {} })
+      : route.fallback(),
+  );
+  await dialog.locator("[type=submit]").click();
+  await dialog.locator(".dialog-error:not(:empty)").waitFor();
+  expect(await dialog.locator("[type=submit]").isDisabled()).toBe(true);
+  expect(await panel.locator("[role=status]").textContent()).toBe("");
+});
+
+it.each([
+  ["release", false, 1, 0],
+  ["release-all", true, 74, 71],
+  ["release-all", false, 74, 0],
+] as const)(
+  "reports %s only after confirmation (immediate expiry %s)",
+  async (change, expiresNow, count, expired) => {
+    const { page, changes, errors } = await fixture({
+      project: change === "release-all",
+      expiresNow,
+    });
+    const panel = page.locator(".output-retention"),
+      status = panel.locator("[role=status]"),
+      dialog = page.locator("dialog.retention-review[open]");
+    await panel.locator("summary").click();
+    await panel.locator("select").selectOption(change);
+    await panel.locator("[data-mutation]").click();
+    const preview = await dialog.innerText();
+    expect(preview).toContain(`Holds to release: ${count} (2 KiB)`);
+    expect(preview).toContain(
+      text.expireNow.replace("{count}", String(expired)),
+    );
+    expect(preview).toContain(text.remainingDeadlines);
+    expect(preview).toContain(text.finalProtected);
+    expect(preview).not.toContain(text.releaseDeadlines);
+    expect(await status.textContent()).toBe("");
+    const input =
+      change === "release"
+        ? { change, target: { jobId: current, revisionId } }
+        : { change };
+    expect(changes).toEqual([input]);
+    await dialog.locator("[type=submit]").click();
+    await dialog.waitFor({ state: "hidden" });
+    await panel
+      .locator(`option[value="${change}"]`)
+      .waitFor({ state: "detached" });
+    expect(await status.textContent()).toBe(
+      `Holds released: ${count} (2 KiB). Results expired immediately: ${expired}.`,
+    );
+    expect(changes).toEqual([input, { ...input, planHash: hash }]);
+    expect(errors).toEqual([]);
+  },
+);
 
 it.each(["hours", "inherit"] as const)(
   "reviews %s for future results with zero immediate expirations",
@@ -821,6 +1028,31 @@ it.each(["hours", "inherit"] as const)(
   },
 );
 
+it.each(["hours", "inherit"] as const)(
+  "names a Job deadline change for %s without immediate expiry",
+  async (change) => {
+    const { page, changes } = await fixture({ timed: true, expiresNow: false });
+    const panel = page.locator(".output-retention"),
+      dialog = page.locator("dialog[open]");
+    await panel.locator("summary").click();
+    await panel.locator("select").selectOption(change);
+    await panel.locator("[data-mutation]").click();
+    expect(await dialog.locator("[type=submit]").innerText()).toBe(
+      "Change deadline",
+    );
+    expect(await dialog.innerText()).toContain(
+      text.expireNow.replace("{count}", "0"),
+    );
+    expect(changes).toEqual([
+      {
+        change,
+        ...(change === "hours" && { hours: 48 }),
+        target: { jobId: current, revisionId },
+      },
+    ]);
+  },
+);
+
 it("reviews the exact timed result and its immediate expiry", async () => {
   const { page, changes, errors } = await fixture({ timed: true });
   const panel = page.locator(".output-retention"),
@@ -835,6 +1067,9 @@ it("reviews the exact timed result and its immediate expiry", async () => {
     text.expireNow.replace("{count}", "1"),
   );
   expect(await dialog.innerText()).toContain(current);
+  expect(await dialog.locator("[type=submit]").innerText()).toBe(
+    "Expire result now",
+  );
   expect(await dialog.locator("dl.kv").count()).toBe(2);
   expect(await dialog.locator("dl.kv dt").allTextContents()).toEqual([
     text.conversionResult,

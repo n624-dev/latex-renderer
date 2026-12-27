@@ -75,7 +75,7 @@ it("keeps one reference per item for a client on the same Renderer profile", () 
   const references = new RelayReferences(key);
   const connection = {
     id: "authorization-a",
-    oauthClientId: "client-a",
+    clientId: "client-a",
     instanceId: "instance-a",
     profileId: "profile-a",
   } as Parameters<RelayReferences["seal"]>[0];
@@ -101,7 +101,7 @@ it("keeps one reference per item for a client on the same Renderer profile", () 
     expect(() => references.open(other, "object", reference)).toThrow();
   expect(() => references.open(connection, "cursor", reference)).toThrow();
 
-  const otherClient = { ...connection, oauthClientId: "client-b" };
+  const otherClient = { ...connection, clientId: "client-b" };
   expect(nonce(references.seal(otherClient, "object", id))).not.toBe(
     nonce(reference),
   );
@@ -160,11 +160,11 @@ it("isolates authorizations without a recorded client even from a matching clien
   );
   const stored = store.authorization(first.id);
   if (!stored) throw new Error("Missing authorization");
-  expect(stored.oauthClientId).toBeNull();
+  expect(stored.clientId).toBeNull();
   const references = new RelayReferences(Buffer.alloc(32, 7));
   const value = references.seal(first, "cursor", "next");
   expect(references.open(stored, "cursor", value)).toBe("next");
-  for (const other of [second, { ...first, oauthClientId: first.id }]) {
+  for (const other of [second, { ...first, clientId: first.id }]) {
     expect(references.seal(other, "cursor", "next")).not.toBe(value);
     expect(() => references.open(other, "cursor", value)).toThrow(
       "invalid_reference",
@@ -235,7 +235,7 @@ describe("public MCP connection storage", () => {
     const { auth } = publicGatewaySession(tokens, reconnected);
     expect(auth).toMatchObject({
       id: reconnected.id,
-      oauthClientId: "test-client",
+      clientId: "test-client",
       profileId: profile.id,
       transportId: transport.id,
     });
@@ -550,7 +550,7 @@ describe("public MCP connection storage", () => {
         store.oauth.accessAuthorization("access-hash", `${issuer}/mcp`, aged),
       ).toMatchObject({
         id: "legacy-approval",
-        oauthClientId: clientId,
+        clientId,
         profileId: "stable-profile",
         scopes: ["mcp:read"],
       });

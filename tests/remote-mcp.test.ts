@@ -7153,14 +7153,24 @@ describe("Remote MCP HTTP server", () => {
           "Upload ID",
           /^source_[a-f0-9]{32}$/,
         ),
-        chunk = await invoke(116, "upload_source_chunk", {
+        split = Math.floor(archive.byteLength / 2),
+        firstChunk = await invoke(116, "upload_source_chunk", {
           uploadId: uploadIdValue,
           offset: 0,
-          base64: archive.toString("base64"),
+          base64: archive.subarray(0, split).toString("base64"),
         });
-      expect(contentText(chunk)).toContain(
-        `Next offset: ${archive.byteLength}`,
+      expect(contentText(firstChunk)).toContain(`Next offset: ${split}`);
+      expect(contentText(firstChunk)).not.toContain("finalize_source_upload");
+      const lastChunk = await invoke(1160, "upload_source_chunk", {
+        uploadId: uploadIdValue,
+        offset: split,
+        base64: archive.subarray(split).toString("base64"),
+      });
+      expect(contentText(lastChunk)).toContain(
+        `Received bytes: ${archive.byteLength}`,
       );
+      expect(contentText(lastChunk)).toContain("finalize_source_upload");
+      expect(contentText(lastChunk)).not.toContain("Next offset:");
       const finalized = await invoke(117, "finalize_source_upload", {
         uploadId: uploadIdValue,
       });

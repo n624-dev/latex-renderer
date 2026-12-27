@@ -6,8 +6,8 @@ description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et tél�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c5c23b746e91"
-translatedFrom: "7daaf424ce4c"
+revision: "a0fd55617bd7"
+translatedFrom: "bcc04dcf25b3"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -201,7 +201,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Envoyez le ZIP uniquement si `uploadRequired: true`. Il doit correspondre exactement à la taille et au SHA-256 réservés. La réponse de réussite est HTTP `204`. Si le ZIP enregistré est absent ou si sa taille a changé, utilisez une nouvelle clé (`Idempotency-Key`) pour le renvoyer. Avec la clé initiale, le serveur renvoie `409 SOURCE_NOT_READY`.
+**Nouvel envoi de `POST` pour la même opération avec la même clé `Idempotency-Key` encore valide**
+
+Taille ou SHA-256 différent → `409 IDEMPOTENCY_CONFLICT`. Pour une requête identique, la réponse dépend de l’état de la Source.
+
+- Réservation active avec un nonce utilisable → `200` (`uploadRequired: true`, `uploadTicket`)
+- Envoi en cours → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP présent à la taille enregistrée → `200` (`uploadRequired: false`)
+- `ready` — ZIP absent ou de taille différente → `409 SOURCE_NOT_READY`. Refaites la réservation avec une nouvelle clé.
+
+2. Envoyez le ZIP uniquement si `uploadRequired: true`. Il doit correspondre exactement à la taille et au SHA-256 réservés. Si `PUT` réussit, le serveur renvoie HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

@@ -95,6 +95,8 @@ export function createBackups(view: AdminView) {
   } = view;
   const label = (key: AdminMessage) => esc(adminMessage(key));
   const t = adminMessage;
+  const warn = (key: AdminMessage) =>
+    `<div class="notice warning" data-icon="warning"><span>${label(key)}</span></div>`;
   const count = (n: number) => esc(t("itemCount", { count: n }));
   function warnings(codes: string[]) {
     return codes.length
@@ -190,7 +192,7 @@ export function createBackups(view: AdminView) {
     return `<section><div class="sec-head"><h2>${label("retentionTitle")}</h2>
       <div class="actions">${candidates ? `<button id="retention-edit" ${busy ? "disabled" : ""}>${label(confirmationRequired ? "retentionConfirm" : "changeLimits")}</button>` : ""}</div></div>
       <div>${policy || candidates ? limitsTable(policy, candidates) : label("retentionFirstBackupRequired")}</div>
-      <div>${warnings(plan.warnings.filter((code) => !confirmationRequired || code !== "RETENTION_CONFIRMATION_REQUIRED"))}</div>
+      <div>${confirmationRequired ? warn("retentionReview") : ""}${warnings(plan.warnings.filter((code) => !confirmationRequired || code !== "RETENTION_CONFIRMATION_REQUIRED"))}</div>
       <h3>${label("backupNextCleanup")}</h3>
       <div>${deletionList(plan, data)}</div>
       ${policy && !confirmationRequired ? `<p class="small muted">${label("backupCleanupWhen")}</p>` : ""}
@@ -258,8 +260,6 @@ export function createBackups(view: AdminView) {
         (item) => item.name === retention?.latestBackup?.archive,
       )?.bytes;
     const low = () => retention && retention.freeBytes < (latestSize() ?? 0);
-    const warn = (key: AdminMessage) =>
-      `<div class="notice warning" data-icon="warning"><span>${label(key)}</span></div>`;
 
     function operation(unit: BackupUnitState, verify: boolean) {
       if (running(unit))
@@ -326,7 +326,6 @@ export function createBackups(view: AdminView) {
       const verified =
         !!last && last.archive === retention?.latestBackup?.archive;
       return `<div>${status ? headline(status, verified) : warn("backupStatusUnavailable")}</div>
-      <div>${retention?.confirmationRequired ? warn("retentionReview") : ""}</div>
       <div class="pair" id="retention-summary">${retention ? overview(retention, last, verified) + retentionSummary(retention, busy()) : status ? "" : warn("retentionUnavailable")}</div>
       ${retention ? archives(retention, retention.latestVerification === undefined ? last?.archive : retention.latestVerification?.archive, visible) : ""}`;
     }

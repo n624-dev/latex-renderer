@@ -10,7 +10,7 @@ import {
 } from "@latex-renderer/shared/locale";
 
 const english = {
-  warningCounts: "Warnings {warnings} · Earlier TeX warnings {earlierWarningsOmitted}",
+  warningCounts: "Warnings {warnings}, Earlier TeX warnings {earlierWarningsOmitted}",
   packageShell: "Normal use requires shell escape, which is disabled.",
   packageProgram: "Normal use requires a separate program that this server does not run.",
   checkFonts: "Check font dependencies",
@@ -200,7 +200,7 @@ const locale = terminalDisplayLocale(process.env);
 const select: Record<DisplayLocale, () => Catalog> = {
   en: () => english,
   ja: () => ({
-    warningCounts: "警告 {warnings} · 前の処理でのTeXの警告 {earlierWarningsOmitted}",
+    warningCounts: "警告 {warnings}、前の処理でのTeXの警告 {earlierWarningsOmitted}",
     packageShell: "通常の使い方には shell escape が必要ですが、無効になっています。",
     packageProgram: "通常の使い方には、このサーバーで実行できない外部プログラムが必要です。",
     checkFonts: "必要なフォントを確認",
@@ -213,7 +213,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     documentRequirements: "文書条件",
     jobManifest: "ジョブの制作情報を表示",
     compareJobs: "2つのジョブのPDFを比較",
-    rendererEnvironment: "描画環境の能力・パッケージ・フォント",
+    rendererEnvironment: "レンダリング環境の機能、パッケージ、フォントを確認",
     confirmReplace: "置き換えを承認する",
     invalidAuthoringInput: "ファイルまたは引数が無効です。",
     invalidDraftFile: "取得した下書きファイルが不正です。",
@@ -269,7 +269,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     credentialIsConfigured: "認証情報：設定済みです。",
     idempotencyKeyHelp: "応答がなければ、送信から24時間以内に同じキーと入力で再試行してください。",
     manageConnections: "接続先を管理",
-    connectionMenu: "1. 接続先の追加・キーの交換  2. 既定にする  3. 旧キーを引き継ぐ  4. 削除  0. 終了",
+    connectionMenu: "1. 接続先の追加またはキーの交換  2. 既定にする  3. 旧キーを引き継ぐ  4. 削除  0. 終了",
     connectionName: "接続名",
     connectionUrl: "接続先のURL",
     hiddenApiKey: "APIキー（非表示）",
@@ -326,7 +326,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmRemoval: "削除を確定します",
     keepTheStoredRenderApiKey: "保存済みのレンダリング用APIキーを保持します",
     keepInstalledCodexAndClaudeSkills:
-      "インストール済みのCodex・Claude用スキルを保持します",
+      "クライアントと一緒にインストールしたスキルを保持します",
     managedClientIsNotInstalled:
       "管理対象のクライアントはインストールされていません。",
     diagnoseRuntimeInstallationCredentialSkillAnd:
@@ -335,12 +335,12 @@ const select: Record<DisplayLocale, () => Catalog> = {
     texEntrypoint: "TeXエントリーポイント",
     outputDirectory: "出力ディレクトリ",
     alsoExportEachOutermostMathAnd:
-      "最外層の数式・TikZオブジェクトをそれぞれSVGにも出力します",
+      "最外層の数式とTikZオブジェクトをそれぞれSVGにも出力します",
     openThePdfAfterSuccess: "成功後にPDFを開きます",
     pdfWasSavedButOpeningIt:
       "PDFは保存されましたが開けませんでした。保存したPDFを手動で開いてください。",
     manageSavedProjectsSharedWithWeb:
-      "Web・MCPと共用の保存済みプロジェクトを管理します",
+      "WebやMCPと共有する保存済みプロジェクトを管理します",
     revisionDisplayName: "リビジョンの表示名",
     sourceFileName: "ファイル名またはパス",
     sourceProject: "プロジェクト名またはID",
@@ -399,7 +399,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "待ち時間が長くなっています。待機時間だけでジョブが失敗することはありません。不要な場合はキャンセルできます。",
   }),
   "zh-CN": () => ({
-    warningCounts: "警告 {warnings} · 之前各轮的 TeX 警告 {earlierWarningsOmitted}",
+    warningCounts: "警告 {warnings}，之前各轮的 TeX 警告 {earlierWarningsOmitted}",
     packageShell: "通常需要 shell escape，但此功能已禁用。",
     packageProgram: "通常需要运行此服务器不支持的外部程序。",
     checkFonts: "检查字体依赖",
@@ -575,7 +575,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "任务已等待较长时间，但仅等待不会导致任务失败。如果不再需要，可以取消。",
   }),
   ko: () => ({
-    warningCounts: "경고 {warnings} · 이전 TeX 실행의 경고 {earlierWarningsOmitted}",
+    warningCounts: "경고 {warnings}, 이전 TeX 실행의 경고 {earlierWarningsOmitted}",
     packageShell: "일반적인 사용에는 shell escape가 필요하지만 비활성화되어 있습니다.",
     packageProgram: "일반적인 사용에는 이 서버에서 실행하지 않는 외부 프로그램이 필요합니다.",
     checkFonts: "글꼴 의존성 확인",
@@ -765,7 +765,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "작업이 오래 기다리고 있지만 대기만으로 작업이 실패하지는 않습니다. 더 이상 필요하지 않으면 취소할 수 있습니다.",
   }),
   es: () => ({
-    warningCounts: "Avisos {warnings} · Avisos de pasadas anteriores de TeX {earlierWarningsOmitted}",
+    warningCounts: "Avisos {warnings}, Avisos de pasadas anteriores de TeX {earlierWarningsOmitted}",
     packageShell: "El uso habitual requiere shell escape, que está desactivado.",
     packageProgram: "El uso habitual requiere un programa externo que este servidor no ejecuta.",
     checkFonts: "Comprobar fuentes necesarias",
@@ -978,7 +978,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "El trabajo lleva mucho tiempo esperando, pero la espera por sí sola no hace que falle. Puedes cancelarlo si ya no lo necesitas.",
   }),
   pt: () => ({
-    warningCounts: "Avisos {warnings} · Avisos de execuções anteriores do TeX {earlierWarningsOmitted}",
+    warningCounts: "Avisos {warnings}, Avisos de execuções anteriores do TeX {earlierWarningsOmitted}",
     packageShell: "O uso normal requer shell escape, que está desativado.",
     packageProgram: "O uso normal requer um programa externo que este servidor não executa.",
     checkFonts: "Verificar fontes necessárias",
@@ -1187,7 +1187,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "A tarefa está em espera há muito tempo. A espera por si só não causa falha. Se não precisar mais da tarefa, você pode cancelá-la.",
   }),
   fr: () => ({
-    warningCounts: "Avertissements {warnings} · Avertissements des passes TeX précédentes {earlierWarningsOmitted}",
+    warningCounts: "Avertissements {warnings}, Avertissements des passes TeX précédentes {earlierWarningsOmitted}",
     packageShell: "L’utilisation habituelle nécessite shell escape, qui est désactivé.",
     packageProgram: "L’utilisation habituelle nécessite un programme externe que ce serveur n’exécute pas.",
     checkFonts: "Vérifier les polices requises",
@@ -1401,7 +1401,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "La tâche attend depuis longtemps, mais l’attente seule ne la fait pas échouer. Vous pouvez l’annuler si vous n’en avez plus besoin.",
   }),
   de: () => ({
-    warningCounts: "Warnungen {warnings} · Warnungen aus früheren TeX-Durchläufen {earlierWarningsOmitted}",
+    warningCounts: "Warnungen {warnings}, Warnungen aus früheren TeX-Durchläufen {earlierWarningsOmitted}",
     packageShell: "Die übliche Nutzung erfordert Shell Escape. Diese Funktion ist deaktiviert.",
     packageProgram: "Die übliche Nutzung erfordert ein externes Programm, das dieser Server nicht ausführt.",
     checkFonts: "Benötigte Schriften prüfen",
@@ -1612,7 +1612,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Der Auftrag wartet schon lange, aber das Warten allein lässt ihn nicht fehlschlagen. Sie können ihn abbrechen, wenn Sie ihn nicht mehr benötigen.",
   }),
   it: () => ({
-    warningCounts: "Avvisi {warnings} · Avvisi dei passaggi TeX precedenti {earlierWarningsOmitted}",
+    warningCounts: "Avvisi {warnings}, Avvisi dei passaggi TeX precedenti {earlierWarningsOmitted}",
     packageShell: "L’uso normale richiede shell escape, che è disattivato.",
     packageProgram: "L’uso normale richiede un programma esterno che questo server non esegue.",
     checkFonts: "Verifica i font richiesti",
@@ -1821,7 +1821,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Il processo è in attesa da molto tempo, ma la sola attesa non lo fa fallire. Puoi annullarlo se non ti serve più.",
   }),
   ru: () => ({
-    warningCounts: "Предупреждения {warnings} · Предупреждения предыдущих проходов TeX {earlierWarningsOmitted}",
+    warningCounts: "Предупреждения {warnings}, Предупреждения предыдущих проходов TeX {earlierWarningsOmitted}",
     packageShell: "Для обычного использования нужен shell escape, но он отключён.",
     packageProgram: "Для обычного использования нужна внешняя программа, которую сервер не запускает.",
     checkFonts: "Проверить необходимые шрифты",
@@ -2030,7 +2030,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Задание ожидает уже долго, но само ожидание не приводит к его сбою. Если оно больше не нужно, его можно отменить.",
   }),
   tr: () => ({
-    warningCounts: "Uyarılar {warnings} · Önceki TeX geçişlerindeki uyarılar {earlierWarningsOmitted}",
+    warningCounts: "Uyarılar {warnings}, Önceki TeX geçişlerindeki uyarılar {earlierWarningsOmitted}",
     packageShell: "Normal kullanım için shell escape gerekir ancak bu özellik kapalıdır.",
     packageProgram: "Normal kullanım için bu sunucunun çalıştırmadığı bir dış program gerekir.",
     checkFonts: "Gerekli yazı tiplerini denetle",
@@ -2234,7 +2234,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "İş uzun süredir bekliyor, ancak yalnızca beklemek işin başarısız olmasına yol açmaz. Artık gerekmiyorsa iptal edebilirsiniz.",
   }),
   pl: () => ({
-    warningCounts: "Ostrzeżenia {warnings} · Ostrzeżenia z poprzednich przebiegów TeX-a {earlierWarningsOmitted}",
+    warningCounts: "Ostrzeżenia {warnings}, Ostrzeżenia z poprzednich przebiegów TeX-a {earlierWarningsOmitted}",
     packageShell: "Zwykłe użycie wymaga funkcji shell escape, która jest wyłączona.",
     packageProgram: "Zwykłe użycie wymaga programu zewnętrznego, którego ten serwer nie uruchamia.",
     checkFonts: "Sprawdź wymagane czcionki",
@@ -2439,7 +2439,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Zadanie czeka już długo, ale samo oczekiwanie nie powoduje jego niepowodzenia. Możesz je anulować, jeśli nie jest już potrzebne.",
   }),
   cs: () => ({
-    warningCounts: "Varování {warnings} · Varování z předchozích průchodů TeXu {earlierWarningsOmitted}",
+    warningCounts: "Varování {warnings}, Varování z předchozích průchodů TeXu {earlierWarningsOmitted}",
     packageShell: "Běžné použití vyžaduje funkci shell escape, která je vypnutá.",
     packageProgram: "Běžné použití vyžaduje externí program, který tento server nespouští.",
     checkFonts: "Zkontrolovat potřebná písma",
@@ -2642,7 +2642,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Úloha čeká už dlouho, ale samotné čekání nezpůsobí její selhání. Pokud ji už nepotřebujete, můžete ji zrušit.",
   }),
   nl: () => ({
-    warningCounts: "Waarschuwingen {warnings} · Waarschuwingen uit eerdere TeX-rondes {earlierWarningsOmitted}",
+    warningCounts: "Waarschuwingen {warnings}, Waarschuwingen uit eerdere TeX-rondes {earlierWarningsOmitted}",
     packageShell: "Normaal gebruik vereist shell escape. Deze functie is uitgeschakeld.",
     packageProgram: "Normaal gebruik vereist een extern programma dat deze server niet uitvoert.",
     checkFonts: "Vereiste lettertypen controleren",
@@ -2850,7 +2850,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "De taak wacht al lang, maar alleen wachten laat de taak niet mislukken. Je kunt de taak annuleren als je die niet meer nodig hebt.",
   }),
   sv: () => ({
-    warningCounts: "Varningar {warnings} · Varningar från tidigare TeX-körningar {earlierWarningsOmitted}",
+    warningCounts: "Varningar {warnings}, Varningar från tidigare TeX-körningar {earlierWarningsOmitted}",
     packageShell: "Normal användning kräver shell escape, som är avstängt.",
     packageProgram: "Normal användning kräver ett externt program som servern inte kör.",
     checkFonts: "Kontrollera nödvändiga teckensnitt",
@@ -3058,7 +3058,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Jobbet har väntat länge, men väntan i sig gör inte att det misslyckas. Du kan avbryta det om det inte längre behövs.",
   }),
   no: () => ({
-    warningCounts: "Advarsler {warnings} · Advarsler fra tidligere TeX-kjøringer {earlierWarningsOmitted}",
+    warningCounts: "Advarsler {warnings}, Advarsler fra tidligere TeX-kjøringer {earlierWarningsOmitted}",
     packageShell: "Vanlig bruk krever shell escape, som er slått av.",
     packageProgram: "Vanlig bruk krever et eksternt program som serveren ikke kjører.",
     checkFonts: "Kontroller nødvendige skrifter",
@@ -3268,7 +3268,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Jobben har ventet lenge, men venting alene får den ikke til å mislykkes. Du kan avbryte den hvis du ikke lenger trenger den.",
   }),
   da: () => ({
-    warningCounts: "Advarsler {warnings} · Advarsler fra tidligere TeX-kørsler {earlierWarningsOmitted}",
+    warningCounts: "Advarsler {warnings}, Advarsler fra tidligere TeX-kørsler {earlierWarningsOmitted}",
     packageShell: "Normal brug kræver shell escape, som er slået fra.",
     packageProgram: "Normal brug kræver et eksternt program, som serveren ikke kører.",
     checkFonts: "Kontrollér nødvendige skrifttyper",
@@ -3472,7 +3472,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Jobbet har ventet længe, men ventetiden alene får det ikke til at mislykkes. Du kan annullere det, hvis du ikke længere har brug for det.",
   }),
   fi: () => ({
-    warningCounts: "Varoitukset {warnings} · Aiemmat TeX-varoitukset {earlierWarningsOmitted}",
+    warningCounts: "Varoitukset {warnings}, Aiemmat TeX-varoitukset {earlierWarningsOmitted}",
     packageShell: "Tavallinen käyttö edellyttää shell escape -toimintoa, joka on poistettu käytöstä.",
     packageProgram: "Tavallinen käyttö edellyttää ulkoista ohjelmaa, jota palvelin ei suorita.",
     checkFonts: "Tarkista tarvittavat fontit",

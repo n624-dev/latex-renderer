@@ -6,8 +6,8 @@ description: Отправьте ZIP по HTTP, проверьте состоян
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1860286e76f1"
-translatedFrom: "7daaf424ce4c"
+revision: "51da0f49ebf4"
+translatedFrom: "bcc04dcf25b3"
 ---
 
 ## Порядок работы {#利用の流れ}
@@ -201,7 +201,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Загружайте ZIP только при `uploadRequired: true`. Размер и SHA-256 должны в точности совпасть с резервированием. Успешный ответ — HTTP `204`. Если сохранённый ZIP отсутствует или его размер изменился, загрузите его заново с новым ключом (`Idempotency-Key`). С исходным ключом сервер вернёт `409 SOURCE_NOT_READY`.
+**При повторном запросе `POST` для той же операции с тем же действующим ключом `Idempotency-Key`**
+
+Изменился размер или SHA-256 → `409 IDEMPOTENCY_CONFLICT`. Для идентичного запроса ответ зависит от состояния Source.
+
+- Резервирование активно и nonce доступен → `200` (`uploadRequired: true`, `uploadTicket`)
+- Идёт загрузка → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP сохранён и его размер совпадает с записанным → `200` (`uploadRequired: false`)
+- `ready` — ZIP отсутствует или его размер отличается от записанного → `409 SOURCE_NOT_READY`. Повторите резервирование с новым ключом.
+
+2. Загружайте ZIP только при `uploadRequired: true`. Размер и SHA-256 должны в точности совпасть с резервированием. Успешный запрос `PUT` возвращает HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

@@ -93,11 +93,16 @@ export function uploadContent(
     }),
     mcpText(locale, "expectedBytesValue", { value: expected }),
     mcpText(locale, "receivedBytesValue", { value: received }),
-    reused
-      ? mcpText(locale, "sourceIdValue", {
-          value: stringField(upload, "sourceId"),
-        })
-      : mcpText(locale, "nextOffsetValue", { value: received }),
+    ...(reused
+      ? [
+          mcpText(locale, "sourceIdValue", {
+            value: stringField(upload, "sourceId"),
+          }),
+        ]
+      : []),
+    ...(!complete
+      ? [mcpText(locale, "nextOffsetValue", { value: received })]
+      : []),
     mcpText(locale, "maxChunkBytesValue", {
       value: numberField(upload, "maxChunkBytes"),
     }),
