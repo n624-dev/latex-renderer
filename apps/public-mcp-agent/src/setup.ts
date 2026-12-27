@@ -114,8 +114,9 @@ async function connect(
     );
   }
   try {
-    await rm(stagedEnvironment, { force: true });
+    // A staged registration is evidence that an installation key existed.
     const identity = await ensureInstance(directory);
+    await rm(stagedEnvironment, { force: true });
     const agentKey = join(directory, "agent.pem");
     const pendingKey = join(directory, "agent.pem.pending");
     const replacement = await lstat(pendingKey).then(
@@ -161,20 +162,23 @@ async function connect(
       RENDERER_RELAY_GATEWAY_ORIGIN: origin,
       RENDERER_RELAY_TRANSPORT_ID: registration.transportId,
     };
-    await writeFile(
-      stagedEnvironment,
-      Object.entries(environment)
-        .map(([key, value]) => `${key}=${value}\n`)
-        .join(""),
-      { flag: "wx", mode: 0o600 },
-    );
-    if (selectedKey === pendingKey) await rename(pendingKey, agentKey);
-    await rename(stagedEnvironment, join(directory, "agent.env"));
+    try {
+      await writeFile(
+        stagedEnvironment,
+        Object.entries(environment)
+          .map(([key, value]) => `${key}=${value}\n`)
+          .join(""),
+        { flag: "wx", mode: 0o600 },
+      );
+      if (selectedKey === pendingKey) await rename(pendingKey, agentKey);
+      await rename(stagedEnvironment, join(directory, "agent.env"));
+    } finally {
+      await rm(stagedEnvironment, { force: true });
+    }
     console.log(
       "Agent registered. The credential and environment files are ready for service installation.",
     );
   } finally {
-    await rm(stagedEnvironment, { force: true });
     await rmdir(lock);
   }
 }

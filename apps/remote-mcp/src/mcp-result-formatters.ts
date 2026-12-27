@@ -5,6 +5,7 @@ import {
   safeMcpTextValue as safeValue,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type { RendererMcpTool } from "@latex-renderer/contracts";
+import type { RendererMcpMessage } from "@latex-renderer/contracts/renderer-mcp-messages";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { mcpText } from "./mcp-messages.js";
 
@@ -27,7 +28,15 @@ export function sourceContent(
 ): ContentBlock[] {
   const labels: Partial<Record<RemoteToolOperation, string>> = {
       create_source: "Source created.",
-      finalize_source_upload: "Source upload finalized.",
+      finalize_source_upload: mcpText(locale, "uploadReady"),
+      import_source_attachment: mcpText(
+        locale,
+        "sourceAttachmentStatusAccepted",
+      ),
+      get_source_attachment_status: mcpText(
+        locale,
+        "sourceAttachmentStatusAccepted",
+      ),
       update_source_file: "Source revision created for updated file.",
       delete_source_file: "Source revision created for deleted file.",
     },
@@ -36,9 +45,9 @@ export function sourceContent(
     lines = [
       labels[operation] ?? "Source ready.",
       mcpText(locale, "sourceIdValue", { value: stringField(source, "id") }),
-      `Status: ${stringField(source, "status")}`,
-      `Files: ${paths.length}`,
-      `Size: ${numberField(source, "size")} bytes`,
+      mcpText(locale, "statusValue", { value: stringField(source, "status") }),
+      mcpText(locale, "sourceFileCount", { value: paths.length }),
+      mcpText(locale, "sourceSize", { value: numberField(source, "size") }),
       ...(source.downloadUnavailableReason === "legacy_origin"
         ? [aiMessages[locale].downloadQuota + " (legacy_origin)"]
         : []),
@@ -67,23 +76,40 @@ export function uploadContent(
   upload: Record<string, unknown>,
 ): ContentBlock[] {
   const received = numberField(upload, "receivedBytes"),
-    expected = numberField(upload, "expectedBytes");
+    expected = numberField(upload, "expectedBytes"),
+    complete = received === expected && expected > 0,
+    reused = operation === "begin_source_upload" && complete;
   return textContent([
-    operation === "begin_source_upload"
-      ? "Source upload started."
-      : "Source chunk accepted.",
+    mcpText(
+      locale,
+      reused
+        ? "uploadReady"
+        : operation === "begin_source_upload"
+          ? "sourceUploadStarted"
+          : "sourceChunkAccepted",
+    ),
     mcpText(locale, "uploadIdValue", {
       value: stringField(upload, "uploadId"),
     }),
     mcpText(locale, "expectedBytesValue", { value: expected }),
     mcpText(locale, "receivedBytesValue", { value: received }),
-    mcpText(locale, "nextOffsetValue", { value: received }),
+    ...(reused
+      ? [
+          mcpText(locale, "sourceIdValue", {
+            value: stringField(upload, "sourceId"),
+          }),
+        ]
+      : []),
+    ...(!complete
+      ? [mcpText(locale, "nextOffsetValue", { value: received })]
+      : []),
     mcpText(locale, "maxChunkBytesValue", {
       value: numberField(upload, "maxChunkBytes"),
     }),
-    mcpText(locale, "expiresAtValue", {
+    mcpText(locale, reused ? "orphanRetentionValue" : "expiresAtValue", {
       value: stringField(upload, "expiresAt"),
     }),
+    ...(complete && !reused ? [mcpText(locale, "finalizeUpload")] : []),
   ]);
 }
 
@@ -92,13 +118,13 @@ export function jobContent(
   operation: RemoteToolOperation,
   job: Record<string, unknown>,
 ): ContentBlock[] {
-  const labels: Partial<Record<RemoteToolOperation, string>> = {
-      create_render: "Render created.",
-      retry_render: "Render retry created.",
-      retry_svg_render: "SVG retry queued; existing PDF retained.",
-      get_render_status: "Render status.",
-      get_render_artifacts: "Render artifacts.",
-      cancel_render: "Render cancellation result.",
+  const labels: Partial<Record<RemoteToolOperation, RendererMcpMessage>> = {
+      create_render: "renderCreated",
+      retry_render: "renderRetryCreated",
+      retry_svg_render: "svgRetryQueued",
+      get_render_status: "renderStatus",
+      get_render_artifacts: "renderArtifacts",
+      cancel_render: "renderCancellationResult",
     },
     artifacts = recordArray(job.artifacts),
     source = nullableString(job.sourceId),
@@ -111,11 +137,11 @@ export function jobContent(
     previewPages = numberArray(job.previewPages),
     recovery = recordField(job, "previewRecovery"),
     lines = [
-      labels[operation] ?? "Render result.",
+      mcpText(locale, labels[operation] ?? "renderResult"),
       mcpText(locale, "jobIdValue", { value: stringField(job, "id") }),
-      `Status: ${stringField(job, "status")}`,
+      mcpText(locale, "statusValue", { value: stringField(job, "status") }),
       ...(typeof job.observedAt === "string"
-        ? [`observedAt=${job.observedAt}`]
+        ? [mcpText(locale, "observedAtValue", { value: job.observedAt })]
         : []),
       ...(typeof job.stages === "object" && job.stages !== null
         ? [
@@ -153,12 +179,14 @@ export function jobContent(
       mcpText(locale, "entrypointUntrustedDataValue", {
         value: quoted(stringField(job, "entrypoint")),
       }),
-      `Outputs: ${stringArray(job.outputs).join(", ")}`,
+      mcpText(locale, "outputsValue", {
+        value: stringArray(job.outputs).join(", "),
+      }),
       ...(retryOf === null
         ? []
         : [mcpText(locale, "retryOfValue", { value: retryOf })]),
       mcpText(locale, "exitCodeValue", {
-        value: exitCode === null ? "not available" : exitCode,
+        value: exitCode ?? mcpText(locale, "notAvailable"),
       }),
       ...(errorCode === null
         ? []
@@ -175,7 +203,10 @@ export function jobContent(
       }),
       ...(recovery.state === "missing" || recovery.state === "failed"
         ? [
-            `PNG preview page 1 is ${recovery.state}.${recovery.retryTool === "get_render_preview" ? " Request page 1 again with get_render_preview for this Job." : ""}`,
+            mcpText(locale, "previewPageOneState", { value: recovery.state }) +
+              (recovery.retryTool === "get_render_preview"
+                ? " " + mcpText(locale, "retryPreviewPageOne")
+                : ""),
           ]
         : []),
       ...(previewPages.length === 0
@@ -185,16 +216,19 @@ export function jobContent(
               value: previewPages.join(", "),
             }),
           ]),
-      `Artifacts: ${artifacts.length}`,
-      ...artifacts
-        .slice(0, 20)
-        .map(
-          (artifact) =>
-            `- type=${safeValue(stringField(artifact, "type"))}; filename=${quoted(stringField(artifact, "filename"))}; size=${numberField(artifact, "size")} bytes; mime=${safeValue(stringField(artifact, "mimeType"))}` +
-            (operation === "get_render_artifacts"
-              ? artifactDeliveryText(artifact)
-              : ""),
-        ),
+      mcpText(locale, "artifactCount", { value: artifacts.length }),
+      ...artifacts.slice(0, 20).map(
+        (artifact) =>
+          mcpText(locale, "artifactSummary", {
+            type: safeValue(stringField(artifact, "type")),
+            filename: quoted(stringField(artifact, "filename")),
+            size: numberField(artifact, "size"),
+            mime: safeValue(stringField(artifact, "mimeType")),
+          }) +
+          (operation === "get_render_artifacts"
+            ? artifactDeliveryText(locale, artifact)
+            : ""),
+      ),
       ...(operation === "get_render_artifacts"
         ? recordArray(job.unavailableArtifacts)
             .slice(0, 20)
@@ -224,15 +258,23 @@ export function jobContent(
   ];
 }
 
-function artifactDeliveryText(artifact: Record<string, unknown>): string {
+function artifactDeliveryText(
+  locale: DisplayLocale,
+  artifact: Record<string, unknown>,
+): string {
   const modes = stringArray(artifact.deliveryModes);
   const url = nullableString(recordField(artifact, "protectedFallback").url);
   const resource = modes.includes("mcp_resource");
   return (
-    `\n  Inline limit ${numberField(artifact, "inlineMaxBytes")} bytes. Available until ${nullableString(artifact.expiresAt) ?? "unknown"}.` +
-    (resource ? " MCP resource available." : "") +
+    "\n  " +
+    mcpText(locale, "artifactDelivery", {
+      limit: numberField(artifact, "inlineMaxBytes"),
+      expiry:
+        nullableString(artifact.expiresAt) ?? mcpText(locale, "unknownExpiry"),
+    }) +
+    (resource ? " " + mcpText(locale, "mcpResourceAvailable") : "") +
     (url && (!resource || artifact.type === "pdf")
-      ? ` Sign in to Renderer to download: ${url}`
+      ? " " + mcpText(locale, "signInToDownload", { url })
       : "")
   );
 }

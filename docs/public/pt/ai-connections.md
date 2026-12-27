@@ -6,8 +6,8 @@ description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos a
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "940982f684bd"
-translatedFrom: "23b369a3a63e"
+revision: "aa117c13bdea"
+translatedFrom: "73262aaff6c1"
 ---
 
 Use este guia para se ligar ao seu servidor através do gateway público. [Ligações a serviços de IA (Este site)](/pt/docs/mcp/)
@@ -111,7 +111,7 @@ O gateway guarda dados de ligação, identificadores de conta, nomes de apresent
 
 Abra **Reencaminhamento HTTPS** na configuração do servidor para verificar o endereço público. `/mcp` e `/.well-known/oauth-protected-resource/mcp` têm de estar disponíveis por HTTPS na porta 443.
 
-Também pode consultar o estado com `sudo n624-latex server ai https status --json`. Reveja a alteração com `sudo n624-latex server ai https enable` ou `sudo n624-latex server ai https disable` e repita o comando com `--approval ID` para aprovar. O Remote MCP reinicia. `--approval ID` desativação mantém a chave partilhada com o agente.
+Também pode consultar o estado com `sudo n624-latex server ai https status --json`. Reveja a alteração com `sudo n624-latex server ai https enable` ou `sudo n624-latex server ai https disable` e repita o comando com `--approval ID` para aprovar. Normalmente, o Remote MCP reinicia. Se estiver parado ou tiver falhado, a desativação é guardada sem iniciar o serviço. O reencaminhamento continuará desativado no próximo arranque. A desativação mantém a chave partilhada com o agente.
 
 `server ai` também aceita o nome anterior `server chatgpt`. Use `--skip` para adiar a configuração. Registe o agente com `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, configure e inicie o serviço separadamente. Verifique o estado com `sudo n624-latex server ai --status`.
 

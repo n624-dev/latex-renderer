@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "6e1f78c0510d"
-translatedFrom: "a9736d320fdf"
+revision: "0f1b7fecb8c6"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Nastavení](/admin/settings/) → **Maximální délka fronty** → **Upravit**. Přepsání zrušíte volbou **Obnovit výchozí hodnotu hostitele**, zadáním důvodu a potvrzením. Nastavení i zrušení vyžaduje právo zápisu do Admin API. Limit může zvýšit pouze vlastník.
 
-Ve správě uživatelů otevřete **Využití a limity**. Uvidíte obsazené místo, nedokončené úlohy, limity a jejich zdroj. Limity smí zvýšit pouze vlastník, a to i návratem k výchozí hodnotě. Snížení zachová soubory i přijaté úlohy. Vlastní limity zjistíte v úložišti nebo příkazem `projects storage`.
+Ve správě uživatelů otevřete **Využití a limity**. Uvidíte obsazené místo, nedokončené úlohy, limity a jejich zdroj. Limity smí zvýšit pouze vlastník, a to i návratem k výchozí hodnotě. Snížení zachová soubory i přijaté úlohy. Vlastní limity zjistíte v úložišti nebo příkazem `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 ## Odesílání oznámení {#notification-delivery}
 
-Odesílání je ve výchozím nastavení vypnuté. Po instalaci může vlastník serveru v prohlížeči nebo terminálu vybrat události pro každý cíl, uložit nastavení a odeslat test. Použijte HTTPS s klíčem HMAC o délce alespoň 32 znaků nebo SMTP. Pro SMTP zvolte TLS od začátku spojení (obvykle port 465) nebo STARTTLS po uvítání (obvykle port 587).
+Odesílání je ve výchozím nastavení vypnuté. Po instalaci může vlastník serveru v prohlížeči nebo terminálu vybrat události pro každý cíl, uložit nastavení a odeslat test. Použijte HTTPS s klíčem HMAC o délce alespoň 32 znaků nebo SMTP. Pro SMTP zvolte TLS od začátku spojení (obvykle port 465) nebo STARTTLS (obvykle port 587).
 
-Vyberte události. Chcete-li zachovat cíl, nechte všechna jeho pole prázdná. Změna nebo vypnutí cíle smaže čekající zprávy.
+Vyberte události. Chcete-li zachovat cíl, nechte všechna jeho pole prázdná. Změna nebo vypnutí cíle smaže čekající zprávy. Pokud cíl ponecháte, odstraní se pouze čekající zprávy pro události, jejichž výběr zrušíte.
+
+Test se odešle na uložený cíl. Nejprve použijte změny kanálu. Před potvrzením zkontrolujte ID. Při nahrazení cíle se změní a neobsahuje adresu.
+
+Pokud se během kontroly změní uložený cíl nebo události tohoto kanálu, průvodce zruší ukládání, vypnutí nebo test. Znovu otevřete nastavení odesílání oznámení a zkontrolujte aktuální hodnoty.
 
 Server hlásí vznik i vyřešení problému a provede až pět pokusů. Vlastníci mohou zkontrolovat chyby a délku fronty, opravit nastavení a odeslat test.
 

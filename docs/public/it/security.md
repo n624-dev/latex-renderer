@@ -6,8 +6,8 @@ description: Proteggi le credenziali e i file inviati e scopri i limiti di acces
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9c65d2f3594d"
-translatedFrom: "56776ae94fb7"
+revision: "ea541c9f8745"
+translatedFrom: "15c13832f700"
 ---
 
 - In caso di divulgazione di una chiave API, chiedi subito all’amministratore di revocarla e di emetterne un’altra.
@@ -25,7 +25,11 @@ Tutti i sorgenti LaTeX e gli allegati sono trattati come input non attendibili. 
 
 ## Aree pubbliche e amministrazione {#公開領域と管理領域}
 
-**Scarica i file di input di altri utenti** — Solo i proprietari possono autorizzare separatamente amministratori e chiavi API di amministrazione. L’accesso è disattivato per impostazione predefinita, anche per `admin:*`. Ogni download registra motivo ed esito. Solo i proprietari possono scaricare i file di input dei proprietari. Se l’accesso cambia prima della conferma, riapri la finestra e verifica l’impostazione attuale.
+**Permesso di scaricare i file di input** — Prima di consentire il download dei file di input di altri utenti, controlla il nome visualizzato o il nome della chiave, l’ID e il permesso attuale. Solo i proprietari possono autorizzare separatamente amministratori e chiavi API di amministrazione. L’accesso è disattivato per impostazione predefinita, anche per `admin:*`. Ogni download registra motivo ed esito. Se l’accesso cambia prima della conferma, riapri la finestra e verifica l’impostazione attuale. La rimozione del permesso non revoca la chiave API.
+
+Chi ha il ruolo di Amministratore non può scaricare i file di input di un account con il ruolo di Proprietario, anche se ha il permesso di scaricare file. Per scaricarli tramite le funzioni di amministrazione, anche l’utente che li esamina nel browser o l’account associato alla chiave API di amministrazione deve avere il ruolo di Proprietario. L’utente nel browser o la chiave utilizzata deve avere un permesso di download specifico.
+
+Solo gli amministratori e i proprietari attivi possono ricevere l’accesso. La chiave amministrativa deve essere valida e il relativo account di servizio deve essere attivo e appartenere a uno di questi utenti. Puoi revocare l’accesso anche dopo la scadenza della chiave.
 
 Documentazione e download pubblici, pagine autenticate (`/app/` e `/admin/`) e API di rendering hanno percorsi separati sotto un’unica origine HTTPS canonica.
 

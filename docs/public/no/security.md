@@ -6,8 +6,8 @@ description: Beskytt påloggingsopplysninger og innsendte filer, og bli kjent me
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "347fcb5acbb3"
-translatedFrom: "56776ae94fb7"
+revision: "f9f538e9a18c"
+translatedFrom: "15c13832f700"
 ---
 
 - Hvis en API-nøkkel lekker, be straks administratoren trekke den tilbake og utstede en ny.
@@ -25,7 +25,11 @@ Alle LaTeX-kilder og vedlegg behandles som ikke-klarerte inndata. Symbolske lenk
 
 ## Offentlige sider og administrasjon {#公開領域と管理領域}
 
-**Last ned andre brukeres inndatafiler** — Bare eiere kan gi administratorer og API-nøkler for administrasjon tilgang hver for seg. Tilgang er slått av som standard, også for `admin:*`. Årsak og resultat logges for hver nedlasting. Bare eiere kan laste ned eieres inndatafiler. Hvis tilgangen endres før du bekrefter, åpner du vinduet på nytt og kontrollerer gjeldende innstilling.
+**Tillatelse til å laste ned inndatafiler** — Kontroller visningsnavnet eller nøkkelnavnet, ID-en og gjeldende tillatelse før du tillater nedlasting av andre brukeres inndatafiler. Bare eiere kan gi administratorer og API-nøkler for administrasjon tilgang hver for seg. Tilgang er slått av som standard, også for `admin:*`. Årsak og resultat logges for hver nedlasting. Hvis tilgangen endres før du bekrefter, åpner du vinduet på nytt og kontrollerer gjeldende innstilling. Å fjerne tillatelsen tilbakekaller ikke API-nøkkelen.
+
+En bruker med rollen Administrator kan ikke laste ned inndatafiler fra en konto med rollen Eier, selv med nedlastingstillatelse. Ved nedlasting via administrasjonen må også brukeren som gjennomgår filene i nettleseren, eller kontoen bak API-nøkkelen for administrasjon ha rollen Eier. Brukeren i nettleseren eller nøkkelen som brukes, må ha egen nedlastingstillatelse.
+
+Bare aktive administratorer og eiere kan få tilgang. Administratornøkkelen må være gyldig, og tjenestekontoen må være aktiv og tilhøre en av disse brukerne. Du kan trekke tilbake tilgangen selv etter at nøkkelen er utløpt.
 
 Offentlig dokumentasjon og nedlastinger, innloggingsbeskyttede sider (`/app/` og `/admin/`) og renderings-API-et har separate stier under ett kanonisk HTTPS-opphav.
 

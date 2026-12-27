@@ -6,8 +6,8 @@ description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und r
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "fce94090c0f6"
-translatedFrom: "9d1e83578780"
+revision: "94e497c276f1"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Projektstruktur {#構成}
@@ -77,7 +77,7 @@ Bei Bedarf ein Projekt wählen und alte Revisionen löschen. Revisionen verschwi
 
 ### Aufbewahrung der Ergebnisse ändern {#project-output-retention}
 
-**Ungeschützte Ergebnisse löschen** — Bestätigen Sie jede Seite innerhalb von 15 Minuten. Geschützte Ergebnisse bleiben erhalten. Die übrigen sind sofort nicht mehr verfügbar. Speicherplatz wird bei der Bereinigung frei.
+**Ungeschützte Ergebnisse löschen** — Bestätigen Sie jede Seite innerhalb von 15 Minuten. Geschützte Ergebnisse bleiben erhalten. Die übrigen sind sofort nicht mehr verfügbar. Speicherplatz wird bei der Bereinigung frei. Jede Seite zeigt, bis wann Sie die Änderungen anwenden können. Die Aufbewahrungsfrist jedes Ergebnisses wird separat angezeigt.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

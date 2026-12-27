@@ -13,6 +13,7 @@ export async function reviewContentAccess(
   >,
   type: "user" | "admin_key",
   id: string,
+  name: string,
 ) {
   const access = (change?: { enabled: boolean; expectedVersion: string }) =>
     request("/content-access", {
@@ -21,6 +22,7 @@ export async function reviewContentAccess(
     });
   const current = (await access()) as {
     enabled?: unknown;
+    canEnable?: unknown;
     version?: unknown;
   } | null;
   if (
@@ -30,10 +32,17 @@ export async function reviewContentAccess(
   )
     throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
   const { enabled, version } = current;
+  if (!enabled && current.canEnable !== true)
+    throw new Error(adminMessage("dailyChanged"));
   confirmDialog({
-    title: adminMessage("contentAccess"),
-    summary: `<p><code>${esc(id)}</code></p><p>${esc(adminMessage("contentReview"))}</p>`,
-    submitLabel: adminMessage(enabled ? "revoke" : "allow"),
+    title: adminMessage(
+      enabled ? "withdrawDownloadTitle" : "grantDownloadTitle",
+    ),
+    summary: `<p><strong><bdi>${esc(name)}</bdi></strong><br><code>${esc(id)}</code></p>
+      <p>${esc(adminMessage(enabled ? "downloadGranted" : "downloadNotGranted"))}</p>
+      ${enabled && type === "admin_key" ? `<p>${esc(adminMessage("downloadKeyUnchanged"))}</p>` : ""}
+      <p>${esc(adminMessage("contentReview"))}</p>`,
+    submitLabel: adminMessage(enabled ? "withdrawDownload" : "grantDownload"),
     danger: !enabled,
     onSubmit: async (_, dialog) => {
       try {

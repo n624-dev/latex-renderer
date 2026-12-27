@@ -2130,6 +2130,8 @@ async function reviewedFixture() {
     });
   return {
     ...fixture,
+    keys,
+    owner,
     renderKey,
     subject,
     inspect,
@@ -2148,6 +2150,121 @@ async function reviewedFixture() {
 }
 
 describe("separately authorized administration downloads", () => {
+  async function keyPage(
+    f: Awaited<ReturnType<typeof reviewedFixture>>,
+    query = "",
+    headers: Record<string, string> = f.browser,
+  ) {
+    const response = await f.app.request("/admin/api/v1/api-keys" + query, {
+      headers,
+    });
+    const tag = response.headers.get("ETag");
+    const page = (await adminResponse("GET /api-keys", response, 200)) as {
+      items: { id: string; canReviewContentAccess?: boolean }[];
+      nextCursor: string | null;
+    };
+    return { ...page, tag };
+  }
+
+  it("resolves content access per key page and refreshes when only the account owner changes role", async () => {
+    const f = await reviewedFixture();
+    const regular = f.keys.create(f.owner, "sa_user", {
+      name: "Review regular",
+      scopes: ["admin:*"],
+    });
+    const target = { type: "admin_key", id: regular.id };
+    f.database.raw
+      .prepare(
+        "UPDATE api_keys SET created_at='2000-01-01T00:00:00.000Z' WHERE id=?",
+      )
+      .run(f.subject.id);
+    const path = "?query=Review&pageSize=1";
+    const first = await keyPage(f, path);
+    expect(first.items).toEqual([
+      { ...f.database.apiKeys.get(regular.id), canReviewContentAccess: false },
+    ]);
+    expect(await f.inspect(target)).toMatchObject({
+      enabled: false,
+      canEnable: false,
+    });
+    expect((await f.changeGrant(target, true)).status).toBe(403);
+    expect(first.nextCursor).toBeTruthy();
+    const second = await keyPage(
+      f,
+      path + "&cursor=" + encodeURIComponent(String(first.nextCursor)),
+    );
+    expect(second.items).toEqual([
+      { ...f.database.apiKeys.get(f.subject.id), canReviewContentAccess: true },
+    ]);
+    expect(await f.inspect(f.subject)).toMatchObject({
+      enabled: false,
+      canEnable: true,
+    });
+    expect(first.tag).toBeTruthy();
+    f.database.raw.exec("UPDATE users SET role='admin' WHERE id='user'");
+    const refreshed = await keyPage(f, path, {
+      ...f.browser,
+      "If-None-Match": String(first.tag),
+    });
+    expect(refreshed.items[0]?.canReviewContentAccess).toBe(true);
+    expect(refreshed.tag).not.toBe(first.tag);
+    f.database.raw.exec("UPDATE users SET status='disabled' WHERE id='user'");
+    expect((await keyPage(f, path)).items[0]?.canReviewContentAccess).toBe(
+      false,
+    );
+    for (const subject of [target, { type: "user", id: "user" }]) {
+      expect(await f.inspect(subject)).toMatchObject({
+        enabled: false,
+        canEnable: false,
+      });
+      expect((await f.changeGrant(subject, true)).status).toBe(403);
+    }
+  });
+
+  it.each(["account", "expired", "revoked"])(
+    "keeps only revocation available for an existing grant after deactivation (%s)",
+    async (reason) => {
+      const f = await reviewedFixture();
+      expect((await f.grant()).status).toBe(200);
+      const now = new Date().toISOString();
+      if (reason === "account")
+        f.database.serviceAccounts.setStatus("sa_admin", "disabled", now);
+      else if (reason === "expired")
+        f.database.raw
+          .prepare("UPDATE api_keys SET expires_at=? WHERE id=?")
+          .run(now, f.subject.id);
+      else f.keys.revoke(f.owner, f.subject.id);
+      const menu = async () =>
+        (await keyPage(f, "?serviceAccountId=sa_admin")).items[0]
+          ?.canReviewContentAccess;
+      expect(await menu()).toBe(true);
+      expect(await f.inspect(f.subject)).toMatchObject({
+        enabled: true,
+        canEnable: false,
+      });
+      expect((await f.grant()).status).toBe(403);
+      expect((await f.grant(false)).status).toBe(200);
+      expect(await menu()).toBe(false);
+      expect(await f.inspect(f.subject)).toMatchObject({
+        enabled: false,
+        canEnable: false,
+      });
+    },
+  );
+
+  it("omits owner menu data for bearer keys and administrator sessions", async () => {
+    const f = await reviewedFixture();
+    await f.grant();
+    f.database.raw.exec("UPDATE users SET role='owner' WHERE id='admin'");
+    f.database.raw.exec("UPDATE users SET role='admin' WHERE id='user_owner'");
+    for (const headers of [f.bearer, f.browser]) {
+      const page = await keyPage(f, "", headers);
+      expect(page.items.find((row) => row.id === f.subject.id)).toEqual(
+        f.database.apiKeys.get(f.subject.id),
+      );
+    }
+  });
+
   it.each(["user", "admin_key"])(
     "rejects stale Allow and Revoke confirmations for %s even after a round trip",
     async (type) => {

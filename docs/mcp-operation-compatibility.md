@@ -2,7 +2,7 @@
 
 管理者による他の利用者の入力ファイルや入力を含む一括ZIPの取得は管理画面、管理CLI、Admin API専用です。取得許可の確認と変更にはオーナーのブラウザーセッションが必要です。MCPと公開APIでは、他の利用者の入力ファイルの取得も、取得許可の確認や変更もできません。
 
-HTTPS リレーの状態確認と有効化、無効化は、サーバーの設定ウィザードか `server ai https` で行います。MCP には公開しません。
+HTTPS リレーの状態確認と有効化、無効化は、サーバーの設定ウィザードか `server ai https` で行います。Remote MCP が停止中でも、次回起動時の無効化を設定できます。MCP には公開しません。
 
 チケット署名鍵の交換と削除はサーバーの設定ウィザードか `server ticket-keys` で行います。鍵の失効を含め、MCP には公開しません。
 
@@ -12,7 +12,7 @@ HTTPS リレーの状態確認と有効化、無効化は、サーバーの設�
 
 定期バックアップの復元は確認・承認・登録フォントの復元・中断後の復旧を含め、サーバー端末の root 専用です。MCP・HTTP API・Web には公開しません。
 
-[管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。外部送信の設定、テストは `server setup` または `server notifications` に限ります。通知と送信状態を含め、どのMCPにも公開しません。
+[管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。外部送信の設定と保存済みの宛先へのテスト送信は `server setup` または `server notifications` に限ります。通知と送信状態を含め、どのMCPにも公開しません。
 
 外部ログインの利用申請はWebで行います。承認・却下・既存アカウントへの紐付けは[管理Web・管理CLI・管理API](admin-operation-compatibility.md)で行い、MCPツールには公開しません。
 
@@ -52,7 +52,7 @@ Webアプリの変換履歴では、所有者が保存期限の切れた変換�
 
 Source、ジョブ、保存版のダウンロード情報の `retention` は、保存期限と理由を示します。`state` は `timed`（期限あり）、`none`（期限なし）、`unknown`（情報不足）です。`origin` は通常期限の設定元です。`reasons` は設定、最終版、個別保存、別のジョブや保存版の参照、転送中の保護を識別し、参照先の ID は返しません。リンクの `linkExpiresAt` は保存期限とは別です。
 
-`list_projects` で取得した Source の `retention.reasons` には、保存版や下書きでの使用を示す `revision`、ジョブでの使用を示す `job` が含まれます。期限の有無は `retention.state` で確認できます。プロジェクトの整理計画では、期限のある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。
+`list_projects` で取得した Source の `retention.reasons` には、保存版や下書きでの使用を示す `revision`、ジョブでの使用を示す `job` が含まれます。期限の有無は `retention.state` で確認できます。プロジェクトの整理計画では、`plan.cleanup.expiresAt` がそのページの変更を適用できる期限です。`reasons` が空でない項目は変更しません。保存期限のある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。
 
 `import_source_attachment` は旧版の `retention` がない応答も受け付けます。現行版で同じキーを使って再試行すると、保存済みの Source から期限と理由を取得します。
 

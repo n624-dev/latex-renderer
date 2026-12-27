@@ -6,8 +6,8 @@ description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her mot
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "347d5143cb85"
-translatedFrom: "9d1e83578780"
+revision: "b51c4ab7497b"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Proje yapısı {#構成}
@@ -77,7 +77,7 @@ Gerekirse bir proje seçip eski revizyonları silin. Revizyonlar hemen ve kalıc
 
 ### Çıktı saklama ayarlarını değiştir {#project-output-retention}
 
-**Korunmayan sonuçları sil** — Her sayfayı 15 dakika içinde onaylayın. Korunan sonuçlar kalır. Diğerlerine erişim hemen sona erer. Alan daha sonra temizlik sırasında açılır.
+**Korunmayan sonuçları sil** — Her sayfayı 15 dakika içinde onaylayın. Korunan sonuçlar kalır. Diğerlerine erişim hemen sona erer. Alan daha sonra temizlik sırasında açılır. Her sayfada değişiklikleri ne zamana kadar uygulayabileceğiniz gösterilir. Her sonucun saklama süresinin bitiş tarihi ayrıca gösterilir.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

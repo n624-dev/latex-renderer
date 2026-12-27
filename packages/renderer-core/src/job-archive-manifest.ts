@@ -133,9 +133,17 @@ export function jobArchiveManifest(
     const prefix = stage === "pdf" ? "" : "svg/";
     omit(stage === "pdf" ? "result.pdf" : "svg/manifest.json", reason);
     if (!requested) continue;
+    // Cleanup removes diagnostic rows. Without a checkpoint, Job success
+    // establishes PDF generation but says nothing about a separate SVG run.
+    const succeeded = state
+      ? state.status === "succeeded"
+      : stage === "pdf" && job.status === "succeeded";
     for (const name of ["compile.log", "errors.json", "dependencies.json"]) {
-      const expired = name === "compile.log" && Date.parse(expires.log) <= now;
-      omit(prefix + name, expired ? "expired" : reason);
+      const expiry = name === "compile.log" ? expires.log : expires.output;
+      omit(
+        prefix + name,
+        succeeded && Date.parse(expiry) <= now ? "expired" : reason,
+      );
     }
   }
   const previewExpired = Date.parse(expires.preview) <= now;

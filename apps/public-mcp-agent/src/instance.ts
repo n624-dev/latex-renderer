@@ -4,6 +4,7 @@ import {
   lstat,
   mkdir,
   open,
+  readdir,
   readFile,
   realpath,
   unlink,
@@ -82,13 +83,15 @@ export async function readInstance(root: string) {
 }
 
 async function sync(path: string) {
-  const dir = await open(path, "r");
+  const handle = await open(path, "r");
   try {
-    await dir.sync();
+    await handle.sync();
   } finally {
-    await dir.close();
+    await handle.close();
   }
 }
+
+const stagingName = (id: string, name: string) => "." + id + "." + name;
 
 // Publish without overwriting a key, even if a different writer wins the race.
 async function publish(
@@ -97,7 +100,7 @@ async function publish(
   id: string,
   content: string | Buffer,
 ) {
-  const temporary = join(root, "." + id + "." + name);
+  const temporary = join(root, stagingName(id, name));
   const handle = await open(temporary, "wx", 0o600);
   try {
     await handle.writeFile(content);
@@ -110,6 +113,17 @@ async function publish(
   await sync(root);
 }
 
+async function publishKey(root: string, stagingId: string) {
+  const pem = Buffer.from(
+    newInstanceKey().export({ type: "pkcs8", format: "pem" }),
+  );
+  try {
+    await publish(root, "instance.pem", stagingId, pem);
+  } finally {
+    pem.fill(0);
+  }
+}
+
 export async function createInstance(
   root: string,
   instanceId = newInstanceId(),
@@ -120,28 +134,82 @@ export async function createInstance(
     await sync(dirname(root));
   }
   if (await readInstance(root)) invalid();
-  const pem = Buffer.from(
-    newInstanceKey().export({ type: "pkcs8", format: "pem" }),
-  );
-  try {
-    await publish(root, "instance.pem", instanceId, pem);
-    await publish(root, "instance-id", instanceId, instanceId + "\n");
-  } finally {
-    pem.fill(0);
-  }
+  await publishKey(root, instanceId);
+  await publish(root, "instance-id", instanceId, instanceId + "\n");
   const keys = await readInstance(root);
   if (keys?.instanceId !== instanceId) invalid();
   return keys;
 }
 
-// Enrollment has no setup journal. Record the ID before publishing either file,
-// so that the next enrollment completes an interrupted pair.
+// rc.3 wrote the ID first. Keep that file as the retry record. Use a
+// distinct staging name so a retry never cleans up another setup's files.
+async function resumeLegacy(root: string, raw: Buffer, linked: boolean) {
+  const id = raw.toString().trim();
+  const path = join(root, "instance-id");
+  if (
+    !validId.test(id) ||
+    !raw.equals(Buffer.from(id + "\n")) ||
+    ((await lstat(path)).mode & 0o7777) !== 0o600
+  )
+    invalid();
+  const stagingId = "legacy-" + id;
+  const temporary = stagingName(stagingId, "instance.pem");
+  const allowed = new Set([".enrollment", "instance-id", temporary]);
+  if (linked) {
+    // Only the link left between publication and cleanup is recoverable.
+    if ((await entry(join(root, temporary)))?.nlink !== 2) invalid();
+    allowed.add("instance.pem");
+  }
+  if ((await readdir(root)).some((name) => !allowed.has(name))) invalid();
+
+  // A relay-only host could have lost its key without leaving any agent
+  // files. Treat a Remote MCP override as ambiguous on the installed host.
+  if (!linked && root === "/etc/latex-renderer/chatgpt") {
+    const dropIns = "/etc/systemd/system/latex-renderer-remote-mcp.service.d";
+    const info = await entry(dropIns);
+    if (
+      info &&
+      (!info.isDirectory() ||
+        (await readdir(dropIns)).some((name) => name.endsWith(".conf")))
+    )
+      invalid();
+  }
+
+  await removeTemporary(root, stagingId, "instance.pem");
+  if (!linked) {
+    await sync(path);
+    await sync(root);
+    await publishKey(root, stagingId);
+  }
+  const instance = await readInstance(root);
+  if (instance?.instanceId !== id) invalid();
+  return instance;
+}
+
+// Called under the enrollment lock, before cleaning up any staged agent files.
 export async function ensureInstance(root: string) {
+  if (!(await directory(root))) invalid();
   const journal = join(root, ".instance-id.pending");
   const saved = (await read(journal))?.toString().trim();
-  const published = (await read(join(root, "instance-id"), true))
-    ?.toString()
-    .trim();
+  const raw = await read(join(root, "instance-id"), true);
+  const key = await entry(join(root, "instance.pem"));
+  // A journaled setup always publishes the key first. An ID alone with
+  // any journal is ambiguous, even if the journal looks superseded.
+  if (raw && !key && saved !== undefined) invalid();
+  if (raw && saved === undefined && (!key || key.nlink === 2))
+    return resumeLegacy(root, raw, !!key);
+  if (
+    !key &&
+    (await readdir(root)).some(
+      (name) =>
+        name.startsWith("agent.") ||
+        name === "agent-limits.env" ||
+        name === "local-secret" ||
+        name === "admin-secret",
+    )
+  )
+    invalid();
+  const published = raw?.toString().trim();
   // An incomplete record means that nothing had been published yet. Another
   // published ID means that a different setup finished in the meantime.
   const pending =
@@ -172,27 +240,30 @@ export async function ensureInstance(root: string) {
   return instance;
 }
 
+async function removeTemporary(root: string, id: string, name: string) {
+  const path = join(root, stagingName(id, name));
+  const temp = await entry(path);
+  if (!temp) return;
+  const file = await entry(join(root, name));
+  if (
+    !temp.isFile() ||
+    temp.uid !== process.getuid?.() ||
+    temp.mode & 0o077 ||
+    (temp.nlink !== 1 &&
+      !(temp.nlink === 2 && file?.ino === temp.ino && file.dev === temp.dev))
+  )
+    invalid();
+  await unlink(path);
+  await sync(root);
+}
+
 // Only a durable setup journal authorizes completing an interrupted pair.
 // A published key is never removed, including on rollback.
 export async function recoverInstance(root: string, id: string) {
   if (!validId.test(id)) invalid();
   if (!(await directory(root))) return;
-  for (const name of ["instance.pem", "instance-id"]) {
-    const path = join(root, "." + id + "." + name);
-    const temp = await entry(path);
-    if (!temp) continue;
-    const file = await entry(join(root, name));
-    if (
-      !temp.isFile() ||
-      temp.uid !== process.getuid?.() ||
-      temp.mode & 0o077 ||
-      (temp.nlink !== 1 &&
-        !(temp.nlink === 2 && file?.ino === temp.ino && file.dev === temp.dev))
-    )
-      invalid();
-    await unlink(path);
-    await sync(root);
-  }
+  for (const name of ["instance.pem", "instance-id"])
+    await removeTemporary(root, id, name);
   if (
     (await entry(join(root, "instance.pem"))) &&
     !(await entry(join(root, "instance-id")))

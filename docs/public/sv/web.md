@@ -7,7 +7,7 @@ navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "512ba1a4a074"
-translatedFrom: "8ee23e92deb6"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}

@@ -134,9 +134,7 @@ export class RelayReferences {
     kind: string,
     value: string,
   ): string {
-    // The same item keeps one reference within a connection, so that people and
-    // assistants recognize it. The nonce depends on the connection, the kind and
-    // the value and never repeats for another message.
+    // Bind both the nonce and the tag to the same scope across reconnects.
     const scope = context(authorization, kind);
     const nonce = createHmac("sha256", this.#nonceKey)
       .update(String(scope.length) + ":")
@@ -172,21 +170,26 @@ export class RelayReferences {
       `${relayReferencePrefix}${bytes.toString("base64url")}` !== value
     )
       throw new DispatchFailure("invalid_reference");
-    try {
-      const decipher = createDecipheriv(
-        "aes-256-gcm",
-        this.#key,
-        bytes.subarray(0, 12),
-      );
-      decipher.setAAD(context(authorization, kind));
-      decipher.setAuthTag(bytes.subarray(12, 28));
-      return Buffer.concat([
-        decipher.update(bytes.subarray(28)),
-        decipher.final(),
-      ]).toString("utf8");
-    } catch {
-      throw new DispatchFailure("invalid_reference");
+    // The envelope is unchanged. Only a valid tag for the original context
+    // can authenticate a reference issued before client binding.
+    for (const makeContext of [context, legacyContext]) {
+      try {
+        const decipher = createDecipheriv(
+          "aes-256-gcm",
+          this.#key,
+          bytes.subarray(0, 12),
+        );
+        decipher.setAAD(makeContext(authorization, kind));
+        decipher.setAuthTag(bytes.subarray(12, 28));
+        return Buffer.concat([
+          decipher.update(bytes.subarray(28)),
+          decipher.final(),
+        ]).toString("utf8");
+      } catch {
+        continue;
+      }
     }
+    throw new DispatchFailure("invalid_reference");
   }
 
   resource(authorization: ConnectionAuthorization, uri: string): string {
@@ -368,6 +371,23 @@ export class RelayReferences {
 }
 
 function context(authorization: ConnectionAuthorization, kind: string): Buffer {
+  return Buffer.from(
+    JSON.stringify([
+      "latex-renderer-reference-v2",
+      authorization.instanceId,
+      authorization.profileId,
+      kind,
+      authorization.oauthClientId
+        ? ["client", authorization.oauthClientId]
+        : ["authorization", authorization.id],
+    ]),
+  );
+}
+
+function legacyContext(
+  authorization: ConnectionAuthorization,
+  kind: string,
+): Buffer {
   return Buffer.from(
     JSON.stringify([
       "latex-renderer-reference-v1",

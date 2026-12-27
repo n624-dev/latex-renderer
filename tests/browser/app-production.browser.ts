@@ -31,10 +31,13 @@ afterAll(async () => {
 
 async function fixture(
   options: {
+    locale?: "en" | "ja" | "de";
+    sameFontDetails?: boolean;
     oneOff?: boolean;
     unavailable?: boolean;
     failedVersion?: number;
     timed?: boolean;
+    inherited?: boolean;
     pinningAllowed?: boolean;
     project?: boolean;
     wrongProject?: boolean;
@@ -43,7 +46,7 @@ async function fixture(
   } = {},
 ) {
   const page = await newTestPage(browser, {
-    locale: "en",
+    locale: options.locale ?? "en",
     viewport: { width: 360, height: 800 },
     colorScheme: "dark",
   });
@@ -74,7 +77,9 @@ async function fixture(
     plan: null,
     nextCursor: null,
     keptJobs: options.timed ? [] : [kept],
-    hours: { maximum: 72, effective: 48, override: 48, source: "project" },
+    hours: options.inherited
+      ? { maximum: 72, effective: 72, override: null, source: "default" }
+      : { maximum: 72, effective: 48, override: 48, source: "project" },
   };
   let failed = false;
   // WebKit also intercepts blob: previews with a wildcard route.
@@ -110,7 +115,10 @@ async function fixture(
               change: input.change,
               immediate: !!input.immediate,
               planHash: hash,
-              target: input.change === "release" ? kept : null,
+              target:
+                input.change === "release" || input.change === "pin"
+                  ? kept
+                  : null,
               expiresOnRelease: input.change === "release",
               ...((input.change === "hours" || input.change === "inherit") && {
                 proposedHours: input.hours ?? (input.target ? 48 : 72),
@@ -118,6 +126,7 @@ async function fixture(
                   job: {
                     ...input.target,
                     bytes: 2048,
+                    currentHours: 36,
                     currentExpiresAt: "2026-12-25T09:00:00.000Z",
                     proposedExpiresAt: createdAt,
                     expiresNow: true,
@@ -129,7 +138,7 @@ async function fixture(
                   planHash: hash,
                   applied: false,
                   changed: 1,
-                  expiresAt: createdAt,
+                  expiresAt: "2026-12-21T09:15:00.000Z",
                   estimatedReleaseBytes: 2048,
                   entries: [
                     {
@@ -148,7 +157,7 @@ async function fixture(
                       id: other,
                       bytes: 1024,
                       currentExpiresAt: null,
-                      reasons: ["final"],
+                      reasons: ["final", "backup_protection", "download_lease"],
                     },
                   ],
                 },
@@ -270,7 +279,8 @@ async function fixture(
         entrypoint: "main.tex",
         engine: "lualatex",
         outputs: ["pdf", "svg"],
-        recordedTiming: { createdAt },
+        sourceId: kept.sourceId,
+        recordedTiming: { createdAt, queuedAt: "2026-12-23T09:00:17.000Z" },
         pdfSha256: digest(id),
         page: { offset, nextOffset: offset ? null : 25 },
         artifacts: [],
@@ -322,12 +332,17 @@ async function fixture(
       if (request.headers()["x-csrf-token"] !== "csrf") return send({}, 403);
       return send({
         ...body,
+        fontInventory: "changed_observation",
         fontDiff: {
           pdf: {
             before: "recorded",
             after: "recorded",
-            added: [{ name: "<img>", embedded: true, subset: true }],
-            removed: [{ name: "OtherFont", embedded: true, subset: false }],
+            added: options.sameFontDetails
+              ? []
+              : [{ name: "<img>", embedded: true, subset: true }],
+            removed: options.sameFontDetails
+              ? []
+              : [{ name: "OtherFont", embedded: true, subset: false }],
             changed: [],
           },
           pinned: {
@@ -350,7 +365,7 @@ async function fixture(
       });
     }
     const response = await web.request(url.href, {
-      headers: { "Accept-Language": "en" },
+      headers: { "Accept-Language": options.locale ?? "en" },
     });
     return route.fulfill({
       status: response.status,
@@ -369,6 +384,26 @@ async function fixture(
     .waitFor();
   return { page, manifests, errors, comparisons, changes };
 }
+
+it.each([
+  ["en", "Source ID", "Queued at", "Save JSON"],
+  ["ja", "入力ID", "待機開始日時", "JSONを保存"],
+] as const)(
+  "labels PDF production details in %s",
+  async (locale, source, queued, save) => {
+    const { page } = await fixture({ oneOff: true, locale });
+    const panel = page.locator(".production");
+    await panel.locator("summary").click();
+    await panel.getByText("Font A").waitFor();
+    const detail = (label: string) =>
+      panel
+        .getByText(label, { exact: true })
+        .evaluate((term) => term.nextElementSibling?.textContent);
+    expect(await detail(source)).toBe("source_" + "3".repeat(32));
+    expect(await detail(queued)).toMatch(/:\d{2}:17\b/);
+    expect(await panel.locator("a[download]").innerText()).toBe(save);
+  },
+);
 
 it("shows a tool access problem separately from PDF failures", async () => {
   const { page } = await fixture({ oneOff: true, unavailable: true });
@@ -475,6 +510,35 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   expect(errors).toEqual([]);
 });
 
+it.each(["en", "ja"] as const)(
+  "shows a changed font report even when names and flags match in %s",
+  async (locale) => {
+    const { page, errors } = await fixture({ locale, sameFontDetails: true });
+    const labels = appCatalog(locale);
+    const panel = page.locator(".pdf-comparison");
+    await panel.locator("summary").click();
+    await panel.locator("[data-more]").click();
+    await panel.locator("[data-compare]").click();
+    await panel.getByText(labels.changedPages).waitFor();
+    expect(
+      await panel
+        .getByText(labels.pdfFontInfo, { exact: true })
+        .evaluate((term) => term.nextElementSibling?.textContent),
+    ).toBe(labels.pdfChanged);
+    const lists = panel.locator("ul.files");
+    expect(await lists.first().locator("li").allTextContents()).toEqual([
+      labels.pdfFontDetailsSame,
+    ]);
+    expect(await lists.nth(1).innerText()).toContain(labels.notRecorded);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    expect(errors).toEqual([]);
+  },
+);
+
 it("compares only two different saved PDFs from this project and opens the changed page", async () => {
   const { page, comparisons, errors } = await fixture();
   const panel = page.locator(".pdf-comparison");
@@ -489,7 +553,16 @@ it("compares only two different saved PDFs from this project and opens the chang
   expect(choice).toMatch(/\d+:\d\d(?!:)/);
   expect(choice).not.toMatch(/\d+:\d\d:\d\d|main\.tex|LuaLaTeX/);
   expect(await selection.innerText()).toBe("main.tex, LuaLaTeX");
-  await page.setViewportSize({ width: 320, height: 800 });
+  for (const width of [480, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const form = panel.locator(".inline-form");
+    const picker = await form.locator("select").boundingBox();
+    const button = await form.locator("[data-compare]").boundingBox();
+    const bounds = await form.boundingBox();
+    if (!picker || !button || !bounds) throw new Error("Missing PDF controls");
+    expect(picker.width).toBeCloseTo(bounds.width, 0);
+    expect(button.y).toBeGreaterThanOrEqual(picker.y + picker.height);
+  }
   expect(
     await selection.evaluate(
       (node) =>
@@ -513,6 +586,7 @@ it("compares only two different saved PDFs from this project and opens the chang
   expect(await panel.locator("dd").allTextContents()).toEqual([
     text.pdfUnchecked,
     text.pdfSame,
+    text.pdfChanged,
     text.pdfChanged,
     expect.stringContaining("3"),
   ]);
@@ -544,6 +618,86 @@ it("rechecks project membership before sending the PDF pair", async () => {
   expect(comparisons).toEqual([]);
 });
 
+it("keeps long German actions readable above the preview button on phones", async () => {
+  const { page, changes } = await fixture({ project: true, locale: "de" });
+  const panel = page.locator(".output-retention"),
+    form = panel.locator(".inline-form");
+  const labels = appCatalog("de");
+  await panel.locator("summary").click();
+  const select = form.locator("select"),
+    selection = form.locator("[data-selected]");
+  for (const [width, action, label] of [
+    [480, "latest", labels.latestSuccess],
+    [390, "release-all", labels.releaseAllOutputs],
+    [320, "all", labels.allSuccesses],
+    [320, "cleanup", labels.cleanupOutputs],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await select.selectOption(action);
+    const bounds = await form.boundingBox(),
+      picker = await select.boundingBox(),
+      button = await form.locator("[data-mutation]").boundingBox();
+    if (!bounds || !picker || !button)
+      throw new Error("Missing retention controls");
+    expect(picker.width).toBeCloseTo(bounds.width, 0);
+    expect(button.y).toBeGreaterThanOrEqual(picker.y + picker.height);
+    expect(await selection.isVisible()).toBe(true);
+    expect(await selection.innerText()).toBe(label);
+    expect(
+      await selection.evaluate(
+        (node) =>
+          node.scrollWidth <= node.clientWidth &&
+          node.scrollHeight <= node.clientHeight,
+      ),
+    ).toBe(true);
+    if (action === "cleanup") {
+      expect(await panel.innerText()).not.toContain(labels.newOutputsOnly);
+      expect(await panel.innerText()).not.toContain(labels.releaseDeadlines);
+      continue;
+    }
+    expect(await panel.innerText()).toContain(
+      action === "release-all"
+        ? labels.releaseDeadlines
+        : labels.newOutputsOnly,
+    );
+  }
+  expect(changes).toEqual([]);
+});
+
+it("distinguishes the Japanese default duration status from the action", async () => {
+  const { page } = await fixture({
+    project: true,
+    locale: "ja",
+    inherited: true,
+  });
+  const panel = page.locator(".output-retention");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("inherit");
+  const settings = await panel.locator("[data-policy] dl.kv").innerText();
+  expect(settings).toContain("保存期間（時間）");
+  expect(settings).toContain(appCatalog("ja").defaultRetention);
+  expect(settings).not.toContain("既定の保存期間に戻す");
+  expect(await panel.locator("option:checked").textContent()).toBe(
+    "既定の保存期間に戻す",
+  );
+});
+
+it("does not describe pinning one existing result as a mode change", async () => {
+  const { page, changes } = await fixture({ timed: true });
+  const panel = page.locator(".output-retention");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("pin");
+  expect(await panel.innerText()).not.toContain(text.newOutputsOnly);
+  await panel.locator("[data-mutation]").click();
+  const review = await page.locator("dialog[open]").innerText();
+  expect(review).toContain(text.pinOutput);
+  expect(review).not.toContain(text.newOutputsOnly);
+  expect(review).not.toContain(text.releaseDeadlines);
+  expect(changes).toEqual([
+    { change: "pin", target: { jobId: current, revisionId } },
+  ]);
+});
+
 it("shows the stored mode but offers only permitted changes when pinning is disabled", async () => {
   const { page, changes } = await fixture({
     timed: true,
@@ -553,6 +707,9 @@ it("shows the stored mode but offers only permitted changes when pinning is disa
   await panel.locator("summary").click();
   const select = panel.locator("select");
   await select.waitFor();
+  expect(await select.locator("option:checked").isDisabled()).toBe(true);
+  expect(await panel.innerText()).toContain(text.pinningDisabled);
+  expect(await panel.innerText()).not.toContain(text.newOutputsOnly);
   expect(await select.locator("option:checked").textContent()).toBe(
     text.individualOutputs,
   );
@@ -565,9 +722,45 @@ it("shows the stored mode but offers only permitted changes when pinning is disa
   ).toEqual(["timed", "final", "hours", "inherit"]);
   expect(await panel.locator("[data-mutation]").isDisabled()).toBe(true);
   await select.selectOption("timed");
+  expect(await panel.innerText()).toContain(text.newOutputsOnly);
   await panel.locator("[data-mutation]").click();
   await page.locator("dialog[open]").waitFor();
+  expect(await page.locator("dialog[open]").innerText()).toContain(
+    text.newOutputsOnly,
+  );
   expect(changes).toEqual([{ change: "timed" }]);
+});
+
+it("keeps German retention labels whole on phones and aligns the preview values on desktop", async () => {
+  const { page } = await fixture({ locale: "de", pinningAllowed: false });
+  const panel = page.locator(".output-retention"),
+    dialog = page.locator("dialog[open]");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("release");
+  await panel.locator("[data-mutation]").click();
+  const label = dialog.locator("dt").first();
+  expect(await label.innerText()).toBe(appCatalog("de").conversionResult);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(
+      await label.evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getClientRects().length;
+      }),
+    ).toBe(1);
+    expect(
+      await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const positions = await dialog
+    .locator("dl.kv dd:first-of-type")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().left),
+    );
+  expect(positions).toHaveLength(2);
+  expect(new Set(positions).size).toBe(1);
 });
 
 it("previews a release with pinning disabled and blocks repeat confirmation of a stale plan", async () => {
@@ -580,6 +773,13 @@ it("previews a release with pinning disabled and blocks repeat confirmation of a
     dialog = page.locator("dialog[open]");
   await panel.locator("summary").click();
   await panel.locator("select").selectOption("release");
+  for (const label of [
+    text.pinningDisabled,
+    text.releaseDeadlines,
+    text.finalProtected,
+  ])
+    expect(await panel.innerText()).toContain(label);
+  expect(await panel.innerText()).not.toContain(text.newOutputsOnly);
   expect(await panel.locator('option[value="release-all"]').count()).toBe(1);
   expect(
     await panel
@@ -590,13 +790,30 @@ it("previews a release with pinning disabled and blocks repeat confirmation of a
   await dialog.waitFor();
   const input = { change: "release", target: { jobId: current, revisionId } };
   expect(changes).toEqual([input]);
+  for (const label of [
+    text.originalDeadline,
+    text.releaseDeadlines,
+    text.finalProtected,
+  ])
+    expect(await dialog.innerText()).toContain(label);
+  expect(await dialog.innerText()).not.toContain(text.newOutputsOnly);
   expect(await dialog.innerText()).toContain(
     text.expireNow.replace("{count}", "1"),
   );
   await dialog.locator("[type=submit]").click();
-  await dialog.filter({ hasText: text.retentionChanged }).waitFor();
+  await dialog
+    .locator(".dialog-error")
+    .filter({ hasText: text.retentionPreviewChanged })
+    .waitFor();
   expect(await dialog.locator("[type=submit]").isDisabled()).toBe(true);
   expect(changes).toEqual([input, { ...input, planHash: hash }]);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await panel.locator("select").selectOption("release");
+  await panel.locator("[data-mutation]").click();
+  await dialog.waitFor();
+  expect(await dialog.locator("[type=submit]").isEnabled()).toBe(true);
+  expect(changes).toEqual([input, { ...input, planHash: hash }, input]);
   expect(errors).toEqual([]);
 });
 
@@ -607,13 +824,24 @@ it("keeps bulk release separate from applying the reviewed Project mode", async 
     dialog = page.locator("dialog[open]");
   await panel.locator("summary").click();
   await panel.locator("select").selectOption("release-all");
+  expect(await panel.innerText()).toContain(text.releaseDeadlines);
+  expect(await panel.innerText()).toContain(text.finalProtected);
+  expect(await panel.innerText()).not.toContain(text.newOutputsOnly);
   await panel.locator("[data-mutation]").click();
   await dialog.waitFor();
-  for (const label of ["74", "2 KiB", "71", text.finalProtected])
+  for (const label of [
+    "74",
+    "2 KiB",
+    "71",
+    text.finalProtected,
+    text.releaseDeadlines,
+  ])
     expect(await dialog.innerText()).toContain(label);
+  expect(await dialog.innerText()).not.toContain(text.newOutputsOnly);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   await panel.locator("select").selectOption("latest");
+  expect(await panel.innerText()).not.toContain(text.releaseDeadlines);
   await panel.locator("[type=checkbox]").check();
   await panel.locator("[data-mutation]").click();
   await dialog.locator("[type=submit]").click();
@@ -634,6 +862,7 @@ it.each(["hours", "inherit"] as const)(
       dialog = page.locator("dialog[open]");
     await panel.locator("summary").click();
     await panel.locator("select").selectOption(change);
+    expect(await panel.innerText()).not.toContain(text.newOutputsOnly);
     const hours = panel.locator("[type=number]"),
       preview = panel.locator("[data-mutation]");
     if (change === "hours") {
@@ -646,6 +875,10 @@ it.each(["hours", "inherit"] as const)(
     await preview.click();
     const input = change === "hours" ? { change, hours: 24 } : { change };
     const review = await dialog.innerText();
+    expect(review).toContain(text.currentSettings);
+    expect(review).toContain("48");
+    expect(review).toContain(text.proposedChange);
+    expect(review).not.toContain(text.newOutputsOnly);
     expect(review).toContain(text.futureOutputs);
     expect(review).toContain(change === "hours" ? "24" : "72");
     expect(review).toContain(text.expireNow.replace("{count}", "0"));
@@ -666,6 +899,24 @@ it("confirms only the reviewed unprotected Project results", async () => {
   await panel.locator("[data-mutation]").click();
   await dialog.waitFor();
   expect(changes).toEqual([{ change: "cleanup" }]);
+  await dialog
+    .getByText(/You can apply the reviewed changes until .*09:15:00/)
+    .waitFor();
+  const entries = dialog.locator(".retention-review li");
+  expect(await entries.count()).toBe(2);
+  const removed = await entries.first().innerText();
+  expect(removed).toContain(text.cleanupBefore);
+  expect(removed).toContain(text.cleanupRemove);
+  expect(removed).not.toContain(text.cleanupUnchanged);
+  const kept = await entries.last().innerText();
+  expect(kept).toContain(text.cleanupUnchanged);
+  expect(kept).toContain(text.cleanupBackup);
+  expect(kept).toContain("Download in progress");
+  expect(kept).not.toContain(text.cleanupRemove);
+  expect(await dialog.innerText()).not.toContain("Available until");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
   for (const label of [
     current,
     other,
@@ -695,13 +946,20 @@ it("reviews the exact timed result and its immediate expiry", async () => {
     text.expireNow.replace("{count}", "1"),
   );
   expect(await dialog.innerText()).toContain(current);
+  expect(await dialog.locator("dl.kv").count()).toBe(2);
   expect(await dialog.locator("dl.kv dt").allTextContents()).toEqual([
+    text.conversionResult,
+    text.retentionHours,
+    text.project,
     text.retentionHours,
     "ID",
     text.storageSize,
     text.originalDeadline,
   ]);
   expect(await dialog.locator("dl.kv dd").allTextContents()).toEqual([
+    expect.stringContaining("Available until "),
+    "36",
+    text.individualOutputs,
     "1",
     current,
     "2 KiB",

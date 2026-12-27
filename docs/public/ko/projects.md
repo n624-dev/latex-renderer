@@ -6,8 +6,8 @@ description: 업로드할 파일과 제한을 확인하고 엔진별 템플릿�
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7c9b0086890a"
-translatedFrom: "9d1e83578780"
+revision: "3910454ea342"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## 프로젝트 구성 {#構成}
@@ -77,7 +77,7 @@ pLaTeX와 upLaTeX에는 일본어 컬렉션이 필요합니다. `fontspec`은 Lu
 
 ### 결과 보관 설정 변경 {#project-output-retention}
 
-**보호되지 않은 결과 삭제** — 각 페이지를 15분 안에 확인하세요. 보호된 결과는 유지되며 나머지는 즉시 사용할 수 없게 됩니다. 공간은 나중에 정리할 때 확보됩니다.
+**보호되지 않은 결과 삭제** — 각 페이지를 15분 안에 확인하세요. 보호된 결과는 유지되며 나머지는 즉시 사용할 수 없게 됩니다. 공간은 나중에 정리할 때 확보됩니다. 검토한 변경 사항을 적용할 기한은 페이지마다 표시됩니다. 각 결과의 보관 기한은 따로 표시됩니다.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

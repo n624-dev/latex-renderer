@@ -6,8 +6,8 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og las
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f7a44ae06061"
-translatedFrom: "14633bc8c7aa"
+revision: "5aef6e19e393"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -203,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Last bare opp ZIP når `uploadRequired: true`. Størrelse og SHA-256 må stemme nøyaktig med reservasjonen. Vellykket svar er HTTP `204`. Hvis den lagrede ZIP-filen mangler eller har endret størrelse, kan du laste den opp igjen med en ny nøkkel (`Idempotency-Key`). Med den opprinnelige nøkkelen får du `409 SOURCE_NOT_READY`.
+**Når du gjentar `POST` for samme handling med samme gyldige `Idempotency-Key`**
+
+Endret størrelse eller SHA-256 → `409 IDEMPOTENCY_CONFLICT`. Ved identisk forespørsel avhenger svaret av statusen til Source.
+
+- Aktiv reservasjon med en brukbar nonce → `200` (`uploadRequired: true`, `uploadTicket`)
+- Opplasting pågår → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP-filen finnes og har registrert størrelse → `200` (`uploadRequired: false`)
+- `ready` — ZIP-filen mangler eller har en annen størrelse → `409 SOURCE_NOT_READY`. Reserver på nytt med en ny nøkkel.
+
+2. Last bare opp ZIP når `uploadRequired: true`. Størrelse og SHA-256 må stemme nøyaktig med reservasjonen. En vellykket `PUT` returnerer HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

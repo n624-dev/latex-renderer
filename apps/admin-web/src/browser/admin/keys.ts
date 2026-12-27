@@ -13,7 +13,6 @@ import {
   blockDialog,
 } from "./view.js";
 import { ApiKeyReceiptUncertainError } from "@latex-renderer/shared/api-key-receipt";
-import type { ServiceAccountRow } from "./list-responses.js";
 import {
   isApiKeyRow,
   isServiceAccountRow,
@@ -21,7 +20,7 @@ import {
 } from "./list-responses.js";
 import { reviewContentAccess } from "./content-access.js";
 import type { AdminView } from "./view.js";
-import { formText, requireElement } from "./view.js";
+import { formText, requireElement, required } from "./view.js";
 
 interface IssuedCredential {
   apiKey: string;
@@ -136,10 +135,12 @@ export function createKeys({
       requestedAccount &&
       !a.items.some((account) => account.id === requestedAccount)
     ) {
-      const account = (await request(
+      const account = await request(
         "/service-accounts/" + encodeURIComponent(requestedAccount),
-      )) as ServiceAccountRow;
+      );
       if (generation !== keysGeneration) return;
+      if (!isServiceAccountRow(account) || account.id !== requestedAccount)
+        throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       a.items.push(account);
     }
     if (
@@ -203,11 +204,13 @@ export function createKeys({
             adminMessage,
             x.name,
             menuButton("k-detail", x.id, adminMessage("details")) +
-              (me.role === "owner" && x.kind === "admin"
+              (me.role === "owner" &&
+              x.kind === "admin" &&
+              x.canReviewContentAccess === true
                 ? menuButton(
                     "content-access",
                     x.id,
-                    adminMessage("contentAccess"),
+                    adminMessage("contentPermission"),
                   )
                 : "") +
               (x.revoked_at !== null
@@ -216,7 +219,12 @@ export function createKeys({
                     ? menuButton("k-rotate", x.id, adminMessage("rotate"))
                     : "") +
                   "<hr>" +
-                  menuButton("k-revoke", x.id, adminMessage("revoke"), true)),
+                  menuButton(
+                    "k-revoke",
+                    x.id,
+                    adminMessage("revokeApiKey"),
+                    true,
+                  )),
           ),
       ],
     ]);
@@ -420,13 +428,18 @@ export function createKeys({
           ),
       });
     });
-    bindAction("[data-content-access]", (b) =>
-      reviewContentAccess(
+    bindAction("[data-content-access]", (b) => {
+      const row = required(
+        k.items.find((item) => item.id === b.dataset.contentAccess),
+        "key row",
+      );
+      return reviewContentAccess(
         { request, jsonBody, confirmDialog, adminMessage, esc },
         "admin_key",
-        String(b.dataset.contentAccess),
-      ),
-    );
+        row.id,
+        row.name,
+      );
+    });
     bindAction("[data-k-revoke]", (b) =>
       confirmDialog({
         title: adminMessage("revokeApiKey"),
@@ -435,7 +448,7 @@ export function createKeys({
           '<div class="notice warning">' +
           esc(adminMessage("thisApiKeyWillBeRevoked")) +
           "</div>",
-        submitLabel: adminMessage("revoke"),
+        submitLabel: adminMessage("revokeApiKey"),
         danger: true,
         successMessage: adminMessage("apiKeyRevoked"),
         onSubmit: () =>

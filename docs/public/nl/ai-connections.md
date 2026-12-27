@@ -6,8 +6,8 @@ description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegan
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "3de6cc30b225"
-translatedFrom: "23b369a3a63e"
+revision: "af0819606207"
+translatedFrom: "73262aaff6c1"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -111,7 +111,7 @@ De gateway bewaart verbindingsgegevens, account-ID’s, eventuele weergavenamen 
 
 Open **HTTPS-relay** in de serverinstellingen om het openbare adres te controleren. `/mcp` en `/.well-known/oauth-protected-resource/mcp` moeten via HTTPS op poort 443 bereikbaar zijn.
 
-Je kunt de status ook opvragen met `sudo n624-latex server ai https status --json`. Bekijk de wijziging met `sudo n624-latex server ai https enable` of `sudo n624-latex server ai https disable` en herhaal de opdracht met `--approval ID` om te bevestigen. Remote MCP start opnieuw. Bij uitschakelen blijft de gedeelde sleutel voor de agent behouden.
+Je kunt de status ook opvragen met `sudo n624-latex server ai https status --json`. Bekijk de wijziging met `sudo n624-latex server ai https enable` of `sudo n624-latex server ai https disable` en herhaal de opdracht met `--approval ID` om te bevestigen. Normaal start Remote MCP opnieuw. Als de service is gestopt of uitgevallen, wordt de uitschakeling opgeslagen zonder de service te starten. Bij de volgende start blijft de relay uit. Bij uitschakelen blijft de gedeelde sleutel voor de agent behouden.
 
 `server ai` accepteert ook de oude naam `server chatgpt`. Stel de configuratie uit met `--skip`. Registreer de agent met `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Configureer en start de dienst apart en controleer deze met `sudo n624-latex server ai --status`.
 

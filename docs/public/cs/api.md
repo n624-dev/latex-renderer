@@ -6,8 +6,8 @@ description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4abe9022eef5"
-translatedFrom: "14633bc8c7aa"
+revision: "c1d9880737fc"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -203,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. ZIP nahrajte pouze při `uploadRequired: true`. Jeho velikost a SHA-256 musejí přesně odpovídat rezervaci. Úspěšná odpověď je HTTP `204`. Pokud uložený ZIP chybí nebo se změnila jeho velikost, nahrajte ho znovu s novým klíčem (`Idempotency-Key`). S původním klíčem dostanete `409 SOURCE_NOT_READY`.
+**Při opakování požadavku `POST` pro stejnou operaci se stejným platným klíčem `Idempotency-Key`**
+
+Jiná velikost nebo jiný SHA-256 → `409 IDEMPOTENCY_CONFLICT`. U stejného požadavku závisí odpověď na stavu Source.
+
+- Aktivní rezervace s použitelným nonce → `200` (`uploadRequired: true`, `uploadTicket`)
+- Probíhá nahrávání → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP je uložen a má zaznamenanou velikost → `200` (`uploadRequired: false`)
+- `ready` — ZIP chybí nebo má jinou velikost → `409 SOURCE_NOT_READY`. Proveďte novou rezervaci s novým klíčem.
+
+2. ZIP nahrajte pouze při `uploadRequired: true`. Jeho velikost a SHA-256 musejí přesně odpovídat rezervaci. Úspěšný požadavek `PUT` vrátí HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

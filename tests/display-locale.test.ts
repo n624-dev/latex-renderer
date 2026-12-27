@@ -99,6 +99,21 @@ function keyedBySource(messages: Catalog): Record<string, string> {
 }
 
 describe("display locale", () => {
+  it.each(displayLocales)(
+    "distinguishes review and file deadlines in %s",
+    (locale) => {
+      const app = appCatalog(locale),
+        admin = adminCatalog(locale);
+      expect(app.cleanupApplyBy).toBe(admin.cleanupApplyBy);
+      expect(app.cleanupApplyBy).toContain("{date}");
+      expect(app.cleanupApplyBy).not.toBe(app.keptUntil);
+      expect(admin.cleanupBefore).not.toBe(admin.cleanupAfter);
+      expect(admin.cleanupUnchanged).toBe(app.cleanupUnchanged);
+      expect(app.cleanupUnchanged).not.toBe(app.cleanupRemove);
+      expect(admin.cleanupBackup).not.toBe(admin.cleanupBackupPending);
+    },
+  );
+
   it.each(displayLocales)("uses the Project mode names in %s", (locale) => {
     const project = appCatalog(locale);
     for (const catalog of [

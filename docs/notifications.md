@@ -58,7 +58,11 @@ CLI では `n624-latex admin notifications list`、サーバー上では `n624-l
 
 ## 外部送信
 
-サーバー所有者が導入後に `sudo n624-latex server setup --web`（ループバック、または SSH 転送）か `--cui` の「通知の送信」で設定します。宛先は HTTPS の Webhook と SMTP の各1件です。種類を宛先ごとに選び、保存後に「テスト送信」を選びます。テストも同じキューを通ります。送信先の全欄を空にすると、種類だけを更新できます。宛先を変更するときは秘密情報も再入力します。送信文の言語は宛先設定時の表示言語です。
+サーバー所有者が導入後に `sudo n624-latex server setup --web`（ループバック、または SSH 転送）か `--cui` の「通知の送信」で設定します。宛先は HTTPS の Webhook と SMTP の各1件です。種類だけを更新するには、Web では宛先欄をすべて空にし、端末では「通知の種類を選択」を選びます。宛先を変更するときは秘密情報も再入力します。送信文の言語は宛先設定時の表示言語です。
+
+テストは保存済みの宛先に送ります。Web では送信方法ごとに、未保存の変更がある間はテストできません。「この内容で適用する」を選び、通知する条件、宛先の変更の有無、入力した SMTP の接続方式とポート、送信待ちへの影響を確認して保存します。「保存済みの宛先にテスト送信」を選び、送信方法と ID を確認します。端末ではテストも `APPLY` で確定します。テストも通常のキューを通ります。
+
+設定画面の ID は宛先とは無関係に生成したランダムな設定 ID の先頭部分です。宛先を入れ替えると変わります。通知の種類だけを変更しても ID は変わりません。Web と端末の対話では、確認中にその送信方法の宛先や通知の種類が変わると、保存、停止、テストを中止します。「通知の送信」を開き直して最新の設定を確認してください。もう一方の送信方法の変更は影響しません。
 
 管理 Web の通知画面と `GET /notifications?all=true` の `delivery` に、所有者だけが確認できる有効、失敗の状態と送信待ち件数があります。管理 API での設定やテストはできません。設定はホストの `/etc/latex-renderer/secrets/notifications.json`（root:latex-renderer、0440）に保存し、URL を含めて宛先情報を API、ログ、監査、SQLite に出しません。
 
@@ -84,13 +88,13 @@ sudo n624-latex server notifications disable smtp --yes
 {"kinds":["backup_failed","font_unavailable"],"locale":"ja","destination":{"host":"smtp.example.org","connection":"starttls","port":587,"from":"alerts@example.org","to":"ops@example.org"}}
 ```
 
-- Webhook は DNS 名が必要です。毎回名前解決し、公開 IP を固定して接続し、証明書の名前と実際の接続先 IP を検査します。リダイレクトは失敗です。内部宛てが必要な場合だけ `destination.privateHost` に URL と一致するホスト名を指定します。この名前はループバックやリンクローカルにも接続できます。
+- Webhook は DNS 名が必要です。送信のたびに1回だけ名前解決し、公開 IP に接続します。公開 IPv4 と IPv6 が両方ある場合、最初の接続がタイムアウトするなど、送信前に通信経路の問題が起きると、同じ15秒の期限内でもう一方を試します。内部宛てが必要な場合だけ `destination.privateHost` に URL のホスト名と完全に一致する名前を指定します。この名前ではループバックやリンクローカルも許可し、最初に選んだ IP だけを使います。
 - SMTP は `destination.connection` で方式を選びます。`tls`（省略時、通常465番）は接続時から暗号化します。`starttls`（通常587番）は最初の EHLO で STARTTLS の案内を確認し、暗号化後に再度 EHLO を送ります。いずれも TLS 1.2 以上で証明書を検証し、失敗時は平文で再試行しません。認証には `login` と `password` を両方設定します。AUTH PLAIN を優先し、提供されない場合は LOGIN を使います。認証なしで `127.0.0.1` または `::1` に接続するときだけ `plainLoopback`（従来の `plainLoopback: true` も可）を明示できます。
 - 上表の原因と `font_unavailable` が選択できます。後者は過去24時間に Worker が `FONT_UNAVAILABLE` で拒否した処理が記録にある間の警告です。閉じても修復完了を意味しません。容量は `storage_low` を共用します。利用申請と送信失敗は外部送信しません。
 
 ### Webhook の検証
 
-HTTPS POST、`Content-Type: application/json`。本文は UTF-8 です。
+証明書とホスト名を検証し、実際の接続先 IP がその接続に選んだ IP と一致したら、署名付きの HTTPS POST を1回送ります。検証の失敗時や送信開始後に別の IP へ切り替えることはありません。リダイレクトは失敗です。`Content-Type: application/json` で、本文は UTF-8 です。
 
 ```json
 {"id":"9f04a19d-69d8-4ef6-a812-3ce520c3ad09","kind":"storage_low","state":"opened","severity":"warning","time":"2026-12-27T01:02:03.000Z","text":"Open: Storage nearly full","link":"https://renderer.example.org/admin/notifications/"}

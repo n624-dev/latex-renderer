@@ -11,6 +11,7 @@ import {
   downloadArtifactsOutputSchema,
 } from "../packages/mcp-core/src/index.js";
 import gateway from "../apps/gateway-worker/src/index.js";
+import { jobArchiveManifest } from "../packages/renderer-core/src/job-archive-manifest.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import { responseContract } from "./helpers/openapi-response.js";
@@ -235,6 +236,64 @@ it("returns the exact outputs, with the original Source only on request", async 
     omitted: expect.arrayContaining([
       { path: "result.pdf", reason: "failed" },
     ]) as unknown,
+  });
+});
+
+it("infers diagnostic expiry without a checkpoint only for successful PDF rendering", async () => {
+  const f = await setup();
+  const { id } = await upload(f);
+  const jobId = await queue(f, id, "job-archive-no-checkpoint");
+  await f.runNext();
+  const job = f.database.jobs.get(jobId);
+  assert.ok(job);
+  expect(f.database.outputStages.checkpoint(jobId)).toBeUndefined();
+  f.database.raw
+    .prepare(
+      "DELETE FROM artifacts WHERE job_id=? AND relative_path IN ('compile.log','errors.json')",
+    )
+    .run(jobId);
+  const omitted = (changes: Partial<typeof job>) => {
+    const { bytes } = jobArchiveManifest(
+      f.database,
+      {
+        ...job,
+        completed_at: new Date(Date.now() - 2 * 3600000).toISOString(),
+        artifact_retention_hours: 1,
+        log_retention_hours: 1,
+        ...changes,
+      },
+      24,
+      f.origin,
+      {},
+      [],
+    );
+
+    const { omitted } = JSON.parse(bytes.toString()) as {
+      omitted: { path: string; reason: string }[];
+    };
+    return Object.fromEntries(
+      omitted.map(({ path, reason }) => [path, reason]),
+    );
+  };
+  expect(omitted({ artifact_retention_hours: 24 })).toMatchObject({
+    "compile.log": "expired",
+    "errors.json": "not_kept",
+  });
+  expect(omitted({})).toMatchObject({
+    "errors.json": "expired",
+    "svg/manifest.json": "not_requested",
+  });
+  expect(
+    omitted({ outputs_json: JSON.stringify(["pdf", "svg"]) }),
+  ).toMatchObject({
+    "svg/compile.log": "not_kept",
+    "svg/dependencies.json": "not_kept",
+  });
+  expect(omitted({ status: "failed" })).toMatchObject({
+    "compile.log": "failed",
+    "errors.json": "failed",
+    // A recorded row takes precedence over the stage fallback.
+    "dependencies.json": "expired",
   });
 });
 

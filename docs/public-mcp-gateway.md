@@ -15,6 +15,8 @@ For the browser steps, see [AI connections](public/en/ai-connections.md). Neithe
 - A DCR registration that never opens the consent page expires after one day. A registration that reached consent and has no authorization expires after seven days. Used registrations remain available while an authorization is active and for seven days after the last authorization ends. A browser can review or remove an expired connection for seven days. Automatic cleanup keeps only the profile identifier needed to recognize the same Renderer user upon reconnection.
 - On a new installation or a deliberate clone, generate a new installation identity. The installation key and agent key serve different purposes. Loss of both keys requires new enrollment.
 
+New references are specific to the Renderer installation, profile, OAuth client ID and reference kind. This differs from the per-authorization binding proposed in #434 so a conversation in the same app can continue after reconnection. Each operation still requires its current permissions. Without a recorded client ID, new references work only within that authorization. Older references retain their original installation, profile and kind checks.
+
 ## OAuth clients
 
 `GATEWAY_CLIENTS_FILE` decides which MCP clients may start a connection. Its `mode` is `open` or `restricted`. A file without `mode` is treated as `restricted` and the gateway logs a `public_mcp_gateway.client_config` warning at startup. Use `"mode": "open"` for the project-operated gateway and new installations, as in the [client example](../deploy/public-mcp/clients.json.example).
@@ -177,7 +179,7 @@ Registration and cleanup retry SQLite lock acquisition for up to five seconds. I
 
 ## Enable a Renderer connection
 
-On the Renderer host, open **HTTPS relay** in `sudo n624-latex server setup --web` or `--cui`. Check the public address, choose **Turn on HTTPS relay** or **Turn off HTTPS relay**, review the change and approve the Remote MCP restart. The same operations are available from the command line.
+On the Renderer host, open **HTTPS relay** in `sudo n624-latex server setup --web` or `--cui`. Check the public address, choose **Turn on HTTPS relay** or **Turn off HTTPS relay**, review the change and approve it. The same operations are available from the command line.
 
 ```sh
 sudo n624-latex server ai https status --json
@@ -188,6 +190,8 @@ sudo n624-latex server ai https enable --approval ID --json
 Replace `ID` with the approval from the preview. Use `disable` in both commands to turn the relay off. After an interruption, run `sudo n624-latex server config recover` and check status again.
 
 Setup checks only the configured `PUBLIC_ORIGIN` over HTTPS on port 443. It expects a public DNS address, a valid certificate, the Renderer 401 challenge at `/mcp` and matching metadata at `/.well-known/oauth-protected-resource/mcp`. Redirects and proxy sign-in pages fail the check. Both paths must work from the host before enabling the relay. Check external access separately if your network filters incoming traffic. You can turn the relay off even when the address is unreachable.
+
+Setup normally restarts Remote MCP and verifies the running process. If Remote MCP is already stopped or failed and setup confirms there is no main process, it saves the disabled setting and reloads the unit definitions without starting the service. The JSON preview lists no services to restart (`units: []`). Both the preview and the applied result include `offline: true`. The relay will be off at the next start. The `enabled` field describes the saved setting and `reachable` describes the public address check. If the unit state is unclear or the restart plan changes, check the service and review a new preview.
 
 Setup shares the agent’s Ed25519 key and ID in `/etc/latex-renderer/chatgpt/`. It adopts an existing `instance-id`, `instance.pem` and matching Remote MCP drop-in such as `20-public-https-relay.conf`. Keep that directory private to root. If the pair is incomplete or inconsistent, restore the original files. The managed switch lives in `latex-renderer-remote-mcp.service.d/90-renderer-relay-https.conf`. Turning it off keeps the identity and the outgoing agent. Updates and data restores keep the host’s setting. Back up the host configuration separately for a replacement host.
 
@@ -205,6 +209,10 @@ After Renderer setup, use `sudo n624-latex server ai` with one of the options be
 
 - **Skip for now** in Web setup, or run `sudo n624-latex server ai --skip` from the terminal. The setup can finish offline and the Renderer is ready for direct use.
 - **Connect** with `sudo n624-latex server ai --connect https://gateway.example.com`. This enrolls the agent and writes its configuration under `/etc/latex-renderer/chatgpt`. Registration reuses the existing installation identity.
+
+If first enrollment stopped on 1.11.0-rc.3 after writing only `instance-id`, retry the same `--connect` command after upgrading. If the enrollment lock remains, first confirm that no enrollment is running, then remove only the empty `.enrollment` directory. Setup keeps the original ID and creates the missing `instance.pem` once. You can retry again if registration fails.
+
+This recovery requires the original private ID file (mode `0600`, one ID followed by a newline). Agent files, including pending files, or a Remote MCP service drop-in can indicate a previous installation and block recovery. If the host already used the agent or HTTPS relay, restore the original identity from backup. Keep any pending files for diagnosis. Never delete files to make an established installation look new.
 
 Create the restricted service account `latex-renderer-mcp-agent`. Copy [the agent limits](../deploy/public-mcp/agent-limits.env.example) into that directory as `agent-limits.env`, and install the [Remote MCP drop-in](../deploy/public-mcp/remote-mcp-agent.conf.example) under `/etc/systemd/system/latex-renderer-remote-mcp.service.d/`. Install the optional agent unit. Reload systemd configuration, enable the agent and restart the Remote MCP service so that it reads the installation identity and local pairing settings. The Renderer socket starts the enabled agent. The agent connects out to the gateway and communicates with Renderer over loopback.
 

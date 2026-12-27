@@ -121,13 +121,23 @@ export function loadJobs(
     (sourceId ? "&sourceId=" + encodeURIComponent(sourceId) : "") +
     (filter?.value ? "&status=" + encodeURIComponent(filter.value) : "");
   const url = jobsUrl(limit);
+  const invalidPage = () =>
+    new Error(appMessage("theServerReturnedAnInvalidResponse"));
   function readPage(raw: unknown) {
     const page = raw as Page;
-    if (!Array.isArray(page.items))
-      throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    if (!Array.isArray(page.items)) throw invalidPage();
     // Older servers may ignore an unknown query parameter.
-    if (sourceId && page.items.some((item) => item.sourceId !== sourceId))
-      throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    if (
+      sourceId &&
+      (page.items.some((item) => item.sourceId !== sourceId) ||
+        typeof page.hasMore !== "boolean" ||
+        (page.hasMore
+          ? !page.items.length ||
+            typeof page.nextCursor !== "string" ||
+            !page.nextCursor
+          : page.nextCursor !== null))
+    )
+      throw invalidPage();
     return page;
   }
   const rows = new Map<
@@ -141,33 +151,62 @@ export function loadJobs(
     const known = [...rows.values()]
       .map(({ item }) => item)
       .filter((item) => item.status !== "deleted")
-      .concat([...pending.values()]);
+      .concat([...pending.values()])
+      .sort(newestFirst);
     const maxPageSize = 100;
     const size = Math.min(maxPageSize, Math.max(limit, known.length));
-    // A first-page validator cannot stand in for the contents of later pages.
     const headers = new Headers(init.headers);
-    if (known.length > maxPageSize) headers.delete("If-None-Match");
-    const response = await fetcher(jobsUrl(size), { ...init, headers });
-    if (response.status !== 200 || !known.length) return response;
-    const page = readPage(await response.clone().json());
-    let remaining = known.filter((item) => !covered(page, item)).length;
-    if (!remaining) return response;
-
-    // Bound the extra reads by the rows already on screen.
-    headers.delete("If-None-Match");
-    while (remaining && page.nextCursor) {
-      const count = Math.min(maxPageSize, remaining);
-      const next =
-        jobsUrl(count) + "&cursor=" + encodeURIComponent(page.nextCursor);
-      const result = await fetcher(next, { ...init, headers });
-      if (result.status !== 200) return result;
-      const more = readPage(await result.json());
-      page.items.push(...more.items);
-      page.nextCursor = more.nextCursor;
-      page.hasMore = more.hasMore;
-      remaining -= count;
+    async function read(path: string) {
+      init.signal?.throwIfAborted();
+      const result = await fetcher(path, { ...init, headers });
+      if (result.status === 304 && !headers.has("If-None-Match"))
+        throw invalidPage();
+      return result;
     }
-    return Response.json(page);
+    // A cached first page cannot validate rows appended since the last refresh.
+    if (appended || known.length > maxPageSize) headers.delete("If-None-Match");
+    const response = await read(jobsUrl(size));
+    const oldest = known.at(-1);
+    if (response.status !== 200 || !oldest) return response;
+    const page = readPage(await response.clone().json());
+    const seen = new Set<string>();
+    headers.delete("If-None-Match");
+    for (const [index, item] of known.entries()) {
+      // Read full batches through a burst. Once we reach known history,
+      // request only the outstanding rows so small shifts keep the pager.
+      while (!covered(page, item)) {
+        if (!page.nextCursor) throw invalidPage();
+        seen.add(page.nextCursor);
+        const count =
+          index === 0
+            ? maxPageSize
+            : Math.min(maxPageSize, known.length - index);
+        const next =
+          jobsUrl(count) + "&cursor=" + encodeURIComponent(page.nextCursor);
+        const result = await read(next);
+        if (result.status !== 200) return result;
+        const more = readPage(await result.json());
+        if (
+          (more.nextCursor && seen.has(more.nextCursor)) ||
+          more.items.some((row) => covered(page, row))
+        )
+          throw invalidPage();
+        // A full batch may reach past the user's last page. Keep that
+        // cursor when its boundary row is still present.
+        if (cursor && count > known.length) {
+          const end = more.items.findIndex((row) => row.id === oldest.id);
+          if (end >= 0 && end + 1 < more.items.length) {
+            more.items.length = end + 1;
+            more.nextCursor = cursor;
+            more.hasMore = true;
+          }
+        }
+        page.items.push(...more.items);
+        page.nextCursor = more.nextCursor;
+        page.hasMore = more.hasMore;
+      }
+    }
+    return seen.size ? Response.json(page) : response;
   }
   const news = document.createElement("div");
   news.className = "livebar only-btn";
@@ -318,8 +357,7 @@ export function loadJobs(
     let complete = true;
     for (const { id, row } of view.existing) {
       const previous = required(rows.get(id), "rows.get(id)");
-      // Revoke before deferring a focused row or a row beyond this snapshot
-      // after a large burst of conversions. Its individual files stay usable.
+      // Revoke before deferring a focused row. Its individual files stay usable.
       if (
         sourceId &&
         previous.item.results?.bundleEligible &&
@@ -394,9 +432,10 @@ export function loadJobs(
       for (const item of view.pending) pending.set(item.id, item);
       for (const item of view.prepend)
         if (pending.has(item.id)) pending.set(item.id, item);
+      const incoming = new Set(page.items.map((item) => item.id));
       for (const [id, item] of pending) {
         if (covered(page, item)) {
-          if (!page.items.some((r) => r.id === id)) pending.delete(id);
+          if (!incoming.has(id)) pending.delete(id);
         } else if (sourceId && item.results)
           item.results.bundleEligible = false;
       }

@@ -169,11 +169,24 @@ async function publish(store, files, state, id) {
     });
 }
 
-async function restart(host, id, enabled) {
+// A failed readiness check alone says nothing about a running process.
+// Check the service itself, since host.active also counts its socket.
+async function offlineDisable(host) {
+  const operational = await host.operational(unit);
+  if (operational === true) return false;
+  if (operational === false) {
+    const state = await host.ownerUnitStatus?.(unit);
+    if (state?.active === false && state.stopped === true) return true;
+  }
+  fail("hostNotReady");
+}
+
+async function restart(host, id, state, external) {
+  const expected = enabled(state, external);
   await host.reloadUnits();
   await host.runOwnerUnit("restart", unit);
   if (!(await host.operational(unit))) fail("hostNotReady");
-  if (host.verifyRelay) return host.verifyRelay(id, enabled);
+  if (host.verifyRelay) return host.verifyRelay(id, expected);
   const pid = httpUnitProperties(unit).MainPID;
   if (!/^[1-9][0-9]*$/.test(pid)) fail("hostNotReady");
   const entries = (await readFile("/proc/" + pid + "/environ", "utf8")).split(
@@ -182,9 +195,13 @@ async function restart(host, id, enabled) {
   const activeId = entries
     .find((entry) => entry.startsWith("RENDERER_RELAY_INSTANCE_ID="))
     ?.split("=")[1];
-  const active =
-    !!activeId && !entries.includes("RENDERER_RELAY_HTTPS_ENABLED=0");
-  if (enabled !== active || (activeId && activeId !== id)) fail("hostNotReady");
+  const off = entries.includes("RENDERER_RELAY_HTTPS_ENABLED=0");
+  if (
+    (state === "disabled" && !off) ||
+    expected !== (!!activeId && !off) ||
+    (activeId && activeId !== id)
+  )
+    fail("hostNotReady");
 }
 
 function enabled(state, external) {
@@ -194,9 +211,16 @@ function target(action, external) {
   return action === "disable" ? "disabled" : external ? "absent" : "enabled";
 }
 export function checkRelayJournal(j) {
+  const offline = Object.hasOwn(j, "offline");
   if (
     Object.keys(j).sort().join() !==
-      "action,after,before,created,external,format,id,phase" ||
+      (offline
+        ? "action,after,before,created,external,format,id,offline,phase"
+        : "action,after,before,created,external,format,id,phase") ||
+    (offline &&
+      (j.offline !== true ||
+        j.action !== "disable" ||
+        j.phase === "restoring-activation")) ||
     j.format !== 5 ||
     !["pending", "restoring-activation", "committed"].includes(j.phase) ||
     !["enable", "disable"].includes(j.action) ||
@@ -222,6 +246,7 @@ async function audit(host, j, result) {
       scope: "relay-https",
       operation: j.action,
       createdIdentity: j.created,
+      ...(j.offline && { offline: true }),
     },
   });
   if (recorded !== "recorded") fail("hostFailure");
@@ -241,13 +266,15 @@ export async function recoverRelayChange(store, host, j, beforeStart = false) {
   if (!committed) {
     if (current.before !== j.before)
       await publish(store, files, j.before, j.id);
-    if (beforeStart) {
+    if (j.offline) {
+      // Restore the file without starting a service that was down at approval.
+      await host.reloadUnits();
+    } else if (beforeStart) {
       await host.reloadUnits();
       await store.saveJournal({ ...j, phase: "restoring-activation" });
       await host.queueRecoveryActivation();
       return true;
-    }
-    await restart(host, j.id, enabled(j.before, j.external));
+    } else await restart(host, j.id, j.before, j.external);
     await audit(host, j, "failure");
   }
   await store.clear();
@@ -280,19 +307,30 @@ export async function relayOperation(
     return { ...status, unchanged: true };
   }
   if (enable && !status.reachable) return { ...status, error: status.issue };
-  const digest = hash([release, contents, action, snapshot, status.origin]);
+  const offline = !enable && (await offlineDisable(host));
+  const mode = offline ? { offline: true } : {};
+  const digest = hash([
+    release,
+    contents,
+    action,
+    { ...snapshot, ...mode },
+    status.origin,
+  ]);
   if (!approval)
     return {
       ...status,
       action,
       createIdentity: !id,
-      units: [unit],
+      ...mode,
+      units: offline ? [] : [unit],
       approval: digest,
     };
   if (digest !== approval) fail("restoreChanged");
   await store.initialize();
   await host.preflight(contents, [unit], { relayOnly: true });
-  if (!(await host.operational(unit))) fail("hostNotReady");
+  if (enable) {
+    if (!(await host.operational(unit))) fail("hostNotReady");
+  } else if (offline !== (await offlineDisable(host))) fail("restoreChanged");
   if (
     (await store.environment()) !== contents ||
     hash(await settings(store, files, contents)) !== hash(snapshot)
@@ -300,6 +338,7 @@ export async function relayOperation(
     fail("restoreChanged");
   const j = checkRelayJournal({
     format: 5,
+    ...mode,
     action,
     id: id ?? files.instance.newInstanceId(),
     created: !id,
@@ -312,7 +351,16 @@ export async function relayOperation(
   try {
     if (j.created) await files.instance.createInstance(files.root, j.id);
     await publish(store, files, j.after, j.id);
-    await restart(host, j.id, enable);
+    if (offline) {
+      await host.reloadUnits();
+      if (
+        (await store.environment()) !== contents ||
+        hash(await settings(store, files, contents)) !==
+          hash({ ...snapshot, before: j.after })
+      )
+        fail("restoreChanged");
+      if (!(await offlineDisable(host))) fail("hostNotReady");
+    } else await restart(host, j.id, j.after, j.external);
     if (enable && !(await probe()).reachable) fail("hostNotReady");
     await audit(host, j, "success");
     await store.saveJournal({ ...j, phase: "committed" });
@@ -322,8 +370,8 @@ export async function relayOperation(
     if (!saved) fail("ticketRecover");
     await recoverRelayChange(store, host, saved);
     if (saved.phase !== "committed") fail("relayUndo");
-    return { ...status, action, enabled: enable };
+    return { ...status, action, enabled: enable, ...mode };
   }
   await store.clear();
-  return { ...status, action, enabled: enable };
+  return { ...status, action, enabled: enable, ...mode };
 }

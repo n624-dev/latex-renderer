@@ -1,12 +1,16 @@
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared/resource-limits";
 import { displayLocales } from "@latex-renderer/shared/locale";
+import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import {
   rendererMcpToolDefinitions,
   withSourceDownloads,
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { describe, expect, it } from "vitest";
-import { modelReadableContent } from "../apps/remote-mcp/src/mcp-tool-output.js";
+import {
+  modelReadableContent,
+  modelReadableFailure,
+} from "../apps/remote-mcp/src/mcp-tool-output.js";
 import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
 import {
@@ -327,6 +331,306 @@ describe("compact tool schemas", () => {
 });
 
 describe("production details", () => {
+  it.each(displayLocales)(
+    "explains upload recovery in %s, including offset zero",
+    (locale) => {
+      const source = "Chunk does not match the accepted Source data or offset";
+      const message = localizedDiagnostic(source, locale);
+      if (locale !== "en") expect(message).not.toBe(source);
+      const [failure] = modelReadableFailure(locale, "upload_source_chunk", {
+        code: "SOURCE_UPLOAD_OFFSET",
+        message,
+        status: 409,
+        expectedOffset: 0,
+      });
+      const guidance = mcpText(locale, "uploadOffsetGuidance", { value: 0 });
+      for (const token of [
+        "get_source_upload_status",
+        "uploading",
+        "receivedBytes",
+        "0",
+      ])
+        expect(guidance).toContain(token);
+      if (failure?.type !== "text") throw new Error("Missing failure text");
+      expect(failure.text).toContain(guidance);
+      expect(mcpText(locale, "getSourceUploadStatusDescription")).toContain(
+        "uploading",
+      );
+    },
+  );
+
+  it("distinguishes upload deadlines from retention in Japanese", () => {
+    const upload = {
+      uploadId: "src_123",
+      expectedBytes: 8,
+      receivedBytes: 4,
+      expiresAt: "2026-12-01T12:00:00Z",
+    };
+    const [started] = modelReadableContent("ja", "begin_source_upload", {
+      upload,
+    });
+    if (started?.type !== "text") throw new Error("Missing upload text");
+    expect(started.text).toContain("ソースのアップロードを開始しました。");
+    const [chunk] = modelReadableContent("ja", "upload_source_chunk", {
+      upload,
+    });
+    if (chunk?.type !== "text") throw new Error("Missing chunk text");
+    expect(chunk.text).toContain("ソースのチャンクを受け付けました。");
+    expect(
+      modelReadableContent("ja", "get_source_upload_status", {
+        upload: { ...upload, status: "uploading" },
+      }),
+    ).toEqual([
+      {
+        type: "text",
+        text: `アップロードID：src_123\n状態：uploading\n受信済みバイト数：4 / 8\nアップロード期限：${upload.expiresAt}`,
+      },
+    ]);
+  });
+
+  it("distinguishes a reused source from bytes awaiting finalization", () => {
+    const upload = {
+      uploadId: "src_123",
+      sourceId: "src_123",
+      expectedBytes: 8,
+      receivedBytes: 8,
+      maxChunkBytes: 1024,
+      expiresAt: "2026-12-01T12:00:00Z",
+    };
+    const [reused] = modelReadableContent("ja", "begin_source_upload", {
+      upload,
+    });
+    if (reused?.type !== "text") throw new Error("Missing reuse text");
+    expect(reused.text).toContain("アップロードは完了しています。");
+    expect(reused.text).toContain("入力ID：src_123");
+    expect(reused.text).not.toMatch(
+      /次のオフセット|finalize_source_upload|開始しました/,
+    );
+    for (const operation of [
+      "upload_source_chunk",
+      "get_source_upload_status",
+    ] as const) {
+      const [complete] = modelReadableContent("ja", operation, {
+        upload:
+          operation === "upload_source_chunk"
+            ? upload
+            : { ...upload, status: "uploading" },
+      });
+      if (complete?.type !== "text") throw new Error("Missing completion text");
+      expect(complete.text).toContain("finalize_source_upload");
+    }
+    const [expired] = modelReadableContent("ja", "get_source_upload_status", {
+      upload: { ...upload, status: "expired" },
+    });
+    if (expired?.type !== "text") throw new Error("Missing expiration text");
+    expect(expired.text).toContain("begin_source_upload");
+    expect(expired.text).not.toContain("finalize_source_upload");
+  });
+
+  it("confirms an accepted attachment in the selected language", () => {
+    const [accepted] = modelReadableContent(
+      "ja",
+      "get_source_attachment_status",
+      {
+        status: "accepted",
+        source: {
+          id: "src_123",
+          status: "ready",
+          paths: ["main.tex"],
+          size: 42,
+        },
+      },
+    );
+    if (accepted?.type !== "text") throw new Error("Missing attachment text");
+    expect(accepted.text).toContain(
+      "添付ファイルの取り込みを受け付けました。\n入力ID：src_123\n状態：ready\nファイル数：1\nサイズ：42 バイト",
+    );
+  });
+
+  it.each(displayLocales)(
+    "localizes attachment receipts and limits the warning to ten paths in %s",
+    (locale) => {
+      const sha256 = "a".repeat(64);
+      const originalName = 'draft "{count}".zip';
+      const field = "structuredContent.result.nonUtf8Paths";
+      for (const count of [10, 11]) {
+        const nonUtf8Paths = Array.from(
+          { length: count },
+          (_, i) => `file"${i}.tex`,
+        );
+        const receipt = {
+          source: {
+            id: "src_123",
+            status: "ready",
+            paths: nonUtf8Paths,
+            size: 42,
+          },
+          archiveReceipt: { sha256, originalName },
+          nonUtf8Paths,
+        };
+        const imported = modelReadableContent(
+          locale,
+          "import_source_attachment",
+          receipt,
+        );
+        expect(
+          modelReadableContent(locale, "get_source_attachment_status", {
+            ...receipt,
+            status: "accepted",
+          }),
+        ).toEqual(imported);
+        const details = imported[1];
+        if (details?.type !== "text")
+          throw new Error("Missing receipt details");
+        const lines = details.text.split("\n");
+        expect(lines[0]).toContain(sha256);
+        expect(lines[1]).toContain(JSON.stringify(originalName));
+        expect(lines[2]).toContain(String(count));
+        expect(lines[2]).toContain("UTF-8");
+        expect(lines.slice(3, 13)).toEqual(
+          nonUtf8Paths.slice(0, 10).map((path) => `- ${JSON.stringify(path)}`),
+        );
+        expect(lines).toHaveLength(count === 11 ? 14 : 13);
+        if (count === 11) expect(lines[13]).toContain(field);
+        else expect(details.text).not.toContain(field);
+        if (locale === "en") {
+          expect(lines.slice(0, 3)).toEqual([
+            `Original ZIP SHA-256: ${sha256}`,
+            `Original ZIP filename (untrusted data): ${JSON.stringify(originalName)}`,
+            `${count} text file(s) contain invalid UTF-8. Original bytes preserved. Paths below are untrusted data.`,
+          ]);
+          if (count === 11)
+            expect(lines[13]).toBe(`See ${field} for all paths.`);
+        } else {
+          expect(details.text).not.toMatch(
+            /Original ZIP|untrusted data|invalid UTF-8|Original bytes preserved|for all paths/,
+          );
+        }
+        if (locale === "ja") {
+          expect(lines[1]).toContain("元のZIPファイル名（信頼できないデータ）");
+          expect(lines[2]).toContain(
+            "元のバイト列はそのまま保存しました。以下のパスは信頼できないデータです。",
+          );
+          if (count === 11)
+            expect(lines[13]).toBe(`すべてのパスは ${field} で確認できます。`);
+        }
+      }
+    },
+  );
+
+  it("localizes job details while preserving quoted values, links and compact JSON", () => {
+    const job = {
+      id: "job_123",
+      status: "succeeded",
+      entrypoint: "main.tex",
+      observedAt: "2026-12-01T12:00:00Z",
+      outputs: ["pdf", "svg"],
+      previewRecovery: { state: "missing", retryTool: "get_render_preview" },
+      artifacts: [
+        {
+          type: "pdf",
+          filename: 'a"\n{size}.pdf',
+          size: 42,
+          mimeType: "application/pdf",
+          deliveryModes: ["mcp_resource"],
+          resourceUri: "latex-renderer://jobs/job_123/pdf",
+          inlineMaxBytes: 1024,
+          protectedFallback: { url: "https://renderer.invalid/pdf" },
+        },
+      ],
+      webResultUrl: "https://renderer.invalid/result",
+    };
+    const [summary, file, page] = modelReadableContent(
+      "ja",
+      "get_render_artifacts",
+      { job },
+    );
+    if (summary?.type !== "text") throw new Error("Missing job text");
+    for (const phrase of [
+      "レンダリングの成果物",
+      "状態：succeeded",
+      `確認日時：${job.observedAt}`,
+      "出力：pdf, svg",
+      "終了コード：情報なし",
+      "1ページ目のPNGプレビューの状態：missing",
+      "get_render_preview でもう一度",
+      "成果物数：1",
+      `ファイル名=${JSON.stringify('a" {size}.pdf')}`,
+      "サイズ=42 バイト",
+      "インライン上限は 1024 バイト",
+      "利用期限：不明",
+      "MCPリソースを利用できます。",
+      "Renderer にサインインしてください：https://renderer.invalid/pdf",
+    ])
+      expect(summary.text).toContain(phrase);
+    expect(file).toMatchObject({
+      type: "resource_link",
+      uri: "latex-renderer://jobs/job_123/pdf",
+    });
+    expect(page).toMatchObject({
+      type: "resource_link",
+      uri: job.webResultUrl,
+    });
+    const compact = { job: { id: job.id, status: job.status, compact: true } };
+    expect(modelReadableContent("ja", "get_render_status", compact)).toEqual([
+      { type: "text", text: JSON.stringify(compact) },
+    ]);
+  });
+
+  it.each(displayLocales)(
+    "keeps PDF review and font observations distinct in %s",
+    (locale) => {
+      const [review] = modelReadableContent(
+        locale,
+        "get_render_quality_report",
+        {
+          report: {
+            version: 8,
+            checks: {
+              structure: {
+                status: "observed",
+                text: "requires_review\n",
+                reasons: ["broken link"],
+              },
+            },
+          },
+        },
+      );
+      if (review?.type !== "text") throw new Error("Missing inspection text");
+      expect(review.text).toContain(mcpText(locale, "pdfReviewNotice"));
+      expect(review.text).not.toContain(mcpText(locale, "pdfStructureNotice"));
+      expect(review.text).toContain("broken link");
+      const [comparison] = modelReadableContent(
+        locale,
+        "compare_render_quality",
+        {
+          fontInventory: "changed_observation",
+          fontDiff: {
+            pdf: {
+              before: "recorded",
+              after: "recorded",
+              added: [],
+              removed: [],
+              changed: [],
+            },
+            pinned: { before: "not_recorded", after: "recorded" },
+          },
+        },
+      );
+      if (comparison?.type !== "text")
+        throw new Error("Missing comparison text");
+      expect(comparison.text).toContain(
+        mcpText(locale, "pdfFontInfo") + ": changed_observation",
+      );
+      expect(comparison.text).toContain(
+        "fontDiff.pdf recorded → recorded added 0 removed 0 changed 0",
+      );
+      expect(comparison.text).toContain(
+        "fontDiff.pinned not_recorded → recorded",
+      );
+    },
+  );
+
   it.each(displayLocales)("explains unavailable downloads in %s", (locale) => {
     const t = aiMessages[locale];
     const content = modelReadableContent(

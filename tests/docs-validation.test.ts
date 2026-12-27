@@ -97,6 +97,7 @@ describe("public documentation CI validation", () => {
         cli.indexOf("set-retention <project-id> individual --plan-hash"),
       );
       const setup = page("server-setup");
+      expect(setup).toContain("`n624-latex projects storage <project-id>`");
       expect(setup).toMatch(/\(\/admin\/settings\/\).*→.*→/);
       expect(setup).toContain("`--scope initial`");
       expect(setup).toContain("server config preview --scope existing");

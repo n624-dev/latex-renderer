@@ -6,8 +6,8 @@ description: Beskyt loginoplysninger og indsendte filer, og se, hvordan adgangen
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8567dc25ed81"
-translatedFrom: "56776ae94fb7"
+revision: "af7d0867cc54"
+translatedFrom: "15c13832f700"
 ---
 
 - Hvis en API-nøgle lækker, skal du straks bede administratoren om at tilbagekalde den og udstede en ny.
@@ -25,7 +25,11 @@ Alle LaTeX-kilder og bilag behandles som ikke-betroet input. Symbolske links, sk
 
 ## Offentlige sider og administration {#公開領域と管理領域}
 
-**Hent andre brugeres inputfiler** — Kun ejere kan give administratorer og API-nøgler til administration adgang hver for sig. Adgang er som standard slået fra, også for `admin:*`. Årsag og resultat registreres for hver hentning. Kun ejere kan hente ejeres inputfiler. Hvis adgangen ændres, før du bekræfter, skal du åbne vinduet igen og kontrollere den aktuelle indstilling.
+**Tilladelse til at hente inputfiler** — Kontrollér visningsnavnet eller nøglens navn, ID og den aktuelle tilladelse, før du tillader hentning af andre brugeres inputfiler. Kun ejere kan give administratorer og API-nøgler til administration adgang hver for sig. Adgang er som standard slået fra, også for `admin:*`. Årsag og resultat registreres for hver hentning. Hvis adgangen ændres, før du bekræfter, skal du åbne vinduet igen og kontrollere den aktuelle indstilling. Fjernelse af tilladelsen tilbagekalder ikke API-nøglen.
+
+En bruger med rollen Administrator kan ikke hente inputfiler fra en konto med rollen Ejer, selv med tilladelse til at hente filer. Ved hentning via administrationen skal den bruger, der gennemgår filerne i browseren, eller kontoen bag API-nøglen til administration også have rollen Ejer. Brugeren i browseren eller den anvendte nøgle skal have særskilt tilladelse.
+
+Kun aktive administratorer og ejere kan få adgang. En administratornøgle skal være gyldig, og dens tjenestekonto skal være aktiv og tilhøre en af disse brugere. Adgangen kan stadig trækkes tilbage, når nøglen er udløbet.
 
 Offentlig dokumentation og downloads, loginbeskyttede sider (`/app/` og `/admin/`) og renderings-API'et har separate stier under én kanonisk HTTPS-oprindelse.
 

@@ -49,6 +49,21 @@ export function previewForPage(job: Pick<Job, "previews">, page: number) {
       Number(/^previews\/page-(\d+)\.png$/.exec(i.relativePath)?.[1]) === page,
   );
 }
+function expiryReason(retention: Conversion["retention"]) {
+  if (!retention || !Array.isArray(retention.reasons)) return "";
+  const reasons = retention.reasons.filter((reason) => reason !== "unknown");
+  return retentionLabel({ ...retention, reasons }, appLanguage(), false);
+}
+
+function expiryNotice(
+  key: "previewExpired" | "logExpired" | "auxiliaryExpired" | "pdfExpired",
+  date: string,
+  reason: string,
+) {
+  const notice = appMessage(key, { date: formatDate(date, appLanguage()) });
+  return reason ? notice + "\n" + reason : notice;
+}
+
 function requestedPage() {
   const page = Number(new URLSearchParams(location.search).get("page"));
   return Number.isSafeInteger(page) && page > 0 ? page : 0;
@@ -500,17 +515,17 @@ export function followJob(
       Date.parse(meta.logExpiresAt) <= now
         ? meta.logExpiresAt
         : null;
-    const previewReason = retentionLabel(meta.previewRetention, appLanguage()),
-      logReason = retentionLabel(meta.logRetention, appLanguage());
+    const previewReason = expiryReason(meta.previewRetention),
+      logReason = expiryReason(meta.logRetention);
     const together = log === preview && previewReason === logReason;
     if (preview) {
       patchReadout(
         get(".explanation"),
-        appMessage(together ? "auxiliaryExpired" : "previewExpired", {
-          date: [formatDate(preview, appLanguage()), previewReason]
-            .filter(Boolean)
-            .join(": "),
-        }),
+        expiryNotice(
+          together ? "auxiliaryExpired" : "previewExpired",
+          preview,
+          previewReason,
+        ),
       );
       if (!held(get(".preview")))
         for (const control of root.querySelectorAll<
@@ -521,13 +536,7 @@ export function followJob(
     if (log) {
       patchReadout(
         get(".log-expiry"),
-        together
-          ? ""
-          : appMessage("logExpired", {
-              date: [formatDate(log, appLanguage()), logReason]
-                .filter(Boolean)
-                .join(": "),
-            }),
+        together ? "" : expiryNotice("logExpired", log, logReason),
       );
       for (const save of root.querySelectorAll<HTMLButtonElement>(
         "[data-save-log]",
@@ -548,14 +557,7 @@ export function followJob(
   function showExpired() {
     removeOutputs();
     get(".explanation").textContent = meta.expiredAt
-      ? appMessage("pdfExpired", {
-          date: [
-            formatDate(meta.expiredAt, appLanguage()),
-            retentionLabel(meta.retention, appLanguage()),
-          ]
-            .filter(Boolean)
-            .join(": "),
-        })
+      ? expiryNotice("pdfExpired", meta.expiredAt, expiryReason(meta.retention))
       : appMessage("thisConversionResultHasExpiredAnd");
   }
   function showDeleted() {
@@ -889,7 +891,7 @@ export function followJob(
         showExpired();
         if (meta.canRetry) {
           add(meta, primary, "retry", !!detail);
-          get(".explanation").append(" " + appMessage("retryAvailable"));
+          get(".explanation").append("\n" + appMessage("retryAvailable"));
         }
       } else {
         reportExpiry(job, Date.now(), true);

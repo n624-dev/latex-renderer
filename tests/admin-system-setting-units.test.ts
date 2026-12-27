@@ -129,8 +129,17 @@ describe("admin system setting units", () => {
         const fields = edit(entry.key);
         expect(fields).toContain(`max="${entry.maximum}"`);
         expect(fields).toContain(`min="${entry.minimum}"`);
+        const row = html
+          .split("<tr")
+          .find((part) => part.includes(`data-config="${entry.key}"`));
+        expect(row?.match(/<span class="nowrap">[^<]+<\/span>/g)).toEqual(
+          [entry.value, entry.fallback].map(
+            (n) => `<span class="nowrap">${n} ${entry.unit}</span>`,
+          ),
+        );
       }
-      expect(html).toContain("Next cleanup");
+      expect(html).toContain("<h2>Input history and audit log retention</h2>");
+      expect(html).not.toContain("<h2>Next cleanup</h2>");
       for (const key of [
         "source_history_retention_days",
         "audit_log_retention_days",

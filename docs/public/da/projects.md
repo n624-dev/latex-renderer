@@ -6,8 +6,8 @@ description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigur
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "bf31f75ceb6a"
-translatedFrom: "9d1e83578780"
+revision: "942954fd9994"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Projektstruktur {#構成}
@@ -77,7 +77,7 @@ Vælg om nødvendigt et projekt og slet gamle versioner. Versioner slettes strak
 
 ### Skift hvordan resultater gemmes {#project-output-retention}
 
-**Slet ubeskyttede resultater** — Bekræft hver side inden for 15 minutter. Beskyttede resultater bevares. De øvrige bliver straks utilgængelige. Plads frigøres ved oprydning.
+**Slet ubeskyttede resultater** — Bekræft hver side inden for 15 minutter. Beskyttede resultater bevares. De øvrige bliver straks utilgængelige. Plads frigøres ved oprydning. Hver side viser fristen for at anvende ændringerne. Opbevaringsfristen for hvert resultat vises separat.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

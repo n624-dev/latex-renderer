@@ -2,7 +2,8 @@ import {
   terminalDisplayLocale,
   resolveDisplayLocale,
 } from "../../packages/shared/src/locale.ts";
-import { randomUUID } from "node:crypto";
+import { ServerSetupSessionError } from "../../packages/server-setup-core/src/index.mjs";
+import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { realpath } from "node:fs/promises";
 import { controlledServerSetupRelease } from "./server-setup-initial-host.mjs";
@@ -23,10 +24,35 @@ import {
   validateKinds,
 } from "./notification-settings.mjs";
 
+// A random settings ID changes on replacement, even if the address is reused.
+function savedId(target) {
+  return target ? target.id.slice(0, 13) : null;
+}
+
+// A replacement gets a fresh UUID. Event edits keep it for queued messages.
+// The test marker is transient and event order has no effect on delivery.
+function channelVersion(channel, target) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        channel,
+        target?.id,
+        target?.locale,
+        target?.kinds.toSorted(),
+      ]),
+    )
+    .digest("hex");
+}
+
 export function deliveryReview(settings) {
   return {
     kinds,
     fields: deliveryFields,
+    versions: {
+      webhook: channelVersion("webhook", settings.webhook),
+      smtp: channelVersion("smtp", settings.smtp),
+    },
+    saved: { webhook: savedId(settings.webhook), smtp: savedId(settings.smtp) },
     webhook: settings.webhook?.kinds ?? [],
     smtp: settings.smtp?.kinds ?? [],
   };
@@ -37,6 +63,19 @@ export function changeDelivery(settings, input) {
   if (!channels.includes(channel)) throw new Error("Invalid destination");
   const next = { ...settings };
   const previous = settings[channel];
+  // Interactive setup supplies both fields. Keep the original ID-only guard
+  // for older callers and allow unattended commands without a review.
+  if (input.expectedVersion !== undefined) {
+    if (
+      input.expectedVersion !== channelVersion(channel, previous) ||
+      input.expectedId !== savedId(previous)
+    )
+      throw new ServerSetupSessionError("SETTINGS_CHANGED");
+  } else if (
+    input.expectedId !== undefined &&
+    input.expectedId !== savedId(previous)
+  )
+    throw new Error("Notification settings changed");
   if (action === "set") {
     const selected = validateKinds(input.kinds);
     if (input.destination === undefined && previous) {

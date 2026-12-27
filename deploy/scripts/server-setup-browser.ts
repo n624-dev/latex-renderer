@@ -1,4 +1,8 @@
 import {
+  deliveryConfirmation,
+  type DeliveryRequest,
+} from "../../packages/server-setup-core/src/delivery-review.mjs";
+import {
   retentionCode,
   retentionWord,
   retentionOptions,
@@ -156,17 +160,17 @@ type ApplyRequest = {
   confirmation: string;
   credentials?: ServerInitialCredentials;
 };
-type DeliveryReview = import("./setup-notifications.mjs").DeliveryReview;
 type DeliveryChannel = import("./notification-settings.mjs").Channel;
+// Older responses can omit versions. The web endpoint maps invalid versions to null.
+type DeliveryReview = Omit<
+  import("./setup-notifications.mjs").DeliveryReview,
+  "versions"
+> & {
+  versions?: Record<DeliveryChannel, string | null>;
+};
 type SetupApi = {
   "/api/notifications": [
-    {
-      action: "status" | "set" | "disable" | "test";
-      channel?: DeliveryChannel;
-      locale?: string;
-      kinds?: string[];
-      destination?: Record<string, unknown>;
-    },
+    { action: "status" } | DeliveryRequest,
     DeliveryReview,
   ];
   "/api/session": [{ bootstrap: string }, { token: string; csrf: string }];
@@ -195,6 +199,7 @@ type SetupApi = {
       error?: string;
       approval?: string;
       createIdentity?: boolean;
+      offline?: boolean;
       units?: string[];
     },
   ];
@@ -573,17 +578,22 @@ function installSetup() {
   }
   function ask(
     title: string,
-    detail: Label | [Label, Label][],
+    detail: Label | { rows: [Label, Label][]; help?: Label; question?: Label },
     run?: () => unknown,
   ) {
     if (dialog.open || expired) return;
-    setText(el("question"), msg(title));
+    setText(
+      el("question"),
+      typeof detail === "object" && detail.question
+        ? detail.question
+        : msg(title),
+    );
     const impact = el("impact");
     impact.replaceChildren();
-    if (Array.isArray(detail)) {
+    if (typeof detail === "object") {
       const list = add(impact, "dl");
-      for (const [name, value] of detail) labelRow(list, name, value);
-      add(impact, "p", msg("ticketHelp"));
+      for (const [name, value] of detail.rows) labelRow(list, name, value);
+      if (detail.help) add(impact, "p", detail.help);
     } else add(impact, "p", detail);
     setText(el("confirm"), msg(title));
     el("confirm").className =
@@ -1413,11 +1423,27 @@ function installSetup() {
     }
     hideSecrets();
   }
-  function showDelivery(review: DeliveryReview) {
-    clearDelivery();
+  function showDelivery(review: DeliveryReview, updated?: DeliveryChannel) {
+    if (!updated) clearDelivery();
     for (const channel of ["webhook", "smtp"] as const) {
+      // Saving or testing one channel must not discard the other draft.
+      if (updated && channel !== updated) continue;
       const enabled = review[channel].length > 0;
-      setText(el("state-" + channel), msg(enabled ? "enabled" : "disabled"));
+      const expectedId = review.saved[channel];
+      setText(
+        el("state-" + channel),
+        () =>
+          t(enabled ? "enabled" : "disabled") +
+          (expectedId ? " (ID " + expectedId + ")" : ""),
+      );
+      const fields = review.fields[channel].map((key) => ({
+        key,
+        input: el("notify-" + key) as HTMLInputElement | HTMLSelectElement,
+      }));
+      for (const { input } of fields) {
+        input.value = "";
+        input.oninput = input.onchange = null;
+      }
       const choices = el("kinds-" + channel);
       choices.replaceChildren();
       const checkboxes = review.kinds.map((kind) => {
@@ -1427,8 +1453,31 @@ function installSetup() {
         checkbox.checked = review[channel].includes(kind);
         return checkbox;
       });
+      const hasDestination = () =>
+        fields.some(
+          ({ input }) => input.value !== "" || input.validity.badInput,
+        );
       const actions = el("actions-" + channel);
       actions.replaceChildren();
+      const hint = el("save-first-" + channel);
+      hint.hidden = true;
+      setText(hint, () =>
+        t("deliverySaveFirst", { apply: t("applyTheseSettings") }),
+      );
+
+      function updateTest(trigger: HTMLButtonElement) {
+        const dirty =
+          hasDestination() ||
+          checkboxes.some(
+            (box) => box.checked !== review[channel].includes(box.value),
+          );
+        trigger.disabled = dirty;
+        hint.hidden = !dirty;
+        if (dirty) trigger.setAttribute("aria-describedby", hint.id);
+        else trigger.removeAttribute("aria-describedby");
+        return !dirty;
+      }
+
       for (const action of ["set", "test", "disable"] as const) {
         if (!enabled && action !== "set") continue;
         const title =
@@ -1437,30 +1486,30 @@ function installSetup() {
             : action === "test"
               ? "deliveryTest"
               : "deliveryDisable";
-        button(actions, msg(title), () => {
-          const request: SetupApi["/api/notifications"][0] = {
+        const trigger = button(actions, msg(title), () => {
+          if (action === "test" && !updateTest(trigger)) return;
+          const expectedVersion = review.versions?.[channel];
+          if (!expectedVersion) return status("SETTINGS_CHANGED");
+          const request: DeliveryRequest = {
             action,
             channel,
+            expectedId,
+            expectedVersion,
             locale: language,
           };
           if (action === "set") {
-            request.kinds = checkboxes
-              .filter((box) => box.checked)
-              .map((box) => box.value);
+            request.kinds = review.kinds.filter(
+              (_, index) => checkboxes[index]?.checked,
+            );
             if (!request.kinds.length) {
               status("invalidSettings");
               return;
             }
-            const destination: Record<string, unknown> = {};
-            for (const key of review.fields[channel]) {
-              const { value } = el("notify-" + key) as
-                HTMLInputElement | HTMLSelectElement;
-              destination[key] = key === "port" ? Number(value) : value;
-            }
-            if (Object.values(destination).some(Boolean)) {
-              if (channel === "smtp" && !destination.connection) {
-                status("invalidSettings");
-                return;
+            if (hasDestination()) {
+              const destination: Record<string, unknown> = {};
+              for (const { key, input } of fields) {
+                destination[key] =
+                  key === "port" ? Number(input.value) : input.value;
               }
               request.destination = destination;
             } else if (!enabled) {
@@ -1468,33 +1517,45 @@ function installSetup() {
               return;
             }
           }
-          ask(
-            title,
-            () =>
-              [
-                channel === "webhook" ? "Webhook" : "SMTP",
-                ...(request.kinds ?? []).map((kind) => t(kind)),
-              ].join("\n"),
-            async () => {
-              foreground(true);
-              el("delivery").inert = true;
-              open("home", false);
-              try {
-                const result = await post("/api/notifications", request);
-                if (!expired) {
-                  showDelivery(result);
-                  status(action === "test" ? "deliveryQueued" : "hostDone");
-                }
-              } catch {
-                status("operationFailed");
-              } finally {
-                foreground(false);
-                el("delivery").inert = false;
-                open("home");
+          const confirmation = deliveryConfirmation(review, request, t);
+          if (!confirmation) return status("invalidSettings");
+          hideSecrets();
+          ask(title, confirmation, async () => {
+            if (action === "test" && !updateTest(trigger)) return;
+            foreground(true);
+            el("delivery").inert = true;
+            open("home", false);
+            try {
+              const result = await post("/api/notifications", request);
+              if (!expired) {
+                showDelivery(result, channel);
+                status(action === "test" ? "deliveryQueued" : "hostDone");
               }
-            },
-          );
+            } catch (error) {
+              status(
+                errorMessage(error) === "SETTINGS_CHANGED"
+                  ? "SETTINGS_CHANGED"
+                  : "operationFailed",
+              );
+            } finally {
+              foreground(false);
+              el("delivery").inert = false;
+              open("home");
+            }
+          });
         });
+        if (action === "test") {
+          const update = () => {
+            updateTest(trigger);
+          };
+          for (const input of [
+            ...checkboxes,
+            ...fields.map(({ input }) => input),
+          ]) {
+            input.oninput = input.onchange = update;
+          }
+          update();
+        }
       }
     }
   }
@@ -1509,8 +1570,9 @@ function installSetup() {
       status("couldNotVerify");
     }
   });
-  async function tools(name: string) {
+  async function tools(name: string, notice?: string) {
     screen(name, name === "agent" ? "optionalChatGptConnection" : name);
+    if (notice) status(notice);
     const target = el("tools");
     target.replaceChildren();
     target.inert = false;
@@ -1532,43 +1594,56 @@ function installSetup() {
         add(target, "p", msg(state.issue ?? "relayReady"));
         const action = state.enabled ? "disable" : "enable";
         const title = state.enabled ? "relayDisable" : "relayEnable";
+        const group = actions(target);
         if (state.enabled || state.reachable)
-          button(target, msg(title), async () => {
+          button(group, msg(title), async () => {
             try {
               const plan = await post(path, { action, approval: "" });
               if (page !== name) return;
               const approval = plan.approval;
               if (!approval) return status(plan.error ?? "SETTINGS_CHANGED");
-              ask(
-                title,
-                () =>
-                  [
-                    plan.origin,
-                    t(plan.createIdentity ? "relayCreate" : "relayKeep"),
-                    ...(plan.units ?? []),
-                  ].join(" "),
-                async () => {
-                  target.inert = true;
-                  foreground(true);
-                  open("home", false);
-                  try {
-                    const result = await post(path, { action, approval });
-                    if (result.error) return status(result.error);
-                    await tools(name);
-                  } catch {
-                    status("ticketRecover");
-                  } finally {
-                    foreground(false);
-                    target.inert = false;
-                    open("home");
-                  }
-                },
-              );
+              const rows: [Label, Label][] = [
+                [msg("publicUrl"), plan.origin ?? msg("notSet")],
+                [
+                  msg("details"),
+                  msg(
+                    plan.offline
+                      ? "relayOffline"
+                      : plan.createIdentity
+                        ? "relayCreate"
+                        : "relayKeep",
+                  ),
+                ],
+              ];
+              if (!plan.offline)
+                rows.push([
+                  msg("ticketServices"),
+                  (plan.units ?? []).join(", ") || msg("notSet"),
+                ]);
+              ask(title, { rows }, async () => {
+                target.inert = true;
+                foreground(true);
+                open("home", false);
+                try {
+                  const result = await post(path, { action, approval });
+                  if (result.error) return status(result.error);
+                  await tools(
+                    name,
+                    result.offline ? "relayOffline" : undefined,
+                  );
+                } catch {
+                  status("ticketRecover");
+                } finally {
+                  foreground(false);
+                  target.inert = false;
+                  open("home");
+                }
+              });
             } catch {
               status("operationFailed");
             }
           });
-        button(target, msg("retry"), () => tools(name));
+        button(group, msg("retry"), () => tools(name));
         watch("return");
         return;
       }
@@ -1610,15 +1685,18 @@ function installSetup() {
               }
               ask(
                 title,
-                [
-                  [msg("currentSigningKey"), plan.activeKid],
-                  [msg("affectedKey"), plan.kid || kid || msg("notSet")],
-                  [msg("ticketReason"), request.reason],
-                  [
-                    msg("ticketServices"),
-                    (plan.units ?? []).join(", ") || msg("notSet"),
+                {
+                  rows: [
+                    [msg("currentSigningKey"), plan.activeKid],
+                    [msg("affectedKey"), plan.kid || kid || msg("notSet")],
+                    [msg("ticketReason"), request.reason],
+                    [
+                      msg("ticketServices"),
+                      (plan.units ?? []).join(", ") || msg("notSet"),
+                    ],
                   ],
-                ],
+                  help: msg("ticketHelp"),
+                },
                 async () => {
                   target.inert = true;
                   foreground(true);

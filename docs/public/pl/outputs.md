@@ -6,8 +6,8 @@ description: Zapisz PDF, pobierz obrazy stron i wyeksportuj lub ponownie wyodrę
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "9702bbfc765f"
-translatedFrom: "3942795cc5c1"
+revision: "de0684a8232e"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## Otwieranie i zapisywanie PDF {#pdf-を開く-保存する}
@@ -42,7 +42,9 @@ Obrazy PNG mają domyślnie 150 DPI. Aby uzyskać inny rozmiar, podaj dokładnie
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Aplikacja internetowa pokazuje szerokość i wysokość przed zapisem. Jeśli brakuje wymiarów strony, wyświetla „Nieznany”. Administrator może obniżyć poniższe domyślne limity. Bieżące limity podaje pole `previewLimits` w szczegółach zadania w API i CLI oraz pole `capabilities.connection.previewLimits` w MCP.
+Aplikacja internetowa i panel administracyjny pokazują szacowaną szerokość i wysokość obrazu PNG. Po przekroczeniu znanego limitu przycisk zapisu jest nieaktywny. Zmniejsz wartość do podanego maksimum lub poniżej. Jeśli brakuje wymiarów strony, możesz spróbować zapisać obraz bez oszacowania jego wymiarów.
+
+Administrator może obniżyć poniższe domyślne limity. Bieżące limity podaje pole `previewLimits` w szczegółach zadania w API i CLI oraz pole `capabilities.connection.previewLimits` w MCP.
 
 Można podać najwyżej 1200 DPI lub 8192 px na bok. Obraz może mieć do 16 milionów pikseli i 10 MiB, czyli około 400 DPI dla A4. Większe żądanie zwraca błąd, nigdy mniejszy obraz. PDF nie jest ponownie kompilowany. Można wybrać 8 dodatkowych rozmiarów na stronę, łącznie 200 na zadanie. Nieudane próby liczą się przez godzinę. Przy błędzie `PREVIEW_VARIANT_LIMIT` wybierz istniejący rozmiar.
 

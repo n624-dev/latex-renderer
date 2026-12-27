@@ -342,6 +342,88 @@ it("reviews exact results and one-off inputs, excludes final and separately kept
   expect(await boxes.count()).toBe(3);
   expect(await boxes.first().isChecked()).toBe(true);
 });
+it("labels each storage review list with its TeX warning and distinguishes duplicate jobs on phones", async () => {
+  const entrypoint = "paper<draft>&.tex";
+  const projectName = "Research & <notes>";
+  const items = ["11111111", "22222222", "33333333", "44444444"].map(
+    (suffix, index) => ({
+      ...result("a".repeat(24) + suffix),
+      entrypoint,
+      projectId: index % 2 ? projectId : null,
+      projectName: index % 2 ? projectName : null,
+      sourceExpiresAt: timestamp,
+    }),
+  );
+  const page = await fixture("/app/storage/", () => ({
+    items,
+    nextCursor: null,
+  }));
+  const boxes = page.locator("#storage-rows input");
+  const date = await page
+    .locator("#storage-rows td:nth-child(5)")
+    .first()
+    .textContent();
+  expect(date).toBeTruthy();
+  const review = page.locator(".sum button");
+  const dialog = page.locator("dialog[open]");
+  const lose = text.storageLoseTex.replace("{count}", "2");
+  const oneOff = dialog.getByRole("list", { name: lose, exact: true });
+  const projects = dialog.getByRole("list", {
+    name: text.storageKeepTex,
+    exact: true,
+  });
+  async function cancel() {
+    await page.keyboard.press("Escape");
+    await page.locator("dialog").waitFor({ state: "detached" });
+  }
+  await boxes.nth(0).check();
+  await boxes.nth(2).check();
+  await review.click();
+  expect(await oneOff.locator("li").count()).toBe(2);
+  expect(await dialog.innerText()).not.toContain(text.storageKeepTex);
+  await cancel();
+
+  await boxes.nth(1).check();
+  await boxes.nth(3).check();
+  await review.click();
+  expect(await dialog.innerText()).toContain("4 KiB");
+  expect(await dialog.locator("li").count()).toBe(4);
+  expect(await oneOff.locator("li").allTextContents()).toEqual([
+    `${entrypoint} ${date} (ID 11111111)`,
+    `${entrypoint} ${date} (ID 33333333)`,
+  ]);
+  expect(await projects.locator("li").allTextContents()).toEqual([
+    `${projectName} — ${entrypoint} ${date} (ID 22222222)`,
+    `${projectName} — ${entrypoint} ${date} (ID 44444444)`,
+  ]);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await cancel();
+
+  await boxes.nth(0).uncheck();
+  await boxes.nth(2).uncheck();
+  await review.click();
+  expect(await projects.locator("li").count()).toBe(2);
+  expect(await dialog.innerText()).not.toContain(lose);
+});
+it("shows full IDs when selected results share a short ID", async () => {
+  const items = ["a", "b"].map((prefix) => ({
+    ...result(prefix.repeat(24) + "12345678"),
+    entrypoint: "paper.tex",
+  }));
+  const page = await fixture("/app/storage/", () => ({
+    items,
+    nextCursor: null,
+  }));
+  const boxes = page.locator("#storage-rows input");
+  await boxes.first().check();
+  await boxes.nth(1).check();
+  await page.locator(".sum button").click();
+  const rows = page.locator("dialog[open] li");
+  for (const [index, item] of items.entries())
+    expect(await rows.nth(index).innerText()).toContain(item.id);
+});
 it.each(["success", "changed", "lost"])(
   "reviews revisions before apply and reports %s",
   async (mode) => {

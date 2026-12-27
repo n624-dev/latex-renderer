@@ -1404,6 +1404,8 @@ it("restricts notification changes to the foreground setup session and redacts r
       webhook: ["storage_low"],
       smtp: [],
       destination: secret,
+      saved: { webhook: "abcd1234-0123", smtp: secret, extra: secret },
+      versions: { webhook: "a".repeat(64), smtp: secret, extra: secret },
     }),
   );
   const f = await webFixture({ dashboard: { setupNotifications } });
@@ -1413,16 +1415,49 @@ it("restricts notification changes to the foreground setup session and redacts r
     channel: "webhook",
     kinds: ["storage_low"],
     destination: { key: secret },
+    expectedId: null,
+    expectedVersion: "b".repeat(64),
   };
   for (const headers of [
     { ...f.headers, "X-CSRF-Token": "" },
     { ...f.headers, "X-Background-Refresh": "1" },
   ])
     expect((await f.post(path, input, headers)).status).toBe(403);
+  for (const action of ["set", "test", "disable"]) {
+    const request = { ...input, action, expectedId: "abcd1234-0123" };
+    for (const missing of [
+      { expectedId: undefined, expectedVersion: undefined },
+      { expectedId: undefined },
+      { expectedVersion: undefined },
+      { expectedId: secret },
+      ...(action === "set" ? [] : [{ expectedId: null }]),
+      { expectedVersion: null },
+      { expectedVersion: secret },
+      { expectedVersion: [input.expectedVersion] },
+    ]) {
+      const rejected = await f.post(
+        path,
+        { ...request, ...missing },
+        f.headers,
+      );
+      expect(rejected.status).toBe(400);
+      expect(await rejected.json()).toEqual({ code: "INVALID_REQUEST" });
+    }
+  }
   expect(setupNotifications).not.toHaveBeenCalled();
+  const status = await f.post(path, { action: "status" }, f.headers);
+  expect(await status.json()).toHaveProperty("versions", {
+    webhook: "a".repeat(64),
+    smtp: null,
+  });
   const saved = await f.post(path, input, f.headers);
   expect(saved.ok).toBe(true);
-  expect(await saved.text()).not.toContain(secret);
+  const response = await saved.text();
+  expect(response).not.toContain(secret);
+  expect(JSON.parse(response)).toHaveProperty("saved", {
+    webhook: "abcd1234-0123",
+    smtp: null,
+  });
   setupNotifications.mockRejectedValueOnce(new Error(secret));
   const failed = await f.post(path, input, f.headers);
   expect(failed.status).toBe(400);

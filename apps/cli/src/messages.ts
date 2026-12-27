@@ -10,7 +10,7 @@ import {
 } from "@latex-renderer/shared/locale";
 
 const english = {
-  warningCounts: "Warnings {warnings} Earlier TeX warnings {earlierWarningsOmitted}",
+  warningCounts: "Warnings {warnings}, Earlier TeX warnings {earlierWarningsOmitted}",
   packageShell: "Normal use requires shell escape, which is disabled.",
   packageProgram: "Normal use requires a separate program that this server does not run.",
   checkFonts: "Check font dependencies",
@@ -153,6 +153,7 @@ const english = {
   downloadOneOffSource: "save the original ZIP or one file of a one-off Source",
   downloadOneSourceFile:
     "save only this file, using a path shown by source get",
+  jobBundleConflict: "--bundle cannot be combined with --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px or --height-px.",
   includeJobSource: "also save the original Source ZIP of the Job",
   downloadRevisionSource: "save the Source ZIP of a saved revision",
   reviewOutputRetention: "Preview first. Explain the effect and repeat with --plan-hash only after confirmation. Release can expire outputs immediately. release-all removes all separate holds. The final version stays protected. cleanup deletes unprotected results.",
@@ -190,7 +191,7 @@ const locale = terminalDisplayLocale(process.env);
 const select: Record<DisplayLocale, () => Catalog> = {
   en: () => english,
   ja: () => ({
-    warningCounts: "警告 {warnings} 前の処理でのTeXの警告 {earlierWarningsOmitted}",
+    warningCounts: "警告 {warnings}、前の処理でのTeXの警告 {earlierWarningsOmitted}",
     packageShell: "通常の使い方には shell escape が必要ですが、無効になっています。",
     packageProgram: "通常の使い方には、このサーバーで実行できない外部プログラムが必要です。",
     checkFonts: "必要なフォントを確認",
@@ -203,7 +204,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     documentRequirements: "文書条件",
     jobManifest: "ジョブの制作情報を表示",
     compareJobs: "2つのジョブのPDFを比較",
-    rendererEnvironment: "描画環境の能力、パッケージ、フォント",
+    rendererEnvironment: "レンダリング環境の機能、パッケージ、フォントを確認",
     confirmReplace: "置き換えを承認する",
     invalidAuthoringInput: "ファイルまたは引数が無効です。",
     invalidDraftFile: "取得した下書きファイルが不正です。",
@@ -259,7 +260,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     credentialIsConfigured: "認証情報：設定済みです。",
     idempotencyKeyHelp: "応答がなければ、送信から24時間以内に同じキーと入力で再試行してください。",
     manageConnections: "接続先を管理",
-    connectionMenu: "1. 接続先の追加とキーの交換  2. 既定にする  3. 旧キーを引き継ぐ  4. 削除  0. 終了",
+    connectionMenu: "1. 接続先の追加またはキーの交換  2. 既定にする  3. 旧キーを引き継ぐ  4. 削除  0. 終了",
     connectionName: "接続名",
     connectionUrl: "接続先のURL",
     hiddenApiKey: "APIキー（非表示）",
@@ -316,7 +317,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     confirmRemoval: "削除を確定します",
     keepTheStoredRenderApiKey: "保存済みのレンダリング用APIキーを保持します",
     keepInstalledCodexAndClaudeSkills:
-      "インストール済みのCodex と Claude 用スキルを保持します",
+      "クライアントと一緒にインストールしたスキルを保持します",
     managedClientIsNotInstalled:
       "管理対象のクライアントはインストールされていません。",
     diagnoseRuntimeInstallationCredentialSkillAnd:
@@ -330,13 +331,14 @@ const select: Record<DisplayLocale, () => Catalog> = {
     pdfWasSavedButOpeningIt:
       "PDFは保存されましたが開けませんでした。保存したPDFを手動で開いてください。",
     manageSavedProjectsSharedWithWeb:
-      "WebやMCPと共用の保存済みプロジェクトを管理します",
+      "WebやMCPと共有する保存済みプロジェクトを管理します",
     revisionDisplayName: "リビジョンの表示名",
     sourceFrom: "作成日時の開始（UTC、この時刻を含む）",
     sourceBefore: "作成日時の終了（UTC、この時刻を除く）",
     showOneOffSource: "単発変換の入力データの状態、有効期限、ファイルを表示します",
     downloadOneOffSource: "単発変換の入力データの原本ZIPまたは1ファイルを保存します",
     downloadOneSourceFile: "source getで表示されたパスのファイルだけを保存します",
+    jobBundleConflict: "--bundle は --pdf-only、--preview-page、--dpi、--long-edge-px、--width-px、--height-px と併用できません。",
     includeJobSource: "ジョブの元の入力ファイルもZIPで保存します",
     downloadRevisionSource: "保存版の入力ファイルをZIPで保存します",
     reviewOutputRetention: "先に影響を確認し、了承を得てから --plan-hash を付けて再送します。解除するとすぐに期限切れになる場合があります。 release-all で保存指定を一括解除します。最終版は保護されます。 cleanup は保護されていない結果を削除します。",
@@ -379,7 +381,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "待ち時間が長くなっています。待機時間だけでジョブが失敗することはありません。不要な場合はキャンセルできます。",
   }),
   "zh-CN": () => ({
-    warningCounts: "警告 {warnings} 之前各轮的 TeX 警告 {earlierWarningsOmitted}",
+    warningCounts: "警告 {warnings}，之前各轮的 TeX 警告 {earlierWarningsOmitted}",
     packageShell: "通常需要 shell escape，但此功能已禁用。",
     packageProgram: "通常需要运行此服务器不支持的外部程序。",
     checkFonts: "检查字体依赖",
@@ -510,6 +512,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     showOneOffSource: "显示单次渲染源文件的状态、到期时间和文件",
     downloadOneOffSource: "保存单次渲染源文件的原始 ZIP 或其中一个文件",
     downloadOneSourceFile: "仅保存此文件，路径以 source get 显示的为准",
+    jobBundleConflict: "--bundle 不能与 --pdf-only、--preview-page、--dpi、--long-edge-px、--width-px 或 --height-px 一起使用。",
     includeJobSource: "同时保存任务的原始源文件 ZIP",
     downloadRevisionSource: "保存已保存修订的源文件 ZIP",
     reviewOutputRetention: "先预览并说明影响，确认后再带上 --plan-hash 重发。取消保留可能导致输出立即过期。 release-all 取消所有单独保留。最终版本仍受保护。 cleanup 会删除未受保护的结果。",
@@ -545,7 +548,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "任务已等待较长时间，但仅等待不会导致任务失败。如果不再需要，可以取消。",
   }),
   ko: () => ({
-    warningCounts: "경고 {warnings} 이전 TeX 실행의 경고 {earlierWarningsOmitted}",
+    warningCounts: "경고 {warnings}, 이전 TeX 실행의 경고 {earlierWarningsOmitted}",
     packageShell: "일반적인 사용에는 shell escape가 필요하지만 비활성화되어 있습니다.",
     packageProgram: "일반적인 사용에는 이 서버에서 실행하지 않는 외부 프로그램이 필요합니다.",
     checkFonts: "글꼴 의존성 확인",
@@ -686,6 +689,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     showOneOffSource: "일회성 렌더링용 소스의 상태, 만료 시각, 파일 표시",
     downloadOneOffSource: "일회성 렌더링용 소스의 원본 ZIP 또는 파일 하나를 저장",
     downloadOneSourceFile: "source get에 표시된 경로의 파일만 저장",
+    jobBundleConflict: "--bundle은 --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px 또는 --height-px와 함께 사용할 수 없습니다.",
     includeJobSource: "작업의 원본 소스 ZIP도 저장",
     downloadRevisionSource: "저장된 리비전의 소스 ZIP 저장",
     reviewOutputRetention: "먼저 영향을 설명하고 확인을 받은 뒤 --plan-hash를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. release-all은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. cleanup은 보호되지 않은 결과를 삭제합니다.",
@@ -725,7 +729,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "작업이 오래 기다리고 있지만 대기만으로 작업이 실패하지는 않습니다. 더 이상 필요하지 않으면 취소할 수 있습니다.",
   }),
   es: () => ({
-    warningCounts: "Avisos {warnings} Avisos de pasadas anteriores de TeX {earlierWarningsOmitted}",
+    warningCounts: "Avisos {warnings}, Avisos de pasadas anteriores de TeX {earlierWarningsOmitted}",
     packageShell: "El uso habitual requiere shell escape, que está desactivado.",
     packageProgram: "El uso habitual requiere un programa externo que este servidor no ejecuta.",
     checkFonts: "Comprobar fuentes necesarias",
@@ -878,6 +882,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Guardar el ZIP original o un archivo de una fuente de un renderizado puntual",
     downloadOneSourceFile:
       "Guardar solo este archivo, con una ruta mostrada por source get",
+    jobBundleConflict: "No se puede combinar --bundle con --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ni --height-px.",
     includeJobSource:
       "Guardar también el ZIP original de la fuente del trabajo",
     downloadRevisionSource:
@@ -927,7 +932,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "El trabajo lleva mucho tiempo esperando, pero la espera por sí sola no hace que falle. Puedes cancelarlo si ya no lo necesitas.",
   }),
   pt: () => ({
-    warningCounts: "Avisos {warnings} Avisos de execuções anteriores do TeX {earlierWarningsOmitted}",
+    warningCounts: "Avisos {warnings}, Avisos de execuções anteriores do TeX {earlierWarningsOmitted}",
     packageShell: "O uso normal requer shell escape, que está desativado.",
     packageProgram: "O uso normal requer um programa externo que este servidor não executa.",
     checkFonts: "Verificar fontes necessárias",
@@ -1080,6 +1085,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Salvar o ZIP original ou um arquivo de uma fonte de renderização avulsa",
     downloadOneSourceFile:
       "Salvar apenas este arquivo, com um caminho mostrado por source get",
+    jobBundleConflict: "Não é possível combinar --bundle com --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ou --height-px.",
     includeJobSource: "Salvar também o ZIP original da fonte da tarefa",
     downloadRevisionSource: "Salvar o ZIP da fonte de uma revisão salva",
     reviewOutputRetention: "Veja a prévia e explique o efeito. Repita com --plan-hash só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. release-all remove todas as proteções adicionais. A versão final continua protegida. cleanup exclui os resultados sem proteção.",
@@ -1125,7 +1131,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "A tarefa está em espera há muito tempo. A espera por si só não causa falha. Se não precisar mais da tarefa, você pode cancelá-la.",
   }),
   fr: () => ({
-    warningCounts: "Avertissements {warnings} Avertissements des passes TeX précédentes {earlierWarningsOmitted}",
+    warningCounts: "Avertissements {warnings}, Avertissements des passes TeX précédentes {earlierWarningsOmitted}",
     packageShell: "L’utilisation habituelle nécessite shell escape, qui est désactivé.",
     packageProgram: "L’utilisation habituelle nécessite un programme externe que ce serveur n’exécute pas.",
     checkFonts: "Vérifier les polices requises",
@@ -1279,6 +1285,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Enregistrer le ZIP d’origine ou un fichier d’une source de rendu ponctuel",
     downloadOneSourceFile:
       "Enregistrer uniquement ce fichier, avec un chemin affiché par source get",
+    jobBundleConflict: "--bundle ne peut pas être utilisé avec --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ou --height-px.",
     includeJobSource:
       "Enregistrer aussi le ZIP d’origine de la source de la tâche",
     downloadRevisionSource:
@@ -1328,7 +1335,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "La tâche attend depuis longtemps, mais l’attente seule ne la fait pas échouer. Vous pouvez l’annuler si vous n’en avez plus besoin.",
   }),
   de: () => ({
-    warningCounts: "Warnungen {warnings} Warnungen aus früheren TeX-Durchläufen {earlierWarningsOmitted}",
+    warningCounts: "Warnungen {warnings}, Warnungen aus früheren TeX-Durchläufen {earlierWarningsOmitted}",
     packageShell: "Die übliche Nutzung erfordert Shell Escape. Diese Funktion ist deaktiviert.",
     packageProgram: "Die übliche Nutzung erfordert ein externes Programm, das dieser Server nicht ausführt.",
     checkFonts: "Benötigte Schriften prüfen",
@@ -1481,6 +1488,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Original-ZIP oder eine Datei einer Quelle für ein einmaliges Rendering speichern",
     downloadOneSourceFile:
       "Nur diese Datei speichern, mit einem Pfad aus source get",
+    jobBundleConflict: "--bundle lässt sich nicht mit --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px oder --height-px kombinieren.",
     includeJobSource: "Auch das Original-ZIP der Quelle des Auftrags speichern",
     downloadRevisionSource: "Quell-ZIP einer gespeicherten Revision speichern",
     reviewOutputRetention: "Auswirkungen prüfen und erklären. Erst nach Bestätigung mit --plan-hash wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. release-all hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. cleanup löscht ungeschützte Ergebnisse.",
@@ -1528,7 +1536,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Der Auftrag wartet schon lange, aber das Warten allein lässt ihn nicht fehlschlagen. Sie können ihn abbrechen, wenn Sie ihn nicht mehr benötigen.",
   }),
   it: () => ({
-    warningCounts: "Avvisi {warnings} Avvisi dei passaggi TeX precedenti {earlierWarningsOmitted}",
+    warningCounts: "Avvisi {warnings}, Avvisi dei passaggi TeX precedenti {earlierWarningsOmitted}",
     packageShell: "L’uso normale richiede shell escape, che è disattivato.",
     packageProgram: "L’uso normale richiede un programma esterno che questo server non esegue.",
     checkFonts: "Verifica i font richiesti",
@@ -1680,6 +1688,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Salvare lo ZIP originale o un file di una sorgente per un rendering singolo",
     downloadOneSourceFile:
       "Salvare solo questo file, con un percorso mostrato da source get",
+    jobBundleConflict: "Non è possibile combinare --bundle con --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px o --height-px.",
     includeJobSource:
       "Salvare anche lo ZIP originale della sorgente del processo",
     downloadRevisionSource: "Salvare lo ZIP sorgente di una revisione salvata",
@@ -1726,7 +1735,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Il processo è in attesa da molto tempo, ma la sola attesa non lo fa fallire. Puoi annullarlo se non ti serve più.",
   }),
   ru: () => ({
-    warningCounts: "Предупреждения {warnings} Предупреждения предыдущих проходов TeX {earlierWarningsOmitted}",
+    warningCounts: "Предупреждения {warnings}, Предупреждения предыдущих проходов TeX {earlierWarningsOmitted}",
     packageShell: "Для обычного использования нужен shell escape, но он отключён.",
     packageProgram: "Для обычного использования нужна внешняя программа, которую сервер не запускает.",
     checkFonts: "Проверить необходимые шрифты",
@@ -1880,6 +1889,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Сохранить исходный ZIP или один файл для разовой сборки",
     downloadOneSourceFile:
       "Сохранить только этот файл, указав путь из source get",
+    jobBundleConflict: "Нельзя использовать --bundle вместе с --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px или --height-px.",
     includeJobSource: "Также сохранить исходный ZIP-архив задания",
     downloadRevisionSource: "Сохранить ZIP исходных файлов сохранённой ревизии",
     reviewOutputRetention: "Проверьте и объясните последствия. Повторите с --plan-hash только после подтверждения. При снятии защиты срок может истечь сразу. release-all снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. cleanup удаляет незащищённые результаты.",
@@ -1924,7 +1934,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Задание ожидает уже долго, но само ожидание не приводит к его сбою. Если оно больше не нужно, его можно отменить.",
   }),
   tr: () => ({
-    warningCounts: "Uyarılar {warnings} Önceki TeX geçişlerindeki uyarılar {earlierWarningsOmitted}",
+    warningCounts: "Uyarılar {warnings}, Önceki TeX geçişlerindeki uyarılar {earlierWarningsOmitted}",
     packageShell: "Normal kullanım için shell escape gerekir ancak bu özellik kapalıdır.",
     packageProgram: "Normal kullanım için bu sunucunun çalıştırmadığı bir dış program gerekir.",
     checkFonts: "Gerekli yazı tiplerini denetle",
@@ -2074,6 +2084,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Tek seferlik render kaynağının özgün ZIP arşivini veya bir dosyasını kaydet",
     downloadOneSourceFile:
       "Yalnızca source get ile gösterilen yoldaki bu dosyayı kaydet",
+    jobBundleConflict: "--bundle ile --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px veya --height-px birlikte kullanılamaz.",
     includeJobSource: "İşin özgün kaynak ZIP arşivini de kaydet",
     downloadRevisionSource: "Kayıtlı bir revizyonun kaynak ZIP arşivini kaydet",
     reviewOutputRetention: "Önce etkisini inceleyip açıklayın. Onaydan sonra --plan-hash ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. release-all tüm ek korumaları kaldırır. Son sürüm korunur. cleanup korunmayan sonuçları siler.",
@@ -2117,7 +2128,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "İş uzun süredir bekliyor, ancak yalnızca beklemek işin başarısız olmasına yol açmaz. Artık gerekmiyorsa iptal edebilirsiniz.",
   }),
   pl: () => ({
-    warningCounts: "Ostrzeżenia {warnings} Ostrzeżenia z poprzednich przebiegów TeX-a {earlierWarningsOmitted}",
+    warningCounts: "Ostrzeżenia {warnings}, Ostrzeżenia z poprzednich przebiegów TeX-a {earlierWarningsOmitted}",
     packageShell: "Zwykłe użycie wymaga funkcji shell escape, która jest wyłączona.",
     packageProgram: "Zwykłe użycie wymaga programu zewnętrznego, którego ten serwer nie uruchamia.",
     checkFonts: "Sprawdź wymagane czcionki",
@@ -2269,6 +2280,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Zapisz oryginalny ZIP lub jeden plik wejścia do jednorazowego renderowania",
     downloadOneSourceFile:
       "Zapisz tylko ten plik, podając ścieżkę z source get",
+    jobBundleConflict: "Nie można łączyć --bundle z --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ani --height-px.",
     includeJobSource: "Zapisz także oryginalny ZIP wejścia zadania",
     downloadRevisionSource: "Zapisz ZIP źródeł zapisanej rewizji",
     reviewOutputRetention: "Sprawdź i wyjaśnij skutki. Powtórz z --plan-hash dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. release-all usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. cleanup usuwa niechronione wyniki.",
@@ -2311,7 +2323,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Zadanie czeka już długo, ale samo oczekiwanie nie powoduje jego niepowodzenia. Możesz je anulować, jeśli nie jest już potrzebne.",
   }),
   cs: () => ({
-    warningCounts: "Varování {warnings} Varování z předchozích průchodů TeXu {earlierWarningsOmitted}",
+    warningCounts: "Varování {warnings}, Varování z předchozích průchodů TeXu {earlierWarningsOmitted}",
     packageShell: "Běžné použití vyžaduje funkci shell escape, která je vypnutá.",
     packageProgram: "Běžné použití vyžaduje externí program, který tento server nespouští.",
     checkFonts: "Zkontrolovat potřebná písma",
@@ -2463,6 +2475,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Uložit původní ZIP nebo jeden soubor vstupu pro jednorázové vykreslení",
     downloadOneSourceFile:
       "Uložit jen tento soubor s cestou zobrazenou příkazem source get",
+    jobBundleConflict: "Volbu --bundle nelze kombinovat s --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px ani --height-px.",
     includeJobSource: "Uložit také původní ZIP vstupu úlohy",
     downloadRevisionSource: "Uložit zdrojový ZIP uložené revize",
     reviewOutputRetention: "Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s --plan-hash. Po zrušení ochrany může platnost ihned skončit. release-all zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. cleanup smaže nechráněné výsledky.",
@@ -2503,7 +2516,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Úloha čeká už dlouho, ale samotné čekání nezpůsobí její selhání. Pokud ji už nepotřebujete, můžete ji zrušit.",
   }),
   nl: () => ({
-    warningCounts: "Waarschuwingen {warnings} Waarschuwingen uit eerdere TeX-rondes {earlierWarningsOmitted}",
+    warningCounts: "Waarschuwingen {warnings}, Waarschuwingen uit eerdere TeX-rondes {earlierWarningsOmitted}",
     packageShell: "Normaal gebruik vereist shell escape. Deze functie is uitgeschakeld.",
     packageProgram: "Normaal gebruik vereist een extern programma dat deze server niet uitvoert.",
     checkFonts: "Vereiste lettertypen controleren",
@@ -2655,6 +2668,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Originele ZIP of één bestand van een bron voor een losse renderopdracht opslaan",
     downloadOneSourceFile:
       "Alleen dit bestand opslaan, met een pad uit source get",
+    jobBundleConflict: "Je kunt --bundle niet combineren met --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px of --height-px.",
     includeJobSource: "Ook de originele bron-ZIP van de taak opslaan",
     downloadRevisionSource: "Bron-ZIP van een opgeslagen revisie opslaan",
     reviewOutputRetention: "Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met --plan-hash. Na vrijgave kunnen resultaten direct verlopen. release-all heft alle extra bescherming op. De definitieve versie blijft beschermd. cleanup verwijdert onbeschermde resultaten.",
@@ -2700,7 +2714,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "De taak wacht al lang, maar alleen wachten laat de taak niet mislukken. Je kunt de taak annuleren als je die niet meer nodig hebt.",
   }),
   sv: () => ({
-    warningCounts: "Varningar {warnings} Varningar från tidigare TeX-körningar {earlierWarningsOmitted}",
+    warningCounts: "Varningar {warnings}, Varningar från tidigare TeX-körningar {earlierWarningsOmitted}",
     packageShell: "Normal användning kräver shell escape, som är avstängt.",
     packageProgram: "Normal användning kräver ett externt program som servern inte kör.",
     checkFonts: "Kontrollera nödvändiga teckensnitt",
@@ -2854,6 +2868,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Spara ursprungligt ZIP-arkiv eller en fil för en fristående rendering",
     downloadOneSourceFile:
       "Spara bara den här filen, med en sökväg som visas av source get",
+    jobBundleConflict: "--bundle kan inte kombineras med --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px eller --height-px.",
     includeJobSource: "Spara även jobbets ursprungliga ZIP-arkiv",
     downloadRevisionSource: "Spara käll-ZIP för en sparad revision",
     reviewOutputRetention: "Granska och förklara följderna. Upprepa med --plan-hash först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. release-all tar bort allt extra skydd. Slutversionen är fortfarande skyddad. cleanup tar bort oskyddade resultat.",
@@ -2898,7 +2913,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Jobbet har väntat länge, men väntan i sig gör inte att det misslyckas. Du kan avbryta det om det inte längre behövs.",
   }),
   no: () => ({
-    warningCounts: "Advarsler {warnings} Advarsler fra tidligere TeX-kjøringer {earlierWarningsOmitted}",
+    warningCounts: "Advarsler {warnings}, Advarsler fra tidligere TeX-kjøringer {earlierWarningsOmitted}",
     packageShell: "Vanlig bruk krever shell escape, som er slått av.",
     packageProgram: "Vanlig bruk krever et eksternt program som serveren ikke kjører.",
     checkFonts: "Kontroller nødvendige skrifter",
@@ -3053,6 +3068,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Lagre den opprinnelige ZIP-filen eller én fil fra en enkeltstående konvertering",
     downloadOneSourceFile:
       "Lagre bare denne filen, med en bane vist av source get",
+    jobBundleConflict: "--bundle kan ikke kombineres med --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px eller --height-px.",
     includeJobSource: "Lagre også jobbens opprinnelige ZIP-fil",
     downloadRevisionSource: "Lagre kilde-ZIP for en lagret revisjon",
     reviewOutputRetention: "Se gjennom og forklar konsekvensene. Gjenta med --plan-hash først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. release-all fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. cleanup sletter ubeskyttede resultater.",
@@ -3097,7 +3113,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Jobben har ventet lenge, men venting alene får den ikke til å mislykkes. Du kan avbryte den hvis du ikke lenger trenger den.",
   }),
   da: () => ({
-    warningCounts: "Advarsler {warnings} Advarsler fra tidligere TeX-kørsler {earlierWarningsOmitted}",
+    warningCounts: "Advarsler {warnings}, Advarsler fra tidligere TeX-kørsler {earlierWarningsOmitted}",
     packageShell: "Normal brug kræver shell escape, som er slået fra.",
     packageProgram: "Normal brug kræver et eksternt program, som serveren ikke kører.",
     checkFonts: "Kontrollér nødvendige skrifttyper",
@@ -3249,6 +3265,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     downloadOneOffSource:
       "Gem den oprindelige ZIP-fil eller én fil fra en enkeltstående konvertering",
     downloadOneSourceFile: "Gem kun denne fil med en sti vist af source get",
+    jobBundleConflict: "--bundle kan ikke kombineres med --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px eller --height-px.",
     includeJobSource: "Gem også jobbets oprindelige ZIP-fil",
     downloadRevisionSource: "Gem kilde-ZIP for en gemt revision",
     reviewOutputRetention: "Gennemgå og forklar følgerne. Gentag først med --plan-hash efter bekræftelse. Resultater kan udløbe straks efter frigivelse. release-all fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet. cleanup sletter ubeskyttede resultater.",
@@ -3290,7 +3307,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
     resourceWaitLong: "Jobbet har ventet længe, men ventetiden alene får det ikke til at mislykkes. Du kan annullere det, hvis du ikke længere har brug for det.",
   }),
   fi: () => ({
-    warningCounts: "Varoitukset {warnings} Aiemmat TeX-varoitukset {earlierWarningsOmitted}",
+    warningCounts: "Varoitukset {warnings}, Aiemmat TeX-varoitukset {earlierWarningsOmitted}",
     packageShell: "Tavallinen käyttö edellyttää shell escape -toimintoa, joka on poistettu käytöstä.",
     packageProgram: "Tavallinen käyttö edellyttää ulkoista ohjelmaa, jota palvelin ei suorita.",
     checkFonts: "Tarkista tarvittavat fontit",
@@ -3443,6 +3460,7 @@ const select: Record<DisplayLocale, () => Catalog> = {
       "Tallenna kertatyön alkuperäinen ZIP-paketti tai yksi tiedosto",
     downloadOneSourceFile:
       "Tallenna vain tämä tiedosto; käytä source get -komennon näyttämää polkua",
+    jobBundleConflict: "Valitsinta --bundle ei voi käyttää yhdessä valitsimien --pdf-only, --preview-page, --dpi, --long-edge-px, --width-px tai --height-px kanssa.",
     includeJobSource: "Tallenna myös työn alkuperäinen ZIP-paketti",
     downloadRevisionSource: "Tallenna tallennetun version lähde-ZIP",
     reviewOutputRetention: "Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa --plan-hash. Suojauksen poisto voi vanhentaa tulokset heti. release-all poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. cleanup poistaa suojaamattomat tulokset.",
@@ -3533,6 +3551,7 @@ export function humanText(
 
 const diagnostics: Readonly<Record<string, Message>> = {
   "File could not be added": "invalidAuthoringInput",
+  [english.jobBundleConflict]: "jobBundleConflict",
   [english.fontMissing]: "fontMissing",
   [english.fontSize]: "fontSize",
   [english.artifactsExpired]: "artifactsExpired",

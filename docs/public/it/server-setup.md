@@ -6,8 +6,8 @@ description: Configura autenticazione, HTTPS e limiti di esecuzione su un server
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "072ffb0147a1"
-translatedFrom: "a9736d320fdf"
+revision: "b03fcd84fc6f"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Impostazioni](/admin/settings/) → **Lunghezza massima della coda** → **Modifica**. Per rimuovere la modifica scegli **Ripristina il valore predefinito dell’host**, indica un motivo e conferma. Impostare o rimuovere una modifica richiede l’accesso in scrittura all’Admin API. Solo un proprietario può aumentare un limite.
 
-In Amministrazione → Utenti, apri **Utilizzo e limiti** per vedere lo spazio occupato, i processi in attesa o in corso, i limiti e la loro origine. Solo i proprietari possono aumentare i limiti, anche con un ripristino. Ridurli preserva i file e i processi accettati. Ogni utente può vedere i propri limiti in Archiviazione o con `projects storage`.
+In Amministrazione → Utenti, apri **Utilizzo e limiti** per vedere lo spazio occupato, i processi in attesa o in corso, i limiti e la loro origine. Solo i proprietari possono aumentare i limiti, anche con un ripristino. Ridurli preserva i file e i processi accettati. Ogni utente può vedere i propri limiti in Archiviazione o con `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Ripristino in sospeso — `sudo n624-latex server config recover`
 
 ## Invio delle notifiche {#notification-delivery}
 
-L’invio è disattivato per impostazione predefinita. Dopo l’installazione il proprietario del server può scegliere gli eventi per destinazione nel browser o nel terminale, salvare e inviare una prova. Usa HTTPS con una chiave HMAC di almeno 32 caratteri o SMTP. Per SMTP, scegli TLS fin dall’inizio (di solito sulla porta 465) o STARTTLS dopo il saluto (di solito sulla porta 587).
+L’invio è disattivato per impostazione predefinita. Dopo l’installazione il proprietario del server può scegliere gli eventi per destinazione nel browser o nel terminale, salvare e inviare una prova. Usa HTTPS con una chiave HMAC di almeno 32 caratteri o SMTP. Per SMTP, scegli TLS fin dall’inizio (di solito sulla porta 465) o STARTTLS (di solito sulla porta 587).
 
-Scegli gli eventi. Lascia vuoti tutti i campi della destinazione per mantenerla. Modificarla o disattivarla elimina i messaggi in attesa.
+Scegli gli eventi. Lascia vuoti tutti i campi della destinazione per mantenerla. Modificarla o disattivarla elimina i messaggi in attesa. Se mantieni la destinazione, vengono eliminati solo i messaggi in attesa per gli eventi deselezionati.
+
+La prova usa la destinazione salvata. Applica prima le modifiche al canale. Controlla l’ID prima di confermare. Cambia quando sostituisci la destinazione e non rivela l’indirizzo.
+
+Se la destinazione salvata o gli eventi del canale cambiano durante la verifica, la procedura guidata annulla il salvataggio, la disattivazione o la prova. Riapri le impostazioni di invio delle notifiche e controlla i valori attuali.
 
 Il server segnala l’apertura e la risoluzione dei problemi con un massimo di cinque tentativi. I proprietari possono controllare errori e coda, correggere le impostazioni e inviare una prova.
 

@@ -67,7 +67,8 @@ export function createNotifications(view: AdminView) {
     let delivery = "";
     function deliveryStatus(value: unknown) {
       const data = (value as { delivery?: unknown } | null)?.delivery;
-      if (me.role !== "owner" || !Array.isArray(data)) return "";
+      if (me.role !== "owner" || data == null) return "";
+      if (!Array.isArray(data)) throw new Error(invalid);
       const lines = data.map((item: unknown) => {
         if (
           !item ||
@@ -214,7 +215,7 @@ export function createNotifications(view: AdminView) {
         sources: [
           identityCheck(me),
           adminSource("/notifications?all=true", (value) => {
-            delivery = deliveryStatus(value);
+            const nextDelivery = deliveryStatus(value);
             items = readPage(value, isEntry, invalid).items.filter(
               (item) =>
                 me.role === "owner" ||
@@ -222,12 +223,13 @@ export function createNotifications(view: AdminView) {
                   item.cause !== "delivery_failed" &&
                   item.cause !== "font_unavailable"),
             );
+            delivery = nextDelivery;
             return display();
           }),
           adminSource("/system/status", (value) => {
-            const enabled =
-              (value as { writeEnabled?: unknown } | null)?.writeEnabled ===
-              true;
+            const enabled = (value as { writeEnabled?: unknown } | null)
+              ?.writeEnabled;
+            if (typeof enabled !== "boolean") throw new Error(invalid);
             if (writable === enabled) return;
             writable = enabled;
             return display();

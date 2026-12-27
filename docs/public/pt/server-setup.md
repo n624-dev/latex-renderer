@@ -6,8 +6,8 @@ description: Configure autenticação, HTTPS e limites de execução em um servi
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "86a612b3bb06"
-translatedFrom: "a9736d320fdf"
+revision: "dd3083dd84c4"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Definições](/admin/settings/) → **Comprimento máximo da fila** → **Editar**. Para remover a substituição, escolha **Restaurar o valor padrão do servidor**, informe um motivo e confirme. Definir ou remover uma substituição exige acesso de gravação à Admin API. Somente um proprietário pode aumentar um limite.
 
-Em Administração → Usuários, abra **Uso e limites** para ver o armazenamento e as tarefas em aberto, os limites e sua origem. Apenas proprietários podem aumentar os limites, inclusive ao restaurar o padrão. A redução preserva os arquivos e as tarefas aceitas. Cada usuário pode consultar seus limites em Armazenamento ou com `projects storage`.
+Em Administração → Usuários, abra **Uso e limites** para ver o armazenamento e as tarefas em aberto, os limites e sua origem. Apenas proprietários podem aumentar os limites, inclusive ao restaurar o padrão. A redução preserva os arquivos e as tarefas aceitas. Cada usuário pode consultar seus limites em Armazenamento ou com `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Recuperação pendente — `sudo n624-latex server config recover`
 
 ## Envio de notificações {#notification-delivery}
 
-O envio vem desativado. Após a instalação, o proprietário do servidor pode escolher eventos por destino no navegador ou terminal, salvar e enviar um teste. Use HTTPS com chave HMAC de pelo menos 32 caracteres ou SMTP. Para SMTP, escolha TLS desde o início (geralmente na porta 465) ou STARTTLS após a saudação (geralmente na porta 587).
+O envio vem desativado. Após a instalação, o proprietário do servidor pode escolher eventos por destino no navegador ou terminal, salvar e enviar um teste. Use HTTPS com chave HMAC de pelo menos 32 caracteres ou SMTP. Para SMTP, escolha TLS desde o início (geralmente na porta 465) ou STARTTLS (geralmente na porta 587).
 
-Escolha os eventos. Deixe todos os campos do destino em branco para mantê-lo. Alterar ou desativar o destino apaga as mensagens pendentes.
+Escolha os eventos. Deixe todos os campos do destino em branco para mantê-lo. Alterar ou desativar o destino apaga as mensagens pendentes. Se você mantiver o destino, só serão excluídas as mensagens pendentes dos eventos desmarcados.
+
+Os testes usam o destino salvo. Aplique primeiro as alterações deste canal. Confira o ID antes de confirmar. Ele muda quando você substitui o destino e não revela o endereço.
+
+Se o destino salvo ou os eventos deste canal mudarem durante a revisão, o assistente cancela o salvamento, a desativação ou o teste. Reabra as configurações de envio de notificações e confira os valores atuais.
 
 O servidor avisa quando um problema surge ou é resolvido, com até cinco tentativas. Os proprietários podem verificar falhas e a fila, corrigir as configurações e enviar um teste.
 

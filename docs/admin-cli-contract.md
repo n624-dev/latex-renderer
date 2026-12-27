@@ -8,7 +8,58 @@ stdout are terminals. With redirected streams, specify a subcommand.
 
 `users get <id>` includes the effective storage and active Job limits, their sources and usage. The terminal menu shows a table. For `max_user_active_jobs` and `max_user_storage_bytes`, select `system config set` or `reset` and specify `--user <id>`. Leaving that field empty changes the whole server. See [account limits](../ADMIN_GUIDE.md#set-limits-for-one-user).
 
-For [existing data](../ADMIN_GUIDE.md#apply-shorter-retention-periods-to-existing-data), `system plan-retention outputs|sources [--user <id>] [--cursor <id>]` and `system apply-retention` use `POST /system/retention`. Apply requires the same selection plus `--plan-hash <planHash> --reason <reason> --yes`. Repeat the same request for a receipt. A stale review returns HTTP 409.
+## Apply shorter retention periods to existing data
+
+Both commands use `POST /system/retention`. Set the shell variable `USER_ID` to
+the target account's ID. Omit `--user "$USER_ID"` from both commands only for
+a server-wide review. Keep the kind, user selection and cursor identical
+when planning and applying a page.
+
+Review the [proposed changes](../ADMIN_GUIDE.md#apply-shorter-retention-periods-to-existing-data)
+for each page before applying. Check the affected users, deadlines and files
+that would expire immediately. Expired files cannot be restored by changing
+the settings back. Set `REASON` to the reason for the change in the audit log.
+
+### Outputs
+
+Plan the output changes.
+
+```sh
+n624-latex admin system plan-retention outputs --user "$USER_ID" --json
+```
+
+After reviewing the page, set `PLAN_HASH` to its `planHash`. Apply only if you
+approve the changes.
+
+```sh
+n624-latex admin system apply-retention outputs --user "$USER_ID" --plan-hash "$PLAN_HASH" --reason "$REASON" --yes
+```
+
+### Sources
+
+Plan the Source changes separately.
+
+```sh
+n624-latex admin system plan-retention sources --user "$USER_ID" --json
+```
+
+Review this page and replace `PLAN_HASH` with its own `planHash` before
+applying the approved changes.
+
+```sh
+n624-latex admin system apply-retention sources --user "$USER_ID" --plan-hash "$PLAN_HASH" --reason "$REASON" --yes
+```
+
+### Pages and retries
+
+For either kind, omit `--cursor` on the first page. For each subsequent page,
+set `CURSOR` to the previous page's `nextCursor` and add `--cursor "$CURSOR"`
+to both commands for that page.
+
+Apply within 15 minutes, by `expiresAt`. If the review is stale (HTTP 409),
+plan the same page again, review it and use the new `planHash`. To recover a
+missing receipt, repeat the identical apply request within 24 hours, including
+the original hash and reason.
 
 ## Output and errors
 

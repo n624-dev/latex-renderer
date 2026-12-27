@@ -438,7 +438,8 @@ export class PreviewsRepository {
         404,
       );
     const prior = this.get(jobId, page, resolution);
-    if (prior?.status === "succeeded") return;
+    // Polling existing work does not admit another conversion.
+    if (prior && prior.status !== "failed") return;
     const points = resolution && this.pageSizes(document)?.[page - 1];
     const limits =
       resolution &&
@@ -446,7 +447,6 @@ export class PreviewsRepository {
         resolution,
         points ? plannedPreviewSize(points, resolution) : undefined,
       );
-    if (prior && prior.status !== "failed") return;
     if (prior) {
       const failure = previewFailure(prior, timestamp);
       if (

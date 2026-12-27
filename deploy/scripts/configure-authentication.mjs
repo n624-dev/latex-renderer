@@ -322,6 +322,11 @@ export function createAuthenticationChangeHost(setupOperation = true) {
         active: ActiveState === "active",
         enabled: UnitFileState,
         failed: ActiveState === "failed",
+        stopped:
+          LoadState === "loaded" &&
+          state.MainPID === "0" &&
+          ((ActiveState === "inactive" && SubState === "dead") ||
+            (ActiveState === "failed" && SubState === "failed")),
       };
     },
     reloadUnits: () => systemctl("daemon-reload"),

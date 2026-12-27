@@ -6,8 +6,8 @@ description: Välj vilka filer som ska skickas, kontrollera gränserna och stäl
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "55fb81c0f402"
-translatedFrom: "9d1e83578780"
+revision: "81aa7dd4e6fd"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Projektets struktur {#構成}
@@ -77,7 +77,7 @@ Välj vid behov ett projekt och radera gamla versioner. Versioner raderas direkt
 
 ### Ändra hur resultat sparas {#project-output-retention}
 
-**Ta bort oskyddade resultat** — Bekräfta varje sida inom 15 minuter. Skyddade resultat finns kvar. Övriga blir genast otillgängliga. Utrymme frigörs vid rensningen.
+**Ta bort oskyddade resultat** — Bekräfta varje sida inom 15 minuter. Skyddade resultat finns kvar. Övriga blir genast otillgängliga. Utrymme frigörs vid rensningen. Varje sida visar hur länge du kan tillämpa ändringarna. Lagringstiden för varje resultat visas separat.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

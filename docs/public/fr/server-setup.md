@@ -6,8 +6,8 @@ description: Configurez l’authentification, HTTPS et les limites d’exécutio
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "58e1a8691ccb"
-translatedFrom: "a9736d320fdf"
+revision: "d27c18eac7b7"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Paramètres](/admin/settings/) → **Longueur maximale de la file** → **Modifier**. Pour supprimer un remplacement, choisissez **Rétablir la valeur par défaut de l’hôte**, indiquez un motif et confirmez. Définir ou supprimer un remplacement nécessite l’accès en écriture à l’Admin API. Seul un propriétaire peut augmenter une limite.
 
-Dans Administration → Utilisateurs, ouvrez **Utilisation et limites** pour voir le stockage utilisé, les tâches en attente ou en cours, les limites et leur origine. Seuls les propriétaires peuvent augmenter les limites, même par réinitialisation. Une baisse préserve les fichiers et les tâches acceptées. Chaque utilisateur peut consulter ses limites dans Stockage ou avec `projects storage`.
+Dans Administration → Utilisateurs, ouvrez **Utilisation et limites** pour voir le stockage utilisé, les tâches en attente ou en cours, les limites et leur origine. Seuls les propriétaires peuvent augmenter les limites, même par réinitialisation. Une baisse préserve les fichiers et les tâches acceptées. Chaque utilisateur peut consulter ses limites dans Stockage ou avec `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Récupération en attente — `sudo n624-latex server config recover`
 
 ## Envoi des notifications {#notification-delivery}
 
-L’envoi est désactivé par défaut. Après l’installation, le propriétaire du serveur peut choisir les événements par destination dans le navigateur ou le terminal, enregistrer et envoyer un test. Utilisez HTTPS avec une clé HMAC d’au moins 32 caractères ou SMTP. Pour SMTP, choisissez TLS dès la connexion (port 465 en général) ou STARTTLS après le message d’accueil (port 587 en général).
+L’envoi est désactivé par défaut. Après l’installation, le propriétaire du serveur peut choisir les événements par destination dans le navigateur ou le terminal, enregistrer et envoyer un test. Utilisez HTTPS avec une clé HMAC d’au moins 32 caractères ou SMTP. Pour SMTP, choisissez TLS dès la connexion (port 465 en général) ou STARTTLS (port 587 en général).
 
-Sélectionnez les événements. Laissez tous les champs de destination vides pour la conserver. La modifier ou la désactiver efface les messages en attente.
+Sélectionnez les événements. Laissez tous les champs de destination vides pour la conserver. La modifier ou la désactiver efface les messages en attente. Si vous conservez la destination, seuls les messages en attente pour les événements désélectionnés sont supprimés.
+
+Le test utilise la destination enregistrée. Appliquez d’abord les modifications de ce canal. Vérifiez l’identifiant avant de confirmer. Il change quand vous remplacez la destination et ne révèle aucune adresse.
+
+Si la destination enregistrée ou les événements de ce canal changent pendant la vérification, l’assistant annule l’enregistrement, la désactivation ou le test. Rouvrez les paramètres d’envoi des notifications et vérifiez les valeurs actuelles.
 
 Le serveur signale l’ouverture et la résolution des incidents et fait jusqu’à cinq tentatives. Les propriétaires peuvent vérifier les échecs et la file d’attente, corriger les paramètres et envoyer un test.
 

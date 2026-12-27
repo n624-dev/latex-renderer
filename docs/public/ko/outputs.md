@@ -6,8 +6,8 @@ description: PDF와 페이지 이미지를 저장하고 수식 및 TikZ 그림�
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "3e8087ff9904"
-translatedFrom: "3942795cc5c1"
+revision: "7775b0100d7c"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## PDF 열기와 저장 {#pdf-を開く-保存する}
@@ -42,7 +42,9 @@ PNG의 기본 해상도는 150 DPI입니다. 다른 크기가 필요하면 해�
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-웹 앱은 저장 전에 너비와 높이를 표시합니다. 페이지 크기 정보가 없으면 ‘알 수 없음’으로 표시합니다. 관리자는 아래 기본 한도를 낮출 수 있습니다. 현재 한도는 API 또는 CLI의 작업 세부 정보에서 `previewLimits`, MCP에서 `capabilities.connection.previewLimits` 항목을 확인하세요.
+웹 앱과 관리 화면에는 PNG의 예상 너비와 높이가 표시됩니다. 확인된 한도를 넘으면 저장 버튼이 비활성화됩니다. 표시된 최댓값 이하로 값을 낮추세요. 페이지 크기 정보가 없어 예상 크기를 계산할 수 없어도 저장을 시도할 수 있습니다.
+
+관리자는 아래 기본 한도를 낮출 수 있습니다. 현재 한도는 API 또는 CLI의 작업 세부 정보에서 `previewLimits`, MCP에서 `capabilities.connection.previewLimits` 항목을 확인하세요.
 
 최대 1,200 DPI 또는 한 변 8,192 px까지 지정할 수 있습니다. 이미지는 1,600만 화소와 10 MiB까지이며 A4에서는 약 400 DPI입니다. 한도를 넘으면 오류가 반환되며 더 작은 이미지로 바뀌지 않습니다. PDF는 다시 컴파일하지 않습니다. 사용자 지정 크기는 페이지당 8개, 작업당 총 200개까지입니다. 실패한 요청도 1시간 동안 포함됩니다. `PREVIEW_VARIANT_LIMIT`가 나오면 기존 크기를 선택하세요.
 

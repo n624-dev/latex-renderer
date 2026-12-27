@@ -11,8 +11,11 @@ const english = {
   pdfCheckLegacy:
     "Before version 8, a read error could appear as a failed check. Request a new report.",
   pdfCheckUnavailable: "Could not check the PDF structure.",
+  pdfReviewNotice: "Open the PDF and review each page before submitting it.",
   pdfStructureNotice:
     "The PDF may still open even if the structure check fails.",
+  pdfFontInfo: "PDF font report",
+  pdfFontDetailsSame: "Font names, embedding and subset status match.",
   pinnedFonts: "Pinned fonts",
   fontEmbedded: "Embedded",
   fontExternal: "Not embedded",
@@ -76,6 +79,9 @@ const english = {
   all: "All results",
   preview: "Preview",
   pages: "Pages",
+  comparedPages: "Pages compared",
+  changedPreviewPages: "Differing preview pages",
+  settingsFingerprint: "Settings fingerprint",
   storage: "Storage",
   protect: "Protect",
   unprotect: "Remove protection",
@@ -86,6 +92,7 @@ const english = {
   renderer: "Renderer",
   capabilities: "Capabilities",
   packages: "Packages",
+  distributionNames: "Package and class names in this TeX Live distribution",
   fonts: "Fonts",
   search: "Search",
   installation: "Installation",
@@ -130,7 +137,11 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "検査の第7版までは、読み取りエラーでも不合格と表示される場合がありました。検査を再度依頼してください。",
     pdfCheckUnavailable: "PDFの構造を検査できませんでした。",
+    pdfReviewNotice: "提出前にPDFを開いて各ページを確認してください。",
     pdfStructureNotice: "構造検査でエラーが出ても、PDFを開ける場合があります。",
+    pdfFontInfo: "PDFのフォント情報",
+    pdfFontDetailsSame:
+      "フォント名、埋め込みの有無、サブセット化の有無は同じです。",
     pinnedFonts: "固定したフォント",
     fontEmbedded: "埋め込みあり",
     fontExternal: "埋め込みなし",
@@ -194,6 +205,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "すべての成果物",
     preview: "プレビュー",
     pages: "ページ",
+    comparedPages: "比較したページ数",
+    changedPreviewPages: "プレビューに差があるページ",
+    settingsFingerprint: "設定のフィンガープリント",
     storage: "保存容量",
     protect: "保護",
     unprotect: "保護を解除",
@@ -204,6 +218,7 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "描画環境",
     capabilities: "機能",
     packages: "パッケージ",
+    distributionNames: "この TeX Live 配布物に含まれるパッケージ名とクラス名",
     fonts: "フォント",
     search: "検索",
     installation: "インストール",
@@ -245,7 +260,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "第 8 版之前的检查可能因读取错误而显示失败。请重新请求报告。",
     pdfCheckUnavailable: "无法检查 PDF 结构。",
+    pdfReviewNotice: "提交前请打开 PDF 逐页查看。",
     pdfStructureNotice: "即使结构检查失败，PDF 也可能正常打开。",
+    pdfFontInfo: "PDF 字体报告",
+    pdfFontDetailsSame: "字体名称、嵌入状态和子集状态相同。",
     pinnedFonts: "固定的字体",
     fontEmbedded: "已嵌入",
     fontExternal: "未嵌入",
@@ -309,6 +327,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "全部结果",
     preview: "预览",
     pages: "页码",
+    comparedPages: "已比较页数",
+    changedPreviewPages: "预览有差异的页码",
+    settingsFingerprint: "设置指纹",
     storage: "存储",
     protect: "保护",
     unprotect: "取消保护",
@@ -319,6 +340,7 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "渲染环境",
     capabilities: "功能",
     packages: "宏包",
+    distributionNames: "此 TeX Live 发行包中的宏包名和文档类名",
     fonts: "字体",
     search: "搜索",
     installation: "安装",
@@ -360,7 +382,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "검사 도구 8판 이전에는 읽기 오류도 검사 실패로 표시될 수 있었습니다. 보고서를 다시 요청하세요.",
     pdfCheckUnavailable: "PDF 구조를 검사할 수 없습니다.",
+    pdfReviewNotice: "제출 전에 PDF를 열어 각 페이지를 확인하세요.",
     pdfStructureNotice: "구조 검사에 실패해도 PDF가 열릴 수 있습니다.",
+    pdfFontInfo: "PDF 글꼴 정보",
+    pdfFontDetailsSame: "글꼴 이름, 포함 여부, 하위 집합 사용 여부가 같습니다.",
     pinnedFonts: "고정된 글꼴",
     fontEmbedded: "포함됨",
     fontExternal: "포함되지 않음",
@@ -424,6 +449,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "모든 결과",
     preview: "미리 보기",
     pages: "페이지",
+    comparedPages: "비교한 페이지 수",
+    changedPreviewPages: "미리보기가 다른 페이지",
+    settingsFingerprint: "설정 지문",
     storage: "저장 공간",
     protect: "보호",
     unprotect: "보호 해제",
@@ -434,6 +462,7 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "렌더링 환경",
     capabilities: "기능",
     packages: "패키지",
+    distributionNames: "이 TeX Live 배포판에 포함된 패키지와 클래스 이름",
     fonts: "글꼴",
     search: "검색",
     installation: "설치",
@@ -475,8 +504,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Antes de la versión 8, un error de lectura podía figurar como un fallo de la comprobación. Solicita otro informe.",
     pdfCheckUnavailable: "No se pudo comprobar la estructura del PDF.",
+    pdfReviewNotice: "Abra el PDF y revise cada página antes de enviarlo.",
     pdfStructureNotice:
       "El PDF puede abrirse aunque falle la comprobación de la estructura.",
+    pdfFontInfo: "Informe de fuentes del PDF",
+    pdfFontDetailsSame:
+      "Coinciden los nombres de las fuentes, su incrustación y el uso de subconjuntos.",
     pinnedFonts: "Fuentes fijadas",
     fontEmbedded: "Incrustada",
     fontExternal: "Sin incrustar",
@@ -540,6 +573,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Todos los resultados",
     preview: "Vista previa",
     pages: "Páginas",
+    comparedPages: "Páginas comparadas",
+    changedPreviewPages: "Páginas con vista previa distinta",
+    settingsFingerprint: "Huella de la configuración",
     storage: "Almacenamiento",
     protect: "Proteger",
     unprotect: "Quitar protección",
@@ -550,6 +586,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Entorno de renderizado",
     capabilities: "Funciones",
     packages: "Paquetes",
+    distributionNames:
+      "Nombres de paquetes y clases de esta distribución de TeX Live",
     fonts: "Fuentes",
     search: "Buscar",
     installation: "Instalación",
@@ -591,8 +629,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Antes da versão 8, um erro de leitura podia aparecer como uma falha na verificação. Solicite um novo relatório.",
     pdfCheckUnavailable: "Não foi possível verificar a estrutura do PDF.",
+    pdfReviewNotice: "Abra o PDF e confira cada página antes de enviar.",
     pdfStructureNotice:
       "O PDF pode abrir mesmo se a verificação da estrutura falhar.",
+    pdfFontInfo: "Relatório de fontes do PDF",
+    pdfFontDetailsSame:
+      "Os nomes das fontes, a incorporação e o uso de subconjuntos são iguais.",
     pinnedFonts: "Fontes fixadas",
     fontEmbedded: "Incorporada",
     fontExternal: "Não incorporada",
@@ -656,6 +698,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Todos os resultados",
     preview: "Prévia",
     pages: "Páginas",
+    comparedPages: "Páginas comparadas",
+    changedPreviewPages: "Páginas com prévia diferente",
+    settingsFingerprint: "Impressão digital das configurações",
     storage: "Armazenamento",
     protect: "Proteger",
     unprotect: "Remover proteção",
@@ -666,6 +711,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Ambiente de renderização",
     capabilities: "Recursos",
     packages: "Pacotes",
+    distributionNames:
+      "Nomes de pacotes e classes desta distribuição do TeX Live",
     fonts: "Fontes",
     search: "Buscar",
     installation: "Instalação",
@@ -707,8 +754,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Avant la version 8, une erreur de lecture pouvait être signalée comme un échec du contrôle. Demandez un nouveau rapport.",
     pdfCheckUnavailable: "Impossible de vérifier la structure du PDF.",
+    pdfReviewNotice: "Ouvrez le PDF et vérifiez chaque page avant l’envoi.",
     pdfStructureNotice:
       "Le PDF peut s’ouvrir même si le contrôle de la structure échoue.",
+    pdfFontInfo: "Rapport sur les polices du PDF",
+    pdfFontDetailsSame:
+      "Les noms des polices, leur incorporation et l’utilisation de sous-ensembles sont identiques.",
     pinnedFonts: "Polices fixées",
     fontEmbedded: "Incorporée",
     fontExternal: "Non incorporée",
@@ -772,6 +823,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Tous les résultats",
     preview: "Aperçu",
     pages: "Pages",
+    comparedPages: "Pages comparées",
+    changedPreviewPages: "Pages dont l’aperçu diffère",
+    settingsFingerprint: "Empreinte des paramètres",
     storage: "Stockage",
     protect: "Protéger",
     unprotect: "Retirer la protection",
@@ -782,6 +836,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Environnement de rendu",
     capabilities: "Fonctions",
     packages: "Paquets",
+    distributionNames:
+      "Noms des paquets et des classes de cette distribution TeX Live",
     fonts: "Polices",
     search: "Rechercher",
     installation: "Installation",
@@ -823,8 +879,13 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Vor Version 8 konnte ein Lesefehler als fehlgeschlagene Prüfung erscheinen. Fordern Sie einen neuen Bericht an.",
     pdfCheckUnavailable: "Die PDF-Struktur konnte nicht geprüft werden.",
+    pdfReviewNotice:
+      "Öffnen Sie das PDF und prüfen Sie vor dem Einreichen jede Seite.",
     pdfStructureNotice:
       "Die PDF lässt sich auch bei fehlgeschlagener Strukturprüfung möglicherweise öffnen.",
+    pdfFontInfo: "PDF-Schriftbericht",
+    pdfFontDetailsSame:
+      "Schriftnamen, Einbettung und Verwendung von Teilmengen stimmen überein.",
     pinnedFonts: "Festgelegte Schriftarten",
     fontEmbedded: "Eingebettet",
     fontExternal: "Nicht eingebettet",
@@ -888,6 +949,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Alle Ergebnisse",
     preview: "Vorschau",
     pages: "Seiten",
+    comparedPages: "Verglichene Seiten",
+    changedPreviewPages: "Seiten mit abweichender Vorschau",
+    settingsFingerprint: "Fingerabdruck der Einstellungen",
     storage: "Speicher",
     protect: "Schützen",
     unprotect: "Schutz entfernen",
@@ -898,6 +962,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Rendering-Umgebung",
     capabilities: "Funktionen",
     packages: "Pakete",
+    distributionNames:
+      "Paket- und Klassennamen in dieser TeX-Live-Distribution",
     fonts: "Schriften",
     search: "Suchen",
     installation: "Installation",
@@ -939,8 +1005,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Prima della versione 8, un errore di lettura poteva risultare come controllo non superato. Richiedi un nuovo rapporto.",
     pdfCheckUnavailable: "Impossibile verificare la struttura del PDF.",
+    pdfReviewNotice: "Apri il PDF e controlla ogni pagina prima dell’invio.",
     pdfStructureNotice:
       "Il PDF potrebbe aprirsi anche se il controllo della struttura fallisce.",
+    pdfFontInfo: "Rapporto sui caratteri del PDF",
+    pdfFontDetailsSame:
+      "I nomi dei caratteri, l’incorporamento e l’uso di sottoinsiemi coincidono.",
     pinnedFonts: "Font fissati",
     fontEmbedded: "Incorporato",
     fontExternal: "Non incorporato",
@@ -1004,6 +1074,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Tutti i risultati",
     preview: "Anteprima",
     pages: "Pagine",
+    comparedPages: "Pagine confrontate",
+    changedPreviewPages: "Pagine con anteprima diversa",
+    settingsFingerprint: "Impronta delle impostazioni",
     storage: "Spazio",
     protect: "Proteggi",
     unprotect: "Rimuovi protezione",
@@ -1014,6 +1087,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Ambiente di rendering",
     capabilities: "Funzioni",
     packages: "Pacchetti",
+    distributionNames:
+      "Nomi dei pacchetti e delle classi in questa distribuzione TeX Live",
     fonts: "Font",
     search: "Cerca",
     installation: "Installazione",
@@ -1055,8 +1130,13 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "До версии 8 ошибка чтения могла отображаться как отрицательный результат проверки. Запросите новый отчёт.",
     pdfCheckUnavailable: "Не удалось проверить структуру PDF.",
+    pdfReviewNotice:
+      "Перед отправкой откройте PDF и проверьте каждую страницу.",
     pdfStructureNotice:
       "PDF может открываться даже при ошибке проверки структуры.",
+    pdfFontInfo: "Отчёт о шрифтах PDF",
+    pdfFontDetailsSame:
+      "Названия шрифтов, их встраивание и использование подмножеств совпадают.",
     pinnedFonts: "Закреплённые шрифты",
     fontEmbedded: "Встроен",
     fontExternal: "Не встроен",
@@ -1120,6 +1200,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Все результаты",
     preview: "Предпросмотр",
     pages: "Страницы",
+    comparedPages: "Сравнено страниц",
+    changedPreviewPages: "Страницы с отличиями в предпросмотре",
+    settingsFingerprint: "Отпечаток настроек",
     storage: "Хранилище",
     protect: "Защитить",
     unprotect: "Снять защиту",
@@ -1130,6 +1213,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Среда сборки",
     capabilities: "Возможности",
     packages: "Пакеты",
+    distributionNames:
+      "Названия пакетов и классов в этом дистрибутиве TeX Live",
     fonts: "Шрифты",
     search: "Поиск",
     installation: "Установка",
@@ -1171,7 +1256,11 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "8. sürümden önce okuma hatası denetim başarısızlığı olarak görünebiliyordu. Yeni bir rapor isteyin.",
     pdfCheckUnavailable: "PDF yapısı denetlenemedi.",
+    pdfReviewNotice: "Göndermeden önce PDF’yi açıp her sayfayı inceleyin.",
     pdfStructureNotice: "Yapı denetimi başarısız olsa bile PDF açılabilir.",
+    pdfFontInfo: "PDF yazı tipi raporu",
+    pdfFontDetailsSame:
+      "Yazı tipi adları, gömme durumu ve alt küme kullanımı aynı.",
     pinnedFonts: "Sabitlenen yazı tipleri",
     fontEmbedded: "Gömülü",
     fontExternal: "Gömülü değil",
@@ -1235,6 +1324,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Tüm sonuçlar",
     preview: "Önizleme",
     pages: "Sayfalar",
+    comparedPages: "Karşılaştırılan sayfa sayısı",
+    changedPreviewPages: "Önizlemesi farklı sayfalar",
+    settingsFingerprint: "Ayarların parmak izi",
     storage: "Depolama",
     protect: "Koru",
     unprotect: "Korumayı kaldır",
@@ -1245,6 +1337,7 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Derleme ortamı",
     capabilities: "Özellikler",
     packages: "Paketler",
+    distributionNames: "Bu TeX Live dağıtımındaki paket ve sınıf adları",
     fonts: "Yazı tipleri",
     search: "Ara",
     installation: "Kurulum",
@@ -1286,8 +1379,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Przed wersją 8 błąd odczytu mógł oznaczać negatywny wynik kontroli. Poproś o nowy raport.",
     pdfCheckUnavailable: "Nie udało się sprawdzić struktury PDF.",
+    pdfReviewNotice: "Przed wysłaniem otwórz PDF i sprawdź każdą stronę.",
     pdfStructureNotice:
       "PDF może się otworzyć nawet wtedy, gdy kontrola struktury wykaże błąd.",
+    pdfFontInfo: "Raport o czcionkach w PDF",
+    pdfFontDetailsSame:
+      "Nazwy czcionek, stan osadzenia i użycie podzbiorów są takie same.",
     pinnedFonts: "Przypięte czcionki",
     fontEmbedded: "Osadzona",
     fontExternal: "Nieosadzona",
@@ -1351,6 +1448,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Wszystkie wyniki",
     preview: "Podgląd",
     pages: "Strony",
+    comparedPages: "Liczba porównanych stron",
+    changedPreviewPages: "Strony z różnicami w podglądzie",
+    settingsFingerprint: "Odcisk ustawień",
     storage: "Miejsce na dysku",
     protect: "Chroń",
     unprotect: "Usuń ochronę",
@@ -1361,6 +1461,7 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Środowisko kompilacji",
     capabilities: "Funkcje",
     packages: "Pakiety",
+    distributionNames: "Nazwy pakietów i klas w tej dystrybucji TeX Live",
     fonts: "Czcionki",
     search: "Szukaj",
     installation: "Instalacja",
@@ -1402,7 +1503,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Před verzí 8 se chyba čtení mohla zobrazit jako neúspěšná kontrola. Vyžádejte si novou zprávu.",
     pdfCheckUnavailable: "Strukturu PDF se nepodařilo zkontrolovat.",
+    pdfReviewNotice:
+      "Před odesláním otevřete PDF a zkontrolujte každou stránku.",
     pdfStructureNotice: "PDF se může otevřít i při chybě kontroly struktury.",
+    pdfFontInfo: "Přehled písem v PDF",
+    pdfFontDetailsSame:
+      "Názvy písem, jejich vložení a použití podmnožin se shodují.",
     pinnedFonts: "Připnutá písma",
     fontEmbedded: "Vložené",
     fontExternal: "Nevložené",
@@ -1466,6 +1572,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Všechny výsledky",
     preview: "Náhled",
     pages: "Stránky",
+    comparedPages: "Počet porovnaných stran",
+    changedPreviewPages: "Strany s odlišným náhledem",
+    settingsFingerprint: "Otisk nastavení",
     storage: "Úložiště",
     protect: "Chránit",
     unprotect: "Zrušit ochranu",
@@ -1476,6 +1585,7 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Prostředí překladu",
     capabilities: "Funkce",
     packages: "Balíčky",
+    distributionNames: "Názvy balíčků a tříd v této distribuci TeX Live",
     fonts: "Písma",
     search: "Hledat",
     installation: "Instalace",
@@ -1517,8 +1627,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Vóór versie 8 kon een leesfout als een mislukte controle worden weergegeven. Vraag een nieuw rapport aan.",
     pdfCheckUnavailable: "De PDF-structuur kon niet worden gecontroleerd.",
+    pdfReviewNotice: "Open de PDF en controleer elke pagina vóór verzending.",
     pdfStructureNotice:
       "De pdf kan soms nog worden geopend als de structuurcontrole mislukt.",
+    pdfFontInfo: "Lettertyperapport van de PDF",
+    pdfFontDetailsSame:
+      "De lettertypenamen, de insluiting en het gebruik van deelverzamelingen komen overeen.",
     pinnedFonts: "Vastgezette lettertypen",
     fontEmbedded: "Ingesloten",
     fontExternal: "Niet ingesloten",
@@ -1582,6 +1696,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Alle resultaten",
     preview: "Voorbeeld",
     pages: "Pagina’s",
+    comparedPages: "Vergeleken pagina’s",
+    changedPreviewPages: "Pagina’s met afwijkend voorbeeld",
+    settingsFingerprint: "Vingerafdruk van instellingen",
     storage: "Opslag",
     protect: "Beschermen",
     unprotect: "Bescherming opheffen",
@@ -1592,6 +1709,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Renderomgeving",
     capabilities: "Functies",
     packages: "Pakketten",
+    distributionNames:
+      "Namen van pakketten en klassen in deze TeX Live-distributie",
     fonts: "Lettertypen",
     search: "Zoeken",
     installation: "Installatie",
@@ -1633,8 +1752,13 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Före version 8 kunde ett läsfel visas som en underkänd kontroll. Begär en ny rapport.",
     pdfCheckUnavailable: "Det gick inte att kontrollera PDF-strukturen.",
+    pdfReviewNotice:
+      "Öppna PDF-filen och granska varje sida innan du skickar den.",
     pdfStructureNotice:
       "PDF-filen kan gå att öppna även om strukturkontrollen misslyckas.",
+    pdfFontInfo: "Teckensnittsrapport för PDF",
+    pdfFontDetailsSame:
+      "Teckensnittens namn, inbäddning och användning av delmängder är desamma.",
     pinnedFonts: "Fästa teckensnitt",
     fontEmbedded: "Inbäddat",
     fontExternal: "Inte inbäddat",
@@ -1698,6 +1822,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Alla resultat",
     preview: "Förhandsvisning",
     pages: "Sidor",
+    comparedPages: "Jämförda sidor",
+    changedPreviewPages: "Sidor med olika förhandsvisningar",
+    settingsFingerprint: "Inställningarnas fingeravtryck",
     storage: "Lagring",
     protect: "Skydda",
     unprotect: "Ta bort skydd",
@@ -1708,6 +1835,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Renderingsmiljö",
     capabilities: "Funktioner",
     packages: "Paket",
+    distributionNames:
+      "Namn på paket och klasser i den här TeX Live-distributionen",
     fonts: "Teckensnitt",
     search: "Sök",
     installation: "Installation",
@@ -1749,8 +1878,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Før versjon 8 kunne en lesefeil vises som en underkjent kontroll. Be om en ny rapport.",
     pdfCheckUnavailable: "Kunne ikke kontrollere PDF-strukturen.",
+    pdfReviewNotice: "Åpne PDF-filen og sjekk hver side før innsending.",
     pdfStructureNotice:
       "PDF-en kan åpnes i noen tilfeller selv om strukturkontrollen mislykkes.",
+    pdfFontInfo: "Skriftrapport for PDF",
+    pdfFontDetailsSame:
+      "Skriftnavn, innebygging og bruk av delmengder er like.",
     pinnedFonts: "Låste skrifter",
     fontEmbedded: "Innebygd",
     fontExternal: "Ikke innebygd",
@@ -1814,6 +1947,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Alle resultater",
     preview: "Forhåndsvisning",
     pages: "Sider",
+    comparedPages: "Sammenlignede sider",
+    changedPreviewPages: "Sider med ulik forhåndsvisning",
+    settingsFingerprint: "Fingeravtrykk for innstillinger",
     storage: "Lagring",
     protect: "Beskytt",
     unprotect: "Fjern beskyttelse",
@@ -1824,6 +1960,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Gjengivelsesmiljø",
     capabilities: "Funksjoner",
     packages: "Pakker",
+    distributionNames:
+      "Navn på pakker og klasser i denne TeX Live-distribusjonen",
     fonts: "Skrifter",
     search: "Søk",
     installation: "Installasjon",
@@ -1866,8 +2004,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Før version 8 kunne en læsefejl blive vist som en underkendt kontrol. Bed om en ny rapport.",
     pdfCheckUnavailable: "PDF-strukturen kunne ikke kontrolleres.",
+    pdfReviewNotice: "Åbn PDF-filen, og tjek hver side før indsendelse.",
     pdfStructureNotice:
       "PDF-filen kan muligvis åbnes, selv om strukturkontrollen mislykkes.",
+    pdfFontInfo: "Skrifttyperapport for PDF",
+    pdfFontDetailsSame:
+      "Skrifttypenavne, integrering og brug af delmængder er ens.",
     pinnedFonts: "Fastlåste skrifttyper",
     fontEmbedded: "Integreret",
     fontExternal: "Ikke integreret",
@@ -1931,6 +2073,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Alle resultater",
     preview: "Forhåndsvisning",
     pages: "Sider",
+    comparedPages: "Sammenlignede sider",
+    changedPreviewPages: "Sider med forskellig forhåndsvisning",
+    settingsFingerprint: "Indstillingernes fingeraftryk",
     storage: "Lagerplads",
     protect: "Beskyt",
     unprotect: "Fjern beskyttelse",
@@ -1941,6 +2086,8 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Gengivelsesmiljø",
     capabilities: "Funktioner",
     packages: "Pakker",
+    distributionNames:
+      "Navne på pakker og klasser i denne TeX Live-distribution",
     fonts: "Skrifttyper",
     search: "Søg",
     installation: "Installation",
@@ -1982,8 +2129,12 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfCheckLegacy:
       "Ennen versiota 8 lukuvirhe saattoi näkyä hylättynä tarkistuksena. Pyydä uusi raportti.",
     pdfCheckUnavailable: "PDF-rakennetta ei voitu tarkistaa.",
+    pdfReviewNotice: "Avaa PDF ja tarkista jokainen sivu ennen lähettämistä.",
     pdfStructureNotice:
       "PDF voi avautua, vaikka rakenteen tarkistus epäonnistuisi.",
+    pdfFontInfo: "PDF-tiedoston fonttiraportti",
+    pdfFontDetailsSame:
+      "Fonttien nimet, upotus ja osajoukkojen käyttö ovat samat.",
     pinnedFonts: "Kiinnitetyt fontit",
     fontEmbedded: "Upotettu",
     fontExternal: "Ei upotettu",
@@ -2047,6 +2198,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     all: "Kaikki tulokset",
     preview: "Esikatselu",
     pages: "Sivut",
+    comparedPages: "Vertailtujen sivujen määrä",
+    changedPreviewPages: "Sivut, joiden esikatselu eroaa",
+    settingsFingerprint: "Asetusten sormenjälki",
     storage: "Tallennustila",
     protect: "Suojaa",
     unprotect: "Poista suojaus",
@@ -2057,6 +2211,7 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     renderer: "Käännösympäristö",
     capabilities: "Toiminnot",
     packages: "Paketit",
+    distributionNames: "Tämän TeX Live -jakelun pakettien ja luokkien nimet",
     fonts: "Fontit",
     search: "Haku",
     installation: "Asennus",
@@ -2095,4 +2250,7 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
 export function menuCatalog(locale: DisplayLocale) {
   return messages[locale];
 }
-export const menuText = menuCatalog(terminalDisplayLocale(process.env));
+const locale = terminalDisplayLocale(process.env);
+export const menuText = menuCatalog(locale);
+export const resultSeparator =
+  locale === "ja" || locale === "zh-CN" ? "：" : locale === "fr" ? " : " : ": ";

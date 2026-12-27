@@ -23,6 +23,7 @@ import type {
   Channel,
   DeliverySettings,
 } from "../deploy/scripts/notification-settings.mjs";
+import { terminalSetupText as t } from "../deploy/scripts/setup-messages.mjs";
 import { runDeliveryCui } from "../deploy/scripts/server-setup-cui.mjs";
 
 const owner: AdminActor = {
@@ -498,6 +499,180 @@ it("uses only a fixed message schema and localized text", () => {
   expect(result.text).not.toBe(deliveryMessage(event, origin, "en").text);
 });
 
+it.each(["webhook", "smtp"] as const)(
+  "binds %s setup actions to the reviewed destination without disclosing its details",
+  async (channel) => {
+    const saved = changeDelivery(changeDelivery({}, input), smtp);
+    const review = deliveryReview(saved);
+    const expectedId = review.saved[channel];
+    if (expectedId === null) throw new Error("Missing saved destination ID");
+    expect(expectedId).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}$/);
+    expect(JSON.stringify(review)).not.toContain(saved[channel]?.id);
+    expect(review.versions[channel]).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(review)).not.toMatch(
+      /example.test|private-token|x{40}|@|:465/,
+    );
+    const kept = changeDelivery(saved, {
+      action: "set",
+      channel,
+      expectedId,
+      kinds: ["update_failed"],
+    });
+    expect(deliveryReview(kept).saved[channel]).toBe(expectedId);
+    const replaced = changeDelivery(kept, channel === "smtp" ? smtp : input);
+    expect(deliveryReview(replaced).saved[channel]).not.toBe(expectedId);
+    for (const action of ["test", "disable", "set"])
+      expect(() =>
+        changeDelivery(replaced, {
+          action,
+          channel,
+          expectedId,
+          kinds: ["storage_low"],
+        }),
+      ).toThrow("Notification settings changed");
+
+    const run = vi.fn(() => Promise.resolve(review));
+    const print = vi.fn();
+    const choice = channel === "smtp" ? "2" : "1";
+    const answers = [choice, "3", ""];
+    const io = { print, ask: () => Promise.resolve(answers.shift() ?? "") };
+    await runDeliveryCui(run, io);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(print).toHaveBeenCalledWith(
+      t("deliveryTestQuestion", {
+        channel: channel === "smtp" ? "SMTP" : "Webhook",
+      }),
+    );
+    expect(print).toHaveBeenCalledWith("ID: " + expectedId);
+    answers.push(choice, "3", "APPLY");
+    await runDeliveryCui(run, io);
+    expect(run).toHaveBeenLastCalledWith({
+      action: "test",
+      channel,
+      expectedId,
+      expectedVersion: review.versions[channel],
+    });
+    answers.push(choice, "4", "");
+    await runDeliveryCui(run, io);
+    expect(print).toHaveBeenCalledWith(t("deliveryClear"));
+    expect(JSON.stringify(print.mock.calls)).not.toMatch(
+      /example.test|private-token|x{40}/,
+    );
+    expect(run).toHaveBeenLastCalledWith({ action: "status" });
+  },
+);
+
+it.each(["webhook", "smtp"] as const)(
+  "rejects concurrent changes to reviewed %s events without invalidating the other channel",
+  (channel) => {
+    const other = channel === "smtp" ? "webhook" : "smtp";
+    const saved = changeDelivery(changeDelivery({}, input), smtp);
+    const review = deliveryReview(saved);
+    const expected = {
+      channel,
+      expectedId: review.saved[channel],
+      expectedVersion: review.versions[channel],
+    };
+    const edit = { ...expected, action: "set", kinds: ["backup_failed"] };
+    const changed = changeDelivery(saved, edit);
+    const current = deliveryReview(changed);
+    expect(changed[channel]?.id).toBe(saved[channel]?.id);
+    expect(current.saved).toEqual(review.saved);
+    expect(current.versions[channel]).not.toBe(expected.expectedVersion);
+    expect(current.versions[other]).toBe(review.versions[other]);
+    const replaced = changeDelivery(saved, channel === "smtp" ? smtp : input);
+    for (const concurrent of [changed, replaced]) {
+      for (const request of [
+        { action: "test" },
+        { action: "disable" },
+        { action: "set", kinds: ["storage_low"] },
+        channel === "smtp" ? smtp : input,
+      ])
+        expect(() =>
+          changeDelivery(concurrent, { ...request, ...expected }),
+        ).toThrow("SETTINGS_CHANGED");
+    }
+    expect(changed[channel]?.kinds).toEqual(edit.kinds);
+    expect(changed[channel]?.test).toBeUndefined();
+    const tested = changeDelivery(changed, {
+      action: "test",
+      channel: other,
+      expectedId: review.saved[other],
+      expectedVersion: review.versions[other],
+    });
+    expect(tested[other]?.test).toBeTruthy();
+    expect(deliveryReview(tested).versions).toEqual(current.versions);
+    const fresh = changeDelivery(tested, {
+      ...expected,
+      action: "disable",
+      expectedVersion: current.versions[channel],
+    });
+    expect(fresh[channel]).toBeUndefined();
+    expect(fresh[other]).toEqual(tested[other]);
+  },
+);
+
+it("binds first setup to an empty channel and ignores event order", () => {
+  const empty = deliveryReview({});
+  const create = {
+    ...input,
+    expectedId: null,
+    expectedVersion: empty.versions.webhook,
+  };
+  const saved = changeDelivery({}, create);
+  expect(() => changeDelivery(saved, create)).toThrow("SETTINGS_CHANGED");
+  const reordered = changeDelivery(saved, {
+    action: "set",
+    channel: "webhook",
+    kinds: input.kinds.toReversed(),
+  });
+  expect(deliveryReview(reordered).versions).toEqual(
+    deliveryReview(saved).versions,
+  );
+});
+
+it.each(["set", "test", "disable"])(
+  "asks for a new terminal review when events change before %s",
+  async (action) => {
+    let settings = changeDelivery({}, input);
+    const review = deliveryReview(settings);
+    const operation =
+      action === "set"
+        ? ["2", "1", String(review.kinds.length + 1)]
+        : [action === "test" ? "3" : "4"];
+    const answers = ["1", ...operation, "APPLY"];
+    const print = vi.fn();
+    const run = vi.fn((request: unknown) => {
+      if ((request as { action: string }).action !== "status")
+        settings = changeDelivery(settings, request);
+      return Promise.resolve(deliveryReview(settings));
+    });
+    await runDeliveryCui(run, {
+      print,
+      ask: () => {
+        const answer = answers.shift() ?? "";
+        if (answer === "APPLY")
+          settings = changeDelivery(settings, {
+            action: "set",
+            channel: "webhook",
+            kinds: ["backup_failed"],
+          });
+        return Promise.resolve(answer);
+      },
+    });
+    expect(run).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action,
+        channel: "webhook",
+        expectedVersion: review.versions.webhook,
+      }),
+    );
+    expect(print).toHaveBeenLastCalledWith(t("SETTINGS_CHANGED"));
+    expect(settings.webhook?.kinds).toEqual(["backup_failed"]);
+    expect(settings.webhook?.test).toBeUndefined();
+  },
+);
+
 it("uses hidden terminal input and only reports selected kinds from the server command", async () => {
   const { send } = fixture();
   let settings: DeliverySettings = {};
@@ -536,10 +711,9 @@ it("uses hidden terminal input and only reports selected kinds from the server c
     "587",
     "alerts@example.test",
     "ops@example.test",
-    "user",
     "APPLY",
   );
-  secrets.push("private-token");
+  secrets.push("private-login", "private-token");
   await runDeliveryCui(run, io);
   expect(answers).toEqual([]);
   expect(secrets).toEqual([]);
@@ -548,6 +722,8 @@ it("uses hidden terminal input and only reports selected kinds from the server c
     port: 587,
     password: "private-token",
   });
+  expect(print).toHaveBeenCalledWith(t("delivery_connection") + ": STARTTLS");
+  expect(print).toHaveBeenCalledWith(t("delivery_port") + ": 587");
   const out = vi.spyOn(console, "log").mockImplementation(() => {});
   const stream = Readable.from([Buffer.from(JSON.stringify(input))]);
   expect(
@@ -562,6 +738,6 @@ it("uses hidden terminal input and only reports selected kinds from the server c
       out.mock.calls,
       deliveryReview(settings),
     ]),
-  ).not.toMatch(/private-token|x{40}/);
+  ).not.toMatch(/private-login|private-token|example.test|x{40}/);
   expect(send).not.toHaveBeenCalled();
 });

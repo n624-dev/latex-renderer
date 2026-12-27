@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "d25ac79fe97b"
-translatedFrom: "a9736d320fdf"
+revision: "6922dbcceb2b"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Settings](/admin/settings/) → **Maximum queue length** → **Edit**. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
 
-In Administration → Users, open **Usage and limits** to see storage and unfinished Jobs, their limits and where they come from. Only owners can raise limits, including by a reset. Lowering a limit keeps files and accepted Jobs. Users can check their limits in Storage or with `projects storage`.
+In Administration → Users, open **Usage and limits** to see storage and unfinished Jobs, their limits and where they come from. Only owners can raise limits, including by a reset. Lowering a limit keeps files and accepted Jobs. Users can check their limits in Storage or with `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Recovery pending — `sudo n624-latex server config recover`
 
 ## Notification delivery {#notification-delivery}
 
-Delivery is off by default. After installation, the host owner can select events per destination in the browser or terminal, save and send a test. Use HTTPS with an HMAC key of at least 32 characters or SMTP. For SMTP, choose TLS from the start (usually port 465) or STARTTLS after the greeting (usually port 587).
+Delivery is off by default. After installation, the host owner can select events per destination in the browser or terminal, save and send a test. Use HTTPS with an HMAC key of at least 32 characters or SMTP. For SMTP, choose TLS from the start (usually port 465) or STARTTLS (usually port 587).
 
-Select events. Leave all destination fields blank to keep the saved destination. Replacing or disabling it clears pending messages.
+Select events. Leave all destination fields blank to keep the saved destination. Replacing or disabling it clears pending messages. If you keep the destination, only pending messages for deselected events are deleted.
+
+Tests use the saved destination. Apply changes to that channel first. Check the ID before confirming. It changes when you replace the destination and reveals no address.
+
+If the saved destination or events for this channel change during review, setup cancels the save, disable or test request. Reopen notification delivery and check the current settings.
 
 The server sends openings and resolutions and tries up to five times. Owners can check failures and queue counts, correct the settings and send a test.
 

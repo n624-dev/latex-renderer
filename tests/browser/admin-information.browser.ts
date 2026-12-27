@@ -184,7 +184,7 @@ async function fixture(
   const identity = { userId, displayName: user.display_name, role: "owner" };
   const keyResponse: { wait?: Promise<void>; lose?: boolean } = {};
   const fixtureKey = {
-    ...(adminKey ? { kind: "admin" } : {}),
+    ...(adminKey ? { kind: "admin", canReviewContentAccess: true } : {}),
     id: "key-fixture",
     name: "検証キー",
     prefix: "lrk_example",
@@ -306,7 +306,7 @@ async function fixture(
         return route.fulfill({
           json: {
             planHash: "a".repeat(64),
-            expiresAt: "2030-01-01T00:00:00Z",
+            expiresAt: "2028-12-21T09:15:00Z",
             changed: 1,
             expiresNow: 1,
             estimatedReleaseBytes: 1024,
@@ -612,6 +612,25 @@ async function fixture(
       });
       return;
     }
+    if (path === "/api-keys" && pagedKeys && kind === "keys") {
+      keyRequests.push(url.search);
+      const later = url.searchParams.get("cursor") === "next-key";
+      await route.fulfill({
+        json: {
+          items: later
+            ? laterKeys
+            : [
+                {
+                  ...fixtureKey,
+                  service_account_id: "sa_regular",
+                  canReviewContentAccess: false,
+                },
+              ],
+          nextCursor: later ? null : "next-key",
+        },
+      });
+      return;
+    }
     if (path === "/api-keys" && url.searchParams.has("serviceAccountId")) {
       keyRequests.push(url.search);
       const owned = keyRows.filter(
@@ -778,6 +797,11 @@ async function fixture(
           storageSetting,
           sourceSetting,
           logSetting,
+          resolveRuntimeSetting(
+            "preview_max_pixels",
+            { maxQueueLength: 32, maxUserStorageBytes: storageQuota },
+            { value_json: "16000000" },
+          ),
           {
             key: "max_user_active_jobs",
             value: 20,
@@ -862,6 +886,7 @@ async function fixture(
     identity,
     keyResponse,
     keyRequests,
+    laterKeys,
     retention,
   };
 }
@@ -1086,6 +1111,27 @@ it.each([false, true])(
   },
 );
 
+async function expectPngValuesToFit(page: Page) {
+  const values = page.getByText("16000000 px", { exact: true });
+  expect(await values.count()).toBe(2);
+  expect(
+    await values.evaluateAll((nodes) =>
+      nodes.every((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rect = range.getBoundingClientRect();
+        const cell = node.closest("td")?.getBoundingClientRect();
+        return (
+          range.getClientRects().length === 1 &&
+          cell &&
+          rect.left >= cell.left - 1 &&
+          rect.right <= cell.right + 1
+        );
+      }),
+    ),
+  ).toBe(true);
+}
+
 it.each([
   "dashboard",
   "users",
@@ -1120,6 +1166,9 @@ it.each([
     }
     for (const width of [320, 390, 768, 960, 1200]) {
       await page.setViewportSize({ width, height: 900 });
+      if (kind === "settings") {
+        await expectPngValuesToFit(page);
+      }
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -1148,11 +1197,57 @@ it.each([
     await page.evaluate(() => {
       document.documentElement.style.zoom = "2";
     });
+    if (kind === "settings") {
+      await expectPngValuesToFit(page);
+      const outside = await page
+        .locator(".list.set :is(td, [data-config])")
+        .evaluateAll((elements) =>
+          elements.flatMap((element) => {
+            const row = element.closest("tr");
+            const bounds = row?.getBoundingClientRect();
+            const { left, right, width, height } =
+              element.getBoundingClientRect();
+            if (
+              bounds &&
+              width > 0 &&
+              height > 0 &&
+              left >= Math.max(0, bounds.left) - 1 &&
+              right <= Math.min(innerWidth, bounds.right) + 1
+            )
+              return [];
+            return [
+              {
+                key: row
+                  ?.querySelector("[data-config]")
+                  ?.getAttribute("data-config"),
+                cell: element.getAttribute("class") ?? "",
+                left,
+                right,
+                width,
+                height,
+                viewport: innerWidth,
+              },
+            ];
+          }),
+        );
+      expect(outside).toEqual([]);
+    }
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    if (kind === "settings") {
+      const edit = page.locator(`[data-config="preview_max_pixels"]`);
+      expect(await edit.isVisible()).toBe(true);
+      await edit.click();
+      expect(
+        await page
+          .getByRole("dialog")
+          .locator(`input[name="value"]`)
+          .inputValue(),
+      ).toBe("16000000");
+    }
     if (kind === "jobs") {
       const row = page.locator(`.list.jobs [data-row="${jobId}"]`);
       expect(await row.locator(".main a").isVisible()).toBe(true);
@@ -1580,7 +1675,7 @@ it("resets an override on Settings after confirmation", async () => {
     messages("edit"),
   ]);
   expect(await page.getByText("524288001 B", { exact: true }).count()).toBe(2);
-  expect(await page.getByText("ホスト設定", { exact: true }).count()).toBe(1);
+  expect(await page.getByText("サーバー設定", { exact: true }).count()).toBe(1);
   expect(
     await page.getByText("組み込みの既定値", { exact: true }).count(),
   ).toBe(3);
@@ -1598,14 +1693,16 @@ it("resets an override on Settings after confirmation", async () => {
   expect(await reason.getAttribute("required")).not.toBeNull();
   expect(mutations).toEqual([]);
   await reason.fill("設定を見直したため");
-  await dialog.getByRole("button", { name: "ホスト既定値に戻す" }).click();
+  await dialog.getByRole("button", { name: "サーバーの既定値に戻す" }).click();
   await page
     .locator("#success")
-    .filter({ hasText: "ホスト既定値に戻しました。" })
+    .filter({ hasText: "サーバーの既定値に戻しました。" })
     .waitFor();
-  await queue.getByText("ホスト設定", { exact: true }).waitFor();
+  await queue.getByText("サーバー設定", { exact: true }).waitFor();
   expect(await queue.getByText("32", { exact: true }).count()).toBe(2);
-  expect(await queue.getByText("ホスト設定", { exact: true }).count()).toBe(1);
+  expect(await queue.getByText("サーバー設定", { exact: true }).count()).toBe(
+    1,
+  );
   expect(mutations).toEqual([
     {
       path: "/admin/api/v1/system/config/reset",
@@ -1657,6 +1754,12 @@ it("reviews one user's existing deadlines before submitting the key and reason",
   await dialog.locator('[name="userId"]').fill(userId);
   await dialog.locator('[type="submit"]').click();
   await dialog.getByText(jobId).waitFor();
+  await dialog
+    .getByText("この確認内容は2028/12/21 09:15:00 UTCまで適用できます。")
+    .waitFor();
+  expect(
+    await dialog.locator(".retention-review dt").allTextContents(),
+  ).toEqual([messages("cleanupBefore"), messages("cleanupAfter")]);
   expect(await dialog.innerText()).toContain(
     "2030/01/01 00:00:00 UTC (サーバー設定)",
   );
@@ -1673,6 +1776,64 @@ it("reviews one user's existing deadlines before submitting the key and reason",
       { kind: "outputs", userId, planHash: "a".repeat(64), reason: "Space" },
     ],
   );
+  expect(errors).toEqual([]);
+});
+
+it("keeps each protected input with its reasons on a narrow review page", async () => {
+  const { page, errors } = await fixture("settings");
+  await page.setViewportSize({ width: 320, height: 800 });
+  const deadline = "2030-01-01T00:00:00Z";
+  await page.route("**/admin/api/v1/system/retention", (route) =>
+    route.fulfill({
+      json: {
+        planHash: "b".repeat(64),
+        expiresAt: "2028-12-21T09:15:00Z",
+        changed: 0,
+        expiresNow: 0,
+        estimatedReleaseBytes: 0,
+        applied: false,
+        entries: [
+          ["revision_reference", "job_reference", "download_lease"],
+          ["backup_check_pending", "missing_history"],
+          ["backup_protection", "owner_required"],
+        ].map((reasons, i) => ({
+          id: "source_" + String(i).repeat(32),
+          userId,
+          bytes: 1024,
+          currentExpiresAt: deadline,
+          proposedExpiresAt: deadline,
+          reasons,
+        })),
+      },
+    }),
+  );
+  const dialog = page.getByRole("dialog");
+  await page.locator("[data-retention]").click();
+  await dialog.locator('[name="kind"]').selectOption("sources");
+  await dialog.locator('[name="scope"]').selectOption("server");
+  await dialog.locator('[type="submit"]').click();
+  const entries = dialog.locator(".retention-review li");
+  await entries.first().waitFor();
+  expect(await entries.count()).toBe(3);
+  for (const [index, reasons] of [
+    [messages("cleanupRevision"), messages("cleanupJob"), "ダウンロード中"],
+    [messages("cleanupBackupPending"), messages("cleanupMissingHistory")],
+    [messages("cleanupBackup"), messages("cleanupOwner")],
+  ].entries()) {
+    const entry = entries.nth(index);
+    expect(await entry.locator("dt").allTextContents()).toEqual([
+      messages("cleanupBefore"),
+      messages("cleanupUnchanged"),
+    ]);
+    expect(await entry.locator("dd").last().innerText()).toBe(
+      reasons.join("\n"),
+    );
+    expect(await entry.innerText()).not.toContain("→");
+  }
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  expect(await dialog.locator('[type="submit"]').isDisabled()).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -2136,6 +2297,125 @@ it("discards an in-flight issuance response after the administrator changes", as
   }
 });
 
+it("uses owner eligibility across key pages and refresh, keeping a revoked key's grant removable", async () => {
+  const { page, errors, mutations, keyRequests, accountState, laterKeys } =
+    await fixture("keys", {
+      adminKey: true,
+      pagedKeys: true,
+      pagedAccounts: true,
+    });
+  expect(await page.locator("[data-content-access]").count()).toBe(0);
+  for (const action of ["detail", "rotate", "revoke"])
+    expect(await page.locator(`[data-k-${action}="key-fixture"]`).count()).toBe(
+      1,
+    );
+  await page.locator(".pager a").click();
+  const eligible = page.locator('[data-content-access="key-second"]');
+  await eligible.waitFor({ state: "attached" });
+  expect(await page.locator("[data-content-access]").count()).toBe(2);
+  expect(keyRequests).toEqual(["", "?cursor=next-key"]);
+  expect(accountState.requests).toEqual([
+    "/service-accounts",
+    "/service-accounts",
+  ]);
+  expect(mutations).toEqual([]);
+
+  // Only the account owner's eligibility changes. The account isn't in the picker.
+  const second = laterKeys.find((key) => key.id === "key-second");
+  if (!second) throw new Error("Missing second key");
+  second.canReviewContentAccess = false;
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await eligible.waitFor({ state: "detached" });
+  expect(keyRequests.at(-1)).toBe("?cursor=next-key");
+  expect(await page.locator('[data-k-rotate="key-second"]').count()).toBe(1);
+  expect(await page.locator('[data-k-revoke="key-second"]').count()).toBe(1);
+  second.canReviewContentAccess = true;
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await eligible.waitFor({ state: "attached" });
+  expect(mutations).toEqual([]);
+  const requests: unknown[] = [];
+  const version = "d".repeat(64);
+  await page.route(origin + "/admin/api/v1/content-access", (route) => {
+    requests.push(route.request().postDataJSON() as unknown);
+    if (requests.length === 2) {
+      const revoked = laterKeys.find((key) => key.id === "key-revoked");
+      if (revoked) revoked.canReviewContentAccess = false;
+    }
+    return route.fulfill({
+      json: { enabled: requests.length === 1, canEnable: false, version },
+    });
+  });
+  await page.locator('[data-row="key-revoked"] summary').click();
+  await page.locator('[data-content-access="key-revoked"]').click();
+  const submit = page.locator('dialog button[type="submit"]');
+  expect(await submit.textContent()).toBe("取得許可を取り消す");
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.locator("h2").textContent()).toBe(
+    "他の利用者の入力ファイルの取得許可を取り消しますか？",
+  );
+  expect(await dialog.locator("strong").textContent()).toBe("失効したキー");
+  expect(await dialog.locator("code").textContent()).toBe("key-revoked");
+  await dialog
+    .getByText("現在、取得を許可しています。", { exact: true })
+    .waitFor();
+  await dialog
+    .getByText("取得許可を取り消しても、APIキー自体は失効しません。", {
+      exact: true,
+    })
+    .waitFor();
+  await submit.click();
+  await page.locator("dialog").waitFor({ state: "hidden" });
+  await page
+    .locator('[data-content-access="key-revoked"]')
+    .waitFor({ state: "detached" });
+  const target = { type: "admin_key", id: "key-revoked" };
+  expect(requests).toEqual([
+    target,
+    { ...target, enabled: false, expectedVersion: version },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("hides access for disabled administrators and ordinary users", async () => {
+  const { page } = await fixture("users", {
+    extraUsers: [
+      { ...user, id: "disabled", role: "admin", status: "disabled" },
+      { ...user, id: "ordinary", role: "user" },
+      { ...user, id: "active", role: "admin" },
+    ],
+  });
+  expect(
+    await page
+      .locator("[data-content-access]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-content-access")),
+      ),
+  ).toEqual([userId, "active"]);
+});
+
+it.each(["keys", "users"])(
+  "does not offer downloads when %s eligibility changes before review",
+  async (kind) => {
+    const { page, errors } = await fixture(kind, { adminKey: true });
+    await page.route(origin + "/admin/api/v1/content-access", (route) =>
+      route.fulfill({
+        json: { enabled: false, canEnable: false, version: "a".repeat(64) },
+      }),
+    );
+    await page.locator(".row-options summary").first().click();
+    await page.locator("[data-content-access]").click();
+    await expect
+      .poll(() => page.locator("#error").textContent())
+      .toBe(messages("dailyChanged"));
+    expect(await page.locator("dialog[open]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  },
+);
+
 it.each([
   ["users", "user", userId],
   ["keys", "admin_key", "key-fixture"],
@@ -2158,6 +2438,7 @@ it.each([
       return route.fulfill({
         json: {
           enabled: requests.length === 4,
+          canEnable: true,
           version:
             requests.length === 1
               ? first
@@ -2173,7 +2454,19 @@ it.each([
       const action = page.locator("[data-content-access]");
       if (!(await action.isVisible()))
         await page.locator(".row-options summary").first().click();
+      expect(await action.textContent()).toBe("入力ファイルの取得権限");
       await action.click();
+      expect(await dialog.locator("h2").textContent()).toBe(
+        "他の利用者の入力ファイルの取得を許可しますか？",
+      );
+      expect(await dialog.locator("strong").textContent()).toBe(
+        type === "user" ? user.display_name : "検証キー",
+      );
+      expect(await dialog.locator("code").textContent()).toBe(id);
+      await dialog
+        .getByText("現在、取得を許可していません。", { exact: true })
+        .waitFor();
+      expect(await submit.textContent()).toBe("取得を許可");
       await submit.click();
     };
     await review();
@@ -2189,6 +2482,117 @@ it.each([
       { type, id },
       { type, id, enabled: true, expectedVersion: fresh },
     ]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each([
+  ["tr", "Vazgeç", "API anahtarını iptal et"],
+  ["ja", "キャンセル", "APIキーを失効"],
+] as const)(
+  "distinguishes cancel from API key revocation in %s",
+  async (locale, cancel, revoke) => {
+    const { page, errors, mutations } = await fixture("keys", { locale });
+    await page.locator(".row-options summary").first().click();
+    const action = page.locator("[data-k-revoke]");
+    expect(await action.innerText()).toBe(revoke);
+    await action.click();
+    const dialog = page.getByRole("dialog");
+    expect(await dialog.locator('button[type="submit"]').innerText()).toBe(
+      revoke,
+    );
+    await dialog.getByRole("button", { name: cancel, exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each([
+  ["users", "user", userId, user.display_name],
+  ["keys", "admin_key", "key-fixture", "検証キー"],
+] as const)(
+  "distinguishes Turkish cancel from withdrawal and refreshes a stale %s permission",
+  async (kind, type, id, name) => {
+    const { page, errors, mutations } = await fixture(kind, {
+      adminKey: true,
+      locale: "tr",
+    });
+    const requests: unknown[] = [];
+    const version = "a".repeat(64);
+    await page.route(origin + "/admin/api/v1/content-access", (route) => {
+      requests.push(route.request().postDataJSON() as unknown);
+      if (requests.length === 3)
+        return route.fulfill({
+          status: 409,
+          json: {
+            error: { code: "CONTENT_ACCESS_CONFLICT", message: "Conflict" },
+          },
+        });
+      const enabled = requests.length < 3;
+      return route.fulfill({
+        json: {
+          enabled,
+          canEnable: true,
+          version: enabled ? version : "b".repeat(64),
+        },
+      });
+    });
+    const dialog = page.getByRole("dialog");
+    const cancel = dialog.locator("[data-dialog-cancel]");
+    const submit = dialog.locator('button[type="submit"]');
+    const open = async () => {
+      const action = page.locator("[data-content-access]");
+      if (!(await action.isVisible()))
+        await page.locator(".row-options summary").first().click();
+      expect(await action.textContent()).toBe("Girdi dosyalarını indirme izni");
+      await action.click();
+      await dialog.waitFor();
+    };
+    await open();
+    expect(await dialog.locator("h2").textContent()).toBe(
+      "Diğer kullanıcıların girdi dosyalarını indirme izni kaldırılsın mı?",
+    );
+    expect(await dialog.locator("strong").textContent()).toBe(name);
+    expect(await dialog.locator("code").textContent()).toBe(id);
+    await dialog
+      .getByText("Şu anda indirme izni var.", { exact: true })
+      .waitFor();
+    expect(
+      await dialog
+        .getByText("İzni kaldırmak API anahtarını iptal etmez.", {
+          exact: true,
+        })
+        .count(),
+    ).toBe(type === "admin_key" ? 1 : 0);
+    expect(await cancel.textContent()).toBe(adminLabels("tr")("cancel"));
+    expect(await submit.textContent()).toBe("İndirme iznini kaldır");
+    expect(await cancel.textContent()).not.toBe(await submit.textContent());
+    await cancel.click();
+    await dialog.waitFor({ state: "hidden" });
+    const target = { type, id };
+    expect(requests).toEqual([target]);
+    await open();
+    await submit.click();
+    await dialog.getByText(adminLabels("tr")("contentAccessChanged")).waitFor();
+    expect(await submit.isDisabled()).toBe(true);
+    await cancel.click();
+    await dialog.waitFor({ state: "hidden" });
+    await open();
+    expect(await dialog.locator("h2").textContent()).toBe(
+      "Diğer kullanıcıların girdi dosyalarını indirmeye izin verilsin mi?",
+    );
+    await dialog
+      .getByText("Şu anda indirme izni yok.", { exact: true })
+      .waitFor();
+    expect(await submit.textContent()).toBe("İndirmeye izin ver");
+    expect(requests).toEqual([
+      target,
+      target,
+      { ...target, enabled: false, expectedVersion: version },
+      target,
+    ]);
+    expect(mutations).toEqual([]);
     expect(errors).toEqual([]);
   },
 );
@@ -3444,7 +3848,11 @@ it("shows the expected PNG size of the displayed page before saving it", async (
   jobState.current = {
     ...jobState.current,
     preview_page_count: 3,
-    preview_page_sizes: [{ width: 0.24, height: 0.24 }, null, null],
+    preview_page_sizes: [
+      { width: 0.24, height: 0.24 },
+      { width: 720, height: 720 },
+      null,
+    ],
   };
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
@@ -3457,6 +3865,47 @@ it("shows the expected PNG size of the displayed page before saving it", async (
   await settings.getByRole("button", { name: "PNGを保存" }).click();
   expect((await download).suggestedFilename()).toBe("page-1-dpi-300.png");
   expect(requested).toEqual(["page-1.png?dpi=300"]);
+
+  const save = settings.getByRole("button", { name: "PNGを保存" });
+  const value = settings.getByRole("spinbutton");
+  const lines = settings.locator("form p");
+  await page.locator("#preview-next").click();
+  // At 401 DPI both edges fit, but the image exceeds 16 million pixels.
+  await value.fill("401");
+  const overLimit = [
+    "予定寸法 4010 × 4010 px",
+    "このページには大きすぎるサイズです。400 DPI 以下を指定してください。",
+  ];
+  expect(await save.isDisabled()).toBe(true);
+  expect(await lines.allTextContents()).toEqual(overLimit);
+  expect(await settings.getByText("大きすぎる").count()).toBe(1);
+  expect(await settings.getByRole("status").isVisible()).toBe(true);
+  await settings
+    .locator("form")
+    .evaluate((form: HTMLFormElement) => form.requestSubmit());
+  expect(await save.isDisabled()).toBe(true);
+  expect(await lines.allTextContents()).toEqual(overLimit);
+  expect(requested).toEqual(["page-1.png?dpi=300"]);
+  await value.fill("400");
+  expect(await lines.allTextContents()).toEqual([
+    "予定寸法 4000 × 4000 px",
+    "",
+  ]);
+  expect(await save.isEnabled()).toBe(true);
+  await value.fill("401");
+  expect(await save.isDisabled()).toBe(true);
+  await page.locator("#preview-next").click();
+  expect(await lines.allTextContents()).toEqual([
+    "保存前にPNGの寸法を計算できません。指定したサイズで保存を試せます。",
+    "",
+  ]);
+  expect(await save.isEnabled()).toBe(true);
+  const unknownDownload = page.waitForEvent("download");
+  await save.click();
+  expect((await unknownDownload).suggestedFilename()).toBe(
+    "page-3-dpi-401.png",
+  );
+  expect(requested).toEqual(["page-1.png?dpi=300", "page-3.png?dpi=401"]);
   expect(errors).toEqual([]);
 });
 

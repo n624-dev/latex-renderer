@@ -143,21 +143,25 @@ export function createAgent(
         const value: unknown = JSON.parse(
           await readBoundedBody(request, "application/json", 4096),
         );
-        // Both the local Renderer and this control session must opt in.
-        if (
-          method === "pair.claim" &&
-          request.headers.get("Relay-Client-Label") === "1" &&
-          connection.supportsClientLabel &&
-          value &&
-          typeof value === "object"
-        )
-          Object.assign(value, {
-            clientLabel: true,
-            ...(connection.supportsPermissionChoices &&
-              request.headers.get("Relay-Permission-Choices") === "1" && {
-                permissionChoices: true,
-              }),
-          });
+        if (method === "pair.claim" && value && typeof value === "object") {
+          // Only the Renderer headers and this control session can opt in.
+          const claim = value as {
+            clientLabel?: unknown;
+            permissionChoices?: unknown;
+          };
+          if (
+            request.headers.get("Relay-Client-Label") === "1" &&
+            connection.supportsClientLabel
+          )
+            claim.clientLabel = true;
+          else delete claim.clientLabel;
+          if (
+            request.headers.get("Relay-Permission-Choices") === "1" &&
+            connection.supportsPermissionChoices
+          )
+            claim.permissionChoices = true;
+          else delete claim.permissionChoices;
+        }
         const result = await connection.call(method, value, request.signal);
         return Response.json(result);
       } catch {

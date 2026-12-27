@@ -3,6 +3,7 @@ import {
   mkdir,
   rm,
   readFile,
+  rename,
   writeFile,
   stat,
   symlink,
@@ -20,12 +21,14 @@ import {
 } from "../deploy/scripts/authentication-change.mjs";
 import {
   relayOperation,
+  type RelayHost,
   type RelayInput,
 } from "../deploy/scripts/relay-https-change.mjs";
 import {
   relayCommand,
   relayMenu,
 } from "../deploy/scripts/relay-https-command.mjs";
+import { terminalSetupText } from "../deploy/scripts/setup-messages.mjs";
 
 const origin = "https://renderer.example.test";
 const metadata = "/.well-known/oauth-protected-resource/mcp";
@@ -84,7 +87,10 @@ async function fixture(value = origin) {
     run: vi.fn(),
     requireOwner: vi.fn(),
     health: vi.fn(),
-    operational: () => true,
+    operational: vi.fn(() => true),
+    ownerUnitStatus: vi.fn<NonNullable<RelayHost["ownerUnitStatus"]>>(
+      () => null,
+    ),
     reloadUnits: vi.fn(),
     runOwnerUnit: vi.fn(),
     verifyRelay: vi.fn(),
@@ -98,6 +104,24 @@ async function fixture(value = origin) {
     return run({ action, approval });
   };
   return { env, store, privateDir, key, dropIn, host, run, apply };
+}
+
+async function offlineFixture(failed = false) {
+  const f = await fixture();
+  await f.apply("enable");
+  f.host.preflight.mockClear();
+  f.host.reloadUnits.mockClear();
+  f.host.runOwnerUnit.mockClear();
+  f.host.verifyRelay.mockClear();
+  f.host.relayAudit.mockClear();
+  f.host.operational.mockReturnValue(false);
+  f.host.ownerUnitStatus.mockReturnValue({
+    active: false,
+    stopped: true,
+    failed,
+    enabled: "enabled",
+  });
+  return f;
 }
 
 describe("agent enrollment identity", () => {
@@ -136,6 +160,230 @@ describe("agent enrollment identity", () => {
 });
 
 describe("public HTTPS relay setup", () => {
+  it.each([
+    { failed: true, external: false },
+    { failed: false, external: false },
+    { failed: true, external: true },
+    { failed: false, external: true },
+  ])(
+    "persists off without starting Remote MCP (failed=$failed, external=$external)",
+    async ({ failed, external }) => {
+      const f = await offlineFixture(failed);
+      const manual = join(f.host.relayDirectory, "20-manual.conf");
+      const config = await readFile(f.dropIn, "utf8");
+      if (external) await rename(f.dropIn, manual);
+      const key = await stat(f.key);
+      f.host.readRelay.mockRejectedValue(new Error("unreachable"));
+      const plan = await f.run({ action: "disable" });
+      expect(plan).toMatchObject({
+        offline: true,
+        units: [],
+        createIdentity: false,
+        reachable: false,
+      });
+      expect(f.host.reloadUnits).not.toHaveBeenCalled();
+      expect(
+        await f.run({ action: "disable", approval: String(plan.approval) }),
+      ).toMatchObject({
+        enabled: false,
+        offline: true,
+        reachable: false,
+      });
+      expect(f.host.preflight).toHaveBeenCalledWith(
+        await f.store.environment(),
+        [unit],
+        { relayOnly: true },
+      );
+      expect(f.host.ownerUnitStatus).toHaveBeenCalledWith(unit);
+      expect(f.host.reloadUnits).toHaveBeenCalledOnce();
+      expect(f.host.runOwnerUnit).not.toHaveBeenCalled();
+      expect(f.host.verifyRelay).not.toHaveBeenCalled();
+      expect(await readFile(f.dropIn, "utf8")).toBe(
+        "[Service]\nEnvironment=RENDERER_RELAY_HTTPS_ENABLED=0\n",
+      );
+      if (external) expect(await readFile(manual, "utf8")).toBe(config);
+      expect((await stat(f.key)).ino).toBe(key.ino);
+      expect(f.host.relayAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          result: "success",
+          metadata: {
+            scope: "relay-https",
+            operation: "disable",
+            createdIdentity: false,
+            offline: true,
+          },
+        }),
+      );
+      expect(await f.store.journal()).toBeNull();
+      f.host.operational.mockReturnValue(true);
+      f.host.readRelay.mockImplementation(response);
+      expect(await f.run({ action: "status" })).toMatchObject({
+        enabled: false,
+      });
+      await f.apply("enable");
+      expect(f.host.verifyRelay).toHaveBeenCalledWith(expect.any(String), true);
+      if (external)
+        await expect(stat(f.dropIn)).rejects.toMatchObject({ code: "ENOENT" });
+      else expect(await readFile(f.dropIn, "utf8")).toBe(config);
+    },
+  );
+
+  it.each([
+    null,
+    { active: false, failed: false, enabled: "enabled" },
+    { active: true, failed: false, enabled: "enabled", stopped: false },
+    { active: false, failed: true, enabled: "enabled", stopped: false },
+  ])(
+    "rejects ambiguous or running service state %j even with an approved preview",
+    async (state) => {
+      const f = await offlineFixture();
+      const previous = await readFile(f.dropIn);
+      const plan = await f.run({ action: "disable" });
+      f.host.ownerUnitStatus.mockReturnValue(state);
+      await expect(
+        f.run({ action: "disable", approval: String(plan.approval) }),
+      ).rejects.toMatchObject({ code: "hostNotReady" });
+      expect(await readFile(f.dropIn)).toEqual(previous);
+      expect(await f.store.journal()).toBeNull();
+      expect(f.host.reloadUnits).not.toHaveBeenCalled();
+      expect(f.host.runOwnerUnit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("requires fresh approval if the restart plan changes and keeps owner preflight mandatory", async () => {
+    const f = await offlineFixture();
+    const plan = await f.run({ action: "disable" });
+    f.host.operational.mockReturnValue(true);
+    await expect(
+      f.run({ action: "disable", approval: String(plan.approval) }),
+    ).rejects.toMatchObject({ code: "restoreChanged" });
+    f.host.operational.mockReturnValue(false);
+    f.host.preflight.mockRejectedValueOnce(new Error("owner"));
+    await expect(f.apply("disable")).rejects.toThrow("owner");
+    f.host.preflight.mockImplementationOnce(() => {
+      f.host.operational.mockReturnValue(true);
+    });
+    await expect(f.apply("disable")).rejects.toMatchObject({
+      code: "restoreChanged",
+    });
+    expect(await f.store.journal()).toBeNull();
+    expect(f.host.reloadUnits).not.toHaveBeenCalled();
+  });
+
+  it("keeps enable strict even with a reachable public address", async () => {
+    const f = await fixture();
+    f.host.operational.mockReturnValue(false);
+    await expect(f.apply("enable")).rejects.toMatchObject({
+      code: "hostNotReady",
+    });
+    expect(f.host.ownerUnitStatus).not.toHaveBeenCalled();
+    await expect(stat(f.key)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it.each(["wake", "unknown", "audit", "reload"])(
+    "rolls back an offline disable on %s without starting the unit",
+    async (reason) => {
+      const f = await offlineFixture();
+      const previous = await readFile(f.dropIn);
+      f.host.reloadUnits.mockImplementationOnce(() => {
+        if (reason === "wake") f.host.operational.mockReturnValue(true);
+        if (reason === "unknown") f.host.ownerUnitStatus.mockReturnValue(null);
+        if (reason === "reload") throw new Error();
+      });
+      if (reason === "audit") f.host.relayAudit.mockReturnValueOnce("failed");
+      await expect(f.apply("disable")).rejects.toMatchObject({
+        code: "relayUndo",
+      });
+      expect(await readFile(f.dropIn)).toEqual(previous);
+      expect(f.host.runOwnerUnit).not.toHaveBeenCalled();
+      expect(f.host.relayAudit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ result: "failure" }),
+      );
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
+
+  it("recovers pending and committed offline changes at boot without queuing activation", async () => {
+    const f = await offlineFixture(true);
+    const previous = await readFile(f.dropIn);
+    f.host.reloadUnits.mockRejectedValue(new Error());
+    await expect(f.apply("disable")).rejects.toThrow();
+    expect(await f.store.journal()).toMatchObject({
+      phase: "pending",
+      offline: true,
+    });
+    f.host.reloadUnits.mockReset();
+    await recoverAuthenticationChange(f.store, f.host, true);
+    expect(await readFile(f.dropIn)).toEqual(previous);
+    expect(await f.store.journal()).toBeNull();
+    vi.spyOn(f.store, "clear").mockRejectedValueOnce(new Error());
+    await expect(f.apply("disable")).rejects.toThrow();
+    expect(await f.store.journal()).toMatchObject({
+      phase: "committed",
+      offline: true,
+    });
+    await recoverAuthenticationChange(f.store, f.host, true);
+    expect(await f.run({ action: "status" })).toMatchObject({ enabled: false });
+    expect(f.host.queueRecoveryActivation).not.toHaveBeenCalled();
+    expect(f.host.runOwnerUnit).not.toHaveBeenCalled();
+  });
+
+  it.each(["restart", "readiness", "verification"])(
+    "restores a healthy relay after disable fails at %s",
+    async (reason) => {
+      const f = await fixture();
+      await f.apply("enable");
+      const previous = await readFile(f.dropIn);
+      f.host.runOwnerUnit.mockClear().mockImplementationOnce(() => {
+        if (reason === "restart") throw new Error();
+        if (reason === "readiness")
+          f.host.operational.mockReturnValueOnce(false);
+        if (reason === "verification")
+          f.host.verifyRelay.mockRejectedValueOnce(new Error());
+      });
+      await expect(f.apply("disable")).rejects.toMatchObject({
+        code: "relayUndo",
+      });
+      expect(f.host.runOwnerUnit).toHaveBeenCalledTimes(2);
+      expect(f.host.ownerUnitStatus).not.toHaveBeenCalled();
+      expect(f.host.verifyRelay).toHaveBeenLastCalledWith(
+        expect.any(String),
+        true,
+      );
+      expect(await readFile(f.dropIn)).toEqual(previous);
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
+
+  it("explains an offline disable in the terminal and JSON", async () => {
+    const f = await offlineFixture();
+    const lines: string[] = [];
+    const print = (text: string) => {
+      lines.push(text);
+    };
+    const approval = String((await f.run({ action: "disable" })).approval);
+    await relayMenu(
+      { print, ask: () => Promise.resolve("") },
+      () => Promise.resolve(0),
+      f.run,
+    );
+    expect(lines.join(" ")).toContain(terminalSetupText("relayOffline"));
+    expect(lines.join(" ")).not.toContain(terminalSetupText("relayKeep"));
+    expect(
+      await relayCommand(
+        ["disable", "--approval", approval, "--json"],
+        print,
+        f.run,
+      ),
+    ).toBe(0);
+    expect(JSON.parse(lines.at(-1) ?? "")).toMatchObject({
+      offline: true,
+      enabled: false,
+      message: terminalSetupText("relayOffline"),
+    });
+  });
+
   it.each([
     'Bearer resource_metadata="https://other.example.test' + metadata + '"',
     'Basic resource_metadata="' + origin + metadata + '"',

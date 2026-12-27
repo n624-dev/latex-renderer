@@ -6,8 +6,8 @@ description: Suojaa tunnistetiedot ja lähetettävät tiedostot. Tutustu käänn
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "87b5badcdaa8"
-translatedFrom: "56776ae94fb7"
+revision: "4efd78c25c2e"
+translatedFrom: "15c13832f700"
 ---
 
 - Jos API-avain paljastuu, pyydä ylläpitäjää heti mitätöimään se ja myöntämään uusi avain.
@@ -25,7 +25,11 @@ Järjestelmä käsittelee kaikkia LaTeX-lähteitä ja liitteitä epäluotettavan
 
 ## Julkiset ja hallintaan tarkoitetut palvelut {#公開領域と管理領域}
 
-**Lataa muiden käyttäjien syötetiedostoja** — Vain omistajat voivat myöntää oikeuden erikseen ylläpitäjille ja hallinnan API-avaimille. Oikeus on oletuksena pois käytöstä myös laajuudella `admin:*`. Jokaisen latauksen syy ja tulos kirjataan. Vain omistajat voivat ladata omistajien syötetiedostoja. Jos käyttöoikeus muuttuu ennen vahvistusta, avaa ikkuna uudelleen ja tarkista nykyinen asetus.
+**Syötetiedostojen latausoikeus** — Tarkista näyttönimi tai avaimen nimi, tunniste ja nykyinen latausoikeus ennen kuin sallit muiden käyttäjien syötetiedostojen lataamisen. Vain omistajat voivat myöntää oikeuden erikseen ylläpitäjille ja hallinnan API-avaimille. Oikeus on oletuksena pois käytöstä myös laajuudella `admin:*`. Jokaisen latauksen syy ja tulos kirjataan. Jos käyttöoikeus muuttuu ennen vahvistusta, avaa ikkuna uudelleen ja tarkista nykyinen asetus. Oikeuden poistaminen ei mitätöi API-avainta.
+
+Käyttäjä, jonka rooli on Ylläpitäjä, ei voi latausoikeudellakaan ladata syötetiedostoja tililtä, jonka rooli on Omistaja. Kun tiedostoja ladataan hallinnan kautta, myös tiedostoja selaimessa tarkistavan käyttäjän tai hallinnan API-avaimeen liitetyn tilin roolin on oltava Omistaja. Selaimeen kirjautuneelle käyttäjälle tai käytettävälle avaimelle on lisäksi myönnettävä erillinen latausoikeus.
+
+Käyttöoikeuden voi saada vain aktiivinen ylläpitäjä tai omistaja. Hallinta-avaimen on oltava voimassa ja sen palvelutilin on oltava aktiivinen ja kuuluttava tällaiselle käyttäjälle. Oikeuden voi perua myös avaimen vanhennuttua.
 
 Julkiset ohjeet ja lataukset, kirjautumista edellyttävät sivut (`/app/` ja `/admin/`) sekä käännösrajapinta toimivat eri poluissa samassa ensisijaisessa HTTPS-alkuperässä.
 

@@ -6,8 +6,8 @@ description: Ställ in autentisering, HTTPS och körningsgränser på en förber
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "286fa67b94b5"
-translatedFrom: "a9736d320fdf"
+revision: "f7438526172b"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Inställningar](/admin/settings/) → **Maximal kölängd** → **Redigera**. Ta bort åsidosättningen genom att välja **Återställ värdens standardvärde**, ange en orsak och bekräfta. Att ange eller ta bort en åsidosättning kräver skrivåtkomst till Admin API. Endast en ägare kan höja en gräns.
 
-Öppna **Användning och gränser** under Administration → Användare. Där visas använt lagringsutrymme, oavslutade jobb, gränser och var de anges. Endast ägare får höja gränser, även vid återställning. Filer och mottagna jobb finns kvar när gränsen sänks. Användare ser sina gränser under Lagring eller med `projects storage`.
+Öppna **Användning och gränser** under Administration → Användare. Där visas använt lagringsutrymme, oavslutade jobb, gränser och var de anges. Endast ägare får höja gränser, även vid återställning. Filer och mottagna jobb finns kvar när gränsen sänks. Användare ser sina gränser under Lagring eller med `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 ## Skicka aviseringar {#notification-delivery}
 
-Utskick är avstängda som standard. Efter installationen kan serverägaren välja händelser per mål i webbläsaren eller terminalen, spara och skicka ett test. Använd HTTPS med en HMAC-nyckel på minst 32 tecken eller SMTP. För SMTP väljer du TLS från start (oftast port 465) eller STARTTLS efter hälsningen (oftast port 587).
+Utskick är avstängda som standard. Efter installationen kan serverägaren välja händelser per mål i webbläsaren eller terminalen, spara och skicka ett test. Använd HTTPS med en HMAC-nyckel på minst 32 tecken eller SMTP. För SMTP väljer du TLS från start (oftast port 465) eller STARTTLS (oftast port 587).
 
-Välj händelser. Lämna alla målfält tomma för att behålla målet. Om du ändrar eller stänger av målet raderas väntande meddelanden.
+Välj händelser. Lämna alla målfält tomma för att behålla målet. Om du ändrar eller stänger av målet raderas väntande meddelanden. Om du behåller målet tas bara väntande meddelanden för bortvalda händelser bort.
+
+Testet skickas till det sparade målet. Tillämpa först ändringarna för kanalen. Kontrollera ID:t innan du bekräftar. Det ändras när du ersätter målet och visar ingen adress.
+
+Om det sparade målet eller de valda händelserna för kanalen ändras under granskningen avbryts sparandet, inaktiveringen eller testet. Öppna inställningarna för att skicka aviseringar igen och kontrollera de aktuella värdena.
 
 Servern meddelar när ett problem uppstår och löses och gör upp till fem försök. Ägare kan kontrollera fel och kölängd, korrigera inställningarna och skicka ett test.
 

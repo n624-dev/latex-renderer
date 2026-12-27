@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "c40065d1a004"
-translatedFrom: "a9736d320fdf"
+revision: "8c0698b65e37"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Asetukset](/admin/settings/) → **Jonon enimmäispituus** → **Muokkaa**. Poista ohitus valitsemalla **Palauta isännän oletusarvo**, antamalla syy ja vahvistamalla. Ohituksen asettaminen ja poistaminen edellyttävät Admin API:n kirjoitusoikeutta. Vain omistaja voi nostaa rajaa.
 
-Avaa hallinnan käyttäjävalikosta **Käyttö ja rajat**. Näet käytetyn tallennustilan, keskeneräiset työt, rajat ja niiden lähteet. Vain omistaja voi nostaa rajaa, myös oletusarvon palauttamisen yhteydessä. Rajan laskeminen säilyttää tiedostot ja hyväksytyt työt. Käyttäjät näkevät omat rajansa tallennustilanäkymässä tai komennolla `projects storage`.
+Avaa hallinnan käyttäjävalikosta **Käyttö ja rajat**. Näet käytetyn tallennustilan, keskeneräiset työt, rajat ja niiden lähteet. Vain omistaja voi nostaa rajaa, myös oletusarvon palauttamisen yhteydessä. Rajan laskeminen säilyttää tiedostot ja hyväksytyt työt. Käyttäjät näkevät omat rajansa tallennustilanäkymässä tai komennolla `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Palautus odottaa — `sudo n624-latex server config recover`
 
 ## Ilmoitusten lähetys {#notification-delivery}
 
-Lähetys on oletuksena pois käytöstä. Asennuksen jälkeen palvelimen omistaja voi valita tapahtumat kohteittain selaimessa tai päätteessä, tallentaa asetukset ja lähettää testin. Käytä HTTPS-yhteyttä ja vähintään 32 merkin HMAC-avainta tai SMTP-yhteyttä. Valitse SMTP-yhteydelle TLS heti alusta (yleensä portti 465) tai STARTTLS tervehdyksen jälkeen (yleensä portti 587).
+Lähetys on oletuksena pois käytöstä. Asennuksen jälkeen palvelimen omistaja voi valita tapahtumat kohteittain selaimessa tai päätteessä, tallentaa asetukset ja lähettää testin. Käytä HTTPS-yhteyttä ja vähintään 32 merkin HMAC-avainta tai SMTP-yhteyttä. Valitse SMTP-yhteydelle TLS heti alusta (yleensä portti 465) tai STARTTLS (yleensä portti 587).
 
-Valitse tapahtumat. Säilytä kohde jättämällä kaikki kohdekentät tyhjiksi. Kohteen vaihtaminen tai poistaminen käytöstä tyhjentää jonon.
+Valitse tapahtumat. Säilytä kohde jättämällä kaikki kohdekentät tyhjiksi. Kohteen vaihtaminen tai poistaminen käytöstä tyhjentää jonon. Jos säilytät kohteen, jonosta poistetaan vain niiden tapahtumien viestit, joiden valinnan poistat.
+
+Testi lähetetään tallennettuun kohteeseen. Ota ensin kanavan muutokset käyttöön. Tarkista tunnus ennen vahvistamista. Tunnus vaihtuu, kun korvaat kohteen, eikä se paljasta osoitetta.
+
+Jos kanavan tallennettu kohde tai valitut tapahtumat muuttuvat tarkistuksen aikana, tallennus, käytöstä poisto tai testi peruuntuu. Avaa ilmoitusten lähetysasetukset uudelleen ja tarkista nykyiset asetukset.
 
 Palvelin ilmoittaa ongelman alkamisesta ja ratkeamisesta ja yrittää lähetystä enintään viisi kertaa. Omistajat voivat tarkistaa virheet ja jonon pituuden, korjata asetukset ja lähettää testin.
 

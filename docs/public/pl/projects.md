@@ -6,8 +6,8 @@ description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a3b97fff0291"
-translatedFrom: "9d1e83578780"
+revision: "9930acc01164"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Struktura projektu {#構成}
@@ -77,7 +77,7 @@ W razie potrzeby wybierz projekt i usuń stare wersje. Wersje znikną natychmias
 
 ### Zmień zasady przechowywania wyników {#project-output-retention}
 
-**Usuń niechronione wyniki** — Potwierdź każdą stronę w ciągu 15 minut. Chronione wyniki pozostaną. Pozostałe od razu staną się niedostępne. Miejsce zostanie zwolnione podczas czyszczenia.
+**Usuń niechronione wyniki** — Potwierdź każdą stronę w ciągu 15 minut. Chronione wyniki pozostaną. Pozostałe od razu staną się niedostępne. Miejsce zostanie zwolnione podczas czyszczenia. Na każdej stronie widać termin zastosowania zmian. Termin przechowywania każdego wyniku jest wyświetlany osobno.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

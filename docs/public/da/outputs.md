@@ -6,8 +6,8 @@ description: Gem PDF-filen, hent sidebilleder, og eksportér formler og TikZ-fig
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "384569f85ed1"
-translatedFrom: "3942795cc5c1"
+revision: "b55e5dc33c77"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## Åbn og gem en PDF {#pdf-を開く-保存する}
@@ -42,7 +42,9 @@ PNG-filer har som standard 150 DPI. Angiv præcis én værdi for at få en anden
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Webappen viser bredde og højde, før du gemmer. Hvis sidemålene mangler, vises »Ukendt«. Administratoren kan sænke standardgrænserne nedenfor. Se de aktuelle grænser under `previewLimits` i joboplysningerne i API og CLI eller under `capabilities.connection.previewLimits` i MCP.
+Webappen og administrationssiden viser PNG-billedets beregnede bredde og højde. Hvis størrelsen overskrider en kendt grænse, deaktiveres knappen til at gemme. Sænk værdien til den viste maksimumværdi eller derunder. Hvis sidemålene mangler, kan du prøve at gemme uden en beregning.
+
+Administratoren kan sænke standardgrænserne nedenfor. Se de aktuelle grænser under `previewLimits` i joboplysningerne i API og CLI eller under `capabilities.connection.previewLimits` i MCP.
 
 Du kan bruge op til 1.200 DPI eller 8.192 px pr. side. Et billede kan højst have 16 millioner pixel og fylde 10 MiB, hvilket er omkring 400 DPI for A4. En større anmodning giver en fejl, aldrig et mindre billede. PDF-filen kompileres ikke igen. Du kan vælge 8 ekstra størrelser pr. side og i alt 200 pr. job. Mislykkede forsøg tæller med i en time. Vælg en eksisterende størrelse ved `PREVIEW_VARIANT_LIMIT`.
 

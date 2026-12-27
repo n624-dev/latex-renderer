@@ -6,8 +6,8 @@ description: Salva il PDF, scarica le immagini delle pagine ed esporta o estrai 
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "742ed71c166f"
-translatedFrom: "3942795cc5c1"
+revision: "26795548a80e"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## Aprire e salvare un PDF {#pdf-を開く-保存する}
@@ -42,7 +42,9 @@ I PNG sono a 150 DPI per impostazione predefinita. Per un’altra dimensione, in
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-L’app web mostra larghezza e altezza prima del salvataggio. Se mancano le misure della pagina, mostra «Sconosciute». L’amministratore può ridurre i limiti predefiniti indicati di seguito. Consulta i limiti attuali in `previewLimits` nei dettagli del processo (API o CLI) o in `capabilities.connection.previewLimits` in MCP.
+L’app web e il pannello di amministrazione mostrano la larghezza e l’altezza stimate del PNG. Se le dimensioni superano un limite noto, il pulsante di salvataggio viene disattivato. Riduci il valore al massimo indicato o a un valore inferiore. Se mancano le misure della pagina, puoi provare a salvare senza la stima.
+
+L’amministratore può ridurre i limiti predefiniti indicati di seguito. Consulta i limiti attuali in `previewLimits` nei dettagli del processo (API o CLI) o in `capabilities.connection.previewLimits` in MCP.
 
 Sono ammessi fino a 1.200 DPI o 8.192 px per lato. Un’immagine può avere al massimo 16 milioni di pixel e 10 MiB, circa 400 DPI per un A4. Una richiesta più grande restituisce un errore, mai un’immagine più piccola. Il PDF non viene ricompilato. Puoi richiedere 8 dimensioni personalizzate per pagina, fino a 200 per processo. I tentativi falliti contano per un’ora. In caso di `PREVIEW_VARIANT_LIMIT`, scegli una dimensione esistente.
 

@@ -6,8 +6,8 @@ description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämt
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d96c1998ec02"
-translatedFrom: "14633bc8c7aa"
+revision: "45e07a063f45"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -203,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Ladda bara upp arkivet om `uploadRequired: true`. Storlek och SHA-256 måste exakt matcha reservationen. Ett lyckat svar är HTTP `204`. Om den sparade ZIP-filen saknas eller har ändrat storlek kan du ladda upp den igen med en ny nyckel (`Idempotency-Key`). Med den ursprungliga nyckeln får du `409 SOURCE_NOT_READY`.
+**När du upprepar `POST` för samma åtgärd med samma giltiga `Idempotency-Key`**
+
+Ändrad storlek eller SHA-256 → `409 IDEMPOTENCY_CONFLICT`. Vid en identisk begäran beror svaret på status för Source.
+
+- Aktiv reservation med en användbar nonce → `200` (`uploadRequired: true`, `uploadTicket`)
+- Uppladdning pågår → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP-filen finns och har den registrerade storleken → `200` (`uploadRequired: false`)
+- `ready` — ZIP-filen saknas eller har en annan storlek → `409 SOURCE_NOT_READY`. Reservera igen med en ny nyckel.
+
+2. Ladda bara upp arkivet om `uploadRequired: true`. Storlek och SHA-256 måste exakt matcha reservationen. Vid lyckad `PUT` returneras HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

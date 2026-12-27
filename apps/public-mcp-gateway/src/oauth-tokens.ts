@@ -196,7 +196,7 @@ export class GatewayOAuthTokens {
     approvedScopes: readonly RendererMcpScope[],
     rendererChoices: readonly RendererMcpScope[] = [],
   ): URL {
-    return this.#completeConsent(
+    return this.completeConsentWithGrant(
       session,
       request,
       authorizationId,
@@ -219,10 +219,15 @@ export class GatewayOAuthTokens {
     request: OAuthAuthorizationRequest,
     approvedScopes: readonly RendererMcpScope[],
   ): { location: URL; grant: ConnectionAuthorization } {
-    return this.#completeConsent(session, request, null, approvedScopes);
+    return this.completeConsentWithGrant(
+      session,
+      request,
+      null,
+      approvedScopes,
+    );
   }
 
-  #completeConsent(
+  completeConsentWithGrant(
     session: ConsentSession,
     request: OAuthAuthorizationRequest,
     authorizationId: string | null,

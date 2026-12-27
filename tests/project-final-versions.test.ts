@@ -18,6 +18,9 @@ import {
 } from "../packages/contracts/src/index.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
+import { artifactAvailabilityParameters } from "../packages/database/src/artifact-availability.js";
+import { auxiliaryCleanupEligibleSql } from "../packages/database/src/cleanup-backlog.js";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import {
   pipelineDocument,
   realPipelineImage,
@@ -248,6 +251,67 @@ it.skipIf(realPipelineImage !== undefined)(
         target: { revisionId: revision.id, jobId: trialId },
       }),
     ).rejects.toMatchObject({ code: "FINAL_VERSION_UNAVAILABLE" });
+  },
+  25_000,
+);
+
+it.skipIf(realPipelineImage !== undefined)(
+  "keeps final PDF and SVG downloads and expired diagnostic reasons across cleanup",
+  async () => {
+    const { f, projectId, jobId, select } = await finalVersionFixture();
+    await f.runNext();
+    await f.client.projectFinalVersion(projectId, select);
+    const db = f.database.raw;
+    db.prepare(
+      "UPDATE job_output_stages SET pdf_completed_at=? WHERE job_id=?",
+    ).run(new Date(Date.now() - 31 * 86_400_000).toISOString(), jobId);
+    const diagnostics = ["", "svg/"].flatMap((prefix) =>
+      ["compile.log", "errors.json", "dependencies.json"].map(
+        (name) => prefix + name,
+      ),
+    );
+    const checkArchive = async (name: string) => {
+      const path = join(f.root, name);
+      await f.client.downloadJobArchive(jobId, path);
+      const files = await readZipBytes(await readFile(path));
+      for (const output of [
+        "result.pdf",
+        "svg/manifest.json",
+        "svg/objects/math-000001.svg",
+      ])
+        expect(files.get(output)?.length).toBeGreaterThan(0);
+      const manifest = JSON.parse(
+        files.get("manifest.json")?.toString() ?? "",
+      ) as { omitted: unknown[] };
+      for (const path of diagnostics) {
+        expect(files.has(path)).toBe(false);
+        expect(manifest.omitted).toContainEqual({ path, reason: "expired" });
+      }
+    };
+    await checkArchive("before.zip");
+    const eligible =
+      db.prepare(`SELECT a.id FROM artifacts a JOIN jobs j ON j.id=a.job_id
+      WHERE a.id=? AND ${auxiliaryCleanupEligibleSql}`);
+    const rows = f.database.artifacts
+      .listRecorded(jobId)
+      .filter((row) => diagnostics.includes(row.relative_path));
+    expect(rows).toHaveLength(diagnostics.length);
+    for (const row of rows) {
+      expect(
+        eligible.get(
+          {
+            ...artifactAvailabilityParameters(),
+            now: new Date().toISOString(),
+          },
+          row.id,
+        ),
+      ).toBeDefined();
+      await rm(artifactStoragePath(f.storage, row));
+      expect(
+        db.prepare("DELETE FROM artifacts WHERE id=?").run(row.id).changes,
+      ).toBe(1);
+    }
+    await checkArchive("after.zip");
   },
   25_000,
 );

@@ -134,7 +134,7 @@
 | Runtimeで利用できるTeXエンジンと出力形式を確認      |  ○   |    ○     |    ○    | `jobs render-capabilities`。Webの描画画面と同じRuntime検証結果を参照。                                                                                              |
 | TeXエンジンを選んで登録済みまたは新規のSourceを描画 |  ○   |    ○     |    ○    | `sources render <id> --engine xelatex`、または `sources create <path> --render --engine xelatex`。省略時はLuaLaTeX。                                                |
 | 管理画面から入力を登録して描画・描画先を選ぶ        |  ○   |    ○     |    ○    | `sources create <path> --key <apiKeyId> --yes` で所有者を選んで登録し、`--render` で描画。Webではジョブまたは入力ファイルから操作。                                 |
-| 他の利用者の入力ファイルの取得を許可、取り消し | ○ | × | ○ | オーナーのブラウザーセッションとCSRFトークンが必要。利用者と管理用APIキーを別々に指定。初期状態は許可なし。`POST /content-access` で確認した `version` を変更時に `expectedVersion` として送信。許可後に取り消された場合も古い確認には409を返すため、画面を開き直して再確認。 |
+| 他の利用者の入力ファイルの取得を許可、取り消し | ○ | × | ○ | オーナーのブラウザーセッションとCSRFトークンが必要。利用者と管理用APIキーを別々に指定。初期状態は許可なし。許可できるのは有効な管理者とオーナー。管理用キーの場合は、有効期限内で失効しておらず、その管理者またはオーナーのサービスアカウントが有効であることも必要。オーナーのセッションではキー一覧の `canReviewContentAccess` で操作の有無を、確認時の `canEnable` で許可の可否を判定。「入力ファイルの取得権限」で表示名またはキー名、ID、現在の許可状態を確認。許可済みならキーの失効後も取り消し可能。取得許可を取り消してもキー自体は失効しない。`POST /content-access` で確認した `version` を変更時に `expectedVersion` として送信。許可後に取り消された場合も古い確認には409を返すため、画面を開き直して再確認。 |
 | 理由を記録して入力ZIP、個別ファイルを取得 | ○ | ○ | ○ | `sources download <id> --reason Support --output source.zip`。個別取得は `--file`。 |
 | 理由を記録して結果と入力のZIPを取得 | ○ | ○ | ○ | `jobs download <id> --include-source --reason Support --output job.zip`。入力のZIP、成果物、内容の一覧を同梱。成果物だけの取得やチケット発行に入力の取得許可と理由は不要。 |
 | 管理者としてPDF・SVG等の個別ファイルを取得          |  ○   |    ○     |    ○    | `jobs download <id> --artifact result.pdf --output result.pdf`。                                                                                                    |
@@ -192,7 +192,12 @@
 
 ### 管理 Web でのジョブと API キーの操作
 
-- 管理 Web と `sources create` は、同じ所有者のZIPを再利用するときに保存先を確認します。原本がない場合やサイズが異なる場合は再利用の対象から外し、ほかに候補がなければ新しいSourceへのアップロードを求めます。元のキーで再送すると `SOURCE_NOT_READY`（409）を返します。
+- 管理 Web と `sources create` は、同じ所有者のZIPを再利用するときに保存先を確認します。原本がない場合やサイズが異なる場合は再利用の対象から外し、ほかに候補がなければ新しいSourceへのアップロードを求めます。
+- Source の予約（`POST /api/v1/source-tickets`）を同じ有効な `Idempotency-Key` で再送するとき、サイズまたは SHA-256 を変更すると `409 IDEMPOTENCY_CONFLICT` が返ります。両方が一致する場合の応答は Source の状態によって異なります。
+  - 予約が有効で nonce が使用可能なら `200`（`uploadRequired: true`、`uploadTicket` 付き）。その後のアップロード（`PUT`）が成功すると `204` が返ります。
+  - アップロード中は `409 IDEMPOTENCY_IN_PROGRESS` が返ります。
+  - `ready` で保存済み ZIP のサイズが記録と一致すれば `200`（`uploadRequired: false`）が返ります。
+  - `ready` でも保存済み ZIP がないかサイズが記録と異なる場合は `409 SOURCE_NOT_READY` が返ります。新しい `Idempotency-Key` で予約し直してください。
 - **ジョブ**では、一覧が自動で更新されても選択が残ります。一括削除では、確認画面に表示されたジョブだけが対象です。
 - **一括変換**で使えるキーがない場合は、別のタブで **APIキー** を開いて発行できます。元のタブに戻ると、選んだ文書を残したまま、使えるキーの一覧だけを取り直します。
 - **一括変換**で応答が届かなかった場合は、タブを開いたまま、ジョブ ID がある行では **監視を再開**、ない行では **もう一度変換** を選びます。再送には元の冪等性キーを使います。新しい一括変換を始めるとキーが変わります。
@@ -239,6 +244,8 @@
 
 「PNG の上限」はサイズ指定時の解像度（150～1,200 DPI）、長辺（1～8,192 px）、画素数（1～16,000,000）、1ページのサイズ数（1～8）、1ジョブのサイズ数（1～200）です。各範囲の最大値が既定値です。たとえば `n624-latex admin system config set preview_max_dpi 300 --reason Capacity --yes` で変更できます。生成済みの画像と通常の150 DPIはそのままです。[測定と固定の制限](lazy-previews.md)も参照してください。
 
+管理画面のジョブ詳細では、PNGの予定寸法を表示します。上限を超えると分かった場合は保存を無効にし、計算できればそのページの最大値を示します。ページ寸法の記録がない場合も保存を試せます。
+
 `GET /users/{id}` の `limits` で、保存容量（`max_user_storage_bytes`）と未完了ジョブ数（`max_user_active_jobs`）の使用量、実効値、設定元、サーバーの値を確認できます。`PATCH /system/config` と `POST /system/config/reset` に `userId` と理由を指定します。引き上げ（解除で上がる場合を含む）と Owner の変更は Owner のみ可能です。管理者が指定した上限はサーバーの値を超えません。既存の保存物や受付済みのジョブには影響しません。
 
 管理 CLI の `system config preview`、`set`、`reset` では `--user <id>`、同じ管理 API では `userId` で利用者を指定できます。対象は単発成果物、Source、Project 成果物、通常プレビュー、ログの時間です。利用者別の値にはサーバーの実効値が上限として適用されます。指定を解除するとサーバーの値を継承します。管理 Web の利用者別の上限画面でも変更、解除できます。
@@ -247,7 +254,7 @@
 
 `source_history_retention_days` と `audit_log_retention_days` は 1～36500 日で、次の整理から既存の履歴にも適用します。解除を含む延長は Owner のみ可能です。新規プロジェクトの `project_output_mode` は `timed`（期限付き）、`final`（最終版のみ、既定）、`individual`（選んだ変換）、`latest`（成功した最新の変換）、`all`（成功した変換すべて）です。管理 API、JSON、環境変数では `deny=0`、`allow=1`、保存方式は順に 1～5 です。長期保存禁止時は期限付きになります。
 
-管理 API の Source とジョブの `retention` は、期限、設定元、保持理由を示します。参照先の名前と ID は含みません。既存データの整理では、期限がある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。項目の `reasons` は整理を見送る理由です。
+管理 API の Source とジョブの `retention` は、期限、設定元、保持理由を示します。参照先の名前と ID は含みません。既存データの整理では、ページごとに確認した変更を適用できる期限を `expiresAt` に示します。保存期限がある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。項目の `reasons` は整理を見送る理由です。
 
 `project_artifact_retention_hours` は新規ジョブの通常期限です。保存方式の変更と一括解除（`release-all`）はプロジェクト所有者が行います。管理設定の対象外です。一括解除でも最終版は保護されます。ほかの保存理由がない成果物はジョブに記録された期限に戻ります。すでに期限が過ぎていれば取得できません。
 
@@ -306,8 +313,8 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 | セットアップの状態を確認・中断を復旧                   |  ○   |    ○     |       ○       | —                                                                                           | コマンドは `config status` と `config recover`。対話の復旧は初回・Ingressの `RECOVER`。                                                               |
 | サービス・資格情報・Ownerの準備状態をまとめて確認      |  ○   |    ○     |       ○       | —                                                                                           | `config status` の `diagnostics`。サービスは起動しない。                                                                                              |
 | 設定の適用・復旧を監査ログに記録                       |  ○   |    ○     |       ○       | —                                                                                           | 既存・Ingressが対象。コマンドは `config apply --reason` で理由を追加。                                                                                |
-| HTTPS リレーの確認、有効化、無効化 | ○ | ○ | ○ | — | `server ai https status`、`enable`、`disable`。JSON 出力は `--json`。変更はプレビュー後に `--approval ID` で確定。エージェントと同じ鍵を使用。 |
-| 通知の外部送信（Webhook、SMTP）の設定、停止、テスト | ○ | ○ | ○ | — | 導入後に「通知の送信」で設定。コマンドは `server notifications status`、`set`、`test`、`disable`。[設定手順](notifications.md#外部送信)。 |
+| HTTPS リレーの確認、有効化、無効化 | ○ | ○ | ○ | — | `server ai https status`、`enable`、`disable`。JSON 出力は `--json`。変更はプレビュー後に `--approval ID` で確定。エージェントと同じ鍵を使用。Remote MCP の停止・失敗を確認できた場合は、起動せずに次回起動時の無効化を保存。 |
+| 通知の外部送信（Webhook、SMTP）の設定、停止、テスト | ○ | ○ | ○ | — | 導入後に「通知の送信」で設定。Webと対話では送信方法とIDを確認して保存済みの宛先にテスト送信。Webではその送信方法の変更を先に適用。Webと対話では確認中に同じ送信方法の宛先や通知の種類が変わると、設定・停止・テストには再確認が必要。コマンドは `server notifications status`、`set`、`test`、`disable`。[設定手順](notifications.md#外部送信)。 |
 | チケット署名鍵の確認・交換・削除 | ○ | ○ | ○ | △ `TICKET_SIGNING_KID` | 既存ホストの `server ticket-keys status`、`rotate`、`remove`。理由と承認 ID で確定。中断後は `server config recover`。 |
 | 定期バックアップの復元内容を確認・承認・中断後に復旧 | ○ | ○ | × | — | 既存ホストのみ。設定の対話メニューまたは `server restore preview` で登録フォントの置換有無と件数も確認。`restoreFonts: false` なら現在のフォントを残します。`apply --approval` で確定。中断後は `recover`。復元後は緊急停止。[復旧手順](public/backups.md)を参照。 |
 | アプリ更新による復旧状態を確認                         |  ○   |    ○     |       ○       | —                                                                                           | 別コマンドの `server recovery status`。                                                                                                               |

@@ -427,9 +427,9 @@ export function createBrowserConsent(options: BrowserOptions) {
       now,
       (id) => options.keys.seal(id, credentials),
     );
-    let location: URL;
+    let issued: { location: URL; grant: ConnectionAuthorization };
     try {
-      location = tokens.completeConsent(
+      issued = tokens.completeConsentWithGrant(
         entry.session,
         entry.authorization,
         authorization.id,
@@ -442,7 +442,7 @@ export function createBrowserConsent(options: BrowserOptions) {
     }
     recordHttpsContact(options.store, transport.id, contactedAt);
     pending.delete(entry.session.id);
-    return managedRedirect(location, authorization);
+    return managedRedirect(issued.location, issued.grant);
   }
 
   async function startHttps(

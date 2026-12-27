@@ -6,8 +6,8 @@ description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "eb2a7ec60805"
-translatedFrom: "14633bc8c7aa"
+revision: "723c9c0d6181"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -203,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Upload de ZIP alleen als `uploadRequired: true`. Grootte en SHA-256 moeten exact overeenkomen met de reservering. Een geslaagd antwoord is HTTP `204`. Als het opgeslagen ZIP-bestand ontbreekt of de grootte is gewijzigd, gebruik dan een nieuwe sleutel (`Idempotency-Key`) om het opnieuw te uploaden. Met de oorspronkelijke sleutel krijgt u `409 SOURCE_NOT_READY`.
+**Bij herhaling van `POST` voor dezelfde bewerking met dezelfde nog geldige `Idempotency-Key`**
+
+Andere grootte of SHA-256 → `409 IDEMPOTENCY_CONFLICT`. Bij een identiek verzoek hangt het antwoord af van de status van de Source.
+
+- Actieve reservering met een bruikbare nonce → `200` (`uploadRequired: true`, `uploadTicket`)
+- Upload bezig → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP-bestand aanwezig met de geregistreerde grootte → `200` (`uploadRequired: false`)
+- `ready` — ZIP-bestand ontbreekt of heeft een andere grootte → `409 SOURCE_NOT_READY`. Reserveer opnieuw met een nieuwe sleutel.
+
+2. Upload de ZIP alleen als `uploadRequired: true`. Grootte en SHA-256 moeten exact overeenkomen met de reservering. Een geslaagde `PUT` geeft HTTP `204` terug.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

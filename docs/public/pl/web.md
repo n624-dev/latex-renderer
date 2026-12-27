@@ -6,8 +6,8 @@ description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcze�
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "aed931459680"
-translatedFrom: "8ee23e92deb6"
+revision: "8caa943b4e7e"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -76,7 +76,7 @@ Po wygaśnięciu wyniku możesz ponowić konwersję z historii, jeśli pierwotne
 
 ## Pobieranie wejścia {#source-downloads}
 
-**Miejsce → Pliki wejściowe** — Szukaj według fragmentu ścieżki, nazwy lub ID projektu i daty utworzenia (strefa czasowa urządzenia). Możesz łączyć filtry. Wyszukiwanie obejmuje dane wejściowe projektów dostępne do osobnego pobrania.
+**Miejsce → Pliki wejściowe** — Szukaj według fragmentu ścieżki pliku, nazwy lub identyfikatora projektu albo daty utworzenia. Filtrów możesz używać osobno lub łącznie. Data odnosi się do strefy czasowej urządzenia. Wyszukiwanie obejmuje dane wejściowe projektów dostępne do osobnego pobrania.
 
 Każda strona podaje liczbę źródeł pominiętych przy wyszukiwaniu po nazwie z powodu braku listy plików.
 

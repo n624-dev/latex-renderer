@@ -9,7 +9,12 @@ import {
   humanLine,
   recoveryLabels,
 } from "./terminal.js";
-import { humanText, humanJobStatus, humanResourceWait } from "./messages.js";
+import {
+  cliCatalog,
+  humanText,
+  humanJobStatus,
+  humanResourceWait,
+} from "./messages.js";
 import { fileOptions, reviewFiles, type FileOptions } from "./preflight.js";
 import { connectionMenu } from "./connection-menu.js";
 import { clientMenu } from "./menu.js";
@@ -1459,6 +1464,17 @@ jobs
         heightPx?: string;
       },
     ) => {
+      if (
+        options.bundle &&
+        (options.pdfOnly ||
+          options.previewPage !== undefined ||
+          previewResolutionModes.some((mode) => options[mode] !== undefined))
+      )
+        throw new AppError(
+          "INVALID_REQUEST",
+          cliCatalog("en").jobBundleConflict,
+          400,
+        );
       const previewResolution = Object.fromEntries(
         previewResolutionModes.flatMap((mode) => {
           const value = options[mode];
@@ -1475,11 +1491,6 @@ jobs
               signal,
               remainingMs,
               ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
-              ...(options.pdfOnly && { pdfOnly: true }),
-              ...(options.previewPage && {
-                previewPages: options.previewPage.map(Number),
-              }),
-              previewResolution,
             });
           let source: Awaited<ReturnType<typeof saveJobSource>> | undefined;
           const downloaded = await downloadJobArtifacts(

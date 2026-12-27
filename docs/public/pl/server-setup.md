@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "3ccea3fd6286"
-translatedFrom: "a9736d320fdf"
+revision: "b5935892a261"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Ustawienia](/admin/settings/) → **Maksymalna długość kolejki** → **Edytuj**. Aby usunąć zmianę, wybierz **Przywróć wartość domyślną hosta**, podaj powód i potwierdź. Ustawienie i usunięcie zmiany wymaga prawa zapisu w Admin API. Tylko właściciel może zwiększyć limit.
 
-W panelu administracyjnym w menu użytkownika wybierz **Wykorzystanie i limity**. Zobaczysz zajęte miejsce, niezakończone zadania, limity i ich źródło. Tylko właściciel może podnieść limit, również przez przywrócenie ustawień. Obniżenie limitu zachowuje pliki i przyjęte zadania. Własne limity można sprawdzić w widoku pamięci lub poleceniem `projects storage`.
+W panelu administracyjnym w menu użytkownika wybierz **Wykorzystanie i limity**. Zobaczysz zajęte miejsce, niezakończone zadania, limity i ich źródło. Tylko właściciel może podnieść limit, również przez przywrócenie ustawień. Obniżenie limitu zachowuje pliki i przyjęte zadania. Własne limity można sprawdzić w widoku pamięci lub poleceniem `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Oczekujące odzyskiwanie — `sudo n624-latex server config recover`
 
 ## Wysyłanie powiadomień {#notification-delivery}
 
-Wysyłanie jest domyślnie wyłączone. Po instalacji właściciel serwera może w przeglądarce lub terminalu wybrać zdarzenia dla każdego celu, zapisać ustawienia i wysłać test. Użyj HTTPS z kluczem HMAC o długości co najmniej 32 znaków lub SMTP. Dla SMTP wybierz TLS od początku połączenia (zwykle port 465) lub STARTTLS po powitaniu (zwykle port 587).
+Wysyłanie jest domyślnie wyłączone. Po instalacji właściciel serwera może w przeglądarce lub terminalu wybrać zdarzenia dla każdego celu, zapisać ustawienia i wysłać test. Użyj HTTPS z kluczem HMAC o długości co najmniej 32 znaków lub SMTP. Dla SMTP wybierz TLS od początku połączenia (zwykle port 465) lub STARTTLS (zwykle port 587).
 
-Wybierz zdarzenia. Pozostaw wszystkie pola celu puste, aby go zachować. Zmiana lub wyłączenie celu usuwa oczekujące wiadomości.
+Wybierz zdarzenia. Pozostaw wszystkie pola celu puste, aby go zachować. Zmiana lub wyłączenie celu usuwa oczekujące wiadomości. Jeśli zachowasz cel, usunięte zostaną tylko oczekujące wiadomości dotyczące odznaczonych zdarzeń.
+
+Test trafia do zapisanego celu. Najpierw zastosuj zmiany kanału. Przed potwierdzeniem sprawdź identyfikator. Zmienia się po zastąpieniu celu i nie ujawnia adresu.
+
+Jeśli podczas sprawdzania zmieni się zapisany cel lub wybór zdarzeń dla tego kanału, kreator anuluje zapis, wyłączenie lub test. Otwórz ponownie ustawienia wysyłania powiadomień i sprawdź aktualne wartości.
 
 Serwer zgłasza wystąpienie i rozwiązanie problemu, podejmując do pięciu prób. Właściciele mogą sprawdzić błędy i długość kolejki, poprawić ustawienia i wysłać test.
 

@@ -32,6 +32,7 @@ function report(value: Comparison) {
   return `<dl class="details">
     <dt>${m("pdfMetadata")}</dt><dd>${observed(value.pdfMetadata)}</dd>
     <dt>${m("pdfText")}</dt><dd>${observed(value.extractedText)}</dd>
+    <dt>${m("pdfFontInfo")}</dt><dd>${observed(value.fontInventory)}</dd>
     <dt>${m("pdfPageInfo")}</dt><dd>${observed(value.pageInfo)}</dd>
     <dt>${m("pdfVisual")}</dt><dd>${observed(value.visual)}<br>${m("pagesCount", { count: comparedPages })} (${escape(maxPageSidePixels)} px)</dd>
     </dl>${fontComparison(value.fontDiff)}${

@@ -10,7 +10,7 @@ import type {
   planProjectRevisionCleanup,
 } from "@latex-renderer/client-core";
 import { humanDiagnostic, humanJobStatus, humanText } from "./messages.js";
-import { menuText as t } from "./menu-messages.js";
+import { menuText as t, resultSeparator } from "./menu-messages.js";
 
 type Reply<K extends keyof RendererClient> = Awaited<
   ReturnType<RendererClient[K]>
@@ -19,6 +19,10 @@ export type Job = Awaited<ReturnType<typeof getJob>>;
 export type Plan = Awaited<ReturnType<typeof planProjectRevisionCleanup>>;
 export type Entry = { id: string; label: string };
 export type Page = { rows: Entry[]; next: string | null; heading?: string[] };
+
+export function resultLine(label: string, value: string | number) {
+  return label + resultSeparator + String(value);
+}
 
 function date(value: string) {
   return value.slice(0, 16).replace("T", " ");
@@ -34,7 +38,7 @@ function sourceLabel(source: Reply<"listSources">["items"][number]) {
 }
 
 export function jobLabel(job: Pick<Job, "status" | "createdAt">) {
-  return humanJobStatus(job.status) + " " + date(job.createdAt);
+  return resultLine(humanJobStatus(job.status), date(job.createdAt));
 }
 
 export function pageOf(command: string, result: unknown): Page {
@@ -160,6 +164,7 @@ function changeLines(
   diff: FontDiff[keyof FontDiff],
   before: string,
   after: string,
+  unchanged: string,
 ) {
   const lines: string[] = [];
   for (const [status, id] of [
@@ -177,7 +182,7 @@ function changeLines(
     lines.push(
       t.fontChanged + " " + fontLine(row.before) + " → " + fontLine(row.after),
     );
-  return [title, ...(lines.length ? lines : [t.same])];
+  return [title, ...(lines.length ? lines : [unchanged])];
 }
 export function structureCheckLines(value: unknown) {
   const quality = (
@@ -199,7 +204,7 @@ export function structureCheckLines(value: unknown) {
       ? [t.pdfCheckUnavailable]
       : [
           check.status === "failed" ? t.pdfCheckFailed : t.pdfCheckReview,
-          t.pdfStructureNotice,
+          check.status === "failed" ? t.pdfStructureNotice : t.pdfReviewNotice,
         ]),
     ...(check.status === "failed" && quality.inspectorVersion < 8
       ? [t.pdfCheckLegacy]
@@ -232,10 +237,10 @@ export function manifestLines(value: unknown) {
     item.outputs.join(" + "),
     item.projectRevisionId,
     item.sourceId,
-    "Source SHA-256 " + item.inputSha256,
-    "PDF SHA-256 " + (item.pdfSha256 ?? t.unavailable),
+    resultLine(t.source + " SHA-256", item.inputSha256),
+    resultLine("PDF SHA-256", item.pdfSha256 ?? t.unavailable),
     ...structureCheckLines(value),
-    item.runtimeDigest && t.renderer + " " + item.runtimeDigest,
+    item.runtimeDigest && resultLine(t.renderer, item.runtimeDigest),
     ...(item.fontEvidence
       ? [
           ...fontLines(t.fonts + " PDF", item.fontEvidence.pdf),
@@ -243,7 +248,7 @@ export function manifestLines(value: unknown) {
         ]
       : []),
     item.settingsFingerprint &&
-      "settingsFingerprint " + item.settingsFingerprint,
+      resultLine(t.settingsFingerprint, item.settingsFingerprint),
   ].filter((line): line is string => !!line);
 }
 export function comparisonLines(value: unknown) {
@@ -270,8 +275,9 @@ export function comparisonLines(value: unknown) {
     item.before.pdfSha256,
     item.after.jobId,
     item.after.pdfSha256,
-    "PDF " + (item.samePdfBytes ? t.same : t.different),
-    t.text + " " + observation(item.extractedText),
+    resultLine("PDF", item.samePdfBytes ? t.same : t.different),
+    resultLine(t.text, observation(item.extractedText)),
+    resultLine(t.pdfFontInfo, observation(item.fontInventory)),
     ...(item.fontDiff
       ? [
           ...changeLines(
@@ -279,25 +285,27 @@ export function comparisonLines(value: unknown) {
             item.fontDiff.pdf,
             item.before.jobId,
             item.after.jobId,
+            t.pdfFontDetailsSame,
           ),
           ...changeLines(
             t.pinnedFonts,
             item.fontDiff.pinned,
             item.before.jobId,
             item.after.jobId,
+            t.same,
           ),
         ]
-      : [t.fonts + " " + observation(item.fontInventory)]),
-    "Source " + observation(item.sourceComparison),
-    t.preview +
-      " " +
-      observation(item.visual) +
-      " " +
-      t.pages +
-      " × " +
-      String(coverage.comparedPages),
+      : []),
+    resultLine(t.source, observation(item.sourceComparison)),
+    resultLine(t.preview, observation(item.visual)),
+    resultLine(t.comparedPages, coverage.comparedPages),
     ...(coverage.changedPreviewPages.length
-      ? [t.different + " " + coverage.changedPreviewPages.join(", ")]
+      ? [
+          resultLine(
+            t.changedPreviewPages,
+            coverage.changedPreviewPages.join(", "),
+          ),
+        ]
       : []),
   ];
 }
@@ -329,7 +337,10 @@ export type DraftResult = {
 
 export function draftLines({ draft }: DraftResult) {
   if (!draft)
-    return [humanText("sharedDraft") + " " + t.empty, t.open + " → draft open"];
+    return [
+      resultLine(humanText("sharedDraft"), t.empty),
+      t.open + " → draft open",
+    ];
   return [
     versionLine(draft.version),
     draft.entrypoint,
@@ -349,8 +360,8 @@ export function conditionLines(conditions: Conditions | null) {
     ? [versionLine(0), t.empty]
     : [
         versionLine(conditions.version),
-        ...conditions.entries.map(
-          ({ kind, text, basis }) => kind + " (" + basis + ") " + text,
+        ...conditions.entries.map(({ kind, text, basis }) =>
+          resultLine(`${kind} (${basis})`, text),
         ),
       ];
 }
@@ -381,14 +392,17 @@ export function storageLines(value: unknown) {
   };
   const lines = [
     date(measuredAt),
-    `${t.project} ${t.source} ${project.sourceBytes} B`,
-    `${t.all} ${project.outputBytes} B`,
-    `${t.reserved} ${project.reservedOutputBytes} B`,
-    `${t.account} ${user.quotaUsedBytes ?? user.totalBytes} / ${user.quotaBytes} B`,
+    resultLine(t.project, `${t.source} ${project.sourceBytes} B`),
+    resultLine(t.all, `${project.outputBytes} B`),
+    resultLine(t.reserved, `${project.reservedOutputBytes} B`),
+    resultLine(
+      t.account,
+      `${user.quotaUsedBytes ?? user.totalBytes} / ${user.quotaBytes} B`,
+    ),
     ...(activeJobs
-      ? [`${t.jobs} ${activeJobs.used} / ${activeJobs.limit}`]
+      ? [resultLine(t.jobs, `${activeJobs.used} / ${activeJobs.limit}`)]
       : []),
-    `${humanText("sharedDraft")} ${user.draftCacheBytes} B`,
+    resultLine(humanText("sharedDraft"), `${user.draftCacheBytes} B`),
   ];
   for (const source of project.sourceAttribution ?? []) {
     lines.push(source.sourceId, `${source.archiveBytes} B`);
@@ -419,15 +433,15 @@ export function planLines(plan: Plan, selected: Entry[]) {
       Object.hasOwn(reasons, key) ? reasons[key] : key,
     );
     const action = why.length ? t.keep : blocked ? t.eligible : t.remove;
-    lines.push([action, ...why].join(" "));
+    lines.push(why.length ? resultLine(action, why.join(", ")) : action);
     if (label && label !== entry.revisionId) lines.push(label);
     lines.push(entry.revisionId);
   }
   if (blocked) lines.push(t.blocked);
   else
     lines.push(
-      `${t.estimate} ${plan.estimatedSourceBytes} B`,
-      `${t.shared} ${plan.sharedSourceBytes} B`,
+      resultLine(t.estimate, `${plan.estimatedSourceBytes} B`),
+      resultLine(t.shared, `${plan.sharedSourceBytes} B`),
     );
   lines.push("planHash", plan.planHash);
   return { lines, blocked };
@@ -440,13 +454,13 @@ export type Cleanup = {
 };
 
 export function cleanupLines(cleanup: Cleanup | null) {
-  if (!cleanup) return [t.result + " " + t.empty];
+  if (!cleanup) return [resultLine(t.result, t.empty)];
   const lines = [
     t.removed,
     ...cleanup.removed,
-    `${t.estimate} ${cleanup.estimatedSourceBytes} B`,
+    resultLine(t.estimate, `${cleanup.estimatedSourceBytes} B`),
   ];
   for (const source of cleanup.retainedSources ?? [])
-    lines.push(t.keep, source.sourceId, source.reasons.join(" "));
+    lines.push(t.keep, source.sourceId, source.reasons.join(", "));
   return lines;
 }

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { RendererClient } from "../packages/api-client/src/index.js";
 import { downloadJobArtifacts } from "../packages/client-core/src/index.js";
-import { RendererDatabase } from "@latex-renderer/database";
+import { RendererDatabase, waitForPreview } from "@latex-renderer/database";
 import { requestRenderPreviewPages } from "../packages/renderer-core/src/index.js";
 import { TicketService } from "@latex-renderer/ticket";
 import {
@@ -146,13 +146,12 @@ describe("PNG sizes over HTTP", () => {
     ).toBe(409);
   });
 
-  it("reports the state and recorded pixel size of selected pages", async () => {
-    const f = await fixture();
-    const job = f.database.jobs.get(jobId);
+  function pageRequest(database: RendererDatabase) {
+    const job = database.jobs.get(jobId);
     if (!job) throw new Error("Missing Job");
-    const pages = (resolution?: PreviewResolution) =>
+    return (resolution?: PreviewResolution) =>
       requestRenderPreviewPages(
-        f.database,
+        database,
         job,
         sha256(files["result.pdf"]),
         [1, 2],
@@ -160,6 +159,49 @@ describe("PNG sizes over HTTP", () => {
         1024,
         resolution,
       );
+  }
+
+  it.each(["queued", "running"] as const)(
+    "keeps a %s size pending without writes after the DPI limit drops",
+    async (status) => {
+      const { database, now } = await fixture();
+      const pages = pageRequest(database);
+      pages(dpi300);
+      if (status === "running")
+        database.transaction(() => database.previews.claim("worker", now));
+      const prior = database.previews.get(jobId, 2, dpi300);
+      expect(prior?.status).toBe(status);
+      database.settings.upsert("preview_max_dpi", 250, "admin", now);
+      const writes = database.raw.prepare("SELECT total_changes()");
+      const before = writes.get();
+      expect(pages(dpi300).pages).toMatchObject([
+        { page: 1, state: "ready", sha256: variant.sha256 },
+        { page: 2, state: "pending", errorCode: null, retryable: true },
+      ]);
+      await expect(
+        waitForPreview(
+          database,
+          jobId,
+          2,
+          {},
+          {
+            resolution: dpi300,
+            timeoutMs: 1,
+          },
+        ),
+      ).rejects.toMatchObject({
+        code: "PREVIEW_PENDING",
+        status: 503,
+        details: { retryAfterSeconds: 2 },
+      });
+      expect(database.previews.get(jobId, 2, dpi300)).toEqual(prior);
+      expect(writes.get()).toEqual(before);
+    },
+  );
+
+  it("reports the state and recorded pixel size of selected pages", async () => {
+    const f = await fixture();
+    const pages = pageRequest(f.database);
     f.database.settings.upsert("preview_max_dpi", 250, "admin", f.now);
     expect(pages(dpi300)).toMatchObject({
       pages: [
@@ -270,6 +312,8 @@ describe("PNG sizes through the public relay", () => {
     const authorization = {
       instanceId: `instance_${"1".repeat(32)}`,
       profileId: "profile",
+      id: "authorization-a",
+      oauthClientId: "test-client",
     } as Parameters<RelayReferences["result"]>[0];
     const resourceUri = `latex-renderer://jobs/${jobId}/artifact/previews%2Fdpi-300%2Fpage-1.png`;
     const targets: unknown[] = [];

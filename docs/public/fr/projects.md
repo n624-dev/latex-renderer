@@ -6,8 +6,8 @@ description: Choisissez les fichiers à envoyer, vérifiez les limites et config
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7c0e870c585b"
-translatedFrom: "9d1e83578780"
+revision: "59afec0460f7"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Structure du projet {#構成}
@@ -77,7 +77,7 @@ Si nécessaire, choisissez un projet et supprimez ses anciennes révisions. Supp
 
 ### Modifier la conservation des résultats {#project-output-retention}
 
-**Supprimer les résultats non protégés** — Confirmez chaque page dans les 15 minutes. Les résultats protégés sont conservés. Les autres deviennent immédiatement indisponibles. Le nettoyage libère de l’espace plus tard.
+**Supprimer les résultats non protégés** — Confirmez chaque page dans les 15 minutes. Les résultats protégés sont conservés. Les autres deviennent immédiatement indisponibles. Le nettoyage libère de l’espace plus tard. Chaque page indique jusqu’à quand vous pouvez appliquer les modifications. L’échéance de conservation de chaque résultat est indiquée séparément.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

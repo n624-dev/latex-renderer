@@ -683,6 +683,7 @@ paths:
         one eligible Job instead. Check plan.job for the new deadline and immediate
         expiry before applying.
         Use cleanup to expire unprotected results on one page in any mode. Check plan.cleanup.
+        Apply by plan.cleanup.expiresAt. Entries with reasons stay unchanged.
         Repeat with planHash within 15 minutes. Applied receipts are in cleanup.
         Pass nextCursor as cursor to review another page. Each page needs its own confirmation.
         Use release-all without a target to release all separate holds on this Project.

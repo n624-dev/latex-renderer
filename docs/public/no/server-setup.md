@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "26e71342adf7"
-translatedFrom: "a9736d320fdf"
+revision: "8e8a31a5cb39"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Innstillinger](/admin/settings/) → **Maksimal kølengde** → **Rediger**. Fjern overstyringen ved å velge **Gjenopprett vertens standardverdi**, oppgi en årsak og bekrefte. Å angi eller fjerne en overstyring krever skrivetilgang til Admin API. Bare en eier kan øke en grense.
 
-Åpne **Bruk og grenser** under Administrasjon → Brukere. Her ser du brukt lagringsplass, uferdige jobber, grensene og hvor de er satt. Bare eiere kan øke grensene, også ved tilbakestilling. Filer og mottatte jobber beholdes når grensen senkes. Brukerne ser sine egne grenser under Lagring eller med `projects storage`.
+Åpne **Bruk og grenser** under Administrasjon → Brukere. Her ser du brukt lagringsplass, uferdige jobber, grensene og hvor de er satt. Bare eiere kan øke grensene, også ved tilbakestilling. Filer og mottatte jobber beholdes når grensen senkes. Brukerne ser sine egne grenser under Lagring eller med `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Gjenoppretting venter — `sudo n624-latex server config recover`
 
 ## Sending av varsler {#notification-delivery}
 
-Sending er av som standard. Etter installasjon kan servereieren velge hendelser per mål i nettleseren eller terminalen, lagre og sende en testmelding. Bruk HTTPS med en HMAC-nøkkel på minst 32 tegn eller SMTP. For SMTP velger du TLS fra starten (vanligvis port 465) eller STARTTLS etter hilsenen (vanligvis port 587).
+Sending er av som standard. Etter installasjon kan servereieren velge hendelser per mål i nettleseren eller terminalen, lagre og sende en testmelding. Bruk HTTPS med en HMAC-nøkkel på minst 32 tegn eller SMTP. For SMTP velger du TLS fra starten (vanligvis port 465) eller STARTTLS (vanligvis port 587).
 
-Velg hendelser. La alle målfeltene stå tomme for å beholde målet. Endring eller deaktivering sletter ventende meldinger.
+Velg hendelser. La alle målfeltene stå tomme for å beholde målet. Endring eller deaktivering sletter ventende meldinger. Hvis du beholder målet, slettes bare ventende meldinger for hendelser du har fjernet avmerkingen for.
+
+Testen sendes til det lagrede målet. Bruk endringene for kanalen først. Sjekk ID-en før du bekrefter. Den endres når du erstatter målet, og viser ingen adresse.
+
+Hvis det lagrede målet eller de valgte hendelsene for kanalen endres under gjennomgangen, avbrytes lagringen, deaktiveringen eller testen. Åpne innstillingene for varsling på nytt og sjekk gjeldende verdier.
 
 Serveren varsler når et problem oppstår og løses, og prøver opptil fem ganger. Eiere kan sjekke feil og kølengde, rette innstillingene og sende en testmelding.
 

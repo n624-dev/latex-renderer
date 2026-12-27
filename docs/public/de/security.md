@@ -6,8 +6,8 @@ description: Schützen Sie Zugangsdaten und hochgeladene Dateien und lernen Sie 
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d4460b763093"
-translatedFrom: "56776ae94fb7"
+revision: "7227b0c67975"
+translatedFrom: "15c13832f700"
 ---
 
 - Wurde ein API-Schlüssel offengelegt, lassen Sie ihn unverzüglich von der Administration widerrufen und ersetzen.
@@ -25,7 +25,11 @@ Alle LaTeX-Quellen und Anhänge gelten als nicht vertrauenswürdige Eingaben. Sy
 
 ## Öffentliche Bereiche und Verwaltung {#公開領域と管理領域}
 
-**Eingabedateien anderer Nutzer herunterladen** — Nur Eigentümer können Administratoren und Admin-API-Schlüssel einzeln berechtigen. Der Zugriff ist standardmäßig auch für `admin:*` deaktiviert. Grund und Ergebnis jedes Downloads werden protokolliert. Nur Eigentümer dürfen Eingabedateien von Eigentümern herunterladen. Falls sich der Zugriff vor der Bestätigung ändert, öffnen Sie das Fenster erneut und prüfen Sie die aktuelle Einstellung.
+**Berechtigung zum Download von Eingabedateien** — Prüfen Sie den Anzeigenamen oder Schlüsselnamen, die ID und die aktuelle Berechtigung, bevor Sie den Download von Eingabedateien anderer Nutzer erlauben. Nur Eigentümer können Administratoren und Admin-API-Schlüssel einzeln berechtigen. Der Zugriff ist standardmäßig auch für `admin:*` deaktiviert. Grund und Ergebnis jedes Downloads werden protokolliert. Falls sich der Zugriff vor der Bestätigung ändert, öffnen Sie das Fenster erneut und prüfen Sie die aktuelle Einstellung. Der Entzug der Berechtigung widerruft den API-Schlüssel nicht.
+
+Wer die Rolle Administrator hat, kann auch mit Downloadberechtigung keine Eingabedateien eines Kontos mit der Rolle Eigentümer herunterladen. Für den Download über die Verwaltung muss auch der Nutzer, der die Dateien im Browser prüft, oder das Konto hinter dem Admin-API-Schlüssel die Rolle Eigentümer haben. Der Nutzer im Browser oder der verwendete Schlüssel benötigt eine eigene Downloadberechtigung.
+
+Nur aktive Administratoren und Eigentümer können Zugriff erhalten. Ein Administratorschlüssel muss gültig sein und zu einem aktiven Dienstkonto eines dieser Nutzer gehören. Sie können den Zugriff auch nach Ablauf des Schlüssels entziehen.
 
 Öffentliche Dokumentation und Downloads, authentifizierte Seiten (`/app/` und `/admin/`) und die Render-API verwenden getrennte Routen unter demselben kanonischen HTTPS-Ursprung.
 

@@ -7,7 +7,7 @@ navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "69907aae1d40"
-translatedFrom: "8ee23e92deb6"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}

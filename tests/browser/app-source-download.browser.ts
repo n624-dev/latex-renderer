@@ -811,6 +811,124 @@ it.each([
   },
 );
 
+it("refreshes old results and pending conversions after a burst larger than 100 Jobs", async () => {
+  const { database, origin, openPage, source, failedJob, output } =
+    await fixture();
+  const page = await openPage(userId);
+  const input = await source([tex]);
+  const paths = Array.from({ length: 11 }, () => failedJob(input))
+    .sort()
+    .reverse();
+  const changed = paths[8];
+  const valid = paths[9];
+  assert.ok(changed && valid);
+  const pdf = Buffer.from("%PDF-1.7\n");
+  await output(changed, pdf, "pdf", "result.pdf");
+  await output(valid, Buffer.from("retained log"));
+  await page.goto(origin + input.path);
+  const history = page.locator("#app-source-jobs");
+  const row = (path: string) => history.locator(`tr:has(a[href="${path}"])`);
+  const bundle = (path: string) => row(path).locator("[data-bundle]");
+  await bundle(changed).waitFor();
+  await bundle(valid).waitFor();
+  const focused = row(valid).locator(".main a");
+  await focused.focus();
+
+  const reads: number[] = [];
+  const probes: string[] = [];
+  const conditional: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/app/api/v1/jobs/")) probes.push(url.href);
+    if (url.pathname !== "/app/api/v1/jobs") return;
+    reads.push(Number(url.searchParams.get("pageSize")));
+    if (request.headers()["if-none-match"]) conditional.push(url.href);
+  });
+  const refresh = () => {
+    reads.length = 0;
+    conditional.length = 0;
+    return page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+  };
+  const newer = Array.from({ length: 115 }, () => failedJob(input)).sort();
+  const pending = newer[0];
+  assert.ok(pending);
+  const move = database.raw.prepare("UPDATE jobs SET created_at=? WHERE id=?");
+  for (const path of newer) move.run(futureDeadline, path.split("/")[3] ?? "");
+  database.raw
+    .prepare(
+      "UPDATE jobs SET status='canceled',source_size=source_size+1 WHERE id=?",
+    )
+    .run(changed.split("/")[3] ?? "");
+  await refresh();
+  const reveal = page.getByRole("button", { name: "New conversions (115)" });
+  await reveal.waitFor();
+  expect(reads.length).toBeLessThanOrEqual(3);
+  expect(reads.every((size) => size > 0 && size <= 100)).toBe(true);
+  expect(conditional.some((url) => url.includes("cursor="))).toBe(false);
+  expect(await history.locator("tbody tr").count()).toBe(10);
+  expect(
+    await history.getByRole("button", { name: "Next page" }).isVisible(),
+  ).toBe(true);
+  expect(await focused.evaluate((el) => document.activeElement === el)).toBe(
+    true,
+  );
+  expect(await row(changed).locator(".state").innerText()).toBe("Canceled");
+  expect(await bundle(changed).count()).toBe(0);
+  expect(await bundle(valid).isVisible()).toBe(true);
+
+  // A cursor loop must leave the previous rows intact and hide unverified ZIPs.
+  await page.route(
+    "**/app/api/v1/jobs?*&cursor=*",
+    (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get("cursor");
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: pending.split("/")[3],
+              sourceId: input.id,
+              createdAt: futureDeadline,
+            },
+          ],
+          hasMore: true,
+          nextCursor: cursor,
+        },
+      });
+    },
+    { times: 1 },
+  );
+  await refresh();
+  await page.locator("#app-source-jobs[data-history-stale]").waitFor();
+  expect(reads).toHaveLength(2);
+  expect(await bundle(valid).isVisible()).toBe(false);
+  expect(
+    await row(changed).getByRole("link", { name: "Save PDF" }).isVisible(),
+  ).toBe(true);
+
+  // Only rows beyond the first 100 change while the new arrivals are pending.
+  await output(pending, Buffer.from("new log"));
+  database.raw
+    .prepare("UPDATE jobs SET deleted_at=? WHERE id=?")
+    .run(oldDeadline, paths[0]?.split("/")[3] ?? "");
+  await refresh();
+  await history.getByText("Deleted", { exact: true }).waitFor();
+  expect(reads.length).toBeLessThanOrEqual(2);
+  expect(conditional).toEqual([]);
+  expect(probes).toEqual([]);
+  await reveal.click();
+  // The eleventh old Job fills the gap left by the deleted row.
+  expect(await history.locator("tbody tr").count()).toBe(126);
+  expect(await bundle(pending).isVisible()).toBe(true);
+  expect(await bundle(valid).isVisible()).toBe(true);
+  await downloaded(
+    row(changed).getByRole("link", { name: "Save PDF" }),
+    "result.pdf",
+    pdf,
+  );
+});
+
 it("hides history ZIPs on a failed history or Source refresh and restores them after recovery", async () => {
   const { origin, openPage, source, failedJob, output } = await fixture();
   const page = await openPage(userId);

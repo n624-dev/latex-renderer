@@ -6,8 +6,8 @@ description: Velg filene som skal sendes, kontroller grensene og sett opp maler 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d652b19d1dcb"
-translatedFrom: "9d1e83578780"
+revision: "054518eb5c5f"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -77,7 +77,7 @@ Velg om nødvendig et prosjekt og slett gamle versjoner. Versjoner slettes strak
 
 ### Endre hvordan resultater lagres {#project-output-retention}
 
-**Slett ubeskyttede resultater** — Bekreft hver side innen 15 minutter. Beskyttede resultater beholdes. De andre blir utilgjengelige med en gang. Plass frigjøres ved opprydding.
+**Slett ubeskyttede resultater** — Bekreft hver side innen 15 minutter. Beskyttede resultater beholdes. De andre blir utilgjengelige med en gang. Plass frigjøres ved opprydding. Hver side viser fristen for å bruke endringene. Lagringsfristen for hvert resultat vises separat.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

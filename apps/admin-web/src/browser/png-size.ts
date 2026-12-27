@@ -32,6 +32,8 @@ type Message =
   | "pngSizeUnknown"
   | "pngSizeSaved"
   | "pngSizeInvalid"
+  | "pngSizeLimit"
+  | "pngSizeUseDefault"
   | "pngSizeTooLarge"
   | "pngSizeUnsupported"
   | "pngSizeTooMany"
@@ -52,6 +54,26 @@ async function pngSize(blob: Blob): Promise<Size | undefined> {
   return view.byteLength === 24 && view.getUint32(0) === 0x89504e47
     ? { width: view.getUint32(16), height: view.getUint32(20) }
     : undefined;
+}
+
+// Only new conversions follow this continuous range. A saved PNG or the
+// default preview can still be requested above it.
+function pageMaximum(
+  mode: PreviewResolutionMode,
+  base: Size | null | undefined,
+  limits: PreviewResolutionLimits,
+) {
+  let low = 0,
+    high = maxPreviewResolutionValue(mode, limits);
+  if (!base) return high;
+  // Search integer settings so both edge and area limits use the renderer's rounding.
+  while (low < high) {
+    const value = Math.ceil((low + high) / 2);
+    if (fitsPreviewLimits(plannedPreviewSize(base, { mode, value }), limits))
+      low = value;
+    else high = value - 1;
+  }
+  return low;
 }
 
 function matches(mode: PreviewResolutionMode, value: number, size: Size) {
@@ -132,6 +154,8 @@ export function pngSizeControl({
   save.textContent = message("pngSizeSave");
   expected.setAttribute("aria-live", "polite");
   status.setAttribute("role", "status");
+  status.id = list.id + "-status";
+  value.setAttribute("aria-describedby", status.id);
   fields.append(modeLabel, valueLabel, list, save);
   form.noValidate = true;
   form.append(fields, expected, status);
@@ -141,8 +165,9 @@ export function pngSizeControl({
     if (!pending) return;
     pending.abort();
     pending = undefined;
-    fields.disabled = save.disabled = false;
+    fields.disabled = false;
     status.replaceChildren();
+    update();
   }
   if (cancelLabel) {
     element = document.createElement("div");
@@ -191,8 +216,11 @@ export function pngSizeControl({
         item.resolution.mode === mode &&
         item.resolution.value === value,
     );
-  const planned = (mode: PreviewResolutionMode, value: number) => {
-    const base = pageSize();
+  const planned = (
+    base: Size | null | undefined,
+    mode: PreviewResolutionMode,
+    value: number,
+  ) => {
     if (!value) return undefined;
     const existing = saved(mode, value);
     if (existing)
@@ -203,29 +231,22 @@ export function pngSizeControl({
     }
     return base ? plannedPreviewSize(base, { mode, value }) : undefined;
   };
-  function allowed(
-    mode: PreviewResolutionMode,
-    value: number,
-    size: Size | undefined,
-  ) {
-    return (
-      (mode === "dpi" && value === defaultPreviewDpi) ||
-      saved(mode, value) !== undefined ||
-      !size ||
-      fitsPreviewLimits(size, limits())
-    );
-  }
   const selectedMode = () => mode.value as PreviewResolutionMode;
-  const selectedValue = () => {
-    const number = /^[1-9][0-9]*$/.test(value.value) ? Number(value.value) : 0;
-    return number <= maximum(selectedMode()) || saved(selectedMode(), number)
-      ? number
-      : 0;
-  };
   function update() {
     const name = selectedMode(),
-      number = selectedValue(),
-      size = planned(name, number),
+      base = pageSize(),
+      limit = pageMaximum(name, base, limits()),
+      allowed = (n: number) =>
+        n <= limit ||
+        (name === "dpi" && n === defaultPreviewDpi) ||
+        saved(name, n) !== undefined,
+      number =
+        /^[1-9][0-9]*$/.test(value.value) &&
+        Number.isSafeInteger(value.valueAsNumber)
+          ? value.valueAsNumber
+          : 0,
+      valid = number > 0 && allowed(number),
+      size = planned(base, name, number),
       presets = name === "dpi" ? [72, 150, 300, 600] : [1024, 2048, 3072, 4096];
     value.max = String(maximum(name));
     valueText.textContent = message(
@@ -233,19 +254,33 @@ export function pngSizeControl({
     );
     list.replaceChildren(
       ...presets
-        .filter((n) => n <= maximum(name) && allowed(name, n, planned(name, n)))
+        .filter((n) => n <= maximum(name) && allowed(n))
         .map((preset) => {
           const option = document.createElement("option");
           option.value = String(preset);
           return option;
         }),
     );
-    expected.textContent = !number
-      ? message("pngSizeInvalid", { maximum: maximum(name) })
-      : size
-        ? message("pngSizeEstimate", { ...size }) +
-          (allowed(name, number, size) ? "" : " " + message("pngSizeTooLarge"))
-        : message("pngSizeUnknown");
+    let warning = "";
+    if (!number || (!base && !valid))
+      warning = message("pngSizeInvalid", { maximum: limit || maximum(name) });
+    else if (!valid)
+      warning = limit
+        ? message("pngSizeLimit", {
+            maximum: `${limit} ${name === "dpi" ? "DPI" : "px"}`,
+          })
+        : message("pngSizeUseDefault", { dpi: defaultPreviewDpi });
+    expected.textContent = size
+      ? message("pngSizeEstimate", { ...size })
+      : valid
+        ? message("pngSizeUnknown")
+        : "";
+    // Preview loads and Job refreshes must leave download feedback intact.
+    if (!pending && (!valid || value.getAttribute("aria-invalid") === "true"))
+      status.textContent = warning;
+    value.setAttribute("aria-invalid", String(!valid));
+    save.disabled = !!pending || !valid;
+    return valid ? { name, number } : undefined;
   }
   function changed() {
     status.textContent = "";
@@ -363,20 +398,12 @@ export function pngSizeControl({
   form.onsubmit = (event) => {
     event.preventDefault();
     if (pending) return;
-    const name = selectedMode(),
-      number = selectedValue();
-    if (!number) {
-      status.textContent = message("pngSizeInvalid", {
-        maximum: maximum(name),
-      });
+    const selection = update();
+    if (!selection) {
       value.focus();
       return;
     }
-    if (!allowed(name, number, planned(name, number))) {
-      status.textContent = message("pngSizeTooLarge");
-      value.focus();
-      return;
-    }
+    const { name, number } = selection;
     // Settings stay fixed until this result is known.
     fields.disabled = save.disabled = true;
     status.textContent = message("waitingForPreviewGeneration");
@@ -393,7 +420,8 @@ export function pngSizeControl({
         status.replaceChildren(
           timeout.aborted ? message("pngSizePending") : (result ?? ""),
         );
-        fields.disabled = save.disabled = false;
+        fields.disabled = false;
+        update();
         if (!cancelLabel || element.querySelector("dialog[open]")) save.focus();
       });
   };

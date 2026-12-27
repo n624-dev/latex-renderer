@@ -6,8 +6,8 @@ description: Koble ChatGPT eller Claude til din egen Renderer og administrer til
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "e78e983965e5"
-translatedFrom: "23b369a3a63e"
+revision: "cbd6f9524d67"
+translatedFrom: "73262aaff6c1"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -111,7 +111,7 @@ Gatewayen lagrer tilkoblingsdata, konto-ID-er, visningsnavn hvis Renderer oppgir
 
 Åpne **HTTPS-relé** i serveroppsettet for å sjekke den offentlige adressen. `/mcp` og `/.well-known/oauth-protected-resource/mcp` må være tilgjengelige via HTTPS på port 443.
 
-Du kan også sjekke status med `sudo n624-latex server ai https status --json`. Se gjennom endringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable` og gjenta kommandoen med `--approval ID` for å godkjenne. Remote MCP starter på nytt. Nøkkelen som deles med agenten, beholdes når du slår av reléet.
+Du kan også sjekke status med `sudo n624-latex server ai https status --json`. Se gjennom endringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable` og gjenta kommandoen med `--approval ID` for å godkjenne. Vanligvis starter Remote MCP på nytt. Hvis tjenesten er stoppet eller har krasjet, lagres innstillingen uten å starte tjenesten. Reléet er fortsatt slått av ved neste oppstart. Nøkkelen som deles med agenten, beholdes når du slår av reléet.
 
 `server ai` godtar også det gamle navnet `server chatgpt`. Utsett oppsettet med `--skip`. Registrer agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, konfigurer og start tjenesten separat. Sjekk status med `sudo n624-latex server ai --status`.
 

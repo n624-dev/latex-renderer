@@ -6,8 +6,8 @@ description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4128db0c2c01"
-translatedFrom: "14633bc8c7aa"
+revision: "75563e65ce76"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -203,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. 仅当 `uploadRequired: true` 时上传 ZIP，大小和 SHA-256 必须与预约值完全一致。成功返回 HTTP `204`。如果已保存的 ZIP 缺失或大小有变，可使用新的 `Idempotency-Key` 重新上传。使用原来的幂等键重发请求会返回 `409 SOURCE_NOT_READY`。
+**对同一操作使用仍有效的同一个 `Idempotency-Key` 重发 `POST` 请求时**
+
+大小或 SHA-256 有变化 → `409 IDEMPOTENCY_CONFLICT`。请求内容相同时，响应取决于 Source 的状态。
+
+- 预约仍有效且 nonce 可用 → `200` (`uploadRequired: true`, `uploadTicket`)
+- 正在上传 → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — 已保存的 ZIP 存在且大小与记录一致 → `200` (`uploadRequired: false`)
+- `ready` — 已保存的 ZIP 缺失或大小与记录不符 → `409 SOURCE_NOT_READY`。请使用新键重新预约。
+
+2. 仅当 `uploadRequired: true` 时上传 ZIP，大小和 SHA-256 必须与预约值完全一致。 `PUT` 成功时返回 HTTP `204`。
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

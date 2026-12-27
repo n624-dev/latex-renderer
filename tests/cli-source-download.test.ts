@@ -197,6 +197,16 @@ it("saves a Job's Source with its outputs, also after a failed or repeated downl
     "--output",
     combined,
   ];
+  const conflict = await cli(f, [...request, "--dpi", "300"]);
+  expect(conflict).toMatchObject({
+    code: 1,
+    reply: {
+      success: false,
+      command: "jobs.download",
+      error: { code: "INVALID_REQUEST", status: 400 },
+    },
+  });
+  expect(existsSync(combined)).toBe(false);
   expect((await cli(f, request)).code).toBe(0);
   const files = await readZipBytes(
     await readFile(join(combined, job.jobId + "-artifacts.zip")),

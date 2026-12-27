@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
@@ -32,7 +33,10 @@ import {
 } from "../apps/admin-web/src/browser/render/zip-writer.js";
 import { reviewArchive } from "../packages/client-core/src/preflight.js";
 import {
+  type ClientTransport,
+  compileProjectPdf,
   createProjectArchive,
+  renderProject,
   uploadProjectSource,
 } from "../packages/client-core/src/index.js";
 import { writeZipFiles } from "../packages/renderer-core/src/source-archive.js";
@@ -98,6 +102,145 @@ it("packs a folder in the web app like the CLI and the server", async () => {
   expect(await readFile(cli)).toEqual(Buffer.from(web.archive));
   expect(await readFile(server)).toEqual(Buffer.from(web.archive));
 });
+
+it("merges repeated web additions in UTF-8 order without changing the selected root", async () => {
+  const files = named(["docs/main.tex", "docs/𐀀.tex", "docs/z.tex"]);
+  const initial = await packWeb(files, DEFAULT_RESOURCE_LIMITS);
+  if (!initial) throw new Error("Missing web archive");
+  let archive = initial.archive;
+  for (const addition of [
+    { path: "docs/a.tex", bytes: Buffer.alloc(0) },
+    { path: "docs/章/図.png", bytes: Buffer.alloc(300_000, 42) },
+    // Fullwidth Q sorts before U+10000 in UTF-8 and after it in UTF-16.
+    ...named(["docs/parts/é.tex", "docs/Ｑ.tex"]),
+  ]) {
+    const before = archive.slice();
+    const updated = await addSourceFile(
+      archive,
+      {
+        path: addition.path,
+        file: new File([new Uint8Array(addition.bytes)], "local"),
+      },
+      DEFAULT_RESOURCE_LIMITS,
+      () => true,
+      "generated",
+    );
+    if (!updated) throw new Error("Missing updated archive");
+    expect(archive).toEqual(before);
+    files.push(addition);
+    archive = updated.archive;
+    expect(archive).toEqual(
+      (await packWeb(files, DEFAULT_RESOURCE_LIMITS))?.archive,
+    );
+  }
+});
+
+it("counts the existing tail against the upload limit when inserting a.tex before main.tex", async () => {
+  const main = { name: "main.tex", bytes: Buffer.from("main") };
+  const original = zipSourceFiles([main]);
+  const expected = zipSourceFiles([
+    main,
+    { name: "a.tex", bytes: Buffer.from("a") },
+  ]);
+  const add = (maxUploadBytes: number) =>
+    addSourceFile(
+      original,
+      { path: "a.tex", file: new File(["a"], "a.tex") },
+      { ...DEFAULT_RESOURCE_LIMITS, maxUploadBytes },
+      () => true,
+      "generated",
+    );
+  await expect(add(expected.length - 1)).rejects.toMatchObject({
+    code: "zipSize",
+  });
+  expect((await add(expected.length))?.archive).toEqual(expected);
+  expect(original).toEqual(zipSourceFiles([main]));
+});
+
+it.each(["render", "compile", "zip"])(
+  "uploads the reviewed CLI archive with the correct order and hash for %s",
+  async (mode) => {
+    const main = { name: "main.tex", bytes: Buffer.from("\\input{a}") };
+    const part = { name: "a.tex", bytes: Buffer.from("\\input{parts/b}") };
+    const nested = { name: "parts/b.tex", bytes: Buffer.alloc(0) };
+    const project = await writeProject([
+      { path: main.name, bytes: main.bytes },
+    ]);
+    const original = zipSourceFiles([main]);
+    const zip = join(root, "input.zip");
+    await writeFile(zip, original);
+    const additions = [part, nested];
+    for (const [index, file] of additions.entries())
+      await writeFile(join(root, `${index}.tex`), file.bytes);
+    const reviewFiles = (items: { path: string }[]) => {
+      const index = additions.findIndex(({ name }) =>
+        items.some(({ path }) => path === name),
+      );
+      const item = additions[index];
+      return item && { path: item.name, local: join(root, `${index}.tex`) };
+    };
+    const stop = new Error("Captured upload");
+    const unused = () => {
+      throw new Error("Unexpected request");
+    };
+    const uploads: Buffer[] = [];
+    const createSource = vi
+      .fn<ClientTransport["createSource"]>()
+      .mockResolvedValue({
+        sourceId: "source_test",
+        uploadRequired: true,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    const client: ClientTransport = {
+      createSource,
+      async uploadSource(_ticket, path) {
+        uploads.push(await readFile(path));
+        throw stop;
+      },
+      createSourceJob: unused,
+      job: unused,
+      renewJobTicket: unused,
+      action: unused,
+      artifactUrl: unused,
+      previewUrl: unused,
+      download: unused,
+    };
+    const run =
+      mode === "compile"
+        ? compileProjectPdf(client, main.name, {
+            projectRoot: project,
+            reviewFiles,
+          })
+        : renderProject(client, mode === "zip" ? zip : project, {
+            reviewFiles,
+          });
+    await expect(run).rejects.toBe(stop);
+    const [uploaded] = uploads;
+    if (!uploaded) throw new Error("Missing upload");
+    expect(createSource).toHaveBeenCalledWith(
+      uploaded.length,
+      createHash("sha256").update(uploaded).digest("hex"),
+      expect.any(String),
+      expect.anything(),
+    );
+    if (mode === "zip") {
+      const before = inspectSourceZip(original, DEFAULT_RESOURCE_LIMITS);
+      const after = inspectSourceZip(uploaded, DEFAULT_RESOURCE_LIMITS);
+      expect(after.records.subarray(0, before.records.length)).toEqual(
+        Buffer.from(before.records),
+      );
+      expect(after.directory.subarray(0, before.directory.length)).toEqual(
+        Buffer.from(before.directory),
+      );
+      expect(after.texFiles).toEqual([main.name, part.name, nested.name]);
+      expect(await readFile(zip)).toEqual(Buffer.from(original));
+    } else {
+      expect(uploaded).toEqual(
+        Buffer.from(zipSourceFiles([main, part, nested])),
+      );
+    }
+  },
+);
 
 it("appends the same missing file in Web and CLI without repacking the existing ZIP", async () => {
   const main = { name: "main.tex", bytes: Buffer.from("\\input{body}") };

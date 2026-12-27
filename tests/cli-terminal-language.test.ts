@@ -2,7 +2,10 @@ import { spawnSync } from "node:child_process";
 import { expect, it, vi } from "vitest";
 import { ticketCommand } from "../deploy/scripts/ticket-key-command.mjs";
 import { restoreCommand } from "../deploy/scripts/restore-command.mjs";
-import { displayLocales } from "../packages/shared/src/locale.js";
+import {
+  displayLocales,
+  terminalDisplayLocale,
+} from "../packages/shared/src/locale.js";
 import { menuText } from "../apps/cli/src/menu-messages.js";
 import { reviewFiles } from "../apps/cli/src/preflight.js";
 import { recoveryMessages } from "../apps/cli/src/terminal.js";
@@ -321,6 +324,9 @@ it("keeps missing file details and separates the human hint from JSON", () => {
   ];
   const human = reviewFiles({ checkFiles: true });
   const json = reviewFiles({ checkFiles: true }, undefined, true);
+  const locale = terminalDisplayLocale(process.env);
+  const expectedSeparator =
+    locale === "fr" ? " : " : ["ja", "zh-CN"].includes(locale) ? "：" : ": ";
   expect(() => human?.(items)).toThrow(
     /--add-file <path=local>.*\nfig \(main.tex:2\), \.pdf, \.png$/,
   );
@@ -328,7 +334,7 @@ it("keeps missing file details and separates the human hint from JSON", () => {
     expect.objectContaining({
       code: "MISSING_FILES",
       status: 400,
-      message: `${menuText.missing} --add-file <path=local>\nfig (main.tex:2) .pdf .png`,
+      message: `${menuText.missing}${expectedSeparator}--add-file <path=local>\nfig (main.tex:2) (.pdf .png)`,
       details: { missingFiles: items },
     }),
   );

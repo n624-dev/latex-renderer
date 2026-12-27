@@ -9,6 +9,7 @@ import { relayOperation } from "./relay-https-change.mjs";
 export const setupRelay = (input) => setupKeyOperation(input, relayOperation);
 
 function message(result) {
+  if (result.offline && !result.error) return t("relayOffline");
   return t(result.error ?? result.issue ?? "relayReady");
 }
 
@@ -17,6 +18,7 @@ function describe(result, words) {
   if (result.origin) lines.push(result.origin);
   if (typeof result.enabled === "boolean")
     lines.push(t(result.enabled ? "enabled" : "disabled"));
+  if (result.offline && result.issue) lines.push(t(result.issue));
   lines.push(
     words && result.error === "ticketRecover"
       ? words.recovery
@@ -25,7 +27,9 @@ function describe(result, words) {
   if (result.approval)
     lines.push(
       t(result.action === "enable" ? "relayEnable" : "relayDisable"),
-      t(result.createIdentity ? "relayCreate" : "relayKeep"),
+      ...(result.offline
+        ? []
+        : [t(result.createIdentity ? "relayCreate" : "relayKeep")]),
       ...result.units,
       result.approval,
     );

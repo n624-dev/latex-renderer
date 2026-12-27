@@ -1,7 +1,7 @@
 import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import type { RequestOptions } from "node:https";
-import { BlockList, isIP } from "node:net";
+import { BlockList, isIP, type Socket } from "node:net";
 import { addAbortSignal } from "node:stream";
 import { checkServerIdentity, connect, type ConnectionOptions } from "node:tls";
 
@@ -49,6 +49,25 @@ type PinnedDestination = Pick<
   | "rejectUnauthorized"
 >;
 
+// With createConnection, the request hostname still names the first IP even
+// when HTTPS receives the other socket. Keep the dialed IP with each socket.
+const socketPins = new WeakMap<Socket, LookupAddress>();
+
+export function matchesPinnedHttpsPeer(
+  endpoint: PinnedDestination,
+  socket: Socket,
+): boolean {
+  const pin = endpoint.createConnection
+    ? socketPins.get(socket)
+    : { address: endpoint.hostname, family: endpoint.family };
+  const peer = socket.remoteAddress;
+  if (!pin?.address || !peer || isIP(peer) !== pin.family) return false;
+  const family = pin.family === 6 ? "ipv6" : "ipv4";
+  const pinned = new BlockList();
+  pinned.addAddress(pin.address, family);
+  return pinned.check(peer, family);
+}
+
 function isPublicAddress({ address, family }: LookupAddress): boolean {
   return (
     isIP(address) === family &&
@@ -87,7 +106,9 @@ function connectEitherFamily(
     if (!isPublicAddress({ address, family }))
       throw new Error("Untrusted HTTPS address");
     const options = { ...tls, host: address, family };
-    return connect(options);
+    const socket = connect(options);
+    socketPins.set(socket, { address, family });
+    return socket;
   }
 
   return (_options, ready) => {

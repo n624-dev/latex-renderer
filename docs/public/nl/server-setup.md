@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "fb33425b681e"
-translatedFrom: "a9736d320fdf"
+revision: "25deaf3aa0f4"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Instellingen](/admin/settings/) → **Maximale wachtrijlengte** → **Bewerken**. Kies **Standaardwaarde van de host herstellen**, geef een reden op en bevestig om de aanpassing op te heffen. Instellen en opheffen vereist schrijftoegang tot de Admin API. Alleen een eigenaar kan een limiet verhogen.
 
-Open **Gebruik en limieten** onder Beheer → Gebruikers. U ziet de gebruikte opslag, openstaande taken, limieten en hun herkomst. Alleen eigenaren mogen limieten verhogen, ook bij het herstellen van de standaardwaarde. Bij verlaging blijven bestanden en geaccepteerde taken behouden. Gebruikers zien hun limieten onder Opslag of met `projects storage`.
+Open **Gebruik en limieten** onder Beheer → Gebruikers. U ziet de gebruikte opslag, openstaande taken, limieten en hun herkomst. Alleen eigenaren mogen limieten verhogen, ook bij het herstellen van de standaardwaarde. Bij verlaging blijven bestanden en geaccepteerde taken behouden. Gebruikers zien hun limieten onder Opslag of met `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Herstel in afwachting — `sudo n624-latex server config recover`
 
 ## Meldingen versturen {#notification-delivery}
 
-Versturen staat standaard uit. Na installatie kan de servereigenaar in de browser of terminal gebeurtenissen per doel kiezen, opslaan en een test versturen. Gebruik HTTPS met een HMAC-sleutel van minimaal 32 tekens of SMTP. Kies voor SMTP tussen TLS vanaf het begin (meestal poort 465) en STARTTLS na de begroeting (meestal poort 587).
+Versturen staat standaard uit. Na installatie kan de servereigenaar in de browser of terminal gebeurtenissen per doel kiezen, opslaan en een test versturen. Gebruik HTTPS met een HMAC-sleutel van minimaal 32 tekens of SMTP. Kies voor SMTP tussen TLS vanaf het begin (meestal poort 465) en STARTTLS (meestal poort 587).
 
-Kies gebeurtenissen. Laat alle doelvelden leeg om het doel te behouden. Wijzigen of uitschakelen wist wachtende berichten.
+Kies gebeurtenissen. Laat alle doelvelden leeg om het doel te behouden. Wijzigen of uitschakelen wist wachtende berichten. Als je de bestemming behoudt, verdwijnen alleen berichten voor uitgevinkte gebeurtenissen uit de wachtrij.
+
+Tests gaan naar de opgeslagen bestemming. Pas eerst de wijzigingen voor dit kanaal toe. Controleer de ID voordat je bevestigt. De ID verandert als je de bestemming vervangt en geeft geen adres prijs.
+
+Als de opgeslagen bestemming of de gekozen gebeurtenissen voor dit kanaal tijdens de controle veranderen, annuleert de wizard het opslaan, uitschakelen of testen. Open de instellingen voor het verzenden van meldingen opnieuw en controleer de huidige waarden.
 
 De server meldt het begin en einde van een probleem en doet maximaal vijf pogingen. Eigenaren kunnen fouten en de wachtrij controleren, de instellingen aanpassen en een test versturen.
 

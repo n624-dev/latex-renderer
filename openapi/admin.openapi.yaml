@@ -381,7 +381,10 @@ paths:
       x-admin-cli: [api-keys list]
       x-admin-docs: { group: keys, purpose: viewApiKeys, permission: admin:api-keys:read }
       summary: List API keys without secrets
-      description: Requires an administrator session or an admin API key with `admin:api-keys:read`.
+      description: >-
+        Requires an administrator session or an admin API key with `admin:api-keys:read`.
+        Only owner sessions receive canReviewContentAccess on admin keys. Inspect the grant
+        with POST /content-access before offering Allow downloads or Withdraw download permission.
       parameters:
         - { $ref: "#/components/parameters/IfNoneMatch" }
         - { $ref: "#/components/parameters/BackgroundRefresh" }
@@ -587,6 +590,7 @@ paths:
         Requires an owner session with CSRF protection. API keys are refused even with `admin:users:write`.
         Send only type and id to inspect the grant. To grant or revoke, send enabled and the reviewed
         version as expectedVersion. Each change replaces the version, including revocation.
+        Withdrawing download permission does not revoke the API key or change its expiry date.
         After a conflict, inspect again and obtain a new confirmation.
       security: [{ browserSession: [] }]
       parameters: [{ $ref: "#/components/parameters/BrowserCsrf" }]
@@ -611,9 +615,16 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [enabled, version]
+                required: [enabled, version, canEnable]
                 properties:
                   enabled: { type: boolean }
+                  canEnable:
+                    type: boolean
+                    description: >-
+                      An active administrator or owner can receive a grant. An admin key also
+                      needs to be unexpired and unrevoked, with an active service account
+                      belonging to such a user. An enabled grant can be revoked even when
+                      canEnable is false. Eligibility is checked again when granting access.
                   version: { type: string, pattern: '^[a-f0-9]{64}$', description: "Opaque version for this user or key, including when access is disabled" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid request or missing reviewed version" }
         "409": { $ref: "#/components/responses/Error", description: "CONTENT_ACCESS_CONFLICT. The grant changed since review. No change was applied." }
@@ -623,7 +634,7 @@ paths:
       x-admin-cli: [jobs download]
       x-admin-docs: { group: jobs, purpose: contentAccess, permission: admin:jobs:read }
       summary: Download a Job ZIP with its Source, results and manifest.json
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:read`, plus a separate content grant for that user or key. Only owners can download an owner’s Source files. Records the reason before streaming and the outcome at close. Discard interrupted transfers.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:read`, plus a separate content grant for that user or key. If the Source belongs to an account with the Owner role, the signed-in user or the account behind the key must also have that role. Records the reason before streaming and the outcome at close. Discard interrupted transfers.
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/BrowserCsrf"
@@ -652,7 +663,7 @@ paths:
       x-admin-cli: [sources download]
       x-admin-docs: { group: jobs, purpose: contentAccess, permission: admin:jobs:read }
       summary: Download a Source ZIP or one original file
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:read`, plus a separate content grant for that user or key. Only owners can download an owner’s Source files. Records the reason before streaming and the outcome at close. Omit file for a ZIP. Discard interrupted transfers.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:read`, plus a separate content grant for that user or key. If the Source belongs to an account with the Owner role, the signed-in user or the account behind the key must also have that role. Records the reason before streaming and the outcome at close. Omit file for a ZIP. Discard interrupted transfers.
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/BrowserCsrf"
@@ -743,7 +754,7 @@ paths:
                       artifacts: { type: array, items: { type: object } }
                       previews: { type: array, items: { type: object } }
                       preview_page_count: { type: integer, minimum: 1, maximum: 100 }
-                      retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
+                      retention: { $ref: "#/components/schemas/Retention" }
                       preview_limits: { $ref: "#/components/schemas/PreviewLimits" }
                       preview_page_sizes: { $ref: "#/components/schemas/PreviewPageSizes" }
                       preview_variants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }
@@ -2076,7 +2087,7 @@ components:
             required: [sourceId, uploadRequired, expiresAt]
             properties:
               sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
-              retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
+              retention: { $ref: "#/components/schemas/Retention" }
               uploadRequired: { type: boolean }
               expiresAt:
                 type: string
@@ -2249,7 +2260,17 @@ components:
     ServiceAccount:
       { type: object, required: [id, owner_user_id, name, client_type, status, created_at], properties: { id: { type: string }, owner_user_id: { type: string }, name: { type: string }, client_type: { type: string }, status: { type: string }, created_at: { type: string } } }
     ApiKey:
-      { type: object, required: [id, service_account_id, name, prefix, kind], properties: { id: { type: string }, service_account_id: { type: string }, name: { type: string }, prefix: { type: string }, kind: { type: string } } }
+      type: object
+      required: [id, service_account_id, name, prefix, kind]
+      properties:
+        id: { type: string }
+        service_account_id: { type: string }
+        name: { type: string }
+        prefix: { type: string }
+        kind: { type: string }
+        canReviewContentAccess:
+          type: boolean
+          description: "Only on admin keys in GET /api-keys for owner sessions. True if access can be granted or an existing grant can be revoked."
     ManagerOperation:
       type: object
       required: [id, type, status, startedAt, finishedAt, error]
@@ -2885,6 +2906,25 @@ components:
       oneOf:
         - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, max_service_account_active_jobs, source_orphan_retention_minutes, renderer_memory_psi_limit_percent, renderer_io_psi_limit_percent, resource_shortage_limit_minutes, preview_max_dpi, preview_max_edge_pixels, preview_max_pixels, preview_max_variants_per_page, preview_max_variants_per_job] }
         - { $ref: "#/components/schemas/RetentionSettingKey" }
+    Retention:
+      type: object
+      additionalProperties: false
+      description: >-
+        Storage policy, independent of the expiry of tickets and links. None means
+        a reference or hold prevents scheduled expiry. Unknown means no deadline
+        can be established. A timed deadline can have unknown historical origin.
+        Download protects an existing transfer without extending new access.
+        For Sources, revision means a saved revision or draft uses the input.
+        A job reference can also appear on a timed Source. Check state to
+        determine whether a fixed deadline applies.
+      required: [state, deadline, origin, reasons]
+      properties:
+        state: { type: string, enum: [timed, none, unknown] }
+        deadline: { type: [string, "null"], format: date-time }
+        origin: { type: string, enum: [host, user, project, unknown] }
+        reasons:
+          type: array
+          items: { type: string, enum: [host, user, project, final, hold, job, revision, download, unknown] }
     RetentionUserId:
       type: string
       pattern: "^[A-Za-z0-9_-]{1,128}$"
@@ -2894,7 +2934,7 @@ components:
       required: [planHash, expiresAt, applied, nextCursor, affectedUsers, changed, expiresNow, estimatedReleaseBytes, freedBytes, entries]
       properties:
         planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
-        expiresAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Deadline to apply this reviewed page. File deadlines are listed in entries. }
         applied: { type: boolean }
         nextCursor: { type: [string, "null"] }
         affectedUsers: { type: array, items: { type: string } }
@@ -2912,11 +2952,11 @@ components:
               id: { type: string }
               userId: { type: string }
               bytes: { type: integer, minimum: 0 }
-              currentRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
-              proposedRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
+              currentRetention: { $ref: "#/components/schemas/Retention" }
+              proposedRetention: { $ref: "#/components/schemas/Retention" }
               currentExpiresAt: { type: [string, "null"], format: date-time }
               proposedExpiresAt: { type: [string, "null"], format: date-time }
-              reasons: { type: array, items: { type: string }, description: Empty for affected entries. }
+              reasons: { type: array, items: { type: string }, description: Reasons this entry stays unchanged. Empty for affected entries. }
     RetentionPreview:
       type: object
       required: [key, currentValue, proposedValue, unit]
@@ -3192,7 +3232,7 @@ components:
       properties:
         id: { type: string }
         status: { type: string }
-        retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
+        retention: { $ref: "#/components/schemas/Retention" }
         size: { type: integer, description: Source ZIP size in bytes }
         entrypoints: { type: array, items: { type: string } }
         jobs:

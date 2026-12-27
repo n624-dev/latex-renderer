@@ -72,6 +72,7 @@ import {
 import ignore, { type Ignore } from "ignore";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { reviewArchive, type ReviewFiles } from "./preflight.js";
+import type { SourceZipOrigin } from "@latex-renderer/shared/source-preflight";
 export type { PackageCheck } from "@latex-renderer/contracts/renderer-mcp-definitions";
 export type { ReviewFiles, MissingReference } from "./preflight.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
@@ -276,6 +277,7 @@ async function reviewedSource(
   source: { size: number; files: number; sha256: string },
   limits: ResourceLimits | undefined,
   options: RenderOptions,
+  origin: SourceZipOrigin,
 ) {
   if (!options.reviewFiles) return source;
   assertArchiveSize(source.size, limits ?? DEFAULT_RESOURCE_LIMITS);
@@ -285,6 +287,7 @@ async function reviewedSource(
     limits,
     options.reviewFiles,
     options.signal,
+    origin,
   );
   return update
     ? { ...update, sha256: await hashFile(zip, options.signal) }
@@ -337,6 +340,7 @@ export async function renderProject(
       prepared.source,
       limits,
       options,
+      prepared.origin,
     );
     options.onEvent?.({ type: "archive.created", ...prepared.source });
     const outputDirectory =
@@ -451,6 +455,7 @@ export async function compileProjectPdf(
       initial,
       limits,
       options,
+      "generated",
     );
     options.onEvent?.({ type: "archive.created", ...archive });
     const engine =
@@ -1338,6 +1343,7 @@ async function prepareInputArchive(
 ): Promise<{
   source: { size: number; sha256: string; files: number };
   outputRoot: string;
+  origin: SourceZipOrigin;
 }> {
   signal?.throwIfAborted();
   const info = await stat(input).catch(() => undefined);
@@ -1352,6 +1358,7 @@ async function prepareInputArchive(
         limits,
       ),
       outputRoot: input,
+      origin: "generated",
     };
   if (info?.isFile() && extname(input).toLowerCase() === ".zip") {
     if (entrypoint !== undefined) validateEntrypointPath(entrypoint);
@@ -1386,6 +1393,7 @@ async function prepareInputArchive(
         files: 0,
       },
       outputRoot: dirname(input),
+      origin: "user",
     };
   }
   throw new AppError(

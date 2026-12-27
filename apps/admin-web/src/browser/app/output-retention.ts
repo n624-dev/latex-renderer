@@ -6,6 +6,7 @@ import type {
 } from "@latex-renderer/contracts";
 import { required } from "../admin/view.js";
 import { formatBytes, formatDate } from "../format.js";
+import { retentionReview } from "../retention-review.js";
 import { json } from "./api.js";
 import { type DetailRefresh, observeDisclosure } from "./detail-refresh.js";
 import { showError } from "./errors.js";
@@ -82,29 +83,40 @@ function retentionRows(
     <dt>${m("storageSize")}</dt><dd>${formatBytes(bytes)}</dd>
     <dt>${m("originalDeadline")}</dt><dd>${escape([formatDate(deadline, appLanguage()), retentionLabel(retention, appLanguage())].filter(Boolean).join(": "))}</dd>`;
 }
+
+function actionHint(change: string) {
+  if (Object.hasOwn(modes, change)) return msg("newOutputsOnly");
+  if (change === "release" || change === "release-all")
+    return `${msg("releaseDeadlines")} ${msg("finalProtected")}`;
+  return "";
+}
+
+function currentSettings(value: ProjectRetention, current?: Conversion) {
+  const hours = value.hours,
+    result = value.plan?.job;
+  const state = result
+    ? m("keptUntil", {
+        date: formatDate(result.currentExpiresAt, appLanguage()),
+      })
+    : current?.status === "expired"
+      ? m("expired")
+      : current
+        ? escape(outputState(current))
+        : "";
+  return `<h3>${m("currentSettings")}</h3>
+    <dl class="kv">${current ? `<dt>${m("conversionResult")}</dt><dd>${state}</dd>` : ""}
+      ${result ? `<dt>${m("retentionHours")}</dt><dd>${escape(result.currentHours)}</dd>` : ""}
+      <dt>${m("project")}</dt><dd><strong>${m(modes[value.mode])}</strong>${value.immediate ? `<p>${m("replaceImmediately")}</p>` : ""}</dd>
+      ${hours && !result ? `<dt>${m("retentionHours")}</dt><dd>${escape(hours.effective)}${hours.override === null ? `<p class="muted">${m("defaultRetention")}</p>` : ""}</dd>` : ""}</dl>
+    ${value.pinningAllowed === false ? `<p class="small">${m("pinningDisabled")}</p>` : ""}`;
+}
+
 function impact(plan: Plan) {
   if (plan.cleanup) {
     const review = plan.cleanup;
-    const reasons: Record<string, Parameters<typeof m>[0]> = {
-      final: "finalVersion",
-      separate_hold: "keptOutput",
-      pdf_review: "keepReview",
-      download_lease: "storageDownload",
-      job_lease: "converting",
-      expired: "expired",
-      backup_check_pending: "storageBackup",
-      backup_protection: "storageBackup",
-    };
     return `<p class="notice" data-icon="warning">${m("cleanupEffect")}</p>
       <p>${m("expireNow", { count: review.changed })}</p><p>${m("storageEstimate")} ${formatBytes(review.estimatedReleaseBytes)}</p>
-      <p>${m("keptUntil", { date: formatDate(review.expiresAt, appLanguage()) })}</p>
-      <ul class="attributes small">${review.entries
-        .map(
-          (item) => `<li><code>${escape(item.id)}</code>
-      <span>${formatBytes(item.bytes)}</span><span>${escape([formatDate(item.currentExpiresAt, appLanguage()), retentionLabel(item.currentRetention, appLanguage())].filter(Boolean).join(": "))} →
-      ${item.reasons.length ? item.reasons.map((r) => m(reasons[r] ?? "unknownValue")).join(", ") : m("shortRemove")}</span></li>`,
-        )
-        .join("")}</ul>`;
+      ${retentionReview(review, appLanguage(), msg, { remove: msg("cleanupRemove") })}`;
   }
   if (plan.change === "hours" || plan.change === "inherit") {
     const job = plan.job;
@@ -121,11 +133,13 @@ function impact(plan: Plan) {
     bulk = plan.releaseAll;
   const effect = target
     ? `<dl class="kv">${retentionRows(target.jobId, target.bytes, target.originalExpiresAt, target.originalRetention)}</dl>
-    ${target.final ? `<p>${m("finalProtected")}</p>` : ""}`
+    ${target.final && plan.change === "pin" ? `<p>${m("finalProtected")}</p>` : ""}`
     : bulk
-      ? `<p>${m("storageSelected", { count: bulk.count, size: formatBytes(bulk.bytes) })}</p><p>${m("finalProtected")}</p>`
-      : `<p>${m("newOutputsOnly")}</p>`;
+      ? `<p>${m("storageSelected", { count: bulk.count, size: formatBytes(bulk.bytes) })}</p>`
+      : "";
+  const hint = actionHint(plan.change);
   return `<p><strong>${m(actions[plan.change])}</strong></p>${effect}
+    ${hint ? `<p>${escape(hint)}</p>` : ""}
     ${plan.immediate ? `<p class="notice" data-icon="warning">${m("replaceImmediately")}</p>` : ""}
     ${plan.expiresOnRelease || bulk ? `<p class="notice" data-icon="warning">${m("expireNow", { count: bulk?.expireNow ?? 1 })}</p>` : ""}`;
 }
@@ -158,7 +172,10 @@ export function installRetention(
     cursor: string | null = null,
     saving = false,
     dialog: HTMLDialogElement | null = null;
-  const outdated = () => new Error(msg("retentionChanged"));
+  const outdated = () =>
+    new Error(
+      msg(dialog?.open ? "retentionPreviewChanged" : "retentionChanged"),
+    );
   const blocked = () =>
     !details.isConnected ||
     !!details.hidden ||
@@ -221,7 +238,8 @@ export function installRetention(
         throw outdated();
       dialog = projectDialog(
         msg("outputRetention"),
-        `<p>${m(modes[preview.mode])}</p>${preview.immediate ? `<p>${m("replaceImmediately")}</p>` : ""}` +
+        currentSettings(preview, job?.()) +
+          `<h3>${m("proposedChange")}</h3>` +
           impact(plan),
         plan.cleanup
           ? msg("storageDeleteResults", { count: plan.cleanup.changed })
@@ -259,6 +277,7 @@ export function installRetention(
             plan.change.startsWith("release"),
         },
       );
+      dialog.classList.add("retention-review");
       const submit = required(
         dialog.querySelector<HTMLButtonElement>("[type=submit]"),
         "confirm",
@@ -334,12 +353,10 @@ export function installRetention(
       value.nextCursor
     )
       choices.push("release-all");
-    policy.innerHTML = `<dl class="kv">${current ? `<dt>${m("conversionResult")}</dt><dd>${current.status === "expired" ? m("expired") : escape(outputState(current))}</dd>` : ""}
-      <dt>${m("project")}</dt><dd><strong>${m(modes[value.mode])}</strong>${value.immediate ? `<p>${m("replaceImmediately")}</p>` : ""}</dd>
-      ${hours ? `<dt>${m("retentionHours")}</dt><dd>${escape(hours.effective)}${hours.override === null ? `<p class="muted">${m("inheritRetention")}</p>` : ""}</dd>` : ""}</dl>
-      <p class="small muted" data-mode>${m("newOutputsOnly")}</p>
-      <div class="inline-form"><label class="field"><span>${m("outputRetention")}</span>
-      <select>${choices.map((change) => `<option value="${change}">${m(actions[change])}</option>`).join("")}</select></label>
+    policy.innerHTML = `${currentSettings(value, current)}
+      <div class="inline-form"><label class="field"><span>${m("proposedChange")}</span>
+      <select>${choices.map((change) => `<option value="${change}">${m(actions[change])}</option>`).join("")}</select>
+      <small data-selected aria-hidden="true"></small></label>
       ${
         choices.includes("hours")
           ? `<label class="field" hidden><span>${m("retentionHours")} (1–${escape(limit)})</span>
@@ -347,6 +364,7 @@ export function installRetention(
           : ""
       }
       <button class="btn" data-mutation="retention">${m("preview")}</button></div>
+      <p class="small muted" data-hint></p>
       <div data-duration hidden>${current ? `<dl class="kv"><dt>${m("conversionResult")}</dt><dd>${escape(current.id)}</dd></dl>` : m("futureOutputs")}</div>
       ${cleanupCursor ? `<button type="button" class="btn" data-mutation="retention" data-continue>${m("cleanupOutputs")} (${m("more")})</button>` : ""}
       <label class="check"><input type="checkbox"><span>${m("replaceImmediately")}</span></label>`;
@@ -356,10 +374,11 @@ export function installRetention(
         "input",
       ),
       duration = policy.querySelector<HTMLInputElement>("[type=number]"),
-      modeHint = required(
-        policy.querySelector<HTMLElement>("[data-mode]"),
-        "mode",
+      selection = required(
+        policy.querySelector<HTMLElement>("[data-selected]"),
+        "selection",
       ),
+      hint = required(policy.querySelector<HTMLElement>("[data-hint]"), "hint"),
       scope = required(
         policy.querySelector<HTMLElement>("[data-duration]"),
         "scope",
@@ -384,7 +403,10 @@ export function installRetention(
         required(duration.parentElement, "label").hidden =
           select.value !== "hours";
       scope.hidden = select.value !== "hours" && select.value !== "inherit";
-      modeHint.hidden = !scope.hidden || select.value === "cleanup";
+      selection.textContent = select.selectedOptions[0]?.text ?? "";
+      selection.hidden = !select.value || select.value === value.mode;
+      hint.textContent = actionHint(select.value);
+      hint.hidden = !hint.textContent;
       button.disabled =
         blocked() ||
         !select.value ||
@@ -443,7 +465,7 @@ export function installRetention(
         throw outdated();
       if (saving) return false;
       if (JSON.stringify(state) === JSON.stringify(value)) return true;
-      invalidate(dialog, msg("retentionChanged"));
+      invalidate(dialog, msg("retentionPreviewChanged"));
       if (busy(policy) || busy(list) || more.disabled) return false;
       render(value);
     },
@@ -451,10 +473,10 @@ export function installRetention(
   return {
     stop() {
       stop();
-      invalidate(dialog, msg("retentionChanged"));
+      invalidate(dialog, msg("retentionPreviewChanged"));
     },
     changed() {
-      if (!saving) invalidate(dialog, msg("retentionChanged"));
+      if (!saving) invalidate(dialog, msg("retentionPreviewChanged"));
       if (state) render(state);
     },
   };

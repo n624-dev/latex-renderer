@@ -4,12 +4,18 @@ import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished } from "vitest";
 import gateway from "../apps/gateway-worker/src/index.js";
 import {
+  jobStagesSchema,
+  renderStageStatusSchema,
   ticketResponseSchema,
   renderApiScopes,
   sourceRenderResponseSchema,
   sourceTicketResponseSchema,
 } from "../packages/contracts/src/index.js";
-import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
+import {
+  compactDiagnostics,
+  renderDiagnosticsSchema,
+  rendererApiAuthoringTools,
+} from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { openApiOperations } from "./helpers/http-route-contract.js";
 import {
@@ -23,6 +29,148 @@ import {
 
 const gatewayResponse = responseContract("gateway");
 const rendererResponse = responseContract("renderer");
+
+it("distinguishes full and compact diagnostic coverage and nullable counts", () => {
+  const validate = gatewayResponse.component("RenderDiagnostics");
+  const full = renderDiagnosticsSchema.parse({
+    jobId: `job_${"a".repeat(32)}`,
+    status: "succeeded",
+    engine: "lualatex",
+    diagnostics: [
+      {
+        severity: "warning",
+        type: "latex",
+        file: null,
+        line: null,
+        column: null,
+        message: "Missing reference",
+      },
+    ],
+    retryable: false,
+    logExcerpt: "",
+    rawLogResourceUri: null,
+    coverage: {
+      parser: null,
+      storedItems: 1,
+      storedListOmitted: 0,
+      offset: 0,
+      nextOffset: null,
+      logStatus: "absent",
+      logExcerptTruncated: false,
+    },
+  });
+  const compact = compactDiagnostics(full);
+  expect(validate(full)).toBe(true);
+  expect(validate(compact)).toBe(true);
+  expect(validate({ ...full, logSha256: "a".repeat(64) })).toBe(true);
+  expect(validate({ ...full, logSha256: "bad" })).toBe(false);
+  expect(validate({ ...compact, logExcerpt: "" })).toBe(false);
+  const pageOfSize = (size: number) =>
+    compactDiagnostics({
+      ...full,
+      diagnostics: Array.from({ length: size }).flatMap(() => full.diagnostics),
+      coverage: { ...full.coverage, storedItems: size },
+    });
+  expect(validate(pageOfSize(25))).toBe(true);
+  expect(validate(pageOfSize(26))).toBe(false);
+  for (const field of ["messageTruncated", "fileTruncated"]) {
+    const entry = { ...compact.diagnostics[0], [field]: "wrong" };
+    expect(validate({ ...compact, diagnostics: [entry] }), field).toBe(false);
+  }
+  expect(validate({ ...full, coverage: compact.coverage })).toBe(false);
+  expect(validate({ ...compact, coverage: full.coverage })).toBe(false);
+  const parser = {
+    scannedLines: 3,
+    errorsOmitted: 0,
+    warningsOmitted: 1,
+    messagesTruncated: 0,
+  };
+  const page = compactDiagnostics({
+    ...full,
+    coverage: { ...full.coverage, parser, storedItems: 2, nextOffset: 1 },
+  });
+  expect(page.totals).toBeNull();
+  expect(validate(page)).toBe(true);
+  for (const field of ["total", "totals", "logOmitted", "entriesOmitted"]) {
+    expect(validate({ ...compact, [field]: undefined }), field).toBe(false);
+    expect(validate({ ...compact, [field]: "wrong" }), field).toBe(false);
+  }
+  for (const field of ["errors", "warnings"]) {
+    const totals = { ...compact.totals, [field]: -1 };
+    expect(validate({ ...compact, totals }), field).toBe(false);
+  }
+  for (const field of Object.keys(full.coverage)) {
+    expect(
+      validate({ ...full, coverage: { ...full.coverage, [field]: -1 } }),
+      field,
+    ).toBe(false);
+  }
+  for (const field of Object.keys(parser)) {
+    const coverage = { ...page.coverage, parser: { ...parser, [field]: -1 } };
+    expect(validate({ ...page, coverage }), field).toBe(false);
+  }
+});
+
+it("documents optional Job stages and required nullable manifest stages", () => {
+  const stage = {
+    status: "queued",
+    completedAt: null,
+    errorCode: null,
+    errorMessage: null,
+  };
+  const { pdf, svg } = jobStagesSchema.parse({
+    pdf: { ...stage, sha256: null },
+    svg: { ...stage, attempt: 1 },
+  });
+  for (const [response, name, nullable] of [
+    [rendererResponse, "Job", false],
+    [gatewayResponse, "RenderManifestBase", true],
+  ] as const) {
+    const schema = response.component(name).schema as { required: string[] };
+    expect(schema.required.includes("stages"), name).toBe(nullable);
+    const validate = response.component(name + "/properties/stages");
+    expect(validate(null), name).toBe(nullable);
+    for (const status of renderStageStatusSchema.options) {
+      expect(
+        validate({ pdf: { ...pdf, status }, svg: { ...svg, status } }),
+        name,
+      ).toBe(true);
+    }
+    const completedAt = "2026-01-01T00:00:00Z";
+    expect(
+      validate({
+        pdf: {
+          ...pdf,
+          status: "succeeded",
+          completedAt,
+          sha256: "a".repeat(64),
+        },
+        svg: {
+          status: "failed",
+          completedAt,
+          attempt: 8,
+          errorCode: "SVG_GENERATION_FAILED",
+          errorMessage: "SVG export failed",
+        },
+      }),
+      name,
+    ).toBe(true);
+    for (const invalid of [
+      { pdf },
+      { svg },
+      { pdf: stage, svg },
+      { pdf, svg: stage },
+      { pdf: { ...pdf, status: "unknown" }, svg },
+      { pdf: { ...pdf, completedAt: "yesterday" }, svg },
+      { pdf: { ...pdf, sha256: "bad" }, svg },
+      { pdf, svg: { ...svg, errorCode: 1 } },
+      { pdf, svg: { ...svg, errorMessage: 1 } },
+      { pdf, svg: { ...svg, attempt: 0 } },
+      { pdf, svg: { ...svg, attempt: 9 } },
+    ])
+      expect(validate(invalid), name).toBe(false);
+  }
+});
 
 it("identifies unexpected response codes without exposing the error message", async () => {
   const response = Response.json(

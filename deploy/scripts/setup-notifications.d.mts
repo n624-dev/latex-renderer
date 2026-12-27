@@ -2,6 +2,8 @@ import type { Channel, DeliverySettings } from "./notification-settings.mjs";
 import type { Readable } from "node:stream";
 export type DeliveryReview = Record<Channel, string[]> & {
   kinds: string[];
+  versions: Record<Channel, string>;
+  saved: Record<Channel, string | null>;
   fields: Record<Channel, string[]>;
 };
 export function changeDelivery(

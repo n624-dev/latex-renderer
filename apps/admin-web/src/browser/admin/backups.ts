@@ -1,4 +1,16 @@
 import {
+  record,
+  isString,
+  isBoolean,
+  optional,
+  nullable,
+  arrayOf,
+  strings,
+  readResponseField,
+  isNumber,
+} from "./response-fields.js";
+import { hasText } from "./list-responses.js";
+import {
   managementRefresh,
   adminSource,
   invalidateDialog,
@@ -83,6 +95,62 @@ const scheduleMessages = {
   weekly: "retentionWeekly",
   custom: "retentionCustomSchedule",
 } as const satisfies Record<string, AdminMessage>;
+
+const verification = (v: unknown) => hasText(v, "archive", "verifiedAt");
+export function isBackupStatus(v: unknown): v is BackupStatus {
+  return (
+    record(v) &&
+    hasText(v.backup, "active", "result") &&
+    hasText(v.verification, "active", "result") &&
+    (v.latestVerification === null || verification(v.latestVerification)) &&
+    optional(
+      v.nextRuns,
+      (r) =>
+        record(r) &&
+        ["backup", "verification", "cleanup"].every((k) =>
+          nullable(r[k], isString),
+        ),
+    )
+  );
+}
+const limits = (v: unknown) =>
+  record(v) && limitFields.every(([key]) => isNumber(v[key]));
+const plan = (v: unknown) =>
+  record(v) &&
+  strings(v.warnings) &&
+  strings(v.delete) &&
+  strings(v.protected) &&
+  optional(v.keep, strings) &&
+  optional(v.keptBytes, isNumber) &&
+  optional(v.deletedBytes, isNumber);
+export function isRetentionStatus(v: unknown): v is RetentionStatus {
+  return (
+    record(v) &&
+    isString(v.schedule) &&
+    isNumber(v.freeBytes) &&
+    plan(v.plan) &&
+    nullable(v.policy, limits) &&
+    nullable(v.candidates, limits) &&
+    nullable(v.proposedPlan, plan) &&
+    nullable(v.previewToken, isString) &&
+    optional(v.confirmationRequired, isBoolean) &&
+    optional(
+      v.archives,
+      arrayOf((a) => record(a) && isString(a.name) && isNumber(a.bytes)),
+    ) &&
+    nullable(v.latestVerification, verification) &&
+    nullable(v.latestBackup, (b) => hasText(b, "archive", "modifiedAt")) &&
+    nullable(
+      v.lastRun,
+      (r) =>
+        record(r) &&
+        (r.status === "succeeded" || r.status === "failed") &&
+        strings(r.warnings) &&
+        optional(r.deleted, strings) &&
+        optional(r.at, isString),
+    )
+  );
+}
 
 export function createBackups(view: AdminView) {
   const {
@@ -238,16 +306,21 @@ export function createBackups(view: AdminView) {
     out.innerHTML = `<div id="backups-content"><p class="muted">${label("loading")}</p></div>`;
     const root = requireElement<HTMLElement>(out, "#backups-content");
     const leftPage = () => signal.aborted || !root.isConnected;
-    let status = await (
-      request("/backups/status") as Promise<BackupStatus>
-    ).catch(() => null);
+    const invalid = t("theServerReturnedAnInvalidResponse");
+    // A failed request and a successful but malformed answer both leave the other panel usable.
+    const unavailable = Symbol();
+    const failedRead = (error: unknown) =>
+      error instanceof Error && error.message === invalid ? null : unavailable;
+    const statusInput = await request("/backups/status").catch(failedRead);
+    let status = isBackupStatus(statusInput) ? statusInput : null;
+    let invalidStatus = !status && statusInput !== unavailable;
     if (leftPage()) return;
     let checkedAt = new Date().toISOString();
     const pageSize = 20;
     let visible = pageSize;
-    let retention = await (
-      request(retentionPath) as Promise<RetentionStatus>
-    ).catch(() => null);
+    const retentionInput = await request(retentionPath).catch(failedRead);
+    let retention = isRetentionStatus(retentionInput) ? retentionInput : null;
+    let invalidRetention = !retention && retentionInput !== unavailable;
     if (leftPage()) return;
     const newestFirst = (data: RetentionStatus) => {
       data.archives?.sort((a, b) => b.name.localeCompare(a.name));
@@ -354,7 +427,7 @@ export function createBackups(view: AdminView) {
         : (retention?.latestVerification ?? null);
       const verified =
         !!last && last.archive === retention?.latestBackup?.archive;
-      return `<div>${status ? headline(status, verified) + nextRuns(status.nextRuns) : warn("backupStatusUnavailable")}</div>
+      return `${invalidStatus || invalidRetention ? warn("theServerReturnedAnInvalidResponse") : ""}<div>${status ? headline(status, verified) + nextRuns(status.nextRuns) : warn("backupStatusUnavailable")}</div>
       <div>${retention?.confirmationRequired ? warn("retentionReview") : ""}</div>
       <div class="pair" id="retention-summary">${retention ? overview(retention, last, verified) + retentionSummary(retention, busy()) : status ? "" : warn("retentionUnavailable")}</div>
       ${retention ? archives(retention, retention.latestVerification === undefined ? last?.archive : retention.latestVerification?.archive, visible) : ""}`;
@@ -369,16 +442,8 @@ export function createBackups(view: AdminView) {
         progress ? "progress" : "system",
         [
           adminSource("/backups/status", (value) => {
-            if (
-              !value ||
-              typeof value !== "object" ||
-              !("backup" in value) ||
-              !("verification" in value) ||
-              !value.backup ||
-              !value.verification
-            )
-              throw new Error(t("theServerReturnedAnInvalidResponse"));
-            const next = value as BackupStatus;
+            const next = readResponseField(value, isBackupStatus, invalid);
+            invalidStatus = false;
             const target = (s: BackupStatus | null) => [
               s?.backup,
               s?.verification,
@@ -393,14 +458,8 @@ export function createBackups(view: AdminView) {
             return applied;
           }),
           adminSource(retentionPath, (value) => {
-            if (
-              !value ||
-              typeof value !== "object" ||
-              !("plan" in value) ||
-              !value.plan
-            )
-              throw new Error(t("theServerReturnedAnInvalidResponse"));
-            const next = value as RetentionStatus;
+            const next = readResponseField(value, isRetentionStatus, invalid);
+            invalidRetention = false;
             newestFirst(next);
             const target = (s: RetentionStatus | null) => [
               s?.policy,
@@ -461,9 +520,11 @@ export function createBackups(view: AdminView) {
           const query = new URLSearchParams();
           for (const [key] of limitFields) query.set(key, String(limits[key]));
           const snapshot = JSON.stringify([...fields]);
-          const preview = (await request(
-            retentionPath + "?" + query.toString(),
-          )) as RetentionStatus;
+          const preview = readResponseField(
+            await request(retentionPath + "?" + query.toString()),
+            isRetentionStatus,
+            invalid,
+          );
           const { proposedPlan, previewToken } = preview;
           live.assertCurrent(dialog);
           if (!proposedPlan || (proposedPlan.delete.length && !previewToken))

@@ -6,8 +6,8 @@ description: Speichern Sie das PDF, laden Sie Seitenbilder herunter und exportie
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "5ecc7e53b3d1"
-translatedFrom: "3942795cc5c1"
+revision: "d283c3eeee7a"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## PDF öffnen und speichern {#pdf-を開く-保存する}
@@ -42,7 +42,9 @@ PNGs haben standardmäßig 150 DPI. Für eine andere Größe geben Sie genau ein
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Die Web-App zeigt vor dem Speichern Breite und Höhe an. Fehlen die Seitenmaße, steht dort „Unbekannt“. Die Administration kann die folgenden Standardgrenzen senken. Die aktuellen Werte stehen in den Auftragsdetails von API und CLI unter `previewLimits` und in MCP unter `capabilities.connection.previewLimits`.
+Web-App und Verwaltung zeigen die voraussichtliche Breite und Höhe des PNG an. Bei Überschreitung einer bekannten Grenze ist das Speichern deaktiviert. Geben Sie höchstens den angezeigten Maximalwert ein. Fehlen die Seitenmaße, können Sie auch ohne Schätzung versuchen, das Bild zu speichern.
+
+Die Administration kann die folgenden Standardgrenzen senken. Die aktuellen Werte stehen in den Auftragsdetails von API und CLI unter `previewLimits` und in MCP unter `capabilities.connection.previewLimits`.
 
 Möglich sind bis zu 1.200 DPI oder 8.192 px pro Seite. Ein Bild darf höchstens 16 Millionen Pixel und 10 MiB umfassen, bei A4 sind das etwa 400 DPI. Größere Anfragen führen zu einem Fehler, nie zu einem kleineren Bild. Das PDF wird nicht neu kompiliert. Pro Seite sind 8 zusätzliche Größen möglich, pro Auftrag insgesamt 200. Fehlversuche zählen eine Stunde lang. Wählen Sie bei `PREVIEW_VARIANT_LIMIT` eine vorhandene Größe.
 

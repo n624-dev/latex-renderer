@@ -6,8 +6,8 @@ description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulay�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8d1ccffc6ea1"
-translatedFrom: "14633bc8c7aa"
+revision: "3abe289030b9"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -203,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. ZIP’i yalnızca `uploadRequired: true` olduğunda yükleyin. Boyut ve SHA-256 ayrılan değerlerle tam eşleşmelidir. Başarı yanıtı HTTP `204` olur. Kayıtlı ZIP dosyası yoksa veya boyutu değişmişse yeni bir anahtarla (`Idempotency-Key`) tekrar yükleyin. İlk anahtarı kullanırsanız `409 SOURCE_NOT_READY` hatası alırsınız.
+**Aynı işlem için hâlâ geçerli olan aynı `Idempotency-Key` ile `POST` isteğini yinelediğinizde**
+
+Boyut veya SHA-256 değişti → `409 IDEMPOTENCY_CONFLICT`. İstek aynıysa yanıt Source durumuna bağlıdır.
+
+- Rezervasyon etkin ve nonce kullanılabilir → `200` (`uploadRequired: true`, `uploadTicket`)
+- Yükleme sürüyor → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP mevcut ve boyutu kayıtla eşleşiyor → `200` (`uploadRequired: false`)
+- `ready` — ZIP eksik veya boyutu kayıttan farklı → `409 SOURCE_NOT_READY`. Yeni bir anahtarla yeniden rezervasyon yapın.
+
+2. ZIP’i yalnızca `uploadRequired: true` olduğunda yükleyin. Boyut ve SHA-256 ayrılan değerlerle tam eşleşmelidir. Başarılı `PUT` isteği HTTP `204` döndürür.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

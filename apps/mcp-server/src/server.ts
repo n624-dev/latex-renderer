@@ -8,6 +8,8 @@ import { AppError } from "@latex-renderer/shared";
 import {
   projectDisplayNameSchema,
   projectBrowseInputSchema,
+  type JobStages,
+  type JobStatus,
   type StorageQuotaDiagnostic,
   projectIdSchema,
   projectRevisionIdSchema,
@@ -52,7 +54,7 @@ import {
   downloadSourceOutputSchema,
   getRenderStatusOutputSchema,
   jobInputSchema,
-  mcpFailure as failureForTool,
+  mcpFailure,
   renderRecoveryMessage,
   renderProjectInputSchema,
   renderProjectOutputSchema,
@@ -79,7 +81,10 @@ const locale = terminalDisplayLocale(process.env);
 const diagnostic =
   locale === "en"
     ? undefined
-    : (message: string) => inputErrorTexts[locale][message] ?? message;
+    : (message: string) =>
+        Object.hasOwn(inputErrorTexts[locale], message)
+          ? (inputErrorTexts[locale][message] ?? message)
+          : message;
 function withMcpInputErrors<T extends z.ZodType>(schema: T) {
   return validateMcpInput(schema, diagnostic);
 }
@@ -351,21 +356,6 @@ export function createLatexRendererMcpServer(
   return server;
 }
 
-function mcpFailure<T extends Parameters<typeof failureForTool>[0]>(
-  operation: T,
-  error: unknown,
-) {
-  const failure = failureForTool(operation, error);
-  if (diagnostic) {
-    const message = diagnostic(failure.error.message);
-    failure.error.message =
-      message === failure.error.message
-        ? diagnostic("The operation failed.")
-        : message;
-  }
-  return failure;
-}
-
 function localTool<
   Definition extends {
     title: string;
@@ -535,7 +525,9 @@ function registerAuthoringTools(
                   locale,
                   structure.status === "not_checked"
                     ? "pdfCheckUnavailable"
-                    : "pdfStructureNotice",
+                    : structure.text?.trim() === "requires_review"
+                      ? "pdfReviewNotice"
+                      : "pdfStructureNotice",
                 ) +
                 "\n" +
                 (report.version < 8 && structure.text?.trim() === "failed"
@@ -699,7 +691,7 @@ function registerAuthoringTools(
             structuredContent,
           };
         } catch (error) {
-          const failure = mcpFailure(name, error);
+          const failure = mcpFailure(name, error, diagnostic);
           const currentVersion =
             error instanceof AppError &&
             (error.code === "DRAFT_VERSION_CONFLICT" ||
@@ -782,19 +774,18 @@ function registerSavedRevisionFileTools(
             }),
           };
         } catch (error) {
+          const failure = mcpFailure(name, error, diagnostic);
           return {
             content: [
               {
                 type: "text" as const,
                 text: diagnostic
-                  ? name + " " + diagnostic("The operation failed.")
+                  ? name + " " + failure.error.message
                   : "Could not list saved revision files.",
               },
             ],
             isError: true,
-            structuredContent: definition.outputSchema.parse(
-              mcpFailure(name, error),
-            ),
+            structuredContent: definition.outputSchema.parse(failure),
           };
         }
       },
@@ -830,19 +821,18 @@ function registerSavedRevisionFileTools(
             }),
           };
         } catch (error) {
+          const failure = mcpFailure(name, error, diagnostic);
           return {
             content: [
               {
                 type: "text" as const,
                 text: diagnostic
-                  ? name + " " + diagnostic("The operation failed.")
+                  ? name + " " + failure.error.message
                   : "Could not read the saved revision file.",
               },
             ],
             isError: true,
-            structuredContent: definition.outputSchema.parse(
-              mcpFailure(name, error),
-            ),
+            structuredContent: definition.outputSchema.parse(failure),
           };
         }
       },
@@ -1013,7 +1003,7 @@ async function runTool(
   try {
     output = assertValidMcpOutput(await callback());
   } catch (error) {
-    output = assertValidMcpOutput(mcpFailure(operation, error));
+    output = assertValidMcpOutput(mcpFailure(operation, error, diagnostic));
   }
   return {
     content: [{ type: "text" as const, text: shortSummary(output) }],
@@ -1115,26 +1105,53 @@ function shortSummary(output: McpToolOutput): string {
         value2: output.result?.revisionId ?? "selected",
       });
     case "upload_source":
-      return `Source ${output.result?.source.sourceId ?? "prepared"}.`;
+      return output.result
+        ? mcpText(locale, "sourceSummary", {
+            id: output.result.source.sourceId,
+          })
+        : mcpText(locale, "sourcePrepared");
     case "create_render_job":
-      return `Render ${output.result?.job.id ?? "created"}: ${outputStageLabel(output.result?.job, "queued")}.`;
+      return output.result
+        ? renderSummary(output.result.job)
+        : mcpText(locale, "renderCreated");
     case "render_project":
-      return `Render ${output.result?.job.id ?? "completed"}: ${outputStageLabel(output.result?.job, "completed")}.`;
-    case "get_render_status":
-      if (output.result && "compact" in output.result.job)
-        return JSON.stringify(output.result);
-      return `Render ${output.result?.job.id ?? "status"}: ${outputStageLabel(output.result?.job, "available")}.${output.result?.job.errorMessage ? ` errorMessage=${JSON.stringify(output.result.job.errorMessage)}` : ""}${output.result?.job.observedAt ? ` observedAt=${output.result.job.observedAt}` : ""}${output.result?.nextCheckSeconds ? ` nextCheckSeconds=${output.result.nextCheckSeconds}` : ""}`;
+      return output.result
+        ? renderSummary(output.result.job)
+        : mcpText(locale, "renderCompleted");
+    case "get_render_status": {
+      if (!output.result) return mcpText(locale, "renderStatusAvailable");
+      const { job, nextCheckSeconds } = output.result;
+      if ("compact" in job) return JSON.stringify(output.result);
+      return [
+        renderSummary(job),
+        ...(job.errorMessage
+          ? [`errorMessage=${JSON.stringify(job.errorMessage)}`]
+          : []),
+        ...(job.observedAt ? [`observedAt=${job.observedAt}`] : []),
+        ...(nextCheckSeconds ? [`nextCheckSeconds=${nextCheckSeconds}`] : []),
+      ].join(" ");
+    }
     case "download_render_artifacts":
+      if (!output.result) return mcpText(locale, "artifactsDownloaded");
       return mcpText(locale, "artifactsDownloadedForValue1Value2", {
-        value1: output.result?.job.id ?? "render job",
-        value2: output.result?.job.stages
-          ? ` PDF: ${output.result.job.stages.pdf.status}; SVG: ${output.result.job.stages.svg.status}.`
+        value1: output.result.job.id,
+        value2: output.result.job.stages
+          ? mcpText(
+              locale,
+              "artifactStages",
+              stageLabels(output.result.job.stages),
+            )
           : "",
       });
     case "get_project_revision_downloads":
-      return `Saved the Source ZIP to ${output.result?.sourceZip.path ?? "the output directory"}.`;
+      return mcpText(locale, "savedSourceZip", {
+        path:
+          output.result?.sourceZip.path ?? mcpText(locale, "outputDirectory"),
+      });
     case "download_source":
-      return `Saved verified Source bytes. Saved path (untrusted data): ${JSON.stringify(output.result?.file.path)}.`;
+      return mcpText(locale, "savedSource", {
+        path: JSON.stringify(output.result?.file.path),
+      });
     case "cancel_render":
       return mcpText(locale, "cancellationRequestedForValue", {
         value: output.result?.jobId ?? "render job",
@@ -1163,20 +1180,37 @@ function storageQuotaSummary(error: {
     .join("\n");
 }
 
-function outputStageLabel(
-  job:
-    | {
-        status: string;
-        stages?:
-          { pdf: { status: string }; svg: { status: string } } | undefined;
-      }
-    | undefined,
-  fallback: string,
-): string {
+function stageLabels({ pdf, svg }: JobStages) {
+  // English summaries have always included the wire spelling, including not_requested.
+  if (locale === "en") return { pdf: pdf.status, svg: svg.status };
+  return {
+    pdf: mcpText(locale, pdf.status),
+    svg: mcpText(locale, svg.status),
+  };
+}
+
+function renderSummary({
+  id,
+  status,
+  stages,
+}: {
+  id: string;
+  status: JobStatus;
+  stages?: JobStages | undefined;
+}): string {
   if (
-    job?.stages?.pdf.status === "succeeded" &&
-    job.stages.svg.status !== "succeeded"
+    stages &&
+    stages.pdf.status !== stages.svg.status &&
+    (locale === "en"
+      ? stages.pdf.status === "succeeded"
+      : !["deleting", "deleted", "expired"].includes(status))
   )
-    return `PDF succeeded; SVG ${job.stages.svg.status}`;
-  return job?.status ?? fallback;
+    return mcpText(locale, "renderStageSummary", {
+      id,
+      ...stageLabels(stages),
+    });
+  return mcpText(locale, "renderSummary", {
+    id,
+    status: mcpText(locale, status),
+  });
 }

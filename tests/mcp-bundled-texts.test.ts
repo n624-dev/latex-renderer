@@ -1,18 +1,33 @@
 import { readdirSync, readFileSync } from "node:fs";
 import ts from "typescript";
 import {
+  documentProbeSchema,
   renderOutputsSchema,
   projectBrowseInputSchema,
 } from "../packages/contracts/src/index.js";
 import { mcpInputError } from "../packages/contracts/src/mcp-input-error.js";
 import { expect, it } from "vitest";
 import { inputErrorTexts } from "../apps/mcp-server/src/input-error-texts.js";
+import { localizedDiagnostic } from "../packages/shared/src/diagnostic-locale.js";
 import { displayLocales } from "../packages/shared/src/locale.js";
 
-it("bundles the same input error texts as the server uses", () => {
+it("bundles the server's input errors, fallback and recovery guidance", () => {
   const locales = displayLocales.filter((locale) => locale !== "en");
   expect(Object.keys(inputErrorTexts).sort()).toEqual([...locales].sort());
   const keys = Object.keys(inputErrorTexts.ja).sort();
+  expect(keys).toEqual(
+    expect.arrayContaining([
+      "The operation failed.",
+      "Check the status before retrying.",
+      "The client did not cancel this job.",
+      "If acceptance is uncertain, repeat the same request with the same key within 24 hours.",
+      "exactly {limit}",
+      "at least {limit}",
+      "more than {limit}",
+      "at most {limit}",
+      "less than {limit}",
+    ]),
+  );
   for (const locale of locales) {
     const server = JSON.parse(
       readFileSync(
@@ -30,7 +45,7 @@ it("bundles the same input error texts as the server uses", () => {
     "packages/contracts/src/mcp-input-error.ts",
     "utf8",
   );
-  for (const [, key] of source.matchAll(/\bt\("([^"]+)"\)/g))
+  for (const [, key] of source.matchAll(/\b(?:t|translate)\(\s*"([^"]+)"/g))
     expect(keys).toContain(key);
 });
 
@@ -88,6 +103,44 @@ it("covers every schema hint, including hints translated by their value", () => 
     );
   }
 });
+
+it.each(displayLocales.filter((locale) => locale !== "en"))(
+  "bundles localized counts, patterns and font rules for %s",
+  (locale) => {
+    const input = {
+      engine: "lualatex",
+      documentClass: "private/class",
+      packages: Array.from({ length: 13 }, () => "tikz"),
+      font: " private/font",
+      mathFont: "x".repeat(101),
+      fontFaces: [],
+    };
+    const parsed = documentProbeSchema.safeParse(input);
+    if (parsed.success) throw new Error("Invalid probe accepted");
+    const issues = parsed.error.issues;
+    const bundled = (key: string) => {
+      const text = inputErrorTexts[locale][key];
+      if (!text || text === key) throw new Error("Missing translation: " + key);
+      return text;
+    };
+    for (const [field, detail] of [
+      ["documentClass", "tools/list"],
+      ["packages", "12"],
+      ["font", ". _ + -"],
+      ["mathFont", "100"],
+      ["fontFaces", "1"],
+    ] as const) {
+      const errors = issues.filter((issue) => issue.path[0] === field);
+      const message = mcpInputError(errors, input, bundled);
+      expect(message).toBe(
+        mcpInputError(errors, input, (key) => localizedDiagnostic(key, locale)),
+      );
+      expect(message).toContain(field);
+      expect(message).toContain(detail);
+      expect(message).not.toMatch(/private|\.length|pattern|\{\w+\}/);
+    }
+  },
+);
 
 it.each([
   { outputs: ["svg"], message: "outputs に pdf を含めてください。" },

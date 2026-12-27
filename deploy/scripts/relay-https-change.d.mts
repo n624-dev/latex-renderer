@@ -7,6 +7,7 @@ export interface RelayInput {
   approval?: string;
 }
 export interface RelayResult {
+  offline?: boolean;
   error?: string;
   enabled?: boolean;
   issue?: string | null;

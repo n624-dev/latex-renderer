@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "97a5c0e6619a"
-translatedFrom: "a9736d320fdf"
+revision: "119a956d0aad"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Ayarlar](/admin/settings/) → **En uzun kuyruk** → **Düzenle**. Geçersiz kılmayı kaldırmak için **Sunucu varsayılanına dön** seçeneğini seçin, bir neden girin ve onaylayın. Ayarlamak veya kaldırmak için Admin API yazma erişimi gerekir. Bir sınırı yalnızca sahip artırabilir.
 
-Yönetim → Kullanıcılar bölümünde **Kullanım ve sınırlar** seçeneğini açın. Depolama kullanımını, tamamlanmamış işleri, sınırları ve kaynaklarını görebilirsiniz. Sıfırlama yoluyla da olsa sınırları yalnızca sahipler artırabilir. Sınırı düşürmek dosyaları ve kabul edilen işleri korur. Kullanıcılar kendi sınırlarını Depolama bölümünde veya `projects storage` ile görebilir.
+Yönetim → Kullanıcılar bölümünde **Kullanım ve sınırlar** seçeneğini açın. Depolama kullanımını, tamamlanmamış işleri, sınırları ve kaynaklarını görebilirsiniz. Sıfırlama yoluyla da olsa sınırları yalnızca sahipler artırabilir. Sınırı düşürmek dosyaları ve kabul edilen işleri korur. Kullanıcılar kendi sınırlarını Depolama bölümünde veya `n624-latex projects storage <project-id>` ile görebilir.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Kurtarma bekliyor — `sudo n624-latex server config recover`
 
 ## Bildirim gönderimi {#notification-delivery}
 
-Gönderim varsayılan olarak kapalıdır. Kurulumdan sonra sunucu sahibi tarayıcıda veya terminalde her hedef için olayları seçip kaydedebilir ve test gönderebilir. En az 32 karakterlik HMAC anahtarıyla HTTPS veya SMTP kullanın. SMTP için başlangıçtan itibaren TLS (genellikle 465 numaralı bağlantı noktası) veya karşılamadan sonra STARTTLS (genellikle 587 numaralı bağlantı noktası) seçin.
+Gönderim varsayılan olarak kapalıdır. Kurulumdan sonra sunucu sahibi tarayıcıda veya terminalde her hedef için olayları seçip kaydedebilir ve test gönderebilir. En az 32 karakterlik HMAC anahtarıyla HTTPS veya SMTP kullanın. SMTP için başlangıçtan itibaren TLS (genellikle 465 numaralı bağlantı noktası) veya STARTTLS (genellikle 587 numaralı bağlantı noktası) seçin.
 
-Olayları seçin. Hedefi korumak için tüm hedef alanlarını boş bırakın. Hedefi değiştirmek veya kapatmak bekleyen iletileri siler.
+Olayları seçin. Hedefi korumak için tüm hedef alanlarını boş bırakın. Hedefi değiştirmek veya kapatmak bekleyen iletileri siler. Hedefi korursanız yalnızca seçimini kaldırdığınız olayların bekleyen iletileri silinir.
+
+Test kayıtlı hedefe gönderilir. Önce kanalın değişikliklerini uygulayın. Onaylamadan önce kimliği kontrol edin. Hedef değiştirildiğinde kimlik değişir ve adresi göstermez.
+
+İnceleme sırasında bu kanalın kayıtlı hedefi veya seçili olayları değişirse kaydetme, devre dışı bırakma veya test işlemi iptal edilir. Bildirim gönderme ayarlarını yeniden açıp güncel değerleri kontrol edin.
 
 Sunucu sorun başladığında ve çözüldüğünde bildirim gönderir ve en fazla beş kez dener. Sahipler hataları ve kuyruk sayısını kontrol edip ayarları düzeltebilir ve test gönderebilir.
 

@@ -218,6 +218,10 @@ const labels = {
     none: "Ei määräaikaa",
   },
 } satisfies Record<DisplayLocale, Record<string, string>>;
+export function retentionLabels(language: string): Readonly<typeof labels.en> {
+  return labels[matchDisplayLocale(language) ?? "en"];
+}
+
 export function retentionLabel(
   value:
     { state: string; reasons: readonly (keyof typeof labels.en)[] } | undefined,
@@ -225,7 +229,7 @@ export function retentionLabel(
   includeState = true,
 ) {
   if (!value || !Array.isArray(value.reasons)) return "";
-  const t = labels[matchDisplayLocale(language) ?? "en"];
+  const t = retentionLabels(language);
   return [
     includeState && value.state === "none" && t.none,
     ...value.reasons.map((reason: keyof typeof labels.en) => t[reason]),

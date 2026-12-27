@@ -6,8 +6,8 @@ description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määrit
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "655172e0bc3d"
-translatedFrom: "9d1e83578780"
+revision: "abe3ebb94396"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Projektin rakenne {#構成}
@@ -77,7 +77,7 @@ Valitse tarvittaessa projekti ja poista vanhoja versioita. Versiot poistuvat het
 
 ### Muuta tulosten säilytysasetuksia {#project-output-retention}
 
-**Poista suojaamattomat tulokset** — Vahvista kukin sivu 15 minuutin kuluessa. Suojatut tulokset säilyvät. Muut poistuvat käytöstä heti. Tilaa vapautuu siivouksen yhteydessä.
+**Poista suojaamattomat tulokset** — Vahvista kukin sivu 15 minuutin kuluessa. Suojatut tulokset säilyvät. Muut poistuvat käytöstä heti. Tilaa vapautuu siivouksen yhteydessä. Jokaisella sivulla näkyy määräaika muutosten käyttöönotolle. Kunkin tuloksen säilytysaika näkyy erikseen.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

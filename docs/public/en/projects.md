@@ -6,8 +6,8 @@ description: Choose files to upload, check limits, and set up templates and bibl
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ea81936f7a3c"
-translatedFrom: "9d1e83578780"
+revision: "4d8a3e9d9e5a"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Project layout {#構成}
@@ -77,7 +77,7 @@ Still short of space? Choose a project to remove old revisions. Revisions disapp
 
 ### Change Project output retention {#project-output-retention}
 
-**Delete unprotected results** — Review each page within 15 minutes. Protected results stay. Other results become unavailable immediately. Cleanup frees space later.
+**Delete unprotected results** — Review each page within 15 minutes. Protected results stay. Other results become unavailable immediately. Cleanup frees space later. Each page shows the deadline for applying the changes separately from the retention deadlines for individual results.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

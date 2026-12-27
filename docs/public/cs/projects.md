@@ -6,8 +6,8 @@ description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a260c030b8c6"
-translatedFrom: "9d1e83578780"
+revision: "7d68ba77b71f"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Struktura projektu {#構成}
@@ -77,7 +77,7 @@ Podle potřeby vyberte projekt a smažte staré revize. Revize se ihned nevratn�
 
 ### Změnit uchování výstupů {#project-output-retention}
 
-**Smazat nechráněné výsledky** — Každou stránku potvrďte do 15 minut. Chráněné výsledky zůstanou. Ostatní budou ihned nedostupné. Místo se uvolní při čištění.
+**Smazat nechráněné výsledky** — Každou stránku potvrďte do 15 minut. Chráněné výsledky zůstanou. Ostatní budou ihned nedostupné. Místo se uvolní při čištění. Na každé stránce je uvedeno, dokdy můžete změny použít. Termín uchování každého výsledku je uveden zvlášť.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

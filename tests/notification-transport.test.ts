@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import type { LookupAddress } from "node:dns";
 import { EventEmitter, once } from "node:events";
 import { createServer } from "node:net";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -134,14 +135,19 @@ it.each([
 );
 
 it.each([
-  ["1.1.1.1", "127.0.0.1", 200, false],
-  ["1.1.1.1", "1.1.1.1", 302, true],
-  ["127.0.0.1", "127.0.0.1", 204, true],
+  ["1.1.1.1", "127.0.0.1", 200, true, false],
+  ["1.1.1.1", "1.1.1.1", 200, false, false],
+  ["1.1.1.1", "1.1.1.1", 302, true, true],
+  ["127.0.0.1", "127.0.0.1", 204, true, true],
 ] as const)(
-  "pins %s and verifies peer %s before writing a POST (%i)",
-  async (address, remoteAddress, statusCode, wrote) => {
-    lookup.mockReset().mockResolvedValueOnce([{ address, family: 4 }]);
+  "pins %s and verifies peer %s before writing a POST (%i, authorized %s)",
+  async (address, remoteAddress, statusCode, authorized, wrote) => {
+    const privateHost = address === "127.0.0.1" ? "events.example.test" : "";
+    const answers: LookupAddress[] = [{ address, family: 4 }];
+    if (privateHost) answers.push({ address: "2606:4700::1", family: 6 });
+    lookup.mockReset().mockResolvedValueOnce(answers);
     const end = vi.fn();
+    let writesBeforeTls = 0;
     request
       .mockReset()
       .mockImplementation(
@@ -150,9 +156,14 @@ it.each([
             end,
             destroy: (error: Error): boolean => req.emit("error", error),
           });
-          const socket = Object.assign(new EventEmitter(), { remoteAddress });
+          const socket = Object.assign(new EventEmitter(), {
+            remoteAddress,
+            authorized: false,
+          });
           queueMicrotask(() => {
             req.emit("socket", socket);
+            writesBeforeTls = end.mock.calls.length;
+            socket.authorized = authorized;
             socket.emit("secureConnect");
             if (end.mock.calls.length)
               respond({
@@ -164,13 +175,7 @@ it.each([
           return req;
         },
       );
-    const result = postWebhook(
-      {
-        ...hook,
-        privateHost: address === "127.0.0.1" ? "events.example.test" : "",
-      },
-      message,
-    );
+    const result = postWebhook({ ...hook, privateHost }, message);
     if (statusCode === 204) await result;
     else await expect(result).rejects.toThrow();
     expect(lookup).toHaveBeenCalledTimes(1);
@@ -182,6 +187,7 @@ it.each([
       rejectUnauthorized: true,
       agent: false,
     });
+    expect(writesBeforeTls).toBe(0);
     expect(end).toHaveBeenCalledTimes(wrote ? 1 : 0);
   },
 );

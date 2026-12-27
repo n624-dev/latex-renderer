@@ -6,8 +6,8 @@ description: Protect credentials and uploaded documents and understand the rende
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "2c79de482033"
-translatedFrom: "56776ae94fb7"
+revision: "9c374800762c"
+translatedFrom: "15c13832f700"
 ---
 
 - If an API key is exposed, immediately ask your server administrator to revoke it and issue a replacement.
@@ -25,7 +25,11 @@ The renderer treats all uploaded LaTeX source and attachments as untrusted input
 
 ## Public and administrative areas {#公開領域と管理領域}
 
-**Download other users’ input files** — Only owners can grant access separately to administrators and admin API keys. It is off by default, even for `admin:*`. Each download records the reason and outcome. Only owners can download an owner’s input files. If access changes before you confirm, reopen the dialog and check the current setting.
+**Input file download permission** — Before allowing downloads of other users’ input files, check the display name or key name, ID and current permission. Only owners can grant access separately to administrators and admin API keys. It is off by default, even for `admin:*`. Each download records the reason and outcome. If access changes before you confirm, reopen the dialog and check the current setting. Withdrawing permission does not revoke the API key.
+
+An Administrator cannot download input files from an account with the Owner role, even with download permission. To download these files through the admin interface, the reviewer must also have the Owner role and separate download permission for their user account. For an admin API key, the account behind the key must have the Owner role and the key must have its own download permission.
+
+Only active administrators and owners can receive access. An admin key must be valid and its service account must be active and belong to one of these users. You can still revoke an existing grant after the key expires.
 
 Public documentation and downloads, authenticated web pages (`/app/` and `/admin/`), and the Renderer API use separate paths on one canonical HTTPS origin.
 

@@ -1,3 +1,4 @@
+import { record, nullable, isNumber } from "./response-fields.js";
 import {
   retentionWord,
   retentionCode,
@@ -22,6 +23,8 @@ import {
 import { normalizeBrowserLoginConfiguration } from "../auth-configuration.js";
 import type { ApiKeyRow, LinkedIdentity, UserRow } from "./list-responses.js";
 import {
+  hasText,
+  isPendingRequest,
   isApiKeyRow,
   isServiceAccountRow,
   isUserRow,
@@ -69,9 +72,20 @@ export function createUsers({
     });
     if (!response.ok)
       throw new Error(adminMessage("couldNotRetrieveSignInSettings"));
-    const configInput: unknown = await response.json();
-    const config = normalizeBrowserLoginConfiguration(configInput),
-      passwordEnabled = config.methods.some(
+    const invalid = adminMessage("theServerReturnedAnInvalidResponse");
+    function loginConfig(value: unknown) {
+      try {
+        return normalizeBrowserLoginConfiguration(value);
+      } catch {
+        throw new Error(invalid);
+      }
+    }
+    const config = loginConfig(
+      await response.json().catch(() => {
+        throw new Error(invalid);
+      }),
+    );
+    const passwordEnabled = config.methods.some(
         (method) => method.id === "password",
       ),
       oidc = config.methods.find((method) => method.id === "oidc"),
@@ -92,18 +106,8 @@ export function createUsers({
       adminMessage("theServerReturnedAnInvalidResponse"),
     );
     const pending = me.requestCount
-      ? (
-          (await request("/users/requests")) as {
-            items: {
-              id: string;
-              provider: string;
-              displayName: string;
-              email: string | null;
-              requestedAt: string;
-              emailConflict: boolean;
-            }[];
-          }
-        ).items
+      ? readPage(await request("/users/requests"), isPendingRequest, invalid)
+          .items
       : [];
     const roles =
       "<label>" +
@@ -227,11 +231,12 @@ export function createUsers({
               x.display_name,
               menuButton("u-detail", x.id, adminMessage("details")) +
                 (me.role === "owner" &&
+                active &&
                 (x.role === "admin" || x.role === "owner")
                   ? menuButton(
                       "content-access",
                       x.id,
-                      adminMessage("contentAccess"),
+                      adminMessage("contentPermission"),
                     )
                   : "") +
                 menuButton("u-limits", x.id, adminMessage("userLimits")) +
@@ -288,10 +293,7 @@ export function createUsers({
         {
           url: "/auth/config",
           change(value) {
-            if (
-              JSON.stringify(normalizeBrowserLoginConfiguration(value)) ===
-              JSON.stringify(config)
-            )
+            if (JSON.stringify(loginConfig(value)) === JSON.stringify(config))
               return;
             const dialog =
               document.querySelector<HTMLDialogElement>("dialog[open]");
@@ -309,7 +311,7 @@ export function createUsers({
                 change(value: unknown) {
                   const ids = (rows: { id: string }[]) =>
                     rows.map((row) => row.id).join();
-                  const { items } = value as { items: { id: string }[] };
+                  const { items } = readPage(value, isPendingRequest, invalid);
                   if (ids(items) === ids(pending)) return;
                   // Keep an open form and text being typed.
                   if (
@@ -344,10 +346,8 @@ export function createUsers({
     const path = (id: string) => "/users/requests/" + encodeURIComponent(id);
     bindAction("[data-technical]", async (b) => {
       const row = required(pending[Number(b.dataset.technical)], "request");
-      const data = (await request(path(row.id))) as Pick<
-        LinkedIdentity,
-        "issuer" | "subject"
-      >;
+      const data = await request(path(row.id));
+      if (!hasText(data, "issuer", "subject")) throw new Error(invalid);
       details(data, adminMessage("details"), requestInfo(row, data));
     });
     bindAction("[data-reject]", (b) => {
@@ -589,15 +589,25 @@ export function createUsers({
           (!Array.isArray(user.retention) ||
             user.retention.some(
               (x) =>
+                !record(x) ||
+                !hasText(x, "key", "source") ||
+                !["user", "host", "database", "default"].includes(x.source) ||
+                !nullable(x.override, isNumber) ||
                 !Object.hasOwn(retentionLabels, x.key) ||
                 ![x.minimum, x.maximum, x.value, x.hostValue].every(
                   Number.isSafeInteger,
                 ),
             ))) ||
         user.limits.some(
-          ({ key, used, value, hostValue, minimum, maximum }) =>
-            !["max_user_active_jobs", "max_user_storage_bytes"].includes(key) ||
-            ![used, value, hostValue, minimum, maximum].every(
+          (x) =>
+            !record(x) ||
+            !hasText(x, "key", "source") ||
+            !["user", "host"].includes(x.source) ||
+            !nullable(x.override, isNumber) ||
+            !["max_user_active_jobs", "max_user_storage_bytes"].includes(
+              x.key,
+            ) ||
+            ![x.used, x.value, x.hostValue, x.minimum, x.maximum].every(
               Number.isSafeInteger,
             ),
         )
@@ -756,13 +766,18 @@ export function createUsers({
         };
       }
     });
-    bindAction("[data-content-access]", (b) =>
-      reviewContentAccess(
+    bindAction("[data-content-access]", (b) => {
+      const row = required(
+        d.items.find((item) => item.id === b.dataset.contentAccess),
+        "user row",
+      );
+      return reviewContentAccess(
         { request, jsonBody, confirmDialog, adminMessage, esc },
         "user",
-        String(b.dataset.contentAccess),
-      ),
-    );
+        row.id,
+        row.display_name,
+      );
+    });
     bindAction("[data-u-edit]", (b) => {
       const x = required(
           d.items.find((v) => v.id === b.dataset.uEdit),
@@ -1068,7 +1083,9 @@ export function createUsers({
         isUserRow,
         adminMessage("theServerReturnedAnInvalidResponse"),
       );
-    const owners = new Map(u.items.map((x) => [x.id, x]));
+    const owners = new Map<string, Pick<UserRow, "id" | "display_name">>(
+      u.items.map((x) => [x.id, x]),
+    );
     // Owners outside the first user page are read individually; a missing owner keeps the details fallback.
     const missingOwners = [
       ...new Set(a.items.map((x) => x.owner_user_id)),
@@ -1076,13 +1093,15 @@ export function createUsers({
     // Look owners up a few at a time so one page cannot start dozens of requests at once.
     for (let start = 0; start < missingOwners.length; start += 6)
       for (const owner of await Promise.all(
-        missingOwners
-          .slice(start, start + 6)
-          .map((id) =>
-            (
-              request("/users/" + encodeURIComponent(id)) as Promise<UserRow>
-            ).catch(() => null),
-          ),
+        missingOwners.slice(start, start + 6).map(async (id) => {
+          const owner = await request("/users/" + encodeURIComponent(id)).catch(
+            () => undefined,
+          );
+          if (owner === undefined) return undefined;
+          if (!hasText(owner, "id", "display_name") || owner.id !== id)
+            throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+          return owner;
+        }),
       ))
         if (owner) owners.set(owner.id, owner);
     const ownerOptions = u.items
@@ -1224,9 +1243,12 @@ export function createUsers({
           onSubmit: async (f) => {
             if (isLoading())
               throw new Error(adminMessage("checkingTheListOfOwners"));
-            const owner = (await request(
-              "/users/" + encodeURIComponent(formText(f, "ownerUserId")),
-            )) as Pick<UserRow, "id" | "status">;
+            const id = formText(f, "ownerUserId");
+            const owner = await request("/users/" + encodeURIComponent(id));
+            if (!hasText(owner, "id", "status") || owner.id !== id)
+              throw new Error(
+                adminMessage("theServerReturnedAnInvalidResponse"),
+              );
             if (owner.status !== "active")
               throw new Error(adminMessage("selectAnActiveOwner"));
             return request("/service-accounts", {

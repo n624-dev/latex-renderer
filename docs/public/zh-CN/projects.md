@@ -6,8 +6,8 @@ description: 了解可上传的文件和大小限制，并为各引擎设置模�
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "637a101641a0"
-translatedFrom: "9d1e83578780"
+revision: "9dafb1af5cbd"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## 项目目录结构 {#構成}
@@ -77,7 +77,7 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 
 ### 更改输出保留设置 {#project-output-retention}
 
-**删除未受保护的结果** — 请在 15 分钟内逐页确认。受保护的结果会保留，其他结果将立即不可用。稍后清理时释放空间。
+**删除未受保护的结果** — 请在 15 分钟内逐页确认。受保护的结果会保留，其他结果将立即不可用。稍后清理时释放空间。每页均显示应用更改的截止时间。各结果的保留期限单独显示。
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

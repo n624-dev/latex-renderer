@@ -6,8 +6,8 @@ description: Scegli i file da inviare, controlla i limiti e configura modelli e 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c3b253fc5a49"
-translatedFrom: "9d1e83578780"
+revision: "5af6274f012e"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Struttura del progetto {#構成}
@@ -77,7 +77,7 @@ Se serve spazio, scegli un progetto e rimuovi le vecchie revisioni. Le revisioni
 
 ### Cambia la conservazione dei risultati {#project-output-retention}
 
-**Elimina risultati non protetti** — Conferma ogni pagina entro 15 minuti. I risultati protetti restano disponibili. Gli altri diventano subito inaccessibili. Lo spazio si libera con la pulizia.
+**Elimina risultati non protetti** — Conferma ogni pagina entro 15 minuti. I risultati protetti restano disponibili. Gli altri diventano subito inaccessibili. Lo spazio si libera con la pulizia. Ogni pagina indica entro quando puoi applicare le modifiche. La scadenza di conservazione di ogni risultato è indicata separatamente.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

@@ -230,21 +230,45 @@ export function createPublicMcp(options: {
                   "https"
               )
                 return failure("renderer_maintenance");
-              const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
-                body.error,
-              );
+              const { data: recovery } =
+                rendererMcpRecoveryDetailsSchema.safeParse(body.error);
               const retention = cleanupRecovery(
                 code,
                 isRecord(body.error) ? body.error.cleanupRetention : undefined,
               );
-              return failure(
+              const failed = failure(
                 code,
-                recovery.success ? recovery.data : undefined,
+                recovery,
                 false,
                 retention &&
                   options.references.result(authorization, retention)
                     .cleanupRetention,
               );
+              if (
+                !native &&
+                name === "upload_source_chunk" &&
+                code === "SOURCE_UPLOAD_OFFSET"
+              ) {
+                const offset = recovery?.expectedOffset;
+                // Keep the original recovery JSON in the first text block.
+                const lines = [
+                  localizedDiagnostic(
+                    offset === undefined
+                      ? "Chunk offset is invalid"
+                      : "Chunk does not match the accepted Source data or offset",
+                    locale,
+                  ),
+                  messages.checkUpload,
+                ];
+                if (offset !== undefined)
+                  lines.push(
+                    interpolateRendererMcpText(messages.resumeAtOffset, {
+                      value: offset,
+                    }),
+                  );
+                failed.content.push({ type: "text", text: lines.join("\n") });
+              }
+              return failed;
             }
             if (!isRecord(result.structuredContent))
               return failure("renderer_unavailable");
@@ -356,7 +380,12 @@ export function createPublicMcp(options: {
               )
                 content.push({
                   type: "text",
-                  text: `Attachment import accepted. Source ID: ${JSON.stringify(source.id.slice(0, 256))}`,
+                  text: interpolateRendererMcpText(
+                    messages.sourceAttachmentStatusAccepted,
+                    {
+                      value: JSON.stringify(source.id.slice(0, 256)),
+                    },
+                  ),
                 });
             }
             if (
@@ -371,6 +400,7 @@ export function createPublicMcp(options: {
               if (notice) content.push({ type: "text", text: notice });
             }
             const recoveryDetails = describeRecovery(
+              name,
               structuredContent.result,
               messages,
             );
@@ -689,7 +719,7 @@ export function createPublicMcp(options: {
               content: [
                 {
                   type: "text",
-                  text: messages.sentUnknown + " " + messages.resumeUpload,
+                  text: messages.sentUnknown + " " + messages.checkUpload,
                 },
               ],
             };
@@ -952,6 +982,7 @@ const recoverableTools: ReadonlySet<string> = new Set<RendererMcpTool>([
 
 /** Text for clients which show only `content`: what an accepted request needs to be followed. */
 function describeRecovery(
+  name: RendererMcpTool,
   result: unknown,
   messages: Messages,
 ): string | undefined {
@@ -975,18 +1006,32 @@ function describeRecovery(
     typeof upload.uploadId === "string" &&
     typeof upload.receivedBytes === "number" &&
     typeof upload.expectedBytes === "number"
-  )
+  ) {
+    const { status, receivedBytes, expectedBytes } = upload;
     lines.push(
       label(messages.uploadIdValue, upload.uploadId),
-      ...(typeof upload.status === "string"
-        ? [label(messages.statusValue, upload.status)]
+      ...(typeof status === "string"
+        ? [label(messages.statusValue, status)]
         : []),
-      label(
-        messages.receivedBytesValue,
-        `${upload.receivedBytes} / ${upload.expectedBytes}`,
-      ),
-      messages.followUpload,
+      label(messages.receivedBytesValue, `${receivedBytes} / ${expectedBytes}`),
     );
+    // Only the status tool reports state. A full begin reply reuses a ready source.
+    const progressReply =
+      status === undefined &&
+      (name === "begin_source_upload" || name === "upload_source_chunk");
+    if (status === "ready") lines.push(messages.uploadReady);
+    else if (status === "expired") lines.push(messages.uploadExpired);
+    else if (status === "uploading" || progressReply) {
+      if (receivedBytes === expectedBytes)
+        lines.push(
+          name === "begin_source_upload"
+            ? messages.uploadReady
+            : messages.finalizeUpload,
+        );
+      else if (receivedBytes < expectedBytes)
+        lines.push(progressReply ? messages.followUpload : messages.nextChunk);
+    }
+  }
   return lines.length ? lines.join("\n") : undefined;
 }
 

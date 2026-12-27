@@ -2913,7 +2913,7 @@ def launch_setup(pins, operation, expected, args):
             case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth", "ticket-keys", "notifications", "restore"):
                 entry = scripts + "n624-latex-server.mjs"
                 allowed += ["SUDO_USER", "SUDO_UID"]
-                if verb in ("setup", "ticket-keys", "notifications", "restore", "ai", "chatgpt"):
+                if verb in ("setup", "ticket-keys", "notifications", "restore", "ai", "chatgpt", "config", "auth"):
                     allowed.append("N624_SETUP_LOCALE")
                 args = caller_file_options(args)
             case "apply-published", []:

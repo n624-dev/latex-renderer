@@ -6,8 +6,8 @@ description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "10c28874a9b3"
-translatedFrom: "14633bc8c7aa"
+revision: "09c0b1a83f52"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -203,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Laden Sie das ZIP nur bei `uploadRequired: true` hoch. Größe und SHA-256 müssen der Reservierung exakt entsprechen. Die Erfolgsantwort ist HTTP `204`. Wenn die gespeicherte ZIP-Datei fehlt oder ihre Größe sich geändert hat, laden Sie sie mit einem neuen Schlüssel (`Idempotency-Key`) erneut hoch. Mit dem ursprünglichen Schlüssel erhalten Sie `409 SOURCE_NOT_READY`.
+**Erneuter `POST` für denselben Vorgang mit demselben noch gültigen `Idempotency-Key`**
+
+Andere Größe oder anderer SHA-256-Wert → `409 IDEMPOTENCY_CONFLICT`. Bei identischer Anfrage entscheidet der Status der Source.
+
+- Aktive Reservierung mit nutzbarer Nonce → `200` (`uploadRequired: true`, `uploadTicket`)
+- Upload läuft → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP-Datei mit der erfassten Größe vorhanden → `200` (`uploadRequired: false`)
+- `ready` — ZIP-Datei fehlt oder hat eine andere Größe → `409 SOURCE_NOT_READY`. Reservieren Sie erneut mit einem neuen Schlüssel.
+
+2. Laden Sie das ZIP nur bei `uploadRequired: true` hoch. Größe und SHA-256 müssen der Reservierung exakt entsprechen. Ein erfolgreicher `PUT` liefert HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

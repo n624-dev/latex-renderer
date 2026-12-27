@@ -88,6 +88,7 @@ ${
 <label>${label("delivery_login")}<input id="notify-login" autocomplete="off"></label>
 ${secretField("notify-password", "password")}`
 }
+<p class="help" role="status" hidden id="save-first-${channel}"></p>
 <div class="actions" id="actions-${channel}"></div></section>`,
   )
   .join("")}

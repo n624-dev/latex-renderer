@@ -1,9 +1,12 @@
 import { createHmac } from "node:crypto";
-import { pinConfiguredHttps } from "@latex-renderer/shared/public-https";
+import {
+  matchesPinnedHttpsPeer,
+  pinConfiguredHttps,
+} from "@latex-renderer/shared/public-https";
 import { resolveDisplayLocale } from "@latex-renderer/shared/locale";
 import { setupTexts } from "../../../../deploy/scripts/setup-messages.mjs";
 import { request } from "node:https";
-import { BlockList, connect, isIP, type Socket } from "node:net";
+import { connect, isIP, type Socket } from "node:net";
 import { connect as secureConnect } from "node:tls";
 import type {
   Webhook,
@@ -67,8 +70,6 @@ export async function postWebhook(target: Webhook, message: Message) {
   const signal = AbortSignal.timeout(15000);
   const endpoint = await pinConfiguredHttps(url, target.privateHost, signal);
   if (!endpoint?.hostname) throw failed();
-  const pinned = new BlockList();
-  pinned.addAddress(endpoint.hostname, endpoint.family === 6 ? "ipv6" : "ipv4");
   const body = JSON.stringify(message);
   await new Promise<void>((resolve, reject) => {
     let submitted = false;
@@ -97,15 +98,25 @@ export async function postWebhook(target: Webhook, message: Message) {
       reject(failed());
     });
     req.once("socket", (socket) => {
-      socket.once("secureConnect", () => {
-        const peer = socket.remoteAddress;
-        if (!peer || !pinned.check(peer, isIP(peer) === 6 ? "ipv6" : "ipv4")) {
+      const authorized = () =>
+        "authorized" in socket && socket.authorized === true;
+      const submit = () => {
+        if (
+          signal.aborted ||
+          req.destroyed ||
+          socket.destroyed ||
+          !authorized() ||
+          !matchesPinnedHttpsPeer(endpoint, socket)
+        ) {
           req.destroy(failed());
           return;
         }
         submitted = true;
         req.end(body);
-      });
+      };
+      // The first dual-stack socket has already emitted secureConnect.
+      if (authorized()) submit();
+      else socket.once("secureConnect", submit);
     });
   });
 }

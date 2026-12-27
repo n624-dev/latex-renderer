@@ -7,6 +7,7 @@ import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
 import { storageDiagnosticsPreference } from "../../packages/contracts/src/storage-diagnostics.js";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
+  DEFAULT_RESOURCE_LIMITS,
   effectiveResourceLimits,
   type ResourceLimits,
 } from "@latex-renderer/shared/resource-limits";
@@ -43,7 +44,10 @@ import {
   zipSourceFiles,
   zipStoredFiles,
 } from "../../apps/admin-web/src/browser/render/zip-writer.js";
-import { inspectZipCandidates } from "../../apps/admin-web/src/browser/render/zip-inspection.js";
+import {
+  inspectSourceZip,
+  inspectZipCandidates,
+} from "../../apps/admin-web/src/browser/render/zip-inspection.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 
 // The tests use the shipped UI in a real browser with a simulated renderer.
@@ -910,86 +914,160 @@ it.each([410, 404])(
   },
 );
 
-it("keeps PDF available when only the preview and log have expired", async () => {
-  const { page, state, errors } = await fixture(undefined, "en");
-  state.staged = true;
-  const id = "job_" + "d".repeat(32);
-  const expired = "2026-01-01T00:00:00Z";
-  await page.route("**/app/api/v1/jobs/" + id, (route) =>
-    route.fulfill({
-      json: {
-        id,
-        entrypoint: "main.tex",
-        status: "succeeded",
-        isFinal: true,
-        previewExpiresAt: expired,
-        logExpiresAt: expired,
-      },
-    }),
-  );
-  await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
-  await page.getByText(/The preview and log expired/).waitFor();
-  expect(await page.locator(".meta .state").textContent()).toBe("Succeeded");
-  expect(
-    await page
-      .getByRole("button", { name: "Save PDF", exact: true })
-      .isEnabled(),
-  ).toBe(true);
-  expect(state.previewCalls).toEqual([]);
-  expect(errors).toEqual([]);
-});
-
-it("shows an expired result without requesting retired artifacts and uses its revision to retry", async () => {
-  const { page, errors } = await fixture(undefined, "en");
-  const id = "job_" + "b".repeat(32),
-    projectId = "project_" + "c".repeat(32),
-    revisionId = "revision_" + "d".repeat(32);
-  const next = "job_" + "f".repeat(32);
-  const url = "/app/api/v1/jobs/" + id;
-  let tickets = 0;
-  await page.route("**" + url + "/access-ticket", async (route) => {
-    tickets++;
-    await route.abort();
-  });
-  await page.route("**" + url, (route) =>
-    route.fulfill({
-      json: {
-        id,
-        entrypoint: "main.tex",
-        status: "expired",
-        expiredAt: "2026-04-01T00:00:00Z",
-        projectId,
-        revisionId,
-        canRetry: true,
-      },
-    }),
-  );
-  await page.route(
-    "**/app/api/v1/projects/" +
-      projectId +
-      "/revisions/" +
-      revisionId +
-      "/render",
-    async (route) => {
-      expect(route.request().method()).toBe("POST");
-      expect(route.request().headers()["x-csrf-token"]).toBe("test-csrf");
-      expect(route.request().headers()["idempotency-key"]).toBeTruthy();
-      await route.fulfill({
+it.each([true, false])(
+  "keeps PDF available when only the preview and log have expired (retention metadata %s)",
+  async (withMetadata) => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    state.staged = true;
+    const id = "job_" + "d".repeat(32);
+    const expired = "2026-01-01T00:00:00Z";
+    const retention = {
+      state: "timed",
+      deadline: expired,
+      origin: "host",
+      reasons: ["host"],
+    };
+    await page.route("**/app/api/v1/jobs/" + id, (route) =>
+      route.fulfill({
         json: {
-          jobId: next,
-          jobTicket: "test-job-ticket-1234567890",
-          expiresAt,
+          id,
+          entrypoint: "main.tex",
+          status: "succeeded",
+          isFinal: true,
+          previewExpiresAt: expired,
+          logExpiresAt: expired,
+          ...(withMetadata && {
+            previewRetention: retention,
+            logRetention: retention,
+          }),
         },
-      });
-    },
-  );
-  await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
-  await page.getByText(/The PDF expired on/).waitFor();
-  await page.getByRole("button", { name: "Convert again" }).click();
-  await page.waitForURL("**/app/jobs/" + next + "/");
-  expect(tickets).toBe(0);
-  expect(errors).toEqual([]);
-});
+      }),
+    );
+    await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
+    await page.getByText(/The preview and log expired/).waitFor();
+    expect(await page.locator(".explanation").textContent()).toMatch(
+      withMetadata
+        ? /^The preview and log expired on [^\n]+\. You can still save the PDF\.\nHost setting$/
+        : /^The preview and log expired on [^\n]+\. You can still save the PDF\.$/,
+    );
+    expect(await page.locator(".log-expiry").textContent()).toBe("");
+    expect(await page.locator(".meta .state").textContent()).toBe("Succeeded");
+    expect(
+      await page
+        .getByRole("button", { name: "Save PDF", exact: true })
+        .isEnabled(),
+    ).toBe(true);
+    expect(state.previewCalls).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["user", "unknown"] as const)(
+  "separates matching expiry times with a different log policy (%s)",
+  async (origin) => {
+    const { page, state, errors } = await fixture();
+    state.staged = true;
+    const id = "job_" + "d".repeat(32);
+    const deadline = "2026-01-01T00:00:00Z";
+    await page.route("**/app/api/v1/jobs/" + id, (route) =>
+      route.fulfill({
+        json: {
+          id,
+          entrypoint: "main.tex",
+          status: "succeeded",
+          isFinal: true,
+          previewExpiresAt: deadline,
+          logExpiresAt: deadline,
+          previewRetention: {
+            state: "timed",
+            deadline,
+            origin: "host",
+            reasons: ["host"],
+          },
+          logRetention: { state: "timed", deadline, origin, reasons: [origin] },
+        },
+      }),
+    );
+    await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
+    await page.locator(".log-expiry").filter({ hasText: "保存期限" }).waitFor();
+    expect(await page.locator(".explanation").textContent()).toBe(
+      "プレビューの保存期限は2026/01/01 00:00:00 UTCに切れました。\nサーバー設定",
+    );
+    expect(await page.locator(".log-expiry").textContent()).toBe(
+      "ログの保存期限は2026/01/01 00:00:00 UTCに切れました。" +
+        (origin === "user" ? "\n利用者設定" : ""),
+    );
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each([true, false])(
+  "shows an expired result without requesting retired artifacts and uses its revision to retry (retention metadata %s)",
+  async (withMetadata) => {
+    const { page, errors } = await fixture(undefined, "en");
+    const id = "job_" + "b".repeat(32),
+      projectId = "project_" + "c".repeat(32),
+      revisionId = "revision_" + "d".repeat(32);
+    const next = "job_" + "f".repeat(32);
+    const url = "/app/api/v1/jobs/" + id;
+    let tickets = 0;
+    await page.route("**" + url + "/access-ticket", async (route) => {
+      tickets++;
+      await route.abort();
+    });
+    await page.route("**" + url, (route) =>
+      route.fulfill({
+        json: {
+          id,
+          entrypoint: "main.tex",
+          status: "expired",
+          expiredAt: "2026-04-01T00:00:00Z",
+          ...(withMetadata && {
+            retention: {
+              state: "timed",
+              deadline: "2026-04-01T00:00:00Z",
+              origin: "project",
+              reasons: ["project"],
+            },
+          }),
+          projectId,
+          revisionId,
+          canRetry: true,
+        },
+      }),
+    );
+    await page.route(
+      "**/app/api/v1/projects/" +
+        projectId +
+        "/revisions/" +
+        revisionId +
+        "/render",
+      async (route) => {
+        expect(route.request().method()).toBe("POST");
+        expect(route.request().headers()["x-csrf-token"]).toBe("test-csrf");
+        expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+        await route.fulfill({
+          json: {
+            jobId: next,
+            jobTicket: "test-job-ticket-1234567890",
+            expiresAt,
+          },
+        });
+      },
+    );
+    await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
+    await page.getByText(/The PDF expired on/).waitFor();
+    expect(await page.locator(".explanation").textContent()).toMatch(
+      withMetadata
+        ? /^The PDF expired on [^\n]+\.\nProject rule\n/
+        : /^The PDF expired on [^\n]+\.\n/,
+    );
+    await page.getByRole("button", { name: "Convert again" }).click();
+    await page.waitForURL("**/app/jobs/" + next + "/");
+    expect(tickets).toBe(0);
+    expect(errors).toEqual([]);
+  },
+);
 
 describe("Owned Job detail actions in the selected browser", () => {
   async function openJob(
@@ -1802,7 +1880,17 @@ describe("Missing file warnings before upload", () => {
     await expect.poll(() => notice.textContent()).toBe("");
     await start(page).click();
     await finish(page);
-    expect(state.uploads[0]?.includes("art/plot.png")).toBe(true);
+    const uploaded = state.uploads[0];
+    if (!uploaded) throw new Error("Expected one upload");
+    expect(uploaded.includes("art/plot.png")).toBe(true);
+    const before = inspectSourceZip(bytes, DEFAULT_RESOURCE_LIMITS);
+    const after = inspectSourceZip(uploaded, DEFAULT_RESOURCE_LIMITS);
+    expect(after.records.subarray(0, before.records.length)).toEqual(
+      Buffer.from(before.records),
+    );
+    expect(after.directory.subarray(0, before.directory.length)).toEqual(
+      Buffer.from(before.directory),
+    );
     expect(state.requests.map(({ body }) => body.entrypoint)).toEqual([
       "two.tex",
     ]);
@@ -1887,7 +1975,14 @@ describe("Missing file warnings before upload", () => {
       state.uploads
         .slice(4)
         .filter((bytes) => inspectZipCandidates(bytes).files === 2),
-    ).toHaveLength(1);
+    ).toEqual([
+      Buffer.from(
+        zipSourceFiles([
+          { name: "main.tex", bytes: Buffer.from("\\input{chapter}") },
+          { name: "chapter.tex", bytes: Buffer.from("chapter.tex") },
+        ]),
+      ),
+    ]);
     expect(errors).toEqual([]);
   });
 
@@ -2466,8 +2561,18 @@ describe("App render in the selected browser", () => {
 
   it("plans the selected page from the rotated PDF box and respects server limits before saving", async () => {
     const { page, state, errors } = await fixture();
+    const requested: string[] = [];
+    await page.route("**/app/api/v1/jobs/*/previews/*", (route) => {
+      const url = new URL(route.request().url());
+      if (!url.search) return route.fallback();
+      requested.push(url.search);
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: "PREVIEW_VARIANT_LIMIT" } },
+      });
+    });
     state.staged = true;
-    state.lazyPages = 3;
+    state.lazyPages = 4;
     state.previewMetadata = {
       previewLimits: {
         ...previewResolutionLimits,
@@ -2476,6 +2581,12 @@ describe("App render in the selected browser", () => {
         maxPixels: 9_000_000,
       },
       previewVariants: [
+        {
+          page: 2,
+          resolution: { mode: "heightPx", value: 2101 },
+          pixelWidth: 4202,
+          pixelHeight: 2101,
+        },
         {
           page: 3,
           resolution: { mode: "heightPx", value: 4200 },
@@ -2487,6 +2598,7 @@ describe("App render in the selected browser", () => {
         { width: 595.28, height: 841.89 },
         { width: 720, height: 360 },
         null,
+        { width: 360000, height: 720 },
       ],
     };
     const id = "job_00000000000000000000000000000001";
@@ -2495,6 +2607,8 @@ describe("App render in the selected browser", () => {
     const open = settings.locator(":scope > button");
     const mode = settings.getByRole("combobox");
     const value = settings.getByRole("spinbutton");
+    const save = settings.locator("dialog .primary");
+    const lines = settings.locator("form p");
     async function discardAndOpenPage(number: string) {
       await page.keyboard.press("Escape");
       await page
@@ -2517,19 +2631,64 @@ describe("App render in the selected browser", () => {
     await mode.selectOption("heightPx");
     expect(await value.getAttribute("max")).toBe("4000");
     await value.fill("2100");
-    await settings.locator("dialog .primary").click();
-    expect(await settings.getByRole("status").textContent()).toContain(
-      "大きすぎる",
-    );
+    const overLimit = [
+      "予定寸法 4200 × 2100 px",
+      "このページには大きすぎるサイズです。2000 px 以下を指定してください。",
+    ];
+    expect(await save.isDisabled()).toBe(true);
+    expect(await lines.allTextContents()).toEqual(overLimit);
+    expect(await settings.getByText("大きすぎる").count()).toBe(1);
+    expect(await settings.getByRole("status").isVisible()).toBe(true);
+    await settings
+      .locator("form")
+      .evaluate((form: HTMLFormElement) => form.requestSubmit());
+    expect(await lines.allTextContents()).toEqual(overLimit);
+    expect(await save.isDisabled()).toBe(true);
+    expect(requested).toEqual([]);
+    await value.fill("2101");
+    expect(await lines.allTextContents()).toEqual([
+      "予定寸法 4202 × 2101 px",
+      "",
+    ]);
+    expect(await save.isEnabled()).toBe(true);
+    await value.fill("2001");
+    expect(await save.isDisabled()).toBe(true);
+    await value.fill("2000");
+    expect(await lines.allTextContents()).toEqual([
+      "予定寸法 4000 × 2000 px",
+      "",
+    ]);
+    expect(await save.isEnabled()).toBe(true);
     await value.fill("901");
     await settings.getByText("予定寸法 1802 × 901 px").waitFor();
+    await discardAndOpenPage("4");
+    // Even 1 DPI would exceed the edge limit. The default preview is exempt.
+    expect(await save.isEnabled()).toBe(true);
+    await value.fill("1");
+    expect(await save.isDisabled()).toBe(true);
+    expect(await lines.allTextContents()).toEqual([
+      "予定寸法 5000 × 10 px",
+      "この指定方法では上限内に収まりません。標準の解像度（150 DPI）をお試しください。",
+    ]);
     await discardAndOpenPage("3");
     await mode.selectOption("heightPx");
-    await settings.getByText("不明", { exact: true }).waitFor();
+    await value.fill("900");
+    expect(await lines.allTextContents()).toEqual([
+      "保存前にPNGの寸法を計算できません。指定したサイズで保存を試せます。",
+      "",
+    ]);
+    expect(await save.isEnabled()).toBe(true);
     await value.fill("4200");
     await settings
       .getByText("予定寸法 2000 × 4200 px", { exact: true })
       .waitFor();
+    expect(await save.isEnabled()).toBe(true);
+    await save.click();
+    await expect
+      .poll(() => settings.getByRole("status").textContent())
+      .toContain("上限に達しています");
+    expect(requested).toEqual(["?heightPx=4200"]);
+    expect(await save.isEnabled()).toBe(true);
     expect(errors).toEqual([]);
   });
 
@@ -2578,15 +2737,26 @@ describe("App render in the selected browser", () => {
     await expect.poll(() => state.previewCalls).toEqual([2]);
     await settings.getByRole("combobox").selectOption("widthPx");
     const pixels = settings.getByRole("spinbutton");
-    await settings.getByText("不明", { exact: true }).waitFor();
+    await settings
+      .getByText(
+        "保存前にPNGの寸法を計算できません。指定したサイズで保存を試せます。",
+        { exact: true },
+      )
+      .waitFor();
+    expect(await save.isEnabled()).toBe(true);
     await pixels.fill("8193");
-    await save.click();
+    expect(await save.isDisabled()).toBe(true);
+    await settings
+      .locator("form")
+      .evaluate((form: HTMLFormElement) => form.requestSubmit());
     expect(await status.textContent()).toBe(
       "1～8192 の整数を入力してください。",
     );
     expect(requested).toEqual([]);
 
     await pixels.fill(String(width));
+    expect(await status.textContent()).toBe("");
+    expect(await save.isEnabled()).toBe(true);
     const download = page.waitForEvent("download");
     await save.click();
     expect((await download).suggestedFilename()).toBe(

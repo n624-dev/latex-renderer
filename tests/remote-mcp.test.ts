@@ -696,6 +696,44 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("audits a rate-limited Job archive read once without opening the archive", async () => {
+    const f = await createFixture();
+    const jobId = await seedCompletedRemoteJob(f, "failed");
+    const token = issueAccessToken(f.oauth, "user_test", "mcp:read");
+    const reply = await callTool(f.app, token, 3, "get_render_artifacts", {
+      jobId,
+      bundle: true,
+    });
+    const bundle = structuredObject(reply, "bundle");
+    const read = vi.spyOn(f.renders, "jobArchiveResource");
+    // Keep the requests in the same rate-limit minute.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let i = 0; i < 60; i++)
+      f.renders.enforceRateLimit("user_test", "read_job_archive", 60);
+    const response = await mcpWire(f.app, token, {
+      jsonrpc: "2.0",
+      id: 4,
+      method: "resources/read",
+      params: { uri: bundle.resourceUri },
+    });
+    expect(JSON.parse(response)).toMatchObject({
+      error: { data: { code: "REMOTE_MCP_RATE_LIMIT" } },
+    });
+    expect(read).not.toHaveBeenCalled();
+    const rows = f.database.raw
+      .prepare(
+        "SELECT actor_id, result, metadata_json FROM audit_logs WHERE action='remote_mcp.tool.read_job_archive'",
+      )
+      .all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actor_id: "user_test", result: "failure" });
+    expect(JSON.parse(String(rows[0]?.metadata_json))).toEqual({
+      jobId,
+      code: "REMOTE_MCP_RATE_LIMIT",
+      status: 429,
+    });
+  });
+
   it("delivers owner-only one-off Source files and the exact ZIP from a failed Job", async () => {
     const f = await createFixture();
     const owner = { userId: "user_test", scopes: ["mcp:render"] as const };
@@ -2872,6 +2910,9 @@ describe("Remote MCP HTTP server", () => {
     expect(JSON.stringify(mismatch.result.content)).toContain(
       "Resume at byte 4",
     );
+    expect(contentText(mismatch)).toMatch(
+      /get_source_upload_status.*Resume at byte 4 only if.*uploading.*receivedBytes/,
+    );
     expect(
       (await call(7, "get_source_upload_status", { uploadId: upload.uploadId }))
         .result.structuredContent,
@@ -2938,6 +2979,56 @@ describe("Remote MCP HTTP server", () => {
         idempotencyKey: ["render", "race", "fixture", "002"].join("-"),
       }),
     ).not.toBe(retried);
+  });
+
+  it("localizes an offset mismatch after the upload is already ready", async () => {
+    const { app, database, oauth, renders } = await createFixture();
+    database.users.setDisplayLocale("user_test", "ja");
+    const token = issueAccessToken(oauth);
+    const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const bytes = await testZip([
+      { path: "main.tex", bytes: Buffer.from("fixture") },
+    ]);
+    const { uploadId } = await renders.beginSourceUpload(
+      identity,
+      bytes.length,
+      digest(bytes),
+    );
+    await renders.uploadSourceChunk(
+      identity,
+      uploadId,
+      0,
+      bytes.toString("base64"),
+    );
+    await renders.finalizeSourceUpload(identity, uploadId);
+    const mismatch = await callTool(app, token, 1, "upload_source_chunk", {
+      uploadId,
+      offset: 0,
+      base64: Buffer.from("wrong").toString("base64"),
+    });
+    const message =
+      "チャンクのデータまたはオフセットが受信済みのソースと一致しません";
+    expect(mismatch.result.structuredContent).toMatchObject({
+      success: false,
+      operation: "upload_source_chunk",
+      error: {
+        code: "SOURCE_UPLOAD_OFFSET",
+        status: 409,
+        message,
+        expectedOffset: bytes.length,
+      },
+    });
+    const text = contentText(mismatch);
+    expect(text).toContain(message);
+    expect(text).toContain(`"expectedOffset":${bytes.length}`);
+    expect(text).toContain(
+      `まず get_source_upload_status で状態を確認してください。状態が uploading で receivedBytes が ${bytes.length} バイトと一致する場合のみ`,
+    );
+    const status = await callTool(app, token, 2, "get_source_upload_status", {
+      uploadId,
+    });
+    expect(contentText(status)).toContain("状態：ready");
+    expect(contentText(status)).toContain("参照されていない場合の保存期限：");
   });
 
   it("reports each upload state to its owner without changing the upload", async () => {
@@ -6518,6 +6609,31 @@ describe("Remote MCP HTTP server", () => {
     expect(contentText(result)).toContain("Engine lualatex");
   });
 
+  it("uses the account language for direct MCP validation details", async () => {
+    const f = await createFixture();
+    f.database.users.setDisplayLocale("user_test", "ja");
+    const result = await callTool(
+      f.app,
+      issueAccessToken(f.oauth),
+      1,
+      "probe_document_requirements",
+      {
+        engine: "lualatex",
+        documentClass: "private/class",
+        font: " private/font",
+        fontFaces: [],
+        japanese: "private",
+      },
+    );
+    expect(result.result).toMatchObject({ isError: true });
+    const text = contentText(result);
+    expect(text).toMatch(/documentClass.*tools\/list のパターン/);
+    expect(text).toMatch(/font .*先頭と末尾/);
+    expect(text).toMatch(/fontFaces.*要素数が1以上の配列/);
+    expect(text).toMatch(/japanese.*真偽値.*true.*false/);
+    expect(JSON.stringify(result)).not.toContain("private");
+  });
+
   it("reports literal declarations from an exact saved entrypoint separately from explicit requirements", async () => {
     const f = await createFixture();
     const token = issueAccessToken(f.oauth);
@@ -7060,14 +7176,24 @@ describe("Remote MCP HTTP server", () => {
           "Upload ID",
           /^source_[a-f0-9]{32}$/,
         ),
-        chunk = await invoke(116, "upload_source_chunk", {
+        split = Math.floor(archive.byteLength / 2),
+        firstChunk = await invoke(116, "upload_source_chunk", {
           uploadId: uploadIdValue,
           offset: 0,
-          base64: archive.toString("base64"),
+          base64: archive.subarray(0, split).toString("base64"),
         });
-      expect(contentText(chunk)).toContain(
-        `Next offset: ${archive.byteLength}`,
+      expect(contentText(firstChunk)).toContain(`Next offset: ${split}`);
+      expect(contentText(firstChunk)).not.toContain("finalize_source_upload");
+      const lastChunk = await invoke(1160, "upload_source_chunk", {
+        uploadId: uploadIdValue,
+        offset: split,
+        base64: archive.subarray(split).toString("base64"),
+      });
+      expect(contentText(lastChunk)).toContain(
+        `Received bytes: ${archive.byteLength}`,
       );
+      expect(contentText(lastChunk)).toContain("finalize_source_upload");
+      expect(contentText(lastChunk)).not.toContain("Next offset:");
       const finalized = await invoke(117, "finalize_source_upload", {
         uploadId: uploadIdValue,
       });

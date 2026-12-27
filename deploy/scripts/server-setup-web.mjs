@@ -524,11 +524,40 @@ export async function startServerSetupWeb(host, options = {}) {
           !["status", "set", "disable", "test"].includes(body?.action)
         )
           throw new ServerSetupSessionError("FORBIDDEN");
+        const reference = (id) =>
+          typeof id === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}$/.test(id)
+            ? id
+            : null;
+        const version = (value) =>
+          typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
+            ? value
+            : null;
+        const reviewedEmpty = body.action === "set" && body.expectedId === null;
+        if (
+          body.action !== "status" &&
+          (!["webhook", "smtp"].includes(body.channel) ||
+            (!reviewedEmpty && !reference(body.expectedId)) ||
+            !version(body.expectedVersion))
+        )
+          throw new ServerSetupSessionError("INVALID_REQUEST");
         changing = true;
         try {
-          const { webhook, smtp, kinds, fields } =
+          const { webhook, smtp, kinds, fields, saved, versions } =
             await dashboard.setupNotifications(body);
-          send(response, 200, { webhook, smtp, kinds, fields });
+          send(response, 200, {
+            webhook,
+            smtp,
+            kinds,
+            fields,
+            versions: {
+              webhook: version(versions?.webhook),
+              smtp: version(versions?.smtp),
+            },
+            saved: {
+              webhook: reference(saved?.webhook),
+              smtp: reference(saved?.smtp),
+            },
+          });
         } finally {
           changing = false;
         }

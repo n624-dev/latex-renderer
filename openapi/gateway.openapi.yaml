@@ -419,6 +419,7 @@ paths:
         Latest compares admission order within a policy. Use release-all without a target
         to release separate holds across all pages. The final version and mode stay in place.
         Use cleanup to expire unprotected results on one page in any mode. Check plan.cleanup.
+        Apply by plan.cleanup.expiresAt. Entries with reasons stay unchanged.
         Repeat with planHash within 15 minutes. Applied receipts are in cleanup.
         Pass nextCursor as cursor to review another page. Each page needs its own confirmation.
         Review plan.releaseAll and preview again on 409 RETENTION_CHANGED.
@@ -1783,8 +1784,8 @@ paths:
         Prefer diagnostics-v2 includes the log digest, missing fonts, earlierWarningsOmitted,
         warningsHint and retryReason. Retry advice concerns unchanged input and does not gate manual retries.
         Prefer diagnostics-compact returns up to 25 entries without log text or links.
-        It includes total, totals.errors, totals.warnings, logOmitted, entriesOmitted,
-        and coverage with nextOffset and parser omissions.
+        It includes total, logOmitted, entriesOmitted and coverage with nextOffset and parser omissions.
+        The totals object gives errors and warnings, or is null when only the combined count is known.
         Prefer diagnostics-fonts also returns diagnostics.missingFonts from failed compilation.
         Prefer diagnostics-log-digest includes the selected log artifact's SHA-256 when available.
       security: [{ renderApiKey: [] }]
@@ -2304,7 +2305,7 @@ components:
       required: [planHash, expiresAt, applied, nextCursor, affectedUsers, changed, expiresNow, estimatedReleaseBytes, freedBytes, entries]
       properties:
         planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
-        expiresAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Deadline to apply this reviewed page. File deadlines are listed in entries. }
         applied: { type: boolean }
         nextCursor: { type: [string, "null"] }
         affectedUsers: { type: array, items: { type: string } }
@@ -2326,7 +2327,7 @@ components:
               proposedRetention: { $ref: "#/components/schemas/Retention" }
               currentExpiresAt: { type: [string, "null"], format: date-time }
               proposedExpiresAt: { type: [string, "null"], format: date-time }
-              reasons: { type: array, items: { type: string }, description: Empty for affected entries. }
+              reasons: { type: array, items: { type: string }, description: Reasons this entry stays unchanged. Empty for affected entries. }
     ProjectRetentionUpdate:
       type: object
       additionalProperties: false
@@ -2694,15 +2695,36 @@ components:
            minimum: 0 }, chunkBytes: { type: integer, minimum: 0 } } }
     RenderDiagnostics:
       type: object
+      required: [jobId, status, diagnostics, coverage]
+      if: { required: [compact] }
+      then:
+        required: [total, totals, logOmitted, entriesOmitted]
+        not: { anyOf: [{ required: [logExcerpt] }, { required: [rawLogResourceUri] }, { required: [logSha256] }] }
+        properties:
+          diagnostics: { maxItems: 25 }
+          coverage:
+            not: { anyOf: [{ required: [logStatus] }, { required: [logExcerptTruncated] }] }
+      else:
+        required: [engine, logExcerpt, rawLogResourceUri, retryable]
+        properties:
+          diagnostics: { items: { required: [type, column] } }
+          coverage: { required: [logStatus, logExcerptTruncated] }
       properties:
         jobId: { type: string }
         stage: { enum: [pdf, svg] }
         status: { type: string }
+        engine: { $ref: "#/components/schemas/RenderEngine" }
         diagnostics:
           type: array
           items:
             type: object
+            required: [severity, message, file, line]
             properties:
+              type: { type: string }
+              column: { type: [integer, "null"] }
+              tool: { type: string }
+              messageTruncated: { type: boolean }
+              fileTruncated: { type: boolean }
               severity: { enum: [error, warning] }
               message: { type: string }
               file: { type: [string, "null"] }
@@ -2713,11 +2735,39 @@ components:
         warningsHint: { type: string }
         logTool: { const: read_render_log }
         logExcerpt: { type: string, description: Empty on success. Absent in compact replies. }
+        logSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        rawLogResourceUri: { type: [string, "null"] }
         retryable: { type: boolean, description: A temporary cause may clear with unchanged input. }
         retryReason: { type: string }
         missingFonts: { type: array, items: { type: string } }
-        coverage: { type: object }
+        coverage:
+          type: object
+          required: [parser, storedItems, storedListOmitted, offset, nextOffset]
+          properties:
+            parser:
+              type: [object, "null"]
+              required: [scannedLines, errorsOmitted, warningsOmitted, messagesTruncated]
+              properties:
+                scannedLines: { type: integer, minimum: 0 }
+                errorsOmitted: { type: integer, minimum: 0 }
+                warningsOmitted: { type: integer, minimum: 0 }
+                messagesTruncated: { type: integer, minimum: 0 }
+            storedItems: { type: integer, minimum: 0 }
+            storedListOmitted: { type: integer, minimum: 0 }
+            offset: { type: integer, minimum: 0 }
+            nextOffset: { type: [integer, "null"], minimum: 0 }
+            logStatus: { enum: [absent, available, unavailable], description: Full replies only. }
+            logExcerptTruncated: { type: boolean, description: Full replies only. }
         compact: { const: true }
+        total: { type: integer, minimum: 0, description: Includes omitted entries. }
+        totals:
+          type: [object, "null"]
+          required: [errors, warnings]
+          properties:
+            errors: { type: integer, minimum: 0 }
+            warnings: { type: integer, minimum: 0 }
+        logOmitted: { type: boolean }
+        entriesOmitted: { type: boolean }
     PackageCheck:
       type: object
       required: [name, available]
@@ -2984,6 +3034,14 @@ components:
       properties:
         mode: { enum: [fixed, latest] }
         epochSeconds: { type: integer, minimum: 0 }
+    RenderStage:
+      type: object
+      required: [status, completedAt, errorCode, errorMessage]
+      properties:
+        status: { type: string, enum: [not_requested, queued, running, succeeded, failed, timeout, canceled, skipped] }
+        completedAt: { type: [string, "null"], format: date-time }
+        errorCode: { type: [string, "null"] }
+        errorMessage: { type: [string, "null"] }
     RenderManifestBase:
       type: object
       required: [schemaVersion, jobId, status, projectRevisionId, sourceId, inputSha256, inputKind, entrypoint,
@@ -3017,7 +3075,20 @@ components:
               sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
               pageCount: { type: [integer, "null"], minimum: 1 }
               resourceUri: { type: string, pattern: "^latex-renderer://jobs/" }
-        stages: { type: [object, "null"] }
+        stages:
+          type: [object, "null"]
+          required: [pdf, svg]
+          properties:
+            pdf:
+              $ref: "#/components/schemas/RenderStage"
+              required: [sha256]
+              properties:
+                sha256: { type: [string, "null"], pattern: "^[a-f0-9]{64}$" }
+            svg:
+              $ref: "#/components/schemas/RenderStage"
+              required: [attempt]
+              properties:
+                attempt: { type: integer, minimum: 1, maximum: 8 }
         recordedTiming:
           type: object
           required: [createdAt, queuedAt, startedAt, finishedAt]

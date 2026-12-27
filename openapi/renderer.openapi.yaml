@@ -220,6 +220,14 @@ components:
       required: true
       schema: { type: string, pattern: "^job_[a-f0-9]{32}$" }
   schemas:
+    RenderStage:
+      type: object
+      required: [status, completedAt, errorCode, errorMessage]
+      properties:
+        status: { type: string, enum: [not_requested, queued, running, succeeded, failed, timeout, canceled, skipped] }
+        completedAt: { type: [string, "null"], format: date-time }
+        errorCode: { type: [string, "null"] }
+        errorMessage: { type: [string, "null"] }
     Job:
       type: object
       required:
@@ -288,7 +296,21 @@ components:
         errorCode: { type: [string, "null"] }
         observedAt: { type: string, format: date-time, description: Time of this status read. }
         errorMessage: { type: [string, "null"], description: First document error or a short failure summary. }
-        stages: { type: object, description: Separate PDF and SVG outcomes with stage-specific error messages. }
+        stages:
+          type: object
+          description: Separate PDF and SVG outcomes with stage-specific error messages.
+          required: [pdf, svg]
+          properties:
+            pdf:
+              $ref: "#/components/schemas/RenderStage"
+              required: [sha256]
+              properties:
+                sha256: { type: [string, "null"], pattern: "^[a-f0-9]{64}$" }
+            svg:
+              $ref: "#/components/schemas/RenderStage"
+              required: [attempt]
+              properties:
+                attempt: { type: integer, minimum: 1, maximum: 8 }
         retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
         retentionExpiresAt: { type: [string, "null"], format: date-time }
         artifacts:

@@ -6,8 +6,8 @@ description: Kies de bestanden die je verstuurt, controleer de limieten en stel 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1746540bc4f6"
-translatedFrom: "9d1e83578780"
+revision: "fc355f2b061a"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Projectstructuur {#構成}
@@ -77,7 +77,7 @@ Kies zo nodig een project en verwijder oude revisies. Revisies verdwijnen direct
 
 ### Bewaarinstellingen wijzigen {#project-output-retention}
 
-**Onbeschermde resultaten verwijderen** — Bevestig elke pagina binnen 15 minuten. Beschermde resultaten blijven behouden. De overige zijn direct niet meer beschikbaar. Er komt later ruimte vrij bij het opschonen.
+**Onbeschermde resultaten verwijderen** — Bevestig elke pagina binnen 15 minuten. Beschermde resultaten blijven behouden. De overige zijn direct niet meer beschikbaar. Er komt later ruimte vrij bij het opschonen. Elke pagina vermeldt tot wanneer je de wijzigingen kunt toepassen. De bewaartermijn van elk resultaat wordt apart vermeld.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

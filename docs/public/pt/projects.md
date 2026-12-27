@@ -6,8 +6,8 @@ description: Selecione os arquivos para envio, confira os limites e configure mo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e29f9ef7625e"
-translatedFrom: "9d1e83578780"
+revision: "b3076aef82d2"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -77,7 +77,7 @@ Se faltar espaço, escolha um projeto e remova revisões antigas. As revisões s
 
 ### Alterar a retenção de resultados {#project-output-retention}
 
-**Excluir resultados sem proteção** — Confirme cada página em até 15 minutos. Os resultados protegidos ficam guardados. Os demais ficam indisponíveis imediatamente. O espaço será liberado na limpeza.
+**Excluir resultados sem proteção** — Confirme cada página em até 15 minutos. Os resultados protegidos ficam guardados. Os demais ficam indisponíveis imediatamente. O espaço será liberado na limpeza. Cada página mostra até quando você pode aplicar as alterações. O prazo de retenção de cada resultado aparece separadamente.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

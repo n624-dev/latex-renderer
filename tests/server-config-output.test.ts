@@ -81,6 +81,30 @@ async function run(args: string[], context = host()) {
 }
 
 describe("server config help and output", () => {
+  it.each([
+    ["config", "apply"],
+    ["auth", "prepare-owner"],
+  ])(
+    "uses the launcher locale only for text help on %s %s",
+    async (verb, action) => {
+      const args = [verb, action, "--help"];
+      try {
+        vi.stubEnv("N624_SETUP_LOCALE", "en");
+        const original = await run(args);
+        expect(original.code).toBe(0);
+        expect(original.text).toBeUndefined();
+        vi.stubEnv("N624_SETUP_LOCALE", "ja_JP.UTF-8");
+        expect(await run([...args, "--format=json"])).toEqual(original);
+        const { text, result } = await run([...args, "--format=text"]);
+        expect(result).toEqual(original.result);
+        expect(text).toContain(terminalMessages("ja").usage + ":");
+        expect(text).toContain(`server ${verb} ${action}`);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it.each(displayLocales)("localizes text only for %s", async (locale) => {
     const args = ["config", "apply", "--help"];
     const bad = ["config", "apply", "--approval", "x", "--reason", ""];

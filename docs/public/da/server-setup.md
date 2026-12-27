@@ -6,8 +6,8 @@ description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort 
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "74c6e0889e10"
-translatedFrom: "a9736d320fdf"
+revision: "49f775ad5a15"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Indstillinger](/admin/settings/) → **Maksimal kølængde** → **Rediger**. Fjern tilsidesættelsen ved at vælge **Gendan værtens standardværdi**, angive en årsag og bekræfte. Det kræver skriveadgang til Admin API at angive eller fjerne en tilsidesættelse. Kun en ejer kan hæve en grænse.
 
-Åbn **Forbrug og grænser** under Administration → Brugere. Her ser du brugt lagerplads, uafsluttede job, grænserne og hvor de er angivet. Kun ejere må hæve grænser, også ved nulstilling. Filer og accepterede job bevares, når grænsen sænkes. Brugerne ser deres egne grænser under Lager eller med `projects storage`.
+Åbn **Forbrug og grænser** under Administration → Brugere. Her ser du brugt lagerplads, uafsluttede job, grænserne og hvor de er angivet. Kun ejere må hæve grænser, også ved nulstilling. Filer og accepterede job bevares, når grænsen sænkes. Brugerne ser deres egne grænser under Lager eller med `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Gendannelse afventer — `sudo n624-latex server config recover`
 
 ## Afsendelse af beskeder {#notification-delivery}
 
-Afsendelse er som standard slået fra. Efter installationen kan serverejeren vælge hændelser pr. destination i browseren eller terminalen, gemme og sende en prøve. Brug HTTPS med en HMAC-nøgle på mindst 32 tegn eller SMTP. Vælg TLS fra starten (normalt port 465) eller STARTTLS efter velkomsten (normalt port 587) for SMTP.
+Afsendelse er som standard slået fra. Efter installationen kan serverejeren vælge hændelser pr. destination i browseren eller terminalen, gemme og sende en prøve. Brug HTTPS med en HMAC-nøgle på mindst 32 tegn eller SMTP. Vælg TLS fra starten (normalt port 465) eller STARTTLS (normalt port 587) for SMTP.
 
-Vælg hændelser. Lad alle destinationsfelter stå tomme for at bevare destinationen. Ændring eller deaktivering sletter ventende beskeder.
+Vælg hændelser. Lad alle destinationsfelter stå tomme for at bevare destinationen. Ændring eller deaktivering sletter ventende beskeder. Hvis du beholder destinationen, slettes kun ventende beskeder for fravalgte hændelser.
+
+Testen sendes til den gemte destination. Anvend først ændringerne for kanalen. Kontrollér ID’et, før du bekræfter. Det ændres, når du erstatter destinationen, og viser ingen adresse.
+
+Hvis den gemte destination eller kanalens valgte hændelser ændres under gennemgangen, annulleres lagringen, deaktiveringen eller testen. Åbn indstillingerne for afsendelse af notifikationer igen, og kontrollér dem.
 
 Serveren giver besked, når et problem opstår og løses, og prøver op til fem gange. Ejere kan kontrollere fejl og kølængde, rette indstillingerne og sende en prøve.
 

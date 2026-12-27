@@ -242,7 +242,36 @@ describe("requests for other PNG sizes", () => {
     }
   });
 
-  it("rechecks a queued DPI before conversion", async () => {
+  it("rejects publication when the pixel limit drops during conversion", async () => {
+    const f = await fixture();
+    try {
+      f.request(width500);
+      const convert = f.run.getMockImplementation();
+      if (!convert) throw new Error("Missing fixture converter");
+      f.run.mockImplementationOnce(async (...args) => {
+        const result = await convert(...args);
+        f.database.settings.upsert(
+          "preview_max_pixels",
+          350000,
+          "admin",
+          new Date().toISOString(),
+        );
+        return result;
+      });
+      await processPreview(f.database, f.config, f.claim());
+      expect(f.run).toHaveBeenCalledTimes(1);
+      expect(f.database.previews.get(f.job.id, 1, width500)).toMatchObject({
+        status: "failed",
+        error_code: "PREVIEW_CONFIG_PIXEL_LIMIT",
+        reserved_bytes: 0,
+      });
+      expect(f.database.previews.variants(f.job.id)).toEqual([]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("rechecks a queued DPI before conversion and on retry", async () => {
     const f = await fixture();
     try {
       f.request(dpi300);
@@ -252,6 +281,10 @@ describe("requests for other PNG sizes", () => {
         "admin",
         new Date().toISOString(),
       );
+      expect(() => f.request(dpi300, 2)).toThrow(
+        expect.objectContaining({ code: "PREVIEW_RESOLUTION_INVALID" }),
+      );
+      expect(f.database.previews.get(f.job.id, 2, dpi300)).toBeUndefined();
       await processPreview(f.database, f.config, f.claim());
       expect(f.run).not.toHaveBeenCalled();
       expect(f.database.previews.get(f.job.id, 1, dpi300)).toMatchObject({
@@ -262,6 +295,10 @@ describe("requests for other PNG sizes", () => {
       expect(() => f.request(dpi300, 1, later)).toThrow(
         expect.objectContaining({ code: "PREVIEW_RESOLUTION_INVALID" }),
       );
+      expect(f.database.previews.get(f.job.id, 1, dpi300)).toMatchObject({
+        status: "failed",
+        attempt: 1,
+      });
       f.database.settings.upsert(
         "preview_max_dpi",
         300,

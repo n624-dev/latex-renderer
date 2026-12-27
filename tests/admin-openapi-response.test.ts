@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   AccessJwtVerifier,
   ApiKeyService,
@@ -10,6 +11,7 @@ import { RendererDatabase, SignInRequests } from "@latex-renderer/database";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { WaitingWork } from "../deploy/scripts/management-work.mjs";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { createReverseProxyStatus } from "../apps/admin-api/src/services/reverse-proxy-status.js";
 import { Notifications } from "../apps/admin-api/src/services/notifications.js";
 import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
@@ -26,6 +28,68 @@ import { responseContract } from "./helpers/openapi-response.js";
 import { defined } from "./helpers/assert-defined.js";
 
 const conform = responseContract("admin");
+
+async function directRoute(method: string, target: string) {
+  return new Response(null, {
+    status: 401,
+    headers: {
+      [standaloneGatewayHeader]: await standaloneGatewayMarker(method, target),
+    },
+  });
+}
+
+it("gives later proxy checks a fresh timeout after slow initial replies and the refill delay", async () => {
+  const initialReplies = delay(2_000);
+  const request = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    await initialReplies;
+    init?.signal?.throwIfAborted();
+    return directRoute(init?.method ?? "GET", url.pathname + url.search);
+  });
+  const status = createReverseProxyStatus(
+    "https://proxy.example.test",
+    request,
+  );
+  expect(await status()).toBeNull();
+  expect(request).toHaveBeenCalledTimes(movedGatewayOperations.length);
+  const initial = request.mock.calls[0]?.[1]?.signal;
+  expect(initial).toBeInstanceOf(AbortSignal);
+  for (const [, init] of request.mock.calls.slice(12)) {
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(init?.signal).not.toBe(initial);
+  }
+});
+
+it("bounds overlapping proxy probes when only one initial route replies promptly", async () => {
+  let release = () => {};
+  const slow = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let active = 0;
+  let peak = 0;
+  const routes: string[][] = [];
+  const request = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const method = init?.method ?? "GET";
+    const target = url.pathname + url.search;
+    routes.push([method, target]);
+    peak = Math.max(peak, ++active);
+    try {
+      if (routes.length === 13) release();
+      if (routes.length > 1 && routes.length <= 12) await slow;
+      return await directRoute(method, target);
+    } finally {
+      active--;
+    }
+  });
+  const status = createReverseProxyStatus(
+    "https://proxy.example.test",
+    request,
+  );
+  expect(await status()).toBeNull();
+  expect(peak).toBeLessThanOrEqual(20);
+  expect(routes).toEqual(movedGatewayOperations);
+});
 
 it("validates authenticated Admin response schemas and enforces scopes and ownership", async () => {
   const logs = vi.spyOn(console, "error").mockImplementation(() => {});

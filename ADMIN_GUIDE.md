@@ -12,11 +12,15 @@ Only an owner can issue or rotate a key for an owner’s service account. This r
 
 ### Downloading another user’s input files
 
-In **Users** or **API keys**, open the row menu and choose **Download other users’ input files**. Only a signed-in owner can grant or revoke access. Grant the browser user and each admin key separately, including for owners. Keys also need `admin:jobs:read`. Neither `admin:*` nor key rotation carries a grant. Only owners can download an owner’s input files.
+In **Users** or **API keys**, open the row menu and choose **Input file download permission**. Check the user’s display name or key name, the ID and the current permission. Only a signed-in owner can grant or revoke access. Grant the browser user and each admin key separately, including for owners. Keys also need `admin:jobs:read`. Neither `admin:*` nor key rotation carries a grant.
 
-If another owner changes access before you confirm, close the dialog and open it again. Check the current setting before choosing **Allow** or **Revoke**. Even a grant followed by a revocation invalidates an earlier confirmation.
+An Administrator cannot download input files from an account with the Owner role, even with download permission. To download these files through the admin interface, the reviewer must also have the Owner role and separate download permission for their user account. For an admin API key, the account behind the key must have the Owner role and the key must have its own download permission.
 
-The admin page posts `type` and `id` to `/admin/api/v1/content-access` and receives `enabled` and `version`. Both requests require an owner session and CSRF token. To change access, send the same subject, the desired `enabled` value and the reviewed `version` as `expectedVersion`. A missing version returns HTTP 400. A stale version returns HTTP 409 without changing access or recording a successful change. Review again before resubmitting.
+**Allow downloads** is available for active administrators and owners. An admin key must also be unexpired and unrevoked, and its service account must be active and belong to an active administrator or owner. You can still choose **Withdraw download permission** after the key expires, the key is revoked or the service account is disabled. Withdrawing permission does not revoke the API key or change its expiry date.
+
+If another owner changes access before you confirm, close the dialog and open it again. Check the current setting before choosing **Allow downloads** or **Withdraw download permission**. Even a grant followed by a revocation invalidates an earlier confirmation.
+
+For owner sessions, each admin key in `GET /admin/api/v1/api-keys` includes `canReviewContentAccess`. This indicates whether the menu can offer a grant or revocation. The admin page posts `type` and `id` to `/admin/api/v1/content-access` and receives `enabled`, `canEnable` and `version`. Both the review and the change use POST and require an owner session and a CSRF token. To change access, send the same subject, the desired `enabled` value and the reviewed `version` as `expectedVersion`. A missing version returns HTTP 400. A stale version returns HTTP 409 without changing access or recording a successful change. Review again before resubmitting.
 
 On the Source detail page, choose a file or the original ZIP. On the Job detail page, choose **Input and results ZIP** to get `source.zip`, the available results and `manifest.json`. Give a reason without secrets, such as a case number. The audit log records the request before delivery and the outcome when it ends. Revocation stops transfers. Discard partial files.
 
@@ -229,7 +233,7 @@ Use `sources` for previously used inputs. Omit `--user` in both commands for the
 
 Check each page of up to 25 items, including the users, proposed deadlines, protected items and estimated file bytes expiring now. A Source keeps its original upload deadline as a minimum. Each recorded use contributes its own deadline. Unexplained deadlines, active references, transfers, conversions and backups block changes. No deadline is extended.
 
-Apply within 15 minutes. Review again on a conflict. Repeat the identical apply request within 24 hours to recover a receipt. Use `--cursor <nextCursor>` on both commands for the next page. Review from the beginning to include new arrivals or revisit skipped items.
+Apply each page within 15 minutes, by the time shown in `expiresAt`. The review lists current and proposed file deadlines separately. Entries with reasons stay unchanged. Review again on a conflict. Repeat the identical apply request within 24 hours to recover a receipt. Use `--cursor <nextCursor>` on both commands for the next page. Review from the beginning to include new arrivals or revisit skipped items.
 
 Expired files become unavailable immediately. Scheduled cleanup retries removal. The `retention.applied` audit entry records the reason and counts. Sum `freedBytes` from `retention.collected` entries with the same `planHash` for indexed file bytes removed after storage sync. Filesystem allocation and unrelated caches are excluded. Changing settings back cannot restore files.
 

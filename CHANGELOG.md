@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+- The downloaded Admin OpenAPI document now includes the retention schema, so all references resolve without a separate Gateway file.
+- Repeating a queued or running PNG request now reports it as pending even if an administrator has lowered the size limits. The worker still checks current limits before conversion and publication.
+- Adding missing files in the web app or CLI now produces the same Source ZIP as packing the same paths and contents together, so matching Sources can be reused. Additions to a supplied ZIP preserve its original entries and order (#390).
+- Admin pages now show a localized error when server data is missing or malformed. Backup status and retention remain available independently (#385).
+- Owners can check the name, ID and current download permission before confirming a change. **Allow downloads** appears only for eligible administrators and admin keys. **Withdraw download permission** leaves the key’s status unchanged and remains available for existing grants after key expiry, key revocation or service account deactivation.
+- Cleanup reviews now show when you can apply each page, which files will change and why others stay unchanged. Result pages separate expiry dates from retention reasons. Settings group history and audit retention and keep PNG values with their units. When zoom leaves less room beside the sidebar, settings switch to compact rows so edit buttons stay in view.
 - Audit rows and details now identify which setting changed when a single update changes both long-term storage and the default for new projects.
-- The hosted MCP gateway now replaces user IDs in cleanup previews and results with connection-bound references.
+- The hosted MCP gateway now replaces user IDs in cleanup previews and results with references scoped to the connected app and Renderer profile.
 - Owners can grant administrators and admin keys separate access to other users’ input files, Source ZIPs and Job ZIPs that include the Source. Access starts disabled. Each such download records a reason and outcome (#525).
 - Owners must review access again if it changes before confirmation, even when another owner grants and then revokes it (#525).
 - Only owners can issue or rotate keys for an owner’s service account, including render keys (#525).
@@ -15,19 +21,24 @@
 - Setup and administration use named choices for long-term storage and the default for new projects. Both command lines accept the same words and still accept numeric values.
 - Administrators can change Source history and audit retention at the next cleanup and edit per-user retention and long-term storage permissions.
 - Source searches, result details and cleanup reviews explain deadlines. Source and result details also show holds, shared use and active downloads. Older records with missing policy information show an unknown origin.
-- Document, admin and server commands show help, errors and recovery instructions in 18 languages. Use `server config --help --format text` for translated help. JSON output is unchanged.
+- Document, admin and server commands show help, errors and recovery instructions in 18 languages. With `--format text`, `server config` and `server auth` now use the terminal language even when run through the privileged launcher. JSON output is unchanged.
 - If neither GitHub CLI can be used for an update, the error now explains when a directory needs root ownership or stricter write permissions.
 - Administration → Backups, the admin CLI and the terminal menu show upcoming backup, verification and system cleanup times and indicate when work is waiting.
-- Check the public HTTPS address and turn the gateway relay on or off in server setup or with `server ai https`. The relay and the outgoing agent share one installation key.
+- Check the public HTTPS address and turn the gateway relay on or off in server setup or with `server ai https`. The relay and the outgoing agent share one installation key. Before confirmation, web setup lists the address, whether it will create or keep the key, and which services will restart. If Remote MCP has stopped or failed, you can turn the relay off for its next start without restarting the service.
+- If first agent enrollment on 1.11.0-rc.3 stopped after saving the installation ID, retrying `server ai --connect` now keeps that ID and completes key creation.
 - Set storage and active Job limits for one account in Administration → Users or with `admin system config set --user`. Owners can raise limits. Users can see their limits and usage in Storage and `projects storage`. Lowering a limit keeps existing files and Jobs.
-- Administrators can lower PNG limits for all clients. The web app and administration show the planned width and height for the selected page before saving, or “Unknown” when page dimensions are unavailable.
+- Administrators can lower PNG limits for all clients. The web app and administration show estimated dimensions separately from a single warning. If a new PNG would exceed a known size limit, Save is disabled and the maximum setting is shown when available. You can still try saving when the page dimensions are missing.
 - Host owners can send selected notifications by signed HTTPS webhook and SMTP. Mail supports TLS from the start and STARTTLS. Delivery is off by default. On compact hosts, Administration can sleep between hourly checks when the queue is empty. Administration shows queue counts, delivery failures and recent font availability errors.
+- Webhooks now work when a destination has both public IPv4 and IPv6 addresses. Each delivery attempt sends one signed POST after verifying the certificate, hostname and connected IP, even if the first address was unreachable.
+- Server setup identifies the saved Webhook or SMTP destination by a random ID before a test. If the saved destination or events change while you review that channel, reopen setup before saving, disabling or testing it. Apply edits to that channel first. Browser and terminal confirmations show event choices, any new SMTP connection and port, and which queued messages will be removed.
 - Owners now see a delivery failure if the server dropped a selected notification while it could not read delivery settings.
 - Cleanup keeps saved Sources and render outputs if an error occurs after commit. Runtime recovery finishes interrupted first-install rollbacks and stops on conflicting saved image IDs.
 - Recovered Jobs return to the back of the queue. The reported waiting time starts when the Job rejoins the queue.
+- Source details now refresh older conversions and keep valid ZIP links available even when more than 100 new conversions arrive between updates.
 
 ## 1.11.0-rc.3 - 2026-12-27
 
+- New public MCP references are specific to an app on a Renderer profile. The gateway uses the OAuth client ID in place of the individual authorization proposed in #434 so you can continue a conversation after reconnecting the same app. Current permissions still apply.
 - Choose whether a connection may cancel jobs or delete saved work and change how long results are kept. Each permission has a short label and an explanation. The shorter MCP tool list shows only permitted tools.
 - Check exact package and class names, see the correct extension and LaTeX command, and get spelling suggestions. Document checks can use the server’s default engine. On older TeX images, search results are marked as unverified.
 - Ask for a short status or diagnostics summary, or wait up to ten seconds for a job. Errors identify invalid fields and explain in your language how to retry.
@@ -44,6 +55,8 @@
 - The web app uses your local day for Source searches and shows UTC offsets when the clocks change. The API, CLI and MCP accept an exact UTC time range. File name searches tell you how many Sources lacked recorded names and how to find them.
 - ZIP downloads of a saved project's result contain the exact revision that was used. For drafts, the file list explains how to get the input.
 - Dialogs ask before discarding changes and close at once when nothing changed.
+- The web app warns when releasing saved results could make them expire immediately. Before deletion, it lists one-off results and project results separately.
+- Administration limits how many reverse proxy routes it checks at once and gives each request its own timeout.
 - Worker logs identify why a renderer container could not start. Private startup details stay out of job results.
 
 ## 1.11.0-rc.2 - 2026-12-27

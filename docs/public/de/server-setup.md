@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "51d4b16a9572"
-translatedFrom: "a9736d320fdf"
+revision: "ebf27ce1558b"
+translatedFrom: "d1b09b1be4d3"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -97,7 +97,7 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Einstellungen](/admin/settings/) → **Maximale Warteschlangenlänge** → **Bearbeiten**. Zum Aufheben wählen Sie **Host-Standardwert wiederherstellen**, geben einen Grund ein und bestätigen. Setzen und Aufheben erfordern Schreibzugriff auf die Admin-API. Nur Eigentümer dürfen eine Grenze erhöhen.
 
-Öffnen Sie unter Verwaltung → Benutzer den Eintrag **Nutzung und Limits**. Dort sehen Sie den belegten Speicher, offene Aufträge, die Limits und ihre Herkunft. Nur Eigentümer dürfen Limits erhöhen, auch durch Zurücksetzen. Beim Senken bleiben Dateien und angenommene Aufträge erhalten. Die eigenen Limits stehen unter Speicher und in `projects storage`.
+Öffnen Sie unter Verwaltung → Benutzer den Eintrag **Nutzung und Limits**. Dort sehen Sie den belegten Speicher, offene Aufträge, die Limits und ihre Herkunft. Nur Eigentümer dürfen Limits erhöhen, auch durch Zurücksetzen. Beim Senken bleiben Dateien und angenommene Aufträge erhalten. Die eigenen Limits stehen unter Speicher und in `n624-latex projects storage <project-id>`.
 
 ```sh
 n624-latex admin users get user_example --format text
@@ -229,9 +229,13 @@ Wiederherstellung ausstehend — `sudo n624-latex server config recover`
 
 ## Benachrichtigungsversand {#notification-delivery}
 
-Der Versand ist standardmäßig deaktiviert. Nach der Installation kann der Serverinhaber im Browser oder Terminal Ereignisse je Ziel auswählen, speichern und einen Test senden. Verwenden Sie HTTPS mit einem HMAC-Schlüssel von mindestens 32 Zeichen oder SMTP. Wählen Sie für SMTP TLS ab Verbindungsbeginn (meist Port 465) oder STARTTLS nach der Begrüßung (meist Port 587).
+Der Versand ist standardmäßig deaktiviert. Nach der Installation kann der Serverinhaber im Browser oder Terminal Ereignisse je Ziel auswählen, speichern und einen Test senden. Verwenden Sie HTTPS mit einem HMAC-Schlüssel von mindestens 32 Zeichen oder SMTP. Wählen Sie für SMTP TLS ab Verbindungsbeginn (meist Port 465) oder STARTTLS (meist Port 587).
 
-Ereignisse auswählen. Alle Zielfelder leer lassen, um das Ziel zu behalten. Ändern oder Deaktivieren löscht wartende Nachrichten.
+Ereignisse auswählen. Alle Zielfelder leer lassen, um das Ziel zu behalten. Ändern oder Deaktivieren löscht wartende Nachrichten. Bleibt das Ziel gleich, werden nur wartende Nachrichten zu abgewählten Ereignissen gelöscht.
+
+Tests gehen an das gespeicherte Ziel. Übernehmen Sie zuerst die Änderungen für diesen Kanal. Prüfen Sie vor der Bestätigung die ID. Sie ändert sich beim Ersetzen des Ziels und verrät keine Adresse.
+
+Ändern sich während der Prüfung das gespeicherte Ziel oder die Ereignisse dieses Kanals, bricht der Assistent das Speichern, Deaktivieren oder Testen ab. Öffnen Sie den Benachrichtigungsversand erneut und prüfen Sie die aktuellen Einstellungen.
 
 Der Server meldet Beginn und Ende einer Störung und versucht den Versand bis zu fünfmal. Inhaber können Fehler und Warteschlange prüfen, die Einstellungen korrigieren und einen Test senden.
 

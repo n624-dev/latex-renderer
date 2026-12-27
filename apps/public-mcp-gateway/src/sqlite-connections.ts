@@ -73,6 +73,7 @@ interface TransportRow {
 
 interface AuthorizationRow {
   id: string;
+  oauth_client_id: string | null;
   profile_id: string;
   instance_id: string;
   transport_id: string;
@@ -537,6 +538,7 @@ export class SqliteConnectionStore
       id,
       instanceId: profile.instanceId,
       scopes,
+      oauthClientId: null,
       reauthRequired: false,
       revokedAt: null,
     };
@@ -591,6 +593,7 @@ export class SqliteConnectionStore
       localGrantId: row.local_grant_id,
       scopes: decodeStoredScopes(row.scopes),
       expiresAt: row.expires_at,
+      oauthClientId: row.oauth_client_id,
       reauthRequired: row.reauth_required === 1,
       revokedAt: row.revoked_at,
     };

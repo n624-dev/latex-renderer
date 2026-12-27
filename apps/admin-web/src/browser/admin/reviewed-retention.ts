@@ -1,10 +1,43 @@
-import { retentionLabel } from "@latex-renderer/shared/retention-labels";
-import type { Retention, RetentionCleanup } from "@latex-renderer/contracts";
+import { retentionReview } from "../retention-review.js";
+import type { RetentionCleanup } from "@latex-renderer/contracts";
+import {
+  record,
+  isNumber,
+  isString,
+  nullable,
+  optional,
+  strings,
+  arrayOf,
+  isRetention,
+} from "./response-fields.js";
 import type { AdminMessage } from "../../admin-messages.js";
-import { formatBytes, formatDate } from "../format.js";
+import { formatBytes } from "../format.js";
 import { formText, requireElement, type AdminView } from "./view.js";
 import type { managementRefresh } from "./management-refresh.js";
 
+function isPlan(v: unknown): v is RetentionCleanup {
+  return (
+    record(v) &&
+    v.applied === false &&
+    isString(v.planHash) &&
+    /^[a-f0-9]{64}$/.test(v.planHash) &&
+    isString(v.expiresAt) &&
+    nullable(v.nextCursor, isString) &&
+    [v.changed, v.expiresNow, v.estimatedReleaseBytes].every(isNumber) &&
+    arrayOf(
+      (x) =>
+        record(x) &&
+        isString(x.id) &&
+        isString(x.userId) &&
+        isNumber(x.bytes) &&
+        strings(x.reasons) &&
+        nullable(x.currentExpiresAt, isString) &&
+        nullable(x.proposedExpiresAt, isString) &&
+        optional(x.currentRetention, isRetention) &&
+        optional(x.proposedRetention, isRetention),
+    )(v.entries)
+  );
+}
 export function reviewRetention(
   view: AdminView,
   live: ReturnType<typeof managementRefresh>,
@@ -21,27 +54,6 @@ export function reviewRetention(
     currentCursor?: string,
   ) => {
     if (signal.aborted) return;
-    const reasons: Record<string, AdminMessage> = {
-      revision_reference: "cleanupRevision",
-      draft_reference: "cleanupDraft",
-      draft_input_reference: "cleanupDraft",
-      job_reference: "jobs",
-      source_reference: "inputFileReference",
-      owner_required: "ownerChanges",
-      job_lease: "dailyRunning",
-      download_lease: "download",
-      backup_check_pending: "backups",
-      backup_protection: "backups",
-      unchanged: "cleanupUnchanged",
-      expired: "expired",
-      pdf_review: "review",
-      missing_history: "noRecord",
-    };
-    const deadline = (date: string | null, retention?: Retention) => {
-      const { lang } = document.documentElement;
-      const reason = retentionLabel(retention, lang);
-      return esc(formatDate(date, lang) + (reason ? ` (${reason})` : ""));
-    };
     const dialog = confirmDialog({
       title: t("existingRetention"),
       description:
@@ -51,28 +63,35 @@ export function reviewRetention(
         ": " +
         (userId ?? t("cleanupAllUsers")),
       summary: `<p>${esc(t("cleanupImpact", { count: plan.changed, now: plan.expiresNow, size: formatBytes(plan.estimatedReleaseBytes) }))}</p>
-            <p>${label("expires")} ${esc(formatDate(plan.expiresAt, document.documentElement.lang))}</p>
-            <ul class="attributes small">${plan.entries
-              .map(
-                (item) => `<li><code>${esc(item.id)}</code>
-            <span>${esc(item.userId)} (${formatBytes(item.bytes)})</span>
-            <span>${deadline(item.currentExpiresAt, item.currentRetention)} → ${item.reasons.length ? item.reasons.map((code) => label(reasons[code] ?? "unknown")).join(", ") : deadline(item.proposedExpiresAt, item.proposedRetention)}</span></li>`,
-              )
-              .join("")}</ul>`,
+        ${retentionReview(plan, document.documentElement.lang, t, {
+          after: t("cleanupAfter"),
+          adminReasons: {
+            revision_reference: t("cleanupRevision"),
+            draft_reference: t("cleanupDraft"),
+            draft_input_reference: t("cleanupDraft"),
+            job_reference: t("cleanupJob"),
+            source_reference: t("cleanupSourceRef"),
+            owner_required: t("cleanupOwner"),
+          },
+        })}`,
       reload: false,
       reason: plan.changed > 0,
       danger: true,
       submitLabel: t("applyChanges"),
       onSubmit: async (form) => {
         try {
-          const applied = (await post("/system/retention", {
+          const applied = await post("/system/retention", {
             kind,
             userId,
             cursor: currentCursor,
             planHash: plan.planHash,
             reason: form.get("reason"),
-          })) as RetentionCleanup;
-          if (!applied.applied || applied.planHash !== plan.planHash)
+          });
+          if (
+            !record(applied) ||
+            applied.applied !== true ||
+            applied.planHash !== plan.planHash
+          )
             throw new Error(t("theServerReturnedAnInvalidResponse"));
         } catch (error) {
           if ((error as { status?: number }).status === 409)
@@ -118,13 +137,13 @@ export function reviewRetention(
           throw new Error(t("ownerId"));
         const after =
           selected === kind && userId === owner ? cursor : undefined;
-        const plan = (await post("/system/retention", {
+        const plan = await post("/system/retention", {
           kind: selected,
           userId: owner,
           cursor: after,
-        })) as RetentionCleanup;
+        });
         live.assertCurrent(dialog);
-        if (plan.applied || !/^[a-f0-9]{64}$/.test(plan.planHash))
+        if (!isPlan(plan))
           throw new Error(t("theServerReturnedAnInvalidResponse"));
         return { selected, owner, after, plan };
       },

@@ -8,7 +8,7 @@ import {
 } from "@latex-renderer/client-core/browser-refresh";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { formatDate } from "../format.js";
-import { afterSignIn, type AdminView } from "./view.js";
+import { reportInvalidReads, afterSignIn, type AdminView } from "./view.js";
 
 export const adminSource = (
   path: string,
@@ -235,12 +235,13 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
   ) {
     if (signal.aborted || locked) return;
     pause();
-    const unread = new Set(sources);
+    const checked = reportInvalidReads(out, t, sources);
+    const unread = new Set(checked);
 
     controller = startRefresh({
       mode,
       timeoutMs,
-      sources: sources.map((source) => ({
+      sources: checked.map((source) => ({
         ...source,
         change(value) {
           const before = controller;

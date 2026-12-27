@@ -1,3 +1,4 @@
+import { deliveryConfirmation } from "../../packages/server-setup-core/src/delivery-review.mjs";
 import {
   retentionCode,
   retentionOptions,
@@ -679,7 +680,10 @@ export async function runDeliveryCui(run, io) {
           io,
           channels.map(
             (name) =>
-              name + ": " + t(review[name].length ? "enabled" : "disabled"),
+              name +
+              ": " +
+              t(review[name].length ? "enabled" : "disabled") +
+              (review.saved[name] ? " (ID " + review.saved[name] + ")" : ""),
           ),
           t("delivery"),
         )
@@ -704,7 +708,14 @@ export async function runDeliveryCui(run, io) {
         : operation === "deliveryDisable"
           ? "disable"
           : "set";
-    const request = { action, channel };
+    const expectedVersion = review.versions?.[channel];
+    if (!expectedVersion) return io.print(t("SETTINGS_CHANGED"));
+    const request = {
+      action,
+      channel,
+      expectedId: review.saved[channel],
+      expectedVersion,
+    };
     if (action === "set") {
       io.print(t("deliveryHelp"));
       const selected = new Set(current);
@@ -747,7 +758,9 @@ export async function runDeliveryCui(run, io) {
               ];
             if (!mode) return;
             destination[key] = mode;
-          } else if (["url", "key", "password"].includes(key))
+          } else if (key === "login")
+            destination[key] = (await io.askSecret(label + " ")).trim();
+          else if (["url", "key", "password"].includes(key))
             destination[key] = await io.askSecret(label + " ");
           else {
             const value = (await io.ask(label + " ")).trim();
@@ -757,15 +770,26 @@ export async function runDeliveryCui(run, io) {
         request.destination = destination;
       }
     }
+    const confirmation = deliveryConfirmation(review, request, t);
+    if (!confirmation) return io.print(t("invalidSettings"));
+    io.print(confirmation.question);
+    for (const [label, value] of confirmation.rows)
+      io.print(label + ": " + value);
+    if (confirmation.help) io.print(confirmation.help);
     if (
-      action !== "test" &&
       (await io.ask(t("typeApplyToApplyAnythingElse") + " ")).trim() !== "APPLY"
     )
       return;
     await run(request);
     io.print(t(action === "test" ? "deliveryQueued" : "hostDone"));
-  } catch {
-    io.print(t("operationFailed"));
+  } catch (error) {
+    io.print(
+      t(
+        error?.code === "SETTINGS_CHANGED"
+          ? "SETTINGS_CHANGED"
+          : "operationFailed",
+      ),
+    );
   }
 }
 

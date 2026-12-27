@@ -6,8 +6,8 @@ description: Elige los archivos que vas a enviar, comprueba los límites y confi
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "99d401acb5a9"
-translatedFrom: "9d1e83578780"
+revision: "c629672f0303"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -77,7 +77,7 @@ Si falta espacio, elija un proyecto y quite revisiones antiguas. Las revisiones 
 
 ### Cambiar la conservación de resultados {#project-output-retention}
 
-**Eliminar resultados sin protección** — Confirma cada página en 15 minutos. Los resultados protegidos se conservan. Los demás dejan de estar disponibles de inmediato. La limpieza libera espacio después.
+**Eliminar resultados sin protección** — Confirma cada página en 15 minutos. Los resultados protegidos se conservan. Los demás dejan de estar disponibles de inmediato. La limpieza libera espacio después. Cada página indica hasta cuándo puedes aplicar los cambios. El plazo de conservación de cada resultado se muestra por separado.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 

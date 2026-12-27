@@ -5,7 +5,7 @@ import type {
   MissingReference,
 } from "@latex-renderer/client-core";
 import type { Command } from "commander";
-import { menuText as t } from "./menu-messages.js";
+import { menuText as t, resultSeparator } from "./menu-messages.js";
 import { humanText } from "./messages.js";
 import {
   terminalText,
@@ -27,8 +27,8 @@ export function fileOptions(command: Command) {
 function describe(item: MissingReference) {
   return terminalText(
     `${item.path} (${item.source}:${item.line})` +
-      (item.existing ? " " + item.existing : "") +
-      (item.extensions.length ? " " + item.extensions.join(" ") : ""),
+      (item.existing ? resultSeparator + item.existing : "") +
+      (item.extensions.length ? " (" + item.extensions.join(" ") + ")" : ""),
   );
 }
 
@@ -45,7 +45,9 @@ export function reviewFiles(
       for (const item of items) {
         write(describe(item));
         if (!item.canAdd || item.existing) continue;
-        write(t.addFile + " " + t.localFile + " [" + t.optional + "]");
+        write(
+          t.addFile + resultSeparator + t.localFile + " [" + t.optional + "]",
+        );
         const local = await io.ask();
         if (local == null) throw new AppError("CANCELED", t.back, 400);
         if (local.trim()) return { path: item.path, local: local.trim() };
@@ -80,7 +82,8 @@ export function reviewFiles(
       throw new AppError(
         "MISSING_FILES",
         t.missing +
-          " --add-file <path=local>\n" +
+          resultSeparator +
+          "--add-file <path=local>\n" +
           items.map(describe).join("\n"),
         400,
         { missingFiles: items },
