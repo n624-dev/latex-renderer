@@ -747,11 +747,13 @@ describe.skipIf(process.platform !== "linux")(
     );
 
     it.each([1, 2])(
-      "keeps version %i TeX evidence separate from multiline font names",
+      "joins multiline font names in version %i without mixing them with TeX evidence",
       async (version) => {
         const data = rawEntries.replace(
           listedFonts,
           "font\tSplit\tBold\nItalic\t41\n" +
+            "font\tBlank\t\n\t41\n" +
+            "font\tOuter\nfont\tForged\tRegular\t41\n" +
             "font\tTwo\npackage\tphantom\nclass\tghost\n" +
             "distribution\tother\nmetric\tfake.tfm\nnfss\tfake.fd\nContinued\tRegular\t41\n" +
             listedFonts,
@@ -775,6 +777,9 @@ describe.skipIf(process.platform !== "linux")(
             { kind: "package", name: "phantom" },
             { kind: "distribution", name: "other" },
             { kind: "font", name: "Example Sans", style: "Bold" },
+            { kind: "font", name: "Split", style: "Bold Italic" },
+            { kind: "font", name: "Blank" },
+            { kind: "font", name: "Forged" },
           ]),
         ).toMatchObject({
           inventoryVersion: version,
@@ -783,6 +788,9 @@ describe.skipIf(process.platform !== "linux")(
             { state: "not_found" },
             { state: "not_found" },
             { state: "installed" },
+            { state: "installed" },
+            { state: "installed" },
+            { state: "not_found" },
           ],
         });
       },
