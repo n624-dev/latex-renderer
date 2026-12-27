@@ -2,6 +2,7 @@
   "contentAccess": "Invoerbestanden van andere gebruikers downloaden",
   "contentBundle": "ZIP met invoer en resultaten",
   "contentReview": "Alleen eigenaren kunnen beheerders en API-sleutels voor beheer afzonderlijk toegang geven. Toegang staat standaard uit, ook voor admin:*. Bij elke download worden reden en resultaat vastgelegd. Alleen eigenaren mogen invoerbestanden van eigenaren downloaden.",
+  "contentAccessChanged": "De toegang is gewijzigd. Sluit dit venster en open het opnieuw om de toegang te controleren.",
   "existingRetention": "Bewaartermijn toepassen op bestaande gegevens",
   "cleanupAllUsers": "Alle gebruikers",
   "cleanupImpact": "Verkorte termijnen – {count}. Nu verlopen – {now}. Bij het opschonen komt naar schatting {size} vrij.",

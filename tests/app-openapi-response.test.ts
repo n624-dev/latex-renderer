@@ -263,7 +263,13 @@ it("validates a successful reply from every Browser App operation", async () => 
   await expect(
     check("GET /jobs", 200, {}, undefined, "?sourceId=" + input),
   ).resolves.toMatchObject({
-    items: [{ id: jobId, sourceId: input, results: { pdf: true, svg: [] } }],
+    items: [
+      {
+        id: jobId,
+        sourceId: input,
+        results: { pdf: true, svg: [], bundleEligible: true },
+      },
+    ],
     hasMore: false,
   });
   await check("GET /jobs", 400, {}, undefined, "?sourceId=invalid");

@@ -2,6 +2,7 @@
   "contentAccess": "Eingabedateien anderer Nutzer herunterladen",
   "contentBundle": "ZIP mit Eingabe und Ergebnissen",
   "contentReview": "Nur Eigentümer können Administratoren und Admin-API-Schlüssel einzeln berechtigen. Der Zugriff ist standardmäßig auch für admin:* deaktiviert. Grund und Ergebnis jedes Downloads werden protokolliert. Nur Eigentümer dürfen Eingabedateien von Eigentümern herunterladen.",
+  "contentAccessChanged": "Der Zugriff hat sich geändert. Schließen Sie das Fenster und öffnen Sie es erneut, um den Zugriff zu prüfen.",
   "existingRetention": "Aufbewahrung auf vorhandene Daten anwenden",
   "cleanupAllUsers": "Alle Benutzer",
   "cleanupImpact": "{count} Fristen werden verkürzt. Davon laufen {now} sofort ab. Die Bereinigung gibt etwa {size} frei.",

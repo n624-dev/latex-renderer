@@ -2,6 +2,7 @@
   "contentAccess": "Diğer kullanıcıların girdi dosyalarını indir",
   "contentBundle": "Girdi ve sonuç ZIP’i",
   "contentReview": "Yalnızca sahipler yöneticilere ve yönetim API anahtarlarına ayrı ayrı izin verebilir. Erişim admin:* için bile varsayılan olarak kapalıdır. Her indirmenin nedeni ve sonucu kaydedilir. Sahiplerin girdi dosyalarını yalnızca sahipler indirebilir.",
+  "contentAccessChanged": "Erişim değişti. Erişimi kontrol etmek için bu pencereyi kapatıp yeniden açın.",
   "existingRetention": "Saklama ayarlarını mevcut verilere uygula",
   "cleanupAllUsers": "Tüm kullanıcılar",
   "cleanupImpact": "{count} süre kısalacak. {now} tanesi hemen sona erecek. Temizlikte yaklaşık {size} yer açılacak.",

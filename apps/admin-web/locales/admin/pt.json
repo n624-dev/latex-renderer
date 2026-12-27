@@ -2,6 +2,7 @@
   "contentAccess": "Baixar arquivos de entrada de outros usuários",
   "contentBundle": "ZIP de entrada e resultados",
   "contentReview": "Só proprietários podem dar acesso separado a administradores e chaves da API de administração. O acesso começa desativado, mesmo para admin:*. Cada download registra o motivo e o resultado. Só proprietários podem baixar arquivos de entrada de proprietários.",
+  "contentAccessChanged": "O acesso mudou. Feche esta janela e abra-a novamente para conferir as permissões.",
   "existingRetention": "Aplicar a retenção aos dados existentes",
   "cleanupAllUsers": "Todos os usuários",
   "cleanupImpact": "Serão reduzidos {count} prazos. Expiram agora {now}. A limpeza deve liberar {size}.",

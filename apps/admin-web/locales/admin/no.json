@@ -2,6 +2,7 @@
   "contentAccess": "Last ned andre brukeres inndatafiler",
   "contentBundle": "ZIP med inndata og resultater",
   "contentReview": "Bare eiere kan gi administratorer og API-nøkler for administrasjon tilgang hver for seg. Tilgang er slått av som standard, også for admin:*. Årsak og resultat logges for hver nedlasting. Bare eiere kan laste ned eieres inndatafiler.",
+  "contentAccessChanged": "Tilgangen er endret. Lukk vinduet og åpne det på nytt for å kontrollere tilgangen.",
   "existingRetention": "Bruk lagringstiden på eksisterende data",
   "cleanupAllUsers": "Alle brukere",
   "cleanupImpact": "{count} frister forkortes. {now} utløper nå. Opprydding vil frigjøre omtrent {size}.",

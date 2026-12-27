@@ -6,8 +6,8 @@ description: Beskytt påloggingsopplysninger og innsendte filer, og bli kjent me
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c5964692b3d8"
-translatedFrom: "4bedbd26f3e5"
+revision: "347fcb5acbb3"
+translatedFrom: "56776ae94fb7"
 ---
 
 - Hvis en API-nøkkel lekker, be straks administratoren trekke den tilbake og utstede en ny.
@@ -25,7 +25,7 @@ Alle LaTeX-kilder og vedlegg behandles som ikke-klarerte inndata. Symbolske lenk
 
 ## Offentlige sider og administrasjon {#公開領域と管理領域}
 
-**Last ned andre brukeres inndatafiler** — Bare eiere kan gi administratorer og API-nøkler for administrasjon tilgang hver for seg. Tilgang er slått av som standard, også for `admin:*`. Årsak og resultat logges for hver nedlasting. Bare eiere kan laste ned eieres inndatafiler.
+**Last ned andre brukeres inndatafiler** — Bare eiere kan gi administratorer og API-nøkler for administrasjon tilgang hver for seg. Tilgang er slått av som standard, også for `admin:*`. Årsak og resultat logges for hver nedlasting. Bare eiere kan laste ned eieres inndatafiler. Hvis tilgangen endres før du bekrefter, åpner du vinduet på nytt og kontrollerer gjeldende innstilling.
 
 Offentlig dokumentasjon og nedlastinger, innloggingsbeskyttede sider (`/app/` og `/admin/`) og renderings-API-et har separate stier under ett kanonisk HTTPS-opphav.
 

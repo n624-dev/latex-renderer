@@ -70,7 +70,11 @@ const appApi: Record<string, unknown> = {
       sourceId,
       engine: "lualatex",
       retentionExpiresAt: later,
-      results: { pdf: true, svg: ["svg/objects/math-000001.svg"] },
+      results: {
+        pdf: true,
+        svg: ["svg/objects/math-000001.svg"],
+        bundleEligible: true,
+      },
       documentName: "main.tex",
       entrypoint: "main.tex",
       outputBytes: 1024,

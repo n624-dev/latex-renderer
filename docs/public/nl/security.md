@@ -6,8 +6,8 @@ description: Bescherm inloggegevens en ingezonden bestanden en lees hoe de toega
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8ae4118a37e3"
-translatedFrom: "4bedbd26f3e5"
+revision: "45f7b7cf77e7"
+translatedFrom: "56776ae94fb7"
 ---
 
 - Vraag de beheerder onmiddellijk om een gelekte API-sleutel in te trekken en een nieuwe uit te geven.
@@ -25,7 +25,7 @@ Alle LaTeX-bronnen en bijlagen gelden als onbetrouwbare invoer. Symbolische kopp
 
 ## Openbare pagina's en beheer {#公開領域と管理領域}
 
-**Invoerbestanden van andere gebruikers downloaden** — Alleen eigenaren kunnen beheerders en API-sleutels voor beheer afzonderlijk toegang geven. Toegang staat standaard uit, ook voor `admin:*`. Bij elke download worden reden en resultaat vastgelegd. Alleen eigenaren mogen invoerbestanden van eigenaren downloaden.
+**Invoerbestanden van andere gebruikers downloaden** — Alleen eigenaren kunnen beheerders en API-sleutels voor beheer afzonderlijk toegang geven. Toegang staat standaard uit, ook voor `admin:*`. Bij elke download worden reden en resultaat vastgelegd. Alleen eigenaren mogen invoerbestanden van eigenaren downloaden. Als de toegang vóór de bevestiging verandert, open je het venster opnieuw en controleer je de huidige instelling.
 
 Openbare documentatie en downloads, afgeschermde pagina's (`/app/` en `/admin/`) en de render-API gebruiken aparte paden op één canonieke HTTPS-origin.
 

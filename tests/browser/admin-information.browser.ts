@@ -132,6 +132,7 @@ async function fixture(
     query = "",
     storageQuota = 524288001,
     pagedOwners = false,
+    adminKey = false,
     contentAccess = false,
     pagedAccounts = false,
     denyStorage = false,
@@ -183,6 +184,7 @@ async function fixture(
   const identity = { userId, displayName: user.display_name, role: "owner" };
   const keyResponse: { wait?: Promise<void>; lose?: boolean } = {};
   const fixtureKey = {
+    ...(adminKey ? { kind: "admin" } : {}),
     id: "key-fixture",
     name: "検証キー",
     prefix: "lrk_example",
@@ -2133,6 +2135,63 @@ it("discards an in-flight issuance response after the administrator changes", as
     releaseResponse();
   }
 });
+
+it.each([
+  ["users", "user", userId],
+  ["keys", "admin_key", "key-fixture"],
+] as const)(
+  "requires another review after a grant conflict on %s",
+  async (kind, type, id) => {
+    const { page, errors } = await fixture(kind, { adminKey: true });
+    const requests: unknown[] = [];
+    const first = "a".repeat(64);
+    const fresh = "b".repeat(64);
+    await page.route(origin + "/admin/api/v1/content-access", (route) => {
+      requests.push(route.request().postDataJSON() as unknown);
+      if (requests.length === 2)
+        return route.fulfill({
+          status: 409,
+          json: {
+            error: { code: "CONTENT_ACCESS_CONFLICT", message: "Conflict" },
+          },
+        });
+      return route.fulfill({
+        json: {
+          enabled: requests.length === 4,
+          version:
+            requests.length === 1
+              ? first
+              : requests.length === 3
+                ? fresh
+                : "c".repeat(64),
+        },
+      });
+    });
+    const dialog = page.getByRole("dialog");
+    const submit = dialog.locator('button[type="submit"]');
+    const review = async () => {
+      const action = page.locator("[data-content-access]");
+      if (!(await action.isVisible()))
+        await page.locator(".row-options summary").first().click();
+      await action.click();
+      await submit.click();
+    };
+    await review();
+    await dialog.getByText(messages("contentAccessChanged")).waitFor();
+    expect(await submit.isDisabled()).toBe(true);
+    expect(requests).toHaveLength(2);
+    await dialog.locator("[data-dialog-cancel]").click();
+    await review();
+    await dialog.waitFor({ state: "hidden" });
+    expect(requests).toEqual([
+      { type, id },
+      { type, id, enabled: true, expectedVersion: first },
+      { type, id },
+      { type, id, enabled: true, expectedVersion: fresh },
+    ]);
+    expect(errors).toEqual([]);
+  },
+);
 
 it.each([
   ["keys", "[data-k-revoke]", "/admin/api/v1/api-keys/key-fixture/revoke"],

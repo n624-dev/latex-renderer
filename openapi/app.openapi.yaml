@@ -1393,6 +1393,7 @@ components:
           properties:
             pdf: { type: boolean }
             svg: { type: array, items: { type: string, description: Relative artifact path } }
+            bundleEligible: { type: boolean, description: "Job and Source metadata permit a combined ZIP. A project Job requires its exact saved revision. The download still verifies the files." }
         stages: { type: object }
         canRetry: { type: boolean, description: Whole-job retry requires an active render identity and the original Source to be ready. A finished Job remains eligible after automatic cleanup of one-off outputs while its history is retained. For expired project results the web app uses the revision render operation. }
         expiredAt: { type: [string, "null"], format: date-time, description: Output deadline once expired. }

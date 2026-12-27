@@ -1688,8 +1688,10 @@ async function setup(
       [],
     ),
     access = {
-      verify: () =>
-        Promise.resolve({ subject: "subject", payload: { sub: "subject" } }),
+      verify: (assertion: string) => {
+        const subject = assertion === "other-owner" ? assertion : "subject";
+        return Promise.resolve({ subject, payload: { sub: subject } });
+      },
     } as unknown as AccessJwtVerifier,
     apiKeys = new ApiKeyService(
       database,
@@ -2100,8 +2102,25 @@ async function reviewedFixture() {
       body: JSON.stringify(body),
     });
   const subject = { type: "admin_key", id: key.id };
-  const grant = (enabled = true) =>
-    post("content-access", { ...subject, enabled }, browser);
+  const inspect = async (target: typeof subject, credentials = browser) =>
+    (await adminResponse(
+      "POST /content-access",
+      await post("content-access", target, credentials),
+      200,
+    )) as { enabled: boolean; version: string };
+  const changeGrant = async (
+    target: typeof subject,
+    enabled: boolean,
+    credentials = browser,
+  ) => {
+    const { version } = await inspect(target, credentials);
+    return post(
+      "content-access",
+      { ...target, enabled, expectedVersion: version },
+      credentials,
+    );
+  };
+  const grant = (enabled = true) => changeGrant(subject, enabled);
   const download = (data: object = {}) =>
     post("sources/" + source + "/download", { reason: "case 42", ...data });
   const bundle = () =>
@@ -2113,6 +2132,8 @@ async function reviewedFixture() {
     ...fixture,
     renderKey,
     subject,
+    inspect,
+    changeGrant,
     grant,
     post,
     browser,
@@ -2127,19 +2148,167 @@ async function reviewedFixture() {
 }
 
 describe("separately authorized administration downloads", () => {
+  it.each(["user", "admin_key"])(
+    "rejects stale Allow and Revoke confirmations for %s even after a round trip",
+    async (type) => {
+      const f = await reviewedFixture();
+      const target = type === "user" ? { type, id: "admin" } : f.subject;
+      f.database.users.insertInvitation({
+        id: "other-owner",
+        displayName: "Other owner",
+        role: "owner",
+        createdBy: "test",
+        timestamp: new Date().toISOString(),
+      });
+      f.database.raw.exec(
+        "UPDATE users SET access_subject='other-owner' WHERE id='other-owner'",
+      );
+      const other = { ...f.browser, "Cf-Access-Jwt-Assertion": "other-owner" };
+      const changes = () =>
+        f.database.raw
+          .prepare(
+            "SELECT actor_id,action FROM audit_logs WHERE target_id=? AND result='success' AND action IN ('admin.content.granted','admin.content.revoked')",
+          )
+          .all(target.id);
+      const confirm = (enabled: boolean, expectedVersion?: string) =>
+        f.post(
+          "content-access",
+          { ...target, enabled, expectedVersion },
+          f.browser,
+        );
+
+      const initial = await f.inspect(target);
+      expect(initial.enabled).toBe(false);
+      await adminResponse("POST /content-access", await confirm(true), 400);
+      expect(await f.inspect(target)).toEqual(initial);
+      expect(changes()).toEqual([]);
+
+      const granted = await adminResponse(
+        "POST /content-access",
+        await f.changeGrant(target, true, other),
+        200,
+      );
+      const active = await f.inspect(target);
+      expect(active).toEqual(granted);
+      expect(active.enabled).toBe(true);
+      await adminResponse("POST /content-access", await confirm(false), 400);
+      expect(await f.inspect(target)).toEqual(active);
+      const revoked = await adminResponse(
+        "POST /content-access",
+        await f.changeGrant(target, false, other),
+        200,
+      );
+      const disabled = await f.inspect(target);
+      expect(disabled).toEqual(revoked);
+      expect(disabled.enabled).toBe(false);
+      expect(disabled.version).not.toBe(initial.version);
+
+      expect(
+        await adminResponse(
+          "POST /content-access",
+          await confirm(true, initial.version),
+          409,
+        ),
+      ).toMatchObject({ error: { code: "CONTENT_ACCESS_CONFLICT" } });
+      expect(await f.inspect(target)).toEqual(disabled);
+      expect(changes()).toHaveLength(2);
+      expect(changes().every((row) => row.actor_id === "other-owner")).toBe(
+        true,
+      );
+      if (type === "admin_key") expect((await f.download()).status).toBe(403);
+
+      await adminResponse(
+        "POST /content-access",
+        await confirm(true, disabled.version),
+        200,
+      );
+      const restored = await f.inspect(target);
+      expect(restored.enabled).toBe(true);
+      expect(restored.version).not.toBe(active.version);
+      await adminResponse(
+        "POST /content-access",
+        await confirm(false, active.version),
+        409,
+      );
+      expect(await f.inspect(target)).toEqual(restored);
+      expect(changes()).toHaveLength(3);
+      await adminResponse(
+        "POST /content-access",
+        await confirm(false, restored.version),
+        200,
+      );
+      // An earlier revocation must also expire, even if both reviews show disabled.
+      await adminResponse(
+        "POST /content-access",
+        await confirm(true, disabled.version),
+        409,
+      );
+      expect((await f.inspect(target)).enabled).toBe(false);
+      expect(changes()).toHaveLength(4);
+    },
+  );
+
+  it("checks the reviewed version after acquiring the write transaction", async () => {
+    const f = await reviewedFixture();
+    await f.grant();
+    const { version } = await f.inspect(f.subject);
+    const transaction = f.database.transaction.bind(f.database);
+    const replacement = vi
+      .spyOn(f.database, "transaction")
+      .mockImplementationOnce((work) => {
+        // Another owner replaces the active grant just before this writer gets the lock.
+        transaction(() =>
+          f.database.raw
+            .prepare(
+              "UPDATE admin_content_grants SET grant_id=? WHERE actor_type=? AND actor_id=?",
+            )
+            .run("grant_replacement", f.subject.type, f.subject.id),
+        );
+        return transaction(work);
+      });
+    try {
+      const result = await f.post(
+        "content-access",
+        { ...f.subject, enabled: false, expectedVersion: version },
+        f.browser,
+      );
+      await adminResponse("POST /content-access", result, 409);
+    } finally {
+      replacement.mockRestore();
+    }
+    const current = await f.inspect(f.subject);
+    expect(current.enabled).toBe(true);
+    expect(current.version).not.toBe(version);
+  });
+
+  it("binds an empty review to its subject and requires owner session CSRF", async () => {
+    const f = await reviewedFixture();
+    const { version } = await f.inspect(f.subject);
+    const change = { ...f.subject, enabled: true, expectedVersion: version };
+    expect((await f.post("content-access", change)).status).toBe(403);
+    // Even a wildcard key belonging to an owner must be refused.
+    f.database.raw.exec("UPDATE users SET role='owner' WHERE id='admin'");
+    for (const body of [f.subject, change]) {
+      expect((await f.post("content-access", body, f.headers)).status).toBe(
+        403,
+      );
+      expect((await f.post("content-access", body)).status).toBe(403);
+    }
+    const wrongTarget = { ...change, type: "user", id: "admin" };
+    await adminResponse(
+      "POST /content-access",
+      await f.post("content-access", wrongTarget, f.browser),
+      409,
+    );
+  });
+
   it("keeps wildcard keys and user grants separate for input downloads", async () => {
     const f = await reviewedFixture();
     expect(
       (await f.post("content-access", { ...f.subject, enabled: true })).status,
     ).toBe(403);
     expect(
-      (
-        await f.post(
-          "content-access",
-          { type: "user", id: "admin", enabled: true },
-          f.browser,
-        )
-      ).status,
+      (await f.changeGrant({ type: "user", id: "admin" }, true)).status,
     ).toBe(200);
     expect((await f.download()).status).toBe(403);
     expect((await f.bundle()).status).toBe(403);
@@ -2246,13 +2415,8 @@ describe("separately authorized administration downloads", () => {
       );
     expect((await get()).status).toBe(403);
     expect(
-      (
-        await f.post(
-          "content-access",
-          { type: "user", id: "user_owner", enabled: true },
-          browser,
-        )
-      ).status,
+      (await f.changeGrant({ type: "user", id: "user_owner" }, true, browser))
+        .status,
     ).toBe(200);
     f.database.raw.exec("UPDATE users SET role='owner' WHERE id='user'");
     expect(Buffer.from(await (await get()).arrayBuffer())).toEqual(f.zip);
@@ -2378,5 +2542,107 @@ describe("separately authorized administration downloads", () => {
       Buffer.alloc(f.bytes.length),
     );
     expect((await f.bundle()).status).toBe(410);
+  });
+});
+
+describe("reviewed Job ZIPs for saved project revisions", () => {
+  async function savedJob() {
+    const f = await reviewedFixture();
+    const timestamp = new Date().toISOString();
+    const projectId = "project_" + "b".repeat(32);
+    const revisionId = "revision_" + "b".repeat(32);
+    f.database.projects.insert({
+      id: projectId,
+      ownerUserId: "user",
+      displayName: "Paper",
+      timestamp,
+    });
+    f.database.projects.insertRevision({
+      id: revisionId,
+      projectId,
+      sourceId: f.source,
+      entrypoint: "main.tex",
+      displayName: "Original",
+      originalFilename: "paper.zip",
+      timestamp,
+    });
+    f.database.raw
+      .prepare("UPDATE jobs SET project_revision_id=? WHERE id=?")
+      .run(revisionId, f.job);
+    return { ...f, revisionId };
+  }
+
+  it("delivers the owner's exact Source and result and audits the reviewing key", async () => {
+    const f = await savedJob();
+    await f.grant();
+    const bytes = (await adminResponse(
+      "POST /jobs/{id}/download",
+      await f.bundle(),
+      200,
+    )) as Buffer;
+    const entries = await readZipBytes(bytes);
+    expect([...entries.keys()].sort()).toEqual([
+      "manifest.json",
+      "result.pdf",
+      "source.zip",
+    ]);
+    expect(entries.get("source.zip")).toEqual(f.zip);
+    expect(entries.get("result.pdf")).toEqual(f.bytes);
+    expect(
+      JSON.parse(entries.get("manifest.json")?.toString() ?? ""),
+    ).toMatchObject({
+      jobId: f.job,
+      projectRevisionId: f.revisionId,
+      sourceId: f.source,
+      inputSha256: hash(f.zip),
+      files: [
+        { path: "source.zip", size: f.zip.length, sha256: hash(f.zip) },
+        { path: "result.pdf", size: f.bytes.length, sha256: hash(f.bytes) },
+      ],
+    });
+    const audit = f.database.raw
+      .prepare(
+        "SELECT actor_type,actor_id,metadata_json FROM audit_logs WHERE action='admin.content.download' AND target_id=? AND result='success'",
+      )
+      .get(f.job);
+    expect(audit).toMatchObject({
+      actor_type: f.subject.type,
+      actor_id: f.subject.id,
+    });
+    expect(JSON.parse(String(audit?.metadata_json))).toMatchObject({
+      actorUserId: "admin",
+      ownerUserId: "user",
+    });
+  });
+
+  it("requires a separate content grant for the saved revision", async () => {
+    const f = await savedJob();
+    await expect(
+      adminResponse("POST /jobs/{id}/download", await f.bundle(), 403),
+    ).resolves.toMatchObject({ error: { code: "ADMIN_FORBIDDEN" } });
+  });
+
+  it("stops streaming when the original grant is replaced", async () => {
+    const f = await savedJob();
+    await f.grant();
+    const response = await f.bundle();
+    expect(response.status).toBe(200);
+    if (!response.body) throw new Error("Expected a download stream");
+    const reader = response.body.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await f.grant(false);
+    await f.grant();
+    await expect(reader.read()).rejects.toBeDefined();
+  });
+
+  it("rejects a Job whose entrypoint differs from the saved revision", async () => {
+    const f = await savedJob();
+    await f.grant();
+    f.database.raw
+      .prepare("UPDATE jobs SET entrypoint='another.tex' WHERE id=?")
+      .run(f.job);
+    await expect(
+      adminResponse("POST /jobs/{id}/download", await f.bundle(), 409),
+    ).resolves.toMatchObject({ error: { code: "DELIVERY_TARGET_MISMATCH" } });
   });
 });

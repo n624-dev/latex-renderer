@@ -382,9 +382,18 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         if (!outputs) return summary;
         const results =
           summary.status === "expired" ? undefined : outputs.get(row.id);
-        if (results)
-          results.svg = results.svg.filter((path) => webArtifactRoute(path));
-        return { ...summary, sourceId: source, results: results ?? null };
+        return {
+          ...summary,
+          sourceId: source,
+          results: results
+            ? {
+                pdf: results.pdf,
+                svg: results.svg.filter((path) => webArtifactRoute(path)),
+                bundleEligible:
+                  row.source_ready === 1 && row.bundle_source_matches === 1,
+              }
+            : null,
+        };
       }),
     });
   });

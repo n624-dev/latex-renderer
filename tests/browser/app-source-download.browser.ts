@@ -327,6 +327,28 @@ async function fixture(
   };
 }
 
+function saveRevision(database: RendererDatabase, sourceId: string) {
+  const projectId = newId("project");
+  const revisionId = newId("revision");
+  const timestamp = new Date().toISOString();
+  database.projects.insert({
+    id: projectId,
+    ownerUserId: userId,
+    displayName: "Saved",
+    timestamp,
+  });
+  database.projects.insertRevision({
+    id: revisionId,
+    projectId,
+    sourceId,
+    displayName: "First",
+    originalFilename: "source.zip",
+    entrypoint: tex.path,
+    timestamp,
+  });
+  return { projectId, revisionId, timestamp };
+}
+
 async function downloaded(link: Locator, filename: string, bytes: Buffer) {
   const [download] = await Promise.all([
     link.page().waitForEvent("download"),
@@ -613,24 +635,7 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
   await page.reload();
   await page.getByText("You can’t save these input files here.").waitFor();
   expect(await both.count()).toBe(0);
-  const projectId = newId("project");
-  const revisionId = newId("revision");
-  const timestamp = new Date().toISOString();
-  database.projects.insert({
-    id: projectId,
-    ownerUserId: userId,
-    displayName: "Saved",
-    timestamp,
-  });
-  database.projects.insertRevision({
-    id: revisionId,
-    projectId,
-    sourceId: input.id,
-    displayName: "First",
-    originalFilename: "source.zip",
-    entrypoint: tex.path,
-    timestamp,
-  });
+  const { projectId, revisionId, timestamp } = saveRevision(database, input.id);
   database.raw
     .prepare("UPDATE jobs SET project_revision_id=? WHERE id=?")
     .run(revisionId, id);
@@ -670,6 +675,173 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
   ]);
   expect(denied.status()).toBe(404);
   expect(await both.isVisible()).toBe(false);
+  await page.goto(origin + input.path);
+  await page.getByRole("link", { name: zipLabel }).waitFor();
+  const row = page.locator(`#app-source-jobs tr:has(a[href="${jobPath}"])`);
+  await row.locator(".outputs .actions").waitFor({ state: "attached" });
+  expect(await row.locator("[data-bundle]").count()).toBe(0);
+});
+
+it.each([
+  { position: "on the appended page", initial: 11, conversions: 0 },
+  { position: "pushed below a full page", initial: 10, conversions: 1 },
+  {
+    position: "pushed below page one before loading more",
+    initial: 11,
+    conversions: 3,
+  },
+])(
+  "revokes only the removed project's history ZIP for a Job $position",
+  async ({ initial, conversions }) => {
+    const { database, origin, openPage, source, failedJob, output } =
+      await fixture();
+    const page = await openPage(userId);
+    const input = await source([tex]);
+    // Creation times tie, so descending ID determines the page boundary.
+    const paths = Array.from({ length: initial }, () => failedJob(input))
+      .sort()
+      .reverse();
+    const saved = paths[conversions ? 9 : 10];
+    const valid = paths[8];
+    const [mismatch, wrongSize, wrongSavedSize] = paths;
+    assert.ok(saved && mismatch && valid && wrongSize && wrongSavedSize);
+    const { projectId, revisionId, timestamp } = saveRevision(
+      database,
+      input.id,
+    );
+    const attach = database.raw.prepare(
+      "UPDATE jobs SET project_revision_id=?,entrypoint=? WHERE id=?",
+    );
+    attach.run(revisionId, tex.path, saved.split("/")[3] ?? "");
+    attach.run(revisionId, "other.tex", mismatch.split("/")[3] ?? "");
+    attach.run(revisionId, tex.path, wrongSavedSize.split("/")[3] ?? "");
+    const pdf = Buffer.from("%PDF-1.7\n");
+    const svg = Buffer.from("<svg/>");
+    await output(saved, pdf, "pdf", "result.pdf");
+    await output(saved, svg, "svg", "svg/objects/math-000001.svg");
+    await output(mismatch, pdf, "pdf", "result.pdf");
+    for (const path of [wrongSize, wrongSavedSize]) {
+      database.raw
+        .prepare("UPDATE jobs SET source_size=source_size+1 WHERE id=?")
+        .run(path.split("/")[3] ?? "");
+      await output(path, pdf, "pdf", "result.pdf");
+    }
+    const log = Buffer.from("retained log");
+    await output(valid, log);
+
+    const probes: string[] = [];
+    let reads = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/archive?includeSource=true"))
+        probes.push(request.url());
+      if (request.url().includes("/app/api/v1/jobs?")) reads++;
+    });
+    await page.goto(origin + input.path);
+    const history = page.locator("#app-source-jobs");
+    const row = (path: string) => history.locator(`tr:has(a[href="${path}"])`);
+    const bundle = (path: string) => row(path).locator("[data-bundle]");
+    const refresh = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+    await bundle(valid).waitFor();
+    for (const path of [mismatch, wrongSize, wrongSavedSize]) {
+      await row(path).getByRole("link", { name: "Save PDF" }).waitFor();
+      expect(await bundle(path).count()).toBe(0);
+    }
+    const next = history.getByRole("button", { name: "Next page" });
+    for (let index = 0; index < conversions; index++) {
+      await bundle(saved).waitFor();
+      const newer = failedJob(input);
+      database.raw
+        .prepare("UPDATE jobs SET created_at=? WHERE id=?")
+        .run(
+          new Date(Date.parse(futureDeadline) + index).toISOString(),
+          newer.split("/")[3] ?? "",
+        );
+      reads = 0;
+      await refresh();
+      await row(newer).waitFor();
+      expect(reads).toBeLessThanOrEqual(2);
+      expect(await bundle(saved).isVisible()).toBe(true);
+      expect(await bundle(valid).isVisible()).toBe(true);
+      paths.unshift(newer);
+    }
+    if (initial > 10) {
+      await next.click();
+      await next.waitFor({ state: "detached" });
+    }
+    expect(
+      await history
+        .locator(".main a")
+        .evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+    ).toEqual(paths);
+    await bundle(saved).waitFor();
+    await row(saved).locator("summary").press("Enter");
+    database.raw
+      .prepare("UPDATE projects SET deleted_at=? WHERE id=?")
+      .run(timestamp, projectId);
+    await refresh();
+    await bundle(saved).waitFor({ state: "detached" });
+    expect(await history.locator("tbody tr").count()).toBe(paths.length);
+    expect(probes).toEqual([]);
+    await downloaded(
+      row(saved).getByRole("link", { name: "math-000001.svg" }),
+      "math-000001.svg",
+      svg,
+    );
+    await downloaded(
+      row(saved).getByRole("link", { name: "Save PDF" }),
+      "result.pdf",
+      pdf,
+    );
+    await downloaded(
+      page.getByRole("link", { name: zipLabel }),
+      `${input.id}.zip`,
+      input.zip,
+    );
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      bundle(valid).click(),
+    ]);
+    const files = await readZipBytes(await readFile(await download.path()));
+    expect(files.get("source.zip")).toEqual(input.zip);
+    expect(files.get("compile.log")).toEqual(log);
+    await download.delete();
+  },
+);
+
+it("hides history ZIPs on a failed history or Source refresh and restores them after recovery", async () => {
+  const { origin, openPage, source, failedJob, output } = await fixture();
+  const page = await openPage(userId);
+  const input = await source([tex]);
+  await output(
+    failedJob(input),
+    Buffer.from("%PDF-1.7\n"),
+    "pdf",
+    "result.pdf",
+  );
+  await page.goto(origin + input.path);
+  const history = page.locator("#app-source-jobs");
+  const bundle = history.locator("[data-bundle]");
+  await bundle.waitFor();
+  const refresh = () =>
+    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  for (const url of ["**/app/api/v1/jobs?*", origin + input.apiPath]) {
+    await page.route(url, (route) => route.fulfill({ status: 503, json: {} }), {
+      times: 1,
+    });
+    await refresh();
+    await bundle.waitFor({ state: "hidden" });
+    expect(
+      await history.getByRole("link", { name: "Save PDF" }).isVisible(),
+    ).toBe(true);
+    expect(await page.getByRole("link", { name: zipLabel }).isVisible()).toBe(
+      true,
+    );
+    await refresh();
+    await bundle.waitFor();
+  }
 });
 
 it("shows a single file for a standalone Source and localizes its unavailable reasons", async () => {

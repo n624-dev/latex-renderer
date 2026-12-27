@@ -205,6 +205,11 @@ export async function reviewedDownload(
         check();
         return job;
       },
+      revisionActor: () => ({
+        userId: check().userId,
+        type: actor.type,
+        id: actor.id,
+      }),
       openSource: (id, expectedSha256) =>
         openSourceDownload({
           ...sourceInput(id),

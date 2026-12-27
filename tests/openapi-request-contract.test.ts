@@ -858,10 +858,23 @@ const adminBodies: readonly ContractCase[] = [
     "POST /content-access",
     contentAccessSchema,
     [
-      { type: "admin_key", id: "key_a", enabled: true },
+      {
+        type: "admin_key",
+        id: "key_a",
+        enabled: true,
+        expectedVersion: sha256,
+      },
+      { type: "user", id: "u", enabled: false, expectedVersion: sha256 },
+      { type: "admin_key", id: "key_a" },
       { type: "user", id: "u" },
     ],
-    [{ type: "other", id: "u" }],
+    [
+      { type: "other", id: "u" },
+      { type: "user", id: "u", enabled: true },
+      { type: "admin_key", id: "key_a", enabled: false },
+      { type: "admin_key", id: "key_a", expectedVersion: sha256 },
+      { type: "user", id: "u", enabled: true, expectedVersion: "" },
+    ],
   ],
   [
     "POST /jobs/{id}/download",

@@ -2,6 +2,7 @@
   "contentAccess": "Télécharger les fichiers d’entrée d’autres utilisateurs",
   "contentBundle": "ZIP des sources et des résultats",
   "contentReview": "Seuls les propriétaires peuvent autoriser séparément les administrateurs et les clés API d’administration. L’accès est désactivé par défaut, même avec admin:*. Le motif et le résultat de chaque téléchargement sont consignés. Seuls les propriétaires peuvent télécharger les fichiers d’entrée des propriétaires.",
+  "contentAccessChanged": "L’accès a changé. Fermez cette fenêtre et rouvrez-la pour vérifier les droits d’accès.",
   "existingRetention": "Appliquer la conservation aux données existantes",
   "cleanupAllUsers": "Tous les utilisateurs",
   "cleanupImpact": "Délais raccourcis : {count}. Expirations immédiates : {now}. Le nettoyage libérera environ {size}.",

@@ -2,6 +2,7 @@
   "contentAccess": "Scarica i file di input di altri utenti",
   "contentBundle": "ZIP con input e risultati",
   "contentReview": "Solo i proprietari possono autorizzare separatamente amministratori e chiavi API di amministrazione. L’accesso è disattivato per impostazione predefinita, anche per admin:*. Ogni download registra motivo ed esito. Solo i proprietari possono scaricare i file di input dei proprietari.",
+  "contentAccessChanged": "L’accesso è cambiato. Chiudi e riapri questa finestra per verificare i permessi.",
   "existingRetention": "Applica la conservazione ai dati esistenti",
   "cleanupAllUsers": "Tutti gli utenti",
   "cleanupImpact": "Scadenze anticipate {count}. Scadono subito {now}. La pulizia libererà circa {size}.",

@@ -42,6 +42,17 @@ const input = {
   kinds: ["storage_low", "font_unavailable"],
   destination,
 };
+const smtp = {
+  action: "set",
+  channel: "smtp",
+  kinds: ["storage_low"],
+  destination: {
+    host: "mail.example.test",
+    port: 465,
+    from: "a@example.test",
+    to: "b@example.test",
+  },
+};
 function fixture() {
   const db = new RendererDatabase(":memory:");
   db.migrate();
@@ -226,19 +237,127 @@ it("delivers incidents recorded while the settings cannot be read", async () => 
   expect(store.hasOpen("delivery_failed")).toBe(false);
 });
 
+function fullWaitingList() {
+  const ready = fixture();
+  const offline = new NotificationDelivery(
+    ready.db,
+    origin,
+    () => {
+      throw new Error("unreadable");
+    },
+    ready.send,
+  );
+  const waiting = new Notifications(ready.db, offline);
+  waiting.observe(waiting.beginPoll(), { storage_low: true });
+  for (let i = 0; i < 255; i++)
+    waiting.observe(waiting.beginPoll(), { update_failed: i % 2 === 0 });
+  return { ...ready, offline, waiting };
+}
+
+it("reports waiting overflow on restart even for a channel with no surviving events", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { db, offline, waiting, create, store, send, change } =
+    fullWaitingList();
+  change(smtp);
+  await offline.tick();
+  const outage = store.open("delivery_failed");
+  if (!outage) throw new Error("Missing settings failure");
+  store.markSeen(owner, outage.id);
+  vi.setSystemTime(Date.now() + 1000);
+  waiting.observe(waiting.beginPoll(), { font_unavailable: true });
+  expect(db.settings.value("admin_delivery_waiting", [])).toHaveLength(256);
+
+  const restarted = create();
+  await restarted.tick();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]?.[2].kind).toBe("font_unavailable");
+  expect(restarted.status()).toMatchObject([
+    { channel: "webhook", failed: true, pending: 0 },
+    { channel: "smtp", failed: true, pending: 0 },
+  ]);
+  const failure = store.open("delivery_failed");
+  if (!failure) throw new Error("Missing loss after acknowledgement");
+  expect(failure.id).not.toBe(outage.id);
+  expect(failure.seenAt).toBeNull();
+
+  change({ action: "test", channel: "webhook" });
+  await restarted.tick();
+  expect(restarted.status()).toMatchObject([
+    { failed: false },
+    { failed: true },
+  ]);
+  expect(store.hasOpen("delivery_failed")).toBe(true);
+  store.markSeen(owner, failure.id);
+  await create().tick();
+  expect(store.hasOpen("delivery_failed")).toBe(false);
+  expect(restarted.status().some((channel) => channel.failed)).toBe(false);
+});
+
+it("routes waiting losses on enqueue and sends retained events before the new one", async () => {
+  const { db, waiting, store, change, delivery, create, send } =
+    fullWaitingList();
+  change({ ...input, kinds: ["storage_low"] });
+  change({ ...smtp, kinds: ["font_unavailable"] });
+  // Drop storage_low, then update_failed. Only SMTP has events left to send.
+  waiting.observe(waiting.beginPoll(), { update_failed: false });
+  waiting.observe(waiting.beginPoll(), { font_unavailable: true });
+  store.observe(store.beginPoll(), { font_unavailable: false });
+  expect(db.settings.get("admin_delivery_waiting")).toBeUndefined();
+  expect(db.settings.get("admin_delivery_waiting_lost")).toBeUndefined();
+  expect(delivery.status()).toMatchObject([
+    { channel: "webhook", failed: true, pending: 0 },
+    { channel: "smtp", failed: false, pending: 2 },
+  ]);
+  await create().tick();
+  await create().tick();
+  expect(
+    send.mock.calls.map(([, channel, event]) => [channel, event.state]),
+  ).toEqual([
+    ["smtp", "opened"],
+    ["smtp", "resolved"],
+  ]);
+  expect(store.hasOpen("delivery_failed")).toBe(true);
+});
+
+it("does not reopen a seen loss for later drops of an unselected kind", async () => {
+  const { db, offline, waiting, store, create } = fullWaitingList();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  waiting.observe(waiting.beginPoll(), { update_failed: false });
+  await offline.tick();
+  const outage = store.open("delivery_failed");
+  if (!outage) throw new Error("Missing settings failure");
+  store.markSeen(owner, outage.id);
+
+  for (const active of [true, false]) {
+    vi.setSystemTime(Date.now() + 1000);
+    waiting.observe(waiting.beginPoll(), { update_failed: active });
+  }
+  expect(db.settings.value("admin_delivery_waiting_lost", {})).toEqual({
+    storage_low: outage.openedAt,
+    update_failed: new Date().toISOString(),
+  });
+  await create().tick();
+  expect(store.hasOpen("delivery_failed")).toBe(false);
+});
+
+it("clears the settings failure for unselected kinds and disabled channels", async () => {
+  const { offline, waiting, change, create, store, send } = fullWaitingList();
+  change(smtp);
+  change({ action: "disable", channel: "webhook" });
+  waiting.observe(waiting.beginPoll(), { font_unavailable: true });
+  await offline.tick();
+  change({ ...smtp, destination: undefined, kinds: ["font_unavailable"] });
+  await create().tick();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(store.hasOpen("delivery_failed")).toBe(false);
+  change(input);
+  await create().tick();
+  expect(store.hasOpen("delivery_failed")).toBe(false);
+});
+
 it("does not block a second channel or notification processing when a destination stalls", async () => {
   const { store, delivery, send, change, db } = fixture();
-  change({
-    action: "set",
-    channel: "smtp",
-    kinds: ["storage_low"],
-    destination: {
-      host: "mail.example.test",
-      port: 465,
-      from: "a@example.test",
-      to: "b@example.test",
-    },
-  });
+  change(smtp);
   let release = () => {};
   const hold = new Promise<void>((done) => {
     release = done;

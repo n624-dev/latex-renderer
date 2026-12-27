@@ -60,6 +60,7 @@ export function loadSourceDownloads(
     ? `<a class="btn quiet" href="/app/sources/${sourceId}/">${m("inputDetails")}</a>`
     : "";
   let previous = "";
+  let archive: string | null = null;
   status.textContent = appMessage("loading");
   function apply(raw: unknown) {
     const source = raw as {
@@ -71,6 +72,11 @@ export function loadSourceDownloads(
     const availability = permanent ?? source.availability;
     const signature = JSON.stringify([availability, source.paths]);
     const ready = availability === "ready";
+    const nextArchive = ready ? base + "/archive" : null;
+    if (archive !== nextArchive || !previous) {
+      archive = nextArchive;
+      onReady?.(archive);
+    }
     const text =
       availability === "not_eligible" && saved
         ? ""
@@ -110,7 +116,6 @@ export function loadSourceDownloads(
     if (previous === signature) return;
     previous = signature;
     actions?.replaceChildren();
-    onReady?.(ready ? base + "/archive" : null);
     if (availability === "not_eligible" && saved) {
       body.innerHTML = saved;
       return;
@@ -156,6 +161,9 @@ export function loadSourceDownloads(
       mode: "list",
       sources: [{ url: base, read: fetcher, change: apply }],
       event(e) {
+        onReady?.(
+          e.state === "fresh" || e.state === "recovered" ? archive : null,
+        );
         if (!e.lastSuccess)
           status.textContent = appMessage("sourceDownloadUnavailable");
         if (e.status === 404) {

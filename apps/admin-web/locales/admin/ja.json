@@ -2,6 +2,7 @@
   "contentAccess": "他の利用者の入力ファイルの取得",
   "contentBundle": "入力と結果のZIP",
   "contentReview": "オーナーだけが管理者と管理用APIキーに個別に許可できます。初期設定では無効で、admin:* も対象外です。取得のたびに理由と結果を記録します。オーナーの入力ファイルはオーナーだけが取得できます。",
+  "contentAccessChanged": "許可の状態が変わりました。この画面を閉じ、もう一度開いて確認してください。",
   "existingRetention": "既存データに保持設定を適用",
   "cleanupAllUsers": "全ユーザー",
   "cleanupImpact": "{count}件の期限を短縮し、うち{now}件はすぐに失効します。整理時に解放される見込みは{size}です。",

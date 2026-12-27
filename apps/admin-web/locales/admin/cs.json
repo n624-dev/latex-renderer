@@ -2,6 +2,7 @@
   "contentAccess": "Stáhnout vstupní soubory jiných uživatelů",
   "contentBundle": "ZIP se vstupem a výsledky",
   "contentReview": "Pouze vlastníci mohou samostatně povolit přístup správcům a klíčům API pro správu. Ve výchozím stavu je přístup vypnutý i pro admin:*. U každého stažení se zaznamená důvod a výsledek. Vstupní soubory vlastníků mohou stáhnout jen vlastníci.",
+  "contentAccessChanged": "Přístup se změnil. Zavřete toto okno a znovu ho otevřete, abyste přístup zkontrolovali.",
   "existingRetention": "Použít dobu uchování na stávající data",
   "cleanupAllUsers": "Všichni uživatelé",
   "cleanupImpact": "Počet zkrácených lhůt je {count}. Ihned vyprší {now}. Čištění uvolní přibližně {size}.",

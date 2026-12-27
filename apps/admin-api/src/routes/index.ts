@@ -21,11 +21,20 @@ import { createTexEnvironmentRouter } from "./tex-environment.js";
 import { createUpdatesRouter } from "./updates.js";
 import { createUsersRouter } from "./users.js";
 
-export const contentAccessSchema = z.strictObject({
-  type: z.enum(["user", "admin_key"]),
-  id: z.string().min(1).max(200),
-  enabled: z.boolean().optional(),
-});
+export const contentAccessSchema = z
+  .strictObject({
+    type: z.enum(["user", "admin_key"]),
+    id: z.string().min(1).max(200),
+    enabled: z.boolean().optional(),
+    expectedVersion: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+  })
+  .refine(
+    ({ enabled, expectedVersion }) =>
+      (enabled === undefined) === (expectedVersion === undefined),
+  );
 
 export function createAdminV1Router(deps: AdminDependencies): Hono {
   const r = new Hono();
@@ -66,7 +75,7 @@ export function createAdminV1Router(deps: AdminDependencies): Hono {
   r.post("/content-access", async (c) => {
     const actor = await requireOwnerActor(deps, c, "admin:users:write");
     const input = parse(contentAccessSchema, await readJson(c));
-    return c.json(changeContentAccess(deps, actor, input, input.enabled));
+    return c.json(changeContentAccess(deps, actor, input));
   });
   r.route("/users", createUsersRouter(deps));
   r.route("/service-accounts", createServiceAccountsRouter(deps));

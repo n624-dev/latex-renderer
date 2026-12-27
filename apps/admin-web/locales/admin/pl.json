@@ -2,6 +2,7 @@
   "contentAccess": "Pobierz pliki wejściowe innych użytkowników",
   "contentBundle": "ZIP z plikami wejściowymi i wynikami",
   "contentReview": "Tylko właściciele mogą osobno upoważniać administratorów i klucze API administracji. Dostęp jest domyślnie wyłączony nawet dla admin:*. Powód i wynik każdego pobrania są zapisywane. Tylko właściciele mogą pobierać pliki wejściowe właścicieli.",
+  "contentAccessChanged": "Dostęp się zmienił. Zamknij to okno i otwórz je ponownie, aby sprawdzić uprawnienia.",
   "existingRetention": "Zastosuj okres przechowywania do istniejących danych",
   "cleanupAllUsers": "Wszyscy użytkownicy",
   "cleanupImpact": "Skrócone terminy — {count}. Wygasają teraz — {now}. Czyszczenie zwolni około {size}.",

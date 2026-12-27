@@ -6,8 +6,8 @@ description: Beskyt loginoplysninger og indsendte filer, og se, hvordan adgangen
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b3ec02f4a58e"
-translatedFrom: "4bedbd26f3e5"
+revision: "8567dc25ed81"
+translatedFrom: "56776ae94fb7"
 ---
 
 - Hvis en API-nøgle lækker, skal du straks bede administratoren om at tilbagekalde den og udstede en ny.
@@ -25,7 +25,7 @@ Alle LaTeX-kilder og bilag behandles som ikke-betroet input. Symbolske links, sk
 
 ## Offentlige sider og administration {#公開領域と管理領域}
 
-**Hent andre brugeres inputfiler** — Kun ejere kan give administratorer og API-nøgler til administration adgang hver for sig. Adgang er som standard slået fra, også for `admin:*`. Årsag og resultat registreres for hver hentning. Kun ejere kan hente ejeres inputfiler.
+**Hent andre brugeres inputfiler** — Kun ejere kan give administratorer og API-nøgler til administration adgang hver for sig. Adgang er som standard slået fra, også for `admin:*`. Årsag og resultat registreres for hver hentning. Kun ejere kan hente ejeres inputfiler. Hvis adgangen ændres, før du bekræfter, skal du åbne vinduet igen og kontrollere den aktuelle indstilling.
 
 Offentlig dokumentation og downloads, loginbeskyttede sider (`/app/` og `/admin/`) og renderings-API'et har separate stier under én kanonisk HTTPS-oprindelse.
 

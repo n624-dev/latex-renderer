@@ -2,6 +2,7 @@
   "contentAccess": "다른 사용자의 입력 파일 다운로드",
   "contentBundle": "입력 및 결과 ZIP",
   "contentReview": "소유자만 관리자와 관리 API 키에 각각 권한을 부여할 수 있습니다. admin:*도 기본적으로 비활성화됩니다. 다운로드할 때마다 이유와 결과를 기록합니다. 소유자의 입력 파일은 소유자만 다운로드할 수 있습니다.",
+  "contentAccessChanged": "접근 권한이 변경되었습니다. 이 창을 닫고 다시 열어 권한을 확인하세요.",
   "existingRetention": "기존 데이터에 보존 설정 적용",
   "cleanupAllUsers": "모든 사용자",
   "cleanupImpact": "{count}건의 기한을 단축합니다. {now}건은 즉시 만료되며 정리 시 약 {size}가 확보됩니다.",

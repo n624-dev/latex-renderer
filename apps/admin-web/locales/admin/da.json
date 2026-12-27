@@ -2,6 +2,7 @@
   "contentAccess": "Hent andre brugeres inputfiler",
   "contentBundle": "ZIP med input og resultater",
   "contentReview": "Kun ejere kan give administratorer og API-nøgler til administration adgang hver for sig. Adgang er som standard slået fra, også for admin:*. Årsag og resultat registreres for hver hentning. Kun ejere kan hente ejeres inputfiler.",
+  "contentAccessChanged": "Adgangen er ændret. Luk vinduet, og åbn det igen for at kontrollere adgangen.",
   "existingRetention": "Brug opbevaringstiden på eksisterende data",
   "cleanupAllUsers": "Alle brugere",
   "cleanupImpact": "{count} frister forkortes. {now} udløber nu. Oprydning frigør cirka {size}.",

@@ -2,6 +2,7 @@
   "contentAccess": "Lataa muiden käyttäjien syötetiedostoja",
   "contentBundle": "Syötteen ja tulosten ZIP",
   "contentReview": "Vain omistajat voivat myöntää oikeuden erikseen ylläpitäjille ja hallinnan API-avaimille. Oikeus on oletuksena pois käytöstä myös laajuudella admin:*. Jokaisen latauksen syy ja tulos kirjataan. Vain omistajat voivat ladata omistajien syötetiedostoja.",
+  "contentAccessChanged": "Käyttöoikeus muuttui. Sulje ikkuna ja avaa se uudelleen tarkistaaksesi käyttöoikeuden.",
   "existingRetention": "Käytä säilytysaikaa nykyisiin tietoihin",
   "cleanupAllUsers": "Kaikki käyttäjät",
   "cleanupImpact": "Lyhennettäviä määräaikoja on {count}. Heti vanhenee {now}. Siivous vapauttaa arviolta {size}.",

@@ -48,6 +48,7 @@ import {
   requireElement,
   type AdminView,
   retentionSelect,
+  retentionSettingLabel,
   selectOptions,
 } from "./view.js";
 import { workerUnavailableLabel } from "./worker-status.js";
@@ -178,10 +179,10 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
   } satisfies Record<RuntimeLimit["key"], string>;
 
   function settingName(item: AuditEntry) {
-    return item.target_type === "system_setting" &&
-      Object.hasOwn(settingLabels, item.target_id)
+    if (item.target_type !== "system_setting") return;
+    return Object.hasOwn(settingLabels, item.target_id)
       ? settingLabels[item.target_id]
-      : undefined;
+      : retentionSettingLabel(item.target_id, t);
   }
   async function settings() {
     const signal = view.beginManagerWatch();
@@ -904,22 +905,18 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       } = describeAudit(item, catalog);
       const name = settingName(item);
       const transitions = retentionAudit(item, t)
-        ?.transitions.map((change) =>
-          [
-            change.name === "operator.projectOutputMode"
-              ? t("projectOutputMode")
-              : change.name === "operator.allowProjectArtifactPinning"
-                ? t("pinningSetting")
-                : "",
-            [change.before, change.after].filter(Boolean).join(" → "),
-          ]
+        ?.transitions.map((change) => {
+          const values = [change.before, change.after]
             .filter(Boolean)
-            .join(": "),
-        )
-        .join(": ");
+            .join(" → ");
+          return esc(
+            `${retentionSettingLabel(change.name, t) ?? change.name}: ${values}`,
+          );
+        })
+        .join("<br>");
       const actorLabel = auditTypeLabel("actor", item.actor_type);
       const targetLabel = auditTypeLabel("target", item.target_type);
-      return `<tr role="row"><td role="cell" class="main">${esc(title)}${transitions ? `<br>${esc(transitions)}` : ""}</td>
+      return `<tr role="row"><td role="cell" class="main">${esc(title)}${transitions ? `<br>${transitions}` : ""}</td>
       <td role="cell">${statusBadge(outcome === "in_progress" ? "running" : outcome, result)}</td>
       <td class="sub" role="cell">${!item.actor_id && !item.actor_name ? esc(actorLabel ? t(actorLabel) : item.actor_type) : link(item.actor_type, item.actor_id, actor, Boolean(item.actor_name))}</td>
       <td class="sub" role="cell">${name ? link("system_setting", item.target_id, name, true) : item.target_name === undefined && target === item.target_id ? esc(targetLabel ? t(targetLabel) : item.target_type) : link(item.action.startsWith("backup.") ? "backup" : item.target_type, item.target_id, target, item.target_name !== null)}</td>

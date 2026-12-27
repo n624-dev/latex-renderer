@@ -6,8 +6,8 @@ description: Jak chronić dane dostępowe i przesyłane pliki oraz jak ograniczo
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "57a604ea3655"
-translatedFrom: "4bedbd26f3e5"
+revision: "064f39d8af69"
+translatedFrom: "56776ae94fb7"
 ---
 
 - Jeśli klucz API wycieknie, natychmiast poproś administratora o jego unieważnienie i wydanie nowego.
@@ -25,7 +25,7 @@ System traktuje źródła LaTeX i załączniki jako niezaufane dane wejściowe. 
 
 ## Część publiczna i administracyjna {#公開領域と管理領域}
 
-**Pobierz pliki wejściowe innych użytkowników** — Tylko właściciele mogą osobno upoważniać administratorów i klucze API administracji. Dostęp jest domyślnie wyłączony nawet dla `admin:*`. Powód i wynik każdego pobrania są zapisywane. Tylko właściciele mogą pobierać pliki wejściowe właścicieli.
+**Pobierz pliki wejściowe innych użytkowników** — Tylko właściciele mogą osobno upoważniać administratorów i klucze API administracji. Dostęp jest domyślnie wyłączony nawet dla `admin:*`. Powód i wynik każdego pobrania są zapisywane. Tylko właściciele mogą pobierać pliki wejściowe właścicieli. Jeśli dostęp zmieni się przed potwierdzeniem, otwórz okno ponownie i sprawdź bieżące ustawienie.
 
 Publiczna dokumentacja i pliki do pobrania, strony wymagające uwierzytelnienia (`/app/` i `/admin/`) oraz API renderowania mają osobne ścieżki pod jednym kanonicznym adresem HTTPS.
 

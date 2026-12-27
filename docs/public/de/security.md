@@ -6,8 +6,8 @@ description: Schützen Sie Zugangsdaten und hochgeladene Dateien und lernen Sie 
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5e66eb7b2d92"
-translatedFrom: "4bedbd26f3e5"
+revision: "d4460b763093"
+translatedFrom: "56776ae94fb7"
 ---
 
 - Wurde ein API-Schlüssel offengelegt, lassen Sie ihn unverzüglich von der Administration widerrufen und ersetzen.
@@ -25,7 +25,7 @@ Alle LaTeX-Quellen und Anhänge gelten als nicht vertrauenswürdige Eingaben. Sy
 
 ## Öffentliche Bereiche und Verwaltung {#公開領域と管理領域}
 
-**Eingabedateien anderer Nutzer herunterladen** — Nur Eigentümer können Administratoren und Admin-API-Schlüssel einzeln berechtigen. Der Zugriff ist standardmäßig auch für `admin:*` deaktiviert. Grund und Ergebnis jedes Downloads werden protokolliert. Nur Eigentümer dürfen Eingabedateien von Eigentümern herunterladen.
+**Eingabedateien anderer Nutzer herunterladen** — Nur Eigentümer können Administratoren und Admin-API-Schlüssel einzeln berechtigen. Der Zugriff ist standardmäßig auch für `admin:*` deaktiviert. Grund und Ergebnis jedes Downloads werden protokolliert. Nur Eigentümer dürfen Eingabedateien von Eigentümern herunterladen. Falls sich der Zugriff vor der Bestätigung ändert, öffnen Sie das Fenster erneut und prüfen Sie die aktuelle Einstellung.
 
 Öffentliche Dokumentation und Downloads, authentifizierte Seiten (`/app/` und `/admin/`) und die Render-API verwenden getrennte Routen unter demselben kanonischen HTTPS-Ursprung.
 

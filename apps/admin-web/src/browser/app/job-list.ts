@@ -23,7 +23,7 @@ import { outputState } from "./output-retention.js";
 import { watchConversion, held } from "./conversion-refresh.js";
 
 type HistoryItem = Conversion & {
-  results?: { pdf: boolean; svg: string[] } | null;
+  results?: { pdf: boolean; svg: string[]; bundleEligible?: boolean } | null;
 };
 type Page = {
   items: HistoryItem[];
@@ -42,6 +42,15 @@ const badge = (item: Conversion) =>
 // The server lists conversions by date and then by ID, newest first.
 const newestFirst = (a: Conversion, b: Conversion) =>
   b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+function covered(page: Page, item: Conversion) {
+  const last = page.items.at(-1);
+  return (
+    !page.hasMore ||
+    (last !== undefined &&
+      (item.createdAt > last.createdAt ||
+        (item.createdAt === last.createdAt && item.id >= last.id)))
+  );
+}
 function label(item: Conversion) {
   return (
     jobStatusLabel(item.status, item.stages) +
@@ -74,7 +83,8 @@ function sourceResults(item: HistoryItem) {
     : item.stages && item.stages.svg.status !== "succeeded"
       ? `<span class="small muted">SVG: ${escape(statusLabel(item.stages.svg.status))}</span>`
       : "";
-  return `${expiry}<div class="actions">${pdf}${svg}${sourceBundleLink(base)}</div>`;
+  const bundle = results.bundleEligible === true ? sourceBundleLink(base) : "";
+  return `${expiry}<div class="actions">${pdf}${svg}${bundle}</div>`;
 }
 
 export function loadJobs(
@@ -105,11 +115,12 @@ export function loadJobs(
       location.assign(current.href);
     };
   }
-  const url =
+  const jobsUrl = (size: number) =>
     "/app/api/v1/jobs?pageSize=" +
-    String(limit) +
+    String(size) +
     (sourceId ? "&sourceId=" + encodeURIComponent(sourceId) : "") +
     (filter?.value ? "&status=" + encodeURIComponent(filter.value) : "");
+  const url = jobsUrl(limit);
   function readPage(raw: unknown) {
     const page = raw as Page;
     if (!Array.isArray(page.items))
@@ -124,6 +135,40 @@ export function loadJobs(
     { element: HTMLTableRowElement; item: HistoryItem }
   >();
   const pending = new Map<string, HistoryItem>();
+  // Refresh the displayed history as one snapshot. New conversions can push
+  // known Jobs past the first cursor even before the user loads another page.
+  async function readHistory(_url: string, init: RequestInit) {
+    const known = [...rows.values()]
+      .map(({ item }) => item)
+      .filter((item) => item.status !== "deleted")
+      .concat([...pending.values()]);
+    const maxPageSize = 100;
+    const size = Math.min(maxPageSize, Math.max(limit, known.length));
+    // A first-page validator cannot stand in for the contents of later pages.
+    const headers = new Headers(init.headers);
+    if (known.length > maxPageSize) headers.delete("If-None-Match");
+    const response = await fetcher(jobsUrl(size), { ...init, headers });
+    if (response.status !== 200 || !known.length) return response;
+    const page = readPage(await response.clone().json());
+    let remaining = known.filter((item) => !covered(page, item)).length;
+    if (!remaining) return response;
+
+    // Bound the extra reads by the rows already on screen.
+    headers.delete("If-None-Match");
+    while (remaining && page.nextCursor) {
+      const count = Math.min(maxPageSize, remaining);
+      const next =
+        jobsUrl(count) + "&cursor=" + encodeURIComponent(page.nextCursor);
+      const result = await fetcher(next, { ...init, headers });
+      if (result.status !== 200) return result;
+      const more = readPage(await result.json());
+      page.items.push(...more.items);
+      page.nextCursor = more.nextCursor;
+      page.hasMore = more.hasMore;
+      remaining -= count;
+    }
+    return Response.json(page);
+  }
   const news = document.createElement("div");
   news.className = "livebar only-btn";
   news.hidden = true;
@@ -270,17 +315,20 @@ export function loadJobs(
       focused: held(container) || held(news),
       dialogOpen: !!document.querySelector("dialog[open]"),
     });
-    // Match the history cursor. Older rows may simply have moved to another page.
-    const last = page.items.at(-1);
-    const covered = (item: Conversion) =>
-      !page.hasMore ||
-      (last !== undefined &&
-        (item.createdAt > last.createdAt ||
-          (item.createdAt === last.createdAt && item.id >= last.id)));
     let complete = true;
     for (const { id, row } of view.existing) {
       const previous = required(rows.get(id), "rows.get(id)");
-      if (!row && !covered(previous.item)) continue;
+      // Revoke before deferring a focused row or a row beyond this snapshot
+      // after a large burst of conversions. Its individual files stay usable.
+      if (
+        sourceId &&
+        previous.item.results?.bundleEligible &&
+        row?.results?.bundleEligible !== true
+      ) {
+        previous.element.querySelector("[data-bundle]")?.remove();
+        previous.item.results.bundleEligible = false;
+      }
+      if (!row && !covered(page, previous.item)) continue;
       if (!row && filter?.value) {
         if (held(previous.element)) {
           complete = false;
@@ -327,6 +375,7 @@ export function loadJobs(
     }
     if (
       !loaded ||
+      (sourceId && !more.disabled) ||
       (!appended && !more.disabled && (!cursor || !page.hasMore))
     ) {
       cursor = page.nextCursor;
@@ -345,9 +394,12 @@ export function loadJobs(
       for (const item of view.pending) pending.set(item.id, item);
       for (const item of view.prepend)
         if (pending.has(item.id)) pending.set(item.id, item);
-      for (const [id, item] of pending)
-        if (covered(item) && !page.items.some((r) => r.id === id))
-          pending.delete(id);
+      for (const [id, item] of pending) {
+        if (covered(page, item)) {
+          if (!page.items.some((r) => r.id === id)) pending.delete(id);
+        } else if (sourceId && item.results)
+          item.results.bundleEligible = false;
+      }
       const immediate = view.prepend.filter((item) => !pending.has(item.id));
       if (immediate.length && !pending.size) insert(immediate, "start");
       else for (const item of immediate) pending.set(item.id, item);
@@ -384,6 +436,8 @@ export function loadJobs(
         appended = true;
         cursor = page.nextCursor;
         if (!page.hasMore) more.remove();
+        // Discard any in-flight snapshot of the shorter list.
+        if (sourceId) controller.refresh();
       })
       .catch(showError)
       .finally(() => {
@@ -394,8 +448,13 @@ export function loadJobs(
   const controller = watchConversion(
     {
       mode: recent ? "return" : "list",
-      sources: [{ url, read: fetcher, change: apply }],
+      sources: [{ url, read: sourceId ? readHistory : fetcher, change: apply }],
       event(e) {
+        if (sourceId)
+          container.toggleAttribute(
+            "data-history-stale",
+            e.state !== "fresh" && e.state !== "recovered",
+          );
         if (e.state === "forbidden" || e.state === "signed-out") {
           more.disabled = true;
           if (sourceId) {

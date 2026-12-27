@@ -2,6 +2,7 @@ export const english = {
   contentAccess: "Download other users’ input files",
   contentBundle: "Input and results ZIP",
   contentReview: "Only owners can grant access separately to administrators and admin API keys. It is off by default, even for admin:*. Each download records the reason and outcome. Only owners can download an owner’s input files.",
+  contentAccessChanged: "Access changed. Close this dialog and reopen it to review access again.",
   existingRetention: "Apply retention to existing data",
   cleanupAllUsers: "All users",
   cleanupImpact: "Shorten {count} deadlines. {now} expire now. Estimated space to free at cleanup is {size}.",

@@ -108,6 +108,7 @@ export interface OwnedJobListRow
   retryable: number;
   kept_reason: "latest" | "all" | "individual" | null;
   source_ready: number;
+  bundle_source_matches?: number;
 }
 
 export type RevisionJobSummary = Pick<
@@ -1171,14 +1172,22 @@ export class JobsRepository {
           (j.status IN (${TERMINAL}) AND NOT ${jobHasKeptOutputsSql}
             AND ${jobArtifactExpirySql}<=:artifactNow) THEN 'expired' ELSE j.status END`
       : "CASE WHEN j.history_expired_at IS NULL THEN j.status ELSE 'expired' END";
+    // Match the archive manifest and revision checks using the page joins.
+    // A missing project must never fall back to the one-off Source.
+    const bundleSource = options.sourceId
+      ? `, input.sha256=j.source_sha256 AND input.size=j.source_size AND
+           CASE WHEN j.project_revision_id IS NULL THEN input.one_off_download=1
+           ELSE p.id IS NOT NULL AND r.source_id=j.source_id
+             AND r.entrypoint=j.entrypoint AND r.engine=j.engine
+             AND input.storage_key='sources/' || input.id || '/source.zip'
+           END AS bundle_source_matches`
+      : "";
     const limit = options.limit ?? 50,
       cursor = decodePageCursor(options.cursor, ["createdAt", "id"]),
       condition =
         (options.status ? ` AND (${statusSql})=?` : "") +
         (options.projectId ? " AND p.id=?" : "") +
-        (options.sourceId
-          ? " AND j.source_id=? AND EXISTS (SELECT 1 FROM sources s WHERE s.id=j.source_id AND s.owner_user_id=j.user_id AND s.purpose='user')"
-          : "") +
+        (options.sourceId ? " AND j.source_id=?" : "") +
         (cursor
           ? " AND (j.created_at < ? OR (j.created_at = ? AND j.id < ?))"
           : ""),
@@ -1206,8 +1215,9 @@ export class JobsRepository {
                AND (j.outputs_expired=0 OR (s.sha256=j.source_sha256 AND s.size=j.source_size))
                AND s.purpose='user' AND ${readySourceSql("s")}) AS source_ready,
              p.id AS project_id,p.display_name AS project_name,
-             r.display_name AS revision_display_name
+             r.display_name AS revision_display_name${bundleSource}
            FROM jobs j
+           ${options.sourceId ? "JOIN sources input ON input.id=j.source_id AND input.owner_user_id=j.user_id AND input.purpose='user'" : ""}
            LEFT JOIN project_revisions r ON r.id=j.project_revision_id
            LEFT JOIN projects p ON p.id=r.project_id AND p.owner_user_id=j.user_id AND p.deleted_at IS NULL
            WHERE j.user_id=? AND ${userJobSql("j")} AND ${

@@ -2,6 +2,7 @@
   "contentAccess": "Hämta andra användares indatafiler",
   "contentBundle": "ZIP med indata och resultat",
   "contentReview": "Endast ägare kan ge administratörer och API-nycklar för administration åtkomst var för sig. Åtkomst är avstängd som standard även för admin:*. Orsak och resultat loggas för varje hämtning. Endast ägare får hämta ägares indatafiler.",
+  "contentAccessChanged": "Åtkomsten har ändrats. Stäng fönstret och öppna det igen för att kontrollera åtkomsten.",
   "existingRetention": "Tillämpa lagringstiden på befintliga data",
   "cleanupAllUsers": "Alla användare",
   "cleanupImpact": "{count} tidsfrister förkortas. {now} löper ut nu. Rensningen frigör cirka {size}.",

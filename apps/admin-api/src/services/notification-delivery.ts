@@ -44,6 +44,11 @@ type Queue = z.infer<typeof queue>;
 const key = (channel: Channel) => "admin_delivery_" + channel;
 // Events recorded while the settings could not be read.
 const waitingKey = "admin_delivery_waiting";
+// Keep the existing array format and record only the last drop per kind.
+const waitingLossKey = "admin_delivery_waiting_lost";
+const waitingLoss = z
+  .partialRecord(z.enum(kinds), z.iso.datetime())
+  .catch(() => ({}));
 
 async function send(
   settings: DeliverySettings,
@@ -90,13 +95,23 @@ export class NotificationDelivery {
   // Called in the same write transaction as the incident transition.
   enqueue(event: DeliveryEvent) {
     const events = [...this.waiting(), event];
-    if (!this.route(events))
-      this.database.settings.upsert(
-        waitingKey,
-        events.slice(-limit),
-        "system",
-        event.time,
-      );
+    if (this.route(events)) return;
+    if (events.length > limit) {
+      const lost = this.waitingLosses();
+      // The new transition displaced these events. Acknowledgement compares
+      // against the time of that loss, which can be long before recovery.
+      for (const { kind } of events.splice(0, events.length - limit)) {
+        if (kind !== "test") lost[kind] = event.time;
+      }
+      this.database.settings.upsert(waitingLossKey, lost, "system", event.time);
+    }
+    this.database.settings.upsert(waitingKey, events, "system", event.time);
+  }
+
+  private waitingLosses() {
+    return waitingLoss.parse(
+      this.database.settings.value<unknown>(waitingLossKey, {}),
+    );
   }
 
   private waiting() {
@@ -114,20 +129,31 @@ export class NotificationDelivery {
     } catch {
       return false;
     }
+    const waiting = this.database.settings.get(waitingKey);
+    const lost = waiting && this.waitingLosses();
     for (const channel of channels) {
       const target = settings[channel];
       if (!target) continue;
       const selected = events.filter(
         ({ kind }) => kind !== "test" && target.kinds.includes(kind),
       );
-      if (!selected.length) continue;
+      // A selected kind may have disappeared from the waiting array entirely.
+      let lostAt = "";
+      for (const kind of target.kinds) {
+        const at = lost?.[kind];
+        if (at && at > lostAt) lostAt = at;
+      }
+      if (!selected.length && !lostAt) continue;
       const q = this.read(channel, target.id);
+      if (lostAt && (!q.lost || q.lost < lostAt)) q.lost = lostAt;
       for (const item of selected) append(q, item);
       this.database.settings.upsert(key(channel), q, "system", nowIso());
       this.hasPending = true;
     }
-    if (this.database.settings.get(waitingKey))
+    if (waiting) {
       this.database.settings.delete(waitingKey);
+      this.database.settings.delete(waitingLossKey);
+    }
     return true;
   }
 

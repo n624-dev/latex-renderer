@@ -504,7 +504,9 @@ Upgrade the APIs, Worker and scheduled cleanup together. Keep `rollbackCompatibl
 
 The new `admin_content_grants` table starts empty. Existing roles, browser sessions and API keys receive no grant. Only a signed-in owner can authorize a person or an admin key separately. Job results and tickets keep their existing access rules.
 
-Upgrade all Admin API instances together. Older binaries reject the new schema. Keep `rollbackCompatible` false and restore the matching pre-upgrade database and storage to downgrade.
+Every grant or revocation replaces `grant_id`. Revocation clears `user_id` and `security_version` and retains the row so an old confirmation stays invalid even after access returns to disabled. Preserve these rows during backup and restore. A new grant cannot resume a transfer opened under an earlier grant.
+
+Upgrade the admin web app and all Admin API instances together. Owners with an older page open must reload it to submit the reviewed version. Older binaries reject the new schema. Keep `rollbackCompatible` false and restore the matching pre-upgrade database and storage to downgrade.
 
 ## Migration 063: Render queue times
 

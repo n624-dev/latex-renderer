@@ -4,7 +4,7 @@ import { openDialog, requestDialogClose } from "../dialogs.js";
 import { formatDate, formatBytes } from "../format.js";
 import { readPage, type UserRow } from "./list-responses.js";
 import type { AdminInput } from "./view.js";
-import { requireElement, stopDaily } from "./view.js";
+import { requireElement, retentionSettingLabel, stopDaily } from "./view.js";
 
 interface ControlsInput extends Pick<
   AdminInput,
@@ -770,8 +770,17 @@ export function createControls({
           if (setting && target) target[1] = setting;
           if (audit)
             for (const change of audit.transitions) {
-              if (change.before) entries.push(["oldValue", change.before]);
-              entries.push(["newValue", change.after]);
+              const name =
+                retentionSettingLabel(change.name, adminMessage) ?? change.name;
+              if (change.before)
+                entries.push([
+                  `${name} — ${adminMessage("oldValue")}`,
+                  change.before,
+                ]);
+              entries.push([
+                `${name} — ${adminMessage("newValue")}`,
+                change.after,
+              ]);
             }
           for (const key of audit
             ? ["reason"]

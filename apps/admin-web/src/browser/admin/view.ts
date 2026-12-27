@@ -1,4 +1,5 @@
 import {
+  projectModes,
   retentionOptions,
   retentionCode,
   retentionWord,
@@ -36,6 +37,17 @@ export function selectOptions(
         `<option value="${escape(value)}"${disabled ? " disabled" : ""}${selected === value ? " selected" : ""}>${escape(name)}</option>`,
     )
     .join("");
+}
+
+export function retentionSettingLabel(
+  name: string,
+  t: AdminInput["adminMessage"],
+) {
+  const options = retentionOptions(name);
+  if (!options) return;
+  return options === projectModes
+    ? t("projectOutputMode")
+    : t("pinningSetting");
 }
 
 export function retentionSelect(

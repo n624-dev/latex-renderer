@@ -14,6 +14,10 @@ Only an owner can issue or rotate a key for an owner’s service account. This r
 
 In **Users** or **API keys**, open the row menu and choose **Download other users’ input files**. Only a signed-in owner can grant or revoke access. Grant the browser user and each admin key separately, including for owners. Keys also need `admin:jobs:read`. Neither `admin:*` nor key rotation carries a grant. Only owners can download an owner’s input files.
 
+If another owner changes access before you confirm, close the dialog and open it again. Check the current setting before choosing **Allow** or **Revoke**. Even a grant followed by a revocation invalidates an earlier confirmation.
+
+The admin page posts `type` and `id` to `/admin/api/v1/content-access` and receives `enabled` and `version`. Both requests require an owner session and CSRF token. To change access, send the same subject, the desired `enabled` value and the reviewed `version` as `expectedVersion`. A missing version returns HTTP 400. A stale version returns HTTP 409 without changing access or recording a successful change. Review again before resubmitting.
+
 On the Source detail page, choose a file or the original ZIP. On the Job detail page, choose **Input and results ZIP** to get `source.zip`, the available results and `manifest.json`. Give a reason without secrets, such as a case number. The audit log records the request before delivery and the outcome when it ends. Revocation stops transfers. Discard partial files.
 
 ```sh

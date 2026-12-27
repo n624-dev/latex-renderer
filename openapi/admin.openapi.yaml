@@ -583,7 +583,11 @@ paths:
     post:
       x-admin-cli: { reason: Owner browser session required to manage independent grants }
       summary: Inspect or change one administrator or key grant
-      description: Requires an owner session with CSRF protection. API keys are refused even with `admin:users:write`. Omit enabled to check access, set true to grant or false to revoke.
+      description: >-
+        Requires an owner session with CSRF protection. API keys are refused even with `admin:users:write`.
+        Send only type and id to inspect the grant. To grant or revoke, send enabled and the reviewed
+        version as expectedVersion. Each change replaces the version, including revocation.
+        After a conflict, inspect again and obtain a new confirmation.
       security: [{ browserSession: [] }]
       parameters: [{ $ref: "#/components/parameters/BrowserCsrf" }]
       requestBody:
@@ -594,10 +598,12 @@ paths:
               type: object
               additionalProperties: false
               required: [type, id]
+              dependentRequired: { enabled: [expectedVersion], expectedVersion: [enabled] }
               properties:
                 type: { type: string, enum: [user, admin_key] }
                 id: { type: string, minLength: 1, maxLength: 200 }
                 enabled: { type: boolean }
+                expectedVersion: { type: string, pattern: '^[a-f0-9]{64}$' }
       responses:
         "200":
           description: Current grant
@@ -605,9 +611,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [enabled]
+                required: [enabled, version]
                 properties:
                   enabled: { type: boolean }
+                  version: { type: string, pattern: '^[a-f0-9]{64}$', description: "Opaque version for this user or key, including when access is disabled" }
+        "400": { $ref: "#/components/responses/Error", description: "Invalid request or missing reviewed version" }
+        "409": { $ref: "#/components/responses/Error", description: "CONTENT_ACCESS_CONFLICT. The grant changed since review. No change was applied." }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/download:
     post:

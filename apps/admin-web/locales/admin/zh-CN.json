@@ -2,6 +2,7 @@
   "contentAccess": "下载其他用户的输入文件",
   "contentBundle": "输入和结果 ZIP",
   "contentReview": "只有所有者可以分别向管理员和管理 API 密钥授权。默认关闭，admin:* 也不例外。每次下载都会记录原因和结果。只有所有者能下载所有者的输入文件。",
+  "contentAccessChanged": "访问权限已更改。请关闭此对话框，重新打开后再次核对权限。",
   "existingRetention": "将保留设置应用于现有数据",
   "cleanupAllUsers": "所有用户",
   "cleanupImpact": "缩短 {count} 项的期限，其中 {now} 项立即到期。清理时预计释放 {size}。",

@@ -2,12 +2,14 @@
 
 ## Unreleased
 
+- Audit rows and details now identify which setting changed when a single update changes both long-term storage and the default for new projects.
 - The hosted MCP gateway now replaces user IDs in cleanup previews and results with connection-bound references.
 - Owners can grant administrators and admin keys separate access to other users’ input files, Source ZIPs and Job ZIPs that include the Source. Access starts disabled. Each such download records a reason and outcome (#525).
+- Owners must review access again if it changes before confirmation, even when another owner grants and then revokes it (#525).
 - Only owners can issue or rotate keys for an owner’s service account, including render keys (#525).
 - Accessibility checks now cover the font list and upload form. They also flag web app pages missing from the test suite.
 - Worker builds now use Wrangler 4.177.0. Wrangler and Miniflare both use Undici 8.13.1, so the local security patch is no longer needed.
-- Source details now list your conversions, newest first. Open a result or save its PDF, SVG files or combined ZIP, with separate expiry dates for inputs and results.
+- Source details now list your conversions, newest first. Open a result or save its PDF, SVG files or combined ZIP, with separate expiry dates for inputs and results. If a project revision is gone, its combined ZIP is hidden and available files can still be saved separately.
 - Administrators can review and shorten existing one-off result and Source deadlines. Project owners can review and remove unprotected trials in any mode. Each page needs confirmation, and the audit log records reclaimed file bytes.
 - Staged Source imports can be retried across upgrades and rollbacks.
 - Setup and administration use named choices for long-term storage and the default for new projects. Both command lines accept the same words and still accept numeric values.
@@ -20,6 +22,7 @@
 - Set storage and active Job limits for one account in Administration → Users or with `admin system config set --user`. Owners can raise limits. Users can see their limits and usage in Storage and `projects storage`. Lowering a limit keeps existing files and Jobs.
 - Administrators can lower PNG limits for all clients. The web app and administration show the planned width and height for the selected page before saving, or “Unknown” when page dimensions are unavailable.
 - Host owners can send selected notifications by signed HTTPS webhook and SMTP. Mail supports TLS from the start and STARTTLS. Delivery is off by default. On compact hosts, Administration can sleep between hourly checks when the queue is empty. Administration shows queue counts, delivery failures and recent font availability errors.
+- Owners now see a delivery failure if the server dropped a selected notification while it could not read delivery settings.
 - Cleanup keeps saved Sources and render outputs if an error occurs after commit. Runtime recovery finishes interrupted first-install rollbacks and stops on conflicting saved image IDs.
 - Recovered Jobs return to the back of the queue. The reported waiting time starts when the Job rejoins the queue.
 

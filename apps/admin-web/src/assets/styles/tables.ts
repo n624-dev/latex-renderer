@@ -39,7 +39,8 @@ export const tables = `
 @media(min-width:721px) { .list.stack { display:table; } .list.jobs .sub { word-break:keep-all; } }
 main:has(.livebar.stale) .state[data-icon=success]::before {color:var(--text-muted);}
 
-#app-source-jobs:not([data-source-ready]) [data-bundle] { display:none; }
+#app-source-jobs:not([data-source-ready]) [data-bundle],
+#app-source-jobs[data-history-stale] [data-bundle] { display:none; }
 #app-source-jobs td, #app-source-jobs .btn { overflow-wrap:anywhere; white-space:normal; max-inline-size:100%; }
 /* Keep downloads above the title link that covers a phone row. */
 #app-source-jobs .actions { position:relative; z-index:1; }

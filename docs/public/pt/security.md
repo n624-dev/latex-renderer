@@ -6,8 +6,8 @@ description: Proteja as credenciais e os arquivos enviados e conheça os limites
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "766f21d03a50"
-translatedFrom: "4bedbd26f3e5"
+revision: "d5ae63a9d42e"
+translatedFrom: "56776ae94fb7"
 ---
 
 - Se uma chave de API vazar, peça ao administrador que a revogue imediatamente e emita outra.
@@ -25,7 +25,7 @@ O sistema trata todas as fontes LaTeX e anexos como entradas não confiáveis. L
 
 ## Áreas públicas e administrativas {#公開領域と管理領域}
 
-**Baixar arquivos de entrada de outros usuários** — Só proprietários podem dar acesso separado a administradores e chaves da API de administração. O acesso começa desativado, mesmo para `admin:*`. Cada download registra o motivo e o resultado. Só proprietários podem baixar arquivos de entrada de proprietários.
+**Baixar arquivos de entrada de outros usuários** — Só proprietários podem dar acesso separado a administradores e chaves da API de administração. O acesso começa desativado, mesmo para `admin:*`. Cada download registra o motivo e o resultado. Só proprietários podem baixar arquivos de entrada de proprietários. Se o acesso mudar antes da confirmação, abra a janela novamente e confira a configuração atual.
 
 A documentação e os downloads públicos, as páginas autenticadas (`/app/` e `/admin/`) e a API de renderização têm rotas separadas sob uma única origem HTTPS canônica.
 
