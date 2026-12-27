@@ -1,5 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { RendererMcpScope } from "@latex-renderer/contracts";
+import {
+  hasMcpBase,
+  mcpConsentOptions,
+  type RendererMcpScope,
+} from "@latex-renderer/contracts";
 import { callbackHost } from "./oauth-redirects.js";
 import type { VerifiedAgentChannel } from "./agent-channels.js";
 import {
@@ -22,6 +26,11 @@ export class SqliteAgentPairing implements AgentPairingStore {
   constructor(
     private readonly db: DatabaseSync,
     private readonly write: <T>(operation: () => T) => T,
+    private readonly hasBaseAccess: (
+      instance: string,
+      profile: string,
+      now: number,
+    ) => boolean,
   ) {}
 
   start(
@@ -87,6 +96,7 @@ export class SqliteAgentPairing implements AgentPairingStore {
     nonce: string,
     now: number,
     limits: PairingAttemptLimits,
+    permissionChoices = false,
   ): ClaimedPairing | undefined {
     return this.write(() => {
       if (!this.#activeAgent(agent) || !this.#takeAttempt(agent, now, limits))
@@ -94,12 +104,11 @@ export class SqliteAgentPairing implements AgentPairingStore {
       const row = this.db
         .prepare(
           `
-        UPDATE agent_pairings SET transport_id = ?, local_profile_id = ?, nonce = ?
+        SELECT consent_id, client_id, scopes, expires_at FROM agent_pairings
         WHERE code_hash = ? AND expires_at > ? AND transport_id IS NULL
-        RETURNING consent_id, client_id, scopes, expires_at
       `,
         )
-        .get(agent.transportId, profileId, nonce, codeHash, now) as
+        .get(codeHash, now) as
         | {
             consent_id: string;
             client_id: string;
@@ -108,6 +117,41 @@ export class SqliteAgentPairing implements AgentPairingStore {
           }
         | undefined;
       if (!row) return undefined;
+      // Keep switches capped at their original grant. A new Renderer and
+      // agent negotiate the wider offer before the one-time local approval.
+      let scopes = decodeStoredScopes(row.scopes);
+      if (
+        !this.db
+          .prepare("SELECT 1 FROM switch_pairings WHERE consent_id = ?")
+          .get(row.consent_id)
+      ) {
+        // The 1.10.1 approval form already has an unchecked cancellation
+        // box when requested. It cannot ask separately about deletion.
+        scopes = permissionChoices
+          ? mcpConsentOptions(
+              scopes,
+              hasMcpBase(scopes) ||
+                this.hasBaseAccess(agent.instanceId, profileId, now),
+            )
+          : scopes.filter((scope) => scope !== "mcp:delete");
+        if (!scopes.length) return undefined;
+      }
+      const claimed = this.db
+        .prepare(
+          `
+          UPDATE agent_pairings SET transport_id = ?, local_profile_id = ?, nonce = ?, scopes = ?
+          WHERE consent_id = ? AND transport_id IS NULL AND expires_at > ?
+        `,
+        )
+        .run(
+          agent.transportId,
+          profileId,
+          nonce,
+          JSON.stringify(scopes),
+          row.consent_id,
+          now,
+        );
+      if (claimed.changes !== 1) return undefined;
       const host = this.db
         .prepare("SELECT host FROM pairing_callbacks WHERE consent_id = ?")
         .get(row.consent_id)?.host;
@@ -116,7 +160,7 @@ export class SqliteAgentPairing implements AgentPairingStore {
         id: row.consent_id,
         nonce,
         clientId: row.client_id,
-        scopes: decodeStoredScopes(row.scopes),
+        scopes,
         expiresAt: row.expires_at,
       };
     });

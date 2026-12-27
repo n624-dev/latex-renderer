@@ -64,6 +64,21 @@ function credentials(pending: { returnTo: string; cookie: string }) {
 }
 
 describe("bounded server-side OAuth login continuations", () => {
+  it("checks the consent binding after restart, expires it and prevents reuse", () => {
+    const f = fixture();
+    const csrf = "a".repeat(32);
+    f.store.saveConsent(csrf, "session one", f.clientId);
+    const resumed = new RemoteMcpLoginContinuations(f.db, () =>
+      Date.parse("2026-10-18T00:01:00.000Z"),
+    );
+    expect(resumed.consumeConsent(csrf, "session two")).toBe(false);
+    expect(resumed.consumeConsent(csrf, "session one")).toBe(true);
+    expect(f.store.consumeConsent(csrf, "session one")).toBe(false);
+    f.store.saveConsent(csrf, "session one", f.clientId);
+    f.advance(300_000);
+    expect(f.store.consumeConsent(csrf, "session one")).toBe(false);
+  });
+
   it("stores exact lookup hashes for independent server-generated 32-byte secrets", () => {
     const f = fixture(),
       c = credentials(f.store.create(f.target, f.clientId, null));

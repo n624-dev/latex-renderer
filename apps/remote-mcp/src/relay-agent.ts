@@ -1,9 +1,10 @@
 import { assertRequestActive } from "@latex-renderer/database";
+import { permissionChoices, chosenScopes } from "./permission-choices.js";
 import { consentStyle } from "./consent-style.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
-  type RendererMcpScope,
+  optionalMcpScope,
   attachmentRelayHeader,
   attachmentRelayVersion,
   rendererRelayAgentDownloadPath,
@@ -13,7 +14,7 @@ import {
   rendererRelayRequestSchema,
   rendererRelayScopeSchema,
 } from "@latex-renderer/contracts";
-import { aiMessages } from "@latex-renderer/shared/ai-messages";
+import { aiMessages, permissionList } from "@latex-renderer/shared/ai-messages";
 import {
   preferredDisplayLanguages,
   resolveDisplayLocale,
@@ -93,7 +94,12 @@ export function createLocalRelay(
 ) {
   const pending = new Map<
     string,
-    z.infer<typeof claimShape> & { userId: string; csrf: string }
+    z.infer<typeof claimShape> & {
+      userId: string;
+      csrf: string;
+      session: string | undefined;
+      securityVersion: number;
+    }
   >();
   const awaitingApproval = new Set<string>();
   const relayFetch = options.relayFetch ?? fetch;
@@ -110,7 +116,9 @@ export function createLocalRelay(
         redirect: "error",
         headers: {
           "Content-Type": "application/json",
-          ...(path === "claim" ? { "Relay-Client-Label": "1" } : {}),
+          ...(path === "claim"
+            ? { "Relay-Client-Label": "1", "Relay-Permission-Choices": "1" }
+            : {}),
           Authorization: `Bearer ${options.secret}`,
         },
         body: JSON.stringify(body),
@@ -287,8 +295,6 @@ export function createLocalRelay(
       // Earlier grants stored the display text without its source.
       return `<p><strong>${html(label)}</strong></p>`;
     };
-    const permissions = (scopes: readonly RendererMcpScope[]) =>
-      `<ul>${scopes.map((scope) => `<li>${text(scopeLabels[scope])}</li>`).join("")}</ul>`;
     const csrfCookie = cookie("relay_csrf") ?? "";
     if (request.method === "GET") {
       const csrf = randomBytes(32).toString("base64url");
@@ -297,7 +303,7 @@ export function createLocalRelay(
         .map((grant) =>
           form(
             csrf,
-            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><details><summary>${text("disconnect")}</summary><p>${text("disconnectImpact")}</p><button name="action" value="revoke">${text("disconnect")}</button></details>`,
+            `${identity(grant.clientLabel)}${permissionList(grant.scopes, locale, html, "overview")}<input type="hidden" name="grant" value="${grant.id}"><details><summary>${text("disconnect")}</summary><p>${text("disconnectImpact")}</p><button name="action" value="revoke">${text("disconnect")}</button></details>`,
           ),
         )
         .join("");
@@ -320,6 +326,9 @@ export function createLocalRelay(
     if (body === undefined) return response(text("invalidRequest"), 400);
     const fields = new URLSearchParams(body);
     if (
+      fields.getAll("csrf").length !== 1 ||
+      fields.getAll("action").length !== 1 ||
+      fields.getAll("claim").length > 1 ||
       !/^[A-Za-z0-9_-]{43}$/.test(csrfCookie) ||
       !constantEqual(fields.get("csrf") ?? "", csrfCookie)
     )
@@ -348,18 +357,23 @@ export function createLocalRelay(
       const claim = claimShape.safeParse(result);
       if (!claim.success || claim.data.expiresAt <= now)
         return response(text("invalidCode"), 400);
-      pending.set(claim.data.id, { ...claim.data, userId, csrf: csrfCookie });
+      pending.set(claim.data.id, {
+        ...claim.data,
+        expiresAt: Math.min(now + 300_000, claim.data.expiresAt),
+        userId,
+        csrf: csrfCookie,
+        session: principal.session?.token_hash,
+        securityVersion: principal.user.security_version,
+      });
       const scopes = claim.data.scopes.filter(
-        (scope) => scope !== "mcp:cancel",
+        (scope) => !optionalMcpScope(scope),
       );
       const update = claim.data.updateRequired
         ? `<p><strong>${text("updateRequired")}</strong></p>`
         : "";
-      const cancellation = claim.data.scopes.includes("mcp:cancel")
-        ? `<label><input name="allow_cancel" type="checkbox" value="1"> ${text("allowCancel")}</label>`
-        : "";
+      const choices = permissionChoices(claim.data.scopes, locale, html);
       return response(
-        `${identity(clientLabel(claim.data))}${update}${permissions(scopes)}${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${cancellation}<a href="${localApprovalPath}">${text("cancelApproval")}</a><button name="action" value="approve">${text("approve")}</button>`)}`,
+        `${identity(clientLabel(claim.data))}${update}${permissionList(scopes, locale, html, "approval")}${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${choices}<a href="${localApprovalPath}">${text("cancelApproval")}</a><button name="action" value="approve">${text("approve")}</button>`)}`,
       );
     }
     if (action === "approve") {
@@ -369,13 +383,14 @@ export function createLocalRelay(
       if (
         !claim ||
         claim.userId !== userId ||
-        !constantEqual(claim.csrf, csrfCookie) ||
-        user?.status !== "active"
+        claim.session !== principal.session?.token_hash ||
+        user?.status !== "active" ||
+        claim.securityVersion !== user.security_version ||
+        !constantEqual(claim.csrf, csrfCookie)
       )
         return response(text("requestExpired"), 400);
-      const scopes = claim.scopes.filter(
-        (scope) => scope !== "mcp:cancel" || fields.get("allow_cancel") === "1",
-      );
+      const scopes = chosenScopes(claim.scopes, fields);
+      if (!scopes) return response(text("invalidRequest"), 400);
       if (scopes.length === 0) return response(text("selectPermission"), 400);
       pending.delete(id);
       assertRequestActive();
@@ -423,7 +438,12 @@ export function createLocalRelay(
     }
     return response(text("invalidRequest"), 400);
   }
-  return { handle, close: () => options.grants.close() };
+  return {
+    handle,
+    idleBlockedUntil: () =>
+      Math.max(0, ...Array.from(pending.values(), (claim) => claim.expiresAt)),
+    close: () => options.grants.close(),
+  };
 }
 
 function constantEqual(left: string, right: string): boolean {
@@ -458,13 +478,6 @@ function clientLabel(claim: z.infer<typeof claimShape>) {
   if (url?.protocol === "https:") return `requestedBy:${url.hostname}`;
   return claim.clientLabel && `returnsTo:${claim.clientLabel}`;
 }
-
-const scopeLabels = {
-  "mcp:read": "readScope",
-  "mcp:render": "renderScope",
-  "mcp:cancel": "cancelScope",
-  "mcp:delete": "deleteScope",
-} as const;
 
 function page(
   locale: DisplayLocale,

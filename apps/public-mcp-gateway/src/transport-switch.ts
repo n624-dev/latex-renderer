@@ -12,6 +12,7 @@ import type {
 import type { BrowserMessage } from "./browser-messages.js";
 import {
   isActiveAuthorization,
+  canSwitchScopes,
   type ConnectionAuthorization,
   type SwitchTarget,
 } from "./connections.js";
@@ -213,7 +214,7 @@ export function createTransportSwitch(
       (target.kind === "https" && !store.matchesInstance(target.instance))
     )
       return refuse(request, entry, "switchMismatch");
-    if (target.scopes.some((scope) => !original.scopes.includes(scope)))
+    if (!canSwitchScopes(original.scopes, target.scopes))
       return refuse(request, entry, "switchPermissions");
 
     const {

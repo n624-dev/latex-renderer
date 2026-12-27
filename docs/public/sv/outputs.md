@@ -6,8 +6,8 @@ description: Spara PDF-filen, hämta sidbilder och exportera formler och TikZ-bi
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "1beb2f4210ca"
-translatedFrom: "1d5631962c95"
+revision: "13c2e43d9cc4"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## Öppna och spara en PDF {#pdf-を開く-保存する}
@@ -41,6 +41,10 @@ PNG-filer har 150 DPI som standard. Ange exakt ett värde för en annan storlek:
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+Webbappen och administrationssidan visar PNG-bildens beräknade bredd och höjd. Om storleken överskrider en känd gräns inaktiveras knappen för att spara. Sänk värdet till högst det angivna maxvärdet. Om sidmåtten saknas kan du försöka spara även utan en uppskattning.
+
+Administratören kan sänka följande standardgränser. Du hittar aktuella gränser under `previewLimits` i jobbdetaljerna i API och CLI eller under `capabilities.connection.previewLimits` i MCP.
 
 Du kan ange högst 1 200 DPI eller 8 192 px per sida. En bild kan ha högst 16 miljoner pixlar och 10 MiB, vilket är ungefär 400 DPI för A4. En större begäran ger ett fel, aldrig en mindre bild. PDF-filen kompileras inte om. Du kan välja 8 egna storlekar per sida och totalt 200 per jobb. Misslyckade försök räknas i en timme. Välj en befintlig storlek vid `PREVIEW_VARIANT_LIMIT`.
 

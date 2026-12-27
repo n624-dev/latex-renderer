@@ -243,14 +243,40 @@ export class ArtifactsRepository {
       .get(jobId, type, relativePath) as ArtifactRow | undefined;
   }
 
-  listRecorded(jobId: string): ArtifactRow[] {
+  listRecorded(jobId: string, includeVariants = false): ArtifactRow[] {
     return (
       this.db
         .prepare(
           "SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path",
         )
         .all(jobId) as unknown as ArtifactRow[]
-    ).filter((row) => !isPreviewVariant(row));
+    ).filter((row) => includeVariants || !isPreviewVariant(row));
+  }
+
+  // A single read per history page. Other outputs (including logs and
+  // preview variants) count toward the archive without listing their paths.
+  availableResults(jobIds: string[], policy: ArtifactAvailability) {
+    type Result = { pdf: boolean; svg: string[] };
+    const results = new Map<string, Result>();
+    if (!jobIds.length) return results;
+    const rows = this.db
+      .prepare(
+        `SELECT DISTINCT a.job_id, CASE WHEN a.type='svg' OR a.relative_path='result.pdf'
+        THEN a.relative_path END AS path FROM artifacts a JOIN jobs j ON j.id=a.job_id
+        WHERE a.job_id IN (${jobIds.map(() => "?").join(",")}) AND ${ARTIFACT_AVAILABLE_SQL}
+        ORDER BY path`,
+      )
+      .all(artifactAvailabilityParameters(policy), ...jobIds);
+    for (const { job_id, path } of rows as unknown as {
+      job_id: string;
+      path: string | null;
+    }[]) {
+      const result: Result = results.get(job_id) ?? { pdf: false, svg: [] };
+      if (path === "result.pdf") result.pdf = true;
+      else if (path) result.svg.push(path);
+      results.set(job_id, result);
+    }
+    return results;
   }
 
   /** Pages with another size than 150 DPI are left out: clients read

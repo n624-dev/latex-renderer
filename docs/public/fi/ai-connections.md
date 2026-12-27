@@ -6,8 +6,8 @@ description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöo
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "fba96573138b"
-translatedFrom: "b603d0658bd2"
+revision: "1b89ff591eea"
+translatedFrom: "73262aaff6c1"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -59,7 +59,16 @@ Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
 
 ### Käyttöoikeudet {#権限}
 
-Oletukset ovat **Asiakirjojen lukeminen** ja **Asiakirjojen luominen, muokkaaminen ja renderöinti**. Valitse **Salli renderöintitöiden peruuttaminen** tarvittaessa, jos se on tarjolla. **Tallennetun sisällön poistaminen** vaatii erillisen hyväksynnän luku- tai renderöintioikeuden myöntämisen jälkeen.
+Oletukset ovat `mcp:read` ja `mcp:render`. Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa.
+
+- **Asiakirjojen ja tulosten katselu** (`mcp:read`) — Sovellus voi myös lukea lokeja ja asetuksia sekä ladata tiedostoja.
+- **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi myös lisätä tiedostoja asiakirjaan ja poistaa niitä siitä.
+- **Salli muunnosten keskeyttäminen** (`mcp:cancel`) — Sovellus voi pysäyttää jonossa olevat ja käynnissä olevat muunnokset.
+- **Salli projektien ja muunnostulosten poistaminen** (`mcp:delete`) — Sovellus voi myös poistaa muokkausversioita, muuttaa tulosten säilytysaikaa ja valita lopullisen version.
+
+Kun käytät vanhempaa Rendereriä HTTPS-yhteydellä, yhdyskäytävä näyttää tyhjän peruutusvalintaruudun vain sovelluksen pyynnöstä. Poistaminen edellyttää nimenomaista pyyntöä ja aiemmin myönnettyä luku- tai hahmonnusoikeutta.
+
+Jos sinua pyydetään valitsemaan käyttöoikeus, palaa takaisin ja valitse yksi. Kun muodostat koodiyhteyden vanhan agentin kautta, Renderer näyttää peruutuksen valintaruudun vain sovelluksen pyynnöstä. Ruutu on aluksi tyhjä. Poistamista ei voi sallia tällä tavalla.
 
 Tarkista yhdyskäytävässä **Palvelin**, **Tili** ja **Käyttöoikeudet**. Valitse **Vahvista yhteys**.
 
@@ -99,6 +108,10 @@ Yhdyskäytävä tallentaa yhteystiedot, tilien tunnisteet, mahdolliset Rendereri
 - Odota, jos näet ilmoituksen **Huolto käynnissä** tai `429`. Tarkista työn tila katkoksen jälkeen ennen uutta lähetystä.
 
 ## Palvelimen ylläpito {#管理者向けの操作}
+
+Avaa palvelimen asetuksista **HTTPS-välitys** ja tarkista julkinen osoite. Polkujen `/mcp` ja `/.well-known/oauth-protected-resource/mcp` on oltava käytettävissä HTTPS-portissa 443.
+
+Voit tarkistaa tilan myös komennolla `sudo n624-latex server ai https status --json`. Esikatsele muutos komennolla `sudo n624-latex server ai https enable` tai `sudo n624-latex server ai https disable` ja vahvista toistamalla komento lisäyksellä `--approval ID`. Tavallisesti Remote MCP käynnistyy uudelleen. Jos palvelu on pysäytetty tai se on kaatunut, asetus tallennetaan käynnistämättä palvelua. Välitys pysyy poissa käytöstä seuraavalla käynnistyskerralla. Välityksen poistaminen käytöstä säilyttää agentin kanssa yhteisen avaimen.
 
 `server ai` toimii myös vanhalla nimellä `server chatgpt`. Valinta `--skip` lykkää määritystä. Rekisteröi agentti komennolla `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Määritä ja käynnistä palvelu erikseen. Tarkista tila komennolla `sudo n624-latex server ai --status`.
 

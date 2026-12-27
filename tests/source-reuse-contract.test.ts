@@ -97,6 +97,90 @@ it("keeps a stored ZIP from another writer reusable next to the generated one", 
   expect(database.sources.list()).toHaveLength(2);
 });
 
+it("requires a full Remote MCP transfer when the matching one-off ZIP is gone", async () => {
+  const archive = await canonical(text);
+  const old = await sources.storeReadySource(
+    owner.userId,
+    archive,
+    ["main.tex"],
+    { oneOffDownload: true },
+  );
+  await rm(sources.sourcePath(old));
+  const upload = await remote.beginSourceUpload(owner, ...identity(archive));
+  expect(upload.sourceId).not.toBe(old.id);
+  expect(upload.receivedBytes).toBe(0);
+  await remote.uploadSourceChunk(
+    owner,
+    upload.uploadId,
+    0,
+    archive.toString("base64"),
+  );
+  await expect(
+    remote.finalizeSourceUpload(owner, upload.uploadId),
+  ).resolves.toMatchObject({ id: upload.sourceId, status: "ready" });
+  expect(database.sources.get(old.id)).toEqual({ ...old, dedupe_eligible: 0 });
+});
+
+it("finds another usable match after excluding the newest one", async () => {
+  const archive = await canonical(text);
+  const publish = () =>
+    sources.storeReadySource(owner.userId, archive, ["main.tex"], {
+      oneOffDownload: true,
+    });
+  const [first, second] = await Promise.all([publish(), publish()]);
+  const newest = await publish();
+  const otherMatch = newest.id === first.id ? second : first;
+  await rm(sources.sourcePath(newest));
+  await expect(publish()).resolves.toEqual(otherMatch);
+  expect(database.sources.get(newest.id)?.dedupe_eligible).toBe(0);
+  expect(database.sources.list()).toHaveLength(2);
+});
+
+it("skips broken one-off and legacy matches without freeing quota", async () => {
+  const archive = await canonical(text);
+  const legacy = await sources.storeReadySource(
+    owner.userId,
+    archive,
+    ["main.tex"],
+    { oneOffDownload: false },
+  );
+  database.raw
+    .prepare("UPDATE sources SET legacy_origin_unknown=1 WHERE id=?")
+    .run(legacy.id);
+  const publish = (store: RendererSourceStore) =>
+    store.storeReadySource(owner.userId, archive, ["main.tex"], {
+      oneOffDownload: true,
+      allowUnknownLegacyOrigin: true,
+    });
+  const direct = await publish(sources);
+  await rm(sources.sourcePath(direct));
+  await rm(sources.sourcePath(legacy));
+  const limited = new RendererSourceStore(
+    database,
+    storage,
+    DEFAULT_RESOURCE_LIMITS,
+    archive.length * 2,
+  );
+  await expect(publish(limited)).rejects.toMatchObject({
+    code: "USER_STORAGE_QUOTA",
+  });
+  const fresh = await publish(sources);
+  expect([legacy.id, direct.id]).not.toContain(fresh.id);
+  expect(fresh.status).toBe("ready");
+  expect(database.sources.get(legacy.id)).toEqual({
+    ...legacy,
+    legacy_origin_unknown: 1,
+    dedupe_eligible: 0,
+  });
+  expect(database.sources.get(direct.id)).toEqual({
+    ...direct,
+    dedupe_eligible: 0,
+  });
+  expect(database.jobs.storageUsageForUser(owner.userId)).toBe(
+    archive.length * 3,
+  );
+});
+
 it("answers the same for content of another user as for unknown content", async () => {
   const known = await canonical(text);
   const unknownText = text.replace("A", "B");
@@ -134,7 +218,15 @@ it("answers the same for content of another user as for unknown content", async 
   expect(usage() - before - charged).toBe(charged);
   expect(first.id).not.toBe(existing.id);
   const hidden = { id: "", sha256: "", createdAt: "", expiresAt: "" };
-  expect({ ...first, ...hidden }).toEqual({ ...second, ...hidden });
+  const comparable = (source: typeof first) => {
+    expect(source.retention?.deadline).toBe(source.expiresAt);
+    return {
+      ...source,
+      ...hidden,
+      retention: { ...source.retention, deadline: "" },
+    };
+  };
+  expect(comparable(first)).toEqual(comparable(second));
 
   // Another user's Source ID looks like an ID which does not exist.
   const failure = (sourceId: string) =>

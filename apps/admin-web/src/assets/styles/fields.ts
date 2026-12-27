@@ -42,6 +42,15 @@ fieldset { border:0; margin:0; padding:0; }
 legend { font-weight:500; }
 .inline-form, .filter-bar { display:flex; flex-wrap:wrap; align-items:end; gap:var(--space-2); }
 :is(.inline-form, .filter-bar) > :is(input,select,label) { flex:1 1 14rem; max-inline-size:28rem; }
+.pdf-comparison .inline-form > label, .pdf-comparison select { max-inline-size:100%; }
+.output-retention [data-selected] { display:none; }
+@media (max-width:720px) {
+  .pdf-comparison .inline-form > label { flex-basis:100%; }
+  .output-retention .inline-form > label:has(select) { flex-basis:100%; max-inline-size:100%; }
+  .output-retention select { max-inline-size:100%; }
+  .output-retention [data-selected] { display:block; overflow-wrap:anywhere; }
+}
+.pdf-comparison [data-selected], #app-environment-results { overflow-wrap:anywhere; }
 .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap:var(--space-4); align-items:end; }
 .form-grid .wide { grid-column:1/-1; }
 .png-size fieldset { display:flex; flex-wrap:wrap; align-items:end; gap:var(--space-2); margin-block-start:var(--space-3); }

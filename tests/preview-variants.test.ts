@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   normalizePreviewResolution,
+  plannedPreviewSize,
   parsePreviewVariantPath,
   previewRelativePath,
   previewResolutionFromQuery,
@@ -177,6 +178,142 @@ describe("PNG size input", () => {
 });
 
 describe("requests for other PNG sizes", () => {
+  it("enforces page and Job counts separately, without counting default pages", async () => {
+    const f = await fixture();
+    try {
+      const now = new Date().toISOString();
+      f.database.settings.upsert(
+        "preview_max_variants_per_page",
+        1,
+        "admin",
+        now,
+      );
+      f.database.settings.upsert(
+        "preview_max_variants_per_job",
+        2,
+        "admin",
+        now,
+      );
+      f.request(width500);
+      f.request(width500);
+      expect(() => f.request(dpi300)).toThrow(
+        expect.objectContaining({ code: "PREVIEW_VARIANT_LIMIT" }),
+      );
+      f.request(width500, 2);
+      expect(() => f.request(dpi300, 3)).toThrow(
+        expect.objectContaining({ code: "PREVIEW_VARIANT_LIMIT" }),
+      );
+      f.request(undefined, 3);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("passes current limits to the sandbox and rejects oversized output even if the converter succeeds", async () => {
+    const f = await fixture();
+    try {
+      f.request(width500);
+      const now = new Date().toISOString();
+      f.database.settings.upsert("preview_max_edge_pixels", 700, "admin", now);
+      f.database.settings.upsert("preview_max_pixels", 350000, "admin", now);
+      await processPreview(f.database, f.config, f.claim());
+      const args = f.run.mock.calls[0]?.[5].variant?.arguments;
+      expect(args?.slice(4, 6)).toEqual(["700", "350000"]);
+      expect(Number(args?.[6])).toBeLessThanOrEqual(f.config.maxOutputBytes);
+      expect(f.database.previews.get(f.job.id, 1, width500)).toMatchObject({
+        status: "failed",
+        error_code: "PREVIEW_CONFIG_PIXEL_LIMIT",
+        reserved_bytes: 0,
+      });
+      expect(f.database.previews.variants(f.job.id)).toEqual([]);
+      await expect(
+        waitForPreview(f.database, f.job.id, 1, {}, { resolution: width500 }),
+      ).rejects.toMatchObject({
+        details: { previewErrorCode: "PREVIEW_PIXEL_LIMIT", retryable: true },
+      });
+      f.database.settings.upsert("preview_max_pixels", 400000, "admin", now);
+      f.database.settings.upsert("preview_max_edge_pixels", 800, "admin", now);
+      f.request(width500, 1, new Date(Date.now() + 61000));
+      expect(f.database.previews.get(f.job.id, 1, width500)?.status).toBe(
+        "queued",
+      );
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("rejects publication when the pixel limit drops during conversion", async () => {
+    const f = await fixture();
+    try {
+      f.request(width500);
+      const convert = f.run.getMockImplementation();
+      if (!convert) throw new Error("Missing fixture converter");
+      f.run.mockImplementationOnce(async (...args) => {
+        const result = await convert(...args);
+        f.database.settings.upsert(
+          "preview_max_pixels",
+          350000,
+          "admin",
+          new Date().toISOString(),
+        );
+        return result;
+      });
+      await processPreview(f.database, f.config, f.claim());
+      expect(f.run).toHaveBeenCalledTimes(1);
+      expect(f.database.previews.get(f.job.id, 1, width500)).toMatchObject({
+        status: "failed",
+        error_code: "PREVIEW_CONFIG_PIXEL_LIMIT",
+        reserved_bytes: 0,
+      });
+      expect(f.database.previews.variants(f.job.id)).toEqual([]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("rechecks a queued DPI before conversion and on retry", async () => {
+    const f = await fixture();
+    try {
+      f.request(dpi300);
+      f.database.settings.upsert(
+        "preview_max_dpi",
+        250,
+        "admin",
+        new Date().toISOString(),
+      );
+      expect(() => f.request(dpi300, 2)).toThrow(
+        expect.objectContaining({ code: "PREVIEW_RESOLUTION_INVALID" }),
+      );
+      expect(f.database.previews.get(f.job.id, 2, dpi300)).toBeUndefined();
+      await processPreview(f.database, f.config, f.claim());
+      expect(f.run).not.toHaveBeenCalled();
+      expect(f.database.previews.get(f.job.id, 1, dpi300)).toMatchObject({
+        status: "failed",
+        error_code: "PREVIEW_RESOLUTION_INVALID",
+      });
+      const later = new Date(Date.now() + 61000);
+      expect(() => f.request(dpi300, 1, later)).toThrow(
+        expect.objectContaining({ code: "PREVIEW_RESOLUTION_INVALID" }),
+      );
+      expect(f.database.previews.get(f.job.id, 1, dpi300)).toMatchObject({
+        status: "failed",
+        attempt: 1,
+      });
+      f.database.settings.upsert(
+        "preview_max_dpi",
+        300,
+        "admin",
+        later.toISOString(),
+      );
+      f.request(dpi300, 1, later);
+      expect(f.database.previews.get(f.job.id, 1, dpi300)?.status).toBe(
+        "queued",
+      );
+    } finally {
+      await f.close();
+    }
+  });
+
   it("keeps sizes apart and leaves the default page and lists unchanged", async () => {
     const f = await fixture();
     try {
@@ -365,6 +502,7 @@ describe.skipIf(process.platform !== "linux")("conversion program", () => {
   async function convert(
     page: { box: string; rotation?: number },
     resolution: PreviewResolution,
+    planned?: { width: number; height: number },
   ) {
     const root = await fs.mkdtemp(join(tmpdir(), "preview-variant-"));
     try {
@@ -390,7 +528,13 @@ describe.skipIf(process.platform !== "linux")("conversion program", () => {
             name === "work" ? `${root}/` : `${root}/tmp/`,
           ),
           "convert",
-          ...previewVariantArguments(1, resolution, 10 * 1024 * 1024),
+          ...previewVariantArguments(
+            1,
+            resolution,
+            10 * 1024 * 1024,
+            previewResolutionLimits,
+            planned,
+          ),
         ],
         {
           stdio: ["ignore", "pipe", "pipe"],
@@ -411,6 +555,14 @@ describe.skipIf(process.platform !== "linux")("conversion program", () => {
     }
   }
   const a4 = "0.00 0.00 595.28 841.89";
+  it("pins both planned sides for a measured, rotated page at a chosen DPI", async () => {
+    const size = plannedPreviewSize({ width: 841.89, height: 595.28 }, dpi300);
+    expect(await convert({ box: a4, rotation: 90 }, dpi300, size)).toEqual({
+      status: 0,
+      geometry: "3508 2481",
+      options: "-scale-to-x 2481 -scale-to-y 3508 -W 3508 -H 2481",
+    });
+  });
 
   it.each([
     [{ box: a4 }, dpi300, "2481 3508", "-r 300"],
@@ -453,6 +605,14 @@ describe.skipIf(process.platform !== "linux")("conversion program", () => {
   ] as const)(
     "computes the size of %j for %j",
     async (page, resolution, geometry, options) => {
+      const [x = 0, y = 0, x2 = 0, y2 = 0] = page.box.split(" ").map(Number);
+      const rotated =
+        "rotation" in page && (page.rotation === 90 || page.rotation === 270);
+      const points = rotated
+        ? { width: y2 - y, height: x2 - x }
+        : { width: x2 - x, height: y2 - y };
+      const size = plannedPreviewSize(points, resolution);
+      expect(`${size.width} ${size.height}`).toBe(geometry);
       expect(await convert(page, resolution)).toEqual({
         status: 0,
         geometry,

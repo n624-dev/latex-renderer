@@ -4,6 +4,7 @@ import type {
 } from "@latex-renderer/contracts";
 import {
   abortable,
+  terminalJobStatuses,
   AppError,
   isRetryableConnectionFailure,
   retryAfterMs,
@@ -17,16 +18,6 @@ import {
   defaultStatusIntervalMs,
   isHostResourceWait,
 } from "./status-interval.js";
-
-const terminalStatuses = new Set([
-  "succeeded",
-  "failed",
-  "timeout",
-  "canceled",
-  "rejected",
-  "deleted",
-  "expired",
-]);
 
 /**
  * Keep both the status request and any injected/custom transport bounded.
@@ -133,7 +124,7 @@ export async function pollUntilTerminal(
           ? { resourceWait: job.errorMessage }
           : {}),
       });
-      if (terminalStatuses.has(job.status) || ready?.(job) === true)
+      if (terminalJobStatuses.has(job.status) || ready?.(job) === true)
         return {
           job,
           jobTicket: access.credential.jobTicket,

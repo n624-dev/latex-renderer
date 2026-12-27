@@ -193,7 +193,9 @@ details > * + * { margin-block-start:var(--space-2) }
 .code { font:600 var(--font-figure)/1.4 var(--font-code); letter-spacing:.06em; user-select:all; text-align:center; padding-block:var(--space-3); background:var(--bg-subtle); border:var(--border); border-radius:var(--radius) }
 .code span { margin-inline-start:.45em }
 .connection { border:var(--border); border-radius:var(--radius-lg); padding:var(--space-4); margin-block-start:var(--space-4) }
-dd ul { padding-inline-start:var(--space-4) }
+ul.permissions { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-2); padding:0; }
+.check.permission-choice input { align-self:flex-start; margin-block-start:0.125rem; min-block-size:0; }
+.check.permission-choice small { font-weight:400; }
 main > a, form > a { display:inline-flex; align-items:center; min-block-size:var(--control); min-inline-size:var(--control) }
 button:is([value=approve],[value=status],[value=https],[value=claim],[value=confirm-reauthentication],[value=switch-https],[value=switch-confirm],[value=switch-status]) {
   background:var(--action); color:var(--on-action); border-color:var(--action-edge);

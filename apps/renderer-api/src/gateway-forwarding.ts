@@ -1,3 +1,8 @@
+import {
+  fontUploadTimeoutMs,
+  isFontUpload,
+  maxFontUploadBytes,
+} from "@latex-renderer/contracts/font-upload";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import {
   AppError,
@@ -21,19 +26,17 @@ type NodeBindings = {
 
 const gatewayHeaderTimeoutMs = 30_000;
 const forwardedBodyTimeoutMs = 5_000;
-// The moved Gateway operations accept JSON up to the requirements limit.
-const maxForwardedBodyBytes = 64 * 1024;
+const maxForwardedJsonBytes = 64 * 1024;
 
-// Buffer the bounded body. Re-streaming an incoming request body through
-// fetch fails on Node 24.15 ("expected non-null body source").
-async function readForwardedBody(
+// Keep small JSON bodies replayable on older Node versions.
+async function readForwardedJson(
   request: Request,
 ): Promise<
   Uint8Array<ArrayBuffer> | undefined | "too-large" | "timeout" | "canceled"
 > {
   if (request.method === "GET" || request.method === "HEAD") return undefined;
   const declared = request.headers.get("Content-Length");
-  if (declared !== null && !(Number(declared) <= maxForwardedBodyBytes))
+  if (declared !== null && !(Number(declared) <= maxForwardedJsonBytes))
     return "too-large";
   const signal = request.signal;
   if (signal.aborted) return "canceled";
@@ -54,7 +57,7 @@ async function readForwardedBody(
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxForwardedBodyBytes) {
+      if (size > maxForwardedJsonBytes) {
         cancelRead();
         return "too-large";
       }
@@ -79,11 +82,40 @@ async function readForwardedBody(
   return body;
 }
 
-async function fetchGateway(request: Request): Promise<Response> {
+function fontBody(request: Request, headers: Headers) {
+  // Bodyless route probes must reach Gateway authentication too.
+  const length = request.headers.get("Content-Length");
+  if (
+    length === null &&
+    !request.headers.has("Content-Type") &&
+    !request.headers.has("Transfer-Encoding")
+  )
+    return undefined;
+  if (length === null)
+    throw new AppError("LENGTH_REQUIRED", "Content-Length is required", 411);
+  if (!/^\d{1,10}$/.test(length) || Number(length) > maxFontUploadBytes)
+    return "too-large";
+  if (Number(length) === 0) return undefined;
+  if (!request.body)
+    throw new AppError(
+      "CONTENT_LENGTH_MISMATCH",
+      "Content-Length does not match the request body",
+      400,
+    );
+  // Node frames the incoming stream by Content-Length and fetch enforces
+  // the same length on the outgoing connection. Never buffer a font pack.
+  headers.set("Content-Length", length);
+  return request.body;
+}
+
+async function fetchGateway(
+  request: Request,
+  timeoutMs: number,
+): Promise<Response> {
   // The deadline covers connection establishment as well as response headers.
   // Only the client signal can cancel the download once headers arrive.
   const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(), gatewayHeaderTimeoutMs);
+  const timer = setTimeout(() => deadline.abort(), timeoutMs);
   try {
     return await fetch(request, {
       signal: AbortSignal.any([request.signal, deadline.signal]),
@@ -98,6 +130,12 @@ async function fetchGateway(request: Request): Promise<Response> {
       cause && typeof cause === "object" && "code" in cause
         ? cause.code
         : undefined;
+    if (code === "UND_ERR_REQ_CONTENT_LENGTH_MISMATCH")
+      throw new AppError(
+        "CONTENT_LENGTH_MISMATCH",
+        "Content-Length does not match the request body",
+        400,
+      );
     if (
       deadline.signal.aborted ||
       code === "UND_ERR_CONNECT_TIMEOUT" ||
@@ -149,11 +187,16 @@ export function installGatewayForwarding(
           429,
         );
       }
+      if (c.req.header(gatewayForwardingHeader) !== undefined)
+        throw new AppError("GATEWAY_ERROR", "Gateway request failed", 502);
       const incoming = new URL(c.req.url);
       const target = new URL("http://127.0.0.1:3105");
       target.pathname = incoming.pathname;
       target.search = incoming.search;
-      const headers = new Headers({ "X-Request-Id": c.get("requestId") });
+      const headers = new Headers({
+        "X-Request-Id": c.get("requestId"),
+        [gatewayForwardingHeader]: "1",
+      });
       for (const name of [
         "Authorization",
         "Content-Type",
@@ -164,7 +207,10 @@ export function installGatewayForwarding(
         const value = c.req.header(name);
         if (value !== undefined) headers.set(name, value);
       }
-      const body = await readForwardedBody(c.req.raw);
+      const upload = isFontUpload(c.req.method, incoming.pathname);
+      const body = upload
+        ? fontBody(c.req.raw, headers)
+        : await readForwardedJson(c.req.raw);
       if (body === "canceled") return c.body(null, 499 as UnofficialStatusCode);
       if (body === "timeout") {
         // Send the response before closing the HTTP/1 connection.
@@ -190,22 +236,33 @@ export function installGatewayForwarding(
               requestId: c.get("requestId"),
               code: "REQUEST_TOO_LARGE",
               message: localizedDiagnostic(
-                "JSON request is too large",
+                upload
+                  ? "Request body is too large"
+                  : "JSON request is too large",
                 c.req.header("Accept-Language"),
               ),
             },
           },
           413,
         );
-      if (body !== undefined)
+      if (body instanceof Uint8Array)
         headers.set("Content-Length", String(body.byteLength));
       const response = await proxy(target, {
         method: c.req.method,
         headers,
         ...(body === undefined ? {} : { body }),
+        // Suppress Node's credential retry on 401 for a non-replayable
+        // stream. Authorization comes only from the allowlist above.
+        ...(upload ? { duplex: "half", credentials: "omit" as const } : {}),
         signal: c.req.raw.signal,
         redirect: "manual",
-        customFetch: fetchGateway,
+        customFetch: (request) =>
+          fetchGateway(
+            request,
+            upload
+              ? fontUploadTimeoutMs + gatewayHeaderTimeoutMs
+              : gatewayHeaderTimeoutMs,
+          ),
       });
       response.headers.delete(standaloneGatewayHeader);
       response.headers.set(gatewayForwardingHeader, "1");

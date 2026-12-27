@@ -6,8 +6,8 @@ description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6ffe28742bc1"
-translatedFrom: "9de2033cef61"
+revision: "67ba73fa43a6"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## Workflow {#利用の流れ}
@@ -79,6 +79,8 @@ Independently issued keys receive `404` for these operations, even when they bel
 
 ### Environment, fonts and diagnostics {#api-environment}
 
+Results marked `not_checked` are unverified. Package searches may also match distribution names and helper files.
+
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Read the rendering environment and limits |
@@ -106,9 +108,17 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `POST` | `/api/v1/pdf-inspections/compare` | Compare the inspection results of two PDFs |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Read or request an inspection for the specified PDF |
 
-To include execution details in either response, send the header `Prefer: render-production-v1`.
+To include execution details in either response, send the header `Prefer: render-production-v2`.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Read inputs, conditions and stage measurements. Use `limit` and pass `page.nextOffset` as `offset` for the next page.
+`fontEvidence` / `fontDiff` — Compare PDF font names, embedding and subsets separately from the registered versions pinned to each Job. No new inspection starts. Missing or partial records are skipped.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Read inputs, conditions and stage measurements. Use `limit` and pass `page.nextOffset` as `offset` for the next page. (`Prefer: render-production-v5`) With `render:pdf:inspect`, you can also read saved qpdf messages. The PDF may still open even if the structure check fails.
+  - **PDF structure check**
+    - `passed` — Passed
+    - `failed` — Failed
+    - `requires_review` — Needs review
+    - `not_checked` — Could not check the PDF structure. Before version 8, a read error could appear as a failed check. Request a new report.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — The report shows up to six qpdf messages. A partial list is marked. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Request an inspection for each PDF first and wait for both reports. Compare both inspection reports by Job ID and PDF SHA-256. Check metadata, text and page images separately. A digest alone cannot guarantee reproduction. PDF and SVG may differ.
 
 ### Revisions and storage {#api-revisions}
@@ -124,7 +134,7 @@ To include execution details in either response, send the header `Prefer: render
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Replace conditions at the expected version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Set or clear the adopted revision |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Delete unprotected results (`plan.cleanup`). Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | List or record PDF reviews for the project |
@@ -144,6 +154,8 @@ To include execution details in either response, send the header `Prefer: render
 >   - `read-only` — Allows reads. Project changes and Source writes are blocked, including uploads reserved earlier.
 >   - `lockdown` (`503 LOCKDOWN`) — New requests, views and downloads are blocked. Transfers stop. Running renders return to the queue until an administrator lifts the stop. Even a brief stop returns previews, PDF inspections and document probes to the queue.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — To list Draft files in pages, set `pageSize` (1–50). Pass `nextCursor` as `cursor` until `nextCursor` is `null`. On `DRAFT_VERSION_CONFLICT`, discard earlier pages and restart without `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filter account Jobs by status, including one-off renders. Draft previews are excluded. Next page — `status=failed&cursor=<nextCursor>`.
 
 After automatic cleanup, Jobs stay in history until the record expires. When `status` and `detailAccess` are `expired`, details are unavailable.
@@ -151,6 +163,16 @@ After automatic cleanup, Jobs stay in history until the record expires. When `st
 **`POST /api/v1/projects`** The `Idempotency-Key` header is optional. Repeat the same name and key within 24 hours to recover the project ID. Changing `displayName` returns `409 IDEMPOTENCY_CONFLICT`. If the project was deleted, the server returns `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Download a one-off Source {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Search by part of a file path, project name or ID, or UTC creation date. You can combine filters. Keep the same filters and follow `nextCursor` even on an empty page. `nextCursor` → `cursor`.
+
+Instead of `date`, use both UTC timestamps. `createdFrom` is inclusive and `createdBefore` is exclusive.
+
+`skippedFileNameCount` — Each page shows how many sources the file name search skipped because they had no file list.
+
+`retentionReason=project` — Kept while a project uses it. `retentionReason=job` — Kept while a job uses it.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Kept while a project uses it. `retention.reasons=["job"]` — Kept while a job uses it.
 
 Use a render API key with `render:read:own` and the Source ID from a Source reservation, Job status, or the `create_source` result (`source.id`) from a direct Remote MCP connection. An owned ready Source eligible for one-off download can be retrieved without a Job or after its Job fails, as long as the Source is still retained. Eligibility is recorded at creation. Sources created by Project edits or saves use the Project APIs.
 
@@ -160,7 +182,11 @@ For a single file, URL-encode its full relative ZIP path as the `path` query val
 
 `404` covers unknown or inaccessible Sources and missing files. `409 SOURCE_NOT_READY` means the upload has yet to complete. `410` distinguishes `SOURCE_EXPIRED`, `SOURCE_DELETED`, and `SOURCE_ARCHIVE_UNAVAILABLE` (storage missing or failed integrity verification). `429 SOURCE_DOWNLOAD_LIMIT` means the owner or service has reached its active download limit. Retry once a transfer finishes.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returns the outputs of a finished job and its original Source (`source.zip`) in one ZIP. It needs only the render API key that owns the job, with `render:read:own`. No `jobTicket` is required. Without `includeSource`, the ZIP contains the outputs only. It covers outputs that are still retained, and previews and logs can expire before the PDF. Every file is checked before the transfer starts, and the whole request fails if any of them is unavailable. A running job returns `409 JOB_NOT_FINISHED`, and unavailable outputs return `410 ARTIFACT_NOT_AVAILABLE`. If the connection closes early, the ZIP is incomplete. Discard it and try again.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returns the outputs of a finished job and its original Source (`source.zip`) in one ZIP. It needs the render API key that owns the job, with `render:read:own`. No `jobTicket` is required. Without `includeSource`, the ZIP contains the outputs only. It covers outputs that are still retained, and previews and logs can expire before the PDF. Every file is checked before the transfer starts, and the whole request fails if any of them is unavailable. A running job returns `409 JOB_NOT_FINISHED`, and unavailable outputs return `410 ARTIFACT_NOT_AVAILABLE`. If the connection closes early, the ZIP is incomplete. Discard it and try again.
+
+`manifest.json` lists the Job, engine, times, production details, file sizes, SHA-256 hashes and reasons for missing files. `source.zip` stays unchanged.
+
+For saved projects, the ZIP contains `source.zip` from the exact revision used by the job. Downloading that revision also requires `render:project:read`. For drafts, `omitted` records `unsaved_draft` and recovery steps. If that version is still current, save it as a revision and download it.
 
 ## Create a job {#ジョブ作成}
 
@@ -177,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Upload the ZIP only when `uploadRequired: true`. The size and SHA-256 must exactly match the reservation. Success returns HTTP `204`.
+**Repeating `POST` for the same operation with the same unexpired `Idempotency-Key`**
+
+Different size or SHA-256 → `409 IDEMPOTENCY_CONFLICT`. For an identical request, the response depends on the Source state.
+
+- Active reservation with a usable nonce → `200` (`uploadRequired: true`, `uploadTicket`)
+- Upload in progress → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — Stored ZIP present at the recorded size → `200` (`uploadRequired: false`)
+- `ready` — Stored ZIP missing or its size differs from the record → `409 SOURCE_NOT_READY`. Reserve again with a new key.
+
+2. Upload the ZIP only when `uploadRequired: true`. The size and SHA-256 must exactly match the reservation. A successful `PUT` returns HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -293,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Being deleted, deleted, or expired | Create a new job if needed |
 
 ### Retention and active downloads {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Storage deadline and reasons for a Source or result. Link expiry is separate. `none` = No deadline, `unknown` = Unknown.
 
 After automatic cleanup of one-off outputs, retry is possible while the Source and Job history remain available.
 

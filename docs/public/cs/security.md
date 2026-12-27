@@ -6,8 +6,8 @@ description: Ochrana přihlašovacích údajů a předávaných souborů a hrani
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "86ef0500b341"
-translatedFrom: "2ab665266fea"
+revision: "459050995165"
+translatedFrom: "d858daacb038"
 ---
 
 - Pokud unikne klíč API, ihned požádejte správce, aby jej zneplatnil a vydal nový.
@@ -24,6 +24,14 @@ translatedFrom: "2ab665266fea"
 Všechny zdroje LaTeX a přílohy se považují za nedůvěryhodný vstup. Symbolické odkazy, přístup TeXu k shellu, spouštění externích příkazů a síťová spojení mimo kontejner jsou zakázána. Respektujte izolaci, časové limity a omezení souborů.
 
 ## Veřejné a správní rozhraní {#公開領域と管理領域}
+
+**Oprávnění ke stažení vstupních souborů** — Před povolením stahování vstupních souborů jiných uživatelů zkontrolujte zobrazované jméno nebo název klíče, ID a aktuální oprávnění. Pouze vlastníci mohou samostatně povolit přístup správcům a klíčům API pro správu. Ve výchozím stavu je přístup vypnutý i pro `admin:*`. U každého stažení se zaznamená důvod a výsledek. Pokud se přístup před potvrzením změní, otevřete okno znovu a zkontrolujte aktuální nastavení. Odebráním oprávnění se klíč API nezruší.
+
+Bez přímého ukládání na disk lze stáhnout nejvýše 32 MiB. Pro větší soubory použijte prohlížeč s přímým ukládáním nebo správcovské CLI s průběžným zápisem a samostatně schváleným klíčem.
+
+Uživatel s rolí Správce nemůže stáhnout vstupní soubory účtu s rolí Vlastník, ani když má oprávnění ke stažení. Při stahování přes správu musí mít roli Vlastník i uživatel, který soubory kontroluje v prohlížeči, nebo účet, ke kterému patří klíč API pro správu. Uživatel v prohlížeči nebo použitý klíč musí mít vlastní oprávnění ke stažení.
+
+Přístup lze udělit jen aktivním správcům a vlastníkům. Klíč pro správu musí být platný a jeho aktivní účet služby musí patřit jednomu z těchto uživatelů. Přístup lze odebrat i po vypršení platnosti klíče.
 
 Veřejná dokumentace a soubory ke stažení, stránky s přihlášením (`/app/` a `/admin/`) a vykreslovací API mají oddělené cesty pod jedním kanonickým počátkem HTTPS.
 

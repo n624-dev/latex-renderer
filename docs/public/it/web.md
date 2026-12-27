@@ -4,10 +4,10 @@ category: Applicazione web
 title: Convertire documenti nel browser
 description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conversioni precedenti.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a5c37f29aaf4"
-translatedFrom: "a9517fa46538"
+revision: "813a6cf45bcc"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ All’inizio viene generata solo l’anteprima PNG della prima pagina. Le altre 
 - La **[Cronologia](/app/history/)** mostra l’avanzamento e i file prodotti. Puoi riaprire la stessa pagina dei risultati dopo aver chiuso il browser.
 - In **[Progetti](/app/projects/)** trovi documenti e revisioni salvati. Per convertire sorgenti precedenti, apri la revisione e fai clic su **Converti di nuovo**.
 - Apri [Spazio](/app/storage/) nel menu dell’account. I risultati più grandi appaiono per primi. Puoi anche mostrare prima i più recenti o i più vecchi e poi scegliere quali eliminare. Salva prima gli input senza progetto.
-- Nell’**[Ambiente di rendering](/app/environment/)** puoi cercare i pacchetti LaTeX e i caratteri disponibili sul server.
+- Nell’**[Ambiente di rendering](/app/environment/)** puoi cercare i pacchetti LaTeX e i caratteri disponibili sul server. Se compare un avviso sull’inventario, i risultati provengono da un elenco non verificato. La ricerca dei pacchetti può includere anche nomi di distribuzioni e file ausiliari.
 
 La cronologia si aggiorna automaticamente. PDF, anteprima e registro possono scadere separatamente. Le conversioni scadute restano fino alla scadenza della voce. Quelle eliminate spariscono. In caso di errore leggi il messaggio originale. Per le revisioni salvate, il link al file e alla riga apre l’editor.
 
 Apri una conversione nella cronologia. I dettagli indicano i tempi delle fasi e segnalano file e caratteri dichiarati dal documento. Il JSON contiene tutte le voci. Confronta due PDF dello stesso progetto. Metadati, testo estratto e immagini delle pagine sono verificati separatamente. I dati non verificati non contano come corrispondenze. Apri le pagine diverse in entrambe le anteprime.
+
+I nomi, l’incorporamento e i sottoinsiemi dei font del PDF vengono confrontati separatamente dalle versioni registrate fissate per ogni processo. Non si avvia una nuova verifica. I dati mancanti o parziali vengono ignorati.
 
 Il proprietario può vedere motivo e scadenza della conservazione nella conversione e nel progetto. Prima di salvare una modifica, verifica nell’anteprima quanti risultati scadranno subito.
 
@@ -74,9 +76,17 @@ Dopo la scadenza del risultato, puoi riprovare dalla cronologia se i file origin
 
 ## Scaricare una sorgente {#source-downloads}
 
+**Spazio → File di input** — Cerca per parte del percorso, nome o ID del progetto o data di creazione (fuso orario del dispositivo). Puoi combinare i filtri. La ricerca include gli input collegati ai progetti scaricabili separatamente.
+
+Ogni pagina indica quante sorgenti sono state escluse dalla ricerca per nome perché prive di un elenco di file.
+
 Accedi come proprietario della sorgente. Apri i dettagli della sorgente dal risultato di un lavoro singolo oppure visita `/app/sources/<sourceId>/` se conosci l’ID. La pagina mostra la disponibilità e consente di scaricare lo ZIP originale o un singolo file finché la sorgente è idonea e conservata.
 
+I dettagli della sorgente mostrano le tue conversioni di questa sorgente dalla più recente. La sorgente e i risultati hanno scadenze separate. Scegli una conversione per data e motore per aprirla o salvare il PDF, i file SVG o lo ZIP con sorgente e risultati, se disponibili. Le conversioni precedenti sono nella pagina successiva.
+
 **Scarica sorgente e risultati in uno ZIP**, nel risultato di un lavoro singolo, riunisce il file `source.zip` originale e i risultati disponibili in un unico ZIP. Lo ZIP sorgente di una revisione salvata si scarica dalla pagina del progetto.
+
+Per i progetti salvati, lo ZIP contiene il file `source.zip` della revisione usata per il processo.
 
 ## Informazioni pubbliche e private {#公開される情報}
 

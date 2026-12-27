@@ -24,7 +24,6 @@ import {
 } from "@latex-renderer/shared";
 import {
   documentProbeEvidence,
-  DocumentRequirementInventory,
   requirementsFingerprint,
   type DocumentRequirement,
 } from "./document-requirements.js";
@@ -169,11 +168,7 @@ export class RendererDocumentEnvironment {
       ),
     };
     const capabilities = await this.environment.verifiedCapabilities();
-    const inventory = await (this.requirementInventory ??=
-      new DocumentRequirementInventory(
-        this.environmentRoot,
-        this.rendererVersion,
-      )).check(requirements);
+    const inventory = await this.environment.requirements.check(requirements);
     const profileAssessment =
       profile &&
       (await this.assessProfile(
@@ -323,6 +318,4 @@ export class RendererDocumentEnvironment {
       };
     }
   }
-
-  private requirementInventory?: DocumentRequirementInventory;
 }

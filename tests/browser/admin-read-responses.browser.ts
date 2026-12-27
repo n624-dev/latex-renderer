@@ -1,0 +1,291 @@
+import type { Browser, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
+import { openAdminPage, origin } from "../helpers/admin-page.js";
+import { launchTestBrowser } from "../helpers/browser-engine.js";
+
+let browser: Browser;
+let page: Page;
+beforeAll(async () => {
+  browser = await launchTestBrowser();
+});
+afterEach(async () => {
+  await page.close();
+});
+afterAll(async () => {
+  await browser.close();
+});
+
+const job = "job_" + "a".repeat(32);
+const source = "source_" + "a".repeat(32);
+const unit = { active: "inactive", result: "success" };
+const answers: Record<string, unknown> = {
+  "/system/status": {
+    maintenance: "normal",
+    worker: "running",
+    writeEnabled: true,
+    extra: 1,
+  },
+  "/system/ticket-keys": { activeKid: "active", verificationKids: [] },
+  "/tex-environment/state": { current: null, previous: null, extra: true },
+  "/tex-environment/images": { repository: null, registryUnavailable: true },
+  "/tex-environment/languages": {
+    items: [{ id: "ja" }],
+    countryOverride: null,
+  },
+  "/backups/status": {
+    backup: unit,
+    verification: unit,
+    latestVerification: null,
+  },
+  "/backups/retention": {
+    schedule: "custom",
+    freeBytes: 100,
+    plan: { warnings: [], protected: [], delete: [] },
+  },
+  ["/sources/" + source]: {
+    id: source,
+    status: "ready",
+    size: 10,
+    sha256: "hash",
+    paths: ["main.tex"],
+    entrypoints: ["main.tex"],
+    jobs: [],
+    deletable: false,
+    owner_user_id: "owner",
+  },
+};
+const brokenJson = Symbol();
+const unavailable = Symbol();
+async function open(path: string, changes: Record<string, unknown>) {
+  const errors: string[] = [];
+  page = await openAdminPage(browser, "ja", (route, url) => {
+    const key = url.slice("/admin/api/v1".length);
+    const json = Object.hasOwn(changes, key)
+      ? changes[key]
+      : (answers[key] ?? { items: [] });
+    if (json === brokenJson) return route.fulfill({ body: "{" });
+    if (json === unavailable) return route.abort();
+    return route.fulfill({ json });
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  if (path === "users/") {
+    await page.route(origin + "/auth/config", (route) =>
+      route.fulfill({ json: { mode: "oidc" } }),
+    );
+    await page.route(origin + "/admin/api/v1/me", (route) =>
+      route.fulfill({
+        json: {
+          userId: "user_owner",
+          role: "owner",
+          displayLocale: "ja",
+          requestCount: 1,
+        },
+      }),
+    );
+  }
+  const url = new URL("/admin/" + path, origin);
+  url.searchParams.set("locale", "ja");
+  await page.goto(url.href);
+  return errors;
+}
+const invalid = adminCatalog("ja").theServerReturnedAnInvalidResponse;
+it.each([
+  [
+    "tex-environment/",
+    "/tex-environment/languages",
+    { items: [null] },
+    "#tex-apply",
+  ],
+  ["settings/", "/system/config", { effective: [null] }, "[data-config]"],
+  [
+    "users/",
+    "/users/requests",
+    { items: [{ id: "pending" }] },
+    "[data-review]",
+  ],
+  [
+    "api-keys/?account=other",
+    "/service-accounts/other",
+    { id: "other", status: "active" },
+    "[name=serviceAccountId]",
+  ],
+  [
+    "jobs/?job=" + job,
+    "/jobs/" + job,
+    {
+      id: job,
+      status: "queued",
+      created_at: "today",
+      source_size: 1,
+      artifacts_available: true,
+      retries: [],
+      artifacts: [null],
+      previews: [],
+    },
+    "#job-actions",
+  ],
+  [
+    "sources/?source=" + source,
+    "/jobs/render-targets",
+    { items: [{ userId: "owner" }] },
+    "#source-render",
+  ],
+  ["", "/jobs", { items: [null] }, "#dashboard-status"],
+  [
+    "audit-logs/",
+    "/audit-logs",
+    { items: [null], page: 1, pageSize: 50, total: 1, totalPages: 1 },
+    "[data-log]",
+  ],
+] as const)(
+  "shows a localized error for malformed data on /admin/%s",
+  async (path, key, bad, control) => {
+    const errors = await open(path, { [key]: bad });
+    await expect.poll(() => page.locator("#error").textContent()).toBe(invalid);
+    expect(await page.locator("[data-admin-loading]," + control).count()).toBe(
+      0,
+    );
+    expect(errors).toEqual([]);
+  },
+);
+
+const messages = adminCatalog("ja");
+const refresh = () =>
+  page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+it.each([
+  ["/system/status", { worker: [] }, messages.systemStatusInvalid],
+  ["/system/status", brokenJson, messages.systemStatusInvalid],
+  [
+    "/system/ticket-keys",
+    { verificationKids: ["old"] },
+    messages.ticketKeysInvalid,
+  ],
+  ["/system/ticket-keys", brokenJson, messages.ticketKeysInvalid],
+] as const)(
+  "explains an unreadable %s and restarts live updates on Refresh",
+  async (key, bad, message) => {
+    const changes: Record<string, unknown> = { [key]: bad };
+    const errors = await open("system/", changes);
+    const alert = page.locator("#error");
+    await expect.poll(() => alert.textContent()).toBe(message);
+    expect(
+      await page
+        .locator(
+          "[data-admin-loading],[data-worker],[data-maint],#ticket-revoke",
+        )
+        .count(),
+    ).toBe(0);
+    const retry = page.getByRole("button", {
+      name: messages.refresh,
+      exact: true,
+    });
+    expect(await retry.getAttribute("aria-describedby")).toBe("error");
+    changes[key] = answers[key];
+    changes["/system/ticket-keys"] = {
+      activeKid: "active",
+      verificationKids: ["active", "old"],
+    };
+    await retry.press("Enter");
+    await page.locator("#ticket-revoke").waitFor();
+    expect(await page.locator("[data-worker=pause]").isEnabled()).toBe(true);
+    expect(await page.locator("#refresh").isHidden()).toBe(true);
+    expect(await alert.textContent()).toBe("");
+    delete changes["/system/ticket-keys"];
+    await refresh();
+    await page.locator("#ticket-revoke").waitFor({ state: "detached" });
+    expect(await alert.textContent()).toBe("");
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each([
+  [
+    "/backups/status",
+    { backup: unit, verification: {} },
+    messages.backupStatusInvalid,
+  ],
+  ["/backups/status", brokenJson, messages.backupStatusInvalid],
+  ["/backups/status", unavailable, messages.backupStatusUnavailable],
+  [
+    "/backups/retention",
+    { schedule: "custom", freeBytes: 0, plan: {} },
+    messages.retentionInvalid,
+  ],
+  ["/backups/retention", brokenJson, messages.retentionInvalid],
+  ["/backups/retention", unavailable, messages.retentionUnavailable],
+] as const)(
+  "shows only the affected panel warning for %s and recovers",
+  async (key, bad, message) => {
+    const changes: Record<string, unknown> = { [key]: bad };
+    const errors = await open("backups/", changes);
+    const panel = page.locator("#backup-state");
+    await panel.waitFor();
+    const warnings = panel.locator(".notice.warning");
+    expect(await warnings.allTextContents()).toEqual([message]);
+    expect(await page.locator("#error").textContent()).toBe("");
+    const badStatus = key === "/backups/status";
+    const actions = panel.locator("[data-backup]:enabled");
+    const overview = panel.locator("#retention-summary dl");
+    expect(await panel.locator("[data-backup=create]").count()).toBe(
+      badStatus ? 0 : 1,
+    );
+    expect(await actions.count()).toBe(badStatus ? 0 : 2);
+    expect(await overview.count()).toBe(badStatus ? 1 : 0);
+    changes[key] = answers[key];
+    await refresh();
+    await expect.poll(() => warnings.count()).toBe(0);
+    expect(await panel.locator("[data-backup=create]").isEnabled()).toBe(true);
+    expect(await panel.locator("[data-backup=verify]").isDisabled()).toBe(true);
+    expect(await overview.count()).toBe(1);
+    expect(await page.locator("#error").textContent()).toBe("");
+    expect(errors).toEqual([]);
+  },
+);
+
+it("recovers retention independently while backup status remains unreadable", async () => {
+  const changes: Record<string, unknown> = {
+    "/backups/status": brokenJson,
+    "/backups/retention": {},
+  };
+  const errors = await open("backups/", changes);
+  const panel = page.locator("#backup-state");
+  await panel.waitFor();
+  const warnings = panel.locator(".notice.warning");
+  expect(await warnings.allTextContents()).toEqual([
+    messages.backupStatusInvalid,
+    messages.retentionInvalid,
+  ]);
+  delete changes["/backups/retention"];
+  await refresh();
+  await panel.locator("#retention-summary dl").waitFor();
+  expect(await warnings.allTextContents()).toEqual([
+    messages.backupStatusInvalid,
+  ]);
+  expect(await page.locator("#error").textContent()).toBe("");
+  delete changes["/backups/status"];
+  await refresh();
+  await panel.locator("[data-backup=create]").waitFor();
+  expect(await warnings.count()).toBe(0);
+  expect(await page.locator("#error").textContent()).toBe("");
+  expect(errors).toEqual([]);
+});
+
+it("retains a valid TeX view across a bad refresh and recovers on the next read", async () => {
+  const changes: Record<string, unknown> = {};
+  const errors = await open("tex-environment/", changes);
+  const apply = page.locator("#tex-apply");
+  await apply.waitFor();
+  changes["/tex-environment/state"] = { current: { languages: [null] } };
+  await refresh();
+  await expect.poll(() => page.locator("#error").textContent()).toBe(invalid);
+  expect(await apply.isVisible()).toBe(true);
+  changes["/tex-environment/state"] = {
+    current: null,
+    activeOperationId: null,
+  };
+  await refresh();
+  await expect.poll(() => page.locator("#error").textContent()).toBe("");
+  expect(errors).toEqual([]);
+});

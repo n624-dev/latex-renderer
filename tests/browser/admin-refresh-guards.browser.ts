@@ -1,3 +1,4 @@
+import { shot } from "../helpers/browser-engine.js";
 import { checkScreenSpacing } from "../helpers/browser-layout.js";
 import type { Browser, Page, Route } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
@@ -21,24 +22,27 @@ beforeAll(async () => {
   browser = await launchTestBrowser();
 });
 afterEach(async () => {
+  captureLocale = "en";
   await page.close();
 });
 afterAll(async () => {
   await browser.close();
 });
 
+let captureLocale: "ja" | "en" | "de" = "en";
 async function open(
   path: string,
   api: (route: Route, path: string) => Promise<void> | undefined,
 ) {
-  page = await openAdminPage(browser, "en", (route, path) =>
+  const locale = captureLocale;
+  page = await openAdminPage(browser, locale, (route, path) =>
     api(route, path.slice("/admin/api/v1".length)),
   );
   await page.route(origin + "/auth/config", (route) =>
     route.fulfill({ json: { mode: "password" } }),
   );
   const url = new URL("/admin/" + path, origin);
-  url.searchParams.set("locale", "en");
+  url.searchParams.set("locale", locale);
   await page.goto(url.href);
 }
 async function refresh() {
@@ -494,6 +498,7 @@ it("distinguishes idle, running and failed backups from a successful check", asy
   const state = {
     backup: idle,
     verification: idle,
+    nextRuns: { backup: "2030-01-01T02:27:43.000Z" },
     latestVerification: {
       archive: backupName(3),
       verifiedAt: "2026-01-03T03:12:00.000Z",
@@ -529,6 +534,14 @@ it("distinguishes idle, running and failed backups from a successful check", asy
       .toBe(true);
   }
   state.backup = { active: "activating", result: "success" };
+  const scheduled = panel.locator('time[datetime="2030-01-01T02:27:43.000Z"]');
+  expect(await scheduled.count()).toBe(1);
+  state.nextRuns.backup = "waiting";
+  await refresh();
+  await panel.getByText(labels.workWaiting, { exact: true }).waitFor();
+  expect(await scheduled.count()).toBe(0);
+  expect(await panel.innerText()).not.toContain(labels.backupCreating);
+  state.nextRuns.backup = "2030-01-02T02:27:43.000Z";
   await refresh();
   await panel.getByText(labels.backupCreating, { exact: true }).waitFor();
   expect(await panel.innerText()).toContain(labels.progressContinues);
@@ -815,7 +828,8 @@ it("keeps input rows short when a document has many TeX files", async () => {
   expect(heights[0]).toBe(heights[1]);
 });
 
-it("closes dialogs from outside but keeps edited forms, saving requests and drags", async () => {
+it.each(["en","ja","de"] as const)("closes dialogs from outside but keeps edited forms, saving requests and drags in %s", async (locale) => {
+  captureLocale = locale;
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   await open("service-accounts/", async (route, path) => {
@@ -858,15 +872,40 @@ it("closes dialogs from outside but keeps edited forms, saving requests and drag
   await outside();
   await expect.poll(() => dialog.count()).toBe(0);
   await edit();
-  await dialog.locator('[name="name"]').fill("Second");
+  const name = dialog.locator('[name="name"]');
+  const original = await name.inputValue();
+  await name.fill("Second");
+  const question = page.locator(
+    'dialog[open][aria-labelledby^="discard-title-"]',
+  );
+  for (const dismiss of [
+    outside,
+    () => page.keyboard.press("Escape"),
+    () => dialog.locator(".dialog-close").click(),
+  ]) {
+    await dismiss();
+    await question.waitFor();
+    if (dismiss === outside) await shot(page, "discard-changes-" + locale);
+    expect(await dialog.count()).toBe(2);
+    await question.locator("button").first().click();
+    await question.waitFor({ state: "detached" });
+    expect(await name.inputValue()).toBe("Second");
+  }
+  await name.fill(original);
   await outside();
-  expect(await dialog.locator('[name="name"]').inputValue()).toBe("Second");
-  await dialog.locator("[data-dialog-cancel]").click();
   await expect.poll(() => dialog.count()).toBe(0);
 
   await edit();
+  await name.fill("Third");
+  await dialog.locator("[data-dialog-cancel]").click();
+  await question.locator(".danger").click();
+  await expect.poll(() => dialog.count()).toBe(0);
+
+  await edit();
+  await name.fill("Fourth");
   await dialog.locator("button[type=submit]").click();
   await outside();
+  await page.keyboard.press("Escape");
   expect(await dialog.count()).toBe(1);
   release();
   await expect.poll(() => dialog.count()).toBe(0);

@@ -1,6 +1,11 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
+import {
+  splitWarnings,
+  publicRenderMessage,
+} from "@latex-renderer/contracts/render-messages";
 import { jobFailure } from "../job-failure.js";
 import { required } from "../admin/view.js";
-import { texErrorHtml } from "../errors.js";
+import { texErrorHtml, texErrorKey } from "../errors.js";
 import { sha256Hex } from "../render/bytes.js";
 import { fetchWithIdleLimit, artifactButton } from "./artifact-download.js";
 import type { Fetcher } from "./api.js";
@@ -29,6 +34,7 @@ interface Diagnostic {
   file?: string | null;
   line?: number | null;
   logLine?: number;
+  texPass?: { isFinal: boolean };
   message: string;
 }
 function diagnostics(raw: unknown): Diagnostic[] {
@@ -48,8 +54,9 @@ export function issueHtml(
   log: string,
   lead: boolean,
 ) {
-  const { file, line, message, logLine } = error;
-  const match = explanations.get(message.trim().replace(/\.?$/, "."));
+  const { file, line, logLine } = error;
+  const message = publicRenderMessage(error.message, null) ?? "";
+  const match = explanations.get(texErrorKey(message));
   const stop =
     logLine && Number.isSafeInteger(logLine) ? texErrorHtml(log, logLine) : "";
   const place =
@@ -159,7 +166,9 @@ export async function showDiagnostics(
       showError(new Error(appMessage("theServerReturnedAnInvalidResponse")));
     }
   const errors = diagnostics(parsed?.errors),
-    warnings = diagnostics(parsed?.warnings);
+    { current: warnings, earlier } = splitWarnings(
+      diagnostics(parsed?.warnings),
+    );
   if (errors.length) {
     const first = required(errors[0], "errors[0]"),
       link = root.querySelector<HTMLAnchorElement>("[data-edit]");
@@ -174,10 +183,14 @@ export async function showDiagnostics(
     const title = jobFailure(job.errorCode, job.status);
     issues.innerHTML = `<div class="issue lead"><h2 data-icon="failure"><span>${m(title)}</span></h2>${title === "conversionFailed" ? `<p>${m("renderFailureHelp")}</p>` : ""}</div>`;
   }
-  if (warnings.length) {
+  for (const [label, group] of [
+    ["warnings", warnings],
+    ["earlierWarnings", earlier],
+  ] as const) {
+    if (!group.length) continue;
     logs.insertAdjacentHTML(
       "beforeend",
-      `<details><summary>${m("warnings")} ${warnings.length}</summary>${warnings.map((w) => `<div class="warnrow"><span>${w.line ? m("lineNumber", { line: w.line }) : ""}</span><code>${escape(w.message)}</code></div>`).join("")}</details>`,
+      `<details><summary>${m(label)} ${group.length}</summary>${group.map((w) => `<div class="warnrow"><span>${w.line ? m("lineNumber", { line: w.line }) : ""}</span><code>${escape(w.message)}</code></div>`).join("")}</details>`,
     );
   }
   if (!logItem && !errorsItem) return;
@@ -218,7 +231,7 @@ export async function showDiagnostics(
   if (row.logExpiresAt && logItem)
     tools.insertAdjacentHTML(
       "beforeend",
-      `<span class="small muted">${m("keptUntil", { date: formatDate(row.logExpiresAt, appLanguage()) })}</span>`,
+      `<span class="small muted">${m("keptUntil", { date: [formatDate(row.logExpiresAt, appLanguage()), retentionLabel(row.logRetention, appLanguage())].filter(Boolean).join(": ") })}</span>`,
     );
   logs.append(details);
   const hit = details.querySelector<HTMLElement>(".hit"),

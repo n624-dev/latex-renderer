@@ -101,7 +101,7 @@ describe("concise public UI", () => {
       'name="tex-language" value="collection-langjapanese"',
     );
     expect(html).toContain('id="tex-rebuild-missing" type="checkbox" checked');
-    expect(html.match(/CPU・ディスク容量/g)).toHaveLength(1);
+    expect(html.match(/CPUとディスク容量/g)).toHaveLength(1);
   });
 
   it("names TeX language groups in the page language", async () => {
@@ -112,9 +112,9 @@ describe("concise public UI", () => {
         (match) => match[1],
       ),
     ).toEqual([
-      "中国語・日本語・韓国語（共通）",
+      "中国語、日本語、韓国語（共通）",
       "キリル文字の言語",
-      "チェコ語・スロバキア語",
+      "チェコ語とスロバキア語",
       "その他のヨーロッパの言語",
       "その他の言語",
     ]);

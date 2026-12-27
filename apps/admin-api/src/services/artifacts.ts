@@ -16,10 +16,10 @@ import {
   ProjectOperations,
   waitForPreview,
   type JobRow,
+  type ArtifactRow,
 } from "@latex-renderer/database";
 import {
   addArtifacts,
-  addSource,
   archiveHeaders,
   artifactArchiveResponse,
   assertRevisionJobMatch,
@@ -27,7 +27,6 @@ import {
   DocumentRequirementInventory,
   jobQualityReport,
   leaseArtifact,
-  type openSourceDownload,
   openVerifiedDownload,
   openVerifiedProjectSource,
   renderJobManifest,
@@ -102,8 +101,6 @@ export function adminArtifactsArchiveResponse(
   actor: AppActor,
   jobId: string,
   metadataOnly = false,
-  /** The verified Source ZIP of the same Job, protected by its own lease. */
-  source?: Awaited<ReturnType<typeof openSourceDownload>>,
 ): Response {
   if (!/^job_[a-f0-9]{32}$/.test(jobId))
     throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
@@ -146,20 +143,7 @@ export function adminArtifactsArchiveResponse(
     const leases = metadataOnly
       ? []
       : rows.map((row) => leaseArtifact(deps.database, row));
-    deps.database.audit({
-      actorType: actor.type,
-      actorId: actor.id,
-      action: "admin.artifacts.archive_downloaded",
-      targetType: "job",
-      targetId: jobId,
-      result: "success",
-      metadata: {
-        count: rows.length,
-        size: rows.reduce((total, row) => total + row.size, 0),
-        ...(source ? { sourceSha256: source.sha256 } : {}),
-        ...(metadataOnly ? { method: "HEAD" } : {}),
-      },
-    });
+    auditJobArchive(deps, actor, jobId, metadataOnly, rows);
     return { rows, leases };
   });
   const filename = `${jobId}-artifacts.zip`;
@@ -169,13 +153,35 @@ export function adminArtifactsArchiveResponse(
     deps.database,
     filename,
     leased.leases,
-    (archive, output) => {
-      if (source) addSource(archive, output, source);
+    (archive) => {
       addArtifacts(archive, deps.storageRoot, leased.rows);
     },
   );
 }
 
+export function auditJobArchive(
+  deps: AdminDependencies,
+  actor: AppActor,
+  jobId: string,
+  metadataOnly: boolean,
+  rows: ArtifactRow[],
+  sourceSha256?: string,
+) {
+  deps.database.audit({
+    actorType: actor.type,
+    actorId: actor.id,
+    action: "admin.artifacts.archive_downloaded",
+    targetType: "job",
+    targetId: jobId,
+    result: "success",
+    metadata: {
+      count: rows.length,
+      size: rows.reduce((total, row) => total + row.size, 0),
+      ...(sourceSha256 ? { sourceSha256 } : {}),
+      ...(metadataOnly ? { method: "HEAD" } : {}),
+    },
+  });
+}
 export async function projectBundleResponse(
   deps: AdminDependencies,
   actor: AppActor,

@@ -147,15 +147,16 @@ export class DraftsRepository {
   snapshotOwned(
     projectId: string,
     userId: string,
+    page?: { limit: number; offset: number },
   ): (DraftRow & { files_json: string }) | undefined {
     return this.db
       .prepare(
         `SELECT d.*, (SELECT json_group_array(json_object('path',path,'source_id',source_id,'source_path',source_path))
-         FROM (SELECT path,source_id,source_path FROM project_draft_files WHERE project_id=d.project_id ORDER BY path)) AS files_json
+         FROM (SELECT path,source_id,source_path FROM project_draft_files WHERE project_id=d.project_id ORDER BY path LIMIT ? OFFSET ?)) AS files_json
        FROM project_drafts d JOIN projects p ON p.id=d.project_id
        WHERE d.project_id=? AND p.owner_user_id=? AND p.deleted_at IS NULL`,
       )
-      .get(projectId, userId) as
+      .get(page?.limit ?? -1, page?.offset ?? 0, projectId, userId) as
       (DraftRow & { files_json: string }) | undefined;
   }
 

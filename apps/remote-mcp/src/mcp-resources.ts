@@ -53,6 +53,19 @@ const MAX_INLINE_RESOURCE_BASE64_BYTES = Math.ceil(
   4 * Math.ceil(REMOTE_MCP_MAX_INLINE_ARTIFACT_BYTES / 3),
 );
 
+function resourceError(
+  identity: LocalizedMcpIdentity,
+  english: string,
+  field?: string,
+) {
+  if (identity.locale === "en") return english;
+  const message = localizedDiagnostic(
+    "This resource is invalid or unavailable.",
+    identity.locale,
+  );
+  return field ? field + " — " + message : message;
+}
+
 export function registerSourceResources(
   server: McpServer,
   renders: RemoteRenderService,
@@ -82,7 +95,7 @@ export function registerSourceResources(
         )
           throw new ProtocolError(
             ProtocolErrorCode.InvalidParams,
-            "Invalid Source resource URI",
+            resourceError(identity, "Invalid Source resource URI", "uri"),
           );
         const operation = "read_source_resource";
         try {
@@ -107,8 +120,17 @@ export function registerSourceResources(
               ? ProtocolErrorCode.InvalidParams
               : ProtocolErrorCode.InternalError,
             code === "ARTIFACT_TOO_LARGE"
-              ? "Use the protected Source download link"
-              : "Source resource unavailable",
+              ? identity.locale === "en"
+                ? "Use the protected Source download link"
+                : localizedDiagnostic(
+                    "Use the protected download link.",
+                    identity.locale,
+                  )
+              : resourceError(
+                  identity,
+                  "Source resource unavailable",
+                  "sourceId",
+                ),
             { code },
           );
         }
@@ -124,6 +146,48 @@ export function registerJobResources(
   definitions: ReturnType<typeof rendererMcpResourceDefinitions>,
 ): void {
   server.registerResource(
+    "job-archive",
+    new ResourceTemplate(rendererMcpResourceUris["job-archive"], {
+      list: undefined,
+    }),
+    { mimeType: "application/zip" },
+    async (uri, variables, { mcpReq: { signal } }) => {
+      const id = resourceJobId(identity, variables.jobId);
+      const digest = resourceVariable(variables.sha256);
+      if (!/^[a-f0-9]{64}$/.test(digest) || uri.search || uri.hash)
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
+          resourceError(identity, "Invalid Job archive", "jobId"),
+        );
+      const operation = "read_job_archive";
+      try {
+        renders.enforceRateLimit(identity.userId, operation, 60);
+        const result = binaryResource(
+          uri,
+          await renders.jobArchiveResource(identity, id, digest, signal),
+        );
+        renders.auditToolCall(identity, operation, "success", {
+          jobId: id,
+        });
+        return result;
+      } catch (error) {
+        const { code, status } = safeError(error);
+        renders.auditToolCall(identity, operation, "failure", {
+          jobId: id,
+          code,
+          status,
+        });
+        throw new ProtocolError(
+          status < 500
+            ? ProtocolErrorCode.InvalidParams
+            : ProtocolErrorCode.InternalError,
+          code,
+          { code },
+        );
+      }
+    },
+  );
+  server.registerResource(
     "rendered-pdf",
     new ResourceTemplate(rendererMcpResourceUris["rendered-pdf"], {
       list: undefined,
@@ -135,7 +199,7 @@ export function registerJobResources(
         await readResourceArtifact(
           renders,
           identity,
-          resourceJobId(variables.jobId),
+          resourceJobId(identity, variables.jobId),
           "result.pdf",
         ),
       ),
@@ -146,12 +210,12 @@ export function registerJobResources(
       new ResourceTemplate(rendererMcpResourceUris[name], { list: undefined }),
       definitions["render-manifest"],
       async (uri, variables) => {
-        const id = resourceJobId(variables.jobId);
+        const id = resourceJobId(identity, variables.jobId);
         const sha256 = resourceVariable(variables.pdfSha256);
         if (!/^[a-f0-9]{64}$/.test(sha256))
           throw new AppError(
             "PDF_CHECKSUM_INVALID",
-            "The PDF digest is invalid",
+            resourceError(identity, "The PDF digest is invalid", "pdfSha256"),
             400,
           );
         renders.enforceRateLimit(
@@ -169,9 +233,16 @@ export function registerJobResources(
         )
           throw new ProtocolError(
             ProtocolErrorCode.InvalidParams,
-            "The manifest digest is invalid",
+            resourceError(
+              identity,
+              "The manifest digest is invalid",
+              "manifestSha256",
+            ),
           );
-        const manifest = await renders.renderManifest(identity, id);
+        // Return the bytes that the export bundle stores and its digest covers.
+        const manifest = await renders.renderManifest(identity, id, {
+          includeFonts: false,
+        });
         const text = JSON.stringify(manifest);
         if (
           manifestSha256 !== undefined &&
@@ -179,13 +250,22 @@ export function registerJobResources(
         )
           throw new ProtocolError(
             ProtocolErrorCode.InvalidParams,
-            staleExportDescriptor.message,
+            identity.locale === "en"
+              ? staleExportDescriptor.message
+              : localizedDiagnostic(
+                  "The files changed or expired. Request a new link with {tool}.",
+                  identity.locale,
+                ).replace("{tool}", "get_project_revision_downloads"),
             { code: staleExportDescriptor.code },
           );
         if (manifest.pdfSha256 !== sha256)
           throw new AppError(
             "PDF_CHECKSUM_MISMATCH",
-            "The requested PDF is unavailable or has changed",
+            resourceError(
+              identity,
+              "The requested PDF is unavailable or has changed",
+              "pdfSha256",
+            ),
             409,
           );
         return {
@@ -210,7 +290,7 @@ export function registerJobResources(
       const artifact = await readResourceArtifact(
         renders,
         identity,
-        resourceJobId(variables.jobId),
+        resourceJobId(identity, variables.jobId),
         "compile.log",
       );
       return {
@@ -236,13 +316,17 @@ export function registerJobResources(
     async (uri, variables) => {
       const page = Number(resourceVariable(variables.page));
       if (!Number.isInteger(page) || page < 1 || page > 100)
-        throw new AppError("INVALID_PREVIEW", "Preview page is invalid", 400);
+        throw new AppError(
+          "INVALID_PREVIEW",
+          resourceError(identity, "Preview page is invalid", "page"),
+          400,
+        );
       return binaryResource(
         uri,
         await readResourceArtifact(
           renders,
           identity,
-          resourceJobId(variables.jobId),
+          resourceJobId(identity, variables.jobId),
           `previews/page-${page}.png`,
         ),
       );
@@ -268,13 +352,13 @@ export function registerJobResources(
       if (!json && !svg && !log && !preview)
         throw new AppError(
           "ARTIFACT_NOT_FOUND",
-          "Artifact does not exist",
+          resourceError(identity, "Artifact does not exist", "name"),
           404,
         );
       const artifact = await readResourceArtifact(
         renders,
         identity,
-        resourceJobId(variables.jobId),
+        resourceJobId(identity, variables.jobId),
         name,
       );
       if (svg || preview) return binaryResource(uri, artifact);
@@ -333,6 +417,18 @@ async function readResourceArtifact(
           .join("\n"),
         { code: safe.code, ...publicPreviewErrorDetails(error) },
       );
+    if (identity.locale !== "en" && error instanceof AppError)
+      throw new AppError(
+        error.code,
+        error.code === "ARTIFACT_TOO_LARGE"
+          ? localizedDiagnostic(
+              "Use the protected download link.",
+              identity.locale,
+            )
+          : resourceError(identity, safe.message),
+        error.status,
+        error.details,
+      );
     throw error;
   }
 }
@@ -390,9 +486,16 @@ function resourceVariable(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
 
-function resourceJobId(value: string | string[] | undefined): string {
+function resourceJobId(
+  identity: LocalizedMcpIdentity,
+  value: string | string[] | undefined,
+): string {
   const id = resourceVariable(value);
   if (!/^job_[a-f0-9]{32}$/.test(id))
-    throw new AppError("INVALID_JOB_ID", "Job ID is invalid", 400);
+    throw new AppError(
+      "INVALID_JOB_ID",
+      resourceError(identity, "Job ID is invalid", "jobId"),
+      400,
+    );
   return id;
 }

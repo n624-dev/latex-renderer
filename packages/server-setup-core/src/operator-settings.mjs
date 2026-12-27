@@ -162,6 +162,22 @@ export const OPERATOR_SETTINGS = Object.freeze({
     "Draft preview bytes per project before early cleanup. Zero disables this threshold.",
     0,
   ),
+  allowProjectArtifactPinning: integer(
+    "ALLOW_PROJECT_ARTIFACT_PINNING",
+    1,
+    "flag",
+    "Long-term storage of Project results. Use allow or deny.",
+    0,
+    1,
+  ),
+  projectOutputMode: integer(
+    "PROJECT_OUTPUT_MODE",
+    2,
+    "mode",
+    "New Projects. Use timed, final, individual, latest or all.",
+    1,
+    5,
+  ),
   jobHistoryRetentionDays: integer(
     "JOB_HISTORY_RETENTION_DAYS",
     30,

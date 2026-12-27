@@ -32,12 +32,14 @@ interface Channel {
   generation: string;
   productionDownloads: boolean;
   sourceDownloads: boolean;
+  jobArchives: boolean;
   attachmentRelay: boolean;
 }
 
 const pairClaim = z
   .object({
     clientLabel: z.literal(true).optional(),
+    permissionChoices: z.literal(true).optional(),
     code: z.string().regex(/^\d{8}$/),
     localProfileId: z.string().max(256).min(1),
   })
@@ -223,12 +225,13 @@ export function createGatewayAgentSockets(options: {
             if (kind !== "control" || agents.control(transport.id) !== channel)
               throw new Error("Agent control is unavailable");
             if (method === "pair.claim") {
-              const { code, localProfileId, clientLabel } =
+              const { code, localProfileId, clientLabel, permissionChoices } =
                 pairClaim.parse(payload);
               const claim = options.pairing.claim(
                 identity,
                 localProfileId,
                 code,
+                permissionChoices,
               );
               // Older Renderers expect the original strict response shape.
               if (!claim) return Promise.resolve(undefined);
@@ -280,6 +283,7 @@ export function createGatewayAgentSockets(options: {
             proof.attachmentRelay === attachmentRelayVersion,
           productionDownloads:
             kind === "files" && proof.productionDownloads === true,
+          jobArchives: kind === "files" && proof.jobArchives === true,
           sourceDownloads: kind === "files" && proof.sourceDownloads === true,
           close: () => {
             rpc.close();
@@ -335,7 +339,9 @@ export function createGatewayAgentSockets(options: {
         ws.send(
           JSON.stringify({
             generation: channel.generation,
-            ...(kind === "control" ? { clientLabel: true } : {}),
+            ...(kind === "control"
+              ? { clientLabel: true, permissionChoices: true }
+              : {}),
             version: rendererRelayVersion,
           }),
         );
@@ -352,6 +358,7 @@ export function createGatewayAgentSockets(options: {
           ? {
               productionDownloads: true,
               sourceDownloads: true,
+              jobArchives: true,
               ...(fitsAttachment && {
                 attachmentRelay: attachmentRelayVersion,
               }),
@@ -495,6 +502,8 @@ export function createGatewayAgentSockets(options: {
     supportsProductionDownloads: (transportId: string) =>
       fileChannel(transportId)?.productionDownloads === true,
     /** Undefined while the agent is offline. */
+    supportsJobArchives: (transportId: string) =>
+      fileChannel(transportId)?.jobArchives,
     supportsSourceDownloads: (transportId: string) =>
       fileChannel(transportId)?.sourceDownloads,
     deliverRevocations,
@@ -506,6 +515,7 @@ export function createGatewayAgentSockets(options: {
       const files = fileChannel(transportId);
       if (!files) throw new DispatchFailure("connection_offline");
       if (
+        (request.target.kind === "job_archive" && !files.jobArchives) ||
         (request.target.kind === "production" && !files.productionDownloads) ||
         (request.target.kind === "one_off_source" && !files.sourceDownloads)
       )

@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "8af1bcc3a315"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 Bu kılavuz kendi sertifika hizmetini işleten yöneticiler içindir. LaTeX Renderer ile paylaşılan hizmeti kullanmak için [Akebi ile LAN’da HTTPS kullanma](/tr/docs/lan-https/) bölümüne bakın.

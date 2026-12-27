@@ -4,10 +4,10 @@ category: Web en CLI
 title: PDF, PNG en SVG downloaden
 description: Sla de PDF op, download afbeeldingen van pagina's en exporteer formules en TikZ-tekeningen als SVG of herhaal de extractie.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "7433534a6674"
-translatedFrom: "1d5631962c95"
+revision: "0b336b2c80a2"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## Een PDF openen en opslaan {#pdf-を開く-保存する}
@@ -41,6 +41,10 @@ PNG's hebben standaard 150 DPI. Geef voor een ander formaat precies één waarde
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+De webapp en het beheerpaneel tonen de geschatte breedte en hoogte van de PNG. Als de grootte een bekende limiet overschrijdt, wordt de knop voor opslaan uitgeschakeld. Verlaag de waarde tot het getoonde maximum of minder. Als de pagina-afmetingen ontbreken, kunt u ook zonder schatting proberen op te slaan.
+
+De beheerder kan de onderstaande standaardlimieten verlagen. De huidige waarden staan in de taakdetails van de API en CLI onder `previewLimits` en in MCP onder `capabilities.connection.previewLimits`.
 
 Maximaal 1.200 DPI of 8.192 px per zijde is mogelijk. Een afbeelding mag hoogstens 16 miljoen pixels en 10 MiB groot zijn, bij A4 ongeveer 400 DPI. Een grotere aanvraag geeft een fout, nooit een kleinere afbeelding. De PDF wordt niet opnieuw gecompileerd. Per pagina zijn 8 aangepaste formaten mogelijk, tot 200 per taak. Mislukte aanvragen tellen een uur mee. Kies bij `PREVIEW_VARIANT_LIMIT` een bestaand formaat.
 

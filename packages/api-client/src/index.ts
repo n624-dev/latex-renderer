@@ -1,3 +1,4 @@
+export type { FontEvidence, FontDiff } from "@latex-renderer/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, rename, rm } from "node:fs/promises";
@@ -20,11 +21,18 @@ import {
   renderIdempotencyKeyPattern,
   type JobStatus,
   jobResponseSchema,
+  publicRenderMessage,
   localMcpOperationAvailabilityPreference,
+  localMcpPreviewLimitsPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
   fontDiagnosticsPreference,
+  focusedDiagnosticsPreference,
   localMcpProductionPreference,
+  localMcpFontEvidencePreference,
+  localMcpPdfDetailsPreference,
+  localMcpPdfAvailabilityPreference,
+  localMcpPdfCheckPreference,
   localMcpDiagnosticsLogDigestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpPdfComparisonDatesPreference,
@@ -32,6 +40,7 @@ import {
   localMcpExternalProcessingPreference,
   localMcpCleanupRetentionPreference,
   storageDiagnosticsPreference,
+  storageLimitsPreference,
   projectPageSchema,
   projectDetailSchema,
   projectFinalVersionSchema,
@@ -42,6 +51,7 @@ import {
   sourceRenderResponseSchema,
   sourceLimitsSchema,
   sourceDownloadDetailSchema,
+  type SourceSearch,
   sourceDownloadPageSchema,
   sourceDownloadTargetSchema,
   previewResolutionQuery,
@@ -61,6 +71,7 @@ import {
   type TicketResponse,
 } from "@latex-renderer/contracts";
 import {
+  compactDiagnosticsPreference,
   cleanupRecovery,
   rendererApiAuthoringRoutes,
   savedRevisionFilesPageSchema,
@@ -458,7 +469,7 @@ export class RendererClient {
   }
 
   async listProjects(
-    options: {
+    options: RendererRequestOptions & {
       cursor?: string | undefined;
       pageSize?: number | undefined;
     } = {},
@@ -472,6 +483,7 @@ export class RendererClient {
       headers: noStoreRequestHeaders(this.headers()),
       cache: "no-store",
       redirect: "error",
+      signal: options.signal ?? null,
     });
     return projectPageSchema.parse(await responseJson(response));
   }
@@ -583,7 +595,7 @@ export class RendererClient {
   async runAuthoringOperation(
     operation: RendererApiAuthoringTool,
     input: Readonly<Record<string, unknown>>,
-    options: RendererRequestOptions = {},
+    options: RendererRequestOptions & { includeUserLimits?: boolean } = {},
   ): Promise<unknown> {
     if (operation === "search_fonts" && input.check) {
       const report = await this.checkFonts(
@@ -655,7 +667,13 @@ export class RendererClient {
         : parameters;
     if (route.method === "GET")
       for (const [key, value] of Object.entries(parameters)) {
-        if (typeof value === "number" || typeof value === "string")
+        if (
+          typeof value === "number" ||
+          typeof value === "string" ||
+          (operation === "get_render_diagnostics" &&
+            key === "includeEarlierPasses" &&
+            value === true)
+        )
           url.searchParams.set(key, String(value));
         else if (
           operation === "get_project_document_state" &&
@@ -666,37 +684,50 @@ export class RendererClient {
       }
     const hasBody = route.method !== "GET";
     const evidence =
-      operation === "get_render_manifest"
+      operation === "get_project_storage_usage" && options.includeUserLimits
         ? {
-            prefer: localMcpManifestStageDatesPreference,
-            fallback: localMcpManifestResourcesPreference,
-            field: "pdfFontResources",
+            prefer: storageLimitsPreference,
+            fallback: storageDiagnosticsPreference,
+            field: "activeJobs",
           }
-        : operation === "compare_render_quality"
+        : operation === "get_render_manifest"
           ? {
-              prefer: localMcpPdfComparisonDatesPreference,
-              fallback: localMcpSplitPdfComparisonPreference,
-              field: "pageInfo",
+              prefer: localMcpManifestStageDatesPreference,
+              fallback: localMcpManifestResourcesPreference,
+              field: "pdfFontResources",
             }
-          : operation === "check_document_requirements"
+          : operation === "compare_render_quality"
             ? {
-                prefer: localMcpExternalProcessingPreference,
-                fallback: localMcpDocumentRequirementsPreference,
-                field: "checkerVersion",
+                prefer: localMcpPdfComparisonDatesPreference,
+                fallback: localMcpSplitPdfComparisonPreference,
+                field: "pageInfo",
               }
-            : undefined;
-    const request = (prefer?: string) =>
-      transportFetch(url, {
+            : operation === "check_document_requirements"
+              ? {
+                  prefer: localMcpExternalProcessingPreference,
+                  fallback: localMcpDocumentRequirementsPreference,
+                  field: "checkerVersion",
+                }
+              : undefined;
+    const request = (prefer?: string, details = false) => {
+      const target = new URL(url);
+      if (!hasBody && details) target.searchParams.set("details", "v2");
+      return transportFetch(target, {
         method: route.method,
         headers: noStoreRequestHeaders(
           this.headers({
             ...(hasBody ? { "Content-Type": "application/json" } : {}),
             ...(prefer ? { Prefer: prefer } : {}),
             ...(operation === "get_renderer_capabilities"
-              ? { Prefer: localMcpOperationAvailabilityPreference }
+              ? { Prefer: prefer ?? localMcpOperationAvailabilityPreference }
               : {}),
             ...(operation === "get_render_diagnostics"
-              ? { Prefer: prefer ?? fontDiagnosticsPreference }
+              ? {
+                  Prefer:
+                    input.compact === true
+                      ? compactDiagnosticsPreference
+                      : (prefer ?? focusedDiagnosticsPreference),
+                }
               : {}),
             ...(operation === "probe_document_requirements"
               ? { Prefer: localMcpDocumentRequirementsPreference }
@@ -709,28 +740,83 @@ export class RendererClient {
         ),
         cache: "no-store",
         redirect: "error",
-        ...(hasBody ? { body: JSON.stringify(body) } : {}),
+        ...(hasBody
+          ? {
+              body: JSON.stringify(details ? { ...body, details: "v2" } : body),
+            }
+          : {}),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
+    };
+    // Inspection endpoints negotiate in the query or JSON body. The
+    // previous strict schema rejects the extra field before queueing work.
+    if (
+      operation === "get_render_quality_report" ||
+      operation === "request_render_quality_report" ||
+      operation === "get_render_preview_sheet"
+    ) {
+      try {
+        return await authoringResponse(await request(undefined, true), true);
+      } catch (error) {
+        if (!(
+          error instanceof AppError &&
+          error.status === 400 &&
+          error.code === "INVALID_REQUEST"
+        ))
+          throw error;
+      }
+    }
     // An older server ignores unknown preferences and returns its legacy shape.
     // Negotiate the older strict shapes only when the new fields are absent.
+    if (operation === "get_renderer_capabilities") {
+      const modern = await request(localMcpPreviewLimitsPreference);
+      // An older server may require render:create for an unknown preference.
+      if (modern.status === 403) await modern.body?.cancel();
+      else {
+        const result = await authoringResponse(modern);
+        if (
+          typeof result === "object" &&
+          result &&
+          "operationAvailability" in result
+        )
+          return result;
+      }
+    }
     const productionField =
       operation === "get_render_manifest"
         ? "production"
         : operation === "compare_render_quality"
           ? "executionComparison"
           : undefined;
-    if (productionField) {
-      const modern = await request(localMcpProductionPreference);
-      const result = await authoringResponse(modern, route.resource === "job");
-      if (
-        modern.status !== 200 ||
-        typeof result !== "object" ||
-        result === null ||
-        Object.hasOwn(result, productionField)
-      )
-        return result;
-    }
+    if (productionField)
+      for (const preference of [
+        ...(operation === "get_render_manifest"
+          ? [
+              localMcpPdfAvailabilityPreference,
+              localMcpPdfCheckPreference,
+              localMcpPdfDetailsPreference,
+            ]
+          : []),
+        localMcpFontEvidencePreference,
+        localMcpProductionPreference,
+      ]) {
+        const modern = await request(preference);
+        const result = await authoringResponse(
+          modern,
+          route.resource === "job",
+        );
+        if (
+          modern.status !== 200 ||
+          typeof result !== "object" ||
+          result === null ||
+          (Object.hasOwn(result, productionField) &&
+            ((preference !== localMcpPdfAvailabilityPreference &&
+              preference !== localMcpPdfDetailsPreference &&
+              preference !== localMcpPdfCheckPreference) ||
+              Object.hasOwn(result, "fontEvidence")))
+        )
+          return result;
+      }
     const response = await request(
       evidence?.prefer ??
         (storageDiagnostics === "v2"
@@ -740,17 +826,32 @@ export class RendererClient {
     const value = await authoringResponse(response, route.resource === "job");
     if (
       operation === "get_render_diagnostics" &&
+      input.compact !== true &&
       typeof value === "object" &&
       value &&
       "diagnostics" in value &&
       typeof value.diagnostics === "object" &&
       value.diagnostics &&
       !Object.hasOwn(value.diagnostics, "missingFonts")
-    )
+    ) {
+      const fonts = await authoringResponse(
+        await request(fontDiagnosticsPreference),
+        true,
+      );
+      if (
+        typeof fonts === "object" &&
+        fonts &&
+        "diagnostics" in fonts &&
+        typeof fonts.diagnostics === "object" &&
+        fonts.diagnostics &&
+        Object.hasOwn(fonts.diagnostics, "missingFonts")
+      )
+        return fonts;
       return authoringResponse(
         await request(localMcpDiagnosticsLogDigestPreference),
         true,
       );
+    }
     if (
       evidence &&
       response.status === 200 &&
@@ -806,30 +907,52 @@ export class RendererClient {
     return { size, sha256 };
   }
   async listSources(
-    options: RendererRequestOptions & {
-      cursor?: string | undefined;
-      pageSize?: number | undefined;
-    } = {},
+    options: RendererRequestOptions &
+      SourceSearch & {
+        cursor?: string | undefined;
+        pageSize?: number | undefined;
+      } = {},
   ) {
     const query = new URLSearchParams();
     if (options.cursor !== undefined) query.set("cursor", options.cursor);
     if (options.pageSize !== undefined)
       query.set("pageSize", String(options.pageSize));
+    for (const key of [
+      "fileName",
+      "project",
+      "date",
+      "createdFrom",
+      "createdBefore",
+    ] as const) {
+      const value = options[key];
+      if (value !== undefined) query.set(key, value);
+    }
     return sourceDownloadPageSchema.parse(
       await this.#readSources("list", query, options.signal),
     );
   }
+  async getSourcePage(
+    sourceId: string,
+    offset = 0,
+    options: RendererRequestOptions = {},
+  ) {
+    const id = sourceDownloadTargetSchema.shape.sourceId.parse(sourceId);
+    return sourceDownloadDetailSchema.parse(
+      await this.#readSources(
+        id,
+        new URLSearchParams({ offset: String(offset) }),
+        options.signal,
+      ),
+    );
+  }
   /** Source state with every file path. */
   async getSource(sourceId: string, options: RendererRequestOptions = {}) {
-    const id = sourceDownloadTargetSchema.shape.sourceId.parse(sourceId);
     const paths: string[] = [];
     for (let offset = 0; ;) {
-      const { nextOffset, ...source } = sourceDownloadDetailSchema.parse(
-        await this.#readSources(
-          id,
-          new URLSearchParams({ offset: String(offset) }),
-          options.signal,
-        ),
+      const { nextOffset, ...source } = await this.getSourcePage(
+        sourceId,
+        offset,
+        options,
       );
       // The Source can expire between pages. A partial list is not returned.
       if (source.availability !== "ready") return { ...source, paths: [] };
@@ -917,9 +1040,14 @@ export class RendererClient {
     if (body === null)
       throw new AppError("EMPTY_DOWNLOAD", "Source response body is empty");
     try {
-      await save((output) =>
-        writeVerifiedDownload(body, output, { size, sha256 }, options.signal),
-      );
+      await save(async (output) => {
+        await writeVerifiedDownload(
+          body,
+          output,
+          { size, sha256 },
+          options.signal,
+        );
+      });
     } catch (error) {
       await body.cancel().catch(() => undefined);
       throw error;
@@ -1163,7 +1291,24 @@ export class RendererClient {
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
       },
     );
-    return jobResponseSchema.parse(await responseJson(response));
+    const job = jobResponseSchema.parse(await responseJson(response));
+    // A pre-upgrade server may still send stderr in a saved failure.
+    job.errorMessage = publicRenderMessage(
+      job.errorMessage,
+      null,
+      job.errorCode?.startsWith("SVG_"),
+    );
+    if (job.stages) {
+      for (const key of ["pdf", "svg"] as const) {
+        const stage = job.stages[key];
+        stage.errorMessage = publicRenderMessage(
+          stage.errorMessage,
+          null,
+          key === "svg",
+        );
+      }
+    }
+    return job;
   }
   async renewJobTicket(
     jobId: string,
@@ -1352,8 +1497,18 @@ export class RendererClient {
   async downloadJobArchive(
     jobId: string,
     destination: string,
+    options?: RendererRequestOptions & { includeSource?: boolean },
+  ): Promise<void>;
+  async downloadJobArchive(
+    jobId: string,
+    destination: Writable,
+    options?: RendererRequestOptions & { includeSource?: boolean },
+  ): Promise<{ size: number; sha256: string }>;
+  async downloadJobArchive(
+    jobId: string,
+    destination: string | Writable,
     options: RendererRequestOptions & { includeSource?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<void | { size: number; sha256: string }> {
     const url = new URL(
       `${PUBLIC_API_PREFIX}/job-tickets/${encodeURIComponent(jobId)}/archive`,
       this.#baseUrl,
@@ -1375,6 +1530,16 @@ export class RendererClient {
       );
     }
     // The server verifies each file. An interrupted transfer fails here.
+    if (typeof destination !== "string") {
+      if (!response.body)
+        throw new AppError("EMPTY_DOWNLOAD", "Artifact response body is empty");
+      return writeVerifiedDownload(
+        response.body,
+        destination,
+        undefined,
+        options.signal,
+      );
+    }
     await this.#saveDownload(response, destination, undefined, options.signal);
   }
   async #saveDownload(
@@ -1454,7 +1619,7 @@ async function writeVerifiedDownload(
   output: Writable,
   expected: { size: number; sha256: string } | undefined,
   signal: AbortSignal | undefined,
-): Promise<void> {
+) {
   const hash = createHash("sha256");
   let size = 0;
   const verifier = new Transform({
@@ -1486,15 +1651,14 @@ async function writeVerifiedDownload(
     // and local write failures propagate unchanged.
     throw normalizeConnectionFailure(error);
   }
-  if (
-    expected &&
-    (size !== expected.size || hash.digest("hex") !== expected.sha256)
-  )
+  const sha256 = hash.digest("hex");
+  if (expected && (size !== expected.size || sha256 !== expected.sha256))
     throw new AppError(
       "ARTIFACT_INTEGRITY_MISMATCH",
       "Download size or SHA-256 does not match its metadata",
       502,
     );
+  return { size, sha256 };
 }
 export interface RendererRequestOptions {
   readonly signal?: AbortSignal | undefined;

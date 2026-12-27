@@ -151,7 +151,7 @@ function storageSignals(deps: AdminDependencies): Observations {
 }
 
 export function createNotificationMonitor(deps: AdminDependencies) {
-  const store = new Notifications(deps.database);
+  const store = new Notifications(deps.database, deps.notificationDelivery);
   const system = new AdminSystemService(deps);
   let stopped = false;
   let pending: Promise<void> | undefined;
@@ -179,6 +179,11 @@ export function createNotificationMonitor(deps: AdminDependencies) {
           new SignInRequests(deps.database).count(new Date().toISOString()) > 0,
       })),
       sample(() => storageSignals(deps)),
+      sample(() => ({
+        font_unavailable: deps.database.fonts.recentUnavailable(
+          new Date(Date.now() - 24 * 3600_000).toISOString(),
+        ),
+      })),
       sample(async (): Promise<Observations> => {
         const health = await system.renderingHealth();
         return {
@@ -221,22 +226,40 @@ export function createNotificationMonitor(deps: AdminDependencies) {
     ]);
   }
 
+  function refresh() {
+    if (pending) return pending;
+    if (stopped || Date.now() - lastStart < 60_000) return Promise.resolve();
+    lastStart = Date.now();
+    pending = poll()
+      .catch(() => {
+        console.warn("Could not start administrator notification checks.");
+      })
+      .finally(() => {
+        pending = undefined;
+      });
+    return pending;
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function start() {
+    if (stopped) return;
+    void refresh();
+    // Match cleanup.timer's calendar boundary. A service already running at
+    // the scheduled wake can otherwise go idle just before its next poll.
+    const now = new Date();
+    const elapsed =
+      (now.getMinutes() * 60 + now.getSeconds()) * 1000 + now.getMilliseconds();
+    clearTimeout(timer);
+    timer = setTimeout(start, 3600_000 - elapsed).unref();
+  }
+
   return {
-    refresh: () => {
-      if (pending) return pending;
-      if (stopped || Date.now() - lastStart < 60_000) return Promise.resolve();
-      lastStart = Date.now();
-      pending = poll()
-        .catch(() => {
-          console.warn("Could not start administrator notification checks.");
-        })
-        .finally(() => {
-          pending = undefined;
-        });
-      return pending;
-    },
+    start,
+    refresh,
+    busyUntil: () => (pending ? Date.now() + 60_000 : 0),
     stop() {
       stopped = true;
+      clearTimeout(timer);
     },
   };
 }

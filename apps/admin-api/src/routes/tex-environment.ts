@@ -1,4 +1,5 @@
 import { observeStatus, publicStatus } from "../services/audit-operations.js";
+import { DocumentRequirementInventory } from "@latex-renderer/renderer-core";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
@@ -366,11 +367,29 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
     );
     return c.json(result);
   });
+  const requirements = new DocumentRequirementInventory(
+    deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
+    deps.rendererVersion,
+  );
   r.get("/inventory/:kind", async (c) => {
     await requireActor(deps, c, "admin:tex-environment:read");
     const kind = parse(z.enum(["packages", "fonts"]), c.req.param("kind"));
     const query = c.req.query("q")?.slice(0, 200);
-    return c.json(await manager().inventory(kind, query));
+    const imageManager = manager();
+    if (kind === "packages") {
+      // Installed image managers can still serve a mixed legacy list.
+      const names = await requirements.searchPackages(query ?? "");
+      if (names !== undefined)
+        return c.json({
+          items: names.slice(0, 500),
+          total: names.length,
+          truncated: names.length > 500,
+        });
+    }
+    const page = await imageManager.inventory(kind, query);
+    if (kind === "fonts" && (await requirements.hasInventory()))
+      return c.json(page);
+    return c.json({ ...z.looseObject({}).parse(page), state: "not_checked" });
   });
   r.get("/operations", async (c) => {
     await requireActor(deps, c, "admin:tex-environment:read");

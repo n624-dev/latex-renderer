@@ -6,8 +6,8 @@ description: 了解定期备份与更新恢复点的区别，验证备份并恢�
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "28f6bc0d594f"
-translatedFrom: "811486560638"
+revision: "e57f8ae14768"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## 备份包含哪些内容 {#何が保存されるか}
@@ -39,6 +39,8 @@ translatedFrom: "811486560638"
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+管理页面和终端会显示 systemd 安排的下次备份、验证和系统清理时间。等待中的任务显示状态而非时间。默认需手动验证。
 
 创建完成后，运行 `n624-latex admin backup verify`。使用 `n624-latex admin backup status` 核对 `latestVerification` 中的文件名和时间。服务器将备份保存在 `BACKUP_DIRECTORY`，默认为 `/var/lib/latex-renderer/backups`。旧版客户端没有 `backup` 命令时，请使用上述管理页面。
 

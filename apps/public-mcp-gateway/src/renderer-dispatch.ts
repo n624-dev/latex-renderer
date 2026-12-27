@@ -1,7 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { lockdownResponse } from "@latex-renderer/shared";
+import { z } from "zod";
+import { lockdownResponse, waitForJobStatus } from "@latex-renderer/shared";
 import {
+  JobStatusSchema,
   rendererMcpToolPolicies,
+  type RendererMcpScope,
   type RendererMcpTool,
   type RendererRelayOperation,
 } from "@latex-renderer/contracts";
@@ -29,6 +32,7 @@ export class DispatchFailure extends Error {
       | "gateway_busy"
       | "invalid_reference"
       | "invalid_operation",
+    readonly field?: string,
   ) {
     super(code);
   }
@@ -52,7 +56,22 @@ export function asRendererTool(name: string): RendererMcpTool | undefined {
     : undefined;
 }
 
+const statusReply = z.object({
+  result: z.object({
+    structuredContent: z.object({
+      success: z.literal(true),
+      result: z.object({ job: z.object({ status: JobStatusSchema }) }),
+    }),
+  }),
+});
+
 export class RendererDispatch {
+  readonly #shutdown = new AbortController();
+
+  close() {
+    this.#shutdown.abort();
+  }
+
   // MCP converts handler errors into successful HTTP responses. Preserve
   // the transport refusal, including for resources and native attachments.
   readonly #request = new AsyncLocalStorage<{
@@ -61,6 +80,7 @@ export class RendererDispatch {
   }>();
   #active = 0;
   #activeCancellation = 0;
+  #activeStatusWaits = 0;
 
   constructor(
     private readonly store: Pick<
@@ -93,6 +113,24 @@ export class RendererDispatch {
     return lockdownResponse();
   }
 
+  async toolScopes(token: ConnectionAuthorization, signal: AbortSignal) {
+    const probe = await this.availability(token, signal);
+    // Older peers omit scopes. Their immutable local approval already
+    // capped the stored authorization. A peer can only narrow that ceiling.
+    const current = this.store.authorization(token.id);
+    if (
+      !current ||
+      !isActiveAuthorization(current, this.clock()) ||
+      probe === "stopped"
+    )
+      return [];
+    return token.scopes.filter(
+      (scope) =>
+        current.scopes.includes(scope) &&
+        (!probe?.scopes || probe.scopes.includes(scope)),
+    );
+  }
+
   // Probes are advisory. Older relays, busy dispatch slots and transport
   // failures tell us nothing about access. Actual operations still enforce it.
   private async availability(
@@ -117,11 +155,28 @@ export class RendererDispatch {
       ) {
         const generation =
           "generation" in result ? result.generation : undefined;
+        const reported = "scopes" in result ? result.scopes : undefined;
         return {
+          scopes:
+            reported === undefined
+              ? undefined
+              : token.scopes.filter(
+                  (scope) =>
+                    Array.isArray(reported) && reported.includes(scope),
+                ),
           generation: typeof generation === "string" ? generation : undefined,
         };
       }
     } catch (error) {
+      if (
+        error instanceof DispatchFailure &&
+        [
+          "insufficient_scope",
+          "connection_revoked",
+          "reauthentication_required",
+        ].includes(error.code)
+      )
+        return { scopes: [] as RendererMcpScope[], generation: undefined };
       if (error instanceof DispatchFailure && error.code === "LOCKDOWN")
         return "stopped" as const;
     }
@@ -170,6 +225,34 @@ export class RendererDispatch {
     operation: RendererRelayOperation,
     signal: AbortSignal,
   ): Promise<unknown> {
+    // Waiting inside a relay call would occupy both dispatch and agent capacity.
+    // Reauthorize each short read, releasing both slots before sleeping.
+    if (
+      operation.method === "tools/call" &&
+      operation.name === "get_render_status"
+    ) {
+      const { waitSeconds, ...args } = operation.arguments;
+      if (typeof waitSeconds === "number") {
+        // Only the wait reservation spans the sleeps between reads.
+        const waiting = waitSeconds > 0;
+        if (waiting && this.#activeStatusWaits >= this.capacity)
+          throw new DispatchFailure("gateway_busy");
+        if (waiting) this.#activeStatusWaits++;
+        try {
+          return await waitForJobStatus(
+            (readSignal) =>
+              this.call(token, { ...operation, arguments: args }, readSignal),
+            (reply) =>
+              statusReply.safeParse(reply).data?.result.structuredContent.result
+                .job.status,
+            waitSeconds,
+            AbortSignal.any([signal, this.#shutdown.signal]),
+          );
+        } finally {
+          if (waiting) this.#activeStatusWaits--;
+        }
+      }
+    }
     const now = this.clock();
     const authorization = this.store.authorization(token.id);
     if (

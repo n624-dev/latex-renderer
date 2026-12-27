@@ -224,6 +224,9 @@ describe("audit Web pagination and retained previews", () => {
 
   it.each([
     "Undefined control sequence.",
+    "Undefined control sequence. \\typo",
+    "Undefined control sequence. \\my_command:N",
+    "Undefined control sequence. \\?",
     "Missing $ inserted.",
     "Missing } inserted.",
     "Extra }, or forgotten $.",

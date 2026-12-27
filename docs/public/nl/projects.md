@@ -6,8 +6,8 @@ description: Kies de bestanden die je verstuurt, controleer de limieten en stel 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d74ed96ef7b9"
-translatedFrom: "26f06487f778"
+revision: "e8f84d107301"
+translatedFrom: "3ceff86ed245"
 ---
 
 ## Projectstructuur {#構成}
@@ -42,6 +42,9 @@ De standaardengine is **LuaLaTeX**. Sla de volgende tekst op als `main.tex` in U
 
 Zoek beschikbare pakketten en lettertypen in de [renderomgeving](/app/environment/). De lijst wordt tijdens de implementatie uit de servercontainer samengesteld en wordt ook door Remote MCP gebruikt om te zoeken. Ontbreekt een pakket, stuur de beheerder dan de bijbehorende melding uit `compile.log`.
 
+- **Pakketten en klassen** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Lettertypen** — `Harano Aji`
+
 ## Sjablonen en bibliografieën per engine {#エンジン別のテンプレートと書誌}
 
 Begin met `main.tex` in UTF-8. Voor een leeg document biedt de editor de sjablonen `article` en `report`. Kies je pLaTeX of upLaTeX, dan is ook het Japanse sjabloon `jsarticle` beschikbaar. De hierboven getoonde LuaLaTeX-klasse `ltjsarticle` vereist een omgeving met de Japanse collectie.
@@ -73,6 +76,12 @@ In het revisiemenu (…) bekijkt u conversies en kiest u een eindversie. Het con
 Kies zo nodig een project en verwijder oude revisies. Revisies verdwijnen direct en voorgoed. Ruimte komt vrij na afloop van bewaartermijn en back-upbescherming.
 
 ### Bewaarinstellingen wijzigen {#project-output-retention}
+
+**Onbeschermde resultaten verwijderen** — Bevestig binnen 15 minuten. Alleen resultaten die op deze pagina voor verwijdering zijn gemarkeerd, zijn direct niet meer beschikbaar. Bij het opschonen kan later ruimte vrijkomen. Elke pagina vermeldt tot wanneer je de wijzigingen kunt toepassen. De bewaartermijn van elk resultaat wordt apart vermeld.
+
+Met **Volgende pagina zonder verwijderen** laat je deze pagina ongewijzigd. De verwijderknop toont alleen hoeveel resultaten je van deze pagina verwijdert. Na bevestiging zie je hoeveel er zijn verwijderd. Kies **Overige kandidaten bekijken** als er nog een pagina is.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen.
 
@@ -150,5 +159,5 @@ Tijdens het bewerken toont de editor de compilatiestatus en het voorbeeld.
 - Gebruik maximaal 10 padonderdelen inclusief de bestandsnaam. Elke naam mag maximaal 200 tekens en 255 UTF-8-bytes bevatten. Hernoem paden die alleen verschillen in hoofdletters of Unicode-normalisatie.
 - **Standaardgrootten.** 20 MiB voor de ZIP, 100 MiB na uitpakken en 20 MiB per bestand.
 - **Invoerbestand.** Een relatief pad naar een `.tex` in de invoer. De standaardwaarde is `main.tex` in de hoofdmap.
-- **Beveiliging.** Shelltoegang vanuit TeX (inclusief `\write18`), externe opdrachten en externe netwerkverbindingen zijn uitgeschakeld. Pakketten die externe programma’s aanroepen, zoals `minted`, werken niet.
+- **Beveiliging.** Shelltoegang vanuit TeX (inclusief `\write18`), externe opdrachten en externe netwerkverbindingen zijn uitgeschakeld. Pakketfuncties die externe programma’s starten, zijn niet beschikbaar.
 - **Systeembronnen.** De beheerder bepaalt de tijdslimieten, opslag per gebruiker en bewaartermijn voor resultaten.

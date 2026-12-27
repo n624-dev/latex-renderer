@@ -5,6 +5,8 @@ import {
 } from "../apps/renderer-worker/src/pdf-inspection.js";
 import {
   DOCUMENT_CHECKER_VERSION,
+  plannedPreviewSize,
+  previewRelativePath,
   documentProbeSchema,
   type DocumentProbe,
   type PdfInspectionInput,
@@ -751,7 +753,11 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           return result.report;
         };
         expect(await inspect()).toMatchObject({
-          checks: { "page-rasters": { status: "observed", truncated: false } },
+          checks: {
+            structure: { status: "observed", text: "passed\n" },
+            navigation: { status: "observed" },
+            "page-rasters": { status: "observed", truncated: false },
+          },
           coverage: {
             totalPages: 2,
             pageDetailsThrough: 2,
@@ -855,6 +861,39 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           state: "ready",
           report: { page: 2, mimeType: "image/jpeg" },
         });
+
+        // A PDF with a header but no trailer must reach the real qpdf parser.
+        const broken = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+        const digest = createHash("sha256").update(broken).digest("hex");
+        const { upload: damaged } = db.reserveUpload(
+          identity.userId,
+          "a".repeat(64),
+          "b".repeat(64),
+          timestamp,
+        );
+        const original = join(
+          pdfInspectionUploadDirectory(f.config.storageRoot, damaged.id),
+          "original",
+        );
+        await mkdir(original, { recursive: true });
+        await writeFile(join(original, "result.pdf"), broken);
+        db.requestUpload(
+          db.completeUpload(damaged.id, digest, broken.length, timestamp),
+          timestamp,
+        );
+        const row = defined(
+          db.claim(f.config.workerId, new Date().toISOString()),
+        );
+        expect(row.upload_id).toBe(damaged.id);
+        await processPdfInspection(f.database, f.config, row);
+        expect(
+          await f.renders.attachedPdfInspection(identity, damaged.id, digest),
+        ).toMatchObject({
+          state: "ready",
+          report: {
+            checks: { structure: { status: "observed", text: "failed\n" } },
+          },
+        });
       } finally {
         await f.close();
       }
@@ -904,6 +943,30 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(pageInfo).toMatch(
           /Page\s+2 CropBox:\s+10\.00\s+10\.00\s+400\.00\s+550\.00/u,
         );
+        const document = defined(f.database.previews.document(target.jobId));
+        const sizes = defined(f.database.previews.pageSizes(document));
+        // Compare the same calculation used by both browser views with real
+        // PNG headers, including the rotated page with a smaller CropBox.
+        for (const [page, resolution] of [
+          [1, { mode: "dpi", value: 96 }],
+          [2, { mode: "widthPx", value: 801 }],
+          [3, { mode: "heightPx", value: 607 }],
+        ] as const) {
+          const planned = plannedPreviewSize(
+            defined(sizes[page - 1]),
+            resolution,
+          );
+          if (page === 2) expect(planned.width).toBeGreaterThan(planned.height);
+          const png = await f.withPreviewWorker(() =>
+            f.renders.artifact(
+              pdfTestIdentity,
+              target.jobId,
+              previewRelativePath(page, resolution),
+            ),
+          );
+          expect(png.bytes.readUInt32BE(16)).toBe(planned.width);
+          expect(png.bytes.readUInt32BE(20)).toBe(planned.height);
+        }
         const fontInfo = observation(report, "font-info");
         expect(fontInfo).toMatch(/HaranoAjiMincho/u);
         expect(fontInfo).toMatch(
@@ -1213,6 +1276,16 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           { kind: "package", name: "unicode-math" },
           { kind: "distribution", name: "luatexja" },
         ] as const;
+        for (const { kind, name } of texRequirements) {
+          if (kind === "distribution") continue;
+          const filename = name + (kind === "class" ? ".cls" : ".sty");
+          expect(
+            await f.renders.checkPackages(pdfTestIdentity, [name, filename]),
+          ).toMatchObject([
+            { name, available: true, state: "installed" },
+            { name: filename, available: true, state: "installed" },
+          ]);
+        }
         const checks = [
           ...texRequirements,
           {

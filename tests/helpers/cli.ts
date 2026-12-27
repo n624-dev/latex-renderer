@@ -1,16 +1,23 @@
 import { execFile } from "node:child_process";
 import process from "node:process";
 
-/** Run the CLI from its sources against a fixture server and read its JSON. */
+/** Run the CLI from its sources against a fixture server and read its JSON or terminal output. */
 export function cli(
   f: { origin: string; token: string | undefined },
   args: string[],
+  mode: "json" | "text" = "json",
 ) {
   return new Promise<{ code: number; reply: Record<string, unknown> }>(
     (done, reject) => {
       execFile(
         process.execPath,
-        ["--import", "tsx", "apps/cli/src/index.ts", ...args, "--json"],
+        [
+          "--import",
+          "tsx",
+          "apps/cli/src/index.ts",
+          ...args,
+          ...(mode === "json" ? ["--json"] : []),
+        ],
         {
           cwd: new URL("../..", import.meta.url),
           timeout: 60_000,
@@ -28,7 +35,10 @@ export function cli(
             done({
               code:
                 typeof error?.code === "number" ? error.code : error ? -1 : 0,
-              reply: JSON.parse(stdout) as Record<string, unknown>,
+              reply:
+                mode === "json"
+                  ? (JSON.parse(stdout) as Record<string, unknown>)
+                  : { text: stdout },
             });
           } catch {
             reject(new Error(`CLI did not print JSON: ${stdout}${stderr}`));
