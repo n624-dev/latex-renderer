@@ -6,8 +6,8 @@ description: Velg filene som skal sendes, kontroller grensene og sett opp maler 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "91711aaf4f13"
-translatedFrom: "26f06487f778"
+revision: "0d01d896bfd4"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -42,6 +42,9 @@ Standardmotoren er **LuaLaTeX**. Vil du prøve et japansk dokument, lagrer du f�
 
 Søk etter tilgjengelige pakker og skrifter i [renderingsmiljøet](/app/environment/). Listen genereres fra serverens container ved utrulling og brukes også til søk i Remote MCP. Mangler det en pakke, send administratoren den aktuelle meldingen fra `compile.log`.
 
+- **Pakker og klasser** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Skrifter** — `Harano Aji`
+
 ## Maler og litteraturlister per motor {#エンジン別のテンプレートと書誌}
 
 Begynn med `main.tex` i UTF-8. For et tomt dokument tilbyr redigeringsprogrammet malene `article` og `report`. Når du velger pLaTeX eller upLaTeX, tilbyr det også den japanske malen `jsarticle`. LuaLaTeX-klassen `ltjsarticle` ovenfor krever et miljø med den japanske samlingen.
@@ -74,6 +77,12 @@ Velg om nødvendig et prosjekt og slett gamle versjoner. Versjoner slettes strak
 
 ### Endre hvordan resultater lagres {#project-output-retention}
 
+**Slett ubeskyttede resultater** — Bekreft innen 15 minutter. Bare resultater som er merket for sletting på denne siden, blir utilgjengelige med en gang. Opprydding kan frigjøre plass senere. Hver side viser fristen for å bruke endringene. Lagringsfristen for hvert resultat vises separat.
+
+**Neste side uten å slette** lar denne siden være uendret. Sletteknappen viser hvor mange resultater som slettes bare fra denne siden. Etter bekreftelsen ser du hvor mange som ble slettet. Velg **Se gjennom resten av kandidatene** hvis det finnes en side til.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` angir tiden for nye jobber. `inherit` gjenoppretter gjeldende standard. Sjekk `plan.job` før du endrer én jobb med `target`. En kortere frist kan utløpe med en gang.
 
 ```json
@@ -89,6 +98,8 @@ Modusen gjelder nye jobber. Beskyttelsen varer til du fjerner den. Sluttversjone
 - `individual` — Aktiver `individual` før `pin`. Du kan bruke `release` i alle moduser.
 
 Hvis administratoren blokkerer ny langtidslagring, vises fortsatt gjeldende modus. Du kan bytte til `timed` eller `final` og avslutte eksisterende langtidslagring.
+
+Hvis serveren eller kontoen ikke tillater lagring uten tidsgrense, får resultatene i nye prosjekter en tidsgrense uansett standardvalg. Resultater som allerede er lagret uten tidsgrense, beholdes.
 
 Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet.
 
@@ -150,5 +161,5 @@ Redigeringsverktøyet viser kompileringsstatus og forhåndsvisning mens du arbei
 - Bruk høyst 10 deler i stien inkludert filnavnet. Hvert navn kan ha høyst 200 tegn og 255 UTF-8-byte. Endre navn på stier som bare skiller seg i store og små bokstaver eller Unicode-normalisering.
 - **Standardstørrelser.** 20 MiB for ZIP-arkivet, 100 MiB totalt etter utpakking og 20 MiB per fil.
 - **Startfil.** Relativ sti til en `.tex` i inndataene. Standarden er `main.tex` i roten.
-- **Sikkerhet.** Skalltilgang fra TeX (inkludert `\write18`), kjøring av eksterne kommandoer og eksterne nettverksforbindelser er deaktivert. Pakker som starter eksterne programmer, for eksempel `minted`, fungerer ikke.
+- **Sikkerhet.** Skalltilgang fra TeX (inkludert `\write18`), kjøring av eksterne kommandoer og eksterne nettverksforbindelser er deaktivert. Pakkefunksjoner som starter eksterne programmer, kan ikke brukes.
 - **Ressurser.** Administratoren angir tidsgrenser, lagringskvote per bruker og hvor lenge resultatene beholdes.

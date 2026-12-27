@@ -1,12 +1,12 @@
 ---
 slug: contributing
-category: 開発・貢献
+category: 開発と貢献
 title: ドキュメントへ貢献
 description: Markdown本文を安全に変更し、ローカルで検証する手順です。
 navOrder: 80
-updated: "2026-11-23"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "45f8ba5b11f9"
+revision: "3c9cefc3d826"
 ---
 
 ## 本文を編集する
@@ -16,7 +16,7 @@ revision: "45f8ba5b11f9"
 
 ## ローカル検証
 
-変更後は次のコマンドを実行し、ビルドとリンク・ヘッダー検査が通ることを確認します。
+変更後は次のコマンドを実行し、ビルドとリンク、ヘッダー検査が通ることを確認します。
 
 ```bash
 pnpm install --frozen-lockfile

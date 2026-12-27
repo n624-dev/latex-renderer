@@ -7,7 +7,7 @@ navOrder: 15
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "d589f9ae75d9"
-translatedFrom: "3cbdd80d25a7"
+translatedFrom: "9936c39fd7c9"
 ---
 
 ## 支持的平台 {#対応環境}

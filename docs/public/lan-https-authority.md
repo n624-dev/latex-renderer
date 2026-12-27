@@ -4,9 +4,9 @@ category: セルフホスト
 title: Akebi の証明書サービスを自分で運用する
 description: LAN 用ドメインの DNS 委任、証明書発行、招待制または自動登録を設定します。
 navOrder: 67
-updated: "2026-11-23"
+updated: "2026-12-27"
 since: "v1.6.0"
-revision: "3f08c136d0bf"
+revision: "52388806ad69"
 ---
 
 このページは、独自の証明書サービスを運用する管理者向けです。共通サービスで LaTeX Renderer を LAN に公開する手順は [LAN で HTTPS を使う（Akebi）](/docs/lan-https/)にあります。
@@ -29,14 +29,14 @@ revision: "3f08c136d0bf"
 
 ## サービスを配置する
 
-1. **専用ユーザーと状態ディレクトリの作成**：アプリケーション本体とは権限を分け、専用ユーザー・グループ `latex-renderer-lan-authority` を作成します。その所有者で `/var/lib/latex-renderer-lan-authority` と配下の `keyless` ディレクトリを作成し、両方とも mode `0700` にします。
-2. **設定ディレクトリの準備**：`/etc/latex-renderer-lan-authority` を `root:latex-renderer-lan-authority`・mode `0750` で作成します。検証済み配布物内の `deploy/lan-https/examples/authority.json` をそこへコピーし、`root:latex-renderer-lan-authority`・mode `0640` にします。
+1. **専用ユーザーと状態ディレクトリの作成**：アプリケーション本体とは権限を分け、専用ユーザー、グループ `latex-renderer-lan-authority` を作成します。その所有者で `/var/lib/latex-renderer-lan-authority` と配下の `keyless` ディレクトリを作成し、両方とも mode `0700` にします。
+2. **設定ディレクトリの準備**：`/etc/latex-renderer-lan-authority` を `root:latex-renderer-lan-authority`、mode `0750` で作成します。検証済み配布物内の `deploy/lan-https/examples/authority.json` をそこへコピーし、`root:latex-renderer-lan-authority`、mode `0640` にします。
 3. **`authority.json` の編集**：
    - `policy.serverOrigin`：API の HTTPS URL（例：`https://akebi.example.org`）
    - `policy.lanDomain`：委任した LAN ドメイン（例：`lan.example.org`）
    - `dns.nameserver` / `dns.listeners`：公開 DNS のホスト名と待受アドレス（ホスト上の既存 DNS が 53 番を使っている場合は競合しない公開 IP を指定）
    - `http`：ループバックアドレスに固定
-   - `issuers`：利用する公開 CA を設定。EAB（External Account Binding）が必要な CA では、指定した `eabFile`（専用ユーザー所有・mode `0600`）に `kid` と `hmacKey` を保存します。ドメインで CAA レコードを使っている場合は対象の CA を許可してください。
+   - `issuers`：利用する公開 CA を設定。EAB（External Account Binding）が必要な CA では、指定した `eabFile`（専用ユーザー所有、mode `0600`）に `kid` と `hmacKey` を保存します。ドメインで CAA レコードを使っている場合は対象の CA を許可してください。
 4. **コードと systemd ユニットの配置**（検証済みの root 所有ソースを `/path/to/verified-release` に置いた例）：
 
 ```bash
@@ -60,7 +60,7 @@ sudo systemctl enable --now latex-renderer-lan-authority.service
 
 API 公開用の Nginx 設定例は `deploy/lan-https/examples/authority.nginx.conf` にあります（ループバックの API へ転送します）。Nginx の TLS 設定を有効化する前に、API 自身の証明書を取得します。
 
-Certbot で自動更新する場合、CA・連絡先・規約同意・必要な EAB 情報を root 専用の `/etc/latex-renderer-lan-authority/certbot.ini` に記載し（鍵種別は ECDSA P-256 を使用）、DNS 委任が反映されてから次を実行します。
+Certbot で自動更新する場合、CA、連絡先、規約同意、必要な EAB 情報を root 専用の `/etc/latex-renderer-lan-authority/certbot.ini` に記載し（鍵種別は ECDSA P-256 を使用）、DNS 委任が反映されてから次を実行します。
 
 ```bash
 hooks=/opt/latex-renderer-lan-authority/current/deploy/lan-https
@@ -72,7 +72,7 @@ sudo certbot certonly --non-interactive --config /etc/latex-renderer-lan-authori
   --cert-name akebi-authority -d akebi.example.org
 ```
 
-取得後、Nginx 設定にサーバー名と証明書パスを合わせて構文検査（`nginx -t`）・反映し、Certbot の更新タイマーを確認します。
+取得後、Nginx 設定にサーバー名と証明書パスを合わせて構文検査（`nginx -t`）、反映し、Certbot の更新タイマーを確認します。
 
 - **Keyless モードも提供する場合**：API 用とは別に、`*.lan.example.org` だけを含む ECDSA P-256 ワイルドカード証明書を取得します（上のコマンドの `--cert-name` を `akebi-keyless`、`-d` を `'*.lan.example.org'`、`--deploy-hook` を `"$hooks/operator-certificate-hook.sh"` に変更して実行します。公開 CA モードのみ提供する場合は不要です）。
 
@@ -83,7 +83,7 @@ sudo certbot certonly --non-interactive --config /etc/latex-renderer-lan-authori
 - `"open"`：自動登録を許可
 - `"invite"`：招待制（管理者が発行したコードが必要）
 
-招待制の場合は、次のコマンドで回数・有効期限付きの招待コードを発行し、対象者にだけ安全な経路で渡します。
+招待制の場合は、次のコマンドで回数、有効期限付きの招待コードを発行し、対象者にだけ安全な経路で渡します。
 
 ```bash
 sudo runuser -u latex-renderer-lan-authority -- /usr/local/bin/node \
@@ -91,7 +91,7 @@ sudo runuser -u latex-renderer-lan-authority -- /usr/local/bin/node \
   --config /etc/latex-renderer-lan-authority/authority.json --uses 1 --ttl-hours 24
 ```
 
-※ 自動登録・招待制のどちらでも、登録数・発行頻度・保存数のレート制限と CA 側の発行ポリシーが適用されます。
+※ 自動登録、招待制のどちらでも、登録数、発行頻度、保存数のレート制限と CA 側の発行ポリシーが適用されます。
 
 ## 外部から確認する
 

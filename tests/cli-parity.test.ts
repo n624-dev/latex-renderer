@@ -163,6 +163,28 @@ it("filters one-off Jobs before paging and compares the manifest PDFs", async ()
     ),
   ).toEqual([first.jobId]);
   await f.runNext();
+  const pdf = f.database.artifacts.getDownloadable(first.jobId, "result.pdf");
+  if (!pdf) throw new Error("Missing PDF");
+  const now = new Date().toISOString();
+  const row = f.database.pdfInspections.request(
+    pdf,
+    new Date(Date.now() + 120_000).toISOString(),
+    now,
+  );
+  const structure = {
+    status: "failed",
+    reasons: ["bad xref"],
+    truncated: false,
+  };
+  expect(f.database.pdfInspections.claim("worker", now)?.id).toBe(row.id);
+  f.database.pdfInspections.finish(row.id, "worker", {
+    json: JSON.stringify({
+      version: 7,
+      checks: {
+        structure: { ...structure, status: "observed", text: "failed\n" },
+      },
+    }),
+  });
   async function manifestHash(jobId: string) {
     const response = await cli(f, [
       "jobs",
@@ -184,6 +206,10 @@ it("filters one-off Jobs before paging and compares the manifest PDFs", async ()
         },
       },
     });
+    if (jobId === first.jobId)
+      expect(response.reply.result).toMatchObject({
+        production: { qualityReport: { structure } },
+      });
     return (response.reply.result as { pdfSha256: string }).pdfSha256;
   }
   expect(

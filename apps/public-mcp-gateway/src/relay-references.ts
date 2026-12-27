@@ -1,8 +1,9 @@
 import {
+  looksLikeRelayReference,
   minRelayReferenceBytes,
   relayReferencePrefix,
 } from "@latex-renderer/contracts/request-id";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac } from "node:crypto";
 import {
   rendererRelayDownloadTargetSchema,
   type RendererRelayDownloadTarget,
@@ -24,6 +25,7 @@ const localId = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[a-f0-9]{32}$/;
 const entityIds = {
   font: /^font_[a-f0-9]{32}$/,
   job: /^job_[a-f0-9]{32}$/,
+  user: /^user_[a-f0-9]{32}$/,
   project: /^project_[a-f0-9]{32}$/,
   revision: /^revision_[a-f0-9]{32}$/,
   source: /^source_[a-f0-9]{32}$/,
@@ -61,6 +63,8 @@ const namedEntityProperties: Readonly<
   Record<string, { entity: RelayEntity; matchingOnly: boolean }>
 > = {
   id: { entity: "any", matchingOnly: true },
+  userId: { entity: "user", matchingOnly: false },
+  affectedUsers: { entity: "user", matchingOnly: false },
   retryOf: { entity: "job", matchingOnly: false },
   revisionOf: { entity: "source", matchingOnly: true },
   removed: { entity: "revision", matchingOnly: true },
@@ -116,10 +120,14 @@ export const relayResourceUriPattern = new RegExp(
 
 export class RelayReferences {
   readonly #key: Buffer;
+  readonly #nonceKey: Buffer;
 
   constructor(key: Uint8Array) {
     if (key.byteLength !== 32) throw new Error("Invalid gateway reference key");
     this.#key = Buffer.from(key);
+    this.#nonceKey = createHmac("sha256", key)
+      .update("latex-renderer-reference-nonce-v1")
+      .digest();
   }
 
   seal(
@@ -127,9 +135,16 @@ export class RelayReferences {
     kind: string,
     value: string,
   ): string {
-    const nonce = randomBytes(12);
+    // Bind both the nonce and the tag to the same scope across reconnects.
+    const scope = context(authorization, kind);
+    const nonce = createHmac("sha256", this.#nonceKey)
+      .update(String(scope.length) + ":")
+      .update(scope)
+      .update(value, "utf8")
+      .digest()
+      .subarray(0, 12);
     const cipher = createCipheriv("aes-256-gcm", this.#key, nonce);
-    cipher.setAAD(context(authorization, kind));
+    cipher.setAAD(scope);
     const ciphertext = Buffer.concat([
       cipher.update(value, "utf8"),
       cipher.final(),
@@ -156,21 +171,26 @@ export class RelayReferences {
       `${relayReferencePrefix}${bytes.toString("base64url")}` !== value
     )
       throw new DispatchFailure("invalid_reference");
-    try {
-      const decipher = createDecipheriv(
-        "aes-256-gcm",
-        this.#key,
-        bytes.subarray(0, 12),
-      );
-      decipher.setAAD(context(authorization, kind));
-      decipher.setAuthTag(bytes.subarray(12, 28));
-      return Buffer.concat([
-        decipher.update(bytes.subarray(28)),
-        decipher.final(),
-      ]).toString("utf8");
-    } catch {
-      throw new DispatchFailure("invalid_reference");
+    // The envelope is unchanged. Only a valid tag for the original context
+    // can authenticate a reference issued before client binding.
+    for (const makeContext of [context, legacyContext]) {
+      try {
+        const decipher = createDecipheriv(
+          "aes-256-gcm",
+          this.#key,
+          bytes.subarray(0, 12),
+        );
+        decipher.setAAD(makeContext(authorization, kind));
+        decipher.setAuthTag(bytes.subarray(12, 28));
+        return Buffer.concat([
+          decipher.update(bytes.subarray(28)),
+          decipher.final(),
+        ]).toString("utf8");
+      } catch {
+        continue;
+      }
     }
+    throw new DispatchFailure("invalid_reference");
   }
 
   resource(authorization: ConnectionAuthorization, uri: string): string {
@@ -189,12 +209,26 @@ export class RelayReferences {
     input: Record<string, unknown>,
   ): Record<string, unknown> {
     return mapRecord(input, (key, value) => {
-      const field = relayReferenceField(key);
+      // Source search accepts a literal project name or a bound project reference.
+      const field =
+        key === "project" &&
+        input.sources === true &&
+        typeof value === "string" &&
+        (looksLikeRelayReference(value) || entityIds.project.test(value))
+          ? relayReferenceField("projectId")
+          : relayReferenceField(key);
       if (field === undefined || typeof value !== "string") return value;
-      const opened = this.open(authorization, field.kind, value);
-      if (!relayReferenceValueMatches(field, opened))
-        throw new DispatchFailure("invalid_reference");
-      return opened;
+      try {
+        const opened = this.open(authorization, field.kind, value);
+        if (relayReferenceValueMatches(field, opened)) return opened;
+      } catch (error) {
+        if (
+          !(error instanceof DispatchFailure) ||
+          error.code !== "invalid_reference"
+        )
+          throw error;
+      }
+      throw new DispatchFailure("invalid_reference", key);
     });
   }
 
@@ -257,6 +291,14 @@ export class RelayReferences {
       const url = parsed.success ? download(parsed.data, record) : undefined;
       if (url) record.downloadUrl = url;
     };
+    if (isRecord(source.bundle) && output.operation === "get_render_artifacts")
+      attach(result.bundle, {
+        kind: "job_archive",
+        jobId: source.bundle.jobId,
+        sha256: source.bundle.sha256,
+        size: source.bundle.size,
+        manifestSha256: source.bundle.manifestSha256,
+      });
     if (isRecord(source.sourceDownload))
       attach(result.sourceDownload, {
         kind: "one_off_source",
@@ -330,6 +372,23 @@ export class RelayReferences {
 }
 
 function context(authorization: ConnectionAuthorization, kind: string): Buffer {
+  return Buffer.from(
+    JSON.stringify([
+      "latex-renderer-reference-v2",
+      authorization.instanceId,
+      authorization.profileId,
+      kind,
+      authorization.clientId
+        ? ["client", authorization.clientId]
+        : ["authorization", authorization.id],
+    ]),
+  );
+}
+
+function legacyContext(
+  authorization: ConnectionAuthorization,
+  kind: string,
+): Buffer {
   return Buffer.from(
     JSON.stringify([
       "latex-renderer-reference-v1",

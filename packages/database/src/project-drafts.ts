@@ -56,9 +56,13 @@ export class ProjectDraftOperations {
     private readonly maxEntries = DEFAULT_RESOURCE_LIMITS.maxZipEntries,
   ) {}
 
-  get(actor: ProjectActor, projectId: string) {
+  get(
+    actor: ProjectActor,
+    projectId: string,
+    page?: { limit: number; offset: number },
+  ) {
     this.assertOwned(actor, projectId);
-    const row = this.db.drafts.snapshotOwned(projectId, actor.userId);
+    const row = this.db.drafts.snapshotOwned(projectId, actor.userId, page);
     return row === undefined
       ? null
       : this.snapshot(row, JSON.parse(row.files_json) as DraftFileRow[]);

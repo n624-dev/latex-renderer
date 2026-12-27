@@ -111,7 +111,10 @@ export function inspectSourceZip(
     extractedBytes = 0;
   let mainTex = false;
   const texFiles: string[] = [];
-  const members: ZipMember[] = [];
+  const members: (ZipMember & {
+    nameBytes: Uint8Array;
+    central: Uint8Array;
+  })[] = [];
   const directories: string[] = [];
   for (let index = 0; index < entries; index += 1) {
     if (!signature(cursor, 0x02014b50) || cursor + 46 > directoryEnd) {
@@ -152,6 +155,8 @@ export function inspectSourceZip(
         });
       members.push({
         name,
+        nameBytes,
+        central: bytes.subarray(cursor, next),
         crc: uint32(cursor + 16),
         size: fileBytes,
         compressed: uint32(cursor + 20),

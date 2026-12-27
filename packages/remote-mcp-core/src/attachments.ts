@@ -4,6 +4,8 @@ import { mkdir, open, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import {
   assertSourceWritable,
+  assertSourceArchivePresent,
+  sourceArchivePresent,
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
   type RendererDatabase,
@@ -52,7 +54,10 @@ import {
   validateUploadedPdf,
 } from "./attachment-pdf.js";
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
-import { summarizeSource, type RemoteSourceSummary } from "./source-ingest.js";
+import {
+  summarizeSourceWithRetention,
+  type RemoteSourceSummary,
+} from "./source-ingest.js";
 import {
   projectActor,
   recordRemoteOperationRequest,
@@ -233,13 +238,14 @@ export class RemoteAttachments {
         identity.userId,
         timestamp,
       );
-    if (!source) return { status: "unavailable" as const };
+    if (!source || !sourceArchivePresent(this.storageRoot, source))
+      return { status: "unavailable" as const };
     const metadata = receipt.response_json
       ? (JSON.parse(receipt.response_json) as SourceAttachmentReceipt)
       : undefined;
     return {
       status: "accepted" as const,
-      source: summarizeSource(this.database, source, null),
+      source: summarizeSourceWithRetention(this.database, source, null),
       ...metadata,
     };
   }
@@ -467,7 +473,11 @@ export class RemoteAttachments {
             .then(
               (source) =>
                 accepted ?? {
-                  source: summarizeSource(this.database, source, null),
+                  source: summarizeSourceWithRetention(
+                    this.database,
+                    source,
+                    null,
+                  ),
                   ...receipt,
                 },
             )
@@ -507,10 +517,14 @@ export class RemoteAttachments {
     accepted: { resourceId: string; responseJson: string | null },
   ): SourceAttachmentResult {
     const source = this.sources.resolveOwnedSource(userId, accepted.resourceId);
+    assertSourceArchivePresent(this.storageRoot, source);
     const receipt = JSON.parse(
       accepted.responseJson ?? "{}",
     ) as SourceAttachmentReceipt;
-    return { source: summarizeSource(this.database, source, null), ...receipt };
+    return {
+      source: summarizeSourceWithRetention(this.database, source, null),
+      ...receipt,
+    };
   }
 
   private async assembleLooseAttachments(
@@ -637,9 +651,9 @@ export class RemoteAttachments {
     if (existing) {
       if (upload.pdf_sha256 === null)
         throw new Error("Existing PDF upload is incomplete");
-      const row = this.database.pdfInspections.forUpload(upload);
-      if (!row)
-        throw new Error("Existing PDF upload is missing its inspection");
+      const row = this.database.transaction(() =>
+        this.database.pdfInspections.requestUpload(upload, nowIso()),
+      );
       return {
         uploadId: upload.id,
         pdfSha256: upload.pdf_sha256,

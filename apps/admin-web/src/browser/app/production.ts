@@ -1,3 +1,4 @@
+import type { FontEvidence, FontDiff } from "@latex-renderer/contracts";
 import type { rendererMcpToolDefinitions } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type { AppMessage } from "../../app-messages.js";
 import { required } from "../admin/view.js";
@@ -73,6 +74,38 @@ function timings(stage: Stage) {
     </dl>${stage.evidence?.telemetryTruncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}</section>`;
 }
 
+function pdfInspection(value: Manifest) {
+  const quality = value.production?.qualityReport;
+  const check = quality?.structure;
+  if (!check) return { badge: "", section: "" };
+  const failed = check.status === "failed";
+  const review = check.status === "requires_review";
+  const label = m(
+    check.status === "not_checked"
+      ? "pdfCheckUnavailable"
+      : check.status === "passed"
+        ? "pdfCheckPassed"
+        : failed
+          ? "pdfCheckFailed"
+          : "pdfCheckReview",
+  );
+  const badge =
+    failed || review
+      ? ` <span class="state big" data-icon="${failed ? "failure" : "warning"}">${label}</span>`
+      : "";
+  const notice = failed
+    ? ' class="notice bad"'
+    : review
+      ? ' class="notice warn"'
+      : "";
+  const section = `<section${notice}><h3>${m("pdfStructureCheck")}</h3><p><strong>${label}</strong></p>
+  ${check.reasons.map((line) => `<p><bdi>${escape(line)}</bdi></p>`).join("")}
+  ${check.truncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}
+  ${review ? `<p>${m("pdfReviewNotice")}</p>` : ""}
+  ${failed ? `<p>${m(quality.inspectorVersion < 8 ? "pdfCheckLegacy" : "pdfStructureNotice")}</p>` : ""}</section>`;
+  return { badge, section };
+}
+
 function overview(value: Manifest) {
   const timing = value.recordedTiming;
   return `<div class="grid">
@@ -80,7 +113,7 @@ function overview(value: Manifest) {
   ${field(appMessage("document"), value.entrypoint)}
   ${field(appMessage("kind"), value.inputKind === "source_zip" ? "ZIP" : value.inputKind === "draft_manifest" ? appMessage("draftInput") : null)}
   ${field("SHA-256", value.inputSha256)}
-  ${field("Source", value.sourceId)}
+  ${field(appMessage("sourceId"), value.sourceId)}
   ${field(appMessage("projectRevisions"), value.projectRevisionId)}
   ${field(appMessage("outputFormat"), value.outputs.join(" + ").toUpperCase())}
   </dl></section>
@@ -93,7 +126,7 @@ function overview(value: Manifest) {
   </dl></section>
   <section><h3>${m("date")}</h3><dl class="details">
   ${field(appMessage("createdTime"), date(timing.createdAt))}
-  ${field(appMessage("queued"), date(timing.queuedAt))}
+  ${field(appMessage("queuedTime"), date(timing.queuedAt))}
   ${field(appMessage("startedTime"), date(timing.startedAt))}
   ${field(appMessage("finishedTime"), date(timing.finishedAt))}
   ${profile("requestedDate", value.reproducibility)}
@@ -106,6 +139,66 @@ function overview(value: Manifest) {
         `<section><h3>${escape(name.toUpperCase())}</h3><p>${m("unknownValue")}</p></section>`,
     )
     .join("")}</div>`;
+}
+
+type FontItem = FontEvidence[keyof FontEvidence]["items"][number];
+function fontRow(font: FontItem) {
+  const info =
+    "id" in font
+      ? [
+          font.version ? escape(font.version) : m("notRecorded"),
+          escape(font.id),
+        ]
+      : [
+          m(font.embedded ? "fontEmbedded" : "fontExternal"),
+          ...(font.subset
+            ? [m("fontSubset")]
+            : font.embedded
+              ? [m("fontFull")]
+              : []),
+        ];
+  return `<bdi>${escape(font.name)}</bdi> (${info.join(", ")})`;
+}
+
+export function fontComparison(diff?: FontDiff) {
+  if (!diff) return "";
+  function section(
+    title: string,
+    group: FontDiff[keyof FontDiff],
+    unchanged: AppMessage,
+  ) {
+    const rows: string[] = [];
+    for (const side of ["before", "after"] as const) {
+      if (group[side] !== "recorded")
+        rows.push(
+          m(side === "before" ? "otherPdf" : "currentPdf") +
+            ": " +
+            m(group[side] === "partial" ? "recordTruncated" : "notRecorded"),
+        );
+    }
+    for (const font of group.added)
+      rows.push(m("fontAdded") + ": " + fontRow(font));
+    for (const font of group.removed)
+      rows.push(m("fontRemoved") + ": " + fontRow(font));
+    for (const { before, after } of group.changed)
+      rows.push(
+        m("fontChanged") +
+          " (" +
+          m("otherPdf") +
+          " → " +
+          m("currentPdf") +
+          "): " +
+          fontRow(before) +
+          " → " +
+          fontRow(after),
+      );
+    if (!rows.length) rows.push(m(unchanged));
+    return `<h3>${title}</h3><ul class="files">${rows.map((row) => `<li>${row}</li>`).join("")}</ul>`;
+  }
+  return (
+    section(m("fonts") + " (PDF)", diff.pdf, "pdfFontDetailsSame") +
+    section(m("pinnedFonts"), diff.pinned, "pdfSame")
+  );
 }
 
 // All lists share an offset, but each can end or be truncated independently.
@@ -147,12 +240,29 @@ function collections(value: Manifest) {
       title: "fonts",
       suffix: "PDF",
       supplied: true,
-      ...(value.pdfFontResources?.status === "observed" && {
-        truncated: value.pdfFontResources.truncated,
-        rows: value.pdfFontResources.items.map(
-          (font) => `<bdi>${escape(font.name)}</bdi>`,
-        ),
-      }),
+      ...(value.fontEvidence
+        ? {
+            truncated: value.fontEvidence.pdf.status === "partial",
+            rows:
+              value.fontEvidence.pdf.status === "not_recorded"
+                ? [m("notRecorded")]
+                : value.fontEvidence.pdf.items.map(fontRow),
+          }
+        : value.pdfFontResources?.status === "observed" && {
+            truncated: value.pdfFontResources.truncated,
+            rows: value.pdfFontResources.items.map(
+              (font) => `<bdi>${escape(font.name)}</bdi>`,
+            ),
+          }),
+    },
+    {
+      title: "pinnedFonts",
+      suffix: "",
+      supplied: false,
+      rows:
+        value.fontEvidence?.pinned.status === "recorded"
+          ? value.fontEvidence.pinned.items.map(fontRow)
+          : [m("notRecorded")],
     },
     {
       title: "conversionResult",
@@ -169,12 +279,14 @@ function collections(value: Manifest) {
 
 export function productionDetails(fetcher: Fetcher, id: string) {
   const details = document.createElement("details");
+  const title = `${m("productionDetails")} / ${m("pdfStructureCheck")}`;
   details.className = "production";
-  details.innerHTML = `<summary>${m("productionDetails")}</summary>
-    <div class="stack"><div class="actions"><a class="btn" download="${escape(id)}-manifest.json" href="/app/api/v1/jobs/${encodeURIComponent(id)}/manifest">${m("saveFile")} JSON</a></div>
-    <div class="stack" data-records></div><div class="actions"><button class="btn" hidden>${m("more")}</button><span role="status"></span></div></div>`;
+  details.innerHTML = `<summary>${title}</summary>
+    <div class="stack"><div class="actions"><a class="btn" download="${escape(id)}-manifest.json" href="/app/api/v1/jobs/${encodeURIComponent(id)}/manifest">${m("saveJson")}</a></div>
+    <div class="stack" data-records></div><div class="actions"><button class="btn" hidden>${m("fontMore")}</button><span role="status"></span></div></div>`;
   const more = required(details.querySelector("button"), "button"),
-    status = required(details.querySelector("span"), "status"),
+    summary = required(details.querySelector("summary"), "summary"),
+    status = required(details.querySelector("[role=status]"), "status"),
     content = required(
       details.querySelector<HTMLElement>("[data-records]"),
       "records",
@@ -194,13 +306,17 @@ export function productionDetails(fetcher: Fetcher, id: string) {
       ]);
       if (offset && signature !== identity) {
         offset = 0;
+        summary.innerHTML = title;
         content.replaceChildren();
         throw new Error(appMessage("changed"));
       }
       signature = identity;
       const groups = collections(value);
-      if (!offset)
+      if (!offset) {
+        const inspection = pdfInspection(value);
+        summary.innerHTML = title + inspection.badge;
         content.innerHTML =
+          inspection.section +
           overview(value) +
           groups
             .map(
@@ -209,9 +325,10 @@ export function productionDetails(fetcher: Fetcher, id: string) {
               ) => `<section><h3>${m(group.title)}${group.suffix ? ` <span class="small muted">${escape(group.suffix)}</span>` : ""}</h3>
         ${group.supplied ? `<p class="muted small">${m("documentSupplied")}</p>` : ""}
         ${group.truncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}
-        <ul class="files${group.title === "fonts" ? "" : " attributes"}"></ul></section>`,
+        <ul class="files${group.title === "fonts" || group.title === "pinnedFonts" ? "" : " attributes"}"></ul></section>`,
             )
             .join("");
+      }
       const lists = content.querySelectorAll("ul");
       let firstNew: HTMLElement | null = null;
       for (const [index, group] of groups.entries()) {

@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "8806161408e5"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 This guide is for administrators running their own certificate service. To expose a LaTeX Renderer server on a LAN with the shared service, see [Use HTTPS on your LAN with Akebi](/en/docs/lan-https/).

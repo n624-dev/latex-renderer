@@ -123,6 +123,7 @@ export function installRender(
       | { kind: "finished" };
   };
   type Task = {
+    origin: "generated" | "user";
     label: string;
     original: string;
     entrypoint: string;
@@ -246,6 +247,8 @@ export function installRender(
     limits,
     upload,
     async (original, selected, isCurrent) => {
+      const source = tasks.find((task) => task.bytes === original);
+      if (!source) return;
       const shared = tasks.every((task) => task.bytes === original);
       if (!shared && looseBytes + selected.file.size > limits.maxExtractedBytes)
         throw UploadDiagnostic.create("totalSize", {
@@ -259,6 +262,7 @@ export function installRender(
         selected,
         limits,
         isCurrent,
+        source.origin,
       ).finally(() => {
         if (adding !== addition) return;
         adding = undefined;
@@ -368,6 +372,7 @@ export function installRender(
           listFiles(inspected.members.map((member) => member.name).sort()),
         );
         inspectedTasks = entrypoints.map((entrypoint) => ({
+          origin: "user",
           label: entrypoint,
           original: file.name,
           entrypoint,
@@ -393,6 +398,7 @@ export function installRender(
             error: uploadSizeError,
           });
           inspectedTasks[index] = {
+            origin: "generated",
             label: file.name,
             original: file.name,
             entrypoint: "main.tex",
@@ -420,6 +426,7 @@ export function installRender(
             ? ["main.tex"]
             : packed.entrypoints.sort();
         inspectedTasks = entrypoints.map((entrypoint) => ({
+          origin: "generated",
           label: entrypoint,
           original: entrypoint.split("/").at(-1) ?? entrypoint,
           entrypoint,

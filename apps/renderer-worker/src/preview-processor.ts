@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import {
+  plannedPreviewSize,
   previewRelativePath,
   previewResolutionLimits,
 } from "@latex-renderer/contracts";
@@ -209,10 +210,14 @@ export async function processPreview(
     deferred = false,
     requeue = false;
   let failure: string | undefined;
+  let reducedPixelLimit = false as boolean;
   try {
     const document = db.previews.document(request.job_id);
     if (!document)
       throw new AppError("ARTIFACT_NOT_FOUND", "PDF no longer available", 404);
+    const points = db.previews.pageSizes(document)?.[request.page - 1];
+    const planned =
+      points && resolution ? plannedPreviewSize(points, resolution) : undefined;
     const pdf = db.transaction(() => {
       const row = db.previews.verifiedPdf(request.job_id, policy);
       if (!row || !owns())
@@ -221,16 +226,17 @@ export async function processPreview(
           "PDF no longer available",
           404,
         );
-      const maximum = db.settings.value<number>(
-        "max_user_storage_bytes",
-        config.maxUserStorageBytes ?? 1024 * 1024 * 1024,
-      );
       const job = db.jobs.get(request.job_id);
       if (
         !job ||
         limit < 1 ||
         (job.output_size ?? 0) + limit > config.maxOutputBytes ||
-        !db.previews.reserve(request, config.workerId, limit, maximum)
+        !db.previews.reserve(
+          request,
+          config.workerId,
+          limit,
+          config.maxUserStorageBytes ?? 1024 ** 3,
+        )
       )
         throw new AppError(
           "USER_STORAGE_QUOTA_EXCEEDED",
@@ -307,6 +313,12 @@ export async function processPreview(
     }
     async function convert(image: string) {
       if (!lifecycle.owns()) throw new Error("Preview ownership lost");
+      const limits =
+        resolution && db.previews.checkVariant(resolution, planned);
+      reducedPixelLimit =
+        !!limits &&
+        (limits.maxPixels < previewResolutionLimits.maxPixels ||
+          limits.maxEdgePixels < previewResolutionLimits.maxEdgePixels);
       const result = await runRendererStage(
         db,
         { ...config, image, maxOutputBytes: limit },
@@ -325,6 +337,8 @@ export async function processPreview(
                 request.page,
                 resolution,
                 limit,
+                limits,
+                planned,
               ),
             },
           }),
@@ -353,6 +367,7 @@ export async function processPreview(
           resolution,
           pixels,
           await readBoundedText(join(staging, "geometry"), 64, ""),
+          planned,
         );
       return {
         path,
@@ -391,6 +406,7 @@ export async function processPreview(
     // process is killed immediately after committing its published pointer.
     await cleanup(db, config, request, lifecycle.owns, true);
     db.transaction(() => {
+      if (resolution) db.previews.checkVariant(resolution, artifact.pixels);
       if (
         lockdownGeneration(db) !== request.lockdown_generation ||
         !lifecycle.owns() ||
@@ -433,7 +449,10 @@ export async function processPreview(
     }
     failure =
       error instanceof AppError
-        ? error.code
+        ? error.code === "PREVIEW_PIXEL_LIMIT" &&
+          (reducedPixelLimit || error.details?.previewLimits)
+          ? "PREVIEW_CONFIG_PIXEL_LIMIT"
+          : error.code
         : ["ENOSPC", "EDQUOT"].includes(String(code(error)))
           ? "INSUFFICIENT_STORAGE"
           : "PREVIEW_FAILED";

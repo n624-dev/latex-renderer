@@ -6,7 +6,7 @@ description: 対応するサーバー構成、導入前の準備、初期設定�
 navOrder: 63
 updated: "2026-12-27"
 since: "v1.2.0"
-revision: "1789c12e7ebb"
+revision: "b6a31fc99c22"
 ---
 
 ## 現在の提供状況
@@ -28,11 +28,11 @@ LAN 内で利用するときは、**Akebi** でプライベート IP アドレ�
 
 ## 対応する構成
 
-APT で新規構築できるのは、`systemd` が動作する単一の Debian 12・13 または Ubuntu 24.04・26.04 ホスト（amd64・arm64）です。LaTeX の変換には専用ユーザーの rootless Docker が使われます。
+APT で新規構築できるのは、`systemd` が動作する単一の Debian 12、13 または Ubuntu 24.04、26.04 ホスト（amd64、arm64）です。LaTeX の変換には専用ユーザーの rootless Docker が使われます。
 
 | 公開方法（`DEPLOYMENT_MODE`） | 入口（Ingress） | 選べるログイン方法 |
 | --- | --- | --- |
-| `standalone` | Nginx・Caddy・Apache のいずれか、または LAN HTTPS（Akebi） | ローカルパスワード、OIDC、または両方併用 |
+| `standalone` | Nginx、Caddy、Apache のいずれか、または LAN HTTPS（Akebi） | ローカルパスワード、OIDC、または両方併用 |
 | `cloudflare` | Cloudflare Tunnel ＋ Worker | Cloudflare Access、またはネイティブ認証（パスワード、OIDC、または両方併用） |
 
 - **OIDC**：組織で運用中の ID プロバイダー（IdP）を使う場合に適しています。
@@ -50,7 +50,7 @@ Updater 用に 4 GiB の空きを確保します。バックアップを送信�
 - **ディスク。** 初回の事前確認では `/opt` と `/var/lib` の各ファイルシステムに **5 GiB 以上の空き**が必要です。これに加えて TeX イメージ、リリース、成果物、暗号化バックアップの分を確保してください。
 - **Docker Engine。** 公式リポジトリから Docker Engine と `docker-ce-rootless-extras` を導入します。ウィザードが変換用の rootless Docker を構成します。[Docker の公式手順（Debian）](https://docs.docker.com/engine/install/debian/)：[Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
 - **Nginx。** `sudo apt install nginx` で導入します。Caddy、Apache、Cloudflare で公開する場合も、APT 版の新規セットアップは Nginx の存在を確認します。
-- **公開経路と TLS。** 独自の HTTPS を使う場合はホスト名・証明書・秘密鍵を用意し、組み込み HTTPS で使うアドレスとポートを空けます。Cloudflare を使う場合は Tunnel・DNS・Worker を準備します。[LAN HTTPS を選ぶ場合の前提](#lan-内の自動-https)
+- **公開経路と TLS。** 独自の HTTPS を使う場合はホスト名、証明書、秘密鍵を用意し、組み込み HTTPS で使うアドレスとポートを空けます。Cloudflare を使う場合は Tunnel、DNS、Worker を準備します。[LAN HTTPS を選ぶ場合の前提](#lan-内の自動-https)
 - **認証情報**：
   - OIDC：issuer URL、Client ID、Client Secret、最初の所有者の固定 `subject`
   - Cloudflare Access：Access Application の情報と所有者の `subject`
@@ -80,8 +80,8 @@ Updater 用に 4 GiB の空きを確保します。バックアップを送信�
 
 - パスワードでログインする場合は、12文字以上のパスワードを入力するか、**パスワードを生成**を選びます。生成したパスワードは登録前に**コピー**して安全に保管してください。登録後は表示できません。
 - **Cloudflare Access / OIDC**：先にアプリのURLを案内します。ログイン後に**利用を申請**を選びます。**管理 → ユーザー**で本人を確認し、ロールを選んで**承認**するか、**承認しない**を選びます。所有者だけが、名前やメールアドレスで既存ユーザーを選んで紐付けられます。選んだアカウントの全権限が付与されます。承認後に再度ログインします。申請は14日で失効し、承認されなかった場合は7日後に再申請できます。申請が無効な場合は「ユーザーを作成」の**識別子を指定して登録**を選びます。
-- **Web・Remote MCP の利用者**：管理画面の**ユーザー**から利用者を作成し、ログイン方式に対応する識別情報を登録して Web アプリの URL を案内します。
-- **CLI・Local MCP・HTTP API の利用者**：管理画面で利用者に紐づく**サービスアカウント**を作成し、**APIキー → APIキーを発行**から `render:create` と `render:read:own` を付けたレンダリングキー（`lrk_...`）を発行して安全な経路で渡します。
+- **Web、Remote MCP の利用者**：管理画面の**ユーザー**から利用者を作成し、ログイン方式に対応する識別情報を登録して Web アプリの URL を案内します。
+- **CLI、Local MCP、HTTP API の利用者**：管理画面で利用者に紐づく**サービスアカウント**を作成し、**APIキー → APIキーを発行**から `render:create` と `render:read:own` を付けたレンダリングキー（`lrk_...`）を発行して安全な経路で渡します。
 
 ### 発行済み API キーのシークレットを受け取れなかった場合
 
@@ -124,7 +124,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 
 ## バックアップ
 
-定期バックアップと更新直前の復旧点の作成・復元テスト・データ復旧の手順は、[バックアップを作成・検証・復旧する](/docs/backups/)を参照してください（復元後に監査ログの出力位置不一致が出た場合は[監査ログの復旧](/docs/reference/#監査ログの復旧)を参照）。
+定期バックアップと更新直前の復旧点の作成、復元テスト、データ復旧の手順は、[バックアップを作成、検証、復旧する](/docs/backups/)を参照してください（復元後に監査ログの出力位置不一致が出た場合は[監査ログの復旧](/docs/reference/#監査ログの復旧)を参照）。
 
 ## 問題が起きた場合
 
@@ -135,12 +135,12 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 | TeX Image を取得できない | `ghcr.io` への HTTPS 疎通、Package の公開設定、指定タグのアーキテクチャ対応 |
 | TeX 変更が長時間終わらない | 操作 ID（operation ID）と Image Manager の redacted ログ |
 | アプリ更新が拒否される | 対象リリースが immutable か、asset digest、アップグレード経路、ディスク空き容量 |
-| host bootstrap が unsafe path で止まる | `/var/lib/latex-renderer` が所有者 `root:latex-renderer`・mode `2770` になっているか |
+| host bootstrap が unsafe path で止まる | `/var/lib/latex-renderer` が所有者 `root:latex-renderer`、mode `2770` になっているか |
 | 更新画面だけ起動しない | リリース内の `client-dist/manifest.json` の有無と Admin Web のサービス状態 |
 | レンダリングが開始されない | キュー状態、ディスク空き容量（5 GiB 以上か）、worker サービス、rootless Docker ソケット |
 | 更新直後に問題が起きた | 新規ジョブ受付を止め、新旧の Release / Runtime を確認してからロールバックを判断 |
 
-調査時は操作 ID、失敗した段階、安全なエラーコードを控えてください。あわせて[問題解決ガイド](/docs/troubleshooting/)、[アカウント・文書の安全な扱い](/docs/security/)、[デプロイ構成の詳細と設定ファイル一覧（DEPLOYMENT.md）](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md)も参照できます。
+調査時は操作 ID、失敗した段階、安全なエラーコードを控えてください。あわせて[問題解決ガイド](/docs/troubleshooting/)、[アカウント、文書の安全な扱い](/docs/security/)、[デプロイ構成の詳細と設定ファイル一覧（DEPLOYMENT.md）](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md)も参照できます。
 
 ## サービスのメモリ上限 {#service-memory-limits}
 
@@ -176,7 +176,7 @@ MemoryMax=2G
 
 | 方式 | ホストの条件と保護状態 |
 | --- | --- |
-| `auto`（自動・推奨） | ext4 ボリューム、プロジェクトクォータの順に試し、ファイルシステムで両方の上限を確認できる方式を選びます。どちらも利用できない場合は監視に切り替えます。ループデバイスやプロジェクトクォータを利用できない LXC などでもレンダリングを継続できます。 |
+| `auto`（自動、推奨） | ext4 ボリューム、プロジェクトクォータの順に試し、ファイルシステムで両方の上限を確認できる方式を選びます。どちらも利用できない場合は監視に切り替えます。ループデバイスやプロジェクトクォータを利用できない LXC などでもレンダリングを継続できます。 |
 | `ext4-volume`（ext4 ボリューム） | Worker の検証後に**完全**。利用可能なループデバイス、ボリュームを作る空き領域、`e2fsprogs` と `quota` が必要です。ホストサービスが専用の ext4 ボリュームを用意し、バイト数と inode 数を制限します。 |
 | `project-quota`（プロジェクトクォータ） | Worker がバイト数と inode 数のハード上限を検証できる場合に**完全**。既存の ext4 または XFS のストレージで有効なプロジェクトクォータと、クォータ用ツールが必要です。ソフト上限や Worker が読み取れない上限は未検証として表示します。セットアップは専用ディレクトリに上限を設定します。XFS は `prjquota`、ext4 は `project` と `quota` のファイルシステム機能とプロジェクトクォータの有効化が必要です。 |
 | `zfs-quota`（ZFS クォータ） | 最大で**部分的**。OpenZFS のツールと POSIX ACL のサポートが必要です。確認できたデータセットの `quota` または `refquota` が共有のバイト上限になります。プロジェクトのバイト数とオブジェクト数の上限は非同期で適用されるため、別に表示します。 |
@@ -185,7 +185,7 @@ MemoryMax=2G
 | `tmpfs`（非推奨） | Worker がマウントを確認すると**完全**。TeX と出力がホストの RAM を共有するため、大きな文書ではメモリ不足になることがあります。出力枠を TeX のメモリ上限と起動時に必要な空きメモリに加え、両方を賄えない場合はセットアップで警告します。 |
 | `monitoring`（監視） | **監視のみ**。Worker が実行中の出力を確認し、上限超過を検出した工程を停止します。確認間隔のあいだに上限を超えることがあります。 |
 
-**完全**では、ファイルシステムが作業領域のバイト上限とファイル・ディレクトリ共通の inode 上限を強制します。**部分的**では、共有領域で少なくとも一方の上限を確認できています。設定した出力枠に対してどちらの上限も確認できない場合は**監視のみ**です。自動方式が最初に専用ボリュームを試すのは、既存のストレージのファイルシステム設定を変更せずに両方の上限を設けられるためです。プロジェクトクォータ方式は、すでにプロジェクトクォータが有効なファイルシステムを利用します。ZFS、Btrfs、外部ストレージは共有領域を使うため、明示的に選択します。通常のレンダリングで `tmpfs` を使うには明示指定が必要です。ディスク方式でも、上限が小さいステージには専用の tmpfs を使用し、その容量をコンテナのメモリ上限に加えます。
+**完全**では、ファイルシステムが作業領域のバイト上限とファイル、ディレクトリ共通の inode 上限を強制します。**部分的**では、共有領域で少なくとも一方の上限を確認できています。設定した出力枠に対してどちらの上限も確認できない場合は**監視のみ**です。自動方式が最初に専用ボリュームを試すのは、既存のストレージのファイルシステム設定を変更せずに両方の上限を設けられるためです。プロジェクトクォータ方式は、すでにプロジェクトクォータが有効なファイルシステムを利用します。ZFS、Btrfs、外部ストレージは共有領域を使うため、明示的に選択します。通常のレンダリングで `tmpfs` を使うには明示指定が必要です。ディスク方式でも、上限が小さいステージには専用の tmpfs を使用し、その容量をコンテナのメモリ上限に加えます。
 
 明示的に選んだ方式が利用できない場合は理由が表示され、Worker はその方式が復旧するまで新しいレンダリングの開始を待ちます。方式を変更する場合はサーバーセットアップを使います。
 
@@ -197,7 +197,7 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 
 ## TeX 環境を変更する {#tex環境の初期設定}
 
-初回セットアップで変換に使う TeX 環境が準備されます。言語を追加したいときや TeX Live の版を変更したいときは、**管理 → TeX環境**（`/admin/tex-environment/`）を開きます。英語・日本語を使う場合の設定例です。
+初回セットアップで変換に使う TeX 環境が準備されます。言語を追加したいときや TeX Live の版を変更したいときは、**管理 → TeX環境**（`/admin/tex-environment/`）を開きます。英語、日本語を使う場合の設定例です。
 
 | 項目 | 推奨値 |
 | --- | --- |
@@ -211,16 +211,16 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 - `n624-latex admin tex status`の出力で`current.debianSnapshot`を確認します。
 - `n624-latex admin tex history`で ID を調べ、`n624-latex admin tex operation <id>`で詳細を確認します。
 
-通常更新は `daily`、`weekly`、`monthly`、`manual` から選びます。週・月の固定タグは期間中に変わりません。セキュリティ更新を別途許可すると、手動モードや固定環境でも署名済みの修正版に切り替わることがあります。重要度と修正候補は `n624-latex admin tex status`、履歴は `n624-latex admin tex history` で確認できます。
+通常更新は `daily`、`weekly`、`monthly`、`manual` から選びます。週、月の固定タグは期間中に変わりません。セキュリティ更新を別途許可すると、手動モードや固定環境でも署名済みの修正版に切り替わることがあります。重要度と修正候補は `n624-latex admin tex status`、履歴は `n624-latex admin tex history` で確認できます。
 
 - 公開 GHCR パッケージから取得するのは言語を含まない **Base イメージ**（取得後はダイジェスト固定）だけです。サーバー上で選択した言語と現在の Renderer コードを重ねて **Runtime イメージ**をビルドします（同一構成のローカル Runtime が残っていれば再利用し、Runtime を外部へ公開することはありません）。
 - ビルドはブラウザーを閉じても継続します。完了後に管理画面で稼働中の Runtime と選択言語を確認してください（取得失敗時は `ghcr.io` への HTTPS 疎通と対応アーキテクチャを確認します）。
 
 ### 自動容量整理
 
-> [!DETAILS] 未使用イメージ・ビルドキャッシュの自動容量整理を表示
+> [!DETAILS] 未使用イメージ、ビルドキャッシュの自動容量整理を表示
 >
-> Image Manager は既定で 24 時間ごとに未使用の管理対象イメージを整理します（現行・直前のロールバック用 Base / Runtime と設定参照中のイメージは保護し、それ以外の管理イメージは作成 24 時間後に削除対象、未使用ビルドキャッシュは 2 GiB を目安に整理します。Docker 全体の容量上限ではありません）。
+> Image Manager は既定で 24 時間ごとに未使用の管理対象イメージを整理します（現行、直前のロールバック用 Base / Runtime と設定参照中のイメージは保護し、それ以外の管理イメージは作成 24 時間後に削除対象、未使用ビルドキャッシュは 2 GiB を目安に整理します。Docker 全体の容量上限ではありません）。
 >
 > `/etc/latex-renderer/renderer.env` で調整でき、TeX 更新中でないときに `sudo systemctl restart latex-renderer-image-manager.service` で反映します。
 >
@@ -230,7 +230,7 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
-> - `INTERVAL_HOURS`：`0` で自動整理無効、`1`〜`720` 時間で指定（起動 5 分後から 5 分おきに期限確認し、更新・デプロイ中は共通ロックで延期。Web / CLI の手動 Cleanup は保持期間を待たず保護対象外を整理します）。
+> - `INTERVAL_HOURS`：`0` で自動整理無効、`1`〜`720` 時間で指定（起動 5 分後から 5 分おきに期限確認し、更新、デプロイ中は共通ロックで延期。Web / CLI の手動 Cleanup は保持期間を待たず保護対象外を整理します）。
 > - `RETENTION_HOURS`：`0`〜`8760` 時間、`BUILD_CACHE_MAX_GIB`：`0`〜`1024` GiB。
 > - `1.3.4-rc.2` 以降は非 root Docker の Buildx メタデータをワーカーホーム配下の `.docker/buildx-worker` へ分離し、root ビルドとの権限競合を防止しています。旧構成イメージや手動復旧ディレクトリは自動削除対象外のため、不要と確認したものだけを個別に消し、Docker データディレクトリ自体は直接削除しないでください。
 
@@ -240,7 +240,7 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 
 - **TeX 環境の変更**：権限制限された Unix ソケット経由で root 所有の Image Manager へ依頼します。
 - **アプリの更新**：Unix ソケット経由で非 root の Update Manager controller へ依頼し、固定された操作のみを短命な root helper へ委譲します。
-- **排他制御**：TeX 変更とアプリ更新は共通の host lock で直列化され、Web / API から任意のコマンド・パス・URL を root へ渡すことはできません。
+- **排他制御**：TeX 変更とアプリ更新は共通の host lock で直列化され、Web / API から任意のコマンド、パス、URL を root へ渡すことはできません。
 
 ## 設定と秘密情報
 
@@ -249,7 +249,7 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 | パス | 内容 | 推奨 mode |
 | --- | --- | --- |
 | `/etc/latex-renderer/renderer.env` | 公開モード、URL、制限値、非秘密の IdP 設定 | `0640` |
-| `/etc/latex-renderer/deployment.env` | Cloudflare プロファイル専用の識別子・トークン | `0600` |
+| `/etc/latex-renderer/deployment.env` | Cloudflare プロファイル専用の識別子、トークン | `0600` |
 | `/etc/latex-renderer/update-manager.env` | 非 root のデプロイ用ユーザー設定 | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | 本番 Worker の binding と route | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel の ingress 設定 | `0640` |
@@ -258,13 +258,13 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC プロファイル専用の Client Secret | `0440` |
 
 > [!WARNING]
-> `.env`、Cloudflare トークン、Tunnel 資格情報、API キー、SQLite データベース、利用者の文書、PDF、未編集の実ログを Git にコミットしたり、Issue・サポート依頼に貼り付けたりしないでください（リポジトリ内の `*.example` は項目確認用の雛形です）。
+> `.env`、Cloudflare トークン、Tunnel 資格情報、API キー、SQLite データベース、利用者の文書、PDF、未編集の実ログを Git にコミットしたり、Issue、サポート依頼に貼り付けたりしないでください（リポジトリ内の `*.example` は項目確認用の雛形です）。
 
-## 手動配置・旧版向けの構築手順（tarball 導入）
+## 手動配置、旧版向けの構築手順（tarball 導入）
 
-APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準手順では、以下の手動展開・ホスト準備・所有者スクリプト実行はウィザードが案内・処理します。手動で `v1.10.1` 配布物から構築する場合や、内部の公開境界・認証変更手順を確認したい場合は以下を開いてください。
+APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準手順では、以下の手動展開、ホスト準備、所有者スクリプト実行はウィザードが案内、処理します。手動で `v1.10.1` 配布物から構築する場合や、内部の公開境界、認証変更手順を確認したい場合は以下を開いてください。
 
-> [!DETAILS] v1.10.1 の手動ダウンロード・検証・配置・Owner 登録の詳細手順を表示
+> [!DETAILS] v1.10.1 の手動ダウンロード、検証、配置、Owner 登録の詳細手順を表示
 >
 > 新規の手動導入には、正式版リリース [v1.10.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.1)（`latex-renderer-server-1.10.1-managed.tar.gz`）を使用します。このリリースは公開後にタグや配布ファイルを差し替えできない設定です。開発中の `main` ブランチからの直接配置やローカルでの TeX 用 `docker build` は一般運用ではサポート対象外です。
 >
@@ -323,7 +323,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 >
 > ### ホストを準備
 >
-> ストレージ権限設定用の `setfacl`、制限付き Updater 内で展開に使う `bsdtar`、配布 ZIP 検査用の `unzip` を導入します。また、公式手順で Node.js 26 または 24（`/usr/local/bin/node`、`/usr/local/bin/corepack`）、Docker rootless ツール（`cloudflare` の場合は `cloudflared` も）を事前に用意します（Update Manager は Corepack で指定版の pnpm をデプロイ用ユーザーへ導入・照合します）。
+> ストレージ権限設定用の `setfacl`、制限付き Updater 内で展開に使う `bsdtar`、配布 ZIP 検査用の `unzip` を導入します。また、公式手順で Node.js 26 または 24（`/usr/local/bin/node`、`/usr/local/bin/corepack`）、Docker rootless ツール（`cloudflare` の場合は `cloudflared` も）を事前に用意します（Update Manager は Corepack で指定版の pnpm をデプロイ用ユーザーへ導入、照合します）。
 >
 > ```bash
 > sudo apt-get install --no-install-recommends acl libarchive-tools unzip
@@ -349,7 +349,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 >
 > 手動で新規導入する場合は `renderer.env` の `RENDERER_OUTPUT_MODE` を設定します。初期値は `auto` です。各方式の条件と既存環境での変更手順は[レンダリング出力ストレージ](/docs/self-hosting/#output-storage)を参照してください。
 >
-> 全プロファイル共通で `renderer.env` を作成し、`PUBLIC_ORIGIN`・`DEPLOYMENT_MODE`・`AUTH_MODE` を設定します（`ADMIN_ALLOWED_ORIGINS` のような別名設定はなく、ブラウザー操作の許可 Origin は `PUBLIC_ORIGIN` の完全一致のみです）。
+> 全プロファイル共通で `renderer.env` を作成し、`PUBLIC_ORIGIN`、`DEPLOYMENT_MODE`、`AUTH_MODE` を設定します（`ADMIN_ALLOWED_ORIGINS` のような別名設定はなく、ブラウザー操作の許可 Origin は `PUBLIC_ORIGIN` の完全一致のみです）。
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0640 \
@@ -357,7 +357,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 > sudoedit /etc/latex-renderer/renderer.env
 > ```
 >
-> - **`cloudflare` プロファイルの場合**：`example.com`・`REPLACE_*`・UUID・Access audience をすべて自分の環境の値へ置き換えます（remote 管理 Tunnel を使う場合はローカルの `config.yml` を置かず、事前に connector が active であることを確認します）。
+> - **`cloudflare` プロファイルの場合**：`example.com`、`REPLACE_*`、UUID、Access audience をすべて自分の環境の値へ置き換えます（remote 管理 Tunnel を使う場合はローカルの `config.yml` を置かず、事前に connector が active であることを確認します）。
 >
 > ```bash
 > sudo install -o root -g root -m 0600 \
@@ -370,7 +370,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 >   "$bundle_root/deploy/cloudflared/config.example.yml" /etc/cloudflared/config.yml
 > ```
 >
-> - **`standalone` プロファイルの場合**：Nginx・Caddy・Apache のいずれかを導入し、`deploy/reverse-proxy/` の設定例をコピーして FQDN と証明書パスを設定します（プロキシは受信した `CF-Access-*` を削除し、クライアント IP ヘッダーを上書きし、ポート 3100〜3105 のループバックサービスを外部へ直接 bind しません）。
+> - **`standalone` プロファイルの場合**：Nginx、Caddy、Apache のいずれかを導入し、`deploy/reverse-proxy/` の設定例をコピーして FQDN と証明書パスを設定します（プロキシは受信した `CF-Access-*` を削除し、クライアント IP ヘッダーを上書きし、ポート 3100〜3105 のループバックサービスを外部へ直接 bind しません）。
 >
 > ```bash
 > # Nginx の例
@@ -397,14 +397,14 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 > sudo /usr/local/bin/node "${bundle_root:?配布物の検証を完了してください}/deploy/scripts/bootstrap-published-host.mjs" "$version"
 > ```
 >
-> - 初回専用 bootstrap は公開済み immutable artifact を再取得・署名検証し、root 所有の制御ツリーと非 root のビルドツリーを分離して `client-dist` をビルドし、`/opt/latex-renderer/releases/$release_id` へ配置します（既存 DB や `current` がある環境では拒否されるため、導入後は通常の更新機能を使います）。
-> - 配置前に `renderer.env`（root 所有・`0640`・重複キーなし）、`PUBLIC_ORIGIN`、認証設定と pepper / secret の所有者・権限・長さを検査します（秘密値自体は出力しません）。
+> - 初回専用 bootstrap は公開済み immutable artifact を再取得、署名検証し、root 所有の制御ツリーと非 root のビルドツリーを分離して `client-dist` をビルドし、`/opt/latex-renderer/releases/$release_id` へ配置します（既存 DB や `current` がある環境では拒否されるため、導入後は通常の更新機能を使います）。
+> - 配置前に `renderer.env`（root 所有、`0640`、重複キーなし）、`PUBLIC_ORIGIN`、認証設定と pepper / secret の所有者、権限、長さを検査します（秘密値自体は出力しません）。
 > - Updater 本体は `/opt/latex-renderer/updater` に分離保持され（詳細はリポジトリの `docs/independent-updater.md`）、更新用一時領域 `/opt/latex-renderer/update-staging` はデプロイ用ユーザーの primary group のみ通過可能＋各ステージ `0700` で隔離され、終了時（中断時も 24 時間後起動時）に削除されます。
 >
 > ### 公開境界
 >
-> - **`cloudflare-access`**：同一の human-user Access Application で `/auth/*`・`/app/`・`/admin/`・`/oauth/authorize` を保護し、origin 側でも audience を検証します（Cloudflare＋OIDC / password の場合は `/auth/*` を Access で遮断しません）。公開 Docs とダウンロードは認証不要で、Renderer API の公開面のみ Worker Routes で処理します。Tunnel ingress は固有 API / 管理パス → Web fallback → `http_status:404` の順にします。
-> - **`standalone`**：TLS リバースプロキシがパスをループバックへ振り分け、小さな JSON チケット操作のみポート 3105 の Standalone Gateway へ渡します。Nginx 設定例には接続数と password login / ticket API のレート制限が含まれます。標準 Caddy / Apache には同等の per-client リクエスト制限がないため、上位のロードバランサーやホスティング側でのレート制限が必須です。`/internal/*`・DB・manager ソケットは一切公開しません。
+> - **`cloudflare-access`**：同一の human-user Access Application で `/auth/*`、`/app/`、`/admin/`、`/oauth/authorize` を保護し、origin 側でも audience を検証します（Cloudflare＋OIDC / password の場合は `/auth/*` を Access で遮断しません）。公開 Docs とダウンロードは認証不要で、Renderer API の公開面のみ Worker Routes で処理します。Tunnel ingress は固有 API / 管理パス → Web fallback → `http_status:404` の順にします。
+> - **`standalone`**：TLS リバースプロキシがパスをループバックへ振り分け、小さな JSON チケット操作のみポート 3105 の Standalone Gateway へ渡します。Nginx 設定例には接続数と password login / ticket API のレート制限が含まれます。標準 Caddy / Apache には同等の per-client リクエスト制限がないため、上位のロードバランサーやホスティング側でのレート制限が必須です。`/internal/*`、DB、manager ソケットは一切公開しません。
 >
 > ### 最初のOwner
 >

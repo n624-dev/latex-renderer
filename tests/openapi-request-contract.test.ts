@@ -1,3 +1,6 @@
+import { jobDownloadSchema } from "../apps/admin-api/src/routes/jobs.js";
+import { sourceDownloadSchema } from "../apps/admin-api/src/routes/sources.js";
+import { contentAccessSchema } from "../apps/admin-api/src/routes/index.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
@@ -48,6 +51,7 @@ import {
 } from "../apps/internal-api/src/routes.js";
 import {
   adminMutationReasonRequestSchema,
+  adminRetentionCleanupSchema,
   apiKeyScopeSchema,
   createApiKeySchema,
   createLegacyRenderTicketRequestSchema,
@@ -55,6 +59,7 @@ import {
   createServiceAccountSchema,
   createUserSchema,
   pdfInspectionInputSchema,
+  pdfInspectionDetails,
   projectFinalVersionUpdateSchema,
   projectRetentionUpdateSchema,
   projectDraftOpenRequestSchema,
@@ -74,8 +79,10 @@ import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mc
 import {
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
+  localMcpPreviewLimitsPreference,
 } from "../packages/contracts/src/renderer-mcp.js";
 import { gatewayRoute } from "../packages/gateway-core/src/index.js";
+import { previewSettingDefinitions } from "../packages/server-setup-core/src/runtime-settings.mjs";
 import {
   openApiOperations,
   readOpenApi,
@@ -136,7 +143,7 @@ function openApi(file: string) {
   };
   const ajv = new Ajv2020({ strict: false });
   addFormats.default(ajv);
-  if (file === appFile) {
+  if (file !== gatewayFile) {
     ajv.addSchema(readOpenApi(gatewayFile) as object, "gateway.openapi.yaml");
   }
 
@@ -288,7 +295,10 @@ const conditions = {
 const selection = renderProjectRevisionRequestSchema;
 const inspection = tools.request_render_quality_report.inputSchema
   .omit({ jobId: true })
-  .extend({ params: pdfInspectionInputSchema.optional() });
+  .extend({
+    ...pdfInspectionDetails,
+    params: pdfInspectionInputSchema.optional(),
+  });
 const previewPages = tools.get_render_preview_pages.inputSchema.omit({
   jobId: true,
 });
@@ -357,6 +367,7 @@ const gatewayBodies: readonly ContractCase[] = [
     projectRetentionUpdateSchema,
     [
       { change: "latest", immediate: true },
+      { change: "cleanup", cursor: "job_1" },
       { change: "release-all" },
       { change: "hours", hours: 42 },
       { change: "inherit" },
@@ -575,6 +586,7 @@ const gatewayBodies: readonly ContractCase[] = [
     ],
     [
       { engine: "lualatex", requirements: [] },
+      { requirements: [requirement] },
       { ...requirements, renderedPdf: { jobId: "job_1", pdfSha256: "a" } },
       {
         ...requirements,
@@ -627,10 +639,16 @@ const gatewayBodies: readonly ContractCase[] = [
         params: { direction: "source_to_pdf", path: "main.tex", line: 1 },
       },
       { pdfSha256: sha256, params: { pages: [1, 3] } },
+      {
+        pdfSha256: sha256,
+        details: "v2",
+        params: { pages: [2, 1], longEdgePx: 512 },
+      },
     ],
     [
       { pdfSha256: sha256, pages: [101] },
       { pdfSha256: sha256, params: {} },
+      { pdfSha256: sha256, params: { pages: [1], longEdgePx: 513 } },
       { pdfSha256: sha256, pages: [1], params: { pages: [1] } },
     ],
   ],
@@ -642,6 +660,23 @@ describe("Gateway OpenAPI request contracts", () => {
   compareRequests(
     api,
     [
+      [
+        `GET ${projectPath}/draft`,
+        tools.get_project_draft.inputSchema.omit({ projectId: true }),
+        [
+          {},
+          { pageSize: 1 },
+          { cursor: "page" },
+          { pageSize: 50, cursor: "page" },
+        ],
+        [
+          { pageSize: 0 },
+          { pageSize: 51 },
+          { pageSize: 1.5 },
+          { cursor: "" },
+          { cursor: "x".repeat(1025) },
+        ],
+      ],
       [
         `GET ${projectPath}/draft/file`,
         tools.get_project_draft_file.inputSchema.omit({ projectId: true }),
@@ -689,8 +724,11 @@ describe("Gateway OpenAPI request contracts", () => {
       ],
       [
         `GET ${jobPath}/diagnostics`,
-        tools.get_render_diagnostics.inputSchema.omit({ jobId: true }),
-        [{ stage: "pdf", offset: 0, limit: 25 }],
+        tools.get_render_diagnostics.inputSchema.omit({
+          jobId: true,
+          compact: true,
+        }),
+        [{ stage: "pdf", offset: 0, limit: 25, includeEarlierPasses: true }],
         [{ limit: 26 }],
       ],
       [
@@ -709,8 +747,13 @@ describe("Gateway OpenAPI request contracts", () => {
       ],
       [
         `GET ${jobPath}/pdf-inspection`,
-        tools.get_render_quality_report.inputSchema.omit({ jobId: true }),
-        [{ pdfSha256: sha256, cursor: "next" }],
+        tools.get_render_quality_report.inputSchema
+          .omit({ jobId: true })
+          .extend(pdfInspectionDetails),
+        [
+          { pdfSha256: sha256, cursor: "next" },
+          { pdfSha256: sha256, details: "v2" },
+        ],
         [{ pdfSha256: sha256, cursor: "" }],
       ],
       [
@@ -797,6 +840,7 @@ describe("Gateway OpenAPI request contracts", () => {
     const validate = api.compile(prefer?.schema);
     expect(validate(localMcpCapabilitiesPreference)).toBe(true);
     expect(validate(localMcpOperationAvailabilityPreference)).toBe(true);
+    expect(validate(localMcpPreviewLimitsPreference)).toBe(true);
   });
 });
 
@@ -811,6 +855,59 @@ const tex = {
 const update = { version: "v1.2.3-rc.1" };
 const account = { ownerUserId: "user_test", name: "CI", clientType: "ci" };
 const adminBodies: readonly ContractCase[] = [
+  [
+    "POST /content-access",
+    contentAccessSchema,
+    [
+      {
+        type: "admin_key",
+        id: "key_a",
+        enabled: true,
+        expectedVersion: sha256,
+      },
+      { type: "user", id: "u", enabled: false, expectedVersion: sha256 },
+      { type: "admin_key", id: "key_a" },
+      { type: "user", id: "u" },
+    ],
+    [
+      { type: "other", id: "u" },
+      { type: "user", id: "u", enabled: true },
+      { type: "admin_key", id: "key_a", enabled: false },
+      { type: "admin_key", id: "key_a", expectedVersion: sha256 },
+      { type: "user", id: "u", enabled: true, expectedVersion: "" },
+    ],
+  ],
+  [
+    "POST /jobs/{id}/download",
+    jobDownloadSchema,
+    [{ ...reason, includeSource: true }],
+    [
+      reason,
+      { ...reason, includeSource: false },
+      { reason: " ", includeSource: true },
+      { ...reason, artifact: "a", includeSource: true },
+      { ...reason, sha256 },
+    ],
+  ],
+  [
+    "POST /sources/{id}/download",
+    sourceDownloadSchema,
+    [
+      reason,
+      { ...reason, file: "main.tex", sha256 },
+      { ...reason, file: "a" },
+      { ...reason, file: "a".repeat(512) },
+      { ...reason, file: ("d".repeat(168) + "/").repeat(3) + "ab.tex" },
+      { ...reason, file: "a".repeat(2_560), sha256 },
+    ],
+    [
+      {},
+      { ...reason, file: "" },
+      { ...reason, file: "a".repeat(2_561) },
+      { ...reason, file: "main.tex", sha256: "invalid" },
+      { file: "main.tex" },
+    ],
+  ],
   [
     "POST /users/requests/{id}/approve",
     approveRequestSchema,
@@ -1016,10 +1113,29 @@ const adminBodies: readonly ContractCase[] = [
     [{ reason: " " }],
   ],
   [
+    "POST /system/retention",
+    adminRetentionCleanupSchema,
+    [
+      { kind: "outputs" },
+      {
+        kind: "sources",
+        userId: "user_1",
+        ...reason,
+        planHash: "a".repeat(64),
+      },
+    ],
+    [
+      { kind: "projects" },
+      { kind: "outputs", planHash: "a".repeat(64) },
+      { kind: "sources", cursor: "" },
+    ],
+  ],
+  [
     "PATCH /system/config",
     updateSystemConfigRequestSchema,
     [
       { ...config, value: 10 },
+      { ...config, key: "preview_max_pixels", value: 4000000 },
       { ...config, key: "allow_project_artifact_pinning", value: 0 },
       { ...config, userId: "user_1", key: "source_retention_hours", value: 28 },
       { ...config, key: "draft_preview_keep_generations", value: 0 },
@@ -1075,6 +1191,29 @@ const adminBodies: readonly ContractCase[] = [
 describe("Admin OpenAPI request contracts", () => {
   const api = openApi(adminFile);
   compareRequests(api, adminBodies, "body");
+
+  it("PATCH /system/config enforces the runtime PNG limits in OpenAPI", () => {
+    // The service checks bounds after the route validates the request shape.
+    const validate = api.compile(
+      api.get("/system/config", "PATCH").requestBody?.content[
+        "application/json"
+      ]?.schema,
+    );
+    for (const [key, { minimum, maximum }] of Object.entries(
+      previewSettingDefinitions,
+    )) {
+      for (const value of [minimum, maximum]) {
+        expect(validate({ ...config, key, value }), `${key} = ${value}`).toBe(
+          true,
+        );
+      }
+      for (const value of [minimum - 1, maximum + 1, minimum + 0.5, "off"]) {
+        expect(validate({ ...config, key, value }), `${key} = ${value}`).toBe(
+          false,
+        );
+      }
+    }
+  });
 
   it("accounts for every JSON body outside the existing Admin Jobs and Sources fixtures", () => {
     const earlierSlice = [
@@ -1223,6 +1362,7 @@ describe("Browser App OpenAPI request contracts", () => {
       projectRetentionUpdateSchema,
       [
         { change: "latest", immediate: true },
+        { change: "cleanup" },
         { change: "release-all" },
         { change: "hours", hours: 42 },
         { change: "inherit" },

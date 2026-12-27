@@ -1,0 +1,2 @@
+tests/browser/admin-information.browser.ts
+tests/browser/server-setup.browser.ts

@@ -35,6 +35,7 @@ export const conversion = `
 .files li { padding-block: 0.25rem; }
 
 /* Result */
+.conversion :is(.explanation, .log-expiry) { white-space:pre-line; }
 .result { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 2rem; align-items: start; }
 .preview { border-radius: var(--radius-lg); background: var(--canvas); overflow: hidden; }
 .preview .bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.375rem 0.5rem 0; }

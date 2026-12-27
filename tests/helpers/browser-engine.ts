@@ -24,7 +24,7 @@ export function launchTestBrowser(): Promise<Browser> {
   return { chromium, webkit, firefox }[browserSettings().engine].launch();
 }
 
-export async function newTestPage(
+async function plainTestPage(
   browser: Browser,
   options: BrowserContextOptions = {},
 ) {
@@ -101,4 +101,54 @@ export function holdResponse() {
     release = resolve;
   });
   return { wait, release };
+}
+
+import { mkdirSync } from "node:fs";
+import { expect as shotExpect } from "vitest";
+let shotPage = 0;
+/** Capture run only: saves a picture whenever the visible text changes. */
+export async function newTestPage(
+  ...input: Parameters<typeof plainTestPage>
+): ReturnType<typeof plainTestPage> {
+  const page = await plainTestPage(...input);
+  const test = shotExpect.getState().currentTestName ?? "";
+  if (/captures |explains TeX errors/.test(test) || /app-render\.browser/.test(shotExpect.getState().testPath ?? "")) return page;
+  mkdirSync("shots/flows", { recursive: true });
+  const name = `${String(++shotPage).padStart(3, "0")}-${test.replaceAll(/[^a-z0-9]+/gi, "-").slice(0, 70)}`;
+  let last = "",
+    count = 0,
+    busy = false;
+  const timer = setInterval(() => {
+    if (busy || page.isClosed() || count >= 14) return;
+    busy = true;
+    void (async () => {
+      const text = await page.locator("body").innerText({ timeout: 500 });
+      const key = `${page.viewportSize()?.width} ${text}`;
+      if (key !== last && text.trim()) {
+        last = key;
+        await page.screenshot({ path: `shots/flows/${name}-${++count}.jpg`, type: "jpeg", quality: 70, fullPage: true, timeout: 3000 });
+      }
+    })().catch(() => undefined).finally(() => { busy = false; });
+  }, 400);
+  page.once("close", () => clearInterval(timer));
+  return page;
+}
+
+/** Capture run only. */
+export async function shot(page: Page, name: string, phoneWidth = 390) {
+  mkdirSync("shots/new", { recursive: true });
+  const size = page.viewportSize();
+  for (const [kind, width, height, colorScheme] of [
+    ["pc", 1440, 900, "light"],
+    ["phone", phoneWidth, 844, "light"],
+    ["pc-dark", 1440, 900, "dark"],
+    ["phone-dark", phoneWidth, 844, "dark"],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `shots/new/${name}_${kind}.jpg`, type: "jpeg", quality: 75, fullPage: true });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  if (size) await page.setViewportSize(size);
 }

@@ -6,8 +6,8 @@ description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her mot
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f43a98ce259d"
-translatedFrom: "26f06487f778"
+revision: "56b3bdda1736"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Proje yapısı {#構成}
@@ -42,6 +42,9 @@ Varsayılan motor **LuaLaTeX**’tir. Japonca bir belgeyi denemek için aşağı
 
 Kullanılabilen paketleri ve yazı tiplerini [işleme ortamında](/app/environment/) arayın. Liste dağıtım sırasında sunucu kapsayıcısından oluşturulur ve Remote MCP aramalarında da kullanılır. Bir paket yoksa `compile.log` içindeki ilgili iletiyi yöneticiye gönderin.
 
+- **Paketler ve sınıflar** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Yazı tipleri** — `Harano Aji`
+
 ## Motora göre şablonlar ve kaynakçalar {#エンジン別のテンプレートと書誌}
 
 UTF-8 kodlamalı `main.tex` ile başlayın. Belge boşken düzenleyici `article` ve `report` şablonlarını sunar. pLaTeX veya upLaTeX seçtiğinizde Japonca `jsarticle` şablonu da kullanılabilir. Yukarıda gösterilen LuaLaTeX sınıfı `ltjsarticle`, Japonca koleksiyonunu içeren bir ortam gerektirir.
@@ -74,6 +77,12 @@ Gerekirse bir proje seçip eski revizyonları silin. Revizyonlar hemen ve kalıc
 
 ### Çıktı saklama ayarlarını değiştir {#project-output-retention}
 
+**Korunmayan sonuçları sil** — 15 dakika içinde onaylayın. Yalnızca bu sayfada silinmek üzere işaretlenen sonuçlara erişim hemen sona erer. Daha sonra temizlik sırasında yer açılabilir. Her sayfada değişiklikleri ne zamana kadar uygulayabileceğiniz gösterilir. Her sonucun saklama süresinin bitiş tarihi ayrıca gösterilir.
+
+**Silmeden sonraki sayfaya geç** ile bu sayfadaki sonuçları değiştirmeden ilerleyebilirsiniz. Silme düğmesi yalnızca bu sayfadan silinecek sonuç sayısını gösterir. Onaydan sonra silinen sonuç sayısını kontrol edin. Başka bir sayfa varsa **Kalan adayları incele** seçeneğini kullanın.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir.
 
 ```json
@@ -89,6 +98,8 @@ Mod yeni işler için geçerlidir. Saklanan sonuçlar serbest bırakılana kadar
 - `individual` — `pin` öncesinde `individual` modunu etkinleştirin. `release` her modda çalışır.
 
 Yönetici yeni uzun süreli saklama işlemlerini engellerse geçerli mod görünür kalır. `timed` veya `final` moduna geçebilir ve mevcut saklama kararlarını kaldırabilirsiniz.
+
+Sunucu veya kullanıcı ayarları süresiz saklamayı engelliyorsa varsayılan seçenek ne olursa olsun yeni projelerin sonuçları süreli saklanır. Süresiz saklanan sonuçlar korunur.
 
 Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur.
 
@@ -150,5 +161,5 @@ Düzenleyici, çalışırken derleme durumunu ve önizlemeyi gösterir.
 - Dosya adı dahil en fazla 10 yol bileşeni kullanın. Her ad en fazla 200 karakter ve 255 UTF-8 baytı olabilir. Yalnızca harf büyüklüğü veya Unicode normalleştirmesi farklı olan yolları yeniden adlandırın.
 - **Varsayılan boyutlar.** ZIP için 20 MiB, açıldıktan sonra toplam 100 MiB, dosya başına 20 MiB.
 - **Giriş noktası.** Kaynaklardaki bir `.tex` dosyasının göreli yolu. Varsayılan olarak kökteki `main.tex` kullanılır.
-- **Güvenlik.** TeX’ten kabuk erişimi (`\write18` dahil), dış komut çalıştırma ve dış ağ bağlantıları devre dışıdır. `minted` gibi harici programları çağıran paketler çalışmaz.
+- **Güvenlik.** TeX’ten kabuk erişimi (`\write18` dahil), dış komut çalıştırma ve dış ağ bağlantıları devre dışıdır. Harici program çalıştıran paket işlevleri kullanılamaz.
 - **Kaynaklar.** Süre sınırlarını, kullanıcı başına depolama alanını ve çıktı saklama süresini yönetici belirler.

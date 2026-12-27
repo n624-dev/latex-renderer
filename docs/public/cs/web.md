@@ -4,10 +4,10 @@ category: Webová aplikace
 title: Převod dokumentů v prohlížeči
 description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky dřívějších převodů.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b20e247a03be"
-translatedFrom: "a9517fa46538"
+revision: "e3b9a5c6c7f3"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Na začátku vznikne pouze náhled PNG první strany. Další se vytvoří při 
 - **[Historie](/app/history/)** zobrazuje průběh a výsledné soubory. Na stejnou stránku výsledků se můžete vrátit i po zavření prohlížeče.
 - **[Projekty](/app/projects/)** obsahují uložené dokumenty a revize. Otevřete revizi a klikněte na **Převést znovu**, chcete-li použít dřívější vstup.
 - V nabídce účtu otevřete [Úložiště](/app/storage/). Výsledky se zobrazují od největších. Před výběrem výsledků ke smazání je můžete seřadit i od nejnovějších nebo nejstarších. Nejprve uložte vstupy bez projektu.
-- V části **[Prostředí vykreslování](/app/environment/)** můžete hledat balíčky LaTeX a písma dostupná na serveru.
+- V části **[Prostředí vykreslování](/app/environment/)** můžete hledat balíčky LaTeX a písma dostupná na serveru. Pokud se zobrazí upozornění na seznam, výsledky pocházejí z neověřeného seznamu. Při hledání balíčků se mohou zobrazit také názvy distribucí a pomocné soubory.
 
 Historie se aktualizuje automaticky. PDF, náhled a protokol mohou vypršet zvlášť. Propadlé převody zůstanou do vypršení záznamu. Smazané převody zmizí. Při chybě zkontrolujte původní zprávu. U uložených verzí otevře odkaz na soubor a řádek editor.
 
 Otevřete převod v historii. Podrobnosti ukazují dobu jednotlivých kroků a označují soubory a písma uvedená dokumentem. JSON obsahuje všechny záznamy. Porovnejte dvě PDF téhož projektu. Metadata, extrahovaný text a obrázky stran se ověřují zvlášť. Neověřené části se nepovažují za shodné. Odlišné strany otevřete v obou náhledech.
+
+Názvy, vložení a podmnožiny písem v PDF se porovnávají odděleně od registrovaných verzí připnutých ke každé úloze. Nová kontrola se nespustí. Chybějící nebo neúplné záznamy se přeskočí.
 
 Vlastník vidí důvod a lhůtu uchování v podrobnostech převodu a projektu. Před uložením změny v náhledu ověřte, kolik výsledků vyprší ihned.
 
@@ -74,9 +76,17 @@ Po vypršení platnosti výsledku můžete převod zopakovat z historie, pokud j
 
 ## Stažení vstupu {#source-downloads}
 
+**Úložiště → Vstupní soubory** — Hledejte podle části cesty, názvu nebo ID projektu a data vytvoření (časové pásmo zařízení). Filtry lze kombinovat. Vyhledávání zahrnuje i vstupy projektů, které lze stáhnout samostatně.
+
+Každá stránka uvádí počet zdrojů, které vyhledávání podle názvu přeskočilo kvůli chybějícímu seznamu souborů.
+
 Přihlaste se jako vlastník vstupu. Otevřete podrobnosti vstupu z výsledku jednorázové úlohy nebo přejděte na `/app/sources/<sourceId>/`, pokud znáte ID. Stránka ukazuje dostupnost a umožní stáhnout původní ZIP či jednotlivý soubor, dokud je vstup uchováván a lze jej stáhnout.
 
+Podrobnosti vstupu zobrazují vaše převody tohoto vstupu od nejnovějšího. Vstup a výsledky mají samostatné lhůty uchování. Podle data a enginu vyberte převod, otevřete ho nebo uložte dostupné PDF, soubory SVG či společný ZIP. Starší převody najdete na další stránce.
+
 **Stáhnout zdroj a výsledky jako ZIP** ve výsledku jednorázové úlohy vloží původní `source.zip` a dostupné výstupy do jednoho ZIP. ZIP se zdrojem uložené revize stáhnete na stránce projektu.
+
+U uložených projektů obsahuje ZIP soubor `source.zip` z revize použité pro úlohu.
 
 ## Veřejné a soukromé informace {#公開される情報}
 

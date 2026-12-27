@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   RendererDatabase,
+  retentionFor,
   registerReadyRender,
 } from "../packages/database/src/index.js";
 import {
@@ -54,6 +55,43 @@ function seedPreRetentionJob(db: DatabaseSync) {
     INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
       VALUES ('artifact_legacy','job_legacy','pdf','result.pdf',1,'hash','date');`);
 }
+
+it("preserves installed deadlines and does not infer historical policy from new settings", () => {
+  const db = new RendererDatabase(":memory:");
+  try {
+    seedPreRetentionJob(db.raw);
+    for (const sql of numberedSql.slice(
+      40,
+      numberedSql.findIndex((sql) =>
+        sql.includes("ADD COLUMN artifact_origin"),
+      ),
+    ))
+      db.raw.exec(sql);
+    db.settings.upsert(
+      "source_history_retention_days",
+      90,
+      "admin",
+      "2026-01-01T00:00:00Z",
+    );
+    db.raw.exec(
+      "UPDATE jobs SET artifact_retention_hours=72 WHERE id='job_legacy'",
+    );
+    db.migrate();
+    const row = db.jobs.get("job_legacy");
+    if (!row) throw new Error("Missing installed job");
+    expect(db.settings.value("source_history_retention_days", 30)).toBe(90);
+    expect(
+      retentionFor(db, { kind: "job", row, stages: undefined, hours: 24 }),
+    ).toEqual({
+      state: "timed",
+      origin: "unknown",
+      reasons: ["unknown"],
+      deadline: "2026-01-04T00:00:00.000Z",
+    });
+  } finally {
+    db.close();
+  }
+});
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true });

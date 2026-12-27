@@ -6,8 +6,8 @@ description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määrit
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5c03e825122b"
-translatedFrom: "26f06487f778"
+revision: "9a7a458d4f05"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Projektin rakenne {#構成}
@@ -42,6 +42,9 @@ Oletusmoottori on **LuaLaTeX**. Kokeile japaninkielistä asiakirjaa tallentamall
 
 Hae saatavilla olevia paketteja ja fontteja [käännösympäristöstä](/app/environment/). Luettelo muodostetaan palvelimen säilöstä käyttöönoton yhteydessä. Myös etä-MCP käyttää sitä hauissa. Jos paketti puuttuu, lähetä ylläpitäjälle asiaa koskeva ilmoitus tiedostosta `compile.log`.
 
+- **Paketit ja luokat** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fontit** — `Harano Aji`
+
 ## Mallipohjat ja lähdeluettelot moottoreittain {#エンジン別のテンプレートと書誌}
 
 Aloita UTF-8-muotoisesta `main.tex`-tiedostosta. Editori tarjoaa tyhjään asiakirjaan mallipohjat `article` ja `report`. Kun valitset moottoriksi pLaTeXin tai upLaTeXin, tarjolla on myös japaninkielinen mallipohja `jsarticle`. Yllä näkyvä LuaLaTeX-luokka `ltjsarticle` edellyttää ympäristöä, jossa on japanin kokoelma.
@@ -74,6 +77,12 @@ Valitse tarvittaessa projekti ja poista vanhoja versioita. Versiot poistuvat het
 
 ### Muuta tulosten säilytysasetuksia {#project-output-retention}
 
+**Poista suojaamattomat tulokset** — Vahvista 15 minuutin kuluessa. Vain tällä sivulla poistettaviksi merkityt tulokset poistuvat heti käytöstä. Tilaa voi vapautua myöhemmin siivouksen yhteydessä. Jokaisella sivulla näkyy määräaika muutosten käyttöönotolle. Kunkin tuloksen säilytysaika näkyy erikseen.
+
+Valinta **Seuraavalle sivulle poistamatta** jättää tämän sivun ennalleen. Poistopainike näyttää vain tältä sivulta poistettavien tulosten määrän. Vahvistuksen jälkeen näet, montako tulosta poistettiin. Jos sivuja on lisää, valitse **Tarkista loput ehdokkaat**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti.
 
 ```json
@@ -89,6 +98,8 @@ Tila koskee uusia töitä. Aiempi suojaus jatkuu poistoon asti. Lopullinen versi
 - `individual` — Ota `individual` käyttöön ennen toimintoa `pin`. Toiminto `release` toimii kaikissa tiloissa.
 
 Jos ylläpitäjä estää uusien tulosten pitkäaikaissäilytyksen, nykyinen tila näkyy edelleen. Voit vaihtaa tilaan `timed` tai `final` ja lopettaa aiempien tulosten pitkäaikaissäilytyksen.
+
+Jos palvelimen tai käyttäjän asetukset estävät pysyvän säilytyksen, uusien projektien tulokset vanhenevat oletusasetuksesta riippumatta. Ilman aikarajaa tallennetut tulokset säilyvät.
 
 Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna.
 
@@ -150,5 +161,5 @@ Editori näyttää käännöksen tilan ja esikatselun muokkauksen aikana.
 - Polussa voi olla enintään 10 osaa tiedostonimi mukaan lukien. Kussakin nimessä saa olla enintään 200 merkkiä ja 255 UTF-8-tavua. Nimeä uudelleen polut, jotka eroavat vain kirjainkoon tai Unicode-normalisoinnin osalta.
 - **Oletuskoot.** ZIP-tiedosto 20 MiB, purettu sisältö yhteensä 100 MiB ja yksittäinen tiedosto 20 MiB.
 - **Aloitustiedosto.** Syötteen sisäinen suhteellinen polku `.tex`-tiedostoon. Oletuksena käytetään juuressa olevaa tiedostoa `main.tex`.
-- **Suojaus.** TeXin komentotulkkiyhteys (myös `\write18`), ulkoisten komentojen suorittaminen ja ulkoiset verkkoyhteydet on poistettu käytöstä. Ulkoisia ohjelmia käynnistävät paketit, kuten `minted`, eivät toimi.
+- **Suojaus.** TeXin komentotulkkiyhteys (myös `\write18`), ulkoisten komentojen suorittaminen ja ulkoiset verkkoyhteydet on poistettu käytöstä. Toimintoja, jotka käynnistävät ulkoisia ohjelmia, ei voi käyttää.
 - **Resurssit.** Ylläpitäjä määrittää aikarajat, käyttäjän tallennustilan ja tulosten säilytysajan.

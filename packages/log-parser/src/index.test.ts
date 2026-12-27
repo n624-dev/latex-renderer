@@ -2,6 +2,83 @@ import { describe, expect, it } from "vitest";
 import { parseCompileLog, parseRecorder } from "./index.js";
 
 describe("compile log parser", () => {
+  it("reads the broken command from TeX context and keeps the physical log line", () => {
+    const log = [
+      "! Undefined control sequence.",
+      "l.17 \\section{Title}\\unknownmacro",
+      "                              {argument}",
+      "! Emergency stop.",
+      "l.19 \\end{document}",
+    ].join("\r\n");
+    expect(parseCompileLog(log, 12).errors).toMatchObject([
+      {
+        line: 17,
+        logLine: 1,
+        message: "Undefined control sequence. \\unknownmacro",
+      },
+      {
+        line: 19,
+        logLine: 4,
+        message: expect.stringContaining("where TeX stopped") as unknown,
+      },
+    ]);
+  });
+
+  it("uses the start of the environment instead of the closing document", () => {
+    const log = [
+      "/work/input/parts/a.tex:39: LaTeX Error: \\begin{itemize} on input line 12 ended by \\end{document}.",
+      "l.39 \\end{document}",
+    ].join("\n");
+    expect(parseCompileLog(log, 12).errors[0]).toMatchObject({
+      file: "parts/a.tex",
+      line: 12,
+      logLine: 1,
+    });
+  });
+
+  it("distinguishes an unknown opening brace from a known end", () => {
+    const log = [
+      "Runaway argument?",
+      "{Unfinished title \\par \\begin {document}",
+      "! File ended while scanning use of \\title.",
+      "<inserted text>",
+      "                \\par",
+      "<*> /work/input/main.tex",
+    ].join("\n");
+    expect(parseCompileLog(log, 12).errors).toMatchObject([
+      {
+        line: null,
+        logLine: 3,
+        message: expect.stringContaining("no opening line") as unknown,
+      },
+    ]);
+    expect(
+      parseCompileLog("Runaway argument?\n{Text\nl.51 \\end{document}", 12)
+        .errors[0],
+    ).toMatchObject({
+      line: 51,
+      message: expect.stringContaining("where TeX stopped") as unknown,
+    });
+    expect(
+      parseCompileLog(
+        "! Emergency stop.\n(\\end occurred inside a group at level 1)\n### simple group (level 1) entered at line 9",
+        12,
+      ).errors[0],
+    ).toMatchObject({ line: 9 });
+  });
+
+  it("keeps the missing file with the input location and skips the fatal summary", () => {
+    const log =
+      "/work/input/main.tex:4: LaTeX Error: File `missing.sty' not found.\n/work/input/main.tex:4:  ==> Fatal error occurred, no output PDF file produced!";
+    expect(parseCompileLog(log, 12).errors).toMatchObject([
+      {
+        file: "main.tex",
+        line: 4,
+        message: "LaTeX Error: File `missing.sty' not found.",
+      },
+    ]);
+  });
+
   it("preserves dot-heavy recorder names without permitting parent components", () => {
     expect(
       parseRecorder(
@@ -158,7 +235,7 @@ describe("compile log parser", () => {
         file: "docs/thesis.tex",
         line: null,
         logLine: 3,
-        message: "Emergency stop.",
+        message: "Emergency stop. The log gives no opening line.",
       },
     ]);
     expect(result.coverage).toMatchObject({ errorsOmitted: 0 });
@@ -189,7 +266,8 @@ describe("compile log parser", () => {
         file: "main.tex",
         line: 5,
         logLine: 3,
-        message: "Emergency stop.",
+        message:
+          "Emergency stop. This is where TeX stopped. The opening line is unknown.",
         texPass: { number: 1, isFinal: true },
       },
       {
@@ -221,7 +299,13 @@ describe("compile log parser", () => {
         logLine: 1,
         message: "Undefined control sequence. \t",
       },
-      { file: "main.tex", line: 5, logLine: 2, message: "Emergency stop." },
+      {
+        file: "main.tex",
+        line: 5,
+        logLine: 2,
+        message:
+          "Emergency stop. This is where TeX stopped. The opening line is unknown.",
+      },
       {
         file: "main.tex",
         line: null,
@@ -241,7 +325,12 @@ describe("compile log parser", () => {
         "The renderer exited abnormally",
       ).errors,
     ).toEqual([
-      { file: "main.tex", line: null, logLine: 1, message: "Emergency stop." },
+      {
+        file: "main.tex",
+        line: null,
+        logLine: 1,
+        message: "Emergency stop. The log gives no opening line.",
+      },
     ]);
     for (const log of [
       "!  ==> Fatal error occurred, no output PDF file produced!",

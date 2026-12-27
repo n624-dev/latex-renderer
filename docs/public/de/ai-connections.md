@@ -6,8 +6,8 @@ description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "4d92cabc7078"
-translatedFrom: "b603d0658bd2"
+revision: "46f84eccb893"
+translatedFrom: "73262aaff6c1"
 ---
 
 So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
@@ -59,7 +59,16 @@ Stellen Sie sicher, dass Sie Renderer etwa über LAN oder VPN erreichen.
 
 ### Berechtigungen {#権限}
 
-Voreingestellt sind **Dokumente lesen** und **Dokumente erstellen, bearbeiten und rendern**. Wählen Sie **Abbrechen von Renderaufträgen erlauben** nur bei Bedarf, sofern verfügbar. **Gespeicherte Inhalte löschen** erfordert nach der Lese- oder Renderfreigabe eine eigene Zustimmung.
+Voreingestellt sind `mcp:read` und `mcp:render`. In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App.
+
+- **Dokumente und Ergebnisse ansehen** (`mcp:read`) — Die App kann auch Protokolle und Einstellungen lesen und Dateien herunterladen.
+- **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann auch Dateien im Dokument hinzufügen und entfernen.
+- **Abbrechen von Konvertierungen erlauben** (`mcp:cancel`) — Die App kann wartende und laufende Konvertierungen abbrechen.
+- **Löschen von Projekten und Konvertierungsergebnissen erlauben** (`mcp:delete`) — Die App kann auch Revisionen löschen, die Aufbewahrungsdauer der Ergebnisse ändern und die endgültige Version festlegen.
+
+Bei älteren Renderern über HTTPS zeigt das Gateway das leere Kontrollkästchen zum Abbrechen nur auf Anfrage der App an. Löschen erfordert eine ausdrückliche Anfrage und bereits erteilte Lese- oder Renderrechte.
+
+Wenn Sie eine Berechtigung auswählen sollen, gehen Sie zurück und wählen Sie eine aus. Bei einer Verbindung per Code über einen älteren Agenten zeigt Renderer das leere Kästchen zum Abbrechen nur auf Anfrage der App an. Löschen können Sie so nicht erlauben.
 
 Prüfen Sie **Server**, **Konto** und **Berechtigungen** am Gateway und wählen Sie **Verbindung bestätigen**.
 
@@ -99,6 +108,10 @@ Das Gateway speichert Verbindungsdaten, Kontokennungen, gegebenenfalls die von R
 - Bei **In Wartung** oder `429` warten. Nach einer Unterbrechung vor dem erneuten Absenden den Auftrag prüfen.
 
 ## Serververwaltung {#管理者向けの操作}
+
+Öffnen Sie **HTTPS-Relay** in der Servereinrichtung, um die öffentliche Adresse zu prüfen. `/mcp` und `/.well-known/oauth-protected-resource/mcp` müssen über HTTPS auf Port 443 erreichbar sein.
+
+Auch `sudo n624-latex server ai https status --json` zeigt den Status. Prüfen Sie die Vorschau mit `sudo n624-latex server ai https enable` oder `sudo n624-latex server ai https disable` und bestätigen Sie mit demselben Befehl und `--approval ID`. Normalerweise startet Remote MCP neu. Ist der Dienst gestoppt oder ausgefallen, speichert das Setup die Deaktivierung, ohne ihn zu starten. Beim nächsten Start bleibt das Relay aus. Beim Ausschalten bleibt der gemeinsame Schlüssel für den Agenten erhalten.
 
 `server ai` akzeptiert weiterhin den alten Namen `server chatgpt`. `--skip` verschiebt die Einrichtung. Registrieren Sie den Agenten mit `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Richten Sie den Dienst separat ein und starten Sie ihn. Prüfen Sie ihn mit `sudo n624-latex server ai --status`.
 

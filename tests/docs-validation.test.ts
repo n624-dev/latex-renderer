@@ -70,10 +70,19 @@ describe("public documentation CI validation", () => {
       ])
         expect(backups).toContain(label);
       const labels = appCatalog(locale);
+      for (const label of [
+        labels.cleanupSkipPage,
+        labels.cleanupReviewRemaining,
+      ])
+        expect(page("projects")).toContain(`**${label}**`);
       expect(page("web")).toContain(labels.retentionHours);
       expect(page("web")).toContain(labels.inheritRetention);
       expect(page("self-hosting")).toContain("`operator.managerBuilder=true`");
       expect(page("self-hosting")).toMatch(/\| `weekly` \|/);
+      expect(page("outputs")).toContain("`previewLimits`");
+      expect(page("outputs")).toContain(
+        "`capabilities.connection.previewLimits`",
+      );
       const { maxVariantsPerPage, maxVariantsPerJob } = previewResolutionLimits;
       expect(page("outputs")).toMatch(
         new RegExp(
@@ -93,6 +102,17 @@ describe("public documentation CI validation", () => {
         cli.indexOf("set-retention <project-id> individual --plan-hash"),
       );
       const setup = page("server-setup");
+      for (const label of [
+        admin.pinningSetting,
+        admin.cleanupData,
+        admin.cleanupOutputs,
+        admin.inputFiles,
+        admin.cleanupScope,
+        admin.cleanupOneUser,
+        admin.cleanupAllUsers,
+      ])
+        expect(setup).toContain(label);
+      expect(setup).toContain("`n624-latex projects storage <project-id>`");
       expect(setup).toMatch(/\(\/admin\/settings\/\).*→.*→/);
       expect(setup).toContain("`--scope initial`");
       expect(setup).toContain("server config preview --scope existing");

@@ -6,8 +6,8 @@ description: Configure autenticação, HTTPS e limites de execução em um servi
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "5c73199749ff"
-translatedFrom: "3e80c4b9cb27"
+revision: "e9b483163768"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Definições](/admin/settings/) → **Comprimento máximo da fila** → **Editar**. Para remover a substituição, escolha **Restaurar o valor padrão do servidor**, informe um motivo e confirme. Definir ou remover uma substituição exige acesso de gravação à Admin API. Somente um proprietário pode aumentar um limite.
 
+Em Administração → Usuários, abra **Uso e limites** para ver o armazenamento e as tarefas em aberto, os limites e sua origem. Apenas proprietários podem aumentar os limites, inclusive ao restaurar o padrão. A redução preserva os arquivos e as tarefas aceitas. Cada usuário pode consultar seus limites em Armazenamento ou com `n624-latex projects storage <project-id>`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Condições para iniciar uma renderização {#start-conditions}
 
 Antes de iniciar, o Worker verifica a RAM livre, a pressão de memória, a pressão de E/S de disco e o espaço de armazenamento livre. Enquanto alguma condição não for atendida, os novos trabalhos permanecem na fila. Eles começam automaticamente quando todas são atendidas. Os trabalhos em andamento continuam. As verificações não reservam memória nem alteram o limite de memória de uma renderização em andamento.
@@ -156,12 +164,36 @@ A [página Sistema](/admin/system/) mostra se o limite está ativo. Só um propr
 
 ### Retenção de resultados e fontes {#render-retention-controls}
 
-Use `--user` para definir um limite por usuário dentro do limite do servidor. Com `allow_project_artifact_pinning` em 0, novas retenções de longo prazo são bloqueadas. As atuais permanecem. Só um proprietário pode retirar o bloqueio.
+**Aplicar a retenção aos dados existentes** — `POST /system/retention`, `admin:jobs:write`
+
+- **Dados a alterar** — Resultados (`outputs`) / Ficheiros de entrada (`sources`)
+- **Aplica-se a** — Um usuário (`--user <user-id>`) / Todos os usuários
+
+Na administração, você pode pular uma página sem alterá-la. Apenas os prazos incluídos na contagem desta página serão encurtados. Se os dados mudarem, revise a mesma página e confirme o novo plano.
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Ajuste as horas e a permissão para guardar por longo prazo nos limites do usuário. Só o proprietário pode ampliar o prazo do histórico, mesmo ao redefini-lo.
+
+- Próxima limpeza — Conservação do histórico de entradas (`source_history_retention_days`), Conservação do registo de auditoria (`audit_log_retention_days`).
+- Novos projetos (`project_output_mode`) — Temporária `timed`, Apenas versão final `final`, Conversões escolhidas `individual`, Última conversão bem-sucedida `latest`, Todas as conversões bem-sucedidas `all`
+- Permitir guardar resultados de conversão sem prazo (`allow_project_artifact_pinning`) — Sim `allow`, Não `deny`
+
+Se o servidor ou a conta não permitir guardar sem prazo, os resultados de novos projetos expiram independentemente da opção predefinida.
+
+Use `--user` para definir um limite por usuário dentro do limite do servidor. Com `allow_project_artifact_pinning` em `deny`, novas retenções de longo prazo são bloqueadas. As atuais permanecem. Só um proprietário pode retirar o bloqueio.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Em [Definições na administração](/admin/settings/), confira os valores atuais e visualize o impacto das mudanças. Também é possível usar `n624-latex admin system config preview <key> [value]`. Configure separadamente a retenção dos resultados avulsos, dos resultados de projetos e das fontes avulsas. Cada novo trabalho registra esses valores na admissão. As prévias de rascunhos também registram as configurações de retenção no momento da aceitação. Aplica-se aos novos trabalhos aceitos. Na limpeza de registros antigos sem valor registrado, vale o padrão do host. Consulte a [retenção dos resultados e a proteção dos downloads](/pt/docs/api/#render-retention).
 
@@ -201,3 +233,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Recuperação pendente — `sudo n624-latex server config recover`
+
+## Envio de notificações {#notification-delivery}
+
+O envio vem desativado. Após a instalação, o proprietário do servidor pode escolher eventos por destino no navegador ou terminal, salvar e enviar um teste. Use HTTPS com chave HMAC de pelo menos 32 caracteres ou SMTP. Para SMTP, escolha TLS desde o início (geralmente na porta 465) ou STARTTLS (geralmente na porta 587).
+
+Escolha os eventos. Deixe todos os campos do destino em branco para mantê-lo. Alterar ou desativar o destino apaga as mensagens pendentes. Se você mantiver o destino, só serão excluídas as mensagens pendentes dos eventos desmarcados.
+
+Os testes usam o destino salvo. Aplique primeiro as alterações deste canal. Confira o ID antes de confirmar. Ele muda quando você substitui o destino e não revela o endereço.
+
+Se o teste está na fila, o servidor o aceitou. Confirme o recebimento no destino. Em caso de dúvida sobre a aceitação, confira o estado da entrega nas notificações do Admin Web antes de tentar novamente.
+
+Se o destino salvo ou os eventos deste canal mudarem durante a revisão, o assistente cancela o salvamento, a desativação ou o teste. Reabra as configurações de envio de notificações e confira os valores atuais.
+
+O servidor avisa quando um problema surge ou é resolvido, com até cinco tentativas. Os proprietários podem verificar falhas e a fila, corrigir as configurações e enviar um teste.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

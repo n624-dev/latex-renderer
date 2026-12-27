@@ -6,8 +6,8 @@ description: 了解可上传的文件和大小限制，并为各引擎设置模�
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b619d34f6ab3"
-translatedFrom: "26f06487f778"
+revision: "eaefd2213071"
+translatedFrom: "45363f2c639b"
 ---
 
 ## 项目目录结构 {#構成}
@@ -42,6 +42,9 @@ project/
 
 [渲染环境](/app/environment/)可以搜索可用宏包和字体。这份清单在部署时从实际的渲染器容器生成，与 Remote MCP 搜索使用同一数据源。如果缺少宏包，请将 `compile.log` 中的相关消息告知服务器管理员。
 
+- **宏包和文档类** — `\documentclass{article}`, `\usepackage{tikz}`
+- **字体** — `Harano Aji`
+
 ## 各引擎的模板与参考文献 {#エンジン別のテンプレートと書誌}
 
 请从 UTF-8 编码的 `main.tex` 开始。文档为空时，编辑器提供 `article` 和 `report` 模板。选择 pLaTeX 或 upLaTeX 后，还可以使用日文模板 `jsarticle`。上文 LuaLaTeX 示例中的 `ltjsarticle` 需要包含日文集合的环境。
@@ -74,6 +77,12 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 
 ### 更改输出保留设置 {#project-output-retention}
 
+**删除未受保护的结果** — 请在 15 分钟内确认。只有本页标记为删除的结果会立即变为不可用。稍后清理时才可能释放空间。每页均显示应用更改的截止时间。各结果的保留期限单独显示。
+
+选择“**不删除，前往下一页**”会保留本页的结果。删除按钮只显示本页要删除的结果数。确认后会显示实际删除的数量。如果还有下一页，请选择“**查看剩余的候选结果**”。
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` 设置新任务的保留时间，`inherit` 恢复当前默认值。用 `target` 更改单个任务前，请检查 `plan.job`。缩短时间可能导致立即过期。
 
 ```json
@@ -89,6 +98,8 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 - `individual`：先应用 `individual`，再用 `pin`。任何模式都可以用 `release`。
 
 如果管理员禁止新增长期保留，仍会显示当前模式。你可以切换到 `timed` 或 `final`，也可以解除现有的保留。
+
+如果服务器或用户设置不允许无限期保留，无论默认设置如何，新项目的转换结果都会到期。已设为无限期保留的结果不受影响。
 
 先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。
 
@@ -150,5 +161,5 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 - 路径最多 10 级，含文件名。每个名称最多 200 个字符且不超过 255 个 UTF-8 字节。仅大小写或 Unicode 规范化形式不同的路径需要重命名。
 - **默认大小限制。** 上传 ZIP 为 20 MiB，解压后总计 100 MiB，单文件 20 MiB。
 - **入口文件。** 输入包中 `.tex` 文件的相对路径，默认为根目录的 `main.tex`。
-- **安全限制。** 禁用 shell escape（包括 `\write18`）、外部命令执行和外部网络通信。`minted` 等需要调用外部程序的宏包无法使用。
+- **安全限制。** 禁用 shell escape（包括 `\write18`）、外部命令执行和外部网络通信。无法使用调用外部程序的功能。
 - **资源限制。** 处理时间、每用户存储量及输出保留期均受管理员设置的上限约束。

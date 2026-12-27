@@ -6,8 +6,8 @@ description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5ff8b05a43c4"
-translatedFrom: "26f06487f778"
+revision: "bc01f07d1397"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Struktura projektu {#構成}
@@ -42,6 +42,9 @@ Domyślnym silnikiem jest **LuaLaTeX**. Aby przetestować dokument japoński, za
 
 Dostępne pakiety i czcionki znajdziesz w [środowisku renderowania](/app/environment/). Lista powstaje na podstawie kontenera serwera podczas wdrażania i jest używana również do wyszukiwania przez Remote MCP. Jeśli brakuje pakietu, przekaż administratorowi odpowiedni komunikat z `compile.log`.
 
+- **Pakiety i klasy** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Czcionki** — `Harano Aji`
+
 ## Szablony i bibliografia według silnika {#エンジン別のテンプレートと書誌}
 
 Zacznij od pliku `main.tex` w UTF-8. Dla pustego dokumentu edytor udostępnia szablony `article` i `report`. Po wybraniu pLaTeX lub upLaTeX dostępny jest także japoński szablon `jsarticle`. Pokazana wyżej klasa LuaLaTeX `ltjsarticle` wymaga środowiska z kolekcją japońską.
@@ -74,6 +77,12 @@ W razie potrzeby wybierz projekt i usuń stare wersje. Wersje znikną natychmias
 
 ### Zmień zasady przechowywania wyników {#project-output-retention}
 
+**Usuń niechronione wyniki** — Potwierdź w ciągu 15 minut. Tylko wyniki oznaczone do usunięcia na tej stronie od razu staną się niedostępne. Miejsce może się zwolnić później podczas czyszczenia. Na każdej stronie widać termin zastosowania zmian. Termin przechowywania każdego wyniku jest wyświetlany osobno.
+
+Opcja **Następna strona bez usuwania** pozostawia tę stronę bez zmian. Przycisk usuwania pokazuje liczbę wyników do usunięcia tylko z tej strony. Po potwierdzeniu sprawdź, ile wyników usunięto. Jeśli jest kolejna strona, wybierz **Sprawdź pozostałe wyniki**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Przy użyciu `target` sprawdź `plan.job` przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie.
 
 ```json
@@ -89,6 +98,8 @@ Tryb dotyczy nowych zadań. Dotychczasowa ochrona trwa do jej zdjęcia. Wersja k
 - `individual` — Przed użyciem `pin` włącz tryb `individual`. Polecenie `release` działa w każdym trybie.
 
 Jeśli administrator zablokuje długoterminowe przechowywanie nowych wyników, bieżący tryb pozostanie widoczny. Możesz wybrać `timed` lub `final` i wyłączyć ochronę zapisanych wyników.
+
+Jeśli serwer lub konto nie pozwala na bezterminowe przechowywanie, wyniki nowych projektów wygasają niezależnie od ustawień domyślnych. Wyniki już zapisane bezterminowo pozostają bez zmian.
 
 Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona.
 
@@ -150,5 +161,5 @@ Podczas pracy edytor pokazuje stan kompilacji i podgląd.
 - Ścieżka może mieć do 10 części wraz z nazwą pliku. Każda nazwa może mieć do 200 znaków i 255 bajtów UTF-8. Zmień nazwy ścieżek różniących się tylko wielkością liter lub normalizacją Unicode.
 - **Domyślne rozmiary.** 20 MiB na ZIP, 100 MiB łącznie po rozpakowaniu i 20 MiB na plik.
 - **Punkt wejścia.** Względna ścieżka do pliku `.tex` w źródłach. Domyślnie `main.tex` w katalogu głównym.
-- **Bezpieczeństwo.** Dostęp do powłoki z TeX (w tym `\write18`), wykonywanie poleceń zewnętrznych i zewnętrzne połączenia sieciowe są wyłączone. Pakiety uruchamiające programy zewnętrzne, takie jak `minted`, nie działają.
+- **Bezpieczeństwo.** Dostęp do powłoki z TeX (w tym `\write18`), wykonywanie poleceń zewnętrznych i zewnętrzne połączenia sieciowe są wyłączone. Funkcje pakietów uruchamiające zewnętrzne programy są niedostępne.
 - **Zasoby.** Administrator ustala limity czasu, miejsca na użytkownika i czasu przechowywania wyników.

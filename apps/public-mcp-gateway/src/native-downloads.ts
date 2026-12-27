@@ -62,13 +62,15 @@ export function withNativeDownloads(
       return [
         {
           name:
-            target.kind === "source"
-              ? "source.zip"
-              : target.kind === "one_off_source"
-                ? (target.path?.split("/").at(-1) ?? "source.zip")
-                : target.kind === "production"
-                  ? target.filename
-                  : target.path.slice(target.path.lastIndexOf("/") + 1),
+            target.kind === "job_archive"
+              ? "job.zip"
+              : target.kind === "source"
+                ? "source.zip"
+                : target.kind === "one_off_source"
+                  ? (target.path?.split("/").at(-1) ?? "source.zip")
+                  : target.kind === "production"
+                    ? target.filename
+                    : target.path.slice(target.path.lastIndexOf("/") + 1),
           mimeType,
           size,
           digest: {

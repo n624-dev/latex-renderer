@@ -1,3 +1,5 @@
+import { displayLocales } from "../packages/shared/src/locale.js";
+import { terminalMessages } from "../packages/server-setup-core/src/terminal-messages.mjs";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -5,6 +7,7 @@ import {
   runServerConfigCommand,
 } from "../deploy/scripts/server-config-cli.mjs";
 import { readSetupDiagnostics } from "../deploy/scripts/server-setup-diagnostics.mjs";
+import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
 import {
   importServerSetupReview,
   initialServerSetupDefaults,
@@ -79,6 +82,71 @@ async function run(args: string[], context = host()) {
 }
 
 describe("server config help and output", () => {
+  it.each([
+    ["config", "apply"],
+    ["auth", "prepare-owner"],
+  ])(
+    "uses the launcher locale only for text help on %s %s",
+    async (verb, action) => {
+      const args = [verb, action, "--help"];
+      try {
+        vi.stubEnv("N624_SETUP_LOCALE", "en");
+        const original = await run(args);
+        expect(original.code).toBe(0);
+        expect(original.text).toBeUndefined();
+        vi.stubEnv("N624_SETUP_LOCALE", "ja_JP.UTF-8");
+        expect(await run([...args, "--format=json"])).toEqual(original);
+        const { text, result } = await run([...args, "--format=text"]);
+        expect(result).toEqual(original.result);
+        expect(text).toContain(terminalMessages("ja").usage + ":");
+        expect(text).toContain(`server ${verb} ${action}`);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.each(displayLocales)("localizes text only for %s", async (locale) => {
+    const args = ["config", "apply", "--help"];
+    const bad = ["config", "apply", "--approval", "x", "--reason", ""];
+    try {
+      vi.stubEnv("N624_SETUP_LOCALE", "en");
+      const original = await run(args);
+      const error = await run(bad);
+      vi.stubEnv("N624_SETUP_LOCALE", locale);
+      const t = terminalMessages(locale);
+      const { result, text } = await run([...args, "--format=text"]);
+      expect(result).toEqual(original.result);
+      expect(text).toContain(t.usage + ":");
+      expect(text).toContain(t.example + ":");
+      expect(text).toContain("--approval ID");
+      if (locale !== "en") expect(text).toContain(t.samePreview);
+      const failure = await run([...bad, "--format=text"]);
+      expect(failure.result).toEqual(error.result);
+      expect(failure.text).toContain("INVALID_INPUT");
+      if (locale !== "en")
+        expect(failure.text).not.toContain("Check the command");
+      const permission = await run(["config", "list", "--format=text"], {
+        ...host(),
+        authorized: false,
+      });
+      expect(permission.code).toBe(3);
+      expect(permission.text).toContain("PERMISSION_DENIED");
+      expect(permission.text).toContain("sudo");
+      const status = await run(["config", "status", "--format=text"]);
+      expect(status.result.output).toHaveProperty("warning");
+      expect(JSON.stringify(status.result.output)).toContain("Automatic mode");
+      expect(status.text).toContain("http-services.mjs stop");
+      for (const rendered of [text, failure.text, permission.text, status.text])
+        expect(rendered).not.toMatch(
+          /undefined|\{\w+\}|\u00b7|[\u2190-\u21ff]/u,
+        );
+      if (locale !== "en") expect(status.text).not.toContain("Automatic mode");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(commands)(
     "describes every option of server %s %s",
     async (...command) => {
@@ -171,6 +239,223 @@ describe("server config help and output", () => {
     ],
   ])("rejects config %s %s %s", (...args) => {
     expect(() => parseServerConfigArgs(["config", ...args])).toThrow();
+  });
+
+  it.each([
+    ["timed", 1],
+    ["final", 2],
+    ["individual", 3],
+    ["latest", 4],
+    ["all", 5],
+  ] as const)(
+    "prints the stored Project mode as %s in text",
+    async (word, code) => {
+      const context = host({
+        readSetupHost: () => ({
+          current,
+          overrides: { PROJECT_OUTPUT_MODE: code },
+          inventory: [],
+        }),
+      });
+      const result = await run(
+        ["config", "get", "operator.projectOutputMode", "--format=text"],
+        context,
+      );
+      expect(result.result.setting).toMatchObject({
+        override: code,
+        effective: code,
+      });
+      expect(result.text).toContain("effective: " + word);
+      expect(result.text).toContain("override: " + word);
+    },
+  );
+
+  it.each(displayLocales.filter((locale) => locale !== "en"))(
+    "uses %s for both get rows and keeps zero in JSON",
+    async (locale) => {
+      const context = host({
+        readSetupHost: () => ({
+          current,
+          overrides: { ALLOW_PROJECT_ARTIFACT_PINNING: 0 },
+          inventory: [],
+        }),
+      });
+      const args = ["config", "get", "ALLOW_PROJECT_ARTIFACT_PINNING"];
+      try {
+        vi.stubEnv("N624_SETUP_LOCALE", "en");
+        const json = await run(args, context);
+        vi.stubEnv("N624_SETUP_LOCALE", locale);
+        expect(await run([...args, "--format=json"], context)).toEqual(json);
+        const { code, result, text } = await run(
+          [...args, "--format=text"],
+          context,
+        );
+        expect(code).toBe(0);
+        expect(result).toEqual(json.result);
+        expect(result).toMatchObject({
+          setting: { host: 1, override: 0, effective: 0 },
+          inventory: { default: 1, effective: 0 },
+        });
+        const { storageNo, storageYes } = setupTexts(locale);
+        if (!storageNo || !storageYes)
+          throw new Error(`Missing storage permission labels for ${locale}`);
+        expect(text?.match(/^ {2}effective: .*$/gm)).toEqual([
+          "  effective: " + storageNo,
+          "  effective: " + storageNo,
+        ]);
+        expect(text).toContain("host: " + storageYes);
+        expect(text).toContain("override: " + storageNo);
+        expect(text).toContain(
+          "reason: Long-term storage of Project results. Use allow or deny.",
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.each([
+    [1, "期限付き"],
+    [2, "最終版のみ"],
+    [3, "選んだ変換"],
+    [4, "成功した最新の変換"],
+    [5, "成功した変換すべて"],
+  ] as const)(
+    "shows mode %i in Japanese settings and inventory",
+    async (mode, label) => {
+      const context = host({
+        readSetupHost: () => ({
+          current,
+          overrides: {
+            PROJECT_OUTPUT_MODE: mode,
+            ALLOW_PROJECT_ARTIFACT_PINNING: 0,
+          },
+          inventory: [
+            {
+              environment: "OTHER",
+              file: "renderer.env",
+              effective: 1,
+              reason: "allow",
+            },
+            {
+              environment: "SECRET",
+              file: "renderer.env",
+              effective: "hidden-value",
+              secret: true,
+            },
+          ],
+        }),
+      });
+      try {
+        vi.stubEnv("N624_SETUP_LOCALE", "ja_JP.UTF-8");
+        const { code, result, text } = await run(
+          ["config", "list", "--format=text"],
+          context,
+        );
+        expect(code).toBe(0);
+        expect(result).toEqual((await run(["config", "list"], context)).result);
+        const rows = text?.replace(/ +/g, " ");
+        expect(rows).toContain(
+          ` operator.projectOutputMode ${label} 最終版のみ ${label} 最終版のみ`,
+        );
+        expect(rows).toContain(
+          ` PROJECT_OUTPUT_MODE renderer.env ${label} SQLite`,
+        );
+        expect(rows).toContain(
+          " operator.allowProjectArtifactPinning いいえ はい いいえ はい",
+        );
+        expect(rows).toContain(
+          " ALLOW_PROJECT_ARTIFACT_PINNING renderer.env いいえ SQLite",
+        );
+        expect(rows).toContain(" OTHER renderer.env 1 - allow");
+        expect(rows).toContain(" SECRET renderer.env (秘密情報)");
+        expect(text).not.toContain("hidden-value");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it("accepts named retention settings and keeps text and wire values separate", async () => {
+    const context = host({
+      inspectSetupOperation: () => ({
+        current,
+        overrides: {},
+        binding: {},
+        unchanged: false,
+        units: [],
+      }),
+    });
+    const previewArgs = [
+      "config",
+      "preview",
+      "--set",
+      "operator.projectOutputMode=latest",
+      "--set",
+      "operator.allowProjectArtifactPinning=deny",
+      "--format=text",
+    ];
+    const preview = await run(previewArgs, context);
+    expect(preview.result.diff).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "operator.projectOutputMode",
+          before: 2,
+          after: 4,
+        }),
+        expect.objectContaining({
+          name: "operator.allowProjectArtifactPinning",
+          before: 1,
+          after: 0,
+        }),
+      ]),
+    );
+    expect(preview.text).toMatch(/operator\.projectOutputMode +final +latest/);
+    expect(preview.text).toMatch(
+      /operator\.allowProjectArtifactPinning +allow +deny/,
+    );
+    const get = await run([
+      "config",
+      "get",
+      "PROJECT_OUTPUT_MODE",
+      "--format=text",
+    ]);
+    expect(get.text).toContain("effective: final");
+    expect(get.text).not.toContain("minimum:");
+    expect((await run(["config", "schema", "--format=text"])).text).toContain(
+      "timed|final|individual|latest|all",
+    );
+    expect((await run(["config", "list", "--format=text"])).text).toMatch(
+      /operator\.allowProjectArtifactPinning +allow/,
+    );
+    const numeric = await run(
+      [
+        "config",
+        "preview",
+        "--set",
+        "operator.projectOutputMode=4",
+        "--set",
+        "operator.allowProjectArtifactPinning=0",
+      ],
+      context,
+    );
+    expect(numeric.result.diff).toEqual(preview.result.diff);
+    try {
+      vi.stubEnv("N624_SETUP_LOCALE", "ja");
+      const localized = await run(previewArgs, context);
+      expect(localized.result).toEqual(preview.result);
+      expect(localized.text).toMatch(
+        /operator\.projectOutputMode +最終版のみ +成功した最新の変換/,
+      );
+      expect(localized.text).toMatch(
+        /operator\.allowProjectArtifactPinning +はい +いいえ/,
+      );
+      const schema = await run(["config", "schema", "--format=text"]);
+      expect(schema.text).toContain("timed|final|individual|latest|all");
+      expect(schema.text).toContain("deny|allow");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("passes the reason to the host and returns the audit result", async () => {

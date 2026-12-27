@@ -6,8 +6,8 @@ description: Choose files to upload, check limits, and set up templates and bibl
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "eb7b27bf2b2c"
-translatedFrom: "26f06487f778"
+revision: "548d984f1811"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Project layout {#構成}
@@ -42,6 +42,9 @@ The default engine is **LuaLaTeX**. Try this Japanese document by saving it as `
 
 Search [Rendering environment](/app/environment/) for available packages and fonts. Deployment generates this list from the actual renderer container. Remote MCP searches the same list. If a package is missing, send your server administrator the relevant message from `compile.log`.
 
+- **Packages and classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fonts** — `Harano Aji`
+
 ## Templates and bibliographies by engine {#エンジン別のテンプレートと書誌}
 
 Start with `main.tex` in UTF-8. For an empty document, the editor offers `article` and `report` templates. It also offers a Japanese `jsarticle` template when you select pLaTeX or upLaTeX. The LuaLaTeX class `ltjsarticle` shown above needs an environment with the Japanese collection.
@@ -74,6 +77,12 @@ Still short of space? Choose a project to remove old revisions. Revisions disapp
 
 ### Change Project output retention {#project-output-retention}
 
+**Delete unprotected results** — Confirm within 15 minutes. Only results marked for deletion on this page become unavailable immediately. Cleanup may free space later. Each page shows the deadline for applying the changes separately from the retention deadlines for individual results.
+
+**Next page without deleting** leaves this page unchanged. The delete button shows how many results it will remove from this page only. After confirmation, check the number deleted. If another page is available, choose **Review remaining candidates**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately.
 
 ```json
@@ -89,6 +98,8 @@ New Jobs use the selected mode. Existing holds stay until released. Final versio
 - `individual` — Apply `individual` before using `pin`. You can `release` a hold in any mode.
 
 If an administrator blocks new long-term holds, the current mode stays visible. You can switch to `timed` or `final` and release existing holds.
+
+If server or user settings block indefinite storage, new projects start with timed results regardless of the default. Existing holds remain.
 
 Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected.
 
@@ -150,5 +161,5 @@ The editor displays compilation progress and previews while you work.
 - Paths allow 10 components including the file, each up to 200 characters and 255 UTF-8 bytes. Rename paths that differ only by case or Unicode normalization.
 - **Default size limits.** 20 MiB for the uploaded ZIP, 100 MiB total after extraction, and 20 MiB per file.
 - **Entrypoint.** A relative `.tex` path within the source. The default is `main.tex` in the root.
-- **Security.** Shell escape (including `\write18`), external command execution, and external network access are disabled. Packages that run external programs, such as `minted`, do not work.
+- **Security.** Shell escape (including `\write18`), external command execution, and external network access are disabled. Package features that run external programs are unavailable.
 - **Resource limits.** Your administrator sets limits on processing time, storage per user, and artifact retention.

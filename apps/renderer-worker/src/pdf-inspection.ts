@@ -1,4 +1,4 @@
-import { readPdfSheet, sheetProgram } from "./pdf-sheet.js";
+import { readPdfSheet, sheetArguments, sheetProgram } from "./pdf-sheet.js";
 import { readSyncResult, syncArguments, syncProgram } from "./pdf-sync.js";
 import {
   DOCUMENT_CHECKER_VERSION,
@@ -8,6 +8,9 @@ import {
   documentProbeSchema,
   pdfInspectionInputSchema,
   pdfObservationNames,
+  pdfCheckUnavailable,
+  pdfStructureReasonBytes,
+  pdfStructureReasonLines,
   type DocumentProbe,
 } from "@latex-renderer/contracts";
 import { pdfCropProgram, readPdfCrop } from "./pdf-crop.js";
@@ -56,9 +59,11 @@ import { runRendererStage } from "./renderer-stage.js";
 import { readBoundedText } from "./metadata.js";
 import { classifyRenderResult } from "./render-result.js";
 
+const structureCaptureBytes = 8192;
 const observationCaptureBytes = 128 * 1024;
 const metadataCaptureBytes = 16 * 1024;
 const pdfMetadataInspectorVersion = 6;
+const structureReasonsInspectorVersion = 7;
 const navigationCaptureBytes = 2 * 1024 ** 2;
 // Matches the persisted pdf_inspections.result_json limit.
 const savedInspectionBytes = 64 * 1024;
@@ -68,21 +73,42 @@ const savedInspectionBytes = 64 * 1024;
 const inspect = String.raw`
 umask 0007
 export LC_ALL=C.UTF-8
-pdf=/work/pdf/result.pdf
+pdf=/mnt/pdf/result.pdf
 cd /work/output
 printf "%s\n" fixed-long-edge-512-ppm-v1 > versions
-qpdf --version >> versions
+# Drain excess output to preserve qpdf's exit code even for noisy files.
+{
+  # The shell and qpdf can have different AppArmor profiles. Verify both.
+  if [ ! -r "$pdf" ]; then
+    printf 'not_checked\n' > structure
+    printf 'test -r [path] (exit 1)\n'
+  elif ! timeout -k 1 2 head -c 1 "$pdf" 2>&1 >/dev/null; then
+    printf 'not_checked\n' > structure
+    printf 'head -c 1 [path]\n'
+  elif timeout -k 2 8 qpdf --check "$pdf" 2>&1; then
+    printf 'passed\n' > structure
+  else
+    result=$?
+    case $result in
+      2) printf 'failed\n' > structure ;;
+      3) printf 'requires_review\n' > structure ;;
+      *) printf 'not_checked %s\n' "$result" > structure ;;
+    esac
+  fi
+} | { head -c ${structureCaptureBytes + 1} > qpdf-check; wc -c > /dev/null; }
+timeout -k 1 2 qpdf --version >> versions 2>/dev/null || :
 pdftoppm -v >> versions 2>&1
 pdfinfo -v >> versions 2>&1
-if timeout -k 2 8 qpdf --check "$pdf" > /tmp/qpdf-check 2>&1; then
-  printf 'passed\n' > structure
-else
-  case $? in
-    2) printf 'failed\n' > structure ;;
-    3) printf 'requires_review\n' > structure ;;
-  esac
-fi
 captureBytes=${observationCaptureBytes}
+# Only discard the failed tool's output. A failed redirection may leave no file.
+discard() {
+  /usr/bin/perl -e '
+    unless (unlink($ARGV[0]) || $!{ENOENT}) {
+      warn "Cannot remove $ARGV[0]: $!\n";
+      exit 1;
+    }
+  ' -- "$1"
+}
 observe() {
   name=$1
   shift
@@ -91,10 +117,10 @@ observe() {
     (timeout -k 2 8 "$@" && touch "/tmp/$name.ok") |
       head -c "$((cap + 1))" > "$name"
     if [ ! -f "/tmp/$name.ok" ] && [ "$(wc -c < "$name")" -le "$cap" ]; then
-      rm -f "$name"
+      discard "$name"
     fi
   else
-    timeout -k 2 8 "$@" > "$name" || rm -f "$name"
+    timeout -k 2 8 "$@" > "$name" || discard "$name"
   fi
 }
 paged=$1
@@ -102,10 +128,12 @@ paged=$1
 last=100
 if [ "$paged" = "paged" ]; then last=2147483647; fi
 observe page-info pdfinfo -f 1 -l "$last" -box "$pdf"
-[ -f page-info ]
+[ -f page-info ] || grep -Eq '^(failed|requires_review|not_checked( [0-9]+)?)$' structure
 observe font-info pdffonts -f 1 -l "$last" "$pdf"
 observe extracted-text pdftotext -f 1 -l "$last" -enc UTF-8 "$pdf" -
-timeout -k 2 8 qpdf --json --json-key=outlines --json-key=pages "$pdf" > navigation || rm -f navigation
+if ! grep -q '^not_checked' structure; then
+  timeout -k 2 8 qpdf --json --json-key=outlines --json-key=pages "$pdf" > navigation || discard navigation
+fi
 # Fixed-size samples are comparable only with the same rasterizer version.
 # Render at most 12 physical pages on explicit request. Never mark later
 # pages or details finer than this sampling resolution as compared.
@@ -115,7 +143,7 @@ if timeout -k 2 12 pdftoppm -f 1 -l 12 -cropbox -scale-to 512 "$pdf" /tmp/final-
     sha256sum "$raster" | cut -d ' ' -f 1
   done > page-rasters
 fi
-if [ "$2" = "navigation" ]; then
+if [ "$2" = "navigation" ] && ! grep -q '^not_checked' structure; then
   captureBytes=${navigationCaptureBytes} observe navigation-data qpdf --warning-exit-0 --json=2 --json-stream-data=none \
     --json-key=pages --json-key=outlines --json-key=qpdf "$pdf"
 fi
@@ -138,7 +166,7 @@ const resultLimits = {
   "page-rasters": 2048,
 } as const;
 
-export type ResultName = keyof typeof resultLimits;
+export type ResultName = keyof typeof resultLimits | "qpdf-check";
 function isPdfMetadata(name: string) {
   return name === "pdf-info-metadata" || name === "pdf-xmp-metadata";
 }
@@ -170,7 +198,8 @@ export async function outputText(
   if (info === undefined) return [noObservation];
   if (!info.isFile() || info.nlink !== 1)
     throw new Error("Invalid PDF inspection output");
-  const partBytes = resultLimits[name];
+  const partBytes =
+    name === "qpdf-check" ? structureCaptureBytes : resultLimits[name];
   const limit = paged ? observationCaptureBytes : partBytes;
   // Read one byte past the limit on every path. Without it, a multibyte
   // character that crosses the limit cannot be recognized as incomplete and
@@ -249,6 +278,7 @@ type ObservationPart = {
   text: string | null;
   truncated: boolean;
   items?: unknown[];
+  reasons?: string[];
 };
 
 function jsonBytes(value: unknown) {
@@ -309,6 +339,62 @@ export function fitSavedReport<
   return report;
 }
 
+async function structureReasons(directory: string, exit?: string) {
+  const [capture] = await outputText(directory, "qpdf-check", false);
+  const reasons: string[] = [];
+  let truncated = capture?.truncated ?? false;
+  let remaining = pdfStructureReasonBytes;
+  const message = capture?.text ?? "";
+  const lines = message.split(/\r\n?|\n/);
+  if (exit) lines.unshift(`qpdf --check (exit ${exit})`);
+  for (const raw of lines) {
+    const line = raw
+      .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
+      // Keep PDF keys such as /Root, but strip file paths before clipping.
+      .replace(
+        /\/(?:[^\s:(),/]+\/|(?:work|mnt|tmp|var|home|root|usr|etc)\b)[^\s:(),]*/g,
+        "[path]",
+      )
+      .trim();
+    if (
+      !line ||
+      /^(?:checking |PDF Version:|File is (?:not )?(?:encrypted|linearized)|No syntax or stream encoding errors|the file may still contain|qpdf: operation succeeded with warnings)/i.test(
+        line,
+      )
+    )
+      continue;
+    if (reasons.length === pdfStructureReasonLines) {
+      truncated = true;
+      break;
+    }
+    if (reasons.length) remaining--;
+    let reason = "";
+    for (const character of line) {
+      const size = Buffer.byteLength(character);
+      if (size > remaining) {
+        truncated = true;
+        break;
+      }
+      remaining -= size;
+      reason += character;
+    }
+    if (reason) reasons.push(reason);
+    if (reason !== line) break;
+  }
+  // Exit 2 alone is inconclusive. Require evidence of a parser diagnostic
+  // or a check that actually started before reporting a structural failure.
+  const parsed =
+    /^(?:checking |WARNING: |qpdf: (?:\/mnt\/pdf\/result\.pdf|\/work\/pdf\/result\.pdf)(?: |:))|\b(?:damaged|malformed|xref|trailer dictionary|syntax error|invalid PDF|not a PDF)\b/im.test(
+      message,
+    );
+  return {
+    reasons,
+    truncated,
+    unavailable: pdfCheckUnavailable(message),
+    parsed,
+  };
+}
+
 async function readQualityReport(
   directory: string,
   version: number,
@@ -348,9 +434,32 @@ async function readQualityReport(
       ["internal-destinations", parts(navigation?.internalDestinations)],
     );
   }
-  const checks = Object.fromEntries(
+  const checks: Record<string, ObservationPart> = Object.fromEntries(
     output.map(([name, parts]) => [name, parts[0] ?? noObservation]),
   );
+  const structure = checks.structure;
+  const status = structure?.text?.trim();
+  const unchecked = /^not_checked(?: (\d{1,3}))?$/.exec(status ?? "");
+  if (
+    structure &&
+    (unchecked || status === "failed" || status === "requires_review")
+  ) {
+    const details = await structureReasons(directory, unchecked?.[1]);
+    const unavailable =
+      unchecked ||
+      details.unavailable ||
+      (status === "failed" && (!details.parsed || !details.reasons.length));
+    if (unavailable) {
+      structure.status = "not_checked";
+      structure.text = null;
+    }
+    if (version >= structureReasonsInspectorVersion) {
+      structure.reasons = details.reasons;
+      if (!structure.reasons.length && status === "failed")
+        structure.reasons.push("qpdf --check (exit 2)");
+      structure.truncated ||= details.truncated;
+    }
+  }
   const pageCount = checks["page-info"]?.text?.match(
     /^Pages:\s+([1-9]\d*)$/m,
   )?.[1];
@@ -688,7 +797,12 @@ export async function processPdfInspection(
                 : pdfCropProgram(crop),
         ...(sheet === null
           ? {}
-          : { inspectionArguments: sheet.pages.map(String) }),
+          : {
+              inspectionArguments: sheetArguments(
+                sheet,
+                db.settings.previewLimits(),
+              ),
+            }),
         ...(sync === null ? {} : { inspectionArguments: syncArguments(sync) }),
         ...(paged
           ? {
@@ -705,6 +819,12 @@ export async function processPdfInspection(
       documentMetadata ? 85_000 : structuredNavigation ? 65_000 : 50_000,
       { owns, generation: request.lockdown_generation },
     );
+    if (sheet && (result.timedOut || result.exitCode === 124))
+      throw new AppError(
+        "PDF_SHEET_TIMEOUT",
+        "Sheet exceeded the time limit",
+        409,
+      );
     if (result.timedOut || result.exitCode !== 0 || !owns())
       throw new AppError(
         "PDF_INSPECTION_FAILED",
@@ -1035,11 +1155,7 @@ export async function processDocumentProbe(
       { owns, generation: request.lockdown_generation },
     );
     if (!owns()) throw new Error("Document probe lease lost");
-    const result = classifyRenderResult(
-      execution.exitCode,
-      execution.timedOut,
-      execution.stderr,
-    );
+    const result = classifyRenderResult(execution.exitCode, execution.timedOut);
     if (result.status === "timeout") {
       code = "DOCUMENT_PROBE_TIMEOUT";
     } else if (result.status === "failed") {

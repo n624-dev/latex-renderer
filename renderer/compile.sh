@@ -184,6 +184,19 @@ record_stage() {
     "$renderer_stage" "$renderer_now" "$renderer_peak" "$renderer_oom" "$renderer_cpu" "$renderer_io" "$renderer_temporary" "$renderer_memory_parts"
   renderer_stage_started=$renderer_now
 }
+# Use the same confined Perl as the output probe. Try every file and
+# ignore only missing files (a job may have no input PDFs).
+remove_files() {
+  /usr/bin/perl -e '
+    my $failed = 0;
+    for my $file (@ARGV) {
+      next if unlink($file) || $!{ENOENT};
+      warn "Cannot remove $file: $!\n";
+      $failed = 1;
+    }
+    exit $failed;
+  ' -- "$@"
+}
 # TeX may need /work/output/compile.log itself when the entrypoint is
 # compile.tex. Keep renderer output private until every TeX pass has exited.
 publish_renderer_log() {
@@ -205,7 +218,7 @@ publish_renderer_log() {
   if ! cat "$renderer_log" > "$publish_log_tmp" ||
      ! chmod 0660 "$publish_log_tmp" ||
      ! mv -f -- "$publish_log_tmp" /work/output/compile.log; then
-    rm -f -- "$publish_log_tmp"
+    remove_files "$publish_log_tmp"
     exit 80
   fi
   exit "$status"
@@ -258,16 +271,23 @@ else
     case "$pages" in ''|*[!0-9]*) exit 75 ;; esac
     if [ "$pages" -gt 100 ] || ! awk '/^Page size:/ {if($3>20000 || $5>20000) exit 1}' /tmp/pdf-info; then exit 76; fi
     printf '%s\n' "$pages" >> /tmp/pdf-pages
-    if ! timeout -s TERM -k 2 10 qpdf --show-xref "$input_pdf" > /tmp/pdf-xref || ! awk 'NR>100000 {exit 1}' /tmp/pdf-xref; then exit 77; fi
+    # Older workers and standalone runs may only mount /work/input.
+    xref_pdf=/mnt/input/${input_pdf#/work/input/}
+    if ! [ "$xref_pdf" -ef "$input_pdf" ]; then xref_pdf=$input_pdf; fi
+    if ! timeout -s TERM -k 2 10 qpdf --show-xref "$xref_pdf" > /tmp/pdf-xref; then exit 77; fi
+    if ! awk 'NR>100000 {exit 1}' /tmp/pdf-xref; then exit 76; fi
   done || {
-    printf '%s\n' 'renderer: input PDF complexity limit exceeded' >> "$renderer_log"
+    case $? in
+      77) printf '%s\n' 'renderer: qpdf could not check the input PDF' >> "$renderer_log" ;;
+      *) printf '%s\n' 'renderer: input PDF complexity limit exceeded' >> "$renderer_log" ;;
+    esac
     exit 76
   }
   if ! awk '{total+=$1} END {if(total>100) exit 1}' /tmp/pdf-pages; then
     printf '%s\n' 'renderer: total input PDF page limit exceeded' >> "$renderer_log"
     exit 76
   fi
-  rm -f -- /tmp/image-dimensions /tmp/pdf-pages /tmp/pdf-info /tmp/pdf-xref
+  remove_files /tmp/image-dimensions /tmp/pdf-pages /tmp/pdf-info /tmp/pdf-xref
 fi
 unset LATEX_REUSE_INPUT_CHECKS
 
@@ -313,7 +333,7 @@ fi
 set +e
 record_stage
 renderer_stage=pdfinfo
-timeout -s TERM -k 2 10 pdfinfo /work/output/result.pdf > /tmp/output-pdf-info
+timeout -s TERM -k 2 10 pdfinfo -f 1 -l 100 -box /work/output/result.pdf > /tmp/output-pdf-info
 pdfinfo_status=$?
 set -e
 if [ "$pdfinfo_status" -eq 124 ] || [ "$pdfinfo_status" -eq 137 ]; then
@@ -333,11 +353,34 @@ if [ "$pages" -lt 1 ] || [ "$pages" -gt 100 ]; then
   exit 72
 fi
 
+# Store only displayed MediaBox dimensions in points. Missing information
+# stays unknown, including on Runtimes without numbered page metadata.
+page_sizes=$(LC_ALL=C awk -v pages="$pages" '
+  $1=="Page" && $2~/^[0-9]+$/ && $3=="MediaBox:" && NF==7 {
+    w[$2]=$6-$4; h[$2]=$7-$5
+  }
+  $1=="Page" && $2~/^[0-9]+$/ && $3=="rot:" && $4~/^(0|90|180|270)$/ {
+    rotation[$2]=$4
+  }
+  END {
+    for (i=1;i<=pages;i++) {
+      if (i>1) sizes=sizes ","
+      if (!(i in rotation) || !(w[i]>0 && h[i]>0 && w[i]<=1000000 && h[i]<=1000000)) {
+        sizes=sizes "null"; continue
+      }
+      turned=(rotation[i]==90 || rotation[i]==270)
+      sizes=sizes sprintf("{\"width\":%.2f,\"height\":%.2f}",turned?h[i]:w[i],turned?w[i]:h[i])
+      known=1
+    }
+    if (known) printf ",\"pageSizes\":[%s]",sizes
+  }
+' /tmp/output-pdf-info)
+
 case "${LATEX_FIRST_PREVIEW:-eager}" in
   eager) ;;
   deferred)
     [ "$render_stage" = pdf ] && [ "$outputs" = pdf ] || exit 78
-    printf '{"schemaVersion":2,"pages":%s,"dpi":150,"firstPage":"on-demand"}\n' "$pages" > /work/output/.preview-info.json
+    printf '{"schemaVersion":2,"pages":%s,"dpi":150,"firstPage":"on-demand"%s}\n' "$pages" "$page_sizes" > /work/output/.preview-info.json
     # Publish the private receipt after TeX exits so it is invisible to TeX.
     (set -C; printf 1 > /work/output/.input-checks) 2>/dev/null || true
     exit 0
@@ -357,11 +400,11 @@ if [ "$render_stage" = pdf ] && [ "$svg_requested" = true ]; then
      [ "$(od -An -tx1 -N8 "$preview_tmp")" = ' 89 50 4e 47 0d 0a 1a 0a' ] &&
      chmod 0660 "$preview_tmp" &&
      mv -fT -- "$preview_tmp" "$preview_file" 2>> "$renderer_log"; then
-    printf '{"schemaVersion":1,"pages":%s,"dpi":150}\n' "$pages" > /work/output/.preview-info.json
+    printf '{"schemaVersion":1,"pages":%s,"dpi":150%s}\n' "$pages" "$page_sizes" > /work/output/.preview-info.json
   else
-    if [ -n "$preview_tmp" ]; then rm -f -- "$preview_tmp" || true; fi
+    if [ -n "$preview_tmp" ]; then remove_files "$preview_tmp" || true; fi
     printf '%s\n' 'renderer: initial PNG preview unavailable; this page can be requested again' >> "$renderer_log"
-    printf '{"schemaVersion":2,"pages":%s,"dpi":150,"firstPage":"on-demand"}\n' "$pages" > /work/output/.preview-info.json
+    printf '{"schemaVersion":2,"pages":%s,"dpi":150,"firstPage":"on-demand"%s}\n' "$pages" "$page_sizes" > /work/output/.preview-info.json
     # The OOM count was sampled after PDF validation and before rasterization.
     # Leave any earlier OOM failure to the EXIT trap.
     preview_failure_oom_baseline=$renderer_oom
@@ -394,7 +437,7 @@ for preview in /work/output/previews/page-*.png; do
     mv "$preview" "$target"
   fi
 done
-printf '{"schemaVersion":1,"pages":%s,"dpi":150}\n' "$pages" > /work/output/.preview-info.json
+printf '{"schemaVersion":1,"pages":%s,"dpi":150%s}\n' "$pages" "$page_sizes" > /work/output/.preview-info.json
 
 fi
 [ "$render_stage" != pdf ] || exit 0
@@ -404,7 +447,9 @@ if [ "$svg_requested" = true ]; then
   capture=$capture_root/output
   record_stage
   renderer_stage=svg_capture
-  rm -rf "$capture_root"
+  if [ -e "$capture_root" ] || [ -L "$capture_root" ]; then
+    find "$capture_root" -delete
+  fi
   mkdir -p "$capture"
   prepare_output_dirs "$capture"
   # Pass the validated path as data. The wrapper reads it with inert catcodes.

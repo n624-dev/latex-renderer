@@ -19,6 +19,32 @@ vi.mock("node:timers/promises", async (original) => ({
 }));
 
 describe("socket-triggered Owner consumer startup", () => {
+  it.each([
+    ["loaded", "inactive", "dead", "0", true],
+    ["loaded", "failed", "failed", "0", true],
+    ["loaded", "failed", "failed", "42", false],
+    ["loaded", "inactive", "dead", "", false],
+    ["loaded", "inactive", "running", "0", false],
+    ["loaded", "active", "running", "42", false],
+    ["masked", "inactive", "dead", "0", false],
+  ] as const)(
+    "checks service state and PID before treating %s/%s/%s PID %s as stopped",
+    async (load, active, sub, pid, stopped) => {
+      const unit = "latex-renderer-remote-mcp.service";
+      execFileSync.mockImplementation((file, args) => {
+        if (file === "/usr/bin/getent") return "latex-renderer:x:123:\n";
+        expect(file).toBe("/usr/bin/systemctl");
+        expect(args[0]).toBe("show");
+        expect(args.at(-1)).toBe(unit);
+        return `LoadState=${load}\nActiveState=${active}\nSubState=${sub}\nMainPID=${pid}\n`;
+      });
+      const { host } = createAuthenticationChangeHost(false);
+      await expect(host.ownerUnitStatus?.(unit)).resolves.toMatchObject({
+        stopped,
+      });
+    },
+  );
+
   it.each([10_000, 31_000])(
     "allows the service startup budget for readiness at %d ms",
     async (readyAt) => {
