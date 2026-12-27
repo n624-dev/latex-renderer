@@ -724,6 +724,12 @@ describe("Project editor", () => {
           .locator("#editor-revision-fonts [role=status]")
           .textContent(),
       ).toContain("LuaLaTeX");
+      // Opening the picker starts the font list request. Until it resolves,
+      // the engine warning identifies an inherited font by its ID.
+      await page
+        .locator("#editor-revision-fonts")
+        .getByText(font.filename, { exact: true })
+        .waitFor();
       expect(
         await page.locator("#editor-revision-fonts [role=status]").innerText(),
       ).toContain("Sample");
