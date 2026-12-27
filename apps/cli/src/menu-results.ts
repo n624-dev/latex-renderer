@@ -1,4 +1,10 @@
-import type { RendererClient } from "@latex-renderer/api-client";
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
+import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
+import type {
+  FontEvidence,
+  FontDiff,
+  RendererClient,
+} from "@latex-renderer/api-client";
 import type {
   getJob,
   planProjectRevisionCleanup,
@@ -23,12 +29,12 @@ function projectLabel(project: Reply<"listProjects">["items"][number]) {
 }
 
 function sourceLabel(source: Reply<"listSources">["items"][number]) {
-  const status = source.availability === "ready" ? "" : " · " + t.unavailable;
-  return `${date(source.createdAt)} · ${source.size} B${status}`;
+  const status = source.availability === "ready" ? "" : " " + t.unavailable;
+  return `${date(source.createdAt)} ${source.size} B${status}`;
 }
 
 export function jobLabel(job: Pick<Job, "status" | "createdAt">) {
-  return humanJobStatus(job.status) + " · " + date(job.createdAt);
+  return humanJobStatus(job.status) + " " + date(job.createdAt);
 }
 
 export function pageOf(command: string, result: unknown): Page {
@@ -64,10 +70,10 @@ export function pageOf(command: string, result: unknown): Page {
           label:
             jobLabel(job) +
             (typeof job.documentName === "string"
-              ? " · " + job.documentName
+              ? " " + job.documentName
               : "") +
             (job.detailAccess === "different_connection"
-              ? " · " + t.otherConnection
+              ? " " + t.otherConnection
               : ""),
         })),
         next: nextCursor,
@@ -82,9 +88,14 @@ export function pageOf(command: string, result: unknown): Page {
     }
     default: {
       const { search } = result as {
-        search: { matches: string[]; nextCursor: string | null };
+        search: {
+          matches: string[];
+          nextCursor: string | null;
+          state?: "not_checked";
+        };
       };
       return {
+        ...(search.state === "not_checked" && { heading: [t.unchecked] }),
         rows: search.matches.map((label) => ({ id: "", label })),
         next: search.nextCursor,
       };
@@ -98,6 +109,9 @@ export function sourceLines(value: unknown) {
     sourceLabel(source),
     source.id,
     ...(source.expiresAt ? [t.expires + " " + date(source.expiresAt)] : []),
+    ...(source.retention
+      ? [retentionLabel(source.retention, terminalDisplayLocale(process.env))]
+      : []),
     `${t.files} × ${source.paths.length}`,
     ...source.paths,
   ];
@@ -112,9 +126,88 @@ export function jobLines(job: Job) {
     job.outputs?.join(" + "),
     job.sourceId,
     job.retentionExpiresAt && t.expires + " " + date(job.retentionExpiresAt),
+    retentionLabel(job.retention, terminalDisplayLocale(process.env)),
     job.errorCode,
     job.errorMessage && humanDiagnostic(job.errorMessage),
   ].filter((line): line is string => !!line);
+}
+
+function fontLine(font: FontEvidence[keyof FontEvidence]["items"][number]) {
+  return [
+    font.name,
+    ...("id" in font
+      ? [font.version || t.notRecorded, font.id]
+      : [
+          font.embedded ? t.fontEmbedded : t.fontExternal,
+          ...(font.subset ? [t.fontSubset] : font.embedded ? [t.fontFull] : []),
+        ]),
+  ].join(" ");
+}
+function fontLines(title: string, list: FontEvidence[keyof FontEvidence]) {
+  return [
+    title,
+    ...(list.status === "recorded" && !list.items.length ? ["0"] : []),
+    ...(list.status === "partial"
+      ? [t.recordTruncated]
+      : list.status === "not_recorded"
+        ? [t.notRecorded]
+        : []),
+    ...list.items.map(fontLine),
+  ];
+}
+function changeLines(
+  title: string,
+  diff: FontDiff[keyof FontDiff],
+  before: string,
+  after: string,
+  unchanged: string,
+) {
+  const lines: string[] = [];
+  for (const [status, id] of [
+    [diff.before, before],
+    [diff.after, after],
+  ] as const)
+    if (status !== "recorded")
+      lines.push(
+        id + " " + (status === "partial" ? t.recordTruncated : t.notRecorded),
+      );
+  for (const font of diff.added) lines.push(t.fontAdded + " " + fontLine(font));
+  for (const font of diff.removed)
+    lines.push(t.fontRemoved + " " + fontLine(font));
+  for (const row of diff.changed)
+    lines.push(
+      t.fontChanged + " " + fontLine(row.before) + " → " + fontLine(row.after),
+    );
+  return [title, ...(lines.length ? lines : [unchanged])];
+}
+export function structureCheckLines(value: unknown) {
+  const quality = (
+    value as {
+      production?: {
+        qualityReport?: {
+          inspectorVersion: number;
+          structure?: { status: string; reasons: string[]; truncated: boolean };
+        } | null;
+      };
+    } | null
+  )?.production?.qualityReport;
+  const check = quality?.structure;
+  if (!check) return [];
+  if (check.status === "passed") return [t.pdfStructureCheck, t.pdfCheckPassed];
+  return [
+    t.pdfStructureCheck,
+    ...(check.status === "not_checked"
+      ? [t.pdfCheckUnavailable]
+      : [
+          check.status === "failed" ? t.pdfCheckFailed : t.pdfCheckReview,
+          check.status === "failed" ? t.pdfStructureNotice : t.pdfReviewNotice,
+        ]),
+    ...(check.status === "failed" && quality.inspectorVersion < 8
+      ? [t.pdfCheckLegacy]
+      : []),
+    ...check.reasons.map((line) => JSON.stringify(line)),
+    ...(check.truncated ? [t.recordTruncated] : []),
+  ];
 }
 
 export function manifestLines(value: unknown) {
@@ -129,6 +222,7 @@ export function manifestLines(value: unknown) {
     runtimeDigest: string | null;
     sourceId: string | null;
     projectRevisionId: string | null;
+    fontEvidence?: FontEvidence;
     settingsFingerprint?: string;
   };
   return [
@@ -139,11 +233,18 @@ export function manifestLines(value: unknown) {
     item.outputs.join(" + "),
     item.projectRevisionId,
     item.sourceId,
-    "Source SHA-256 · " + item.inputSha256,
-    "PDF SHA-256 · " + (item.pdfSha256 ?? t.unavailable),
-    item.runtimeDigest && t.renderer + " · " + item.runtimeDigest,
+    "Source SHA-256 " + item.inputSha256,
+    "PDF SHA-256 " + (item.pdfSha256 ?? t.unavailable),
+    ...structureCheckLines(value),
+    item.runtimeDigest && t.renderer + " " + item.runtimeDigest,
+    ...(item.fontEvidence
+      ? [
+          ...fontLines(t.fonts + " PDF", item.fontEvidence.pdf),
+          ...fontLines(t.pinnedFonts, item.fontEvidence.pinned),
+        ]
+      : []),
     item.settingsFingerprint &&
-      "settingsFingerprint · " + item.settingsFingerprint,
+      "settingsFingerprint " + item.settingsFingerprint,
   ].filter((line): line is string => !!line);
 }
 export function comparisonLines(value: unknown) {
@@ -153,6 +254,7 @@ export function comparisonLines(value: unknown) {
     samePdfBytes: boolean;
     visual: string;
     extractedText: string;
+    fontDiff?: FontDiff;
     fontInventory: string;
     sourceComparison: string;
     visualCoverage: { comparedPages: number; changedPreviewPages: number[] };
@@ -169,19 +271,37 @@ export function comparisonLines(value: unknown) {
     item.before.pdfSha256,
     item.after.jobId,
     item.after.pdfSha256,
-    "PDF · " + (item.samePdfBytes ? t.same : t.different),
-    t.text + " · " + observation(item.extractedText),
-    t.fonts + " · " + observation(item.fontInventory),
-    "Source · " + observation(item.sourceComparison),
+    "PDF " + (item.samePdfBytes ? t.same : t.different),
+    t.text + " " + observation(item.extractedText),
+    t.pdfFontInfo + " — " + observation(item.fontInventory),
+    ...(item.fontDiff
+      ? [
+          ...changeLines(
+            t.fonts + " PDF",
+            item.fontDiff.pdf,
+            item.before.jobId,
+            item.after.jobId,
+            t.pdfFontDetailsSame,
+          ),
+          ...changeLines(
+            t.pinnedFonts,
+            item.fontDiff.pinned,
+            item.before.jobId,
+            item.after.jobId,
+            t.same,
+          ),
+        ]
+      : []),
+    "Source " + observation(item.sourceComparison),
     t.preview +
-      " · " +
+      " " +
       observation(item.visual) +
-      " · " +
+      " " +
       t.pages +
       " × " +
       String(coverage.comparedPages),
     ...(coverage.changedPreviewPages.length
-      ? [t.different + " · " + coverage.changedPreviewPages.join(", ")]
+      ? [t.different + " " + coverage.changedPreviewPages.join(", ")]
       : []),
   ];
 }
@@ -213,10 +333,7 @@ export type DraftResult = {
 
 export function draftLines({ draft }: DraftResult) {
   if (!draft)
-    return [
-      humanText("sharedDraft") + " · " + t.empty,
-      t.open + " → draft open",
-    ];
+    return [humanText("sharedDraft") + " " + t.empty, t.open + " → draft open"];
   return [
     versionLine(draft.version),
     draft.entrypoint,
@@ -237,13 +354,14 @@ export function conditionLines(conditions: Conditions | null) {
     : [
         versionLine(conditions.version),
         ...conditions.entries.map(
-          ({ kind, text, basis }) => kind + " (" + basis + ") · " + text,
+          ({ kind, text, basis }) => kind + " (" + basis + ") " + text,
         ),
       ];
 }
 
 export function storageLines(value: unknown) {
-  const { project, user, measuredAt } = value as {
+  const { project, user, measuredAt, activeJobs } = value as {
+    activeJobs?: { used: number; limit: number };
     measuredAt: string;
     project: {
       sourceBytes: number;
@@ -267,11 +385,14 @@ export function storageLines(value: unknown) {
   };
   const lines = [
     date(measuredAt),
-    `${t.project} · ${t.source} ${project.sourceBytes} B`,
-    `${t.all} · ${project.outputBytes} B`,
-    `${t.reserved} · ${project.reservedOutputBytes} B`,
-    `${t.account} · ${user.quotaUsedBytes ?? user.totalBytes} / ${user.quotaBytes} B`,
-    `${humanText("sharedDraft")} · ${user.draftCacheBytes} B`,
+    `${t.project} ${t.source} ${project.sourceBytes} B`,
+    `${t.all} ${project.outputBytes} B`,
+    `${t.reserved} ${project.reservedOutputBytes} B`,
+    `${t.account} ${user.quotaUsedBytes ?? user.totalBytes} / ${user.quotaBytes} B`,
+    ...(activeJobs
+      ? [`${t.jobs} ${activeJobs.used} / ${activeJobs.limit}`]
+      : []),
+    `${humanText("sharedDraft")} ${user.draftCacheBytes} B`,
   ];
   for (const source of project.sourceAttribution ?? []) {
     lines.push(source.sourceId, `${source.archiveBytes} B`);
@@ -302,15 +423,15 @@ export function planLines(plan: Plan, selected: Entry[]) {
       Object.hasOwn(reasons, key) ? reasons[key] : key,
     );
     const action = why.length ? t.keep : blocked ? t.eligible : t.remove;
-    lines.push([action, ...why].join(" · "));
+    lines.push([action, ...why].join(" "));
     if (label && label !== entry.revisionId) lines.push(label);
     lines.push(entry.revisionId);
   }
   if (blocked) lines.push(t.blocked);
   else
     lines.push(
-      `${t.estimate} · ${plan.estimatedSourceBytes} B`,
-      `${t.shared} · ${plan.sharedSourceBytes} B`,
+      `${t.estimate} ${plan.estimatedSourceBytes} B`,
+      `${t.shared} ${plan.sharedSourceBytes} B`,
     );
   lines.push("planHash", plan.planHash);
   return { lines, blocked };
@@ -323,13 +444,13 @@ export type Cleanup = {
 };
 
 export function cleanupLines(cleanup: Cleanup | null) {
-  if (!cleanup) return [t.result + " · " + t.empty];
+  if (!cleanup) return [t.result + " " + t.empty];
   const lines = [
     t.removed,
     ...cleanup.removed,
-    `${t.estimate} · ${cleanup.estimatedSourceBytes} B`,
+    `${t.estimate} ${cleanup.estimatedSourceBytes} B`,
   ];
   for (const source of cleanup.retainedSources ?? [])
-    lines.push(t.keep, source.sourceId, source.reasons.join(" · "));
+    lines.push(t.keep, source.sourceId, source.reasons.join(" "));
   return lines;
 }

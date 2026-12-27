@@ -281,7 +281,7 @@ it.skipIf(process.platform === "win32")(
         await expect(loadCredential({ home, env })).resolves.toBe(firstKey);
         await expect(credentialCheck(env)).resolves.toMatchObject({
           status: "pass",
-          message: "Renderer connection: work · https://work.example",
+          message: "Renderer connection: work https://work.example",
         });
       }
 
@@ -301,7 +301,7 @@ it.skipIf(process.platform === "win32")(
       ).resolves.toBe(otherKey);
       await expect(credentialCheck(nonempty)).resolves.toMatchObject({
         status: "pass",
-        message: `Renderer connection: LATEX_RENDER_API_KEY · ${PUBLIC_ORIGIN}`,
+        message: `Renderer connection: LATEX_RENDER_API_KEY ${PUBLIC_ORIGIN}`,
       });
     } finally {
       await rm(home, { recursive: true, force: true });

@@ -188,6 +188,15 @@ describe("admin backup retention routes", () => {
     async (method, action, expected) => {
       const path = `/backups/${action}`;
       const snapshot = {
+        ...(action === "status"
+          ? {
+              nextRuns: {
+                backup: "2030-01-01T02:27:43.000Z",
+                verification: null,
+                cleanup: "waiting",
+              },
+            }
+          : {}),
         backup: { active: "inactive", result: "success" },
         verification: { active: "inactive", result: "success" },
         latestVerification: null,

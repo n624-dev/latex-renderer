@@ -7,11 +7,13 @@ reserved -> uploading -> queued -> validating -> running -> succeeded
 terminal -> deleting -> deleted
 ```
 
-All transitions use compare-and-swap updates inside SQLite transactions. Upload nonces move `unused -> claimed -> consumed`; interrupted claims may be released, while a consumed nonce cannot be replayed. A worker atomically leases one queued job, heartbeats every second, and extends a 30-second lease. At startup it stops an orphaned container and fails that job, or requeues a stale job only when no container exists. Overall job timeout is independent of compile and preview subprocess limits.
+All transitions use compare-and-swap updates inside SQLite transactions. Upload nonces move `unused -> claimed -> consumed`; interrupted claims may be released, while a consumed nonce cannot be replayed. A worker atomically leases one queued job and renews the 30-second lease every ten seconds. During recovery it verifies container cleanup before requeuing an interrupted job or a stale job with no container. A stale job with a remaining container normally fails after cleanup. Overall job timeout is independent of compile and preview subprocess limits.
 
 A Job stays `queued` with `HOST_RESOURCE_WAIT` while the host does not meet the [start conditions](docs/runtime-resource-and-oauth-recovery.md#ホストの資源が不足した場合) for free memory, memory and I/O pressure, or storage. Waiting alone does not fail the Job, and it can be cancelled at any time.
 
 Cancellation prevents queued work from entering `running` and stops an active named container. Cleanup enters `deleting`, checks leases, removes job files, then records `deleted`. A whole-Job retry creates a new Job linked to the original. An `expired` Job remains eligible while its original Source is ready. An SVG-only retry requeues the existing Job and uses its retained PDF.
+
+The first transition from validation to running sets `startedAt` for the attempt. A worker recovering a published PDF keeps that time and resumes SVG. An explicit SVG retry or recovery before PDF publication clears it until the next start. Elapsed time from start to completion includes any recovery gap. Each claim keeps its existing execution deadline. Stage observations measure rendering separately. A recovered Job keeps its original queue timestamp in the manifest. Scheduling, resource warnings and stage queue waits use the time it rejoined the queue. A queued Job with a start time is waiting to resume its published PDF attempt.
 
 Ready-Source renders, new draft previews, and both kinds of retry check free storage at registration. Legacy reservations check free storage when the upload arrives. Each new draft preview records a `render.draft_preview.queued` audit event with the project ID, draft version, and Job ID in the registration transaction. Reusing an existing preview creates no registration event.
 

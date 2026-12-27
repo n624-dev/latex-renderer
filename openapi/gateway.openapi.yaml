@@ -174,8 +174,15 @@ paths:
         Requires a render API key with render:read:own. Newest first. Lists Sources eligible
         for one-off downloads, with or without a Job. Deleted Sources and Sources created by
         Project edits or saves are not listed. Listing does not open the stored ZIP or extend retention.
+        Filters combine. File and project searches scan at most 200 candidates per page plus a lookahead.
+        Repeat the filters with nextCursor as cursor even after an empty page until nextCursor is null.
       security: [{ renderApiKey: [] }]
       parameters:
+        - { in: query, name: fileName, description: Literal part of a ready Source path in the stored file list (ASCII case insensitive), schema: { type: string, minLength: 1, maxLength: 2560 } }
+        - { in: query, name: project, description: Owned live project ID or part of its name (ASCII case insensitive) referencing the Source in a revision or draft, schema: { type: string, minLength: 1, maxLength: 200 } }
+        - { in: query, name: date, description: UTC creation day instead of the two time bounds, schema: { type: string, format: date } }
+        - { in: query, name: createdFrom, description: 'Inclusive start UTC instant (Z, seconds or milliseconds). Supply both bounds in ascending order without date.', schema: { type: string, format: date-time } }
+        - { in: query, name: createdBefore, description: 'Exclusive end UTC instant (Z, seconds or milliseconds). Supply both bounds in ascending order without date.', schema: { type: string, format: date-time } }
         - { in: query, name: cursor, schema: { type: string } }
         - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
@@ -189,6 +196,7 @@ paths:
                 required: [items, hasMore, nextCursor]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/SourceDownloadSummary" } }
+                  skippedFileNameCount: { type: integer, minimum: 0, maximum: 200, description: Ready Sources missing file names in this page's range after project and date filters. Returned for fileName only. }
                   hasMore: { type: boolean }
                   nextCursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Error" }
@@ -410,6 +418,10 @@ paths:
         the Job is also final. Only latest accepts immediate cleanup of superseded results.
         Latest compares admission order within a policy. Use release-all without a target
         to release separate holds across all pages. The final version and mode stay in place.
+        Use cleanup to expire unprotected results on one page in any mode. Check plan.cleanup.
+        Apply by plan.cleanup.expiresAt. Entries with reasons stay unchanged.
+        Repeat with planHash within 15 minutes. Applied receipts are in cleanup.
+        Pass nextCursor as cursor to review another page. Each page needs its own confirmation.
         Review plan.releaseAll and preview again on 409 RETENTION_CHANGED.
       security: [{ renderApiKey: [] }]
       requestBody:
@@ -671,8 +683,12 @@ paths:
         and SyncTeX source-map paths. Account quotaUsedBytes includes internal
         accounting and retained metadata for expired or deleted Jobs. Retained
         Draft replies have a separate quota. Physical bytes are unmeasured.
+        user.quotaBytes reflects the effective account quota. Add user-limits to
+        the storage diagnostics preference for active Job usage and limit.
       parameters:
-        - { $ref: "#/components/parameters/StorageDiagnosticsPreference" }
+        - in: header
+          name: Prefer
+          schema: { type: string, enum: [storage-diagnostics-v2, "storage-diagnostics-v2, user-limits"] }
       security: [{ renderApiKey: [] }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
@@ -846,15 +862,33 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     get:
       summary: Get the version and file list of a shared draft
-      description: Requires the render:draft:read scope.
+      description: >-
+        Requires render:draft:read. Omit both parameters for the complete list.
+        Set pageSize to page draft.files in path order. Long paths can shorten a page.
+        Pass nextCursor as cursor for the same Project until null. The cursor keeps
+        the page size unless overridden. A change to the Draft version or base
+        revision returns DRAFT_VERSION_CONFLICT. Discard earlier pages and restart
+        without a cursor.
       security: [{ renderApiKey: [] }]
+      parameters:
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50 } }
+        - { in: query, name: cursor, schema: { type: string, minLength: 1, maxLength: 1024 } }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
           description: "Shared draft metadata or a null draft when none exists"
-          content: { application/json: { schema: { type: object, required: [draft], properties: { draft: { anyOf: [{ $ref: "#/components/schemas/Draft" }, { type: "null" }] } } } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [draft]
+                properties:
+                  draft: { anyOf: [{ $ref: "#/components/schemas/Draft" }, { type: "null" }] }
+                  nextCursor: { type: [string, "null"], description: Present only for paged requests. }
+        "400": { $ref: "#/components/responses/Error", description: "Invalid page size or cursor" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error", description: "DRAFT_VERSION_CONFLICT with currentVersion" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft/file:
     parameters:
@@ -1273,7 +1307,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       summary: Reserve or deduplicate an immutable Source
-      description: Requires the render:create scope.
+      description: Requires the render:create scope. New requests skip missing or wrong-sized ZIPs and require an upload if no usable match remains.
       security: [{ renderApiKey: [] }]
       parameters:
         - in: header
@@ -1300,6 +1334,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error", description: "Reservation conflict or SOURCE_NOT_READY on replay if the stored ZIP is missing or its size changed" }
         "429": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/render-tickets:
@@ -1352,6 +1387,7 @@ paths:
       description: >-
         Runtime details and limits require render:create. The renderer-mcp-capabilities preference includes Local MCP connection capabilities.
         With operation-availability, any active render key can read its Local MCP operation report.
+        Add preview-limits to operation-availability to include the current PNG limits in capabilities.connection.previewLimits when capabilities are available.
         In operationAvailability, search_fonts covers runtime queries. The additional report keys
         search_fonts.registered and search_fonts.check cover registered fonts and dependency checks.
         They require server storage and are not separate tools. missingScopes lists what the key lacks.
@@ -1359,7 +1395,7 @@ paths:
       parameters:
         - in: header
           name: Prefer
-          schema: { type: string, enum: [operation-availability, renderer-mcp-capabilities] }
+          schema: { type: string, enum: [operation-availability, renderer-mcp-capabilities, "operation-availability, preview-limits"] }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
@@ -1399,8 +1435,12 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/packages/check:
     post:
-      summary: Check named packages
-      description: Requires the render:create scope.
+      summary: Check exact package and class names
+      description: >-
+        Requires the render:create scope. Matches the active document inventory.
+        Use .sty to require a package or .cls to require a class. Other names are used as supplied.
+        A missing, invalid or stale inventory gives state=not_checked and available=false.
+        An installed file does not guarantee successful compilation.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -1420,13 +1460,13 @@ paths:
                   }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
-        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [packages], properties: { packages: { $ref: "#/components/schemas/AvailabilityItems" } } } } } }
+        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [packages], properties: { packages: { type: array, items: { $ref: "#/components/schemas/PackageCheck" } } } } } } }
         "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/packages/search:
     get:
-      summary: Search package names
-      description: Requires the render:create scope.
+      summary: Search installed packages and classes
+      description: Requires the render:create scope. Searches .sty and .cls base names without regard to case. If the exact inventory is missing, invalid or for another runtime, searches packages.txt and returns state=not_checked. Matches can include distribution names and helper files.
       security: [{ renderApiKey: [] }]
       parameters:
         - { in: query, name: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
@@ -1438,7 +1478,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/fonts/check:
     post:
-      summary: Check named fonts
+      summary: Check installed font family names without regard to case
       description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
       requestBody:
@@ -1465,7 +1505,7 @@ paths:
   /api/v1/environment/fonts/search:
     get:
       summary: Search font families
-      description: Requires the render:create scope.
+      description: Requires the render:create scope. Results from fonts.txt have state=not_checked if the current runtime inventory cannot be verified.
       security: [{ renderApiKey: [] }]
       parameters:
         - { in: query, name: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
@@ -1694,10 +1734,14 @@ paths:
       description: >-
         Requires a render API key with render:read:own that owns the Job. No Job ticket is needed.
         The ZIP holds the outputs that are still available, under the paths listed in the Job status.
+        manifest.json records Job identity, engine, times, production evidence, stored quality data,
+        files (path, size, sha256, generation when applicable) and omitted entries (path, reason).
+        Reasons include unsaved_draft, expired, not_requested, failed, not_kept, too_large, pending, skipped, canceled and timeout.
+        The file list excludes the manifest itself. The original source.zip is unchanged.
         Previews and logs can expire before the PDF. Every file is verified before the transfer starts.
         The server checks each output again while streaming and stops the transfer on a size or SHA-256 mismatch.
         The whole request fails if the Job is still running (409 JOB_NOT_FINISHED), its outputs are not
-        available (410 ARTIFACT_NOT_AVAILABLE), or the requested Source is not available.
+        available (410 ARTIFACT_NOT_AVAILABLE), or a requested stored Source is unavailable.
         A connection that closes early leaves an incomplete ZIP, which must be discarded.
       security: [{ renderApiKey: [] }]
       parameters:
@@ -1711,8 +1755,10 @@ paths:
           name: includeSource
           schema: { type: string, enum: ["true"] }
           description: >-
-            Also add the original ZIP of the Job's one-off Source as source.zip. The limits for
-            Source downloads apply. Sources of saved revisions use the Project routes.
+            Add the original one-off ZIP or the ZIP of the exact owned revision as source.zip.
+            Saved revisions also require render:project:read. One-off Source limits still apply to one-off Jobs.
+            Missing stored archives fail the request. For drafts without a saved ZIP,
+            omitted records unsaved_draft and recovery steps for the required version.
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
@@ -1732,7 +1778,14 @@ paths:
       summary: Read a page of render diagnostics
       description: >-
         Requires the render:read:own scope and Job ownership.
-        Omit limit to return the stored diagnostics list. An offset requires an explicit limit.
+        Successful stages omit log text. Failures show the first error in context.
+        Read more with the log endpoint. Earlier TeX warnings are hidden before paging.
+        Omit limit to return the filtered list. An offset requires an explicit limit.
+        Prefer diagnostics-v2 includes the log digest, missing fonts, earlierWarningsOmitted,
+        warningsHint and retryReason. Retry advice concerns unchanged input and does not gate manual retries.
+        Prefer diagnostics-compact returns up to 25 entries without log text or links.
+        It includes total, logOmitted, entriesOmitted and coverage with nextOffset and parser omissions.
+        The totals object gives errors and warnings, or is null when only the combined count is known.
         Prefer diagnostics-fonts also returns diagnostics.missingFonts from failed compilation.
         Prefer diagnostics-log-digest includes the selected log artifact's SHA-256 when available.
       security: [{ renderApiKey: [] }]
@@ -1744,6 +1797,7 @@ paths:
             schema: { type: string, pattern: "^job_[a-f0-9]{32}$" },
           }
         - { in: query, name: stage, schema: { type: string, enum: [pdf, svg] } }
+        - { in: query, name: includeEarlierPasses, schema: { type: boolean, default: false } }
         - { in: header, name: Prefer, schema: { type: string } }
         - { in: query, name: offset, schema: { type: integer, minimum: 0 } }
         - {
@@ -1753,7 +1807,7 @@ paths:
           }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
-        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [diagnostics], properties: { diagnostics: { type: object } } } } } }
+        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [diagnostics], properties: { diagnostics: { $ref: "#/components/schemas/RenderDiagnostics" } } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "416": { $ref: "#/components/responses/Error" }
@@ -1805,8 +1859,8 @@ paths:
         The render-manifest-resources and render-manifest-stage-dates preferences
         include PDF font and Runtime recorder evidence.
         The render-manifest-stage-dates preference also includes the recorded date for each execution.
-        Prefer render-production-v1 for conditions, measurements and report identity.
-        Either paging parameter also selects that format. Each list uses the same zero-based window
+        Prefer render-production-v2 for fontEvidence plus the conditions, measurements and report identity from render-production-v1.
+        Either paging parameter alone selects render-production-v1. Each list uses the same zero-based window
         (25 per list by default when offset is specified). Continue with page.nextOffset until null.
         Omit both parameters for the complete retained lists. Truncated refers to collection limits.
       security: [{ renderApiKey: [] }]
@@ -1821,7 +1875,11 @@ paths:
         - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50 } }
         - in: header
           name: Prefer
-          description: Use render-production-v1, render-manifest-evidence, render-manifest-resources, or render-manifest-stage-dates to request additional evidence.
+          description: >-
+            Use render-production-v5, render-production-v4, render-production-v3, render-production-v2, render-production-v1, render-manifest-evidence, render-manifest-resources, or render-manifest-stage-dates to request additional evidence.
+            Only the additional PDF inspection details require render:pdf:inspect.
+            Version 5 includes not_checked when a check could not run or read its input.
+            Version 4 returns observed results only and version 3 returns issues only.
           schema: { type: string }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
@@ -1844,7 +1902,7 @@ paths:
       parameters:
         - in: header
           name: Prefer
-          description: Use render-production-v1 for both execution conditions and dates, or compare-pdf-execution-dates for dates only.
+          description: Use render-production-v2 to include fontDiff as well as execution conditions and dates, render-production-v1 for both execution conditions and dates, or compare-pdf-execution-dates for dates only.
           schema: { type: string }
       requestBody:
         required: true
@@ -1889,6 +1947,10 @@ paths:
         - in: query
           name: cursor
           schema: { type: string, minLength: 1, maxLength: 1024 }
+        - in: query
+          name: details
+          description: Request bounded qpdf messages when available.
+          schema: { type: string, const: v2 }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: "Inspection state and report when available", content: { application/json: { schema: { $ref: "#/components/schemas/PdfInspection" } } } }
@@ -1912,6 +1974,10 @@ paths:
               required: [pdfSha256]
               properties:
                 pdfSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+                details:
+                  type: string
+                  const: v2
+                  description: Include available qpdf messages or actual JPEG sheet dimensions. Omit for individual PNG previews.
                 params:
                   $ref: "#/components/schemas/PdfInspectionParameters"
                   description: Supply normalized crop geometry, an ordered array of contact sheet pages, or a SyncTeX query with direction. Omit both params and pages for a quality report.
@@ -1923,7 +1989,9 @@ paths:
                   uniqueItems: true
                   items: { type: integer, minimum: 1, maximum: 100 }
               not:
-                required: [params, pages]
+                anyOf:
+                  - required: [params, pages]
+                  - required: [details, pages]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
@@ -2193,11 +2261,32 @@ components:
       properties:
         id: { type: string }
         action: { enum: [share, disable, delete] }
+    Retention:
+      type: object
+      additionalProperties: false
+      description: >-
+        Storage policy, independent of the expiry of tickets and links. None means
+        a reference or hold prevents scheduled expiry. Unknown means no deadline
+        can be established. A timed deadline can have unknown historical origin.
+        Download protects an existing transfer without extending new access.
+        For Sources, revision means a saved revision or draft uses the input.
+        A job reference can also appear on a timed Source. Check state to
+        determine whether a fixed deadline applies.
+      required: [state, deadline, origin, reasons]
+      properties:
+        state: { type: string, enum: [timed, none, unknown] }
+        deadline: { type: [string, "null"], format: date-time }
+        origin: { type: string, enum: [host, user, project, unknown] }
+        reasons:
+          type: array
+          items: { type: string, enum: [host, user, project, final, hold, job, revision, download, unknown] }
     SourceDownloadSummary:
       type: object
       required: [id, availability, size, sha256, createdAt, expiresAt]
       properties:
         id: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+        retentionReason: { type: string, enum: [project, job], description: An owned reference keeping a ready Source without fixed expiry }
+        retention: { $ref: "#/components/schemas/Retention" }
         availability:
           description: >-
             unavailable means that the stored ZIP is missing or damaged. Only the route for a
@@ -2206,16 +2295,46 @@ components:
         size: { type: integer, minimum: 0 }
         sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
         createdAt: { type: string, format: date-time }
+        matchedPath: { type: string, description: First matching stored path for a fileName search }
         expiresAt:
           description: Null when a ready Source is still in use and has no fixed expiry, or when it is not ready.
           type: [string, "null"]
           format: date-time
+    RetentionCleanup:
+      type: object
+      required: [planHash, expiresAt, applied, nextCursor, affectedUsers, changed, expiresNow, estimatedReleaseBytes, freedBytes, entries]
+      properties:
+        planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+        expiresAt: { type: string, format: date-time, description: Deadline to apply this reviewed page. File deadlines are listed in entries. }
+        applied: { type: boolean }
+        nextCursor: { type: [string, "null"] }
+        affectedUsers: { type: array, items: { type: string } }
+        changed: { type: integer, minimum: 0 }
+        expiresNow: { type: integer, minimum: 0 }
+        estimatedReleaseBytes: { type: integer, minimum: 0, description: Present file bytes expiring now. }
+        freedBytes: { type: integer, minimum: 0, description: Zero at scheduling. See retention.collected for durable removals. }
+        entries:
+          type: array
+          maxItems: 25
+          items:
+            type: object
+            required: [id, userId, bytes, currentExpiresAt, proposedExpiresAt, reasons]
+            properties:
+              id: { type: string }
+              userId: { type: string }
+              bytes: { type: integer, minimum: 0 }
+              currentRetention: { $ref: "#/components/schemas/Retention" }
+              proposedRetention: { $ref: "#/components/schemas/Retention" }
+              currentExpiresAt: { type: [string, "null"], format: date-time }
+              proposedExpiresAt: { type: [string, "null"], format: date-time }
+              reasons: { type: array, items: { type: string }, description: Reasons this entry stays unchanged. Empty for affected entries. }
     ProjectRetentionUpdate:
       type: object
       additionalProperties: false
       required: [change]
       properties:
-        change: { type: string, enum: [timed, final, latest, all, individual, pin, release, release-all, hours, inherit] }
+        change: { type: string, enum: [timed, final, latest, all, individual, pin, release, release-all, hours, inherit, cleanup] }
+        cursor: { type: string, pattern: "^[A-Za-z0-9_-]{1,128}$" }
         hours: { type: integer, minimum: 1, maximum: 876000 }
         immediate: { type: boolean, default: false, description: "Only latest allows true. A newer success queues the previous latest Job for deletion unless it is final or has a PDF review." }
         planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
@@ -2237,6 +2356,7 @@ components:
         final: { type: boolean }
         bytes: { type: integer, minimum: 0 }
         originalExpiresAt: { type: string, format: date-time }
+        originalRetention: { $ref: "#/components/schemas/Retention" }
         keptAt: { type: string, format: date-time }
     ProjectRetention:
       type: object
@@ -2261,6 +2381,7 @@ components:
             maximum: { type: integer }
             override: { type: [integer, "null"] }
             source: { type: string, enum: [project, user, database, host, default] }
+        cleanup: { $ref: "#/components/schemas/RetentionCleanup" }
         keptJobs:
           type: array
           maxItems: 50
@@ -2276,6 +2397,7 @@ components:
               anyOf:
                 - { $ref: "#/components/schemas/RetainedJob" }
                 - { type: "null" }
+            cleanup: { $ref: "#/components/schemas/RetentionCleanup" }
             expiresOnRelease: { type: boolean }
             proposedHours: { type: integer }
             job:
@@ -2287,6 +2409,8 @@ components:
                 sourceId: { type: string }
                 currentHours: { type: integer }
                 overridden: { type: boolean }
+                currentRetention: { $ref: "#/components/schemas/Retention" }
+                proposedRetention: { $ref: "#/components/schemas/Retention" }
                 currentExpiresAt: { type: string, format: date-time }
                 proposedExpiresAt: { type: string, format: date-time }
                 expiresNow: { type: boolean }
@@ -2523,6 +2647,17 @@ components:
         - { type: object, required: [projectId, revisionId], properties: { projectId: { type: string }, revisionId: { type: string }, projectRevisionId: { type: string } } }
     RenewedJobTicket:
       { type: object, required: [jobTicket, expiresAt], properties: { jobTicket: { type: string }, expiresAt: { type: string, format: date-time } } }
+    PreviewLimits:
+      type: object
+      description: Effective server limits for new PNG sizes. The default 150 DPI preview is independent.
+      required: [maxDpi, maxEdgePixels, maxPixels, maxFileBytes, maxVariantsPerPage, maxVariantsPerJob]
+      properties:
+        maxDpi: { type: integer, minimum: 150, maximum: 1200 }
+        maxEdgePixels: { type: integer, minimum: 1, maximum: 8192 }
+        maxPixels: { type: integer, minimum: 1, maximum: 16000000 }
+        maxFileBytes: { type: integer, const: 10485760 }
+        maxVariantsPerPage: { type: integer, minimum: 1, maximum: 8 }
+        maxVariantsPerJob: { type: integer, minimum: 1, maximum: 200 }
     Capabilities:
       type: object
       required: [rendererVersion, texliveVersion, runtimeDigest, engineVerification, maxInlineArtifactBytes, engines, shellEscape, networkAccess, maxCompileSeconds, maxPdfPages, outputs, sourceLimits]
@@ -2539,15 +2674,128 @@ components:
         maxCompileSeconds: { type: integer, minimum: 0 }
         maxPdfPages: { type: integer, minimum: 0 }
         outputs: { $ref: "#/components/schemas/RenderOutputs" }
+        connection:
+          type: object
+          properties:
+            previewLimits:
+              type: object
+              description: Per-request limits for available operations. With preview-limits this also includes all fields of PreviewLimits.
+              properties:
+                selectedPagesPerRequest: { type: integer }
+                sheetPagesPerRequest: { type: integer }
+                downloadPagesPerRequest: { type: integer }
+                inspectionImageBytes: { type: integer }
+              anyOf:
+                - { $ref: "#/components/schemas/PreviewLimits" }
+                - { not: { required: [maxDpi] } }
         sourceLimits: { type: object, required: [inlineBytes, directBytes, directFiles, directFileBytes, uploadBytes,
            files, fileBytes, chunkBytes], properties: { inlineBytes: { type: integer, minimum: 0 }, directBytes: { type: integer,
            minimum: 0 }, directFiles: { type: integer, minimum: 0 }, directFileBytes: { type: integer, minimum: 0 },
            uploadBytes: { type: integer, minimum: 0 }, files: { type: integer, minimum: 0 }, fileBytes: { type: integer,
            minimum: 0 }, chunkBytes: { type: integer, minimum: 0 } } }
+    RenderDiagnostics:
+      type: object
+      required: [jobId, status, diagnostics, coverage]
+      if: { required: [compact] }
+      then:
+        required: [total, totals, logOmitted, entriesOmitted]
+        not: { anyOf: [{ required: [logExcerpt] }, { required: [rawLogResourceUri] }, { required: [logSha256] }] }
+        properties:
+          diagnostics: { maxItems: 25 }
+          coverage:
+            not: { anyOf: [{ required: [logStatus] }, { required: [logExcerptTruncated] }] }
+      else:
+        required: [engine, logExcerpt, rawLogResourceUri, retryable]
+        properties:
+          diagnostics: { items: { required: [type, column] } }
+          coverage: { required: [logStatus, logExcerptTruncated] }
+      properties:
+        jobId: { type: string }
+        stage: { enum: [pdf, svg] }
+        status: { type: string }
+        engine: { $ref: "#/components/schemas/RenderEngine" }
+        diagnostics:
+          type: array
+          items:
+            type: object
+            required: [severity, message, file, line]
+            properties:
+              type: { type: string }
+              column: { type: [integer, "null"] }
+              tool: { type: string }
+              messageTruncated: { type: boolean }
+              fileTruncated: { type: boolean }
+              severity: { enum: [error, warning] }
+              message: { type: string }
+              file: { type: [string, "null"] }
+              line: { type: [integer, "null"] }
+              logLine: { type: integer, minimum: 1 }
+              texPass: { type: object, properties: { number: { type: integer }, isFinal: { type: boolean } } }
+        earlierWarningsOmitted: { type: integer, minimum: 0, description: Stored warnings hidden before paging. }
+        warningsHint: { type: string }
+        logTool: { const: read_render_log }
+        logExcerpt: { type: string, description: Empty on success. Absent in compact replies. }
+        logSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        rawLogResourceUri: { type: [string, "null"] }
+        retryable: { type: boolean, description: A temporary cause may clear with unchanged input. }
+        retryReason: { type: string }
+        missingFonts: { type: array, items: { type: string } }
+        coverage:
+          type: object
+          required: [parser, storedItems, storedListOmitted, offset, nextOffset]
+          properties:
+            parser:
+              type: [object, "null"]
+              required: [scannedLines, errorsOmitted, warningsOmitted, messagesTruncated]
+              properties:
+                scannedLines: { type: integer, minimum: 0 }
+                errorsOmitted: { type: integer, minimum: 0 }
+                warningsOmitted: { type: integer, minimum: 0 }
+                messagesTruncated: { type: integer, minimum: 0 }
+            storedItems: { type: integer, minimum: 0 }
+            storedListOmitted: { type: integer, minimum: 0 }
+            offset: { type: integer, minimum: 0 }
+            nextOffset: { type: [integer, "null"], minimum: 0 }
+            logStatus: { enum: [absent, available, unavailable], description: Full replies only. }
+            logExcerptTruncated: { type: boolean, description: Full replies only. }
+        compact: { const: true }
+        total: { type: integer, minimum: 0, description: Includes omitted entries. }
+        totals:
+          type: [object, "null"]
+          required: [errors, warnings]
+          properties:
+            errors: { type: integer, minimum: 0 }
+            warnings: { type: integer, minimum: 0 }
+        logOmitted: { type: boolean }
+        entriesOmitted: { type: boolean }
+    PackageCheck:
+      type: object
+      required: [name, available]
+      properties:
+        name: { type: string }
+        available: { type: boolean, description: True only for an exact installed match of the requested kind. }
+        externalProcessing: { $ref: "#/components/schemas/DocumentRequirementResult/properties/externalProcessing" }
+        hint: { type: string, description: External processing limits on normal use. }
+        state: { type: string, enum: [installed, not_found, not_checked] }
+        kind: { type: string, enum: [package, class, both], description: Installed file kind for the base name. }
+        reason: { type: string, enum: [wrong_kind, distribution_only, other_file, case_mismatch, not_found, no_matching_runtime_inventory] }
+        suggestedName: { type: string, description: Single installed spelling for a case mismatch. }
+        suggestedNames: { type: array, maxItems: 10, items: { type: string } }
+        suggestionsTruncated: { type: boolean }
+        provides: { type: array, maxItems: 10, items: { type: string }, description: Installed base names with recorded TeX Live ownership. }
+        providesTruncated: { type: boolean }
     AvailabilityItems:
       { type: array, items: { type: object, required: [name, available], properties: { name: { type: string }, available: { type: boolean } } } }
     EnvironmentSearch:
-      { type: object, required: [query, matches, nextCursor], properties: { query: { type: string }, matches: { type: array, items: { type: string } }, nextCursor: { type: [string, "null"] } } }
+      type: object
+      required: [query, matches, nextCursor]
+      properties:
+        query: { type: string }
+        matches: { type: array, items: { type: string } }
+        nextCursor: { type: [string, "null"] }
+        state:
+          const: not_checked
+          description: The fallback list cannot confirm installation in the current runtime.
     PdfInspection:
       type: object
       required: [jobId, revisionId, pdfSha256, generation, inspectorVersion, expiresAt, state, errorCode, report]
@@ -2560,11 +2808,38 @@ components:
         expiresAt: { type: string, format: date-time }
         state: { type: string, enum: [not_requested, queued, running, ready, failed] }
         errorCode: { type: [string, "null"] }
-        report: { type: [object, "null"] }
+        report:
+          type: [object, "null"]
+          description: With details v2, structure checks can include bounded qpdf messages. If the check could not run or read the file, status is not_checked with null text. Request another report for failures recorded before inspector version 8. A failed check does not always prevent opening the PDF. Sheets return the actual JPEG dimensions with details v2 or an explicit size. Check errorCode for PREVIEW_PIXEL_LIMIT, PDF_SHEET_OUTPUT_LIMIT or PDF_SHEET_TIMEOUT.
+          properties:
+            checks:
+              type: object
+              properties:
+                structure:
+                  type: object
+                  properties:
+                    status: { type: string, enum: [observed, not_checked] }
+                    text: { type: [string, "null"] }
+                    reasons: { $ref: "#/components/schemas/PdfStructureReasons" }
+                    truncated: { type: boolean }
+            pixelWidth: { type: integer, minimum: 1 }
+            pixelHeight: { type: integer, minimum: 1 }
+    PdfStructureReasons:
+      type: array
+      description: Untrusted qpdf output, at most 1024 UTF-8 bytes including line breaks. Check truncated for omissions.
+      maxItems: 6
+      items: { type: string, maxLength: 1024 }
+    ActiveJobUsage:
+      type: object
+      required: [used, limit]
+      properties:
+        used: { type: integer, minimum: 0, description: "Reserved, uploading, queued, validating and running Jobs across the account" }
+        limit: { type: integer, minimum: 1, description: Effective per-user limit before independent queue and service-account checks }
     ProjectStorageUsage:
       type: object
       required: [projectId, measuredAt, project, user, physicalBytes]
       properties:
+        activeJobs: { $ref: "#/components/schemas/ActiveJobUsage" }
         projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
         measuredAt: { type: string, format: date-time }
         project:
@@ -2759,6 +3034,14 @@ components:
       properties:
         mode: { enum: [fixed, latest] }
         epochSeconds: { type: integer, minimum: 0 }
+    RenderStage:
+      type: object
+      required: [status, completedAt, errorCode, errorMessage]
+      properties:
+        status: { type: string, enum: [not_requested, queued, running, succeeded, failed, timeout, canceled, skipped] }
+        completedAt: { type: [string, "null"], format: date-time }
+        errorCode: { type: [string, "null"] }
+        errorMessage: { type: [string, "null"] }
     RenderManifestBase:
       type: object
       required: [schemaVersion, jobId, status, projectRevisionId, sourceId, inputSha256, inputKind, entrypoint,
@@ -2792,14 +3075,27 @@ components:
               sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
               pageCount: { type: [integer, "null"], minimum: 1 }
               resourceUri: { type: string, pattern: "^latex-renderer://jobs/" }
-        stages: { type: [object, "null"] }
+        stages:
+          type: [object, "null"]
+          required: [pdf, svg]
+          properties:
+            pdf:
+              $ref: "#/components/schemas/RenderStage"
+              required: [sha256]
+              properties:
+                sha256: { type: [string, "null"], pattern: "^[a-f0-9]{64}$" }
+            svg:
+              $ref: "#/components/schemas/RenderStage"
+              required: [attempt]
+              properties:
+                attempt: { type: integer, minimum: 1, maximum: 8 }
         recordedTiming:
           type: object
           required: [createdAt, queuedAt, startedAt, finishedAt]
           properties:
             createdAt: { type: string, format: date-time }
             queuedAt: { type: [string, "null"], format: date-time }
-            startedAt: { type: [string, "null"], format: date-time }
+            startedAt: { type: [string, "null"], format: date-time, description: First start of this attempt. Preserved on recovery with a published PDF. Reset for an explicit SVG retry or a full restart. }
             finishedAt: { type: [string, "null"], format: date-time }
         reproducibility:
           $ref: "#/components/schemas/RenderDateProfile"
@@ -2833,6 +3129,68 @@ components:
                 $ref: "#/components/schemas/RenderManifestWorkerObservation"
                 unevaluatedProperties: false
       unevaluatedProperties: false
+    FontRecordStatus:
+      enum: [recorded, partial, not_recorded]
+    ObservedPdfFont:
+      type: object
+      required: [name, embedded, subset]
+      properties:
+        name: { type: string, maxLength: 200 }
+        embedded: { type: boolean }
+        subset: { type: boolean }
+    PinnedFont:
+      type: object
+      required: [name, id, version]
+      properties:
+        name: { type: string, description: Registered filename }
+        id: { type: string }
+        version: { type: string }
+    ObservedPdfFontList:
+      type: object
+      required: [status, items]
+      properties:
+        status: { $ref: "#/components/schemas/FontRecordStatus" }
+        items: { type: array, maxItems: 96, items: { $ref: "#/components/schemas/ObservedPdfFont" } }
+    ObservedPdfFontDiff:
+      type: object
+      required: [before, after, added, removed, changed]
+      properties:
+        before: { $ref: "#/components/schemas/FontRecordStatus" }
+        after: { $ref: "#/components/schemas/FontRecordStatus" }
+        added: { type: array, maxItems: 96, items: { $ref: "#/components/schemas/ObservedPdfFont" } }
+        removed: { type: array, maxItems: 96, items: { $ref: "#/components/schemas/ObservedPdfFont" } }
+        changed:
+          type: array
+          maxItems: 96
+          items:
+            type: object
+            required: [before, after]
+            properties:
+              before: { $ref: "#/components/schemas/ObservedPdfFont" }
+              after: { $ref: "#/components/schemas/ObservedPdfFont" }
+    PinnedFontList:
+      type: object
+      required: [status, items]
+      properties:
+        status: { $ref: "#/components/schemas/FontRecordStatus" }
+        items: { type: array, maxItems: 16, items: { $ref: "#/components/schemas/PinnedFont" } }
+    PinnedFontDiff:
+      type: object
+      required: [before, after, added, removed, changed]
+      properties:
+        before: { $ref: "#/components/schemas/FontRecordStatus" }
+        after: { $ref: "#/components/schemas/FontRecordStatus" }
+        added: { type: array, maxItems: 16, items: { $ref: "#/components/schemas/PinnedFont" } }
+        removed: { type: array, maxItems: 16, items: { $ref: "#/components/schemas/PinnedFont" } }
+        changed:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            required: [before, after]
+            properties:
+              before: { $ref: "#/components/schemas/PinnedFont" }
+              after: { $ref: "#/components/schemas/PinnedFont" }
     PdfComparison:
       type: object
       required: [before, after, samePdfBytes, extractedText, fontInventory]
@@ -2842,6 +3200,13 @@ components:
         samePdfBytes: { type: boolean }
         extractedText: { type: string }
         fontInventory: { type: string }
+        fontDiff:
+          description: With render-production-v2. Compare normalized PDF names and registered filenames separately. Changes are empty unless both sides are recorded. No inspection is started.
+          type: object
+          required: [pdf, pinned]
+          properties:
+            pdf: { $ref: "#/components/schemas/ObservedPdfFontDiff" }
+            pinned: { $ref: "#/components/schemas/PinnedFontDiff" }
         appliedDateComparison:
           type: object
           required: [status, beforeEpochSeconds, afterEpochSeconds]
@@ -2912,6 +3277,13 @@ components:
                   required: [inspectorVersion, sha256, pdfSha256, generation, expiresAt]
                   properties:
                     inspectorVersion: { type: integer }
+                    structure:
+                      type: object
+                      required: [status, reasons, truncated]
+                      properties:
+                        status: { type: string, enum: [passed, failed, requires_review, not_checked] }
+                        reasons: { $ref: "#/components/schemas/PdfStructureReasons" }
+                        truncated: { type: boolean }
                     sha256: { type: string }
                     pdfSha256: { type: string }
                     generation: { type: [integer, "null"] }
@@ -2975,9 +3347,16 @@ components:
             canonicalPdf: { type: [object, "null"] }
             svgAssociation: { type: [object, "null"] }
             reproducibilityPolicy: { type: [object, "null"] }
+            fontEvidence:
+              description: With render-production-v2. PDF names come from the document. A pinned registration does not establish use in the PDF.
+              type: object
+              required: [pdf, pinned]
+              properties:
+                pdf: { $ref: "#/components/schemas/ObservedPdfFontList" }
+                pinned: { $ref: "#/components/schemas/PinnedFontList" }
             pdfFontResources:
               type: object
-              description: Included with render-production-v1, render-manifest-resources or render-manifest-stage-dates.
+              description: Included with render-production-v2, render-production-v1, render-manifest-resources or render-manifest-stage-dates.
             workerObservations:
               type: array
               items:
@@ -3003,7 +3382,7 @@ components:
                       containerLimits: { type: [object, "null"] }
                       recorderResources:
                         type: [object, "null"]
-                        description: Included with render-production-v1, render-manifest-resources or render-manifest-stage-dates.
+                        description: Included with render-production-v2, render-production-v1, render-manifest-resources or render-manifest-stage-dates.
                 unevaluatedProperties: false
       unevaluatedProperties: false
     DocumentRequirement:
@@ -3073,6 +3452,10 @@ components:
           additionalProperties: false
           required: [pages]
           properties:
+            longEdgePx:
+              type: integer
+              enum: [384, 512, 768]
+              description: Long edge per page. Omit for 252 px with automatic reduction. Explicit sizes never shrink to fit the 40000-byte limit. Repeat the same size and page order to poll.
             pages:
               type: array
               minItems: 1
@@ -3182,6 +3565,7 @@ components:
       then: { required: [uploadTicket, uploadUrl] }
       properties:
         sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+        retention: { $ref: "#/components/schemas/Retention" }
         uploadRequired: { type: boolean }
         uploadTicket: { type: string }
         uploadUrl: { type: string, format: uri }

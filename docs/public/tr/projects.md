@@ -6,8 +6,8 @@ description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her mot
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f43a98ce259d"
-translatedFrom: "26f06487f778"
+revision: "b51c4ab7497b"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Proje yapısı {#構成}
@@ -42,6 +42,9 @@ Varsayılan motor **LuaLaTeX**’tir. Japonca bir belgeyi denemek için aşağı
 
 Kullanılabilen paketleri ve yazı tiplerini [işleme ortamında](/app/environment/) arayın. Liste dağıtım sırasında sunucu kapsayıcısından oluşturulur ve Remote MCP aramalarında da kullanılır. Bir paket yoksa `compile.log` içindeki ilgili iletiyi yöneticiye gönderin.
 
+- **Paketler ve sınıflar** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Yazı tipleri** — `Harano Aji`
+
 ## Motora göre şablonlar ve kaynakçalar {#エンジン別のテンプレートと書誌}
 
 UTF-8 kodlamalı `main.tex` ile başlayın. Belge boşken düzenleyici `article` ve `report` şablonlarını sunar. pLaTeX veya upLaTeX seçtiğinizde Japonca `jsarticle` şablonu da kullanılabilir. Yukarıda gösterilen LuaLaTeX sınıfı `ltjsarticle`, Japonca koleksiyonunu içeren bir ortam gerektirir.
@@ -73,6 +76,10 @@ Revizyon menüsünde (…) dönüşümleri görün ve son sürümü seçin. Proj
 Gerekirse bir proje seçip eski revizyonları silin. Revizyonlar hemen ve kalıcı olarak silinir. Süre ve yedek koruması bitince alan açılır.
 
 ### Çıktı saklama ayarlarını değiştir {#project-output-retention}
+
+**Korunmayan sonuçları sil** — Her sayfayı 15 dakika içinde onaylayın. Korunan sonuçlar kalır. Diğerlerine erişim hemen sona erer. Alan daha sonra temizlik sırasında açılır. Her sayfada değişiklikleri ne zamana kadar uygulayabileceğiniz gösterilir. Her sonucun saklama süresinin bitiş tarihi ayrıca gösterilir.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir.
 
@@ -150,5 +157,5 @@ Düzenleyici, çalışırken derleme durumunu ve önizlemeyi gösterir.
 - Dosya adı dahil en fazla 10 yol bileşeni kullanın. Her ad en fazla 200 karakter ve 255 UTF-8 baytı olabilir. Yalnızca harf büyüklüğü veya Unicode normalleştirmesi farklı olan yolları yeniden adlandırın.
 - **Varsayılan boyutlar.** ZIP için 20 MiB, açıldıktan sonra toplam 100 MiB, dosya başına 20 MiB.
 - **Giriş noktası.** Kaynaklardaki bir `.tex` dosyasının göreli yolu. Varsayılan olarak kökteki `main.tex` kullanılır.
-- **Güvenlik.** TeX’ten kabuk erişimi (`\write18` dahil), dış komut çalıştırma ve dış ağ bağlantıları devre dışıdır. `minted` gibi harici programları çağıran paketler çalışmaz.
+- **Güvenlik.** TeX’ten kabuk erişimi (`\write18` dahil), dış komut çalıştırma ve dış ağ bağlantıları devre dışıdır. Harici program çalıştıran paket işlevleri kullanılamaz.
 - **Kaynaklar.** Süre sınırlarını, kullanıcı başına depolama alanını ve çıktı saklama süresini yönetici belirler.

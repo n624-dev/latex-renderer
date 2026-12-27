@@ -1,3 +1,4 @@
+import { retentionWord } from "./retention-options.mjs";
 import { outputModeLabel } from "./output-status-view.mjs";
 
 const choices = {
@@ -15,15 +16,20 @@ const choices = {
   "akebi-local-acme": "akebiObtainALocalCertificateAutomatically",
 };
 export function settingOptionLabel(name, value, t) {
-  return t(
-    name === "runtime.outputMode"
-      ? outputModeLabel(value)
-      : (choices[value] ?? value),
+  return (
+    retentionWord(name, value, t) ??
+    t(
+      name === "runtime.outputMode"
+        ? outputModeLabel(value)
+        : (choices[value] ?? value),
+    )
   );
 }
 
 export function settingValue(item, value, t, language, formatBytes) {
   if (value == null) return t("notSet");
+  const word = retentionWord(item?.name, value, t);
+  if (word) return word;
   if (item?.type === "percent" && value === "off") return t("disabled");
   if (typeof value === "string")
     return item?.name === "rendererImage" && value === "managed"

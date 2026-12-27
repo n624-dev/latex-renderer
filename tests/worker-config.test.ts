@@ -266,6 +266,28 @@ describe("renderer worker config", () => {
     expect(args).toContain("latex-render-job_test-g7");
     expect(args).toContain("latex-renderer.lease-generation=7");
   });
+  it("keeps a sized PNG within 256 MiB including tmpfs, with no swap and a 10 MiB file cap", () => {
+    stubRequiredEnvironment();
+    vi.stubEnv("RENDERER_SWAP_MAX_BYTES", String(512 * 1024 ** 2));
+    vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
+    const args = rendererRunArguments(
+      loadWorkerConfig(),
+      "job_test",
+      "/input",
+      "main.tex",
+      ["pdf"],
+      7,
+      {
+        mode: "preview",
+        pdfDirectory: "/checkpoint",
+        page: 2,
+        variant: { sequence: 1, script: ":", arguments: [] },
+      },
+    );
+    expect(args[args.indexOf("--memory") + 1]).toBe("256m");
+    expect(args[args.indexOf("--memory-swap") + 1]).toBe("256m");
+    expect(args).toContain("fsize=10485760:10485760");
+  });
   it("bounds a page conversion sandbox without changing normal renderer memory", () => {
     stubRequiredEnvironment();
     const config = loadWorkerConfig();
@@ -318,6 +340,17 @@ describe("renderer worker config", () => {
         stage,
       );
       expect(disk).toContain("latex-renderer.output=disk");
+      expect(disk).toContain("type=bind,src=/input,dst=/work/input,readonly");
+      expect(
+        disk.includes("type=bind,src=/input,dst=/mnt/input,readonly"),
+      ).toBe(!stage || stage.mode === "pdf");
+      if (stage && "pdfDirectory" in stage) {
+        const destination =
+          stage.mode === "inspection" ? "/mnt/pdf" : "/work/pdf";
+        expect(disk.filter((arg) => arg.includes("src=/checkpoint,"))).toEqual([
+          `type=bind,src=/checkpoint,dst=${destination},readonly`,
+        ]);
+      }
       expect(disk).toContain(
         `type=bind,src=/var/lib/latex-renderer-output/work/${disk[disk.indexOf("--name") + 1] ?? ""},dst=/work/output`,
       );

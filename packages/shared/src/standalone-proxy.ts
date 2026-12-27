@@ -16,9 +16,12 @@ export const movedGatewayRoutes = [
   "/api/v1/environment/*",
   "/api/v1/pdf-inspections/compare",
   "/api/v1/sources/downloads/*",
+  "/api/v1/fonts",
+  "/api/v1/fonts/*",
 ] as const;
 
 const source = `/api/v1/sources/downloads/source_${"0".repeat(32)}`;
+const font = `/api/v1/fonts/font_${"0".repeat(32)}`;
 export const movedGatewayOperations = [
   ["GET", "/api/v1/environment"],
   ["GET", "/api/v1/environment/profiles"],
@@ -33,4 +36,14 @@ export const movedGatewayOperations = [
   ["GET", source],
   ["GET", `${source}/archive`],
   ["GET", `${source}/file?path=main.tex`],
+  ["GET", "/api/v1/fonts"],
+  ["POST", "/api/v1/fonts"],
+  ["POST", "/api/v1/fonts/check"],
+  ["POST", "/api/v1/fonts/diagnose"],
+  ["POST", "/api/v1/fonts/export"],
+  ["POST", "/api/v1/fonts/import"],
+  ["GET", font],
+  ["DELETE", font],
+  ["POST", `${font}/share`],
+  ["POST", `${font}/disable`],
 ] as const;

@@ -75,6 +75,11 @@ describe("Admin list responses", () => {
       false,
     );
     expect(isApiKeyRow(key)).toBe(true);
+    for (const canReviewContentAccess of [true, false])
+      expect(isApiKeyRow({ ...key, canReviewContentAccess })).toBe(true);
+    expect(isApiKeyRow({ ...key, canReviewContentAccess: "false" })).toBe(
+      false,
+    );
     expect(isApiKeyRow({ ...key, service_account_id: undefined })).toBe(false);
     for (const field of ["last_used_at", "revoked_at"]) {
       expect(isApiKeyRow({ ...key, [field]: undefined })).toBe(false);

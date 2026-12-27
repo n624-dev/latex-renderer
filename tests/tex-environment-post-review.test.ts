@@ -252,8 +252,21 @@ describe("post-review TeX environment regressions", () => {
     );
     const unit = read("deploy/systemd/latex-renderer-worker.service");
     expect(unit).toContain("TimeoutStopSec=15min");
-    expect(worker).toContain("await recoverExpiredLeases()");
-    expect(periodicRecovery).toContain("nextRecoveryAt");
+    expect(worker).toContain(
+      "await processJob(database, executionConfig, job);",
+    );
+    expect(worker).toContain(
+      "recoverExpiredLeases = createPeriodicLeaseRecovery(database, config)",
+    );
+    expect(worker).toMatch(
+      /while \(!isShuttingDown\(\)\) \{\s*metrics\?\.waitEnded\(\);\s*await recoverExpiredLeases\(recoverNow\);\s*recoverNow = false;/,
+    );
+    expect(periodicRecovery).toContain(
+      "if (!force && Date.now() < nextRecoveryAt) return;",
+    );
+    expect(periodicRecovery).toMatch(
+      /finally \{\s*nextRecoveryAt = Date\.now\(\) \+ intervalMs;/,
+    );
     expect(periodicRecovery).toContain(
       "await recoverStaleLeases(database, config)",
     );

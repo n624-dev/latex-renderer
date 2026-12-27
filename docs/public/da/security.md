@@ -6,8 +6,8 @@ description: Beskyt loginoplysninger og indsendte filer, og se, hvordan adgangen
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "fdeac1b75121"
-translatedFrom: "2ab665266fea"
+revision: "2bf0854fc9c1"
+translatedFrom: "5c13542f7d46"
 ---
 
 - Hvis en API-nøgle lækker, skal du straks bede administratoren om at tilbagekalde den og udstede en ny.
@@ -24,6 +24,10 @@ translatedFrom: "2ab665266fea"
 Alle LaTeX-kilder og bilag behandles som ikke-betroet input. Symbolske links, skaladgang fra TeX, eksterne kommandoer og netværksforbindelser uden for containeren er deaktiveret. Overhold isoleringen, tidsgrænserne og filbegrænsningerne.
 
 ## Offentlige sider og administration {#公開領域と管理領域}
+
+**Tilladelse til at hente inputfiler** — Kontrollér visningsnavnet eller nøglens navn, ID og den aktuelle tilladelse, før du tillader hentning af andre brugeres inputfiler. Kun ejere kan give administratorer og API-nøgler til administration adgang hver for sig. Adgang er som standard slået fra, også for `admin:*`. Årsag og resultat registreres for hver hentning. Kun ejere kan hente ejeres inputfiler. Hvis adgangen ændres, før du bekræfter, skal du åbne vinduet igen og kontrollere den aktuelle indstilling. Fjernelse af tilladelsen tilbagekalder ikke API-nøglen.
+
+Kun aktive administratorer og ejere kan få adgang. En administratornøgle skal være gyldig, og dens tjenestekonto skal være aktiv og tilhøre en af disse brugere. Adgangen kan stadig trækkes tilbage, når nøglen er udløbet.
 
 Offentlig dokumentation og downloads, loginbeskyttede sider (`/app/` og `/admin/`) og renderings-API'et har separate stier under én kanonisk HTTPS-oprindelse.
 

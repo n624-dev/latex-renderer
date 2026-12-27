@@ -173,7 +173,7 @@ export async function generateMetadata(
   maxInputBytes: number,
   entrypoint = "main.tex",
   fallbackMessage?: string,
-): Promise<void> {
+): Promise<ReturnType<typeof parseCompileLog>> {
   const filename = basename(entrypoint);
   if (!/\.[tT][eE][xX]$/.test(filename))
     throw new Error("Renderer entrypoint is invalid for metadata");
@@ -195,13 +195,15 @@ export async function generateMetadata(
     maxInputBytes,
     "Renderer did not produce a compile log",
   );
+  const diagnostics = parseCompileLog(
+    log,
+    exitCode,
+    entrypoint,
+    fallbackMessage,
+  );
   await writeFile(
     join(directory, "errors.json"),
-    JSON.stringify(
-      parseCompileLog(log, exitCode, entrypoint, fallbackMessage),
-      null,
-      2,
-    ),
+    JSON.stringify(diagnostics, null, 2),
     { mode: 0o660 },
   );
   const recorder = await readBoundedText(
@@ -214,6 +216,7 @@ export async function generateMetadata(
     JSON.stringify(parseRecorder(recorder), null, 2),
     { mode: 0o660 },
   );
+  return diagnostics;
 }
 
 export async function readBoundedText(

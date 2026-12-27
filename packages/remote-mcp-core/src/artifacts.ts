@@ -12,10 +12,12 @@ import {
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
 import {
+  retentionFor,
   waitForPreview,
   type RendererDatabase,
 } from "@latex-renderer/database";
 import {
+  jobArchiveResponse,
   RendererArtifactReads,
   artifactMimeType,
   assertRevisionJobMatch,
@@ -24,7 +26,6 @@ import {
   inspectJobPdf,
   jobQualityReport,
   previewPage,
-  renderArtifactExpiry,
   readRenderJobManifest,
   requireMatchingJobPdf,
   requestJobPdfCropPair,
@@ -58,7 +59,7 @@ export class RemoteArtifacts {
 
   constructor(
     private readonly database: RendererDatabase,
-    storageRoot: string,
+    private readonly storageRoot: string,
     private readonly sources: RendererSourceStore,
     private readonly savedSources: RendererSavedSources,
     private readonly publicOrigin: string,
@@ -78,7 +79,7 @@ export class RemoteArtifacts {
   renderManifest(
     identity: RemoteMcpIdentity,
     jobId: string,
-    page: ManifestPage = {},
+    page: ManifestPage & { includeFonts?: boolean } = {},
   ) {
     requireScope(identity.scopes, "mcp:read");
     return readRenderJobManifest(
@@ -105,32 +106,27 @@ export class RemoteArtifacts {
     const keptPaths = new Set(
       this.database.artifacts.keptArtifactPaths(row.id),
     );
-    const ordinaryExpiry =
-      keptPaths.size === 0
-        ? job.retentionExpiresAt
-        : renderArtifactExpiry(this.database, row, this.artifactRetentionHours);
-    const auxiliaryExpiry =
-      ordinaryExpiry === null
-        ? null
-        : {
-            log: renderArtifactExpiry(
-              this.database,
-              row,
-              this.artifactRetentionHours,
-              "log",
-            ),
-            preview: renderArtifactExpiry(
-              this.database,
-              row,
-              this.artifactRetentionHours,
-              "preview",
-            ),
-          };
-    const artifactExpiry = (type: string, path: string) => {
-      if (keptPaths.has(path)) return null;
-      return type === "preview" || type === "log"
-        ? (auxiliaryExpiry?.[type] ?? null)
-        : ordinaryExpiry;
+    const policies = new Map<string, typeof job.retention>();
+    const artifactRetention = (type: string, path: string) => {
+      if (keptPaths.has(path)) return job.retention;
+      const artifact = type === "log" || type === "preview" ? type : "ordinary";
+      if (artifact === "ordinary" && job.retention.state !== "none")
+        return job.retention;
+      const cached = policies.get(artifact);
+      if (cached) return cached;
+      const policy = retentionFor(
+        this.database,
+        {
+          kind: "job",
+          row,
+          stages: job.stages,
+          hours: this.artifactRetentionHours,
+          artifact,
+        },
+        new Date(now).toISOString(),
+      );
+      policies.set(artifact, policy);
+      return policy;
     };
     const available = new Set(
       job.artifacts.map(({ relativePath }) => relativePath),
@@ -139,11 +135,16 @@ export class RemoteArtifacts {
       ...job,
       artifacts: job.artifacts.map((artifact) => {
         const path = webArtifactRoute(artifact.relativePath);
+        const retention = artifactRetention(
+          artifact.type,
+          artifact.relativePath,
+        );
         const webDownload = !relayed && path !== null;
         return {
           ...artifact,
           availability: "available" as const,
-          expiresAt: artifactExpiry(artifact.type, artifact.relativePath),
+          retention,
+          expiresAt: retention.deadline,
           inlineMaxBytes: this.maxInlineArtifactBytes,
           deliveryModes: [
             ...(path !== null && artifact.size <= this.maxInlineArtifactBytes
@@ -165,7 +166,8 @@ export class RemoteArtifacts {
         .listRecorded(job.id)
         .filter(({ relative_path }) => !available.has(relative_path))
         .map(({ type, relative_path, size, sha256 }) => {
-          const expiresAt = artifactExpiry(type, relative_path);
+          const retention = artifactRetention(type, relative_path);
+          const expiresAt = retention.deadline;
           const availability =
             job.status === "deleting" || job.status === "deleted"
               ? "deleted"
@@ -182,6 +184,7 @@ export class RemoteArtifacts {
             sha256,
             availability,
             expiresAt,
+            retention,
             inlineMaxBytes: this.maxInlineArtifactBytes,
             deliveryModes: [],
           };
@@ -195,6 +198,8 @@ export class RemoteArtifacts {
     stage?: "pdf" | "svg",
     offset?: number,
     limit?: number,
+    compact = false,
+    includeEarlierPasses = false,
   ) {
     requireScope(identity.scopes, "mcp:read");
     return this.artifactReads.diagnostics(
@@ -202,6 +207,8 @@ export class RemoteArtifacts {
       stage,
       offset,
       limit,
+      compact,
+      includeEarlierPasses,
     );
   }
 
@@ -384,9 +391,47 @@ export class RemoteArtifacts {
     return this.artifactReads.content(artifact);
   }
 
+  openJobArchive(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    signal: AbortSignal,
+    openSource: NonNullable<
+      Parameters<typeof jobArchiveResponse>[0]["openSource"]
+    >,
+    onManifest: NonNullable<
+      Parameters<typeof jobArchiveResponse>[0]["onManifest"]
+    >,
+    expectedManifestSha256?: string,
+  ) {
+    return jobArchiveResponse({
+      database: this.database,
+      storageRoot: this.storageRoot,
+      retentionHours: this.artifactRetentionHours,
+      inventory: this.manifestInventory,
+      publicOrigin: this.publicOrigin,
+      signal,
+      readJob: () => {
+        requireScope(identity.scopes, "mcp:read");
+        const job = assertReadableJob(this.database, identity.userId, jobId, {
+          provisionPrincipal: false,
+        });
+        if (this.database.users.get(identity.userId)?.status !== "active")
+          throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+        return job;
+      },
+      revisionActor: () => projectActor(identity),
+      openSource,
+      onManifest,
+      expectedManifestSha256,
+    });
+  }
+
   async relayDownload(
     identity: RemoteMcpIdentity,
-    target: Exclude<RendererRelayDownloadTarget, { kind: "one_off_source" }>,
+    target: Exclude<
+      RendererRelayDownloadTarget,
+      { kind: "one_off_source" | "job_archive" }
+    >,
     offset: number,
     limit: number,
   ) {
@@ -567,6 +612,7 @@ export class RemoteArtifacts {
       mimeType: "application/zip",
       // A saved revision retains the Source independently of its orphan deadline.
       expiresAt: null,
+      retention: retentionFor(this.database, { kind: "source", id: source.id }),
       inlineMaxBytes: null,
       ...delivery(sourceUrl),
       downloadUrl: sourceUrl,
@@ -589,12 +635,19 @@ export class RemoteArtifacts {
     });
     const pdfPublished =
       this.database.outputStages.checkpoint(jobId)?.pdf_status === "succeeded";
-    const expiresAt =
-      !this.database.artifacts.hasKeptOutputs(jobId) &&
-      (pdf || pdfPublished || job.completed_at !== null)
-        ? renderArtifactExpiry(this.database, job, this.artifactRetentionHours)
-        : null;
-    const unavailable = { expiresAt, inlineMaxBytes: null, deliveryModes: [] };
+    const retention = retentionFor(this.database, {
+      kind: "job",
+      row: job,
+      stages: this.database.outputStages.publicState(job.id),
+      hours: this.artifactRetentionHours,
+    });
+    const expiresAt = retention.deadline;
+    const unavailable = {
+      expiresAt,
+      retention,
+      inlineMaxBytes: null,
+      deliveryModes: [],
+    };
     if (!pdf) {
       const availability =
         job.status === "expired" ||
@@ -654,6 +707,14 @@ export class RemoteArtifacts {
       reportSha256 === null ? "" : `&reportSha256=${reportSha256}`;
     const revisionBundleUrl = `${legacyBundleUrl}&manifestSha256=${manifestSha256}${reportDigestQuery}`;
     const pdfUrl = url(`jobs/${jobId}/artifacts/result.pdf`);
+    const reportRetention =
+      reportExpiresAt && reportExpiresAt !== expiresAt
+        ? retentionFor(this.database, {
+            kind: "original",
+            deadline: reportExpiresAt,
+            origin: "host",
+          })
+        : retention;
     const pdfResource =
       pdf.size <= this.maxInlineArtifactBytes
         ? resourceUri(jobId, "result.pdf")
@@ -686,6 +747,7 @@ export class RemoteArtifacts {
         filename: "result.pdf",
         mimeType: "application/pdf",
         expiresAt,
+        retention,
         inlineMaxBytes: this.maxInlineArtifactBytes,
         manifestResourceUri,
         downloadUrl: pdfUrl,
@@ -707,6 +769,7 @@ export class RemoteArtifacts {
         reportBytes === null || reportSha256 === null
           ? {
               ...unavailable,
+              retention: reportRetention,
               expiresAt: reportExpiresAt,
               availability:
                 inspection && inspection.expires_at <= nowIso()
@@ -724,6 +787,7 @@ export class RemoteArtifacts {
                 reportSha256,
                 `${legacyBundleUrl}${reportDigestQuery}`,
               ),
+              retention: reportRetention,
               expiresAt: reportExpiresAt,
             },
     };
@@ -738,6 +802,7 @@ export class RemoteArtifacts {
       this.artifactRetentionHours,
       this.publicOrigin,
       this.manifestInventory,
+      { includeFonts: false },
     );
     return Buffer.from(JSON.stringify(manifest));
   }

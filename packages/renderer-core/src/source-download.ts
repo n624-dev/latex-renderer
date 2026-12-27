@@ -3,15 +3,16 @@ import type { FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { addAbortSignal, Readable } from "node:stream";
 import {
+  retentionFor,
   ARTIFACT_DOWNLOAD_LEASE_MS,
   protectDownloadLeases,
-  sourceRetentionDeadline,
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
 import type {
   SourceDownloadDetail,
   SourceDownloadPage,
+  SourceSearch,
 } from "@latex-renderer/contracts";
 import {
   AppError,
@@ -34,8 +35,11 @@ interface SourceDownloadOwner {
   serviceAccountId?: string;
 }
 
-function oneOffSourceStatus(source: SourceRow) {
-  if (source.one_off_download !== 1) return "not_eligible";
+function oneOffSourceStatus(
+  source: Pick<SourceRow, "status" | "one_off_download">,
+  reviewed = false,
+) {
+  if (!reviewed && source.one_off_download !== 1) return "not_eligible";
   if (source.status === "deleted" || source.status === "deleting")
     return "deleted";
   if (source.status === "expired") return "expired";
@@ -71,6 +75,17 @@ function sourceDownloadZipLimits(limits: ResourceLimits) {
   };
 }
 
+// Keep the original single reason for clients that predate detailed retention.
+function sourceRetentionReason(
+  availability: SourceDownloadDetail["availability"],
+  retention: NonNullable<SourceDownloadDetail["retention"]>,
+): Pick<SourceDownloadDetail, "retentionReason"> {
+  if (availability !== "ready" || retention.state !== "none") return {};
+  if (retention.reasons.includes("revision"))
+    return { retentionReason: "project" };
+  return retention.reasons.includes("job") ? { retentionReason: "job" } : {};
+}
+
 export async function describeSourceDownload(
   database: RendererDatabase,
   storageRoot: string,
@@ -79,7 +94,7 @@ export async function describeSourceDownload(
   limits: ResourceLimits,
   signal: AbortSignal,
 ): Promise<
-  Pick<SourceDownloadDetail, "availability" | "expiresAt"> & {
+  Pick<SourceDownloadDetail, "availability" | "expiresAt" | "retention"> & {
     paths: readonly string[];
   }
 > {
@@ -135,12 +150,11 @@ export async function describeSourceDownload(
       }
     }
   }
+  const retention = retentionFor(database, { kind: "source", id: sourceId });
   return {
     availability,
-    expiresAt:
-      availability === "ready" && !sources.isRetained(sourceId)
-        ? sourceRetentionDeadline(source)
-        : null,
+    retention,
+    expiresAt: availability === "ready" ? retention.deadline : null,
     paths: availability === "ready" ? paths : [],
   };
 }
@@ -149,39 +163,58 @@ export async function describeSourceDownload(
 export function listSourceDownloads(
   database: RendererDatabase,
   owner: SourceDownloadOwner,
-  options: {
+  options: SourceSearch & {
     cursor?: string | undefined;
     limit: number;
     exclude?: readonly string[];
   },
 ): SourceDownloadPage {
-  const page = database.sources.listOneOffDownloads(
-    owner.userId,
-    new Date().toISOString(),
-    { ...options, serviceAccountId: owner.serviceAccountId },
+  const page = database.readSnapshot(() =>
+    database.sources.listOneOffDownloads(
+      owner.userId,
+      new Date().toISOString(),
+      { ...options, serviceAccountId: owner.serviceAccountId },
+    ),
   );
   return {
     ...page,
     items: page.items.map((source) => {
+      const retention = retentionFor(database, {
+        kind: "source",
+        id: source.id,
+        evidence: source,
+      });
       const status = oneOffSourceStatus(source);
       const availability =
         status === "ready" && source.available === 0 ? "expired" : status;
       return {
         ...sourceDownloadIdentity(source),
+        ...(source.matched_path !== null && {
+          matchedPath: source.matched_path,
+        }),
         availability,
-        expiresAt:
-          availability === "ready" && source.retained === 0
-            ? sourceRetentionDeadline(source)
-            : null,
+        ...sourceRetentionReason(availability, retention),
+        retention,
+        expiresAt: availability === "ready" ? retention.deadline : null,
       };
     }),
   };
 }
 
 export async function readSourceDownload(
-  ...[database, storageRoot, sourceId, owner, limits, signal, offset = 0]: [
+  ...[
+    database,
+    storageRoot,
+    sourceId,
+    owner,
+    limits,
+    signal,
+    offset = 0,
+    pathBytes = SOURCE_PATHS_PAGE_BYTES,
+  ]: [
     ...Parameters<typeof describeSourceDownload>,
     offset?: number,
+    pathBytes?: number,
   ]
 ): Promise<SourceDownloadDetail> {
   const { paths, ...state } = await describeSourceDownload(
@@ -204,17 +237,21 @@ export async function readSourceDownload(
   let end = offset;
   for (let bytes = 0; end < paths.length; end++) {
     bytes += Buffer.byteLength(JSON.stringify(paths[end])) + 1;
-    if (bytes > SOURCE_PATHS_PAGE_BYTES && end > offset) break;
+    if (bytes > pathBytes && end > offset) break;
   }
   return {
     ...sourceDownloadIdentity(source),
     ...state,
+    ...(state.retention &&
+      sourceRetentionReason(state.availability, state.retention)),
     paths: paths.slice(offset, end),
     nextOffset: end < paths.length ? end : null,
   };
 }
 
-function sourceDownloadIdentity(source: SourceRow) {
+function sourceDownloadIdentity(
+  source: Pick<SourceRow, "id" | "size" | "sha256" | "created_at">,
+) {
   return {
     id: source.id,
     size: source.size,
@@ -277,6 +314,8 @@ export async function openSourceDownload(input: {
   limits: ResourceLimits;
   authorize: (options: { recordUsage: boolean }) => SourceDownloadOwner;
   reauthenticate?: () => Promise<SourceDownloadOwner>;
+  /** Separately authorized administrative reads may also cover retained project inputs. */
+  reviewedAdminRead?: boolean;
   sourceId: string;
   target: ReturnType<typeof sourceDownloadTarget>;
   signal: AbortSignal;
@@ -317,7 +356,9 @@ export async function openSourceDownload(input: {
       owner.serviceAccountId,
       true,
     );
-    const status = source ? oneOffSourceStatus(source) : "not_eligible";
+    const status = source
+      ? oneOffSourceStatus(source, input.reviewedAdminRead)
+      : "not_eligible";
     if (!source || status === "not_eligible")
       throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
     if (status === "deleted")
@@ -469,9 +510,8 @@ export async function openSourceDownload(input: {
         sha256,
         mimeType:
           path === undefined ? "application/zip" : "application/octet-stream",
-        expiresAt: sources.isRetained(source.id)
-          ? null
-          : sourceRetentionDeadline(current),
+        expiresAt: retentionFor(database, { kind: "source", id: source.id })
+          .deadline,
       };
     } catch (error) {
       stream.destroy();

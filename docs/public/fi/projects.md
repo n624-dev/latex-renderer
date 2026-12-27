@@ -6,8 +6,8 @@ description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määrit
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5c03e825122b"
-translatedFrom: "26f06487f778"
+revision: "abe3ebb94396"
+translatedFrom: "ebdc8d8e2e27"
 ---
 
 ## Projektin rakenne {#構成}
@@ -42,6 +42,9 @@ Oletusmoottori on **LuaLaTeX**. Kokeile japaninkielistä asiakirjaa tallentamall
 
 Hae saatavilla olevia paketteja ja fontteja [käännösympäristöstä](/app/environment/). Luettelo muodostetaan palvelimen säilöstä käyttöönoton yhteydessä. Myös etä-MCP käyttää sitä hauissa. Jos paketti puuttuu, lähetä ylläpitäjälle asiaa koskeva ilmoitus tiedostosta `compile.log`.
 
+- **Paketit ja luokat** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fontit** — `Harano Aji`
+
 ## Mallipohjat ja lähdeluettelot moottoreittain {#エンジン別のテンプレートと書誌}
 
 Aloita UTF-8-muotoisesta `main.tex`-tiedostosta. Editori tarjoaa tyhjään asiakirjaan mallipohjat `article` ja `report`. Kun valitset moottoriksi pLaTeXin tai upLaTeXin, tarjolla on myös japaninkielinen mallipohja `jsarticle`. Yllä näkyvä LuaLaTeX-luokka `ltjsarticle` edellyttää ympäristöä, jossa on japanin kokoelma.
@@ -73,6 +76,10 @@ Versiovalikosta (…) näet muunnokset ja voit valita lopullisen version. Projek
 Valitse tarvittaessa projekti ja poista vanhoja versioita. Versiot poistuvat heti ja pysyvästi. Tila vapautuu säilytysajan ja varmuuskopiosuojauksen päätyttyä.
 
 ### Muuta tulosten säilytysasetuksia {#project-output-retention}
+
+**Poista suojaamattomat tulokset** — Vahvista kukin sivu 15 minuutin kuluessa. Suojatut tulokset säilyvät. Muut poistuvat käytöstä heti. Tilaa vapautuu siivouksen yhteydessä. Jokaisella sivulla näkyy määräaika muutosten käyttöönotolle. Kunkin tuloksen säilytysaika näkyy erikseen.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti.
 
@@ -150,5 +157,5 @@ Editori näyttää käännöksen tilan ja esikatselun muokkauksen aikana.
 - Polussa voi olla enintään 10 osaa tiedostonimi mukaan lukien. Kussakin nimessä saa olla enintään 200 merkkiä ja 255 UTF-8-tavua. Nimeä uudelleen polut, jotka eroavat vain kirjainkoon tai Unicode-normalisoinnin osalta.
 - **Oletuskoot.** ZIP-tiedosto 20 MiB, purettu sisältö yhteensä 100 MiB ja yksittäinen tiedosto 20 MiB.
 - **Aloitustiedosto.** Syötteen sisäinen suhteellinen polku `.tex`-tiedostoon. Oletuksena käytetään juuressa olevaa tiedostoa `main.tex`.
-- **Suojaus.** TeXin komentotulkkiyhteys (myös `\write18`), ulkoisten komentojen suorittaminen ja ulkoiset verkkoyhteydet on poistettu käytöstä. Ulkoisia ohjelmia käynnistävät paketit, kuten `minted`, eivät toimi.
+- **Suojaus.** TeXin komentotulkkiyhteys (myös `\write18`), ulkoisten komentojen suorittaminen ja ulkoiset verkkoyhteydet on poistettu käytöstä. Toimintoja, jotka käynnistävät ulkoisia ohjelmia, ei voi käyttää.
 - **Resurssit.** Ylläpitäjä määrittää aikarajat, käyttäjän tallennustilan ja tulosten säilytysajan.

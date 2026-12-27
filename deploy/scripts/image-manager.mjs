@@ -1129,6 +1129,12 @@ async function recoverPendingActivation(journal) {
     throw new Error(
       "Image activation journal does not identify the previous Runtime",
     );
+  if (
+    state.current &&
+    state.current.runtimeImageId !== oldImage &&
+    state.current.runtimeImageId !== journal.newImageId
+  )
+    throw new Error("Image activation recovery found unexpected Runtime state");
   // The process can stop after the env rename but before its directory sync.
   await syncParent(rendererEnv);
 
@@ -1147,14 +1153,16 @@ async function recoverPendingActivation(journal) {
       await verifyRendererConsumers(configured);
     }
     await recoverInterruptedOperation();
+    // A process restart can see a state rename whose parent was never synced.
+    // A finished operation causes recoverInterruptedOperation to skip writing.
+    await syncParent(statePath);
     await clearActivationJournal();
     return;
   }
 
   if (oldImage === emptyRuntimeImage) {
-    // The placeholder cannot be restored as a Runtime. If publication already
-    // happened, its gate ran before the env rename. Otherwise leave the
-    // placeholder in place and let the next attempt verify again.
+    // The placeholder cannot run. A visible candidate passed its gate before
+    // the env rename. A visible placeholder may be a half-finished rollback.
     if (configured === journal.newImageId) {
       await verifyWorkerCopy(intended.runtimeBuildProof, configured);
       await dockerCapture([
@@ -1173,6 +1181,15 @@ async function recoverPendingActivation(journal) {
         await restartRendererConsumers(true);
         await verifyRendererConsumers(configured);
       }
+    } else {
+      if (!coldRestore) stopInitialRuntimeConsumers();
+      // There is no derived inventory for an unconfigured installation.
+      await restoreInventory({});
+      state = {
+        ...journal.previousState,
+        securityCatalog: state.securityCatalog,
+      };
+      await persistState();
     }
     await recoverInterruptedOperation();
     await clearActivationJournal();
@@ -2148,7 +2165,7 @@ async function legacyInventory(runtimeRef) {
     "/bin/sh",
     requireImageReference(runtimeRef),
     "-c",
-    "{ tlmgr info --only-installed --data name 2>/dev/null | sed 's/^name: //' | sed '/^$/d'; find /opt/texlive/2026/texmf-dist/tex -type f \\( -name '*.sty' -o -name '*.cls' -o -name '*.tex' -o -name '*.lua' -o -name '*.bst' \\) -printf '%f\\n' | sed 's/\\.[^.]*$//'; } | LC_ALL=C sort -fu",
+    "{ tlmgr info --only-installed --data name 2>/dev/null | sed 's/^name: //' | sed '/^$/d'; find /opt/texlive/2026/texmf-dist/tex -type f \\( -name '*.sty' -o -name '*.cls' -o -name '*.tex' -o -name '*.lua' -o -name '*.bst' \\) -printf '%f\\n' | sed 's/\\.[^.]*$//'; } | LC_ALL=C sort -u",
   ]);
   const fonts = await dockerCapture([
     "run",
@@ -2160,7 +2177,7 @@ async function legacyInventory(runtimeRef) {
     "/bin/sh",
     requireImageReference(runtimeRef),
     "-c",
-    "{ fc-list --format '%{family}\\n'; find /opt/texlive/2026/texmf-dist/fonts -type f \\( -name '*.otf' -o -name '*.ttf' \\) -print0 | xargs -0 -r fc-scan --format '%{family}\\n'; } | tr ',' '\\n' | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -fu",
+    "{ fc-list --format '%{family}\\n'; find /opt/texlive/2026/texmf-dist/fonts -type f \\( -name '*.otf' -o -name '*.ttf' \\) -print0 | xargs -0 -r fc-scan --format '%{family}\\n'; } | tr ',' '\\n' | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -u",
   ]);
   return { packages, fonts };
 }
@@ -2466,6 +2483,11 @@ async function monitorRuntimeRecovery() {
     .unref();
 }
 
+function stopInitialRuntimeConsumers() {
+  for (const unit of [...runtimeHttpConsumers, "latex-renderer-worker.service"])
+    controlService("stop", unit);
+}
+
 async function restoreActivation(snapshot) {
   const failures = [];
   let envRestored = true;
@@ -2481,11 +2503,7 @@ async function restoreActivation(snapshot) {
     try {
       const oldImage = rendererImageFromEnv(snapshot.oldEnv);
       if (oldImage === emptyRuntimeImage) {
-        for (const unit of [
-          ...runtimeHttpConsumers,
-          "latex-renderer-worker.service",
-        ])
-          controlService("stop", unit);
+        stopInitialRuntimeConsumers();
       } else {
         await restartRendererConsumers();
         await verifyRendererConsumers(oldImage);
@@ -5129,12 +5147,15 @@ async function inventory(name, query) {
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
-  const q = (query ?? "").trim().toLocaleLowerCase("en");
+  const q = (query ?? "").trim().normalize("NFC").toLocaleLowerCase("en");
   const all = text.split(/\r?\n/).filter(Boolean);
   const items = q
-    ? all.filter((item) => item.toLocaleLowerCase("en").includes(q))
+    ? all.filter((item) =>
+        item.normalize("NFC").toLocaleLowerCase("en").includes(q),
+      )
     : all;
   return {
+    ...(name === "packages" && { kind: "legacy_distribution_or_file" }),
     items: items.slice(0, 500),
     total: items.length,
     truncated: items.length > 500,

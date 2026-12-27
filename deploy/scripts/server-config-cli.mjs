@@ -1,3 +1,4 @@
+import { retentionCode } from "../../packages/server-setup-core/src/retention-options.mjs";
 import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { freshImageUpdatePolicy } from "./image-update-policy.mjs";
 import { Buffer } from "node:buffer";
@@ -417,6 +418,8 @@ async function readCredentials(values, input, uid) {
 
 function parseFlagValue(name, raw) {
   if (!Object.hasOwn(SERVER_SETUP_SETTINGS, name)) fail("INVALID_INPUT");
+  const code = retentionCode(name, raw);
+  if (code !== undefined) return code;
   switch (SERVER_SETUP_SETTINGS[name].type) {
     case "boolean":
       if (["true", "false"].includes(raw)) return raw === "true";

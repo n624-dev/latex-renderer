@@ -322,9 +322,9 @@ export class RemoteJobs {
 
   job(identity: RemoteMcpIdentity, jobId: string): RemoteJobSummary {
     requireScope(identity.scopes, "mcp:read");
-    return this.summarize(
-      assertReadableJob(this.database, identity.userId, jobId),
-    );
+    const row = assertReadableJob(this.database, identity.userId, jobId);
+    const observedAt = nowIso();
+    return { ...this.summarize(row), observedAt };
   }
 
   cancel(identity: RemoteMcpIdentity, jobId: string): RemoteJobSummary {

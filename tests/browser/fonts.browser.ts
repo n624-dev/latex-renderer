@@ -3,31 +3,13 @@ import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
+import { fontPage, own, shared } from "../fixtures/fonts.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 
 const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
 const origin = "https://renderer.invalid",
   path = "/app/api/v1/fonts",
   text = appCatalog("en");
-const own = {
-  id: "font_" + "a".repeat(32),
-  filename: "Sample.ttf",
-  family: "Sample",
-  version: "v2",
-  scope: "private",
-  licenseName: "Example",
-  size: 1200,
-  state: "ready",
-  engines: ["lualatex"],
-  faces: [{ family: "Sample", style: "Bold", index: 0 }],
-};
-const shared = {
-  ...own,
-  id: "font_" + "b".repeat(32),
-  scope: "shared",
-  engines: ["xelatex", "lualatex"],
-  filename: "Shared.otf",
-};
 let browser: Browser;
 beforeAll(async () => {
   browser = await launchTestBrowser();
@@ -87,7 +69,7 @@ async function fixture(admin = false) {
         if (url.searchParams.get("includeFaces") !== "true")
           errors.push("missing faces");
         return route.fulfill({
-          json: { items: [own, shared], nextCursor: null },
+          json: fontPage,
         });
       }
       return route.fulfill({

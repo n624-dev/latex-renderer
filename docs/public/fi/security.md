@@ -4,10 +4,10 @@ category: Vianmääritys ja tietoturva
 title: Tilien ja asiakirjojen suojaaminen
 description: Suojaa tunnistetiedot ja lähetettävät tiedostot. Tutustu käännöspalvelun ja hallinnan käyttöoikeusrajoihin.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "22b12e303a17"
-translatedFrom: "2ab665266fea"
+revision: "3436df38b0af"
+translatedFrom: "5c13542f7d46"
 ---
 
 - Jos API-avain paljastuu, pyydä ylläpitäjää heti mitätöimään se ja myöntämään uusi avain.
@@ -24,6 +24,10 @@ translatedFrom: "2ab665266fea"
 Järjestelmä käsittelee kaikkia LaTeX-lähteitä ja liitteitä epäluotettavana syötteenä. Symboliset linkit, TeXin komentotulkkiyhteys, ulkoisten komentojen suoritus ja verkkoyhteydet säilön ulkopuolelle on estetty. Noudata eristystä, aikarajoja ja tiedostorajoituksia.
 
 ## Julkiset ja hallintaan tarkoitetut palvelut {#公開領域と管理領域}
+
+**Syötetiedostojen latausoikeus** — Tarkista näyttönimi tai avaimen nimi, tunniste ja nykyinen latausoikeus ennen kuin sallit muiden käyttäjien syötetiedostojen lataamisen. Vain omistajat voivat myöntää oikeuden erikseen ylläpitäjille ja hallinnan API-avaimille. Oikeus on oletuksena pois käytöstä myös laajuudella `admin:*`. Jokaisen latauksen syy ja tulos kirjataan. Vain omistajat voivat ladata omistajien syötetiedostoja. Jos käyttöoikeus muuttuu ennen vahvistusta, avaa ikkuna uudelleen ja tarkista nykyinen asetus. Oikeuden poistaminen ei mitätöi API-avainta.
+
+Käyttöoikeuden voi saada vain aktiivinen ylläpitäjä tai omistaja. Hallinta-avaimen on oltava voimassa ja sen palvelutilin on oltava aktiivinen ja kuuluttava tällaiselle käyttäjälle. Oikeuden voi perua myös avaimen vanhennuttua.
 
 Julkiset ohjeet ja lataukset, kirjautumista edellyttävät sivut (`/app/` ja `/admin/`) sekä käännösrajapinta toimivat eri poluissa samassa ensisijaisessa HTTPS-alkuperässä.
 

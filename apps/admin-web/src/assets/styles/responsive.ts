@@ -53,6 +53,7 @@ export const responsive = `
   .list.proj .main { grid-column: 1 / 3; }
   .list.proj .act { position: relative; inset: auto; grid-column: 3; grid-row: 1 / 3; align-self: center; }
   .filter { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0.5rem; }
+  #app-environment-search { grid-template-columns:minmax(0,1fr); }
   .filter .actions { grid-column: 1 / -1; }
   .filter .actions .btn { flex: 1; }
   .filter .field.q { max-inline-size: none; }

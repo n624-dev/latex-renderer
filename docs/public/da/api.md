@@ -6,8 +6,8 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringens status, og h
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7bd7fca7e7a4"
-translatedFrom: "9de2033cef61"
+revision: "32c1c4fdaae2"
+translatedFrom: "14633bc8c7aa"
 ---
 
 ## Arbejdsgang {#利用の流れ}
@@ -79,6 +79,8 @@ Nøgler, der er udstedt uafhængigt, får `404` ved disse handlinger, også når
 
 ### Miljø, skrifttyper og diagnosticering {#api-environment}
 
+Resultater mærket `not_checked` er ikke bekræftet. Pakkesøgning kan også finde distributionsnavne og hjælpefiler.
+
 | Metode | Sti | Formål |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Læs renderingsmiljøet og grænserne |
@@ -106,9 +108,17 @@ Nøgler, der er udstedt uafhængigt, får `404` ved disse handlinger, også når
 | `POST` | `/api/v1/pdf-inspections/compare` | Sammenlign kontrolresultaterne for to PDF-filer |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Læs eller anmod om kontrol af den angivne PDF |
 
-Send headeren `Prefer: render-production-v1` med begge forespørgsler for at få oplysninger om kørslen.
+Send headeren `Prefer: render-production-v2` med begge forespørgsler for at få oplysninger om kørslen.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Se input, betingelser og målinger for hvert trin. Angiv `limit`, og brug `page.nextOffset` som `offset` på næste side.
+`fontEvidence` / `fontDiff` — Skriftnavne, integrering og delmængder i PDF-filen sammenlignes adskilt fra de registrerede versioner, der er låst for hvert job. Der startes ingen ny kontrol. Manglende eller ufuldstændige oplysninger springes over.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Se input, betingelser og målinger for hvert trin. Angiv `limit`, og brug `page.nextOffset` som `offset` på næste side. (`Prefer: render-production-v5`) Med `render:pdf:inspect` kan du også læse gemte beskeder fra qpdf. PDF-filen kan muligvis åbnes, selv om strukturkontrollen mislykkes.
+  - **Kontrol af PDF-struktur**
+    - `passed` — Godkendt
+    - `failed` — Ikke godkendt
+    - `requires_review` — Kræver gennemgang
+    - `not_checked` — PDF-strukturen kunne ikke kontrolleres. Før version 8 kunne en læsefejl blive vist som en underkendt kontrol. Bed om en ny rapport.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Rapporten viser op til seks linjer fra qpdf og angiver, om noget er udeladt. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Bestil først et eftersyn af hver PDF, og vent på begge rapporter. Sammenlign rapporterne med job-id og PDF-filens SHA-256. Tjek metadata, tekst og sidebilleder hver for sig. En hashværdi alene garanterer ikke, at resultatet kan genskabes. PDF og SVG kan være forskellige.
 
 ### Versioner og lagerplads {#api-revisions}
@@ -124,7 +134,7 @@ Send headeren `Prefer: render-production-v1` med begge forespørgsler for at få
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Erstat betingelserne ved den forventede version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Angiv eller ryd den godkendte version |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Vis hvordan projektresultater gemmes](/da/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Gennemgå og forklar følgerne. Gentag først med `planHash` efter bekræftelse. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Slet ubeskyttede resultater (`plan.cleanup`). Gennemgå og forklar følgerne. Gentag først med `planHash` efter bekræftelse. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Slutversion af et projekt](/da/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Slutversion af et projekt](/da/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Vis eller registrer PDF-gennemgange for projektet |
@@ -144,6 +154,8 @@ Send headeren `Prefer: render-production-v1` med begge forespørgsler for at få
 >   - `read-only` — Læsning er tilladt. Projektændringer og skrivning til kildefiler blokeres, også for tidligere reserverede uploads.
 >   - `lockdown` (`503 LOCKDOWN`) — Nye anmodninger, visninger og downloads blokeres. Overførsler afbrydes. Igangværende job går tilbage i køen, indtil en administrator ophæver stoppet. Selv ved et kort stop kommer forhåndsvisninger, PDF-kontroller og dokumenttest tilbage i køen.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Angiv `pageSize` (1–50) for at læse kladdens filliste side for side. Send `nextCursor` som `cursor`, indtil `nextCursor` er `null`. Ved `DRAFT_VERSION_CONFLICT` skal du kassere de tidligere sider og starte forfra uden `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrer kontoens job efter status, også engangsjob. Forhåndsvisninger af kladder er udeladt. Næste side — `status=failed&cursor=<nextCursor>`.
 
 Efter automatisk oprydning bliver job i historikken, indtil posten udløber. Når både `status` og `detailAccess` er `expired`, er detaljerne ikke tilgængelige.
@@ -151,6 +163,16 @@ Efter automatisk oprydning bliver job i historikken, indtil posten udløber. Nå
 **`POST /api/v1/projects`** Headeren `Idempotency-Key` er valgfri. Send samme navn og nøgle igen inden for 24 timer for at hente projektets ID. Ændres `displayName`, returnerer serveren `409 IDEMPOTENCY_CONFLICT`. Hvis projektet er slettet, returnerer den `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Hent input til en enkeltstående konvertering {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Søg efter en del af filstien, projektnavn eller ID og oprettelsesdato (UTC). Du kan kombinere filtrene. Behold filtrene og brug `nextCursor` selv på en tom side. `nextCursor` → `cursor`.
+
+Angiv to UTC-tidspunkter i stedet for `date`. Starten `createdFrom` er med, men ikke slutningen `createdBefore`.
+
+`skippedFileNameCount` — Hver side viser, hvor mange kilder der blev sprunget over ved søgning på filnavn, fordi fillisten manglede.
+
+`retentionReason=project` — Gemmes, så længe et projekt bruger kilden. `retentionReason=job` — Gemmes, så længe et job bruger kilden.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Gemmes, så længe et projekt bruger kilden. `retention.reasons=["job"]` — Gemmes, så længe et job bruger kilden.
 
 Brug en konverterings-API-nøgle med `render:read:own` og input-id'et fra en reservation, jobbets status eller resultatet af `create_source` (`source.id`) via en direkte Remote MCP-forbindelse. Klargjort input, som du ejer, og som må hentes som enkeltstående input, kan hentes, så længe det opbevares, også uden et job eller efter et mislykket job. Adgangen til download registreres ved oprettelsen. Brug projekt-API'et til input fra projektredigering eller -lagring.
 
@@ -160,7 +182,11 @@ Ved download af en enkelt fil skal du URL-kode hele den relative sti i ZIP-filen
 
 `404` dækker ukendt eller utilgængeligt input og manglende filer. `409 SOURCE_NOT_READY` betyder, at uploaden ikke er fuldført. `410` skelner mellem `SOURCE_EXPIRED`, `SOURCE_DELETED` og `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet mangler eller bestod ikke integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyder, at ejeren eller tjenesten har nået grænsen for samtidige downloads. Prøv igen, når en overførsel er færdig.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultaterne fra et afsluttet job og det oprindelige input (`source.zip`) i én ZIP-fil. Du skal kun bruge den API-nøgle til rendering, som ejer jobbet, med `render:read:own`. `jobTicket` er ikke nødvendig. Uden `includeSource` indeholder ZIP-filen kun resultaterne. Den omfatter resultater, der stadig er gemt; forhåndsvisninger og logge kan udløbe før PDF-filen. Alle filer kontrolleres, før overførslen starter, og hele anmodningen mislykkes, hvis en af dem ikke er tilgængelig. Et kørende job giver `409 JOB_NOT_FINISHED`, og resultater, der ikke er tilgængelige, giver `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen afbrydes for tidligt, er ZIP-filen ufuldstændig. Kassér den, og prøv igen.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultaterne fra et afsluttet job og det oprindelige input (`source.zip`) i én ZIP-fil. Du skal bruge den API-nøgle til rendering, som ejer jobbet, med `render:read:own`. `jobTicket` er ikke nødvendig. Uden `includeSource` indeholder ZIP-filen kun resultaterne. Den omfatter resultater, der stadig er gemt; forhåndsvisninger og logge kan udløbe før PDF-filen. Alle filer kontrolleres, før overførslen starter, og hele anmodningen mislykkes, hvis en af dem ikke er tilgængelig. Et kørende job giver `409 JOB_NOT_FINISHED`, og resultater, der ikke er tilgængelige, giver `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen afbrydes for tidligt, er ZIP-filen ufuldstændig. Kassér den, og prøv igen.
+
+`manifest.json` viser job, motor, tidspunkter, produktionsdata, filstørrelser, SHA-256-værdier og årsager til manglende filer. `source.zip` er uændret.
+
+For gemte projekter indeholder ZIP-filen `source.zip` fra den revision, der blev brugt til jobbet. Download af revisionen kræver også `render:project:read`. For kladder viser `omitted` årsagen `unsaved_draft` og hvordan du henter filerne. Hvis versionen stadig er aktuel, kan du gemme den som en revision og hente den.
 
 ## Opret et job {#ジョブ作成}
 
@@ -177,7 +203,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Upload kun ZIP-arkivet, hvis `uploadRequired: true`. Størrelse og SHA-256 skal stemme nøjagtigt med reservationen. Et vellykket svar er HTTP `204`.
+2. Upload kun ZIP-arkivet, hvis `uploadRequired: true`. Størrelse og SHA-256 skal stemme nøjagtigt med reservationen. Et vellykket svar er HTTP `204`. Hvis den gemte ZIP-fil mangler eller har ændret størrelse, kan du uploade den igen med en ny nøgle (`Idempotency-Key`). Med den oprindelige nøgle får du `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -293,6 +319,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Under sletning, slettet eller udløbet | Opret om nødvendigt et nyt job |
 
 ### Opbevaring og beskyttelse af igangværende downloads {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Frist og grunde til at gemme input eller resultat. Linket udløber separat. `none` = Ingen frist, `unknown` = Ukendt.
 
 Efter automatisk oprydning af engangsresultater kan du køre jobbet igen, så længe Source og jobhistorikken er tilgængelige.
 

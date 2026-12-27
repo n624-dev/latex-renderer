@@ -59,6 +59,37 @@ export class RemoteMcpLoginContinuations {
     // hashing of the encoded text so live persisted flows remain compatible.
     const handle = randomBytes(cookieSecretBytes).toString("base64url"),
       binding = randomBytes(cookieSecretBytes).toString("base64url");
+    this.#save(handle, binding, clientId, target, OAUTH_LOGIN_TTL_MS);
+    return {
+      returnTo: `/oauth/continue/${handle}`,
+      cookie: `${oauthLoginCookieName(handle)}=${binding}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+    };
+  }
+
+  // The HTTP service can sleep between viewing and submitting consent.
+  // Use the same bounded one-use store, with a separate key namespace
+  // and a fixed marker instead of a redirect or any browser credentials.
+  saveConsent(csrf: string, binding: string, clientId: string): void {
+    this.#save("consent:" + csrf, binding, clientId, "consent", 300_000);
+  }
+
+  consumeConsent(csrf: string, binding: string): boolean {
+    return (
+      this.database.remoteMcp.consumeLoginContinuation(
+        sha256Hex("consent:" + csrf),
+        sha256Hex(binding),
+        new Date(this.clock()).toISOString(),
+      ) === "consent"
+    );
+  }
+
+  #save(
+    handle: string,
+    binding: string,
+    clientId: string,
+    target: string,
+    ttl: number,
+  ) {
     const now = this.clock();
     this.database.transaction(() => {
       this.database.remoteMcp.cleanupLoginContinuations(
@@ -78,13 +109,9 @@ export class RemoteMcpLoginContinuations {
         browserHash: sha256Hex(binding),
         clientId,
         target,
-        expiresAt: new Date(now + OAUTH_LOGIN_TTL_MS).toISOString(),
+        expiresAt: new Date(now + ttl).toISOString(),
       });
     });
-    return {
-      returnTo: `/oauth/continue/${handle}`,
-      cookie: `${oauthLoginCookieName(handle)}=${binding}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
-    };
   }
 
   consume(handle: string, binding: string): string {

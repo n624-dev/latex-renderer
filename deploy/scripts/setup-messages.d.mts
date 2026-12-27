@@ -1,4 +1,4 @@
-import type { DisplayLocale } from "../../packages/shared/src/locale.js";
+import type { DisplayLocale } from "@latex-renderer/shared/locale";
 
 export function setupTexts(
   locale: DisplayLocale,
