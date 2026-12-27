@@ -1428,8 +1428,15 @@ describe("user Web application API", () => {
       withoutReport,
     );
     const report = {
-      version: 2,
-      checks: { "page-info": { text: "Pages: 1" } },
+      version: 7,
+      checks: {
+        "page-info": { text: "Pages: 1" },
+        structure: {
+          text: "failed\n",
+          reasons: ["bad xref"],
+          truncated: false,
+        },
+      },
     };
     database.pdfInspections.request(
       artifact,
@@ -1473,6 +1480,11 @@ describe("user Web application API", () => {
           pdfSha256,
           generation: 2,
           inspectorVersion: inspection.inspector_version,
+          structure: {
+            status: "failed",
+            reasons: ["bad xref"],
+            truncated: false,
+          },
           sha256: createHash("sha256").update(reportBytes).digest("hex"),
         },
       },
@@ -1603,6 +1615,10 @@ describe("user Web application API", () => {
       id: rendered.jobId,
       status: "succeeded",
       retentionExpiresAt: null,
+      retention: expect.objectContaining({
+        state: "none",
+        reasons: ["hold"],
+      }) as unknown,
       expiredAt: null,
     };
     const keptDetail = await app.request("/app/api/v1/jobs/" + rendered.jobId, {
@@ -1742,6 +1758,9 @@ describe("user Web application API", () => {
       status: "succeeded",
       expiredAt: null,
       retentionExpiresAt: recentDeadline(720),
+      retention: { state: "timed", deadline: recentDeadline(720) },
+      previewRetention: { deadline: recentDeadline(24) },
+      logRetention: { deadline: recentDeadline(48) },
       previewExpiresAt: recentDeadline(24),
       logExpiresAt: recentDeadline(48),
     });
@@ -1951,6 +1970,29 @@ describe("user Web application API", () => {
       shellEscape: false,
       networkAccess: false,
     });
+    const check = await fixture.app.request(
+      "/app/api/v1/environment/packages/check",
+      {
+        method: "POST",
+        headers: mutation("user"),
+        body: JSON.stringify({ names: ["TikZ", "tikz"] }),
+      },
+    );
+    await expect(
+      conform("POST /environment/packages/check", check, 200),
+    ).resolves.toMatchObject({
+      items: [
+        { name: "TikZ", available: false, suggestedName: "tikz" },
+        { name: "tikz", available: true },
+      ],
+    });
+    const search = await fixture.app.request(
+      "/app/api/v1/environment/packages/search?query=TikZ",
+      { headers: assertion("user") },
+    );
+    await expect(
+      conform("GET /environment/packages/search", search, 200),
+    ).resolves.toMatchObject({ matches: ["tikz"], suggestedName: "tikz" });
     const packages = await fixture.app.request(
       "/app/api/v1/environment/packages/search?query=tabular",
       { headers: assertion("user") },
@@ -1959,6 +2001,7 @@ describe("user Web application API", () => {
       conform("GET /environment/packages/search", packages, 200),
     ).resolves.toMatchObject({
       matches: ["tabularray"],
+      check: { name: "tabular", available: false, state: "not_found" },
     });
     const fonts = await fixture.app.request(
       "/app/api/v1/environment/fonts/search?query=harano",

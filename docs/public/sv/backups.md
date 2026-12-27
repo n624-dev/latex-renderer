@@ -4,10 +4,10 @@ category: Egen server
 title: Skapa, verifiera och återställ säkerhetskopior
 description: Jämför regelbundna säkerhetskopior och återställningspunkter vid uppdatering, verifiera ett arkiv och återställ data.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "fb0d1e3d7177"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Vad ingår? {#何が保存されるか}

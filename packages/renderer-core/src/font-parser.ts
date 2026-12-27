@@ -338,7 +338,7 @@ export function inspectFont(filename: string, data: Buffer): FontFace[] {
       503,
     );
   check(data.length <= maxFontBytes, "Font exceeds 32 MiB");
-  check(isFontFilename(filename), "Use a simple TTF, OTF, TTC or OTC filename");
+  check(isFontFilename(filename), "Use a simple TTF, OTF or TTC filename");
   const ext = filename.slice(-3).toLowerCase();
   const collection = slice(data, 0, 12).toString("latin1", 0, 4) === "ttcf";
   check(

@@ -1,3 +1,4 @@
+import { retentionFor } from "./retention.js";
 import { jobIsFinalSql } from "./artifact-availability.js";
 import {
   decodePageCursor,
@@ -14,6 +15,8 @@ import {
   jobRetainsSourceSql,
   noSourceDownloadLeaseSql,
   sourceExpirySql,
+  sourceRetentionEvidenceSql,
+  type SourceRetentionEvidence,
   sourceReferenceKindsSql,
   sourceReferenceSetsSql,
 } from "./source-lifecycle.js";
@@ -73,7 +76,7 @@ export class ProjectStorage {
         `
       SELECT j.id,j.entrypoint,j.created_at AS createdAt,j.output_size AS outputBytes,
         p.id AS projectId,p.display_name AS projectName,
-        ${jobIsFinalSql} AS isFinal,k.reason AS keptReason,${sourceExpirySql("s")} AS sourceExpiresAt
+        ${jobIsFinalSql} AS isFinal,k.reason AS keptReason,${sourceExpirySql("s")} AS sourceExpiresAt,s.id sourceId,s.status,s.expires_at,s.render_retained_until,s.render_origin,${sourceRetentionEvidenceSql("s")}
       FROM jobs j
       LEFT JOIN project_kept_jobs k ON k.job_id=j.id
       LEFT JOIN project_revisions r ON r.id=j.project_revision_id
@@ -85,11 +88,14 @@ export class ProjectStorage {
         ${seek}
       ORDER BY ${column} ${direction},j.id ${direction} LIMIT :limit`,
       )
-      .all({
-        userId: actor.userId,
-        ...(after && { value: after[key], id: after.id }),
-        limit: limit + 1,
-      }) as {
+      .all(
+        {
+          userId: actor.userId,
+          ...(after && { value: after[key], id: after.id }),
+          limit: limit + 1,
+        },
+        nowIso(),
+      ) as unknown as (SourceRetentionEvidence & {
       id: string;
       entrypoint: string | null;
       createdAt: string;
@@ -98,16 +104,30 @@ export class ProjectStorage {
       projectName: string | null;
       isFinal: number;
       keptReason: "latest" | "all" | "individual" | null;
+      sourceId: string | null;
       sourceExpiresAt: string | null;
-    }[];
+    })[];
     const hasMore = items.length > limit;
     if (hasMore) items.pop();
     const last = items.at(-1);
     return {
-      items: items.map(({ keptReason, ...row }) => ({
-        ...row,
+      items: items.map((row) => ({
+        ...(row.sourceId && {
+          sourceRetention: retentionFor(this.db, {
+            kind: "source",
+            id: row.sourceId,
+            evidence: row,
+          }),
+        }),
+        id: row.id,
+        entrypoint: row.entrypoint,
+        createdAt: row.createdAt,
+        outputBytes: row.outputBytes,
+        projectId: row.projectId,
+        projectName: row.projectName,
+        sourceExpiresAt: row.sourceExpiresAt,
         isFinal: !!row.isFinal,
-        ...(keptReason && { keptReason }),
+        ...(row.keptReason && { keptReason: row.keptReason }),
       })),
       hasMore,
       nextCursor:

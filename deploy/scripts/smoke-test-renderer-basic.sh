@@ -28,7 +28,13 @@ run_smoke_container "$image" "$output" \
   --env LATEX_OUTPUTS=pdf,svg \
   --env MAX_SVG_OBJECTS=50 \
   --mount "type=bind,src=$input,dst=/work/input,readonly" \
-  "$image"
+  --entrypoint /bin/sh "$image" -ec '
+    /opt/renderer/compile.sh
+    if ! timeout -k 2 8 qpdf --warning-exit-0 --show-npages /mnt/pdf/result.pdf >/dev/null; then
+      echo "qpdf could not read the renderer test PDF. Check that qpdf runs and that AppArmor permits reading /mnt/pdf/result.pdf." >&2
+      exit 70
+    fi
+  '
 renderer_status=$?
 set -e
 if [ "$renderer_status" -ne 0 ]; then

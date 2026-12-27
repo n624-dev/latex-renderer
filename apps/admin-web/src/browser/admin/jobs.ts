@@ -1,3 +1,8 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
+import {
+  splitWarnings,
+  publicRenderMessage,
+} from "@latex-renderer/contracts/render-messages";
 import { browserFetch } from "../request-error.js";
 import { jobFailure } from "../job-failure.js";
 import { formatDate, formatEngine, formatBytes } from "../format.js";
@@ -21,7 +26,7 @@ import {
 } from "../render/capabilities.js";
 import { adminJobStatusMessages } from "../../assets/admin-render-messages.js";
 import { createStatusInterval } from "@latex-renderer/client-core/status-interval";
-import { texErrorHtml } from "../errors.js";
+import { texErrorHtml, texErrorKey } from "../errors.js";
 import { escape } from "../html.js";
 import {
   showReference,
@@ -69,9 +74,11 @@ export interface JobRow {
 }
 
 interface JobDetail extends JobRow {
+  contentAccess?: boolean;
   started_at: string | null;
   completed_at: string | null;
   duration_ms: number | null;
+  retention?: import("@latex-renderer/contracts").Retention;
   retention_expires_at: string | null;
   retry_of_job_id: string | null;
   retries: { id: string }[];
@@ -94,6 +101,7 @@ interface SourceRow {
   entrypoints: string[];
   jobCount?: number;
   jobs?: unknown[];
+  retention?: import("@latex-renderer/contracts").Retention;
   expires_at: string | null;
 }
 
@@ -120,6 +128,7 @@ function sourceName(
 }
 
 interface SourceDetail extends SourceRow {
+  contentAccess?: boolean;
   owner_user_id: string;
   sha256: string;
   created_at: string;
@@ -447,7 +456,10 @@ export function createJobs({
     name: string,
     type = "application/octet-stream",
   ) {
-    const url = URL.createObjectURL(new Blob([data], { type })),
+    saveBlob(new Blob([data], { type }), name);
+  }
+  function saveBlob(blob: Blob, name: string) {
+    const url = URL.createObjectURL(blob),
       link = document.createElement("a");
     link.href = url;
     link.download = name;
@@ -455,6 +467,35 @@ export function createJobs({
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  function reviewDownload(
+    resource: "jobs" | "sources",
+    id: string,
+    name: string,
+    selection: Record<string, unknown>,
+  ) {
+    confirmDialog({
+      title: adminMessage("download"),
+      summary: `<p><code>${esc(id)}</code></p><p>${esc(name)}</p>`,
+      reason: true,
+      reload: false,
+      submitLabel: adminMessage("download"),
+      onSubmit: async (form) => {
+        const response = await request(
+          "/" + resource + "/" + encodeURIComponent(id) + "/download",
+          {
+            method: "POST",
+            download: true,
+            redirect: "error",
+            ...jsonBody({ ...selection, reason: formText(form, "reason") }),
+          },
+        );
+        if (!(response instanceof Response))
+          throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+        return response.blob();
+      },
+      afterSuccess: (blob) => saveBlob(blob, name.split("/").at(-1) ?? name),
+    });
   }
   async function downloadArtifact(a: AdminArtifact) {
     saveBytes(
@@ -1062,6 +1103,15 @@ export function createJobs({
           esc(adminMessage("downloadAllAsZip")) +
           "</button>",
       );
+    if (
+      job.contentAccess &&
+      available &&
+      job.source_id &&
+      job.artifacts.length + job.previews.length
+    )
+      links.push(
+        `<button class="secondary" id="download-bundle">${esc(adminMessage("contentBundle"))}</button>`,
+      );
     const relation =
       (job.retry_of_job_id
         ? "<p>" +
@@ -1171,7 +1221,16 @@ export function createJobs({
         [adminMessage("started"), fmt(job.started_at)],
         [adminMessage("finished"), fmt(job.completed_at)],
         [adminMessage("duration"), duration(job.duration_ms)],
-        [adminMessage("retentionDeadline2"), fmt(job.retention_expires_at)],
+        [
+          adminMessage("retentionDeadline2"),
+          [
+            (!job.retention || job.retention.state === "timed") &&
+              fmt(job.retention_expires_at),
+            retentionLabel(job.retention, document.documentElement.lang),
+          ]
+            .filter(Boolean)
+            .join(": "),
+        ],
       ]
         .map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`)
         .join(""),
@@ -1244,6 +1303,11 @@ export function createJobs({
           "artifact for download",
         ),
       ),
+    );
+    bindAction("#download-bundle", () =>
+      reviewDownload("jobs", job.id, job.id + "-bundle.zip", {
+        includeSource: true,
+      }),
     );
     const all = document.querySelector<HTMLButtonElement>("#download-all");
     if (all)
@@ -1380,7 +1444,7 @@ export function createJobs({
         if (data.status === "rejected") throw data.reason;
         const value = JSON.parse(data.value) as Partial<StructuredErrors>;
         const issues = value.errors ?? [],
-          warnings = value.warnings ?? [];
+          { current: warnings, earlier } = splitWarnings(value.warnings ?? []);
         const hints = new Map([
           ["Undefined control sequence.", adminMessage("dailySpelling")],
           ["Missing $ inserted.", adminMessage("dailyMath")],
@@ -1396,19 +1460,30 @@ export function createJobs({
           issues
             .map((item) => {
               const where = [item.file, item.line].filter(Boolean).join(":");
-              const message = item.message.trim().replace(/\.?$/, ".");
+              const original =
+                publicRenderMessage(item.message, value.exitCode ?? null) ?? "";
+              const message = texErrorKey(original);
               const help = hints.get(message);
               const reason =
                 message === "Undefined control sequence."
                   ? adminMessage("dailyUndefined")
                   : help;
-              return `<div class="issue err lead"><h2 data-icon="failure">${esc(reason || item.message)}</h2><div><p class="where">${esc(where)}</p>${texErrorHtml(text, item.logLine ?? -1)}${help && reason !== help ? `<p class="help">${esc(help)}</p>` : ""}${reason ? `<p class="orig"><code>${esc(item.message)}</code></p>` : ""}</div></div>`;
+              return `<div class="issue err lead"><h2 data-icon="failure">${esc(reason || original)}</h2><div><p class="where">${esc(where)}</p>${texErrorHtml(text, item.logLine ?? -1)}${help && reason !== help ? `<p class="help">${esc(help)}</p>` : ""}${reason ? `<p class="orig"><code>${esc(original)}</code></p>` : ""}</div></div>`;
             })
             .join("") +
-          (warnings.length
-            ? `<details><summary>${esc(adminMessage("errorsAndWarnings"))} <span class="small muted">${warnings.length}</span></summary>${warnings.map((item) => `<div class="warnrow"><span>${esc([item.file, item.line].filter(Boolean).join(":") || item.type)}</span><code>${esc(item.message)}</code></div>`).join("")}</details>`
-            : "");
-        if (!issues.length && !warnings.length)
+          (
+            [
+              ["errorsAndWarnings", warnings],
+              ["earlierWarnings", earlier],
+            ] as const
+          )
+            .map(([label, group]) =>
+              group.length
+                ? `<details><summary>${esc(adminMessage(label))} <span class="small muted">${group.length}</span></summary>${group.map((item) => `<div class="warnrow"><span>${esc([item.file, item.line].filter(Boolean).join(":") || item.type)}</span><code>${esc(item.message)}</code></div>`).join("")}</details>`
+                : "",
+            )
+            .join("");
+        if (!issues.length && !warnings.length && !earlier.length)
           view.textContent = adminMessage("noStructuredErrors");
       } catch (e) {
         view.textContent = e instanceof Error ? e.message : String(e);
@@ -1483,7 +1558,16 @@ export function createJobs({
         [
           adminMessage("retentionDeadline2"),
           "sub num named",
-          (x) => esc(listDate(x.expires_at)),
+          (x) =>
+            esc(
+              [
+                (!x.retention || x.retention.state === "timed") &&
+                  listDate(x.expires_at),
+                retentionLabel(x.retention, document.documentElement.lang),
+              ]
+                .filter(Boolean)
+                .join(": "),
+            ),
         ],
       ],
       { empty: adminMessage("dailyNoSources") },
@@ -1626,13 +1710,13 @@ export function createJobs({
       { newLabel: "dailyNewJobs", empty: adminMessage("dailyUnused") },
     );
     const meta = (x: SourceDetail) =>
-      `${statusBadge(x.status)}<span>${bytes(x.size)}</span><span>${esc(adminMessage("retentionDeadline2"))} ${esc(fmt(x.expires_at))}</span>`;
+      `${statusBadge(x.status)}<span>${bytes(x.size)}</span><span>${esc(adminMessage("retentionDeadline2"))} ${esc([(!x.retention || x.retention.state === "timed") && fmt(x.expires_at), retentionLabel(x.retention, document.documentElement.lang)].filter(Boolean).join(": "))}</span>`;
     out.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/admin/sources/">${esc(adminMessage("inputFiles"))}</a><h1>${esc(sourceName(adminMessage, source))}</h1><div class="meta" id="source-meta">${meta(source)}</div></div>
-    <div class="actions"><button class="primary" id="source-render" ${!entryOptions || !targetOptions ? "disabled" : ""}>${esc(adminMessage("convertThisInput"))}</button>
+    <div class="actions"><button hidden id="source-zip">${esc(adminMessage("download"))} ZIP</button><button class="primary" id="source-render" ${!entryOptions || !targetOptions ? "disabled" : ""}>${esc(adminMessage("convertThisInput"))}</button>
     <details class="menu"><summary class="btn">${esc(adminMessage("other"))}<span data-icon="expand"></span></summary><div><button class="item" id="source-ref" ${targetOptions ? "" : "disabled"}>${esc(adminMessage("issueAReferenceForAiIntegration"))}</button><button class="item danger" id="source-delete">${esc(adminMessage("delete"))}</button></div></details></div></div>
     ${!targetOptions ? `<p class="notice warn" data-icon="warning">${esc(adminMessage("noSourceOwnerKeys"))}</p>` : ""}
     <section class="sec"><h2>${esc(adminMessage("relatedConversions"))}</h2>${list.html}${nextPage(source.jobsNextCursor)}<p id="source-used">${esc(adminMessage("dailyInUse"))}</p></section>
-    <section class="sec"><h2>${esc(adminMessage("file"))} <span class="small muted">${source.paths.length}</span></h2><ul class="source-tree">${source.paths.map((x) => `<li><code>${esc(x)}</code></li>`).join("")}</ul></section>
+    <section class="sec"><h2>${esc(adminMessage("file"))} <span class="small muted">${source.paths.length}</span></h2><ul class="source-tree">${source.paths.map((x) => `<li><code>${esc(x)}</code> <button hidden class="secondary" data-source-file="${esc(x)}">${esc(adminMessage("download"))}</button></li>`).join("")}</ul></section>
     <details class="sec"><summary>${esc(adminMessage("technicalInformation"))}</summary><dl class="kv">${[
       [adminMessage("sourceId"), source.id],
       ["SHA-256", source.sha256],
@@ -1643,11 +1727,28 @@ export function createJobs({
       )
       .join("")}
     <dt>${esc(adminMessage("created"))}</dt><dd>${esc(fmt(source.created_at))}</dd><dt>${esc(adminMessage("uploadedAt"))}</dt><dd id="source-uploaded">${esc(fmt(source.uploaded_at))}</dd></dl></details>`;
+    bindAction("#source-zip", () =>
+      reviewDownload("sources", source.id, source.id + ".zip", {
+        sha256: source.sha256,
+      }),
+    );
+    bindAction("[data-source-file]", (b) => {
+      const file = required(b.dataset.sourceFile, "source file");
+      reviewDownload("sources", source.id, file, {
+        file,
+        sha256: source.sha256,
+      });
+    });
     bindAction("[data-copy-source]", (b) =>
       copyText(b, String(b.dataset.copySource), adminMessage),
     );
     function sync(x: SourceDetail) {
       const ready = x.status === "ready";
+      for (const button of out.querySelectorAll<HTMLButtonElement>(
+        "#source-zip,[data-source-file]",
+      ))
+        button.hidden =
+          !ready || !x.contentAccess || x.sha256 !== source.sha256;
       requireElement<HTMLButtonElement>(out, "#source-render").disabled =
         !ready || !entryOptions || !targetOptions;
       requireElement<HTMLButtonElement>(out, "#source-ref").disabled =

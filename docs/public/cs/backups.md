@@ -4,10 +4,10 @@ category: Vlastní server
 title: Vytváření, ověřování a obnova záloh
 description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, ověřte archiv a obnovte data.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "8f6a6a9fa393"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Co se zálohuje {#何が保存されるか}

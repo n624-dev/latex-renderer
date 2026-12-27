@@ -36,6 +36,7 @@ import {
 } from "@latex-renderer/database";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import { TicketService } from "@latex-renderer/ticket";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
@@ -240,16 +241,20 @@ describe("backup capacity preflight", () => {
     try {
       database.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
       const mainBytes = statSync(fixture.databasePath).size;
-      expect(mainBytes).toBeLessThan(1024 * 1024);
-      database.exec(`
-        CREATE TABLE wal_payload (value BLOB);
-        INSERT INTO wal_payload VALUES (zeroblob(8*1024*1024));
-      `);
+      const mib = 1024 ** 2;
+      database.exec("CREATE TABLE wal_payload (value BLOB)");
+      database
+        .prepare("INSERT INTO wal_payload VALUES (zeroblob(?))")
+        .run(8 * mainBytes);
+      expect(statSync(`${fixture.databasePath}-wal`).size).toBeGreaterThan(
+        8 * mainBytes,
+      );
       expect(statSync(fixture.databasePath).size).toBe(mainBytes);
+      // Staging and tar can coexist for the main file alone, but not for the committed snapshot.
       const result = runCapacityCheck(fixture, {
         filesystem: "temporary",
-        temporaryMiB: 12,
-        destinationMiB: 32,
+        temporaryMiB: Math.ceil((12 * mainBytes) / mib),
+        destinationMiB: Math.ceil((32 * mainBytes) / mib),
       });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(
@@ -1648,10 +1653,15 @@ syncBuiltinESMExports();
         );
         expect(archived.status).toBe(200);
         const zip = Buffer.from(await archived.arrayBuffer());
-        // The central directory lists the PDF, and no omitted auxiliary files.
-        expect(zip.includes(Buffer.from("result.pdf"))).toBe(true);
-        for (const name of ["compile.log", "errors.json", "page-1.png"])
-          expect(zip.includes(Buffer.from(name))).toBe(false);
+        const entries = await readZipBytes(zip);
+        expect(entries.get("result.pdf")).toEqual(Buffer.from(pdf));
+        expect(entries.has("manifest.json")).toBe(true);
+        for (const name of [
+          "compile.log",
+          "errors.json",
+          "previews/page-1.png",
+        ])
+          expect(entries.has(name)).toBe(false);
       } finally {
         await new Promise<void>((done) => {
           server.close(() => done());

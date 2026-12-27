@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "d234a4404393"
-translatedFrom: "8a0bc2d99f01"
+revision: "97a5c0e6619a"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -164,12 +164,29 @@ Sınırlama etkinken yeni işler, yeni taslak önizlemeleri ve yeniden denemeler
 
 ### Çıktıların ve kaynakların saklanması {#render-retention-controls}
 
-Sunucu sınırını aşmadan kullanıcı sınırı koymak için `--user` kullanın. `allow_project_artifact_pinning` değerini 0 yapmak yeni uzun süreli saklamaları engeller. Mevcut kayıtlar korunur. Engeli yalnızca sahip kaldırabilir.
+**Saklama ayarlarını mevcut verilere uygula** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Tüm kullanıcılar
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Saatleri ve uzun süre saklama iznini kullanıcı sınırlarında ayarlayın. Sıfırlamada bile geçmiş süresini yalnızca sahip uzatabilir.
+
+- Sonraki temizlik — Girdi geçmişini saklama süresi (`source_history_retention_days`), Denetim kaydını saklama süresi (`audit_log_retention_days`).
+- Yeni projeler (`project_output_mode`) — Süreli `timed`, Yalnızca son sürüm `final`, Seçilen dönüştürmeler `individual`, En son başarılı dönüştürme `latest`, Tüm başarılı dönüştürmeler `all`
+- Uzun süre saklama (`allow_project_artifact_pinning`) — Evet `allow`, Hayır `deny`
+
+Sunucu sınırını aşmadan kullanıcı sınırı koymak için `--user` kullanın. `allow_project_artifact_pinning` değerini `deny` yapmak yeni uzun süreli saklamaları engeller. Mevcut kayıtlar korunur. Engeli yalnızca sahip kaldırabilir.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Ayarlar sayfasında](/admin/settings/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yeni kabul edilen işler için geçerlidir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
 

@@ -4,10 +4,10 @@ category: Risoluzione dei problemi e sicurezza
 title: Risoluzione dei problemi
 description: Individua le cause dei problemi di accesso, installazione, conversione e download.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
 revision: "74050f5b3ffa"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Da dove iniziare {#確認する順序}

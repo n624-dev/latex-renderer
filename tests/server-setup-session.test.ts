@@ -572,6 +572,44 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
+  it("chooses and reviews long-term storage and Project mode by name", async () => {
+    const f = fixture();
+    const printed: string[] = [];
+    const select = (key: string) => {
+      const line = printed.findLast((line) =>
+        line.includes(terminalSetupText(key) + " ["),
+      );
+      if (!line) throw new Error("Missing setting " + key);
+      return line.split(".")[0] ?? "";
+    };
+    const answers = [
+      () => "2",
+      () => select("pinningSetting"),
+      () => "deny",
+      () => select("projectOutputMode"),
+      () => "latest",
+      () => "",
+      () => "4",
+      () => "APPLY",
+    ];
+    await runServerSetupCui(f.host, {
+      ask: () => Promise.resolve(answers.shift()?.() ?? ""),
+      print: (line) => printed.push(line),
+    });
+    expect(f.preview.mock.calls[0]?.[0].operator).toMatchObject({
+      allowProjectArtifactPinning: 0,
+      projectOutputMode: 4,
+    });
+    expect(printed.join("\n")).toContain(
+      terminalSetupText("storageYes") + " → " + terminalSetupText("storageNo"),
+    );
+    expect(printed.join("\n")).toContain(
+      terminalSetupText("finalOnly") +
+        " → " +
+        terminalSetupText("latestSuccess"),
+    );
+  });
+
   it("resets a Source retention override with the default choice", async () => {
     const f = fixture();
     f.current.mockReturnValue(

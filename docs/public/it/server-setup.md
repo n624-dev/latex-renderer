@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Assistente di configurazione del server
 description: Configura autenticazione, HTTPS e limiti di esecuzione su un server preparato, dal browser o dal terminale.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "714d74a13b04"
-translatedFrom: "8a0bc2d99f01"
+revision: "072ffb0147a1"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -164,12 +164,29 @@ La [pagina Sistema](/admin/system/) mostra se il limite è attivo. Solo un propr
 
 ### Conservazione di risultati e sorgenti {#render-retention-controls}
 
-Usa `--user` per fissare un limite per utente entro quello del server. Imposta `allow_project_artifact_pinning` a 0 per impedire nuove conservazioni a lungo termine. Quelle esistenti restano valide. Solo un proprietario può revocare il blocco.
+**Applica la conservazione ai dati esistenti** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Tutti gli utenti
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Imposta ore e conservazione a lungo termine nei limiti utente. Solo il proprietario può estendere la durata della cronologia, anche con un ripristino.
+
+- Prossima pulizia — Conservazione della cronologia degli input (`source_history_retention_days`), Conservazione del registro di controllo (`audit_log_retention_days`).
+- Nuovi progetti (`project_output_mode`) — A tempo `timed`, Solo versione finale `final`, Conversioni selezionate `individual`, Ultima conversione riuscita `latest`, Tutte le conversioni riuscite `all`
+- Conservazione a lungo termine (`allow_project_artifact_pinning`) — Sì `allow`, No `deny`
+
+Usa `--user` per fissare un limite per utente entro quello del server. Imposta `allow_project_artifact_pinning` a `deny` per impedire nuove conservazioni a lungo termine. Quelle esistenti restano valide. Solo un proprietario può revocare il blocco.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 In [Impostazioni nell’area di amministrazione](/admin/settings/) puoi esaminare le impostazioni in vigore e visualizzare un’anteprima delle modifiche, anche con `n624-latex admin system config preview <key> [value]`. Imposta separatamente la conservazione dei risultati singoli, dei risultati dei progetti e delle sorgenti singole. Ogni nuovo lavoro registra questi valori all’ammissione. Anche per le anteprime delle bozze le impostazioni vengono registrate all’accettazione. Si applica ai nuovi lavori accettati. La pulizia usa il valore predefinito dell’host per i record precedenti privi di un valore registrato. Vedi [conservazione dei risultati e protezione dei download](/it/docs/api/#render-retention).
 

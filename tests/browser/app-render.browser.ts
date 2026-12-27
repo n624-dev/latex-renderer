@@ -596,7 +596,10 @@ it.each([true, false])(
                   message: "Undefined control sequence.",
                 },
               ],
-              warnings: [{ line: 7, file: "", message: "Unknown reference" }],
+              warnings: [
+                { line: 7, file: "", message: "Unknown reference" },
+                { message: "Rerun", texPass: { number: 1, isFinal: false } },
+              ],
             }),
           ],
         ] as const
@@ -651,7 +654,15 @@ it.each([true, false])(
     );
     expect(await page.locator(".log .hit").count()).toBe(3);
     await page.locator(".logs summary").first().click();
-    expect(await page.locator(".warnrow").innerText()).toContain("Line 7");
+    expect(await page.locator(".warnrow:visible").innerText()).toContain(
+      "Line 7",
+    );
+    const earlier = page.getByText("Earlier TeX warnings 1");
+    expect(await earlier.isVisible()).toBe(true);
+    await earlier.click();
+    expect(await page.getByText("Rerun", { exact: true }).isVisible()).toBe(
+      true,
+    );
     if (revision) {
       const href =
         "/app/projects/" +
@@ -680,7 +691,11 @@ it.each([true, false])(
     expect(await page.locator("[data-save-log]").count()).toBe(2);
     expect(await page.locator("[data-save-log]:enabled").count()).toBe(0);
     expect(await page.locator(".log .hit").count()).toBe(3);
-    expect(await page.locator(".warnrow").isVisible()).toBe(true);
+    // Both lists stay open: the current warning and the one of an earlier pass.
+    expect(await page.locator(".warnrow:visible").allInnerTexts()).toEqual([
+      expect.stringContaining("Unknown reference"),
+      expect.stringContaining("Rerun"),
+    ]);
     expect(errors).toEqual([]);
   },
 );
@@ -2478,16 +2493,28 @@ describe("App render in the selected browser", () => {
     await page.goto(new URL(`/app/jobs/${id}/`, page.url()).href);
     const settings = page.locator("#app-job-detail .png-size");
     const open = settings.locator(":scope > button");
+    const mode = settings.getByRole("combobox");
     const value = settings.getByRole("spinbutton");
+    async function discardAndOpenPage(number: string) {
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("dialog", { name: "変更を破棄しますか？" })
+        .getByRole("button", { name: "破棄する" })
+        .click();
+      await settings.getByRole("dialog").waitFor({ state: "hidden" });
+      await page.getByLabel("プレビューのページ").selectOption(number);
+      await open.click();
+      expect(await mode.inputValue()).toBe("dpi");
+      expect(await value.inputValue()).toBe("150");
+    }
     await open.click();
     await value.fill("300");
     expect(await value.getAttribute("max")).toBe("300");
     await settings.getByText("予定寸法 2481 × 3508 px").waitFor();
-    await page.keyboard.press("Escape");
-    await page.getByLabel("プレビューのページ").selectOption("2");
-    await open.click();
+    await discardAndOpenPage("2");
+    await value.fill("300");
     await settings.getByText("予定寸法 3000 × 1500 px").waitFor();
-    await settings.getByRole("combobox").selectOption("heightPx");
+    await mode.selectOption("heightPx");
     expect(await value.getAttribute("max")).toBe("4000");
     await value.fill("2100");
     await settings.locator("dialog .primary").click();
@@ -2496,9 +2523,8 @@ describe("App render in the selected browser", () => {
     );
     await value.fill("901");
     await settings.getByText("予定寸法 1802 × 901 px").waitFor();
-    await page.keyboard.press("Escape");
-    await page.getByLabel("プレビューのページ").selectOption("3");
-    await open.click();
+    await discardAndOpenPage("3");
+    await mode.selectOption("heightPx");
     await settings.getByText("不明", { exact: true }).waitFor();
     await value.fill("4200");
     await settings

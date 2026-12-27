@@ -224,6 +224,24 @@ export class PreviewsRepository {
             .get(jobId, page, resolution.mode, resolution.value)
     ) as PreviewRequest | undefined;
   }
+  /** Requests without an artifact still explain missing pages in a Job ZIP. */
+  recordedRequests(jobId: string) {
+    return this.db
+      .prepare(
+        `
+      SELECT page,NULL AS resolution_mode,NULL AS resolution_value,status,error_code
+      FROM job_preview_requests WHERE job_id=?
+      UNION ALL
+      SELECT page,resolution_mode,resolution_value,status,error_code
+      FROM job_preview_variants WHERE job_id=?
+      ORDER BY page,resolution_mode,resolution_value
+    `,
+      )
+      .all(jobId, jobId) as unknown as Pick<
+      PreviewRequest,
+      "page" | "resolution_mode" | "resolution_value" | "status" | "error_code"
+    >[];
+  }
   /** Published pages with another size than the default 150 DPI. */
   variants(
     jobId: string,

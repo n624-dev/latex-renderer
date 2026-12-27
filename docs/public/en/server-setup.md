@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "c3a5873b9165"
-translatedFrom: "8a0bc2d99f01"
+revision: "d25ac79fe97b"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -164,12 +164,29 @@ The [System page](/admin/system/) shows whether the limit is active. Only an own
 
 ### Render and Source retention {#render-retention-controls}
 
-Use `--user` for a user limit within the server limit. Set `allow_project_artifact_pinning` to 0 to block new holds. Existing holds remain. Only an owner can lift the ban.
+**Apply retention to existing data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / All users
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Change hours and long-term storage under user limits. Only an owner can extend history retention, including by reset.
+
+- Next cleanup — Input history retention (`source_history_retention_days`), Audit log retention (`audit_log_retention_days`).
+- New projects (`project_output_mode`) — Timed `timed`, Final version only `final`, Selected conversions `individual`, Latest successful conversion `latest`, All successful conversions `all`
+- Long-term storage (`allow_project_artifact_pinning`) — Yes `allow`, No `deny`
+
+Use `--user` for a user limit within the server limit. Set `allow_project_artifact_pinning` to `deny` to block new holds. Existing holds remain. Only an owner can lift the ban.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Open [Settings in Admin](/admin/settings/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. Applies to newly accepted jobs. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
 

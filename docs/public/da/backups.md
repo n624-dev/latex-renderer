@@ -4,10 +4,10 @@ category: Egen server
 title: Opret, verificer og gendan sikkerhedskopier
 description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved opdatering, verificer et arkiv, og gendan data.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "d3c82d428c21"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}

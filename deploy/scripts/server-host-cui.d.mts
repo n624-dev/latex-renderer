@@ -22,5 +22,6 @@ export function choose(
   io: Terminal,
   options: string[],
   label: string,
+  words?: readonly string[],
 ): Promise<number>;
 export function passwordInput(io: Terminal): Promise<string>;

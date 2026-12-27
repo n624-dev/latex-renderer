@@ -32,6 +32,8 @@ afterAll(async () => {
 async function fixture(
   options: {
     oneOff?: boolean;
+    unavailable?: boolean;
+    failedVersion?: number;
     timed?: boolean;
     pinningAllowed?: boolean;
     project?: boolean;
@@ -122,6 +124,35 @@ async function fixture(
                   },
                 }),
               }),
+              ...(input.change === "cleanup" && {
+                cleanup: {
+                  planHash: hash,
+                  applied: false,
+                  changed: 1,
+                  expiresAt: createdAt,
+                  estimatedReleaseBytes: 2048,
+                  entries: [
+                    {
+                      id: current,
+                      bytes: 2048,
+                      currentExpiresAt: createdAt,
+                      currentRetention: {
+                        deadline: createdAt,
+                        state: "timed",
+                        origin: "project",
+                        reasons: ["project"],
+                      },
+                      reasons: [],
+                    },
+                    {
+                      id: other,
+                      bytes: 1024,
+                      currentExpiresAt: null,
+                      reasons: ["final"],
+                    },
+                  ],
+                },
+              }),
               ...(input.change === "release-all" && {
                 releaseAll: { count: 74, bytes: 2048, expireNow: 71 },
               }),
@@ -129,6 +160,8 @@ async function fixture(
           });
         if (options.conflict)
           return send({ error: { code: "RETENTION_CHANGED" } }, 409);
+        if (input.change === "cleanup")
+          return send({ ...state, cleanup: { applied: true, planHash: hash } });
         if (input.change === "latest") {
           state.mode = "latest";
           state.immediate = !!input.immediate;
@@ -219,6 +252,20 @@ async function fixture(
         production: {
           projectId: options.wrongProject && id === other ? "other" : projectId,
           rendererVersion: "1.12",
+          qualityReport: {
+            inspectorVersion: options.failedVersion ?? 8,
+            structure: {
+              status: options.unavailable
+                ? "not_checked"
+                : options.failedVersion
+                  ? "failed"
+                  : "requires_review",
+              reasons: options.unavailable
+                ? ["Permission denied"]
+                : ["bad object <img src=x>"],
+              truncated: true,
+            },
+          },
         },
         entrypoint: "main.tex",
         engine: "lualatex",
@@ -245,6 +292,24 @@ async function fixture(
             },
           },
         ],
+        fontEvidence: {
+          pdf: {
+            status: "recorded",
+            items: [
+              {
+                name: offset ? "Font B" : "Font A",
+                embedded: true,
+                subset: true,
+              },
+            ],
+          },
+          pinned: {
+            status: "recorded",
+            items: offset
+              ? []
+              : [{ name: "Title.ttf", version: "v2", id: "font_1" }],
+          },
+        },
         pdfFontResources: {
           status: "observed",
           items: [{ name: offset ? "Font B" : "Font A" }],
@@ -257,6 +322,22 @@ async function fixture(
       if (request.headers()["x-csrf-token"] !== "csrf") return send({}, 403);
       return send({
         ...body,
+        fontDiff: {
+          pdf: {
+            before: "recorded",
+            after: "recorded",
+            added: [{ name: "<img>", embedded: true, subset: true }],
+            removed: [{ name: "OtherFont", embedded: true, subset: false }],
+            changed: [],
+          },
+          pinned: {
+            before: "not_recorded",
+            after: "recorded",
+            added: [],
+            removed: [],
+            changed: [],
+          },
+        },
         pdfMetadata: "not_checked",
         extractedText: "same_observation",
         pageInfo: "changed_observation",
@@ -289,6 +370,58 @@ async function fixture(
   return { page, manifests, errors, comparisons, changes };
 }
 
+it("shows a tool access problem separately from PDF failures", async () => {
+  const { page } = await fixture({ oneOff: true, unavailable: true });
+  const panel = page.locator(".production");
+  await panel.locator("summary").press("Enter");
+  await panel
+    .getByRole("heading", { name: text.pdfStructureCheck, exact: true })
+    .waitFor();
+  await panel
+    .locator("h3 + p > strong")
+    .filter({ hasText: text.pdfCheckUnavailable })
+    .waitFor();
+  const gap = await panel.evaluate((details) => {
+    const summary = details.querySelector("summary");
+    const download = details.querySelector("a[download]");
+    if (!summary || !download) throw new Error("Missing production controls");
+    const style = getComputedStyle(summary);
+    return (
+      download.getBoundingClientRect().top -
+      summary.getBoundingClientRect().bottom -
+      parseFloat(style.outlineWidth) -
+      parseFloat(style.outlineOffset)
+    );
+  });
+  expect(gap).toBeGreaterThan(0);
+  const content = await panel.innerText();
+  expect(content).toContain("Permission denied");
+  expect(content).not.toContain(text.pdfReviewNotice);
+  expect(content).not.toContain(text.pdfStructureNotice);
+  expect(content).not.toContain(text.pdfCheckFailed);
+});
+
+it.each([7, 8])(
+  "puts reasons before the failure advice for inspector %i",
+  async (failedVersion) => {
+    const { page } = await fixture({ oneOff: true, failedVersion });
+    const panel = page.locator(".production");
+    await panel.locator("summary").click();
+    await panel
+      .locator("h3 + p > strong")
+      .filter({ hasText: text.pdfCheckFailed })
+      .waitFor();
+    const content = await panel.innerText();
+    expect(content).not.toContain(text.pdfReviewNotice);
+    expect(content).toContain("bad object");
+    expect(
+      content.indexOf(
+        failedVersion < 8 ? text.pdfCheckLegacy : text.pdfStructureNotice,
+      ),
+    ).toBeGreaterThan(content.indexOf("bad object"));
+  },
+);
+
 it("loads paged production evidence on demand and retries the same offset", async () => {
   const { page, manifests, errors } = await fixture({ oneOff: true });
   const panel = page.locator(".production");
@@ -300,6 +433,13 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   await panel.getByText("Font A").waitFor();
   const content = await panel.innerText();
   for (const label of [
+    text.fontSubset,
+    text.pdfStructureCheck,
+    text.pdfCheckReview,
+    text.pdfReviewNotice,
+    "bad object <img src=x>",
+    "Title.ttf",
+    "v2",
     "0 ms",
     "3 s",
     "<img src=x>",
@@ -343,6 +483,27 @@ it("compares only two different saved PDFs from this project and opens the chang
   await panel.locator("[data-compare]").click();
   await panel.getByText(text.changedPages).waitFor();
   expect(await panel.locator("option").count()).toBe(1);
+  const selection = panel.locator("[data-selected]");
+  const choice = await panel.locator("option").innerText();
+  expect(choice.startsWith(other.slice(-8) + ", ")).toBe(true);
+  expect(choice).toMatch(/\d+:\d\d(?!:)/);
+  expect(choice).not.toMatch(/\d+:\d\d:\d\d|main\.tex|LuaLaTeX/);
+  expect(await selection.innerText()).toBe("main.tex, LuaLaTeX");
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await selection.evaluate(
+      (node) =>
+        node.scrollWidth <= node.clientWidth &&
+        node.scrollHeight <= node.clientHeight,
+    ),
+  ).toBe(true);
+  expect(await panel.innerText()).toContain(text.notRecorded);
+  expect(await panel.innerText()).toContain(text.fontAdded);
+  expect(
+    await panel.locator("li").filter({ hasText: "OtherFont" }).innerText(),
+  ).toContain(text.fontRemoved);
+  expect(await panel.innerText()).toContain("<img>");
+  expect(await panel.locator("img").count()).toBe(0);
   expect(comparisons).toEqual([
     {
       before: { jobId: other, pdfSha256: digest(other) },
@@ -495,6 +656,30 @@ it.each(["hours", "inherit"] as const)(
     expect(errors).toEqual([]);
   },
 );
+
+it("confirms only the reviewed unprotected Project results", async () => {
+  const { page, changes, errors } = await fixture({ project: true });
+  const panel = page.locator(".output-retention"),
+    dialog = page.locator("dialog[open]");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("cleanup");
+  await panel.locator("[data-mutation]").click();
+  await dialog.waitFor();
+  expect(changes).toEqual([{ change: "cleanup" }]);
+  for (const label of [
+    current,
+    other,
+    text.finalVersion,
+    "2 KiB",
+    text.cleanupEffect,
+    "Project rule",
+  ])
+    expect(await dialog.innerText()).toContain(label);
+  await dialog.locator("[type=submit]").click();
+  await panel.getByText(text.retentionSaved).waitFor();
+  expect(changes[1]).toEqual({ change: "cleanup", planHash: hash });
+  expect(errors).toEqual([]);
+});
 
 it("reviews the exact timed result and its immediate expiry", async () => {
   const { page, changes, errors } = await fixture({ timed: true });

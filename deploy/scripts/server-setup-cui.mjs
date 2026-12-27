@@ -1,4 +1,8 @@
 import {
+  retentionCode,
+  retentionOptions,
+} from "../../packages/server-setup-core/src/retention-options.mjs";
+import {
   choose,
   passwordInput,
   hostChoices,
@@ -74,14 +78,20 @@ async function editSetting(io, item, draft, edited) {
     io.print(
       `${t("allowedValues")}  ${wizardValue(item, item.minimum, t)} – ${wizardValue(item, item.maximum, t)}`,
     );
-  if (name === "backupSchedule" || name === "runtime.outputMode") {
+  if (
+    name === "backupSchedule" ||
+    name === "runtime.outputMode" ||
+    retentionOptions(name)
+  ) {
     const selected = await choose(
       io,
       item.values.map((value) => wizardValue(item, value, t)),
       `${t(item.label)} [${wizardValue(item, current, t)}; ${t("keepValue")}]`,
+      retentionOptions(name),
     );
     if (selected >= 0) {
-      draft[name] = item.values[selected];
+      draft[name] =
+        retentionCode(name, item.values[selected]) ?? item.values[selected];
       edited.add(name);
     }
     return;
@@ -475,7 +485,7 @@ async function runSession(host, io, operations) {
             state.settings,
             { initial },
           );
-          for (const row of inventory) io.print(inventoryLine(row));
+          for (const row of inventory) io.print(inventoryLine(row, t));
           continue;
         }
         if (selected === categories.length + 1) {

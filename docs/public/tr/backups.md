@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "9cb885b659de"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Neler kaydedilir {#何が保存されるか}

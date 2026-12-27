@@ -475,13 +475,40 @@ and cleanup together. Older versions cannot enforce these limits. Rollback requi
 verified pre-upgrade database and corresponding storage. Resetting settings
 cannot restore deleted files.
 
-## Migration 057: Limits for single users
+## Migration 057: Source search
+
+Migration 057 adds a partial index for listing an owner's one-off Sources
+in creation order. It excludes deleted Sources and leaves stored data unchanged.
+Keep `rollbackCompatible` false and restore
+the pre-upgrade database and matching storage to downgrade.
+
+## Migration 058: Limits for single users
 
 The new `user_limits` table starts empty. Existing accounts inherit the current server settings. Encrypted SQLite backups include the overrides and their authorization to exceed the host default. Restore the matching database and storage together. Upgrade all admission services and the Worker together. Older versions cannot enforce the new limits. Keep `rollbackCompatible` false and restore the pre-upgrade backup to downgrade.
 
-## Migration 058: PNG page dimensions
+## Migration 059: PNG page dimensions
 
 This migration adds a nullable `page_sizes_json` column to `job_preview_documents`. Existing PDFs keep their previous metadata. Deploy the APIs and Worker together and update the Runtime image to record page sizes on new Jobs. Older binaries reject the new schema and ignore the PNG settings. Keep `rollbackCompatible` false and restore the matching pre-upgrade database and storage to downgrade.
+
+## Migration 060: Reviewed cleanup
+
+Migration 060 adds the nullable `reviewed_cleanup` column to `jobs` and `sources`, two indexes and a trigger that ends a review when a later conversion extends the Source deadline. Existing deadlines stay unchanged. Upgrade the APIs and cleanup together. Removed files cannot be restored by changing settings. Keep `rollbackCompatible` false and restore the matching pre-upgrade database and storage to downgrade.
+
+## Migration 061: Retention origins
+
+Migration 061 records the policy behind new Job output, preview, log and Source deadlines. Existing deadlines stay unchanged and missing origins remain unknown. Both render admission triggers now save the origin of an extended Source deadline. The migration 060 trigger still clears the earlier review on extension.
+
+Upgrade the APIs, Worker and scheduled cleanup together. Keep `rollbackCompatible` false. To downgrade, restore the matching pre-upgrade database and storage.
+
+## Migration 062: Administrative Source grants
+
+The new `admin_content_grants` table starts empty. Existing roles, browser sessions and API keys receive no grant. Only a signed-in owner can authorize a person or an admin key separately. Job results and tickets keep their existing access rules.
+
+Upgrade all Admin API instances together. Older binaries reject the new schema. Keep `rollbackCompatible` false and restore the matching pre-upgrade database and storage to downgrade.
+
+## Migration 063: Render queue times
+
+Migration 063 adds a nullable `jobs.requeued_at` and a queue index. Existing Jobs keep their original queue times. A recovered Job waits from the time it returns to the queue. Earlier Workers ignore the new time. Upgrade Workers together and restore the matching pre-upgrade database and storage to downgrade.
 
 ## Migration 056: Sign-in requests
 

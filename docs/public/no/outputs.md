@@ -4,10 +4,10 @@ category: Nettapp og CLI
 title: Hent PDF, PNG og SVG
 description: Lagre PDF-filen, last ned sidebilder og eksporter formler og TikZ-figurer som SVG eller gjenta uthentingen.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
 revision: "8171f0f812d0"
-translatedFrom: "33833d968435"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## Åpne og lagre en PDF {#pdf-を開く-保存する}

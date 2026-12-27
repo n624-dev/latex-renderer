@@ -91,6 +91,8 @@ export interface OwnedJobListRow
       | "project_revision_id"
       | "api_key_id"
       | "completed_at"
+      | "auxiliary_retention_hours"
+      | "log_retention_hours"
       | "artifact_retention_hours"
       | "history_expired_at"
       | "job_history_retention_days"
@@ -98,6 +100,10 @@ export interface OwnedJobListRow
   project_id: string | null;
   project_name: string | null;
   revision_display_name: string | null;
+  artifact_origin: string | null;
+  preview_origin: string | null;
+  log_origin: string | null;
+  downloading: number;
   is_final: number;
   retryable: number;
   kept_reason: "latest" | "all" | "individual" | null;
@@ -195,11 +201,16 @@ export class JobsRepository {
       ).value;
   }
 
-  private newJobRetention(userId: string, projectRevisionId?: string | null) {
+  newJobRetention(userId: string, projectRevisionId?: string | null) {
     const value = this.retentionValues();
     const user = new SettingsRepository(this.db).userRetention(userId);
     const hours = (key: (typeof retentionSettingKeys)[number]) =>
       Math.min(value(key), user.get(key) ?? Infinity);
+    const origin = (key: (typeof retentionSettingKeys)[number]) =>
+      (user.get(key) ?? Infinity) <= value(key) ? "user" : "host";
+    let outputOrigin: "host" | "user" | "project" = origin(
+      "artifact_retention_hours",
+    );
     let outputs = hours("artifact_retention_hours");
     if (projectRevisionId != null) {
       const project = this.db
@@ -208,6 +219,11 @@ export class JobsRepository {
         JOIN project_revisions r ON p.id=r.project_id WHERE r.id=? AND p.owner_user_id=?`,
         )
         .get(projectRevisionId, userId);
+      outputOrigin =
+        Number(project?.hours ?? Infinity) <=
+        hours("project_artifact_retention_hours")
+          ? "project"
+          : origin("project_artifact_retention_hours");
       outputs = Math.min(
         hours("project_artifact_retention_hours"),
         Number(project?.hours ?? Infinity),
@@ -219,7 +235,11 @@ export class JobsRepository {
       projectRevisionId == null ? hours("source_retention_hours") : null,
       hours("log_retention_hours"),
       value("job_history_retention_days"),
-    ];
+      origin("preview_retention_hours"),
+      origin("log_retention_hours"),
+      outputOrigin,
+      projectRevisionId == null ? origin("source_retention_hours") : null,
+    ] as const;
   }
 
   list(
@@ -722,8 +742,8 @@ export class JobsRepository {
     this.db
       .prepare(
         `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at,source_id,entrypoint,project_revision_id,outputs_json,engine,reserved_output_bytes,
-      artifact_retention_hours,auxiliary_retention_hours,source_retention_hours,log_retention_hours,job_history_retention_days)
-      VALUES (?,?,?,?, 'reserved',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      artifact_retention_hours,auxiliary_retention_hours,source_retention_hours,log_retention_hours,job_history_retention_days,preview_origin,log_origin,artifact_origin,source_origin)
+      VALUES (?,?,?,?, 'reserved',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         input.id,
@@ -765,8 +785,8 @@ export class JobsRepository {
         .prepare(
           `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,
       created_at,updated_at,queued_at,retry_of_job_id,source_id,entrypoint,project_revision_id,outputs_json,engine,reserved_output_bytes,
-      artifact_retention_hours,auxiliary_retention_hours,source_retention_hours,log_retention_hours,job_history_retention_days)
-      SELECT ?,?,?,?,'queued',?,s.size,s.sha256,?,?,?,?,s.id,?,?,?,?,?,?,?,?,?,?
+      artifact_retention_hours,auxiliary_retention_hours,source_retention_hours,log_retention_hours,job_history_retention_days,preview_origin,log_origin,artifact_origin,source_origin)
+      SELECT ?,?,?,?,'queued',?,s.size,s.sha256,?,?,?,?,s.id,?,?,?,?,?,?,?,?,?,?,?,?,?,?
       FROM sources s WHERE s.id=? AND s.owner_user_id=? AND ${readySourceSql("s")}`,
         )
         .run(
@@ -847,7 +867,7 @@ export class JobsRepository {
       .prepare(
         `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,
       created_at,updated_at,queued_at,retry_of_job_id,source_id,entrypoint,project_revision_id,outputs_json,engine,reserved_output_bytes,
-      artifact_retention_hours,auxiliary_retention_hours,source_retention_hours,log_retention_hours,job_history_retention_days) VALUES (?,?,?,?, 'queued',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      artifact_retention_hours,auxiliary_retention_hours,source_retention_hours,log_retention_hours,job_history_retention_days,preview_origin,log_origin,artifact_origin,source_origin) VALUES (?,?,?,?, 'queued',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         input.id,
@@ -1140,6 +1160,7 @@ export class JobsRepository {
       history?: boolean;
       retentionHours?: number | undefined;
       projectId?: string | undefined;
+      sourceId?: string | undefined;
     } = {},
   ): Page<OwnedJobListRow> {
     // Filter the App's displayed status before pagination, even between
@@ -1155,6 +1176,9 @@ export class JobsRepository {
       condition =
         (options.status ? ` AND (${statusSql})=?` : "") +
         (options.projectId ? " AND p.id=?" : "") +
+        (options.sourceId
+          ? " AND j.source_id=? AND EXISTS (SELECT 1 FROM sources s WHERE s.id=j.source_id AND s.owner_user_id=j.user_id AND s.purpose='user')"
+          : "") +
         (cursor
           ? " AND (j.created_at < ? OR (j.created_at = ? AND j.id < ?))"
           : ""),
@@ -1162,6 +1186,7 @@ export class JobsRepository {
         userId,
         ...(options.status ? [options.status] : []),
         ...(options.projectId ? [options.projectId] : []),
+        ...(options.sourceId ? [options.sourceId] : []),
         ...(cursor ? [cursor.createdAt, cursor.createdAt, cursor.id] : []),
         limit + 1,
       ],
@@ -1172,6 +1197,8 @@ export class JobsRepository {
              j.retry_of_job_id,j.outputs_json,j.runtime_digest,
              (SELECT ${jobCredentialId("k")} FROM api_keys k WHERE k.id=j.api_key_id) AS credential_owner_id,
              j.api_key_id,j.completed_at,j.artifact_retention_hours,j.history_expired_at,j.job_history_retention_days,
+             j.artifact_origin,j.preview_origin,j.log_origin,j.auxiliary_retention_hours,j.log_retention_hours,
+             EXISTS(SELECT 1 FROM artifact_download_leases l WHERE l.job_id=j.id AND l.expires_at>?) AS downloading,
              ${jobIsFinalSql} AS is_final,
              ${retryableJobSql} AS retryable,
              (SELECT reason FROM project_kept_jobs WHERE job_id=j.id) AS kept_reason,
@@ -1197,6 +1224,7 @@ export class JobsRepository {
                 retentionHours: options.retentionHours ?? 24,
               })
             : {},
+          new Date().toISOString(),
           new Date().toISOString(),
           ...params,
         ) as unknown as OwnedJobListRow[];

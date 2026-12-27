@@ -4,10 +4,10 @@ category: Web y CLI
 title: Obtener PDF, PNG y SVG
 description: Guarda el PDF, descarga imágenes de páginas y exporta o vuelve a extraer las ecuaciones y los diagramas TikZ en SVG.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
 revision: "614bf6b886f5"
-translatedFrom: "33833d968435"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## Abrir y guardar un PDF {#pdf-を開く-保存する}

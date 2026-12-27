@@ -4,10 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Řešení potíží
 description: Najděte příčinu chyb přihlášení, instalace, převodu a stahování.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
 revision: "84e9ce9cc15b"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Kde začít {#確認する順序}

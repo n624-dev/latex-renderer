@@ -1,3 +1,7 @@
+import {
+  formatTerminal,
+  terminalMessages,
+} from "../../packages/server-setup-core/src/terminal-messages.mjs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { withHostMutationLock } from "./mutation-lock.mjs";
@@ -10,8 +14,14 @@ import {
   restoreServices,
 } from "./restore-host.mjs";
 import { ticketOperation } from "./ticket-key-change.mjs";
-import { terminalSetupText as t } from "./setup-messages.mjs";
-import { textView } from "../../packages/server-setup-core/src/text-view.mjs";
+import {
+  terminalSetupText as t,
+  terminalSetupLocale,
+} from "./setup-messages.mjs";
+import {
+  textView,
+  wrapTerminal,
+} from "../../packages/server-setup-core/src/text-view.mjs";
 
 const usage = [
   "server ticket-keys status [--format json|text]",
@@ -66,7 +76,19 @@ export async function setupKeyOperation(input, operation) {
     };
   }
 }
-function guidance(result) {
+export function keyCommandMessages() {
+  const words = terminalMessages(terminalSetupLocale());
+  return {
+    approval: formatTerminal(words.approval, { option: "--approval ID" }),
+    recovery: formatTerminal(words.recovery, {
+      status: "sudo n624-latex server config status",
+      recover: "sudo n624-latex server config recover",
+    }),
+    leak: words.leak,
+  };
+}
+function guidance(result, words) {
+  if (words && result.error === "ticketRecover") return [words.recovery];
   if (result.error) return [t(result.error)];
   const notes = [
     t(
@@ -77,24 +99,34 @@ function guidance(result) {
           : "ticketKeys",
     ),
   ];
-  if (result.action !== "remove") notes.push(t("ticketWait"), t("ticketLeak"));
-  if (result.approval) notes.push(t("ticketConfirm") + " --approval ID");
+  if (result.action !== "remove")
+    notes.push(t("ticketWait"), words?.leak ?? t("ticketLeak"));
+  if (result.approval)
+    notes.push(words?.approval ?? t("ticketConfirm") + " --approval ID");
   return notes;
 }
-function describe(result) {
-  return [textView(result).trimEnd(), ...guidance(result)].join("\n");
+function describe(result, words) {
+  const notes = guidance(result, words).join("\n");
+  return [
+    textView(result).trimEnd(),
+    words ? wrapTerminal(notes, process.stdout.columns) : notes,
+  ].join("\n");
 }
 export async function ticketCommand(args, print, run = setupTickets) {
   const [action, ...flags] = args;
   if (action === "--help" && !flags.length) {
+    const words = keyCommandMessages();
     print(
-      [
-        usage,
-        t("ticketHelp"),
-        t("ticketWait"),
-        t("ticketLeak"),
-        t("ticketRecover"),
-      ].join("\n"),
+      wrapTerminal(
+        [
+          usage,
+          t("ticketHelp"),
+          t("ticketWait"),
+          words.leak,
+          words.approval,
+        ].join("\n"),
+        process.stdout.columns,
+      ),
     );
     return 0;
   }
@@ -126,11 +158,11 @@ export async function ticketCommand(args, print, run = setupTickets) {
     return 2;
   }
   const result = await run({ action, kid, reason, approval });
-  const message = guidance(result).join(" ");
+
   print(
     format === "text"
-      ? describe(result)
-      : JSON.stringify({ ...result, message }),
+      ? describe(result, keyCommandMessages())
+      : JSON.stringify({ ...result, message: guidance(result).join(" ") }),
   );
   return result.error ? (result.error === "ticketRecover" ? 5 : 4) : 0;
 }

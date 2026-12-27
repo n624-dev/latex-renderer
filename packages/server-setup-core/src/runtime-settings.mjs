@@ -44,6 +44,10 @@ const retentionOperators = {
   draft_preview_keep_generations: "draftPreviewKeepGenerations",
   draft_preview_max_retained_bytes_per_project:
     "draftPreviewMaxRetainedBytesPerProject",
+  source_history_retention_days: "sourceHistoryRetentionDays",
+  audit_log_retention_days: "auditLogRetentionDays",
+  allow_project_artifact_pinning: "allowProjectArtifactPinning",
+  project_output_mode: "projectOutputMode",
   job_history_retention_days: "jobHistoryRetentionDays",
 };
 export const retentionSettingKeys = Object.freeze(
@@ -75,12 +79,15 @@ export function retentionSettingDefinitions(environment) {
       const maximum = draftAge
         ? Math.min(legacy, field.maximum)
         : field.maximum;
+      const liveHistory =
+        name === "sourceHistoryRetentionDays" ||
+        name === "auditLogRetentionDays";
       const configured = boundedIntegerEnvironment(
         environment,
         field.environment,
         Math.min(inherited ?? legacy, field.maximum),
         minimum,
-        field.maximum,
+        liveHistory ? Number.MAX_SAFE_INTEGER : field.maximum,
       );
       return [
         key,
@@ -91,7 +98,9 @@ export function retentionSettingDefinitions(environment) {
           fallback: draftAge ? Math.min(configured, maximum) : configured,
           environment: field.environment,
           host,
-          appliesToNewJobs: true,
+          ...(!liveHistory &&
+            field.unit !== "flag" &&
+            field.unit !== "mode" && { appliesToNewJobs: true }),
         },
       ];
     }),
@@ -239,7 +248,10 @@ export function resolveSettingDefinition(key, definition, row) {
       value >= Math.min(1, definition.minimum);
   if (
     !valid ||
-    (Object.hasOwn(previewSettingDefinitions, key) &&
+    ((Object.hasOwn(previewSettingDefinitions, key) ||
+      (row &&
+        retentionSettingKeys.includes(key) &&
+        !definition.appliesToNewJobs)) &&
       (value < definition.minimum || value > definition.maximum))
   )
     throw new Error("Current resource limit is invalid");

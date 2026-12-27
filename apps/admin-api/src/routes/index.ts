@@ -1,7 +1,10 @@
 import { SignInRequests } from "@latex-renderer/database";
 import { Hono } from "hono";
 import { appendSetCookies } from "@latex-renderer/auth";
-import { requireActor } from "../auth/actor.js";
+import { z } from "zod";
+import { changeContentAccess } from "../services/content-access.js";
+import { parse, readJson } from "./helpers.js";
+import { requireActor, requireOwnerActor } from "../auth/actor.js";
 import type { AdminDependencies } from "../types.js";
 import { createBackupsRouter } from "./backups.js";
 import { createNotificationsRouter } from "./notifications.js";
@@ -17,6 +20,12 @@ import {
 import { createTexEnvironmentRouter } from "./tex-environment.js";
 import { createUpdatesRouter } from "./updates.js";
 import { createUsersRouter } from "./users.js";
+
+export const contentAccessSchema = z.strictObject({
+  type: z.enum(["user", "admin_key"]),
+  id: z.string().min(1).max(200),
+  enabled: z.boolean().optional(),
+});
 
 export function createAdminV1Router(deps: AdminDependencies): Hono {
   const r = new Hono();
@@ -53,6 +62,11 @@ export function createAdminV1Router(deps: AdminDependencies): Hono {
       role: actor.role,
       ...(displayLocale === null ? {} : { displayLocale }),
     });
+  });
+  r.post("/content-access", async (c) => {
+    const actor = await requireOwnerActor(deps, c, "admin:users:write");
+    const input = parse(contentAccessSchema, await readJson(c));
+    return c.json(changeContentAccess(deps, actor, input, input.enabled));
   });
   r.route("/users", createUsersRouter(deps));
   r.route("/service-accounts", createServiceAccountsRouter(deps));

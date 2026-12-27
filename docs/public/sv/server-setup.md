@@ -4,10 +4,10 @@ category: Egen server
 title: Guiden för serverkonfiguration
 description: Ställ in autentisering, HTTPS och körningsgränser på en förberedd server via webbläsaren eller terminalen.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "06bf5e211b5e"
-translatedFrom: "8a0bc2d99f01"
+revision: "286fa67b94b5"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -164,12 +164,29 @@ Medan begränsningen är aktiv returnerar nya jobb, nya förhandsvisningar av ut
 
 ### Lagring av resultat och underlag {#render-retention-controls}
 
-Ange en användargräns inom serverns gräns med `--user`. Sätt `allow_project_artifact_pinning` till 0 för att stoppa ny långtidslagring. Befintlig lagring påverkas inte. Endast en ägare kan häva spärren.
+**Tillämpa lagringstiden på befintliga data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Alla användare
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Ange timmar och långtidslagring under användargränser. Bara ägaren får förlänga historikens lagringstid, även vid återställning.
+
+- Nästa rensning — Lagring av indatahistorik (`source_history_retention_days`), Lagring av granskningslogg (`audit_log_retention_days`).
+- Nya projekt (`project_output_mode`) — Tidsbegränsad `timed`, Endast slutversion `final`, Valda konverteringar `individual`, Senaste lyckade konverteringen `latest`, Alla lyckade konverteringar `all`
+- Långtidslagring (`allow_project_artifact_pinning`) — Ja `allow`, Nej `deny`
+
+Ange en användargräns inom serverns gräns med `--user`. Sätt `allow_project_artifact_pinning` till `deny` för att stoppa ny långtidslagring. Befintlig lagring påverkas inte. Endast en ägare kan häva spärren.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Öppna [Inställningar i administrationen](/admin/settings/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. Gäller nya godkända jobb. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
 

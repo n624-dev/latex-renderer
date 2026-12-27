@@ -295,8 +295,33 @@ it("guards condition replacement and checks explicit runtime requirements", asyn
   await mkdir(directory);
   await writeFile(join(directory, "packages.txt"), "latex\n");
   await writeFile(join(directory, "fonts.txt"), "Latin Modern\n");
+  for (const [kind, name] of [
+    ["packages", "latex"],
+    ["fonts", "Latin Modern"],
+  ] as const)
+    expect(await run("renderer", kind, "search", name)).toMatchObject({
+      result: { search: { matches: [name], state: "not_checked" } },
+    });
+  expect(await run("renderer", "packages", "check", "latex")).toMatchObject({
+    result: {
+      packages: [{ name: "latex", available: false, state: "not_checked" }],
+    },
+  });
+  await writeFile(
+    join(directory, "document-requirements.json"),
+    JSON.stringify({
+      version: 1,
+      runtime: `fixture@sha256:${"1".repeat(64)}`,
+      entries: "package\tlatex\n",
+    }),
+  );
   expect(await run("renderer", "capabilities")).toMatchObject({
     result: { capabilities: {} },
+  });
+  expect(await run("renderer", "packages", "check", "LaTeX")).toMatchObject({
+    result: {
+      packages: [{ name: "LaTeX", available: false, suggestedName: "latex" }],
+    },
   });
   for (const [kind, name] of [
     ["packages", "latex"],

@@ -1,4 +1,6 @@
-import { createHash } from "node:crypto";
+import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1563,13 +1565,28 @@ describe("shared Runtime inventory", () => {
       inventory: (typeof inventories)[number],
       match: string,
     ) {
-      const expected = { query, matches: [match], nextCursor: null };
+      const expected = {
+        query,
+        matches: [match],
+        nextCursor: null,
+        state: "not_checked",
+      };
       const web = await app.request(
         `/app/api/v1/environment/${inventory}/search?query=${query}`,
         { headers },
       );
       expect(web.status).toBe(200);
-      await expect(web.json()).resolves.toEqual(expected);
+      await expect(web.json()).resolves.toEqual({
+        ...expected,
+        ...(inventory === "packages" && {
+          check: {
+            name: query,
+            available: false,
+            state: "not_checked",
+            reason: "no_matching_runtime_inventory",
+          },
+        }),
+      });
 
       const response = await mcp.fetch(
         new Request(resource, {
@@ -1985,3 +2002,381 @@ async function store(
 function hash(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex");
 }
+
+async function reviewedFixture() {
+  const fixture = await setup();
+  const { database, root, app, headers } = fixture;
+  const timestamp = new Date().toISOString();
+  for (const role of ["admin", "user"] as const)
+    database.users.insertInvitation({
+      id: role,
+      displayName: role,
+      role,
+      createdBy: "test",
+      timestamp,
+    });
+  database.serviceAccounts.insert({
+    id: "sa_admin",
+    ownerUserId: "admin",
+    name: "Review",
+    clientType: "generic",
+    timestamp,
+  });
+  const keys = new AdminApiKeysService(fixture);
+  const owner = {
+    type: "user",
+    id: "user_owner",
+    userId: "user_owner",
+    role: "owner",
+  } as const;
+  database.serviceAccounts.insert({
+    id: "sa_user",
+    ownerUserId: "user",
+    name: "Rendering",
+    clientType: "generic",
+    timestamp,
+  });
+  const renderKey = keys.create(owner, "sa_user", {
+    name: "Rendering",
+    scopes: ["render:create"],
+  });
+  const key = keys.create(owner, "sa_admin", {
+    name: "Review",
+    scopes: ["admin:*"],
+  });
+  const bearer = { Authorization: "Bearer " + key.apiKey };
+  const browser = { ...headers, "X-CSRF-Token": "1" };
+  const source = "source_" + "e".repeat(32);
+  const job = "job_" + "c".repeat(32);
+  const bytes = randomBytes(256 * 1024);
+  const zip = await zipFiles(
+    [
+      { path: "main.tex", bytes: Buffer.from("test") },
+      { path: "画像/data.png", bytes },
+    ],
+    {
+      maxArchiveBytes: 1_000_000,
+      maxFileBytes: 1_000_000,
+      maxExtractedBytes: 1_000_000,
+      maxEntries: 10,
+      maxFiles: 10,
+      maxDepth: 10,
+      maxNameLength: 200,
+    },
+  );
+  seedSource(database, source, timestamp, ["main.tex", "画像/data.png"]);
+  database.raw
+    .prepare(
+      "UPDATE sources SET size=?,sha256=?,owner_user_id='user' WHERE id=?",
+    )
+    .run(zip.length, hash(zip), source);
+  await mkdir(join(root, "sources", source), { recursive: true });
+  await writeFile(join(root, "sources", source, "source.zip"), zip);
+  database.raw
+    .prepare(
+      `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,source_id,entrypoint,created_at,updated_at,completed_at)
+    VALUES (?,'user','sa_user',?,'succeeded','test',?,?,?,'main.tex',?,?,?)`,
+    )
+    .run(
+      job,
+      renderKey.id,
+      zip.length,
+      hash(zip),
+      source,
+      timestamp,
+      timestamp,
+      timestamp,
+    );
+  await mkdir(join(root, "jobs", job, "output"), { recursive: true });
+  await store(fixture, job, "pdf", "result.pdf", bytes, "artifact_review");
+  const post = (
+    path: string,
+    body: object,
+    credentials: Record<string, string> = bearer,
+  ) =>
+    app.request("/admin/api/v1/" + path, {
+      method: "POST",
+      headers: { ...credentials, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const subject = { type: "admin_key", id: key.id };
+  const grant = (enabled = true) =>
+    post("content-access", { ...subject, enabled }, browser);
+  const download = (data: object = {}) =>
+    post("sources/" + source + "/download", { reason: "case 42", ...data });
+  const bundle = () =>
+    post("jobs/" + job + "/download", {
+      reason: "case 42",
+      includeSource: true,
+    });
+  return {
+    ...fixture,
+    renderKey,
+    subject,
+    grant,
+    post,
+    browser,
+    bearer,
+    source,
+    job,
+    bytes,
+    zip,
+    download,
+    bundle,
+  };
+}
+
+describe("separately authorized administration downloads", () => {
+  it("keeps wildcard keys and user grants separate for input downloads", async () => {
+    const f = await reviewedFixture();
+    expect(
+      (await f.post("content-access", { ...f.subject, enabled: true })).status,
+    ).toBe(403);
+    expect(
+      (
+        await f.post(
+          "content-access",
+          { type: "user", id: "admin", enabled: true },
+          f.browser,
+        )
+      ).status,
+    ).toBe(200);
+    expect((await f.download()).status).toBe(403);
+    expect((await f.bundle()).status).toBe(403);
+    await adminResponse("POST /content-access", await f.grant(), 200);
+    for (const data of [
+      {},
+      { includeSource: false },
+      { includeSource: true, artifact: "result.pdf" },
+    ])
+      expect(
+        (
+          await f.post("jobs/" + f.job + "/download", {
+            reason: "Support",
+            ...data,
+          })
+        ).status,
+      ).toBe(400);
+    expect((await f.download({ reason: "  " })).status).toBe(400);
+    expect((await f.post("jobs/" + f.job + "/download", {})).status).toBe(400);
+    f.database.raw.exec("UPDATE users SET role='owner' WHERE id='user'");
+    expect((await f.download()).status).toBe(403);
+    const pdf = await f.app.request(
+      "/admin/api/v1/jobs/" + f.job + "/artifacts/result.pdf",
+      { headers: f.bearer },
+    );
+    expect(Buffer.from(await pdf.arrayBuffer())).toEqual(f.bytes);
+    expect((await f.bundle()).status).toBe(403);
+  });
+
+  it("protects owner credentials even from a granted administrator", async () => {
+    const f = await reviewedFixture();
+    await f.grant();
+    expect(
+      (
+        await f.post("service-accounts/sa_web/api-keys", {
+          name: "Review",
+          scopes: ["render:create"],
+        })
+      ).status,
+    ).toBe(403);
+    expect((await f.post("api-keys/key_web/rotate", {})).status).toBe(403);
+    expect(f.database.apiKeys.get("key_web")?.revoked_at).toBeNull();
+  });
+
+  it("keeps results, audit entries and tickets available without an input grant", async () => {
+    const f = await reviewedFixture();
+    const base = "/admin/api/v1/jobs/" + f.job;
+    const get = (path: string) =>
+      f.app.request(base + path, { headers: f.bearer });
+    expect(
+      Buffer.from(await (await get("/artifacts/result.pdf")).arrayBuffer()),
+    ).toEqual(f.bytes);
+    const results = await readZipBytes(
+      Buffer.from(await (await get("/archive")).arrayBuffer()),
+    );
+    expect(results.get("result.pdf")).toEqual(f.bytes);
+    expect(results.has("source.zip")).toBe(false);
+    for (const action of [
+      "admin.artifacts.archive_downloaded",
+      "admin.artifact.downloaded",
+    ])
+      expect(
+        f.database.raw
+          .prepare(
+            "SELECT result FROM audit_logs WHERE action=? AND target_id=?",
+          )
+          .get(action, f.job),
+      ).toEqual({ result: "success" });
+    const access = await f.post("jobs/" + f.job + "/access-ticket", {});
+    const { jobTicket } = (await access.json()) as { jobTicket: string };
+    await expect(
+      f.tickets.verify(jobTicket, "download", f.job),
+    ).resolves.toBeDefined();
+  });
+
+  it("keeps render tickets and their replays valid for downloading results", async () => {
+    const f = await reviewedFixture();
+    for (const status of [201, 200]) {
+      const response = await f.post(
+        "sources/" + f.source + "/render",
+        { apiKeyId: f.renderKey.id, entrypoint: "main.tex", outputs: ["pdf"] },
+        { ...f.bearer, "Idempotency-Key": "reviewed-render-ticket" },
+      );
+      expect(response.status).toBe(status);
+      const ticket = (await response.json()) as {
+        jobId: string;
+        jobTicket: string;
+      };
+      await expect(
+        f.tickets.verify(ticket.jobTicket, "download", ticket.jobId),
+      ).resolves.toBeDefined();
+    }
+  });
+
+  it("requires an explicit owner session grant and keeps it separate from keys", async () => {
+    const f = await reviewedFixture();
+    const browser = { ...f.browser, Cookie: "test_browser_session=1" };
+    await f.app.request("/admin/api/v1/session", { headers: browser });
+    const get = () =>
+      f.post(
+        "sources/" + f.source + "/download",
+        { reason: "Support" },
+        browser,
+      );
+    expect((await get()).status).toBe(403);
+    expect(
+      (
+        await f.post(
+          "content-access",
+          { type: "user", id: "user_owner", enabled: true },
+          browser,
+        )
+      ).status,
+    ).toBe(200);
+    f.database.raw.exec("UPDATE users SET role='owner' WHERE id='user'");
+    expect(Buffer.from(await (await get()).arrayBuffer())).toEqual(f.zip);
+    expect((await f.download()).status).toBe(403);
+  });
+
+  it("delivers exact files and a matching bundle and records access before delivery", async () => {
+    const f = await reviewedFixture();
+    await f.grant();
+    const response = await f.download({ file: "画像/data.png" });
+    const start = f.database.raw
+      .prepare("SELECT * FROM audit_logs WHERE action='admin.content.download'")
+      .get();
+    expect(start).toMatchObject({
+      actor_id: f.subject.id,
+      target_id: f.source,
+      result: "requested",
+    });
+    expect(JSON.parse(String(start?.metadata_json))).toMatchObject({
+      ownerUserId: "user",
+      actorUserId: "admin",
+      file: "画像/data.png",
+      reason: "case 42",
+    });
+    expect(
+      await adminResponse("POST /sources/{id}/download", response, 200),
+    ).toEqual(f.bytes);
+    expect(
+      f.database.raw
+        .prepare("SELECT result FROM audit_logs WHERE id=?")
+        .get("audit_end_" + String(start?.id)),
+    ).toEqual({ result: "success" });
+    expect(Buffer.from(await (await f.download()).arrayBuffer())).toEqual(
+      f.zip,
+    );
+    const bytes = (await adminResponse(
+      "POST /jobs/{id}/download",
+      await f.bundle(),
+      200,
+    )) as Buffer;
+    const entries = await readZipBytes(bytes);
+    expect(
+      JSON.parse(entries.get("manifest.json")?.toString() ?? ""),
+    ).toMatchObject({
+      jobId: f.job,
+      sourceId: f.source,
+      files: expect.arrayContaining([
+        expect.objectContaining({ path: "source.zip", sha256: hash(f.zip) }),
+        expect.objectContaining({ path: "result.pdf", sha256: hash(f.bytes) }),
+      ]) as unknown,
+    });
+    expect(entries.get("source.zip")).toEqual(f.zip);
+    expect(entries.get("result.pdf")).toEqual(f.bytes);
+  });
+
+  it.each(["revoke", "disable", "expire", "stop", "disconnect"])(
+    "records interruption on %s",
+    async (cause) => {
+      const f = await reviewedFixture();
+      await f.grant();
+      const response =
+        cause === "revoke" ? await f.download() : await f.bundle();
+      expect(response.status).toBe(200);
+      if (!response.body) throw new Error("Expected a download stream");
+      const reader = response.body.getReader();
+      expect((await reader.read()).done).toBe(false);
+      if (cause === "disconnect") await reader.cancel();
+      else {
+        if (cause === "revoke") {
+          await f.grant(false);
+          await f.grant();
+        }
+        if (cause === "disable")
+          f.database.raw.exec(
+            "UPDATE users SET status='disabled' WHERE id='admin'",
+          );
+        if (cause === "expire")
+          f.database.raw.exec(
+            "UPDATE jobs SET completed_at='2000-01-01T00:00:00.000Z'",
+          );
+        if (cause === "stop")
+          f.database.settings.upsert(
+            "maintenance_mode",
+            "lockdown",
+            "test",
+            new Date().toISOString(),
+          );
+        await expect(reader.read()).rejects.toBeDefined();
+      }
+      expect(
+        f.database.raw
+          .prepare(
+            "SELECT result FROM audit_logs WHERE action='admin.content.download' AND result!='requested'",
+          )
+          .all(),
+      ).toEqual([{ result: "canceled" }]);
+    },
+  );
+
+  it("rejects an expired input for both reviewed routes", async () => {
+    const f = await reviewedFixture();
+    await f.grant();
+    f.database.raw
+      .prepare("UPDATE sources SET status='expired' WHERE id=?")
+      .run(f.source);
+    expect((await f.download()).status).toBe(410);
+    expect((await f.bundle()).status).toBe(410);
+  });
+
+  it("fails closed on audit failure and rejects stale or changed objects", async () => {
+    const f = await reviewedFixture();
+    await f.grant();
+    const audit = vi.spyOn(f.database, "audit").mockImplementationOnce(() => {
+      throw new Error("offline");
+    });
+    const failure = await f.download();
+    expect(failure.status).toBe(500);
+    expect(failure.headers.has("Content-Disposition")).toBe(false);
+    audit.mockRestore();
+    expect((await f.download({ sha256: "0".repeat(64) })).status).toBe(410);
+    await writeFile(
+      join(f.root, "jobs", f.job, "output", "result.pdf"),
+      Buffer.alloc(f.bytes.length),
+    );
+    expect((await f.bundle()).status).toBe(410);
+  });
+});

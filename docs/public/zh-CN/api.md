@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "84ae5afa627c"
-translatedFrom: "2d422c924259"
+revision: "4128db0c2c01"
+translatedFrom: "14633bc8c7aa"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -79,6 +79,8 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 
 ### 环境、字体和诊断 {#api-environment}
 
+标有 `not_checked` 的搜索结果未经验证。 宏包搜索还可能匹配发行包名称和辅助文件。
+
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | 读取渲染环境和限制 |
@@ -106,9 +108,17 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `POST` | `/api/v1/pdf-inspections/compare` | 比较两个 PDF 的检查结果 |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | 读取或请求指定 PDF 的检查 |
 
-如需在以下任一响应中包含执行详情，请发送请求头 `Prefer: render-production-v1`。
+如需在以下任一响应中包含执行详情，请发送请求头 `Prefer: render-production-v2`。
 
-- `GET /api/v1/job-tickets/{jobId}/manifest`：查看输入、条件和各阶段的测量值。用 `limit` 指定数量，下一页将 `page.nextOffset` 传给 `offset`。
+`fontEvidence` / `fontDiff` — PDF 字体名称、嵌入和子集情况与每个任务固定的注册字体版本分开比较。不会启动新检查。缺失或不完整的记录不参与比较。
+
+- `GET /api/v1/job-tickets/{jobId}/manifest`：查看输入、条件和各阶段的测量值。用 `limit` 指定数量，下一页将 `page.nextOffset` 传给 `offset`。 (`Prefer: render-production-v5`) 有了 `render:pdf:inspect` 权限，还可以查看已保存的 qpdf 消息。 即使结构检查失败，PDF 也可能正常打开。
+  - **PDF 结构检查**
+    - `passed` — 通过
+    - `failed` — 失败
+    - `requires_review` — 需要复核
+    - `not_checked` — 无法检查 PDF 结构。 第 8 版之前的检查可能因读取错误而显示失败。请重新请求报告。
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — 报告最多显示六行 qpdf 消息，并标明是否有省略。 `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare`：先分别请求检查两个 PDF，等待两份报告生成。用任务 ID 和 PDF 的 SHA-256 指定两份检查报告，分别比较元数据、正文和页面图像。 仅凭摘要无法保证复现。PDF 和 SVG 可能不同。
 
 ### 修订版和存储空间 {#api-revisions}
@@ -124,7 +134,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 在预期版本上替换条件 |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 设置或清除已采用的修订版 |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [查看项目输出保留设置](/zh-CN/docs/projects/#project-output-retention)（`render:project:state:read`） |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | 先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。（`render:project:state:write`） |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 删除未受保护的结果 (`plan.cleanup`). 先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。（`render:project:state:write`） |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [项目最终版本](/zh-CN/docs/projects/#project-final-version)（`render:project:state:read`） |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [项目最终版本](/zh-CN/docs/projects/#project-final-version)（`render:project:state:write`） |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 列出或记录项目的 PDF 审阅 |
@@ -154,6 +164,16 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 
 ## 下载为单次渲染创建的源文件 {#単発sourceのダウンロード}
 
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — 可按文件路径片段、项目名称或 ID、创建日期（UTC）组合筛选。 即使页面为空，也请保留筛选条件并使用 `nextCursor` 继续。 `nextCursor` → `cursor`.
+
+可用两个 UTC 时间代替 `date`。包含开始时间 `createdFrom`，不含结束时间 `createdBefore`。
+
+`skippedFileNameCount` — 按文件名搜索时，每页会显示因缺少文件列表而跳过的源文件包数量。
+
+`retentionReason=project` — 项目使用期间保留。 `retentionReason=job` — 任务使用期间保留。
+
+`retention.state=none`、`retention.reasons=["revision"]` — 项目使用期间保留。 `retention.reasons=["job"]` — 任务使用期间保留。
+
 使用具有 `render:read:own` 权限的渲染 API 密钥，并提供源文件 ID。该 ID 可从源文件预留、作业状态或直连 Remote MCP 的 `create_source` 结果（`source.id`）中获取。只要源文件仍被保留，便可下载自己拥有的、已就绪且符合单次渲染下载条件的源文件，即使尚未创建作业或作业已失败。系统会在创建时记录下载资格。编辑或保存项目时创建的源文件需通过项目 API 获取。
 
 `create_source` 优先复用可下载的匹配源文件。如果只有来源不明的旧源文件，并且存储配额允许，工具会保存一个可下载的副本。如果副本会超出所有者的存储配额，工具会返回旧源文件，并将可选字段 `source.downloadUnavailableReason` 设为 `"legacy_origin"`。该 ID 仍可用于渲染，但两个单次渲染下载接口都会对该 ID 返回 `404 SOURCE_NOT_FOUND`。
@@ -162,7 +182,11 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 
 源文件不存在、无权访问或指定文件缺失时返回 `404`。`409 SOURCE_NOT_READY` 表示上传尚未完成。`410` 通过 `SOURCE_EXPIRED`、`SOURCE_DELETED` 和 `SOURCE_ARCHIVE_UNAVAILABLE` 分别表示已过期、已删除和归档缺失或未通过完整性验证。`429 SOURCE_DOWNLOAD_LIMIT` 表示所有者或服务的并行下载数已达上限。请在一次传输结束后重试。
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` 会将已结束作业的输出和原始源文件（`source.zip`）放入同一个 ZIP。只需使用拥有该作业且具有 `render:read:own` 权限的渲染 API 密钥，不需要 `jobTicket`。省略 `includeSource` 时，ZIP 只包含输出。仅包含仍在保留期内的输出，预览和日志可能比 PDF 更早过期。服务器会在开始传输前检查所有文件，只要有一个不可用，整个请求就会失败。作业仍在运行时返回 `409 JOB_NOT_FINISHED`，输出不可用时返回 `410 ARTIFACT_NOT_AVAILABLE`。如果连接提前中断，ZIP 不完整，请丢弃并重试。
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` 会将已结束作业的输出和原始源文件（`source.zip`）放入同一个 ZIP。需要使用拥有该作业且具有 `render:read:own` 权限的渲染 API 密钥，不需要 `jobTicket`。省略 `includeSource` 时，ZIP 只包含输出。仅包含仍在保留期内的输出，预览和日志可能比 PDF 更早过期。服务器会在开始传输前检查所有文件，只要有一个不可用，整个请求就会失败。作业仍在运行时返回 `409 JOB_NOT_FINISHED`，输出不可用时返回 `410 ARTIFACT_NOT_AVAILABLE`。如果连接提前中断，ZIP 不完整，请丢弃并重试。
+
+`manifest.json` 记录任务、引擎、时间、生成信息、文件大小、SHA-256 和缺少文件的原因。`source.zip` 保持原样。
+
+对于已保存的项目，压缩包中的 `source.zip` 来自该作业实际使用的修订版。 下载该修订版还需要 `render:project:read` 权限。 对于草稿，`omitted` 会记录 `unsaved_draft` 和获取方法。如果仍是同一版本，请将其保存为修订版后下载。
 
 ## 创建作业 {#ジョブ作成}
 
@@ -179,7 +203,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. 仅当 `uploadRequired: true` 时上传 ZIP，大小和 SHA-256 必须与预约值完全一致。成功返回 HTTP `204`。如果已保存的 ZIP 缺失或大小有变，复用或重发请求时会返回 `409 SOURCE_NOT_READY`。
+2. 仅当 `uploadRequired: true` 时上传 ZIP，大小和 SHA-256 必须与预约值完全一致。成功返回 HTTP `204`。如果已保存的 ZIP 缺失或大小有变，可使用新的 `Idempotency-Key` 重新上传。使用原来的幂等键重发请求会返回 `409 SOURCE_NOT_READY`。
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -295,6 +319,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | 删除中、已删除或已过期 | 必要时重新创建 |
 
 ### 输出保留期与下载保护 {#render-retention}
+
+`retention.deadline`, `retention.reasons` — 源文件或结果的保存期限和原因。链接单独到期。 `none` = 无期限, `unknown` = 未知.
 
 一次性任务的输出被自动清理后，只要 Source 和任务历史仍可用，就能重试。
 
@@ -470,7 +496,7 @@ Content-Length: <ZIP size in bytes>
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-使用 `POST /api/v1/fonts` 以 `application/octet-stream` 格式发送不超过 32 MiB 的 TTF/OTF/TTC/OTC 文件。`licenseText` 的上限为 64 KiB。
+使用 `POST /api/v1/fonts` 以 `application/octet-stream` 格式发送不超过 32 MiB 的 TTF/OTF/TTC 文件。`licenseText` 的上限为 64 KiB。
 
 文件名使用 ASCII，含扩展名在内最多 128 字节。
 依次发送一行 UTF-8 JSON、LF 和字体原始字节。将总字节数填入 Content-Length。

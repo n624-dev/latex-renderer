@@ -4,10 +4,10 @@ category: Web en CLI
 title: PDF, PNG en SVG downloaden
 description: Sla de PDF op, download afbeeldingen van pagina's en exporteer formules en TikZ-tekeningen als SVG of herhaal de extractie.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
 revision: "3c39645fa1d9"
-translatedFrom: "33833d968435"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## Een PDF openen en opslaan {#pdf-を開く-保存する}

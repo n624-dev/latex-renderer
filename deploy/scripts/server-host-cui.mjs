@@ -6,11 +6,19 @@ import {
 } from "../../packages/server-setup-core/src/text-view.mjs";
 import { terminalSetupText as t } from "./setup-messages.mjs";
 
-export async function choose(io, options, label) {
+export async function choose(io, options, label, words) {
   for (const [index, option] of options.entries())
     io.print(`${index + 1}. ${option}`);
   const value = (await io.ask(label + " ")).trim();
   if (!value) return -1;
+  if (words) {
+    const answer = value.toLowerCase();
+    const named = words.findIndex(
+      (word, index) =>
+        word === answer || options[index].toLowerCase() === answer,
+    );
+    if (named >= 0) return named;
+  }
   const index = Number(value) - 1;
   if (!Number.isInteger(index) || index < 0 || index >= options.length) {
     io.print(t("invalidChoice"));
@@ -40,7 +48,7 @@ function ready(value) {
 }
 
 function printPair(io, label, value) {
-  const line = terminalText(label) + " · " + terminalText(value);
+  const line = terminalText(label) + " " + terminalText(value);
   if (line.length > (io.columns ?? 80)) {
     io.print(terminalText(label));
     io.print("  " + terminalText(value));
@@ -49,15 +57,15 @@ function printPair(io, label, value) {
 
 function showReadiness(io, status) {
   if (!status) throw new Error("Unavailable");
-  io.print(`Owner · ${ready(status.ownerReady)}`);
+  io.print(`Owner ${ready(status.ownerReady)}`);
   for (const { service, state } of status.services ?? []) {
     printPair(io, service, state);
   }
-  if (!status.services) io.print("services · ?");
+  if (!status.services) io.print("services ?");
   for (const credential of status.credentials ?? []) {
     printPair(io, credential.id, ready(credential.ready));
   }
-  if (!status.credentials) io.print("credentials · ?");
+  if (!status.credentials) io.print("credentials ?");
 }
 
 // Keep the exact value distinguishable from literal backslashes and controls.
@@ -152,7 +160,7 @@ const localChoices = [
 const targets = () => ({
   enableUser: [t("userId")],
   issueKey: [t("serviceId")],
-  repair: ["Web / MCP · " + t("keyId")],
+  repair: ["Web / MCP " + t("keyId")],
   retire: [t("keyId"), t("replacementKey")],
   revokeTicket: ["kid", t("ticketExpiry"), t("ticketReason")],
 });
@@ -250,7 +258,7 @@ async function localAction(io, operations) {
         values.map(
           (value, i) =>
             prompts[i] +
-            " · " +
+            " " +
             (action === "revokeTicket" && i === 2 ? reviewValue(value) : value),
         ),
       ))
@@ -333,7 +341,7 @@ export async function runHostChoice(io, operations, index) {
         const { pending, points, bytes } = await operations.recovery();
         io.print(
           t("updateRecovery") +
-            " · " +
+            " " +
             t(pending ? "recoveryPending" : "recoveryClear"),
         );
         io.print(`${bytes} B`);
@@ -341,7 +349,7 @@ export async function runHostChoice(io, operations, index) {
           printPair(
             io,
             point.id,
-            `${new Date(point.createdAt).toISOString()} · ${point.archive.bytes} B`,
+            `${new Date(point.createdAt).toISOString()} ${point.archive.bytes} B`,
           );
         break;
       }

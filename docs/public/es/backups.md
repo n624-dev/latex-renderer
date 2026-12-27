@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Crear, verificar y restaurar copias de seguridad
 description: Compara copias periódicas y puntos de recuperación de actualizaciones, verifica un archivo y restaura datos.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "f118d0367c23"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Qué se guarda {#何が保存されるか}

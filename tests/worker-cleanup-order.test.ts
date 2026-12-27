@@ -75,15 +75,18 @@ describe.skipIf(realPipelineImage !== undefined)(
             inlineSource: pipelineDocument(1, "Second"),
           });
           f.failNextPdf(1);
-          if (unavailable)
+          if (unavailable) {
             stop.mockRejectedValue(new Error("Daemon unavailable"));
+            inspect.mockRejectedValue(new Error("Daemon unavailable"));
+          }
           const abort = new AbortController();
           await runWorker(f.database, f.config, abort.signal, {
             idleDelay: () => {
               if (unavailable) {
                 expect(f.database.worker.runtimeState(first.id)).toMatchObject({
                   status: "running",
-                  lease_owner: f.config.workerId,
+                  lease_owner: `${f.config.workerId}:recovery:2:1`,
+                  lease_generation: 2,
                 });
                 expect(
                   f.database.worker
@@ -107,6 +110,7 @@ describe.skipIf(realPipelineImage !== undefined)(
             expect(f.database.jobs.get(second.id)?.status).toBe("succeeded");
           } else {
             stop.mockImplementation(originalStop);
+            inspect.mockResolvedValue("");
             f.database.raw
               .prepare("UPDATE jobs SET lease_expires_at=? WHERE id=?")
               .run("2000-01-01T00:00:00.000Z", first.id);

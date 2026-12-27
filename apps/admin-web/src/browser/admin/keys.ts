@@ -19,6 +19,7 @@ import {
   isServiceAccountRow,
   readPage,
 } from "./list-responses.js";
+import { reviewContentAccess } from "./content-access.js";
 import type { AdminView } from "./view.js";
 import { formText, requireElement } from "./view.js";
 
@@ -129,7 +130,7 @@ export function createKeys({
     );
     const { renderScopes, adminScopes } = keyPermissions(adminMessage);
     const scopeFields = (items: readonly Scope[], kind: "render" | "admin") =>
-      `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("scopes"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(label)}<small><code>${value}</code></small></span></label>`).join("")}</fieldset>`;
+      `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("scopes"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(label)}<small><code>${value}</code></small>${value === "admin:*" ? `<small>${esc(adminMessage("contentReview"))}</small>` : ""}</span></label>`).join("")}</fieldset>`;
     const requestedAccount = params.get("account");
     if (
       requestedAccount &&
@@ -202,6 +203,13 @@ export function createKeys({
             adminMessage,
             x.name,
             menuButton("k-detail", x.id, adminMessage("details")) +
+              (me.role === "owner" && x.kind === "admin"
+                ? menuButton(
+                    "content-access",
+                    x.id,
+                    adminMessage("contentAccess"),
+                  )
+                : "") +
               (x.revoked_at !== null
                 ? ""
                 : (me.role === "owner" || x.kind === "render"
@@ -412,6 +420,13 @@ export function createKeys({
           ),
       });
     });
+    bindAction("[data-content-access]", (b) =>
+      reviewContentAccess(
+        { request, jsonBody, confirmDialog, adminMessage, esc },
+        "admin_key",
+        String(b.dataset.contentAccess),
+      ),
+    );
     bindAction("[data-k-revoke]", (b) =>
       confirmDialog({
         title: adminMessage("revokeApiKey"),

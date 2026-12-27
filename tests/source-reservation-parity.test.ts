@@ -9,6 +9,7 @@ import { ApiKeyService } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
 import { TicketService } from "@latex-renderer/ticket";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { storageDiagnosticsPreference } from "../packages/contracts/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
@@ -113,10 +114,13 @@ it("reserves matching Sources and replays overlapping ticket requests", async ()
 });
 
 it.each(["http", "web"] as const)(
-  "refuses a missing ready archive on %s replay and fresh reuse across connections",
+  "keeps %s replay unavailable but accepts fresh transfers across connections",
   async (surface) => {
-    const { send, database, peer } = await setup();
-    const reservation = await send(surface);
+    const { archive, request } = await sourceFixture();
+    const { send, database, peer, storageRoot, tickets } = await setup({
+      maxUserStorageBytes: request.size * 3,
+    });
+    const reservation = await send(surface, undefined, undefined, request);
     const { sourceId } = (await reservation.json()) as { sourceId: string };
     database.sources.transition(
       sourceId,
@@ -127,18 +131,67 @@ it.each(["http", "web"] as const)(
         paths_json: JSON.stringify(["main.tex"]),
       },
     );
-    for (const target of ["http", "web"] as const) {
-      const result = await peer.send(target);
+    const original = database.sources.get(sourceId);
+    const expectReplayUnavailable = async () => {
+      const result = await peer.send(surface, undefined, undefined, request);
       expect(result.status).toBe(409);
       await expect(result.json()).resolves.toMatchObject({
         error: { code: "SOURCE_NOT_READY" },
       });
-    }
-    await expect(peer.beginRemote()).rejects.toMatchObject({
-      code: "SOURCE_NOT_READY",
-      status: 409,
+    };
+    await expectReplayUnavailable();
+    const target = surface === "http" ? "web" : "http";
+    const fresh = await peer.send(target, undefined, undefined, request);
+    expect(fresh.status).toBe(201);
+    const body = (await fresh.json()) as {
+      sourceId: string;
+      uploadTicket: string;
+    };
+    expect(body).toMatchObject({ uploadRequired: true });
+    expect(body.sourceId).not.toBe(sourceId);
+
+    // A pending reservation cannot satisfy a concurrent transfer.
+    const upload = await peer.beginRemote(request);
+    expect(upload.receivedBytes).toBe(0);
+    expect([sourceId, body.sourceId]).not.toContain(upload.sourceId);
+    const renderer = createRendererApp({
+      database,
+      tickets,
+      storageRoot,
+      maxUploadBytes: 20 * 1024 * 1024,
+      minFreeStorageBytes: 1,
+      artifactRetentionHours: 24,
     });
-    expect(ticketRecords(database)).toEqual({ nonces: 1, requests: 1 });
+    const response = await renderer.request(
+      `/api/v1/sources/${body.sourceId}/content`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${body.uploadTicket}`,
+          "Content-Type": "application/zip",
+          "Content-Length": String(request.size),
+        },
+        body: Uint8Array.from(archive),
+      },
+    );
+    expect(response.status).toBe(204);
+    expect(database.sources.get(body.sourceId)?.status).toBe("ready");
+    await peer.remote.uploadSourceChunk(
+      remoteIdentity,
+      upload.uploadId,
+      0,
+      archive.toString("base64"),
+    );
+    await expect(
+      peer.remote.finalizeSourceUpload(remoteIdentity, upload.uploadId),
+    ).resolves.toMatchObject({ id: upload.sourceId, status: "ready" });
+    await expectReplayUnavailable();
+    expect(database.sources.get(sourceId)).toEqual({
+      ...original,
+      dedupe_eligible: 0,
+    });
+    expect(database.jobs.storageUsageForUser("user")).toBe(request.size * 3);
+    expect(ticketRecords(database)).toEqual({ nonces: 2, requests: 2 });
   },
 );
 
@@ -344,7 +397,7 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
   });
 });
 
-it("replays Remote MCP chunk and finalize requests by upload ID across connections", async () => {
+async function sourceFixture() {
   const zip = new ZipFile();
   zip.addBuffer(Buffer.from("% Source reservation fixture\n"), "main.tex");
   zip.end();
@@ -353,6 +406,11 @@ it("replays Remote MCP chunk and finalize requests by upload ID across connectio
     size: archive.length,
     sha256: createHash("sha256").update(archive).digest("hex"),
   };
+  return { archive, request };
+}
+
+it("replays Remote MCP chunk and finalize requests by upload ID across connections", async () => {
+  const { archive, request } = await sourceFixture();
   const { database, remote, beginRemote, peer, storageRoot } = await setup({
     maxUserStorageBytes: request.size,
   });
@@ -668,6 +726,7 @@ function connect(
     surface: "http" | "web",
     language?: string,
     prefer?: string,
+    source = input,
   ) => {
     const options = {
       method: "POST",
@@ -682,7 +741,7 @@ function connect(
       ? http.request("/internal/v1/source-tickets", {
           ...options,
           headers: { ...options.headers, Authorization: `Bearer ${key.token}` },
-          body: JSON.stringify(input),
+          body: JSON.stringify(source),
         })
       : web.request("/admin/api/v1/jobs/source-tickets", {
           ...options,
@@ -691,7 +750,7 @@ function connect(
             "Cf-Access-Jwt-Assertion": "fixture",
             "X-CSRF-Token": "1",
           },
-          body: JSON.stringify({ apiKeyId: key.id, ...input }),
+          body: JSON.stringify({ apiKeyId: key.id, ...source }),
         });
   };
   return { database, tickets, send, beginRemote, remote };

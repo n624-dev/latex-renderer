@@ -1,8 +1,8 @@
+import { createSocket } from "node:dgram";
 import type { LookupAddress } from "node:dns";
 import { Resolver } from "node:dns/promises";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { request as httpsRequest, type RequestOptions } from "node:https";
-import { networkInterfaces } from "node:os";
 import { pinPublicHttps } from "@latex-renderer/shared/public-https";
 
 /** The document cannot be read right now. Earlier valid metadata stays usable. */
@@ -29,6 +29,7 @@ export type ClientMetadataFetcher = (
   limits: {
     maxBytes: number;
     signal: AbortSignal;
+    timeoutMs?: number;
     onPendingLookup?: (pending: Promise<unknown>) => void;
   },
 ) => Promise<FetchedClientMetadata>;
@@ -53,6 +54,26 @@ export const clientMetadataLimits = {
 } as const;
 
 /**
+ * Whether this host has an IPv4 route to the address. Connecting a UDP socket
+ * only selects a route and sends nothing. Unlike listing the interfaces, it
+ * needs no netlink socket, which the service unit does not allow.
+ */
+export function hasIpv4Route(address: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createSocket("udp4");
+    const finish = (routed: boolean) => {
+      socket.removeAllListeners();
+      socket.on("error", () => undefined);
+      socket.close();
+      resolve(routed);
+    };
+    socket.once("error", () => finish(false));
+    socket.once("connect", () => finish(true));
+    socket.connect(443, address);
+  });
+}
+
+/**
  * Asks the configured DNS servers directly. Unlike the operating system's
  * resolver, these queries use no shared worker thread and stop with the signal.
  * They do not read /etc/hosts.
@@ -61,6 +82,7 @@ export async function lookupPublicDns(
   hostname: string,
   signal: AbortSignal,
   resolver: Pick<Resolver, "resolve4" | "resolve6" | "cancel"> = new Resolver(),
+  reachable: (address: string) => Promise<boolean> = hasIpv4Route,
 ): Promise<LookupAddress[]> {
   signal.throwIfAborted();
   const cancel = () => resolver.cancel();
@@ -77,9 +99,10 @@ export async function lookupPublicDns(
       result.status === "fulfilled"
         ? result.value.map((address) => ({ address, family }))
         : [];
-    const ipv4 = Object.values(networkInterfaces()).some((entries) =>
-      entries?.some((entry) => !entry.internal && entry.family === "IPv4"),
-    );
+    const ipv4 =
+      v4.status === "fulfilled" &&
+      (v6.status === "rejected" || (await reachable(v4.value[0] ?? "0.0.0.0")));
+    signal.throwIfAborted();
     return ipv4
       ? [...list(v4, 4), ...list(v6, 6)]
       : [...list(v6, 6), ...list(v4, 4)];
@@ -89,8 +112,8 @@ export async function lookupPublicDns(
 }
 
 /**
- * Reads one JSON document from a public HTTPS server on port 443. The address
- * is resolved once, must be publicly routable, and is used for the connection.
+ * Reads one JSON document from a public HTTPS server on port 443. The name
+ * is resolved once and connections are pinned to publicly routable addresses.
  * Redirects are not followed and no cookies or credentials are sent.
  */
 export function createClientMetadataFetcher(
@@ -105,7 +128,7 @@ export function createClientMetadataFetcher(
 ): ClientMetadataFetcher {
   const pin = dependencies.pin ?? pinPublicHttps;
   const send = dependencies.request ?? httpsRequest;
-  return async (url, { maxBytes, signal, onPendingLookup }) => {
+  return async (url, { maxBytes, signal, timeoutMs, onPendingLookup }) => {
     if (
       !Number.isSafeInteger(maxBytes) ||
       maxBytes < 1 ||
@@ -121,6 +144,7 @@ export function createClientMetadataFetcher(
         signal,
         onPendingLookup,
         dependencies.lookup,
+        timeoutMs ?? clientMetadataLimits.timeoutMs,
       );
       signal.throwIfAborted();
     } catch {
@@ -369,6 +393,7 @@ export class ClientMetadataCache<T> {
       fetched = await this.options.fetch(target, {
         maxBytes: this.options.maxBytes,
         signal: AbortSignal.timeout(timeoutMs),
+        timeoutMs,
         onPendingLookup: (pending) => {
           pendingLookup = pending;
         },

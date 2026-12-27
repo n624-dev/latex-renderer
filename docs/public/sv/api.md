@@ -4,10 +4,10 @@ category: API
 title: Publikt API
 description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämta PDF-filen.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e367ee22b210"
-translatedFrom: "2d422c924259"
+revision: "d96c1998ec02"
+translatedFrom: "14633bc8c7aa"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -79,6 +79,8 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 
 ### Miljö, teckensnitt och diagnostik {#api-environment}
 
+Resultat med `not_checked` har inte verifierats. Paketsökningen kan även hitta distributionsnamn och hjälpfiler.
+
 | Metod | Sökväg | Syfte |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Läs renderingsmiljön och gränserna |
@@ -106,9 +108,17 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 | `POST` | `/api/v1/pdf-inspections/compare` | Jämför kontrollresultaten för två PDF-filer |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Läs eller begär kontroll av den angivna PDF-filen |
 
-Skicka rubriken `Prefer: render-production-v1` i båda anropen för att få information om körningen.
+Skicka rubriken `Prefer: render-production-v2` i båda anropen för att få information om körningen.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Granska indata, villkor och mätvärden per steg. Ange `limit` och använd `page.nextOffset` som `offset` för nästa sida.
+`fontEvidence` / `fontDiff` — Teckensnittens namn, inbäddning och delmängder i PDF-filen jämförs separat från de registrerade versioner som låsts för varje jobb. Ingen ny granskning startar. Saknade eller ofullständiga uppgifter hoppas över.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Granska indata, villkor och mätvärden per steg. Ange `limit` och använd `page.nextOffset` som `offset` för nästa sida. (`Prefer: render-production-v5`) Med `render:pdf:inspect` kan du även läsa sparade meddelanden från qpdf. PDF-filen kan gå att öppna även om strukturkontrollen misslyckas.
+  - **Kontroll av PDF-struktur**
+    - `passed` — Godkänd
+    - `failed` — Underkänd
+    - `requires_review` — Behöver granskas
+    - `not_checked` — Det gick inte att kontrollera PDF-strukturen. Före version 8 kunde ett läsfel visas som en underkänd kontroll. Begär en ny rapport.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Rapporten visar upp till sex rader från qpdf och anger om text har utelämnats. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Begär först en granskning av varje PDF och vänta på båda rapporterna. Jämför rapporterna med jobb-ID och PDF-filens SHA-256. Granska metadata, text och sidbilder var för sig. Enbart ett hashvärde garanterar inte att resultatet kan återskapas. PDF och SVG kan skilja sig åt.
 
 ### Versioner och lagring {#api-revisions}
@@ -124,7 +134,7 @@ Skicka rubriken `Prefer: render-production-v1` i båda anropen för att få info
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Ersätt villkoren vid förväntad version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Ange eller ta bort den antagna versionen |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Visa hur projektresultat sparas](/sv/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Ta bort oskyddade resultat (`plan.cleanup`). Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Slutversion av ett projekt](/sv/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Slutversion av ett projekt](/sv/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lista eller registrera projektets PDF-granskningar |
@@ -154,6 +164,16 @@ Efter automatisk rensning finns jobben kvar i historiken tills posten löper ut.
 
 ## Hämta underlag för en fristående rendering {#単発sourceのダウンロード}
 
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Sök på en del av sökvägen, projektnamn eller ID och skapandedatum (UTC). Du kan kombinera filtren. Behåll filtren och använd `nextCursor` även om sidan är tom. `nextCursor` → `cursor`.
+
+Ange två UTC-tider i stället för `date`. Starttiden `createdFrom` ingår men inte sluttiden `createdBefore`.
+
+`skippedFileNameCount` — Varje sida visar hur många källor som hoppades över vid sökning på filnamn eftersom fillistan saknades.
+
+`retentionReason=project` — Sparas så länge ett projekt använder källan. `retentionReason=job` — Sparas så länge ett jobb använder källan.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Sparas så länge ett projekt använder källan. `retention.reasons=["job"]` — Sparas så länge ett jobb använder källan.
+
 Använd en renderingsnyckel med `render:read:own` och underlagets ID från reservationen, jobbstatusen eller svaret från `create_source` (`source.id`) vid en direktanslutning till Remote MCP. Klara underlag som du äger och som kan hämtas fristående går att hämta så länge de lagras, även utan ett jobb eller efter ett misslyckat jobb. Möjligheten att hämta underlaget registreras när det skapas. Hämta underlag som skapades när ett projekt ändrades eller sparades via projektens API:er.
 
 `create_source` återanvänder i första hand ett matchande underlag som kan hämtas. Om bara ett äldre underlag med okänt ursprung matchar sparas en kopia för hämtning om ägarens lagringskvot tillåter det. Annars returnerar verktyget det äldre underlaget med det valfria fältet `source.downloadUnavailableReason` satt till `"legacy_origin"`. ID:t fungerar fortfarande för rendering, men båda hämtningsvägarna returnerar `404 SOURCE_NOT_FOUND`.
@@ -162,7 +182,11 @@ För en enskild fil URL-kodar du hela den relativa sökvägen i ZIP-arkivet som 
 
 `404` betyder att underlaget är okänt eller otillgängligt, eller att filen saknas. `409 SOURCE_NOT_READY` betyder att uppladdningen är ofullständig. `410` skiljer mellan `SOURCE_EXPIRED`, `SOURCE_DELETED` och `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet saknas eller klarade inte integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyder att ägaren eller tjänsten har nått gränsen för samtidiga hämtningar. Försök igen när en överföring är klar.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerar resultaten från ett avslutat jobb och det ursprungliga underlaget (`source.zip`) i en ZIP-fil. Det räcker med den renderings-API-nyckel som äger jobbet, med `render:read:own`. Ingen `jobTicket` behövs. Utan `includeSource` innehåller ZIP-filen bara resultaten. Den omfattar resultat som fortfarande sparas; förhandsvisningar och loggar kan upphöra att gälla före PDF-filen. Alla filer kontrolleras innan överföringen börjar, och om någon inte är tillgänglig misslyckas hela begäran. Ett pågående jobb ger `409 JOB_NOT_FINISHED` och resultat som inte är tillgängliga ger `410 ARTIFACT_NOT_AVAILABLE`. Om anslutningen bryts i förtid är ZIP-filen ofullständig. Kassera den och försök igen.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerar resultaten från ett avslutat jobb och det ursprungliga underlaget (`source.zip`) i en ZIP-fil. Du behöver den renderings-API-nyckel som äger jobbet, med `render:read:own`. Ingen `jobTicket` behövs. Utan `includeSource` innehåller ZIP-filen bara resultaten. Den omfattar resultat som fortfarande sparas; förhandsvisningar och loggar kan upphöra att gälla före PDF-filen. Alla filer kontrolleras innan överföringen börjar, och om någon inte är tillgänglig misslyckas hela begäran. Ett pågående jobb ger `409 JOB_NOT_FINISHED` och resultat som inte är tillgängliga ger `410 ARTIFACT_NOT_AVAILABLE`. Om anslutningen bryts i förtid är ZIP-filen ofullständig. Kassera den och försök igen.
+
+`manifest.json` visar jobb, motor, tider, produktionsuppgifter, filstorlekar, SHA-256-värden och varför filer saknas. `source.zip` är oförändrad.
+
+För sparade projekt innehåller ZIP-filen `source.zip` från den revision som användes för jobbet. För att hämta revisionen krävs även `render:project:read`. För utkast visar `omitted` orsaken `unsaved_draft` och hur du hämtar filerna. Om versionen fortfarande är aktuell kan du spara den som en revision och hämta den.
 
 ## Skapa ett jobb {#ジョブ作成}
 
@@ -179,7 +203,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Ladda bara upp arkivet om `uploadRequired: true`. Storlek och SHA-256 måste exakt matcha reservationen. Ett lyckat svar är HTTP `204`. Vid återanvändning eller en upprepad begäran får du `409 SOURCE_NOT_READY` om den sparade ZIP-filen saknas eller har ändrat storlek.
+2. Ladda bara upp arkivet om `uploadRequired: true`. Storlek och SHA-256 måste exakt matcha reservationen. Ett lyckat svar är HTTP `204`. Om den sparade ZIP-filen saknas eller har ändrat storlek kan du ladda upp den igen med en ny nyckel (`Idempotency-Key`). Med den ursprungliga nyckeln får du `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -295,6 +319,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Under borttagning, borttaget eller utgånget | Skapa ett nytt jobb vid behov |
 
 ### Lagring och skydd för pågående hämtningar {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Tidsgräns och skäl för lagring av indata eller resultat. Länken har en egen giltighetstid. `none` = Utan tidsgräns, `unknown` = Okänt.
 
 Efter automatisk rensning av engångsresultat kan du köra jobbet igen så länge Source och jobbhistoriken finns kvar.
 
@@ -470,7 +496,7 @@ Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. 
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Skicka en TTF/OTF/TTC/OTC-fil på högst 32 MiB till `POST /api/v1/fonts` som `application/octet-stream`. Gränsen för `licenseText` är 64 KiB.
+Skicka en TTF/OTF/TTC-fil på högst 32 MiB till `POST /api/v1/fonts` som `application/octet-stream`. Gränsen för `licenseText` är 64 KiB.
 
 Använd ett filnamn i ASCII på högst 128 byte inklusive filändelsen.
 Skicka en JSON-rad i UTF-8, LF och teckensnittets byte. Ange den totala storleken i Content-Length.

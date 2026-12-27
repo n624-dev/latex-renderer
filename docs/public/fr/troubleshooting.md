@@ -4,10 +4,10 @@ category: Dépannage et sécurité
 title: Dépannage
 description: Diagnostiquez les problèmes de connexion, d’installation, de conversion et de téléchargement.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
 revision: "8217dd5d5c54"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Premières vérifications {#確認する順序}

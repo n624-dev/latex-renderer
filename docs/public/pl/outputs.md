@@ -4,10 +4,10 @@ category: Aplikacja internetowa i CLI
 title: Pobieranie PDF, PNG i SVG
 description: Zapisz PDF, pobierz obrazy stron i wyeksportuj lub ponownie wyodrębnij wzory i rysunki TikZ jako SVG.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
 revision: "9702bbfc765f"
-translatedFrom: "33833d968435"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## Otwieranie i zapisywanie PDF {#pdf-を開く-保存する}

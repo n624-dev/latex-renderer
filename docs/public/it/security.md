@@ -6,8 +6,8 @@ description: Proteggi le credenziali e i file inviati e scopri i limiti di acces
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9c956171d61a"
-translatedFrom: "2ab665266fea"
+revision: "c53081951afb"
+translatedFrom: "4bedbd26f3e5"
 ---
 
 - In caso di divulgazione di una chiave API, chiedi subito all’amministratore di revocarla e di emetterne un’altra.
@@ -24,6 +24,8 @@ translatedFrom: "2ab665266fea"
 Tutti i sorgenti LaTeX e gli allegati sono trattati come input non attendibili. Sono disattivati i collegamenti simbolici, l’accesso alla shell da TeX, l’esecuzione di comandi esterni e le connessioni di rete fuori dal contenitore. Rispetta l’isolamento, i tempi massimi e i limiti sui file.
 
 ## Aree pubbliche e amministrazione {#公開領域と管理領域}
+
+**Scarica i file di input di altri utenti** — Solo i proprietari possono autorizzare separatamente amministratori e chiavi API di amministrazione. L’accesso è disattivato per impostazione predefinita, anche per `admin:*`. Ogni download registra motivo ed esito. Solo i proprietari possono scaricare i file di input dei proprietari.
 
 Documentazione e download pubblici, pagine autenticate (`/app/` e `/admin/`) e API di rendering hanno percorsi separati sotto un’unica origine HTTPS canonica.
 

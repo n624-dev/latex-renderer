@@ -9,7 +9,9 @@ info:
     Protected operations return 401 for missing or invalid credentials and
     403 for insufficient permissions or invalid origin or CSRF credentials.
     Both credentials require an active administrator or owner. The emergency
-    `admin:*` scope satisfies the API key scope checks. Bodies larger than 64 KiB
+    `admin:*` scope satisfies ordinary API key scope checks. Content grants are separate.
+    Only downloads containing Source files require a grant and a reason.
+    Job results and tickets keep their existing access rules. Bodies larger than 64 KiB
     receive 413. Mutations receive 503 when Admin writes are disabled.
     Error responses contain an `error` object with `code` and `message` strings.
 
@@ -171,7 +173,7 @@ paths:
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "User and current limits", content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/User" }, { type: object, required: [limits], properties: { limits: { type: array, items: { $ref: "#/components/schemas/UserLimit" } } } }] } } } }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "User and current limits", content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/User" }, { type: object, required: [limits], properties: { retention: { type: array, items: { $ref: "#/components/schemas/UserRetention" } }, limits: { type: array, items: { $ref: "#/components/schemas/UserLimit" } } } }] } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       x-admin-cli: [users update]
@@ -363,7 +365,7 @@ paths:
       x-admin-cli: [api-keys create]
       x-admin-docs: { group: keys, purpose: issueApiKey, permission: admin:api-keys:write, owner: docsAdminKeys }
       summary: Issue an API key for a service account
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`. Issuing an admin key requires the owner role.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`. Issuing an admin key requires the owner role. This also applies to render keys for owner accounts.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       requestBody:
         required: true
@@ -420,7 +422,7 @@ paths:
       x-admin-cli: [api-keys rotate]
       x-admin-docs: { group: keys, purpose: rotateApiKey, permission: admin:api-keys:write, owner: docsAdminKeys }
       summary: Rotate an API key and revoke the previous key
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`. Rotating an admin key requires the owner role.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`. Rotating an admin key requires the owner role. This also applies to render keys for owner accounts.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "201":
@@ -533,7 +535,7 @@ paths:
       x-admin-cli: [sources create]
       x-admin-docs: { group: sources, purpose: registerInputFiles, permission: admin:jobs:write }
       summary: Reserve or reuse a Source for administrator registration and rendering
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. The selected render key identifies the Source owner and uploader. The ZIP size in bytes is bounded by the deployment's maxUploadBytes, which defaults to 20971520. A replay or reuse returns 200 and a new reservation returns 201.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. The selected render key identifies the Source owner and uploader. The ZIP size in bytes is bounded by the deployment's maxUploadBytes, which defaults to 20971520. A replay or reuse returns 200 and a new reservation returns 201. New requests skip missing or wrong-sized ZIPs and require an upload if no usable match remains.
       parameters:
         - $ref: "#/components/parameters/BrowserCsrf"
         - $ref: "#/components/parameters/JobIdempotencyKey"
@@ -547,7 +549,7 @@ paths:
         "201": { $ref: "#/components/responses/AdminSourceTicket" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
         "404": { $ref: "#/components/responses/Error", description: "Original Source was deleted or no longer exists" }
-        "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, reservation conflict, or SOURCE_NOT_READY if the stored ZIP is missing or its size changed" }
+        "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, reservation conflict, or SOURCE_NOT_READY on replay if the stored ZIP is missing or its size changed" }
         "410": { $ref: "#/components/responses/Error", description: "Original Source expired or its upload reservation is no longer usable" }
         "429": { $ref: "#/components/responses/Error", description: "Storage quota exceeded" }
         "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable or LOCKDOWN during an emergency stop" }
@@ -576,6 +578,97 @@ paths:
         "409": { $ref: "#/components/responses/Error", description: "The selected identity is unavailable or has no matching ready Source" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid request body" }
         "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable or LOCKDOWN during an emergency stop" }
+        default: { $ref: "#/components/responses/Error" }
+  /content-access:
+    post:
+      x-admin-cli: { reason: Owner browser session required to manage independent grants }
+      summary: Inspect or change one administrator or key grant
+      description: Requires an owner session with CSRF protection. API keys are refused even with `admin:users:write`. Omit enabled to check access, set true to grant or false to revoke.
+      security: [{ browserSession: [] }]
+      parameters: [{ $ref: "#/components/parameters/BrowserCsrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [type, id]
+              properties:
+                type: { type: string, enum: [user, admin_key] }
+                id: { type: string, minLength: 1, maxLength: 200 }
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: Current grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled]
+                properties:
+                  enabled: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/download:
+    post:
+      x-admin-cli: [jobs download]
+      x-admin-docs: { group: jobs, purpose: contentAccess, permission: admin:jobs:read }
+      summary: Download a Job ZIP with its Source, results and manifest.json
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:read`, plus a separate content grant for that user or key. Only owners can download an owner’s Source files. Records the reason before streaming and the outcome at close. Discard interrupted transfers.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/BrowserCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, includeSource]
+              properties:
+                reason: { $ref: "#/components/schemas/AdminMutationReason" }
+                includeSource: { type: boolean, const: true }
+      responses:
+        "200":
+          description: Verified ZIP with source.zip, available results and manifest.json
+          content:
+            application/zip: { schema: { type: string, format: binary } }
+        "403": { $ref: "#/components/responses/Error", description: Content access denied }
+        "410": { $ref: "#/components/responses/Error", description: Content expired or changed }
+        "503": { $ref: "#/components/responses/Error", description: LOCKDOWN during an emergency stop }
+        default: { $ref: "#/components/responses/Error" }
+  /sources/{id}/download:
+    post:
+      x-admin-cli: [sources download]
+      x-admin-docs: { group: jobs, purpose: contentAccess, permission: admin:jobs:read }
+      summary: Download a Source ZIP or one original file
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:read`, plus a separate content grant for that user or key. Only owners can download an owner’s Source files. Records the reason before streaming and the outcome at close. Omit file for a ZIP. Discard interrupted transfers.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/BrowserCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { $ref: "#/components/schemas/AdminMutationReason" }
+                file: { type: string, minLength: 1, maxLength: 512 }
+                sha256: { type: string, pattern: "^[a-f0-9]{64}$", description: Expected Source ZIP digest }
+
+      responses:
+        "200":
+          description: Verified attachment
+          content:
+            application/zip: { schema: { type: string, format: binary } }
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "403": { $ref: "#/components/responses/Error", description: Content access denied }
+        "410": { $ref: "#/components/responses/Error", description: Content expired or changed }
+        "503": { $ref: "#/components/responses/Error", description: LOCKDOWN during an emergency stop }
         default: { $ref: "#/components/responses/Error" }
   /jobs/bulk-delete:
     post:
@@ -632,12 +725,16 @@ paths:
                   - $ref: "#/components/schemas/AdminResourceSummary"
                   - required: [artifacts, previews]
                     properties:
+                      observedAt: { type: string, format: date-time, description: Time of this status read. }
+                      error_message: { type: [string, "null"] }
                       engine: { $ref: "#/components/schemas/AdminRenderEngine" }
                       runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
                       previousRuntimeDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: Original Job or previous run of the same saved revision when the Runtime changed. }
+                      contentAccess: { type: boolean }
                       artifacts: { type: array, items: { type: object } }
                       previews: { type: array, items: { type: object } }
                       preview_page_count: { type: integer, minimum: 1, maximum: 100 }
+                      retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
                       preview_limits: { $ref: "#/components/schemas/PreviewLimits" }
                       preview_page_sizes: { $ref: "#/components/schemas/PreviewPageSizes" }
                       preview_variants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }
@@ -1129,8 +1226,8 @@ paths:
     get:
       x-admin-cli: [tex packages, tex fonts]
       x-admin-docs: { group: tex, purpose: packagesAndFonts, permission: admin:tex-environment:read }
-      summary: Search the current runtime package or font inventory
-      description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
+      summary: Search current runtime packages, classes or font families
+      description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*). Package search matches installed .sty and .cls base names without regard to case. If the exact runtime inventory is unavailable, package and font searches return legacy entries with state=not_checked. The package list can include distribution names and helper files.
       parameters:
         - { $ref: "#/components/parameters/IfNoneMatch" }
         - { $ref: "#/components/parameters/BackgroundRefresh" }
@@ -1143,7 +1240,7 @@ paths:
           schema: { type: string, maxLength: 200 }
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "Matching inventory entries", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: string } } } } } } }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "Matching inventory entries", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: string } }, total: { type: integer }, truncated: { type: boolean }, state: { const: not_checked } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/rollback:
     post:
@@ -1388,7 +1485,7 @@ paths:
       x-admin-cli: [system config set]
       x-admin-docs: { group: settings, purpose: changeLimits, permission: admin:system:write, owner: docsRaise }
       summary: Update a mutable limit
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`. Only an owner can raise a limit, except that admins can change retention for newly admitted Jobs within the host policy. Retention overrides apply at Job admission. Supply userId to set max_user_storage_bytes (104857600–107374182400 bytes) or max_user_active_jobs (1–1000). Only an owner may change an owner account, increase a limit or grant more than the current server value. Administrator caps follow later server reductions. Queue and service-account limits still apply. Existing work is preserved. Only an owner can lift a pinning ban. Successful changes require a reason and are audited.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`. Only an owner can raise a limit, except that admins can change retention for newly admitted Jobs within the host policy. Job durations apply at admission. Source history and audit days apply at the next cleanup. Supply userId to set max_user_storage_bytes (104857600–107374182400 bytes) or max_user_active_jobs (1–1000). Only an owner may change an owner account, increase a limit or grant more than the current server value. Administrator caps follow later server reductions. Queue and service-account limits still apply. Existing work is preserved. Only an owner can lift a pinning ban. Successful changes require a reason and are audited.
       requestBody:
         required: true
         content:
@@ -1404,17 +1501,53 @@ paths:
                   - { $ref: "#/components/schemas/UserLimit" }
                   - { type: object, required: [key, value], properties: { key: { $ref: "#/components/schemas/RuntimeSettingKey" }, value: { $ref: "#/components/schemas/RuntimeSettingValue" } } }
         default: { $ref: "#/components/responses/Error" }
+  /system/retention:
+    post:
+      x-admin-cli: [system plan-retention, system apply-retention]
+      x-admin-docs: { group: settings, purpose: existingRetention, permission: admin:jobs:write }
+      summary: Review or shorten existing one-off deadlines
+      description: >-
+        Requires admin:jobs:write. Omit userId for the server. Only owners may target owner data.
+        Omit planHash to review up to 25 entries. Within 15 minutes repeat the same kind,
+        userId and cursor with planHash and reason. Replay the same request for 24 hours.
+        On 409 review again. Pass nextCursor as cursor for the next review.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind]
+              dependentRequired: { planHash: [reason] }
+              properties:
+                kind: { type: string, enum: [outputs, sources] }
+                userId: { $ref: "#/components/schemas/RetentionUserId" }
+                cursor: { type: string, pattern: "^[A-Za-z0-9_-]{1,128}$" }
+                planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+                reason: { $ref: "#/components/schemas/AdminMutationReason" }
+      responses:
+        "200":
+          description: Reviewed deadlines or applied receipt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetentionCleanup" }
+        default: { $ref: "#/components/responses/Error" }
   /system/config/preview:
     get:
       x-admin-cli: [system config preview]
       x-admin-docs: { group: settings, purpose: docsPreview, permission: admin:system:read }
-      summary: Preview an override or reset of a new-Job retention setting
+      summary: Preview a retention override or reset
       description: >-
         Requires admin:system:read. Omit value to preview a reset.
         Supply userId for a per-user hour limit or pinning permission. A user cannot exceed
-        the server value. The flag allow_project_artifact_pinning accepts 0 or 1 and defaults
-        to 1. A ban blocks new automatic, individual and final selections and preserves existing holds.
-        Saving the change applies the proposed policy to future admissions.
+        the server value. The flag allow_project_artifact_pinning accepts 0 (deny) or
+        1 (allow, default). CLI text uses words. API and JSON use the numbers. A ban blocks new automatic, individual and final selections and preserves existing holds.
+        source_history_retention_days and audit_log_retention_days take 1–36500 days.
+        They apply at the next cleanup, including existing history. Only an owner can
+        increase them, including by reset. project_output_mode sets the default for
+        new Projects (1 timed, 2 final, 3 individual, 4 latest, 5 all).
+        Job durations apply to future admissions.
         A future one-off render that reuses an existing Source may extend its
         deadline to the later of its current deadline and the new Job's Source deadline.
       parameters:
@@ -1934,6 +2067,7 @@ components:
             required: [sourceId, uploadRequired, expiresAt]
             properties:
               sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+              retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
               uploadRequired: { type: boolean }
               expiresAt:
                 type: string
@@ -2077,6 +2211,18 @@ components:
       { type: object, required: [id, display_name, role, status, email, identities, credential, created_at], properties: { id: { type: string },
          display_name: { type: string }, role: { $ref: "#/components/schemas/Role" }, status: { type: string }, email: { type: [string,
          "null"] }, identities: { type: array, items: { type: object } }, credential: { type: [object, "null"] }, created_at: { type: string } } }
+    UserRetention:
+      type: object
+      required: [key, value, override, hostValue, minimum, maximum, source, unit]
+      properties:
+        key: { enum: [artifact_retention_hours, source_retention_hours, project_artifact_retention_hours, preview_retention_hours, log_retention_hours, allow_project_artifact_pinning] }
+        value: { type: integer }
+        override: { type: [integer, "null"] }
+        hostValue: { type: integer }
+        minimum: { type: integer }
+        maximum: { type: integer }
+        source: { enum: [user, database, host, default] }
+        unit: { enum: [hours, flag] }
     UserLimit:
       type: object
       required: [key, value, hostValue, override, source, used, minimum, maximum, unit]
@@ -2734,9 +2880,37 @@ components:
       type: string
       pattern: "^[A-Za-z0-9_-]{1,128}$"
       description: Optional scope for retention hours or pinning. Set and reset also support the storage and active Job limits per user.
+    RetentionCleanup:
+      type: object
+      required: [planHash, expiresAt, applied, nextCursor, affectedUsers, changed, expiresNow, estimatedReleaseBytes, freedBytes, entries]
+      properties:
+        planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+        expiresAt: { type: string, format: date-time }
+        applied: { type: boolean }
+        nextCursor: { type: [string, "null"] }
+        affectedUsers: { type: array, items: { type: string } }
+        changed: { type: integer, minimum: 0 }
+        expiresNow: { type: integer, minimum: 0 }
+        estimatedReleaseBytes: { type: integer, minimum: 0, description: Present file bytes expiring now. }
+        freedBytes: { type: integer, minimum: 0, description: Zero at scheduling. See retention.collected for durable removals. }
+        entries:
+          type: array
+          maxItems: 25
+          items:
+            type: object
+            required: [id, userId, bytes, currentExpiresAt, proposedExpiresAt, reasons]
+            properties:
+              id: { type: string }
+              userId: { type: string }
+              bytes: { type: integer, minimum: 0 }
+              currentRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
+              proposedRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
+              currentExpiresAt: { type: [string, "null"], format: date-time }
+              proposedExpiresAt: { type: [string, "null"], format: date-time }
+              reasons: { type: array, items: { type: string }, description: Empty for affected entries. }
     RetentionPreview:
       type: object
-      required: [key, currentValue, proposedValue, unit, existingItemsChanged]
+      required: [key, currentValue, proposedValue, unit]
       properties:
         key: { $ref: "#/components/schemas/RetentionSettingKey" }
         userId: { type: [string, "null"] }
@@ -2747,6 +2921,8 @@ components:
         currentValue: { type: integer, description: Current configured value for new admissions }
         proposedValue: { type: integer, description: Proposed configured value for new admissions }
         unit: { type: string }
+        appliesTo: { enum: [cleanup, new_projects] }
+        inherited: { type: integer }
         existingItemsChanged: { type: integer, const: 0, description: Existing records changed immediately by the set or reset }
         effectiveHours:
           type: object
@@ -2767,7 +2943,7 @@ components:
         proposed: { type: integer }
     RetentionSettingKey:
       type: string
-      enum: [allow_project_artifact_pinning, artifact_retention_hours, source_retention_hours, project_artifact_retention_hours, preview_retention_hours, log_retention_hours, draft_preview_retention_hours, draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project, job_history_retention_days]
+      enum: [allow_project_artifact_pinning, artifact_retention_hours, source_retention_hours, project_artifact_retention_hours, preview_retention_hours, log_retention_hours, draft_preview_retention_hours, draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project, job_history_retention_days, source_history_retention_days, audit_log_retention_days, project_output_mode]
     UpdateSystemConfigRequest:
       type: object
       additionalProperties: false
@@ -2819,7 +2995,7 @@ components:
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
         value: { $ref: "#/components/schemas/RuntimeSettingValue" }
         source: { type: string, enum: [database, host, default] }
-        unit: { type: string, enum: [jobs, bytes, minutes, hours, days, count, percent, DPI, px, PNG] }
+        unit: { type: string, enum: [jobs, bytes, minutes, hours, days, count, percent, DPI, px, PNG, flag, mode] }
         minimum: { type: number, minimum: 0 }
         maximum: { type: integer, minimum: 1 }
         fallback: { $ref: "#/components/schemas/RuntimeSettingValue" }
@@ -3007,6 +3183,7 @@ components:
       properties:
         id: { type: string }
         status: { type: string }
+        retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
         size: { type: integer, description: Source ZIP size in bytes }
         entrypoints: { type: array, items: { type: string } }
         jobs:
@@ -3021,6 +3198,7 @@ components:
         - required: [paths, jobsNextCursor, jobsHasMore]
           properties:
             paths: { type: array, items: { type: string } }
+            contentAccess: { type: boolean }
             jobsNextCursor: { type: [string, "null"] }
             jobsHasMore: { type: boolean }
     SourceRenderTicket:

@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Backups erstellen, prüfen und wiederherstellen
 description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellungspunkten, prüfen Sie ein Archiv und stellen Sie Daten wieder her.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "f333d9b2d57f"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Gesicherte Inhalte {#何が保存されるか}

@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Créer, vérifier et restaurer des sauvegardes
 description: Distinguez sauvegardes périodiques et points de récupération avant mise à jour, vérifiez une archive et restaurez les données.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "455b99c43405"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Contenu des sauvegardes {#何が保存されるか}

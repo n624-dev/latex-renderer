@@ -4,10 +4,10 @@ category: Self-hosting
 title: Create, verify, and restore backups
 description: Compare scheduled backups with update recovery points, verify an archive, and restore data.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "c4c3bb4e59c0"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## What each backup contains {#何が保存されるか}

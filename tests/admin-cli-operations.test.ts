@@ -395,7 +395,7 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
       const deleted = args[1] === "delete";
       if (args[0] === "system" && args[2] === undefined) {
         expect(stdout).toContain(
-          "max_queue_length\n  Effective value: 15 jobs (Admin override) · Host default: 60 jobs",
+          "max_queue_length\n  Effective value: 15 jobs (Admin override) Host default: 60 jobs",
         );
         expect(stdout).toContain("524288000 bytes (Host setting)");
         expect(stdout).toContain("20 jobs (Built-in default)");
@@ -678,7 +678,9 @@ it("previews and confirms backup retention through the admin API", async () => {
 
   const { stdout: help } = await cli(["backup", "--help"], "ja_JP.UTF-8");
   expect(help).toContain("retention");
-  expect(help).toContain("ローカルバックアップの保持設定を表示・プレビュー");
+  expect(help).toContain(
+    "ローカルバックアップの保持設定を表示、変更をプレビュー",
+  );
 
   pruneFails = true;
   await expect(cli([...set, "--yes"])).resolves.toMatchObject({

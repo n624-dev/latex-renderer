@@ -4,10 +4,10 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "6971a69837cb"
-translatedFrom: "8a0bc2d99f01"
+revision: "6e1f78c0510d"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -164,12 +164,29 @@ Zda je omezení aktivní, ukazuje [stránka Systém](/admin/system/). Prodlouži
 
 ### Uchovávání výstupů a vstupů {#render-retention-controls}
 
-Pomocí `--user` nastavte limit uživatele v rámci limitu serveru. Hodnota 0 pro `allow_project_artifact_pinning` zablokuje nové dlouhodobé ukládání. Stávající soubory zůstanou zachovány. Zákaz může zrušit jen vlastník.
+**Použít dobu uchování na stávající data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Všichni uživatelé
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Hodiny a dlouhodobé uložení nastavte v limitech uživatele. Dobu uchování historie může prodloužit jen vlastník, i při obnovení nastavení.
+
+- Příští čištění — Uchování historie vstupů (`source_history_retention_days`), Uchování protokolu auditu (`audit_log_retention_days`).
+- Nové projekty (`project_output_mode`) — Časově omezené `timed`, Jen finální verze `final`, Vybrané převody `individual`, Poslední úspěšný převod `latest`, Všechny úspěšné převody `all`
+- Dlouhodobé uložení (`allow_project_artifact_pinning`) — Ano `allow`, Ne `deny`
+
+Pomocí `--user` nastavte limit uživatele v rámci limitu serveru. Hodnota `deny` pro `allow_project_artifact_pinning` zablokuje nové dlouhodobé ukládání. Stávající soubory zůstanou zachovány. Zákaz může zrušit jen vlastník.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Na stránce [Nastavení ve správě](/admin/settings/) zkontrolujte platná nastavení a náhled dopadu změn, nebo použijte `n624-latex admin system config preview <key> [value]`. Nastavte zvlášť uchovávání jednorázových výstupů, výstupů projektu a jednorázových vstupů. Nové úlohy si hodnoty uloží při přijetí. Také u náhledů konceptů se nastavení ukládá při přijetí. Platí pro nově přijaté úlohy. Při úklidu starších položek bez uložené hodnoty se používá výchozí nastavení hostitele. Viz [uchovávání a ochrana probíhajícího stahování](/cs/docs/api/#render-retention).
 

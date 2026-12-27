@@ -113,6 +113,13 @@ export function parseCompileLog(
     ) {
       activeTexPass = undefined;
     }
+    if (line.startsWith("RENDERER_")) continue;
+    if (
+      /^renderer: (?:SVG |invalid SVG |cannot (?:read|write) SVG )/.test(line)
+    ) {
+      addToolError("svg", line.slice("renderer: ".length), logLine);
+      continue;
+    }
     const fileError = parseFileError(line);
     if (fileError !== null) {
       fileErrorMessages.add(errorKey(fileError.message));
@@ -121,7 +128,7 @@ export function parseCompileLog(
       } else {
         fileError.logLine = logLine;
         if (activeTexPass) fileError.texPass = activeTexPass;
-        bound(fileError, fileError.message);
+        bound(fileError, explainTexError(fileError, log, start));
         errors.push(fileError);
       }
       continue;
@@ -129,7 +136,16 @@ export function parseCompileLog(
     // TeX reports an error raised outside a file context as "! message"
     // even with -file-line-error. Keep it unless a file:line error has
     // already reported the same message.
-    const unprefixedError = parseUnprefixedError(line);
+    const runaway = line.trim() === "Runaway argument?";
+    // The following TeX error usually names the macro being scanned.
+    if (
+      runaway &&
+      /(?:^|\n)(?:! |[^\n]+:\d+: )File ended while scanning/.test(
+        log.slice(start, start + 2048),
+      )
+    )
+      continue;
+    const unprefixedError = runaway ? line.trim() : parseUnprefixedError(line);
     if (unprefixedError !== null) {
       if (fileErrorMessages.has(errorKey(unprefixedError))) continue;
       if (errors.length >= 200) {
@@ -142,7 +158,8 @@ export function parseCompileLog(
           message: "",
         };
         if (activeTexPass) item.texPass = activeTexPass;
-        bound(item, unprefixedError);
+        item.message = unprefixedError;
+        bound(item, explainTexError(item, log, start));
         errors.push(item);
       }
       continue;
@@ -234,6 +251,68 @@ export function parseCompileLog(
   return { success: exitCode === 0, exitCode, errors, warnings, coverage };
 }
 
+/** Read only this error's short TeX context, without consuming physical lines. */
+function explainTexError(
+  item: StructuredErrors["errors"][number],
+  log: string,
+  start: number,
+): string {
+  const message = item.message;
+  const undefinedCommand = /^Undefined control sequence\b/.test(message);
+  const atEnd =
+    /^(?:File ended while scanning|Runaway argument\?|Emergency stop)/.test(
+      message,
+    );
+  const environment = /^(?:LaTeX Error: )?\\begin\{[^}]+\}(?: on\b|$)/.test(
+    message,
+  );
+  if (!undefinedCommand && !atEnd && !environment && item.line !== null)
+    return message;
+  const context: string[] = [];
+  for (const line of sanitize(log.slice(start, start + 2048)).split(
+    /\r?\n/,
+    8,
+  )) {
+    if (
+      /^(?:! |RENDERER_|Latexmk: |Run number |.*\.(?:tex|sty|cls):\d+:)/i.test(
+        line,
+      )
+    )
+      break;
+    context.push(line);
+  }
+  const source = context.find((line) => /^l\.\d+\b/.test(line));
+  const sourceLine = lineNumber(/^l\.(\d+)/.exec(source ?? "")?.[1]);
+  if (undefinedCommand) {
+    item.line ??= sourceLine;
+    // TeX breaks the line immediately after the unknown control sequence.
+    for (const line of context) {
+      const command = /\\(?:[a-zA-Z@:_]+|[^\s])\s*$/.exec(line)?.[0].trim();
+      if (command) return `${message.trimEnd()} ${command}`;
+      if (line === source) break;
+    }
+    return message;
+  }
+  if (!atEnd && !environment) {
+    item.line ??= affectedLine(message) ?? sourceLine;
+    return message;
+  }
+  const details = [message, ...context].join(" ");
+  const opening = lineNumber(
+    /(?:on\s+input\s+line|(?:began|started|entered)\s+(?:at|on)\s+line)\s+(\d+)/i.exec(
+      details,
+    )?.[1],
+  );
+  if (opening) {
+    item.line = opening;
+    return message;
+  }
+  item.line ??= sourceLine;
+  return item.line === null
+    ? `${message} The log gives no opening line.`
+    : `${message} This is where TeX stopped. The opening line is unknown.`;
+}
+
 function parseFileError(
   line: string,
 ): StructuredErrors["errors"][number] | null {
@@ -243,10 +322,11 @@ function parseFileError(
   const lineNumber = Number(marker[1]);
   if (!Number.isSafeInteger(lineNumber)) return null;
   const message = line.slice(marker.index + marker[0].length).trimStart();
-  if (message.length === 0) return null;
+  if (message.length === 0 || message.startsWith("==> Fatal error occurred"))
+    return null;
   return {
     file: projectPath(line.slice(0, extensionEnd)),
-    line: lineNumber,
+    line: lineNumber > 0 ? lineNumber : null,
     message,
   };
 }

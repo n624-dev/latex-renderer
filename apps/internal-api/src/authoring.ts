@@ -4,6 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import {
   pdfInspectionInputSchema,
+  pdfInspectionDetails,
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
   localMcpPreviewLimitsPreference,
@@ -11,7 +12,12 @@ import {
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
   fontDiagnosticsPreference,
+  focusedDiagnosticsPreference,
   localMcpProductionPreference,
+  localMcpFontEvidencePreference,
+  localMcpPdfDetailsPreference,
+  localMcpPdfAvailabilityPreference,
+  localMcpPdfCheckPreference,
   localMcpDiagnosticsLogDigestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpPdfComparisonDatesPreference,
@@ -23,6 +29,8 @@ import {
   type RenderApiScope,
 } from "@latex-renderer/contracts";
 import {
+  compactDiagnostics,
+  compactDiagnosticsPreference,
   legacyProjectStorageUsage,
   mcpConnectionCapabilities,
   rendererApiAuthoringTools,
@@ -44,7 +52,6 @@ import {
   inlineArtifactLimit,
   RendererArtifactReads,
   RendererDocumentEnvironment,
-  DocumentRequirementInventory,
   RendererDrafts,
   checkFontSelection,
   RendererEnvironment,
@@ -431,10 +438,6 @@ export function mountAuthoringRoutes(
 
   const environmentRoot =
     deps.environmentRoot ?? "/var/lib/latex-renderer/environment";
-  const manifestInventory = new DocumentRequirementInventory(
-    environmentRoot,
-    deps.rendererVersion,
-  );
   const inlineLimit = inlineArtifactLimit(deps.maxOutputBytes);
   const environment = new RendererEnvironment(
     environmentRoot,
@@ -653,10 +656,16 @@ export function mountAuthoringRoutes(
   });
   router.get(`${jobRoute}/diagnostics`, async (c) => {
     const identity = renderKey(c, scopes.get_render_diagnostics);
-    const { jobId, stage, offset, limit } = parse(
-      definitions.get_render_diagnostics.inputSchema,
+    const query = jobQuery(c, ["offset", "limit"]);
+    if (query.includeEarlierPasses !== undefined)
+      query.includeEarlierPasses = parse(
+        z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }),
+        query.includeEarlierPasses,
+      );
+    const { jobId, stage, offset, limit, includeEarlierPasses } = parse(
+      definitions.get_render_diagnostics.inputSchema.omit({ compact: true }),
       {
-        ...jobQuery(c, ["offset", "limit"]),
+        ...query,
         jobId: c.req.param("jobId"),
       },
     );
@@ -667,8 +676,33 @@ export function mountAuthoringRoutes(
         "Render diagnostics are unavailable",
         503,
       );
-    const { logSha256, missingFonts, ...diagnostics } =
-      await artifactReads.diagnostics(job, stage, offset, limit);
+    const compact = c.req.header("Prefer") === compactDiagnosticsPreference;
+    const report = await artifactReads.diagnostics(
+      job,
+      stage,
+      offset,
+      limit,
+      compact,
+      includeEarlierPasses,
+    );
+    if (compact) return c.json({ diagnostics: compactDiagnostics(report) });
+    if (c.req.header("Prefer") === focusedDiagnosticsPreference)
+      return c.json({
+        diagnostics: { ...report, missingFonts: report.missingFonts ?? [] },
+      });
+    // Older Local clients validate this exact set of fields.
+    const { logSha256, missingFonts } = report;
+    const diagnostics = {
+      jobId: report.jobId,
+      status: report.status,
+      engine: report.engine,
+      stage: report.stage,
+      diagnostics: report.diagnostics,
+      logExcerpt: report.logExcerpt,
+      rawLogResourceUri: report.rawLogResourceUri,
+      coverage: report.coverage,
+      retryable: report.retryable,
+    };
     if (c.req.header("Prefer") === fontDiagnosticsPreference)
       return c.json({
         diagnostics: {
@@ -677,7 +711,6 @@ export function mountAuthoringRoutes(
           missingFonts: missingFonts ?? [],
         },
       });
-    // Earlier Local clients parse the original diagnostics object strictly.
     if (c.req.header("Prefer") === localMcpDiagnosticsLogDigestPreference)
       return c.json({ diagnostics: { ...diagnostics, logSha256 } });
     return c.json({ diagnostics });
@@ -720,7 +753,14 @@ export function mountAuthoringRoutes(
     const publicOrigin = deps.publicOrigin ?? deps.rendererPublicUrl;
     // Older Local MCP clients validate the original response with a strict schema.
     const prefer = c.req.header("Prefer");
+    const includePdfDetails =
+      prefer === localMcpPdfAvailabilityPreference ||
+      prefer === localMcpPdfCheckPreference ||
+      prefer === localMcpPdfDetailsPreference;
+    const includeFonts =
+      includePdfDetails || prefer === localMcpFontEvidencePreference;
     const productionEvidence =
+      includeFonts ||
       prefer === localMcpProductionPreference ||
       page.offset !== undefined ||
       page.limit !== undefined;
@@ -747,9 +787,18 @@ export function mountAuthoringRoutes(
         readJob,
         retentionHours,
         publicOrigin,
-        manifestInventory,
+        environment.requirements,
         {
           ...page,
+          includeFonts,
+          includePdfDetails:
+            includePdfDetails && identity.scopes.includes("render:pdf:inspect")
+              ? prefer === localMcpPdfDetailsPreference
+                ? "issues"
+                : prefer === localMcpPdfCheckPreference
+                  ? "observed"
+                  : true
+              : false,
           productionEvidence,
           resourceEvidence:
             productionEvidence || prefer !== localMcpRenderManifestPreference,
@@ -761,9 +810,13 @@ export function mountAuthoringRoutes(
     );
   });
 
-  const pdfTarget = definitions.get_render_quality_report.inputSchema;
+  const pdfTarget =
+    definitions.get_render_quality_report.inputSchema.extend(
+      pdfInspectionDetails,
+    );
   const inspectionRequest =
     definitions.request_render_quality_report.inputSchema.extend({
+      ...pdfInspectionDetails,
       params: pdfInspectionInputSchema.optional(),
     });
   const pdfInspectionPath = `${jobRoute}${routes.request_render_quality_report.suffix}`;
@@ -803,6 +856,9 @@ export function mountAuthoringRoutes(
         request,
         params: input.params,
         cursor: input.cursor,
+        includePdfDetails:
+          input.details === "v2" ||
+          (input.params !== undefined && "longEdgePx" in input.params),
         includeAccessibilityReview: identity.scopes.includes(
           "render:project:state:read",
         ),
@@ -826,18 +882,19 @@ export function mountAuthoringRoutes(
       pageInfo,
       appliedDateComparison,
       executionComparison,
+      fontDiff,
       ...legacy
     } = result;
-    if (
-      prefer === localMcpPdfComparisonDatesPreference ||
-      prefer === localMcpProductionPreference
-    )
+    const includeFonts = prefer === localMcpFontEvidencePreference;
+    const production = includeFonts || prefer === localMcpProductionPreference;
+    if (prefer === localMcpPdfComparisonDatesPreference || production)
       return c.json({
         ...legacy,
         pdfMetadata,
         pageInfo,
         appliedDateComparison,
-        ...(prefer === localMcpProductionPreference && { executionComparison }),
+        ...(production && { executionComparison }),
+        ...(includeFonts && { fontDiff }),
       });
     if (prefer === localMcpSplitPdfComparisonPreference)
       return c.json({ ...legacy, pdfMetadata, pageInfo });

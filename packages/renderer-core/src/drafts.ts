@@ -9,7 +9,6 @@ import {
   ProjectDraftOperations,
   ProjectOperations,
   assertSourceWritable,
-  assertSourceArchivePresent,
   draftOperationActor,
   draftRequestOperation,
   findOperationRequestRecord,
@@ -806,16 +805,15 @@ export class RendererDrafts {
       const saved = this.database.transaction(() => {
         assertSourceWritable(this.database);
         const now = nowIso();
-        const existing = this.database.sources.findReady(
+        const existing = this.database.sources.findReusable(
+          this.sources.storageRoot,
           actor.userId,
           sha256,
           metadata.size,
           now,
           { oneOffDownload: false },
         );
-        if (existing !== undefined)
-          assertSourceArchivePresent(this.sources.storageRoot, existing);
-        else
+        if (existing === undefined)
           this.database.sources.transitionBeforeExpiry(
             id,
             ["reserved"],

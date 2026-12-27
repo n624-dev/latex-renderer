@@ -8,6 +8,8 @@ stdout are terminals. With redirected streams, specify a subcommand.
 
 `users get <id>` includes the effective storage and active Job limits, their sources and usage. The terminal menu shows a table. For `max_user_active_jobs` and `max_user_storage_bytes`, select `system config set` or `reset` and specify `--user <id>`. Leaving that field empty changes the whole server. See [account limits](../ADMIN_GUIDE.md#set-limits-for-one-user).
 
+For [existing data](../ADMIN_GUIDE.md#apply-shorter-retention-periods-to-existing-data), `system plan-retention outputs|sources [--user <id>] [--cursor <id>]` and `system apply-retention` use `POST /system/retention`. Apply requires the same selection plus `--plan-hash <planHash> --reason <reason> --yes`. Repeat the same request for a receipt. A stale review returns HTTP 409.
+
 ## Output and errors
 
 `notifications list` shows open entries, including those marked seen. Use
@@ -20,8 +22,15 @@ Most commands write one JSON value to stdout by default. Use `--json` for
 automation. It also selects JSON for `auth login` (`{"stored":true}`) and
 `system config` (effective limits with host defaults and Admin overrides).
 Use `system config preview <key> [value] --json` before setting a retention
-override. Omit the value to preview a reset. The count is zero because these
-overrides apply when new jobs are admitted. Use `set` or `reset` with
+override. Omit the value to preview a reset. Job duration changes apply to new
+admissions. Source history and audit log settings apply at the next cleanup.
+
+For `allow_project_artifact_pinning`, use `allow` or `deny`. For
+`project_output_mode`, use `timed`, `final`, `individual`, `latest` or `all`.
+The API and JSON use 1 for allow, 0 for deny and 1 through 5 for the modes
+in that order. Numeric arguments still work. Text output uses the names.
+
+Use `set` or `reset` with
 `--reason` and `--yes` to make an audited change without restarting services.
 Without the flag those two commands retain their human-readable output.
 
@@ -75,6 +84,8 @@ if pruning failed. Always check the exit code before using stdout.
   `sources get` pages through the related Jobs with the same two options.
 - Pass `--expires-at` with an ISO 8601 time to `api-keys create` to limit how
   long the key is valid.
+- Only an owner can issue or rotate a key for an owner’s service account. This includes render keys.
+- For input files, an owner must grant the specific admin key access in the web interface. Use `sources download <id> --reason <reason> --output <path>` for the ZIP. Add `--file <path>` for one entry. Use `jobs download <id> --include-source --reason <reason> --output <path>` for the Job ZIP with `source.zip`, results and `manifest.json`. For Jobs, use `--reason` and `--include-source` together and omit `--artifact`.
 - Use `jobs get` to find artifact names and `jobs download <id> --output <path>`
   to download an archive. Add `--artifact <name>` to select one entry. The
   destination must be new. stdout carries the JSON receipt and the file

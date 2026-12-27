@@ -4,10 +4,10 @@ category: Eigen server
 title: Back-ups maken, verifiëren en terugzetten
 description: Vergelijk periodieke back-ups en herstelpunten bij updates, verifieer een archief en herstel je gegevens.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "7391a9037b84"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Wat wordt bewaard? {#何が保存されるか}

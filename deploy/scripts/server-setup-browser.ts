@@ -1,3 +1,8 @@
+import {
+  retentionCode,
+  retentionWord,
+  retentionOptions,
+} from "../../packages/server-setup-core/src/retention-options.mjs";
 import { requestError } from "../../apps/admin-web/src/browser/request-error.js";
 import { installSecretField } from "../../apps/admin-web/src/browser/secret-field.js";
 import { installPreferences } from "../../packages/setup-web/src/preferences.js";
@@ -1862,7 +1867,8 @@ function installSetup() {
     );
     input.id = ids[name] ?? `setting-${name}`;
     if (!("checked" in input)) {
-      if (name !== "backupSchedule") option(input, "", msg("selectAnOption"));
+      if (name !== "backupSchedule" && !retentionOptions(name))
+        option(input, "", msg("selectAnOption"));
       for (const value of (item.values ?? []).filter(
         (value) => value !== "cloudflare" || name !== tls,
       ))
@@ -1898,14 +1904,16 @@ function installSetup() {
         input.dataset.edited = "true";
       draft[name] =
         item.type === "boolean" && "checked" in input
-          ? input.checked
+          ? retentionOptions(name)
+            ? Number(input.checked)
+            : input.checked
           : value === ""
             ? null
             : item.type === "integer"
               ? Number(value) * item.scale
               : item.type === "string[]"
                 ? value.split(",").map((entry) => entry.trim())
-                : value;
+                : (retentionCode(name, value) ?? value);
       if (
         name === "deploymentMode" &&
         value === "standalone" &&
@@ -1953,14 +1961,14 @@ function installSetup() {
     const { item, input } = control;
     const value = draft[name];
     if (item.type === "boolean" && "checked" in input)
-      input.checked = value === true;
+      input.checked = value === true || value === 1;
     else if (item.type === "integer")
       input.value = typeof value === "number" ? String(value / item.scale) : "";
     else
       input.value =
         typeof value === "object" && value !== null
           ? value.join(", ")
-          : String(value ?? "");
+          : (retentionWord(name, value) ?? String(value ?? ""));
   }
   function set(name: string, value: Settings[string]) {
     draft[name] = value;
@@ -2168,7 +2176,8 @@ function installSetup() {
   function runtimeGroup(name: string) {
     if (name.startsWith("backup")) return "backups";
     if (/draft/i.test(name)) return "web_DRAFT_PREVIEW_RETENTION_HOURS";
-    if (/Retention/.test(name)) return "retentionGroup";
+    if (/Retention/.test(name) || retentionOptions(name))
+      return "retentionGroup";
     if (/Svg|svg/.test(name)) return "SVG";
     if (
       /Upload|Extracted|Zip|FileCount$|sourceTree/.test(name) &&
@@ -2364,7 +2373,11 @@ function installSetup() {
         )
           add(info, "p", () => overrideWarning(field)).className =
             "setting-warning";
-        add(info, "small", msg(row.reason));
+        add(
+          info,
+          "small",
+          msg(field && retentionOptions(field.name) ? field.label : row.reason),
+        );
       }
     }
     sync();

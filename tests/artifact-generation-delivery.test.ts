@@ -365,9 +365,16 @@ describe("generation-selected artifact delivery", () => {
         },
         signal: new AbortController().signal,
       });
+      const files = await readZipBytes(
+        Buffer.from(await download.arrayBuffer()),
+      );
       expect(
-        await readZipBytes(Buffer.from(await download.arrayBuffer())),
-      ).toEqual(expected);
+        JSON.parse(files.get("manifest.json")?.toString() ?? ""),
+      ).toMatchObject({
+        files: [{ path: "compile.log", generation, sha256: f.row.sha256 }],
+      });
+      files.delete("manifest.json");
+      expect(files).toEqual(expected);
       expect(
         f.database.raw
           .prepare("SELECT count(*) AS n FROM artifact_download_leases")

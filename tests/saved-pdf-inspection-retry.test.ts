@@ -1,3 +1,13 @@
+import {
+  maxInspectionImageBytes,
+  previewResolutionLimits,
+  type PdfSheetQuery,
+} from "../packages/contracts/src/index.js";
+import { sheetArguments } from "../apps/renderer-worker/src/pdf-sheet.js";
+import {
+  pdfInspectionToolResult,
+  rendererMcpToolDefinitions,
+} from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -24,11 +34,11 @@ const identity = {
 };
 const outsider = { userId: "pipeline_other", scopes: ["mcp:read"] as const };
 
-async function savedPdfFixture() {
+async function savedPdfFixture(pages = 1) {
   const f = await sourcePipelineFixture({}, { listenForHttp: false });
   try {
     const job = await f.renders.createRender(identity, {
-      inlineSource: pipelineDocument(),
+      inlineSource: pipelineDocument(pages),
     });
     await f.runNext();
     const pdf = defined(
@@ -40,6 +50,171 @@ async function savedPdfFixture() {
     throw error;
   }
 }
+
+it("reads a saved access denial without rewriting it and queues one new quality check", async () => {
+  const f = await savedPdfFixture();
+  try {
+    const request = () =>
+      f.renders.pdfInspection(identity, f.job.id, f.pdf.sha256, true);
+    const now = new Date().toISOString();
+    request();
+    const old = defined(f.inspections.claim("old", now));
+    const reasons = ["qpdf: open [path]: Permission denied"];
+    const json = JSON.stringify({
+      version: 7,
+      checks: {
+        structure: {
+          status: "observed",
+          text: "failed\n",
+          reasons,
+          truncated: false,
+        },
+      },
+    });
+    f.database.raw
+      .prepare("UPDATE pdf_inspections SET inspector_version=7 WHERE id=?")
+      .run(old.id);
+    expect(f.inspections.finish(old.id, "old", { json })).toBe(true);
+    expect(
+      f.renders.pdfInspection(identity, f.job.id, f.pdf.sha256),
+    ).toMatchObject({
+      inspectorVersion: 7,
+      state: "ready",
+      report: {
+        checks: { structure: { status: "not_checked", text: null, reasons } },
+      },
+    });
+    expect(request()).toMatchObject({
+      inspectorVersion: 8,
+      state: "queued",
+      report: null,
+    });
+    const fresh = defined(f.inspections.forArtifact(f.pdf));
+    expect(fresh.id).not.toBe(old.id);
+    request();
+    expect(f.inspections.forArtifact(f.pdf)?.id).toBe(fresh.id);
+    expect(f.inspections.get(old.id)?.result_json).toBe(json);
+  } finally {
+    await f.close();
+  }
+});
+
+describe("PDF contact sheets", () => {
+  it("preserves the default and checks the padded grid against both pixel limits", () => {
+    expect(sheetArguments({ pages: [2, 1] }, previewResolutionLimits)).toEqual([
+      "252",
+      "2",
+      "1",
+    ]);
+    const query = { pages: [1, 2, 3], longEdgePx: 512 } as const;
+    for (const limits of [
+      { maxPixels: 1040 * 1040 - 1 },
+      { maxEdgePixels: 1039 },
+    ])
+      expect(() =>
+        sheetArguments(
+          { ...query, pages: [...query.pages] },
+          { ...previewResolutionLimits, ...limits },
+        ),
+      ).toThrow(/pixel limit/);
+  });
+
+  it("returns the measured two-page JPEG through the sheet schema and reuses the exact request", async () => {
+    const f = await savedPdfFixture(2);
+    const run = vi.spyOn(stage, "runRendererStage");
+    if (realPipelineImage === undefined)
+      run.mockImplementationOnce(
+        async (_db, _config, _job, _input, output, options) => {
+          expect(options.inspectionArguments).toEqual(["512", "2", "1"]);
+          await writeFile(
+            join(output, "sheet.jpg"),
+            Buffer.from([255, 216, 255, 217]),
+          );
+          await writeFile(join(output, "pixels"), "1040 520");
+          return { exitCode: 0, timedOut: false, stderr: "" };
+        },
+      );
+    try {
+      const query: PdfSheetQuery = { pages: [2, 1], longEdgePx: 512 };
+      const request = () =>
+        f.renders.pdfInspection(identity, f.job.id, f.pdf.sha256, true, query);
+      expect(request().state).toBe("queued");
+      const row = defined(
+        f.inspections.claim(f.config.workerId, new Date().toISOString()),
+      );
+      await processPdfInspection(f.database, f.config, row);
+      const { result, image } = pdfInspectionToolResult(request(), "sheet");
+      const operation = "get_render_preview_sheet";
+      const parsed = rendererMcpToolDefinitions(1)[
+        operation
+      ].outputSchema.parse({ success: true, operation, result });
+      expect(parsed.result).toMatchObject({
+        state: "ready",
+        sheet: { pages: [2, 1], pixelWidth: 1040, pixelHeight: 520 },
+      });
+      expect(image).toMatchObject({ type: "image", mimeType: "image/jpeg" });
+      expect(f.inspections.forArtifact(f.pdf, query)?.id).toBe(row.id);
+      expect(
+        f.inspections.forArtifact(f.pdf, { pages: [2, 1] }),
+      ).toBeUndefined();
+      expect(run).toHaveBeenCalledOnce();
+    } finally {
+      run.mockRestore();
+      await f.close();
+    }
+  });
+
+  it("reports actual reduced dimensions only for automatic sizing and rejects over-limit requests", async () => {
+    const f = await savedPdfFixture();
+    const run = vi
+      .spyOn(stage, "runRendererStage")
+      .mockImplementation(
+        async (_db, _config, _job, _input, output, options, timeout) => {
+          expect(timeout).toBe(50_000);
+          const edge = options.inspectionArguments?.[0];
+          if (edge === "768")
+            return { exitCode: 124, timedOut: true, stderr: "" };
+          const image = Buffer.alloc(
+            edge === "512" ? maxInspectionImageBytes + 1 : 4,
+          );
+          image.writeUInt16BE(0xffd8);
+          await writeFile(join(output, "sheet.jpg"), image);
+          await writeFile(join(output, "pixels"), "210 210");
+          return { exitCode: 0, timedOut: false, stderr: "" };
+        },
+      );
+    try {
+      for (const [edge, errorCode] of [
+        [undefined, null],
+        [384, "PDF_SHEET_OUTPUT_LIMIT"],
+        [512, "PDF_SHEET_OUTPUT_LIMIT"],
+        [768, "PDF_SHEET_TIMEOUT"],
+      ] as const) {
+        const request = () =>
+          f.renders.pdfInspection(identity, f.job.id, f.pdf.sha256, true, {
+            pages: [1],
+            longEdgePx: edge,
+          });
+        expect(request().state).toBe("queued");
+        await processPdfInspection(
+          f.database,
+          f.config,
+          defined(
+            f.inspections.claim(f.config.workerId, new Date().toISOString()),
+          ),
+        );
+        expect(request()).toMatchObject(
+          errorCode
+            ? { state: "failed", errorCode, report: null }
+            : { state: "ready", report: { pixelWidth: 210, pixelHeight: 210 } },
+        );
+      }
+    } finally {
+      run.mockRestore();
+      await f.close();
+    }
+  });
+});
 
 describe("saved Job PDF inspection recovery", () => {
   it.each(["storage shortage", "Worker interruption"])(

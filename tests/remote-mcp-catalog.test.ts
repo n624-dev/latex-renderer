@@ -6,6 +6,8 @@ import {
   withSourceDownloads,
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { describe, expect, it } from "vitest";
+import { modelReadableContent } from "../apps/remote-mcp/src/mcp-tool-output.js";
+import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
 import {
   assertCatalogHeadroom,
@@ -182,6 +184,42 @@ describe("compact tool schemas", () => {
     }
   });
 
+  it("advertises the engine default only for checks", () => {
+    const check =
+      definitions.check_document_requirements.inputSchema[
+        "~standard"
+      ].jsonSchema.input(options);
+    const probe =
+      definitions.probe_document_requirements.inputSchema[
+        "~standard"
+      ].jsonSchema.input(options);
+    expect(check).toHaveProperty("properties.engine.default", "lualatex");
+    expect(probe).toHaveProperty(
+      "required",
+      expect.arrayContaining(["engine"]),
+    );
+  });
+
+  it("advertises optional compact results and a bounded status wait", () => {
+    const jobId = `job_${"a".repeat(32)}`;
+    for (const definition of [
+      definitions.get_render_status,
+      definitions.get_render_diagnostics,
+    ]) {
+      const accepts = new Ajv2020().compile(
+        definition.inputSchema["~standard"].jsonSchema.input(options),
+      );
+      expect(accepts({ jobId })).toBe(true);
+      expect(accepts({ jobId, compact: true })).toBe(true);
+      expect(accepts({ jobId, compact: "yes" })).toBe(false);
+      expect(accepts({ jobId, waitSeconds: 10 })).toBe(
+        definition === definitions.get_render_status,
+      );
+      for (const waitSeconds of [-1, 0.1, 11])
+        expect(accepts({ jobId, waitSeconds })).toBe(false);
+    }
+  });
+
   it("declares file arguments once and keeps the alternatives exclusive", () => {
     const { inputSchema } = definitions.create_source;
     const listed = inputSchema["~standard"].jsonSchema.input(options);
@@ -289,6 +327,48 @@ describe("compact tool schemas", () => {
 });
 
 describe("production details", () => {
+  it.each(displayLocales)("explains unavailable downloads in %s", (locale) => {
+    const t = aiMessages[locale];
+    const content = modelReadableContent(
+      locale,
+      "get_project_revision_downloads",
+      {
+        revisionId: "first",
+        sourceZip: {
+          downloadUrl: "https://renderer.invalid/source",
+          sha256: "digest",
+        },
+        pdf: { jobId: "second", availability: "pending", status: "queued" },
+        manifest: { availability: "expired" },
+        report: { availability: "unavailable" },
+      },
+    );
+    const shown = JSON.stringify(content);
+    for (const phrase of [
+      t.downloadOwner,
+      t.downloadPending,
+      t.downloadExpired,
+      t.downloadUnavailable,
+      t.downloadManifest,
+      t.downloadReport,
+    ])
+      expect(shown).toContain(phrase);
+    if (locale !== "en")
+      expect(shown).not.toMatch(
+        /owner sign-in required|Quality report unavailable|PDF pending/i,
+      );
+  });
+  it("uses consistent instructions for attachment errors", () => {
+    for (const key of [
+      "sourceAttachmentExpired",
+      "sourceAttachmentStatusUnknown",
+      "sourceAttachmentStatusUnavailable",
+    ] as const) {
+      expect(mcpText("de", key)).not.toMatch(/\b(Rufe|hänge|verwende)\b/i);
+      expect(mcpText("es", key)).not.toMatch(/\b(Llame|vuelva|use)\b/i);
+    }
+  });
+
   it.each(displayLocales)(
     "keeps attachment recovery instructions actionable in %s",
     (locale) => {
@@ -320,12 +400,15 @@ describe("production details", () => {
       expect(mcpText(locale, "draftFilePages")).toContain(field);
     expect(mcpText(locale, "manifestDetails")).toContain("page.nextOffset");
     expect(mcpText(locale, "pdfComparisonDetails")).toContain("SHA-256");
+    expect(mcpText(locale, "pdfSheetDetails")).toContain("sheet.longEdgePx");
     if (locale !== "en")
       for (const key of [
         "jobManifest",
         "compareJobs",
         "manifestDetails",
         "pdfComparisonDetails",
+        "pdfSheetDetails",
+        "pdfStructureNotice",
         "reproductionNotice",
       ] as const)
         expect(mcpText(locale, key)).not.toBe(mcpText("en", key));

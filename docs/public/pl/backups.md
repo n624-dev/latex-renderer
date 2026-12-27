@@ -4,10 +4,10 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "f21bc689082b"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Zawartość kopii {#何が保存されるか}

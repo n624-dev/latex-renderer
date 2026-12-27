@@ -6,7 +6,7 @@ description: Windows、macOS、LinuxにCLIを導入し、ターミナルから�
 navOrder: 15
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3cbdd80d25a7"
+revision: "9936c39fd7c9"
 ---
 
 ## 対応環境
@@ -17,7 +17,7 @@ OSに合う方法でインストールし、サーバー管理者から受け取
 
 | 環境 | インストール手順 | Node.js の準備 |
 | --- | --- | --- |
-| Debian 12 / 13、Ubuntu 24.04 / 26.04（amd64・arm64） | **[APT パッケージ](#debian-ubuntu-の-apt-パッケージ)** | パッケージに同梱 |
+| Debian 12 / 13、Ubuntu 24.04 / 26.04（amd64、arm64） | **[APT パッケージ](#debian-ubuntu-の-apt-パッケージ)** | パッケージに同梱 |
 | Windows | **[Windows の手順](/docs/windows/)** | 24 以降 |
 | macOS（Apple Silicon） | **[Homebrew](#homebrew-でインストール)** | Homebrew が用意 |
 | macOS / その他の Linux | **[配布インストーラー](#linux-macos)** | 24 以降 |
@@ -102,7 +102,7 @@ n624-latex setup
 n624-latex main.tex
 ```
 
-同じフォルダーに `main.pdf` ができます。出力先の指定や、ZIP・PDF・SVG を扱うコマンドは[CLI で変換と結果取得](/docs/cli/#レンダリング)を参照してください。
+同じフォルダーに `main.pdf` ができます。出力先の指定や、ZIP、PDF、SVG を扱うコマンドは[CLI で変換と結果取得](/docs/cli/#レンダリング)を参照してください。
 
 ## Windows
 
@@ -148,7 +148,7 @@ n624-latex setup
 >
 > インストール手順をもう一度実行して、`n624-latex` を追加します。[Windows では保存済みの API キーを再入力せずに更新できます](/docs/windows/#更新)。
 
-> [!DETAILS] セットアップ・更新時の内部動作を表示
+> [!DETAILS] セットアップ、更新時の内部動作を表示
 >
 > - 配布 ZIP の SHA-256 が導入済みの版と同じ場合はファイルを再配置せず、管理対象の設定だけを確認します。
 > - クライアントを更新する際は、以前の版を日時付きバックアップへ移動します。既存の別ランチャー、別 MCP 登録、ユーザーが変更した Skill は上書きしません。

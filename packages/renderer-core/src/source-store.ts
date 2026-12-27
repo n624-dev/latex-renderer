@@ -3,7 +3,6 @@ import { copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   assertSourceWritable,
-  assertSourceArchivePresent,
   sourceStoragePath,
   sourceOrphanRetentionMinutes,
   assertUserStorageQuota,
@@ -63,7 +62,8 @@ export class RendererSourceStore {
       stagingExpiresAt = new Date(Date.now() + SOURCE_UPLOAD_MS).toISOString();
     const existing = this.database.transaction(() => {
       assertSourceWritable(this.database);
-      const match = this.database.sources.findReady(
+      const match = this.database.sources.findReusable(
+        this.storageRoot,
         userId,
         sha256,
         archive.byteLength,
@@ -72,7 +72,6 @@ export class RendererSourceStore {
       );
       const legacyMatch = oneOffDownload && match?.one_off_download === 0;
       if (match !== undefined && !legacyMatch) {
-        assertSourceArchivePresent(this.storageRoot, match);
         onReady?.(match.id);
         return match;
       }
@@ -173,14 +172,20 @@ export class RendererSourceStore {
         409,
       );
     const findMatch = () =>
-      this.database.sources.findReady(userId, sha256, metadata.size, nowIso(), {
-        oneOffDownload,
-        allowUnknownLegacyOrigin,
-      });
+      this.database.sources.findReusable(
+        this.storageRoot,
+        userId,
+        sha256,
+        metadata.size,
+        nowIso(),
+        {
+          oneOffDownload,
+          allowUnknownLegacyOrigin,
+        },
+      );
     const canReuseLegacySource = oneOffDownload && allowUnknownLegacyOrigin;
     const existing = canReuseLegacySource ? undefined : findMatch();
     if (existing !== undefined) {
-      assertSourceArchivePresent(this.storageRoot, existing);
       if (onReady !== undefined)
         this.database.transaction(() => onReady(existing.id));
       return existing;
@@ -195,7 +200,6 @@ export class RendererSourceStore {
       if (canReuseLegacySource) assertSourceWritable(this.database);
       const match = canReuseLegacySource ? findMatch() : undefined;
       if (match?.one_off_download === 1) {
-        assertSourceArchivePresent(this.storageRoot, match);
         onReady?.(match.id);
         return match;
       }
@@ -304,7 +308,6 @@ export class RendererSourceStore {
         error.code !== "USER_STORAGE_QUOTA"
       )
         throw error;
-      assertSourceArchivePresent(this.storageRoot, legacySource);
       return legacySource;
     }
   }

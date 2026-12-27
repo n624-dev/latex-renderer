@@ -21,6 +21,8 @@ describe("resource policy effective baselines", () => {
     { key: "max_user_active_jobs", baseline: 20 },
     { key: "max_service_account_active_jobs", baseline: 5 },
     { key: "source_orphan_retention_minutes", baseline: 60 },
+    { key: "source_history_retention_days", baseline: 30 },
+    { key: "audit_log_retention_days", baseline: 365 },
   ] as const)(
     "uses effective $key before the first override and audits only successful changes",
     ({ key, baseline }) => {
@@ -407,6 +409,16 @@ it("reads, sets and resets account limits under role and host constraints", asyn
     used: 0,
   };
   await expect(read()).resolves.toMatchObject({
+    retention: expect.arrayContaining([
+      expect.objectContaining({
+        key: "source_retention_hours",
+        override: null,
+      }),
+      expect.objectContaining({
+        key: "allow_project_artifact_pinning",
+        value: 1,
+      }),
+    ]) as unknown,
     limits: [
       { key: storage, value: 256 * mib, used: 0, source: "host" },
       initial,
@@ -497,6 +509,88 @@ it("reads, sets and resets account limits under role and host constraints", asyn
   await expect(read()).resolves.toMatchObject({
     limits: [{ value: 256 * mib, source: "host", override: null }, initial],
   });
+});
+
+it.each([
+  ["source_history_retention_days", "SOURCE_HISTORY_RETENTION_DAYS"],
+  ["audit_log_retention_days", "AUDIT_LOG_RETENTION_DAYS"],
+] as const)(
+  "keeps installed %s on reset and limits new overrides",
+  async (key, env) => {
+    vi.stubEnv(env, "36501");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const { database, reset, createKey, app } = resetFixture();
+    const admin = createKey("admin"),
+      owner = createKey("owner");
+    const set = (value: number) =>
+      app.request("/admin/api/v1/system/config", {
+        method: "PATCH",
+        headers: {
+          Authorization: "Bearer " + admin.token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ key, value, reason: "Cleanup" }),
+      });
+    expect((await set(36501)).status).toBe(400);
+    expect((await set(1)).status).toBe(200);
+    expect((await reset(admin.token, { key, reason: "Restore" })).status).toBe(
+      403,
+    );
+    expect(database.settings.value(key, 0)).toBe(1);
+    expect(
+      await (await reset(owner.token, { key, reason: "Restore" })).json(),
+    ).toMatchObject({ source: "host", value: 36501, maximum: 36500 });
+  },
+);
+
+it("preserves the host pinning ban through reset and suppresses automatic holds", async () => {
+  vi.stubEnv("ALLOW_PROJECT_ARTIFACT_PINNING", "0");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { database, createKey, app, reset, timestamp } = resetFixture();
+  const admin = createKey("admin"),
+    owner = createKey("owner");
+  const key = "allow_project_artifact_pinning",
+    userId = "user_admin";
+  const grant = (token: string) =>
+    app.request("/admin/api/v1/system/config", {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ key, value: 1, reason: "Storage" }),
+    });
+  expect(database.settings.allowsProjectPinning(userId)).toBe(false);
+  expect((await grant(admin.token)).status).toBe(403);
+  expect((await grant(owner.token)).status).toBe(200);
+  expect(database.settings.allowsProjectPinning(userId)).toBe(true);
+  expect(
+    (await reset(admin.token, { key, reason: "Restore host policy" })).status,
+  ).toBe(200);
+  expect(database.settings.allowsProjectPinning(userId)).toBe(false);
+  database.jobs.insertReserved({
+    id: "pending",
+    userId,
+    serviceAccountId: "sa_admin",
+    apiKeyId: admin.id,
+    timestamp,
+    sourceSize: 1,
+    sourceSha256: "a".repeat(64),
+    rendererVersion: "test",
+    reservedOutputBytes: 1,
+  });
+  database.raw.exec(
+    "INSERT INTO job_output_policies(job_id,policy_id,mode,immediate) VALUES ('pending','test','latest',0)",
+  );
+  expect(
+    database.raw
+      .prepare("SELECT 1 FROM job_output_policies WHERE job_id='pending'")
+      .get(),
+  ).toBeUndefined();
 });
 
 it("restricts per-user retention to server limits and audits reset without changing existing Jobs", async () => {

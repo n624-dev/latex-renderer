@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "7ec46b5929bf"
-translatedFrom: "8a0bc2d99f01"
+revision: "2068fc592ad0"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -164,12 +164,29 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 渲染结果和源文件保留 {#render-retention-controls}
 
-用 `--user` 在服务器上限内设置用户限制。将 `allow_project_artifact_pinning` 设为 0 可禁止新增长期保留。现有保留不变。只有所有者能解除禁令。
+**将保留设置应用于现有数据** — `POST /system/retention`、`admin:jobs:write`、`outputs` / `sources`、`--user <user-id>` / 所有用户
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+在用户限制中设置保留时间和长期保存权限。只有所有者可延长历史记录保留期，包括重置。
+
+- 下次清理 — 输入历史保留期 (`source_history_retention_days`), 审计日志保留期 (`audit_log_retention_days`).
+- 新项目 (`project_output_mode`) — 限时保留 `timed`, 仅最终版 `final`, 选定的转换 `individual`, 最近一次成功转换 `latest`, 所有成功转换 `all`
+- 长期保存 (`allow_project_artifact_pinning`) — 是 `allow`, 否 `deny`
+
+用 `--user` 在服务器上限内设置用户限制。将 `allow_project_artifact_pinning` 设为 `deny` 可禁止新增长期保留。现有保留不变。只有所有者能解除禁令。
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 在[管理端的设置页面](/admin/settings/)查看当前设置和更改影响，也可以使用 `n624-latex admin system config preview <key> [value]`。单次渲染结果、项目渲染结果和单次源文件的保留时长可分别设置，新任务在受理时记录这些值。草稿预览也会在受理时记录保留设置。适用于新接收的任务。清理未记录保留设置的旧条目时，使用主机的默认值。请参阅[输出保留期与下载保护](/zh-CN/docs/api/#render-retention)。
 

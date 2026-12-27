@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { withMcpInputErrors } from "./mcp-input-error.js";
 
 type JsonSchema = z.core.JSONSchema.JSONSchema;
 
@@ -279,6 +280,7 @@ const compactedInputs = new WeakSet<z.ZodType>();
 export function compactMcpInputJsonSchema<T extends z.ZodType>(schema: T): T {
   if (!compactedInputs.has(schema)) {
     compactMcpJsonSchema(schema, "input");
+    withMcpInputErrors(schema);
     compactedInputs.add(schema);
   }
   return schema;

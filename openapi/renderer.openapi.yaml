@@ -286,7 +286,10 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         errorCode: { type: [string, "null"] }
-        errorMessage: { type: [string, "null"] }
+        observedAt: { type: string, format: date-time, description: Time of this status read. }
+        errorMessage: { type: [string, "null"], description: First document error or a short failure summary. }
+        stages: { type: object, description: Separate PDF and SVG outcomes with stage-specific error messages. }
+        retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
         retentionExpiresAt: { type: [string, "null"], format: date-time }
         artifacts:
           type: array

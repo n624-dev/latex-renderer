@@ -1,5 +1,9 @@
+import { wrapTerminal } from "../../packages/server-setup-core/src/text-view.mjs";
 import { terminalSetupText as t } from "./setup-messages.mjs";
-import { setupKeyOperation } from "./ticket-key-command.mjs";
+import {
+  keyCommandMessages,
+  setupKeyOperation,
+} from "./ticket-key-command.mjs";
 import { relayOperation } from "./relay-https-change.mjs";
 
 export const setupRelay = (input) => setupKeyOperation(input, relayOperation);
@@ -8,12 +12,16 @@ function message(result) {
   return t(result.error ?? result.issue ?? "relayReady");
 }
 
-function describe(result) {
+function describe(result, words) {
   const lines = [t("relayHttps")];
   if (result.origin) lines.push(result.origin);
   if (typeof result.enabled === "boolean")
     lines.push(t(result.enabled ? "enabled" : "disabled"));
-  lines.push(message(result));
+  lines.push(
+    words && result.error === "ticketRecover"
+      ? words.recovery
+      : message(result),
+  );
   if (result.approval)
     lines.push(
       t(result.action === "enable" ? "relayEnable" : "relayDisable"),
@@ -21,6 +29,7 @@ function describe(result) {
       ...result.units,
       result.approval,
     );
+  if (result.approval && words) lines.push(words.approval);
   return lines.join("\n");
 }
 
@@ -59,8 +68,10 @@ export async function relayCommand(args, print, run = setupRelay) {
   if (json) print(JSON.stringify({ ...result, message: message(result) }));
   else
     print(
-      describe(result) +
-        (result.approval ? "\n" + t("ticketConfirm") + " --approval ID" : ""),
+      wrapTerminal(
+        describe(result, keyCommandMessages()),
+        process.stdout.columns,
+      ),
     );
   return result.error ? (result.error === "ticketRecover" ? 5 : 4) : 0;
 }

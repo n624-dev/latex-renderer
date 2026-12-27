@@ -44,6 +44,7 @@ export type WorkerQueueStatus = Record<
   { depth: number; oldestWaitMs: number | null }
 >;
 
+const renderQueuedAt = "COALESCE(j.requeued_at,j.queued_at)";
 const inspectionQueue = `status='queued' AND expires_at>:now
   AND (retry_at IS NULL OR retry_at<=:now)`;
 const inspectionQueuedAt = "COALESCE(retry_at,requested_at)";
@@ -96,7 +97,7 @@ export class WorkerRepository {
   queueStatus(timestamp = nowIso()): WorkerQueueStatus {
     const rows = this.db
       .prepare(
-        `SELECT 'render' AS kind, COUNT(*) AS depth, MIN(queued_at) AS since FROM jobs WHERE status='queued'
+        `SELECT 'render' AS kind, COUNT(*) AS depth, MIN(${renderQueuedAt}) AS since FROM jobs j WHERE status='queued'
          UNION ALL SELECT 'pdfInspection', COUNT(*), MIN(${inspectionQueuedAt}) FROM pdf_inspections WHERE ${inspectionQueue}
          UNION ALL SELECT 'preview', COUNT(*), MIN(created_at) FROM ${previewQueueSql} WHERE ${previewQueue}
          UNION ALL SELECT 'documentProbe', COUNT(*), MIN(requested_at) FROM document_probes WHERE ${probeQueue}`,
@@ -176,10 +177,10 @@ export class WorkerRepository {
       return undefined;
     const job = this.db
       .prepare(
-        `SELECT j.id,j.source_size,j.source_sha256,j.status,j.source_id,j.entrypoint,j.engine,j.outputs_json,j.lease_generation,j.queued_at,s.storage_key AS source_storage_key,
+        `SELECT j.id,j.source_size,j.source_sha256,j.status,j.source_id,j.entrypoint,j.engine,j.outputs_json,j.lease_generation,${renderQueuedAt} AS queued_at,s.storage_key AS source_storage_key,
         (EXISTS(SELECT 1 FROM job_fonts WHERE job_id=j.id) OR
          EXISTS(SELECT 1 FROM project_revisions WHERE id=j.project_revision_id AND font_selection<>'')) AS has_fonts
-      FROM jobs j LEFT JOIN sources s ON s.id=j.source_id WHERE j.status='queued' AND ${queuedDraftCanStart} AND (? IS NULL OR j.queued_at<=?) AND (? IS NULL OR j.id=?) ORDER BY j.queued_at,j.id LIMIT 1`,
+      FROM jobs j LEFT JOIN sources s ON s.id=j.source_id WHERE j.status='queued' AND ${queuedDraftCanStart} AND (? IS NULL OR ${renderQueuedAt}<=?) AND (? IS NULL OR j.id=?) ORDER BY ${renderQueuedAt},j.id LIMIT 1`,
       )
       .get(
         queuedBefore ?? null,
@@ -195,7 +196,7 @@ export class WorkerRepository {
       queued_at === null ? NaN : Date.parse(now) - Date.parse(queued_at);
     const changed = this.db
       .prepare(
-        `UPDATE jobs SET status='validating',lease_owner=?,lease_expires_at=?,heartbeat_at=?,updated_at=?,lease_generation=lease_generation+1,error_code=NULL,error_message=NULL
+        `UPDATE jobs SET status='validating',requeued_at=NULL,lease_owner=?,lease_expires_at=?,heartbeat_at=?,updated_at=?,lease_generation=lease_generation+1,error_code=NULL,error_message=NULL
       WHERE id=? AND status='queued'`,
       )
       .run(workerId, leaseExpiresAt, now, now, job.id);
@@ -212,7 +213,7 @@ export class WorkerRepository {
   nextQueued(): { id: string; queued_at: string } | undefined {
     return this.db
       .prepare(
-        "SELECT id,queued_at FROM jobs WHERE status='queued' ORDER BY queued_at,id LIMIT 1",
+        `SELECT id,${renderQueuedAt} AS queued_at FROM jobs j WHERE status='queued' ORDER BY ${renderQueuedAt},id LIMIT 1`,
       )
       .get() as { id: string; queued_at: string } | undefined;
   }
@@ -228,9 +229,9 @@ export class WorkerRepository {
   }[] {
     return this.db
       .prepare(
-        `SELECT j.id,j.user_id,j.source_sha256,j.entrypoint,j.outputs_json,j.engine,j.queued_at FROM jobs j
+        `SELECT j.id,j.user_id,j.source_sha256,j.entrypoint,j.outputs_json,j.engine,${renderQueuedAt} AS queued_at FROM jobs j
          WHERE status='queued' AND ${queuedDraftCanStart}
-         AND (? IS NULL OR queued_at>? OR (queued_at=? AND id>?)) ORDER BY queued_at,id LIMIT 32`,
+         AND (? IS NULL OR ${renderQueuedAt}>? OR (${renderQueuedAt}=? AND id>?)) ORDER BY ${renderQueuedAt},id LIMIT 32`,
       )
       .all(
         after?.queued_at ?? null,
@@ -279,10 +280,10 @@ export class WorkerRepository {
     this.db
       .prepare(
         `UPDATE jobs AS j SET error_code='HOST_RESOURCE_WAIT',updated_at=:timestamp,
-         error_message=CASE WHEN queued_at<=:longWaitBefore THEN :longWaitMessage ELSE :message END
+         error_message=CASE WHEN ${renderQueuedAt}<=:longWaitBefore THEN :longWaitMessage ELSE :message END
          WHERE status='queued' AND ${queuedDraftCanStart}
          AND (error_code IS NULL OR error_code='HOST_RESOURCE_WAIT')
-         AND error_message IS NOT CASE WHEN queued_at<=:longWaitBefore THEN :longWaitMessage ELSE :message END`,
+         AND error_message IS NOT CASE WHEN ${renderQueuedAt}<=:longWaitBefore THEN :longWaitMessage ELSE :message END`,
       )
       .run(input);
   }
@@ -422,7 +423,7 @@ export class WorkerRepository {
       .prepare(
         `SELECT id,status,lease_owner,lease_expires_at,lease_generation FROM jobs
          WHERE status IN ('validating','running','canceled') AND lease_owner IS NOT NULL
-         AND lease_expires_at<?`,
+         AND lease_expires_at<=?`,
       )
       .all(now) as unknown as StaleLeaseRow[];
   }
@@ -502,7 +503,11 @@ export class WorkerRepository {
          render_status=CASE WHEN superseded THEN 'canceled' ELSE render_status END,
          completed_at=CASE WHEN superseded THEN :now ELSE completed_at END,
          updated_at=:now,lease_owner=NULL,lease_expires_at=NULL,
-         heartbeat_at=NULL,started_at=NULL,runtime_digest=NULL,
+         heartbeat_at=NULL,runtime_digest=NULL,
+         requeued_at=CASE WHEN NOT superseded THEN :now END,
+         started_at=CASE WHEN EXISTS (
+           SELECT 1 FROM job_output_stages WHERE job_id=:jobId AND pdf_status='succeeded'
+         ) THEN started_at END,
          error_code=CASE WHEN superseded THEN 'DRAFT_SUPERSEDED' END,
          error_message=CASE WHEN superseded THEN 'A newer draft was queued' END
          FROM (SELECT EXISTS (

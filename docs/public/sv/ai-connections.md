@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Egen server)
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "b1f9b4afe7ea"
-translatedFrom: "e34a0483e4c0"
+revision: "8087a51cf174"
+translatedFrom: "23b369a3a63e"
 ---
 
 Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
@@ -59,7 +59,16 @@ Se till att du kan nå Renderer, till exempel via LAN eller VPN.
 
 ### Behörigheter {#権限}
 
-Standardvalen är **Läsa dokument** och **Skapa, redigera och rendera dokument**. Markera **Tillåt att renderingsjobb avbryts** om valet finns och behövs. **Ta bort sparat innehåll** kräver separat godkännande efter att du tillåtit läsning eller rendering.
+Standardvalen är `mcp:read` och `mcp:render`. I Renderer väljer du separat om appen får avbryta jobb eller ta bort sparade projekt och resultat. Båda valen är avstängda från början. För att ta bort krävs läs- eller renderingsbehörighet som du kan ge samtidigt. Anslut igen för att lägga till behörigheter. Bara tillåtna verktyg visas. Uppdatera listan i appen om den är inaktuell.
+
+- **Visa dokument och resultat** (`mcp:read`) — Appen kan också läsa loggar och inställningar och hämta filer.
+- **Skapa, redigera och konvertera dokument** (`mcp:render`) — Appen kan också lägga till och ta bort filer i dokumentet.
+- **Tillåt att appen stoppar konverteringar** (`mcp:cancel`) — Appen kan stoppa både köade och pågående konverteringar.
+- **Tillåt radering av projekt och konverteringsresultat** (`mcp:delete`) — Appen kan även radera revisioner, ändra hur länge resultaten sparas och välja slutversion.
+
+Med äldre Renderer via HTTPS visas en omarkerad ruta för avbrytning på gatewayen endast om appen begär det. Radering kräver en uttrycklig begäran och tidigare läs- eller renderingsbehörighet.
+
+Om du uppmanas att välja en behörighet går du tillbaka och väljer en. När du ansluter med kod via en äldre agent visar Renderer en omarkerad ruta för att avbryta jobb bara om appen begär det. Du kan inte tillåta radering på det här sättet.
 
 Kontrollera **Server**, **Konto** och **Behörigheter** på gatewayen. Välj **Bekräfta anslutningen**.
 

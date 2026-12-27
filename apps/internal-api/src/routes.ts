@@ -4,6 +4,7 @@ import {
   createRenderTicketRequestSchema,
   createSourceTicketRequestSchema,
   JobStatusSchema,
+  sourceSearchSchema,
   hasNulCharacter,
   projectDisplayNameSchema,
   projectRetentionQuerySchema,
@@ -25,6 +26,7 @@ import {
   revisionFontIds,
 } from "@latex-renderer/database";
 import {
+  DocumentRequirementInventory,
   downloadProjectSource,
   checkFonts,
   checkFontSelection,
@@ -80,6 +82,10 @@ export const renderProjectRevisionRequestSchema = z.strictObject({
 });
 
 export function createInternalV1Router(deps: InternalApiDependencies): Hono {
+  const inventory = new DocumentRequirementInventory(
+    deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
+    deps.rendererVersion,
+  );
   const r = new Hono(),
     maxUploadBytes =
       deps.maxUploadBytes ??
@@ -308,8 +314,8 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       c.req.raw.method === "HEAD",
     );
   }
-  // The outputs of a finished Job, with its one-off Source on request. The key
-  // needs the same scope and Job ownership as for a Job ticket.
+  // The outputs of a finished Job, with its original Source on request. The key
+  // needs Job ticket access and, for a saved Source, revision read access.
   r.get("/jobs/:jobId/archive", async (c) => {
     const authorize = sourceDownloadOwner(c);
     const readJob = () =>
@@ -333,9 +339,13 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     return jobArchiveResponse({
       database,
       storageRoot,
+      inventory,
+      publicOrigin: deps.publicOrigin ?? deps.rendererPublicUrl,
       retentionHours: artifactRetentionHours ?? 24,
       readJob,
       ...(includeSource && {
+        revisionActor: () =>
+          actor(c.req.header("Authorization"), "render:project:read"),
         openSource: (sourceId: string, expectedSha256: string) =>
           openSourceDownload({
             database,
@@ -359,6 +369,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         deps.database,
         sourceDownloadOwner(c)({ recordUsage: true }),
         {
+          ...parse(sourceSearchSchema, c.req.query()),
           cursor: c.req.query("cursor"),
           limit: pageSize(c.req.query("pageSize")),
         },

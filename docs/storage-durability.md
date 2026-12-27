@@ -94,9 +94,11 @@ before the change it protects and is removed only after that change is durable.
   reserved before removing anything.
   [Source store](../packages/renderer-core/src/source-store.ts), [Drafts](../packages/renderer-core/src/drafts.ts)
 - **Reuse and replay.** Before skipping an upload, the services check
-  that the stored ZIP is a regular file of the recorded size. A missing
-  or truncated ZIP returns `SOURCE_NOT_READY` without changing the original
-  ID, ownership or history. This adds one metadata lookup per match.
+  that the stored ZIP is a regular file of the recorded size. Fresh requests exclude
+  missing or wrong-sized ZIPs from deduplication and try the next match.
+  If none remains, a new upload uses the usual quota. The original Source
+  keeps its ID, ownership, history and storage charge. Replaying its reservation, checking its
+  completed chunked upload or retrying its upload returns `SOURCE_NOT_READY`.
   Same-size corruption still requires the existing hash verification on
   read. [Source lifecycle](../packages/database/src/source-lifecycle.ts)
 - **Remote MCP chunked Source uploads.** The service syncs the empty archive

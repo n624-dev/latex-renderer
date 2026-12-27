@@ -1,3 +1,4 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import { formatDate } from "../format.js";
 import type { AppMessage } from "../../app-messages.js";
 import { type Fetcher, json } from "./api.js";
@@ -13,6 +14,10 @@ const unavailable = {
   not_ready: "filesAreNotReadyYetWait",
   unavailable: "sourceDownloadUnavailable",
 } as const satisfies Record<string, AppMessage>;
+
+export function sourceBundleLink(jobPath: string, menu = false) {
+  return `<a class="${menu ? "item" : "btn quiet"}"${menu ? " hidden" : ""} data-bundle href="${escape(jobPath)}/archive?includeSource=true">${m("downloadSourceAndResults")}</a>`;
+}
 
 export function loadSourceDownloads(
   fetcher: Fetcher,
@@ -59,6 +64,7 @@ export function loadSourceDownloads(
   function apply(raw: unknown) {
     const source = raw as {
       availability: "ready" | keyof typeof unavailable;
+      retention?: import("@latex-renderer/contracts").Retention;
       expiresAt: string | null;
       paths: string[];
     };
@@ -70,7 +76,9 @@ export function loadSourceDownloads(
         ? ""
         : ready
           ? source.expiresAt === null
-            ? appMessage("sourceDownloadRetained")
+            ? source.retention?.state === "unknown"
+              ? ""
+              : appMessage("sourceDownloadRetained")
             : appMessage("sourceDownloadExpiresAt", {
                 date: formatDate(source.expiresAt, appLanguage()),
               })
@@ -81,7 +89,16 @@ export function loadSourceDownloads(
       (held(body) || (actions && held(actions)))
     )
       return false;
-    if (!patchReadout(status, text)) return false;
+    const reason = ready
+      ? retentionLabel(source.retention, appLanguage(), false)
+      : "";
+    if (
+      !patchReadout(
+        status,
+        text && reason ? `${text} (${reason})` : text || reason,
+      )
+    )
+      return false;
     if (!resultPage && ready && source.paths.length) {
       const heading = panel.querySelector("h1");
       if (heading)

@@ -258,9 +258,16 @@ else
     case "$pages" in ''|*[!0-9]*) exit 75 ;; esac
     if [ "$pages" -gt 100 ] || ! awk '/^Page size:/ {if($3>20000 || $5>20000) exit 1}' /tmp/pdf-info; then exit 76; fi
     printf '%s\n' "$pages" >> /tmp/pdf-pages
-    if ! timeout -s TERM -k 2 10 qpdf --show-xref "$input_pdf" > /tmp/pdf-xref || ! awk 'NR>100000 {exit 1}' /tmp/pdf-xref; then exit 77; fi
+    # Older workers and standalone runs may only mount /work/input.
+    xref_pdf=/mnt/input/${input_pdf#/work/input/}
+    if ! [ "$xref_pdf" -ef "$input_pdf" ]; then xref_pdf=$input_pdf; fi
+    if ! timeout -s TERM -k 2 10 qpdf --show-xref "$xref_pdf" > /tmp/pdf-xref; then exit 77; fi
+    if ! awk 'NR>100000 {exit 1}' /tmp/pdf-xref; then exit 76; fi
   done || {
-    printf '%s\n' 'renderer: input PDF complexity limit exceeded' >> "$renderer_log"
+    case $? in
+      77) printf '%s\n' 'renderer: qpdf could not check the input PDF' >> "$renderer_log" ;;
+      *) printf '%s\n' 'renderer: input PDF complexity limit exceeded' >> "$renderer_log" ;;
+    esac
     exit 76
   }
   if ! awk '{total+=$1} END {if(total>100) exit 1}' /tmp/pdf-pages; then

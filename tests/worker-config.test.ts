@@ -340,6 +340,17 @@ describe("renderer worker config", () => {
         stage,
       );
       expect(disk).toContain("latex-renderer.output=disk");
+      expect(disk).toContain("type=bind,src=/input,dst=/work/input,readonly");
+      expect(
+        disk.includes("type=bind,src=/input,dst=/mnt/input,readonly"),
+      ).toBe(!stage || stage.mode === "pdf");
+      if (stage && "pdfDirectory" in stage) {
+        const destination =
+          stage.mode === "inspection" ? "/mnt/pdf" : "/work/pdf";
+        expect(disk.filter((arg) => arg.includes("src=/checkpoint,"))).toEqual([
+          `type=bind,src=/checkpoint,dst=${destination},readonly`,
+        ]);
+      }
       expect(disk).toContain(
         `type=bind,src=/var/lib/latex-renderer-output/work/${disk[disk.indexOf("--name") + 1] ?? ""},dst=/work/output`,
       );

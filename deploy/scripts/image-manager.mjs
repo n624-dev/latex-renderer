@@ -2165,7 +2165,7 @@ async function legacyInventory(runtimeRef) {
     "/bin/sh",
     requireImageReference(runtimeRef),
     "-c",
-    "{ tlmgr info --only-installed --data name 2>/dev/null | sed 's/^name: //' | sed '/^$/d'; find /opt/texlive/2026/texmf-dist/tex -type f \\( -name '*.sty' -o -name '*.cls' -o -name '*.tex' -o -name '*.lua' -o -name '*.bst' \\) -printf '%f\\n' | sed 's/\\.[^.]*$//'; } | LC_ALL=C sort -fu",
+    "{ tlmgr info --only-installed --data name 2>/dev/null | sed 's/^name: //' | sed '/^$/d'; find /opt/texlive/2026/texmf-dist/tex -type f \\( -name '*.sty' -o -name '*.cls' -o -name '*.tex' -o -name '*.lua' -o -name '*.bst' \\) -printf '%f\\n' | sed 's/\\.[^.]*$//'; } | LC_ALL=C sort -u",
   ]);
   const fonts = await dockerCapture([
     "run",
@@ -2177,7 +2177,7 @@ async function legacyInventory(runtimeRef) {
     "/bin/sh",
     requireImageReference(runtimeRef),
     "-c",
-    "{ fc-list --format '%{family}\\n'; find /opt/texlive/2026/texmf-dist/fonts -type f \\( -name '*.otf' -o -name '*.ttf' \\) -print0 | xargs -0 -r fc-scan --format '%{family}\\n'; } | tr ',' '\\n' | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -fu",
+    "{ fc-list --format '%{family}\\n'; find /opt/texlive/2026/texmf-dist/fonts -type f \\( -name '*.otf' -o -name '*.ttf' \\) -print0 | xargs -0 -r fc-scan --format '%{family}\\n'; } | tr ',' '\\n' | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -u",
   ]);
   return { packages, fonts };
 }
@@ -5147,12 +5147,15 @@ async function inventory(name, query) {
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
-  const q = (query ?? "").trim().toLocaleLowerCase("en");
+  const q = (query ?? "").trim().normalize("NFC").toLocaleLowerCase("en");
   const all = text.split(/\r?\n/).filter(Boolean);
   const items = q
-    ? all.filter((item) => item.toLocaleLowerCase("en").includes(q))
+    ? all.filter((item) =>
+        item.normalize("NFC").toLocaleLowerCase("en").includes(q),
+      )
     : all;
   return {
+    ...(name === "packages" && { kind: "legacy_distribution_or_file" }),
     items: items.slice(0, 500),
     total: items.length,
     truncated: items.length > 500,

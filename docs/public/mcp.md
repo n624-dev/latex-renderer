@@ -1,19 +1,19 @@
 ---
 slug: mcp
-category: AI・MCP
+category: AIとMCP
 title: AI連携（このサイト）
 description: OAuthで接続するRemote MCPと、ローカルファイルを扱うLocal MCPの使い分けです。
 navOrder: 45
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b0e46a6651a7"
+revision: "fad72c6f277a"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
 
 ## 通常はRemote MCPを使う
 
-ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続する場合は、API キー不要の **Remote MCP** を使います。Web アプリにログインできるアカウントを用意してください（手元のローカルフォルダーを直接読み書きしたい場合は[ローカルファイルを直接扱う](#ローカルファイルを直接扱う)へ進んでください）。
+ChatGPT や Claude（Web、デスクトップ等）からサーバーに接続する場合は、API キー不要の **Remote MCP** を使います。Web アプリにログインできるアカウントを用意してください（手元のローカルフォルダーを直接読み書きしたい場合は[ローカルファイルを直接扱う](#ローカルファイルを直接扱う)へ進んでください）。
 
 1. AI クライアントの「アプリ」「コネクター」または「カスタム MCP サーバー」の登録画面を開きます（利用可否は各 AI サービスのプランやワークスペース設定に依存します）。
 2. MCP サーバーの URL に次の値を入力します（セルフホストの場合は、自分のサーバーの HTTPS URL の末尾に `/mcp` を付けます）。
@@ -22,9 +22,20 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
    https://latex-render.n624.jp/mcp
    ```
 
-3. 認証方式の指定欄があれば **OAuth** を選び、クライアント登録方法を聞かれたら **動的クライアント登録（DCR）** を選びます（認可・トークン・登録 URL はサーバーから自動検出されます）。
+3. 認証方式の指定欄があれば **OAuth** を選び、クライアント登録方法を聞かれたら **動的クライアント登録（DCR）** を選びます（認可、トークン、登録 URL はサーバーから自動検出されます）。
 4. ブラウザーで LaTeX Renderer のログイン画面が開いたら、管理者から案内された方式でログインし、要求された権限を確認して接続を承認します。
 5. AI クライアントに戻り、接続したアプリを選択して「LaTeX Renderer で小さなサンプル文書を PDF に変換して、結果を教えてください」と依頼し、動作を確認します。
+
+Renderer の承認画面で、変換の中止と保存済みプロジェクトや結果の削除を個別に選べます。どちらも初めはオフです。削除には読み取りか変換の権限が必要で、同時に許可できます。権限を追加するには接続し直してください。使えるツールだけが表示されます。古い一覧が残る場合はアプリで再読み込みしてください。
+
+- **文書と結果を見る** (`mcp:read`) — ログや設定を確認したり、ファイルをダウンロードしたりできます。
+- **文書の作成、編集、変換** (`mcp:render`) — 文書内のファイルの追加と削除もできます。
+- **変換の中止を許可** (`mcp:cancel`) — 待機中や処理中の変換を中止できます。
+- **プロジェクトや変換結果の削除を許可** (`mcp:delete`) — 改訂も削除できます。結果の保存期間や最終版も変更できます。
+
+旧版の Renderer に HTTPS で接続すると、アプリが中止を要求した場合だけゲートウェイに選択欄が表示されます。既定はオフです。削除にはアプリの要求と、既存の読み取りまたは描画権限が必要です。
+
+権限を選ぶよう求められたら、前の画面に戻って選び直せます。旧版のエージェントで接続コードを使う場合、中止はアプリが要求したときだけ Renderer で選べます（既定はオフ）。削除は許可できません。
 
 ### 保存したTeXを続けて編集する
 
@@ -40,13 +51,36 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
 
 保存した最終版を `render_project_revision` で描画し、成功時も同じジョブで `get_render_diagnostics` を確認します。`get_render_artifacts` のPDFの `pageCount` を使い、`get_render_preview` で必要な物理ページを取得して全ページを確認します。保存したTeX ZIPと確認済みのPDFを取得するときは、`get_project_revision_downloads` に `projectId`、`revisionId`、確認した `jobId` を指定します。PDFのSHA-256と取得期限を結果で確認できます。
 
+`get_render_status` は `waitSeconds` 秒（0〜10）まで待てます。未完了なら `nextCheckSeconds` 秒後に再確認します。`get_render_status` と `get_render_diagnostics` では `compact: true` でファイル一覧やログを省けます。`gateway_busy` の場合は `retryAfterSeconds` 秒待ちます。
+
+`job.observedAt` は状態の取得時刻です。失敗時は最初のエラーの前後を表示します。ログは `read_render_log`、前の処理の警告は `includeEarlierPasses: true` で確認できます。再実行の前に `retryReason`、パッケージの制約は `externalProcessing` を確認します。
+
+`check_packages` — 大文字と小文字を区別して最大50件を確認します。パッケージは `.sty`、クラスは `.cls` で指定できます。`state` が `not_checked` なら有無は不明です。 正しい表記は `suggestedName` または `suggestedNames` に、TeX Live の配布名に対応する既知のファイル名は `provides` に表示されます。
+
+`search_packages` — インストール済みのパッケージとクラスを大文字と小文字を区別せずに検索します。1ページ最大50件です。 `not_checked` の検索結果は未確認です。 パッケージ検索には配布名や補助ファイルも含まれる場合があります。
+
 直接Remote MCPでは、`get_render_artifacts` に `sourceId` と任意のSource内の相対 `path` を指定すると、所有する単発SourceのZIPまたは個別ファイルの取得方法を確認できます。`jobId` を指定した場合は、失敗したジョブでも対応するSource ZIPが利用可能なら取得できます。inline上限内ならresource URIを使用でき、保護されたリンクはSource所有者としてブラウザーにサインインして開けます。ファイル名とパスは信頼できないデータとして扱ってください。
 
-公開ゲートウェイ経由でも、`get_render_artifacts` に `sourceId` と任意の `path` を指定して同じ単発Sourceを取得できます。失敗したジョブの場合は、ジョブの `sourceId` を指定します。ダウンロードリンクは一定時間で失効するため、必要なときに同じツールで再発行してください。`renderer_upgrade_required` が返った場合は、接続先のRendererとエージェントを更新してください。
+`list_projects` (Local MCP, Remote MCP, Public MCP) — プロジェクトを一覧表示します。`sources=true` で自分の入力一覧、`sourceId` または `jobId` で詳細とファイル一覧を取得できます。失敗したジョブも対象です。続きは `nextCursor` を `cursor` に、`nextOffset` を `offset` に渡します。パスは信頼しないでください。 `source.id` → `sourceId`. 同じ接続で取得した参照だけを使います。
+
+入力ファイルの検索条件 (`sources=true`) — `fileName`, `project`, `date` (UTC). `date` の代わりに、UTC の開始日時 `createdFrom` と終了日時 `createdBefore` を指定できます。終了時刻は含みません。
+
+`skippedFileNameCount` — ファイル名で検索すると、ファイル一覧がなく検索できなかった件数をページごとに表示します。
+
+公開ゲートウェイ経由でも、`get_render_artifacts` に `sourceId` と任意の `path` を指定して同じ単発Sourceを取得できます。ダウンロードリンクは一定時間で失効するため、必要なときに同じツールで再発行してください。`renderer_upgrade_required` が返った場合は、接続先のRendererとエージェントを更新してください。
+
+**元の入力と結果を1つのZIPに保存**
+
+- Local MCP — `download_render_artifacts` (`jobId`, `bundle: true`, `outputDirectory`)
+- Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
+
+`manifest.json` にジョブ、エンジン、時刻、制作情報、各ファイルのサイズとSHA-256、含まれない理由を記録します。`source.zip` は原本のままです。
+
+プロジェクトのジョブでは、そのジョブに使った改訂の `source.zip` が入ります。下書きでは `omitted` に `unsaved_draft` と取得方法を記録します。同じ版が残っていれば、改訂として保存してダウンロードできます。
 
 ### 添付の取り込み結果を確認する
 
-ホストURL経由の `import_source_attachment` で応答が失われたりURLが失効したりした場合は、元の `idempotencyKey` を指定して `get_source_attachment_status` を呼び出します。添付を送らなくても、保存済みのSourceとファイルの配置・ハッシュ情報を確認できます。取り込み時と同じアカウントと `mcp:render` 権限が必要です。公開MCPでこの操作を使うには接続先のRendererが対応している必要があります。未対応の場合は `renderer_upgrade_required` が返ります。
+ホストURL経由の `import_source_attachment` で応答が失われたりURLが失効したりした場合は、元の `idempotencyKey` を指定して `get_source_attachment_status` を呼び出します。添付を送らなくても、保存済みのSourceとファイルの配置、ハッシュ情報を確認できます。取り込み時と同じアカウントと `mcp:render` 権限が必要です。公開MCPでこの操作を使うには接続先のRendererが対応している必要があります。未対応の場合は `renderer_upgrade_required` が返ります。
 
 受付結果は24時間保持されます。直近の要求で `unknown` が返った場合は、同じファイルを再添付し、元のキー、配置先、エントリーポイントで再試行します。再試行ではファイルの内容を照合します。`unavailable` は、取り込みが受け付けられた後にSourceが利用できなくなったことを示します。取り込み直す場合は新しいキーを使います。
 
@@ -54,7 +88,7 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
 
 接続先が添付取り込みに対応している場合は、ChatGPTにPDFを添付して「LaTeX RendererでこのPDFを検査して」と依頼できます。`request_attached_pdf_inspection` が添付PDFを受け付け、`get_attached_pdf_inspection` が用紙寸法、フォント、文字抽出、しおり、PDF構造の検査結果を返します。ページ番号と範囲を指定すると、数式や図を拡大できます。
 
-検査対象は受付時に記録されたSHA-256で確認できます。PDFと検査結果は初回受付から1時間で参照できなくなり、サーバーが自動で削除します。添付PDFから保存Projectが作成されることはありません。文字抽出・プレビューで確認できた範囲を結果と合わせて確認してください。
+検査対象は受付時に記録されたSHA-256で確認できます。PDFと検査結果は初回受付から1時間で参照できなくなり、サーバーが自動で削除します。添付PDFから保存Projectが作成されることはありません。文字抽出、プレビューで確認できた範囲を結果と合わせて確認してください。
 
 ## ChatGPTなどの接続を確認する
 
@@ -65,11 +99,11 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
 - **ログインや同意画面で止まる**：先に同じブラウザーで[Web アプリ](/app/)へログインできるか確認します。古い接続タブをすべて閉じ、AI クライアントから接続をやり直してください。
 - **`invalid_client` が表示される**：期限切れ等でクライアント登録が整理されたため、AI クライアント側で接続を登録し直します。`429` が返った場合は、案内された待機時間を置いてから再試行してください。
 
-管理者へ問い合わせる際は、「登録・ログイン・承認・ツールの検出・実行」のどの段階で止まったかを伝えてください（管理者向けの確認手順：[Remote MCPの登録・診断](/docs/reference/#remote-mcpの登録-診断)）。
+管理者へ問い合わせる際は、「登録、ログイン、承認、ツールの検出、実行」のどの段階で止まったかを伝えてください（管理者向けの確認手順：[Remote MCPの登録、診断](/docs/reference/#remote-mcpの登録-診断)）。
 
 ## Remote MCP で利用できる操作
 
-AI に文書のテキストを送って PDF や SVG に変換し、エラー診断やプレビュー画像、利用可能なパッケージ・フォントの確認まで一貫して行えます（成果物ファイル自体の取得可否は AI クライアントの対応機能に依存します）。
+AI に文書のテキストを送って PDF や SVG に変換し、エラー診断やプレビュー画像、利用可能なパッケージ、フォントの確認まで一貫して行えます（成果物ファイル自体の取得可否は AI クライアントの対応機能に依存します）。
 
 > [!DETAILS] ツール一覧と開発者向けの仕様を表示
 >
@@ -93,22 +127,26 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 > - **利用者識別とスコープ**：`get_profile` は認証済み利用者を識別する不透明な固定 ID だけを返します（トークン更新や再接続後も同一ですが、メールアドレスや表示名は返しません）。各ツールが必要とする OAuth スコープはツール一覧で宣言され、実行時に検査されます。
 > - **Source の作成と上限**：
 >   - 小さな複数ファイル Source は text または base64 を含む `create_source` で直接作成します（上限：合計 4 MiB、1 ファイル 1 MiB、100 ファイルまで。サーバー設定上限がそれより小さい場合はサーバー設定を適用し、完成 ZIP も設定上限で検証します）。
->   - 添付に対応する接続では `import_source_attachment` を使えます。ZIP の `archiveReceipt` にはホストが渡した元ファイル名（省略時は `null`）と原本の SHA-256、`source.paths` には ZIP 内の配置が含まれます。個別添付の元ファイル名・配置・SHA-256 は `receipts` で確認できます。`nonUtf8Paths` は UTF-8 として読めないテキストファイルの配置を示します。空配列は対象ファイルが UTF-8 検査に通ったことを示し、項目のない過去の取り込み結果は未検査です。原本バイトはそのまま保存されます。
+>   - 添付に対応する接続では `import_source_attachment` を使えます。ZIP の `archiveReceipt` にはホストが渡した元ファイル名（省略時は `null`）と原本の SHA-256、`source.paths` には ZIP 内の配置が含まれます。個別添付の元ファイル名、配置、SHA-256 は `receipts` で確認できます。`nonUtf8Paths` は UTF-8 として読めないテキストファイルの配置を示します。空配列は対象ファイルが UTF-8 検査に通ったことを示し、項目のない過去の取り込み結果は未検査です。原本バイトはそのまま保存されます。
 >   - 大きな ZIP は `begin_source_upload` で予約し、最大 512 KiB の base64 チャンクを offset 順に `upload_source_chunk` で送って `finalize_source_upload` します（既定上限：ZIP 20 MiB、展開後 100 MiB、500 ファイル、1 ファイル 20 MiB。未完了アップロードは 10 分で失効）。上限値は `get_renderer_capabilities` の `directBytes` / `directFiles` / `directFileBytes`（直接作成）と `uploadBytes` / `files` / `fileBytes`（ZIP アップロード）で確認できます。
 >   - 改訂のファイル更新がサイズ上限を超えると、エラーにバイト単位の上限と分割アップロードの案内が表示されます。`finalize_source_upload` が ZIP の上限超過を検出した場合、予約と送信済みのチャンクはすぐに削除されます。
 >   - `update_source_file` と `delete_source_file` は元の Source を書き換えず、新しい不変の Source revision を返します。Remote MCP 内で作った Source は `sourceId` のまま render 可能です。別経路へ 15 分間の owner-scoped handoff が必要な場合のみ `create_source_ref` で `sourceRef` を作ります。
-> - **プロジェクトと改訂**：継続利用する文書は `create_project` で保存先を作り、`attach_project_revision` で ready Source を固定改訂として保存します。改訂からの編集は `update_project_file` / `delete_project_file` を使い（元改訂は不変のまま新 Source と新改訂を同時登録）、`render_project_revision` でレンダリングして履歴に紐づけます。Web・CLI・公開 API と同じユーザー所有 Project を共有します（一時的な Source・ジョブも併用可。削除は利用者の明示依頼を確認してから実行します）。
+> - **プロジェクトと改訂**：継続利用する文書は `create_project` で保存先を作り、`attach_project_revision` で ready Source を固定改訂として保存します。改訂からの編集は `update_project_file` / `delete_project_file` を使い（元改訂は不変のまま新 Source と新改訂を同時登録）、`render_project_revision` でレンダリングして履歴に紐づけます。Web、CLI、公開 API と同じユーザー所有 Project を共有します（一時的な Source、ジョブも併用可。削除は利用者の明示依頼を確認してから実行します）。
 > - **ジョブ全体の再試行と空き容量**：`retry_render` は、元の Source が利用できれば期限切れのジョブも再試行できます。空き容量が設定された下限を下回ると、新しい変換、下書きプレビュー、2 種類の再試行は `STORAGE_PRESSURE`（status `503`）を返します。受理済みの要求の再送と、既存の下書きプレビューの再利用は対象外です。
 > - **変換の再送**：`create_render`、`render_project_revision`、`retry_render` は、同じ `idempotencyKey` と入力を 24 時間以内に再送すると受理済みのジョブを返します。24 時間を過ぎてから受理後 7 日までは `IDEMPOTENCY_EXPIRED`（410）です。新しく変換するときは、そのつど新しいキーを使ってください。
 > - **Draft の再送**。 `render_project_draft` と `save_project_draft` は任意の `idempotencyKey` を受け付けます。同じ入力とキーを24時間以内に再送すると元の結果を返します。受理から7日までは、期限切れのキーに `IDEMPOTENCY_EXPIRED` が返ります。
-> - **PDF の先行公開と SVG 再試行**：PDF＋SVG のジョブは PDF 確定後に先行取得でき、個別状態を `stages.pdf` / `stages.svg` に、全体の成否をジョブの状態に返します。SVG のみ失敗した場合は `retry_svg_render` で確定済み PDF と同じジョブ ID・Source を保ったまま SVG だけを再試行できます（再送は同じ `idempotencyKey`、別試行は新しいキーを指定。初回含め最大 8 回、PDF 保持期限の延長なし。旧版で完了したジョブには単独再試行用 checkpoint がないため `retry_render` を使用）。`get_render_diagnostics` の `stage` に `pdf` / `svg` を指定すると個別ログを確認でき、省略時は SVG 失敗を優先します。
-> - **プレビューと Resource 取得**：プレビューは初期 1 ページのみ生成し、`get_render_preview` や preview Resource で明示したページを追加生成します（準備中なら同じジョブ・ページを再取得し、別ジョブを作り直さないでください。既存の全ページ生成済みジョブも利用可）。`previewPages` と PDF の `pageCount` は総ページ数を表し、成果物一覧は生成済みファイルの実際のサイズ・SHA-256 のみを返します。完全な PDF・ログ・SVG は対応クライアントから Resource 経由で取得できます（詳細：[MCPの結果とResource](/docs/reference/#mcpの結果とresource)）。
-> - **標準ワークフローと環境検索**：Web UI を開かず、`create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` / `get_render_preview` → Source revision → `retry_render`（または再 render）→ Resource 読取の順で完結できます（Web 結果リンクは人間用の補助です）。利用できるエンジンと出力形式は `get_renderer_capabilities` で確認できます。既定は `lualatex` です。パッケージ・フォント検索は1回最大50件を返し、続きがある場合は cursor を返します。
-> - **PDFとソースの確認**。`get_render_preview_sheet` は指定順で最大4ページを並べます。`locate_render_source` の位置は表示時の回転・トリミング前のページ左上からのポイント値です。同じ版で保存されたSyncTeXの候補を返します。`compare_render_quality` は最大12ページを同じ解像度で比較します。細部は個別ページや拡大画像で確認してください。
-> - **パッケージとフォントの確認**。`check_document_requirements` はインストール済み項目を確認します。保存済みリビジョンで `inspectEntrypoint` を指定すると、エントリーポイントの静的な候補と、マクロで決まる名前・条件分岐・読み込み先のファイルなどの未確定な要件を返します。未確定な要件には `unknown` と行番号が付きます。`probe_document_requirements` は指定したクラス・パッケージ・フォントを小さな検証用文書で読み込みます。同じ入力で再度呼び出すと結果が得られます。
+> - **PDF の先行公開と SVG 再試行**：PDF＋SVG のジョブは PDF 確定後に先行取得でき、個別状態を `stages.pdf` / `stages.svg` に、全体の成否をジョブの状態に返します。SVG のみ失敗した場合は `retry_svg_render` で確定済み PDF と同じジョブ ID、Source を保ったまま SVG だけを再試行できます（再送は同じ `idempotencyKey`、別試行は新しいキーを指定。初回含め最大 8 回、PDF 保持期限の延長なし。旧版で完了したジョブには単独再試行用 checkpoint がないため `retry_render` を使用）。`get_render_diagnostics` の `stage` に `pdf` / `svg` を指定すると個別ログを確認でき、省略時は SVG 失敗を優先します。
+> - **プレビューと Resource 取得**：プレビューは初期 1 ページのみ生成し、`get_render_preview` や preview Resource で明示したページを追加生成します（準備中なら同じジョブ、ページを再取得し、別ジョブを作り直さないでください。既存の全ページ生成済みジョブも利用可）。`previewPages` と PDF の `pageCount` は総ページ数を表し、成果物一覧は生成済みファイルの実際のサイズ、SHA-256 のみを返します。完全な PDF、ログ、SVG は対応クライアントから Resource 経由で取得できます（詳細：[MCPの結果とResource](/docs/reference/#mcpの結果とresource)）。
+> - **標準ワークフローと環境検索**：Web UI を開かず、`create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` / `get_render_preview` → Source revision → `retry_render`（または再 render）→ Resource 読取の順で完結できます（Web 結果リンクは人間用の補助です）。利用できるエンジンと出力形式は `get_renderer_capabilities` で確認できます。既定は `lualatex` です。パッケージ、フォント検索は1回最大50件を返し、続きがある場合は cursor を返します。
+> - **PDFとソースの確認**。`get_render_preview_sheet` は指定順で最大4ページを並べます。`locate_render_source` の位置は表示時の回転、トリミング前のページ左上からのポイント値です。同じ版で保存されたSyncTeXの候補を返します。`compare_render_quality` は最大12ページを同じ解像度で比較します。細部は個別ページや拡大画像で確認してください。
+> - 最大4ページを並べます。各ページの長辺は任意の項目 `sheet.longEdgePx` (384, 512, 768 px) で指定できます。同じ要求で結果を確認します。 上限を超えたら小さい値を選んでください。結果に実際の画像サイズが表示されます。 (`pixelWidth` × `pixelHeight`)
+> - qpdf のメッセージは最大6行です。省略があればその旨を表示します。 (`checks.structure.reasons`, `truncated`) 構造検査でエラーが出ても、PDFを開ける場合があります。 `checks.structure.status = not_checked` — PDFの構造を検査できませんでした。 検査の第7版までは、読み取りエラーでも不合格と表示される場合がありました。検査を再度依頼してください。
+> - **パッケージとフォントの確認**。`check_document_requirements` はインストール済み項目を確認します。保存済みリビジョンで `inspectEntrypoint` を指定すると、エントリーポイントの静的な候補と、マクロで決まる名前、条件分岐、読み込み先のファイルなどの未確定な要件を返します。未確定な要件には `unknown` と行番号が付きます。`probe_document_requirements` は指定したクラス、パッケージ、フォントを小さな検証用文書で読み込みます。同じ入力で再度呼び出すと結果が得られます。
+> - `check_document_requirements` で `engine` を省略すると、サーバーの既定値を使い、結果にその値を表示します。引数に誤りがある場合は、エラーに示された項目を修正してください。`get_project_draft_file` には下書きの `version` が必要です。
 > - **外部プログラムと完成PDFのフォント**。`check_document_requirements` のパッケージ結果には、インストールの有無とは別に `externalProcessing` が付きます。`depends_on_use` は、通常の使い方で本サービスが実行しない外部プログラムや shell escape が必要なことを、パッケージの公式文書に基づいて示します。必要かどうかは使うオプションや命令で変わります。未調査のパッケージは `not_checked` です。描画と品質レポートの完了後に `renderedPdf`（`jobId` と `pdfSha256`）を指定すると、必要なフォントと完成PDFのフォント名を `renderedPdfFonts` で比較できます。`postScriptName` も指定すると、PDFにないフォントを `not_listed` と判定できます。名前だけでは判断できない場合は `not_checked` です。最終的な品質はページを見て確認してください。Local MCPでの比較には `render:pdf:inspect` 権限も必要です。
 > - **組版で使う日時**。LuaLaTeX では `reproducibility` に `latest` または UTC日時を指定した `fixed` を選べます。新規ジョブとジョブ全体の再実行では、`latest` は PDF と SVG の各実行の開始時点で日時を決めます。移行前のジョブでは、SVG だけの再試行も含め、受理時の日時を使います。同じ `idempotencyKey` での再送は受理済みの操作を返します。各実行に渡した日時は `get_render_manifest` の `workerObservations[].appliedReproducibility` で確認できます。
-> - `get_render_manifest`：入力・条件・工程の計測値を確認します。`limit` で件数を指定し、次のページでは `page.nextOffset` を `offset` に渡します。 ダイジェストだけでは再現を保証できません。PDFとSVGは異なる場合があります。
+> - `get_render_manifest`：入力、条件、工程の計測値を確認します。`limit` で件数を指定し、次のページでは `page.nextOffset` を `offset` に渡します。 ダイジェストだけでは再現を保証できません。PDFとSVGは異なる場合があります。
+> - `compare_render_quality` — PDFのフォント名、埋め込み、サブセットと、ジョブで固定した登録フォントの版を別々に比較します。新しい検査は始まりません。記録がない項目や一部しか記録されていない項目は比較しません。
 > - **レート制限とエラー**：ツールごとの 1 分間上限を超えると `REMOTE_MCP_RATE_LIMIT`（status `429`）と再試行秒数が `structuredContent` と標準 `content` の両方に返ります。他人の Source やジョブは存在しないものとして扱われます。
 
 `{"account":true,"status":"failed","pageSize":20}`を指定して`get_project_revision_jobs`を呼び出します。 単発を含むアカウントのジョブを状態で絞り込めます。下書きのプレビューは除きます。 `pageSize`は1～50です。次のページを取得するには`nextCursor`を`cursor`に指定します。
@@ -121,11 +159,11 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 
 | 接続                    | 認証                                     | 向いている操作                                                                      |
 | ----------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------- |
-| Local MCP（stdio）      | レンダリングAPIキーと短時間のジョブチケット | 手元のフォルダーやZIPから描画して、PDF・SVG・ログを手元に保存する                   |
+| Local MCP（stdio）      | レンダリングAPIキーと短時間のジョブチケット | 手元のフォルダーやZIPから描画して、PDF、SVG、ログを手元に保存する                   |
 | 直接Remote MCP（HTTPS） | 接続先の利用者アカウントとOAuthスコープ  | 接続先の改訂を読む、共有下書きを編集する、PDFを検査する                           |
-| 公開MCPゲートウェイ     | ゲートウェイで承認した接続先と操作の範囲 | 承認したRendererで制作・描画し、MCPリソースやダウンロードリンクから成果物を取得する |
+| 公開MCPゲートウェイ     | ゲートウェイで承認した接続先と操作の範囲 | 承認したRendererで制作、描画し、MCPリソースやダウンロードリンクから成果物を取得する |
 
-接続先やバージョンによって利用できる操作は変わります。実際のMCPツール一覧を確認し、`get_renderer_capabilities` があればレンダリング構成や添付ファイルの対応を確認できます。Local MCPでは、対応するサーバーと明示的なAPIキー権限があれば、共有下書きの閲覧・編集やPDF品質検査を使えます。ローカルの成果物はLocal MCPやCLIから取得できます。
+接続先やバージョンによって利用できる操作は変わります。実際のMCPツール一覧を確認し、`get_renderer_capabilities` があればレンダリング構成や添付ファイルの対応を確認できます。Local MCPでは、対応するサーバーと明示的なAPIキー権限があれば、共有下書きの閲覧、編集やPDF品質検査を使えます。ローカルの成果物はLocal MCPやCLIから取得できます。
 
 対応サーバーでは、Local MCPの `get_renderer_capabilities` がツールごとの利用可否と、利用できない操作の代替手順を返します。レポートは有効な描画用APIキーで閲覧できます。描画環境と実効ZIP上限の確認には `render:create` が必要です。レポートが省略された場合、接続先での操作の対応状況は未確認です。
 
@@ -133,8 +171,8 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 
 手元のフォルダー内のファイルを直接指定し、完成した PDF をローカルに保存したい場合は **Local MCP** を使います（変換用の文書データはレンダリングサーバーへ送信されます）。
 
-- **Codex・Claude Code**：[CLI をインストール](/docs/client/)して API キーを登録し、[Codex・Claude Code で使う](/docs/integrations/)へ進みます。
-- **Claude Desktop**：ホスト済みサービスを使う場合は、[ダウンロード](/downloads/)の **Claude Desktop拡張を取得** から `.mcpb` ファイルを入手して Claude Desktop で開き、設定欄に `lrk_` から始まる API キーを入力します（対応環境：Windows・macOS・Linux、Node.js 24 以降）。
+- **Codex、Claude Code**：[CLI をインストール](/docs/client/)して API キーを登録し、[Codex、Claude Code で使う](/docs/integrations/)へ進みます。
+- **Claude Desktop**：ホスト済みサービスを使う場合は、[ダウンロード](/downloads/)の **Claude Desktop拡張を取得** から `.mcpb` ファイルを入手して Claude Desktop で開き、設定欄に `lrk_` から始まる API キーを入力します（対応環境：Windows、macOS、Linux、Node.js 24 以降）。
 
 ## Local MCPの登録
 
@@ -164,29 +202,29 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `create_render_job`                                                                                        | `sourceId + entrypoint` から 1 つのジョブを作成（`outputs` で SVG も選択可）                                                          |
 | `render_project`                                                                                           | Source 準備から成果物取得までを一括実行（`outputs` で SVG も選択可）                                                                 |
 | `get_authoring_guide`                                                                                      | 同梱されたLaTeX制作ガイドを読む                                                                                                      |
-| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | 保存 Project・改訂・ジョブ履歴を閲覧                                                                                                   |
-| `list_project_revision_files` / `get_project_revision_file`                                                | 自分の改訂のファイルを一覧・閲覧。対応サーバーと `render:project:read` 権限付きAPIキーが必要                                       |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | 保存 Project、改訂、ジョブ履歴を閲覧                                                                                                   |
+| `list_project_revision_files` / `get_project_revision_file`                                                | 自分の改訂のファイルを一覧、閲覧。対応サーバーと `render:project:read` 権限付きAPIキーが必要                                       |
 | `get_project_revision_diff`                                                                                | 自分の同じProjectの改訂2つで1つのファイルを比較。対応サーバーと `render:project:read` 権限付きAPIキーが必要。続きは `nextOffset` を使用 |
 | `get_project_revision_downloads`                                                                           | 改訂の Source ZIP を `outputDirectory`（既定値 `.render`）に `<revisionId>.zip` として保存し、ローカルパスと SHA-256 を返す。 `render:project:read` が必要。ジョブの PDF は `download_render_artifacts` で保存できる (`render:read:own`) |
 | `get_project_document_state` / `list_project_pdf_reviews`                                                  | 文書条件、採用版、変更履歴、PDF 確認記録を読む。 `render:project:state:read` が必要 |
 | `update_project_document_conditions` / `adopt_project_revision` / `record_project_pdf_review`              | 文書条件の変更、改訂の採用、PDF 確認の記録。 `render:project:state:write` が必要 |
-| `get_project_storage_usage` / `plan_project_revision_cleanup`                                              | 保存量を確認し、整理する改訂の計画を作る。 `render:project:read` が必要。Source を保持する Project・Draft・ジョブの参照が変わった場合は、参照数が同じでも計画を作り直す。 |
+| `get_project_storage_usage` / `plan_project_revision_cleanup`                                              | 保存量を確認し、整理する改訂の計画を作る。 `render:project:read` が必要。Source を保持する Project、Draft、ジョブの参照が変わった場合は、参照数が同じでも計画を作り直す。 |
 | `protect_project_revision`                                                                                 | 改訂の明示的な保護を設定または解除する。 `render:create` が必要 |
 | `apply_project_revision_cleanup`                                                                           | 利用者が確認した改訂の参照を外し、監査ログに記録する。 `render:project:delete` が必要。結果には対象の Source ZIP が残っている理由を表示する。計画の変更や保護指定で適用が拒否された場合は、残った改訂とその理由も表示する。同じ選択と `planHash` を24時間以内に再送すると、元の結果を取得できる。 |
 | `get_project_revision_cleanup_status`                                                                      | `projectId` と `planHash` で整理済みの改訂を確認する。 `render:project:read` が必要。結果は整理後24時間取得できる。 |
 | `get_project_output_retention` | [プロジェクトの成果物の保持設定を表示](/docs/projects/#project-output-retention)（`render:project:state:read`） |
-| `update_project_output_retention` | `hours` で新規ジョブの保持時間を設定し、`inherit` で現在の既定値に戻します。`target` で1件を変更する前に `plan.job` を確認してください。短縮するとすぐに失効する場合があります。 先に影響を確認し、了承を得てから `planHash` を付けて再送します。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
+| `update_project_output_retention` | `cleanup` — 保護されていない結果を削除 (`plan.cleanup`). `hours` で新規ジョブの保持時間を設定し、`inherit` で現在の既定値に戻します。`target` で1件を変更する前に `plan.job` を確認してください。短縮するとすぐに失効する場合があります。 先に影響を確認し、了承を得てから `planHash` を付けて再送します。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
 | `get_project_final_version` | Project の最終版と `selectionRevision` を確認する。 `render:project:state:read` が必要 |
 | `update_project_final_version` | [Project の最終版](/docs/projects/#project-final-version)（`render:project:state:write`） |
 | `get_project_draft` / `get_project_draft_file`                                                             | 共有下書きの版と本文を読む。`render:draft:read` が必要                                                                               |
-| `open_project_draft` / `apply_project_changes` / `save_project_draft`                                      | 共有下書きを開く・編集する・保存する。`render:draft:write` が必要                                                                    |
+| `open_project_draft` / `apply_project_changes` / `save_project_draft`                                      | 共有下書きを開く、編集する、保存する。`render:draft:write` が必要                                                                    |
 | `render_project_draft`                                                                                     | 共有下書きを試し描画する。`render:create` と `render:draft:write` が必要。同じ利用者のプレビューを再利用し、状態と成果物を取得できる |
 | `request_render_quality_report` / `get_render_quality_report`                                              | そのキーが所有するジョブのPDFを検査する。`render:pdf:inspect` が必要                                                                    |
 | `create_project` / `rename_project` / `delete_project`                                                     | 保存 Project を管理                                                                                                                  |
 | `attach_project_revision` / `render_project_revision`                                                      | アップロード済み Source を保存し、固定改訂からジョブを作成                                                                            |
 | `get_render_status`                                                                                        | ジョブ状態を確認                                                                                                                     |
 | `get_renderer_capabilities` / `list_authoring_profiles`                                                    | 描画環境と制作プロファイルを確認 (`render:create`)                                                                                   |
-| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | パッケージとフォントの有無を確認・検索 (`render:create`)                                                                             |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | パッケージとフォントの有無を確認、検索 (`render:create`)                                                                             |
 | `check_document_requirements` / `probe_document_requirements`                                              | 文書要件を確認し、検証用文書の描画を予約 (`render:create`)                                                                           |
 | `retry_render` / `retry_svg_render`                                                                        | ジョブ全体またはSVG変換だけを再試行 (`render:create`)                                                                                   |
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | 所有ジョブの診断、ログ範囲、マニフェストを取得 (`render:read:own`)                                                                      |
@@ -228,7 +266,7 @@ Source の描画と改訂の作成に `fontIds` を指定します。編集や�
 
 下書き保存の再送では `fontIds` の順序は問いません。省略すると引き継ぎ、`[]` で解除します。
 
-同じファミリーの Regular と Bold を別ファイルで使えます。ファイル名とスタイル名を分け、太さ・傾き・幅のいずれかが異なるものを選んでください。可変フォントは同じファミリーの他の書体と併用できません。
+同じファミリーの Regular と Bold を別ファイルで使えます。ファイル名とスタイル名を分け、太さと傾き、幅のいずれかが異なるものを選んでください。可変フォントは同じファミリーの他の書体と併用できません。
 
 - Local：`create_render_job`, `render_project`
 - Remote：`create_render`

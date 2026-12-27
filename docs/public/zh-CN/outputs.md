@@ -4,10 +4,10 @@ category: Web 和 CLI
 title: 获取 PDF、PNG 和 SVG
 description: 保存 PDF、获取整页图片，以及导出公式和 TikZ 图形的 SVG 或重试提取。
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
 revision: "773a80b0fcfd"
-translatedFrom: "33833d968435"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## 打开和保存 PDF {#pdf-を開く-保存する}

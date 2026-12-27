@@ -1,8 +1,13 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
+import {
+  resolveDisplayLocale,
+  sourceSearchNotice,
+} from "@latex-renderer/shared/locale";
 import { required } from "../admin/view.js";
 import type { SourceDownloadPage } from "@latex-renderer/contracts";
 import type { RefreshSource } from "@latex-renderer/client-core/browser-refresh";
 import type { AppMessage } from "../../app-messages.js";
-import { formatBytes as bytes, formatDate } from "../format.js";
+import { formatBytes as bytes, formatDate, timeZoneLabel } from "../format.js";
 import { json, type Fetcher } from "./api.js";
 import { showError } from "./errors.js";
 import { escape, messageHtml as t } from "./html.js";
@@ -72,6 +77,7 @@ interface Result {
   projectId: string | null;
   isFinal: boolean;
   keptReason?: "latest" | "all" | "individual";
+  sourceRetention?: import("@latex-renderer/contracts").Retention;
   sourceExpiresAt: string | null;
 }
 interface Choice {
@@ -402,19 +408,102 @@ function installInputs(
   query: URLSearchParams,
 ) {
   const cursor = query.get("cursor") ?? "";
-  root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div><p>${t("storageUnassigned")}</p>${zone()}${table("stack", [t("date"), "ID", t("storageInputs"), t("storageSize")], "inputs", 3)}<p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
+  const params = new URLSearchParams({
+    inputs: "true",
+    pageSize: "50",
+    inputCursor: cursor,
+  });
+  let searching = false;
+  for (const key of ["fileName", "project"]) {
+    const value = query.get(key);
+    if (value) {
+      params.set(key, value);
+      searching = true;
+    }
+  }
+  const locale = resolveDisplayLocale({ selected: appLanguage() });
+  const day = query.get("date") ?? "";
+  const labels = new Set<string>();
+  const label = (instant: Date) =>
+    timeZoneLabel(appLanguage(), instant).replace("GMT", "UTC");
+  // Local midnights can be 23 or 25 hours apart.
+  const localDay = (instant: Date) => {
+    const start = new Date(instant);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setHours(24, 0, 0, 0);
+    return { start, end, last: new Date(end.getTime() - 1) };
+  };
+  const createdTime = (value: string) => {
+    const text = date(value);
+    // A search without a date filter can span several local days.
+    const instant = new Date(value);
+    if (!Number.isFinite(instant.getTime())) return text;
+    const { start, last } = localDay(instant);
+    return start.getTimezoneOffset() === last.getTimezoneOffset()
+      ? text
+      : `${text} ${label(instant)}`;
+  };
+  if (day) {
+    searching = true;
+    const midnight = new Date(day + "T00:00:00");
+    if (
+      /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+      Number.isFinite(midnight.getTime()) &&
+      new Date(day + "T00:00:00Z").toISOString().startsWith(day)
+    ) {
+      const { start, end, last } = localDay(midnight);
+      params.set("createdFrom", start.toISOString());
+      params.set("createdBefore", end.toISOString());
+      labels.add(label(start));
+      labels.add(label(last));
+    } else params.set("date", day);
+  }
+  if (!labels.size) labels.add(label(new Date()));
+  const created = t("createdTime");
+  root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div>
+  <form method="get" class="filter-bar">
+    <input type="hidden" name="inputs" value="true">
+    <label class="field"><span>${t("sourceFileName")}</span><input type="search" name="fileName" maxlength="2560"></label>
+    <label class="field"><span>${t("sourceProject")}</span><input type="search" name="project" maxlength="200"></label>
+    <label class="field"><span>${t("sourceDate")}</span><input type="date" name="date"></label>
+    <button class="btn primary">${t("search")}</button>
+  </form>
+  <div class="after-block">${searching ? "" : `<h2>${t("storageUnassigned")}</h2>`}${zone([...labels].join(" / "))}</div>
+  ${table("stack", [params.has("fileName") ? t("sourceFileName") + " / " + created : created, "ID", t("storageStatus"), t("storageSize")], "inputs", 3)}<p id="search-notice" role="status"></p><p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
+  // The address may hold any text, so it never becomes part of the markup.
+  for (const [name, value] of Object.entries({
+    fileName: params.get("fileName"),
+    project: params.get("project"),
+    date: day,
+  }))
+    required(
+      root.querySelector<HTMLInputElement>(`.filter-bar [name=${name}]`),
+      name,
+    ).value = value ?? "";
   const availability = (item: SourceDownloadPage["items"][number]) =>
-    item.availability === "ready"
-      ? item.expiresAt
-        ? msg("sourceDownloadExpiresAt", { date: date(item.expiresAt) })
-        : msg("sourceDownloadRetained")
-      : item.availability === "expired"
-        ? msg("sourceDownloadExpired")
-        : msg("sourceDownloadUnavailable");
+    [
+      item.availability === "ready"
+        ? item.expiresAt
+          ? msg("sourceDownloadExpiresAt", { date: date(item.expiresAt) })
+          : item.retention
+            ? ""
+            : item.retentionReason === "project"
+              ? msg("sourceKeptProject")
+              : item.retentionReason === "job"
+                ? msg("sourceKeptJob")
+                : msg("sourceDownloadRetained")
+        : item.availability === "expired"
+          ? msg("sourceDownloadExpired")
+          : msg("sourceDownloadUnavailable"),
+      retentionLabel(item.retention, document.documentElement.lang),
+    ]
+      .filter(Boolean)
+      .join(": ");
   const files = rows<SourceDownloadPage["items"][number]>(
     required(root.querySelector("#inputs"), "inputs"),
     (item) =>
-      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${escape(date(item.createdAt))}<span class="sr"> (${escape(item.id.slice(-8))})</span></a></td><td>${escape(item.id.slice(-8))}</td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
+      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${item.matchedPath ? escape(item.matchedPath) + "<br>" : ""}${escape(createdTime(item.createdAt))}<span class="sr"> (${escape(item.id.slice(-8))})</span></a></td><td>${escape(item.id.slice(-8))}</td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
     (row, item) =>
       readout(row, ".sub", availability(item)) &&
       readout(row, ".r1", bytes(item.size)),
@@ -423,32 +512,39 @@ function installInputs(
     root,
     [
       {
-        url:
-          api +
-          "/storage-usage?inputs=true&pageSize=50&inputCursor=" +
-          encodeURIComponent(cursor),
+        url: api + "/storage-usage?" + params.toString(),
         change(raw) {
           const { inputs, unassigned } = raw as Account & {
             inputs: SourceDownloadPage;
           };
           nextPage(root, "inputs-next", "cursor", inputs.nextCursor);
+          const empty = inputs.items.length === 0 && !inputs.hasMore;
+          const notice = sourceSearchNotice(
+            locale,
+            inputs.skippedFileNameCount,
+            empty,
+          );
           required(
             root.querySelector<HTMLElement>("#no-inputs"),
             "empty",
-          ).hidden = !!inputs.items.length;
+          ).hidden = !empty || !!notice;
           const applied = files.apply(
             inputs.items,
             !inputs.nextCursor && !cursor,
           );
           return (
+            readout(root, "#search-notice", notice) &&
             readout(
               root,
               "#unassigned",
-              msg("storageExpires", {
-                count: unassigned.count,
-                size: bytes(unassigned.bytes),
-              }),
-            ) && applied
+              searching
+                ? ""
+                : msg("storageExpires", {
+                    count: unassigned.count,
+                    size: bytes(unassigned.bytes),
+                  }),
+            ) &&
+            applied
           );
         },
       },
@@ -543,9 +639,18 @@ function installAccount(
             project: job.projectName ?? msg("storageNoProject"),
             expires:
               job.projectName == null && job.sourceExpiresAt
-                ? msg("sourceDownloadExpiresAt", {
-                    date: date(job.sourceExpiresAt),
-                  })
+                ? [
+                    job.sourceRetention?.state !== "none" &&
+                      msg("sourceDownloadExpiresAt", {
+                        date: date(job.sourceExpiresAt),
+                      }),
+                    retentionLabel(
+                      job.sourceRetention,
+                      document.documentElement.lang,
+                    ),
+                  ]
+                    .filter(Boolean)
+                    .join(": ")
                 : "",
             reasons: [
               ...(job.isFinal ? ["final"] : []),

@@ -4,10 +4,10 @@ category: Troubleshooting and security
 title: Account and document security
 description: Protect credentials and uploaded documents and understand the renderer and administration boundaries.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a57578ec881a"
-translatedFrom: "2ab665266fea"
+revision: "f6f8bab1fbc9"
+translatedFrom: "4bedbd26f3e5"
 ---
 
 - If an API key is exposed, immediately ask your server administrator to revoke it and issue a replacement.
@@ -24,6 +24,8 @@ translatedFrom: "2ab665266fea"
 The renderer treats all uploaded LaTeX source and attachments as untrusted input. It disables symbolic links, shell escape, external command execution, and network connections outside the container. Respect the sandbox, time limits, and file limits.
 
 ## Public and administrative areas {#公開領域と管理領域}
+
+**Download other users’ input files** — Only owners can grant access separately to administrators and admin API keys. It is off by default, even for `admin:*`. Each download records the reason and outcome. Only owners can download an owner’s input files.
 
 Public documentation and downloads, authenticated web pages (`/app/` and `/admin/`), and the Renderer API use separate paths on one canonical HTTPS origin.
 

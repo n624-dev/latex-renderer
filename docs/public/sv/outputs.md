@@ -4,10 +4,10 @@ category: Webb och CLI
 title: Hämta PDF, PNG och SVG
 description: Spara PDF-filen, hämta sidbilder och exportera formler och TikZ-bilder som SVG eller gör om extraktionen.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
 revision: "b9d95f538088"
-translatedFrom: "33833d968435"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## Öppna och spara en PDF {#pdf-を開く-保存する}

@@ -5,6 +5,7 @@ import {
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
   parsePublicMcpRequestedScopes,
+  optionalMcpScope,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 import type { ConnectionAuthorization } from "./connections.js";
@@ -193,12 +194,14 @@ export class GatewayOAuthTokens {
     request: OAuthAuthorizationRequest,
     authorizationId: string,
     approvedScopes: readonly RendererMcpScope[],
+    rendererChoices: readonly RendererMcpScope[] = [],
   ): URL {
     return this.#completeConsent(
       session,
       request,
       authorizationId,
       approvedScopes,
+      rendererChoices,
     ).location;
   }
 
@@ -224,14 +227,25 @@ export class GatewayOAuthTokens {
     request: OAuthAuthorizationRequest,
     authorizationId: string | null,
     approvedScopes: readonly RendererMcpScope[],
+    rendererChoices: readonly RendererMcpScope[] = [],
   ): { location: URL; grant: ConnectionAuthorization } {
     const now = this.clock();
     if (
       request.resource !== this.resource ||
       approvedScopes.length === 0 ||
-      approvedScopes.some((scope) => !request.scopes.includes(scope))
+      // Only the two explicit Renderer choices may exceed the original
+      // request. HTTPS supplies the verified token scopes. For pairing,
+      // recordCode requires an exact match with the bound agent approval.
+      approvedScopes.some(
+        (scope) =>
+          !request.scopes.includes(scope) &&
+          !(
+            optionalMcpScope(scope) &&
+            (authorizationId === null || rendererChoices.includes(scope))
+          ),
+      )
     )
-      throw new Error("OAuth approval cannot expand the requested scopes");
+      throw new Error("OAuth approval exceeds the allowed scopes");
     const code = randomToken("code");
     const issued = this.storage.recordCode({
       consent: consentProof(session, request),

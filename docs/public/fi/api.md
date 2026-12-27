@@ -4,10 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1b8186f00684"
-translatedFrom: "2d422c924259"
+revision: "96f2239a5578"
+translatedFrom: "14633bc8c7aa"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -79,6 +79,8 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 
 ### Ympäristö, fontit ja diagnostiikka {#api-environment}
 
+Merkintä `not_checked` tarkoittaa, ettei tulosta ole tarkistettu. Pakettihaku voi löytää myös jakeluiden nimiä ja aputiedostoja.
+
 | Menetelmä | Polku | Tarkoitus |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Lue renderöintiympäristön tiedot ja rajat |
@@ -106,9 +108,17 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 | `POST` | `/api/v1/pdf-inspections/compare` | Vertaa kahden PDF:n tarkistustuloksia |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lue tai pyydä annetun PDF:n tarkistus |
 
-Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: render-production-v1`.
+Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: render-production-v2`.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `offset` arvoksi.
+`fontEvidence` / `fontDiff` — PDF:n fonttien nimiä, upotusta ja osajoukkoja verrataan erillään kuhunkin työhön kiinnitetyistä rekisteröidyistä versioista. Uutta tarkistusta ei aloiteta. Puuttuvat tai vajaat tiedot ohitetaan.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `offset` arvoksi. (`Prefer: render-production-v5`) Oikeudella `render:pdf:inspect` voit lukea myös tallennetut qpdf-viestit. PDF voi avautua, vaikka rakenteen tarkistus epäonnistuisi.
+  - **PDF-rakenteen tarkistus**
+    - `passed` — Hyväksytty
+    - `failed` — Hylätty
+    - `requires_review` — Tarkistettava
+    - `not_checked` — PDF-rakennetta ei voitu tarkistaa. Ennen versiota 8 lukuvirhe saattoi näkyä hylättynä tarkistuksena. Pyydä uusi raportti.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Raportissa näkyy enintään kuusi riviä qpdf-viestejä. Lyhennykset on merkitty. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Pyydä ensin kummankin PDF-tiedoston tarkistus ja odota molempia raportteja. Vertaa raportteja työn tunnuksen ja PDF-tiedoston SHA-256-tiivisteen avulla. Tarkista metatiedot, teksti ja sivukuvat erikseen. Pelkkä tiiviste ei takaa toistettavuutta. PDF ja SVG voivat erota toisistaan.
 
 ### Versiot ja tallennustila {#api-revisions}
@@ -124,7 +134,7 @@ Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: rend
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Korvaa ehdot odotetussa versiossa |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Aseta tai poista hyväksytty versio |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Näytä projektin tulosten säilytysasetukset](/fi/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Poista suojaamattomat tulokset (`plan.cleanup`). Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Projektin lopullinen versio](/fi/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Projektin lopullinen versio](/fi/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Luettele tai kirjaa projektin PDF-tarkastuksia |
@@ -154,6 +164,16 @@ Automaattisen siivouksen jälkeen työt näkyvät historiassa, kunnes merkinnän
 
 ## Kertatyön syötteen lataaminen {#単発sourceのダウンロード}
 
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Hae tiedostopolun osan, projektin nimen tai tunnuksen ja luontipäivän (UTC) perusteella. Voit yhdistää suodattimia. Säilytä suodattimet ja käytä `nextCursor`-arvoa myös tyhjällä sivulla. `nextCursor` → `cursor`.
+
+Anna kaksi UTC-aikaa arvon `date` sijaan. Alkuaika `createdFrom` sisältyy väliin, loppuaika `createdBefore` ei.
+
+`skippedFileNameCount` — Jokaisella sivulla näkyy, kuinka monta lähdettä tiedostonimihaku ohitti puuttuvan tiedostoluettelon vuoksi.
+
+`retentionReason=project` — Säilytetään niin kauan kuin projekti käyttää lähdettä. `retentionReason=job` — Säilytetään niin kauan kuin työ käyttää lähdettä.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Säilytetään niin kauan kuin projekti käyttää lähdettä. `retention.reasons=["job"]` — Säilytetään niin kauan kuin työ käyttää lähdettä.
+
 Käytä renderöinnin API-avainta, jolla on oikeus `render:read:own`. Syötteen tunnuksen saat varauksesta, työn tilasta tai suoran Remote MCP -yhteyden `create_source`-tuloksesta (`source.id`). Voit ladata omistamasi valmiin syötteen, joka täyttää kertatyön latausehdot, niin kauan kuin syöte on tallessa. Lataaminen onnistuu myös ilman työtä tai epäonnistuneen työn jälkeen. Latauskelpoisuus tallennetaan luonnin yhteydessä. Projektia muokattaessa tai tallennettaessa syntyneet syötteet ladataan projektien API:n kautta.
 
 `create_source` käyttää ensisijaisesti vastaavaa ladattavaa syötettä. Jos ainoa vastaava syöte on vanha ja sen alkuperää ei tunneta, työkalu tallentaa ladattavan kopion, mikäli omistajan tallennuskiintiö riittää. Muussa tapauksessa se palauttaa vanhan syötteen ja asettaa valinnaisen kentän `source.downloadUnavailableReason` arvoksi `"legacy_origin"`. Tunnus toimii yhä renderöinnissä, mutta molemmat latausreitit palauttavat `404 SOURCE_NOT_FOUND`.
@@ -162,7 +182,11 @@ Kun lataat yhden tiedoston, URL-koodaa ZIP-paketin sisäinen täydellinen suhtee
 
 `404` tarkoittaa tuntematonta tai käyttöoikeuksien ulkopuolella olevaa syötettä tai puuttuvaa tiedostoa. `409 SOURCE_NOT_READY` tarkoittaa keskeneräistä lähetystä. `410` erottaa tapaukset `SOURCE_EXPIRED`, `SOURCE_DELETED` ja `SOURCE_ARCHIVE_UNAVAILABLE` (arkisto puuttuu tai eheystarkistus epäonnistui). `429 SOURCE_DOWNLOAD_LIMIT` tarkoittaa, että omistajan tai palvelun samanaikaisten latausten raja on täynnä. Yritä uudelleen, kun jokin siirto päättyy.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` palauttaa päättyneen työn tulokset ja alkuperäisen syötteen (`source.zip`) yhdessä ZIP-tiedostossa. Tarvitset vain työn omistavan renderöinnin API-avaimen, jolla on `render:read:own`-oikeus. `jobTicket`-arvoa ei tarvita. Ilman `includeSource`-parametria ZIP sisältää vain tulokset. Mukana ovat vielä säilytettävät tulokset; esikatselut ja lokit voivat vanhentua ennen PDF-tiedostoa. Kaikki tiedostot tarkistetaan ennen siirron alkua, ja koko pyyntö epäonnistuu, jos yksikin niistä ei ole saatavilla. Käynnissä oleva työ palauttaa `409 JOB_NOT_FINISHED` ja puuttuvat tulokset `410 ARTIFACT_NOT_AVAILABLE`. Jos yhteys katkeaa kesken, ZIP on vajaa. Hylkää se ja yritä uudelleen.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` palauttaa päättyneen työn tulokset ja alkuperäisen syötteen (`source.zip`) yhdessä ZIP-tiedostossa. Tarvitset työn omistavan renderöinnin API-avaimen, jolla on `render:read:own`-oikeus. `jobTicket`-arvoa ei tarvita. Ilman `includeSource`-parametria ZIP sisältää vain tulokset. Mukana ovat vielä säilytettävät tulokset; esikatselut ja lokit voivat vanhentua ennen PDF-tiedostoa. Kaikki tiedostot tarkistetaan ennen siirron alkua, ja koko pyyntö epäonnistuu, jos yksikin niistä ei ole saatavilla. Käynnissä oleva työ palauttaa `409 JOB_NOT_FINISHED` ja puuttuvat tulokset `410 ARTIFACT_NOT_AVAILABLE`. Jos yhteys katkeaa kesken, ZIP on vajaa. Hylkää se ja yritä uudelleen.
+
+`manifest.json` kertoo työn, moottorin, ajat, tuotantotiedot, tiedostokoot, SHA-256-tiivisteet ja puuttuvien tiedostojen syyt. `source.zip` säilyy ennallaan.
+
+Tallennetuissa projekteissa ZIP sisältää työssä käytetyn version `source.zip`-tiedoston. Version lataaminen vaatii myös oikeuden `render:project:read`. Luonnoksille `omitted` kertoo syyn `unsaved_draft` ja tiedostojen palautusohjeet. Jos versio on edelleen ajan tasalla, tallenna se versioksi ja lataa se.
 
 ## Työn luominen {#ジョブ作成}
 
@@ -179,7 +203,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Lähetä ZIP vain, kun `uploadRequired: true`. Sen koon ja SHA-256-tiivisteen on vastattava varausta täsmälleen. Onnistuneen vastauksen HTTP-tila on `204`. Jos tallennettu ZIP-tiedosto puuttuu tai sen koko on muuttunut, uudelleenkäyttö tai pyynnön toisto palauttaa virheen `409 SOURCE_NOT_READY`.
+2. Lähetä ZIP vain, kun `uploadRequired: true`. Sen koon ja SHA-256-tiivisteen on vastattava varausta täsmälleen. Onnistuneen vastauksen HTTP-tila on `204`. Jos tallennettu ZIP-tiedosto puuttuu tai sen koko on muuttunut, lähetä se uudelleen uudella avaimella (`Idempotency-Key`). Alkuperäisellä avaimella saat virheen `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -295,6 +319,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Poistettavana, poistettu tai vanhentunut | Luo tarvittaessa uusi työ |
 
 ### Säilytys ja käynnissä olevien latausten suojaus {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Syötteen tai tuloksen säilytysaika ja syyt. Linkillä on oma voimassaoloaika. `none` = Ei määräaikaa, `unknown` = Tuntematon.
 
 Kun kertaluonteiset tulokset on poistettu automaattisesti, voit suorittaa työn uudelleen, jos Source ja työhistoria ovat yhä käytettävissä.
 
@@ -470,7 +496,7 @@ Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaa
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Lähetä enintään 32 MiB kokoinen TTF/OTF/TTC/OTC-tiedosto osoitteeseen `POST /api/v1/fonts` muodossa `application/octet-stream`. Kentän `licenseText` raja on 64 KiB.
+Lähetä enintään 32 MiB kokoinen TTF/OTF/TTC-tiedosto osoitteeseen `POST /api/v1/fonts` muodossa `application/octet-stream`. Kentän `licenseText` raja on 64 KiB.
 
 Käytä ASCII-tiedostonimeä, jonka pituus on enintään 128 tavua tiedostopääte mukaan lukien.
 Lähetä yksi UTF-8-koodattu JSON-rivi, LF ja fontin tavut. Anna kokonaiskoko Content-Length-otsakkeessa.

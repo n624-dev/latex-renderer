@@ -4,10 +4,10 @@ category: 문제 해결 및 보안
 title: 문제 해결
 description: 로그인, 설치, 변환 또는 다운로드가 중단되었을 때 점검할 사항입니다.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
 revision: "6d10aa774450"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## 확인 순서 {#確認する順序}

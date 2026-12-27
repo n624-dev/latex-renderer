@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/web",
-  "version": "1.10.1",
+  "version": "1.11.0-rc.3",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -22,8 +22,8 @@
     "@latex-renderer/contracts": "workspace:*",
     "@latex-renderer/shared": "workspace:*",
     "gray-matter": "4.0.3",
-    "hono": "^5.0.3",
-    "marked": "18.4.2"
+    "hono": "^5.0.5",
+    "marked": "18.4.4"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "6.20.4",
@@ -32,7 +32,7 @@
     "@codemirror/legacy-modes": "6.5.5",
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
-    "@codemirror/view": "6.44.3",
+    "@codemirror/view": "6.44.4",
     "@latex-renderer/client-core": "workspace:*",
     "pdfjs-dist": "6.5.438"
   }

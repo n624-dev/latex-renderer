@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "ec5e12849361"
-translatedFrom: "8a0bc2d99f01"
+revision: "c40065d1a004"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -164,12 +164,29 @@ Kun rajoitus on käynnissä, uudet työt, uudet luonnosten esikatselut ja uudell
 
 ### Tulosteiden ja syötteiden säilytys {#render-retention-controls}
 
-Aseta käyttäjäkohtainen raja palvelimen rajan puitteissa valinnalla `--user`. Arvo 0 asetukselle `allow_project_artifact_pinning` estää uuden pitkäaikaissäilytyksen. Aiemmat tallenteet säilyvät. Vain omistaja voi poistaa eston.
+**Käytä säilytysaikaa nykyisiin tietoihin** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Kaikki käyttäjät
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Aseta tunnit ja pitkäaikaissäilytys käyttäjärajoissa. Vain omistaja voi pidentää historian säilytystä myös asetuksia palautettaessa.
+
+- Seuraava siivous — Syötehistorian säilytysaika (`source_history_retention_days`), Tarkastuslokin säilytysaika (`audit_log_retention_days`).
+- Uudet projektit (`project_output_mode`) — Määräaikainen `timed`, Vain lopullinen versio `final`, Valitut muunnokset `individual`, Uusin onnistunut muunnos `latest`, Kaikki onnistuneet muunnokset `all`
+- Pitkäaikaissäilytys (`allow_project_artifact_pinning`) — Kyllä `allow`, Ei `deny`
+
+Aseta käyttäjäkohtainen raja palvelimen rajan puitteissa valinnalla `--user`. Arvo `deny` asetukselle `allow_project_artifact_pinning` estää uuden pitkäaikaissäilytyksen. Aiemmat tallenteet säilyvät. Vain omistaja voi poistaa eston.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Tarkista voimassa olevat asetukset ja esikatsele muutoksia [ylläpidon Asetukset-sivulla](/admin/settings/) tai komennolla `n624-latex admin system config preview <key> [value]`. Määritä erilliset säilytysajat kertatöiden tulosteille, projektien tulosteille ja kertatöiden syötteille. Arvot tallennetaan, kun uusi työ otetaan vastaan. Myös luonnosten esikatselujen asetukset tallennetaan, kun esikatselupyyntö otetaan vastaan. Koskee uusia hyväksyttyjä töitä. Vanhojen tallentamatonta arvoa käyttävien tietueiden siivous noudattaa palvelimen oletusasetusta. Katso [säilytys ja käynnissä olevien latausten suojaus](/fi/docs/api/#render-retention).
 

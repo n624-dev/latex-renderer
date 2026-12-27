@@ -4,10 +4,10 @@ category: Fejlfinding og sikkerhed
 title: Fejlfinding
 description: Find årsagen til problemer med login, installation, konvertering og download.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
 revision: "b256cff69a20"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Begynd her {#確認する順序}

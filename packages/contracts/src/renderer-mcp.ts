@@ -15,6 +15,28 @@ export const publicMcpDefaultScopes = [
   "mcp:render",
 ] as const satisfies readonly RendererMcpScope[];
 
+export function hasMcpBase(scopes: readonly string[]): boolean {
+  return publicMcpDefaultScopes.some((scope) => scopes.includes(scope));
+}
+
+export function optionalMcpScope(scope: string): boolean {
+  return scope === "mcp:cancel" || scope === "mcp:delete";
+}
+
+// Only a new consent can offer more than the request. Read and render
+// are never added. Explicit deletion-only requests still need a separate
+// base grant, checked for the authenticated account during approval.
+export function mcpConsentOptions(
+  requested: readonly RendererMcpScope[],
+  canDelete = hasMcpBase(requested),
+): RendererMcpScope[] {
+  const options = new Set(requested);
+  options.add("mcp:cancel");
+  if (canDelete) options.add("mcp:delete");
+  else options.delete("mcp:delete");
+  return [...options];
+}
+
 export function isRendererMcpScope(scope: string): scope is RendererMcpScope {
   return (rendererMcpScopes as readonly string[]).includes(scope);
 }
@@ -366,15 +388,29 @@ export const rendererMcpToolPolicies = {
 
 export type RendererMcpTool = keyof typeof rendererMcpToolPolicies;
 
+export function mayUseRendererTool(
+  name: string,
+  scopes: readonly string[],
+): boolean {
+  if (!Object.hasOwn(rendererMcpToolPolicies, name)) return false;
+  const scope = rendererMcpToolPolicies[name as RendererMcpTool].scope;
+  return scope === null || scopes.includes("mcp") || scopes.includes(scope);
+}
+
 export const localMcpCapabilitiesPreference = "renderer-mcp-capabilities";
 export const localMcpOperationAvailabilityPreference = "operation-availability";
 export const localMcpPreviewLimitsPreference =
   "operation-availability, preview-limits";
 export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const localMcpManifestResourcesPreference = "render-manifest-resources";
+export const localMcpPdfDetailsPreference = "render-production-v3";
+export const localMcpPdfAvailabilityPreference = "render-production-v5";
+export const localMcpPdfCheckPreference = "render-production-v4";
+export const localMcpFontEvidencePreference = "render-production-v2";
 export const localMcpProductionPreference = "render-production-v1";
 export const localMcpManifestStageDatesPreference =
   "render-manifest-stage-dates";
+export const focusedDiagnosticsPreference = "diagnostics-v2";
 export const fontDiagnosticsPreference = "diagnostics-fonts";
 export const localMcpDiagnosticsLogDigestPreference = "diagnostics-log-digest";
 export const localMcpSplitPdfComparisonPreference = "split-pdf-comparison";
@@ -401,6 +437,12 @@ export const staleExportDescriptor = {
     "Export evidence changed or expired. Call get_project_revision_downloads again.",
 } as const;
 
+export const staleJobArchiveDescriptor = {
+  code: "JOB_ARCHIVE_STALE",
+  message: "Job files changed. Call get_render_artifacts again.",
+  renewWith: "get_render_artifacts",
+} as const;
+
 export const rendererMcpResourceUris = {
   "remote-mcp-guide": "latex-renderer://remote-mcp/guide",
   "rendered-pdf": "latex-renderer://jobs/{jobId}/output.pdf",
@@ -410,9 +452,30 @@ export const rendererMcpResourceUris = {
   "compile-log": "latex-renderer://jobs/{jobId}/build.log",
   "render-preview": "latex-renderer://jobs/{jobId}/preview/{page}",
   "render-metadata-artifact": "latex-renderer://jobs/{jobId}/artifact/{name}",
+  "job-archive": "latex-renderer://jobs/{jobId}/archive/{sha256}",
   "source-archive": "latex-renderer://sources/{sourceId}/archive/{sha256}",
   "source-file": "latex-renderer://sources/{sourceId}/file/{sha256}{?path}",
 } as const;
+
+export const retentionSchema = z.strictObject({
+  deadline: z.string().nullable(),
+  state: z.enum(["timed", "none", "unknown"]),
+  origin: z.enum(["host", "user", "project", "unknown"]),
+  reasons: z.array(
+    z.enum([
+      "host",
+      "user",
+      "project",
+      "final",
+      "hold",
+      "job",
+      "revision",
+      "download",
+      "unknown",
+    ]),
+  ),
+});
+export type Retention = z.infer<typeof retentionSchema>;
 
 export const sourceDownloadIdSchema = z.string().regex(/^source_[a-f0-9]{32}$/);
 export const sourceDownloadPathSchema = z.string().min(1).max(2_560);
@@ -436,9 +499,13 @@ export const sourceDownloadSummarySchema = z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   createdAt: z.string(),
   expiresAt: z.string().nullable(),
+  retentionReason: z.enum(["project", "job"]).optional(),
+  matchedPath: z.string().optional(),
+  retention: retentionSchema.optional(),
 });
 export const sourceDownloadPageSchema = z.object({
   items: z.array(sourceDownloadSummarySchema),
+  skippedFileNameCount: z.int().min(0).max(200).optional(),
   hasMore: z.boolean(),
   nextCursor: z.string().nullable(),
 });

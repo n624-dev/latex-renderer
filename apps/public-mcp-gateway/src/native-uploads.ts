@@ -1,5 +1,11 @@
+import { browserMessages } from "./browser-messages.js";
+import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
+import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { lockdownResponse } from "@latex-renderer/shared";
-import { compactMcpSchema } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import {
+  compactMcpSchema,
+  mcpInputError,
+} from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { createHash, randomBytes } from "node:crypto";
 import {
   ProtocolError,
@@ -80,11 +86,8 @@ function refusal(message: string): CallToolResult {
   };
 }
 
-function invalidState(): never {
-  throw new ProtocolError(
-    -32602,
-    "Invalid or expired attachment upload state.",
-  );
+function invalidState(locale: DisplayLocale): never {
+  throw new ProtocolError(-32602, browserMessages[locale].stateInvalid);
 }
 
 export function createNativeUploads(options: {
@@ -208,25 +211,31 @@ export function createNativeUploads(options: {
     envelope: Record<string, unknown> | undefined,
     signal: AbortSignal,
     formatReply: (reply: unknown) => CallToolResult,
+    locale: DisplayLocale = "en",
   ): Promise<CallToolResult> {
+    const messages = browserMessages[locale];
     const tool = definition(name);
-    const input = tool?.schema.safeParse(args).data;
-    if (!tool || !input) {
-      if (state !== undefined) invalidState();
+    if (!tool) throw new DispatchFailure("invalid_operation");
+    const parsed = tool.schema.safeParse(args ?? {});
+    if (!parsed.success) {
+      if (state !== undefined) invalidState(locale);
       return refusal(
-        "Attach files with a SHA-256 digest within the limits shown in the tool description.",
+        mcpInputError(
+          parsed.error.issues,
+          args ?? {},
+          locale === "en"
+            ? undefined
+            : (message) => localizedDiagnostic(message, locale),
+        ),
       );
     }
+    const input = parsed.data;
     if (!declaresFiles(envelope, "upload"))
-      throw new ProtocolError(
-        -32021,
-        "This client cannot upload files to the connector.",
-        {
-          requiredCapabilities: {
-            extensions: { [filesExtension]: { upload: {} } },
-          },
+      throw new ProtocolError(-32021, messages.clientUpload, {
+        requiredCapabilities: {
+          extensions: { [filesExtension]: { upload: {} } },
         },
-      );
+      });
     if (!authorization.scopes.includes("mcp:render"))
       throw new DispatchFailure("insufficient_scope");
     const files = "files" in input ? input.files : [input.file];
@@ -247,10 +256,8 @@ export function createNativeUploads(options: {
           ? input.paths.length !== files.length
           : files.some(({ name }) => !name)))
     ) {
-      if (state !== undefined) invalidState();
-      return refusal(
-        "Check the attachment types, total size, unique file IDs and paths.",
-      );
+      if (state !== undefined) invalidState(locale);
+      return refusal(messages.checkFiles);
     }
 
     const argumentsHash = createHash("sha256")
@@ -268,13 +275,11 @@ export function createNativeUploads(options: {
         upload.authorization.profileId !== authorization.profileId ||
         !isCurrent(authorization)
       )
-        invalidState();
+        invalidState(locale);
       if (upload.finalizing) throw new DispatchFailure("gateway_busy");
       if (upload.completion) return upload.completion;
       if (upload.targets.some(({ stage }) => stage !== "received"))
-        return refusal(
-          "The complete attachments did not arrive. Retry the upload before completing it.",
-        );
+        return refusal(messages.incomplete);
       const staged = upload.targets.map(({ local, fileName }) => ({
         file_id: local.uploadId,
         file_name: fileName,
@@ -335,9 +340,7 @@ export function createNativeUploads(options: {
       frameChunkBytes < 1 ||
       authorization.expiresAt - now() < targetMs + intakeMs
     )
-      return refusal(
-        "The connection cannot issue upload targets. Check the connection and try again.",
-      );
+      return refusal(messages.checkConnection);
 
     const requestState = randomBytes(32).toString("base64url");
     const upload: Upload = {
@@ -387,9 +390,7 @@ export function createNativeUploads(options: {
         )
       ) {
         forget(requestState, upload);
-        return refusal(
-          "The Renderer could not reserve attachment space. Check its upload limits, quota and version.",
-        );
+        return refusal(messages.space);
       }
       for (const [index, local] of locals.entries()) {
         const file = files[index];

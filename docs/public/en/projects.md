@@ -6,8 +6,8 @@ description: Choose files to upload, check limits, and set up templates and bibl
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "eb7b27bf2b2c"
-translatedFrom: "26f06487f778"
+revision: "ea81936f7a3c"
+translatedFrom: "9d1e83578780"
 ---
 
 ## Project layout {#構成}
@@ -42,6 +42,9 @@ The default engine is **LuaLaTeX**. Try this Japanese document by saving it as `
 
 Search [Rendering environment](/app/environment/) for available packages and fonts. Deployment generates this list from the actual renderer container. Remote MCP searches the same list. If a package is missing, send your server administrator the relevant message from `compile.log`.
 
+- **Packages and classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fonts** — `Harano Aji`
+
 ## Templates and bibliographies by engine {#エンジン別のテンプレートと書誌}
 
 Start with `main.tex` in UTF-8. For an empty document, the editor offers `article` and `report` templates. It also offers a Japanese `jsarticle` template when you select pLaTeX or upLaTeX. The LuaLaTeX class `ltjsarticle` shown above needs an environment with the Japanese collection.
@@ -73,6 +76,10 @@ Open a revision’s menu (…) to view conversions and choose a final version. D
 Still short of space? Choose a project to remove old revisions. Revisions disappear immediately and cannot be restored. Space is released after expiry and backup protection end.
 
 ### Change Project output retention {#project-output-retention}
+
+**Delete unprotected results** — Review each page within 15 minutes. Protected results stay. Other results become unavailable immediately. Cleanup frees space later.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately.
 
@@ -150,5 +157,5 @@ The editor displays compilation progress and previews while you work.
 - Paths allow 10 components including the file, each up to 200 characters and 255 UTF-8 bytes. Rename paths that differ only by case or Unicode normalization.
 - **Default size limits.** 20 MiB for the uploaded ZIP, 100 MiB total after extraction, and 20 MiB per file.
 - **Entrypoint.** A relative `.tex` path within the source. The default is `main.tex` in the root.
-- **Security.** Shell escape (including `\write18`), external command execution, and external network access are disabled. Packages that run external programs, such as `minted`, do not work.
+- **Security.** Shell escape (including `\write18`), external command execution, and external network access are disabled. Package features that run external programs are unavailable.
 - **Resource limits.** Your administrator sets limits on processing time, storage per user, and artifact retention.

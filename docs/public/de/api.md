@@ -4,10 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a3c799eabc64"
-translatedFrom: "2d422c924259"
+revision: "10c28874a9b3"
+translatedFrom: "14633bc8c7aa"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -79,6 +79,8 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 
 ### Umgebung, Schriftarten und Diagnose {#api-environment}
 
+Ergebnisse mit `not_checked` sind ungeprüft. Die Paketsuche kann auch Namen von Distributionen und Hilfsdateien finden.
+
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Render-Umgebung und Grenzen abrufen |
@@ -106,9 +108,17 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 | `POST` | `/api/v1/pdf-inspections/compare` | Untersuchungsergebnisse zweier PDFs vergleichen |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Untersuchung des angegebenen PDF lesen oder anfordern |
 
-Für Ausführungsdetails senden Sie bei beiden Anfragen den Header `Prefer: render-production-v1`.
+Für Ausführungsdetails senden Sie bei beiden Anfragen den Header `Prefer: render-production-v2`.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Eingaben, Bedingungen und Messwerte je Schritt anzeigen. Mit `limit` die Anzahl festlegen und für die nächste Seite `page.nextOffset` als `offset` übergeben.
+`fontEvidence` / `fontDiff` — Schriftnamen, Einbettung und Teilmengen im PDF werden getrennt von den pro Auftrag festgelegten registrierten Schriftversionen verglichen. Es startet keine neue Prüfung. Fehlende oder unvollständige Einträge werden übersprungen.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Eingaben, Bedingungen und Messwerte je Schritt anzeigen. Mit `limit` die Anzahl festlegen und für die nächste Seite `page.nextOffset` als `offset` übergeben. (`Prefer: render-production-v5`) Mit `render:pdf:inspect` können Sie auch gespeicherte qpdf-Meldungen lesen. Die PDF lässt sich auch bei fehlgeschlagener Strukturprüfung möglicherweise öffnen.
+  - **PDF-Strukturprüfung**
+    - `passed` — Bestanden
+    - `failed` — Fehlgeschlagen
+    - `requires_review` — Überprüfung erforderlich
+    - `not_checked` — Die PDF-Struktur konnte nicht geprüft werden. Vor Version 8 konnte ein Lesefehler als fehlgeschlagene Prüfung erscheinen. Fordern Sie einen neuen Bericht an.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Der Bericht zeigt bis zu sechs Zeilen von qpdf und kennzeichnet Kürzungen. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Fordern Sie zuerst für beide PDFs eine Prüfung an und warten Sie auf beide Berichte. Beide Prüfberichte mit Auftrags-ID und PDF-SHA-256 vergleichen. Metadaten, Text und Seitenbilder getrennt prüfen. Ein Hash allein garantiert keine Reproduzierbarkeit. PDF und SVG können voneinander abweichen.
 
 ### Revisionen und Speicherplatz {#api-revisions}
@@ -124,7 +134,7 @@ Für Ausführungsdetails senden Sie bei beiden Anfragen den Header `Prefer: rend
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Bedingungen bei der erwarteten Version ersetzen |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Übernommene Revision festlegen oder aufheben |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Aufbewahrung der Projektergebnisse anzeigen](/de/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Ungeschützte Ergebnisse löschen (`plan.cleanup`). Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-Prüfungen des Projekts auflisten oder festhalten |
@@ -154,6 +164,16 @@ Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewah
 
 ## Quelle für ein einmaliges Rendering herunterladen {#単発sourceのダウンロード}
 
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Suchen Sie nach einem Teil des Dateipfads, Projektname oder ID und Erstellungsdatum (UTC). Die Filter lassen sich kombinieren. Behalten Sie die Filter bei und folgen Sie `nextCursor` auch bei leeren Seiten. `nextCursor` → `cursor`.
+
+Statt `date` können Sie zwei UTC-Zeitpunkte angeben. Der Zeitraum beginnt mit `createdFrom` und endet vor `createdBefore`.
+
+`skippedFileNameCount` — Jede Seite zeigt, wie viele Quellen die Dateinamensuche wegen fehlender Dateilisten übersprungen hat.
+
+`retentionReason=project` — Bleibt erhalten, solange ein Projekt die Quelle nutzt. `retentionReason=job` — Bleibt erhalten, solange ein Auftrag die Quelle nutzt.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Bleibt erhalten, solange ein Projekt die Quelle nutzt. `retention.reasons=["job"]` — Bleibt erhalten, solange ein Auftrag die Quelle nutzt.
+
 Verwenden Sie einen Rendering-API-Schlüssel mit `render:read:own` und die Quellen-ID aus der Reservierung, dem Auftragsstatus oder dem Ergebnis von `create_source` (`source.id`) bei direktem Remote MCP. Eine fertige eigene Quelle, die für ein einmaliges Rendering angelegt wurde, lässt sich herunterladen, solange sie aufbewahrt wird, auch ohne Auftrag oder nach einem fehlgeschlagenen Auftrag. Der Server speichert die Downloadberechtigung beim Anlegen. Quellen aus Projektänderungen oder Speichervorgängen laden Sie über die Projekt-API herunter.
 
 `create_source` verwendet zuerst eine passende Quelle, die heruntergeladen werden kann. Gibt es nur eine ältere Quelle unbekannter Herkunft, speichert das Werkzeug eine herunterladbare Kopie, sofern das Speicherkontingent reicht. Andernfalls gibt es die alte Quelle mit dem optionalen Feld `source.downloadUnavailableReason` und dem Wert `"legacy_origin"` zurück. Die ID bleibt zum Rendern verwendbar. Beide Download-Routen geben für sie `404 SOURCE_NOT_FOUND` zurück.
@@ -162,7 +182,11 @@ Für eine einzelne Datei kodieren Sie den vollständigen relativen ZIP-Pfad als 
 
 `404` steht für unbekannte oder nicht zugängliche Quellen und fehlende Dateien. `409 SOURCE_NOT_READY` bedeutet, dass der Upload noch läuft. `410` unterscheidet `SOURCE_EXPIRED`, `SOURCE_DELETED` und `SOURCE_ARCHIVE_UNAVAILABLE` (Archiv fehlt oder Integritätsprüfung fehlgeschlagen). `429 SOURCE_DOWNLOAD_LIMIT` meldet, dass der Eigentümer oder der Dienst zu viele laufende Downloads hat. Versuchen Sie es nach Abschluss einer Übertragung erneut.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` liefert die Ausgaben eines beendeten Auftrags und die ursprüngliche Quelle (`source.zip`) in einem ZIP. Nötig ist nur der Render-API-Schlüssel, dem der Auftrag gehört, mit `render:read:own`. Ein `jobTicket` ist nicht erforderlich. Ohne `includeSource` enthält das ZIP nur die Ausgaben. Enthalten sind die noch aufbewahrten Ausgaben. Vorschauen und Protokolle können vor dem PDF ablaufen. Alle Dateien werden vor Beginn der Übertragung geprüft. Ist eine davon nicht verfügbar, schlägt die gesamte Anfrage fehl. Ein laufender Auftrag ergibt `409 JOB_NOT_FINISHED`, nicht verfügbare Ausgaben ergeben `410 ARTIFACT_NOT_AVAILABLE`. Bricht die Verbindung vorzeitig ab, ist das ZIP unvollständig. Verwerfen Sie es und versuchen Sie es erneut.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` liefert die Ausgaben eines beendeten Auftrags und die ursprüngliche Quelle (`source.zip`) in einem ZIP. Nötig ist der Render-API-Schlüssel, dem der Auftrag gehört, mit `render:read:own`. Ein `jobTicket` ist nicht erforderlich. Ohne `includeSource` enthält das ZIP nur die Ausgaben. Enthalten sind die noch aufbewahrten Ausgaben. Vorschauen und Protokolle können vor dem PDF ablaufen. Alle Dateien werden vor Beginn der Übertragung geprüft. Ist eine davon nicht verfügbar, schlägt die gesamte Anfrage fehl. Ein laufender Auftrag ergibt `409 JOB_NOT_FINISHED`, nicht verfügbare Ausgaben ergeben `410 ARTIFACT_NOT_AVAILABLE`. Bricht die Verbindung vorzeitig ab, ist das ZIP unvollständig. Verwerfen Sie es und versuchen Sie es erneut.
+
+`manifest.json` enthält Auftrag, Engine, Zeitangaben, Produktionsdaten, Dateigrößen, SHA-256-Prüfsummen und Gründe für fehlende Dateien. `source.zip` bleibt unverändert.
+
+Bei gespeicherten Projekten enthält das ZIP die `source.zip` der für den Auftrag verwendeten Revision. Für diese Revision ist zusätzlich `render:project:read` erforderlich. Bei Entwürfen enthält `omitted` den Grund `unsaved_draft` und Hinweise zum Abruf. Ist die Version noch aktuell, speichern Sie sie als Revision und laden Sie diese herunter.
 
 ## Auftrag erstellen {#ジョブ作成}
 
@@ -179,7 +203,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Laden Sie das ZIP nur bei `uploadRequired: true` hoch. Größe und SHA-256 müssen der Reservierung exakt entsprechen. Die Erfolgsantwort ist HTTP `204`. Bei Wiederverwendung oder einer wiederholten Anfrage meldet der Server `409 SOURCE_NOT_READY`, wenn die gespeicherte ZIP-Datei fehlt oder sich ihre Größe geändert hat.
+2. Laden Sie das ZIP nur bei `uploadRequired: true` hoch. Größe und SHA-256 müssen der Reservierung exakt entsprechen. Die Erfolgsantwort ist HTTP `204`. Wenn die gespeicherte ZIP-Datei fehlt oder ihre Größe sich geändert hat, laden Sie sie mit einem neuen Schlüssel (`Idempotency-Key`) erneut hoch. Mit dem ursprünglichen Schlüssel erhalten Sie `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -295,6 +319,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | In Löschung, gelöscht oder abgelaufen | Bei Bedarf neuen Auftrag erstellen |
 
 ### Aufbewahrung und Schutz laufender Downloads {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Frist und Gründe für die Speicherung von Eingabe oder Ergebnis. Der Link läuft separat ab. `none` = Unbefristet, `unknown` = Unbekannt.
 
 Nach der automatischen Bereinigung einmaliger Ergebnisse ist ein erneuter Lauf möglich, solange Source und Auftragsverlauf verfügbar sind.
 
@@ -470,7 +496,7 @@ Hochgeladene Schriften sind privat. Nur Administratoren können eigene Schriften
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Senden Sie eine TTF/OTF/TTC/OTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB.
+Senden Sie eine TTF/OTF/TTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB.
 
 Verwenden Sie einen ASCII-Dateinamen mit höchstens 128 Byte einschließlich der Erweiterung.
 Senden Sie eine JSON-Zeile in UTF-8, LF und die Schriftdaten. Setzen Sie Content-Length auf die Gesamtgröße in Bytes.

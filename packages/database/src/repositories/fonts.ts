@@ -131,6 +131,40 @@ export class FontsRepository {
     )
       throw new AppError("FONT_EXPIRED", "Font upload expired", 409);
   }
+  // The original font store migration backfilled empty selections. Only
+  // Jobs admitted since that migration can attest to an empty selection.
+  recordedSelection(jobId: string, userId: string) {
+    const job = this.db
+      .prepare(
+        `SELECT r.font_selection,
+      j.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=55) AS recorded
+      FROM jobs j LEFT JOIN project_revisions r ON r.id=j.project_revision_id
+      WHERE j.id=? AND j.user_id=?`,
+      )
+      .get(jobId, userId);
+    if (!job) return null;
+    const rows = this.db
+      .prepare(
+        `SELECT jf.font_id, f.filename, f.version FROM job_fonts jf
+      LEFT JOIN (SELECT id,filename,version FROM font_versions WHERE ${visible}) f ON f.id=jf.font_id
+      WHERE jf.job_id=? ORDER BY jf.font_id LIMIT 17`,
+      )
+      .all(userId, userId, jobId);
+    if (
+      (!rows.length && !job.recorded) ||
+      rows.length > 16 ||
+      rows.some((row) => row.filename == null) ||
+      (job.font_selection != null &&
+        job.font_selection !== rows.map((row) => row.font_id).join(","))
+    )
+      return null;
+    return rows.map((row) => ({
+      name: String(row.filename),
+      id: String(row.font_id),
+      version: String(row.version),
+    }));
+  }
+
   forJob(jobId: string) {
     // Even a partially lost selection must fail before mounting any file.
     if (

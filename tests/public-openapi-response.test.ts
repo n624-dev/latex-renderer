@@ -24,6 +24,21 @@ import {
 const gatewayResponse = responseContract("gateway");
 const rendererResponse = responseContract("renderer");
 
+it("identifies unexpected response codes without exposing the error message", async () => {
+  const response = Response.json(
+    { error: { code: "JOB_NOT_FOUND", message: "private detail" } },
+    { status: 404 },
+  );
+  const check = gatewayResponse(
+    "GET /api/v1/job-tickets/{jobId}/manifest",
+    response,
+    200,
+  );
+  await expect(check).rejects.toThrow("JOB_NOT_FOUND");
+  await expect(check).rejects.not.toThrow("private detail");
+  expect(response.bodyUsed).toBe(false);
+});
+
 it("validates the unauthenticated error on every protected Gateway operation", async () => {
   const id = "0".repeat(32);
   const env = {
@@ -289,8 +304,41 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
 
   await check("GET", "/api/v1/environment", 200);
   await check("GET", "/api/v1/environment/packages/search?query=latex", 503);
+  await expect(
+    check("POST", "/api/v1/environment/packages/check", 200, {
+      names: ["latex"],
+    }),
+  ).resolves.toMatchObject({
+    packages: [
+      {
+        name: "latex",
+        available: false,
+        state: "not_checked",
+        reason: "no_matching_runtime_inventory",
+      },
+    ],
+  });
   const environment = join(f.root, "environment");
   await mkdir(environment);
+  await writeFile(join(environment, "packages.txt"), "helper\n");
+  await writeFile(join(environment, "fonts.txt"), "Modern\n");
+  for (const [kind, name] of [
+    ["packages", "helper"],
+    ["fonts", "Modern"],
+  ] as const)
+    await expect(
+      check("GET", `/api/v1/environment/${kind}/search?query=${name}`, 200),
+    ).resolves.toMatchObject({
+      search: { matches: [name], state: "not_checked" },
+    });
+  await writeFile(
+    join(environment, "document-requirements.json"),
+    JSON.stringify({
+      version: 1,
+      runtime: `fixture@sha256:${"1".repeat(64)}`,
+      entries: "package\tlatex\n",
+    }),
+  );
   await Promise.all([
     writeFile(join(environment, "packages.txt"), "latex\n"),
     writeFile(join(environment, "fonts.txt"), "Latin Modern\n"),
@@ -303,7 +351,7 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
       check("POST", `/api/v1/environment/${kind}/check`, 200, {
         names: [name],
       }),
-    ).resolves.toEqual({ [kind]: [{ name, available: true }] });
+    ).resolves.toMatchObject({ [kind]: [{ name, available: true }] });
     await check(
       "GET",
       `/api/v1/environment/${kind}/search?query=${encodeURIComponent(name)}`,
@@ -345,6 +393,9 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   await check("GET", projectPath + "/output-retention", 200);
   await check("PATCH", projectPath + "/output-retention", 200, {
     change: "latest",
+  });
+  await check("PATCH", projectPath + "/output-retention", 200, {
+    change: "cleanup",
   });
   await check("PATCH", projectPath + "/output-retention", 200, {
     change: "release-all",

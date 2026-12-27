@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "d24b5b81795a"
-translatedFrom: "8a0bc2d99f01"
+revision: "fb33425b681e"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -164,12 +164,29 @@ De [pagina Systeem](/admin/system/) laat zien of de limiet actief is. Alleen een
 
 ### Bewaartermijnen voor resultaten en bronnen {#render-retention-controls}
 
-Gebruik `--user` voor een gebruikerslimiet binnen de serverlimiet. Met `allow_project_artifact_pinning` op 0 blokkeer je nieuwe langdurige opslag. Bestaande opslag blijft behouden. Alleen een eigenaar kan dit opheffen.
+**Bewaartermijn toepassen op bestaande gegevens** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Alle gebruikers
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Stel de uren en langdurige opslag in bij de gebruikerslimieten. Alleen de eigenaar kan de bewaartijd van de geschiedenis verlengen, ook bij herstel van de standaardwaarde.
+
+- Volgende opschoning — Bewaartermijn invoergeschiedenis (`source_history_retention_days`), Bewaartermijn auditlogboek (`audit_log_retention_days`).
+- Nieuwe projecten (`project_output_mode`) — Tijdelijk `timed`, Alleen eindversie `final`, Geselecteerde conversies `individual`, Laatste geslaagde conversie `latest`, Alle geslaagde conversies `all`
+- Lang bewaren (`allow_project_artifact_pinning`) — Ja `allow`, Nee `deny`
+
+Gebruik `--user` voor een gebruikerslimiet binnen de serverlimiet. Met `allow_project_artifact_pinning` op `deny` blokkeer je nieuwe langdurige opslag. Bestaande opslag blijft behouden. Alleen een eigenaar kan dit opheffen.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Via [Instellingen in het beheergedeelte](/admin/settings/) kun je de huidige instellingen en het effect van wijzigingen bekijken. Via de CLI kan dat met `n624-latex admin system config preview <key> [value]`. Stel de bewaartermijn apart in voor losse resultaten, projectresultaten en losse bronnen. Bij acceptatie worden de geldende bewaartermijnen vastgelegd voor nieuwe opdrachten en voorvertoningen van concepten. Geldt voor nieuw geaccepteerde taken. Bij het opruimen van oudere items zonder vastgelegde waarde geldt de standaardwaarde van de host. Zie [bewaartermijnen en bescherming van downloads](/nl/docs/api/#render-retention).
 

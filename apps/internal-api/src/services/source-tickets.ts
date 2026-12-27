@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
 import {
+  retentionFor,
   sourceRequestExpiresAt,
   sourceRetentionDeadline,
   assertSourceArchivePresent,
@@ -52,68 +53,59 @@ export class SourceTicketsService {
         value: await this.issueExisting(actor, existing.resource_id),
       };
     }
-    const ready = this.deps.database.sources.findReady(
-      actor.userId,
-      input.sha256,
-      input.size,
-      now,
-      { serviceAccountId: actor.serviceAccountId, oneOffDownload: true },
-    );
-    if (ready !== undefined) {
-      try {
-        this.deps.database.transaction(() => {
-          assertSourceWritable(this.deps.database);
-          const timestamp = nowIso();
-          if (
-            this.deps.database.sources.getOwnedReady(
-              ready.id,
-              actor.userId,
-              timestamp,
-              actor.serviceAccountId,
-            ) === undefined
-          )
-            throw new AppError(
-              "SOURCE_NOT_READY",
-              "Source is no longer available",
-              409,
-            );
-          if (this.deps.storageRoot !== undefined)
-            assertSourceArchivePresent(this.deps.storageRoot, ready);
-          this.deps.database.security.insertIdempotency({
-            actorType: "service_account",
-            actorId: actor.serviceAccountId,
-            operation,
-            keyHash,
-            requestHash,
-            resourceId: ready.id,
-            responseCode: 200,
-            expiresAt: sourceRequestExpiresAt(timestamp),
-            createdAt: timestamp,
-          });
-        });
-      } catch (caught) {
-        const raced = this.deps.database.security.idempotency(
-          "service_account",
-          actor.serviceAccountId,
+    try {
+      const ready = this.deps.database.transaction(() => {
+        assertSourceWritable(this.deps.database);
+        const timestamp = nowIso();
+        const match = this.deps.database.sources.findReusable(
+          this.deps.storageRoot,
+          actor.userId,
+          input.sha256,
+          input.size,
+          timestamp,
+          { serviceAccountId: actor.serviceAccountId, oneOffDownload: true },
+        );
+        if (match === undefined) return undefined;
+        this.deps.database.security.insertIdempotency({
+          actorType: "service_account",
+          actorId: actor.serviceAccountId,
           operation,
           keyHash,
-          nowIso(),
-        );
-        if (raced?.resource_id && raced.request_hash === requestHash)
-          return {
-            status: 200 as const,
-            value: await this.issueExisting(actor, raced.resource_id),
-          };
-        throw caught;
-      }
-      return {
-        status: 200 as const,
-        value: {
-          sourceId: ready.id,
-          uploadRequired: false,
-          expiresAt: sourceRetentionDeadline(ready),
-        },
-      };
+          requestHash,
+          resourceId: match.id,
+          responseCode: 200,
+          expiresAt: sourceRequestExpiresAt(timestamp),
+          createdAt: timestamp,
+        });
+        return match;
+      });
+      if (ready !== undefined)
+        return {
+          status: 200 as const,
+          value: {
+            sourceId: ready.id,
+            uploadRequired: false,
+            retention: retentionFor(this.deps.database, {
+              kind: "source",
+              id: ready.id,
+            }),
+            expiresAt: sourceRetentionDeadline(ready),
+          },
+        };
+    } catch (caught) {
+      const raced = this.deps.database.security.idempotency(
+        "service_account",
+        actor.serviceAccountId,
+        operation,
+        keyHash,
+        nowIso(),
+      );
+      if (raced?.resource_id && raced.request_hash === requestHash)
+        return {
+          status: 200 as const,
+          value: await this.issueExisting(actor, raced.resource_id),
+        };
+      throw caught;
     }
     const sourceId = `source_${randomBytes(16).toString("hex")}`,
       nonce = randomBytes(24).toString("base64url"),
@@ -205,7 +197,15 @@ export class SourceTicketsService {
     if (source.status === "ready") {
       if (this.deps.storageRoot !== undefined)
         assertSourceArchivePresent(this.deps.storageRoot, source);
-      return { sourceId, uploadRequired: false, expiresAt };
+      return {
+        sourceId,
+        retention: retentionFor(this.deps.database, {
+          kind: "source",
+          id: sourceId,
+        }),
+        uploadRequired: false,
+        expiresAt,
+      };
     }
     if (source.status !== "reserved")
       throw new AppError(

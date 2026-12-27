@@ -6,8 +6,8 @@ description: 了解如何保护凭据、上传的文件、渲染器和管理区�
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b0fb39a4fe87"
-translatedFrom: "2ab665266fea"
+revision: "20b54b5fe1b4"
+translatedFrom: "4bedbd26f3e5"
 ---
 
 - API 密钥泄露时，请立即联系服务器管理员撤销该密钥并重新签发。
@@ -24,6 +24,8 @@ translatedFrom: "2ab665266fea"
 所有上传的 LaTeX 源码及附件均作为不可信输入处理。系统禁用符号链接、shell escape、外部命令执行和容器外网络通信。不要尝试绕过沙箱、超时限制或文件限制。
 
 ## 公开区域与管理区域 {#公開領域と管理領域}
+
+**下载其他用户的输入文件** — 只有所有者可以分别向管理员和管理 API 密钥授权。默认关闭，`admin:*` 也不例外。每次下载都会记录原因和结果。只有所有者能下载所有者的输入文件。
 
 公开文档和下载、需要认证的 Web 页面（`/app/`、`/admin/`）以及 Renderer API 使用同一规范 HTTPS 源下的不同路径。
 

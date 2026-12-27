@@ -4,10 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "301ce0a31045"
-translatedFrom: "8a0bc2d99f01"
+revision: "3ccea3fd6286"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -164,12 +164,29 @@ Gdy ograniczenie jest aktywne, nowe zadania, nowe podglądy wersji roboczych i p
 
 ### Przechowywanie wyników i wejść {#render-retention-controls}
 
-Użyj `--user`, aby ustawić limit użytkownika w granicach limitu serwera. Ustawienie `allow_project_artifact_pinning` na 0 blokuje nowe zapisy długoterminowe. Dotychczasowe pozostają. Tylko właściciel może znieść blokadę.
+**Zastosuj okres przechowywania do istniejących danych** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Wszyscy użytkownicy
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Ustaw godziny i zgodę na długie przechowywanie w limitach użytkownika. Tylko właściciel może wydłużyć okres historii, także przy resetowaniu.
+
+- Następne czyszczenie — Przechowywanie historii danych wejściowych (`source_history_retention_days`), Przechowywanie dziennika audytu (`audit_log_retention_days`).
+- Nowe projekty (`project_output_mode`) — Czasowo `timed`, Tylko wersja końcowa `final`, Wybrane konwersje `individual`, Ostatnia udana konwersja `latest`, Wszystkie udane konwersje `all`
+- Długie przechowywanie (`allow_project_artifact_pinning`) — Tak `allow`, Nie `deny`
+
+Użyj `--user`, aby ustawić limit użytkownika w granicach limitu serwera. Ustawienie `allow_project_artifact_pinning` na `deny` blokuje nowe zapisy długoterminowe. Dotychczasowe pozostają. Tylko właściciel może znieść blokadę.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 W [sekcji Ustawienia panelu administracyjnego](/admin/settings/) sprawdź bieżące ustawienia i wpływ zmian. W terminalu użyj `n624-latex admin system config preview <key> [value]`. Ustaw osobne okresy dla jednorazowych wyników, wyników projektów i jednorazowych wejść. Nowe zadania zapisują je przy przyjęciu. Ustawienia są też zapisywane przy przyjęciu podglądu szkicu. Dotyczy nowo przyjętych zadań. Przy czyszczeniu starszych pozycji bez zapisanej wartości obowiązuje wartość domyślna hosta. Zobacz [przechowywanie i ochronę trwających pobrań](/pl/docs/api/#render-retention).
 

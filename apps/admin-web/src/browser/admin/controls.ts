@@ -1,5 +1,6 @@
+import { retentionAudit } from "../../../../../packages/server-setup-core/src/retention-options.mjs";
 import { siteCopy } from "../site-copy.js";
-import { openDialog } from "../dialogs.js";
+import { openDialog, requestDialogClose } from "../dialogs.js";
 import { formatDate, formatBytes } from "../format.js";
 import { readPage, type UserRow } from "./list-responses.js";
 import type { AdminInput } from "./view.js";
@@ -440,11 +441,9 @@ export function createControls({
     d.className = "admin-dialog" + (wide ? " wide" : "");
     d.setAttribute("aria-labelledby", heading);
     d.replaceChildren(...parsed.body.childNodes);
+    const credential = Boolean(d.querySelector("[data-issued-credential]"));
     requireElement<HTMLButtonElement>(d, ".dialog-close").onclick = () =>
-      closeAdminDialog(d);
-    d.addEventListener("cancel", (e) => {
-      if (d.dataset.busy === "true") e.preventDefault();
-    });
+      credential ? closeAdminDialog(d) : requestDialogClose(d);
     d.addEventListener(
       "close",
       () => {
@@ -455,7 +454,6 @@ export function createControls({
     );
     document.body.append(d);
     activeDialog = d;
-    const credential = Boolean(d.querySelector("[data-issued-credential]"));
     const row = trigger?.closest<HTMLElement>("[data-row]")?.dataset.row;
     if (row) d.dataset.row = row;
     const restore = openDialog(d, {
@@ -513,7 +511,7 @@ export function createControls({
     for (const cancel of dialog.querySelectorAll<HTMLButtonElement>(
       "[data-dialog-cancel]",
     ))
-      cancel.onclick = () => closeAdminDialog(dialog);
+      cancel.onclick = () => requestDialogClose(dialog);
     dialog.onsubmit = async (event) => {
       event.preventDefault();
       const form = event.target;
@@ -691,6 +689,16 @@ export function createControls({
     summaryHtml?: string,
     setting?: string,
   ) {
+    const audit = retentionAudit(value, adminMessage);
+    if (audit && value && typeof value === "object") {
+      value = {
+        ...value,
+        ...("metadata" in value && { metadata: audit.data }),
+        ...("metadata_json" in value && {
+          metadata_json: JSON.stringify(audit.data),
+        }),
+      };
+    }
     const labels: Readonly<Record<string, string>> = {
         id: adminMessage("identifier"),
         kind: adminMessage("keyType"),
@@ -750,7 +758,8 @@ export function createControls({
       } | null;
     if (
       record &&
-      (record.action === "system.config_updated" ||
+      (audit ||
+        record.action === "system.config_updated" ||
         record.action === "system.config.reset")
     ) {
       try {
@@ -759,7 +768,14 @@ export function createControls({
         if (metadata && typeof metadata === "object") {
           const target = entries.find(([key]) => key === "target_type");
           if (setting && target) target[1] = setting;
-          for (const key of ["oldValue", "newValue", "reason"]) {
+          if (audit)
+            for (const change of audit.transitions) {
+              if (change.before) entries.push(["oldValue", change.before]);
+              entries.push(["newValue", change.after]);
+            }
+          for (const key of audit
+            ? ["reason"]
+            : ["oldValue", "newValue", "reason"]) {
             const item = (metadata as Record<string, unknown>)[key];
             if (typeof item === "number" || typeof item === "string")
               entries.push([key, item]);

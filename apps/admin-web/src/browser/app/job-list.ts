@@ -6,7 +6,7 @@ import {
 import { type Fetcher, json } from "./api.js";
 import { showError } from "./errors.js";
 import { statusBadge, statusIcon } from "../status.js";
-import { formatDate, timeZoneLabel } from "../format.js";
+import { formatDate, formatEngine, timeZoneLabel } from "../format.js";
 import { escape, messageHtml as m } from "./html.js";
 import { jobStatusLabel, statusLabel } from "./job-labels.js";
 import { appLanguage, appMessage } from "./messages.js";
@@ -18,10 +18,15 @@ import {
   invalidateConfirmation,
   jobActions,
 } from "./job-actions.js";
+import { sourceBundleLink } from "./source-downloads.js";
+import { outputState } from "./output-retention.js";
 import { watchConversion, held } from "./conversion-refresh.js";
 
+type HistoryItem = Conversion & {
+  results?: { pdf: boolean; svg: string[] } | null;
+};
 type Page = {
-  items: Conversion[];
+  items: HistoryItem[];
   nextCursor: string | null;
   hasMore: boolean;
   historyRetentionDays?: number;
@@ -45,16 +50,49 @@ function label(item: Conversion) {
       : "")
   );
 }
-export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
+function savePdfLink(id: string, style: string) {
+  return `<a class="${style}" href="/app/api/v1/jobs/${encodeURIComponent(id)}/artifacts/result.pdf" download>${m("savePdf")}</a>`;
+}
+
+function sourceResults(item: HistoryItem) {
+  const base = "/app/api/v1/jobs/" + encodeURIComponent(item.id);
+  if (item.status === "deleted" || item.status === "deleting") return "";
+  if (item.status === "expired")
+    return `${m("expired")}: ${escape(formatDate(item.expiredAt, appLanguage()))}`;
+  const results = item.results;
+  if (!results) {
+    if (active(item.status)) return m("filesAreNotReadyYetWait");
+    const deadline = item.retentionExpiresAt
+      ? `<div class="small muted">${m("originalDeadline")}: ${escape(formatDate(item.retentionExpiresAt, appLanguage()))}</div>`
+      : "";
+    return m("noOutputFiles") + deadline;
+  }
+  const expiry = `<div class="small muted">${escape(outputState(item))}</div>`;
+  const pdf = results.pdf ? savePdfLink(item.id, "btn quiet") : "";
+  const svg = results.svg.length
+    ? `<details><summary class="btn quiet">${m("svgArtifactsCount", { count: results.svg.length })}</summary><ul class="dl">${results.svg.map((path) => `<li><a href="${base}/artifacts/${encodeURIComponent(path)}" download>${escape(path.split("/").at(-1))}</a></li>`).join("")}</ul></details>`
+    : item.stages && item.stages.svg.status !== "succeeded"
+      ? `<span class="small muted">SVG: ${escape(statusLabel(item.stages.svg.status))}</span>`
+      : "";
+  return `${expiry}<div class="actions">${pdf}${svg}${sourceBundleLink(base)}</div>`;
+}
+
+export function loadJobs(
+  fetcher: Fetcher,
+  container: HTMLElement,
+  limit = 50,
+  sourceId?: string,
+) {
   const current = controllers.get(container);
   if (current) {
     current.refresh();
     return Promise.resolve();
   }
   const recent = container.id === "app-recent-jobs";
-  const filter = recent
-    ? null
-    : document.querySelector<HTMLSelectElement>("#app-history-status");
+  const filter =
+    recent || sourceId
+      ? null
+      : document.querySelector<HTMLSelectElement>("#app-history-status");
   if (filter) {
     for (const option of filter.options)
       if (option.value) option.textContent = statusLabel(option.value);
@@ -70,12 +108,22 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
   const url =
     "/app/api/v1/jobs?pageSize=" +
     String(limit) +
+    (sourceId ? "&sourceId=" + encodeURIComponent(sourceId) : "") +
     (filter?.value ? "&status=" + encodeURIComponent(filter.value) : "");
+  function readPage(raw: unknown) {
+    const page = raw as Page;
+    if (!Array.isArray(page.items))
+      throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    // Older servers may ignore an unknown query parameter.
+    if (sourceId && page.items.some((item) => item.sourceId !== sourceId))
+      throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    return page;
+  }
   const rows = new Map<
     string,
-    { element: HTMLTableRowElement; item: Conversion }
+    { element: HTMLTableRowElement; item: HistoryItem }
   >();
-  const pending = new Map<string, Conversion>();
+  const pending = new Map<string, HistoryItem>();
   const news = document.createElement("div");
   news.className = "livebar only-btn";
   news.hidden = true;
@@ -88,13 +136,16 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
   more.id = "app-jobs-next";
   more.textContent = appMessage("nextPage");
   const list = document.createElement("div");
-  list.innerHTML = `<p class="tz">${m("datesIn", { zone: timeZoneLabel(appLanguage()) })}</p><table class="list stack" role="table"><thead role="rowgroup"><tr role="row">${(["document", "status", "project", "date"] as const).map((k) => `<th scope="col" role="columnheader">${m(k)}</th>`).join("")}${recent ? "" : `<th scope="col" role="columnheader"><span class="sr">${m("actions")}</span></th>`}</tr></thead><tbody role="rowgroup"></tbody></table><div class="pager"><span class="muted small"></span></div>`;
+  const columns = sourceId
+    ? (["document", "status", "engine", "date", "result"] as const)
+    : (["document", "status", "project", "date"] as const);
+  list.innerHTML = `<p class="tz">${m("datesIn", { zone: timeZoneLabel(appLanguage()) })}</p><table class="list stack" role="table"><thead role="rowgroup"><tr role="row">${columns.map((k) => `<th scope="col" role="columnheader">${m(k)}</th>`).join("")}${recent || sourceId ? "" : `<th scope="col" role="columnheader"><span class="sr">${m("actions")}</span></th>`}</tr></thead><tbody role="rowgroup"></tbody></table><div class="pager"><span class="muted small"></span></div>`;
   const body = required(list.querySelector("tbody"), "tbody");
   let cursor: string | null = null,
     loaded = false,
     appended = false;
   function empty() {
-    container.innerHTML = `<p>${m("noConversionHistory")}</p>${recent ? "" : `<div class="actions"><a class="btn primary" href="/app/">${m("convertToPdf")}</a></div>`}`;
+    container.innerHTML = `<p>${m("noConversionHistory")}</p>${recent || sourceId ? "" : `<div class="actions"><a class="btn primary" href="/app/">${m("convertToPdf")}</a></div>`}`;
   }
   const actions = jobActions(fetcher, container, (removed) => {
     if (removed) {
@@ -127,10 +178,7 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
       return;
     }
     if (hasPdf(item))
-      options.insertAdjacentHTML(
-        "beforeend",
-        `<a class="item" href="/app/api/v1/jobs/${encodeURIComponent(item.id)}/artifacts/result.pdf" download>${m("savePdf")}</a>`,
-      );
+      options.insertAdjacentHTML("beforeend", savePdfLink(item.id, "item"));
     const edit = editorUrl(item);
     if (edit)
       options.insertAdjacentHTML(
@@ -143,8 +191,13 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
       actions(item, options, "remove");
     }
   }
+  function renderOutputs(item: HistoryItem, cell: HTMLElement) {
+    cell.innerHTML = sourceResults(item);
+    for (const control of cell.querySelectorAll("a, summary"))
+      control.setAttribute("aria-describedby", item.id);
+  }
   function insert(
-    items: Conversion[],
+    items: HistoryItem[],
     place: "end" | "start" | "date" = "end",
   ) {
     const fragment = document.createDocumentFragment();
@@ -153,7 +206,21 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
       const tr = document.createElement("tr");
       tr.setAttribute("role", "row");
       tr.innerHTML = `<td class="main" role="cell"><a href="/app/jobs/${encodeURIComponent(item.id)}/">${escape(item.documentName ?? item.entrypoint)}</a></td><td role="cell">${statusBadge(badge(item), label(item))}</td><td role="cell" class="sub">${escape(item.projectName)}</td><td role="cell" class="sub when"><time class="num nowrap">${escape(formatDate(item.createdAt, appLanguage(), "list"))}</time></td>`;
-      if (!recent) {
+      if (sourceId) {
+        const name = required(tr.querySelector("a"), "a");
+        name.id = item.id;
+        name.insertAdjacentHTML(
+          "beforeend",
+          `<small class="mono">${escape(item.id.slice(-8))}</small>`,
+        );
+        required(tr.cells[2], "engine").textContent = formatEngine(
+          item.engine ?? "",
+        );
+        const result = tr.insertCell();
+        result.className = "outputs";
+        result.setAttribute("role", "cell");
+        renderOutputs(item, result);
+      } else if (!recent) {
         const cell = tr.insertCell();
         cell.className = "act";
         cell.setAttribute("role", "cell");
@@ -187,9 +254,7 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
     }
   }
   function apply(raw: unknown) {
-    const page = raw as Page;
-    if (!Array.isArray(page.items))
-      throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    const page = readPage(raw);
     // Older conversions fill the page after a deletion. They are not news.
     const [newest] = [...rows.values()]
       .map((row) => row.item)
@@ -242,6 +307,12 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
       const state = required(tr.querySelector<HTMLElement>(".state"), ".state");
       patchReadout(required(state.querySelector("span"), "span"), label(item));
       state.dataset.icon = statusIcon(badge(item));
+      if (sourceId) {
+        if (!row) tr.querySelector("a")?.removeAttribute("href");
+        renderOutputs(item, required(tr.cells[4], "result"));
+        previous.item = item;
+        continue;
+      }
       patchReadout(
         required(tr.cells[2], "tr.cells[2]"),
         item.projectName ?? "",
@@ -301,8 +372,15 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
     more.disabled = true;
     void json(fetcher, url + "&cursor=" + encodeURIComponent(cursor))
       .then((raw) => {
-        const page = raw as Page;
+        const page = readPage(raw);
+        const first = body.rows.length;
         insert(page.items);
+        if (
+          sourceId &&
+          (document.activeElement === more ||
+            document.activeElement === document.body)
+        )
+          body.rows[first]?.querySelector("a")?.focus();
         appended = true;
         cursor = page.nextCursor;
         if (!page.hasMore) more.remove();
@@ -318,8 +396,13 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
       mode: recent ? "return" : "list",
       sources: [{ url, read: fetcher, change: apply }],
       event(e) {
-        if (e.state === "forbidden" || e.state === "signed-out")
+        if (e.state === "forbidden" || e.state === "signed-out") {
           more.disabled = true;
+          if (sourceId) {
+            news.hidden = true;
+            container.hidden = true;
+          }
+        }
       },
     },
     container,

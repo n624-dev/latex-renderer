@@ -4,10 +4,10 @@ category: Sorun giderme ve güvenlik
 title: Sorun giderme
 description: Giriş, kurulum, dönüştürme ve indirme sorunlarının nedenlerini belirleyin.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
 revision: "60699fe186f8"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Nereden başlamalı {#確認する順序}

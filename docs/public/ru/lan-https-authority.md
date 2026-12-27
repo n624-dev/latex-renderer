@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "ee0d0b921255"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 Руководство предназначено для администраторов собственного сервиса сертификатов. Для использования общего сервиса с LaTeX Renderer см. [HTTPS в локальной сети с Akebi](/ru/docs/lan-https/).

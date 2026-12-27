@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 백업 생성, 검증 및 복구
 description: 정기 백업과 업데이트 복구 지점을 구분하고 백업을 검증한 뒤 데이터를 복구합니다.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "8fbf5c6a2fef"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## 백업에 포함되는 내용 {#何が保存されるか}

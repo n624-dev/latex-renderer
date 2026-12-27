@@ -4,10 +4,10 @@ category: 自托管
 title: 创建、验证和恢复备份
 description: 了解定期备份与更新恢复点的区别，验证备份并恢复数据。
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
 revision: "e57f8ae14768"
-translatedFrom: "cac083aa3618"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## 备份包含哪些内容 {#何が保存されるか}

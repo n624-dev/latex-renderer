@@ -1,6 +1,6 @@
 import type { PreviewVariant } from "@latex-renderer/contracts";
 import { loginLink } from "./login-link.js";
-import { openDialog } from "./dialogs.js";
+import { openDialog, requestDialogClose } from "./dialogs.js";
 import {
   chosenPreviewWaitMs,
   previewRetryDelay,
@@ -160,11 +160,7 @@ export function pngSizeControl({
     heading.id = list.id + "-heading";
     dialog.setAttribute("aria-labelledby", heading.id);
     cancel.textContent = cancelLabel;
-    cancel.onclick = () => {
-      cancelSave();
-      dialog.close();
-    };
-    dialog.oncancel = cancelSave;
+    cancel.onclick = () => requestDialogClose(dialog);
     dialog.onclose = () => {
       if (!dialog.open) cancelSave();
     };

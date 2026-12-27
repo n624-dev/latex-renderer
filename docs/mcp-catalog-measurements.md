@@ -1,5 +1,7 @@
 # MCP catalogue measurements
 
+These figures describe the schema compaction change in isolation. Later tool changes affect the release totals.
+
 The largest direct reply fell by 29,658 bytes (15.43%). Russian was largest both times. The gateway uses English and publishes output schemas only for `get_profile` and `get_render_artifacts`.
 
 | Complete reply | Tools | Before | After | Saved |

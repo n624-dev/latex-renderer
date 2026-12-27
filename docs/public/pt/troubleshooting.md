@@ -4,10 +4,10 @@ category: Solução de problemas e segurança
 title: Solução de problemas
 description: Diagnostique falhas de login, instalação, conversão e download.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
 revision: "530c10258d31"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Por onde começar {#確認する順序}

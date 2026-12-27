@@ -95,6 +95,8 @@ type JobArtifactFixture = {
 };
 type JobFixture = Omit<typeof job, "artifacts" | "previews"> & {
   artifacts: JobArtifactFixture[];
+  user_id?: string;
+  contentAccess?: boolean;
   error_code?: string | null;
   error_message?: string;
   preview_page_count?: number;
@@ -130,6 +132,7 @@ async function fixture(
     query = "",
     storageQuota = 524288001,
     pagedOwners = false,
+    contentAccess = false,
     pagedAccounts = false,
     denyStorage = false,
     initialError = "",
@@ -296,6 +299,41 @@ async function fixture(
         csrf: request.headers()["x-csrf-token"],
         body: request.postData(),
       });
+      if (url.pathname === "/admin/api/v1/system/retention") {
+        const input = request.postDataJSON() as { planHash?: string };
+        return route.fulfill({
+          json: {
+            planHash: "a".repeat(64),
+            expiresAt: "2030-01-01T00:00:00Z",
+            changed: 1,
+            expiresNow: 1,
+            estimatedReleaseBytes: 1024,
+            applied: !!input.planHash,
+            entries: [
+              {
+                id: jobId,
+                userId,
+                bytes: 1024,
+                reasons: [],
+                currentExpiresAt: "2030-01-01T00:00:00Z",
+                currentRetention: {
+                  deadline: "2030-01-01T00:00:00Z",
+                  origin: "host",
+                  state: "timed",
+                  reasons: ["host"],
+                },
+                proposedExpiresAt: "2026-01-01T00:00:00Z",
+                proposedRetention: {
+                  deadline: "2026-01-01T00:00:00Z",
+                  origin: "user",
+                  state: "timed",
+                  reasons: ["user"],
+                },
+              },
+            ],
+          },
+        });
+      }
       if (url.pathname === retentionPath) {
         const limits = request.postDataJSON() as Record<string, unknown>;
         retentionStatus.policy = {
@@ -593,6 +631,28 @@ async function fixture(
       "/users": { items: [user, ...extraUsers], nextCursor: null },
       [`/users/${userId}`]: {
         ...user,
+        retention: [
+          {
+            key: "source_retention_hours",
+            value: 168,
+            hostValue: 168,
+            override: null,
+            minimum: 1,
+            maximum: 168,
+            unit: "hours",
+            source: "default",
+          },
+          {
+            key: "allow_project_artifact_pinning",
+            value: 0,
+            hostValue: 1,
+            override: 0,
+            minimum: 0,
+            maximum: 1,
+            unit: "flag",
+            source: "user",
+          },
+        ],
         limits: [
           {
             ...storageSetting,
@@ -612,6 +672,12 @@ async function fixture(
             used: 4,
           },
         ],
+      },
+      "/users/user_other": {
+        ...user,
+        id: "user_other",
+        role: "user",
+        display_name: "Other user",
       },
       "/users/user_far": {
         ...user,
@@ -644,6 +710,7 @@ async function fixture(
         nextCursor: null,
       },
       [`/sources/${sourceId}`]: {
+        contentAccess,
         id: sourceId,
         status: "ready",
         size: 100,
@@ -1577,6 +1644,33 @@ it("sends storage limits in bytes when the editor displays MiB", async () => {
       }),
     },
   ]);
+  expect(errors).toEqual([]);
+});
+
+it("reviews one user's existing deadlines before submitting the key and reason", async () => {
+  const { page, errors, mutations } = await fixture("settings");
+  const dialog = page.getByRole("dialog");
+  await page.locator("[data-retention]").click();
+  await dialog.locator('[name="scope"]').selectOption("user");
+  await dialog.locator('[name="userId"]').fill(userId);
+  await dialog.locator('[type="submit"]').click();
+  await dialog.getByText(jobId).waitFor();
+  expect(await dialog.innerText()).toContain(
+    "2030/01/01 00:00:00 UTC (サーバー設定)",
+  );
+  expect(await dialog.innerText()).toContain(
+    "2026/01/01 00:00:00 UTC (利用者設定)",
+  );
+  expect(mutations).toHaveLength(1);
+  await dialog.locator('[name="reason"]').fill("Space");
+  await dialog.locator('[type="submit"]').click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(mutations.map((m) => JSON.parse(m.body ?? "null") as unknown)).toEqual(
+    [
+      { kind: "outputs", userId },
+      { kind: "outputs", userId, planHash: "a".repeat(64), reason: "Space" },
+    ],
+  );
   expect(errors).toEqual([]);
 });
 
@@ -2895,6 +2989,9 @@ it.each([
     await normal.selectOption("manual");
     await page.keyboard.press("Escape");
     await page
+      .locator('dialog[aria-labelledby^="discard-title-"] .danger')
+      .click();
+    await page
       .getByRole("button", { name: messages("checkForScheduledTexUpdates") })
       .click();
     const dialog = page.getByRole("dialog");
@@ -3018,7 +3115,11 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
   await page.route(/\/tex-environment\/inventory\/packages\?q=/, (route) => {
     const query = new URL(route.request().url()).searchParams.get("q");
     return route.fulfill({
-      json: { total: 1, items: [`${query ?? ""}-package`] },
+      json: {
+        total: 1,
+        items: [`${query ?? ""}-package`],
+        state: "not_checked",
+      },
     });
   });
   await page.evaluate(() => {
@@ -3065,6 +3166,9 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
   await form.locator('input[name="query"]').fill("fresh");
   await form.getByRole("button").click();
   await expect.poll(() => result.textContent()).toBe("fresh-package");
+  expect(await page.locator("#tex-inventory-result p").textContent()).toContain(
+    messages("healthUnverified"),
+  );
 
   await page.evaluate(() => {
     document.dispatchEvent(new Event("release-old-inventory"));
@@ -3510,7 +3614,7 @@ it.each(["edit", "reset"])(
     const dialog = page.getByRole("dialog");
     await dialog.getByText("1 KiB", { exact: true }).waitFor();
     await dialog.getByText("Host setting", { exact: true }).waitFor();
-    await dialog.getByText("User", { exact: true }).waitFor();
+    await dialog.getByText("User", { exact: true }).first().waitFor();
     await dialog.getByText("4", { exact: true }).waitFor();
     const edit = action === "edit";
     const key = edit ? "max_user_storage_bytes" : "max_user_active_jobs";
@@ -3527,6 +3631,35 @@ it.each(["edit", "reset"])(
       key,
       reason: "Review",
       ...(edit ? { value: 300 * 1024 ** 2 } : {}),
+    });
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["source_retention_hours", "allow_project_artifact_pinning"])(
+  "edits %s for one user",
+  async (key) => {
+    const { page, mutations, errors } = await fixture("users", {
+      locale: "en",
+    });
+    await page.locator(`[data-row="${userId}"] summary`).click();
+    await page.locator("[data-u-limits]").click();
+    await page.locator(`[data-limit-edit="${key}"]`).click();
+    const dialog = page.getByRole("dialog");
+    const value = key === "source_retention_hours" ? 12 : 1;
+    if (key === "allow_project_artifact_pinning") {
+      const select = dialog.locator('select[name="value"]');
+      expect(await select.inputValue()).toBe("deny");
+      await select.selectOption({ label: "Yes" });
+    } else await dialog.locator('[name="value"]').fill(String(value));
+    await dialog.locator('[name="reason"]').fill("Review");
+    await dialog.locator('button[type="submit"]').click();
+    await expect.poll(() => mutations.length).toBe(1);
+    expect(JSON.parse(mutations[0]?.body ?? "{}")).toEqual({
+      userId,
+      key,
+      value,
+      reason: "Review",
     });
     expect(errors).toEqual([]);
   },
@@ -3784,3 +3917,74 @@ it("issues a reference from a job only with one of the input owner's keys", asyn
   expect(await page.locator("dialog[open] .key").textContent()).toBe(sourceRef);
   expect(errors).toEqual([]);
 });
+
+it.each(["jobs", "sources"])(
+  "confirms the reason before a reviewed %s download",
+  async (resource) => {
+    const isJob = resource === "jobs";
+    const id = isJob ? jobId : sourceId;
+    const { page, errors, jobState } = await fixture(resource, {
+      query: isJob ? "?job=" + id : "?source=" + id,
+      contentAccess: true,
+    });
+    const path = "/admin/api/v1/" + resource + "/" + id + "/download";
+    const requests: unknown[] = [];
+    await page.route("**" + path, async (route) => {
+      requests.push({
+        csrf: route.request().headers()["x-csrf-token"],
+        body: route.request().postDataJSON() as unknown,
+      });
+      await route.fulfill({
+        body: Buffer.from("test"),
+        contentType: "application/octet-stream",
+        headers: { "Content-Disposition": "attachment" },
+      });
+    });
+    if (isJob) {
+      await page.locator("#job-technical").waitFor({ state: "attached" });
+      jobState.current = {
+        ...job,
+        status: "succeeded",
+        user_id: "user_other",
+        contentAccess: true,
+        artifacts: [
+          {
+            type: "pdf",
+            relative_path: "result.pdf",
+            size: 4,
+            sha256: "a".repeat(64),
+            open_url: "/unused",
+          },
+        ],
+      };
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      await page.locator("#download-bundle").click();
+      expect(await page.locator('a[href="/unused"]').count()).toBeGreaterThan(
+        0,
+      );
+    } else await page.locator("[data-source-file]").click();
+    const submit = page.locator('dialog button[type="submit"]');
+    await submit.click();
+    expect(requests).toEqual([]);
+    await page.locator("dialog textarea[name=reason]").fill("Case 42");
+    const downloaded = page.waitForEvent("download");
+    await submit.click();
+    expect((await downloaded).suggestedFilename()).toBe(
+      isJob ? id + "-bundle.zip" : "main.tex",
+    );
+    expect(requests).toEqual([
+      {
+        csrf: "fixture-csrf",
+        body: {
+          reason: "Case 42",
+          ...(isJob
+            ? { includeSource: true }
+            : { file: "main.tex", sha256: "e".repeat(64) }),
+        },
+      },
+    ]);
+    expect(errors).toEqual([]);
+  },
+);

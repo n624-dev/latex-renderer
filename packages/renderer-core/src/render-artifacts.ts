@@ -80,6 +80,8 @@ export class RendererArtifactReads {
     stage?: "pdf" | "svg",
     offset?: number,
     limit?: number,
+    compact = false,
+    includeEarlierPasses = false,
   ): Promise<RemoteRenderDiagnostics> {
     const jobId = row.id,
       stages = this.database.outputStages.publicState(jobId),
@@ -111,13 +113,15 @@ export class RendererArtifactReads {
       selectedStage,
       stageWasRequested: stage !== undefined,
       offset,
-      limit,
+      limit: limit ?? (compact && offset === undefined ? 25 : undefined),
+      compact,
+      includeEarlierPasses,
       errorsJson,
       ...(logArtifact === undefined
         ? {}
         : {
             logSha256: logArtifact.sha256,
-            readLog: () => this.logWindow(logArtifact, {}, 16_384),
+            readLog: (range) => this.logWindow(logArtifact, range, 16_384),
             rawLogResourceUri:
               !this.exposeMcpResources ||
               logArtifact.size > this.maxInlineArtifactBytes

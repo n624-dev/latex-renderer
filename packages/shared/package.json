@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/shared",
-  "version": "1.10.1",
+  "version": "1.11.0-rc.3",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -30,6 +30,10 @@
     "./request-diagnostics": {
       "types": "./dist/request-diagnostics.d.ts",
       "import": "./dist/request-diagnostics.js"
+    },
+    "./retention-labels": {
+      "types": "./dist/retention-labels.d.ts",
+      "import": "./dist/retention-labels.js"
     },
     "./locale": {
       "types": "./dist/locale.d.ts",

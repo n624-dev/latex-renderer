@@ -53,7 +53,7 @@ jobs:
           marker='<!-- renderer-image-notice-v1 -->'
           number=$(gh api --paginate "$repo/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq '.[] | select(.pull_request==null and .user.login=="github-actions[bot]" and ((.body // "") | startswith("<!-- renderer-image-notice-v1 -->"))) | .number')
-          line="- $WORKFLOW · $status · [Run $RUN_ID/$ATTEMPT]($link)"
+          line="- $WORKFLOW $status [Run $RUN_ID/$ATTEMPT]($link)"
           if [[ -z "$number" ]]; then
             body=$(printf '%s\nReview the linked run summaries. Use the private security reporting channel for undisclosed issues.\n\n%s' "$marker" "$line")
             gh api --silent -X POST "$repo/issues" -f title="$title" -f body="$body"

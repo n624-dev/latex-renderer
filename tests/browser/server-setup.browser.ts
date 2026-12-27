@@ -407,6 +407,36 @@ describe("real server-settings Web flow", () => {
     expect(errors).toEqual([]);
   });
 
+  it("uses named retention choices and reviews their labels", async () => {
+    const { page, preview } = await fixture();
+    await page
+      .locator('[data-group="retentionGroup"]')
+      .evaluate((el: HTMLDetailsElement) => {
+        el.open = true;
+      });
+    const mode = page.locator('[id="setting-operator.projectOutputMode"]');
+    expect(await mode.locator("option").allTextContents()).toEqual([
+      "期限付き",
+      "最終版のみ",
+      "選んだ変換",
+      "成功した最新の変換",
+      "成功した変換すべて",
+    ]);
+    await mode.selectOption({ label: "選んだ変換" });
+    await page
+      .getByRole("checkbox", { name: "長期保存", exact: true })
+      .uncheck();
+    await page.locator("#review").click();
+    await page.locator("#confirmation").waitFor();
+    expect(preview.mock.calls[0]?.[0].operator).toMatchObject({
+      allowProjectArtifactPinning: 0,
+      projectOutputMode: 3,
+    });
+    const summary = await page.locator("#summary").innerText();
+    expect(summary).toContain("最終版のみ → 選んだ変換");
+    expect(summary).toContain("はい → いいえ");
+  });
+
   it("reviews distinct MiB memory limits, a backup preset and destination reserve", async () => {
     const f = await fixture();
     for (const group of ["backups", "memoryGroup"])
@@ -1315,10 +1345,10 @@ it("shows the fresh image policy in the Web and CUI settings inventories", async
   expect(lines).toEqual(
     expect.arrayContaining([
       expect.stringContaining(
-        "normalAutoUpdateMode (image-manager/state.json) · weekly · initial setup",
+        "normalAutoUpdateMode (image-manager/state.json) weekly initial setup",
       ),
       expect.stringContaining(
-        "securityAutoUpdateEnabled (image-manager/state.json) · true · initial setup",
+        "securityAutoUpdateEnabled (image-manager/state.json) true initial setup",
       ),
     ]),
   );

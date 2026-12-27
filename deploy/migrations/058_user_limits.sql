@@ -13,5 +13,5 @@ CREATE TABLE user_limits (
 ) WITHOUT ROWID;
 
 INSERT INTO schema_migrations(version,applied_at)
-VALUES (57,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+VALUES (58,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 COMMIT;

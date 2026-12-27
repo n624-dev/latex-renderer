@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "0288e9a6b0b0"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 Ten rozdział jest przeznaczony dla administratorów prowadzących własną usługę certyfikatów. Aby korzystać z usługi współdzielonej w LaTeX Renderer, zobacz [HTTPS w sieci LAN z Akebi](/pl/docs/lan-https/).

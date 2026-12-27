@@ -609,7 +609,14 @@ it("keeps an edited name when the project changes and offers the latest ZIP befo
   await dialog.locator("[type=submit]:disabled").waitFor();
   expect(await dialog.locator("input").inputValue()).toBe("Unsaved title");
   await page.keyboard.press("Escape");
-  await page.locator("dialog").waitFor({ state: "detached" });
+  const question = page.getByRole("dialog", { name: "Discard your changes?" });
+  await question.getByRole("button", { name: "Keep editing" }).waitFor();
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
+  expect(await dialog.locator("input").inputValue()).toBe("Unsaved title");
+  await dialog.locator(".foot button").first().click();
+  await question.getByRole("button", { name: "Discard changes" }).click();
+  await expect.poll(() => page.locator("dialog").count()).toBe(0);
   await more.click();
   await page.locator("[data-delete]").click();
   expect(await dialog.innerText()).toContain(name);

@@ -4,10 +4,10 @@ category: 故障排查与安全
 title: 故障排查
 description: 诊断登录、安装、转换和下载问题。
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
 revision: "cbf2dec51743"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## 排查顺序 {#確認する順序}

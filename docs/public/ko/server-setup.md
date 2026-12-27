@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "1cd2e92f461b"
-translatedFrom: "8a0bc2d99f01"
+revision: "cd981b7cf0c0"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -164,12 +164,29 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 결과물과 소스 보관 {#render-retention-controls}
 
-`--user`로 서버 한도 안에서 사용자 한도를 설정합니다. `allow_project_artifact_pinning`을 0으로 설정하면 새 장기 보관을 막습니다. 기존 보관은 유지되며 소유자만 제한을 해제할 수 있습니다.
+**기존 데이터에 보존 설정 적용** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / 모든 사용자
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+사용자 한도에서 보관 시간과 장기 보관 권한을 변경합니다. 초기화를 포함한 기록 보관 기간 연장은 소유자만 할 수 있습니다.
+
+- 다음 정리 — 입력 기록 보관 기간 (`source_history_retention_days`), 감사 로그 보관 기간 (`audit_log_retention_days`).
+- 새 프로젝트 (`project_output_mode`) — 기간 지정 `timed`, 최종본만 `final`, 선택한 변환 `individual`, 최근 성공한 변환 `latest`, 성공한 모든 변환 `all`
+- 장기 보관 (`allow_project_artifact_pinning`) — 예 `allow`, 아니요 `deny`
+
+`--user`로 서버 한도 안에서 사용자 한도를 설정합니다. `allow_project_artifact_pinning`을 `deny`으로 설정하면 새 장기 보관을 막습니다. 기존 보관은 유지되며 소유자만 제한을 해제할 수 있습니다.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 [관리자 화면의 설정](/admin/settings/)에서 현재 설정과 변경 영향을 확인하거나 `n624-latex admin system config preview <key> [value]`를 사용합니다. 일회성 결과물, 프로젝트 결과물, 일회성 소스의 보관 기간을 각각 설정할 수 있습니다. 새 작업은 접수 시 설정값을 기록합니다. 초안 미리보기도 접수 시 보관 설정을 기록합니다. 새로 접수된 작업에 적용됩니다. 보관 값이 기록되지 않은 이전 항목을 정리할 때는 호스트의 기본값을 사용합니다. [결과 보관 기한과 전송 중 보호](/ko/docs/api/#render-retention)를 참조하세요.
 

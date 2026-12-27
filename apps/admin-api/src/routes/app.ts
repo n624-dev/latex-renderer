@@ -1,3 +1,4 @@
+import { publicRenderMessage } from "@latex-renderer/contracts";
 import { withBackupSourceProtection } from "../../../../deploy/scripts/backup-source-protection.mjs";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -10,7 +11,6 @@ import {
   RendererArtifactReads,
   RendererDrafts,
   RendererEnvironment,
-  DocumentRequirementInventory,
   readRenderJobManifest,
   compareOwnedJobPdfs,
   RendererSourceStore,
@@ -23,10 +23,13 @@ import {
   requireFontId,
   inlineArtifactLimit,
   openSourceDownload,
+  jobArchiveResponse,
   sourceDownloadResponse,
   sourceDownloadTarget,
+  webArtifactRoute,
 } from "@latex-renderer/renderer-core";
 import {
+  retentionFor,
   maintenanceMode,
   jobHistoryRetention,
   pinnedFontIds,
@@ -45,6 +48,7 @@ import {
   createProjectDraftUpdateRequestSchema,
   projectDraftOpenRequestSchema,
   JobStatusSchema,
+  sourceSearchSchema,
   hasNulCharacter,
   projectDisplayNameSchema,
   projectDocumentConditionsSchema,
@@ -78,6 +82,7 @@ import { requireAppActor } from "../auth/actor.js";
 import {
   adminArtifactResponse,
   adminArtifactsArchiveResponse,
+  auditJobArchive,
   adminPreviewResponse,
   projectBundleResponse,
 } from "../services/artifacts.js";
@@ -172,10 +177,6 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       deps.maxUserStorageBytes,
     ),
     draftFiles = new RendererDrafts(deps.database, sources),
-    manifestInventory = new DocumentRequirementInventory(
-      deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
-      deps.rendererVersion,
-    ),
     environment = new RendererEnvironment(
       deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
       deps.rendererVersion,
@@ -310,6 +311,10 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.get("/storage-usage", async (c) => {
     const actor = await requireAppActor(deps, c);
     const limit = pageSize(c.req.query("pageSize"), { maxSize: 50 });
+    const filters =
+      c.req.query("inputs") === "true"
+        ? parse(sourceSearchSchema, c.req.query())
+        : undefined;
     const account = storage.account(
       actor,
       deps.maxUserStorageBytes,
@@ -318,13 +323,16 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       limit,
     );
     return c.json(
-      c.req.query("inputs") === "true"
+      filters
         ? {
             ...account,
             inputs: listSourceDownloads(deps.database, actor, {
               cursor: c.req.query("inputCursor"),
               limit,
-              exclude: storage.projectSourceIds(actor),
+              ...filters,
+              ...(Object.keys(filters).length === 0 && {
+                exclude: storage.projectSourceIds(actor),
+              }),
             }),
           }
         : account,
@@ -345,27 +353,39 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
           sort,
         ),
       );
+    const source = parse(sourceId.optional(), c.req.query("sourceId"));
     const limit = pageSize(c.req.query("pageSize")),
       page = deps.database.jobs.listOwnedPage(actor.userId, {
         status: parse(JobStatusSchema.optional(), c.req.query("status")),
+        sourceId: source,
         history: true,
         retentionHours: deps.artifactRetentionHours,
         projectId: parse(projectId.optional(), c.req.query("projectId")),
         cursor: c.req.query("cursor"),
         limit,
       });
-    const stages = deps.database.outputStages.publicStates(
-      page.items.map((job) => job.id),
-    );
+    const ids = page.items.map((job) => job.id);
+    const stages = deps.database.outputStages.publicStates(ids);
+    const outputs =
+      source &&
+      deps.database.artifacts.availableResults(ids, {
+        retentionHours: deps.artifactRetentionHours ?? 24,
+      });
     // Jobs on the same page commonly share a Web principal. Never reuse
     // an authorization check across requests.
     const retryIdentities = new Map<string, boolean>();
     return c.json({
       ...page,
       historyRetentionDays: deps.database.jobs.historyDays(),
-      items: page.items.map((row) =>
-        jobSummary(deps, jobs, row, stages, retryIdentities),
-      ),
+      items: page.items.map((row) => {
+        const summary = jobSummary(deps, jobs, row, stages, retryIdentities);
+        if (!outputs) return summary;
+        const results =
+          summary.status === "expired" ? undefined : outputs.get(row.id);
+        if (results)
+          results.svg = results.svg.filter((path) => webArtifactRoute(path));
+        return { ...summary, sourceId: source, results: results ?? null };
+      }),
     });
   });
   router.get("/jobs/:id", async (c) => {
@@ -388,6 +408,12 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       : undefined;
     const ownerSummary = {
       ...summary,
+      observedAt: new Date().toISOString(),
+      errorMessage: publicRenderMessage(
+        job.error_message,
+        job.exit_code,
+        job.error_code?.startsWith("SVG_"),
+      ),
       fontIds: pinnedFontIds(deps.database, id),
       sourceId: source?.id ?? null,
       retryOfJobId:
@@ -468,7 +494,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         () => assertOwnedJob(deps, actor, jobId),
         deps.artifactRetentionHours ?? 24,
         deps.publicOrigin,
-        manifestInventory,
+        environment.requirements,
         page,
       ),
     );
@@ -491,34 +517,56 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const actor = await requireAppActor(deps, c),
       id = parse(jobId, c.req.param("id")),
       head = c.req.method === "HEAD";
-    const job = assertOwnedJob(deps, actor, id);
-    if (
-      parse(z.literal("true").optional(), c.req.query("includeSource")) ===
-      undefined
-    )
-      return adminArtifactsArchiveResponse(deps, actor, id, head);
-    assertSameSiteDownload(c);
-    if (!job.source_id)
-      throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
-    let source: Awaited<ReturnType<typeof openSourceDownload>> | undefined;
+    const readJob = () => assertOwnedJob(deps, actor, id);
+    const job = readJob();
+    const includeSource = parse(
+      z.literal("true").optional(),
+      c.req.query("includeSource"),
+    );
+    const expectedManifestSha256 = parse(
+      z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+      c.req.query("manifestSha256"),
+    );
+    if (!includeSource && head && !expectedManifestSha256)
+      return adminArtifactsArchiveResponse(deps, actor, id, true);
+    if (includeSource) assertSameSiteDownload(c);
     try {
-      source = await openSourceDownload({
-        ...sourceDownloadInput(c, actor, job.source_id),
-        target: { kind: "archive" },
-        expectedSha256: job.source_sha256,
-      });
-      const response = adminArtifactsArchiveResponse(
-        deps,
-        actor,
-        id,
+      return await jobArchiveResponse({
+        database: deps.database,
+        storageRoot: deps.storageRoot,
+        retentionHours: deps.artifactRetentionHours ?? 24,
+        inventory: environment.requirements,
+        publicOrigin: deps.publicOrigin,
+        readJob,
         head,
-        source,
-      );
-      if (head) source.stream.destroy();
-      return response;
+        expectedManifestSha256,
+        signal: c.req.raw.signal,
+        web: {
+          audit: (rows, sha) =>
+            auditJobArchive(deps, actor, id, head, rows, sha),
+        },
+        ...(includeSource && {
+          revisionActor: () => authorizeSourceOwner(actor),
+          openSource: (sourceId: string, expectedSha256: string) =>
+            openSourceDownload({
+              ...sourceDownloadInput(c, actor, sourceId),
+              target: { kind: "archive" },
+              expectedSha256,
+            }),
+        }),
+      });
     } catch (error) {
-      if (!source) return sourceDownloadFailure(c, job.source_id, error);
-      source.stream.destroy();
+      if (!includeSource) throw error;
+      if (
+        job.source_id &&
+        !job.project_revision_id &&
+        error instanceof AppError &&
+        error.code.startsWith("SOURCE_")
+      )
+        return sourceDownloadFailure(c, job.source_id, error);
       // The outputs failed. The Job page shows whether they have expired.
       if (
         error instanceof AppError &&
@@ -1234,12 +1282,15 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       query: c.req.query("query"),
       cursor: c.req.query("cursor"),
     });
-    return c.json(
-      await environment.searchPackages(
-        input.query,
-        Number(input.cursor ?? "0"),
-      ),
-    );
+    const [search, [check]] = await Promise.all([
+      environment.searchPackages(input.query, Number(input.cursor ?? "0")),
+      environment.checkPackages([input.query]),
+    ]);
+    return c.json({
+      ...search,
+      check,
+      ...(check?.suggestedName && { suggestedName: check.suggestedName }),
+    });
   });
   router.post("/environment/fonts/check", async (c) => {
     await requireAppActor(deps, c);
@@ -1321,25 +1372,45 @@ function jobSummary(
   const keptReason = joined
     ? row.kept_reason
     : deps.database.jobs.keptReason(row.id);
-  const { status, expiredAt, retentionExpiresAt, deadline } =
-    jobHistoryRetention(
-      row,
-      stages,
-      deps.artifactRetentionHours,
-      Boolean(isFinal || keptReason),
-    );
+  const { status, expiredAt, deadline } = jobHistoryRetention(
+    row,
+    stages,
+    deps.artifactRetentionHours,
+    Boolean(isFinal || keptReason),
+  );
+  const retention = retentionFor(deps.database, {
+    kind: "job",
+    row,
+    stages,
+    hours: deps.artifactRetentionHours,
+  });
   const projectId = joined ? row.project_id : (project?.id ?? null);
   const canRetry = jobs.canRetryOwnedJob(row, retryIdentities);
   return {
     id: row.id,
     status,
     expiredAt,
-    retentionExpiresAt,
+    retentionExpiresAt: retention.deadline,
+    retention,
     ...(keptReason && { keptReason }),
     ...((!joined || isFinal) && { isFinal }),
     canRetry,
     historyRetentionDays: row.job_history_retention_days ?? null,
     ...(!joined && {
+      previewRetention: retentionFor(deps.database, {
+        kind: "job",
+        row,
+        stages,
+        hours: deps.artifactRetentionHours,
+        artifact: "preview",
+      }),
+      logRetention: retentionFor(deps.database, {
+        kind: "job",
+        row,
+        stages,
+        hours: deps.artifactRetentionHours,
+        artifact: "log",
+      }),
       previewExpiresAt: deadline("preview"),
       logExpiresAt: deadline("log"),
     }),

@@ -1,3 +1,4 @@
+import { projectModes } from "../../../server-setup-core/src/retention-options.mjs";
 import {
   previewResolutionLimits,
   type PreviewResolutionLimits,
@@ -127,7 +128,39 @@ export class SettingsRepository {
     };
   }
 
+  setProjectMode(
+    projectId: string,
+    change: import("@latex-renderer/contracts").ProjectRetention["mode"],
+    immediate: boolean,
+    revision: string,
+  ) {
+    this.db
+      .prepare(
+        `INSERT INTO project_output_policies(project_id,mode,immediate,policy_id,revision)
+          VALUES (?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET mode=excluded.mode,immediate=excluded.immediate,
+          policy_id=excluded.policy_id, revision=excluded.revision`,
+      )
+      .run(projectId, change, Number(immediate), revision, revision);
+  }
+
+  defaultOutputMode(userId: string) {
+    const key = "project_output_mode";
+    const mode = resolveSettingDefinition(
+      key,
+      retentionSettingDefinitions(process.env)[key],
+      this.get(key),
+    ).value;
+    return this.allowsProjectPinning(userId)
+      ? (projectModes[mode - 1] ?? "final")
+      : "timed";
+  }
+
   allowsProjectPinning(userId: string): boolean {
+    if (
+      !this.get(pinningKey) &&
+      !retentionSettingDefinitions(process.env)[pinningKey].fallback
+    )
+      return false;
     return (
       this.db
         .prepare(

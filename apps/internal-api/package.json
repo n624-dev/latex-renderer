@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/internal-api",
-  "version": "1.10.1",
+  "version": "1.11.0-rc.3",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -20,7 +20,7 @@
     "@latex-renderer/shared": "workspace:*",
     "@latex-renderer/ticket": "workspace:*",
     "@latex-renderer/zip-validation": "workspace:*",
-    "hono": "^5.0.3",
+    "hono": "^5.0.5",
     "zod": "^4.6.7"
   }
 }

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { fontPage } from "./fonts.js";
 
 const hex = (letter: string) => letter.repeat(32);
 export const projectId = `project_${hex("a")}`;
@@ -32,7 +33,7 @@ const usage = {
 /** API answers for the user pages. Paths are relative to `/app/api/v1`. */
 const appApi: Record<string, unknown> = {
   "/me": { isAdmin: true },
-  "/fonts": { items: [], hasMore: false, nextCursor: null },
+  "/fonts": fontPage,
   "/storage-usage": {
     ...usage,
     items: [
@@ -66,6 +67,10 @@ const appApi: Record<string, unknown> = {
   "/jobs": list(
     {
       id: jobId,
+      sourceId,
+      engine: "lualatex",
+      retentionExpiresAt: later,
+      results: { pdf: true, svg: ["svg/objects/math-000001.svg"] },
       documentName: "main.tex",
       entrypoint: "main.tex",
       outputBytes: 1024,
@@ -76,6 +81,10 @@ const appApi: Record<string, unknown> = {
     },
     {
       id: `job_${hex("1")}`,
+      sourceId,
+      engine: "xelatex",
+      retentionExpiresAt: later,
+      results: null,
       documentName: "slides.tex",
       entrypoint: "slides.tex",
       outputBytes: 512,

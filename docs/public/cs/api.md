@@ -4,10 +4,10 @@ category: API
 title: Veřejné API
 description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0dfd15041abc"
-translatedFrom: "2d422c924259"
+revision: "4abe9022eef5"
+translatedFrom: "14633bc8c7aa"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -79,6 +79,8 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 
 ### Prostředí, písma a diagnostika {#api-environment}
 
+Výsledky označené jako `not_checked` nejsou ověřené. Při hledání balíčků se mohou zobrazit také názvy distribucí a pomocné soubory.
+
 | Metoda | Cesta | Účel |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Zjištění prostředí pro vykreslování a limitů |
@@ -106,9 +108,17 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 | `POST` | `/api/v1/pdf-inspections/compare` | Porovnání výsledků kontroly dvou PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Čtení nebo vyžádání kontroly zadaného PDF |
 
-Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v1` v obou požadavcích.
+Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v2` v obou požadavcích.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `limit` a pro další stránku předejte `page.nextOffset` jako `offset`.
+`fontEvidence` / `fontDiff` — Názvy, vložení a podmnožiny písem v PDF se porovnávají odděleně od registrovaných verzí připnutých ke každé úloze. Nová kontrola se nespustí. Chybějící nebo neúplné záznamy se přeskočí.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `limit` a pro další stránku předejte `page.nextOffset` jako `offset`. (`Prefer: render-production-v5`) S oprávněním `render:pdf:inspect` můžete číst i uložená hlášení qpdf. PDF se může otevřít i při chybě kontroly struktury.
+  - **Kontrola struktury PDF**
+    - `passed` — V pořádku
+    - `failed` — Neúspěšná
+    - `requires_review` — Vyžaduje kontrolu
+    - `not_checked` — Strukturu PDF se nepodařilo zkontrolovat. Před verzí 8 se chyba čtení mohla zobrazit jako neúspěšná kontrola. Vyžádejte si novou zprávu.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Zpráva uvádí až šest řádků hlášení qpdf a označuje zkrácení. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Nejprve požádejte o kontrolu obou souborů PDF a počkejte na obě zprávy. Porovnejte obě zprávy podle ID úloh a SHA-256 souborů PDF. Zvlášť zkontrolujte metadata, text a obrazy stránek. Samotný otisk nezaručuje opakovatelnost. PDF a SVG se mohou lišit.
 
 ### Revize a úložiště {#api-revisions}
@@ -124,7 +134,7 @@ Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v1` v obou
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Nahrazení podmínek v očekávané verzi |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Nastavení nebo zrušení přijaté revize |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Zobrazit uchování výstupů projektu](/cs/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Smazat nechráněné výsledky (`plan.cleanup`). Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Seznam nebo zápis kontrol PDF projektu |
@@ -154,6 +164,16 @@ Po automatickém úklidu zůstávají úlohy v historii až do vypršení platno
 
 ## Stažení vstupu pro jednorázové vykreslení {#単発sourceのダウンロード}
 
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Hledejte podle části cesty, názvu nebo ID projektu a data vytvoření (UTC). Filtry lze kombinovat. Ponechte filtry a použijte `nextCursor` i na prázdné stránce. `nextCursor` → `cursor`.
+
+Místo `date` zadejte dva časy v UTC. Začátek `createdFrom` se započítává, konec `createdBefore` nikoli.
+
+`skippedFileNameCount` — Každá stránka uvádí počet zdrojů, které vyhledávání podle názvu přeskočilo kvůli chybějícímu seznamu souborů.
+
+`retentionReason=project` — Uchovává se, dokud jej používá projekt. `retentionReason=job` — Uchovává se, dokud jej používá úloha.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Uchovává se, dokud jej používá projekt. `retention.reasons=["job"]` — Uchovává se, dokud jej používá úloha.
+
 Použijte klíč API pro vykreslování s oprávněním `render:read:own` a ID vstupu z rezervace, ze stavu úlohy nebo z výsledku `create_source` (`source.id`) při přímém spojení přes Remote MCP. Připravený vlastní vstup způsobilý ke stažení jako jednorázový lze stáhnout po dobu jeho uchování, i bez úlohy nebo po jejím selhání. Způsobilost se zaznamená při vytvoření. Vstupy vytvořené úpravou nebo uložením projektu stahujte přes projektové API.
 
 `create_source` přednostně použije shodný vstup, který lze stáhnout. Pokud najde pouze starší vstup neznámého původu, uloží kopii ke stažení, dovoluje-li to úložná kvóta vlastníka. Jinak vrátí starší vstup s volitelným polem `source.downloadUnavailableReason` nastaveným na `"legacy_origin"`. Jeho ID dál funguje při vykreslování, ale obě trasy pro stažení vracejí `404 SOURCE_NOT_FOUND`.
@@ -162,7 +182,11 @@ Při stažení jednoho souboru zakódujte celou jeho relativní cestu v ZIPu jak
 
 `404` znamená neznámý či nepřístupný vstup nebo chybějící soubor. `409 SOURCE_NOT_READY` znamená nedokončené nahrávání. `410` rozlišuje `SOURCE_EXPIRED`, `SOURCE_DELETED` a `SOURCE_ARCHIVE_UNAVAILABLE` (archiv chybí nebo neprošel kontrolou integrity). `429 SOURCE_DOWNLOAD_LIMIT` znamená, že vlastník nebo služba dosáhli limitu souběžných stahování. Zkuste to znovu po dokončení některého přenosu.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` vrátí v jednom ZIP výstupy dokončené úlohy a její původní vstup (`source.zip`). Stačí klíč API pro vykreslování, kterému úloha patří, s oprávněním `render:read:own`. `jobTicket` není potřeba. Bez `includeSource` obsahuje ZIP pouze výstupy. Zahrnuje výstupy, které jsou stále uchovávány; náhledy a protokoly mohou vypršet dříve než PDF. Všechny soubory se před zahájením přenosu zkontrolují, a pokud některý není dostupný, selže celý požadavek. Běžící úloha vrátí `409 JOB_NOT_FINISHED`, nedostupné výstupy `410 ARTIFACT_NOT_AVAILABLE`. Pokud se spojení předčasně přeruší, je ZIP neúplný. Zahoďte ho a zkuste to znovu.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` vrátí v jednom ZIP výstupy dokončené úlohy a její původní vstup (`source.zip`). Je potřeba klíč API pro vykreslování, kterému úloha patří, s oprávněním `render:read:own`. `jobTicket` není potřeba. Bez `includeSource` obsahuje ZIP pouze výstupy. Zahrnuje výstupy, které jsou stále uchovávány; náhledy a protokoly mohou vypršet dříve než PDF. Všechny soubory se před zahájením přenosu zkontrolují, a pokud některý není dostupný, selže celý požadavek. Běžící úloha vrátí `409 JOB_NOT_FINISHED`, nedostupné výstupy `410 ARTIFACT_NOT_AVAILABLE`. Pokud se spojení předčasně přeruší, je ZIP neúplný. Zahoďte ho a zkuste to znovu.
+
+`manifest.json` uvádí úlohu, engine, časy, údaje o vytvoření, velikosti souborů, otisky SHA-256 a důvody vynechání. `source.zip` zůstává beze změny.
+
+U uložených projektů obsahuje ZIP soubor `source.zip` z revize použité pro úlohu. Stažení této revize vyžaduje také `render:project:read`. U konceptů uvádí `omitted` důvod `unsaved_draft` a postup získání souborů. Pokud je verze stále aktuální, uložte ji jako revizi a stáhněte ji.
 
 ## Vytvoření úlohy {#ジョブ作成}
 
@@ -179,7 +203,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. ZIP nahrajte pouze při `uploadRequired: true`. Jeho velikost a SHA-256 musejí přesně odpovídat rezervaci. Úspěšná odpověď je HTTP `204`. Při opětovném použití nebo opakování požadavku vrátí server `409 SOURCE_NOT_READY`, pokud uložený ZIP chybí nebo se změnila jeho velikost.
+2. ZIP nahrajte pouze při `uploadRequired: true`. Jeho velikost a SHA-256 musejí přesně odpovídat rezervaci. Úspěšná odpověď je HTTP `204`. Pokud uložený ZIP chybí nebo se změnila jeho velikost, nahrajte ho znovu s novým klíčem (`Idempotency-Key`). S původním klíčem dostanete `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -295,6 +319,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Odstraňuje se, odstraněno nebo vypršelo | V případě potřeby vytvořit novou úlohu |
 
 ### Uchování a ochrana probíhajícího stahování {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Termín a důvody uchování vstupu nebo výsledku. Odkaz má vlastní platnost. `none` = Bez termínu, `unknown` = Neznámé.
 
 Po automatickém odstranění jednorázových výstupů lze úlohu opakovat, dokud jsou dostupné Source a historie úlohy.
 
@@ -470,7 +496,7 @@ Nahraná písma jsou soukromá. Jen správci mohou sdílet svá písma. Ostatní
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Na `POST /api/v1/fonts` odešlete soubor TTF/OTF/TTC/OTC do 32 MiB jako `application/octet-stream`. Limit pro `licenseText` je 64 KiB.
+Na `POST /api/v1/fonts` odešlete soubor TTF/OTF/TTC do 32 MiB jako `application/octet-stream`. Limit pro `licenseText` je 64 KiB.
 
 Název souboru v ASCII může mít nejvýše 128 bajtů včetně přípony.
 Odešlete jeden řádek JSON v UTF-8, LF a bajty písma. Do Content-Length zadejte celkovou velikost.

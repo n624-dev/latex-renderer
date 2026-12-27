@@ -6,6 +6,26 @@
 - `admin`: daily user, client, render-key, job, worker, maintenance, and audit operations, subject to protected owner-only actions.
 - `user`: uses `/app/`, Remote MCP or CLI/Local MCP, but never `/admin/`.
 
+### Keys for owner accounts
+
+Only an owner can issue or rotate a key for an owner’s service account. This restriction includes render keys and applies independently of Source access.
+
+### Downloading another user’s input files
+
+In **Users** or **API keys**, open the row menu and choose **Download other users’ input files**. Only a signed-in owner can grant or revoke access. Grant the browser user and each admin key separately, including for owners. Keys also need `admin:jobs:read`. Neither `admin:*` nor key rotation carries a grant. Only owners can download an owner’s input files.
+
+On the Source detail page, choose a file or the original ZIP. On the Job detail page, choose **Input and results ZIP** to get `source.zip`, the available results and `manifest.json`. Give a reason without secrets, such as a case number. The audit log records the request before delivery and the outcome when it ends. Revocation stops transfers. Discard partial files.
+
+```sh
+n624-latex admin sources download <source-id> --file main.tex --reason Case123 --output main.tex
+n624-latex admin sources download <source-id> --reason Case123 --output source.zip
+n624-latex admin jobs download <job-id> --include-source --reason Case123 --output job.zip
+```
+
+Result files, result-only ZIPs, access tickets and render tickets keep their existing permissions and audit behavior. They require no Source grant or reason. Administrative Source downloads are unavailable through MCP and the public API.
+
+### Emergency stop
+
 Use **System → Emergency stop** or `n624-latex admin maintenance enable --mode lockdown --reason "Maintenance" --yes` to stop ordinary use. Views, new requests, previously issued download links and file transfers stop. Running renders go back to the queue without using a retry. A completed PDF stays available to the resumed SVG stage. The stop survives restarts. Only the audit log records the reason.
 
 Sign in to Administration and choose **Clear**, or run `n624-latex admin maintenance disable --yes`. The same system write permission applies to both actions. Health checks, administration and local host tools remain available. A paused Worker stays paused. Use `read-only` to keep reads available or `reject-new-jobs` to allow Source preparation as well. Both modes let queued work run.
@@ -191,6 +211,23 @@ n624-latex admin system config reset max_user_storage_bytes --user user_example 
 ```
 
 Use 100 MiB to 100 GiB in bytes, or 1 to 1,000 unfinished Jobs. Administrators can lower a limit to the host value or below. Only owners can change an owner account or increase a limit, including by reset. An administrator's cap follows any lower host setting. An owner's override can exceed the host default. The global queue and service account limits always apply. A lower limit leaves existing files and accepted Jobs in place. See [resource limits](RESOURCE_LIMITS.md).
+
+## Apply shorter retention periods to existing data
+
+Changing the defaults affects new Jobs. In **Administration → Settings**, select **Apply retention to existing data**. Choose one account or all users, then review outputs and Sources separately. In the terminal menu choose **system** and use the corresponding commands.
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason "Shorter retention" --yes
+```
+
+Use `sources` for previously used inputs. Omit `--user` in both commands for the server. The API requires `admin:jobs:write`. Only an owner can change owner data. A server review by an administrator skips those items.
+
+Check each page of up to 25 items, including the users, proposed deadlines, protected items and estimated file bytes expiring now. A Source keeps its original upload deadline as a minimum. Each recorded use contributes its own deadline. Unexplained deadlines, active references, transfers, conversions and backups block changes. No deadline is extended.
+
+Apply within 15 minutes. Review again on a conflict. Repeat the identical apply request within 24 hours to recover a receipt. Use `--cursor <nextCursor>` on both commands for the next page. Review from the beginning to include new arrivals or revisit skipped items.
+
+Expired files become unavailable immediately. Scheduled cleanup retries removal. The `retention.applied` audit entry records the reason and counts. Sum `freedBytes` from `retention.collected` entries with the same `planHash` for indexed file bytes removed after storage sync. Filesystem allocation and unrelated caches are excluded. Changing settings back cannot restore files.
 
 ## Adjust the start conditions for renders
 

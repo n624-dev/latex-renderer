@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "71bee060bf53"
-translatedFrom: "8a0bc2d99f01"
+revision: "51d4b16a9572"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -164,12 +164,29 @@ Die [Seite „System“](/admin/system/) zeigt, ob die Begrenzung aktiv ist. Nur
 
 ### Aufbewahrung von Render-Ergebnissen und Quellen {#render-retention-controls}
 
-Mit `--user` legen Sie ein Benutzerlimit innerhalb des Serverlimits fest. Der Wert 0 für `allow_project_artifact_pinning` sperrt neue Langzeitspeicherungen. Bestehende bleiben erhalten. Nur ein Eigentümer kann die Sperre aufheben.
+**Aufbewahrung auf vorhandene Daten anwenden** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Alle Benutzer
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Legen Sie Stunden und Langzeitspeicherung in den Benutzerlimits fest. Nur der Eigentümer darf die Frist für den Verlauf verlängern, auch beim Zurücksetzen.
+
+- Nächste Bereinigung — Aufbewahrung des Eingabeverlaufs (`source_history_retention_days`), Aufbewahrung des Prüfprotokolls (`audit_log_retention_days`).
+- Neue Projekte (`project_output_mode`) — Befristet `timed`, Nur Endfassung `final`, Ausgewählte Konvertierungen `individual`, Letzte erfolgreiche Konvertierung `latest`, Alle erfolgreichen Konvertierungen `all`
+- Langzeitspeicherung (`allow_project_artifact_pinning`) — Ja `allow`, Nein `deny`
+
+Mit `--user` legen Sie ein Benutzerlimit innerhalb des Serverlimits fest. Der Wert `deny` für `allow_project_artifact_pinning` sperrt neue Langzeitspeicherungen. Bestehende bleiben erhalten. Nur ein Eigentümer kann die Sperre aufheben.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Unter [Einstellungen in der Administration](/admin/settings/) können Sie die geltenden Einstellungen und eine Vorschau der Änderungen einsehen. Auf der Kommandozeile geht das mit `n624-latex admin system config preview <key> [value]`. Stellen Sie die Aufbewahrung für einmalige Ergebnisse, Projektergebnisse und einmalige Quellen getrennt ein. Neue Aufträge übernehmen die Einstellungen bei der Annahme. Auch Entwurfsvorschauen speichern die Einstellungen bei der Annahme. Gilt für neu angenommene Aufträge. Für ältere Einträge ohne gespeicherten Wert verwendet die Bereinigung den Standardwert des Hosts. Siehe [Aufbewahrung und Schutz laufender Downloads](/de/docs/api/#render-retention).
 

@@ -1,7 +1,13 @@
+import {
+  retentionWord,
+  retentionCode,
+  readableRetentionRow,
+} from "../../../../../packages/server-setup-core/src/retention-options.mjs";
 import { browserFetch } from "../request-error.js";
 import { bindPassword, passwordError, passwordField } from "./password.js";
 import { statusBadge } from "../status.js";
 import {
+  retentionSelect,
   copyText,
   dailyHeader,
   dailyList,
@@ -21,6 +27,7 @@ import {
   isUserRow,
   readPage,
 } from "./list-responses.js";
+import { reviewContentAccess } from "./content-access.js";
 import type { AdminView } from "./view.js";
 import { formText, requireElement, required } from "./view.js";
 
@@ -219,6 +226,14 @@ export function createUsers({
               adminMessage,
               x.display_name,
               menuButton("u-detail", x.id, adminMessage("details")) +
+                (me.role === "owner" &&
+                (x.role === "admin" || x.role === "owner")
+                  ? menuButton(
+                      "content-access",
+                      x.id,
+                      adminMessage("contentAccess"),
+                    )
+                  : "") +
                 menuButton("u-limits", x.id, adminMessage("userLimits")) +
                 (x.role === "owner" && me.role !== "owner"
                   ? ""
@@ -538,6 +553,16 @@ export function createUsers({
     );
     bindAction("[data-u-limits]", async (button) => {
       const userId = required(button.dataset.uLimits, "user ID");
+      const retentionLabels = {
+        artifact_retention_hours: adminMessage("oneOffArtifactRetention"),
+        project_artifact_retention_hours: adminMessage(
+          "projectArtifactRetention",
+        ),
+        source_retention_hours: adminMessage("oneOffSourceRetention"),
+        preview_retention_hours: adminMessage("renderPreviewRetention"),
+        log_retention_hours: adminMessage("renderLogRetention"),
+        allow_project_artifact_pinning: adminMessage("pinningSetting"),
+      };
       type Limit = {
         key: "max_user_active_jobs" | "max_user_storage_bytes";
         used: number;
@@ -548,13 +573,27 @@ export function createUsers({
         minimum: number;
         maximum: number;
       };
+      type RetentionLimit = Omit<Limit, "key" | "used" | "source"> & {
+        key: keyof typeof retentionLabels;
+        source: "user" | "database" | "host" | "default";
+        unit: string;
+      };
       const user = (await request(
         "/users/" + encodeURIComponent(userId),
-      )) as UserRow & { limits: Limit[] };
+      )) as UserRow & { limits: Limit[]; retention?: RetentionLimit[] };
       if (
         !isUserRow(user) ||
         user.id !== userId ||
         !Array.isArray(user.limits) ||
+        (user.retention !== undefined &&
+          (!Array.isArray(user.retention) ||
+            user.retention.some(
+              (x) =>
+                !Object.hasOwn(retentionLabels, x.key) ||
+                ![x.minimum, x.maximum, x.value, x.hostValue].every(
+                  Number.isSafeInteger,
+                ),
+            ))) ||
         user.limits.some(
           ({ key, used, value, hostValue, minimum, maximum }) =>
             !["max_user_active_jobs", "max_user_storage_bytes"].includes(key) ||
@@ -566,29 +605,77 @@ export function createUsers({
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       const owner = me.role === "owner";
       const editable = owner || user.role !== "owner";
-      const limits = user.limits.map((limit) => {
-        const storage = limit.key === "max_user_storage_bytes";
-        const label = adminMessage(
-          storage ? "storageQuotaPerUser" : "concurrentConversionLimitPerUser",
-        );
-        const format = storage ? bytes : String;
-        const maximum = owner
-          ? limit.maximum
-          : Math.min(limit.maximum, limit.value, limit.hostValue);
-        return { ...limit, label, format, maximum, storage };
-      });
+      const limits = [
+        ...user.limits.map((limit) => {
+          const storage = limit.key === "max_user_storage_bytes";
+          const label = adminMessage(
+            storage
+              ? "storageQuotaPerUser"
+              : "concurrentConversionLimitPerUser",
+          );
+          const format = storage ? bytes : String;
+          const maximum = owner
+            ? limit.maximum
+            : Math.min(limit.maximum, limit.value, limit.hostValue);
+          return {
+            ...limit,
+            label,
+            format,
+            maximum,
+            storage,
+            unit: "",
+            canReset: owner || limit.hostValue <= limit.value,
+          };
+        }),
+        ...(user.retention ?? []).map((limit) => {
+          const flag = limit.key === "allow_project_artifact_pinning";
+          const unit = flag ? "" : adminMessage("hourUnit");
+          return {
+            ...limit,
+            label: retentionLabels[limit.key],
+            format: (n: number) =>
+              retentionWord(limit.key, n, adminMessage) ??
+              String(n) + (unit ? " " + unit : ""),
+            used: null,
+            storage: false,
+            unit,
+            maximum: flag && !owner ? limit.value : limit.maximum,
+            canReset: !flag || owner || limit.override === 1,
+          };
+        }),
+      ];
       const dialog = details(
-        user.limits,
+        [
+          ...user.limits,
+          ...(user.retention ?? []).map((row) =>
+            readableRetentionRow(row, adminMessage),
+          ),
+        ],
         adminMessage("userLimits") + ": " + userLabel(user),
         table(
           limits,
           [
             [adminMessage("settings"), (x) => x.label],
-            [adminMessage("limitUsage"), (x) => x.format(x.used)],
+            [
+              adminMessage("limitUsage"),
+              (x) => (x.used === null ? "—" : x.format(x.used)),
+            ],
             [adminMessage("effectiveValue"), (x) => x.format(x.value)],
             [
               adminMessage("configurationSource"),
-              (x) => adminMessage(x.source === "user" ? "user" : "hostSetting"),
+              (x) =>
+                adminMessage(
+                  x.source === "database"
+                    ? "adminOverride"
+                    : x.source === "default"
+                      ? "builtInDefault"
+                      : x.source === "user"
+                        ? "user"
+                        : "hostSetting",
+                ) +
+                (x.override !== null && x.override !== x.value
+                  ? " (" + x.format(x.override) + ")"
+                  : ""),
             ],
             [adminMessage("hostDefault"), (x) => x.format(x.hostValue)],
           ],
@@ -598,7 +685,7 @@ export function createUsers({
               : (x.maximum >= x.minimum
                   ? `<button data-limit-edit="${esc(x.key)}">${esc(adminMessage("edit"))}</button>`
                   : "") +
-                (x.override !== null && (owner || x.hostValue <= x.value)
+                (x.override !== null && x.canReset
                   ? `<button data-limit-reset="${esc(x.key)}">${esc(adminMessage("returnToHostDefault"))}</button>`
                   : ""),
         ),
@@ -638,7 +725,7 @@ export function createUsers({
             return;
           }
           const scale = x.storage && x.value % 1024 ** 2 === 0 ? 1024 ** 2 : 1;
-          const unit = x.storage ? (scale === 1 ? "B" : "MiB") : "";
+          const unit = x.storage ? (scale === 1 ? "B" : "MiB") : x.unit;
           const min = Math.ceil(x.minimum / scale),
             max = Math.floor(x.maximum / scale);
           formDialog({
@@ -647,9 +734,12 @@ export function createUsers({
             successMessage: adminMessage("settingsUpdated"),
             fields:
               summary +
-              `<label class="wide">${esc(adminMessage("newValue"))} ${unit}
-              <input type="number" required autofocus name="value" min="${min}" max="${max}" value="${Math.min(x.value / scale, max)}">
-              <small>${esc(adminMessage("ownerRequiredToIncreaseLimit", { min, max, unit }))}</small></label>
+              `<label class="wide">${esc(adminMessage("newValue"))} ${esc(unit)}
+              ${
+                retentionSelect(x.key, x.value, max, adminMessage) ??
+                `<input type="number" required autofocus name="value" min="${min}" max="${max}" value="${Math.min(x.value / scale, max)}">
+              <small>${x.unit ? `${esc(adminMessage("newJobsOnly"))} ${min} – ${max}` : esc(adminMessage("ownerRequiredToIncreaseLimit", { min, max, unit }))}</small>`
+              }</label>
               <label class="wide">${esc(adminMessage("reasonForThisActionSavedIn"))}<input name="reason" required maxlength="500">
               <small>${esc(adminMessage("doNotEnterSecretsOrApi"))}</small></label>`,
             onSubmit: (f) =>
@@ -657,13 +747,22 @@ export function createUsers({
                 method: "PATCH",
                 ...jsonBody({
                   ...body(f),
-                  value: Number(formText(f, "value")) * scale,
+                  value:
+                    retentionCode(x.key, formText(f, "value")) ??
+                    Number(formText(f, "value")) * scale,
                 }),
               }),
           });
         };
       }
     });
+    bindAction("[data-content-access]", (b) =>
+      reviewContentAccess(
+        { request, jsonBody, confirmDialog, adminMessage, esc },
+        "user",
+        String(b.dataset.contentAccess),
+      ),
+    );
     bindAction("[data-u-edit]", (b) => {
       const x = required(
           d.items.find((v) => v.id === b.dataset.uEdit),

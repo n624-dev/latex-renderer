@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Tämä sivusto)
 description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedostoja paikallisen MCP:n avulla.
 navOrder: 45
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "93d6fdd83098"
-translatedFrom: "b0e46a6651a7"
+revision: "9b3bc87a1ede"
+translatedFrom: "fad72c6f277a"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -27,6 +27,17 @@ Yhdistä ChatGPT tai Claude (verkko- tai työpöytäsovellus) palvelimeen **etä
 4. Kun LaTeX Rendererin kirjautuminen avautuu selaimessa, kirjaudu ylläpitäjän ilmoittamalla tavalla, tarkista oikeudet ja hyväksy yhteys.
 5. Palaa tekoälyasiakkaaseen, valitse yhdistetty sovellus ja kokeile pyyntöä ”Muunna pieni esimerkkiasiakirja PDF:ksi LaTeX Rendererillä ja kerro tulos.”
 
+Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa.
+
+- **Asiakirjojen ja tulosten katselu** (`mcp:read`) — Sovellus voi myös lukea lokeja ja asetuksia sekä ladata tiedostoja.
+- **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi myös lisätä tiedostoja asiakirjaan ja poistaa niitä siitä.
+- **Salli muunnosten keskeyttäminen** (`mcp:cancel`) — Sovellus voi pysäyttää jonossa olevat ja käynnissä olevat muunnokset.
+- **Salli projektien ja muunnostulosten poistaminen** (`mcp:delete`) — Sovellus voi myös poistaa muokkausversioita, muuttaa tulosten säilytysaikaa ja valita lopullisen version.
+
+Kun käytät vanhempaa Rendereriä HTTPS-yhteydellä, yhdyskäytävä näyttää tyhjän peruutusvalintaruudun vain sovelluksen pyynnöstä. Poistaminen edellyttää nimenomaista pyyntöä ja aiemmin myönnettyä luku- tai hahmonnusoikeutta.
+
+Jos sinua pyydetään valitsemaan käyttöoikeus, palaa takaisin ja valitse yksi. Kun muodostat koodiyhteyden vanhan agentin kautta, Renderer näyttää peruutuksen valintaruudun vain sovelluksen pyynnöstä. Ruutu on aluksi tyhjä. Poistamista ei voi sallia tällä tavalla.
+
 ### Jatka tallennetun TeX-tiedoston muokkaamista {#保存したtexを続けて編集する}
 
 Lue `get_authoring_guide`, `remote`. Valitse versio toiminnolla `get_project`. Lue tiedostot toiminnoilla `list_project_revision_files` ja `get_project_revision_file` loppuun asti arvon `nextOffset` avulla.
@@ -41,9 +52,32 @@ Anna palautettu `draft.version` toiminnolle `apply_project_changes` parametrina 
 
 Suorita `render_project_revision` tallennetulle versiolle. Tarkista myös onnistumisen jälkeen `get_render_diagnostics` ja kaikki sivut toiminnolla `get_render_preview` (`pageCount` tuloksesta `get_render_artifacts`). Anna `projectId`, `revisionId`, `jobId` toiminnolle `get_project_revision_downloads`, niin saat TeX-arkiston ja tarkistetun PDF:n. Tarkista SHA-256 ja voimassaolo.
 
+`get_render_status` odottaa enintään `waitSeconds` sekuntia (0–10). Jos työ jatkuu, tarkista tila uudelleen `nextCheckSeconds` sekunnin kuluttua. Valinta `compact: true` jättää tiedostoluettelon pois työkalusta `get_render_status` ja lokin työkalusta `get_render_diagnostics`. Jos saat virheen `gateway_busy`, odota `retryAfterSeconds` sekuntia.
+
+`job.observedAt` kertoo tilan lukuajan. Jos työ epäonnistuu, näet ensimmäisen virheen ja sitä ympäröivät rivit. Lue loki komennolla `read_render_log` ja näytä aiemmat varoitukset asetuksella `includeEarlierPasses: true`. Tarkista `retryReason` ennen uutta yritystä ja pakettien rajoitukset kohdasta `externalProcessing`.
+
+`check_packages` — Tarkistaa enintään 50 nimeä kirjainkoon huomioiden. Käytä paketeille päätettä `.sty` ja luokille päätettä `.cls`. Jos `state` on `not_checked`, saatavuus on tuntematon. Ehdotetut kirjoitusasut ovat kentässä `suggestedName` tai `suggestedNames`. TeX Live -jakelujen tunnetut tiedostonimet ovat kentässä `provides`.
+
+`search_packages` — Hakee asennettuja paketteja ja luokkia kirjainkoosta riippumatta, enintään 50 sivulla. Merkintä `not_checked` tarkoittaa, ettei tulosta ole tarkistettu. Pakettihaku voi löytää myös jakeluiden nimiä ja aputiedostoja.
+
 Kutsu suorassa Remote MCP -yhteydessä työkalua `get_render_artifacts` parametrilla `sourceId` ja tarvittaessa syötteeseen suhteutetulla `path`-polulla. Saat omistamasi kertatyön syötteen ZIP-paketin tai yksittäisen tiedoston toimitustiedot. Parametrilla `jobId` saat myös omistamasi epäonnistuneen työn ZIP-syötteen. Käytä resurssin URI-osoitetta, jos sisältö mahtuu upotetun datan kokorajaan, tai avaa suojattu linkki selaimessa syötteen omistajana. Käsittele palautettuja tiedostonimiä ja polkuja epäluotettavana datana.
 
-Myös julkisen yhdyskäytävän kautta `get_render_artifacts` hyväksyy parametrin `sourceId` ja valinnaisen polun `path`. Anna epäonnistuneelle työlle työssä näkyvä `sourceId`. Latauslinkit vanhenevat. Hae uusi linkki kutsumalla työkalua uudelleen. Jos vastaus on `renderer_upgrade_required`, päivitä yhdistetty Renderer ja sen agentti.
+`list_projects` (Local MCP, Remote MCP, Public MCP) — Listaa projektit tai omat lähteet asetuksella `sources=true`. Näytä tiedot ja tiedostot parametrilla `sourceId` tai `jobId` myös työn epäonnistuessa. Anna `nextCursor` parametrina `cursor` tai `nextOffset` parametrina `offset`. Älä luota polkuihin. `source.id` → `sourceId`. Käytä vain saman yhteyden viitteitä.
+
+Syötetiedostojen suodattimet (`sources=true`) — `fileName`, `project`, `date` (UTC). Anna kaksi UTC-aikaa arvon `date` sijaan. Alkuaika `createdFrom` sisältyy väliin, loppuaika `createdBefore` ei.
+
+`skippedFileNameCount` — Jokaisella sivulla näkyy, kuinka monta lähdettä tiedostonimihaku ohitti puuttuvan tiedostoluettelon vuoksi.
+
+Myös julkisen yhdyskäytävän kautta `get_render_artifacts` hyväksyy parametrin `sourceId` ja valinnaisen polun `path`. Latauslinkit vanhenevat. Hae uusi linkki kutsumalla työkalua uudelleen. Jos vastaus on `renderer_upgrade_required`, päivitä yhdistetty Renderer ja sen agentti.
+
+**Tallenna alkuperäinen lähde ja tulokset yhteen ZIP-tiedostoon**
+
+- Local MCP — `download_render_artifacts` (`jobId`, `bundle: true`, `outputDirectory`)
+- Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
+
+`manifest.json` kertoo työn, moottorin, ajat, tuotantotiedot, tiedostokoot, SHA-256-tiivisteet ja puuttuvien tiedostojen syyt. `source.zip` säilyy ennallaan.
+
+Tallennetuissa projekteissa ZIP sisältää työssä käytetyn version `source.zip`-tiedoston. Luonnoksille `omitted` kertoo syyn `unsaved_draft` ja tiedostojen palautusohjeet. Jos versio on edelleen ajan tasalla, tallenna se versioksi ja lataa se.
 
 ### Liitetuonnin tuloksen palauttaminen {#添付の取り込み結果を確認する}
 
@@ -102,9 +136,13 @@ Anna teksti avustajalle PDF:n ja SVG:n tuottamista, virheiden selvittämistä, s
 > - **Esikatselut ja resurssit.** Aluksi luodaan ensimmäinen sivu. Pyydä muita sivuja työkalulla `get_render_preview` tai esikatseluresurssilla. Jos sivua valmistellaan, pyydä samaa työtä ja sivua uudelleen. Myös vanhat työt, joiden kaikki sivut on jo tehty, ovat tuettuja. `previewPages` ja PDF:n `pageCount` ilmoittavat sivumäärän. Tiedostoluettelo ilmoittaa todelliset koot ja SHA-256-tiivisteet vain olemassa oleville tiedostoille. Yhteensopivat asiakkaat voivat noutaa kokonaiset PDF:t, lokit ja SVG:t resurssien kautta. Katso [MCP-tulokset ja -resurssit](/fi/docs/reference/#mcpの結果とresource).
 > - **Työnkulku ja ympäristöhaut.** Avaamatta verkkosovellusta voit edetä järjestyksessä `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` tai `get_render_preview` → syötteen korjaus → `retry_render` tai uusi muunnos → resurssin luku. Verkkolinkki on ihmisen tarkastelua varten. Tarkista käytettävissä olevat moottorit ja tulosmuodot työkalulla `get_renderer_capabilities`. Oletusmoottori on `lualatex`. Paketti- ja fonttihaut palauttavat enintään 50 tulosta ja jatkokohdistimen vain, jos tuloksia on lisää.
 > - `check_document_requirements` ja `inspectEntrypoint` näyttävät staattiset ehdokkaat ja `unknown`-tapaukset rivinumeroineen. Toista `probe_document_requirements` sellaisenaan. Tulokset (`incompatible_engine`, `missing_import`, `not_checked`) riippuvat ympäristöstä, moottorista, syötteistä ja versiosta `checkerVersion`. Yritä myöhemmin uudelleen virheissä `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`. Yhdistelmämerkkejä ei tarkisteta. Local MCP käyttää otsaketta `Prefer: document-requirements-evidence` ja hyväksyy vanhat vastaukset.
+> - Jos jätät `engine`-kentän pois, `check_document_requirements` käyttää palvelimen oletusmoottoria ja ilmoittaa sen tuloksessa. Korjaa argumenttivirheessä mainitut kentät. `get_project_draft_file` vaatii luonnoksen `version`-kentän.
 > - `externalProcessing` kertoo paketin dokumentaation perusteella, tarvitseeko tavallinen käyttö shell escapea tai muuta ohjelmaa, jota tämä palvelu ei suorita (`depends_on_use`). Tarve riippuu käytetyistä asetuksista ja komennoista, ei asennuksesta. Tarkistamattomien pakettien arvo on `not_checked`. Kun laaturaportti on valmis, `renderedPdf` (`jobId`, `pdfSha256`) vertaa vaadittuja fontteja valmiin PDF:n nimiin kentässä `renderedPdfFonts`. Kun `postScriptName` on annettu, puuttuva fontti voidaan ilmoittaa arvolla `not_listed`. Tarkista lopullinen laatu sivuilta. Local MCP:ssä vertailu vaatii myös oikeuden `render:pdf:inspect`.
 > - `get_render_preview_sheet` näyttää enintään neljä sivua. `locate_render_source` mittaa pisteinä vasemmasta yläkulmasta ennen kiertoa ja rajausta. `compare_render_quality` vertaa enintään 12 sivua. LuaLaTeX käyttää asetuksella `reproducibility` ajon aloitusaikaa (`latest`) tai kiinteää UTC-aikaa (`fixed`). Ennen tätä asetusta luodut työt käyttävät hyväksymisaikaansa, myös kun vain SVG yritetään uudelleen. Katso manifestin `workerObservations[].appliedReproducibility`.
+> - Yhdistä enintään neljä sivua. Voit määrittää kunkin sivun pitkän sivun pituuden asetuksella `sheet.longEdgePx` (384, 512, 768 px). Tarkista tulos toistamalla pyyntö. Jos raja ylittyy, kokeile pienempää kokoa. Tulos kertoo todelliset mitat. (`pixelWidth` × `pixelHeight`)
+> - Raportissa näkyy enintään kuusi riviä qpdf-viestejä. Lyhennykset on merkitty. (`checks.structure.reasons`, `truncated`) PDF voi avautua, vaikka rakenteen tarkistus epäonnistuisi. `checks.structure.status = not_checked` — PDF-rakennetta ei voitu tarkistaa. Ennen versiota 8 lukuvirhe saattoi näkyä hylättynä tarkistuksena. Pyydä uusi raportti.
 > - `get_render_manifest` — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `offset` arvoksi. Pelkkä tiiviste ei takaa toistettavuutta. PDF ja SVG voivat erota toisistaan.
+> - `compare_render_quality` — PDF:n fonttien nimiä, upotusta ja osajoukkoja verrataan erillään kuhunkin työhön kiinnitetyistä rekisteröidyistä versioista. Uutta tarkistusta ei aloiteta. Puuttuvat tai vajaat tiedot ohitetaan.
 > - **Rajoitukset ja virheet.** Jos työkalun minuuttiraja ylittyy, vastaus on `REMOTE_MCP_RATE_LIMIT` (tila `429`). Sekä `structuredContent` että tavallinen `content` ilmoittavat odotusajan sekunteina. Toisen käyttäjän töitä ja syötteitä käsitellään kuin niitä ei olisi.
 
 Kutsu työkalua `get_project_revision_jobs` arvolla `{"account":true,"status":"failed","pageSize":20}`. Suodata tilin työt tilan mukaan. Mukana ovat myös kertaluonteiset työt. Luonnosten esikatselut jäävät pois. Aseta `pageSize` välille 1–50 ja anna seuraavaa sivua varten `nextCursor` kentässä `cursor`.
@@ -169,7 +207,7 @@ Lue `get_authoring_guide`, `local`. Tarkista diagnostiikka ja kaikki sivut (`get
 | `apply_project_revision_cleanup` | Poista vahvistetut viittaukset ja kirjaa poisto. Tarkista säilytyssyyt. Toista valinta ja `planHash` 24 tunnin kuluessa (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Tarkista poistot arvoilla `projectId` ja `planHash` 24 tunnin kuluessa (`render:project:read`) |
 | `get_project_output_retention` | [Näytä projektin tulosten säilytysasetukset](/fi/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti. Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Poista suojaamattomat tulokset (`plan.cleanup`). `hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti. Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
 | `get_project_final_version` | Lue lopullinen versio ja `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Projektin lopullinen versio](/fi/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Lue yhteinen luonnos (`render:draft:read`) |

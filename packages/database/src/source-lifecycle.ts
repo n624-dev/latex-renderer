@@ -209,6 +209,7 @@ type ReferenceQuery = { id: string; from: string; distinct?: true };
 function projectReferences(
   alias: SourceAlias,
   ownerScoped: boolean,
+  search = false,
 ): ReferenceQuery[] {
   if (!["s", "sources"].includes(alias))
     throw new Error("Invalid Source SQL alias");
@@ -218,7 +219,8 @@ function projectReferences(
       from: `FROM project_revisions retained_revision
      JOIN projects retained_project ON retained_project.id=retained_revision.project_id
      WHERE retained_revision.source_id=${alias}.id AND retained_project.deleted_at IS NULL
-      ${ownerScoped ? `AND retained_project.owner_user_id=${alias}.owner_user_id` : ""}`,
+      ${ownerScoped ? `AND retained_project.owner_user_id=${alias}.owner_user_id` : ""}
+      ${search ? `AND (retained_project.id=:project OR instr(lower(retained_project.display_name),lower(:project))>0)` : ""}`,
     },
     {
       id: "draft_file.project_id",
@@ -226,9 +228,46 @@ function projectReferences(
       from: `FROM project_draft_files draft_file
      JOIN projects draft_project ON draft_project.id=draft_file.project_id
      WHERE draft_file.source_id=${alias}.id AND draft_project.deleted_at IS NULL
-      ${ownerScoped ? `AND draft_project.owner_user_id=${alias}.owner_user_id` : ""}`,
+      ${ownerScoped ? `AND draft_project.owner_user_id=${alias}.owner_user_id` : ""}
+      ${search ? `AND (draft_project.id=:project OR instr(lower(draft_project.display_name),lower(:project))>0)` : ""}`,
     },
   ];
+}
+
+function anyReference(queries: ReferenceQuery[]) {
+  return (
+    "(" +
+    queries.map(({ from }) => `EXISTS(SELECT 1 ${from})`).join(" OR ") +
+    ")"
+  );
+}
+
+export function sourceProjectMatchSql(alias: SourceAlias): string {
+  return anyReference(projectReferences(alias, true, true));
+}
+
+export interface SourceRetentionEvidence {
+  status: SourceRow["status"];
+  expires_at: string;
+  render_retained_until?: string | null;
+  render_origin: string | null;
+  revision: number;
+  retained_job_reference: number;
+  active: number;
+  shared: number;
+  downloading: number;
+}
+
+/** Like isRetained, only legacy Jobs and saved inputs remove the time limit.
+ * Active Jobs also block physical cleanup until work finishes. */
+export function sourceRetentionEvidenceSql(alias: SourceAlias) {
+  const projects = projectReferences(alias, true);
+  const jobs = (active: boolean) => jobReferences(alias, true, active);
+  return `${anyReference(projects)} revision,
+         ${anyReference(jobs(false))} retained_job_reference,
+         ${anyReference(jobs(true))} active,
+         EXISTS(SELECT 1 FROM jobs j WHERE j.source_id=${alias}.id AND j.user_id=${alias}.owner_user_id AND j.queued_at IS NOT NULL LIMIT 1 OFFSET 1) shared,
+         NOT ${noSourceDownloadLeaseSql(alias, "?")} downloading`;
 }
 
 function sourceReferences(
@@ -238,6 +277,16 @@ function sourceReferences(
 ): ReferenceQuery[] {
   return [
     ...projectReferences(alias, ownerScoped),
+    ...jobReferences(alias, ownerScoped, includeActiveJobs),
+  ];
+}
+
+function jobReferences(
+  alias: SourceAlias,
+  ownerScoped: boolean,
+  includeActiveJobs: boolean,
+): ReferenceQuery[] {
+  return [
     {
       id: "retained_job.id",
       from: `FROM jobs retained_job

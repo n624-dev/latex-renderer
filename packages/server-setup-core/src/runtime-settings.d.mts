@@ -20,6 +20,10 @@ export const retentionSettingKeys: readonly [
   "draft_preview_retention_hours",
   "draft_preview_keep_generations",
   "draft_preview_max_retained_bytes_per_project",
+  "source_history_retention_days",
+  "audit_log_retention_days",
+  "allow_project_artifact_pinning",
+  "project_output_mode",
   "job_history_retention_days",
 ];
 export type RetentionSettingKey = (typeof retentionSettingKeys)[number];

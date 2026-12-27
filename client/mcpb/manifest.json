@@ -3,7 +3,7 @@
   "manifest_version": "0.4",
   "name": "latex-renderer-local",
   "display_name": "LaTeX Renderer Local",
-  "version": "1.10.1",
+  "version": "1.11.0-rc.3",
   "description": "Render local LaTeX projects through LaTeX Renderer from Claude Desktop.",
   "long_description": "A local stdio MCP server for explicitly selected LaTeX files, directories, and ZIP projects. The server uploads source through the existing sandboxed renderer and downloads artifacts to the local machine.",
   "author": {
@@ -48,7 +48,7 @@
     },
     {
       "name": "list_projects",
-      "description": "List saved projects on the connected renderer."
+      "description": "List projects or owned Sources (sources=true). Use sourceId or jobId for Source details and files."
     },
     {
       "name": "get_project",
@@ -212,19 +212,19 @@
     },
     {
       "name": "check_packages",
-      "description": "Check whether named LaTeX packages are installed."
+      "description": "Check exact package (.sty) and class (.cls) names. A not_checked state means availability is unknown."
     },
     {
       "name": "search_packages",
-      "description": "Search the available LaTeX package inventory."
+      "description": "Search packages and classes without regard to case. Results marked not_checked may include distributions and helper files."
     },
     {
       "name": "check_fonts",
-      "description": "Check whether named font families are installed."
+      "description": "Check installed font families without regard to case."
     },
     {
       "name": "search_fonts",
-      "description": "Search the installed font inventory."
+      "description": "Search font names. Results marked not_checked are unverified."
     },
     {
       "name": "check_document_requirements",

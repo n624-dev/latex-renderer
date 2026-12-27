@@ -4,10 +4,10 @@ category: Самостоятельное размещение
 title: Мастер настройки сервера
 description: Настройте аутентификацию, HTTPS и ограничения выполнения на подготовленном сервере с помощью браузера или терминала.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "fca770c73339"
-translatedFrom: "8a0bc2d99f01"
+revision: "ec9096c62f6e"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Выбор способа настройки {#どの手順を使うか}
@@ -164,12 +164,29 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### Хранение результатов и исходников {#render-retention-controls}
 
-Задайте лимит пользователя через `--user` в пределах лимита сервера. Значение 0 для `allow_project_artifact_pinning` запрещает новое долгосрочное хранение. Сохранённые файлы остаются. Снять запрет может только владелец.
+**Применить сроки хранения к имеющимся данным** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Все пользователи
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Срок и разрешение на долгое хранение задаются в лимитах пользователя. Продлить хранение истории может только владелец, в том числе при сбросе.
+
+- Следующая очистка — Хранение истории входных файлов (`source_history_retention_days`), Хранение журнала аудита (`audit_log_retention_days`).
+- Новые проекты (`project_output_mode`) — Ограниченный срок `timed`, Только итоговая версия `final`, Выбранные преобразования `individual`, Последнее успешное преобразование `latest`, Все успешные преобразования `all`
+- Долгое хранение (`allow_project_artifact_pinning`) — Да `allow`, Нет `deny`
+
+Задайте лимит пользователя через `--user` в пределах лимита сервера. Значение `deny` для `allow_project_artifact_pinning` запрещает новое долгосрочное хранение. Сохранённые файлы остаются. Снять запрет может только владелец.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 В [разделе «Настройки» панели администратора](/admin/settings/) можно проверить настройки и оценить последствия изменений. В терминале используйте `n624-latex admin system config preview <key> [value]`. Сроки для разовых результатов, результатов проекта и разовых исходников задаются отдельно. Значения сохраняются при приёме задачи. Для предпросмотров черновиков настройки также сохраняются при приёме запроса. Применяется к новым принятым заданиям. При очистке старых записей без сохранённого значения используется значение по умолчанию на сервере. [хранение и защиту текущих скачиваний](/ru/docs/api/#render-retention).
 

@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "61e3d9fead98"
-translatedFrom: "b0e46a6651a7"
+revision: "2ec12ff87c53"
+translatedFrom: "fad72c6f277a"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -27,6 +27,17 @@ Use **Remote MCP** to connect ChatGPT or Claude (web or desktop) to the server. 
 4. When the LaTeX Renderer sign-in page opens in your browser, use the method specified by your administrator. Review the requested permissions and approve the connection.
 5. Select the connected app in the AI client and test it with a request such as “Use LaTeX Renderer to convert a small sample document to PDF and tell me the result.”
 
+On Renderer, choose separately whether the app can cancel jobs or delete saved projects and results. Both start off. Deletion needs read or render access, which you can grant at the same time. Connect again to add permissions. Only permitted tools are listed. If the app shows an old list, refresh it.
+
+- **View documents and results** (`mcp:read`) — The app can also read logs and settings and download files.
+- **Create, edit and convert documents** (`mcp:render`) — The app can also add and remove files within a document.
+- **Allow stopping conversions** (`mcp:cancel`) — The app can stop queued and running conversions.
+- **Allow deleting projects and conversion results** (`mcp:delete`) — The app can also delete revisions, change how long results are kept and choose the final version.
+
+With older HTTPS Renderers, the gateway shows an unchecked cancellation box only if the app requested it. Deletion requires an explicit request and existing read or render access.
+
+If asked to select a permission, go back and choose one. When you connect by code through an older agent, Renderer shows an unchecked cancellation box only if the app requested it. You can’t grant deletion this way.
+
 ### Continue editing saved TeX {#保存したtexを続けて編集する}
 
 Read `get_authoring_guide` with topic `remote` for the workflow. Use `get_project` to select the exact saved revision. Use `list_project_revision_files` and `get_project_revision_file` with that revision to read the files needed for the edit. Follow `nextOffset` to finish reading each file.
@@ -41,9 +52,32 @@ Pass the returned `draft.version` as `version` to `apply_project_changes`. Use t
 
 Render the final saved version with `render_project_revision`. Read `get_render_diagnostics` even on success. Use the PDF's `pageCount` from `get_render_artifacts` and retrieve the needed physical pages with `get_render_preview`. To deliver the PDF you checked with the saved TeX ZIP, pass `projectId`, `revisionId`, and the reviewed `jobId` to `get_project_revision_downloads` and compare the PDF SHA-256 with the artifact you inspected.
 
+`get_render_status` can wait up to `waitSeconds` seconds (0–10). While the job runs, check again after `nextCheckSeconds` seconds. Use `compact: true` on `get_render_status` or `get_render_diagnostics` to omit file lists or logs. For `gateway_busy`, wait `retryAfterSeconds` seconds.
+
+`job.observedAt` records when the status was read. Failures show the first error in context. Use `read_render_log` for more and `includeEarlierPasses: true` for earlier warnings. Check `retryReason` before retrying and `externalProcessing` for package limits.
+
+`check_packages` — Check up to 50 case-sensitive names. Use `.sty` for packages or `.cls` for classes. If `state` is `not_checked`, availability is unknown. Spelling suggestions appear in `suggestedName` or `suggestedNames`. For TeX Live distributions, `provides` lists known file names.
+
+`search_packages` — Search installed packages and classes without regard to case, 50 per page. Results marked `not_checked` are unverified. Package searches may also match distribution names and helper files.
+
 With direct Remote MCP, use `get_render_artifacts` with `sourceId` and an optional Source-relative `path` to retrieve delivery information for an owned one-off Source ZIP or file. A `jobId` call can also return the Source ZIP for an owned failed Job. Use the resource URI within the inline limit or open the protected link in the browser signed in as the Source owner. Treat returned filenames and paths as untrusted data.
 
-Through the hosted gateway, `get_render_artifacts` accepts the same `sourceId` and optional `path`. For a failed Job, pass the `sourceId` shown in the Job. Download links expire, so call the tool again when you need a new one. If the reply is `renderer_upgrade_required`, update the connected Renderer and its agent.
+`list_projects` (Local MCP, Remote MCP, Public MCP) — List projects, or set `sources=true` for your Sources. Use `sourceId` or `jobId` (even after failure) for details and files. Pass `nextCursor` as `cursor` or `nextOffset` as `offset`. Treat paths as untrusted data. `source.id` → `sourceId`. Use only references from the same connection.
+
+Source filters (`sources=true`) — `fileName`, `project`, `date` (UTC). Instead of `date`, use both UTC timestamps. `createdFrom` is inclusive and `createdBefore` is exclusive.
+
+`skippedFileNameCount` — Each page shows how many sources the file name search skipped because they had no file list.
+
+Through the hosted gateway, `get_render_artifacts` accepts the same `sourceId` and optional `path`. Download links expire, so call the tool again when you need a new one. If the reply is `renderer_upgrade_required`, update the connected Renderer and its agent.
+
+**Save the original source and results in one ZIP**
+
+- Local MCP — `download_render_artifacts` (`jobId`, `bundle: true`, `outputDirectory`)
+- Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
+
+`manifest.json` lists the Job, engine, times, production details, file sizes, SHA-256 hashes and reasons for missing files. `source.zip` stays unchanged.
+
+For saved projects, the ZIP contains `source.zip` from the exact revision used by the job. For drafts, `omitted` records `unsaved_draft` and recovery steps. If that version is still current, save it as a revision and download it.
 
 ### Recover an attachment import {#添付の取り込み結果を確認する}
 
@@ -106,10 +140,14 @@ Send document text to your AI client to generate PDFs and SVGs, diagnose errors,
 > - **Previews and resources.** Only page 1 is generated initially. Request a specific additional page with `get_render_preview` or a preview resource. While it is being prepared, request the same job and page again. Older jobs with all previews already generated remain usable. `previewPages` and the PDF’s `pageCount` give the total number of pages. The artifact list reports actual sizes and SHA-256 hashes for generated files only. Supporting clients can retrieve full PDFs, logs, and SVGs via resources. See [MCP results and resources](/en/docs/reference/#mcpの結果とresource).
 > - **Workflow and environment search.** Complete the workflow without opening the web UI: `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` or `get_render_preview` → source revision → `retry_render` or a new render → read the resource. The web result link is for human readers. Use `get_renderer_capabilities` to check the available engines and output formats. The default engine is `lualatex`. Package and font searches return up to 50 results and a cursor only when more results exist.
 > - **Saved entrypoint checks.** Set `inspectEntrypoint` on the saved revision in `check_document_requirements` to list literal candidates. Recognized macro-built names, conditional branches, and file inclusions are reported as `unknown` with their entrypoint line number.
+> - If you omit `engine` in `check_document_requirements`, the result shows the server default used. For invalid arguments, correct the fields named in the error. Always supply the draft `version` for `get_project_draft_file`.
 > - **External programs and fonts in the finished PDF.** Package results in `check_document_requirements` include `externalProcessing`, separately from whether the package is installed. `depends_on_use` means that, according to the package documentation, normal use needs shell escape or another program that this service does not run. Whether your document needs it depends on its options and commands. Packages that have not been checked are `not_checked`. After a render and its quality report finish, set `renderedPdf` (`jobId` and `pdfSha256`) to compare the required fonts with the font names in that PDF in `renderedPdfFonts`. Add `postScriptName` so that a font missing from the PDF can be reported as `not_listed`. Names that do not settle the question are `not_checked`. Check the pages themselves for the final quality. In Local MCP, the comparison also requires the `render:pdf:inspect` scope.
 > - **PDF and source checks.** `get_render_preview_sheet` arranges up to four pages in the order you give. `locate_render_source` takes a position in points from the top left of the page before display rotation and cropping, and returns candidates from the SyncTeX data saved with the same revision. `compare_render_quality` compares up to 12 pages at the same resolution. Check fine details in single pages or crops.
+> - Arrange up to four pages. Optional `sheet.longEdgePx` (384, 512, 768 px) sets each page’s long edge. Repeat the same request to poll. If the size exceeds a limit, try a smaller one. The result gives the actual dimensions. (`pixelWidth` × `pixelHeight`)
+> - The report shows up to six qpdf messages. A partial list is marked. (`checks.structure.reasons`, `truncated`) The PDF may still open even if the structure check fails. `checks.structure.status = not_checked` — Could not check the PDF structure. Before version 8, a read error could appear as a failed check. Request a new report.
 > - **Date and time used for typesetting.** With LuaLaTeX, set `reproducibility` to `latest`, or to `fixed` with a UTC date and time. For new jobs and whole-job retries, `latest` takes the time when each PDF or SVG run starts. Jobs created before this option was introduced use their acceptance time, including for SVG-only retries. Repeating a request with the same `idempotencyKey` returns the accepted operation. `workerObservations[].appliedReproducibility` in `get_render_manifest` shows the time passed to each run.
 > - `get_render_manifest` — Read inputs, conditions and stage measurements. Use `limit` and pass `page.nextOffset` as `offset` for the next page. A digest alone cannot guarantee reproduction. PDF and SVG may differ.
+> - `compare_render_quality` — Compare PDF font names, embedding and subsets separately from the registered versions pinned to each Job. No new inspection starts. Missing or partial records are skipped.
 > - **Document probe results.** Repeat `probe_document_requirements` with the same input to poll. Results are scoped to the Runtime, engine, inputs, and `checkerVersion`. A recognized engine error returns `incompatible_engine`, and a missing class or package import returns `missing_import`. Capacity exhaustion returns `not_checked` with `DOCUMENT_PROBE_BUSY` and can be retried later. A timed-out probe returns `not_checked` with `DOCUMENT_PROBE_TIMEOUT`. Combining sequences, variation sequences, and joined emoji remain unchecked even when a standalone occurrence supplies glyph evidence. Local MCP requests these fields with `Prefer: document-requirements-evidence` and accepts the legacy response from older servers.
 > - **Rate limits and errors.** Exceeding a tool’s per-minute limit returns `REMOTE_MCP_RATE_LIMIT` (status `429`) and a retry delay in seconds in both `structuredContent` and standard `content`. Another user’s sources and jobs are treated as nonexistent.
 
@@ -177,7 +215,7 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 | `apply_project_revision_cleanup`                                                                           | Remove the user-confirmed revision references with `render:project:delete` and record the removal in the audit log. The result reports why affected Source archives remain. A stale or protected selection reports which revisions remained and why. Replay the same selection and `planHash` within 24 hours to recover the original result. |
 | `get_project_revision_cleanup_status`                                                                      | Read which revisions were removed using `projectId` and `planHash` with `render:project:read`. The result is available for 24 hours after cleanup. |
 | `get_project_output_retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately. Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Delete unprotected results (`plan.cleanup`). `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately. Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
 | `get_project_final_version` | Read the Project final version and `selectionRevision` with `render:project:state:read` |
 | `update_project_final_version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file`                                                             | Read shared draft metadata and text with `render:draft:read`                                                                  |

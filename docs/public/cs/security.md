@@ -6,8 +6,8 @@ description: Ochrana přihlašovacích údajů a předávaných souborů a hrani
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "86ef0500b341"
-translatedFrom: "2ab665266fea"
+revision: "48fb1c49aebe"
+translatedFrom: "4bedbd26f3e5"
 ---
 
 - Pokud unikne klíč API, ihned požádejte správce, aby jej zneplatnil a vydal nový.
@@ -24,6 +24,8 @@ translatedFrom: "2ab665266fea"
 Všechny zdroje LaTeX a přílohy se považují za nedůvěryhodný vstup. Symbolické odkazy, přístup TeXu k shellu, spouštění externích příkazů a síťová spojení mimo kontejner jsou zakázána. Respektujte izolaci, časové limity a omezení souborů.
 
 ## Veřejné a správní rozhraní {#公開領域と管理領域}
+
+**Stáhnout vstupní soubory jiných uživatelů** — Pouze vlastníci mohou samostatně povolit přístup správcům a klíčům API pro správu. Ve výchozím stavu je přístup vypnutý i pro `admin:*`. U každého stažení se zaznamená důvod a výsledek. Vstupní soubory vlastníků mohou stáhnout jen vlastníci.
 
 Veřejná dokumentace a soubory ke stažení, stránky s přihlášením (`/app/` a `/admin/`) a vykreslovací API mají oddělené cesty pod jedním kanonickým počátkem HTTPS.
 

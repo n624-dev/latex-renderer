@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
 import { SourceTicketsService } from "../apps/internal-api/src/services/source-tickets.js";
@@ -18,6 +18,12 @@ const migration = readFileSync(
   ),
   "utf8",
 );
+
+const sourceDiscovery = readdirSync(
+  new URL("../deploy/migrations/", import.meta.url),
+).find((name) => name.endsWith("_source_discovery.sql"));
+if (!sourceDiscovery) throw new Error("Source discovery migration is missing");
+const sourceDiscoveryVersion = Number(sourceDiscovery.split("_")[0]);
 
 function fixture() {
   const db = new RendererDatabase(":memory:");
@@ -145,11 +151,19 @@ it.each(["runtime", "standalone"])(
       .exec(`DROP TRIGGER internal_job_deleted; DROP TRIGGER internal_source_deleted;
     DROP TRIGGER internal_key_deleted; DROP TRIGGER internal_account_deleted;
     DROP INDEX idx_service_accounts_purpose; DROP INDEX idx_sources_purpose;
+    DROP INDEX idx_sources_owner_downloads;
     ALTER TABLE service_accounts DROP COLUMN purpose; ALTER TABLE sources DROP COLUMN purpose;
-    DELETE FROM schema_migrations WHERE version=19;`);
+    DELETE FROM schema_migrations WHERE version IN (19, ${sourceDiscoveryVersion});`);
     if (mode === "runtime") db.migrate();
     else db.raw.exec(migration);
     db.migrate();
+    expect(
+      db.raw
+        .prepare(
+          "SELECT name FROM sqlite_schema WHERE type='index' AND name='idx_sources_owner_downloads'",
+        )
+        .get(),
+    ).toBeDefined();
     expect(db.serviceAccounts.list().map((row) => row.id)).toEqual(["sa_user"]);
     expect(db.apiKeys.list().map((row) => row.id)).toEqual(["key_sa_user"]);
     expect(db.jobs.list().map((row) => row.id)).toEqual(["job_shared_user"]);

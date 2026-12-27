@@ -810,6 +810,14 @@ describe("immutable shared Sources", () => {
         expect(response.value).toMatchObject({
           sourceId,
           uploadRequired: false,
+          retention:
+            kind === "project"
+              ? { state: "none", deadline: null, reasons: ["revision"] }
+              : {
+                  state: "timed",
+                  deadline: response.value.expiresAt,
+                  reasons: ["host", "job"],
+                },
         });
       }
       const row = database.raw

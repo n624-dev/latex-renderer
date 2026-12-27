@@ -29,8 +29,9 @@ SQLite の登録 ID は版ごとに発行する。同じ内容でも登録者、
 
 - 原本は 32 MiB まで、ライセンス本文は UTF-8 で 64 KiB まで。
   ファイル名は拡張子を含めて 128 バイトまで。半角英数字で始め、半角英数字・ピリオド・ハイフン・下線を使う。
-  TTF、OTF、TTC、OTC のうち、Unicode 名を持ち、埋め込み制限を示す
-  `fsType` が 0 のものが対象。コレクションは 32 face、各 face は
+  TTF、OTF、TTC のうち、Unicode 名を持ち、埋め込み制限を示す
+  `fsType` が 0 のものが対象。TeX が読めるコレクションの拡張子は `.ttc` だけなので、
+  `.otc` のファイルは中身を変えず `.ttc` に名前を変えて登録する。コレクションは 32 face、各 face は
   128 テーブルまで。CFF2、圧縮形式、アーカイブ、TeX 関連資源は対象外。
   原本の変換やフォントプログラムの実行は行わない。
 - 原本と申告内容・face 情報を登録者の容量に算入する。中断した登録は
@@ -154,7 +155,7 @@ Web アプリのアカウントメニューまたはレンダリング環境か�
 | 対象 | LuaLaTeX | XeLaTeX | pdfLaTeX | upLaTeX | pLaTeX |
 | --- | --- | --- | --- | --- | --- |
 | 静的 TTF、OTF（CFF1） | ○ | ○ | × | × | × |
-| TTC、OTC（静的） | ○ | ○ | × | × | × |
+| TTC（静的、CFF1 を含む） | ○ | ○ | × | × | × |
 | 可変 TrueType | ○ | × | × | × | × |
 | カラー（COLR、CBDT、sbix、SVG） | × | × | × | × | × |
 | WOFF、WOFF2、CFF 単体、CFF2、PFB、PFA | 登録不可 | 登録不可 | 登録不可 | 登録不可 | 登録不可 |
@@ -168,7 +169,7 @@ ENC、FD、PK、GF、MF はフォント登録の対象外。既存の TeX 環境
   `--font <id>` を指定する。例えば `\usepackage{fontspec}` の後に
   `\setmainfont[Ligatures=Common,BoldFont=Bold.ttf]{Regular.ttf}` と書く。
   両方の ID を選ぶ。コレクションの2番目は `\newfontface\second[FontIndex=1]{Pair.ttc}`。
-  登録情報の `faces[].index` は0始まり。別ファイルの OTC でも同じ指定を使う。
+  登録情報の `faces[].index` は0始まり。CFF のコレクションでも同じ指定を使う。
 - LuaLaTeX の可変書体は `faces[].axes` のタグと範囲を見て
   `\setmainfont[Renderer=HarfBuzz,RawFeature={axis={wght=700}}]{Axis.ttf}`。
   日本語には `luatexja-fontspec` と `\setmainjfont{HaranoAjiMincho-Regular.otf}`、
@@ -213,8 +214,8 @@ PDF の品質検査で `font-info` を開き、ページごとに `pdffonts -f 1
 ## CI の確認範囲
 
 `tests/font-render.test.ts` は通常のテストで形式とエンジンごとの受付を検査する。
-renderer-image の main への対象 push と手動実行では `CI_FONT_MATRIX=1` で
-一時イメージの Source 試験を拡張する。PR での実描画は従来の TTF 試験のまま。
+renderer-image は PR、main への対象 push、手動実行のすべてで、
+一時イメージを使って形式とエンジンの組み合わせを実際に描画する。
 追加の小さな試験書体は `tests/fixtures/managed-fonts/generate.py` で作成した
 独自の図形（リポジトリと同じ Apache-2.0）。再生成時だけ FontTools 4.57.0 を使う。
 既存のスタイル試験は同梱の Liberation Sans と LICENSE_LIBERATION を使う。

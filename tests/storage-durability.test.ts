@@ -285,15 +285,22 @@ describe("unpublished Source removal", () => {
   };
 
   it.each(["buffer", "archive"] as const)(
-    "rejects a truncated %s Source on reuse without replacing the original row",
+    "publishes a new %s Source after truncation and preserves the original",
     async (kind) => {
       const row = await publish[kind]();
       await writeFile(join(storage, row.storage_key), "PK");
-      await expect(publish[kind]()).rejects.toMatchObject({
-        code: "SOURCE_NOT_READY",
-        status: 409,
+      const fresh = await publish[kind]();
+      expect(fresh.id).not.toBe(row.id);
+      expect(fresh.status).toBe("ready");
+      expect(await readFile(join(storage, fresh.storage_key))).toEqual(
+        await sourceArchive(),
+      );
+      expect(database.sources.get(row.id)).toEqual({
+        ...row,
+        dedupe_eligible: 0,
       });
-      expect(database.sources.list()).toEqual([row]);
+      expect(await readFile(join(storage, row.storage_key), "utf8")).toBe("PK");
+      await expect(publish[kind]()).resolves.toEqual(fresh);
     },
   );
 
