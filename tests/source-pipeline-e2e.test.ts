@@ -751,7 +751,11 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           return result.report;
         };
         expect(await inspect()).toMatchObject({
-          checks: { "page-rasters": { status: "observed", truncated: false } },
+          checks: {
+            structure: { status: "observed", text: "passed\n" },
+            navigation: { status: "observed" },
+            "page-rasters": { status: "observed", truncated: false },
+          },
           coverage: {
             totalPages: 2,
             pageDetailsThrough: 2,
@@ -854,6 +858,39 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         ).toMatchObject({
           state: "ready",
           report: { page: 2, mimeType: "image/jpeg" },
+        });
+
+        // A PDF with a header but no trailer must reach the real qpdf parser.
+        const broken = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+        const digest = createHash("sha256").update(broken).digest("hex");
+        const { upload: damaged } = db.reserveUpload(
+          identity.userId,
+          "a".repeat(64),
+          "b".repeat(64),
+          timestamp,
+        );
+        const original = join(
+          pdfInspectionUploadDirectory(f.config.storageRoot, damaged.id),
+          "original",
+        );
+        await mkdir(original, { recursive: true });
+        await writeFile(join(original, "result.pdf"), broken);
+        db.requestUpload(
+          db.completeUpload(damaged.id, digest, broken.length, timestamp),
+          timestamp,
+        );
+        const row = defined(
+          db.claim(f.config.workerId, new Date().toISOString()),
+        );
+        expect(row.upload_id).toBe(damaged.id);
+        await processPdfInspection(f.database, f.config, row);
+        expect(
+          await f.renders.attachedPdfInspection(identity, damaged.id, digest),
+        ).toMatchObject({
+          state: "ready",
+          report: {
+            checks: { structure: { status: "observed", text: "failed\n" } },
+          },
         });
       } finally {
         await f.close();
@@ -1213,6 +1250,16 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           { kind: "package", name: "unicode-math" },
           { kind: "distribution", name: "luatexja" },
         ] as const;
+        for (const { kind, name } of texRequirements) {
+          if (kind === "distribution") continue;
+          const filename = name + (kind === "class" ? ".cls" : ".sty");
+          expect(
+            await f.renders.checkPackages(pdfTestIdentity, [name, filename]),
+          ).toMatchObject([
+            { name, available: true, state: "installed" },
+            { name: filename, available: true, state: "installed" },
+          ]);
+        }
         const checks = [
           ...texRequirements,
           {

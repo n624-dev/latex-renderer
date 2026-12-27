@@ -6,8 +6,8 @@ description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e8e944f99bdb"
-translatedFrom: "9de2033cef61"
+revision: "457d699c46e5"
+translatedFrom: "f37ab30ae5dd"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -79,6 +79,8 @@ Klucze wydane niezależnie otrzymują przy tych operacjach `404`, nawet jeśli n
 
 ### Środowisko, czcionki i diagnostyka {#api-environment}
 
+Wyniki oznaczone jako `not_checked` nie zostały zweryfikowane. Wyszukiwanie pakietów może też zwrócić nazwy dystrybucji i pliki pomocnicze.
+
 | Metoda | Ścieżka | Cel |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Odczyt środowiska renderowania i limitów |
@@ -106,9 +108,17 @@ Klucze wydane niezależnie otrzymują przy tych operacjach `404`, nawet jeśli n
 | `POST` | `/api/v1/pdf-inspections/compare` | Porównanie wyników inspekcji dwóch plików PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Odczyt lub zlecenie inspekcji wskazanego pliku PDF |
 
-Aby uzyskać szczegóły wykonania, wyślij nagłówek `Prefer: render-production-v1` w obu żądaniach.
+Aby uzyskać szczegóły wykonania, wyślij nagłówek `Prefer: render-production-v2` w obu żądaniach.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Sprawdź dane wejściowe, warunki i pomiary etapów. Ustaw `limit` i przekaż `page.nextOffset` jako `offset` dla kolejnej strony.
+`fontEvidence` / `fontDiff` — Nazwy, osadzenie i podzbiory czcionek w PDF są porównywane oddzielnie od zarejestrowanych wersji przypiętych do każdego zadania. Nowa kontrola się nie rozpoczyna. Brakujące lub niepełne wpisy są pomijane.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Sprawdź dane wejściowe, warunki i pomiary etapów. Ustaw `limit` i przekaż `page.nextOffset` jako `offset` dla kolejnej strony. (`Prefer: render-production-v5`) Uprawnienie `render:pdf:inspect` pozwala też odczytać zapisane komunikaty qpdf. PDF może się otworzyć nawet wtedy, gdy kontrola struktury wykaże błąd.
+  - **Kontrola struktury PDF**
+    - `passed` — Zaliczona
+    - `failed` — Niezaliczona
+    - `requires_review` — Wymaga sprawdzenia
+    - `not_checked` — Nie udało się sprawdzić struktury PDF. Przed wersją 8 błąd odczytu mógł oznaczać negatywny wynik kontroli. Poproś o nowy raport.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Raport zawiera do sześciu wierszy komunikatów qpdf i wskazuje pominięcia. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Najpierw zleć sprawdzenie obu plików PDF i poczekaj na oba raporty. Porównaj raporty według identyfikatorów zadań i sum SHA-256 plików PDF. Sprawdź osobno metadane, tekst i obrazy stron. Sam skrót nie gwarantuje powtarzalności. PDF i SVG mogą się różnić.
 
 ### Wersje i miejsce na dane {#api-revisions}
@@ -144,6 +154,8 @@ Aby uzyskać szczegóły wykonania, wyślij nagłówek `Prefer: render-productio
 >   - `read-only` — Odczyt jest możliwy. Zmiany projektów i zapis źródeł są zablokowane, także w przypadku wcześniej zarezerwowanych przesyłań.
 >   - `lockdown` (`503 LOCKDOWN`) — Nowe żądania, przeglądanie i pobieranie są zablokowane. Transfery są przerywane. Trwające zadania wracają do kolejki, aż administrator wznowi działanie usługi. Nawet krótkie zatrzymanie przywraca do kolejki podglądy, kontrole plików PDF i testy dokumentów.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Aby podzielić listę plików szkicu na strony, ustaw `pageSize` (1–50). Przekazuj `nextCursor` jako `cursor`, aż `nextCursor` przyjmie wartość `null`. Po błędzie `DRAFT_VERSION_CONFLICT` odrzuć poprzednie strony i zacznij od nowa bez `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtruj zadania konta według stanu, w tym zadania jednorazowe. Podglądy szkiców są pomijane. Następna strona — `status=failed&cursor=<nextCursor>`.
 
 Po automatycznym czyszczeniu zadania pozostają w historii do wygaśnięcia wpisu. Gdy `status` i `detailAccess` mają wartość `expired`, szczegóły są niedostępne.
@@ -151,6 +163,10 @@ Po automatycznym czyszczeniu zadania pozostają w historii do wygaśnięcia wpis
 **`POST /api/v1/projects`** Nagłówek `Idempotency-Key` jest opcjonalny. Wyślij ponownie tę samą nazwę i klucz w ciągu 24 godzin, aby odzyskać ID projektu. Po zmianie `displayName` serwer zwraca `409 IDEMPOTENCY_CONFLICT`. Jeśli projekt został usunięty, zwraca `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Pobieranie wejścia do jednorazowego renderowania {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Szukaj według fragmentu ścieżki, nazwy lub ID projektu i daty utworzenia (UTC). Możesz łączyć filtry. Zachowaj filtry i użyj `nextCursor` nawet na pustej stronie. `nextCursor` → `cursor`.
+
+`retentionReason=project` — Przechowywane, dopóki projekt z tego korzysta. `retentionReason=job` — Przechowywane, dopóki zadanie z tego korzysta.
 
 Użyj klucza API do renderowania z uprawnieniem `render:read:own` i identyfikatora wejścia z rezerwacji, ze stanu zadania albo z wyniku `create_source` (`source.id`) przy bezpośrednim połączeniu Remote MCP. Gotowe wejście należące do Ciebie, które kwalifikuje się do pobrania jako wejście jednorazowe, można pobrać przez cały okres przechowywania, także bez zadania lub po jego niepowodzeniu. Kwalifikacja jest zapisywana przy tworzeniu. Wejścia powstałe przy edycji lub zapisie projektu pobieraj przez API projektów.
 
@@ -161,6 +177,8 @@ Aby pobrać jeden plik, zakoduj pełną ścieżkę względną w ZIP-ie jako wart
 `404` oznacza nieznane lub niedostępne wejście albo brak pliku. `409 SOURCE_NOT_READY` oznacza, że przesyłanie jeszcze się nie zakończyło. `410` rozróżnia `SOURCE_EXPIRED`, `SOURCE_DELETED` i `SOURCE_ARCHIVE_UNAVAILABLE` (brak archiwum lub nieudana weryfikacja integralności). `429 SOURCE_DOWNLOAD_LIMIT` oznacza osiągnięcie limitu równoczesnych pobrań dla właściciela lub usługi. Spróbuj ponownie po zakończeniu jednego z transferów.
 
 `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` zwraca w jednym pliku ZIP wyniki zakończonego zadania i oryginalne dane wejściowe (`source.zip`). Wystarczy klucz API do renderowania, do którego należy zadanie, z uprawnieniem `render:read:own`. `jobTicket` nie jest potrzebny. Bez `includeSource` plik ZIP zawiera tylko wyniki. Obejmuje wyniki, które są jeszcze przechowywane; podglądy i logi mogą wygasnąć wcześniej niż PDF. Wszystkie pliki są sprawdzane przed rozpoczęciem przesyłania, a jeśli któryś jest niedostępny, całe żądanie kończy się błędem. Dla trwającego zadania zwracany jest kod `409 JOB_NOT_FINISHED`, a dla niedostępnych wyników `410 ARTIFACT_NOT_AVAILABLE`. Jeśli połączenie zostanie przerwane, ZIP jest niekompletny. Usuń go i spróbuj ponownie.
+
+`manifest.json` podaje zadanie, silnik, czas, warunki generowania, rozmiary plików, skróty SHA-256 i przyczyny pominięć. `source.zip` pozostaje bez zmian.
 
 ## Tworzenie zadania {#ジョブ作成}
 
@@ -177,7 +195,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Prześlij ZIP tylko wtedy, gdy `uploadRequired: true`. Jego rozmiar i SHA-256 muszą dokładnie odpowiadać rezerwacji. Poprawna odpowiedź to HTTP `204`.
+2. Prześlij ZIP tylko wtedy, gdy `uploadRequired: true`. Jego rozmiar i SHA-256 muszą dokładnie odpowiadać rezerwacji. Poprawna odpowiedź to HTTP `204`. Jeśli zapisanego pliku ZIP brakuje lub jego rozmiar się zmienił, użyj nowego klucza (`Idempotency-Key`), aby przesłać go ponownie. Użycie pierwotnego klucza zwraca `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

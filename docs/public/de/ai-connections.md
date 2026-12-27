@@ -6,8 +6,8 @@ description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "4d92cabc7078"
-translatedFrom: "b603d0658bd2"
+revision: "74e746c589d8"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
@@ -59,7 +59,12 @@ Stellen Sie sicher, dass Sie Renderer etwa über LAN oder VPN erreichen.
 
 ### Berechtigungen {#権限}
 
-Voreingestellt sind **Dokumente lesen** und **Dokumente erstellen, bearbeiten und rendern**. Wählen Sie **Abbrechen von Renderaufträgen erlauben** nur bei Bedarf, sofern verfügbar. **Gespeicherte Inhalte löschen** erfordert nach der Lese- oder Renderfreigabe eine eigene Zustimmung.
+Voreingestellt sind `mcp:read` und `mcp:render`. In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App.
+
+- **Dokumente und Ergebnisse ansehen** (`mcp:read`) — Die App kann auch Protokolle und Einstellungen lesen und Dateien herunterladen.
+- **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann Dateien hochladen, einzelne Dateien aus einem Dokument entfernen und Revisionen speichern.
+- **Abbrechen von Konvertierungen erlauben** (`mcp:cancel`) — Die App kann wartende und laufende Konvertierungen abbrechen.
+- **Löschen gespeicherter Arbeit erlauben** (`mcp:delete`) — Die App kann Projekte, Revisionen und Ergebnisse löschen. Sie kann auch ändern, wie lange Ergebnisse gespeichert bleiben und welche Version als Endfassung gilt.
 
 Prüfen Sie **Server**, **Konto** und **Berechtigungen** am Gateway und wählen Sie **Verbindung bestätigen**.
 

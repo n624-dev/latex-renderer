@@ -593,7 +593,10 @@ it.each([true, false])(
                   message: "Undefined control sequence.",
                 },
               ],
-              warnings: [{ line: 7, file: "", message: "Unknown reference" }],
+              warnings: [
+                { line: 7, file: "", message: "Unknown reference" },
+                { message: "Rerun", texPass: { number: 1, isFinal: false } },
+              ],
             }),
           ],
         ] as const
@@ -648,7 +651,15 @@ it.each([true, false])(
     );
     expect(await page.locator(".log .hit").count()).toBe(3);
     await page.locator(".logs summary").first().click();
-    expect(await page.locator(".warnrow").innerText()).toContain("Line 7");
+    expect(await page.locator(".warnrow:visible").innerText()).toContain(
+      "Line 7",
+    );
+    const earlier = page.getByText("Earlier TeX warnings 1");
+    expect(await earlier.isVisible()).toBe(true);
+    await earlier.click();
+    expect(await page.getByText("Rerun", { exact: true }).isVisible()).toBe(
+      true,
+    );
     if (revision) {
       const href =
         "/app/projects/" +

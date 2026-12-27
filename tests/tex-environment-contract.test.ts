@@ -358,6 +358,12 @@ describe("managed TeX Live image pipeline", () => {
     expect(manager).toContain(
       'rendererImageFromEnv(await readFile(rendererEnv, "utf8"))',
     );
+    for (const writer of [restore, manager]) {
+      expect(writer).not.toContain("sort -fu");
+      expect(writer.match(/LC_ALL=C sort -u/g)?.length).toBeGreaterThanOrEqual(
+        2,
+      );
+    }
     expect(restore).toContain("packages.txt");
     expect(restore).toContain("fonts.txt");
     expect(manager).toContain("effectiveLanguageCollections");

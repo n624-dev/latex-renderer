@@ -2,7 +2,7 @@ import { required } from "../admin/view.js";
 import type { SourceDownloadPage } from "@latex-renderer/contracts";
 import type { RefreshSource } from "@latex-renderer/client-core/browser-refresh";
 import type { AppMessage } from "../../app-messages.js";
-import { formatBytes as bytes, formatDate } from "../format.js";
+import { formatBytes as bytes, formatDate, timeZoneLabel } from "../format.js";
 import { json, type Fetcher } from "./api.js";
 import { showError } from "./errors.js";
 import { escape, messageHtml as t } from "./html.js";
@@ -398,19 +398,48 @@ function installInputs(
   query: URLSearchParams,
 ) {
   const cursor = query.get("cursor") ?? "";
-  root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div><p>${t("storageUnassigned")}</p>${zone()}${table("stack", [t("date"), "ID", t("storageInputs"), t("storageSize")], "inputs", 3)}<p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
+  const params = new URLSearchParams({
+    inputs: "true",
+    pageSize: "50",
+    inputCursor: cursor,
+  });
+  let searching = false;
+  for (const key of ["fileName", "project", "date"]) {
+    const value = query.get(key);
+    if (value) {
+      params.set(key, value);
+      searching = true;
+    }
+  }
+  const localZone = timeZoneLabel(appLanguage());
+  const created =
+    t("createdTime") +
+    (/^(UTC|GMT)$/.test(localZone) ? "" : " (" + escape(localZone) + ")");
+  root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div>
+  <form method="get" class="filter-bar">
+    <input type="hidden" name="inputs" value="true">
+    <label class="field"><span>${t("sourceFileName")}</span><input type="search" name="fileName" maxlength="2560" value="${escape(params.get("fileName"))}"></label>
+    <label class="field"><span>${t("sourceProject")}</span><input type="search" name="project" maxlength="200" value="${escape(params.get("project"))}"></label>
+    <label class="field"><span>${t("sourceDate")}</span><input type="date" name="date" value="${escape(params.get("date"))}"></label>
+    <button class="btn primary">${t("search")}</button>
+  </form>
+  ${searching ? "" : `<p>${t("storageUnassigned")}</p>`}${table("stack", [params.has("fileName") ? t("sourceFileName") + " / " + created : created, "ID", t("storageStatus"), t("storageSize")], "inputs", 3)}<p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
   const availability = (item: SourceDownloadPage["items"][number]) =>
     item.availability === "ready"
       ? item.expiresAt
         ? msg("sourceDownloadExpiresAt", { date: date(item.expiresAt) })
-        : msg("sourceDownloadRetained")
+        : item.retentionReason === "project"
+          ? msg("sourceKeptProject")
+          : item.retentionReason === "job"
+            ? msg("sourceKeptJob")
+            : msg("sourceDownloadRetained")
       : item.availability === "expired"
         ? msg("sourceDownloadExpired")
         : msg("sourceDownloadUnavailable");
   const files = rows<SourceDownloadPage["items"][number]>(
     required(root.querySelector("#inputs"), "inputs"),
     (item) =>
-      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${escape(date(item.createdAt))}<span class="sr"> (${escape(item.id.slice(-8))})</span></a></td><td>${escape(item.id.slice(-8))}</td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
+      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${item.matchedPath ? escape(item.matchedPath) + "<br>" : ""}${escape(date(item.createdAt))}<span class="sr"> (${escape(item.id.slice(-8))})</span></a></td><td>${escape(item.id.slice(-8))}</td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
     (row, item) =>
       readout(row, ".sub", availability(item)) &&
       readout(row, ".r1", bytes(item.size)),
@@ -419,10 +448,7 @@ function installInputs(
     root,
     [
       {
-        url:
-          api +
-          "/storage-usage?inputs=true&pageSize=50&inputCursor=" +
-          encodeURIComponent(cursor),
+        url: api + "/storage-usage?" + params.toString(),
         change(raw) {
           const { inputs, unassigned } = raw as Account & {
             inputs: SourceDownloadPage;
@@ -431,7 +457,7 @@ function installInputs(
           required(
             root.querySelector<HTMLElement>("#no-inputs"),
             "empty",
-          ).hidden = !!inputs.items.length;
+          ).hidden = !!inputs.items.length || inputs.hasMore;
           const applied = files.apply(
             inputs.items,
             !inputs.nextCursor && !cursor,
@@ -440,10 +466,12 @@ function installInputs(
             readout(
               root,
               "#unassigned",
-              msg("storageExpires", {
-                count: unassigned.count,
-                size: bytes(unassigned.bytes),
-              }),
+              searching
+                ? ""
+                : msg("storageExpires", {
+                    count: unassigned.count,
+                    size: bytes(unassigned.bytes),
+                  }),
             ) && applied
           );
         },

@@ -1,3 +1,5 @@
+import { aiMessages, permissionList } from "@latex-renderer/shared/ai-messages";
+import { permissionChoices, chosenScopes } from "./permission-choices.js";
 import { maintenanceMode, ordinaryRequest } from "@latex-renderer/database";
 import {
   consentIdBytes,
@@ -7,6 +9,12 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { Hono } from "hono";
 import {
+  publicMcpDefaultScopes,
+  mcpConsentOptions,
+  optionalMcpScope,
+  isRendererMcpScope,
+  hasMcpBase,
+  type RendererMcpScope,
   rendererRelayAcceptBeforeHeader,
   rendererRelayAcceptBudgetHeader,
   rendererRelayAgentDownloadPath,
@@ -25,6 +33,7 @@ import { secureHeaders } from "hono/secure-headers";
 import {
   appendSetCookies,
   type BrowserAuthenticationService,
+  type BrowserPrincipal,
 } from "@latex-renderer/auth";
 import type { RendererDatabase } from "@latex-renderer/database";
 import {
@@ -305,6 +314,7 @@ export function createRemoteMcpApp(
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
+      renderer_permission_choices: true,
       scopes_supported: REMOTE_MCP_SCOPES,
     },
     resourceMetadata = {
@@ -382,6 +392,12 @@ export function createRemoteMcpApp(
       oauthStage("login_required", c.get("requestId"));
       return session;
     }
+    const { offered, binding } = consentBinding(
+      request,
+      session.principal,
+      deps.database,
+    );
+    loginContinuations.saveConsent(csrf, binding, request.clientId);
     oauthStage("consent_shown", c.get("requestId"));
     appendSetCookies(c.res.headers, session.cookies);
     c.header(
@@ -409,7 +425,9 @@ export function createRemoteMcpApp(
       "Content-Security-Policy",
       consentContentSecurityPolicy(request.redirectUri),
     );
-    return c.html(consentPage(request, request.clientName, csrf, language));
+    return c.html(
+      consentPage(request, request.clientName, csrf, language, offered),
+    );
   });
 
   app.get("/oauth/continue/:handle", async (c) => {
@@ -440,7 +458,11 @@ export function createRemoteMcpApp(
           c.req.header("Cookie"),
           OAUTH_CSRF_TOKEN_PATTERN.test(csrf) ? oauthCsrfCookieName(csrf) : "",
         ) || parseCookie(c.req.header("Cookie"), OAUTH_CSRF_COOKIE);
-    if (!safeEqual(csrf, cookie))
+    if (
+      body.getAll("csrf").length !== 1 ||
+      body.getAll("decision").length !== 1 ||
+      !safeEqual(csrf, cookie)
+    )
       throw new AppError(
         "OAUTH_CSRF",
         "Authorization confirmation expired",
@@ -457,11 +479,28 @@ export function createRemoteMcpApp(
       "code_challenge_method",
       "state",
     ]) {
+      if (body.getAll(name).length > 1)
+        throw new AppError(
+          "INVALID_REQUEST",
+          "Repeated authorization field",
+          400,
+        );
       const value = body.get(name);
       if (value !== null && value !== "") params.set(name, value);
     }
     const request = deps.oauth.validateAuthorizationRequest(params),
       userId = principal.user.id;
+    const { offered, binding } = consentBinding(
+      request,
+      principal,
+      deps.database,
+    );
+    if (!loginContinuations.consumeConsent(csrf, binding))
+      throw new AppError(
+        "OAUTH_CSRF",
+        "Authorization confirmation expired",
+        403,
+      );
     c.header(
       "Set-Cookie",
       `${oauthCsrfCookieName(csrf)}=; Path=/oauth/authorize; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
@@ -479,8 +518,20 @@ export function createRemoteMcpApp(
         redirect.searchParams.set("state", request.state);
       return c.redirect(redirect.toString(), 303);
     }
+    const scopes = chosenScopes(offered, body);
+    if (!scopes?.length) {
+      const locale = resolveDisplayLocale({
+        saved: deps.database.users.displayLocale(userId) ?? undefined,
+        preferred: preferredDisplayLanguages(c.req.header("Accept-Language")),
+      });
+      throw new AppError(
+        "INVALID_SCOPE",
+        aiMessages[locale].selectPermission,
+        400,
+      );
+    }
     const redirect = deps.database.transaction(() =>
-      deps.oauth.authorize(userId, request),
+      deps.oauth.authorize(userId, { ...request, scopes }),
     );
     oauthStage("consent_approved", c.get("requestId"));
     return c.redirect(redirect.toString(), 303);
@@ -692,7 +743,7 @@ export function createRemoteMcpApp(
               scopes: access.scopes,
               expiresAt: Math.floor(Date.parse(access.expiresAt) / 1000),
               resource: new URL(access.resource),
-              extra: { userId: access.userId },
+              extra: { userId: access.userId, signal: c.req.raw.signal },
             },
           }),
           {
@@ -921,11 +972,47 @@ function consentContentSecurityPolicy(redirectUri: string): string {
   ].join("; ");
 }
 
+function consentBinding(
+  request: AuthorizationRequest,
+  principal: BrowserPrincipal,
+  database: RendererDatabase,
+) {
+  // Never mint the legacy all-access alias from browser input. Existing
+  // tokens keep its original meaning. Gateway callbacks (including older
+  // clients and method changes) must stay within their downstream offer.
+  const base = request.scopes.includes("mcp")
+    ? [...publicMcpDefaultScopes]
+    : request.scopes.filter(isRendererMcpScope);
+  const gateway =
+    new URL(request.redirectUri).pathname === "/oauth/renderer/callback";
+  const canDelete =
+    hasMcpBase(base) ||
+    database.remoteMcp.hasBaseAccess(
+      principal.user.id,
+      principal.user.security_version,
+      request.redirectUri,
+      request.resource,
+      new Date().toISOString(),
+    );
+  const offered = (gateway ? base : mcpConsentOptions(base, canDelete)).filter(
+    (scope) => scope !== "mcp:delete" || canDelete,
+  );
+  const binding = JSON.stringify([
+    principal.session?.token_hash,
+    principal.user.id,
+    principal.user.security_version,
+    request,
+    offered,
+  ]);
+  return { offered, binding };
+}
+
 function consentPage(
   request: AuthorizationRequest,
   clientName: string,
   csrf: string,
   locale: DisplayLocale,
+  offered: readonly RendererMcpScope[],
 ): string {
   const text = consentCatalog(locale);
   const fields: Record<string, string | undefined> = {
@@ -939,13 +1026,11 @@ function consentPage(
     state: request.state,
     csrf,
   };
-  const scopes = request.scopes
-    .map((scope) => `<li>${escapeHtml(scopeDescription(scope, text))}</li>`)
-    .join("");
+  const required = offered.filter((scope) => !optionalMcpScope(scope));
   const heading = escapeHtml(
     text.request.replace("{clientName}", () => clientName),
   );
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top"><a class="brand" href="/">LaTeX Renderer</a></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2><ul>${scopes}</ul><p class="muted">${escapeHtml(text.ownership)}</p><details><summary>${escapeHtml(text.identifiers)}</summary><ul>${request.scopes.map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`).join("")}</ul></details><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top"><a class="brand" href="/">LaTeX Renderer</a></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2>${permissionList(required, locale, escapeHtml, "approval")}<p class="muted">${escapeHtml(text.ownership)}</p><details><summary>${escapeHtml(text.identifiers)}</summary><ul>${required.map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`).join("")}</ul></details><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
     fields,
   )
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
@@ -955,23 +1040,7 @@ function consentPage(
     )
     .join(
       "",
-    )}<div class="actions"><button type="submit" name="decision" value="deny">${escapeHtml(text.deny)}</button><button class="primary" type="submit" name="decision" value="approve">${escapeHtml(text.approve)}</button></div></form></div></main></body></html>`;
-}
-
-function scopeDescription(
-  scope: string,
-  text: ReturnType<typeof consentCatalog>,
-): string {
-  const descriptions: Record<string, string> = {
-    mcp: text.all,
-    "mcp:render": text.render,
-    "mcp:read": text.read,
-    "mcp:cancel": text.cancel,
-    "mcp:delete": text.delete,
-  };
-  return Object.hasOwn(descriptions, scope)
-    ? (descriptions[scope] ?? scope)
-    : scope;
+    )}${permissionChoices(offered, locale, escapeHtml)}<div class="actions"><button type="submit" name="decision" value="deny">${escapeHtml(text.deny)}</button><button class="primary" type="submit" name="decision" value="approve">${escapeHtml(text.approve)}</button></div></form></div></main></body></html>`;
 }
 
 function stringField(value: unknown): string {

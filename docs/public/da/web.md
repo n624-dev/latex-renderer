@@ -6,8 +6,8 @@ description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fr
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "2620c61e9339"
-translatedFrom: "a9517fa46538"
+revision: "c2f3ef7a3300"
+translatedFrom: "8e34417eaed4"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Først oprettes kun en PNG-forhåndsvisning af den første side. Øvrige sider o
 - **[Historik](/app/history/)** viser status og resultatfiler. Du kan vende tilbage til samme resultatside efter at have lukket browseren.
 - **[Projekter](/app/projects/)** viser gemte dokumenter og versioner. For at konvertere tidligere input åbner du versionen og klikker på **Konverter igen**.
 - Åbn [Lagerplads](/app/storage/) i kontomenuen. De største resultater vises først. Du kan også vise de nyeste eller ældste først, når du vælger, hvad du vil slette. Gem først input uden projekt.
-- Under **[Renderingsmiljø](/app/environment/)** kan du søge efter LaTeX-pakker og skrifttyper på serveren.
+- Under **[Renderingsmiljø](/app/environment/)** kan du søge efter LaTeX-pakker og skrifttyper på serveren. Hvis du ser en advarsel om oversigten, kommer resultaterne fra en ubekræftet liste. Pakkesøgning kan også finde distributionsnavne og hjælpefiler.
 
 Historikken opdateres automatisk. PDF, forhåndsvisning og log kan udløbe hver for sig. Udløbne konverteringer vises, indtil posten udløber. Slettede konverteringer forsvinder. Læs den oprindelige meddelelse ved fejl. For gemte versioner åbner linket med fil og linje editoren.
 
 Åbn en konvertering i historikken. Produktionsdetaljerne viser tiden pr. trin og markerer filer og skrifttyper angivet af dokumentet. JSON-filen indeholder alle poster. Sammenlign to PDF-filer fra samme projekt. Metadata, udtrukket tekst og sidebilleder kontrolleres hver for sig. Ukontrollerede dele tæller ikke som ens. Åbn forskellige sider i begge forhåndsvisninger.
+
+Skriftnavne, integrering og delmængder i PDF-filen sammenlignes adskilt fra de registrerede versioner, der er låst for hvert job. Der startes ingen ny kontrol. Manglende eller ufuldstændige oplysninger springes over.
 
 Ejeren kan se årsag og udløb i konverteringen og projektet. Kontrollér i forhåndsvisningen, hvor mange resultater der straks udløber, før du gemmer ændringen.
 
@@ -73,6 +75,8 @@ Ejeren kan se årsag og udløb i konverteringen og projektet. Kontrollér i forh
 Når resultatet er udløbet, kan du prøve igen fra historikken, hvis det oprindelige input og jobbet stadig er tilgængelige, og du stadig har tilladelse til at konvertere.
 
 ## Hent input {#source-downloads}
+
+**Lagerplads → Inputfiler** — Søg efter en del af filstien, projektnavn eller ID og oprettelsesdato (UTC). Du kan kombinere filtrene. Søgningen omfatter også tilknyttede projektfiler, der kan hentes separat.
 
 Log ind som ejer af inputtet. Åbn inputdetaljerne fra resultatet for et enkeltstående job, eller gå til `/app/sources/<sourceId>/`, hvis du kender id'et. Siden viser, om inputtet er tilgængeligt. Du kan hente den oprindelige ZIP-fil eller en enkelt fil, så længe inputtet er bevaret og kan hentes.
 

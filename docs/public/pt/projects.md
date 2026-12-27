@@ -6,8 +6,8 @@ description: Selecione os arquivos para envio, confira os limites e configure mo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1272ab067089"
-translatedFrom: "26f06487f778"
+revision: "f2bf4b86fbe3"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -41,6 +41,9 @@ O mecanismo padrão é **LuaLaTeX**. Para testar um documento com japonês, salv
 ```
 
 Pesquise os pacotes e fontes disponíveis no [ambiente de renderização](/app/environment/). A lista é obtida do contêiner real durante o deploy e também é usada pelas pesquisas do Remote MCP. Se faltar algum pacote, envie ao administrador a mensagem correspondente de `compile.log`.
+
+- **Pacotes e classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Tipos de letra** — `Harano Aji`
 
 ## Modelos e bibliografias por motor {#エンジン別のテンプレートと書誌}
 

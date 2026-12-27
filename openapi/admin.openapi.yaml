@@ -533,7 +533,7 @@ paths:
       x-admin-cli: [sources create]
       x-admin-docs: { group: sources, purpose: registerInputFiles, permission: admin:jobs:write }
       summary: Reserve or reuse a Source for administrator registration and rendering
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. The selected render key identifies the Source owner and uploader. The ZIP size in bytes is bounded by the deployment's maxUploadBytes, which defaults to 20971520. A replay or reuse returns 200 and a new reservation returns 201.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. The selected render key identifies the Source owner and uploader. The ZIP size in bytes is bounded by the deployment's maxUploadBytes, which defaults to 20971520. A replay or reuse returns 200 and a new reservation returns 201. New requests skip missing or wrong-sized ZIPs and require an upload if no usable match remains.
       parameters:
         - $ref: "#/components/parameters/BrowserCsrf"
         - $ref: "#/components/parameters/JobIdempotencyKey"
@@ -547,7 +547,7 @@ paths:
         "201": { $ref: "#/components/responses/AdminSourceTicket" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
         "404": { $ref: "#/components/responses/Error", description: "Original Source was deleted or no longer exists" }
-        "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, or reservation conflict" }
+        "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, reservation conflict, or SOURCE_NOT_READY on replay if the stored ZIP is missing or its size changed" }
         "410": { $ref: "#/components/responses/Error", description: "Original Source expired or its upload reservation is no longer usable" }
         "429": { $ref: "#/components/responses/Error", description: "Storage quota exceeded" }
         "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable or LOCKDOWN during an emergency stop" }
@@ -632,6 +632,8 @@ paths:
                   - $ref: "#/components/schemas/AdminResourceSummary"
                   - required: [artifacts, previews]
                     properties:
+                      observedAt: { type: string, format: date-time, description: Time of this status read. }
+                      error_message: { type: [string, "null"] }
                       engine: { $ref: "#/components/schemas/AdminRenderEngine" }
                       runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
                       previousRuntimeDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: Original Job or previous run of the same saved revision when the Runtime changed. }
@@ -1126,8 +1128,8 @@ paths:
     get:
       x-admin-cli: [tex packages, tex fonts]
       x-admin-docs: { group: tex, purpose: packagesAndFonts, permission: admin:tex-environment:read }
-      summary: Search the current runtime package or font inventory
-      description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
+      summary: Search current runtime packages, classes or font families
+      description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*). Package search matches installed .sty and .cls base names without regard to case. If the exact runtime inventory is unavailable, package and font searches return legacy entries with state=not_checked. The package list can include distribution names and helper files.
       parameters:
         - { $ref: "#/components/parameters/IfNoneMatch" }
         - { $ref: "#/components/parameters/BackgroundRefresh" }
@@ -1140,7 +1142,7 @@ paths:
           schema: { type: string, maxLength: 200 }
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "Matching inventory entries", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: string } } } } } } }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "Matching inventory entries", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: string } }, total: { type: integer }, truncated: { type: boolean }, state: { const: not_checked } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/rollback:
     post:

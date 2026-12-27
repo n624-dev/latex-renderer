@@ -6,8 +6,8 @@ description: Velg filene som skal sendes, kontroller grensene og sett opp maler 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "91711aaf4f13"
-translatedFrom: "26f06487f778"
+revision: "e50e1ec8b13e"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -41,6 +41,9 @@ Standardmotoren er **LuaLaTeX**. Vil du prøve et japansk dokument, lagrer du f�
 ```
 
 Søk etter tilgjengelige pakker og skrifter i [renderingsmiljøet](/app/environment/). Listen genereres fra serverens container ved utrulling og brukes også til søk i Remote MCP. Mangler det en pakke, send administratoren den aktuelle meldingen fra `compile.log`.
+
+- **Pakker og klasser** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Skrifter** — `Harano Aji`
 
 ## Maler og litteraturlister per motor {#エンジン別のテンプレートと書誌}
 

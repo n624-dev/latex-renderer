@@ -1,5 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { RendererMcpScope } from "@latex-renderer/contracts";
+import {
+  hasMcpBase,
+  mcpConsentOptions,
+  optionalMcpScope,
+  type RendererMcpScope,
+} from "@latex-renderer/contracts";
 import { callbackHost } from "./oauth-redirects.js";
 import type { VerifiedAgentChannel } from "./agent-channels.js";
 import {
@@ -22,6 +27,11 @@ export class SqliteAgentPairing implements AgentPairingStore {
   constructor(
     private readonly db: DatabaseSync,
     private readonly write: <T>(operation: () => T) => T,
+    private readonly hasBaseAccess: (
+      instance: string,
+      profile: string,
+      now: number,
+    ) => boolean,
   ) {}
 
   start(
@@ -87,6 +97,7 @@ export class SqliteAgentPairing implements AgentPairingStore {
     nonce: string,
     now: number,
     limits: PairingAttemptLimits,
+    permissionChoices = false,
   ): ClaimedPairing | undefined {
     return this.write(() => {
       if (!this.#activeAgent(agent) || !this.#takeAttempt(agent, now, limits))
@@ -108,6 +119,25 @@ export class SqliteAgentPairing implements AgentPairingStore {
           }
         | undefined;
       if (!row) return undefined;
+      // Keep switches capped at their original grant. A new Renderer and
+      // agent negotiate the wider offer before the one-time local approval.
+      let scopes = decodeStoredScopes(row.scopes);
+      if (
+        !this.db
+          .prepare("SELECT 1 FROM switch_pairings WHERE consent_id = ?")
+          .get(row.consent_id)
+      ) {
+        const canDelete =
+          hasMcpBase(scopes) ||
+          this.hasBaseAccess(agent.instanceId, profileId, now);
+        scopes = permissionChoices
+          ? mcpConsentOptions(scopes, canDelete)
+          : scopes.filter((scope) => !optionalMcpScope(scope));
+        if (!scopes.length) return undefined;
+        this.db
+          .prepare("UPDATE agent_pairings SET scopes = ? WHERE consent_id = ?")
+          .run(JSON.stringify(scopes), row.consent_id);
+      }
       const host = this.db
         .prepare("SELECT host FROM pairing_callbacks WHERE consent_id = ?")
         .get(row.consent_id)?.host;
@@ -116,7 +146,7 @@ export class SqliteAgentPairing implements AgentPairingStore {
         id: row.consent_id,
         nonce,
         clientId: row.client_id,
-        scopes: decodeStoredScopes(row.scopes),
+        scopes,
         expiresAt: row.expires_at,
       };
     });

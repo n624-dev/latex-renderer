@@ -422,7 +422,7 @@ export class WorkerRepository {
       .prepare(
         `SELECT id,status,lease_owner,lease_expires_at,lease_generation FROM jobs
          WHERE status IN ('validating','running','canceled') AND lease_owner IS NOT NULL
-         AND lease_expires_at<?`,
+         AND lease_expires_at<=?`,
       )
       .all(now) as unknown as StaleLeaseRow[];
   }
@@ -502,7 +502,10 @@ export class WorkerRepository {
          render_status=CASE WHEN superseded THEN 'canceled' ELSE render_status END,
          completed_at=CASE WHEN superseded THEN :now ELSE completed_at END,
          updated_at=:now,lease_owner=NULL,lease_expires_at=NULL,
-         heartbeat_at=NULL,started_at=NULL,runtime_digest=NULL,
+         heartbeat_at=NULL,runtime_digest=NULL,
+         started_at=CASE WHEN EXISTS (
+           SELECT 1 FROM job_output_stages WHERE job_id=:jobId AND pdf_status='succeeded'
+         ) THEN started_at END,
          error_code=CASE WHEN superseded THEN 'DRAFT_SUPERSEDED' END,
          error_message=CASE WHEN superseded THEN 'A newer draft was queued' END
          FROM (SELECT EXISTS (

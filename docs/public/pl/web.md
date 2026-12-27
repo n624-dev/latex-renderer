@@ -4,10 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3e6adb7d747a"
-translatedFrom: "a9517fa46538"
+revision: "dbf3628739b8"
+translatedFrom: "8e34417eaed4"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane
 - **[Historia](/app/history/)** pokazuje postęp i pliki wynikowe. Do tej samej strony wyników możesz wrócić po zamknięciu przeglądarki.
 - W sekcji **[Projekty](/app/projects/)** znajdziesz zapisane dokumenty i rewizje. Aby ponownie przetworzyć wcześniejsze źródła, otwórz rewizję i kliknij **Konwertuj ponownie**.
 - Otwórz [Miejsce](/app/storage/) w menu konta. Na początku listy są największe wyniki. Przed wybraniem wyników do usunięcia możesz też posortować je od najnowszych lub od najstarszych. Najpierw zapisz dane bez projektu.
-- W sekcji **[Środowisko renderowania](/app/environment/)** możesz wyszukiwać pakiety LaTeX i czcionki dostępne na serwerze.
+- W sekcji **[Środowisko renderowania](/app/environment/)** możesz wyszukiwać pakiety LaTeX i czcionki dostępne na serwerze. Jeśli pojawi się ostrzeżenie o wykazie, wyniki pochodzą z niezweryfikowanej listy. Wyszukiwanie pakietów może też zwrócić nazwy dystrybucji i pliki pomocnicze.
 
 Historia odświeża się automatycznie. PDF, podgląd i dziennik mogą wygasać osobno. Wygasłe konwersje pozostają do wygaśnięcia wpisu. Usunięte znikają. W razie błędu sprawdź oryginalny komunikat. W zapisanych wersjach odnośnik z plikiem i numerem wiersza otwiera edytor.
 
 Otwórz konwersję w historii. Szczegóły pokazują czas etapów i oznaczają pliki oraz czcionki podane przez dokument. JSON zawiera wszystkie wpisy. Porównaj dwa pliki PDF z tego samego projektu. Metadane, wyodrębniony tekst i obrazy stron są sprawdzane oddzielnie. Niesprawdzone elementy nie oznaczają zgodności. Otwórz różniące się strony w obu podglądach.
+
+Nazwy, osadzenie i podzbiory czcionek w PDF są porównywane oddzielnie od zarejestrowanych wersji przypiętych do każdego zadania. Nowa kontrola się nie rozpoczyna. Brakujące lub niepełne wpisy są pomijane.
 
 Właściciel widzi powód i termin przechowywania w szczegółach projektu oraz konwersji. Przed zapisem zmiany sprawdź w podglądzie, ile wyników wygaśnie od razu.
 
@@ -73,6 +75,8 @@ Otwórz projekt dla nowych konwersji lub szczegóły jednego niechronionego wyni
 Po wygaśnięciu wyniku możesz ponowić konwersję z historii, jeśli pierwotne dane wejściowe i zadanie są nadal dostępne i nadal masz uprawnienia do konwersji.
 
 ## Pobieranie wejścia {#source-downloads}
+
+**Miejsce → Pliki wejściowe** — Szukaj według fragmentu ścieżki, nazwy lub ID projektu i daty utworzenia (UTC). Możesz łączyć filtry. Wyszukiwanie obejmuje dane wejściowe projektów dostępne do osobnego pobrania.
 
 Zaloguj się jako właściciel wejścia. Otwórz szczegóły wejścia z wyniku zadania jednorazowego albo przejdź do `/app/sources/<sourceId>/`, jeśli znasz identyfikator. Strona pozwala pobrać oryginalny ZIP lub pojedynczy plik, dopóki wejście jest przechowywane i kwalifikuje się do pobrania.
 

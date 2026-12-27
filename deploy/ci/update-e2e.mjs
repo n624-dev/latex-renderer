@@ -1659,14 +1659,17 @@ async function runUpdate() {
   });
   if (((await lstat(inventoryParent)).mode & 0o7777) !== 0o2770)
     throw new Error("Inventory fixture altered required shared parent mode");
-  const packageNames = new Set(
-    (await readFile(join(inventoryRoot, "packages.txt"), "utf8"))
-      .trim()
-      .split(/\r?\n/),
+  const { DocumentRequirementInventory } =
+    await import("/opt/latex-renderer/current/packages/renderer-core/dist/document-requirements.js");
+  const inventory = new DocumentRequirementInventory(
+    inventoryRoot,
+    initialImage,
   );
-  for (const name of ["amsmath", "tikz", "luatexja"])
-    if (!packageNames.has(name))
-      throw new Error("Initial package inventory is incomplete");
+  const packages = await inventory.check(
+    ["amsmath", "tikz", "luatexja"].map((name) => ({ kind: "package", name })),
+  );
+  if (packages.items.some((item) => item.state !== "installed"))
+    throw new Error("Initial package inventory is incomplete");
   if ((await readFile(environmentPath, "utf8")) !== initialEnvironment)
     throw new Error("Initial inventory generation changed Runtime selection");
   console.log(

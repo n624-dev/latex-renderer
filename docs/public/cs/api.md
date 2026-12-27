@@ -6,8 +6,8 @@ description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "baf67ba9bd78"
-translatedFrom: "9de2033cef61"
+revision: "d6562df885b7"
+translatedFrom: "f37ab30ae5dd"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -79,6 +79,8 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 
 ### Prostředí, písma a diagnostika {#api-environment}
 
+Výsledky označené jako `not_checked` nejsou ověřené. Při hledání balíčků se mohou zobrazit také názvy distribucí a pomocné soubory.
+
 | Metoda | Cesta | Účel |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Zjištění prostředí pro vykreslování a limitů |
@@ -106,9 +108,17 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 | `POST` | `/api/v1/pdf-inspections/compare` | Porovnání výsledků kontroly dvou PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Čtení nebo vyžádání kontroly zadaného PDF |
 
-Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v1` v obou požadavcích.
+Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v2` v obou požadavcích.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `limit` a pro další stránku předejte `page.nextOffset` jako `offset`.
+`fontEvidence` / `fontDiff` — Názvy, vložení a podmnožiny písem v PDF se porovnávají odděleně od registrovaných verzí připnutých ke každé úloze. Nová kontrola se nespustí. Chybějící nebo neúplné záznamy se přeskočí.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `limit` a pro další stránku předejte `page.nextOffset` jako `offset`. (`Prefer: render-production-v5`) S oprávněním `render:pdf:inspect` můžete číst i uložená hlášení qpdf. PDF se může otevřít i při chybě kontroly struktury.
+  - **Kontrola struktury PDF**
+    - `passed` — V pořádku
+    - `failed` — Neúspěšná
+    - `requires_review` — Vyžaduje kontrolu
+    - `not_checked` — Strukturu PDF se nepodařilo zkontrolovat. Před verzí 8 se chyba čtení mohla zobrazit jako neúspěšná kontrola. Vyžádejte si novou zprávu.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Zpráva uvádí až šest řádků hlášení qpdf a označuje zkrácení. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Nejprve požádejte o kontrolu obou souborů PDF a počkejte na obě zprávy. Porovnejte obě zprávy podle ID úloh a SHA-256 souborů PDF. Zvlášť zkontrolujte metadata, text a obrazy stránek. Samotný otisk nezaručuje opakovatelnost. PDF a SVG se mohou lišit.
 
 ### Revize a úložiště {#api-revisions}
@@ -144,6 +154,8 @@ Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v1` v obou
 >   - `read-only` — Čtení je povoleno. Změny projektů a zápis zdrojů jsou blokovány včetně dříve rezervovaných nahrávání.
 >   - `lockdown` (`503 LOCKDOWN`) — Nové požadavky, prohlížení a stahování jsou zablokovány. Přenosy se přeruší. Rozpracované úlohy se vrátí do fronty a počkají, až správce obnoví provoz. I při krátkém zastavení se náhledy, kontroly PDF a testy dokumentů vrátí do fronty.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Pro čtení seznamu souborů konceptu po stránkách nastavte `pageSize` (1–50). Předávejte `nextCursor` jako `cursor`, dokud `nextCursor` nemá hodnotu `null`. Při chybě `DRAFT_VERSION_CONFLICT` zahoďte předchozí stránky a začněte znovu bez `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. Další stránka — `status=failed&cursor=<nextCursor>`.
 
 Po automatickém úklidu zůstávají úlohy v historii až do vypršení platnosti záznamu. Když mají `status` a `detailAccess` hodnotu `expired`, podrobnosti nejsou dostupné.
@@ -151,6 +163,10 @@ Po automatickém úklidu zůstávají úlohy v historii až do vypršení platno
 **`POST /api/v1/projects`** Hlavička `Idempotency-Key` je volitelná. Pro získání ID projektu odešlete stejný název a klíč znovu do 24 hodin. Změna `displayName` vrátí `409 IDEMPOTENCY_CONFLICT`. Pokud byl projekt odstraněn, server vrátí `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Stažení vstupu pro jednorázové vykreslení {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Hledejte podle části cesty, názvu nebo ID projektu a data vytvoření (UTC). Filtry lze kombinovat. Ponechte filtry a použijte `nextCursor` i na prázdné stránce. `nextCursor` → `cursor`.
+
+`retentionReason=project` — Uchovává se, dokud jej používá projekt. `retentionReason=job` — Uchovává se, dokud jej používá úloha.
 
 Použijte klíč API pro vykreslování s oprávněním `render:read:own` a ID vstupu z rezervace, ze stavu úlohy nebo z výsledku `create_source` (`source.id`) při přímém spojení přes Remote MCP. Připravený vlastní vstup způsobilý ke stažení jako jednorázový lze stáhnout po dobu jeho uchování, i bez úlohy nebo po jejím selhání. Způsobilost se zaznamená při vytvoření. Vstupy vytvořené úpravou nebo uložením projektu stahujte přes projektové API.
 
@@ -161,6 +177,8 @@ Při stažení jednoho souboru zakódujte celou jeho relativní cestu v ZIPu jak
 `404` znamená neznámý či nepřístupný vstup nebo chybějící soubor. `409 SOURCE_NOT_READY` znamená nedokončené nahrávání. `410` rozlišuje `SOURCE_EXPIRED`, `SOURCE_DELETED` a `SOURCE_ARCHIVE_UNAVAILABLE` (archiv chybí nebo neprošel kontrolou integrity). `429 SOURCE_DOWNLOAD_LIMIT` znamená, že vlastník nebo služba dosáhli limitu souběžných stahování. Zkuste to znovu po dokončení některého přenosu.
 
 `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` vrátí v jednom ZIP výstupy dokončené úlohy a její původní vstup (`source.zip`). Stačí klíč API pro vykreslování, kterému úloha patří, s oprávněním `render:read:own`. `jobTicket` není potřeba. Bez `includeSource` obsahuje ZIP pouze výstupy. Zahrnuje výstupy, které jsou stále uchovávány; náhledy a protokoly mohou vypršet dříve než PDF. Všechny soubory se před zahájením přenosu zkontrolují, a pokud některý není dostupný, selže celý požadavek. Běžící úloha vrátí `409 JOB_NOT_FINISHED`, nedostupné výstupy `410 ARTIFACT_NOT_AVAILABLE`. Pokud se spojení předčasně přeruší, je ZIP neúplný. Zahoďte ho a zkuste to znovu.
+
+`manifest.json` uvádí úlohu, engine, časy, údaje o vytvoření, velikosti souborů, otisky SHA-256 a důvody vynechání. `source.zip` zůstává beze změny.
 
 ## Vytvoření úlohy {#ジョブ作成}
 
@@ -177,7 +195,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. ZIP nahrajte pouze při `uploadRequired: true`. Jeho velikost a SHA-256 musejí přesně odpovídat rezervaci. Úspěšná odpověď je HTTP `204`.
+2. ZIP nahrajte pouze při `uploadRequired: true`. Jeho velikost a SHA-256 musejí přesně odpovídat rezervaci. Úspěšná odpověď je HTTP `204`. Pokud uložený ZIP chybí nebo se změnila jeho velikost, nahrajte ho znovu s novým klíčem (`Idempotency-Key`). S původním klíčem dostanete `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

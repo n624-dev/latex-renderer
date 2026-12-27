@@ -6,8 +6,8 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f4aed576a62b"
-translatedFrom: "a9517fa46538"
+revision: "f92523b8ed5d"
+translatedFrom: "8e34417eaed4"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvri
 - **[Historikk](/app/history/)** viser fremdrift og resultatfiler. Du kan gå tilbake til den samme resultatsiden etter at du har lukket nettleseren.
 - **[Prosjekter](/app/projects/)** viser lagrede dokumenter og versjoner. For å bruke tidligere inndata åpner du versjonen og klikker på **Konverter på nytt**.
 - Åpne [Lagringsplass](/app/storage/) i kontomenyen. De største resultatene vises først. Du kan også vise de nyeste eller eldste først og deretter velge hva du vil slette. Lagre inndata uten prosjekt først.
-- Under **[Renderingsmiljø](/app/environment/)** kan du søke etter LaTeX-pakker og skrifter som finnes på serveren.
+- Under **[Renderingsmiljø](/app/environment/)** kan du søke etter LaTeX-pakker og skrifter som finnes på serveren. Ved varsel om oversikten kommer resultatene fra en ubekreftet liste. Pakkesøk kan også finne distribusjonsnavn og hjelpefiler.
 
 Historikken oppdateres automatisk. PDF, forhåndsvisning og logg kan utløpe hver for seg. Utløpte konverteringer vises til oppføringen utløper. Slettede konverteringer forsvinner. Les den opprinnelige meldingen ved feil. For lagrede versjoner åpner lenken med fil og linje redigeringsverktøyet.
 
 Åpne en konvertering i historikken. Produksjonsdetaljene viser tiden per trinn og merker filer og skrifter som dokumentet oppgir. JSON-filen inneholder alle oppføringene. Sammenlign to PDF-er fra samme prosjekt. Metadata, uthentet tekst og sidebilder sjekkes hver for seg. Ukontrollerte deler regnes ikke som like. Åpne sider med forskjeller i begge forhåndsvisningene.
+
+Skriftnavn, innebygging og delsett i PDF-filen sammenlignes separat fra de registrerte versjonene som er låst for hver jobb. Ingen ny kontroll starter. Manglende eller ufullstendige oppføringer hoppes over.
 
 Eieren kan se årsak og utløpsdato i konverteringen og prosjektet. Sjekk i forhåndsvisningen hvor mange resultater som utløper med én gang, før du lagrer endringen.
 
@@ -73,6 +75,8 @@ Eieren kan se årsak og utløpsdato i konverteringen og prosjektet. Sjekk i forh
 Når resultatet er utløpt, kan du prøve på nytt fra historikken hvis de opprinnelige inndataene og jobben fortsatt er tilgjengelige og du fortsatt har tillatelse til å konvertere.
 
 ## Last ned inndata {#source-downloads}
+
+**Lagringsplass → Inndatafiler** — Søk etter en del av filstien, prosjektnavn eller ID og opprettelsesdato (UTC). Du kan kombinere filtrene. Søket omfatter også tilknyttede prosjektfiler som kan lastes ned separat.
 
 Logg inn som eier av inndataene. Åpne inndatadetaljene fra resultatet for en enkeltstående jobb, eller gå til `/app/sources/<sourceId>/` hvis du kjenner ID-en. Siden viser om inndataene er tilgjengelige. Der kan du laste ned den opprinnelige ZIP-filen eller en enkeltfil mens inndataene beholdes og kan lastes ned.
 

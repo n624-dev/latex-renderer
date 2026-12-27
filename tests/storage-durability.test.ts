@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   open,
+  readFile,
   readlink,
   rm,
   writeFile,
@@ -282,6 +283,26 @@ describe("unpublished Source removal", () => {
       });
     },
   };
+
+  it.each(["buffer", "archive"] as const)(
+    "publishes a new %s Source after truncation and preserves the original",
+    async (kind) => {
+      const row = await publish[kind]();
+      await writeFile(join(storage, row.storage_key), "PK");
+      const fresh = await publish[kind]();
+      expect(fresh.id).not.toBe(row.id);
+      expect(fresh.status).toBe("ready");
+      expect(await readFile(join(storage, fresh.storage_key))).toEqual(
+        await sourceArchive(),
+      );
+      expect(database.sources.get(row.id)).toEqual({
+        ...row,
+        dedupe_eligible: 0,
+      });
+      expect(await readFile(join(storage, row.storage_key), "utf8")).toBe("PK");
+      await expect(publish[kind]()).resolves.toEqual(fresh);
+    },
+  );
 
   it.each(["buffer", "archive"] as const)(
     "drops a %s reservation only after its removal is durable",

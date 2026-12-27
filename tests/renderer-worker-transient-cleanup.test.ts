@@ -732,8 +732,7 @@ describe("renderer transient workspace cleanup", () => {
       config,
       await verifiedWorkerJob(database, root, jobId),
     );
-    const message =
-      "Renderer exited with 70: renderer: stopped before publishing its log";
+    const message = "Rendering failed with exit code 70.";
     expect(database.jobs.get(jobId)).toMatchObject({
       status: "failed",
       exit_code: 70,
@@ -754,47 +753,67 @@ describe("renderer transient workspace cleanup", () => {
     for (const path of ["compile.log", "errors.json"])
       expect(database.artifacts.getDownloadable(jobId, path)).toBeDefined();
   });
-  it("keeps an existing compile log as the diagnostic of an ordinary compile failure", async () => {
-    const { database, config, root, jobId } = await fixture("validating");
-    await writeSourceArchive(root, jobId, ["main.tex"]);
-    vi.spyOn(docker, "spawnRenderer").mockImplementation(
-      (_config, _id, _generation, _extracted, staging) => {
-        writeFileSync(join(staging, "compile.log"), "No structured error\n");
-        return {
-          containerName: "fixture",
-          process: spawn(
-            process.execPath,
-            ["-e", "process.stderr.write('host detail'); process.exit(12)"],
-            { stdio: ["ignore", "pipe", "pipe"] },
-          ),
-        };
-      },
-    );
-    await processJob(
-      database,
-      config,
-      await verifiedWorkerJob(database, root, jobId),
-    );
-    expect(database.jobs.get(jobId)).toMatchObject({
-      status: "failed",
-      error_code: "LATEX_COMPILE_FAILED",
-    });
-    const published = join(root, "jobs", jobId, "outputs", "1");
-    expect(await fs.readFile(join(published, "compile.log"), "utf8")).toBe(
+  it.each([
+    [
       "No structured error\n",
-    );
-    expect(
-      JSON.parse(await fs.readFile(join(published, "errors.json"), "utf8")),
-    ).toMatchObject({
-      errors: [
-        {
-          file: "main.tex",
-          line: null,
-          message: "Compilation failed with exit code 12",
+      null,
+      "Compilation failed with exit code 12",
+      "Rendering failed with exit code 12.",
+    ],
+    [
+      "/work/input/main.tex:7: Undefined control sequence.\nl.7 \\typo\n",
+      7,
+      "Undefined control sequence. \\typo",
+      "main.tex:7: Undefined control sequence. \\typo",
+    ],
+  ] as const)(
+    "keeps the compile log and stores a safe message for %s",
+    async (log, line, message, summary) => {
+      const { database, config, root, jobId } = await fixture("validating");
+      await writeSourceArchive(root, jobId, ["main.tex"]);
+      vi.spyOn(docker, "spawnRenderer").mockImplementation(
+        (_config, _id, _generation, _extracted, staging) => {
+          writeFileSync(join(staging, "compile.log"), log);
+          return {
+            containerName: "fixture",
+            process: spawn(
+              process.execPath,
+              [
+                "-e",
+                "process.stderr.write('RENDERER_METRIC stage=setup elapsed_seconds=0'); process.exit(12)",
+              ],
+              { stdio: ["ignore", "pipe", "pipe"] },
+            ),
+          };
         },
-      ],
-    });
-  });
+      );
+      await processJob(
+        database,
+        config,
+        await verifiedWorkerJob(database, root, jobId),
+      );
+      expect(database.jobs.get(jobId)).toMatchObject({
+        status: "failed",
+        error_code: "LATEX_COMPILE_FAILED",
+        error_message: summary,
+      });
+      const published = join(root, "jobs", jobId, "outputs", "1");
+      expect(await fs.readFile(join(published, "compile.log"), "utf8")).toBe(
+        log,
+      );
+      expect(
+        JSON.parse(await fs.readFile(join(published, "errors.json"), "utf8")),
+      ).toMatchObject({
+        errors: [
+          {
+            file: "main.tex",
+            line,
+            message,
+          },
+        ],
+      });
+    },
+  );
   it("still requires a successful render to provide its own compile log", async () => {
     const { database, config, root, jobId } = await fixture("validating");
     await writeSourceArchive(root, jobId, ["main.tex"]);

@@ -7,7 +7,7 @@ navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
 revision: "9253630ea2d5"
-translatedFrom: "811486560638"
+translatedFrom: "738d1a09d59c"
 ---
 
 ## 백업에 포함되는 내용 {#何が保存されるか}

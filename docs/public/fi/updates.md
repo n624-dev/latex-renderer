@@ -6,8 +6,8 @@ description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valits
 navOrder: 68
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "9eb5d99c910f"
-translatedFrom: "acf2f759367d"
+revision: "6580b64a98bb"
+translatedFrom: "62db26115570"
 ---
 
 ## Ennen päivitystä {#更新する前に}
@@ -63,13 +63,15 @@ Sivulla näkyy **Epäonnistunut vaihe** tai **Viimeksi vahvistettu vaihe**, syy,
 
 Komento `n624-latex admin update status --json` näyttää kohdassa `toolchain.node` käynnissä olevan Updaterin käyttämän Node.js-version ja tuetut pääversiot. `toolchain.corepack` näyttää asennetun Corepack-version tai arvon `null`, jos versiota ei voi selvittää.
 
-### Erilliset käänteiset välityspalvelimet päivitettäessä versiosta v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+### Erilliset käänteiset välityspalvelimet päivitettäessä versiosta v1.7.2–v1.10.x {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
 
 Sovelluksen Updater ei muuta asennettuja välityssääntöjä. Päivitetty Renderer API välittää erilliselle yhdyskäytävälle ne ympäristöä, PDF-vertailua ja Sourcen kertalatausta koskevat pyynnöt, jotka version v1.7.2 välityspalvelimet lähettävät yhä porttiin 3100. Reitti sallii asiakasosoitetta kohti 120 pyyntöä minuutissa ja 20 pyynnön purskeen, minkä jälkeen vastaus on HTTP `429`.
 
+Versioon v1.10.x asti käytetyillä välityssäännöillä Renderer API välittää myös fonttipyynnöt. Säilytä `Content-Length` tiedostoja lähetettäessä.
+
 Jos hallinnan yleisnäkymä tai järjestelmäsivu, `n624-latex admin system status` tai Admin API:n järjestelmän tila ilmoittaa, että **käänteisen välityspalvelimen määritys on vanhentunut**, päivitä säännöt. Jos määritystyökalu hallitsee yhteyksiä, myös Akebi LAN HTTPS:ää käytettäessä, suorita `sudo /usr/bin/n624-latex server setup --web --ingress` uudelleen ja ota tarkistetut asetukset käyttöön.
 
-Jos hallitset Nginxiä, Caddya tai Apachea itse, lisää vastaavat säännöt uuden julkaisun esimerkistä hakemistossa `deploy/reverse-proxy/`, tarkista asetukset ja lataa välityspalvelin uudelleen. Uudet säännöt ohjaavat polut `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` ja `/api/v1/sources/downloads/*` suoraan osoitteeseen `127.0.0.1:3105`. Säilytä isäntänimi, TLS-asetukset ja pääsynhallinta.
+Jos hallitset Nginxiä, Caddya tai Apachea itse, lisää vastaavat säännöt uuden julkaisun esimerkistä hakemistossa `deploy/reverse-proxy/`, tarkista asetukset ja lataa välityspalvelin uudelleen. Uudet säännöt ohjaavat polut `/api/v1/fonts`, `/api/v1/fonts/*`, `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` ja `/api/v1/sources/downloads/*` suoraan osoitteeseen `127.0.0.1:3105`. Säilytä isäntänimi, TLS-asetukset ja pääsynhallinta.
 
 ## Ilmoitukset ja automaattiset päivitykset {#通知と自動更新}
 

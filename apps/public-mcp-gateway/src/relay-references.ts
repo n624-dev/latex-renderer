@@ -2,7 +2,7 @@ import {
   minRelayReferenceBytes,
   relayReferencePrefix,
 } from "@latex-renderer/contracts/request-id";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac } from "node:crypto";
 import {
   rendererRelayDownloadTargetSchema,
   type RendererRelayDownloadTarget,
@@ -116,10 +116,14 @@ export const relayResourceUriPattern = new RegExp(
 
 export class RelayReferences {
   readonly #key: Buffer;
+  readonly #nonceKey: Buffer;
 
   constructor(key: Uint8Array) {
     if (key.byteLength !== 32) throw new Error("Invalid gateway reference key");
     this.#key = Buffer.from(key);
+    this.#nonceKey = createHmac("sha256", key)
+      .update("latex-renderer-reference-nonce-v1")
+      .digest();
   }
 
   seal(
@@ -127,9 +131,18 @@ export class RelayReferences {
     kind: string,
     value: string,
   ): string {
-    const nonce = randomBytes(12);
+    // The same item keeps one reference within a connection, so that people and
+    // assistants recognize it. The nonce depends on the connection, the kind and
+    // the value and never repeats for another message.
+    const scope = context(authorization, kind);
+    const nonce = createHmac("sha256", this.#nonceKey)
+      .update(String(scope.length) + ":")
+      .update(scope)
+      .update(value, "utf8")
+      .digest()
+      .subarray(0, 12);
     const cipher = createCipheriv("aes-256-gcm", this.#key, nonce);
-    cipher.setAAD(context(authorization, kind));
+    cipher.setAAD(scope);
     const ciphertext = Buffer.concat([
       cipher.update(value, "utf8"),
       cipher.final(),
@@ -191,10 +204,17 @@ export class RelayReferences {
     return mapRecord(input, (key, value) => {
       const field = relayReferenceField(key);
       if (field === undefined || typeof value !== "string") return value;
-      const opened = this.open(authorization, field.kind, value);
-      if (!relayReferenceValueMatches(field, opened))
-        throw new DispatchFailure("invalid_reference");
-      return opened;
+      try {
+        const opened = this.open(authorization, field.kind, value);
+        if (relayReferenceValueMatches(field, opened)) return opened;
+      } catch (error) {
+        if (
+          !(error instanceof DispatchFailure) ||
+          error.code !== "invalid_reference"
+        )
+          throw error;
+      }
+      throw new DispatchFailure("invalid_reference", key);
     });
   }
 
@@ -257,6 +277,14 @@ export class RelayReferences {
       const url = parsed.success ? download(parsed.data, record) : undefined;
       if (url) record.downloadUrl = url;
     };
+    if (isRecord(source.bundle) && output.operation === "get_render_artifacts")
+      attach(result.bundle, {
+        kind: "job_archive",
+        jobId: source.bundle.jobId,
+        sha256: source.bundle.sha256,
+        size: source.bundle.size,
+        manifestSha256: source.bundle.manifestSha256,
+      });
     if (isRecord(source.sourceDownload))
       attach(result.sourceDownload, {
         kind: "one_off_source",

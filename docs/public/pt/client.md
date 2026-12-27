@@ -7,7 +7,7 @@ navOrder: 15
 updated: "2026-12-25"
 since: "v1.0.0"
 revision: "55c395c05beb"
-translatedFrom: "3cbdd80d25a7"
+translatedFrom: "9936c39fd7c9"
 ---
 
 ## Plataformas compatíveis {#対応環境}

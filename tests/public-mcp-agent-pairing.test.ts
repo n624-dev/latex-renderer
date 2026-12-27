@@ -69,6 +69,69 @@ function fixture(lifetimeMs?: number) {
 }
 
 describe("agent pairing", () => {
+  it("checks earlier base access for the account claiming an optional-only request", () => {
+    using f = fixture();
+    const profile = f.store.profileFor(f.first.instanceId, "reader");
+    f.store.createAuthorization(
+      {
+        profileId: profile.id,
+        transportId: f.first.transportId,
+        localGrantId: "existing",
+        scopes: ["mcp:read"],
+        expiresAt: 100_000,
+      },
+      1000,
+    );
+    const optional = { ...request, scopes: ["mcp:cancel"] as const };
+    for (const user of ["reader", "other"]) {
+      const session = f.tokens.beginConsent(optional, {
+        lifetimeMs: 600_000,
+        capacity: 5,
+      });
+      const code = f.pairing.start(session, optional);
+      expect(f.pairing.claim(f.first, user, code, true)?.scopes).toEqual(
+        user === "reader" ? ["mcp:cancel", "mcp:delete"] : ["mcp:cancel"],
+      );
+    }
+  });
+  it("binds both extra choices to a negotiated claim and keeps a reduced refresh narrow", () => {
+    using f = fixture();
+    const claim = f.pairing.claim(f.first, "local-user", f.code, true);
+    if (!claim) throw new Error("Missing claim");
+    const scopes = [...request.scopes, "mcp:cancel", "mcp:delete"] as const;
+    expect(claim.scopes).toEqual(scopes);
+    const approval = {
+      id: claim.id,
+      nonce: claim.nonce,
+      localProfileId: "local-user",
+      localGrantId: "grant",
+      scopes,
+    };
+    expect(f.pairing.approve(f.first, approval)).toBe(true);
+    const url = f.tokens.completePairedConsent(f.session, request, scopes);
+    const issued = f.tokens.exchangeCode(
+      request.clientId,
+      new URLSearchParams({
+        code: url.searchParams.get("code") ?? "",
+        code_verifier: verifier,
+        resource: request.resource,
+        redirect_uri: request.redirectUri,
+      }),
+    );
+    expect(issued.scope).toBe(scopes.join(" "));
+    const refresh = (token: string, scope: string) =>
+      f.tokens.refresh(
+        request.clientId,
+        new URLSearchParams({
+          refresh_token: token,
+          resource: request.resource,
+          scope,
+        }),
+      );
+    const reduced = refresh(issued.refresh_token, "mcp:read");
+    expect(reduced.scope).toBe("mcp:read");
+    expect(() => refresh(reduced.refresh_token, scopes.join(" "))).toThrow();
+  });
   it("requires one authenticated local approval and confirmation in the original OAuth browser", () => {
     using f = fixture();
     expect(f.code).toMatch(/^\d{8}$/);

@@ -43,6 +43,7 @@ export interface BrowserJobArtifact {
 }
 
 export interface BrowserJobStatus {
+  observedAt?: string;
   id: string;
   status: (typeof JOB_STATUSES)[number];
   errorCode: string | null;
@@ -210,6 +211,9 @@ export function parseJobStatus(
   }
   return {
     id: expectedJobId,
+    ...(typeof record.observedAt === "string" && {
+      observedAt: record.observedAt,
+    }),
     status: record.status as BrowserJobStatus["status"],
     errorCode: record.errorCode,
     errorMessage: record.errorMessage,

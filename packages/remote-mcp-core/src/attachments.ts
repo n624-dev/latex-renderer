@@ -637,9 +637,9 @@ export class RemoteAttachments {
     if (existing) {
       if (upload.pdf_sha256 === null)
         throw new Error("Existing PDF upload is incomplete");
-      const row = this.database.pdfInspections.forUpload(upload);
-      if (!row)
-        throw new Error("Existing PDF upload is missing its inspection");
+      const row = this.database.transaction(() =>
+        this.database.pdfInspections.requestUpload(upload, nowIso()),
+      );
       return {
         uploadId: upload.id,
         pdfSha256: upload.pdf_sha256,

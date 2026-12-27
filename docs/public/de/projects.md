@@ -6,8 +6,8 @@ description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und r
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6ce697247357"
-translatedFrom: "26f06487f778"
+revision: "08aef569d40f"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Projektstruktur {#構成}
@@ -41,6 +41,9 @@ Der Standard-Satzmotor ist **LuaLaTeX**. Speichern Sie für ein japanisches Test
 ```
 
 In der [Render-Umgebung](/app/environment/) können Sie verfügbare Pakete und Schriftarten suchen. Die Liste entsteht bei der Bereitstellung aus dem Servercontainer und wird auch für Suchanfragen über Remote MCP verwendet. Fehlt ein Paket, senden Sie der Administration die zugehörige Meldung aus `compile.log`.
+
+- **Pakete und Klassen** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Schriftarten** — `Harano Aji`
 
 ## Vorlagen und Literaturverzeichnisse nach Satzmotor {#エンジン別のテンプレートと書誌}
 

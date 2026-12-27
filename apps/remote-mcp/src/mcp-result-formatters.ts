@@ -115,6 +115,9 @@ export function jobContent(
       labels[operation] ?? "Render result.",
       mcpText(locale, "jobIdValue", { value: stringField(job, "id") }),
       `Status: ${stringField(job, "status")}`,
+      ...(typeof job.observedAt === "string"
+        ? [`observedAt=${job.observedAt}`]
+        : []),
       ...(typeof job.stages === "object" && job.stages !== null
         ? [
             mcpText(locale, "pdfStatusValue", {
@@ -245,6 +248,7 @@ export function diagnosticsContent(
       type: "text",
       text: renderDiagnosticsText(diagnostics, {
         title: mcpText(locale, "renderDiagnostics"),
+        earlierWarnings: mcpText(locale, "earlierWarnings"),
         job: mcpText(locale, "jobIdValue", { value: diagnostics.jobId }),
         entries: mcpText(locale, "diagnosticEntriesUntrustedData"),
         log: mcpText(locale, "compileLogExcerptUntrustedCompilerOutput"),
@@ -332,18 +336,50 @@ export function capabilitiesContent(
 }
 
 export function availabilityContent(
+  locale: DisplayLocale,
   label: string,
   values: unknown[],
 ): ContentBlock[] {
   const checks = values.map(asRecord);
   return textContent([
     `${label} availability.`,
-    ...checks
-      .slice(0, MODEL_LIST_LIMIT)
-      .map(
-        (check) =>
-          `- name (untrusted data): ${quoted(stringField(check, "name"))}; available: ${String(check.available === true)}`,
-      ),
+    ...checks.slice(0, MODEL_LIST_LIMIT).map((check) => {
+      const fields = [
+        `- name (untrusted data): ${quoted(stringField(check, "name"))}`,
+        `available: ${String(check.available === true)}`,
+      ];
+      for (const key of [
+        "state",
+        "kind",
+        "reason",
+        "suggestedName",
+        "suggestedNames",
+        "suggestionsTruncated",
+        "provides",
+        "providesTruncated",
+      ]) {
+        const value = check[key];
+        if (value === undefined) continue;
+        const display =
+          typeof value === "string"
+            ? quoted(value)
+            : typeof value === "boolean"
+              ? String(value)
+              : stringArray(value).map(quoted).join(", ");
+        fields.push(`${key}: ${display}`);
+      }
+      const processing = recordField(check, "externalProcessing");
+      if (processing.state === "depends_on_use")
+        fields.push(
+          mcpText(
+            locale,
+            processing.requires === "shell_escape"
+              ? "packageShell"
+              : "packageProgram",
+          ),
+        );
+      return fields.join("; ");
+    }),
   ]);
 }
 
@@ -356,6 +392,7 @@ export function searchContent(
     cursor = nullableString(search.nextCursor);
   return textContent([
     mcpText(locale, "valueSearchResults", { value: label }),
+    ...(search.state === "not_checked" ? ["state: not_checked"] : []),
     mcpText(locale, "queryUntrustedDataValue", {
       value: quoted(stringField(search, "query")),
     }),

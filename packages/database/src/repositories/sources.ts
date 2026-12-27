@@ -2,6 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { userJobSql } from "../user-visible.js";
 import {
   readySourceSql,
+  sourceArchivePresent,
+  sourceProjectMatchSql,
+  downloadRetentionReasonSql,
   noSourceDownloadLeaseSql,
   sourceReferenceCountSql,
   projectSourceReferenceCountSql,
@@ -166,6 +169,15 @@ export class SourcesRepository {
     );
   }
 
+  downloadRetentionReason(id: string) {
+    const row = this.db
+      .prepare(
+        `SELECT ${downloadRetentionReasonSql("s")} AS reason FROM sources s WHERE s.id=?`,
+      )
+      .get(id) as { reason: "project" | "job" | null } | undefined;
+    return row?.reason;
+  }
+
   isRetained(id: string): boolean {
     return (
       this.db
@@ -280,6 +292,9 @@ export class SourcesRepository {
       serviceAccountId?: string | undefined;
       cursor?: string | undefined;
       limit: number;
+      fileName?: string | undefined;
+      project?: string | undefined;
+      date?: string | undefined;
       /** Leave out these IDs, for example inputs of live projects. */
       exclude?: readonly string[] | undefined;
     },
@@ -290,32 +305,74 @@ export class SourcesRepository {
       ["createdAt", "id"],
       "source-downloads",
     );
+    const { fileName, project, date } = options;
+    const pathMatch =
+      fileName === undefined
+        ? "NULL"
+        : `(SELECT path.value FROM json_each(s.paths_json) path
+        WHERE path.type='text' AND instr(lower(path.value),lower(?))>0 LIMIT 1)`;
+    // Bound path and reference searches even when nothing matches. The extra
+    // key indicates whether to continue past a sparse (possibly empty) page.
+    const windowSize = fileName || project ? 200 : limit;
     const rows = this.db
       .prepare(
-        `SELECT s.*, ${readySourceSql("s")} AS available,
-           ${sourceReferenceCountSql("s", true, false)}>0 AS retained
-         FROM sources s
-         WHERE s.owner_user_id=? AND s.one_off_download=1 AND s.status!='deleted'
-           AND s.purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
-           AND s.id NOT IN (SELECT value FROM json_each(?))
-           ${cursor === undefined ? "" : "AND (s.created_at<? OR (s.created_at=? AND s.id<?))"}
-         ORDER BY s.created_at DESC,s.id DESC LIMIT ?`,
+        `WITH candidates AS MATERIALIZED (
+         SELECT id,created_at FROM sources
+         WHERE owner_user_id=? AND one_off_download=1 AND status!='deleted'
+           AND purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
+           AND id NOT IN (SELECT value FROM json_each(?))
+           ${date === undefined ? "" : "AND created_at>=? AND created_at<?"}
+           ${cursor === undefined ? "" : "AND (created_at,id)<(?,?)"}
+         ORDER BY created_at DESC,id DESC LIMIT ?
+       )
+       SELECT s.id,s.size,s.sha256,s.created_at,s.status,s.one_off_download,
+         s.expires_at,s.render_retained_until,
+         ${readySourceSql("s")} AS available,
+         ${downloadRetentionReasonSql("s")} AS retention_reason,
+         ${project === undefined ? "1" : sourceProjectMatchSql("s")} AS matched,
+         ${pathMatch} AS matched_path
+       FROM candidates c JOIN sources s ON s.id=c.id
+       ORDER BY c.created_at DESC,c.id DESC`,
       )
       .all(
-        timestamp,
+        project === undefined ? {} : { ":project": project },
         ownerUserId,
         options.serviceAccountId ?? "",
         JSON.stringify(options.exclude ?? []),
-        ...(cursor === undefined
-          ? []
-          : [cursor.createdAt, cursor.createdAt, cursor.id]),
-        limit + 1,
-      ) as unknown as (SourceRow & { available: 0 | 1; retained: 0 | 1 })[];
-    const hasMore = rows.length > limit;
-    if (hasMore) rows.pop();
-    const last = rows.at(-1);
+        ...(date === undefined ? [] : [date, date + "T24:00:00"]),
+        ...(cursor === undefined ? [] : [cursor.createdAt, cursor.id]),
+        windowSize + 1,
+        timestamp,
+        ...(fileName === undefined ? [] : [fileName]),
+      ) as unknown as (Pick<
+      SourceRow,
+      | "id"
+      | "size"
+      | "sha256"
+      | "created_at"
+      | "status"
+      | "one_off_download"
+      | "expires_at"
+      | "render_retained_until"
+    > & {
+      available: 0 | 1;
+      retention_reason: "project" | "job" | null;
+      matched: number;
+      matched_path: string | null;
+    })[];
+    const matches = rows
+      .slice(0, windowSize)
+      .filter(
+        (row) =>
+          row.matched &&
+          (fileName === undefined ||
+            (row.available && row.matched_path !== null)),
+      );
+    const items = matches.slice(0, limit);
+    const hasMore = matches.length > limit || rows.length > windowSize;
+    const last = matches.length > limit ? items.at(-1) : rows[windowSize - 1];
     return {
-      items: rows,
+      items,
       hasMore,
       nextCursor:
         hasMore && last !== undefined
@@ -422,6 +479,35 @@ export class SourcesRepository {
         Number(allowUnknownLegacyOrigin),
         now,
       ) as unknown as SourceRow | undefined;
+  }
+
+  /** Only fresh uploads may skip a broken match. Existing IDs keep their history. */
+  findReusable(
+    storageRoot: string | undefined,
+    ...lookup: Parameters<SourcesRepository["findReady"]>
+  ): SourceRow | undefined {
+    for (;;) {
+      const match = this.findReady(...lookup);
+      if (
+        match === undefined ||
+        storageRoot === undefined ||
+        sourceArchivePresent(storageRoot, match)
+      )
+        return match;
+
+      const result = this.db
+        .prepare(
+          "UPDATE sources SET dedupe_eligible=0 WHERE id=? AND status='ready' AND dedupe_eligible=1",
+        )
+        .run(match.id);
+      // Another upload may have excluded it first. Never revive a deleting Source.
+      if (result.changes === 0 && this.get(match.id)?.status !== "ready")
+        throw new AppError(
+          "SOURCE_NOT_READY",
+          "Source is no longer available",
+          409,
+        );
+    }
   }
 
   insertReserved(input: {

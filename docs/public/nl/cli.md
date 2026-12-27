@@ -6,8 +6,8 @@ description: Compileer TeX vanuit de terminal en download PDF's, logboeken en vo
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5103d8c3c126"
-translatedFrom: "c2338acf1948"
+revision: "7cc7c1bc1378"
+translatedFrom: "0f6bfd33e9ee"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -175,8 +175,10 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 Je kunt ook zien wanneer geüploade invoer verloopt, de bestanden bekijken en de originele ZIP of één bestand opslaan. Bestaat er al een bestand met die naam, dan stopt de opdracht zonder het te vervangen. Gebruik voor een revisie van een opgeslagen project `projects source`.
 
+Zoek op een deel van het bestandspad, projectnaam of ID en aanmaakdatum (UTC). Je kunt filters combineren. Behoud de filters en gebruik `nextCursor` ook bij een lege pagina.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +218,13 @@ n624-latex projects delete <projectId> --yes
 
 Gebruik de versie uit `show`. Download de UTF-8-tekst naar een nieuw bestand, bewerk het en verstuur elk conceptpad met het lokale bestand. Gebruik de ontvangen versie voor een voorbeeld of om op te slaan. Download bij een conflict een aparte kopie en voeg de wijzigingen eerst samen.
 
+`draft show` — Stel `--page-size` (1–50) in om de bestanden van het concept per pagina te bekijken. Geef `nextCursor` door als `--cursor` tot `nextCursor` gelijk is aan `null`. Negeer bij `DRAFT_VERSION_CONFLICT` de eerdere pagina’s en begin opnieuw zonder `--cursor`.
+
 `draft put` — Maximaal 100 bestanden per bewerking, 1 MiB per bestand en 4 MiB in totaal.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -241,6 +245,8 @@ n624-latex requirements check ./check.json
 ```
 
 ### Functies, pakketten en lettertypen van de renderer {#cli-renderer}
+
+Resultaten met `not_checked` zijn niet geverifieerd. Bij het zoeken naar pakketten kunt u ook namen van distributies en hulpbestanden vinden.
 
 ```sh
 n624-latex renderer capabilities
@@ -319,15 +325,23 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Bekijk invoer, omstandigheden en metingen per fase. Stel `--limit` in en geef `page.nextOffset` als `--offset` door voor de volgende pagina.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Bekijk invoer, omstandigheden en metingen per fase. Stel `--limit` in en geef `page.nextOffset` als `--offset` door voor de volgende pagina. Met `render:pdf:inspect` kun je ook opgeslagen qpdf-meldingen lezen. De pdf kan soms nog worden geopend als de structuurcontrole mislukt.
+  - **Controle van de PDF-structuur**
+    - `passed` — Geslaagd
+    - `failed` — Mislukt
+    - `requires_review` — Controle nodig
+    - `not_checked` — De PDF-structuur kon niet worden gecontroleerd. Vóór versie 8 kon een leesfout als een mislukte controle worden weergegeven. Vraag een nieuw rapport aan.
 - `jobs compare` (`render:pdf:inspect`) — Vraag eerst voor elke PDF een inspectie aan en wacht op beide rapporten. Vergelijk beide rapporten met de taak-ID’s en de SHA-256 van de PDF’s. Controleer metadata, tekst en pagina-afbeeldingen apart. Een hash alleen garandeert geen reproduceerbaarheid. PDF en SVG kunnen verschillen.
+  Namen, insluiting en deelverzamelingen van PDF-lettertypen worden apart vergeleken van de geregistreerde versies die per taak zijn vastgezet. Er start geen nieuwe inspectie. Ontbrekende of onvolledige gegevens worden overgeslagen.
 
 - **Downloaden en wachten.** Deze opdrachten gebruiken de API-sleutel om een kortlevend token te vernieuwen. `jobs download` wacht tot de taak klaar is voordat de opgeslagen set wordt vervangen. Bij een fout of onderbreking tijdens het wachten blijft de vorige set behouden. `delete` geldt alleen voor voltooide taken.
 - **Ook de invoer opslaan.** `jobs download --include-source` slaat de originele ZIP van de invoer als `<sourceId>.zip` op bij de resultaten. Is de invoer niet beschikbaar, dan meldt de opdracht de reden en slaat niets op.
+- **`--bundle`** — Het origineel en de resultaten in één ZIP opslaan. `manifest.json` vermeldt de taak, de engine, de tijden, de productiegegevens, de bestandsgroottes, de SHA-256-hashes en waarom bestanden ontbreken. `source.zip` blijft ongewijzigd.
 - **De hele taak opnieuw uitvoeren.** `jobs retry` plaatst een nieuwe taak in de wachtrij met de invoer, het hoofdbestand, de engine en de uitvoer van de voltooide taak. Daarvoor moet de invoer nog bewaard zijn en moet de actieve rendersleutel van de taak (ook een opvolger na rotatie) de machtiging `render:create` hebben. Herhaal je binnen 24 uur dezelfde taak-ID en `--idempotency-key`, dan krijg je dezelfde nieuwe taak terug. Sleutels bestaan uit 16–200 ASCII-letters, cijfers, `.`, `_`, `:` of `-` en beginnen met een letter of cijfer. Laat je de sleutel weg, dan maakt de CLI er een en toont die in de foutmelding als de aanvraag niet kan worden bevestigd. Met `--json` bevat het resultaat `jobId`, `retryOfJobId` en de huidige `status`. Afsluitcode `0` betekent acceptatie of een geslaagde herhaling, `1` een CLI- of API-fout en `130` Ctrl+C tijdens het indienen. Controleer met `jobs get` en de nieuwe ID of de taak klaar is.
 - **Tijdslimiet.** Uploaden, renderen en downloaden hebben samen een limiet van 30 minuten. De server kan een geaccepteerde taak daarna blijven verwerken. Ga met dezelfde taak-ID verder via `jobs get` of `jobs download`.
 - **Meer PNG-voorbeelden downloaden.** In eerste instantie wordt alleen de eerste pagina gemaakt. Een normale download haalt de bestaande PNG's op. Gebruik bijvoorbeeld `--preview-page 2 5` om die pagina's te genereren, hun grootte en SHA-256 te controleren en ze op te slaan. De PDF wordt niet opnieuw gecompileerd en de bewaartermijn blijft gelijk.
@@ -342,7 +356,7 @@ Zie [PDF, PNG en SVG downloaden](/nl/docs/outputs/) voor vroegtijdige PDF-downlo
 | --- | --- |
 | `.render/result.pdf` | Succesvol gegenereerde PDF |
 | `.render/compile.log` | LaTeX-compilatielogboek |
-| `.render/errors.json` | Gestructureerde foutdetails |
+| `.render/errors.json` | Fouten en waarschuwingen uit alle rondes. Eerdere waarschuwingen worden apart geteld. |
 | `.render/job.json` | Eindstatus van de taak |
 | `.render/previews/page-N.png` | Voorbeelden van maximaal 100 pagina's |
 | `.render/svg/manifest.json` | Koppeling van SVG's aan bronposities en PDF-coördinaten |

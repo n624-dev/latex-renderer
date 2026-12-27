@@ -6,8 +6,8 @@ description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f0a144311bf5"
-translatedFrom: "26f06487f778"
+revision: "603e23b088ea"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Struktura projektu {#構成}
@@ -41,6 +41,9 @@ Výchozí engine je **LuaLaTeX**. Pro vyzkoušení japonského dokumentu uložte
 ```
 
 Dostupné balíčky a písma vyhledejte v [prostředí vykreslování](/app/environment/). Seznam vzniká při nasazení z kontejneru serveru a používá jej také vyhledávání v Remote MCP. Pokud balíček chybí, pošlete správci příslušnou zprávu z `compile.log`.
+
+- **Balíčky a třídy** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Písma** — `Harano Aji`
 
 ## Šablony a bibliografie podle překladače {#エンジン別のテンプレートと書誌}
 

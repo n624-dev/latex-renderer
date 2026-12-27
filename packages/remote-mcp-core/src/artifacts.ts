@@ -16,6 +16,7 @@ import {
   type RendererDatabase,
 } from "@latex-renderer/database";
 import {
+  jobArchiveResponse,
   RendererArtifactReads,
   artifactMimeType,
   assertRevisionJobMatch,
@@ -58,7 +59,7 @@ export class RemoteArtifacts {
 
   constructor(
     private readonly database: RendererDatabase,
-    storageRoot: string,
+    private readonly storageRoot: string,
     private readonly sources: RendererSourceStore,
     private readonly savedSources: RendererSavedSources,
     private readonly publicOrigin: string,
@@ -78,7 +79,7 @@ export class RemoteArtifacts {
   renderManifest(
     identity: RemoteMcpIdentity,
     jobId: string,
-    page: ManifestPage = {},
+    page: ManifestPage & { includeFonts?: boolean } = {},
   ) {
     requireScope(identity.scopes, "mcp:read");
     return readRenderJobManifest(
@@ -195,6 +196,8 @@ export class RemoteArtifacts {
     stage?: "pdf" | "svg",
     offset?: number,
     limit?: number,
+    compact = false,
+    includeEarlierPasses = false,
   ) {
     requireScope(identity.scopes, "mcp:read");
     return this.artifactReads.diagnostics(
@@ -202,6 +205,8 @@ export class RemoteArtifacts {
       stage,
       offset,
       limit,
+      compact,
+      includeEarlierPasses,
     );
   }
 
@@ -384,9 +389,50 @@ export class RemoteArtifacts {
     return this.artifactReads.content(artifact);
   }
 
+  openJobArchive(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    signal: AbortSignal,
+    openSource: NonNullable<
+      Parameters<typeof jobArchiveResponse>[0]["openSource"]
+    >,
+    onManifest: NonNullable<
+      Parameters<typeof jobArchiveResponse>[0]["onManifest"]
+    >,
+    expectedManifestSha256?: string,
+  ) {
+    return jobArchiveResponse({
+      database: this.database,
+      storageRoot: this.storageRoot,
+      retentionHours: this.artifactRetentionHours,
+      inventory: this.manifestInventory,
+      publicOrigin: this.publicOrigin,
+      signal,
+      readJob: () => {
+        requireScope(identity.scopes, "mcp:read");
+        const job = assertReadableJob(this.database, identity.userId, jobId, {
+          provisionPrincipal: false,
+        });
+        if (
+          job.project_revision_id ||
+          !job.source_id ||
+          this.database.users.get(identity.userId)?.status !== "active"
+        )
+          throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+        return job;
+      },
+      openSource,
+      onManifest,
+      expectedManifestSha256,
+    });
+  }
+
   async relayDownload(
     identity: RemoteMcpIdentity,
-    target: Exclude<RendererRelayDownloadTarget, { kind: "one_off_source" }>,
+    target: Exclude<
+      RendererRelayDownloadTarget,
+      { kind: "one_off_source" | "job_archive" }
+    >,
     offset: number,
     limit: number,
   ) {
@@ -738,6 +784,7 @@ export class RemoteArtifacts {
       this.artifactRetentionHours,
       this.publicOrigin,
       this.manifestInventory,
+      { includeFonts: false },
     );
     return Buffer.from(JSON.stringify(manifest));
   }

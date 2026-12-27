@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "68625c6d20d1"
-translatedFrom: "2ab665266fea"
+translatedFrom: "695a644f6e6e"
 ---
 
 - Hvis en API-nøkkel lekker, be straks administratoren trekke den tilbake og utstede en ny.

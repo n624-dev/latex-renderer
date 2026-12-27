@@ -48,12 +48,17 @@ export function conditionalRead(writeEnabled: boolean): MiddlewareHandler {
       [actor, writeEnabled, c.req.url],
       c.req.path.endsWith("/system/status")
         ? statusSnapshot(body)
-        : c.req.path.endsWith("/storage-usage")
+        : /\/jobs\/job_[a-f0-9]{32}$/.test(c.req.path)
           ? JSON.stringify({
               ...(JSON.parse(body) as object),
-              measuredAt: undefined,
+              observedAt: undefined,
             })
-          : body,
+          : c.req.path.endsWith("/storage-usage")
+            ? JSON.stringify({
+                ...(JSON.parse(body) as object),
+                measuredAt: undefined,
+              })
+            : body,
     );
     const unchanged = matchesReadTag(c.req.header("If-None-Match"), tag);
     c.res = new Response(unchanged ? null : body, {

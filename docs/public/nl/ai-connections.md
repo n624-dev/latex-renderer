@@ -6,8 +6,8 @@ description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegan
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "bb417276c0f7"
-translatedFrom: "b603d0658bd2"
+revision: "dc706314551c"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -59,7 +59,12 @@ Controleer of je Renderer kunt bereiken, bijvoorbeeld via je lokale netwerk of V
 
 ### Machtigingen {#権限}
 
-Standaard gelden **Documenten lezen** en **Documenten maken, bewerken en renderen**. Vink **Toestaan dat rendertaken worden geannuleerd** aan als die optie beschikbaar en nodig is. Voor **Opgeslagen inhoud verwijderen** geef je apart toestemming nadat je lezen of renderen hebt toegestaan.
+Standaard gelden `mcp:read` en `mcp:render`. Kies in Renderer apart of de app taken mag annuleren of opgeslagen projecten en resultaten mag verwijderen. Beide opties staan standaard uit. Voor verwijderen is lees- of rendertoegang nodig. Die kun je tegelijk geven. Maak opnieuw verbinding om rechten toe te voegen. Je ziet alleen toegestane tools. Vernieuw de lijst in de app als die verouderd is.
+
+- **Documenten en resultaten bekijken** (`mcp:read`) — De app kan ook logboeken en instellingen lezen en bestanden downloaden.
+- **Documenten maken, bewerken en converteren** (`mcp:render`) — De app kan bestanden uploaden, afzonderlijke bestanden uit een document verwijderen en revisies opslaan.
+- **De app toestaan conversies te stoppen** (`mcp:cancel`) — De app kan wachtende en lopende conversies stoppen.
+- **De app toestaan opgeslagen werk te verwijderen** (`mcp:delete`) — De app kan projecten, revisies en resultaten verwijderen. Ook kan de app wijzigen hoelang resultaten bewaard blijven en welke versie definitief is.
 
 Controleer **Server**, **Account** en **Machtigingen** op de gateway. Kies **Verbinding bevestigen**.
 

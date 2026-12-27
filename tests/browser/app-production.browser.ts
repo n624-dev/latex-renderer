@@ -32,6 +32,8 @@ afterAll(async () => {
 async function fixture(
   options: {
     oneOff?: boolean;
+    unavailable?: boolean;
+    failedVersion?: number;
     timed?: boolean;
     pinningAllowed?: boolean;
     project?: boolean;
@@ -219,6 +221,20 @@ async function fixture(
         production: {
           projectId: options.wrongProject && id === other ? "other" : projectId,
           rendererVersion: "1.12",
+          qualityReport: {
+            inspectorVersion: options.failedVersion ?? 8,
+            structure: {
+              status: options.unavailable
+                ? "not_checked"
+                : options.failedVersion
+                  ? "failed"
+                  : "requires_review",
+              reasons: options.unavailable
+                ? ["Permission denied"]
+                : ["bad object <img src=x>"],
+              truncated: true,
+            },
+          },
         },
         entrypoint: "main.tex",
         engine: "lualatex",
@@ -245,6 +261,24 @@ async function fixture(
             },
           },
         ],
+        fontEvidence: {
+          pdf: {
+            status: "recorded",
+            items: [
+              {
+                name: offset ? "Font B" : "Font A",
+                embedded: true,
+                subset: true,
+              },
+            ],
+          },
+          pinned: {
+            status: "recorded",
+            items: offset
+              ? []
+              : [{ name: "Title.ttf", version: "v2", id: "font_1" }],
+          },
+        },
         pdfFontResources: {
           status: "observed",
           items: [{ name: offset ? "Font B" : "Font A" }],
@@ -257,6 +291,22 @@ async function fixture(
       if (request.headers()["x-csrf-token"] !== "csrf") return send({}, 403);
       return send({
         ...body,
+        fontDiff: {
+          pdf: {
+            before: "recorded",
+            after: "recorded",
+            added: [{ name: "<img>", embedded: true, subset: true }],
+            removed: [{ name: "OtherFont", embedded: true, subset: false }],
+            changed: [],
+          },
+          pinned: {
+            before: "not_recorded",
+            after: "recorded",
+            added: [],
+            removed: [],
+            changed: [],
+          },
+        },
         pdfMetadata: "not_checked",
         extractedText: "same_observation",
         pageInfo: "changed_observation",
@@ -289,6 +339,39 @@ async function fixture(
   return { page, manifests, errors, comparisons, changes };
 }
 
+it("shows a tool access problem separately from PDF failures", async () => {
+  const { page } = await fixture({ oneOff: true, unavailable: true });
+  const panel = page.locator(".production");
+  await panel.locator("summary").press("Enter");
+  await panel.getByText(text.pdfCheckUnavailable).waitFor();
+  const content = await panel.innerText();
+  expect(content).toContain("Permission denied");
+  expect(content).not.toContain(text.pdfReviewNotice);
+  expect(content).not.toContain(text.pdfStructureNotice);
+  expect(content).not.toContain(text.pdfCheckFailed);
+});
+
+it.each([7, 8])(
+  "puts reasons before the failure advice for inspector %i",
+  async (failedVersion) => {
+    const { page } = await fixture({ oneOff: true, failedVersion });
+    const panel = page.locator(".production");
+    await panel.locator("summary").click();
+    await panel
+      .locator("h3")
+      .filter({ hasText: text.pdfCheckFailed })
+      .waitFor();
+    const content = await panel.innerText();
+    expect(content).not.toContain(text.pdfReviewNotice);
+    expect(content).toContain("bad object");
+    expect(
+      content.indexOf(
+        failedVersion < 8 ? text.pdfCheckLegacy : text.pdfStructureNotice,
+      ),
+    ).toBeGreaterThan(content.indexOf("bad object"));
+  },
+);
+
 it("loads paged production evidence on demand and retries the same offset", async () => {
   const { page, manifests, errors } = await fixture({ oneOff: true });
   const panel = page.locator(".production");
@@ -300,6 +383,13 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   await panel.getByText("Font A").waitFor();
   const content = await panel.innerText();
   for (const label of [
+    text.fontSubset,
+    text.pdfStructureCheck,
+    text.pdfCheckReview,
+    text.pdfReviewNotice,
+    "bad object <img src=x>",
+    "Title.ttf",
+    "v2",
     "0 ms",
     "3 s",
     "<img src=x>",
@@ -343,6 +433,27 @@ it("compares only two different saved PDFs from this project and opens the chang
   await panel.locator("[data-compare]").click();
   await panel.getByText(text.changedPages).waitFor();
   expect(await panel.locator("option").count()).toBe(1);
+  const selection = panel.locator("[data-selected]");
+  expect(await selection.innerText()).toBe(
+    await panel.locator("option").textContent(),
+  );
+  for (const part of ["main.tex", "LuaLaTeX", other.slice(-8)])
+    expect(await selection.innerText()).toContain(part);
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await selection.evaluate(
+      (node) =>
+        node.scrollWidth <= node.clientWidth &&
+        node.scrollHeight <= node.clientHeight,
+    ),
+  ).toBe(true);
+  expect(await panel.innerText()).toContain(text.notRecorded);
+  expect(await panel.innerText()).toContain(text.fontAdded);
+  expect(
+    await panel.locator("li").filter({ hasText: "OtherFont" }).innerText(),
+  ).toContain(text.fontRemoved);
+  expect(await panel.innerText()).toContain("<img>");
+  expect(await panel.locator("img").count()).toBe(0);
   expect(comparisons).toEqual([
     {
       before: { jobId: other, pdfSha256: digest(other) },

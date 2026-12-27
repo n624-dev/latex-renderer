@@ -6,7 +6,7 @@ description: PowerShell で CLI をインストールし、API キーを登録�
 navOrder: 20
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6edc96b779af"
+revision: "dad0e270fb31"
 ---
 
 ## インストール
@@ -60,4 +60,4 @@ Invoke-WebRequest https://latex-render.n624.jp/downloads/windows/uninstall.ps1 -
 powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\uninstall-latex-renderer.ps1
 ```
 
-既定ではクライアント本体、保存済み API キー、管理対象の Codex・Claude 用 Skill を削除します。API キーや Skill を残したい場合は、末尾に `-KeepCredential` または `-KeepSkills` を付けて実行してください。
+既定ではクライアント本体、保存済み API キー、管理対象の Codex、Claude 用 Skill を削除します。API キーや Skill を残したい場合は、末尾に `-KeepCredential` または `-KeepSkills` を付けて実行してください。

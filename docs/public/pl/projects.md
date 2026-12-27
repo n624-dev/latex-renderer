@@ -6,8 +6,8 @@ description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5ff8b05a43c4"
-translatedFrom: "26f06487f778"
+revision: "c82a82229ed1"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Struktura projektu {#構成}
@@ -41,6 +41,9 @@ Domyślnym silnikiem jest **LuaLaTeX**. Aby przetestować dokument japoński, za
 ```
 
 Dostępne pakiety i czcionki znajdziesz w [środowisku renderowania](/app/environment/). Lista powstaje na podstawie kontenera serwera podczas wdrażania i jest używana również do wyszukiwania przez Remote MCP. Jeśli brakuje pakietu, przekaż administratorowi odpowiedni komunikat z `compile.log`.
+
+- **Pakiety i klasy** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Czcionki** — `Harano Aji`
 
 ## Szablony i bibliografia według silnika {#エンジン別のテンプレートと書誌}
 

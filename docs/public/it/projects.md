@@ -6,8 +6,8 @@ description: Scegli i file da inviare, controlla i limiti e configura modelli e 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b656e29a9090"
-translatedFrom: "26f06487f778"
+revision: "55bf0ecb44b9"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Struttura del progetto {#構成}
@@ -41,6 +41,9 @@ Il motore predefinito è **LuaLaTeX**. Per provare un documento in giapponese, s
 ```
 
 Cerca i pacchetti e i caratteri disponibili nell’[ambiente di rendering](/app/environment/). L’elenco viene generato dal contenitore del server durante il deployment ed è usato anche per le ricerche di Remote MCP. Se manca un pacchetto, invia all’amministratore il messaggio pertinente di `compile.log`.
+
+- **Pacchetti e classi** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Caratteri** — `Harano Aji`
 
 ## Modelli e bibliografie per motore {#エンジン別のテンプレートと書誌}
 

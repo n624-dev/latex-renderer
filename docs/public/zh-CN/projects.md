@@ -6,8 +6,8 @@ description: 了解可上传的文件和大小限制，并为各引擎设置模�
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b619d34f6ab3"
-translatedFrom: "26f06487f778"
+revision: "580eef23a559"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## 项目目录结构 {#構成}
@@ -41,6 +41,9 @@ project/
 ```
 
 [渲染环境](/app/environment/)可以搜索可用宏包和字体。这份清单在部署时从实际的渲染器容器生成，与 Remote MCP 搜索使用同一数据源。如果缺少宏包，请将 `compile.log` 中的相关消息告知服务器管理员。
+
+- **宏包和文档类** — `\documentclass{article}`, `\usepackage{tikz}`
+- **字体** — `Harano Aji`
 
 ## 各引擎的模板与参考文献 {#エンジン別のテンプレートと書誌}
 

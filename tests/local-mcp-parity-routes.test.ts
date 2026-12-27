@@ -6,6 +6,11 @@ import {
   DOCUMENT_CHECKER_VERSION,
   localMcpCapabilitiesPreference,
   localMcpProductionPreference,
+  localMcpFontEvidencePreference,
+  localMcpPdfDetailsPreference,
+  localMcpPdfAvailabilityPreference,
+  localMcpPdfCheckPreference,
+  focusedDiagnosticsPreference,
   fontDiagnosticsPreference,
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
@@ -1036,6 +1041,14 @@ describe("Local MCP parity Internal API routes", () => {
 
   it("gates all environment operations on render:create and queues a deduplicated synthetic probe", async () => {
     const f = await fixture();
+    await writeFile(
+      join(f.environmentRoot, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: f.rendererVersion,
+        entries: "package\tamsmath\npackage\ttikz\n",
+      }),
+    );
     const cases = [
       [
         "GET",
@@ -1058,10 +1071,11 @@ describe("Local MCP parity Internal API routes", () => {
       [
         "POST",
         "/environment/packages/check",
-        { names: ["amsmath", "missing"] },
+        { names: ["amsmath", "TikZ", "missing"] },
         {
           packages: [
             { name: "amsmath", available: true },
+            { name: "TikZ", available: false, suggestedName: "tikz" },
             { name: "missing", available: false },
           ],
         },
@@ -1598,6 +1612,13 @@ describe("Local MCP parity Internal API routes", () => {
             line: 2,
             message: "Second",
           },
+          {
+            type: "latex-warning",
+            file: "main.tex",
+            line: 3,
+            message: "Earlier",
+            texPass: { number: 1, isFinal: false },
+          },
         ],
       }),
     );
@@ -1693,6 +1714,32 @@ describe("Local MCP parity Internal API routes", () => {
       expect(await response.json()).toMatchObject(expected);
     }
     const diagnostics = `/jobs/${jobId}/diagnostics`;
+    const focused = await f.request(
+      f.successor.token,
+      "GET",
+      diagnostics,
+      undefined,
+      focusedDiagnosticsPreference,
+    );
+    expect(await focused.json()).toMatchObject({
+      diagnostics: {
+        earlierWarningsOmitted: 1,
+        warningsHint: expect.stringContaining("includeEarlierPasses") as unknown,
+        retryable: false,
+        retryReason: expect.any(String) as unknown,
+        logTool: "read_render_log",
+      },
+    });
+    const all = await f.request(
+      f.successor.token,
+      "GET",
+      diagnostics + "?includeEarlierPasses=true",
+      undefined,
+      focusedDiagnosticsPreference,
+    );
+    expect(await all.json()).toMatchObject({
+      diagnostics: { earlierWarningsOmitted: 0, coverage: { storedItems: 3 } },
+    });
     const legacy = await f.request(f.successor.token, "GET", diagnostics);
     expect(await legacy.json()).not.toHaveProperty("diagnostics.logSha256");
     const preferred = await f.request(
@@ -1716,6 +1763,27 @@ describe("Local MCP parity Internal API routes", () => {
     expect(await withFonts.json()).toMatchObject({
       diagnostics: { logSha256: log.sha256, missingFonts: [] },
     });
+    const compact = await f.request(
+      f.successor.token,
+      "GET",
+      diagnostics + "?offset=1&limit=1",
+      undefined,
+      "diagnostics-compact",
+    );
+    const summary: unknown = await compact.json();
+    expect(summary).toMatchObject({
+      diagnostics: {
+        compact: true,
+        total: 2,
+        totals: { errors: 1, warnings: 1 },
+        logOmitted: true,
+        entriesOmitted: true,
+        diagnostics: [
+          { file: "main.tex", line: 2, severity: "warning", message: "Second" },
+        ],
+      },
+    });
+    expect(summary).not.toHaveProperty("diagnostics.logExcerpt");
     const offsetOnly = await f.request(
       f.successor.token,
       "GET",
@@ -1952,13 +2020,13 @@ describe("Local MCP parity Internal API routes", () => {
   it("binds installed inventory to the recorded Runtime and separates PDF identity from retention", async () => {
     const f = await fixture();
     const path = `/jobs/${jobId}/manifest`;
-    const requestManifest = (prefer?: string) =>
+    const requestManifest = (prefer?: string, token = f.successor.token) =>
       proxyGatewayJson({
         request: new Request(
           `https://renderer.example.test/api/v1/job-tickets/${jobId}/manifest`,
           {
             headers: {
-              Authorization: `Bearer ${f.successor.token}`,
+              Authorization: `Bearer ${token}`,
               ...(prefer && { Prefer: prefer }),
             },
           },
@@ -1969,7 +2037,7 @@ describe("Local MCP parity Internal API routes", () => {
         fetchUpstream: (_url, init) =>
           Promise.resolve(
             f.request(
-              f.successor.token,
+              token,
               "GET",
               path,
               undefined,
@@ -2071,6 +2139,11 @@ describe("Local MCP parity Internal API routes", () => {
       .run(
         JSON.stringify({
           checks: {
+            structure: {
+              text: "failed\n",
+              reasons: ["missing stream"],
+              truncated: false,
+            },
             "font-info": {
               text:
                 "name                                 type              encoding         emb sub uni object ID\n" +
@@ -2083,6 +2156,88 @@ describe("Local MCP parity Internal API routes", () => {
         }),
         quality.id,
       );
+    const withoutInspection = await gatewayResponse(
+      "GET /api/v1/job-tickets/{jobId}/manifest",
+      await requestManifest(
+        localMcpPdfAvailabilityPreference,
+        f.readOnly.token,
+      ),
+      200,
+    );
+    expect(withoutInspection).toHaveProperty("production");
+    expect(withoutInspection).not.toHaveProperty(
+      "production.qualityReport.structure",
+    );
+    expect(
+      (
+        await requestManifest(
+          localMcpPdfAvailabilityPreference,
+          f.pdfOnly.token,
+        )
+      ).status,
+    ).toBe(403);
+    expect(await manifestResponse(localMcpPdfDetailsPreference)).toMatchObject({
+      production: {
+        qualityReport: {
+          structure: {
+            status: "failed",
+            reasons: ["missing stream"],
+            truncated: false,
+          },
+        },
+      },
+    });
+    f.database.raw
+      .prepare(
+        "UPDATE pdf_inspections SET result_json=json_set(result_json,'$.checks.structure',json(?)) WHERE id=?",
+      )
+      .run(JSON.stringify({ text: "passed\n", truncated: false }), quality.id);
+    expect(await manifestResponse(localMcpPdfCheckPreference)).toMatchObject({
+      production: {
+        qualityReport: {
+          structure: { status: "passed", reasons: [], truncated: false },
+        },
+      },
+    });
+    expect(
+      await manifestResponse(localMcpPdfDetailsPreference),
+    ).not.toHaveProperty("production.qualityReport.structure");
+    const unavailable = {
+      status: "not_checked",
+      reasons: ["Permission denied"],
+      truncated: false,
+    };
+    f.database.raw
+      .prepare(
+        "UPDATE pdf_inspections SET result_json=json_set(result_json,'$.checks.structure',json(?)) WHERE id=?",
+      )
+      .run(JSON.stringify({ ...unavailable, text: null }), quality.id);
+    expect(
+      await manifestResponse(localMcpPdfAvailabilityPreference),
+    ).toMatchObject({
+      production: { qualityReport: { structure: unavailable } },
+    });
+    for (const prefer of [
+      localMcpPdfDetailsPreference,
+      localMcpPdfCheckPreference,
+    ]) {
+      expect(await manifestResponse(prefer)).not.toHaveProperty(
+        "production.qualityReport.structure",
+      );
+    }
+    expect(
+      await manifestResponse(localMcpFontEvidencePreference),
+    ).not.toHaveProperty("production.qualityReport.structure");
+    expect(
+      await manifestResponse(localMcpFontEvidencePreference),
+    ).toMatchObject({
+      fontEvidence: {
+        pdf: { items: [{ name: "Embedded", embedded: true, subset: true }] },
+      },
+    });
+    expect(
+      await manifestResponse(localMcpProductionPreference),
+    ).not.toHaveProperty("fontEvidence");
     expect(await resources()).toMatchObject({
       pdfFontResources: {
         status: "observed",
@@ -2175,6 +2330,8 @@ describe("Local MCP parity Internal API routes", () => {
     const cases = [
       { page: 1, x: 0, y: 0, width: 1, height: 1 },
       { pages: [2, 1] },
+      { pages: [2, 1], longEdgePx: 512 },
+      { pages: [1, 2], longEdgePx: 512 },
       { direction: "source_to_pdf", path: "main.tex", line: 5 },
       { direction: "pdf_to_source", page: 1, x: 2, y: 3 },
     ] as const;
@@ -2260,6 +2417,12 @@ describe("Local MCP parity Internal API routes", () => {
     const report = {
       checks: {
         versions: { text: "fixture", truncated: false },
+        structure: {
+          status: "observed",
+          text: "requires_review\n",
+          reasons: ["broken link"],
+          truncated: false,
+        },
         "page-rasters": { text: "e".repeat(64), truncated: false },
         "extracted-text": { text: "Example", truncated: false },
       },
@@ -2276,6 +2439,18 @@ describe("Local MCP parity Internal API routes", () => {
         "UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?",
       )
       .run(JSON.stringify(report), row.id);
+    const getReport = async (suffix: string): Promise<unknown> =>
+      (
+        await f.request(
+          f.successor.token,
+          "GET",
+          `${path}?pdfSha256=${pdfSha256}${suffix}`,
+        )
+      ).json();
+    expect(await getReport("")).not.toHaveProperty(
+      "report.checks.structure.reasons",
+    );
+    expect(await getReport("&details=v2")).toMatchObject({ report });
     const compared = await f.request(f.successor.token, "POST", compare, {
       before,
       after: before,
@@ -2286,6 +2461,163 @@ describe("Local MCP parity Internal API routes", () => {
       extractedText: "same_observation",
       visualCoverage: { comparedPages: 1, changedPreviewPages: [] },
       before: { state: "ready" },
+    });
+  });
+
+  it("compares complete PDF rows and visible Job pins independently without requesting an inspection", async () => {
+    const f = await fixture();
+    const db = f.database.raw;
+    db.prepare("UPDATE jobs SET api_key_id=? WHERE id=?").run(
+      f.successor.id,
+      secondJob,
+    );
+    const left = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    const right = await f.artifact(
+      secondJob,
+      "result.pdf",
+      "pdf",
+      pdfBytes + "\n",
+    );
+    const compare = async (prefer = localMcpFontEvidencePreference) =>
+      gatewayResponse(
+        "POST /api/v1/pdf-inspections/compare",
+        await f.request(
+          f.successor.token,
+          "POST",
+          "/pdf-inspections/compare",
+          {
+            before: { jobId, pdfSha256: left.sha256 },
+            after: { jobId: secondJob, pdfSha256: right.sha256 },
+          },
+          prefer,
+        ),
+        200,
+      );
+    expect(await compare(localMcpProductionPreference)).not.toHaveProperty(
+      "fontDiff",
+    );
+    expect(await compare()).toMatchObject({
+      fontDiff: {
+        pdf: {
+          before: "not_recorded",
+          after: "not_recorded",
+          added: [],
+          removed: [],
+          changed: [],
+        },
+      },
+    });
+    expect(
+      db.prepare("SELECT count(*) AS n FROM pdf_inspections").get(),
+    ).toEqual({ n: 0 });
+    function pin(job: string, n: string, userId = "user_local") {
+      const id = "font_" + n.repeat(32);
+      f.database.fonts.reserve({
+        id,
+        userId,
+        filename: "Example.otf",
+        version: n,
+        licenseName: "Example",
+        licenseText: "Private license",
+        faces: "[]",
+        sha256: n.repeat(64),
+        size: 1,
+        charge: 1,
+      });
+      f.database.fonts.finish(id, "ready");
+      db.prepare("INSERT INTO job_fonts(job_id,font_id) VALUES (?,?)").run(
+        job,
+        id,
+      );
+      return id;
+    }
+    db.prepare(
+      "UPDATE jobs SET created_at='2000-01-01T00:00:00.000Z' WHERE id=?",
+    ).run(jobId);
+    const second = pin(secondJob, "2");
+    expect(await compare()).toMatchObject({
+      fontDiff: {
+        pinned: { before: "not_recorded", after: "recorded", added: [] },
+      },
+    });
+    const first = pin(jobId, "1");
+    function save(pdf: typeof left, rows: string, truncated = false) {
+      const record = f.database.pdfInspections.request(
+        pdf,
+        new Date(Date.now() + 60000).toISOString(),
+        new Date().toISOString(),
+      );
+      db.prepare(
+        "UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?",
+      ).run(
+        JSON.stringify({
+          version: 4,
+          checks: {
+            "font-info": {
+              text:
+                "name type encoding emb sub uni object ID\n---- ---- ---- --- --- --- ----\n" +
+                rows.slice(0, 8),
+              truncated: true,
+            },
+          },
+          continuations: { "font-info": [{ text: rows.slice(8), truncated }] },
+        }),
+        record.id,
+      );
+    }
+    save(
+      left,
+      "ABCDEF+Body TrueType Custom yes yes yes 1 0\nOld Type 1 Custom no no no 2 0\nABCDEF+Same Type 1 Custom yes yes no 3 0\n",
+    );
+    expect(await compare()).toMatchObject({
+      fontDiff: {
+        pdf: { before: "recorded", after: "not_recorded", removed: [] },
+      },
+    });
+    save(
+      right,
+      "UVWXYZ+Same Type 1 Custom yes yes no 1 0\nBody TrueType Custom no no yes 2 0\nNew Type 1 Custom yes no no 3 0\n",
+    );
+    const result = await compare();
+    expect(result).toMatchObject({
+      fontDiff: {
+        pdf: {
+          added: [{ name: "New" }],
+          removed: [{ name: "Old" }],
+          changed: [
+            {
+              before: { name: "Body", embedded: true, subset: true },
+              after: { name: "Body", embedded: false, subset: false },
+            },
+          ],
+        },
+        pinned: {
+          changed: [
+            {
+              before: { id: first, version: "1" },
+              after: { id: second, version: "2" },
+            },
+          ],
+        },
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("Private license");
+    save(right, "New Type 1 Custom yes no no 3 0\n", true);
+    f.database.users.insertInvitation({
+      id: "user_else",
+      displayName: "Else",
+      role: "user",
+      createdBy: "test",
+      timestamp: new Date().toISOString(),
+    });
+    const hidden = pin(secondJob, "3", "user_else");
+    const incomplete = await compare();
+    expect(JSON.stringify(incomplete)).not.toContain(hidden);
+    expect(incomplete).toMatchObject({
+      fontDiff: {
+        pdf: { after: "partial", added: [], removed: [], changed: [] },
+        pinned: { after: "not_recorded", added: [], removed: [], changed: [] },
+      },
     });
   });
 

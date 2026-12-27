@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Varningar från tidigare TeX-körningar",
   "outputAutomaticWarning": "Om båda gränserna inte kan verifieras används övervakning i automatiskt läge.",
   "outputLiveMonitoring": "Arbetsprocessen övervakar utdata eftersom lagringsgränserna kanske inte stoppar jobbet i tid.",
   "chooseRenderKey": "Välj en renderingsnyckel för att fortsätta.",

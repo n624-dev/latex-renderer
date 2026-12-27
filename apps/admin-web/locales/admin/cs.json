@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Varování z předchozích průchodů TeXu",
   "outputAutomaticWarning": "Pokud nelze ověřit oba limity, automatický režim použije sledování.",
   "outputLiveMonitoring": "Pracovní proces sleduje výstup, protože úložiště nemusí zastavit úlohu včas.",
   "chooseRenderKey": "Vyberte klíč pro vykreslení.",

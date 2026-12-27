@@ -6,8 +6,8 @@ description: Koble ChatGPT eller Claude til din egen Renderer og administrer til
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "66594f69f56c"
-translatedFrom: "b603d0658bd2"
+revision: "e9f7fd45aa8a"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -59,7 +59,12 @@ Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
 ### Tillatelser {#権限}
 
-Standardvalgene er **Lese dokumenter** og **Opprette, redigere og rendre dokumenter**. Merk av for **Tillat avbrudd av renderingsjobber** hvis valget finnes og du trenger det. **Slette lagret innhold** krever separat godkjenning etter at du har tillatt lesing eller gjengivelse.
+Standardvalgene er `mcp:read` og `mcp:render`. I Renderer velger du separat om appen kan avbryte jobber eller slette lagrede prosjekter og resultater. Begge valgene er av som standard. Sletting krever lese- eller renderingstilgang som du kan gi samtidig. Koble til på nytt for å legge til tillatelser. Bare tillatte verktøy vises. Oppdater listen i appen hvis den er utdatert.
+
+- **Se dokumenter og resultater** (`mcp:read`) — Appen kan også lese logger og innstillinger og laste ned filer.
+- **Opprette, redigere og konvertere dokumenter** (`mcp:render`) — Appen kan laste opp filer, fjerne enkeltfiler fra et dokument og lagre versjoner.
+- **Tillat å stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe konverteringer i kø og under behandling.
+- **Tillat å slette lagret arbeid** (`mcp:delete`) — Appen kan slette prosjekter, versjoner og resultater. Den kan også endre hvor lenge resultatene lagres og hvilken versjon som er endelig.
 
 Sjekk **Server**, **Konto** og **Tillatelser** på gatewayen. Velg **Bekreft tilkoblingen**.
 

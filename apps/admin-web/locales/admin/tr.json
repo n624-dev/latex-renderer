@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Önceki TeX geçişlerindeki uyarılar",
   "outputAutomaticWarning": "İki sınır da doğrulanamazsa otomatik mod izlemeyi kullanır.",
   "outputLiveMonitoring": "Depolama sınırları işi zamanında durduramayabileceği için işleyici çıktıyı izler.",
   "chooseRenderKey": "Devam etmek için bir işleme anahtarı seçin.",

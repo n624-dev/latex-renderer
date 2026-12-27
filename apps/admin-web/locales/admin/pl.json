@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Ostrzeżenia z poprzednich przebiegów TeX-a",
   "outputAutomaticWarning": "Jeśli nie można potwierdzić obu limitów, tryb automatyczny używa monitorowania.",
   "outputLiveMonitoring": "Proces monitoruje dane wyjściowe, bo limity magazynu mogą nie zatrzymać zadania na czas.",
   "chooseRenderKey": "Wybierz klucz renderowania, aby kontynuować.",

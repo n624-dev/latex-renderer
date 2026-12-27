@@ -6,7 +6,7 @@ description: 準備済みサーバーで端末またはブラウザーから認�
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "3e80c4b9cb27"
+revision: "936a2a06cb60"
 ---
 
 ## どの手順を使うか
@@ -25,7 +25,7 @@ revision: "3e80c4b9cb27"
 sudo /usr/bin/n624-latex server setup --web
 ```
 
-1. 新規構築では、表示された準備内容を確認し、進める場合は `PREPARE` と入力します。署名付きリリースの取得、サービスの準備、最初の TeX 実行環境の構築・検証が完了するまで待ちます。
+1. 新規構築では、表示された準備内容を確認し、進める場合は `PREPARE` と入力します。署名付きリリースの取得、サービスの準備、最初の TeX 実行環境の構築して検証が完了するまで待ちます。
 2. 端末に表示された一回限りの専用 URL（有効期限 **5 分**）を確認します。
 3. サーバー上のブラウザーで開くか、手元の PC に同じポートを **SSH ポート転送**して開きます。表示されたポートが `41234` の場合は、手元の PC の別ターミナルで次を実行します。その後、ウィザードが表示した URL をブラウザーで開きます。
 
@@ -77,7 +77,7 @@ sudo n624-latex server config preview --scope existing --set runtime.maxQueueLen
 sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-既定は JSON です。表で読むには `--format text` を付けます。終了コードは成功 0、入力・承認の不備 2、認証・権限の不足 3、操作失敗 4、復旧が必要 5 です。中断したら `server config status` で確認し、必要に応じて `server config recover` を使います。認証を切り替える前に `server auth prepare-owner` で移行先の認証方法を既存 Owner に準備します。秘密情報は標準入力か権限を制限したファイルで渡します。 [初回設定・秘密情報の渡し方・JSON 仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+既定は JSON です。表で読むには `--format text` を付けます。終了コードは成功 0、入力、承認の不備 2、認証、権限の不足 3、操作失敗 4、復旧が必要 5 です。中断したら `server config status` で確認し、必要に応じて `server config recover` を使います。認証を切り替える前に `server auth prepare-owner` で移行先の認証方法を既存 Owner に準備します。秘密情報は標準入力か権限を制限したファイルで渡します。 [初回設定、秘密情報の渡し方、JSON 仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### 稼働中のキュー上限を変更する
 
@@ -164,11 +164,11 @@ n624-latex admin system config preview allow_project_artifact_pinning 0 --json
 
 [管理画面の設定](/admin/settings/)で現在の設定を確認し、変更の影響をプレビューできます。CLI では `n624-latex admin system config preview <key> [value]` を使用します。単発の成果物、Project の成果物、単発 Source の保持期間を個別に設定でき、新規ジョブに受付時の値が記録されます。下書きプレビューにも受付時の保持設定が記録されます。新たに受け付けるジョブに適用されます。保持設定が記録されていない古い項目は、ホストの既定値に従って整理されます。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
 
-### 旧版・手動配置の場合
+### 旧版、手動配置の場合
 
 > [!DETAILS] server-setup.mjs を直接実行する手順
 >
-> APT を使わず、専用ユーザー・Node.js・rootless Docker を用意して `/opt/latex-renderer/current` に検証済みリリースを手動配置したサーバーでは、`server-setup.mjs` を直接呼び出します（未構築サーバーの手動準備は[セルフホストの手動手順](/docs/self-hosting/#現在の提供状況)を参照）。
+> APT を使わず、専用ユーザー、Node.js、rootless Docker を用意して `/opt/latex-renderer/current` に検証済みリリースを手動配置したサーバーでは、`server-setup.mjs` を直接呼び出します（未構築サーバーの手動準備は[セルフホストの手動手順](/docs/self-hosting/#現在の提供状況)を参照）。
 >
 > | したいこと                 | 起動時の引数 | 条件                                                                    |
 > | -------------------------- | ------------ | ----------------------------------------------------------------------- |

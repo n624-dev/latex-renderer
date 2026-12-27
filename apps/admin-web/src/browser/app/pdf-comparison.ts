@@ -7,7 +7,11 @@ import { showError } from "./errors.js";
 import { escape, messageHtml as m } from "./html.js";
 import { type Conversion, active, hasPdf } from "./job-actions.js";
 import { appLanguage, appMessage } from "./messages.js";
-import { readManifest, type ProductionResult } from "./production.js";
+import {
+  fontComparison,
+  readManifest,
+  type ProductionResult,
+} from "./production.js";
 
 type Comparison = ProductionResult<"compare_render_quality">;
 type Page = { items: Conversion[]; nextCursor: string | null };
@@ -30,7 +34,7 @@ function report(value: Comparison) {
     <dt>${m("pdfText")}</dt><dd>${observed(value.extractedText)}</dd>
     <dt>${m("pdfPageInfo")}</dt><dd>${observed(value.pageInfo)}</dd>
     <dt>${m("pdfVisual")}</dt><dd>${observed(value.visual)}<br>${m("pagesCount", { count: comparedPages })} (${escape(maxPageSidePixels)} px)</dd>
-    </dl>${
+    </dl>${fontComparison(value.fontDiff)}${
       changedPreviewPages.length
         ? `<h3>${m("changedPages")}</h3><ul class="files">${changedPreviewPages
             .filter(
@@ -58,8 +62,13 @@ export function installComparison(
     <label class="field"><span>${m("otherPdf")}</span><select disabled></select></label>
     <button class="btn" data-more hidden>${m("more")}</button>
     <button class="btn" data-compare disabled>${m("comparePdf")}</button></div>
+    <p data-selected dir="auto" hidden></p>
     <div class="stack" role="status">${m("loading")}</div></div>`;
   const select = required(details.querySelector("select"), "select"),
+    selection = required(
+      details.querySelector<HTMLElement>("[data-selected]"),
+      "selection",
+    ),
     more = required(
       details.querySelector<HTMLButtonElement>("[data-more]"),
       "more",
@@ -78,6 +87,10 @@ export function installComparison(
     appended = false,
     pending = false;
   const options = new Map<string, HTMLOptionElement>();
+  function describeSelection() {
+    selection.textContent = select.selectedOptions.item(0)?.textContent ?? "";
+    selection.hidden = !selection.textContent;
+  }
   function add(value: Page, first: boolean) {
     const selected = select.value;
     for (const item of value.items) {
@@ -95,9 +108,9 @@ export function installComparison(
       const option = options.get(item.id) ?? new Option("", item.id);
       option.textContent = [
         formatDate(item.createdAt, appLanguage()),
+        item.id.slice(-8),
         item.documentName ?? item.entrypoint,
         formatEngine(item.engine ?? ""),
-        item.id.slice(-8),
       ].join(", ");
       if (!options.has(item.id)) {
         options.set(item.id, option);
@@ -115,6 +128,7 @@ export function installComparison(
     if (!first || !appended || !value.nextCursor) cursor = value.nextCursor;
     more.hidden = !cursor;
     select.disabled = compare.disabled = !options.size;
+    describeSelection();
     if (selected !== select.value || !selected)
       output.textContent = options.size ? "" : appMessage("noMatchingItems");
   }
@@ -140,7 +154,10 @@ export function installComparison(
         compare.disabled = !options.size;
       });
   };
-  select.onchange = () => output.replaceChildren();
+  select.onchange = () => {
+    describeSelection();
+    output.replaceChildren();
+  };
   async function target(jobId: string) {
     const manifest = await readManifest(page.fetcher, jobId, 0, 1);
     if (

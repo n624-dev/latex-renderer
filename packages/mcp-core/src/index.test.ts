@@ -62,6 +62,7 @@ describe("MCP core", () => {
       const job: JobResponse = {
         id,
         status: "succeeded",
+        observedAt: "2026-10-22T00:00:06Z",
         sourceSize: 1,
         sourceSha256: "b".repeat(64),
         createdAt: "2026-10-22T00:00:00Z",
@@ -107,9 +108,13 @@ describe("MCP core", () => {
           ),
       });
       const output = await operations.getRenderStatus(id);
-      expect(output.result?.job.previewPageCount).toBe(count);
-      expect(output.result?.job.previews).toHaveLength(generated);
-      expect(output.result?.job.previewRecovery).toEqual(
+      const fullJob = output.result?.job;
+      if (!fullJob || "compact" in fullJob)
+        throw new Error("Expected full status");
+      expect(fullJob.observedAt).toBe(job.observedAt);
+      expect(fullJob.previewPageCount).toBe(count);
+      expect(fullJob.previews).toHaveLength(generated);
+      expect(fullJob.previewRecovery).toEqual(
         count === 1
           ? {
               page: 1,
@@ -121,6 +126,23 @@ describe("MCP core", () => {
           : undefined,
       );
       expect(assertValidMcpOutput(output)).toEqual(output);
+      const short = await operations.getRenderStatus(id, undefined, {
+        compact: true,
+        waitSeconds: 10,
+      });
+      expect(assertValidMcpOutput(short)).toMatchObject({
+        result: {
+          job: {
+            compact: true,
+            observedAt: job.observedAt,
+            pageCount: count ?? null,
+            artifactsOmitted: generated > 0,
+            artifactCounts: generated ? { preview: generated } : {},
+          },
+        },
+      });
+      expect(short.result?.job).not.toHaveProperty("previews");
+      expect(short.result).not.toHaveProperty("nextCheckSeconds");
     },
   );
   it.each([true, false])(

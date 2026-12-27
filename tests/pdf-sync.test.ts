@@ -288,7 +288,9 @@ exit 0
       "/bin/sh",
       [
         "-ec",
-        syncProgram.replaceAll("/work/", `${work}/`),
+        syncProgram
+          .replaceAll("/work/", `${work}/`)
+          .replaceAll("/mnt/pdf/", `${work}/pdf/`),
         "pdf-inspector",
         ...syncArguments(query),
       ],

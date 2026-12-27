@@ -42,7 +42,7 @@ import {
   assertSourceDirectoriesFitOutput,
   listSourceDirectories,
 } from "./renderer-output.js";
-import { classifyRenderResult } from "./render-result.js";
+import { classifyRenderResult, documentFailure } from "./render-result.js";
 import { resolveRenderDate } from "./render-date.js";
 import { processStagedJob } from "./staged-job-processor.js";
 import { previewPageCount } from "./preview-metadata.js";
@@ -265,11 +265,7 @@ async function runAttempt(
           datePolicyVersion: date?.datePolicyVersion ?? null,
         },
       );
-      let stderr = "";
-      spawned.process.stderr.setEncoding("utf8");
-      spawned.process.stderr.on("data", (chunk: string) => {
-        if (stderr.length < 16_384) stderr += chunk;
-      });
+      spawned.process.stderr.resume();
       let monitoring = false,
         monitorFailure: unknown,
         monitorRun: Promise<void> | undefined;
@@ -295,7 +291,8 @@ async function runAttempt(
               job.lease_generation,
               nowIso(),
             );
-          if (!rendererClosed()) spawned.verifyOutput?.();
+          if (!rendererClosed() && spawned.process.exitCode !== 0)
+            spawned.verifyOutput?.();
           if (config.outputMonitored)
             await inspectOutputTree(renderConfig, staging);
           if (spawned.monitoredDirectory)
@@ -314,10 +311,9 @@ async function runAttempt(
               JSON.stringify({
                 event: "renderer_worker.monitor_failed",
                 jobId: job.id,
-                message:
-                  error instanceof Error
-                    ? error.message
-                    : "Unknown monitor error",
+                ...(error instanceof RendererCleanupDeferred
+                  ? error.details
+                  : { message: "Renderer monitor failed" }),
               }),
             );
             await dockerStop(spawned.containerName).catch(() => undefined);
@@ -376,6 +372,7 @@ async function runAttempt(
           throw new RendererCleanupDeferred(
             "Renderer container cleanup could not be verified",
             { cause: error },
+            { stage: "pdf", exitCode, timedOut: rendererState.timedOut },
           );
         }
       }
@@ -410,11 +407,7 @@ async function runAttempt(
       }
       if (!rendererState.timedOut)
         assertRendererOutput(rendererOutput, exitCode, config);
-      const result = classifyRenderResult(
-        exitCode,
-        rendererState.timedOut,
-        stderr,
-      );
+      const result = classifyRenderResult(exitCode, rendererState.timedOut);
       const validationBegan = performance.now();
       const compileMs = Math.round(validationBegan - renderBegan);
       config.diagnostic?.({
@@ -441,7 +434,7 @@ async function runAttempt(
             throw error;
           },
         ));
-      await generateMetadata(
+      const parsed = await generateMetadata(
         staging,
         result.status === "timeout" && exitCode === 0 ? 124 : exitCode,
         config.maxLogBytes,
@@ -452,6 +445,7 @@ async function runAttempt(
           ? (result.errorMessage ?? undefined)
           : undefined,
       );
+      result.errorMessage = documentFailure(result, parsed);
       const artifacts = await validateArtifacts(
         renderConfig,
         staging,
@@ -711,7 +705,11 @@ async function runAttempt(
       database.drafts.releaseWorkCache(job.id, job.lease_generation);
     releaseInput();
   } catch (cause) {
-    throw new RendererCleanupDeferred("Attempt cleanup deferred", { cause });
+    throw new RendererCleanupDeferred(
+      "Attempt cleanup deferred",
+      { cause },
+      { reason: "attempt_cleanup" },
+    );
   }
   const finalState = database.worker.runtimeState(job.id);
   if (

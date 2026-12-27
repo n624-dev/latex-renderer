@@ -42,8 +42,9 @@ Migration 053 adds Project output retention. [Check the orphan Source setting an
 [Migration 054](MIGRATIONS.md#migration-054-retention-scopes) adds user and Project limits and Job review markers.
 Migration 055 adds the version and reference tables of the font store.
 Migration 056 adds access requests from external sign-in and their limits.
+Migration 057 adds an index for searching your own Sources.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 56 after
+application services and scheduled cleanup together. Verify schema 57 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -284,10 +285,19 @@ current reverse proxy examples.
 
 ### Refresh older Standalone reverse proxy routes
 
-Application updates preserve the installed reverse proxy configuration. A
-retained v1.7.2 proxy sends environment, PDF comparison, and one-off Source
-download requests to the Renderer, which forwards them to the Standalone
-Gateway. To match the current Nginx Gateway rate, the shim allows 120 requests
+Application updates preserve the installed reverse proxy configuration.
+Proxies from v1.7.2 through v1.10.x send font requests to the Renderer,
+which forwards them to the Standalone Gateway. The v1.7.2 rules also send
+environment, PDF comparison, and one-off Source download requests this way.
+
+The supplied Nginx, Caddy and Apache templates in these releases all allow
+full font uploads. For a custom proxy, preserve `Content-Length` and allow
+up to 33,964,033 bytes per request (32 MiB of fonts, 400 KiB of metadata
+and one newline). A missing length on a binary upload returns HTTP `411`.
+If the proxy returns HTTP `413` before the request reaches the Renderer,
+check the body limit on the matching path and any upstream load balancer.
+
+To match the current Nginx Gateway rate, the shim allows 120 requests
 per minute with a burst of 20 per client address across the forwarded routes
 (21 immediate requests for a fresh client). Its JSON `429` includes
 `Retry-After` in whole seconds. Browser environment operations under
@@ -319,8 +329,9 @@ is reported as unknown.
   `sudo n624-latex server setup --web --ingress` and apply the reviewed settings.
 - For an operator-owned proxy, merge the matching
   [reverse proxy rules](deploy/reverse-proxy/) for `/api/v1/environment`,
-  `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and
-  `/api/v1/sources/downloads/*`. These routes go to `127.0.0.1:3105`.
+  `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`,
+  `/api/v1/sources/downloads/*`, `/api/v1/fonts` and `/api/v1/fonts/*`.
+  These routes go to `127.0.0.1:3105`.
   For Nginx, replace the old `latex_renderer_api` zone with the example's
   `latex_renderer_api_client` and `latex_renderer_api_probe` zones in the
   enclosing `http` context. Copy the example's Gateway `location` and

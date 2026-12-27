@@ -6,7 +6,7 @@ description: ターミナルでTeXを変換し、PDF、ログ、プレビュー�
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c2338acf1948"
+revision: "0f6bfd33e9ee"
 ---
 
 `main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -88,7 +88,7 @@ n624-latex doctor
 
 `doctor` はインストール状態や資格情報を読み取り専用で確認し、API キーの値を出力しません。問題が見つかった場合は終了コード `2` を返します。
 
-| インストール方法 | 更新・修復・削除 |
+| インストール方法 | 更新、修復、削除 |
 | --- | --- |
 | APT 版 | [APT で更新](/docs/client/#apt-版の更新)し、破損したパッケージは[再インストール](/docs/client/#状態確認と修復)します。Local MCP は[手動で登録](/docs/mcp/#local-mcpの登録)します。 |
 | Homebrew 版 | [Homebrew で更新](/docs/client/#homebrew-版の更新)し、破損したパッケージは[再インストール](/docs/client/#状態確認と修復)します。AI 連携は `n624-latex setup` で設定できます。 |
@@ -108,7 +108,7 @@ n624-latex chapters/report.tex -o build/report.pdf
 ```
 
 - `-o` を省略すると、実行したフォルダーに入力ファイルと同名の PDF（例：`main.pdf`）が出力されます。
-- LaTeX エラーが発生した場合は、特定できたファイル名・行番号・ジョブ ID が表示されます。変換や取得に失敗した場合でも、前回正常に保存された PDF は消えずに保持されます。
+- LaTeX エラーが発生した場合は、特定できたファイル名、行番号、ジョブ ID が表示されます。変換や取得に失敗した場合でも、前回正常に保存された PDF は消えずに保持されます。
 
 #### LaTeX のエンジンを選ぶ
 
@@ -137,11 +137,11 @@ Runtime に日本語コレクションがある場合に使えます。
 | XeLaTeX | `fontspec` を使えます。LuaTeX 専用のパッケージがないか確認します。 |
 | pLaTeX / upLaTeX | エンジンに対応した日本語クラスを使います。`jsarticle` を upLaTeX で使う場合はクラスに `uplatex` を指定します。 |
 
-書誌処理は文書のパッケージと設定に従います。`.bib` や独自の `.bst` は文書と一緒に送ります。pLaTeX と upLaTeX の BibTeX 文書では、対応する pBibTeX と upBibTeX が使われます。PDF・SVG・SVG の配置は、接続先の[レンダリング環境](/app/environment/)でそれぞれ確認できます。
+書誌処理は文書のパッケージと設定に従います。`.bib` や独自の `.bst` は文書と一緒に送ります。pLaTeX と upLaTeX の BibTeX 文書では、対応する pBibTeX と upBibTeX が使われます。PDF、SVG、SVG の配置は、接続先の[レンダリング環境](/app/environment/)でそれぞれ確認できます。
 
-### ZIP・複数の出力を指定する
+### ZIP、複数の出力を指定する
 
-ログ・プレビュー・SVG を含む成果物一式を取得する場合や、ZIP ファイルを指定する場合は `render` サブコマンドを使います。
+ログ、プレビュー、SVG を含む成果物一式を取得する場合や、ZIP ファイルを指定する場合は `render` サブコマンドを使います。
 
 `render`と`projects save`では`--engine xelatex`のように指定します。省略時は LuaLaTeX です。`projects render`は保存したエンジンを現在の Runtime で使います。`jobs get`で`runtimeDigest`を確認できます。前の実行と異なる場合は`previousRuntimeDigest`も表示されます。
 
@@ -174,24 +174,26 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 アップロード済みの Source は、保存期限とファイル一覧を確認し、元の ZIP または 1 ファイルを保存できます。同名のファイルがある場合は上書きせずに終了します。保存プロジェクトの改訂の Source は `projects source` で保存します。
 
+ファイルパスの一部、プロジェクト名またはID、作成日（UTC）を組み合わせて検索できます。 空のページでも `nextCursor` があれば同じ条件で続きを取得します。
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
 ```
 
-> [!DETAILS] 保存先の整理・除外・重複アップロード省略の仕様を表示
+> [!DETAILS] 保存先の整理、除外、重複アップロード省略の仕様を表示
 >
 > - 出力専用のディレクトリを使ってください。クライアントはアップロードまたはジョブ送信の前と保存時に出力先を確認します。他のファイルの内容をコピーしてディレクトリ全体を置き換えます。inode が変わるため、ファイル監視は再開してください。複数のハードリンクを持つファイルは扱えません。POSIX では、置き換え後のディレクトリの権限は 0700 です。ファイルシステムによっては、ファイルの時刻を復元できない場合や、精度が下がる場合があります。
 > - **前回の生成物の整理**：同じジョブの結果を再取得しても、サーバーの一覧から消えたファイルは手元に残ります。成功したジョブの結果がすべて保存期限切れの場合は、ファイルを変更せずに終了コード `1` を返します。別のジョブでは、前回の `job.json` に記録された生成物のうち、新しい結果に含まれないものだけを削除します。
 > - **保存先の安全性検査**：シンボリックリンクを含む保存先は拒否します。POSIX 環境では所有者と group / other の書き込み権限も検査します（Windows には POSIX mode ビット判定を適用しません）。
 > - **出力先の自動除外**：`--output` にプロジェクト内のサブフォルダーを指定した場合、そのフォルダーだけを次回の入力 ZIP から除外します（似た名前の別フォルダーは除外しません。また、プロジェクトルートそのものは出力先に指定できません）。
-> - **重複送信の省略**：同じ所有者・同じ SHA-256 の有効な ZIP がサーバーにある場合、`uploadRequired: false` となり再送信は行われません。返された Source ID は同じ所有者内でのみ後続ジョブに利用できます。
+> - **重複送信の省略**：同じ所有者、同じ SHA-256 の有効な ZIP がサーバーにある場合、`uploadRequired: false` となり再送信は行われません。返された Source ID は同じ所有者内でのみ後続ジョブに利用できます。
 
 ## プロジェクトと改訂 {#保存projectと改訂}
 
-サーバー上の保存プロジェクトと改訂を CLI から管理・再変換できます。同じユーザーの Web・API・MCP・別の API キーと共有されます（一時的な `render` や `source upload` では保存プロジェクトの作成は不要です）。
+サーバー上の保存プロジェクトと改訂を CLI から管理、再変換できます。同じユーザーの Web、API、MCP、別の API キーと共有されます（一時的な `render` や `source upload` では保存プロジェクトの作成は不要です）。
 
 ```sh
 n624-latex projects list
@@ -215,11 +217,13 @@ n624-latex projects delete <projectId> --yes
 
 `show` の版を使います。UTF-8の本文を新しいファイルに取得し、手元で編集して下書きのパスとローカルファイルの組で送ります。返された版を試し描画または保存します。競合時は別のファイルに取得して統合してください。
 
+`draft show` — 下書きのファイル一覧を分けて読むには `--page-size`（1〜50）を指定します。`nextCursor` が `null` になるまで、`nextCursor` を `--cursor` に渡します。`DRAFT_VERSION_CONFLICT` の場合は取得済みの一覧を破棄し、`--cursor` を外して最初から読み直します。
+
 `draft put`：1 回に 100 ファイルまで、各 1 MiB、合計 4 MiB が上限です。
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -239,7 +243,9 @@ n624-latex requirements edit <project-id> <version> entries.json --yes
 n624-latex requirements check ./check.json
 ```
 
-### 描画環境の能力・パッケージ・フォント {#cli-renderer}
+### 描画環境の能力、パッケージ、フォント {#cli-renderer}
+
+`not_checked` の検索結果は未確認です。 パッケージ検索には配布名や補助ファイルも含まれる場合があります。
 
 ```sh
 n624-latex renderer capabilities
@@ -293,8 +299,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
-- **`storage`**：Source・成果物・予約の容量、各 Source を使っている改訂・下書き・ジョブ、アカウントの上限を表示します。ディスク上の実容量は計測しません。
-- **`plan-cleanup`**：選択した改訂を確認するだけで、何も削除しません。`reasons` が空の改訂を整理できます。`estimatedSourceBytes` は後で解放できる見込みの容量、`sharedSourceBytes` は他の改訂・下書き・ジョブも使っているため残る容量です。
+- **`storage`**：Source、成果物、予約の容量、各 Source を使っている改訂、下書き、ジョブ、アカウントの上限を表示します。ディスク上の実容量は計測しません。
+- **`plan-cleanup`**：選択した改訂を確認するだけで、何も削除しません。`reasons` が空の改訂を整理できます。`estimatedSourceBytes` は後で解放できる見込みの容量、`sharedSourceBytes` は他の改訂、下書き、ジョブも使っているため残る容量です。
 - **整理できない改訂**：最新、採用版、`protect` で保護した版、PDF 確認記録のある版、下書きの起点、ジョブ履歴が残っている版です。
 - **`cleanup`**：計画したときと同じ改訂を `planHash` とともに指定します。計画後に参照や保護が変わった場合は、1件も削除せずに理由を表示します。ファイルの容量は、保存期限とバックアップの保護が終わった後に解放されます。結果は24時間以内なら `cleanup-status` で確認できます。
 - **権限**：確認と計画には `render:project:read`、`cleanup` には `render:project:delete`、保護の変更には `render:create` が必要です。
@@ -318,34 +324,42 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：入力・条件・工程の計測値を確認します。`--limit` で件数を指定し、次のページでは `page.nextOffset` を `--offset` に渡します。
-- `jobs compare` (`render:pdf:inspect`)：先に両方の PDF の検査を依頼し、両方のレポートができるまで待ちます。ジョブIDとPDFのSHA-256で両方の検査結果を指定し、メタデータ・本文・ページ画像を別々に比較します。 ダイジェストだけでは再現を保証できません。PDFとSVGは異なる場合があります。
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：入力、条件、工程の計測値を確認します。`--limit` で件数を指定し、次のページでは `page.nextOffset` を `--offset` に渡します。 `render:pdf:inspect` があれば、保存済みの qpdf メッセージも確認できます。 構造検査でエラーが出ても、PDFを開ける場合があります。
+  - **PDFの構造検査**
+    - `passed` — 合格
+    - `failed` — 不合格
+    - `requires_review` — 要確認
+    - `not_checked` — PDFの構造を検査できませんでした。 検査の第7版までは、読み取りエラーでも不合格と表示される場合がありました。検査を再度依頼してください。
+- `jobs compare` (`render:pdf:inspect`)：先に両方の PDF の検査を依頼し、両方のレポートができるまで待ちます。ジョブIDとPDFのSHA-256で両方の検査結果を指定し、メタデータ、本文、ページ画像を別々に比較します。 ダイジェストだけでは再現を保証できません。PDFとSVGは異なる場合があります。
+  PDFのフォント名、埋め込み、サブセットと、ジョブで固定した登録フォントの版を別々に比較します。新しい検査は始まりません。記録がない項目や一部しか記録されていない項目は比較しません。
 
-- **ダウンロードと待機**：ジョブ操作時は API キーで短時間トークンを更新します。`jobs download` は完了まで待ってから成果物を切り替えます（待機中に中断・失敗した場合、既存の保存済み一式は変更されません）。`delete` は終了済みジョブのみ対象です。
+- **ダウンロードと待機**：ジョブ操作時は API キーで短時間トークンを更新します。`jobs download` は完了まで待ってから成果物を切り替えます（待機中に中断、失敗した場合、既存の保存済み一式は変更されません）。`delete` は終了済みジョブのみ対象です。
 - **Source も一緒に保存**：`jobs download --include-source` は、成果物に加えて元の Source ZIP を `<sourceId>.zip` として保存します。Source を取得できない場合は、何も保存せずに理由を表示します。
-- **ジョブ全体の再実行**：`jobs retry` は、終了済みジョブの Source、エントリーポイント、エンジン、出力設定を使って新しいジョブを作成します。利用可能な元の Source と、ジョブを所有する `render:create` 権限付きの有効な API キー（交換後のキーを含む）が必要です。同じジョブ ID と `--idempotency-key` を 24 時間以内に再送すると、作成済みの再実行ジョブが返ります。キーは英数字で始まる 16〜200 文字で、英数字と `.`、`_`、`:`、`-` が使用できます。キーを省略すると自動生成され、受付応答を受け取れなかった場合はエラーに表示されます。`--json` の結果は `jobId`、`retryOfJobId`、`status` を含みます。終了コードは受付または再送成功で `0`、CLI・API エラーで `1`、送信中の Ctrl+C で `130` です。完了状態は新しい ID を `jobs get` に渡して確認できます。
+- **`--bundle`** — 元の入力と結果を1つのZIPに保存。`manifest.json` にジョブ、エンジン、時刻、制作情報、各ファイルのサイズとSHA-256、含まれない理由を記録します。`source.zip` は原本のままです。
+- **ジョブ全体の再実行**：`jobs retry` は、終了済みジョブの Source、エントリーポイント、エンジン、出力設定を使って新しいジョブを作成します。利用可能な元の Source と、ジョブを所有する `render:create` 権限付きの有効な API キー（交換後のキーを含む）が必要です。同じジョブ ID と `--idempotency-key` を 24 時間以内に再送すると、作成済みの再実行ジョブが返ります。キーは英数字で始まる 16〜200 文字で、英数字と `.`、`_`、`:`、`-` が使用できます。キーを省略すると自動生成され、受付応答を受け取れなかった場合はエラーに表示されます。`--json` の結果は `jobId`、`retryOfJobId`、`status` を含みます。終了コードは受付または再送成功で `0`、CLI、API エラーで `1`、送信中の Ctrl+C で `130` です。完了状態は新しい ID を `jobs get` に渡して確認できます。
 - **操作期限**：変換はアップロードから成果物取得まで全体で30分です。時間を超えても受付済みジョブはサーバーに残ります。同じジョブIDを使って `jobs get` や `jobs download` で確認を続けてください。
-- **PNG プレビューの追加取得**：PNG は初期状態で 1 ページ目のみ生成されます。通常のダウンロードは生成済み PNG のみを取得し、`--preview-page 2 5` のように指定すると追加ページを生成・検証（サイズと SHA-256 を確認）して保存します。PDF の再コンパイルや保持期限の延長は行いません。
+- **PNG プレビューの追加取得**：PNG は初期状態で 1 ページ目のみ生成されます。通常のダウンロードは生成済み PNG のみを取得し、`--preview-page 2 5` のように指定すると追加ページを生成、検証（サイズと SHA-256 を確認）して保存します。PDF の再コンパイルや保持期限の延長は行いません。
 - **PDF の先行取得と SVG 再試行**：PDF＋SVG ジョブでは PDF が先に公開されるため、`--pdf-only` で SVG 完了を待たずに PDF を取得できます。SVG のみ失敗した場合は PDF を保存した上で部分成功となり、`retry-svg` で確定済み PDF を保ったまま SVG だけを再試行できます（初回を含め最大 8 回、保持期限の延長なし。Runtime が更新された場合は新規ジョブを作成してください。詳細：[PDFの先行公開とSVGの再試行](/docs/api/#pdfの先行公開とsvgの再試行)）。
-- **通信エラー時の自動再試行**：状態確認中の一時的な通信障害は自動で再試行しますが、認証・権限エラーは再試行しません。CLI 側の待機が止まってもサーバー側で処理が続いている場合があるため、作り直さず同じ `<jobId>` を確認してください（詳細：[CLIの待機と再試行](/docs/reference/#cliの待機と再試行)）。
+- **通信エラー時の自動再試行**：状態確認中の一時的な通信障害は自動で再試行しますが、認証、権限エラーは再試行しません。CLI 側の待機が止まってもサーバー側で処理が続いている場合があるため、作り直さず同じ `<jobId>` を確認してください（詳細：[CLIの待機と再試行](/docs/reference/#cliの待機と再試行)）。
 
 ## 成果物
 
-PDF の先行取得、PNG ページの指定、SVG の再試行手順は[PDF・PNG・SVG を取得する](/docs/outputs/)も参照してください。
+PDF の先行取得、PNG ページの指定、SVG の再試行手順は[PDF、PNG、SVG を取得する](/docs/outputs/)も参照してください。
 
 | パス | 内容 |
 | --- | --- |
 | `.render/result.pdf` | 成功時の PDF |
 | `.render/compile.log` | LaTeX コンパイルログ |
-| `.render/errors.json` | 構造化されたエラー情報 |
+| `.render/errors.json` | 全処理のエラーと警告（前の処理の警告は別集計） |
 | `.render/job.json` | 最終ジョブ状態 |
 | `.render/previews/page-N.png` | ページプレビュー画像（最大 100 ページ） |
-| `.render/svg/manifest.json` | SVG とソース位置・PDF 座標の対応表 |
-| `.render/svg/objects/*.svg` | 数式・TikZ ごとの自己完結 SVG |
+| `.render/svg/manifest.json` | SVG とソース位置、PDF 座標の対応表 |
+| `.render/svg/objects/*.svg` | 数式、TikZ ごとの自己完結 SVG |
 
 ## JSON出力
 
@@ -361,7 +375,7 @@ n624-latex jobs download <jobId> --output .render --json
 n624-latex doctor --json
 ```
 
-成功・失敗時のスキーマと終了コードは[CLIのJSON形式](/docs/reference/#cliのjson形式)を参照してください。
+成功、失敗時のスキーマと終了コードは[CLIのJSON形式](/docs/reference/#cliのjson形式)を参照してください。
 
 ## 追加フォント
 
@@ -377,14 +391,14 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 
 `--font <id>`：ID でフォントを指定します。複数指定できます。 追加フォントにはLuaLaTeXまたはXeLaTeXが必要です。フォントは合計64 MiB、16件まで選べます。
 
-同じファミリーの Regular と Bold を別ファイルで使えます。ファイル名とスタイル名を分け、太さ・傾き・幅のいずれかが異なるものを選んでください。可変フォントは同じファミリーの他の書体と併用できません。
+同じファミリーの Regular と Bold を別ファイルで使えます。ファイル名とスタイル名を分け、太さと傾き、幅のいずれかが異なるものを選んでください。可変フォントは同じファミリーの他の書体と併用できません。
 - `fonts list --cursor <nextCursor>`
 - `fonts disable <id>`
 - `fonts delete <id> --yes`
 - `fonts share <id> --yes`
 
 - `render:fonts:read`：フォントの一覧と詳細を見る
-- `render:fonts:write`：フォントを登録・無効化・削除する
+- `render:fonts:write`：フォントを登録、無効化、削除する
 - `render:fonts:share`：全員と共有（管理者のみ）
 
 - 必要なフォントを確認 (`render:fonts:read` + `render:project:read`)：`fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`

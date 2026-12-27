@@ -6,8 +6,8 @@ description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "1d9aace502b8"
-translatedFrom: "b603d0658bd2"
+revision: "03110e71e1ea"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 Use this guide to connect to your own server through the public gateway. [AI connections (This site)](/en/docs/mcp/)
@@ -59,7 +59,12 @@ Make sure you can open your Renderer, for example over your LAN or VPN.
 
 ### Permissions {#権限}
 
-The defaults are **Read documents** and **Create, edit and render documents**. Select **Allow cancelling render jobs** only if offered and needed. **Delete saved content** requires separate approval after you have granted read or render access.
+The defaults are `mcp:read` and `mcp:render`. On Renderer, choose separately whether the app can cancel jobs or delete saved projects and results. Both start off. Deletion needs read or render access, which you can grant at the same time. Connect again to add permissions. Only permitted tools are listed. If the app shows an old list, refresh it.
+
+- **View documents and results** (`mcp:read`) — The app can also read logs and settings and download files.
+- **Create, edit and convert documents** (`mcp:render`) — The app can upload files, remove individual files from a document and save revisions.
+- **Allow stopping conversions** (`mcp:cancel`) — The app can stop queued and running conversions.
+- **Allow deleting saved work** (`mcp:delete`) — The app can delete projects, revisions and results. It can also change how long results are kept and which version is final.
 
 At the gateway, check **Server**, **Account** and **Permissions**. Choose **Confirm connection**.
 

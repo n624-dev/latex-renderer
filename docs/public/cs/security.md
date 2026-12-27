@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "86ef0500b341"
-translatedFrom: "2ab665266fea"
+translatedFrom: "695a644f6e6e"
 ---
 
 - Pokud unikne klíč API, ihned požádejte správce, aby jej zneplatnil a vydal nový.

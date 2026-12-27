@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Waarschuwingen uit eerdere TeX-rondes",
   "outputAutomaticWarning": "Als beide limieten niet kunnen worden bevestigd, gebruikt de automatische modus bewaking.",
   "outputLiveMonitoring": "Het werkproces bewaakt de uitvoer omdat opslaglimieten de taak mogelijk te laat stoppen.",
   "chooseRenderKey": "Kies een rendersleutel om door te gaan.",

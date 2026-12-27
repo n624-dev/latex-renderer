@@ -6,8 +6,8 @@ description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządz
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "14d80b33e076"
-translatedFrom: "b603d0658bd2"
+revision: "f99ac3181c5a"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
@@ -59,7 +59,12 @@ Upewnij się, że możesz otworzyć Renderer, np. w sieci lokalnej lub przez VPN
 
 ### Uprawnienia {#権限}
 
-Domyślne uprawnienia to **Odczytywanie dokumentów** i **Tworzenie, edycja i renderowanie dokumentów**. Zaznacz **Zezwól na anulowanie zadań renderowania**, jeśli opcja jest dostępna i potrzebna. **Usuwanie zapisanej zawartości** wymaga osobnej zgody po przyznaniu prawa do odczytu lub renderowania.
+Domyślne uprawnienia to `mcp:read` i `mcp:render`. W Rendererze osobno zezwól na anulowanie zadań i usuwanie zapisanych projektów oraz wyników. Obie opcje są domyślnie wyłączone. Usuwanie wymaga prawa do odczytu lub renderowania, które możesz nadać jednocześnie. Połącz się ponownie, aby dodać uprawnienia. Lista zawiera tylko dozwolone narzędzia. Jeśli jest nieaktualna, odśwież ją w aplikacji.
+
+- **Przeglądanie dokumentów i wyników** (`mcp:read`) — Aplikacja może też czytać dzienniki i ustawienia oraz pobierać pliki.
+- **Tworzenie, edycja i konwersja dokumentów** (`mcp:render`) — Może przesyłać pliki, usuwać pojedyncze pliki z dokumentu i zapisywać kolejne wersje.
+- **Zezwól na zatrzymywanie konwersji** (`mcp:cancel`) — Może zatrzymywać konwersje oczekujące i trwające.
+- **Zezwól na usuwanie zapisanych prac** (`mcp:delete`) — Może usuwać projekty, wersje i wyniki. Może też zmieniać czas przechowywania wyników i wskazywać, która wersja jest ostateczna.
 
 Na bramie sprawdź **Serwer**, **Konto** i **Uprawnienia**. Wybierz **Potwierdź połączenie**.
 

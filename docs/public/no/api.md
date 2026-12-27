@@ -6,8 +6,8 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og las
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "728b1f445a86"
-translatedFrom: "9de2033cef61"
+revision: "c0c6dbd5bf37"
+translatedFrom: "f37ab30ae5dd"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -79,6 +79,8 @@ Nøkler som er utstedt hver for seg, får `404` for disse handlingene, også nå
 
 ### Miljø, skrifter og diagnostikk {#api-environment}
 
+Resultater merket med `not_checked` er ikke bekreftet. Pakkesøk kan også finne distribusjonsnavn og hjelpefiler.
+
 | Metode | Sti | Formål |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Lese renderingsmiljøet og grensene |
@@ -106,9 +108,17 @@ Nøkler som er utstedt hver for seg, får `404` for disse handlingene, også nå
 | `POST` | `/api/v1/pdf-inspections/compare` | Sammenligne kontrollresultatene for to PDF-er |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lese eller be om kontroll av den angitte PDF-en |
 
-Send med `Prefer: render-production-v1` i begge forespørslene for å få detaljer om kjøringen.
+Send med `Prefer: render-production-v2` i begge forespørslene for å få detaljer om kjøringen.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Se inndata, vilkår og målinger per trinn. Angi `limit` og bruk `page.nextOffset` som `offset` for neste side.
+`fontEvidence` / `fontDiff` — Skriftnavn, innebygging og delsett i PDF-filen sammenlignes separat fra de registrerte versjonene som er låst for hver jobb. Ingen ny kontroll starter. Manglende eller ufullstendige oppføringer hoppes over.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Se inndata, vilkår og målinger per trinn. Angi `limit` og bruk `page.nextOffset` som `offset` for neste side. (`Prefer: render-production-v5`) Med `render:pdf:inspect` kan du også lese lagrede meldinger fra qpdf. PDF-en kan åpnes i noen tilfeller selv om strukturkontrollen mislykkes.
+  - **Kontroll av PDF-struktur**
+    - `passed` — Godkjent
+    - `failed` — Ikke godkjent
+    - `requires_review` — Må gjennomgås
+    - `not_checked` — Kunne ikke kontrollere PDF-strukturen. Før versjon 8 kunne en lesefeil vises som en underkjent kontroll. Be om en ny rapport.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Rapporten viser opptil seks linjer fra qpdf og angir om noe er utelatt. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Be først om en kontroll av hver PDF og vent på begge rapportene. Sammenlign rapportene med jobb-ID og PDF-filens SHA-256. Sjekk metadata, tekst og sidebilder hver for seg. En hashverdi alene garanterer ikke at resultatet kan gjenskapes. PDF og SVG kan være ulike.
 
 ### Versjoner og lagring {#api-revisions}
@@ -144,6 +154,8 @@ Send med `Prefer: render-production-v1` i begge forespørslene for å få detalj
 >   - `read-only` — Lesing er tillatt. Prosjektendringer og skriving til kildefiler blokkeres, også for tidligere reserverte opplastinger.
 >   - `lockdown` (`503 LOCKDOWN`) — Nye forespørsler, visninger og nedlastinger blokkeres. Overføringer avbrytes. Pågående jobber går tilbake til køen til en administrator opphever stoppen. Selv ved en kort stopp går forhåndsvisninger, PDF-kontroller og dokumenttester tilbake i køen.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Angi `pageSize` (1–50) for å lese fillisten for utkastet side for side. Send `nextCursor` som `cursor` til `nextCursor` er `null`. Ved `DRAFT_VERSION_CONFLICT` forkaster du tidligere sider og starter på nytt uten `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrer kontoens jobber etter status, inkludert engangsjobber. Forhåndsvisninger av utkast er utelatt. Neste side — `status=failed&cursor=<nextCursor>`.
 
 Etter automatisk opprydding blir jobbene i loggen til oppføringen utløper. Når både `status` og `detailAccess` er `expired`, er detaljene utilgjengelige.
@@ -151,6 +163,10 @@ Etter automatisk opprydding blir jobbene i loggen til oppføringen utløper. Nå
 **`POST /api/v1/projects`** Headeren `Idempotency-Key` er valgfri. Send samme navn og nøkkel på nytt innen 24 timer for å hente prosjektets ID. Hvis du endrer `displayName`, returnerer serveren `409 IDEMPOTENCY_CONFLICT`. Hvis prosjektet er slettet, returnerer den `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Last ned inndata til en enkeltstående konvertering {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Søk etter en del av filstien, prosjektnavn eller ID og opprettelsesdato (UTC). Du kan kombinere filtrene. Behold filtrene og bruk `nextCursor` selv om siden er tom. `nextCursor` → `cursor`.
+
+`retentionReason=project` — Beholdes så lenge et prosjekt bruker kilden. `retentionReason=job` — Beholdes så lenge en jobb bruker kilden.
 
 Bruk en konverteringsnøkkel med `render:read:own` og inndata-ID-en fra en reservasjon, jobbstatusen eller resultatet av `create_source` (`source.id`) via en direkte Remote MCP-tilkobling. Klare inndata som du eier og som kan lastes ned som enkeltstående inndata, er tilgjengelige så lenge de beholdes, også uten en jobb eller etter at en jobb har mislyktes. Dette registreres ved opprettelse. Bruk prosjekt-API-ene for inndata som ble opprettet ved å redigere eller lagre et prosjekt.
 
@@ -161,6 +177,8 @@ For én fil URL-koder du hele den relative stien i ZIP-filen som verdien til sp�
 `404` betyr at inndataene er ukjente eller utilgjengelige, eller at filen mangler. `409 SOURCE_NOT_READY` betyr at opplastingen ikke er fullført. `410` skiller mellom `SOURCE_EXPIRED`, `SOURCE_DELETED` og `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet mangler eller bestod ikke integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyr at eieren eller tjenesten har nådd grensen for samtidige nedlastinger. Prøv igjen når en overføring er ferdig.
 
 `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultatene fra en avsluttet jobb og de opprinnelige inndataene (`source.zip`) i én ZIP-fil. Du trenger bare API-nøkkelen for rendering som eier jobben, med `render:read:own`. `jobTicket` er ikke nødvendig. Uten `includeSource` inneholder ZIP-filen bare resultatene. Den omfatter resultater som fortsatt er lagret; forhåndsvisninger og logger kan utløpe før PDF-en. Alle filer kontrolleres før overføringen starter, og hele forespørselen mislykkes hvis en av dem ikke er tilgjengelig. En jobb som kjører, gir `409 JOB_NOT_FINISHED`, og resultater som ikke er tilgjengelige, gir `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen brytes for tidlig, er ZIP-filen ufullstendig. Forkast den og prøv igjen.
+
+`manifest.json` viser jobb, motor, tidspunkter, produksjonsdata, filstørrelser, SHA-256-verdier og hvorfor filer mangler. `source.zip` er uendret.
 
 ## Opprett en jobb {#ジョブ作成}
 
@@ -177,7 +195,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Last bare opp ZIP når `uploadRequired: true`. Størrelse og SHA-256 må stemme nøyaktig med reservasjonen. Vellykket svar er HTTP `204`.
+2. Last bare opp ZIP når `uploadRequired: true`. Størrelse og SHA-256 må stemme nøyaktig med reservasjonen. Vellykket svar er HTTP `204`. Hvis den lagrede ZIP-filen mangler eller har endret størrelse, kan du laste den opp igjen med en ny nøkkel (`Idempotency-Key`). Med den opprinnelige nøkkelen får du `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

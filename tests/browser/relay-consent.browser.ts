@@ -6,6 +6,10 @@ import {
   SESSION_COOKIE,
 } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
+import { aiMessages } from "@latex-renderer/shared/ai-messages";
+import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import type { Page } from "playwright";
+import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { expect, it, vi } from "vitest";
 import { createRemoteMcpApp } from "../../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../../apps/remote-mcp/src/mcp.js";
@@ -19,8 +23,52 @@ import {
   RemoteRenderService,
 } from "../../packages/remote-mcp-core/src/index.js";
 import { ingressTlsFixture } from "../fixtures/server-ingress.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  browserSettings,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 import { checkConsentLayout } from "../helpers/browser-layout.js";
+
+async function checkPermissions(page: Page, locale: DisplayLocale) {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const t = aiMessages[locale];
+  expect(await page.locator(".permissions span").allTextContents()).toEqual([
+    t.readScope,
+    t.renderScope,
+  ]);
+  expect(await page.locator(".permissions small").allTextContents()).toEqual([
+    t.readHint,
+    t.renderHint,
+  ]);
+  for (const key of ["cancel", "delete"] as const) {
+    const box = page.getByRole("checkbox", {
+      name: t[`${key}Scope`],
+      exact: true,
+    });
+    const id = "allow_" + key;
+    expect(await box.getAttribute("aria-describedby")).toBe(id + "-hint");
+    const label = page.locator("#" + id + "-label");
+    const hint = page.locator("#" + id + "-hint");
+    expect(await hint.innerText()).toBe(t[`${key}Hint`]);
+    expect(await box.isChecked()).toBe(false);
+    for (const [target, checked] of [
+      [label, true],
+      [hint, false],
+    ] as const) {
+      if (browserSettings().hasTouch) await target.tap();
+      else await target.click();
+      expect(await box.isChecked()).toBe(checked);
+      const inputRect = await box.boundingBox();
+      const textRect = await label.boundingBox();
+      if (!inputRect || !textRect) throw new Error("Hidden permission");
+      expect(Math.abs(inputRect.y - textRect.y)).toBeLessThan(8);
+      expect(inputRect.x + inputRect.width).toBeLessThan(textRect.x);
+    }
+    await box.check();
+  }
+  await checkConsentLayout(page);
+}
 
 async function listen(server: Server) {
   server.listen(0, "127.0.0.1");
@@ -134,7 +182,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
             id: "claim-fixture",
             nonce: "nonce-fixture",
             clientId: "Browser client",
-            scopes: ["mcp:read", "mcp:cancel"],
+            scopes: ["mcp:read", "mcp:render", "mcp:cancel", "mcp:delete"],
             expiresAt: Date.now() + 60_000,
           }),
         );
@@ -233,14 +281,13 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       await page.goto(url);
       await page.getByLabel("Connection code").fill("12345678");
       expect((await submit("Continue", origin)).status()).toBe(200);
-      await page.getByLabel("Allow cancelling render jobs").check();
-      await checkConsentLayout(page);
+      await checkPermissions(page, "en");
       expect((await submit("Approve access", origin)).status()).toBe(200);
       expect(await page.locator("body").innerText()).toContain(
         "Access approved",
       );
       expect(grants.list(userId, Date.now())).toMatchObject([
-        { scopes: ["mcp:read", "mcp:cancel"] },
+        { scopes: ["mcp:read", "mcp:render", "mcp:cancel", "mcp:delete"] },
       ]);
 
       await page.goto(url);
@@ -251,6 +298,17 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
           .evaluate((node) => node.getBoundingClientRect().width),
       ).toBeLessThanOrEqual(firstWidth + 1);
       await page.locator("details summary").click();
+      const t = aiMessages.en;
+      const permissions = page.locator("ul.permissions");
+      expect(await permissions.locator("li span").allTextContents()).toEqual([
+        t.readScope,
+        t.renderScope,
+        t.cancelScope,
+        t.deleteScope,
+      ]);
+      expect(await permissions.locator("small").allTextContents()).toEqual([
+        t.deleteHint,
+      ]);
       await checkConsentLayout(page);
       expect((await submit("Disconnect", origin)).status()).toBe(303);
       expect(grants.list(userId, Date.now())).toEqual([]);
@@ -259,6 +317,30 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         "/pair/approve",
         "/pair/revoke",
       ]);
+
+      // Direct approval uses the main web stylesheet, served separately in production.
+      await page.route(origin + "/assets/styles.css", (route) =>
+        route.fulfill({ contentType: "text/css", body: styles }),
+      );
+      const redirectUri = "https://client.example/callback";
+      const { clientId } = oauth.registerClient({
+        clientName: "Permission test",
+        redirectUris: [redirectUri],
+      });
+      const query = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        resource: origin + "/mcp",
+        code_challenge_method: "S256",
+        code_challenge: "x".repeat(43),
+        state: "consent",
+      });
+      for (const locale of ["ja", "de"] as const) {
+        database.users.setDisplayLocale(userId, locale);
+        await page.goto(origin + "/oauth/authorize?" + query.toString());
+        await checkPermissions(page, locale);
+      }
     } finally {
       await browser.close();
     }

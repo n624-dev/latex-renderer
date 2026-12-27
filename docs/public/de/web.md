@@ -4,10 +4,10 @@ category: Webanwendung
 title: Dokumente im Browser umwandeln
 description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie frühere Ergebnisse ab.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "92f32679ed82"
-translatedFrom: "a9517fa46538"
+revision: "891a0c734f7b"
+translatedFrom: "8e34417eaed4"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Zunächst wird nur die PNG-Vorschau der ersten Seite erzeugt. Weitere Seiten ent
 - Im **[Verlauf](/app/history/)** sehen Sie den Fortschritt und die erzeugten Dateien. Auch nach dem Schließen des Browsers können Sie dieselbe Ergebnisseite wieder aufrufen.
 - Unter **[Projekte](/app/projects/)** finden Sie gespeicherte Dokumente und Revisionen. Zum Umwandeln früherer Quellen öffnen Sie die Revision und klicken auf **Erneut umwandeln**.
 - Öffnen Sie [Speicherplatz](/app/storage/) im Kontomenü. Die größten Ergebnisse stehen oben. Sie können auch die neuesten oder ältesten zuerst anzeigen und dann auswählen, welche Sie löschen möchten. Sichern Sie vorher Eingaben ohne Projekt.
-- In der **[Render-Umgebung](/app/environment/)** können Sie nach LaTeX-Paketen und Schriftarten auf dem Server suchen.
+- In der **[Render-Umgebung](/app/environment/)** können Sie nach LaTeX-Paketen und Schriftarten auf dem Server suchen. Bei einer Warnung zum Bestand stammen die Treffer aus einer ungeprüften Liste. Die Paketsuche kann auch Namen von Distributionen und Hilfsdateien finden.
 
 Der Verlauf aktualisiert sich automatisch. PDF, Vorschau und Protokoll können getrennt ablaufen. Abgelaufene Konvertierungen bleiben bis zum Ende der Aufbewahrungsfrist im Verlauf. Gelöschte Einträge verschwinden sofort. Prüfen Sie bei Fehlern die Originalmeldung. Bei gespeicherten Versionen führt der Link mit Datei und Zeile zum Editor.
 
 Öffnen Sie eine Konvertierung im Verlauf. Die Erstellungsdetails zeigen die Dauer der Schritte und kennzeichnen Dateien und Schriften aus dem Dokument. Die JSON-Datei enthält alle Einträge. Vergleichen Sie zwei PDFs desselben Projekts. Metadaten, extrahierter Text und Seitenbilder werden getrennt geprüft. Ungeprüft bedeutet keine bestätigte Übereinstimmung. Öffnen Sie abweichende Seiten in beiden Vorschauen.
+
+Schriftnamen, Einbettung und Teilmengen im PDF werden getrennt von den pro Auftrag festgelegten registrierten Schriftversionen verglichen. Es startet keine neue Prüfung. Fehlende oder unvollständige Einträge werden übersprungen.
 
 Eigentümer sehen Grund und Frist der Aufbewahrung in den Konvertierungs- und Projektdetails. Prüfen Sie vor dem Speichern in der Vorschau, wie viele Ergebnisse sofort ablaufen.
 
@@ -73,6 +75,8 @@ Eigentümer sehen Grund und Frist der Aufbewahrung in den Konvertierungs- und Pr
 Nach Ablauf des Ergebnisses können Sie die Konvertierung im Verlauf wiederholen, wenn die ursprüngliche Eingabe und der Auftrag noch verfügbar sind und Sie weiterhin zur Konvertierung berechtigt sind.
 
 ## Quelle herunterladen {#source-downloads}
+
+**Speicherplatz → Eingabedateien** — Suchen Sie nach einem Teil des Dateipfads, Projektname oder ID und Erstellungsdatum (UTC). Die Filter lassen sich kombinieren. Die Suche umfasst auch mit Projekten verknüpfte Eingaben, die separat heruntergeladen werden können.
 
 Melden Sie sich als Eigentümer der Quelle an. Öffnen Sie die Quelldetails im Ergebnis eines einmaligen Auftrags oder rufen Sie `/app/sources/<sourceId>/` mit einer bekannten Quellen-ID auf. Die Seite zeigt, ob die Quelle verfügbar ist. Solange sie zum Download berechtigt und noch gespeichert ist, können Sie das Original-ZIP oder eine einzelne Datei herunterladen.
 

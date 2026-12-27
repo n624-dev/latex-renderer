@@ -6,8 +6,8 @@ description: Kies de bestanden die je verstuurt, controleer de limieten en stel 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d74ed96ef7b9"
-translatedFrom: "26f06487f778"
+revision: "23e13a30d7f9"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Projectstructuur {#構成}
@@ -41,6 +41,9 @@ De standaardengine is **LuaLaTeX**. Sla de volgende tekst op als `main.tex` in U
 ```
 
 Zoek beschikbare pakketten en lettertypen in de [renderomgeving](/app/environment/). De lijst wordt tijdens de implementatie uit de servercontainer samengesteld en wordt ook door Remote MCP gebruikt om te zoeken. Ontbreekt een pakket, stuur de beheerder dan de bijbehorende melding uit `compile.log`.
+
+- **Pakketten en klassen** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Lettertypen** — `Harano Aji`
 
 ## Sjablonen en bibliografieën per engine {#エンジン別のテンプレートと書誌}
 

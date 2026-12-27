@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Avisos de execuções anteriores do TeX",
   "outputAutomaticWarning": "Se não for possível verificar ambos os limites, o modo automático usa a monitorização.",
   "outputLiveMonitoring": "O processo monitoriza a saída porque os limites de armazenamento podem não parar a tarefa a tempo.",
   "chooseRenderKey": "Selecione uma chave de renderização para continuar.",

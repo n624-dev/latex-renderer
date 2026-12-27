@@ -6,8 +6,8 @@ description: Použijte stabilní vydání, ověřte výsledek a zvolte postup ob
 navOrder: 68
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "aedf5af966d5"
-translatedFrom: "acf2f759367d"
+revision: "7d4a21e4ee76"
+translatedFrom: "62db26115570"
 ---
 
 ## Před aktualizací {#更新する前に}
@@ -63,13 +63,15 @@ Stránka zobrazí **Neúspěšný krok** nebo **Poslední potvrzený krok**, př
 
 Příkaz `n624-latex admin update status --json` zobrazí v `toolchain.node` verzi Node.js, kterou používá běžící Updater, a podporované hlavní verze. `toolchain.corepack` obsahuje nainstalovanou verzi Corepack, nebo `null`, pokud ji nelze zjistit.
 
-### Samostatné reverzní proxy při aktualizaci z v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+### Samostatné reverzní proxy při aktualizaci z v1.7.2–v1.10.x {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
 
 Updater aplikace ponechává nainstalovaná pravidla proxy beze změny. Aktualizované Renderer API předává samostatné bráně požadavky na prostředí, porovnání PDF a jednorázové stažení Source, které proxy z v1.7.2 stále posílají na port 3100. Pro každou klientskou adresu je na této cestě povoleno 120 požadavků za minutu s nárazem 20, poté následuje HTTP `429`.
 
+S pravidly proxy až do verze v1.10.x včetně předává Renderer API také požadavky na písma. Při nahrávání zachovejte `Content-Length`.
+
 Pokud přehled nebo obrazovka systému ve webové správě, `n624-latex admin system status` nebo stav systému v Admin API hlásí **konfigurace reverzního proxy je zastaralá**, pravidla obnovte. Spravuje-li přístup průvodce nastavením, včetně Akebi LAN HTTPS, spusťte znovu `sudo /usr/bin/n624-latex server setup --web --ingress` a použijte zkontrolovaná nastavení.
 
-Pokud spravujete Nginx, Caddy nebo Apache sami, převezměte odpovídající pravidla z příkladu v `deploy/reverse-proxy/` nové verze, ověřte konfiguraci a proxy znovu načtěte. Nová pravidla posílají `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` a `/api/v1/sources/downloads/*` přímo na `127.0.0.1:3105`. Zachovejte název hostitele, nastavení TLS a řízení přístupu.
+Pokud spravujete Nginx, Caddy nebo Apache sami, převezměte odpovídající pravidla z příkladu v `deploy/reverse-proxy/` nové verze, ověřte konfiguraci a proxy znovu načtěte. Nová pravidla posílají `/api/v1/fonts`, `/api/v1/fonts/*`, `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` a `/api/v1/sources/downloads/*` přímo na `127.0.0.1:3105`. Zachovejte název hostitele, nastavení TLS a řízení přístupu.
 
 ## Oznámení a automatické aktualizace {#通知と自動更新}
 

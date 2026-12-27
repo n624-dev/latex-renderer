@@ -193,6 +193,43 @@ it("pages storage results through time ties and binds each cursor to its order",
   }
 });
 
+it("matches only the owner’s live revisions and draft references, once per Source", () => {
+  const projects = new ProjectOperations(db);
+  const target = projects.create(actor, "Research").id;
+  const foreign = projects.create(other, "Private").id;
+  const removed = projects.create(actor, "Deleted").id;
+  const shared = addSource("1", 10);
+  const draft = addSource("2", 5);
+  const first = addRevision(target, shared, 1);
+  addRevision(target, shared, 2, "part.tex");
+  addRevision(foreign, shared, 3);
+  addRevision(removed, shared, 4);
+  new ProjectDraftOperations(db).open(actor, target, first);
+  db.drafts.putFile(target, {
+    path: "extra.tex",
+    source_id: draft,
+    source_path: "main.tex",
+  });
+  projects.delete(actor, removed);
+  db.raw.exec("UPDATE sources SET one_off_download=1");
+  const search = (project: string, cursor?: string) =>
+    db.sources.listOneOffDownloads(actor.userId, timestamp, {
+      limit: 1,
+      project,
+      cursor,
+    });
+  const page = search("search");
+  expect(page.items).toMatchObject([
+    { id: draft, retention_reason: "project" },
+  ]);
+  expect(search("search", page.nextCursor ?? "")).toMatchObject({
+    items: [{ id: shared }],
+    hasMore: false,
+  });
+  for (const query of [foreign, "private", removed, "deleted"])
+    expect(search(query).items).toEqual([]);
+});
+
 it("lists only inputs outside live projects as unassigned", () => {
   const projects = new ProjectOperations(db);
   const storage = new ProjectStorage(db);

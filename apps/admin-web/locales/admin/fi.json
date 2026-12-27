@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Aiemmat TeX-varoitukset",
   "outputAutomaticWarning": "Jos molempia rajoja ei voi varmistaa, automaattitila käyttää valvontaa.",
   "outputLiveMonitoring": "Työprosessi valvoo tulostetta, koska tallennusrajat eivät välttämättä pysäytä työtä ajoissa.",
   "chooseRenderKey": "Valitse renderöintiavain jatkaaksesi.",

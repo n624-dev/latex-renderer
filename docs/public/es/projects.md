@@ -6,8 +6,8 @@ description: Elige los archivos que vas a enviar, comprueba los límites y confi
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8eaa34f3c56f"
-translatedFrom: "26f06487f778"
+revision: "46869e7d97f7"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -41,6 +41,9 @@ El motor predeterminado es **LuaLaTeX**. Para probar un documento en japonés, g
 ```
 
 Busca los paquetes y fuentes disponibles en el [entorno de renderizado](/app/environment/). La lista se genera a partir del contenedor del servidor durante el despliegue y también se usa para las búsquedas de Remote MCP. Si falta un paquete, envía al administrador el mensaje correspondiente de `compile.log`.
+
+- **Paquetes y clases** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fuentes** — `Harano Aji`
 
 ## Plantillas y bibliografías por motor {#エンジン別のテンプレートと書誌}
 

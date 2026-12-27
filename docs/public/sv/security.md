@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "69b644ac2916"
-translatedFrom: "2ab665266fea"
+translatedFrom: "695a644f6e6e"
 ---
 
 - Om en API-nyckel läcker, be genast administratören att återkalla den och utfärda en ny.

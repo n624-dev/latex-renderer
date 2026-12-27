@@ -1,4 +1,8 @@
-import type { RendererClient } from "@latex-renderer/api-client";
+import type {
+  FontEvidence,
+  FontDiff,
+  RendererClient,
+} from "@latex-renderer/api-client";
 import type {
   getJob,
   planProjectRevisionCleanup,
@@ -82,9 +86,14 @@ export function pageOf(command: string, result: unknown): Page {
     }
     default: {
       const { search } = result as {
-        search: { matches: string[]; nextCursor: string | null };
+        search: {
+          matches: string[];
+          nextCursor: string | null;
+          state?: "not_checked";
+        };
       };
       return {
+        ...(search.state === "not_checked" && { heading: [t.unchecked] }),
         rows: search.matches.map((label) => ({ id: "", label })),
         next: search.nextCursor,
       };
@@ -117,6 +126,83 @@ export function jobLines(job: Job) {
   ].filter((line): line is string => !!line);
 }
 
+function fontLine(font: FontEvidence[keyof FontEvidence]["items"][number]) {
+  return [
+    font.name,
+    ...("id" in font
+      ? [font.version || t.notRecorded, font.id]
+      : [
+          font.embedded ? t.fontEmbedded : t.fontExternal,
+          ...(font.subset ? [t.fontSubset] : font.embedded ? [t.fontFull] : []),
+        ]),
+  ].join(" ");
+}
+function fontLines(title: string, list: FontEvidence[keyof FontEvidence]) {
+  return [
+    title,
+    ...(list.status === "recorded" && !list.items.length ? ["0"] : []),
+    ...(list.status === "partial"
+      ? [t.recordTruncated]
+      : list.status === "not_recorded"
+        ? [t.notRecorded]
+        : []),
+    ...list.items.map(fontLine),
+  ];
+}
+function changeLines(
+  title: string,
+  diff: FontDiff[keyof FontDiff],
+  before: string,
+  after: string,
+) {
+  const lines: string[] = [];
+  for (const [status, id] of [
+    [diff.before, before],
+    [diff.after, after],
+  ] as const)
+    if (status !== "recorded")
+      lines.push(
+        id + " " + (status === "partial" ? t.recordTruncated : t.notRecorded),
+      );
+  for (const font of diff.added) lines.push(t.fontAdded + " " + fontLine(font));
+  for (const font of diff.removed)
+    lines.push(t.fontRemoved + " " + fontLine(font));
+  for (const row of diff.changed)
+    lines.push(
+      t.fontChanged + " " + fontLine(row.before) + " → " + fontLine(row.after),
+    );
+  return [title, ...(lines.length ? lines : [t.same])];
+}
+export function structureCheckLines(value: unknown) {
+  const quality = (
+    value as {
+      production?: {
+        qualityReport?: {
+          inspectorVersion: number;
+          structure?: { status: string; reasons: string[]; truncated: boolean };
+        } | null;
+      };
+    } | null
+  )?.production?.qualityReport;
+  const check = quality?.structure;
+  if (!check) return [];
+  if (check.status === "passed") return [t.pdfStructureCheck, t.pdfCheckPassed];
+  return [
+    t.pdfStructureCheck,
+    ...(check.status === "not_checked"
+      ? [t.pdfCheckUnavailable]
+      : [
+          check.status === "failed" ? t.pdfCheckFailed : t.pdfCheckReview,
+          t.pdfStructureNotice,
+        ]),
+    ...(check.status === "failed" && quality.inspectorVersion < 8
+      ? [t.pdfCheckLegacy]
+      : []),
+    ...check.reasons.map((line) => JSON.stringify(line)),
+    ...(check.truncated ? [t.recordTruncated] : []),
+  ];
+}
+
 export function manifestLines(value: unknown) {
   const item = value as {
     jobId: string;
@@ -129,6 +215,7 @@ export function manifestLines(value: unknown) {
     runtimeDigest: string | null;
     sourceId: string | null;
     projectRevisionId: string | null;
+    fontEvidence?: FontEvidence;
     settingsFingerprint?: string;
   };
   return [
@@ -141,7 +228,14 @@ export function manifestLines(value: unknown) {
     item.sourceId,
     "Source SHA-256 · " + item.inputSha256,
     "PDF SHA-256 · " + (item.pdfSha256 ?? t.unavailable),
+    ...structureCheckLines(value),
     item.runtimeDigest && t.renderer + " · " + item.runtimeDigest,
+    ...(item.fontEvidence
+      ? [
+          ...fontLines(t.fonts + " PDF", item.fontEvidence.pdf),
+          ...fontLines(t.pinnedFonts, item.fontEvidence.pinned),
+        ]
+      : []),
     item.settingsFingerprint &&
       "settingsFingerprint · " + item.settingsFingerprint,
   ].filter((line): line is string => !!line);
@@ -153,6 +247,7 @@ export function comparisonLines(value: unknown) {
     samePdfBytes: boolean;
     visual: string;
     extractedText: string;
+    fontDiff?: FontDiff;
     fontInventory: string;
     sourceComparison: string;
     visualCoverage: { comparedPages: number; changedPreviewPages: number[] };
@@ -171,7 +266,22 @@ export function comparisonLines(value: unknown) {
     item.after.pdfSha256,
     "PDF · " + (item.samePdfBytes ? t.same : t.different),
     t.text + " · " + observation(item.extractedText),
-    t.fonts + " · " + observation(item.fontInventory),
+    ...(item.fontDiff
+      ? [
+          ...changeLines(
+            t.fonts + " PDF",
+            item.fontDiff.pdf,
+            item.before.jobId,
+            item.after.jobId,
+          ),
+          ...changeLines(
+            t.pinnedFonts,
+            item.fontDiff.pinned,
+            item.before.jobId,
+            item.after.jobId,
+          ),
+        ]
+      : [t.fonts + " · " + observation(item.fontInventory)]),
     "Source · " + observation(item.sourceComparison),
     t.preview +
       " · " +

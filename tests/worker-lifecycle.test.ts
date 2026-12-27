@@ -1311,6 +1311,70 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     },
   );
 
+  it.each([false, true])(
+    "hands a deferred render to recovery immediately and preserves the original queue order (restart: %s)",
+    async (restart) => {
+      const f = schedulingFixture();
+      f.recover.mockRestore();
+      f.enqueue.render();
+      f.database.raw
+        .prepare("UPDATE jobs SET id=? WHERE id='job_queued_1'")
+        .run(job.id);
+      f.advance(100);
+      f.enqueue.render();
+      const inventory = vi.spyOn(docker, "runDocker").mockResolvedValue("");
+      const error = new docker.RendererCleanupDeferred(
+        "private /work/secret",
+        { cause: new Error("secret") },
+        { operation: "container_list", stage: "svg", attempts: 3, exitCode: 0 },
+      );
+      const oldWorker = f.config.workerId;
+      f.processed.mockImplementationOnce(() => {
+        f.advance(500);
+        if (restart) f.abort.abort();
+        return Promise.reject(error);
+      });
+      const start = async (abort: AbortController) =>
+        runWorker(f.database, f.config, abort.signal, {
+          idleDelay: () => {
+            abort.abort();
+            return Promise.resolve();
+          },
+        });
+      await start(f.abort);
+      if (restart) {
+        expect(inventory).not.toHaveBeenCalled();
+        expect(f.database.worker.staleLeases(f.at())).toMatchObject([
+          { id: job.id, lease_generation: 1 },
+        ]);
+        f.database.settings.upsert(
+          "worker_heartbeat",
+          { workerId: oldWorker },
+          "test",
+          f.at(),
+        );
+        f.config.workerId = "replacement";
+        await start(new AbortController());
+      }
+      expect(
+        f.processed.mock.calls.map(([, , r]) => [
+          r.id,
+          r.lease_generation,
+          r.queueWaitMs,
+        ]),
+      ).toEqual([
+        [job.id, 1, 100],
+        [job.id, 3, 600],
+        ["job_queued_2", 1, 500],
+      ]);
+      expect(inventory).toHaveBeenCalledOnce();
+      const logs = JSON.stringify(vi.mocked(console.error).mock.calls);
+      expect(logs).toContain("container_list");
+      expect(logs).toContain("recoveryRequested");
+      expect(logs).not.toContain("secret");
+      expect(f.at()).toBe(f.at(600));
+    },
+  );
   it("keeps unknown container state out of failure publication and pauses new claims", async () => {
     const f = fixture();
     f.processed.mockRejectedValue(

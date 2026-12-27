@@ -6,8 +6,8 @@ description: 업로드할 파일과 제한을 확인하고 엔진별 템플릿�
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "2a95d5453cf0"
-translatedFrom: "26f06487f778"
+revision: "70ca027bb504"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## 프로젝트 구성 {#構成}
@@ -41,6 +41,9 @@ project/
 ```
 
 [렌더링 환경](/app/environment/)에서 제공되는 패키지와 글꼴을 검색할 수 있습니다. 배포 시 실제 렌더러 컨테이너에서 생성한 목록이며 Remote MCP도 같은 목록을 검색합니다. 필요한 패키지가 없다면 `compile.log`의 관련 메시지를 서버 관리자에게 전달하세요.
+
+- **패키지와 클래스** — `\documentclass{article}`, `\usepackage{tikz}`
+- **글꼴** — `Harano Aji`
 
 ## 엔진별 템플릿과 참고문헌 {#エンジン別のテンプレートと書誌}
 

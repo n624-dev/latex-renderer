@@ -103,6 +103,9 @@ export {
 export {
   sourceRequestExpiresAt,
   sourceRetentionDeadline,
+  sourceStoragePath,
+  sourceArchivePresent,
+  assertSourceArchivePresent,
   assertSourceWritable,
   createSourceReference,
   registerReservedSource,

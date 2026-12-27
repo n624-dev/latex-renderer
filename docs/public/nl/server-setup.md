@@ -7,7 +7,7 @@ navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
 revision: "d180844cd3de"
-translatedFrom: "3e80c4b9cb27"
+translatedFrom: "936a2a06cb60"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}

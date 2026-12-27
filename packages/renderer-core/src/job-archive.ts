@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { normalize, sep } from "node:path";
 import { addAbortSignal, Readable } from "node:stream";
+import { staleJobArchiveDescriptor } from "@latex-renderer/contracts";
 import {
   ARTIFACT_DOWNLOAD_LEASE_MS,
   artifactHoursForJob,
@@ -12,6 +13,8 @@ import {
   type RendererDatabase,
 } from "@latex-renderer/database";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
+import type { DocumentRequirementInventory } from "./document-requirements.js";
+import { jobArchiveManifest } from "./job-archive-manifest.js";
 import yazl from "yazl";
 import { openSizedDownload, openVerifiedDownload } from "./project-source.js";
 import type { openSourceDownload } from "./source-download.js";
@@ -40,19 +43,35 @@ export async function jobArchiveResponse(input: {
     ((sourceId: string, sha256: string) => Promise<OpenedSource>) | undefined;
   signal: AbortSignal;
   head?: boolean;
+  publicOrigin?: string;
+  inventory?: DocumentRequirementInventory;
+  expectedManifestSha256?: string | undefined;
+  onManifest?: (metadata: {
+    manifestSha256: string;
+    expiresAt: string | null;
+  }) => void;
+  /** The Web app also offers a committed PDF while the SVG stage runs. */
+  web?: { audit: (rows: ArtifactRow[], sourceSha256?: string) => void };
 }): Promise<Response> {
   const { database, storageRoot, retentionHours, signal } = input;
   const readJob = () => {
     const job = input.readJob();
-    requireJobOutputs(database, job, retentionHours);
+    requireJobOutputs(database, job, retentionHours, !!input.web);
     return job;
   };
+  const list = (id: string) => [
+    ...database.artifacts.listDownloadable(id, { retentionHours }),
+    ...database.artifacts.listPreviewVariants(id, { retentionHours }),
+  ];
   const { job, rows, leases } = database.transaction(() => {
     const job = readJob();
-    const rows = [
-      ...database.artifacts.listDownloadable(job.id, { retentionHours }),
-      ...database.artifacts.listPreviewVariants(job.id, { retentionHours }),
-    ];
+    const rows = list(job.id);
+    if (!rows.length && input.web)
+      throw new AppError(
+        "ARTIFACT_NOT_FOUND",
+        "No downloadable artifacts exist",
+        404,
+      );
     if (rows.length === 0) throw outputsUnavailable();
     for (const row of rows) assertStoredArtifactPath(row.relative_path);
     return {
@@ -64,6 +83,7 @@ export async function jobArchiveResponse(input: {
   let source: OpenedSource | undefined;
   let handedOff = false;
   try {
+    const inventory = await input.inventory?.reference(job.runtime_digest);
     if (input.openSource) {
       if (!job.source_id) throw sourceUnavailable();
       source = await input
@@ -86,8 +106,27 @@ export async function jobArchiveResponse(input: {
       await file.close();
     }
     // Access can end and leases can expire while the files are read.
-    database.transaction(() => {
-      readJob();
+    const manifest = database.transaction(() => {
+      const current = readJob();
+      const selected = list(current.id);
+      if (
+        current.id !== job.id ||
+        current.source_id !== job.source_id ||
+        current.source_sha256 !== job.source_sha256 ||
+        selected.length !== rows.length ||
+        rows.some((row, i) => {
+          const item = selected[i];
+          return (
+            !item ||
+            item.id !== row.id ||
+            item.sha256 !== row.sha256 ||
+            item.size !== row.size ||
+            item.storage_generation !== row.storage_generation ||
+            item.relative_path !== row.relative_path
+          );
+        })
+      )
+        throw outputsUnavailable();
       const now = Date.now();
       const renewed = leases.every((id) =>
         database.artifacts.renewLease(
@@ -102,6 +141,29 @@ export async function jobArchiveResponse(input: {
           "Output download protection was lost",
           503,
         );
+      const manifest = jobArchiveManifest(
+        database,
+        current,
+        retentionHours,
+        input.publicOrigin ?? "https://localhost",
+        {
+          inventory: inventory ?? null,
+          configuredDigest: input.inventory?.configuredDigest ?? null,
+        },
+        rows,
+        source,
+      );
+      if (
+        input.expectedManifestSha256 !== undefined &&
+        input.expectedManifestSha256 !== manifest.manifestSha256
+      )
+        throw new AppError(
+          staleJobArchiveDescriptor.code,
+          staleJobArchiveDescriptor.message,
+          409,
+        );
+      input.web?.audit(rows, source?.sha256);
+      return manifest;
     });
     signal.throwIfAborted();
     if (source?.stream.destroyed)
@@ -110,6 +172,10 @@ export async function jobArchiveResponse(input: {
         "Source download protection was lost",
         503,
       );
+    input.onManifest?.({
+      manifestSha256: manifest.manifestSha256,
+      expiresAt: manifest.expiresAt,
+    });
     const filename = `${job.id}-artifacts.zip`;
     if (input.head)
       return new Response(null, { headers: archiveHeaders(filename) });
@@ -118,8 +184,14 @@ export async function jobArchiveResponse(input: {
       filename,
       leases,
       (archive, output) => {
-        if (source) addSource(archive, output, source);
+        // Stable entry dates let a later relay transfer verify the ZIP digest.
+        const mtime = new Date(job.created_at);
+        if (source) addSource(archive, output, source, mtime);
         addArtifacts(archive, storageRoot, rows);
+        archive.addBuffer(manifest.bytes, "manifest.json", {
+          mtime,
+          compress: false,
+        });
       },
       signal,
     );
@@ -140,13 +212,14 @@ function requireJobOutputs(
   database: RendererDatabase,
   job: JobRow,
   retentionHours: number,
+  allowPublishedPdf: boolean,
 ) {
   if (
     job.deletion_status !== "retained" ||
     ["deleting", "deleted", "expired"].includes(job.status)
   )
     throw outputsUnavailable();
-  if (!finishedStatuses.has(job.status))
+  if (!allowPublishedPdf && !finishedStatuses.has(job.status))
     throw new AppError(
       "JOB_NOT_FINISHED",
       "The Job is still running. Download its outputs after it finishes.",
@@ -202,11 +275,23 @@ export function leaseArtifact(
 export function addSource(
   archive: yazl.ZipFile,
   output: Readable,
-  { stream, size }: Pick<OpenedSource, "stream" | "size">,
+  { stream, size, sha256 }: Pick<OpenedSource, "stream" | "size" | "sha256">,
+  mtime = new Date(),
 ) {
   stream.once("error", (error) => output.destroy(error));
-  output.once("close", () => stream.destroy());
-  archive.addReadStream(stream, "source.zip", { compress: false, size });
+  const checked = Readable.from(verifiedBytes(stream, { size, sha256 }), {
+    objectMode: false,
+  });
+  checked.once("error", (error) => output.destroy(error));
+  output.once("close", () => {
+    stream.destroy();
+    checked.destroy();
+  });
+  archive.addReadStream(checked, "source.zip", {
+    compress: false,
+    size,
+    mtime,
+  });
 }
 
 export function addArtifacts(
@@ -247,21 +332,27 @@ async function* artifactBytes(
     signal,
     outputsUnavailable,
   );
-  const hash = createHash("sha256");
-  let size = 0;
   try {
-    const input = file.createReadStream({ signal });
-    for await (const chunk of input as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      if (size > row.size) throw outputsUnavailable();
-      hash.update(chunk);
-      yield chunk;
-    }
-    if (size !== row.size || hash.digest("hex") !== row.sha256)
-      throw outputsUnavailable();
+    yield* verifiedBytes(file.createReadStream({ signal }), row);
   } finally {
     await file.close();
   }
+}
+
+async function* verifiedBytes(
+  input: Readable,
+  row: { size: number; sha256: string },
+) {
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of input as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > row.size) throw outputsUnavailable();
+    hash.update(chunk);
+    yield chunk;
+  }
+  if (size !== row.size || hash.digest("hex") !== row.sha256)
+    throw outputsUnavailable();
 }
 
 export function artifactArchiveResponse(

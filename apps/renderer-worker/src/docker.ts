@@ -188,7 +188,17 @@ export function spawnRenderer(
       workspace && {
         verifyOutput: outputVerifier(config, disk, directory, workspace),
         releaseOutput: async () => {
-          if (!removeEmptyOutputDirectory(directory))
+          let removed;
+          try {
+            removed = removeEmptyOutputDirectory(directory);
+          } catch (cause) {
+            throw new RendererCleanupDeferred(
+              "Cannot remove renderer workspace",
+              { cause },
+              { reason: "output_cleanup", operation: "cleanup_remove" },
+            );
+          }
+          if (!removed)
             await clearRendererOutputAttempt(
               config,
               containerName,
@@ -245,7 +255,7 @@ export function outputVerifier(
           "The renderer output project hard limits could not be read",
         );
     } catch (error) {
-      throw outputUnavailable(config, error);
+      throw outputUnavailable(config, error, "workspace_monitor");
     }
   };
 }
@@ -260,12 +270,34 @@ function outputTotals(disk: NonNullable<WorkerConfig["outputDisk"]>) {
   return { blocks, files };
 }
 
-function outputUnavailable(config: WorkerConfig, cause: unknown) {
+function outputUnavailable(
+  config: WorkerConfig,
+  cause: unknown,
+  operation: "workspace_prepare" | "workspace_monitor" | "mount_check",
+) {
   const detail =
     cause instanceof Error
       ? cause.message
       : "Output storage could not be verified";
-  const error = new RendererOutputUnavailable(detail, { cause });
+  const underlying =
+    operation === "workspace_prepare" &&
+    cause instanceof Error &&
+    cause.cause instanceof Error
+      ? cause.cause
+      : cause;
+  const error = new RendererOutputUnavailable(
+    detail,
+    { cause: underlying },
+    {
+      reason: "output_verification",
+      operation,
+      ...(underlying instanceof Error &&
+        underlying.message ===
+          "The renderer output project hard limits could not be read" && {
+          causeCode: "quota_read_failed",
+        }),
+    },
+  );
   config.outputVerificationFailed?.(error.message);
   return error;
 }
@@ -315,6 +347,7 @@ export function createOutputWorkspace(config: WorkerConfig, directory: string) {
         `Could not prepare renderer output workspace: ${error instanceof Error ? error.message : "verification failed"}`,
         { cause: error },
       ),
+      "workspace_prepare",
     );
   }
 }
@@ -499,6 +532,11 @@ export function rendererRunArguments(
     `SVG_CONVERSION_TIMEOUT_SECONDS=${config.svgConversionTimeoutSeconds}`,
     "--mount",
     `type=bind,src=${extracted},dst=/work/input,readonly`,
+    // qpdf's host profile can restrict reads by path. Keep TeX's original
+    // paths (including SyncTeX records) and give preflight the same files.
+    ...(stage === undefined || stage.mode === "pdf"
+      ? ["--mount", `type=bind,src=${extracted},dst=/mnt/input,readonly`]
+      : []),
     ...(fonts?.flatMap(({ path, filename }) => [
       "--mount",
       `type=bind,src=${path},dst=/work/fonts/${filename},readonly`,
@@ -517,7 +555,7 @@ export function rendererRunArguments(
       ? []
       : [
           "--mount",
-          `type=bind,src=${stage.pdfDirectory},dst=/work/pdf,readonly`,
+          `type=bind,src=${stage.pdfDirectory},dst=${stage.mode === "inspection" ? "/mnt/pdf" : "/work/pdf"},readonly`,
         ]),
     "--entrypoint",
     "/bin/sh",
@@ -585,7 +623,7 @@ export function assertRendererOutput(
   config: WorkerConfig,
 ): void {
   if (output instanceof RendererOutputMountError)
-    throw outputUnavailable(config, output);
+    throw outputUnavailable(config, output, "mount_check");
   if (output instanceof Error) throw output;
   if (output === false && exitCode === 0)
     throw new Error("Renderer did not export its output");
@@ -634,8 +672,40 @@ export async function dockerStopVerified(
   const selector = /^[a-f0-9]{12,64}$/.test(identifier)
     ? `id=${identifier}`
     : `name=^${identifier}$`;
-  const present = async () =>
-    (await command(["ps", "-aq", "--filter", selector], 2_000)).trim() !== "";
+  // A failed read neither invalidates a completed export nor proves that
+  // --rm finished. Retry only the read, within the original cleanup deadline.
+  const present = async () => {
+    for (let attempts = 1; ; attempts++) {
+      try {
+        const listed = (
+          await command(["ps", "-aq", "--filter", selector], 2_000)
+        ).trim();
+        if (attempts > 1)
+          console.warn(
+            JSON.stringify({
+              event: "renderer_worker.container_read_recovered",
+              operation: "container_list",
+              attempts,
+              present: listed !== "",
+            }),
+          );
+        return listed !== "";
+      } catch (cause) {
+        const pause = 100 * attempts;
+        if (attempts >= 3 || performance.now() + pause >= deadline)
+          throw new RendererCleanupDeferred(
+            "Cannot verify renderer container removal",
+            { cause },
+            {
+              reason: "container_state_unavailable",
+              operation: "container_list",
+              attempts,
+            },
+          );
+        await delay(pause);
+      }
+    }
+  };
   if (checkFirst && !(await present())) return;
   await command(["stop", "--time", "2", identifier], 5_000).catch(
     () => undefined,
@@ -665,8 +735,10 @@ export async function dockerStopVerified(
     )
       ? result.trim()
       : "unavailable";
-  throw new Error(
+  throw new RendererCleanupDeferred(
     `Renderer container could not be stopped: ${identifier} (state=${state})`,
+    undefined,
+    { reason: "container_present", operation: "container_stop", state },
   );
 }
 export async function assertDockerIsolation(
@@ -716,6 +788,7 @@ class DockerCommandExited extends Error {
   constructor(
     message: string,
     readonly stdout: string,
+    readonly exitCode: number | null,
   ) {
     super(message);
   }
@@ -729,46 +802,68 @@ export async function clearRendererOutputAttempt(
 ): Promise<void> {
   // The cleanup command has no document or source input. It only mounts the
   // exact abandoned attempt with the same mapped UID and runtime restrictions.
+  let operation: "cleanup_run" | "cleanup_marker" | "cleanup_remove" =
+    "cleanup_run";
+  let helperResult: "command_failed" | "invalid_marker" | "complete" =
+    "command_failed";
   try {
-    const marker = await runDocker(
-      [
-        "run",
-        "--rm",
-        "--name",
-        name,
-        "--pull",
-        "never",
-        "--label",
-        "latex-renderer.output=disk",
-        "--label",
-        "latex-renderer.output-cleanup=1",
-        ...rendererIsolationArguments(
-          config,
-          btrfs ? rendererScopedProfile : config.seccompProfile,
-        ),
-        "--pids-limit",
-        "16",
-        "--memory",
-        "64m",
-        "--memory-swap",
-        "64m",
-        "--mount",
-        `type=bind,src=${directory},dst=/work/output,bind-recursive=disabled`,
-        "--entrypoint",
-        "/usr/bin/perl",
-        config.image,
-        ...rendererOutputCleanupCommand(),
-      ],
-      15_000,
-      config.outputLockFd,
+    try {
+      const marker = await runDocker(
+        [
+          "run",
+          "--rm",
+          "--name",
+          name,
+          "--pull",
+          "never",
+          "--label",
+          "latex-renderer.output=disk",
+          "--label",
+          "latex-renderer.output-cleanup=1",
+          ...rendererIsolationArguments(
+            config,
+            btrfs ? rendererScopedProfile : config.seccompProfile,
+          ),
+          "--pids-limit",
+          "16",
+          "--memory",
+          "64m",
+          "--memory-swap",
+          "64m",
+          "--mount",
+          `type=bind,src=${directory},dst=/work/output,bind-recursive=disabled`,
+          "--entrypoint",
+          "/usr/bin/perl",
+          config.image,
+          ...rendererOutputCleanupCommand(),
+        ],
+        15_000,
+        config.outputLockFd,
+      );
+      operation = "cleanup_marker";
+      helperResult =
+        marker === rendererOutputTerminator ? "complete" : "invalid_marker";
+      if (marker !== rendererOutputTerminator)
+        throw new Error("Renderer output cleanup was incomplete");
+    } finally {
+      await dockerStopVerified(name, true);
+    }
+    operation = "cleanup_remove";
+    if (!removeEmptyOutputDirectory(directory))
+      throw new Error("Renderer output directory still contains entries");
+  } catch (cause) {
+    throw new RendererCleanupDeferred(
+      "Renderer output cleanup deferred",
+      { cause },
+      {
+        ...(cause instanceof RendererCleanupDeferred
+          ? {}
+          : { reason: "output_cleanup", operation }),
+        helper: true,
+        helperResult,
+      },
     );
-    if (marker !== rendererOutputTerminator)
-      throw new Error("Renderer output cleanup was incomplete");
-  } finally {
-    await dockerStopVerified(name, true);
   }
-  if (!removeEmptyOutputDirectory(directory))
-    throw new Error("Renderer output directory still contains entries");
 }
 
 export async function assertRendererAdmission(
@@ -928,13 +1023,79 @@ export function runDocker(
           clearTimeout(timer);
           if (failure) reject(failure);
           else if (code === 0) resolve(stdout);
-          else reject(new DockerCommandExited(stderr, stdout));
+          else reject(new DockerCommandExited(stderr, stdout, code));
         });
       }),
   );
 }
 
-export class RendererCleanupDeferred extends Error {}
+export type CleanupDetails = {
+  reason?:
+    | "container_state_unavailable"
+    | "container_present"
+    | "output_verification"
+    | "output_cleanup"
+    | "attempt_cleanup";
+  operation?:
+    | "container_list"
+    | "container_stop"
+    | "cleanup_run"
+    | "cleanup_marker"
+    | "cleanup_remove"
+    | "workspace_prepare"
+    | "workspace_monitor"
+    | "mount_check";
+  attempts?: number;
+  state?: string;
+  helper?: boolean;
+  helperResult?: "command_failed" | "invalid_marker" | "complete";
+  stage?: RendererStageOptions["mode"];
+  exitCode?: number;
+  timedOut?: boolean;
+  transfer?: "complete" | "missing" | "failed";
+  causeCode?: string;
+  dockerExitCode?: number | null;
+};
+
+// Only fixed classifications reach the log. Docker stderr and filesystem
+// messages may contain document names, internal paths or credentials.
+export class RendererCleanupDeferred extends Error {
+  readonly details: CleanupDetails;
+  constructor(
+    message: string,
+    options?: ErrorOptions,
+    details: CleanupDetails = {},
+  ) {
+    super(message, options);
+    const cause = options?.cause;
+    const code = (cause as NodeJS.ErrnoException | undefined)?.code;
+    this.details = {
+      ...(cause instanceof RendererCleanupDeferred
+        ? cause.details
+        : cause instanceof DockerCommandExited
+          ? { causeCode: "docker_exit", dockerExitCode: cause.exitCode }
+          : cause instanceof Error &&
+              cause.message === "Docker command timed out"
+            ? { causeCode: "docker_timeout" }
+            : typeof code === "string" &&
+                [
+                  "EIO",
+                  "EACCES",
+                  "EPERM",
+                  "ENOENT",
+                  "ENOSPC",
+                  "EROFS",
+                  "ETIMEDOUT",
+                  "EDQUOT",
+                  "ENOTEMPTY",
+                  "ERR_PROJECT_LIMITS_DELAYED",
+                ].includes(code)
+              ? { causeCode: code }
+              : {}),
+      ...details,
+    };
+  }
+}
 export class RendererOutputUnavailable extends RendererCleanupDeferred {}
 
 export function readDockerBaseMetadata(

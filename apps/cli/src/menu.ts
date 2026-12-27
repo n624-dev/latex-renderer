@@ -6,6 +6,7 @@ import {
   type SystemClientPackage,
 } from "@latex-renderer/setup-core";
 import {
+  type PackageCheck,
   renderEngineSchema,
   jobStatuses,
   renderFailureRecovery,
@@ -599,16 +600,54 @@ export async function clientMenu(
         async () => {
           const result = (await run(prefix + " check", [
             await ask(t.name),
-          ])) as Record<
-            typeof resource,
-            { name: string; available: boolean }[]
-          >;
-          for (const item of result[resource])
+          ])) as Record<typeof resource, PackageCheck[]>;
+          for (const item of result[resource]) {
+            const alternatives = item.suggestedNames ?? item.provides;
+            const suggestion =
+              item.suggestedName ??
+              (alternatives &&
+                alternatives.join(", ") +
+                  (item.suggestionsTruncated || item.providesTruncated
+                    ? " …"
+                    : ""));
+            const usage =
+              item.available && item.kind
+                ? [
+                    item.kind !== "class" && "\\usepackage",
+                    item.kind !== "package" && "\\documentclass",
+                  ]
+                    .filter(Boolean)
+                    .join(" / ")
+                : "";
+            const extended =
+              usage ||
+              suggestion ||
+              item.state === "not_checked" ||
+              item.reason === "distribution_only";
             write(
               item.name +
-                " · " +
-                (item.available ? t.available : t.unavailable),
+                (extended ? " " : " · ") +
+                (item.state === "not_checked"
+                  ? t.unchecked
+                  : item.available
+                    ? t.available
+                    : t.unavailable) +
+                (usage
+                  ? " " + usage
+                  : item.reason === "distribution_only"
+                    ? " TeX Live"
+                    : "") +
+                (suggestion ? ` → ${suggestion} ${t.available}` : ""),
             );
+            if (item.externalProcessing?.state === "depends_on_use")
+              write(
+                humanText(
+                  item.externalProcessing.requires === "shell_escape"
+                    ? "packageShell"
+                    : "packageProgram",
+                ),
+              );
+          }
         },
       ],
     );

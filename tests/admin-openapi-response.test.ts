@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import {
   AccessJwtVerifier,
   ApiKeyService,
@@ -29,6 +32,16 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   onTestFinished(() => {
     logs.mockRestore();
   });
+  const environmentRoot = await mkdtemp(join(tmpdir(), "admin-inventory-"));
+  onTestFinished(() => rm(environmentRoot, { recursive: true, force: true }));
+  await writeFile(
+    join(environmentRoot, "document-requirements.json"),
+    JSON.stringify({
+      version: 1,
+      runtime: "fixture",
+      entries: "class\tarticle\npackage\tstyle\ndistribution\tother\n",
+    }),
+  );
   const database = new RendererDatabase(":memory:");
   onTestFinished(() => database.close());
   database.migrate();
@@ -254,6 +267,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     writeEnabled: true,
     storageRoot: process.cwd(),
     rendererVersion: "fixture",
+    environmentRoot,
     maxOutputBytes: 1024,
     maxQueueLength: 20,
     maxUserStorageBytes: 1024,
@@ -572,6 +586,10 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     monotonicTime += 15_000;
     return check("GET", "/system/status", 200);
   };
+  for (forwardedPath of ["/api/v1/fonts", "/api/v1/fonts/import"])
+    await expect(refreshStatus()).resolves.toMatchObject({
+      reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
+    });
   forwardedPath = comparePath;
   await expect(refreshStatus()).resolves.toMatchObject({
     reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
@@ -679,6 +697,35 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     undefined,
     "/tex-environment/inventory/fonts",
   );
+  await expect(
+    check(
+      "GET",
+      "/tex-environment/inventory/{kind}",
+      200,
+      undefined,
+      "/tex-environment/inventory/packages",
+    ),
+  ).resolves.toMatchObject({
+    items: ["article", "style"],
+    total: 2,
+    truncated: false,
+  });
+  await rm(join(environmentRoot, "document-requirements.json"));
+  for (const kind of ["packages", "fonts"])
+    await expect(
+      check(
+        "GET",
+        "/tex-environment/inventory/{kind}",
+        200,
+        undefined,
+        `/tex-environment/inventory/${kind}`,
+      ),
+    ).resolves.toMatchObject({
+      items: ["test"],
+      total: 1,
+      truncated: false,
+      state: "not_checked",
+    });
   await check("GET", "/tex-environment/operations", 200);
   await check("POST", "/tex-environment/country", 200, { country: "JP" });
   await check("POST", "/tex-environment/update-policy", 200, {

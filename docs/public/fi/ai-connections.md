@@ -6,8 +6,8 @@ description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöo
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "fba96573138b"
-translatedFrom: "b603d0658bd2"
+revision: "2f26f5e50287"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -59,7 +59,12 @@ Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
 
 ### Käyttöoikeudet {#権限}
 
-Oletukset ovat **Asiakirjojen lukeminen** ja **Asiakirjojen luominen, muokkaaminen ja renderöinti**. Valitse **Salli renderöintitöiden peruuttaminen** tarvittaessa, jos se on tarjolla. **Tallennetun sisällön poistaminen** vaatii erillisen hyväksynnän luku- tai renderöintioikeuden myöntämisen jälkeen.
+Oletukset ovat `mcp:read` ja `mcp:render`. Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa.
+
+- **Asiakirjojen ja tulosten katselu** (`mcp:read`) — Sovellus voi myös lukea lokeja ja asetuksia sekä ladata tiedostoja.
+- **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi lähettää tiedostoja, poistaa yksittäisiä tiedostoja asiakirjasta ja tallentaa versioita.
+- **Salli muunnosten keskeyttäminen** (`mcp:cancel`) — Sovellus voi pysäyttää jonossa olevat ja käynnissä olevat muunnokset.
+- **Salli tallennettujen töiden poistaminen** (`mcp:delete`) — Sovellus voi poistaa projekteja, versioita ja tuloksia. Se voi myös muuttaa tulosten säilytysaikaa ja valita, mikä versio on lopullinen.
 
 Tarkista yhdyskäytävässä **Palvelin**, **Tili** ja **Käyttöoikeudet**. Valitse **Vahvista yhteys**.
 

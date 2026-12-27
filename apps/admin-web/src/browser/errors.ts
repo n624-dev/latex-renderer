@@ -13,6 +13,12 @@ export function displayError(
   output.replaceChildren(notice);
 }
 
+export function texErrorKey(message: string) {
+  return message.startsWith("Undefined control sequence.")
+    ? "Undefined control sequence."
+    : message.trim().replace(/\.?$/, ".");
+}
+
 // logLine identifies the diagnostic, not a source line. TeX aligns the
 // unread part on the following line, under the end of the text it read.
 export function texErrorContext(log: string, logLine: number) {

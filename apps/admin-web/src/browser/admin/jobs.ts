@@ -1,3 +1,7 @@
+import {
+  splitWarnings,
+  publicRenderMessage,
+} from "@latex-renderer/contracts/render-messages";
 import { browserFetch } from "../request-error.js";
 import { jobFailure } from "../job-failure.js";
 import { formatDate, formatEngine, formatBytes } from "../format.js";
@@ -18,7 +22,7 @@ import {
 } from "../render/capabilities.js";
 import { adminJobStatusMessages } from "../../assets/admin-render-messages.js";
 import { createStatusInterval } from "@latex-renderer/client-core/status-interval";
-import { texErrorHtml } from "../errors.js";
+import { texErrorHtml, texErrorKey } from "../errors.js";
 import { escape } from "../html.js";
 import {
   showReference,
@@ -1362,7 +1366,7 @@ export function createJobs({
         if (data.status === "rejected") throw data.reason;
         const value = JSON.parse(data.value) as Partial<StructuredErrors>;
         const issues = value.errors ?? [],
-          warnings = value.warnings ?? [];
+          { current: warnings, earlier } = splitWarnings(value.warnings ?? []);
         const hints = new Map([
           ["Undefined control sequence.", adminMessage("dailySpelling")],
           ["Missing $ inserted.", adminMessage("dailyMath")],
@@ -1378,19 +1382,30 @@ export function createJobs({
           issues
             .map((item) => {
               const where = [item.file, item.line].filter(Boolean).join(":");
-              const message = item.message.trim().replace(/\.?$/, ".");
+              const original =
+                publicRenderMessage(item.message, value.exitCode ?? null) ?? "";
+              const message = texErrorKey(original);
               const help = hints.get(message);
               const reason =
                 message === "Undefined control sequence."
                   ? adminMessage("dailyUndefined")
                   : help;
-              return `<div class="issue err lead"><h2 data-icon="failure">${esc(reason || item.message)}</h2><div><p class="where">${esc(where)}</p>${texErrorHtml(text, item.logLine ?? -1)}${help && reason !== help ? `<p class="help">${esc(help)}</p>` : ""}${reason ? `<p class="orig"><code>${esc(item.message)}</code></p>` : ""}</div></div>`;
+              return `<div class="issue err lead"><h2 data-icon="failure">${esc(reason || original)}</h2><div><p class="where">${esc(where)}</p>${texErrorHtml(text, item.logLine ?? -1)}${help && reason !== help ? `<p class="help">${esc(help)}</p>` : ""}${reason ? `<p class="orig"><code>${esc(original)}</code></p>` : ""}</div></div>`;
             })
             .join("") +
-          (warnings.length
-            ? `<details><summary>${esc(adminMessage("errorsAndWarnings"))} <span class="small muted">${warnings.length}</span></summary>${warnings.map((item) => `<div class="warnrow"><span>${esc([item.file, item.line].filter(Boolean).join(":") || item.type)}</span><code>${esc(item.message)}</code></div>`).join("")}</details>`
-            : "");
-        if (!issues.length && !warnings.length)
+          (
+            [
+              ["errorsAndWarnings", warnings],
+              ["earlierWarnings", earlier],
+            ] as const
+          )
+            .map(([label, group]) =>
+              group.length
+                ? `<details><summary>${esc(adminMessage(label))} <span class="small muted">${group.length}</span></summary>${group.map((item) => `<div class="warnrow"><span>${esc([item.file, item.line].filter(Boolean).join(":") || item.type)}</span><code>${esc(item.message)}</code></div>`).join("")}</details>`
+                : "",
+            )
+            .join("");
+        if (!issues.length && !warnings.length && !earlier.length)
           view.textContent = adminMessage("noStructuredErrors");
       } catch (e) {
         view.textContent = e instanceof Error ? e.message : String(e);

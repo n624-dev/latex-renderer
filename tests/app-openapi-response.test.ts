@@ -253,6 +253,7 @@ it("validates a successful reply from every Browser App operation", async () => 
     jobId,
     pdfSha256: sha256Hex(pdf),
     production: { projectId: id },
+    fontEvidence: { pdf: { status: "not_recorded", items: [] } },
     page: { offset: 0, limit: 1 },
   });
   await check(`GET ${revisionPath}/jobs`, 200, revision);
@@ -344,6 +345,15 @@ it("validates a successful reply from every Browser App operation", async () => 
     extractedText: "not_checked",
     visual: "not_checked",
     executionComparison: { regeneration: "not_checked" },
+    fontDiff: {
+      pdf: {
+        before: "not_recorded",
+        after: "not_recorded",
+        added: [],
+        removed: [],
+        changed: [],
+      },
+    },
   });
 
   // Retry the failed SVG stage after comparing the two completed jobs.

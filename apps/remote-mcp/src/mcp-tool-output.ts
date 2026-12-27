@@ -1,3 +1,4 @@
+import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import type { ContentBlock } from "@modelcontextprotocol/server";
 import { projectFinalVersionSchema } from "@latex-renderer/contracts";
 import {
@@ -175,6 +176,23 @@ export function modelReadableContent(
       );
     case "get_project_draft":
     case "open_project_draft": {
+      if ("nextCursor" in result) {
+        const draft = recordField(result, "draft");
+        return textContent([
+          JSON.stringify({
+            draft:
+              result.draft === null
+                ? null
+                : {
+                    version: draft.version,
+                    files: recordArray(draft.files).map(({ path }) => ({
+                      path,
+                    })),
+                  },
+            nextCursor: result.nextCursor,
+          }),
+        ]);
+      }
       if (result.draft === null)
         return textContent(["No shared draft exists."]);
       const draft = recordField(result, "draft"),
@@ -289,6 +307,8 @@ export function modelReadableContent(
         stringField(result, "text"),
       ]);
     case "list_projects": {
+      if (result.sources || result.source)
+        return textContent([JSON.stringify(result)], 32 * 1024);
       const page = recordField(result, "page"),
         items = recordArray(page.items);
       return textContent([
@@ -444,10 +464,23 @@ export function modelReadableContent(
           value: stringField(result, "expiresAt"),
         }),
       ]);
+    case "get_render_status": {
+      const job = recordField(result, "job");
+      if (job.compact === true) return textContent([JSON.stringify(result)]);
+      return [
+        ...jobContent(locale, operation, job),
+        ...(typeof result.nextCheckSeconds === "number"
+          ? textContent([
+              mcpText(locale, "retryAfterSecondsValue", {
+                value: result.nextCheckSeconds,
+              }),
+            ])
+          : []),
+      ];
+    }
     case "create_render":
     case "retry_render":
     case "retry_svg_render":
-    case "get_render_status":
     case "cancel_render":
       return jobContent(locale, operation, recordField(result, "job"));
     case "get_render_artifacts": {
@@ -455,6 +488,23 @@ export function modelReadableContent(
         typeof result.job === "object" && result.job !== null
           ? jobContent(locale, operation, recordField(result, "job"))
           : [];
+      if (result.bundle !== undefined) {
+        const file = recordField(result, "bundle");
+        const content: ContentBlock[] = textContent([JSON.stringify(file)]);
+        if (sourceResourceLinks) {
+          const protectedLink = asRecord(file.protectedFallback);
+          for (const uri of [file.resourceUri, protectedLink.url]) {
+            if (typeof uri === "string")
+              content.push({
+                type: "resource_link",
+                name: "job.zip",
+                mimeType: "application/zip",
+                uri,
+              });
+          }
+        }
+        return content;
+      }
       if (result.sourceDownload !== undefined) {
         const source = recordField(result, "sourceDownload");
         const mimeType = stringField(source, "mimeType");
@@ -520,10 +570,30 @@ export function modelReadableContent(
       const report = recordField(result, "report");
       const checks = recordField(report, "checks");
       const coverage = recordField(report, "coverage");
+      const structure = recordField(checks, "structure");
       const accessibility = recordField(result, "accessibility");
       return textContent([
         `PDF inspection: ${stringField(result, "state")}. ${typeof result.uploadId === "string" ? `Attachment ${result.uploadId}` : `Job ${stringField(result, "jobId")}`}; PDF SHA-256 ${stringField(result, "pdfSha256")}.`,
         `Expires at ${stringField(result, "expiresAt")}.`,
+        ...(structure.status === "not_checked" ||
+        ["failed", "requires_review"].includes(
+          stringField(structure, "text").trim(),
+        )
+          ? [
+              mcpText(
+                locale,
+                structure.status === "not_checked"
+                  ? "pdfCheckUnavailable"
+                  : "pdfStructureNotice",
+              ),
+              ...(typeof report.version === "number" &&
+              report.version < 8 &&
+              stringField(structure, "text").trim() === "failed"
+                ? [mcpText(locale, "pdfCheckLegacy")]
+                : []),
+              ...stringArray(structure.reasons).map((reason) => quoted(reason)),
+            ]
+          : []),
         ...(accessibility.profile
           ? [
               `Accessibility syntax check: ${stringField(recordField(accessibility, "machine"), "status")}. See structuredContent for tag observations, recorded reviews and pending checks.`,
@@ -553,7 +623,22 @@ export function modelReadableContent(
     case "compare_render_quality":
       return textContent([
         `PDF byte equality: ${String(result.samePdfBytes === true)}.`,
-        `Extracted text: ${stringField(result, "extractedText")}. Fonts: ${stringField(result, "fontInventory")}. Page information: ${stringField(result, "pageInfo")}. PDF metadata: ${stringField(result, "pdfMetadata")}. Navigation: ${stringField(result, "navigation")}.`,
+        `Extracted text: ${stringField(result, "extractedText")}. Page information: ${stringField(result, "pageInfo")}. PDF metadata: ${stringField(result, "pdfMetadata")}. Navigation: ${stringField(result, "navigation")}.`,
+        ...(result.fontDiff
+          ? ["pdf", "pinned"].map((key) => {
+              const group = recordField(asRecord(result.fontDiff), key);
+              const status = `${stringField(group, "before")} → ${stringField(group, "after")}`;
+              const counts = ["added", "removed", "changed"].map(
+                (field) => `${field} ${arrayField(group, field).length}`,
+              );
+              return (
+                `fontDiff.${key} ${status}` +
+                (group.before === "recorded" && group.after === "recorded"
+                  ? " " + counts.join(" ")
+                  : "")
+              );
+            })
+          : [`Fonts: ${stringField(result, "fontInventory")}.`]),
         mcpText(locale, "renderQualityComparisonDetails"),
         `Visual sample: ${stringField(result, "visual")}.`,
       ]);
@@ -564,6 +649,8 @@ export function modelReadableContent(
         mcpText(locale, "reproductionNotice"),
       ]);
     case "get_render_diagnostics":
+      if (recordField(result, "diagnostics").compact === true)
+        return [{ type: "text", text: JSON.stringify(result.diagnostics) }];
       return diagnosticsContent(
         locale,
         renderDiagnosticsSchema.parse(result.diagnostics),
@@ -608,6 +695,11 @@ export function modelReadableContent(
       const sheet = recordField(result, "sheet");
       return textContent([
         `Contact sheet: ${stringField(result, "state")}. Job: ${stringField(result, "jobId")}. PDF SHA-256: ${stringField(result, "pdfSha256")}.`,
+        ...(typeof result.errorCode === "string" ? [result.errorCode] : []),
+        ...(typeof sheet.pixelWidth === "number" &&
+        typeof sheet.pixelHeight === "number"
+          ? [`${sheet.pixelWidth} × ${sheet.pixelHeight} px`]
+          : []),
         ...(Array.isArray(sheet.pages)
           ? [
               `Physical pages in image order: ${sheet.pages.join(", ")}. Use get_render_preview for details.`,
@@ -695,9 +787,13 @@ export function modelReadableContent(
       ]);
     }
     case "check_packages":
-      return availabilityContent("Package", arrayField(result, "packages"));
+      return availabilityContent(
+        locale,
+        "Package",
+        arrayField(result, "packages"),
+      );
     case "check_fonts":
-      return availabilityContent("Font", arrayField(result, "fonts"));
+      return availabilityContent(locale, "Font", arrayField(result, "fonts"));
     case "search_packages":
       return searchContent(locale, "Package", recordField(result, "search"));
     case "search_fonts":
@@ -776,6 +872,36 @@ export function modelReadableFailure(
   const storageQuota =
     error.code === "USER_STORAGE_QUOTA" ||
     error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED";
+  if (locale !== "en") {
+    const { code, status, message, ...details } = error;
+    return textContent([
+      mcpText(locale, "messageUntrustedDataValue", { value: quoted(message) }),
+      JSON.stringify({ operation, code, status, ...details }),
+      ...(quota?.storageUsage ? [quota.storageUsage] : []),
+      ...(quota?.storageGuidance ? [quota.storageGuidance] : []),
+      ...(storageQuota
+        ? ["get_project_storage_usage, plan_project_revision_cleanup"]
+        : []),
+      ...(error.currentVersion === undefined
+        ? []
+        : [
+            localizedDiagnostic("Check the status before retrying.", locale),
+            error.code === "DOCUMENT_CONDITIONS_CONFLICT"
+              ? "get_project_document_state"
+              : "get_project_draft",
+          ]),
+      ...(error.expectedOffset === undefined
+        ? []
+        : ["get_source_upload_status"]),
+      ...(error.retryAfterSeconds === undefined
+        ? []
+        : [
+            mcpText(locale, "retryAfterSecondsValue", {
+              value: error.retryAfterSeconds,
+            }),
+          ]),
+    ]);
+  }
   return textContent([
     mcpText(locale, "toolOperationFailed"),
     `Operation: ${operation}`,
@@ -788,7 +914,7 @@ export function modelReadableFailure(
     ...(quota?.storageUsage ? [quota.storageUsage] : []),
     ...(quota?.storageGuidance ? [quota.storageGuidance] : []),
     ...(storageQuota
-      ? ["get_project_storage_usage · plan_project_revision_cleanup"]
+      ? ["get_project_storage_usage, plan_project_revision_cleanup"]
       : []),
     ...(error.currentVersion === undefined
       ? []

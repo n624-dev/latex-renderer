@@ -6,8 +6,8 @@ description: Choose files to upload, check limits, and set up templates and bibl
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "eb7b27bf2b2c"
-translatedFrom: "26f06487f778"
+revision: "9253a07c0d55"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Project layout {#構成}
@@ -41,6 +41,9 @@ The default engine is **LuaLaTeX**. Try this Japanese document by saving it as `
 ```
 
 Search [Rendering environment](/app/environment/) for available packages and fonts. Deployment generates this list from the actual renderer container. Remote MCP searches the same list. If a package is missing, send your server administrator the relevant message from `compile.log`.
+
+- **Packages and classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fonts** — `Harano Aji`
 
 ## Templates and bibliographies by engine {#エンジン別のテンプレートと書誌}
 

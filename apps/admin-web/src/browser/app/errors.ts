@@ -8,6 +8,7 @@ import { RenderDiagnostic } from "../render/diagnostics.js";
 export function friendly(error: unknown): { message: string; detail: string } {
   const value = (error ?? {}) as { code?: string; message?: string },
     messages: Record<string, string> = {
+      ENVIRONMENT_INVENTORY_UNAVAILABLE: appMessage("inventoryUnavailable"),
       FONT_ENGINE: appMessage("fontRequirement"),
       FONT_LIMIT: appMessage("fontLimit"),
       FONT_CONFLICT: appMessage("fontConflict"),

@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "a57578ec881a"
-translatedFrom: "2ab665266fea"
+translatedFrom: "695a644f6e6e"
 ---
 
 - If an API key is exposed, immediately ask your server administrator to revoke it and issue a replacement.

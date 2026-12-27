@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Warnungen aus früheren TeX-Durchläufen",
   "outputAutomaticWarning": "Wenn sich nicht beide Grenzen bestätigen lassen, wechselt der Automatikmodus zur Überwachung.",
   "outputLiveMonitoring": "Der Worker überwacht die Ausgabe, da Speichergrenzen den Auftrag möglicherweise zu spät stoppen.",
   "chooseRenderKey": "Wählen Sie einen Render-Schlüssel aus.",

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished } from "vitest";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import { cli } from "./helpers/cli.js";
 import {
   pipelineDocument,
@@ -71,6 +72,16 @@ it("lists, describes and saves one-off Sources without replacing local files", a
   expect(list).toMatchObject({ code: 0, reply: { success: true } });
   expect(JSON.stringify(list.reply)).toContain(id);
   expect(JSON.stringify(list.reply)).not.toContain(foreign.id);
+  const date = f.database.sources.get(id)?.created_at.slice(0, 10);
+  assert.ok(date);
+  const args = ["source", "list", "--file-name", "メモ", "--date", date];
+  const matches = await cli(f, args);
+  expect(matches.code).toBe(0);
+  expect(JSON.stringify(matches.reply)).toContain(notesPath);
+  expect(JSON.stringify(matches.reply)).not.toContain(foreign.id);
+  const filtered = await cli(f, [...args, "--project", "missing"]);
+  expect(filtered.code).toBe(0);
+  expect(JSON.stringify(filtered.reply)).not.toContain(id);
   const details = await cli(f, ["source", "get", id]);
   expect(details.code).toBe(0);
   expect(JSON.stringify(details.reply)).toContain(notesPath);
@@ -143,6 +154,25 @@ it("saves a Job's Source with its outputs, also after a failed or repeated downl
     "xelatex",
   );
   await f.runNext();
+  const combined = join(f.root, "combined");
+  const request = [
+    "jobs",
+    "download",
+    job.jobId,
+    "--bundle",
+    "--output",
+    combined,
+  ];
+  expect((await cli(f, request)).code).toBe(0);
+  const files = await readZipBytes(
+    await readFile(join(combined, job.jobId + "-artifacts.zip")),
+  );
+  expect(files.get("source.zip")).toEqual(zip);
+  expect(files.has("manifest.json")).toBe(true);
+  expect(await cli(f, request)).toMatchObject({
+    code: 1,
+    reply: { error: { code: "OUTPUT_CONFLICT" } },
+  });
   const output = join(f.root, "set");
   const args = [
     "jobs",

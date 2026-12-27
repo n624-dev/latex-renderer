@@ -1,3 +1,4 @@
+import { publicRenderMessage } from "@latex-renderer/contracts";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
   pinnedFontIds,
@@ -43,6 +44,7 @@ export class RendererJobsService {
     );
     return {
       id: row.id,
+      observedAt: nowIso(),
       status: row.status,
       sourceSize: row.source_size,
       sourceSha256: row.source_sha256,
@@ -54,7 +56,11 @@ export class RendererJobsService {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       errorCode: row.error_code,
-      errorMessage: row.error_message,
+      errorMessage: publicRenderMessage(
+        row.error_message,
+        row.exit_code,
+        row.error_code?.startsWith("SVG_"),
+      ),
       retentionExpiresAt: this.deps.database.artifacts.hasKeptOutputs(id)
         ? null
         : retentionExpiresAt(

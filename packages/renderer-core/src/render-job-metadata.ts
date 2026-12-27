@@ -1,3 +1,4 @@
+import { publicRenderMessage } from "@latex-renderer/contracts";
 import type {
   AuthoringProfile,
   ManifestPage,
@@ -22,10 +23,14 @@ import { measurements, stageEvidence } from "./render-measurements.js";
 import {
   jobQualityReport,
   observedPdfFonts,
+  recordedFonts,
+  parseStoredReport,
+  pdfStructureCheck,
   recordedPdfDate,
 } from "./pdf-inspection.js";
 
 export interface RenderJobSummary {
+  observedAt?: string;
   id: string;
   status: JobRow["status"];
   engine: RenderEngine;
@@ -119,7 +124,11 @@ export function summarizeRenderJob(
     exitCode: row.exit_code,
     retryOf: row.retry_of_job_id,
     errorCode: row.error_code,
-    errorMessage: row.error_message,
+    errorMessage: publicRenderMessage(
+      row.error_message,
+      row.exit_code,
+      row.error_code?.startsWith("SVG_"),
+    ),
     previewAvailable: previewPages.length > 0,
     previewPages,
     ...(recovery && {
@@ -173,6 +182,8 @@ export function renderJobManifest(
     resourceEvidence = extendedEvidence,
     stageDateEvidence = extendedEvidence,
     productionEvidence = extendedEvidence,
+    includeFonts = false,
+    includePdfDetails = true,
     configuredDigest = null,
     offset,
     limit,
@@ -182,6 +193,8 @@ export function renderJobManifest(
     resourceEvidence?: boolean;
     stageDateEvidence?: boolean;
     productionEvidence?: boolean;
+    includeFonts?: boolean;
+    includePdfDetails?: boolean | "issues" | "observed";
     configuredDigest?: string | null;
   } & ManifestPage = {},
 ) {
@@ -254,9 +267,8 @@ export function renderJobManifest(
   const inputFiles = extendedEvidence
     ? database.jobs.inputFileHashes(jobId)
     : null;
-  const fonts = resourceEvidence
-    ? observedPdfFonts(pdf, report?.json)
-    : undefined;
+  const stored = parseStoredReport(report?.json);
+  const fonts = resourceEvidence ? observedPdfFonts(pdf, stored) : undefined;
   // Page each list independently with the same window. Collection truncation
   // describes what was saved and never changes with the requested window.
   const page =
@@ -273,7 +285,16 @@ export function renderJobManifest(
     if (items.length > end) page.nextOffset = end;
     return items.slice(page.offset, end);
   }
+  const evidence = includeFonts
+    ? recordedFonts(database, row, stored)
+    : undefined;
   return {
+    ...(evidence && {
+      fontEvidence: {
+        pdf: { ...evidence.pdf, items: window(evidence.pdf.items) },
+        pinned: { ...evidence.pinned, items: window(evidence.pinned.items) },
+      },
+    }),
     schemaVersion: 1 as const,
     jobId,
     ...(productionEvidence && {
@@ -309,6 +330,9 @@ export function renderJobManifest(
           report && pdf
             ? {
                 inspectorVersion: report.inspectorVersion,
+                ...(includePdfDetails && {
+                  structure: pdfStructureCheck(stored, includePdfDetails),
+                }),
                 sha256: sha256Hex(report.json),
                 pdfSha256: pdf.sha256,
                 generation: pdfGeneration,
@@ -491,12 +515,15 @@ export async function readRenderJobManifest(
     resourceEvidence?: boolean;
     stageDateEvidence?: boolean;
     productionEvidence?: boolean;
+    includeFonts?: boolean;
+    includePdfDetails?: boolean | "issues" | "observed";
   } & ManifestPage = {},
 ) {
   const reference = await inventory.reference(readJob().runtime_digest);
   return renderJobManifest(database, readJob(), retentionHours, publicOrigin, {
     inventory: reference,
     configuredDigest: inventory.configuredDigest,
+    includeFonts: true,
     ...evidence,
   });
 }

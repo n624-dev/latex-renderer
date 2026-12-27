@@ -1,4 +1,5 @@
 export const english = {
+  earlierWarnings: "Earlier TeX warnings",
   outputAutomaticWarning: "If both limits cannot be verified, automatic mode uses monitoring.",
   outputLiveMonitoring: "The worker monitors output because storage limits may not stop a job in time.",
   chooseRenderKey: "Select a render key to continue.",

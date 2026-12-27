@@ -6,8 +6,8 @@ description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määrit
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5c03e825122b"
-translatedFrom: "26f06487f778"
+revision: "e10d582f2b9c"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Projektin rakenne {#構成}
@@ -41,6 +41,9 @@ Oletusmoottori on **LuaLaTeX**. Kokeile japaninkielistä asiakirjaa tallentamall
 ```
 
 Hae saatavilla olevia paketteja ja fontteja [käännösympäristöstä](/app/environment/). Luettelo muodostetaan palvelimen säilöstä käyttöönoton yhteydessä. Myös etä-MCP käyttää sitä hauissa. Jos paketti puuttuu, lähetä ylläpitäjälle asiaa koskeva ilmoitus tiedostosta `compile.log`.
+
+- **Paketit ja luokat** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fontit** — `Harano Aji`
 
 ## Mallipohjat ja lähdeluettelot moottoreittain {#エンジン別のテンプレートと書誌}
 

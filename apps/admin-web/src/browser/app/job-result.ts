@@ -285,7 +285,7 @@ function svgControls(
   )
     return;
   notice.hidden = false;
-  notice.innerHTML = `<div><div role="status"><strong>${partial ? m("svgFailed") : ""}</strong></div><div class="actions"></div></div>`;
+  notice.innerHTML = `<div><div role="status"><strong>${partial ? m("svgFailed") : ""}</strong>${partial && job.stages?.svg.errorMessage ? `<p><code>${escape(job.stages.svg.errorMessage)}</code></p>` : ""}</div><div class="actions"></div></div>`;
   const actions = required(
     notice.querySelector<HTMLElement>("div.actions"),
     "div.actions",

@@ -974,7 +974,6 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           f.spawn.mockResolvedValue({
             exitCode: 84,
             timedOut: false,
-            stderr: "",
           });
         if (failure === "ENOSPC")
           vi.spyOn(artifacts, "publishArtifacts").mockRejectedValueOnce(

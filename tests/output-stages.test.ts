@@ -50,7 +50,9 @@ function fixture() {
   expect(
     db.outputStages.initialize(id, "worker", 1, `sha256:${"e".repeat(64)}`),
   ).toBe(true);
-  db.worker.transitionOwned(id, "worker", 1, ["validating"], "running", now);
+  db.worker.transitionOwned(id, "worker", 1, ["validating"], "running", now, {
+    started_at: now,
+  });
   return db;
 }
 function pdf(db: RendererDatabase) {
@@ -76,6 +78,24 @@ function pdf(db: RendererDatabase) {
   });
 }
 describe("independent output checkpoints", () => {
+  it.each([false, true])(
+    "keeps the start only when recovery retains the PDF (%s)",
+    (published) => {
+      const db = fixture();
+      if (published) pdf(db);
+      expect(
+        db.outputStages.start(id, published ? "svg" : "pdf", "worker", 1),
+      ).toBe(true);
+      expect(
+        db.worker.recoverQueued(id, "worker", 1, new Date().toISOString()),
+      ).toBe(1);
+      expect(db.jobs.get(id)?.started_at).toBe(published ? now : null);
+      expect(db.outputStages.checkpoint(id)).toMatchObject({
+        pdf_status: published ? "succeeded" : "queued",
+        svg_status: "queued",
+      });
+    },
+  );
   it("lets an internal check account retry its own SVG without exposing the Job to users or other accounts", () => {
     const db = fixture();
     pdf(db);
@@ -114,6 +134,7 @@ describe("independent output checkpoints", () => {
       id,
       reused: false,
     });
+    expect(db.jobs.get(id)?.started_at).toBeNull();
     expect(db.jobs.getVisible(id)).toBeUndefined();
   });
   it("deduplicates SVG retry requests and enforces ownership, maintenance, quotas, and immutable bindings", () => {

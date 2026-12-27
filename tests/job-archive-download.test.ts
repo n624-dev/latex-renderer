@@ -6,6 +6,10 @@ import { dirname, join } from "node:path";
 import { artifactStoragePath } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished, vi } from "vitest";
+import {
+  createMcpOperations,
+  downloadArtifactsOutputSchema,
+} from "../packages/mcp-core/src/index.js";
 import gateway from "../apps/gateway-worker/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { readZipBytes } from "./fixtures/zip-text-files.mjs";
@@ -132,6 +136,27 @@ async function stored(f: Fixture, jobId: string) {
   return files;
 }
 
+async function checkBundle(bytes: Buffer, expected: Map<string, Buffer>) {
+  const actual = await readZipBytes(bytes);
+  const metadata = actual.get("manifest.json");
+  assert.ok(metadata);
+  actual.delete("manifest.json");
+  expect(actual).toEqual(expected);
+  const manifest = JSON.parse(metadata.toString()) as {
+    files: { path: string; size: number; sha256: string }[];
+  };
+  expect(manifest.files).toHaveLength(actual.size);
+  for (const [path, file] of actual)
+    expect(manifest.files).toContainEqual(
+      expect.objectContaining({
+        path,
+        size: file.length,
+        sha256: sha256Hex(file),
+      }),
+    );
+  return manifest;
+}
+
 it("returns the exact outputs, with the original Source only on request", async () => {
   const f = await setup();
   const { zip, id } = await upload(f);
@@ -147,9 +172,24 @@ it("returns the exact outputs, with the original Source only on request", async 
   );
   expect(plain.headers.get("Cache-Control")).toContain("no-store");
   expect(plain.headers.get("X-Accel-Buffering")).toBe("no");
-  expect(await readZipBytes(Buffer.from(await plain.arrayBuffer()))).toEqual(
-    outputs,
-  );
+  expect(
+    await checkBundle(Buffer.from(await plain.arrayBuffer()), outputs),
+  ).toMatchObject({
+    jobId,
+    engine: "xelatex",
+    entrypoint: "main.tex",
+    sourceId: id,
+    inputSha256: sha256Hex(zip),
+    production: { rendererVersion: expect.any(String) as unknown },
+    recordedTiming: {
+      createdAt: expect.any(String) as unknown,
+      finishedAt: expect.any(String) as unknown,
+    },
+    omitted: expect.arrayContaining([
+      { path: "source.zip", reason: "not_requested" },
+      { path: "svg/manifest.json", reason: "not_requested" },
+    ]) as unknown,
+  });
 
   // Through the Gateway Worker application as well.
   const edge = await gateway.request(
@@ -163,9 +203,7 @@ it("returns the exact outputs, with the original Source only on request", async 
   );
   const body = await contract(operation, edge, 200);
   assert.ok(Buffer.isBuffer(body));
-  expect(await readZipBytes(body)).toEqual(
-    new Map([["source.zip", zip], ...outputs]),
-  );
+  await checkBundle(body, new Map([["source.zip", zip], ...outputs]));
 
   const destination = join(f.root, "job.zip");
   await f.client.downloadJobArchive(jobId, destination, {
@@ -182,9 +220,122 @@ it("returns the exact outputs, with the original Source only on request", async 
   await f.runNext();
   const failed = await get(f, url(failedId));
   expect(failed.status).toBe(200);
-  expect(await readZipBytes(Buffer.from(await failed.arrayBuffer()))).toEqual(
-    new Map([["source.zip", zip], ...(await stored(f, failedId))]),
+  expect(
+    await checkBundle(
+      Buffer.from(await failed.arrayBuffer()),
+      new Map([["source.zip", zip], ...(await stored(f, failedId))]),
+    ),
+  ).toMatchObject({
+    jobId: failedId,
+    status: "failed",
+    omitted: expect.arrayContaining([
+      { path: "result.pdf", reason: "failed" },
+    ]) as unknown,
+  });
+});
+
+it("reports expired logs and only embeds current inspection evidence without requesting more", async () => {
+  const f = await setup();
+  const { id } = await upload(f);
+  const jobId = await queue(f, id, "job-archive-expiry");
+  await f.runNext();
+  const past = new Date(Date.now() - 2 * 3600000).toISOString();
+  f.database.raw
+    .prepare(
+      "UPDATE jobs SET completed_at=?,artifact_retention_hours=24,log_retention_hours=1 WHERE id=?",
+    )
+    .run(past, jobId);
+  f.database.raw
+    .prepare("UPDATE job_output_stages SET pdf_completed_at=? WHERE job_id=?")
+    .run(past, jobId);
+  const pdf = f.database.artifacts.recordedPdf(jobId);
+  assert.ok(pdf);
+  const timestamp = new Date().toISOString();
+  const report = f.database.pdfInspections.request(
+    pdf,
+    new Date(Date.now() + 60000).toISOString(),
+    timestamp,
   );
+  const json = '{"checks":{}}';
+  f.database.raw
+    .prepare(
+      "UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?",
+    )
+    .run(json, report.id);
+  const request = vi.spyOn(f.database.pdfInspections, "request");
+  onTestFinished(() => request.mockRestore());
+  const download = async () => {
+    const reply = await get(f, url(jobId, false));
+    const files = await readZipBytes(Buffer.from(await reply.arrayBuffer()));
+    expect(files.has("compile.log")).toBe(false);
+    return JSON.parse(files.get("manifest.json")?.toString() ?? "") as Record<
+      string,
+      unknown
+    >;
+  };
+  expect(await download()).toMatchObject({
+    qualityReport: { checks: {} },
+    production: { qualityReport: { sha256: sha256Hex(json) } },
+    omitted: expect.arrayContaining([
+      { path: "compile.log", reason: "expired" },
+    ]) as unknown,
+  });
+  f.database.raw
+    .prepare("UPDATE pdf_inspections SET expires_at=? WHERE id=?")
+    .run(past, report.id);
+  const expired = await download();
+  expect(expired).not.toHaveProperty("qualityReport");
+  expect(expired.omitted).toContainEqual({
+    path: "quality-report.json",
+    reason: "expired",
+  });
+  f.database.raw
+    .prepare(
+      "UPDATE pdf_inspections SET status='failed',error_code='PDF_INSPECTION_OUTPUT_LIMIT',result_json=NULL,expires_at=? WHERE id=?",
+    )
+    .run(new Date(Date.now() + 60000).toISOString(), report.id);
+  expect((await download()).omitted).toContainEqual({
+    path: "quality-report.json",
+    reason: "too_large",
+  });
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("saves the combined ZIP exclusively under an allowed Local MCP root", async () => {
+  const f = await setup();
+  const { id, zip } = await upload(f);
+  const jobId = await queue(f, id, "job-archive-local");
+  await f.runNext();
+  const operations = createMcpOperations({
+    clientFactory: () => Promise.resolve(f.client),
+    allowedRoots: [f.root],
+  });
+  const save = (directory: string) =>
+    operations.downloadRenderArtifacts(
+      jobId,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+  await expect(save(dirname(f.root))).rejects.toMatchObject({
+    code: "OUTSIDE_ALLOWED_ROOT",
+  });
+  const output = join(f.root, "local");
+  const result = downloadArtifactsOutputSchema.parse(await save(output)).result;
+  assert.ok(result?.bundle);
+  const bytes = await readFile(result.bundle.path);
+  expect(result.bundle).toMatchObject({
+    size: bytes.length,
+    sha256: sha256Hex(bytes),
+  });
+  await checkBundle(
+    bytes,
+    new Map([["source.zip", zip], ...(await stored(f, jobId))]),
+  );
+  await expect(save(output)).rejects.toMatchObject({ code: "OUTPUT_CONFLICT" });
+  expect(await readFile(result.bundle.path)).toEqual(bytes);
 });
 
 it("answers HEAD like the Source download routes and keeps no lease", async () => {

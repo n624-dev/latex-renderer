@@ -6,8 +6,8 @@ description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigur
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "bb7b415cdd89"
-translatedFrom: "26f06487f778"
+revision: "167fc8071153"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Projektstruktur {#構成}
@@ -41,6 +41,9 @@ Standardmotoren er **LuaLaTeX**. Vil du prøve et japansk dokument, kan du gemme
 ```
 
 Søg efter tilgængelige pakker og skrifttyper i [renderingsmiljøet](/app/environment/). Listen dannes ud fra serverens container ved udrulning og bruges også til søgning i Remote MCP. Hvis en pakke mangler, skal du sende administratoren den tilhørende besked fra `compile.log`.
+
+- **Pakker og klasser** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Skrifttyper** — `Harano Aji`
 
 ## Skabeloner og litteraturlister efter motor {#エンジン別のテンプレートと書誌}
 

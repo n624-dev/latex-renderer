@@ -395,7 +395,11 @@ describe("Localized user Web states", () => {
               );
               if (query === "unavailable") return route.fulfill({ status });
               return route.fulfill({
-                json: { matches: query === "matches" ? names : [] },
+                json: {
+                  matches:
+                    query === "matches" || query === "legacy" ? names : [],
+                  ...(query === "legacy" && { state: "not_checked" }),
+                },
               });
             },
           );
@@ -450,6 +454,11 @@ describe("Localized user Web states", () => {
           const result = page.locator("#app-environment-results");
           const submit = (query: string) =>
             submitSearch(search, button, kind, query);
+          await submit("legacy");
+          await expect
+            .poll(() => result.textContent())
+            .toContain(messages.inventoryUnavailable);
+          expect(await result.locator("li").allTextContents()).toEqual(names);
           await submit("no matches");
           await expect
             .poll(() => result.textContent())
@@ -487,6 +496,122 @@ describe("Localized user Web states", () => {
     },
   );
 
+  it.each(["ja", "de"] as const)(
+    "fits both search choices at 320px and explains loadable names in %s",
+    async (locale) => {
+      const { page, errors } = await openPage(locale);
+      const labels = appCatalog(locale);
+      try {
+        await page.setViewportSize({ width: 320, height: 800 });
+        await page.route(origin + "/app/api/v1/environment", (route) =>
+          route.fulfill({ json: environment }),
+        );
+        await page.route("**/environment/packages/search?*", (route) => {
+          const params = new URL(route.request().url()).searchParams;
+          const name = params.get("query");
+          if (name === "bundle")
+            return route.fulfill({
+              json: {
+                matches: [],
+                check: {
+                  name,
+                  available: false,
+                  reason: "distribution_only",
+                  provides: ["one", "two"],
+                  providesTruncated: true,
+                },
+              },
+            });
+          if (name === "part")
+            return route.fulfill({
+              json: params.has("cursor")
+                ? { matches: ["partB"] }
+                : { matches: ["partA"], nextCursor: "1" },
+            });
+          const isClass = name === "article.cls";
+          return route.fulfill({
+            json: {
+              matches: [isClass ? "article" : "tikz"],
+              check: {
+                name,
+                available: true,
+                kind: isClass ? "class" : "package",
+              },
+            },
+          });
+        });
+        await page.goto(origin + "/app/environment/");
+        const form = page.locator("#app-environment-search"),
+          select = form.locator("select"),
+          input = form.getByRole("searchbox"),
+          result = page.locator("#app-environment-results");
+        await expectPageFits(page, [select, input, form.getByRole("button")]);
+        expect(await select.locator("option").allTextContents()).toEqual([
+          labels.packages,
+          labels.fonts,
+        ]);
+        expect(
+          await select.evaluate(async (node: HTMLSelectElement) => {
+            await document.fonts.ready;
+            const style = getComputedStyle(node),
+              ctx = document.createElement("canvas").getContext("2d");
+            if (!ctx) throw new Error("Missing canvas");
+            ctx.font =
+              style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+            const width =
+              node.clientWidth -
+              parseFloat(style.paddingLeft) -
+              parseFloat(style.paddingRight);
+            return [...node.options].every(
+              (o) => ctx.measureText(o.text).width <= width,
+            );
+          }),
+        ).toBe(true);
+        expect((await select.boundingBox())?.width).toBe(
+          (await input.boundingBox())?.width,
+        );
+        const search = async (name: string) => {
+          await input.fill(name);
+          expect(await result.textContent()).toBe("");
+          await form.getByRole("button").click();
+        };
+        await search("article.cls");
+        await result
+          .getByText(labels.classAvailable.replace("{name}", "article"))
+          .waitFor();
+        expect(await result.locator("code").textContent()).toBe(
+          "\\documentclass{article}",
+        );
+        await search("tikz");
+        await result
+          .getByText(labels.packageAvailable.replace("{name}", "tikz"))
+          .waitFor();
+        expect(await result.locator("code").textContent()).toBe(
+          "\\usepackage{tikz}",
+        );
+        await search("bundle");
+        await result
+          .getByText(labels.distributionOnly.replace("{name}", "bundle"))
+          .waitFor();
+        expect(await result.innerText()).toContain(labels.loadableNames);
+        expect(await result.innerText()).toContain("one, two");
+        expect(await result.innerText()).toContain(labels.partialMatches);
+        await search("part");
+        await result.getByText(labels.partialMatches).waitFor();
+        await result.getByRole("button").click();
+        await result.getByText("partB").waitFor();
+        expect(await result.locator("li").allTextContents()).toEqual([
+          "partA",
+          "partB",
+        ]);
+        expect(await result.innerText()).not.toContain(labels.partialMatches);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
   it("keeps the search button in place when the environment changes during a click", async () => {
     const { page, errors } = await openPage("de");
     const path = "/app/api/v1/environment";
@@ -495,14 +620,14 @@ describe("Localized user Web states", () => {
       await page.route(origin + path, (route) =>
         route.fulfill({ json: { ...environment, engines } }),
       );
-      await page.route(origin + path + "/packages/search?query=tikz", (route) =>
-        route.fulfill({ json: { matches: ["tikz"] } }),
+      await page.route(origin + path + "/packages/search?query=TikZ", (route) =>
+        route.fulfill({ json: { matches: ["tikz"], suggestedName: "tikz" } }),
       );
       await page.goto(origin + "/app/environment/");
       const rows = page.locator("#app-environment-summary tbody tr");
       await rows.first().waitFor();
       const form = page.locator("#app-environment-search");
-      await form.getByRole("searchbox").fill("tikz");
+      await form.getByRole("searchbox").fill("TikZ");
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
@@ -515,10 +640,35 @@ describe("Localized user Web states", () => {
       } finally {
         await page.mouse.up();
       }
-      const result = page.locator("#app-environment-results li");
-      await expect.poll(() => result.allTextContents()).toEqual(["tikz"]);
+      const result = page.locator("#app-environment-results");
+      await expect
+        .poll(() => result.textContent())
+        .toBe("TikZ ist nicht verfügbar. Verwenden Sie tikz.");
+      expect(
+        await page.locator("#app-environment-results p").textContent(),
+      ).toContain("TikZ ist nicht verfügbar. Verwenden Sie tikz.");
       await expect.poll(() => rows.count()).toBe(engines.length);
-      expect(await result.allTextContents()).toEqual(["tikz"]);
+      expect(await result.locator("li").count()).toBe(0);
+      await page.route(
+        origin + path + "/packages/search?query=article.cls",
+        (route) =>
+          route.fulfill({
+            json: {
+              matches: ["article"],
+              check: {
+                name: "article.cls",
+                available: true,
+                state: "installed",
+                kind: "class",
+              },
+            },
+          }),
+      );
+      await form.getByRole("searchbox").fill("article.cls");
+      await form.getByRole("button").click();
+      await expect
+        .poll(() => page.locator("#app-environment-results p").textContent())
+        .toContain("\\documentclass");
       expect(errors).toEqual([]);
     } finally {
       await page.close();

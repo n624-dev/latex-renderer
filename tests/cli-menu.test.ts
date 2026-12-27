@@ -7,11 +7,42 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { uploadProjectSource } from "../packages/client-core/src/index.js";
 import { clientConnections } from "@latex-renderer/setup-core";
 import { AppError } from "@latex-renderer/shared";
+import { structureCheckLines } from "../apps/cli/src/menu-results.js";
 import { clientMenu } from "../apps/cli/src/menu.js";
 import {
   pipelineDocument,
   sourcePipelineFixture,
 } from "./helpers/source-pipeline.js";
+
+it.each([
+  ["passed", "Passed"],
+  ["failed", "Failed"],
+  ["requires_review", "Needs review"],
+  ["not_checked", "Could not check the PDF structure."],
+])("translates the saved structure check %s", (status, label) => {
+  const lines = structureCheckLines({
+    production: {
+      qualityReport: { structure: { status, reasons: [], truncated: false } },
+    },
+  });
+  expect(lines.slice(0, 2)).toEqual(["PDF structure check", label]);
+  expect(lines.length).toBe(
+    status === "passed" || status === "not_checked" ? 2 : 3,
+  );
+  expect(lines.join("\n")).not.toContain("\u00b7");
+});
+
+it("warns about read errors in older failed checks", () => {
+  const lines = structureCheckLines({
+    production: {
+      qualityReport: {
+        inspectorVersion: 6,
+        structure: { status: "failed", reasons: [], truncated: false },
+      },
+    },
+  });
+  expect(lines.join("\n")).toContain("a read error");
+});
 
 const createdAt = "2026-12-26T10:30:00Z";
 const project = { id: "p", displayName: "Notes", updatedAt: createdAt };
@@ -89,6 +120,37 @@ async function drive(
   );
   return { run, output, profile };
 }
+
+it("names the installed spelling of a package", async () => {
+  const { output } = await drive(["9", "3", "TikZ", "0", "0"], () => ({
+    packages: [
+      { name: "TikZ", available: false, suggestedName: "tikz" },
+      {
+        name: "minted",
+        available: true,
+        externalProcessing: {
+          state: "depends_on_use",
+          requires: "shell_escape",
+        },
+      },
+    ],
+  }));
+  expect(output).toContain("TikZ Unavailable → tikz Available");
+  expect(output).toContain("shell escape");
+});
+
+it("distinguishes an unchecked package from an unavailable name and shows class usage", async () => {
+  const { output } = await drive(["9", "3", "article", "0", "0"], () => ({
+    packages: [
+      { name: "article", available: true, kind: "class" },
+      { name: "PATH", available: false, suggestedNames: ["path", "Path"] },
+      { name: "missing", available: false, state: "not_checked" },
+    ],
+  }));
+  expect(output).toContain("article Available \\documentclass");
+  expect(output).toContain("path, Path");
+  expect(output).toContain("missing Not checked");
+});
 
 it("backs out of root, submenus, pickers, manual input and confirmation", async () => {
   for (const answers of [
@@ -531,7 +593,11 @@ it("shows readable storage, Draft and list results and stops paging on Back", as
           return {
             search: options.length
               ? { matches: ["amsmath"], nextCursor: null }
-              : { matches: ["amsfonts"], nextCursor: "5" },
+              : {
+                  matches: ["amsfonts"],
+                  nextCursor: "5",
+                  state: "not_checked",
+                },
           };
         default:
           return replies[name];
@@ -552,6 +618,7 @@ it("shows readable storage, Draft and list results and stops paging on Back", as
     "Reserved · 9 B",
     "linked-job",
     "chapter.tex",
+    "Not checked",
     "amsfonts",
     "amsmath",
   ])
@@ -917,12 +984,42 @@ it("uses the Job selected in history for production details and comparison", asy
           outputs: ["pdf"],
           inputSha256: "input",
           pdfSha256: "pdf-hash",
+          production: {
+            qualityReport: {
+              structure: {
+                status: "failed",
+                reasons: ["invalid object"],
+                truncated: true,
+              },
+            },
+          },
         };
       if (command === "jobs compare")
         return {
           before: { jobId: args[0], pdfSha256: args[1] },
           after: { jobId: args[2], pdfSha256: args[3] },
           samePdfBytes: false,
+          fontDiff: {
+            pdf: {
+              before: "not_recorded",
+              after: "recorded",
+              added: [],
+              removed: [],
+              changed: [],
+            },
+            pinned: {
+              before: "recorded",
+              after: "recorded",
+              added: [],
+              removed: [],
+              changed: [
+                {
+                  before: { name: "Title.ttf", version: "v1", id: "font_1" },
+                  after: { name: "Title.ttf", version: "v2", id: "font_2" },
+                },
+              ],
+            },
+          },
           visual: "not_checked",
           visualCoverage: { comparedPages: 0, changedPreviewPages: [] },
         };
@@ -942,6 +1039,11 @@ it("uses the Job selected in history for production details and comparison", asy
   expect(output).toContain("Other connection");
   expect(output).toContain("report.tex");
   expect(output).toContain("PDF SHA-256 · pdf-hash");
+  expect(output).toContain("invalid object");
+  expect(output).toContain("The PDF may still open");
+  expect(output).toContain("Partial record");
+  expect(output).toContain("j Not recorded");
+  expect(output).toContain("Changed Title.ttf v1 font_1 → Title.ttf v2 font_2");
   expect(output).toContain("Preview · Not checked");
 });
 

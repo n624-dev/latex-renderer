@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { ArtifactRow } from "./artifacts.js";
 
 export const PDF_INSPECTOR_VERSION = 2;
-export const PDF_QUALITY_INSPECTOR_VERSION = 6;
+export const PDF_QUALITY_INSPECTOR_VERSION = 8;
 const maximumInspectionRetries = 3;
 const retryableInspectionFailures = new Set([
   "INSUFFICIENT_STORAGE",
@@ -269,12 +269,16 @@ export class PdfInspectionsRepository {
     return this.db
       .prepare(
         `SELECT * FROM pdf_inspections
-      WHERE upload_id=? AND pdf_sha256=? AND inspector_version=? AND request_key=?`,
+      WHERE upload_id=? AND pdf_sha256=? AND inspector_version BETWEEN ? AND ? AND request_key=?
+      ORDER BY inspector_version DESC LIMIT 1`,
       )
       .get(
         upload.id,
         upload.pdf_sha256,
         PDF_INSPECTOR_VERSION,
+        params === undefined
+          ? PDF_QUALITY_INSPECTOR_VERSION
+          : PDF_INSPECTOR_VERSION,
         inspectionKey(params),
       ) as PdfInspectionRow | undefined;
   }
@@ -285,7 +289,12 @@ export class PdfInspectionsRepository {
     params?: PdfInspectionInput,
   ): PdfInspectionRow {
     const existing = this.forUpload(upload, params);
-    if (existing) return existing;
+    if (
+      existing &&
+      (params !== undefined ||
+        existing.inspector_version === PDF_QUALITY_INSPECTOR_VERSION)
+    )
+      return existing;
     if (upload.pdf_sha256 === null || upload.expires_at <= timestamp)
       throw new AppError(
         "PDF_INSPECTION_EXPIRED",
@@ -318,7 +327,9 @@ export class PdfInspectionsRepository {
         id,
         upload.id,
         upload.pdf_sha256,
-        PDF_INSPECTOR_VERSION,
+        params === undefined
+          ? PDF_QUALITY_INSPECTOR_VERSION
+          : PDF_INSPECTOR_VERSION,
         inspectionKey(params),
         params ? JSON.stringify(params) : null,
         timestamp,
@@ -476,8 +487,13 @@ export class PdfInspectionsRepository {
 
 function inspectionKey(params?: PdfInspectionInput): string {
   if (params === undefined) return "quality";
-  if ("direction" in params || "pages" in params)
-    return sha256Hex(JSON.stringify(params));
+  // Older sheets did not record dimensions. Keep automatic reduction
+  // distinct from every fixed-size request, even for the same page order.
+  if ("pages" in params)
+    return sha256Hex(
+      JSON.stringify(["sheet", params.pages, params.longEdgePx ?? "auto"]),
+    );
+  if ("direction" in params) return sha256Hex(JSON.stringify(params));
   return sha256Hex(
     JSON.stringify([
       params.page,

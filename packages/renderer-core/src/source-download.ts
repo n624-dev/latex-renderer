@@ -12,6 +12,7 @@ import {
 import type {
   SourceDownloadDetail,
   SourceDownloadPage,
+  SourceSearch,
 } from "@latex-renderer/contracts";
 import {
   AppError,
@@ -34,7 +35,9 @@ interface SourceDownloadOwner {
   serviceAccountId?: string;
 }
 
-function oneOffSourceStatus(source: SourceRow) {
+function oneOffSourceStatus(
+  source: Pick<SourceRow, "status" | "one_off_download">,
+) {
   if (source.one_off_download !== 1) return "not_eligible";
   if (source.status === "deleted" || source.status === "deleting")
     return "deleted";
@@ -149,7 +152,7 @@ export async function describeSourceDownload(
 export function listSourceDownloads(
   database: RendererDatabase,
   owner: SourceDownloadOwner,
-  options: {
+  options: SourceSearch & {
     cursor?: string | undefined;
     limit: number;
     exclude?: readonly string[];
@@ -168,9 +171,16 @@ export function listSourceDownloads(
         status === "ready" && source.available === 0 ? "expired" : status;
       return {
         ...sourceDownloadIdentity(source),
+        ...(source.matched_path !== null && {
+          matchedPath: source.matched_path,
+        }),
         availability,
+        ...(availability === "ready" &&
+          source.retention_reason && {
+            retentionReason: source.retention_reason,
+          }),
         expiresAt:
-          availability === "ready" && source.retained === 0
+          availability === "ready" && source.retention_reason === null
             ? sourceRetentionDeadline(source)
             : null,
       };
@@ -179,9 +189,19 @@ export function listSourceDownloads(
 }
 
 export async function readSourceDownload(
-  ...[database, storageRoot, sourceId, owner, limits, signal, offset = 0]: [
+  ...[
+    database,
+    storageRoot,
+    sourceId,
+    owner,
+    limits,
+    signal,
+    offset = 0,
+    pathBytes = SOURCE_PATHS_PAGE_BYTES,
+  ]: [
     ...Parameters<typeof describeSourceDownload>,
     offset?: number,
+    pathBytes?: number,
   ]
 ): Promise<SourceDownloadDetail> {
   const { paths, ...state } = await describeSourceDownload(
@@ -201,20 +221,27 @@ export async function readSourceDownload(
   // Match the download routes: Sources outside the contract stay unnamed.
   if (!source || state.availability === "not_eligible")
     throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+  const retentionReason =
+    state.availability === "ready" && state.expiresAt === null
+      ? database.sources.downloadRetentionReason(sourceId)
+      : null;
   let end = offset;
   for (let bytes = 0; end < paths.length; end++) {
     bytes += Buffer.byteLength(JSON.stringify(paths[end])) + 1;
-    if (bytes > SOURCE_PATHS_PAGE_BYTES && end > offset) break;
+    if (bytes > pathBytes && end > offset) break;
   }
   return {
     ...sourceDownloadIdentity(source),
     ...state,
+    ...(retentionReason && { retentionReason }),
     paths: paths.slice(offset, end),
     nextOffset: end < paths.length ? end : null,
   };
 }
 
-function sourceDownloadIdentity(source: SourceRow) {
+function sourceDownloadIdentity(
+  source: Pick<SourceRow, "id" | "size" | "sha256" | "created_at">,
+) {
   return {
     id: source.id,
     size: source.size,

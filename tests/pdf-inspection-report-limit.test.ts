@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,7 @@ type Part = {
   text: string | null;
   truncated: boolean;
   items?: unknown[];
+  reasons?: string[];
 };
 type Report = {
   checks: Record<string, Part>;
@@ -32,7 +34,10 @@ type Report = {
 afterEach(() => vi.restoreAllMocks());
 
 /** Runs one quality report over synthetic extraction output. */
-async function inspect(files: Record<string, string>) {
+async function inspect(
+  files: Record<string, string>,
+  tool?: { exit: number; message: string; missing?: boolean },
+) {
   const f = await sourcePipelineFixture({}, { listenForHttp: false });
   try {
     const job = await f.renders.createRender(identity, {
@@ -43,7 +48,51 @@ async function inspect(files: Record<string, string>) {
       f.database.artifacts.getDownloadable(job.id, "result.pdf"),
     );
     vi.spyOn(stage, "runRendererStage").mockImplementationOnce(
-      async (_db, _config, _job, _input, output) => {
+      async (_db, _config, _job, _input, output, options) => {
+        if (tool) {
+          // Run the actual inspection shell with simulated PDF tools. The
+          // shell can open the input even when qpdf's profile denies it.
+          const script = defined(options.inspectionScript);
+          expect(script).toContain("pdf=/mnt/pdf/result.pdf");
+          if (!tool.missing)
+            await writeFile(join(output, "result.pdf"), "%PDF-1.7");
+          const tools = String.raw`
+            pdftoppm() { :; }
+            pdfinfo() { :; }
+            timeout() {
+              shift 3
+              case "$1 $2" in
+                "head -c") "$@" ;;
+                "qpdf --version") [ "$EXIT_CODE" != 127 ] ;;
+                "qpdf --check") printf '%s\n' "$MESSAGE" >&2; return "$EXIT_CODE" ;;
+                "pdfinfo -f") echo "Pages: 1" ;;
+                *) return 1 ;;
+              esac
+            }
+          `;
+          execFileSync(
+            "/bin/sh",
+            [
+              "-ec",
+              tools +
+                script
+                  .replace("/mnt/pdf/result.pdf", "./result.pdf")
+                  .replace("cd /work/output", "cd .")
+                  .replaceAll("/tmp/", "./"),
+              "inspect",
+              ...(options.inspectionArguments ?? []),
+            ],
+            {
+              cwd: output,
+              env: {
+                ...process.env,
+                EXIT_CODE: String(tool.exit),
+                MESSAGE: tool.message,
+              },
+              timeout: 5000,
+            },
+          );
+        }
         for (const [name, text] of Object.entries(files))
           await writeFile(join(output, name), text);
         return { exitCode: 0, timedOut: false, stderr: "" };
@@ -102,7 +151,112 @@ async function inspect(files: Record<string, string>) {
   }
 }
 
+describe("qpdf termination", () => {
+  it.skipIf(process.platform === "win32").each([
+    {
+      exit: 0,
+      message: "checking /mnt/pdf/result.pdf",
+      text: "passed\n",
+      reason: undefined,
+    },
+    {
+      exit: 2,
+      message: "qpdf: /mnt/pdf/result.pdf: unable to find trailer dictionary",
+      text: "failed\n",
+      reason: "unable to find trailer dictionary",
+    },
+    {
+      exit: 3,
+      message: "WARNING: /mnt/pdf/result.pdf: damaged xref",
+      text: "requires_review\n",
+      reason: "damaged xref",
+    },
+    {
+      exit: 2,
+      message: "qpdf: open /mnt/pdf/result.pdf: Permission denied",
+      text: null,
+      reason: "Permission denied",
+    },
+    {
+      exit: 2,
+      message: "qpdf: open /mnt/pdf/result.pdf: Input/output error",
+      text: null,
+      reason: "Input/output error",
+    },
+    {
+      exit: 2,
+      message: "qpdf: /mnt/pdf/result.pdf: invalid password",
+      text: null,
+      reason: "invalid password",
+    },
+    {
+      exit: 2,
+      message: "qpdf: could not initialize",
+      text: null,
+      reason: "could not initialize",
+    },
+    { exit: 2, message: "", text: null, reason: "exit 2" },
+    { exit: 124, message: "", text: null, reason: "exit 124" },
+    { exit: 127, message: "", text: null, reason: "exit 127" },
+    { exit: 137, message: "", text: null, reason: "exit 137" },
+    { exit: 0, message: "", missing: true, text: null, reason: "test -r" },
+  ])("reports $text for exit $exit with $message", async (tool) => {
+    const { report } = await inspect({}, tool);
+    const check = defined(report.checks.structure);
+    expect(check).toMatchObject({
+      status: tool.text === null ? "not_checked" : "observed",
+      text: tool.text,
+      truncated: false,
+    });
+    if (tool.reason) expect(check.reasons?.join("\n")).toContain(tool.reason);
+    else expect(check.reasons).toBeUndefined();
+    expect(JSON.stringify(check)).not.toContain("/mnt/");
+    expect(report.coverage.totalPages).toBe(1);
+  });
+});
+
 describe("saved PDF quality report limit", () => {
+  it.each(["failed", "requires_review"])(
+    "retains bounded reasons for %s without paths or controls",
+    async (status) => {
+      const { report, storedBytes } = await inspect({
+        structure: status + "\n",
+        "qpdf-check":
+          "checking /work/pdf/result.pdf\nPDF Version: 1.7\nWARNING: /work/pdf/result.pdf: bad\u0000 stream\u202e\n" +
+          "qpdf: /tmp/internal: invalid offset\n".repeat(9),
+        "extracted-text": "z".repeat(100_000),
+      });
+      const check = defined(report.checks.structure);
+      expect(check).toMatchObject({ text: status + "\n", truncated: true });
+      expect(check.reasons).toHaveLength(6);
+      expect(check.reasons?.[0]).toBe("WARNING: [path]: bad stream");
+      expect(check.reasons?.join("")).not.toContain("/");
+      expect(storedBytes).toBeLessThanOrEqual(limit);
+    },
+  );
+  it("clips qpdf output at UTF-8 boundaries even if the first line is too large", async () => {
+    const { report } = await inspect({
+      structure: "failed\n",
+      "qpdf-check": "x" + "語".repeat(4000),
+    });
+    const check = defined(report.checks.structure);
+    const text = defined(check.reasons).join("\n");
+    expect(check.truncated).toBe(true);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1024);
+    expect(text).toMatch(/^x語+$/);
+  });
+  it("does not copy qpdf output from a passing check", async () => {
+    const { report } = await inspect({
+      structure: "passed\n",
+      "qpdf-check": "checking /work/pdf/result.pdf\n",
+    });
+    expect(report.checks.structure).toEqual({
+      status: "observed",
+      text: "passed\n",
+      truncated: false,
+    });
+    expect(report.checks).not.toHaveProperty("qpdf-check");
+  });
   it.each([
     ["ASCII", "Extracted words. ".repeat(6_000)],
     ["multibyte", "日本語の本文😀".repeat(4_000)],

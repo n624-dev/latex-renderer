@@ -132,10 +132,10 @@ async function fixture(
     artifactRetentionHours: 24,
   });
   server.on("request", (incoming, outgoing) => {
+    const cancel = new AbortController();
     void (async () => {
       const url = new URL(incoming.url ?? "/", origin);
       const method = incoming.method ?? "GET";
-      const cancel = new AbortController();
       outgoing.on("close", () => cancel.abort());
       const forwarded = new Headers();
       for (const [name, value] of Object.entries(incoming.headers)) {
@@ -173,7 +173,10 @@ async function fixture(
         );
       else outgoing.end();
     })().catch((error: unknown) =>
-      outgoing.destroy(error instanceof Error ? error : undefined),
+      // The browser closed this connection, so nobody receives the error.
+      outgoing.destroy(
+        error instanceof Error && !cancel.signal.aborted ? error : undefined,
+      ),
     );
   });
 
@@ -719,6 +722,54 @@ it.each(["projects", "render-tickets"])(
     );
   },
 );
+
+it("finds an owned input linked to a project by path, name and UTC day", async () => {
+  const { origin, openPage, source, database } = await fixture();
+  const page = await openPage(userId);
+  const chapter = { ...tex, path: "章/図+1.tex" };
+  const input = await source([tex, chapter]);
+  const timestamp = database.sources.get(input.id)?.created_at;
+  assert.ok(timestamp);
+  const projectId = newId("project");
+  database.projects.insert({
+    id: projectId,
+    ownerUserId: userId,
+    displayName: "Paper & notes",
+    timestamp,
+  });
+  database.projects.insertRevision({
+    id: newId("revision"),
+    projectId,
+    sourceId: input.id,
+    displayName: "First",
+    originalFilename: "source.zip",
+    entrypoint: tex.path,
+    timestamp,
+  });
+  await page.goto(origin + "/app/storage/?inputs=true");
+  await page.locator("#no-inputs").waitFor();
+  await page.locator('input[name="fileName"]').fill("図+1");
+  await page.locator('input[name="project"]').fill("Paper &");
+  await page.locator('input[name="date"]').fill(timestamp.slice(0, 10));
+  await page.locator("form.filter-bar button").click();
+  const link = page.locator("#inputs a").filter({ hasText: chapter.path });
+  await link.waitFor();
+  expect(await link.getAttribute("href")).toBe(input.path);
+  const headings = await page
+    .locator("table:has(#inputs) thead th")
+    .allTextContents();
+  expect(headings[0]).toContain("File name or path");
+  expect(headings[0]).toContain("Created");
+  expect(headings[2]).toBe("Storage status");
+  expect((await page.locator("main").innerText()).match(/UTC/g)).toHaveLength(
+    1,
+  );
+  expect(await page.locator("#inputs").innerText()).toContain(
+    "Kept while a project uses it.",
+  );
+  await link.click();
+  await page.waitForURL(origin + input.path);
+});
 
 it.each(["cross-site", "same-site"])(
   "rejects native download navigation from a %s external origin",

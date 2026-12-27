@@ -6,8 +6,8 @@ description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve eri
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "5fb23043ba4f"
-translatedFrom: "b603d0658bd2"
+revision: "cb83304af6a4"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -59,7 +59,12 @@ Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini y
 
 ### İzinler {#権限}
 
-Varsayılan izinler **Belgeleri oku** ve **Belgeleri oluştur, düzenle ve işle** seçenekleridir. Sunuluyorsa gerektiğinde **İşleme görevlerini iptal etmeye izin ver** kutusunu işaretleyin. **Kaydedilmiş içeriği sil** için okuma veya oluşturma izninden sonra ayrı onay gerekir.
+Varsayılan izinler `mcp:read` ve `mcp:render` seçenekleridir. Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin.
+
+- **Belgeleri ve sonuçları görüntüleme** (`mcp:read`) — Uygulama günlükleri ve ayarları da okuyabilir, dosyaları indirebilir.
+- **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Uygulama dosya yükleyebilir, belgeden tek tek dosya kaldırabilir ve sürümleri kaydedebilir.
+- **Dönüştürmeleri durdurmaya izin ver** (`mcp:cancel`) — Sırada bekleyen ve devam eden dönüştürmeleri durdurabilir.
+- **Kayıtlı çalışmaları silmeye izin ver** (`mcp:delete`) — Uygulama projeleri, sürümleri ve sonuçları silebilir. Sonuçların ne kadar saklanacağını ve hangi sürümün son sürüm sayılacağını da değiştirebilir.
 
 Ağ geçidinde **Sunucu**, **Hesap** ve **İzinler** bilgilerini kontrol edip **Bağlantıyı onayla** seçeneğini kullanın.
 

@@ -4,10 +4,10 @@ category: Aplicativo web
 title: Converter documentos no navegador
 description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados atuais e anteriores.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0b1f6875ebe2"
-translatedFrom: "a9517fa46538"
+revision: "e821e110fe8c"
+translatedFrom: "8e34417eaed4"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Inicialmente só é gerada a prévia PNG da primeira página. As seguintes são 
 - **[Histórico](/app/history/)** mostra o andamento e os arquivos gerados. É possível reabrir a mesma página de resultados depois de fechar o navegador.
 - **[Projetos](/app/projects/)** lista documentos e revisões salvos. Para converter com uma entrada anterior, abra a revisão e selecione **Converter novamente**.
 - Abra [Armazenamento](/app/storage/) no menu da conta. Os maiores resultados aparecem primeiro. Você também pode exibir primeiro os mais recentes ou os mais antigos antes de escolher quais excluir. Salve antes as entradas sem projeto.
-- Em **[Ambiente de renderização](/app/environment/)**, pesquise os pacotes LaTeX e as fontes disponíveis no servidor.
+- Em **[Ambiente de renderização](/app/environment/)**, pesquise os pacotes LaTeX e as fontes disponíveis no servidor. Se surgir um aviso sobre o inventário, os resultados vêm de uma lista não verificada. A pesquisa de pacotes também pode incluir nomes de distribuições e ficheiros auxiliares.
 
 O histórico é atualizado automaticamente. PDF, prévia e log podem expirar separadamente. Conversões expiradas ficam no histórico até o registro expirar. As excluídas desaparecem. Em caso de falha, veja a mensagem original. Nas revisões salvas, o link do arquivo e da linha abre o editor.
 
 Abra uma conversão no histórico. Os detalhes mostram a duração das etapas e identificam arquivos e fontes informados pelo documento. O JSON inclui todos os registros. Compare dois PDFs do mesmo projeto. Metadados, texto extraído e imagens das páginas são verificados separadamente. Itens não verificados não contam como iguais. Abra as páginas diferentes nas duas prévias.
+
+Os nomes, a incorporação e os subconjuntos das fontes do PDF são comparados separadamente das versões registradas fixadas para cada tarefa. Nenhuma nova inspeção é iniciada. Registros ausentes ou incompletos são ignorados.
 
 O proprietário pode ver o motivo e o prazo de retenção na conversão e no projeto. Antes de salvar uma alteração, confira na prévia quantos resultados expiram imediatamente.
 
@@ -73,6 +75,8 @@ Abra o projeto para novas conversões ou os detalhes de um único resultado sem 
 Quando o resultado expirar, você poderá repetir a conversão pelo histórico se a entrada original e a tarefa ainda estiverem disponíveis e você ainda tiver permissão para converter.
 
 ## Baixar uma fonte {#source-downloads}
+
+**Armazenamento → Ficheiros de entrada** — Pesquise por parte do caminho, nome ou ID do projeto ou data de criação (UTC). Pode combinar filtros. A pesquisa inclui entradas associadas a projetos que pode descarregar separadamente.
 
 Entre com a conta proprietária da fonte. Abra os detalhes da fonte no resultado de um trabalho avulso ou acesse `/app/sources/<sourceId>/` com um ID conhecido. A página mostra a disponibilidade e permite baixar o ZIP original ou um arquivo individual enquanto a fonte estiver retida e apta para download.
 

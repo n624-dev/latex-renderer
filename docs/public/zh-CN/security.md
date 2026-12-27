@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "b0fb39a4fe87"
-translatedFrom: "2ab665266fea"
+translatedFrom: "695a644f6e6e"
 ---
 
 - API 密钥泄露时，请立即联系服务器管理员撤销该密钥并重新签发。

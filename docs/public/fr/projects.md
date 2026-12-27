@@ -6,8 +6,8 @@ description: Choisissez les fichiers à envoyer, vérifiez les limites et config
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "27853f2e4182"
-translatedFrom: "26f06487f778"
+revision: "5ac96bc2bdbd"
+translatedFrom: "6e8a00a5d0d2"
 ---
 
 ## Structure du projet {#構成}
@@ -41,6 +41,9 @@ Le moteur par défaut est **LuaLaTeX**. Pour essayer un document en japonais, en
 ```
 
 Recherchez les paquets et polices disponibles dans l’[environnement de rendu](/app/environment/). La liste est établie à partir du conteneur du serveur lors du déploiement et sert également aux recherches dans Remote MCP. S’il manque un paquet, transmettez à l’administrateur le message correspondant de `compile.log`.
+
+- **Paquets et classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Polices** — `Harano Aji`
 
 ## Modèles et bibliographies par moteur {#エンジン別のテンプレートと書誌}
 

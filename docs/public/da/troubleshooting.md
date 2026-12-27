@@ -7,7 +7,7 @@ navOrder: 60
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "00422bb3d3bd"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "84279398c65c"
 ---
 
 ## Begynd her {#確認する順序}

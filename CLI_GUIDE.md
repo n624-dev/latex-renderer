@@ -16,6 +16,7 @@ n624-latex render /path/to/project
 n624-latex jobs list --status succeeded
 n624-latex jobs get job_...
 n624-latex jobs download job_... --output .render
+n624-latex jobs download job_... --bundle --output .render
 n624-latex jobs download job_... --preview-page 2 --dpi 300 --output .render
 ```
 

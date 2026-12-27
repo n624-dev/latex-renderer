@@ -9,6 +9,7 @@ import { fileOptions, reviewFiles, type FileOptions } from "./preflight.js";
 import { connectionMenu } from "./connection-menu.js";
 import { clientMenu } from "./menu.js";
 import { menuText } from "./menu-messages.js";
+import { structureCheckLines } from "./menu-results.js";
 import { menuTerminal, terminalText, writeMenuLine } from "./menu-terminal.js";
 import {
   authoringError,
@@ -30,6 +31,7 @@ import {
   renderRecoveryMessage,
   compileProjectPdf,
   downloadJobArtifacts,
+  downloadJobBundle,
   openLocalTarget,
   planProjectRevisionCleanup,
   getJob,
@@ -157,6 +159,11 @@ const compile = (name: string, engine?: RenderEngine) =>
             });
           },
         );
+        const warningCounts = result.diagnostics && {
+          warnings: result.diagnostics.warnings.length,
+          earlierWarningsOmitted: result.diagnostics.earlierWarningsOmitted,
+        };
+        showWarningCounts(warningCounts);
         if (menuSession) {
           menuSession.result = result;
           if (result.pdf !== undefined) printLine(result.pdf);
@@ -165,7 +172,13 @@ const compile = (name: string, engine?: RenderEngine) =>
         if (result.pdf !== undefined) {
           emitSuccess(
             "compile",
-            { jobId: result.job.id, pdf: result.pdf },
+            {
+              jobId: result.job.id,
+              pdf: result.pdf,
+              ...(warningCounts &&
+                (warningCounts.warnings ||
+                  warningCounts.earlierWarningsOmitted) && { warningCounts }),
+            },
             () => printLine(`${result.pdf}`),
           );
           return;
@@ -189,10 +202,16 @@ const compile = (name: string, engine?: RenderEngine) =>
               }),
           );
           process.stderr.write(`${diagnostic(message)} (${result.job.id})\n`);
-          for (const item of result.diagnostics?.errors.slice(0, 10) ?? [])
+          for (const item of result.diagnostics?.errors.slice(0, 10) ?? []) {
+            if (
+              message ===
+              `${item.file}${item.line === null ? "" : `:${item.line}`}: ${item.message}`
+            )
+              continue;
             process.stderr.write(
               `${diagnostic(item.file)}${item.line === null ? "" : `:${item.line}`}: ${diagnostic(item.message)}\n`,
             );
+          }
         }
         process.exitCode = 2;
       },
@@ -861,6 +880,7 @@ fileOptions(program.command("render"))
                 remainingMs,
               });
         });
+      showWarningCounts(result.artifacts.warningCounts);
       const pdf = result.artifacts.pdf;
       if (
         options.open === true &&
@@ -907,11 +927,21 @@ sources
 sources
   .command("list")
   .description(humanText("listOneOffSources"))
+  .option("--file-name <text>", humanText("sourceFileName"))
+  .option("--project <text>", humanText("sourceProject"))
+  .option("--date <YYYY-MM-DD>", humanText("sourceDate"))
   .option("--cursor <cursor>")
-  .action(async (options: { cursor?: string }) => {
-    const result = await (await configuredClient()).listSources(options);
-    emitSuccess("source.list", result, () => printData(result));
-  });
+  .action(
+    async (options: {
+      cursor?: string;
+      fileName?: string;
+      project?: string;
+      date?: string;
+    }) => {
+      const result = await (await configuredClient()).listSources(options);
+      emitSuccess("source.list", result, () => printData(result));
+    },
+  );
 sources
   .command("get")
   .description(humanText("showOneOffSource"))
@@ -1295,8 +1325,13 @@ const runAuthoring: Parameters<typeof registerAuthoring>[1] = async (
 ) => {
   const result = await runLocalRenderOperation(async (signal) =>
     operation(await configuredClient(), signal),
-  ).catch(authoringError);
-  emitSuccess(name, result, () => printData(result));
+  ).catch((error: unknown) => authoringError(error, name));
+  emitSuccess(name, result, () => {
+    printData(result);
+    if (!menuSession && name === "jobs.manifest")
+      for (const line of structureCheckLines(result))
+        process.stderr.write(line + "\n");
+  });
 };
 registerAuthoring(program, runAuthoring);
 const jobs = program.command("jobs");
@@ -1366,6 +1401,7 @@ jobs
   .option("--output <directory>", humanText("outputDirectory"), ".render")
   .option("--pdf-only", humanText("downloadTheCommittedPdfWithoutWaiting"))
   .option("--include-source", humanText("includeJobSource"))
+  .option("--bundle", humanText("jobBundle"))
   .option(
     "--preview-page <pages...>",
     humanText("generateSelectedPreviewPages1100"),
@@ -1380,6 +1416,7 @@ jobs
       options: {
         output: string;
         includeSource?: boolean;
+        bundle?: boolean;
         pdfOnly?: boolean;
         previewPage?: string[];
         dpi?: string;
@@ -1399,6 +1436,17 @@ jobs
       const result = await runLocalRenderOperation(
         async (signal, remainingMs) => {
           const client = await configuredClient();
+          if (options.bundle)
+            return downloadJobBundle(client, id, options.output, {
+              signal,
+              remainingMs,
+              ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
+              ...(options.pdfOnly && { pdfOnly: true }),
+              ...(options.previewPage && {
+                previewPages: options.previewPage.map(Number),
+              }),
+              previewResolution,
+            });
           let source: Awaited<ReturnType<typeof saveJobSource>> | undefined;
           const downloaded = await downloadJobArtifacts(
             client,
@@ -1473,7 +1521,10 @@ jobs
         ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
       }),
     );
+    showWarningCounts(result.artifacts.warningCounts);
     emitSuccess("jobs.retry-svg", result, () => {
+      if (result.job.errorMessage)
+        process.stderr.write(terminalText(result.job.errorMessage) + "\n");
       process.stdout.write(
         result.job.status === "succeeded"
           ? humanText("svgRetrySucceededOriginalPdfRetained") + "\n"
@@ -1688,6 +1739,21 @@ function emitSuccess(
   else humanOutput();
 }
 
+function showWarningCounts(counts?: {
+  warnings: number;
+  earlierWarningsOmitted: number;
+}) {
+  if (
+    !counts ||
+    (!counts.warnings && !counts.earlierWarningsOmitted) ||
+    isJsonMode()
+  )
+    return;
+  const message = humanText("warningCounts", counts);
+  if (menuSession) printLine(message);
+  else process.stderr.write(message + "\n");
+}
+
 function emitRenderFailure(result: RenderProjectResult): void {
   const error = {
     code: result.job.errorCode ?? "RENDER_FAILED",
@@ -1697,8 +1763,13 @@ function emitRenderFailure(result: RenderProjectResult): void {
   if (menuSession) menuSession.result = result;
   else if (isJsonMode())
     writeJson({ success: false, command: "render", result, error });
-  else if (result.job.stages?.pdf.status === "succeeded")
-    process.stderr.write(humanText("partialSuccessPdfAndPreviewsWere") + "\n");
+  else {
+    if (result.job.stages?.pdf.status === "succeeded")
+      process.stderr.write(
+        humanText("partialSuccessPdfAndPreviewsWere") + "\n",
+      );
+    process.stderr.write(terminalText(humanDiagnostic(error.message)) + "\n");
+  }
 }
 
 // The menu and single commands show the same explanation and recovery steps.

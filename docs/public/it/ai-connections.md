@@ -6,8 +6,8 @@ description: Collega ChatGPT o Claude al tuo Renderer e gestisci gli accessi.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "87359eeece20"
-translatedFrom: "b603d0658bd2"
+revision: "06a2fc48d74d"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 Usa questa guida per connetterti al tuo server tramite il gateway pubblico. [Connessioni ai servizi di IA (Questo sito)](/it/docs/mcp/)
@@ -59,7 +59,12 @@ Verifica di poter accedere a Renderer, ad esempio dalla rete locale o tramite VP
 
 ### Autorizzazioni {#権限}
 
-I permessi predefiniti sono **Leggere i documenti** e **Creare, modificare e renderizzare i documenti**. Se disponibile, seleziona **Consenti di annullare i processi di rendering** solo se serve. **Eliminare i contenuti salvati** richiede un’autorizzazione separata dopo quella di lettura o rendering.
+I permessi predefiniti sono `mcp:read` e `mcp:render`. In Renderer puoi autorizzare separatamente l’annullamento dei processi e l’eliminazione di progetti salvati e risultati. Entrambe le opzioni sono disattivate inizialmente. Per eliminare serve il permesso di lettura o rendering, che puoi concedere nello stesso momento. Riconnettiti per aggiungere permessi. Sono elencati solo gli strumenti consentiti. Se l’elenco è vecchio, aggiornalo nell’app.
+
+- **Visualizzare documenti e risultati** (`mcp:read`) — L’app può anche consultare i registri e le impostazioni e scaricare file.
+- **Creare, modificare e convertire documenti** (`mcp:render`) — Può caricare file, rimuovere singoli file da un documento e salvare revisioni.
+- **Consenti di interrompere le conversioni** (`mcp:cancel`) — Può interrompere le conversioni in coda e in corso.
+- **Consenti di eliminare il lavoro salvato** (`mcp:delete`) — L’app può eliminare progetti, revisioni e risultati. Può anche cambiare la durata di conservazione dei risultati e scegliere la versione finale.
 
 Sul gateway verifica **Server**, **Account** e **Autorizzazioni**. Scegli **Conferma la connessione**.
 

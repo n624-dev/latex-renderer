@@ -475,6 +475,13 @@ and cleanup together. Older versions cannot enforce these limits. Rollback requi
 verified pre-upgrade database and corresponding storage. Resetting settings
 cannot restore deleted files.
 
+## Migration 057: Source search
+
+Migration 057 adds a partial index for listing an owner's one-off Sources
+in creation order. It excludes deleted Sources and leaves stored data unchanged.
+Verify schema 57 after startup. Keep `rollbackCompatible` false and restore
+the pre-upgrade database and matching storage to downgrade.
+
 ## Migration 056: Sign-in requests
 
 Migration 056 adds `sign_in_requests` and `sign_in_limits`, both empty, and a

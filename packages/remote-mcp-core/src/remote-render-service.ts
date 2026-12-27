@@ -1,4 +1,8 @@
+import { createHash } from "node:crypto";
+import { Readable } from "node:stream";
+import { finished } from "node:stream/promises";
 import { buffer } from "node:stream/consumers";
+import { staleJobArchiveDescriptor } from "@latex-renderer/contracts";
 import type {
   RendererDatabase,
   RenderRegistrationLimits,
@@ -27,12 +31,12 @@ import type {
   RenderEngine,
   RenderReproducibility,
   SourceDownloadTarget,
+  ProjectBrowseInput,
 } from "@latex-renderer/contracts";
 import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   RendererEnvironment,
   RendererDocumentEnvironment,
-  DocumentRequirementInventory,
   rendererCapabilities,
   type DocumentRequirement,
   type RenderLogReadOptions,
@@ -47,6 +51,8 @@ import {
   RendererFontStore,
   RendererSourceStore,
   openSourceDownload,
+  readSourceDownload,
+  listSourceDownloads,
 } from "@latex-renderer/renderer-core";
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import { RemoteArtifacts, type RemoteArtifactContent } from "./artifacts.js";
@@ -56,6 +62,7 @@ import {
   type ReadRelayedAttachment,
   type SourceAttachmentInput,
 } from "./attachments.js";
+import { assertReadableJob } from "./job-access.js";
 import { RemoteJobs, type RenderInput } from "./jobs.js";
 import {
   auditToolCall,
@@ -182,6 +189,12 @@ export class RemoteRenderService {
       artifactRetentionHours,
       publicOrigin,
     );
+    this.environment = new RendererEnvironment(
+      environmentRoot,
+      rendererVersion,
+      resourceLimits,
+      this.maxInlineArtifactBytes,
+    );
     this.artifacts = new RemoteArtifacts(
       database,
       storageRoot,
@@ -190,13 +203,7 @@ export class RemoteRenderService {
       publicOrigin,
       artifactRetentionHours,
       this.maxInlineArtifactBytes,
-      new DocumentRequirementInventory(environmentRoot, rendererVersion),
-    );
-    this.environment = new RendererEnvironment(
-      environmentRoot,
-      rendererVersion,
-      resourceLimits,
-      this.maxInlineArtifactBytes,
+      this.environment.requirements,
     );
     this.documents = new RendererDocumentEnvironment(
       database,
@@ -551,7 +558,15 @@ export class RemoteRenderService {
   }
 
   getSharedDraft(identity: RemoteMcpIdentity, projectId: string) {
-    return this.projects.getSharedDraft(identity, projectId);
+    return this.getSharedDraftListing(identity, projectId, {}).draft;
+  }
+
+  getSharedDraftListing(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    options: Parameters<RendererDrafts["getDraftListing"]>[2],
+  ) {
+    return this.projects.getSharedDraftListing(identity, projectId, options);
   }
 
   startSharedDraft(
@@ -608,6 +623,56 @@ export class RemoteRenderService {
       idempotencyKey,
       fontIds,
     );
+  }
+
+  async browseProjects(
+    identity: RemoteMcpIdentity,
+    query: ProjectBrowseInput,
+    signal: AbortSignal,
+  ) {
+    const { cursor, pageSize, sources, jobId, sourceId, offset } = query;
+    if (!sources && !jobId && !sourceId)
+      return { page: this.listProjects(identity, { cursor, limit: pageSize }) };
+    const owner = this.sourceOwner(identity);
+    if (sources)
+      return {
+        sources: listSourceDownloads(this.database, owner, {
+          cursor,
+          limit: pageSize ?? 50,
+        }),
+      };
+    const job = jobId
+      ? assertReadableJob(this.database, owner.userId, jobId, {
+          provisionPrincipal: false,
+        })
+      : undefined;
+    const id = job?.source_id ?? sourceId;
+    if (!id)
+      throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+    const source = await readSourceDownload(
+      this.database,
+      this.storageRoot,
+      id,
+      owner,
+      this.resourceLimits,
+      signal,
+      offset ?? 0,
+      16 * 1024,
+    );
+    if (job && source.sha256 !== job.source_sha256)
+      throw new AppError(
+        "SOURCE_ARCHIVE_UNAVAILABLE",
+        "Source archive is unavailable",
+        410,
+      );
+    return { source };
+  }
+
+  private sourceOwner(identity: RemoteMcpIdentity) {
+    requireScope(identity.scopes, "mcp:read");
+    if (this.database.users.get(identity.userId)?.status !== "active")
+      throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+    return identity;
   }
 
   listProjects(
@@ -819,6 +884,118 @@ export class RemoteRenderService {
     }
   }
 
+  private async openJobArchive(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    signal: AbortSignal,
+    expectedManifestSha256?: string,
+  ) {
+    let metadata:
+      { manifestSha256: string; expiresAt: string | null } | undefined;
+    const response = await this.artifacts.openJobArchive(
+      identity,
+      jobId,
+      signal,
+      (sourceId, sha256) =>
+        this.openSource(identity, { sourceId }, signal, sha256),
+      (value) => {
+        metadata = value;
+      },
+      expectedManifestSha256,
+    );
+    if (!response.body || !metadata)
+      throw new AppError(
+        "ARTIFACT_NOT_AVAILABLE",
+        "Job archive unavailable",
+        410,
+      );
+    const stream = Readable.fromWeb(
+      response.body as import("node:stream/web").ReadableStream<Uint8Array>,
+    );
+    return { stream, ...metadata };
+  }
+
+  /** Count and hash a streaming pass. Only an explicit, size-limited resource read collects bytes. */
+  async jobArchiveDelivery(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    signal: AbortSignal,
+    relayed: boolean,
+  ) {
+    const { stream, manifestSha256, expiresAt } = await this.openJobArchive(
+      identity,
+      jobId,
+      signal,
+    );
+    const hash = createHash("sha256");
+    let size = 0;
+    for await (const chunk of stream as AsyncIterable<Buffer>) {
+      hash.update(chunk);
+      size += chunk.length;
+    }
+    signal.throwIfAborted();
+    const sha256 = hash.digest("hex");
+    const inline = size <= this.maxInlineArtifactBytes;
+    const url = new URL(
+      `/app/api/v1/jobs/${jobId}/archive?includeSource=true&manifestSha256=${manifestSha256}`,
+      this.publicOrigin,
+    );
+    return {
+      jobId,
+      filename: "job.zip",
+      size,
+      sha256,
+      manifestSha256,
+      expiresAt,
+      availability: "available",
+      mimeType: "application/zip",
+      inlineMaxBytes: this.maxInlineArtifactBytes,
+      deliveryModes: [
+        ...(inline ? ["mcp_resource"] : []),
+        ...(relayed ? [] : ["protected_web_download"]),
+      ],
+      ...(inline && {
+        resourceUri: `latex-renderer://jobs/${jobId}/archive/${sha256}`,
+      }),
+      ...(!relayed && {
+        protectedFallback: {
+          url: url.href,
+          access: "renderer_sign_in",
+          renewWith: "get_render_artifacts",
+        },
+      }),
+    };
+  }
+
+  async jobArchiveResource(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    sha256: string,
+    signal: AbortSignal,
+  ) {
+    const { stream } = await this.openJobArchive(identity, jobId, signal);
+    const parts: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of stream as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > this.maxInlineArtifactBytes)
+        throw new AppError(
+          "ARTIFACT_TOO_LARGE",
+          "Use the protected download link",
+          413,
+        );
+      parts.push(chunk);
+    }
+    const bytes = Buffer.concat(parts);
+    if (sha256Hex(bytes) !== sha256)
+      throw new AppError(
+        staleJobArchiveDescriptor.code,
+        staleJobArchiveDescriptor.message,
+        409,
+      );
+    return { bytes, size, mimeType: "application/zip" };
+  }
+
   async sourceDelivery(
     identity: RemoteMcpIdentity,
     source: SourceDownloadTarget,
@@ -906,12 +1083,7 @@ export class RemoteRenderService {
       database: this.database,
       storageRoot: this.storageRoot,
       limits: this.resourceLimits,
-      authorize: () => {
-        requireScope(identity.scopes, "mcp:read");
-        if (this.database.users.get(identity.userId)?.status !== "active")
-          throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
-        return identity;
-      },
+      authorize: () => this.sourceOwner(identity),
       sourceId,
       target: path === undefined ? { kind: "archive" } : { kind: "file", path },
       signal,
@@ -934,7 +1106,7 @@ export class RemoteRenderService {
   renderManifest(
     identity: RemoteMcpIdentity,
     jobId: string,
-    page: ManifestPage = {},
+    page: ManifestPage & { includeFonts?: boolean } = {},
   ) {
     return this.artifacts.renderManifest(identity, jobId, page);
   }
@@ -945,8 +1117,18 @@ export class RemoteRenderService {
     stage?: "pdf" | "svg",
     offset?: number,
     limit?: number,
+    compact = false,
+    includeEarlierPasses = false,
   ) {
-    return this.artifacts.diagnostics(identity, jobId, stage, offset, limit);
+    return this.artifacts.diagnostics(
+      identity,
+      jobId,
+      stage,
+      offset,
+      limit,
+      compact,
+      includeEarlierPasses,
+    );
   }
 
   readRenderLog(
@@ -1029,7 +1211,7 @@ export class RemoteRenderService {
     limit: number,
     transfer?: RendererRelayDownloadRequest["transfer"],
   ) {
-    if (target.kind === "one_off_source")
+    if (target.kind === "job_archive" || target.kind === "one_off_source")
       return this.relaySourceDownload(
         identity,
         target,
@@ -1042,11 +1224,10 @@ export class RemoteRenderService {
 
   private async relaySourceDownload(
     identity: RemoteMcpIdentity,
-    {
-      sourceId,
-      path,
-      sha256,
-    }: Extract<RendererRelayDownloadTarget, { kind: "one_off_source" }>,
+    target: Extract<
+      RendererRelayDownloadTarget,
+      { kind: "one_off_source" | "job_archive" }
+    >,
     offset: number,
     limit: number,
     transfer: RendererRelayDownloadRequest["transfer"],
@@ -1058,15 +1239,10 @@ export class RemoteRenderService {
         "Invalid download request",
         400,
       );
-    const key = JSON.stringify([
-      identity.userId,
-      transfer.id,
-      sourceId,
-      path,
-      sha256,
-    ]);
+    const { sha256 } = target;
+    const key = JSON.stringify([identity.userId, transfer.id, target]);
     const mimeType =
-      path === undefined
+      target.kind === "job_archive" || target.path === undefined
         ? ("application/zip" as const)
         : ("application/octet-stream" as const);
     if (transfer.close) {
@@ -1078,7 +1254,27 @@ export class RemoteRenderService {
       key,
       offset,
       limit,
-      (signal) => this.openSource(identity, { sourceId, path }, signal, sha256),
+      async (signal) => {
+        if (target.kind === "one_off_source")
+          return this.openSource(
+            identity,
+            { sourceId: target.sourceId, path: target.path },
+            signal,
+            sha256,
+          );
+        const { stream } = await this.openJobArchive(
+          identity,
+          target.jobId,
+          signal,
+          target.manifestSha256,
+        );
+        return {
+          stream,
+          size: target.size,
+          sha256,
+          closed: finished(stream).catch(() => undefined),
+        };
+      },
     );
     return { sha256, size, offset, mimeType, data: bytes.toString("base64") };
   }
@@ -1157,10 +1353,7 @@ export class RemoteRenderService {
     return this.documents.documentProbe(identity.userId, input);
   }
 
-  async checkPackages(
-    identity: RemoteMcpIdentity,
-    names: readonly string[],
-  ): Promise<Array<{ name: string; available: boolean }>> {
+  async checkPackages(identity: RemoteMcpIdentity, names: readonly string[]) {
     requireScope(identity.scopes, "mcp:read");
     return this.environment.checkPackages(names);
   }

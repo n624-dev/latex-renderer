@@ -6,8 +6,8 @@ description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhan
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "29600f20b1ab"
-translatedFrom: "c2338acf1948"
+revision: "ba417affaad0"
+translatedFrom: "0f6bfd33e9ee"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -175,8 +175,10 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 Du kan också se när ett uppladdat underlag upphör att gälla, lista dess filer och spara det ursprungliga ZIP-arkivet eller en enskild fil. Om det redan finns en fil med samma namn avbryts kommandot utan att ersätta den. Använd `projects source` för en version av ett sparat projekt.
 
+Sök på en del av sökvägen, projektnamn eller ID och skapandedatum (UTC). Du kan kombinera filtren. Behåll filtren och använd `nextCursor` även om sidan är tom.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +218,13 @@ n624-latex projects delete <projectId> --yes
 
 Använd versionen från `show`. Hämta UTF-8-texten till en ny fil, redigera och skicka utkastets sökvägar och lokala filer parvis. Använd den returnerade versionen för att förhandsgranska eller spara. Vid konflikt hämtar du en separat kopia och slår ihop ändringarna först.
 
+`draft show` — Ange `--page-size` (1–50) för att läsa utkastets fillista sida för sida. Skicka `nextCursor` som `--cursor` tills `nextCursor` är `null`. Vid `DRAFT_VERSION_CONFLICT` ska du kasta tidigare sidor och börja om utan `--cursor`.
+
 `draft put` — Högst 100 filer per ändring, 1 MiB per fil och 4 MiB totalt.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -241,6 +245,8 @@ n624-latex requirements check ./check.json
 ```
 
 ### Renderarens funktioner, paket och typsnitt {#cli-renderer}
+
+Resultat med `not_checked` har inte verifierats. Paketsökningen kan även hitta distributionsnamn och hjälpfiler.
 
 ```sh
 n624-latex renderer capabilities
@@ -319,15 +325,23 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Granska indata, villkor och mätvärden per steg. Ange `--limit` och använd `page.nextOffset` som `--offset` för nästa sida.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Granska indata, villkor och mätvärden per steg. Ange `--limit` och använd `page.nextOffset` som `--offset` för nästa sida. Med `render:pdf:inspect` kan du även läsa sparade meddelanden från qpdf. PDF-filen kan gå att öppna även om strukturkontrollen misslyckas.
+  - **Kontroll av PDF-struktur**
+    - `passed` — Godkänd
+    - `failed` — Underkänd
+    - `requires_review` — Behöver granskas
+    - `not_checked` — Det gick inte att kontrollera PDF-strukturen. Före version 8 kunde ett läsfel visas som en underkänd kontroll. Begär en ny rapport.
 - `jobs compare` (`render:pdf:inspect`) — Begär först en granskning av varje PDF och vänta på båda rapporterna. Jämför rapporterna med jobb-ID och PDF-filens SHA-256. Granska metadata, text och sidbilder var för sig. Enbart ett hashvärde garanterar inte att resultatet kan återskapas. PDF och SVG kan skilja sig åt.
+  Teckensnittens namn, inbäddning och delmängder i PDF-filen jämförs separat från de registrerade versioner som låsts för varje jobb. Ingen ny granskning startar. Saknade eller ofullständiga uppgifter hoppas över.
 
 - **Hämta och vänta.** Kommandona använder API-nyckeln för att förnya en kortlivad token. `jobs download` väntar tills jobbet är klart innan den sparade filuppsättningen ersätts. Om väntan avbryts eller misslyckas behålls den tidigare uppsättningen. `delete` gäller bara slutförda jobb.
 - **Spara även underlaget.** `jobs download --include-source` sparar underlagets ursprungliga ZIP-arkiv som `<sourceId>.zip` tillsammans med resultaten. Om underlaget inte är tillgängligt anger kommandot orsaken och sparar ingenting.
+- **`--bundle`** — Spara originalet och resultaten i en ZIP-fil. `manifest.json` visar jobb, motor, tider, produktionsuppgifter, filstorlekar, SHA-256-värden och varför filer saknas. `source.zip` är oförändrad.
 - **Kör om hela jobbet.** `jobs retry` lägger ett nytt jobb i kön med det avslutade jobbets underlag, huvudfil, motor och utdataformat. Underlaget måste finnas kvar och jobbets aktiva renderingsnyckel (även en efterträdare efter rotation) måste ha behörigheten `render:create`. Om du inom 24 timmar upprepar samma jobb-id och `--idempotency-key` får du tillbaka samma nya jobb. Nycklar består av 16–200 ASCII-bokstäver, siffror, `.`, `_`, `:` eller `-` och börjar med en bokstav eller siffra. Utelämnar du nyckeln skapar CLI:t en och visar den i felet om inskickningen inte kan bekräftas. Med `--json` innehåller resultatet `jobId`, `retryOfJobId` och aktuell `status`. Slutkod `0` betyder att jobbet togs emot eller att upprepningen lyckades, `1` ett CLI- eller API-fel och `130` Ctrl+C under inskickningen. Kontrollera med `jobs get` och det nya id:t om jobbet är klart.
 - **Tidsgräns.** Uppladdning, rendering och nedladdning har en gemensam gräns på 30 minuter. Servern kan fortsätta att bearbeta ett mottaget jobb därefter. Fortsätt med samma jobb-id via `jobs get` eller `jobs download`.
 - **Hämta fler PNG-förhandsvisningar.** Först skapas endast den första sidan. En vanlig nedladdning hämtar befintliga PNG-filer. Använd till exempel `--preview-page 2 5` för att skapa de sidorna, verifiera storlek och SHA-256 och spara dem. PDF-filen kompileras inte om och lagringstiden förlängs inte.
@@ -342,7 +356,7 @@ Se [Hämta PDF, PNG och SVG](/sv/docs/outputs/) för att hämta PDF tidigt, väl
 | --- | --- |
 | `.render/result.pdf` | PDF-fil från lyckad kompilering |
 | `.render/compile.log` | LaTeX-kompileringens logg |
-| `.render/errors.json` | Strukturerade feluppgifter |
+| `.render/errors.json` | Fel och varningar från alla körningar. Tidigare varningar räknas separat. |
 | `.render/job.json` | Jobbets slutstatus |
 | `.render/previews/page-N.png` | Förhandsvisningar av högst 100 sidor |
 | `.render/svg/manifest.json` | Koppling mellan SVG, källposition och PDF-koordinater |

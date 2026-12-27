@@ -6,8 +6,8 @@ description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adg
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "8c1f0b667ae4"
-translatedFrom: "b603d0658bd2"
+revision: "476acb7af861"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 Brug denne vejledning til at oprette forbindelse til din egen server via den offentlige gateway. [AI-forbindelser (Dette websted)](/da/docs/mcp/)
@@ -59,7 +59,12 @@ Tjek, at du kan åbne Renderer, f.eks. via lokalnettet eller VPN.
 
 ### Tilladelser {#権限}
 
-Standardvalgene er **Læse dokumenter** og **Oprette, redigere og rendere dokumenter**. Markér **Tillad annullering af renderingsjob**, hvis muligheden findes og er nødvendig. **Slette gemt indhold** kræver særskilt godkendelse efter tilladelse til læsning eller gengivelse.
+Standardvalgene er `mcp:read` og `mcp:render`. Vælg separat i Renderer, om appen må annullere job eller slette gemte projekter og resultater. Begge valg er slået fra som standard. Sletning kræver adgang til læsning eller rendering, som du kan give samtidig. Opret forbindelse igen for at tilføje tilladelser. Kun tilladte værktøjer vises. Opdater listen i appen, hvis den er forældet.
+
+- **Se dokumenter og resultater** (`mcp:read`) — Appen kan også læse logfiler og indstillinger og hente filer.
+- **Opret, rediger og konverter dokumenter** (`mcp:render`) — Appen kan uploade filer, fjerne enkelte filer fra et dokument og gemme versioner.
+- **Tillad at stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe både ventende og igangværende konverteringer.
+- **Tillad at slette gemt arbejde** (`mcp:delete`) — Appen kan slette projekter, versioner og resultater. Den kan også ændre, hvor længe resultaterne gemmes, og hvilken version der er den endelige.
 
 Kontrollér **Server**, **Konto** og **Tilladelser** på gatewayen. Vælg **Bekræft forbindelsen**.
 

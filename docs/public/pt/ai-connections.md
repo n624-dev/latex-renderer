@@ -6,8 +6,8 @@ description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos a
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "b674a5360177"
-translatedFrom: "b603d0658bd2"
+revision: "960821bbc654"
+translatedFrom: "7c7cf1c1ca78"
 ---
 
 Use este guia para se ligar ao seu servidor através do gateway público. [Ligações a serviços de IA (Este site)](/pt/docs/mcp/)
@@ -59,7 +59,12 @@ Confirme que consegue abrir o Renderer, por exemplo através da rede local ou de
 
 ### Permissões {#権限}
 
-As permissões predefinidas são **Ler documentos** e **Criar, editar e renderizar documentos**. Se disponível e necessária, selecione **Permitir o cancelamento de tarefas de renderização**. **Eliminar conteúdo guardado** exige autorização separada após permitir a leitura ou a renderização.
+As permissões predefinidas são `mcp:read` e `mcp:render`. No Renderer, escolha separadamente se permite cancelar tarefas ou eliminar projetos guardados e resultados. Ambas as opções estão desativadas por predefinição. A eliminação exige acesso de leitura ou renderização, que pode conceder ao mesmo tempo. Volte a ligar para adicionar permissões. Só aparecem as ferramentas permitidas. Se a lista estiver desatualizada, atualize-a na aplicação.
+
+- **Ver documentos e resultados** (`mcp:read`) — A aplicação também pode consultar registos e definições e descarregar ficheiros.
+- **Criar, editar e converter documentos** (`mcp:render`) — Pode carregar ficheiros, remover ficheiros individuais de um documento e guardar revisões.
+- **Permitir parar conversões** (`mcp:cancel`) — Pode parar as conversões em espera e em curso.
+- **Permitir eliminar trabalho guardado** (`mcp:delete`) — Pode eliminar projetos, revisões e resultados. Também pode alterar o prazo de conservação dos resultados e escolher outra versão final.
 
 No gateway, confira **Servidor**, **Conta** e **Permissões**. Escolha **Confirmar a ligação**.
 

@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "之前各轮的 TeX 警告",
   "outputAutomaticWarning": "如果无法确认两项限制，自动模式将使用监控。",
   "outputLiveMonitoring": "存储限制可能无法及时停止任务，因此工作进程会监控输出。",
   "chooseRenderKey": "请选择渲染密钥。",

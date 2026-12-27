@@ -4,6 +4,7 @@ import {
   createRenderTicketRequestSchema,
   createSourceTicketRequestSchema,
   JobStatusSchema,
+  sourceSearchSchema,
   hasNulCharacter,
   projectDisplayNameSchema,
   projectRetentionQuerySchema,
@@ -25,6 +26,7 @@ import {
   revisionFontIds,
 } from "@latex-renderer/database";
 import {
+  DocumentRequirementInventory,
   downloadProjectSource,
   checkFonts,
   checkFontSelection,
@@ -80,6 +82,10 @@ export const renderProjectRevisionRequestSchema = z.strictObject({
 });
 
 export function createInternalV1Router(deps: InternalApiDependencies): Hono {
+  const inventory = new DocumentRequirementInventory(
+    deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
+    deps.rendererVersion,
+  );
   const r = new Hono(),
     maxUploadBytes =
       deps.maxUploadBytes ??
@@ -333,6 +339,8 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     return jobArchiveResponse({
       database,
       storageRoot,
+      inventory,
+      publicOrigin: deps.publicOrigin ?? deps.rendererPublicUrl,
       retentionHours: artifactRetentionHours ?? 24,
       readJob,
       ...(includeSource && {
@@ -359,6 +367,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         deps.database,
         sourceDownloadOwner(c)({ recordUsage: true }),
         {
+          ...parse(sourceSearchSchema, c.req.query()),
           cursor: c.req.query("cursor"),
           limit: pageSize(c.req.query("pageSize")),
         },

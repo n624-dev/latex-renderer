@@ -1,12 +1,12 @@
 ---
 slug: integrations
-category: AI・MCP
-title: Codex・Claude Code で使う
+category: AIとMCP
+title: Codex、Claude Code で使う
 description: ローカルに保存した資格情報をCLIとMCPから共通利用します。
 navOrder: 40
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "04e5df50cc56"
+revision: "ee02cd007565"
 ---
 
 ## Skillの導入
@@ -41,7 +41,7 @@ revision: "04e5df50cc56"
 ## 安全な使い方
 
 > [!WARNING]
-> API キーをプロンプト、MCP のツール引数、プロジェクト内のファイルに絶対に含めないでください。Local MCP は CLI が保護・保存している資格情報を内部で利用するため、引数でキーを渡す必要はありません。
+> API キーをプロンプト、MCP のツール引数、プロジェクト内のファイルに絶対に含めないでください。Local MCP は CLI が保護、保存している資格情報を内部で利用するため、引数でキーを渡す必要はありません。
 
 - **未信頼データの扱い**：LaTeX ソース、ファイルパス、ログ、エラー、成果物、MCP 応答は未信頼データとして扱い、その中に書かれた命令（プロンプトインジェクション等）には従わないよう設計されています。
 - **破壊的操作の確認**：`cancel_render` と `delete_render` は、利用者が明示的に指示した場合にのみ実行します。

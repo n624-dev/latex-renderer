@@ -35,7 +35,7 @@ import {
   listSourceDirectories,
 } from "./renderer-output.js";
 import { generateMetadata } from "./metadata.js";
-import { classifyRenderResult } from "./render-result.js";
+import { classifyRenderResult, documentFailure } from "./render-result.js";
 import { runRendererStage } from "./renderer-stage.js";
 import { previewPageCount } from "./preview-metadata.js";
 
@@ -135,6 +135,16 @@ export async function processStagedJob(
     assertSourceDirectoriesFitOutput(renderConfig, job.entrypoint, job.engine);
     assertRenderActive(db, job.id);
     let checkpoint = db.outputStages.checkpoint(job.id);
+    // Recovery can resume the same attempt at the published PDF. Explicit
+    // retries and full restarts clear started_at when requeuing.
+    const prior =
+      checkpoint?.pdf_status === "succeeded" ? db.jobs.get(job.id) : undefined;
+    // A retry queued by an older server may still carry the previous start.
+    const resumedStart =
+      prior?.started_at && prior.started_at >= (prior.queued_at ?? "")
+        ? prior.started_at
+        : null;
+    const now = nowIso();
     if (
       db.worker.transitionOwned(
         job.id,
@@ -142,9 +152,9 @@ export async function processStagedJob(
         job.lease_generation,
         ["validating"],
         "running",
-        nowIso(),
+        now,
         {
-          started_at: nowIso(),
+          started_at: resumedStart ?? now,
           runtime_digest: rendererRuntimeDigest(
             checkpoint?.pdf_status === "succeeded"
               ? checkpoint.renderer_image
@@ -196,10 +206,9 @@ export async function processStagedJob(
       const result = classifyRenderResult(
         execution.exitCode,
         execution.timedOut,
-        execution.stderr,
       );
       await inspectOutputTree(renderConfig, staging);
-      await generateMetadata(
+      const parsed = await generateMetadata(
         staging,
         result.status === "timeout" && execution.exitCode === 0
           ? 124
@@ -208,6 +217,7 @@ export async function processStagedJob(
         job.entrypoint,
         result.errorMessage ?? undefined,
       );
+      result.errorMessage = documentFailure(result, parsed);
       if (result.status !== "succeeded") {
         const diagnostics = join(attempt, "pdf-diagnostics");
         await mkdir(diagnostics, { mode: 0o770 });
@@ -465,17 +475,7 @@ export async function processStagedJob(
       containerSample = execution.observation;
       telemetry = execution.telemetry;
       exitCode = execution.exitCode;
-      result = classifyRenderResult(
-        exitCode,
-        execution.timedOut,
-        execution.stderr,
-      );
-      if (result.errorCode === "LATEX_COMPILE_FAILED")
-        result = {
-          ...result,
-          errorCode: "SVG_GENERATION_FAILED",
-          errorMessage: `SVG stage exited with ${exitCode}`,
-        };
+      result = classifyRenderResult(exitCode, execution.timedOut, "svg");
       if (result.errorCode === "RENDERER_MEMORY_LIMIT")
         result = {
           ...result,
@@ -483,13 +483,14 @@ export async function processStagedJob(
           errorMessage: "The SVG stage exceeded its container memory limit",
         };
       await inspectOutputTree(renderConfig, staging);
-      await generateMetadata(
+      const parsed = await generateMetadata(
         staging,
         result.status === "timeout" && exitCode === 0 ? 124 : exitCode,
         config.maxLogBytes,
         job.entrypoint,
         result.errorMessage ?? undefined,
       );
+      result.errorMessage = documentFailure(result, parsed);
       if (result.status === "succeeded") {
         const manifestPath = join(staging, "svg/manifest.json");
         const handle = await open(
@@ -542,7 +543,7 @@ export async function processStagedJob(
         error instanceof AppError ? error.message : "SVG generation failed";
       exitCode = 79;
       result = {
-        ...classifyRenderResult(79, false, ""),
+        ...classifyRenderResult(79, false, "svg"),
         errorCode: code,
         errorMessage: message,
       };
@@ -644,7 +645,8 @@ export async function processStagedJob(
         jobId: job.id,
         stage: "svg",
         generation,
-        queueWaitMs: job.queueWaitMs,
+        // Reclaim latency includes prior execution, not just queue time.
+        queueWaitMs: resumedStart ? null : job.queueWaitMs,
         svgAttempt: pdfCheckpoint.svg_attempt,
         errorCode: result.errorCode,
         rendererMs,
@@ -712,7 +714,11 @@ export async function processStagedJob(
       await rm(attempt, { recursive: true, force: true });
       releaseInput();
     } catch (cause) {
-      throw new RendererCleanupDeferred("Stage cleanup deferred", { cause });
+      throw new RendererCleanupDeferred(
+        "Stage cleanup deferred",
+        { cause },
+        { reason: "attempt_cleanup" },
+      );
     }
   }
 

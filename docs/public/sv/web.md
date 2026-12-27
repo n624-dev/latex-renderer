@@ -6,8 +6,8 @@ description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från ti
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c550c9e746be"
-translatedFrom: "a9517fa46538"
+revision: "96015e4ad264"
+translatedFrom: "8e34417eaed4"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 - **[Historik](/app/history/)** visar förlopp och resultatfiler. Du kan återvända till samma resultatsida även efter att du stängt webbläsaren.
 - **[Projekt](/app/projects/)** visar sparade dokument och versioner. För att konvertera ett tidigare underlag öppnar du versionen och klickar på **Konvertera igen**.
 - Öppna [Lagring](/app/storage/) i kontomenyn. De största resultaten visas först. Du kan också visa de nyaste eller äldsta först och sedan välja vilka du vill radera. Spara först indata utan projekt.
-- I **[Renderingsmiljö](/app/environment/)** kan du söka efter LaTeX-paket och typsnitt som finns på servern.
+- I **[Renderingsmiljö](/app/environment/)** kan du söka efter LaTeX-paket och typsnitt som finns på servern. Om en varning om förteckningen visas kommer resultaten från en obekräftad lista. Paketsökningen kan även hitta distributionsnamn och hjälpfiler.
 
 Historiken uppdateras automatiskt. PDF, förhandsvisning och logg kan löpa ut separat. Utgångna konverteringar visas tills historikposten går ut. Raderade konverteringar försvinner. Läs originalmeddelandet vid fel. För sparade versioner öppnar länken med fil och rad redigeraren.
 
 Öppna en konvertering i historiken. Produktionsdetaljerna visar tiden per steg och markerar filer och teckensnitt som dokumentet angett. JSON-filen innehåller alla poster. Jämför två PDF-filer från samma projekt. Metadata, extraherad text och sidbilder kontrolleras separat. Okontrollerade delar räknas inte som lika. Öppna sidor med skillnader i båda förhandsvisningarna.
+
+Teckensnittens namn, inbäddning och delmängder i PDF-filen jämförs separat från de registrerade versioner som låsts för varje jobb. Ingen ny granskning startar. Saknade eller ofullständiga uppgifter hoppas över.
 
 Ägaren ser orsak och tidsgräns i konverteringen och projektet. Kontrollera i förhandsvisningen hur många resultat som upphör direkt innan du sparar ändringen.
 
@@ -73,6 +75,8 @@ Historiken uppdateras automatiskt. PDF, förhandsvisning och logg kan löpa ut s
 När resultatet har gått ut kan du försöka igen från historiken om ursprungliga indata och jobbet finns kvar och du fortfarande har behörighet att konvertera.
 
 ## Hämta ett underlag {#source-downloads}
+
+**Lagring → Indatafiler** — Sök på en del av sökvägen, projektnamn eller ID och skapandedatum (UTC). Du kan kombinera filtren. Sökningen omfattar även projektfiler som kan hämtas separat.
 
 Logga in som underlagets ägare. Öppna underlagsdetaljerna i resultatet för ett fristående jobb eller gå till `/app/sources/<sourceId>/` om du känner till ID:t. Sidan visar om underlaget är tillgängligt. Där kan du hämta den ursprungliga ZIP-filen eller en enskild fil så länge underlaget är sparat och får hämtas.
 

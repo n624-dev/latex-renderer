@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Advarsler fra tidligere TeX-kørsler",
   "outputAutomaticWarning": "Hvis begge grænser ikke kan bekræftes, bruges overvågning i automatisk tilstand.",
   "outputLiveMonitoring": "Arbejdsprocessen overvåger output, da lagergrænserne måske ikke stopper jobbet i tide.",
   "chooseRenderKey": "Vælg en renderingsnøgle for at fortsætte.",

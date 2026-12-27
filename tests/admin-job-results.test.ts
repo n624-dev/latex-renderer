@@ -159,6 +159,9 @@ describe("administrator Job results and Sources", () => {
     const { jobId } = created as { jobId: string };
     await check("post /jobs/render-tickets", 200, render);
     await check("post /jobs/source-tickets", 201, upload);
+    const directory = join(fixture.root, "sources", sourceId);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "source.zip"), Buffer.alloc(upload.size));
     await check("post /jobs/source-tickets", 200, {
       ...upload,
       sha256: "1".repeat(64),
@@ -1560,13 +1563,28 @@ describe("shared Runtime inventory", () => {
       inventory: (typeof inventories)[number],
       match: string,
     ) {
-      const expected = { query, matches: [match], nextCursor: null };
+      const expected = {
+        query,
+        matches: [match],
+        nextCursor: null,
+        state: "not_checked",
+      };
       const web = await app.request(
         `/app/api/v1/environment/${inventory}/search?query=${query}`,
         { headers },
       );
       expect(web.status).toBe(200);
-      await expect(web.json()).resolves.toEqual(expected);
+      await expect(web.json()).resolves.toEqual({
+        ...expected,
+        ...(inventory === "packages" && {
+          check: {
+            name: query,
+            available: false,
+            state: "not_checked",
+            reason: "no_matching_runtime_inventory",
+          },
+        }),
+      });
 
       const response = await mcp.fetch(
         new Request(resource, {

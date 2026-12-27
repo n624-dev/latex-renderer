@@ -4,10 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7340aa111d34"
-translatedFrom: "a9517fa46538"
+revision: "c061c76e85af"
+translatedFrom: "8e34417eaed4"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ The server initially generates a PNG preview for the first page. Opening another
 - **[History](/app/history/)** shows conversion progress and output files. You can reopen a results page after closing your browser.
 - **[Projects](/app/projects/)** lists saved documents and revisions. To compile a previous version, open the revision and choose **Convert again**.
 - Open [Storage](/app/storage/) from the account menu. Results appear largest first. You can also sort newest or oldest first before choosing which results to delete. Download inputs outside projects first.
-- **[Rendering environment](/app/environment/)** lets you search for LaTeX packages and fonts installed on the server.
+- **[Rendering environment](/app/environment/)** lets you search for LaTeX packages and fonts installed on the server. If you see an inventory warning, the results come from an unverified list. Package searches may also match distribution names and helper files.
 
 History updates automatically. PDFs, previews and logs can expire separately. Expired conversions stay in history until the record expires. Deleting a conversion removes it from history. If conversion fails, check the original message. For saved revisions, follow the file and line link to the editor.
 
 Open a conversion in History. **Production details** shows stage times and flags files and fonts reported by the document. Save the JSON for all recorded entries. Under **Compare PDFs**, choose another conversion of the same project. Metadata, extracted text and page images are checked separately. Unchecked items do not count as matches. Open a changed page in either preview.
+
+Compare PDF font names, embedding and subsets separately from the registered versions pinned to each Job. No new inspection starts. Missing or partial records are skipped.
 
 Owners can see why results are kept and when they expire in conversion and project details. Preview a retention change and check how many results will expire immediately before saving.
 
@@ -73,6 +75,8 @@ For new conversions, open the project. For one unprotected result, open its deta
 After a result expires, you can retry from History if the original input and job are still available and you still have permission to convert.
 
 ## Download a Source {#source-downloads}
+
+**Storage → Input files** — Search by part of a file path, project name or ID, or UTC creation date. You can combine filters. Search includes linked project inputs eligible for one-off downloads.
 
 Sign in as the Source owner. Open **Source details** from a one-off Job result or go to `/app/sources/<sourceId>/` with a known Source ID. The page shows availability and lets you download the original ZIP or an individual file while the Source is eligible and retained.
 

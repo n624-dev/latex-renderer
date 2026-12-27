@@ -6,8 +6,8 @@ description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "2586232b8fd1"
-translatedFrom: "c2338acf1948"
+revision: "4cd664290ef1"
+translatedFrom: "0f6bfd33e9ee"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -175,8 +175,10 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 还可以查看已上传输入包的到期时间和文件列表，并保存原始 ZIP 或单个文件。如果已有同名文件，命令会停止而不覆盖。已保存项目的修订版请使用 `projects source`。
 
+可按文件路径片段、项目名称或 ID、创建日期（UTC）组合筛选。 即使页面为空，也请保留筛选条件并使用 `nextCursor` 继续。
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +218,13 @@ n624-latex projects delete <projectId> --yes
 
 使用 `show` 返回的版本。将 UTF-8 文本下载到新文件，在本地编辑后成对提交草稿路径和本地文件。用返回的版本预览或保存。如有冲突，请另存一份并先合并。
 
+`draft show` — 设置 `--page-size`（1–50）可分页列出草稿文件。将 `nextCursor` 传给 `--cursor`，直到 `nextCursor` 为 `null`。遇到 `DRAFT_VERSION_CONFLICT` 时，丢弃已读页面，移除 `--cursor` 并从头读取。
+
 `draft put`：每次最多 100 个文件，每个 1 MiB，总计 4 MiB。
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -241,6 +245,8 @@ n624-latex requirements check ./check.json
 ```
 
 ### 渲染功能、宏包和字体 {#cli-renderer}
+
+标有 `not_checked` 的搜索结果未经验证。 宏包搜索还可能匹配发行包名称和辅助文件。
 
 ```sh
 n624-latex renderer capabilities
@@ -319,15 +325,23 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：查看输入、条件和各阶段的测量值。用 `--limit` 指定数量，下一页将 `page.nextOffset` 传给 `--offset`。
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：查看输入、条件和各阶段的测量值。用 `--limit` 指定数量，下一页将 `page.nextOffset` 传给 `--offset`。 有了 `render:pdf:inspect` 权限，还可以查看已保存的 qpdf 消息。 即使结构检查失败，PDF 也可能正常打开。
+  - **PDF 结构检查**
+    - `passed` — 通过
+    - `failed` — 失败
+    - `requires_review` — 需要复核
+    - `not_checked` — 无法检查 PDF 结构。 第 8 版之前的检查可能因读取错误而显示失败。请重新请求报告。
 - `jobs compare` (`render:pdf:inspect`)：先分别请求检查两个 PDF，等待两份报告生成。用任务 ID 和 PDF 的 SHA-256 指定两份检查报告，分别比较元数据、正文和页面图像。 仅凭摘要无法保证复现。PDF 和 SVG 可能不同。
+  PDF 字体名称、嵌入和子集情况与每个任务固定的注册字体版本分开比较。不会启动新检查。缺失或不完整的记录不参与比较。
 
 - **下载与等待。** 操作作业时，CLI 使用 API 密钥更新短期令牌。`jobs download` 在作业完成后替换输出文件。若等待期间中断或失败，原有文件会保留。`delete` 仅适用于已结束的作业。
 - **同时保存输入包。** `jobs download --include-source` 除输出文件外，还会将原始输入 ZIP 保存为 `<sourceId>.zip`。如果无法获取输入包，命令会说明原因，并且不保存任何文件。
+- **`--bundle`** — 将原始输入和结果保存到同一个 ZIP。`manifest.json` 记录任务、引擎、时间、生成信息、文件大小、SHA-256 和缺少文件的原因。`source.zip` 保持原样。
 - **重试整个作业。** `jobs retry` 使用已结束作业的输入、入口文件、引擎和输出格式将新作业加入队列。输入必须仍然保留，并且该作业的有效渲染密钥（包括轮换后的后继密钥）需具有 `render:create` 权限。在 24 小时内重复使用相同的作业 ID 和 `--idempotency-key`，可取回同一个新作业。密钥由 16–200 个 ASCII 字母、数字、`.`、`_`、`:` 或 `-` 组成，并以字母或数字开头。如果省略密钥，CLI 会自动生成，并在无法确认提交时于错误中显示。使用 `--json` 时，结果包含 `jobId`、`retryOfJobId` 和当前 `status`。退出码 `0` 表示已接受或重复请求成功，`1` 表示 CLI 或 API 错误，`130` 表示提交期间按下了 Ctrl+C。请用新 ID 运行 `jobs get` 检查作业是否完成。
 - **操作时限。** 上传、渲染和下载合计时限为 30 分钟。此后服务器仍可能继续处理已接受的作业。请使用同一作业 ID 通过 `jobs get` 或 `jobs download` 继续操作。
 - **获取更多 PNG 预览。** 默认只生成第 1 页。常规下载仅获取已生成的 PNG。指定 `--preview-page 2 5` 可生成相应页面，验证大小和 SHA-256 后保存。此操作不会重新编译 PDF，也不会延长保留期。
@@ -342,7 +356,7 @@ n624-latex jobs delete <jobId> --yes
 | --- | --- |
 | `.render/result.pdf` | 成功生成的 PDF |
 | `.render/compile.log` | LaTeX 编译日志 |
-| `.render/errors.json` | 结构化错误信息 |
+| `.render/errors.json` | 所有轮次的错误和警告。之前各轮的警告单独计数。 |
 | `.render/job.json` | 最终作业状态 |
 | `.render/previews/page-N.png` | 页面预览图片（最多 100 页） |
 | `.render/svg/manifest.json` | SVG 与源文件位置、PDF 坐标的对应关系 |

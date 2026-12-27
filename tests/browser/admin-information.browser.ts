@@ -2986,7 +2986,11 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
   await page.route(/\/tex-environment\/inventory\/packages\?q=/, (route) => {
     const query = new URL(route.request().url()).searchParams.get("q");
     return route.fulfill({
-      json: { total: 1, items: [`${query ?? ""}-package`] },
+      json: {
+        total: 1,
+        items: [`${query ?? ""}-package`],
+        state: "not_checked",
+      },
     });
   });
   await page.evaluate(() => {
@@ -3033,6 +3037,9 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
   await form.locator('input[name="query"]').fill("fresh");
   await form.getByRole("button").click();
   await expect.poll(() => result.textContent()).toBe("fresh-package");
+  expect(await page.locator("#tex-inventory-result p").textContent()).toContain(
+    messages("healthUnverified"),
+  );
 
   await page.evaluate(() => {
     document.dispatchEvent(new Event("release-old-inventory"));

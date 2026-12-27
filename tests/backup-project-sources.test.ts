@@ -36,6 +36,7 @@ import {
 } from "@latex-renderer/database";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import { TicketService } from "@latex-renderer/ticket";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
@@ -1626,10 +1627,15 @@ syncBuiltinESMExports();
         );
         expect(archived.status).toBe(200);
         const zip = Buffer.from(await archived.arrayBuffer());
-        // The central directory lists the PDF, and no omitted auxiliary files.
-        expect(zip.includes(Buffer.from("result.pdf"))).toBe(true);
-        for (const name of ["compile.log", "errors.json", "page-1.png"])
-          expect(zip.includes(Buffer.from(name))).toBe(false);
+        const entries = await readZipBytes(zip);
+        expect(entries.get("result.pdf")).toEqual(Buffer.from(pdf));
+        expect(entries.has("manifest.json")).toBe(true);
+        for (const name of [
+          "compile.log",
+          "errors.json",
+          "previews/page-1.png",
+        ])
+          expect(entries.has(name)).toBe(false);
       } finally {
         await new Promise<void>((done) => {
           server.close(() => done());

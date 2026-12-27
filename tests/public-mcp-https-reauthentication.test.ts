@@ -57,6 +57,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     key: initialKeys,
     account: "local-user",
     scope: scopes.join(" "),
+    permissionChoices: false,
     legacy: false,
     identityConfigured: true,
     mcpAccount: null as string | null,
@@ -107,6 +108,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
       case "/.well-known/oauth-authorization-server":
         return {
           issuer: renderer,
+          renderer_permission_choices: localKeys.permissionChoices,
           authorization_endpoint: `${renderer}/oauth/authorize`,
           registration_endpoint: `${renderer}/oauth/register`,
           token_endpoint: `${renderer}/oauth/token`,
@@ -222,6 +224,9 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     maxResponseBytes: 8192,
   });
   const revokeHttps = vi.fn(https.revoke);
+  const verifyAgentGrant = vi
+    .fn<() => Promise<boolean>>()
+    .mockResolvedValue(true);
   const browser = createBrowserConsent({
     tokens,
     store,
@@ -234,7 +239,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     maxMetadataBytes: 8192,
     pairing,
     revokeHttps,
-    verifyAgentGrant: () => Promise.resolve(true),
+    verifyAgentGrant,
     agentOnline: () => false,
     deliverAgentRevocations: () => Promise.resolve(),
   });
@@ -263,13 +268,17 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     expect(response?.headers.get("Set-Cookie")).toContain("Max-Age=120");
     return callbackFor(response);
   }
-  function callbackFor(response: Response | undefined, session = response) {
+  function callbackFor(
+    response: Response | undefined,
+    session = response,
+    expectedScope = scopes.join(" "),
+  ) {
     const location = new URL(response?.headers.get("Location") ?? "");
     expect(location.origin + location.pathname).toBe(
       `${renderer}/oauth/authorize`,
     );
     expect(Object.fromEntries(location.searchParams)).toMatchObject({
-      scope: scopes.join(" "),
+      scope: expectedScope,
       resource,
       code_challenge_method: "S256",
     });
@@ -287,6 +296,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
   }
   return {
     pair,
+    verifyAgentGrant,
     pairing,
     instance,
     references,
@@ -322,7 +332,9 @@ async function openConsent(f: ReturnType<typeof fixture>, locale = "en") {
       clientId: "https://client.example.com/client.json",
       redirectUri: "https://client.example.com/callback",
       resource: `${gateway}/mcp`,
-      codeChallenge: "a".repeat(43),
+      codeChallenge: createHash("sha256")
+        .update("a".repeat(43))
+        .digest("base64url"),
       state: null,
       scopes,
     },
@@ -330,13 +342,17 @@ async function openConsent(f: ReturnType<typeof fixture>, locale = "en") {
   );
   const cookie = consent.headers.get("Set-Cookie")?.split(";")[0] ?? "";
   const flow = /^relay_consent_(.+)=/.exec(cookie)?.[1] ?? "";
-  const submit = (action: string, address = "") =>
+  const submit = (
+    action: string,
+    address = "",
+    fields: Record<string, string> = {},
+  ) =>
     f.browser.submitConsent(
       new Request(url, {
         method: "POST",
         headers: { Cookie: cookie, Origin: gateway, "Accept-Language": locale },
       }),
-      new URLSearchParams({ flow, action, renderer: address }),
+      new URLSearchParams({ flow, action, renderer: address, ...fields }),
     );
   return { consent, submit };
 }
@@ -416,6 +432,105 @@ describe("starting a connection in the browser", () => {
     expect(html).not.toContain("UTC");
   });
 
+  it.each([false, true])(
+    "uses only the verified HTTPS grant, permission choices supported %s",
+    async (supported) => {
+      using f = fixture(false);
+      f.localKeys.permissionChoices = supported;
+      if (supported) f.localKeys.scope += " mcp:delete";
+      const { consent, submit } = await openConsent(f);
+      const callback = f.callbackFor(
+        await submit("https", renderer),
+        consent,
+        supported
+          ? [...scopes, "mcp:cancel", "mcp:delete"].join(" ")
+          : scopes.join(" "),
+      );
+      const review = await f.readCallback(callback.url, callback.cookie);
+      expect(review?.status).toBe(200);
+      const reviewHtml = await review?.text();
+      expect(reviewHtml).not.toContain("allow_cancel");
+      expect(reviewHtml).toContain(browserMessages.en.renderHint);
+      expect(reviewHtml?.includes(browserMessages.en.deleteHint)).toBe(
+        supported,
+      );
+      const approved = await submit("approve", "", {
+        allow_cancel: "1",
+        allow_delete: "1",
+      });
+      const code =
+        new URL(approved.headers.get("Location") ?? "").searchParams.get(
+          "code",
+        ) ?? "";
+      const pair = f.tokens.exchangeCode(
+        "https://client.example.com/client.json",
+        new URLSearchParams({
+          code,
+          resource: f.tokens.resource,
+          redirect_uri: "https://client.example.com/callback",
+          code_verifier: "a".repeat(43),
+        }),
+      );
+      expect(pair.scope).toBe(f.localKeys.scope);
+      expect(f.tokens.authenticate(f.token)?.scopes).toEqual(scopes);
+      const cookie = approved.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+      const list = await f.browser.handle(
+        new Request(manage, { headers: { Cookie: cookie } }),
+      );
+      const overview = await list?.text();
+      expect(overview).toContain(browserMessages.en.renderScope);
+      expect(overview).not.toContain(browserMessages.en.renderHint);
+      expect(overview?.includes(browserMessages.en.deleteScope)).toBe(
+        supported,
+      );
+      expect(overview?.includes(browserMessages.en.deleteHint)).toBe(supported);
+    },
+  );
+
+  it("checks the local grant again before issuing optional permissions through a code", async () => {
+    using f = fixture(false);
+    const { submit } = await openConsent(f);
+    const code = connectionCode(await (await submit("pair")).text());
+    const channel = {
+      instanceId: f.instance.id,
+      transportId: f.store.addTransport(f.instance.id, {
+        kind: "agent",
+        publicKey: "agent-key",
+      }).id,
+      publicKey: "agent-key",
+    };
+    const claim = f.pairing.claim(channel, "local-user", code, true);
+    if (!claim) throw new Error("Missing claim");
+    expect(
+      f.pairing.approve(channel, {
+        id: claim.id,
+        nonce: claim.nonce,
+        localProfileId: "local-user",
+        localGrantId: "agent-grant",
+        scopes: [...scopes, "mcp:cancel"],
+      }),
+    ).toBe(true);
+    f.verifyAgentGrant.mockResolvedValueOnce(false);
+    expect((await submit("approve")).status).toBe(503);
+    const approval = await submit("approve", "", { allow_delete: "1" });
+    expect(approval.status).toBe(303);
+    const codeValue =
+      new URL(approval.headers.get("Location") ?? "").searchParams.get(
+        "code",
+      ) ?? "";
+    expect(
+      f.tokens.exchangeCode(
+        "https://client.example.com/client.json",
+        new URLSearchParams({
+          code: codeValue,
+          resource: f.tokens.resource,
+          redirect_uri: "https://client.example.com/callback",
+          code_verifier: "a".repeat(43),
+        }),
+      ).scope,
+    ).toBe("mcp:read mcp:render mcp:cancel");
+  });
+
   it("shows a safe profile name and stores it only on confirmation", async () => {
     using f = fixture(false);
     f.localKeys.displayName = "  Ana\u202e <A> & B  ";
@@ -481,7 +596,9 @@ describe("starting a connection in the browser", () => {
     expect(review).toContain(
       "<dt>Account</dt><dd>Signed-in account <small><bdi>local-user</bdi></small></dd>",
     );
-    expect(review).toContain("<li>Read documents</li>");
+    expect(review).toContain(
+      `<span>${browserMessages.en.readScope}</span><small>${browserMessages.en.readHint}</small>`,
+    );
     expect(review).not.toMatch(/ · |<br>/);
   });
 });
@@ -525,6 +642,10 @@ describe("renewing an HTTPS connection", () => {
           );
         } else {
           expect(html).toContain(browserMessages[locale].signedInAccount);
+          expect(html).toContain(browserMessages[locale].readScope);
+          expect(html).toContain(browserMessages[locale].renderScope);
+          expect(html).not.toContain(browserMessages[locale].readHint);
+          expect(html).not.toContain(browserMessages[locale].renderHint);
           expect(html).toContain("<small><bdi>local-user</bdi></small>");
           const contact = new Date(f.clock()).toISOString();
           expect(html).toContain(
@@ -761,7 +882,7 @@ function switchFixture() {
   ) {
     const session = await begin();
     const code = connectionCode(session.html ?? "");
-    const claim = f.pairing.claim(channel, localProfileId, code);
+    const claim = f.pairing.claim(channel, localProfileId, code, true);
     if (!claim) throw new Error("Missing pairing claim");
     expect(claim.callbackHost).toBe("client.example.com");
     expect(claim.scopes).toEqual(scopes);

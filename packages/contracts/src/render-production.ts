@@ -39,6 +39,19 @@ export const stageEvidenceSchema = z.strictObject({
   ),
 });
 export type StageEvidence = z.infer<typeof stageEvidenceSchema>;
+// qpdf exits with 2 both for syntax errors and when it cannot open the file.
+// The latter may be the only evidence retained in a version 7 report.
+export function pdfCheckUnavailable(message: string) {
+  return /(?:^|\n)\s*(?:qpdf:\s*)?(?:open(?:ing)? |cannot open |unable to open |error (?:opening|reading) |read error|unknown option|unrecognized argument)|permission denied|operation not permitted|no such file or directory|input\/output error|too many open files|invalid password|bad password|cannot allocate memory|error while loading shared libraries/i.test(
+    message,
+  );
+}
+
+export const pdfStructureReasonLines = 6;
+export const pdfStructureReasonBytes = 1024;
+export const pdfStructureReasonsSchema = z
+  .array(z.string().max(pdfStructureReasonBytes))
+  .max(pdfStructureReasonLines);
 export const productionSchema = z.strictObject({
   version: z.literal(1),
   projectId: z.string().nullable(),
@@ -60,6 +73,18 @@ export const productionSchema = z.strictObject({
   qualityReport: z
     .strictObject({
       inspectorVersion: z.int().positive(),
+      structure: z
+        .strictObject({
+          status: z.enum([
+            "passed",
+            "failed",
+            "requires_review",
+            "not_checked",
+          ]),
+          reasons: pdfStructureReasonsSchema,
+          truncated: z.boolean(),
+        })
+        .optional(),
       sha256: z.string(),
       pdfSha256: z.string(),
       generation: z.int().positive().nullable(),
@@ -92,3 +117,40 @@ export const manifestPageSchema = z.strictObject({
   limit: z.int().positive(),
   nextOffset: z.int().nonnegative().nullable(),
 });
+
+const pdfFont = z.strictObject({
+  name: z.string().min(1).max(200),
+  embedded: z.boolean(),
+  subset: z.boolean(),
+});
+const pinnedFont = z.strictObject({
+  name: z.string(),
+  id: z.string(),
+  version: z.string(),
+});
+const fontStatus = z.enum(["recorded", "partial", "not_recorded"]);
+function fontList<T extends z.ZodType>(item: T, limit: number) {
+  return z.strictObject({
+    status: fontStatus,
+    items: z.array(item).max(limit),
+  });
+}
+function fontChanges<T extends z.ZodType>(item: T, limit: number) {
+  return z.strictObject({
+    before: fontStatus,
+    after: fontStatus,
+    added: z.array(item).max(limit),
+    removed: z.array(item).max(limit),
+    changed: z.array(z.strictObject({ before: item, after: item })).max(limit),
+  });
+}
+export const fontEvidenceSchema = z.strictObject({
+  pdf: fontList(pdfFont, 96),
+  pinned: fontList(pinnedFont, 16),
+});
+export const fontDiffSchema = z.strictObject({
+  pdf: fontChanges(pdfFont, 96),
+  pinned: fontChanges(pinnedFont, 16),
+});
+export type FontEvidence = z.infer<typeof fontEvidenceSchema>;
+export type FontDiff = z.infer<typeof fontDiffSchema>;

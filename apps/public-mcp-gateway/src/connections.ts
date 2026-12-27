@@ -1,5 +1,6 @@
 import {
   isRendererMcpScope,
+  hasMcpBase,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 import type { ApprovedPairing } from "./agent-pairing.js";
@@ -66,6 +67,19 @@ export type NewAuthorization = Pick<
   ConnectionAuthorization,
   "profileId" | "transportId" | "localGrantId" | "scopes" | "expiresAt"
 >;
+
+// Switching can narrow an existing grant but cannot detach deletion
+// from the base access approved with it. Preserve legacy standalone grants.
+export function canSwitchScopes(
+  original: readonly RendererMcpScope[],
+  next: readonly RendererMcpScope[],
+): boolean {
+  return (
+    next.length > 0 &&
+    next.every((scope) => original.includes(scope)) &&
+    (!next.includes("mcp:delete") || !hasMcpBase(original) || hasMcpBase(next))
+  );
+}
 
 export function isActiveAuthorization(
   authorization: ConnectionAuthorization,

@@ -55,6 +55,7 @@ import {
   createServiceAccountSchema,
   createUserSchema,
   pdfInspectionInputSchema,
+  pdfInspectionDetails,
   projectFinalVersionUpdateSchema,
   projectRetentionUpdateSchema,
   projectDraftOpenRequestSchema,
@@ -288,7 +289,10 @@ const conditions = {
 const selection = renderProjectRevisionRequestSchema;
 const inspection = tools.request_render_quality_report.inputSchema
   .omit({ jobId: true })
-  .extend({ params: pdfInspectionInputSchema.optional() });
+  .extend({
+    ...pdfInspectionDetails,
+    params: pdfInspectionInputSchema.optional(),
+  });
 const previewPages = tools.get_render_preview_pages.inputSchema.omit({
   jobId: true,
 });
@@ -575,6 +579,7 @@ const gatewayBodies: readonly ContractCase[] = [
     ],
     [
       { engine: "lualatex", requirements: [] },
+      { requirements: [requirement] },
       { ...requirements, renderedPdf: { jobId: "job_1", pdfSha256: "a" } },
       {
         ...requirements,
@@ -627,10 +632,16 @@ const gatewayBodies: readonly ContractCase[] = [
         params: { direction: "source_to_pdf", path: "main.tex", line: 1 },
       },
       { pdfSha256: sha256, params: { pages: [1, 3] } },
+      {
+        pdfSha256: sha256,
+        details: "v2",
+        params: { pages: [2, 1], longEdgePx: 512 },
+      },
     ],
     [
       { pdfSha256: sha256, pages: [101] },
       { pdfSha256: sha256, params: {} },
+      { pdfSha256: sha256, params: { pages: [1], longEdgePx: 513 } },
       { pdfSha256: sha256, pages: [1], params: { pages: [1] } },
     ],
   ],
@@ -642,6 +653,23 @@ describe("Gateway OpenAPI request contracts", () => {
   compareRequests(
     api,
     [
+      [
+        `GET ${projectPath}/draft`,
+        tools.get_project_draft.inputSchema.omit({ projectId: true }),
+        [
+          {},
+          { pageSize: 1 },
+          { cursor: "page" },
+          { pageSize: 50, cursor: "page" },
+        ],
+        [
+          { pageSize: 0 },
+          { pageSize: 51 },
+          { pageSize: 1.5 },
+          { cursor: "" },
+          { cursor: "x".repeat(1025) },
+        ],
+      ],
       [
         `GET ${projectPath}/draft/file`,
         tools.get_project_draft_file.inputSchema.omit({ projectId: true }),
@@ -689,8 +717,11 @@ describe("Gateway OpenAPI request contracts", () => {
       ],
       [
         `GET ${jobPath}/diagnostics`,
-        tools.get_render_diagnostics.inputSchema.omit({ jobId: true }),
-        [{ stage: "pdf", offset: 0, limit: 25 }],
+        tools.get_render_diagnostics.inputSchema.omit({
+          jobId: true,
+          compact: true,
+        }),
+        [{ stage: "pdf", offset: 0, limit: 25, includeEarlierPasses: true }],
         [{ limit: 26 }],
       ],
       [
@@ -709,8 +740,13 @@ describe("Gateway OpenAPI request contracts", () => {
       ],
       [
         `GET ${jobPath}/pdf-inspection`,
-        tools.get_render_quality_report.inputSchema.omit({ jobId: true }),
-        [{ pdfSha256: sha256, cursor: "next" }],
+        tools.get_render_quality_report.inputSchema
+          .omit({ jobId: true })
+          .extend(pdfInspectionDetails),
+        [
+          { pdfSha256: sha256, cursor: "next" },
+          { pdfSha256: sha256, details: "v2" },
+        ],
         [{ pdfSha256: sha256, cursor: "" }],
       ],
       [
