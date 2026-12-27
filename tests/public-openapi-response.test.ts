@@ -24,6 +24,21 @@ import {
 const gatewayResponse = responseContract("gateway");
 const rendererResponse = responseContract("renderer");
 
+it("identifies unexpected response codes without exposing the error message", async () => {
+  const response = Response.json(
+    { error: { code: "JOB_NOT_FOUND", message: "private detail" } },
+    { status: 404 },
+  );
+  const check = gatewayResponse(
+    "GET /api/v1/job-tickets/{jobId}/manifest",
+    response,
+    200,
+  );
+  await expect(check).rejects.toThrow("JOB_NOT_FOUND");
+  await expect(check).rejects.not.toThrow("private detail");
+  expect(response.bodyUsed).toBe(false);
+});
+
 it("validates the unauthenticated error on every protected Gateway operation", async () => {
   const id = "0".repeat(32);
   const env = {

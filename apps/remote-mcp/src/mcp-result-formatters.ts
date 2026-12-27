@@ -1,3 +1,4 @@
+import { aiMessages, downloadState } from "@latex-renderer/shared/ai-messages";
 import type { ContentBlock } from "@modelcontextprotocol/server";
 import {
   renderDiagnosticsText,
@@ -39,9 +40,7 @@ export function sourceContent(
       `Files: ${paths.length}`,
       `Size: ${numberField(source, "size")} bytes`,
       ...(source.downloadUnavailableReason === "legacy_origin"
-        ? [
-            "Download unavailable (legacy_origin). Storage quota prevented creating a downloadable copy.",
-          ]
+        ? [aiMessages[locale].downloadQuota + " (legacy_origin)"]
         : []),
       ...(entrypoint
         ? [
@@ -201,7 +200,7 @@ export function jobContent(
             .slice(0, 20)
             .map(
               (artifact) =>
-                `- ${quoted(stringField(artifact, "relativePath"))} is ${safeValue(stringField(artifact, "availability"))}.`,
+                `- ${quoted(stringField(artifact, "relativePath"))} — ${downloadState(aiMessages[locale], artifact.availability)}`,
             )
         : []),
     ];

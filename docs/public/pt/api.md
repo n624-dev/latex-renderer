@@ -6,8 +6,8 @@ description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PD
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "03a0d6c25304"
-translatedFrom: "f37ab30ae5dd"
+revision: "e7617ab464bc"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -166,6 +166,10 @@ Após a limpeza automática, os trabalhos ficam no histórico até o registro ex
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Pesquise por parte do caminho, nome ou ID do projeto ou data de criação (UTC). Pode combinar filtros. Mantenha os filtros e use `nextCursor` mesmo numa página vazia. `nextCursor` → `cursor`.
 
+Em vez de `date`, indique dois instantes em UTC. Inclui-se o início `createdFrom` e exclui-se o fim `createdBefore`.
+
+`skippedFileNameCount` — Cada página indica quantas fontes ficaram fora da pesquisa por nome por falta de uma lista de ficheiros.
+
 `retentionReason=project` — Guardado enquanto um projeto o utilizar. `retentionReason=job` — Guardado enquanto uma tarefa o utilizar.
 
 Use uma chave da API de renderização com a permissão `render:read:own` e o ID da fonte, disponível na reserva, no status do trabalho ou no resultado de `create_source` (`source.id`) em uma conexão direta com o Remote MCP. Você pode baixar uma fonte de renderização avulsa que esteja pronta, seja sua e ainda esteja armazenada. Isso vale mesmo sem um trabalho associado ou após a falha de um trabalho. A elegibilidade é registrada na criação. Para fontes criadas ao editar ou salvar projetos, use as APIs de projetos.
@@ -176,9 +180,11 @@ Para baixar um arquivo, codifique o caminho relativo completo dentro do ZIP para
 
 `404` indica uma fonte desconhecida ou inacessível, ou um arquivo ausente. `409 SOURCE_NOT_READY` indica que o envio ainda não terminou. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` e `SOURCE_ARCHIVE_UNAVAILABLE` (arquivo ZIP ausente ou falha na verificação de integridade). `429 SOURCE_DOWNLOAD_LIMIT` indica que o proprietário ou o serviço atingiu o limite de downloads simultâneos. Tente novamente após a conclusão de uma transferência.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` retorna em um único ZIP os resultados de um trabalho concluído e a fonte original (`source.zip`). Basta a chave de API de renderização proprietária do trabalho, com `render:read:own`. Não é necessário um `jobTicket`. Sem `includeSource`, o ZIP contém apenas os resultados. São incluídos os resultados ainda retidos; prévias e logs podem expirar antes do PDF. Todos os arquivos são verificados antes do início da transferência e, se algum não estiver disponível, toda a solicitação falha. Um trabalho em execução retorna `409 JOB_NOT_FINISHED`, e resultados indisponíveis retornam `410 ARTIFACT_NOT_AVAILABLE`. Se a conexão for interrompida, o ZIP estará incompleto. Descarte-o e tente novamente.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` retorna em um único ZIP os resultados de um trabalho concluído e a fonte original (`source.zip`). É necessária a chave de API de renderização proprietária do trabalho, com `render:read:own`. Não é necessário um `jobTicket`. Sem `includeSource`, o ZIP contém apenas os resultados. São incluídos os resultados ainda retidos; prévias e logs podem expirar antes do PDF. Todos os arquivos são verificados antes do início da transferência e, se algum não estiver disponível, toda a solicitação falha. Um trabalho em execução retorna `409 JOB_NOT_FINISHED`, e resultados indisponíveis retornam `410 ARTIFACT_NOT_AVAILABLE`. Se a conexão for interrompida, o ZIP estará incompleto. Descarte-o e tente novamente.
 
 `manifest.json` indica a tarefa, o motor, os horários, os dados de produção, os tamanhos, os valores SHA-256 e os motivos das omissões. `source.zip` mantém-se intacto.
+
+Nos projetos guardados, o ZIP inclui o `source.zip` da revisão usada na tarefa. Para descarregar essa revisão também é necessário `render:project:read`. Nos rascunhos, `omitted` indica `unsaved_draft` e como obter os ficheiros. Se a versão ainda for a atual, guarde-a como revisão e descarregue-a.
 
 ## Criar um trabalho {#ジョブ作成}
 

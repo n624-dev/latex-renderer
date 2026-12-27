@@ -108,7 +108,7 @@ export function installRetention(
   root.append(details);
   details.innerHTML = `<summary>${m("outputRetention")}</summary><div class="stack">
     <p role="status">${m("loading")}</p><div class="stack" data-policy></div>
-    <ul class="attributes small"></ul><div class="actions"><button class="btn" hidden>${m("more")}</button></div></div>`;
+    <ul class="attributes small"></ul><div class="actions"><button class="btn" hidden>${m("fontMore")}</button></div></div>`;
   const policy = required(
       details.querySelector<HTMLElement>("[data-policy]"),
       "policy",

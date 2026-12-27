@@ -6,7 +6,7 @@ description: ターミナルでTeXを変換し、PDF、ログ、プレビュー�
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0f6bfd33e9ee"
+revision: "a5b066c19a0d"
 ---
 
 `main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -176,8 +176,13 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 ファイルパスの一部、プロジェクト名またはID、作成日（UTC）を組み合わせて検索できます。 空のページでも `nextCursor` があれば同じ条件で続きを取得します。
 
+`--date` の代わりに、UTC の開始日時 `--created-from` と終了日時 `--created-before` を指定できます。終了時刻は含みません。
+
+`skippedFileNameCount` — ファイル名で検索すると、ファイル一覧がなく検索できなかった件数をページごとに表示します。
+
 ```sh
 n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -341,6 +346,7 @@ n624-latex jobs delete <jobId> --yes
 - **ダウンロードと待機**：ジョブ操作時は API キーで短時間トークンを更新します。`jobs download` は完了まで待ってから成果物を切り替えます（待機中に中断、失敗した場合、既存の保存済み一式は変更されません）。`delete` は終了済みジョブのみ対象です。
 - **Source も一緒に保存**：`jobs download --include-source` は、成果物に加えて元の Source ZIP を `<sourceId>.zip` として保存します。Source を取得できない場合は、何も保存せずに理由を表示します。
 - **`--bundle`** — 元の入力と結果を1つのZIPに保存。`manifest.json` にジョブ、エンジン、時刻、制作情報、各ファイルのサイズとSHA-256、含まれない理由を記録します。`source.zip` は原本のままです。
+  プロジェクトのジョブでは、そのジョブに使った改訂の `source.zip` が入ります。改訂の原本を含めるには `render:project:read` も必要です。下書きでは `omitted` に `unsaved_draft` と取得方法を記録します。同じ版が残っていれば、改訂として保存してダウンロードできます。
 - **ジョブ全体の再実行**：`jobs retry` は、終了済みジョブの Source、エントリーポイント、エンジン、出力設定を使って新しいジョブを作成します。利用可能な元の Source と、ジョブを所有する `render:create` 権限付きの有効な API キー（交換後のキーを含む）が必要です。同じジョブ ID と `--idempotency-key` を 24 時間以内に再送すると、作成済みの再実行ジョブが返ります。キーは英数字で始まる 16〜200 文字で、英数字と `.`、`_`、`:`、`-` が使用できます。キーを省略すると自動生成され、受付応答を受け取れなかった場合はエラーに表示されます。`--json` の結果は `jobId`、`retryOfJobId`、`status` を含みます。終了コードは受付または再送成功で `0`、CLI、API エラーで `1`、送信中の Ctrl+C で `130` です。完了状態は新しい ID を `jobs get` に渡して確認できます。
 - **操作期限**：変換はアップロードから成果物取得まで全体で30分です。時間を超えても受付済みジョブはサーバーに残ります。同じジョブIDを使って `jobs get` や `jobs download` で確認を続けてください。
 - **PNG プレビューの追加取得**：PNG は初期状態で 1 ページ目のみ生成されます。通常のダウンロードは生成済み PNG のみを取得し、`--preview-page 2 5` のように指定すると追加ページを生成、検証（サイズと SHA-256 を確認）して保存します。PDF の再コンパイルや保持期限の延長は行いません。

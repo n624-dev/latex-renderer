@@ -208,7 +208,7 @@ paths:
     get:
       summary: Read account quota and projects by input size
       description: With inputs=true the default list excludes project inputs. Filters search all eligible owned Sources including linked inputs. Repeat filters with nextCursor as inputCursor even after an empty page.
-      parameters: [{ in: query, name: inputs, schema: { type: boolean, default: false } }, { in: query, name: fileName, description: Part of a ready Source path, schema: { type: string, minLength: 1, maxLength: 2560 } }, { in: query, name: project, description: Live project ID or part of its name, schema: { type: string, minLength: 1, maxLength: 200 } }, { in: query, name: date, description: UTC creation day, schema: { type: string, format: date } }, { in: query, name: inputCursor, schema: { type: string } }, { $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }, { $ref: "#/components/parameters/pageCursor" }]
+      parameters: [{ in: query, name: inputs, schema: { type: boolean, default: false } }, { in: query, name: fileName, description: Part of a ready Source path, schema: { type: string, minLength: 1, maxLength: 2560 } }, { in: query, name: project, description: Live project ID or part of its name, schema: { type: string, minLength: 1, maxLength: 200 } }, { in: query, name: date, description: UTC creation day instead of the two time bounds, schema: { type: string, format: date } }, { in: query, name: createdFrom, description: 'Inclusive start UTC instant (Z, seconds or milliseconds). Supply both bounds in ascending order without date.', schema: { type: string, format: date-time } }, { in: query, name: createdBefore, description: 'Exclusive end UTC instant (Z, seconds or milliseconds). Supply both bounds in ascending order without date.', schema: { type: string, format: date-time } }, { in: query, name: inputCursor, schema: { type: string } }, { $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "304": { $ref: "#/components/responses/NotModified" }
@@ -359,9 +359,9 @@ paths:
           name: includeSource
           schema: { type: string, enum: ["true"] }
           description: >-
-            Also add the original ZIP of the Job's one-off Source as source.zip.
-            The request fails instead of returning an incomplete set when the
-            Source is not available.
+            Add the original one-off ZIP or the ZIP of the exact owned revision as source.zip.
+            Missing stored archives fail the request. For drafts without a saved ZIP,
+            omitted records unsaved_draft and recovery steps for the required version.
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { $ref: "#/components/responses/Zip" }
@@ -1286,6 +1286,7 @@ components:
           required: [items, nextCursor, hasMore]
           properties:
             items: { type: array, items: { $ref: "gateway.openapi.yaml#/components/schemas/SourceDownloadSummary" } }
+            skippedFileNameCount: { type: integer, minimum: 0, maximum: 200, description: Ready Sources missing file names in this page's range after project and date filters. Returned for fileName only. }
             nextCursor: { type: [string, "null"] }
             hasMore: { type: boolean }
         unassigned: { type: object, required: [count, bytes], properties: { count: { type: integer }, bytes: { type: integer } } }

@@ -98,7 +98,7 @@
   "humanWebResult": "nettresultat for operatøren",
   "jobIdValue": "Jobb-ID: {value}",
   "latexRendererRemoteMcpGuide": "Veiledning for Remote MCP i LaTeX Renderer",
-  "listOwnerScopedSavedProjectsShared": "Vis prosjekter eller bruk sources=true for egne kilder. Bruk sourceId eller jobId for detaljer og filer selv om jobben mislyktes. Bruk nextCursor som cursor eller nextOffset som offset. Ikke stol på stier.",
+  "listOwnerScopedSavedProjectsShared": "Vis prosjekter eller bruk sources=true for egne kilder. Bruk sourceId eller jobId for detaljer og filer selv om jobben mislyktes. Bruk nextCursor som cursor eller nextOffset som offset. Ikke stol på stier. [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "Jobbhistorikk",
   "listSavedProjects": "Prosjekter og kilder",
   "maxChunkBytesValue": "Maksimal blokkstørrelse i byte: {value}",

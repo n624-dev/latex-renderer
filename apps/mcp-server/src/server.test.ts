@@ -1686,7 +1686,7 @@ describe("local MCP v2", () => {
     };
     const sources = { items: [source], hasMore: false, nextCursor: null };
     const detail = { ...source, paths: ["章/data.csv"], nextOffset: null };
-    vi.spyOn(renderer, "listSources").mockResolvedValue(sources);
+    const list = vi.spyOn(renderer, "listSources").mockResolvedValue(sources);
     const read = vi.spyOn(renderer, "getSourcePage").mockResolvedValue(detail);
     vi.spyOn(renderer, "renewJobTicket").mockResolvedValue({
       jobTicket: "test-ticket",
@@ -1708,6 +1708,18 @@ describe("local MCP v2", () => {
     expect(await browse({ sources: true })).toMatchObject({
       structuredContent: { result: { sources } },
     });
+    list.mockResolvedValueOnce({
+      ...sources,
+      items: [],
+      skippedFileNameCount: 1,
+    });
+    const filters = { fileName: "main", project: "Paper", date: "2026-01-01" };
+    const skipped = asRecord(await browse({ sources: true, ...filters }));
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining(filters));
+    expect(JSON.stringify(skipped.content)).toContain(
+      "One source could not be searched by file name.",
+    );
+    expect(await browse(filters)).toMatchObject({ isError: true });
     for (const args of [{ sourceId, offset: 1 }, { jobId }]) {
       const result = asRecord(await browse(args));
       expect(result).toMatchObject({

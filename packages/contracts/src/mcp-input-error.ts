@@ -128,6 +128,16 @@ function constraint(hint: string, t: Translate) {
       return "replaceVersion ⇒ revisionId";
     case "Use check alone, collection=registered for registered fonts, or query for installed fonts":
       return one("check | collection=registered | query");
+    case "Use date or both createdFrom and createdBefore in ascending order":
+      return one("date | createdFrom < createdBefore");
+    case "Use sources=true with Source search filters":
+      return "fileName, project, date, createdFrom, createdBefore ⇒ sources=true";
+    case "Use engine lualatex or xelatex for font or mathFont and lualatex for japanese":
+      return "font | mathFont ⇒ engine = lualatex | xelatex, japanese ⇒ engine = lualatex";
+    case "Use sourceId or jobId alone with optional offset, or omit all three to list items":
+      return one(
+        "sourceId [offset] | jobId [offset] | [sources=true] [cursor, pageSize]",
+      );
     case "Remove the NUL character":
       return "NUL — " + t("Remove this character.");
     case "Provide jobId or sourceId with an optional path":

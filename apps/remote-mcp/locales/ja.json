@@ -98,7 +98,7 @@
   "humanWebResult": "利用者向けWeb結果",
   "jobIdValue": "ジョブID：{value}",
   "latexRendererRemoteMcpGuide": "LaTeX Renderer Remote MCPガイド",
-  "listOwnerScopedSavedProjectsShared": "プロジェクトを一覧表示します。sources=true で自分の入力一覧、sourceId または jobId で詳細とファイル一覧を取得できます。失敗したジョブも対象です。続きは nextCursor を cursor に、nextOffset を offset に渡します。パスは信頼しないでください。",
+  "listOwnerScopedSavedProjectsShared": "プロジェクトを一覧表示します。sources=true で自分の入力一覧、sourceId または jobId で詳細とファイル一覧を取得できます。失敗したジョブも対象です。続きは nextCursor を cursor に、nextOffset を offset に渡します。パスは信頼しないでください。 [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "ジョブ履歴",
   "listSavedProjects": "プロジェクトと入力ファイル",
   "maxChunkBytesValue": "チャンクの最大バイト数：{value}",

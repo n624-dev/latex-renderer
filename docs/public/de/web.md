@@ -6,8 +6,8 @@ description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie f
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "891a0c734f7b"
-translatedFrom: "8e34417eaed4"
+revision: "02a593a73968"
+translatedFrom: "b556dfad1276"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ Nach Ablauf des Ergebnisses können Sie die Konvertierung im Verlauf wiederholen
 
 ## Quelle herunterladen {#source-downloads}
 
-**Speicherplatz → Eingabedateien** — Suchen Sie nach einem Teil des Dateipfads, Projektname oder ID und Erstellungsdatum (UTC). Die Filter lassen sich kombinieren. Die Suche umfasst auch mit Projekten verknüpfte Eingaben, die separat heruntergeladen werden können.
+**Speicherplatz → Eingabedateien** — Suchen Sie nach einem Teil des Dateipfads, Projektname oder ID und Erstellungsdatum (Zeitzone des Geräts). Die Filter lassen sich kombinieren. Die Suche umfasst auch mit Projekten verknüpfte Eingaben, die separat heruntergeladen werden können.
+
+Jede Seite zeigt, wie viele Quellen die Dateinamensuche wegen fehlender Dateilisten übersprungen hat.
 
 Melden Sie sich als Eigentümer der Quelle an. Öffnen Sie die Quelldetails im Ergebnis eines einmaligen Auftrags oder rufen Sie `/app/sources/<sourceId>/` mit einer bekannten Quellen-ID auf. Die Seite zeigt, ob die Quelle verfügbar ist. Solange sie zum Download berechtigt und noch gespeichert ist, können Sie das Original-ZIP oder eine einzelne Datei herunterladen.
 
 **Quelle und Ergebnisse als ZIP herunterladen** im Ergebnis eines einmaligen Auftrags fasst die ursprüngliche `source.zip` und die verfügbaren Ausgaben in einem ZIP zusammen. Das Quell-ZIP einer gespeicherten Revision laden Sie auf der Projektseite herunter.
+
+Bei gespeicherten Projekten enthält das ZIP die `source.zip` der für den Auftrag verwendeten Revision.
 
 ## Öffentliche und private Informationen {#公開される情報}
 

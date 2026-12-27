@@ -1,3 +1,4 @@
+import { aiMessages, downloadState } from "@latex-renderer/shared/ai-messages";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import type { ContentBlock } from "@modelcontextprotocol/server";
 import { projectFinalVersionSchema } from "@latex-renderer/contracts";
@@ -9,7 +10,10 @@ import {
   revisionCleanupPlanSchema,
   sharedSourceBytes,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
-import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  sourceSearchNotice,
+  type DisplayLocale,
+} from "@latex-renderer/shared/locale";
 import { mcpText } from "./mcp-messages.js";
 import {
   arrayField,
@@ -237,6 +241,7 @@ export function modelReadableContent(
         stringField(result, "body"),
       ]);
     case "get_project_revision_downloads": {
+      const labels = aiMessages[locale];
       const source = recordField(result, "sourceZip"),
         pdf = recordField(result, "pdf"),
         bundle = recordField(pdf, "bundle");
@@ -244,17 +249,24 @@ export function modelReadableContent(
         const file = recordField(result, key);
         const { url, archiveEntry } = recordField(file, "protectedFallback");
         return typeof url === "string" && typeof archiveEntry === "string"
-          ? `${name} (owner sign-in required): ${archiveEntry} in ${url}.`
-          : `${name} ${stringField(file, "availability")}.`;
+          ? `${name} — ${archiveEntry} — ${url}`
+          : `${name} — ${downloadState(labels, file.availability)}`;
       };
       return textContent([
-        `Saved revision: ${stringField(result, "revisionId")}.`,
-        `Source ZIP (owner sign-in required): ${stringField(source, "downloadUrl")}. SHA-256: ${stringField(source, "sha256")}.`,
+        `revisionId = ${stringField(result, "revisionId")}`,
+        labels.downloadOwner,
+        `${labels.downloadZip} — ${stringField(source, "downloadUrl")}. SHA-256: ${stringField(source, "sha256")}.`,
         ...(result.pdf === null
           ? []
           : pdf.availability === "available"
             ? [
-                `PDF (owner sign-in required): ${stringField(pdf, "downloadUrl")}. Job: ${stringField(pdf, "jobId")}. SHA-256: ${stringField(pdf, "sha256")}. Expires: ${stringField(pdf, "expiresAt")}.`,
+                `PDF — ${stringField(pdf, "downloadUrl")} — SHA-256: ${stringField(pdf, "sha256")}`,
+                mcpText(locale, "jobIdValue", {
+                  value: stringField(pdf, "jobId"),
+                }),
+                mcpText(locale, "expiresAtValue", {
+                  value: stringField(pdf, "expiresAt"),
+                }),
                 ...(typeof pdf.resourceUri === "string"
                   ? [`MCP PDF resource: ${pdf.resourceUri}`]
                   : []),
@@ -270,14 +282,20 @@ export function modelReadableContent(
                   : []),
               ]
             : [
-                `PDF ${stringField(pdf, "availability")}. Job: ${stringField(pdf, "jobId")}. Status: ${stringField(pdf, "status")}.`,
+                `PDF — ${downloadState(labels, pdf.availability)}`,
+                mcpText(locale, "jobIdValue", {
+                  value: stringField(pdf, "jobId"),
+                }),
+                mcpText(locale, "pdfStatusValue", {
+                  value: stringField(pdf, "status"),
+                }),
               ]),
         ...(result.manifest === null
           ? []
-          : [production("Production manifest", "manifest")]),
+          : [production(labels.downloadManifest, "manifest")]),
         ...(result.report === null
           ? []
-          : [production("Quality report", "report")]),
+          : [production(labels.downloadReport, "report")]),
       ]);
     }
     case "list_project_revision_files":
@@ -307,8 +325,16 @@ export function modelReadableContent(
         stringField(result, "text"),
       ]);
     case "list_projects": {
-      if (result.sources || result.source)
-        return textContent([JSON.stringify(result)], 32 * 1024);
+      if (result.sources || result.source) {
+        const notice = sourceSearchNotice(
+          locale,
+          asRecord(result.sources).skippedFileNameCount,
+        );
+        return textContent(
+          [notice, JSON.stringify(result)].filter(Boolean),
+          32 * 1024,
+        );
+      }
       const page = recordField(result, "page"),
         items = recordArray(page.items);
       return textContent([
@@ -551,7 +577,7 @@ export function modelReadableContent(
         return [
           ...job,
           ...textContent([
-            `Source unavailable (${result.sourceUnavailableReason}).`,
+            `${aiMessages[locale].downloadZip} — ${aiMessages[locale].downloadUnavailable} (${result.sourceUnavailableReason})`,
           ]),
         ];
       return job;

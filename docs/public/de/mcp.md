@@ -6,8 +6,8 @@ description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MC
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "84d5451e5707"
-translatedFrom: "fa90fcafc225"
+revision: "789cd526d5f0"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -30,9 +30,13 @@ Mit **Remote MCP** verbinden Sie ChatGPT oder Claude (Web oder Desktop) mit dem 
 In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App.
 
 - **Dokumente und Ergebnisse ansehen** (`mcp:read`) — Die App kann auch Protokolle und Einstellungen lesen und Dateien herunterladen.
-- **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann Dateien hochladen, einzelne Dateien aus einem Dokument entfernen und Revisionen speichern.
+- **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann auch Dateien im Dokument hinzufügen und entfernen.
 - **Abbrechen von Konvertierungen erlauben** (`mcp:cancel`) — Die App kann wartende und laufende Konvertierungen abbrechen.
-- **Löschen gespeicherter Arbeit erlauben** (`mcp:delete`) — Die App kann Projekte, Revisionen und Ergebnisse löschen. Sie kann auch ändern, wie lange Ergebnisse gespeichert bleiben und welche Version als Endfassung gilt.
+- **Löschen von Projekten und Konvertierungsergebnissen erlauben** (`mcp:delete`) — Die App kann auch Revisionen löschen, die Aufbewahrungsdauer der Ergebnisse ändern und die endgültige Version festlegen.
+
+Bei älteren Renderern über HTTPS zeigt das Gateway das leere Kontrollkästchen zum Abbrechen nur auf Anfrage der App an. Löschen erfordert eine ausdrückliche Anfrage und bereits erteilte Lese- oder Renderrechte.
+
+Wenn Sie eine Berechtigung auswählen sollen, gehen Sie zurück und wählen Sie eine aus. Bei einer Verbindung per Code über einen älteren Agenten zeigt Renderer das leere Kästchen zum Abbrechen nur auf Anfrage der App an. Löschen können Sie so nicht erlauben.
 
 ### Gespeichertes TeX weiterbearbeiten {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Rufen Sie bei direktem Remote MCP `get_render_artifacts` mit `sourceId` und opti
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Listet Projekte auf, mit `sources=true` die eigenen Quellen. Mit `sourceId` oder `jobId` Details und Dateien auch nach Fehlern anzeigen. `nextCursor` als `cursor` oder `nextOffset` als `offset` übergeben. Pfaden nicht vertrauen. `source.id` → `sourceId`. Verwenden Sie nur Referenzen aus derselben Verbindung.
 
+Filter für Eingabedateien (`sources=true`) — `fileName`, `project`, `date` (UTC). Statt `date` können Sie zwei UTC-Zeitpunkte angeben. Der Zeitraum beginnt mit `createdFrom` und endet vor `createdBefore`.
+
+`skippedFileNameCount` — Jede Seite zeigt, wie viele Quellen die Dateinamensuche wegen fehlender Dateilisten übersprungen hat.
+
 Über das öffentliche Gateway akzeptiert `get_render_artifacts` ebenfalls `sourceId` und optional `path`. Downloadlinks laufen ab. Rufen Sie das Werkzeug erneut auf, um einen neuen Link zu erhalten. Lautet die Antwort `renderer_upgrade_required`, aktualisieren Sie den verbundenen Renderer und seinen Agenten.
 
 **Original und Ergebnisse in einer ZIP-Datei speichern**
@@ -68,6 +76,8 @@ Rufen Sie bei direktem Remote MCP `get_render_artifacts` mit `sourceId` und opti
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` enthält Auftrag, Engine, Zeitangaben, Produktionsdaten, Dateigrößen, SHA-256-Prüfsummen und Gründe für fehlende Dateien. `source.zip` bleibt unverändert.
+
+Bei gespeicherten Projekten enthält das ZIP die `source.zip` der für den Auftrag verwendeten Revision. Bei Entwürfen enthält `omitted` den Grund `unsaved_draft` und Hinweise zum Abruf. Ist die Version noch aktuell, speichern Sie sie als Revision und laden Sie diese herunter.
 
 ### Ergebnis eines Anhangimports abrufen {#添付の取り込み結果を確認する}
 

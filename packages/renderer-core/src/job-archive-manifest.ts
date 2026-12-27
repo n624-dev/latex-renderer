@@ -14,6 +14,7 @@ import {
 } from "./render-job-metadata.js";
 
 type Reason =
+  | "unsaved_draft"
   | "expired"
   | "not_requested"
   | "failed"
@@ -61,6 +62,7 @@ export function jobArchiveManifest(
   evidence: Parameters<typeof renderJobManifest>[4],
   rows: readonly ArtifactRow[],
   source?: { size: number; sha256: string; expiresAt: string | null },
+  sourceRequested = false,
 ) {
   const manifest = renderJobManifest(
     database,
@@ -103,7 +105,8 @@ export function jobArchiveManifest(
   function omit(path: string, reason: Reason) {
     if (!paths.has(path) && !omitted.has(path)) omitted.set(path, reason);
   }
-  if (!source) omit("source.zip", "not_requested");
+  if (!source)
+    omit("source.zip", sourceRequested ? "unsaved_draft" : "not_requested");
   const kept = new Set(database.artifacts.keptArtifactPaths(job.id));
   const deadlines: string[] = [];
   if (source?.expiresAt) deadlines.push(source.expiresAt);
@@ -188,7 +191,24 @@ export function jobArchiveManifest(
           createdAt: row.created_at,
         })),
       ],
-      omitted: Array.from(omitted, ([path, reason]) => ({ path, reason })),
+      omitted: Array.from(omitted, ([path, reason]) => ({
+        path,
+        reason,
+        ...(reason === "unsaved_draft" && {
+          recovery: {
+            projectId: manifest.production?.projectId,
+            requiredDraftVersion: manifest.production?.draftVersion,
+            ifCurrent: {
+              cli: [
+                "n624-latex draft save <projectId> <requiredDraftVersion> <name>",
+                "n624-latex projects source <projectId> <revisionId>",
+              ],
+              mcp: ["save_project_draft", "get_project_revision_downloads"],
+            },
+            otherwise: "use_original_files",
+          },
+        }),
+      })),
       ...(report && { qualityReport: JSON.parse(report.json) as unknown }),
     }),
   );

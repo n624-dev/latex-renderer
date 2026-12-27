@@ -6,8 +6,8 @@ description: Conecte o Remote MCP por OAuth ou use o Local MCP para trabalhar di
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7d3bc2e311bd"
-translatedFrom: "fa90fcafc225"
+revision: "ab42b3696bfd"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Siga estes passos se tiver uma conta neste site. [Ligações a serviços de IA (O seu servidor)](/pt/docs/ai-connections/)
@@ -30,9 +30,13 @@ Use o **Remote MCP** para conectar o ChatGPT ou o Claude (web ou desktop) ao ser
 No Renderer, escolha separadamente se permite cancelar tarefas ou eliminar projetos guardados e resultados. Ambas as opções estão desativadas por predefinição. A eliminação exige acesso de leitura ou renderização, que pode conceder ao mesmo tempo. Volte a ligar para adicionar permissões. Só aparecem as ferramentas permitidas. Se a lista estiver desatualizada, atualize-a na aplicação.
 
 - **Ver documentos e resultados** (`mcp:read`) — A aplicação também pode consultar registos e definições e descarregar ficheiros.
-- **Criar, editar e converter documentos** (`mcp:render`) — Pode carregar ficheiros, remover ficheiros individuais de um documento e guardar revisões.
+- **Criar, editar e converter documentos** (`mcp:render`) — Também pode adicionar e remover ficheiros do documento.
 - **Permitir parar conversões** (`mcp:cancel`) — Pode parar as conversões em espera e em curso.
-- **Permitir eliminar trabalho guardado** (`mcp:delete`) — Pode eliminar projetos, revisões e resultados. Também pode alterar o prazo de conservação dos resultados e escolher outra versão final.
+- **Permitir eliminar projetos e resultados de conversão** (`mcp:delete`) — Também pode eliminar revisões, mudar o prazo de conservação dos resultados e escolher a versão final.
+
+Com versões anteriores do Renderer por HTTPS, o gateway só mostra a caixa de cancelamento desmarcada se a aplicação pedir essa permissão. A eliminação exige um pedido explícito e acesso prévio de leitura ou renderização.
+
+Se lhe for pedido que escolha uma permissão, volte atrás e selecione uma. Ao ligar por código com um agente antigo, o Renderer só mostra a caixa de cancelamento se a aplicação o pedir. A caixa começa desmarcada. Não pode permitir a eliminação por esta via.
 
 ### Continuar a editar TeX guardado {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Em uma conexão direta com o Remote MCP, chame `get_render_artifacts` com `sourc
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Lista projetos ou mostra as suas fontes com `sources=true`. Use `sourceId` ou `jobId` para ver detalhes e ficheiros mesmo se a tarefa falhar. Passe `nextCursor` a `cursor` ou `nextOffset` a `offset`. Não confie nos caminhos. `source.id` → `sourceId`. Use apenas referências da mesma ligação.
 
+Filtros de ficheiros de entrada (`sources=true`) — `fileName`, `project`, `date` (UTC). Em vez de `date`, indique dois instantes em UTC. Inclui-se o início `createdFrom` e exclui-se o fim `createdBefore`.
+
+`skippedFileNameCount` — Cada página indica quantas fontes ficaram fora da pesquisa por nome por falta de uma lista de ficheiros.
+
 Pelo gateway público, `get_render_artifacts` aceita os mesmos `sourceId` e `path` opcional. Os links de download expiram; chame a ferramenta novamente para obter um novo. Se a resposta for `renderer_upgrade_required`, atualize o Renderer conectado e seu agente.
 
 **Guardar o original e os resultados num único ZIP**
@@ -68,6 +76,8 @@ Pelo gateway público, `get_render_artifacts` aceita os mesmos `sourceId` e `pat
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` indica a tarefa, o motor, os horários, os dados de produção, os tamanhos, os valores SHA-256 e os motivos das omissões. `source.zip` mantém-se intacto.
+
+Nos projetos guardados, o ZIP inclui o `source.zip` da revisão usada na tarefa. Nos rascunhos, `omitted` indica `unsaved_draft` e como obter os ficheiros. Se a versão ainda for a atual, guarde-a como revisão e descarregue-a.
 
 ### Recuperar o resultado da importação de um anexo {#添付の取り込み結果を確認する}
 

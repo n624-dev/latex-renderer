@@ -6,8 +6,8 @@ description: Compila TeX nel terminale e scarica PDF, log e anteprime.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "369535a16652"
-translatedFrom: "0f6bfd33e9ee"
+revision: "8eed85819745"
+translatedFrom: "a5b066c19a0d"
 ---
 
 Nella cartella che contiene `main.tex`, esegui `n624-latex main.tex` per salvare il PDF nella stessa cartella. Al primo utilizzo, [installa la CLI](/it/docs/client/) e configura la connessione.
@@ -177,8 +177,13 @@ Puoi anche vedere la scadenza di un input caricato, elencarne i file e salvare l
 
 Cerca per parte del percorso, nome o ID del progetto o data di creazione (UTC). Puoi combinare i filtri. Mantieni i filtri e usa `nextCursor` anche se la pagina è vuota.
 
+Al posto di `--date`, indica due orari UTC. L’inizio `--created-from` è incluso, la fine `--created-before` è esclusa.
+
+`skippedFileNameCount` — Ogni pagina indica quante sorgenti sono state escluse dalla ricerca per nome perché prive di un elenco di file.
+
 ```sh
 n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -342,6 +347,7 @@ n624-latex jobs delete <jobId> --yes
 - **Scaricare e attendere.** Questi comandi usano la chiave API per rinnovare un token di breve durata. `jobs download` attende la fine del processo prima di sostituire l’insieme dei file salvati. Se l’attesa fallisce o viene interrotta, i file precedenti restano intatti. `delete` si applica solo ai processi terminati.
 - **Salvare anche l’input.** `jobs download --include-source` salva lo ZIP originale dell’input come `<sourceId>.zip` insieme ai risultati. Se l’input non è disponibile, il comando indica il motivo e non salva nulla.
 - **`--bundle`** — Salvare l’originale e i risultati in un unico ZIP. `manifest.json` riporta il lavoro, il motore, gli orari, i dati di produzione, le dimensioni, gli hash SHA-256 e i motivi delle omissioni. `source.zip` resta invariato.
+  Per i progetti salvati, lo ZIP contiene il file `source.zip` della revisione usata per il processo. Per scaricare la revisione serve anche `render:project:read`. Per le bozze, `omitted` riporta `unsaved_draft` e le istruzioni per il recupero. Se la versione è ancora quella corrente, salvala come revisione e scaricala.
 - **Ripetere l’intero processo.** `jobs retry` mette in coda un nuovo processo con input, file principale, motore e output del processo terminato. Richiede che l’input sia ancora conservato e che la chiave di rendering attiva del processo (anche quella successiva a una rotazione) abbia il permesso `render:create`. Ripetendo entro 24 ore lo stesso ID del processo e `--idempotency-key` ottieni lo stesso nuovo processo. Le chiavi hanno da 16 a 200 lettere ASCII, cifre, `.`, `_`, `:` o `-` e iniziano con una lettera o una cifra. Se la ometti, la CLI ne genera una e la riporta nell’errore quando non può confermare l’invio. Con `--json` il risultato contiene `jobId`, `retryOfJobId` e lo `status` attuale. Il codice di uscita `0` indica accettazione o ripetizione riuscita, `1` un errore della CLI o dell’API e `130` Ctrl+C durante l’invio. Controlla il completamento con `jobs get` e il nuovo ID.
 - **Limite di tempo.** Caricamento, rendering e download hanno un limite complessivo di 30 minuti. Il server può continuare a elaborare un processo accettato. Prosegui con lo stesso ID usando `jobs get` o `jobs download`.
 - **Ottenere altre anteprime PNG.** All’inizio viene generata solo la prima pagina. Il download normale recupera i PNG già generati. Usa per esempio `--preview-page 2 5` per generare quelle pagine, verificarne dimensioni e SHA-256 e salvarle. Il PDF non viene ricompilato e la conservazione non viene prolungata.

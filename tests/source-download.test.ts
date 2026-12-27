@@ -403,6 +403,25 @@ it("delivers the identical ZIP and original Unicode, text and binary files throu
   expect((await local.listProjects({ sources: true })).result).toMatchObject({
     sources: { items: [{ id, availability: "ready" }], nextCursor: null },
   });
+  const instant = Date.parse(original.created_at);
+  const bounds = (begin: number, end: number) => ({
+    sources: true as const,
+    createdFrom: new Date(begin).toISOString(),
+    createdBefore: new Date(end).toISOString(),
+  });
+  expect(
+    (await local.listProjects(bounds(instant, instant + 1))).result,
+  ).toMatchObject({
+    sources: { items: [{ id }] },
+  });
+  expect(
+    (await local.listProjects(bounds(instant - 1, instant))).result,
+  ).toMatchObject({
+    sources: { items: [] },
+  });
+  expect(
+    (await local.listProjects({ sources: true, date: "2001-01-01" })).result,
+  ).toMatchObject({ sources: { items: [] } });
   expect(
     (await local.listProjects({ sourceId: id, offset: 1 })).result,
   ).toMatchObject({
@@ -565,6 +584,11 @@ it("lists only the owner's one-off Sources and reads their state without changin
   for (const query of [
     "date=2026-02-29",
     "date=tomorrow",
+    "createdFrom=2026-01-01T00:00:00Z",
+    "createdBefore=2026-01-01T00:00:00Z",
+    "createdFrom=2026-01-02T00:00:00Z&createdBefore=2026-01-01T00:00:00Z",
+    "createdFrom=2026-01-01T00:00:00Z&createdBefore=2026-01-01T00:00:00Z",
+    "date=2026-01-01&createdFrom=2026-01-01T00:00:00Z&createdBefore=2026-01-02T00:00:00Z",
     "fileName=%00",
     "project=",
   ])
@@ -623,11 +647,32 @@ it("advances a bounded file search past an empty page and tied creation dates", 
     INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,one_off_download)
     SELECT printf('source_%032x',n),'pipeline_user',1,printf('%064x',n),'test/'||n,'reserved','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z',1 FROM seq`);
   const first = await f.client.listSources({ fileName: "main" });
-  expect(first).toMatchObject({ items: [], hasMore: true });
+  expect(first).toMatchObject({
+    items: [],
+    hasMore: true,
+    skippedFileNameCount: 0,
+  });
+  db.exec("UPDATE sources SET status='ready' WHERE status='reserved'");
+  const legacy = await f.client.listSources({ fileName: "main" });
+  expect(legacy).toMatchObject({
+    items: [],
+    skippedFileNameCount: 200,
+    hasMore: true,
+  });
+  expect(await f.outsider.listSources({ fileName: "main" })).toMatchObject({
+    skippedFileNameCount: 0,
+  });
+  expect(
+    await f.client.listSources({ fileName: "main", date: "2000-01-01" }),
+  ).toMatchObject({ skippedFileNameCount: 0 });
   assert.ok(first.nextCursor);
   expect(
     await f.client.listSources({ fileName: "main", cursor: first.nextCursor }),
-  ).toMatchObject({ items: [{ id }], nextCursor: null });
+  ).toMatchObject({
+    items: [{ id }],
+    skippedFileNameCount: 0,
+    nextCursor: null,
+  });
 });
 
 it("splits a long Source file list into bounded replies", async () => {

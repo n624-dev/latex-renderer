@@ -6,8 +6,8 @@ description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a sprav
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "d9dee1ca550e"
-translatedFrom: "7c7cf1c1ca78"
+revision: "2022704efc02"
+translatedFrom: "eb4112a91497"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -62,9 +62,13 @@ Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
 Výchozí oprávnění jsou `mcp:read` a `mcp:render`. V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci.
 
 - **Zobrazení dokumentů a výsledků** (`mcp:read`) — Aplikace může také číst protokoly a nastavení a stahovat soubory.
-- **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Může nahrávat soubory, odebírat jednotlivé soubory z dokumentu a ukládat revize.
+- **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Aplikace může v dokumentu také přidávat a odebírat soubory.
 - **Povolit zastavení převodů** (`mcp:cancel`) — Může zastavit čekající i probíhající převody.
-- **Povolit mazání uložené práce** (`mcp:delete`) — Může mazat projekty, revize a výsledky. Může také měnit dobu uchování výsledků a vybrat, která verze je konečná.
+- **Povolit mazání projektů a výsledků převodu** (`mcp:delete`) — Může také mazat revize, měnit dobu uchování výsledků a vybírat konečnou verzi.
+
+Při připojení ke staršímu Rendereru přes HTTPS zobrazí brána nezaškrtnuté políčko pro rušení úloh jen na žádost aplikace. Mazání vyžaduje výslovnou žádost a dříve udělené právo číst nebo vykreslovat.
+
+Pokud se zobrazí výzva k výběru oprávnění, vraťte se a jedno vyberte. Při připojení kódem přes staršího agenta zobrazí Renderer nezaškrtnuté políčko pro rušení pouze na žádost aplikace. Mazání takto povolit nelze.
 
 Na bráně zkontrolujte **Server**, **Účet** a **Oprávnění**. Zvolte **Potvrdit připojení**.
 

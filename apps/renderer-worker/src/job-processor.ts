@@ -32,6 +32,7 @@ import {
   assertRendererOutput,
   dockerStop,
   dockerStopVerified,
+  observeRendererStderr,
   RendererCleanupDeferred,
   rendererContainerLimits,
   spawnRenderer,
@@ -265,7 +266,7 @@ async function runAttempt(
           datePolicyVersion: date?.datePolicyVersion ?? null,
         },
       );
-      spawned.process.stderr.resume();
+      observeRendererStderr(spawned.process, job.id, "pdf", rendererState);
       let monitoring = false,
         monitorFailure: unknown,
         monitorRun: Promise<void> | undefined;

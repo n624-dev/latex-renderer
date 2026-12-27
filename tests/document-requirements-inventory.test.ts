@@ -252,6 +252,13 @@ describe.skipIf(process.platform !== "linux")(
         matches: names.slice(50),
         nextCursor: null,
       });
+      for (const query of ["item07.sty", "Item07.CLS"])
+        expect(await env.searchPackages(query)).toEqual({
+          query,
+          matches: ["item07"],
+          nextCursor: null,
+          state: "not_checked",
+        });
       await writeFile(
         join(root, "document-requirements.json"),
         JSON.stringify(storedInventory(3, "package\ttikz\n")),

@@ -8,6 +8,8 @@ export const inputErrorTexts: Readonly<
   Record<Exclude<DisplayLocale, "en">, Readonly<Record<string, string>>>
 > = {
   cs: {
+    "PDF output is required": "Do outputs zahrňte pdf.",
+    "Render outputs must be unique": "V outputs neopakujte hodnoty.",
     "Remove the unknown field {field}.": "Odeberte neznámé pole {field}.",
     "Missing {field}. Expected {expected}.":
       "Chybí {field}. Zadejte {expected}.",
@@ -23,6 +25,8 @@ export const inputErrorTexts: Readonly<
       "Ořez musí být uvnitř zobrazené stránky.",
   },
   da: {
+    "PDF output is required": "Medtag pdf i outputs.",
+    "Render outputs must be unique": "Angiv kun hver værdi én gang i outputs.",
     "Remove the unknown field {field}.": "Fjern det ukendte felt {field}.",
     "Missing {field}. Expected {expected}.":
       "{field} mangler. Angiv {expected}.",
@@ -38,6 +42,9 @@ export const inputErrorTexts: Readonly<
       "Hold udsnittet inden for den viste side.",
   },
   de: {
+    "PDF output is required": "Nehmen Sie pdf in outputs auf.",
+    "Render outputs must be unique":
+      "Geben Sie jeden Wert in outputs nur einmal an.",
     "Remove the unknown field {field}.":
       "Entfernen Sie das unbekannte Feld {field}.",
     "Missing {field}. Expected {expected}.":
@@ -54,6 +61,8 @@ export const inputErrorTexts: Readonly<
       "Der Ausschnitt muss innerhalb der angezeigten Seite liegen.",
   },
   es: {
+    "PDF output is required": "Incluya pdf en outputs.",
+    "Render outputs must be unique": "No repita valores en outputs.",
     "Remove the unknown field {field}.":
       "Elimine el campo desconocido {field}.",
     "Missing {field}. Expected {expected}.":
@@ -70,6 +79,9 @@ export const inputErrorTexts: Readonly<
       "Recorte dentro de la página mostrada.",
   },
   fi: {
+    "PDF output is required": "Lisää pdf kohtaan outputs.",
+    "Render outputs must be unique":
+      "Anna kukin arvo vain kerran kohdassa outputs.",
     "Remove the unknown field {field}.": "Poista tuntematon kenttä {field}.",
     "Missing {field}. Expected {expected}.":
       "{field} puuttuu. Anna {expected}.",
@@ -85,6 +97,8 @@ export const inputErrorTexts: Readonly<
       "Rajauksen pitää mahtua näytetylle sivulle.",
   },
   fr: {
+    "PDF output is required": "Incluez pdf dans outputs.",
+    "Render outputs must be unique": "Ne répétez pas de valeur dans outputs.",
     "Remove the unknown field {field}.": "Supprimez le champ inconnu {field}.",
     "Missing {field}. Expected {expected}.":
       "Il manque {field}. Valeur attendue : {expected}.",
@@ -100,6 +114,8 @@ export const inputErrorTexts: Readonly<
       "Limitez le recadrage à la page affichée.",
   },
   it: {
+    "PDF output is required": "Includi pdf in outputs.",
+    "Render outputs must be unique": "Non ripetere i valori in outputs.",
     "Remove the unknown field {field}.":
       "Rimuovi il campo sconosciuto {field}.",
     "Missing {field}. Expected {expected}.":
@@ -116,6 +132,9 @@ export const inputErrorTexts: Readonly<
       "Mantieni il ritaglio nella pagina visualizzata.",
   },
   ja: {
+    "PDF output is required": "outputs に pdf を含めてください。",
+    "Render outputs must be unique":
+      "outputs に同じ値を2回指定しないでください。",
     "Remove the unknown field {field}.":
       "不明な項目 {field} を削除してください。",
     "Missing {field}. Expected {expected}.":
@@ -132,6 +151,9 @@ export const inputErrorTexts: Readonly<
       "表示中のページ内で範囲を指定してください。",
   },
   ko: {
+    "PDF output is required": "outputs에 pdf를 포함하세요.",
+    "Render outputs must be unique":
+      "outputs에 같은 값을 두 번 지정하지 마세요.",
     "Remove the unknown field {field}.":
       "알 수 없는 필드 {field}을(를) 삭제하세요.",
     "Missing {field}. Expected {expected}.":
@@ -148,6 +170,9 @@ export const inputErrorTexts: Readonly<
       "표시된 페이지 안에서 자르세요.",
   },
   nl: {
+    "PDF output is required": "Neem pdf op in outputs.",
+    "Render outputs must be unique":
+      "Gebruik elke waarde maar één keer in outputs.",
     "Remove the unknown field {field}.":
       "Verwijder het onbekende veld {field}.",
     "Missing {field}. Expected {expected}.":
@@ -164,6 +189,8 @@ export const inputErrorTexts: Readonly<
       "Houd de uitsnede binnen de weergegeven pagina.",
   },
   no: {
+    "PDF output is required": "Ta med pdf i outputs.",
+    "Render outputs must be unique": "Oppgi hver verdi bare én gang i outputs.",
     "Remove the unknown field {field}.": "Fjern det ukjente feltet {field}.",
     "Missing {field}. Expected {expected}.":
       "{field} mangler. Angi {expected}.",
@@ -179,6 +206,8 @@ export const inputErrorTexts: Readonly<
       "Hold utsnittet innenfor den viste siden.",
   },
   pl: {
+    "PDF output is required": "Dodaj pdf do outputs.",
+    "Render outputs must be unique": "Nie powtarzaj wartości w outputs.",
     "Remove the unknown field {field}.": "Usuń nieznane pole {field}.",
     "Missing {field}. Expected {expected}.":
       "Brakuje pola {field}. Oczekiwano {expected}.",
@@ -194,6 +223,8 @@ export const inputErrorTexts: Readonly<
       "Obszar przycięcia musi mieścić się na wyświetlonej stronie.",
   },
   pt: {
+    "PDF output is required": "Inclua pdf em outputs.",
+    "Render outputs must be unique": "Não repita valores em outputs.",
     "Remove the unknown field {field}.": "Remova o campo desconhecido {field}.",
     "Missing {field}. Expected {expected}.":
       "Falta {field}. Esperado: {expected}.",
@@ -209,6 +240,8 @@ export const inputErrorTexts: Readonly<
       "Mantenha o recorte dentro da página exibida.",
   },
   ru: {
+    "PDF output is required": "Добавьте pdf в outputs.",
+    "Render outputs must be unique": "Не повторяйте значения в outputs.",
     "Remove the unknown field {field}.": "Удалите неизвестное поле {field}.",
     "Missing {field}. Expected {expected}.":
       "Нет поля {field}. Укажите {expected}.",
@@ -224,6 +257,8 @@ export const inputErrorTexts: Readonly<
       "Область обрезки должна быть внутри показанной страницы.",
   },
   sv: {
+    "PDF output is required": "Ta med pdf i outputs.",
+    "Render outputs must be unique": "Ange varje värde bara en gång i outputs.",
     "Remove the unknown field {field}.": "Ta bort det okända fältet {field}.",
     "Missing {field}. Expected {expected}.": "{field} saknas. Ange {expected}.",
     "Invalid {field}. Expected {expected}.":
@@ -238,6 +273,9 @@ export const inputErrorTexts: Readonly<
       "Håll utsnittet inom den visade sidan.",
   },
   tr: {
+    "PDF output is required": "outputs listesine pdf ekleyin.",
+    "Render outputs must be unique":
+      "outputs içinde aynı değeri tekrarlamayın.",
     "Remove the unknown field {field}.": "Bilinmeyen {field} alanını kaldırın.",
     "Missing {field}. Expected {expected}.":
       "{field} eksik. Beklenen değer: {expected}.",
@@ -253,6 +291,8 @@ export const inputErrorTexts: Readonly<
       "Kırpmayı gösterilen sayfanın içinde tutun.",
   },
   "zh-CN": {
+    "PDF output is required": "请在 outputs 中包含 pdf。",
+    "Render outputs must be unique": "请勿在 outputs 中重复指定相同的值。",
     "Remove the unknown field {field}.": "请删除未知字段 {field}。",
     "Missing {field}. Expected {expected}.":
       "缺少 {field}。请指定 {expected}。",

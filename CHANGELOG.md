@@ -16,6 +16,10 @@
 - Resumed jobs keep their first start time after the PDF is ready. A brief container or quota lookup failure no longer discards a finished SVG.
 - The public MCP gateway can sign you in when an app's metadata is reachable only over IPv4 or only over IPv6.
 - Font commands and API requests now work after an update that keeps older Standalone reverse proxy rules.
+- Input files in the web app use your device's day and time zone. The API, CLI and MCP also accept an exact UTC time range, and file name searches say how many older Sources could not be searched.
+- ZIP downloads of a saved project's result contain the exact revision that was used. For drafts, the file list explains how to get the input.
+- Dialogs ask before discarding changes and close at once when nothing changed.
+- Worker logs identify why a renderer container could not start. Private startup details stay out of job results.
 
 ## 1.11.0-rc.2 - 2026-12-27
 

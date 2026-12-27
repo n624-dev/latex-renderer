@@ -6,12 +6,25 @@ import {
   fitSavedReport,
   processPdfInspection,
 } from "../apps/renderer-worker/src/pdf-inspection.js";
+import { pdfCheckUnavailable } from "../packages/contracts/src/render-production.js";
 import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
 import { defined } from "./helpers/assert-defined.js";
 import {
   pipelineDocument,
   sourcePipelineFixture,
 } from "./helpers/source-pipeline.js";
+
+it("recognizes qpdf opening errors only at a line start, even after many blank lines", () => {
+  expect(pdfCheckUnavailable("\n".repeat(100_000) + "damaged file")).toBe(
+    false,
+  );
+  expect(pdfCheckUnavailable("warning\r\n \tQPDF:\topening result.pdf")).toBe(
+    true,
+  );
+  expect(pdfCheckUnavailable("warning: cannot open object")).toBe(false);
+  expect(pdfCheckUnavailable("qpdf:\funknown option")).toBe(false);
+  expect(pdfCheckUnavailable("result.pdf: Permission denied")).toBe(true);
+});
 
 const identity = {
   userId: "pipeline_user",

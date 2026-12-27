@@ -295,6 +295,69 @@ describe("Remote MCP HTTP server", () => {
     },
   );
 
+  it.each(["approve", "deny"])(
+    "keeps an empty selection retryable and consumes a final %s once",
+    async (decision) => {
+      const { app, oauth } = await createFixture();
+      const redirectUri = "https://client.example/callback";
+      const { clientId } = oauth.registerClient({
+        clientName: "Cancellation",
+        redirectUris: [redirectUri],
+      });
+      const form = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        resource: RESOURCE,
+        code_challenge_method: "S256",
+        code_challenge: "a".repeat(43),
+        scope: "mcp:cancel",
+        state: "original",
+      });
+      const page = await app.request("/oauth/authorize?" + form.toString(), {
+        headers: {
+          Host: "latex.example.com",
+          "Cf-Access-Jwt-Assertion": "access-jwt",
+        },
+      });
+      const csrf =
+        /name="csrf" value="([^"]+)"/.exec(await page.text())?.[1] ?? "";
+      form.set("csrf", csrf);
+      const post = () =>
+        app.request("/oauth/authorize", {
+          method: "POST",
+          headers: {
+            Host: "latex.example.com",
+            Origin: ORIGIN,
+            Cookie: `test_browser_session=1; oauth_csrf_${csrf}=${csrf}`,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: form.toString(),
+        });
+      form.set("decision", "approve");
+      const empty = await post();
+      expect(empty.status).toBe(400);
+      expect(await empty.json()).toMatchObject({
+        error: "invalid_scope",
+        error_description: aiMessages.en.selectPermission,
+      });
+      expect(empty.headers.get("Set-Cookie") ?? "").not.toContain("Max-Age=0");
+
+      form.set("decision", decision);
+      if (decision === "approve") form.set("allow_cancel", "1");
+      const result = await post();
+      expect(result.status).toBe(303);
+      const params = new URL(result.headers.get("Location") ?? "").searchParams;
+      expect(params.get("state")).toBe("original");
+      if (decision === "approve") expect(params.get("code")).toBeTruthy();
+      else expect(params.get("error")).toBe("access_denied");
+      expect((await post()).status).toBe(403);
+      form.set("decision", decision === "approve" ? "deny" : "approve");
+      form.set("allow_cancel", "1");
+      expect((await post()).status).toBe(403);
+    },
+  );
+
   it("requires base access for the same account and return address before a standalone deletion grant", async () => {
     const { app, oauth } = await createFixture();
     const redirectUri = "http://127.0.0.1:49152/callback";
@@ -508,6 +571,61 @@ describe("Remote MCP HTTP server", () => {
     ).toEqual(Object.values(otherUris).sort());
   });
 
+  it("serves only the rendered revision in a Job archive, even after another save", async () => {
+    const f = await createFixture();
+    const { identity, projectId, revisionId, token } = await draftProject(
+      f,
+      "original",
+    );
+    const { id: jobId } = await f.renders.renderProjectRevision(
+      identity,
+      projectId,
+      revisionId,
+    );
+    const job = f.database.jobs.get(jobId);
+    if (!job?.source_id) throw new Error("Missing revision Source");
+    f.database.raw
+      .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+      .run(job.source_id);
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+      .run(new Date().toISOString(), jobId);
+    await mkdir(join(f.storage, "jobs", jobId, "output"), { recursive: true });
+    await seedRemoteArtifact(f, jobId, "pdf", "result.pdf", TEST_PDF);
+    const next = await f.renders.createSource(identity, [
+      { path: "main.tex", text: "newer" },
+    ]);
+    f.renders.attachProjectRevision(identity, {
+      projectId,
+      sourceId: next.id,
+      entrypoint: "main.tex",
+      displayName: "Next",
+      originalFilename: "main.tex",
+      outputs: ["pdf"],
+    });
+    const archive = () =>
+      callTool(f.app, token, 3, "get_render_artifacts", {
+        jobId,
+        bundle: true,
+      });
+    const bundle = structuredObject(await archive(), "bundle");
+    const result = await mcpRequest(f.app, token, {
+      jsonrpc: "2.0",
+      id: 4,
+      method: "resources/read",
+      params: { uri: bundle.resourceUri },
+    });
+    const entries = await readZipBytes(
+      Buffer.from(String(result.result.contents?.[0]?.blob), "base64"),
+    );
+    expect(sha256Hex(entries.get("source.zip") ?? "")).toBe(job.source_sha256);
+    expect(entries.get("result.pdf")).toEqual(TEST_PDF);
+    f.database.raw
+      .prepare("UPDATE projects SET deleted_at=? WHERE id=?")
+      .run(new Date().toISOString(), projectId);
+    expect((await archive()).result).toMatchObject({ isError: true });
+  });
+
   it("pins a one-off bundle to the exact verified files and limits resource reads", async () => {
     const f = await createFixture();
     const jobId = await seedCompletedRemoteJob(f, "failed");
@@ -688,6 +806,17 @@ describe("Remote MCP HTTP server", () => {
       nextCursor: null,
     });
     expect(contentText(listed)).toContain(sourceId);
+    f.database.raw
+      .prepare("UPDATE sources SET paths_json=NULL WHERE id=?")
+      .run(sourceId);
+    const filtered = await browse({ sources: true, fileName: "main" });
+    expect(structuredObject(filtered, "sources")).toMatchObject({
+      items: [],
+      skippedFileNameCount: 1,
+    });
+    expect(contentText(filtered)).toContain(
+      "One source could not be searched by file name.",
+    );
     for (const selector of [{ jobId: job.id }, { sourceId }]) {
       const detail = await browse(selector);
       expect(structuredObject(detail, "source")).toMatchObject({
@@ -10002,6 +10131,7 @@ describe("Remote MCP HTTP server", () => {
       .mockResolvedValueOnce({
         exitCode: 137,
         timedOut: true,
+        stderr: "",
       });
     await processPdfInspection(
       f.database,

@@ -78,9 +78,7 @@ export async function renderDiagnostics({
   errorsJson: string | undefined;
   compact?: boolean;
   includeEarlierPasses?: boolean;
-  readLog?: (
-    range: RenderLogRange,
-  ) => Promise<{
+  readLog?: (range: RenderLogRange) => Promise<{
     text: string;
     startByte: number;
     startLine?: number | null;

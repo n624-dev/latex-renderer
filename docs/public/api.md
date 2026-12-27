@@ -6,7 +6,7 @@ description: HTTP リクエストで ZIP を送り、変換の状態を確認し
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f37ab30ae5dd"
+revision: "7daaf424ce4c"
 ---
 
 ## 利用の流れ
@@ -166,6 +166,10 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — ファイルパスの一部、プロジェクト名またはID、作成日（UTC）を組み合わせて検索できます。 空のページでも `nextCursor` があれば同じ条件で続きを取得します。 `nextCursor` → `cursor`.
 
+`date` の代わりに、UTC の開始日時 `createdFrom` と終了日時 `createdBefore` を指定できます。終了時刻は含みません。
+
+`skippedFileNameCount` — ファイル名で検索すると、ファイル一覧がなく検索できなかった件数をページごとに表示します。
+
 `retentionReason=project` — プロジェクトで使用中のため保存しています。 `retentionReason=job` — ジョブで使用中のため保存しています。
 
 `render:read:own` スコープのレンダリング API キーと、Source 予約、ジョブ状態、または Remote MCP に直接接続して実行した `create_source` の結果（`source.id`）から取得した Source ID を使用します。所有者は、単発ダウンロードの対象となる保持中の ready Source をジョブの作成前や失敗後にも取得できます。対象かどうかは Source の作成時に記録されます。Project の編集や保存で作成された Source は Project API を使用してください。
@@ -176,9 +180,11 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 
 存在しない Source、権限外の Source、存在しないファイルは `404` です。アップロード未完了は `409 SOURCE_NOT_READY`、期限切れ、削除、原本の欠落または整合性エラーは、それぞれ `410 SOURCE_EXPIRED`、`SOURCE_DELETED`、`SOURCE_ARCHIVE_UNAVAILABLE` です。所有者またはサービスの同時ダウンロード上限に達すると `429 SOURCE_DOWNLOAD_LIMIT` が返ります。転送の終了後に再試行してください。
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` は、終了したジョブの成果物と元の Source（`source.zip`）を 1 つの ZIP で返します。ジョブを所有する描画用 API キーと `render:read:own` だけで使え、`jobTicket` は不要です。`includeSource` を省くと成果物だけになります。保存期限内の成果物が対象で、プレビューとログは PDF より先に期限が切れることがあります。すべてのファイルを確認してから送信を始め、1 つでも取得できない場合は全体がエラーになります。実行中のジョブは `409 JOB_NOT_FINISHED`、成果物を取得できない場合は `410 ARTIFACT_NOT_AVAILABLE` です。接続が途中で切れた ZIP は不完全なので、破棄してやり直してください。
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` は、終了したジョブの成果物と元の Source（`source.zip`）を 1 つの ZIP で返します。ジョブを所有する描画用 API キーと `render:read:own` が必要で、`jobTicket` は不要です。`includeSource` を省くと成果物だけになります。保存期限内の成果物が対象で、プレビューとログは PDF より先に期限が切れることがあります。すべてのファイルを確認してから送信を始め、1 つでも取得できない場合は全体がエラーになります。実行中のジョブは `409 JOB_NOT_FINISHED`、成果物を取得できない場合は `410 ARTIFACT_NOT_AVAILABLE` です。接続が途中で切れた ZIP は不完全なので、破棄してやり直してください。
 
 `manifest.json` にジョブ、エンジン、時刻、制作情報、各ファイルのサイズとSHA-256、含まれない理由を記録します。`source.zip` は原本のままです。
+
+プロジェクトのジョブでは、そのジョブに使った改訂の `source.zip` が入ります。改訂の原本を含めるには `render:project:read` も必要です。下書きでは `omitted` に `unsaved_draft` と取得方法を記録します。同じ版が残っていれば、改訂として保存してダウンロードできます。
 
 ## ジョブ作成
 

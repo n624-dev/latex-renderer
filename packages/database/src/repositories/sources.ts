@@ -295,6 +295,8 @@ export class SourcesRepository {
       fileName?: string | undefined;
       project?: string | undefined;
       date?: string | undefined;
+      createdFrom?: string | undefined;
+      createdBefore?: string | undefined;
       /** Leave out these IDs, for example inputs of live projects. */
       exclude?: readonly string[] | undefined;
     },
@@ -305,7 +307,17 @@ export class SourcesRepository {
       ["createdAt", "id"],
       "source-downloads",
     );
-    const { fileName, project, date } = options;
+    const { fileName, project, date, createdFrom, createdBefore } = options;
+    // Match the canonical millisecond UTC timestamps stored in created_at.
+    const bounds =
+      date !== undefined
+        ? [date, date + "T24:00:00"]
+        : createdFrom && createdBefore
+          ? [
+              new Date(createdFrom).toISOString(),
+              new Date(createdBefore).toISOString(),
+            ]
+          : [];
     const pathMatch =
       fileName === undefined
         ? "NULL"
@@ -321,7 +333,7 @@ export class SourcesRepository {
          WHERE owner_user_id=? AND one_off_download=1 AND status!='deleted'
            AND purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
            AND id NOT IN (SELECT value FROM json_each(?))
-           ${date === undefined ? "" : "AND created_at>=? AND created_at<?"}
+           ${bounds.length ? "AND created_at>=? AND created_at<?" : ""}
            ${cursor === undefined ? "" : "AND (created_at,id)<(?,?)"}
          ORDER BY created_at DESC,id DESC LIMIT ?
        )
@@ -330,6 +342,7 @@ export class SourcesRepository {
          ${readySourceSql("s")} AS available,
          ${downloadRetentionReasonSql("s")} AS retention_reason,
          ${project === undefined ? "1" : sourceProjectMatchSql("s")} AS matched,
+         ${fileName === undefined ? "0" : "(s.paths_json IS NULL OR s.paths_json='[]')"} AS missing_paths,
          ${pathMatch} AS matched_path
        FROM candidates c JOIN sources s ON s.id=c.id
        ORDER BY c.created_at DESC,c.id DESC`,
@@ -339,7 +352,7 @@ export class SourcesRepository {
         ownerUserId,
         options.serviceAccountId ?? "",
         JSON.stringify(options.exclude ?? []),
-        ...(date === undefined ? [] : [date, date + "T24:00:00"]),
+        ...bounds,
         ...(cursor === undefined ? [] : [cursor.createdAt, cursor.id]),
         windowSize + 1,
         timestamp,
@@ -358,6 +371,7 @@ export class SourcesRepository {
       available: 0 | 1;
       retention_reason: "project" | "job" | null;
       matched: number;
+      missing_paths: number;
       matched_path: string | null;
     })[];
     const matches = rows
@@ -371,8 +385,18 @@ export class SourcesRepository {
     const items = matches.slice(0, limit);
     const hasMore = matches.length > limit || rows.length > windowSize;
     const last = matches.length > limit ? items.at(-1) : rows[windowSize - 1];
+    // Count only the range consumed by this cursor, never the lookahead
+    // or the tail that will be scanned again after a full page.
+    const skippedFileNameCount =
+      fileName === undefined
+        ? undefined
+        : rows
+            .slice(0, last ? rows.indexOf(last) + 1 : windowSize)
+            .filter((row) => row.matched && row.available && row.missing_paths)
+            .length;
     return {
       items,
+      ...(skippedFileNameCount !== undefined && { skippedFileNameCount }),
       hasMore,
       nextCursor:
         hasMore && last !== undefined

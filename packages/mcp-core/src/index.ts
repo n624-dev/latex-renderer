@@ -801,7 +801,8 @@ export function createMcpOperations(
       result: await requestJobAction(await client(), jobId, "delete"),
     }),
     listProjects: async (query, requestSignal) => {
-      const { jobId, sourceId, sources, offset, cursor, pageSize } = query;
+      const { jobId, sourceId, sources, offset, cursor, pageSize, ...filters } =
+        query;
       const api = await client();
       const envelope = { success: true, operation: "list_projects" } as const;
       if (jobId || sourceId || sources)
@@ -811,7 +812,12 @@ export function createMcpOperations(
               return {
                 ...envelope,
                 result: {
-                  sources: await api.listSources({ cursor, pageSize, signal }),
+                  sources: await api.listSources({
+                    ...filters,
+                    cursor,
+                    pageSize,
+                    signal,
+                  }),
                 },
               };
             const job = jobId ? await getJob(api, jobId, signal) : undefined;

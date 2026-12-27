@@ -6,6 +6,8 @@ import {
   withSourceDownloads,
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { describe, expect, it } from "vitest";
+import { modelReadableContent } from "../apps/remote-mcp/src/mcp-tool-output.js";
+import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
 import {
   assertCatalogHeadroom,
@@ -325,6 +327,48 @@ describe("compact tool schemas", () => {
 });
 
 describe("production details", () => {
+  it.each(displayLocales)("explains unavailable downloads in %s", (locale) => {
+    const t = aiMessages[locale];
+    const content = modelReadableContent(
+      locale,
+      "get_project_revision_downloads",
+      {
+        revisionId: "first",
+        sourceZip: {
+          downloadUrl: "https://renderer.invalid/source",
+          sha256: "digest",
+        },
+        pdf: { jobId: "second", availability: "pending", status: "queued" },
+        manifest: { availability: "expired" },
+        report: { availability: "unavailable" },
+      },
+    );
+    const shown = JSON.stringify(content);
+    for (const phrase of [
+      t.downloadOwner,
+      t.downloadPending,
+      t.downloadExpired,
+      t.downloadUnavailable,
+      t.downloadManifest,
+      t.downloadReport,
+    ])
+      expect(shown).toContain(phrase);
+    if (locale !== "en")
+      expect(shown).not.toMatch(
+        /owner sign-in required|Quality report unavailable|PDF pending/i,
+      );
+  });
+  it("uses consistent instructions for attachment errors", () => {
+    for (const key of [
+      "sourceAttachmentExpired",
+      "sourceAttachmentStatusUnknown",
+      "sourceAttachmentStatusUnavailable",
+    ] as const) {
+      expect(mcpText("de", key)).not.toMatch(/\b(Rufe|hänge|verwende)\b/i);
+      expect(mcpText("es", key)).not.toMatch(/\b(Llame|vuelva|use)\b/i);
+    }
+  });
+
   it.each(displayLocales)(
     "keeps attachment recovery instructions actionable in %s",
     (locale) => {

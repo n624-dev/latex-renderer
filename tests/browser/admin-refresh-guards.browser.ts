@@ -858,15 +858,39 @@ it("closes dialogs from outside but keeps edited forms, saving requests and drag
   await outside();
   await expect.poll(() => dialog.count()).toBe(0);
   await edit();
-  await dialog.locator('[name="name"]').fill("Second");
+  const name = dialog.locator('[name="name"]');
+  const original = await name.inputValue();
+  await name.fill("Second");
+  const question = page.locator(
+    'dialog[open][aria-labelledby^="discard-title-"]',
+  );
+  for (const dismiss of [
+    outside,
+    () => page.keyboard.press("Escape"),
+    () => dialog.locator(".dialog-close").click(),
+  ]) {
+    await dismiss();
+    await question.waitFor();
+    expect(await dialog.count()).toBe(2);
+    await question.locator("button").first().click();
+    await question.waitFor({ state: "detached" });
+    expect(await name.inputValue()).toBe("Second");
+  }
+  await name.fill(original);
   await outside();
-  expect(await dialog.locator('[name="name"]').inputValue()).toBe("Second");
-  await dialog.locator("[data-dialog-cancel]").click();
   await expect.poll(() => dialog.count()).toBe(0);
 
   await edit();
+  await name.fill("Third");
+  await dialog.locator("[data-dialog-cancel]").click();
+  await question.locator(".danger").click();
+  await expect.poll(() => dialog.count()).toBe(0);
+
+  await edit();
+  await name.fill("Fourth");
   await dialog.locator("button[type=submit]").click();
   await outside();
+  await page.keyboard.press("Escape");
   expect(await dialog.count()).toBe(1);
   release();
   await expect.poll(() => dialog.count()).toBe(0);

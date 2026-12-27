@@ -6,8 +6,8 @@ description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedosto
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6e4dc80bc6e1"
-translatedFrom: "fa90fcafc225"
+revision: "da1ea7cab9d6"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -30,9 +30,13 @@ Yhdistä ChatGPT tai Claude (verkko- tai työpöytäsovellus) palvelimeen **etä
 Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa.
 
 - **Asiakirjojen ja tulosten katselu** (`mcp:read`) — Sovellus voi myös lukea lokeja ja asetuksia sekä ladata tiedostoja.
-- **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi lähettää tiedostoja, poistaa yksittäisiä tiedostoja asiakirjasta ja tallentaa versioita.
+- **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi myös lisätä tiedostoja asiakirjaan ja poistaa niitä siitä.
 - **Salli muunnosten keskeyttäminen** (`mcp:cancel`) — Sovellus voi pysäyttää jonossa olevat ja käynnissä olevat muunnokset.
-- **Salli tallennettujen töiden poistaminen** (`mcp:delete`) — Sovellus voi poistaa projekteja, versioita ja tuloksia. Se voi myös muuttaa tulosten säilytysaikaa ja valita, mikä versio on lopullinen.
+- **Salli projektien ja muunnostulosten poistaminen** (`mcp:delete`) — Sovellus voi myös poistaa muokkausversioita, muuttaa tulosten säilytysaikaa ja valita lopullisen version.
+
+Kun käytät vanhempaa Rendereriä HTTPS-yhteydellä, yhdyskäytävä näyttää tyhjän peruutusvalintaruudun vain sovelluksen pyynnöstä. Poistaminen edellyttää nimenomaista pyyntöä ja aiemmin myönnettyä luku- tai hahmonnusoikeutta.
+
+Jos sinua pyydetään valitsemaan käyttöoikeus, palaa takaisin ja valitse yksi. Kun muodostat koodiyhteyden vanhan agentin kautta, Renderer näyttää peruutuksen valintaruudun vain sovelluksen pyynnöstä. Ruutu on aluksi tyhjä. Poistamista ei voi sallia tällä tavalla.
 
 ### Jatka tallennetun TeX-tiedoston muokkaamista {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Kutsu suorassa Remote MCP -yhteydessä työkalua `get_render_artifacts` parametr
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Listaa projektit tai omat lähteet asetuksella `sources=true`. Näytä tiedot ja tiedostot parametrilla `sourceId` tai `jobId` myös työn epäonnistuessa. Anna `nextCursor` parametrina `cursor` tai `nextOffset` parametrina `offset`. Älä luota polkuihin. `source.id` → `sourceId`. Käytä vain saman yhteyden viitteitä.
 
+Syötetiedostojen suodattimet (`sources=true`) — `fileName`, `project`, `date` (UTC). Anna kaksi UTC-aikaa arvon `date` sijaan. Alkuaika `createdFrom` sisältyy väliin, loppuaika `createdBefore` ei.
+
+`skippedFileNameCount` — Jokaisella sivulla näkyy, kuinka monta lähdettä tiedostonimihaku ohitti puuttuvan tiedostoluettelon vuoksi.
+
 Myös julkisen yhdyskäytävän kautta `get_render_artifacts` hyväksyy parametrin `sourceId` ja valinnaisen polun `path`. Latauslinkit vanhenevat. Hae uusi linkki kutsumalla työkalua uudelleen. Jos vastaus on `renderer_upgrade_required`, päivitä yhdistetty Renderer ja sen agentti.
 
 **Tallenna alkuperäinen lähde ja tulokset yhteen ZIP-tiedostoon**
@@ -68,6 +76,8 @@ Myös julkisen yhdyskäytävän kautta `get_render_artifacts` hyväksyy parametr
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` kertoo työn, moottorin, ajat, tuotantotiedot, tiedostokoot, SHA-256-tiivisteet ja puuttuvien tiedostojen syyt. `source.zip` säilyy ennallaan.
+
+Tallennetuissa projekteissa ZIP sisältää työssä käytetyn version `source.zip`-tiedoston. Luonnoksille `omitted` kertoo syyn `unsaved_draft` ja tiedostojen palautusohjeet. Jos versio on edelleen ajan tasalla, tallenna se versioksi ja lataa se.
 
 ### Liitetuonnin tuloksen palauttaminen {#添付の取り込み結果を確認する}
 

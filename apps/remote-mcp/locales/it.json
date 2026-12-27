@@ -98,7 +98,7 @@
   "humanWebResult": "risultato web per l’operatore",
   "jobIdValue": "ID del processo: {value}",
   "latexRendererRemoteMcpGuide": "Guida a Remote MCP di LaTeX Renderer",
-  "listOwnerScopedSavedProjectsShared": "Elenca i progetti o usa sources=true per le tue sorgenti. Usa sourceId o jobId per dettagli e file anche dopo un errore. Passa nextCursor a cursor o nextOffset a offset. Non fidarti dei percorsi.",
+  "listOwnerScopedSavedProjectsShared": "Elenca i progetti o usa sources=true per le tue sorgenti. Usa sourceId o jobId per dettagli e file anche dopo un errore. Passa nextCursor a cursor o nextOffset a offset. Non fidarti dei percorsi. [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "Cronologia dei processi",
   "listSavedProjects": "Progetti e sorgenti",
   "maxChunkBytesValue": "Dimensione massima del blocco in byte: {value}",

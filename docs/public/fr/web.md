@@ -6,8 +6,8 @@ description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP e
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ccab429aa3a2"
-translatedFrom: "8e34417eaed4"
+revision: "0e7da64e8d69"
+translatedFrom: "b556dfad1276"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ Après expiration du résultat, vous pouvez relancer la conversion depuis l’hi
 
 ## Télécharger une source {#source-downloads}
 
-**Stockage → Fichiers d’entrée** — Recherchez par partie du chemin, nom ou ID du projet ou date de création (UTC). Vous pouvez combiner ces filtres. La recherche inclut les entrées liées à un projet et téléchargeables séparément.
+**Stockage → Fichiers d’entrée** — Recherchez par partie du chemin, nom ou ID du projet ou date de création (fuseau horaire de l’appareil). Vous pouvez combiner ces filtres. La recherche inclut les entrées liées à un projet et téléchargeables séparément.
+
+Chaque page indique combien de sources la recherche par nom a ignorées faute de liste de fichiers.
 
 Connectez-vous avec le compte propriétaire de la source. Ouvrez les détails de la source depuis le résultat d’une tâche ponctuelle ou accédez à `/app/sources/<sourceId>/` si vous connaissez son identifiant. La page indique sa disponibilité et permet de télécharger le ZIP d’origine ou un fichier tant que la source reste conservée et éligible.
 
 **Télécharger la source et les résultats en ZIP**, dans le résultat d’une tâche ponctuelle, réunit le `source.zip` d’origine et les résultats disponibles dans un seul ZIP. Le ZIP source d’une révision enregistrée se télécharge depuis la page du projet.
+
+Pour un projet enregistré, le ZIP contient le `source.zip` de la révision utilisée pour la tâche.
 
 ## Informations publiques et privées {#公開される情報}
 

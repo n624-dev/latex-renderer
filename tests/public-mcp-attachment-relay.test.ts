@@ -1566,11 +1566,30 @@ async function oneOffSource(options: Parameters<typeof fixture>[1] = {}) {
   };
 }
 
-it("streams the same Job ZIP over the agent file channel and rejects stale links", async () => {
+it.each([false, true])(
+  "streams the same Job ZIP over the agent file channel and rejects stale links (saved %s)",
+  checkJobArchive,
+);
+
+async function checkJobArchive(saved: boolean) {
   const f = await oneOffSource();
-  const { id: jobId } = await f.renders.createRender(f.owner, {
-    sourceId: f.id,
-  });
+  const render = async () => {
+    if (!saved) return f.renders.createRender(f.owner, { sourceId: f.id });
+    const { id: projectId } = f.renders.createProject(f.owner, "Paper");
+    const revision = f.renders.attachProjectRevision(f.owner, {
+      projectId,
+      sourceId: f.id,
+      entrypoint: "main.tex",
+      displayName: "Saved",
+      originalFilename: "paper.zip",
+      outputs: ["pdf"],
+    });
+    f.database.raw
+      .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+      .run(f.id);
+    return f.renders.renderProjectRevision(f.owner, projectId, revision.id);
+  };
+  const { id: jobId } = await render();
   const now = new Date().toISOString();
   f.database.raw
     .prepare("UPDATE jobs SET status='failed',completed_at=? WHERE id=?")
@@ -1624,10 +1643,16 @@ it("streams the same Job ZIP over the agent file channel and rejects stale links
     .run(jobId);
   expect((await f.get(bundle.downloadUrl)).status).toBe(409);
   await vi.waitFor(() => expect(f.leases()).toBe(0));
-});
+}
 
 it("delivers an owned one-off Source ZIP and file through the agent", async () => {
   const f = await oneOffSource();
+  const past = await f.invoke("list_projects", {
+    sources: true,
+    createdFrom: "2000-01-01T00:00:00Z",
+    createdBefore: "2000-01-02T00:00:00Z",
+  });
+  expect(past.result?.sources).toMatchObject({ items: [] });
   const list = await f.invoke("list_projects", { sources: true });
   const page = list.result?.sources as { items: { id: string }[] };
   const id = page.items[0]?.id;

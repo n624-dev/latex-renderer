@@ -6,8 +6,8 @@ description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulay�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d1b40e7224ab"
-translatedFrom: "f37ab30ae5dd"
+revision: "0bc63d9011c0"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -166,6 +166,10 @@ Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır.
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Dosya yolunun bir kısmı, proje adı veya kimliği ve oluşturma tarihi (UTC) ile arayın. Filtreleri birleştirebilirsiniz. Sayfa boş olsa bile filtreleri koruyup `nextCursor` ile devam edin. `nextCursor` → `cursor`.
 
+`date` yerine iki UTC zamanı belirtin. Başlangıç `createdFrom` dahil, bitiş `createdBefore` hariçtir.
+
+`skippedFileNameCount` — Her sayfada, dosya listesi olmadığı için ada göre aramada atlanan kaynak sayısı gösterilir.
+
 `retentionReason=project` — Bir proje kullandığı sürece saklanır. `retentionReason=job` — Bir iş kullandığı sürece saklanır.
 
 `render:read:own` yetkisine sahip bir render API anahtarı ve kaynak kimliğini kullanın. Kimliği kaynak rezervasyonundan, iş durumundan veya doğrudan Remote MCP bağlantısındaki `create_source` sonucundan (`source.id`) alabilirsiniz. Size ait, tek seferlik render için oluşturulan hazır bir kaynağı saklandığı sürece indirebilirsiniz. Bunun için bir iş olması veya işin başarılı olması gerekmez. İndirmeye uygunluk kaynak oluşturulurken kaydedilir. Proje düzenlenirken veya kaydedilirken oluşturulan kaynaklar için proje API’lerini kullanın.
@@ -176,9 +180,11 @@ Tek bir dosya için ZIP içindeki göreli yolun tamamını, özgün yazımı ve 
 
 `404`, kaynağın bilinmediğini veya erişilemediğini ya da dosyanın eksik olduğunu gösterir. `409 SOURCE_NOT_READY`, yüklemenin tamamlanmadığı anlamına gelir. `410`, `SOURCE_EXPIRED`, `SOURCE_DELETED` ve `SOURCE_ARCHIVE_UNAVAILABLE` (arşiv eksik ya da bütünlük doğrulaması başarısız) durumlarını ayırır. `429 SOURCE_DOWNLOAD_LIMIT`, sahibin veya hizmetin eşzamanlı indirme sınırına ulaştığını belirtir. Aktarımlardan biri bitince yeniden deneyin.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`, biten bir işin çıktılarını ve özgün kaynağını (`source.zip`) tek bir ZIP’te döndürür. Yalnızca işin sahibi olan ve `render:read:own` yetkisi bulunan render API anahtarı gerekir. `jobTicket` gerekmez. `includeSource` verilmezse ZIP yalnızca çıktıları içerir. Hâlâ saklanan çıktılar eklenir; önizlemelerin ve günlüklerin süresi PDF’ten önce dolabilir. Aktarım başlamadan önce tüm dosyalar denetlenir ve biri bile kullanılamıyorsa isteğin tamamı başarısız olur. Çalışan bir iş `409 JOB_NOT_FINISHED`, kullanılamayan çıktılar `410 ARTIFACT_NOT_AVAILABLE` döndürür. Bağlantı erken kesilirse ZIP eksiktir. Dosyayı silip yeniden deneyin.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`, biten bir işin çıktılarını ve özgün kaynağını (`source.zip`) tek bir ZIP’te döndürür. İşin sahibi olan ve `render:read:own` yetkisi bulunan render API anahtarı gerekir. `jobTicket` gerekmez. `includeSource` verilmezse ZIP yalnızca çıktıları içerir. Hâlâ saklanan çıktılar eklenir; önizlemelerin ve günlüklerin süresi PDF’ten önce dolabilir. Aktarım başlamadan önce tüm dosyalar denetlenir ve biri bile kullanılamıyorsa isteğin tamamı başarısız olur. Çalışan bir iş `409 JOB_NOT_FINISHED`, kullanılamayan çıktılar `410 ARTIFACT_NOT_AVAILABLE` döndürür. Bağlantı erken kesilirse ZIP eksiktir. Dosyayı silip yeniden deneyin.
 
 `manifest.json` iş, motor, zamanlar, üretim bilgileri, dosya boyutları, SHA-256 değerleri ve eksik dosyaların nedenlerini içerir. `source.zip` değişmez.
+
+Kayıtlı projelerde ZIP, işte kullanılan sürümün `source.zip` dosyasını içerir. Bu sürümü indirmek için `render:project:read` izni de gerekir. Taslaklar için `omitted` alanında `unsaved_draft` ve dosyaları alma adımları yer alır. Sürüm hâlâ güncelse revizyon olarak kaydedip indirin.
 
 ## İş oluşturma {#ジョブ作成}
 

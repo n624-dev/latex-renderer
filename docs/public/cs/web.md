@@ -6,8 +6,8 @@ description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky 
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d754d4a69f93"
-translatedFrom: "8e34417eaed4"
+revision: "75f1a18714e3"
+translatedFrom: "b556dfad1276"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ Po vypršení platnosti výsledku můžete převod zopakovat z historie, pokud j
 
 ## Stažení vstupu {#source-downloads}
 
-**Úložiště → Vstupní soubory** — Hledejte podle části cesty, názvu nebo ID projektu a data vytvoření (UTC). Filtry lze kombinovat. Vyhledávání zahrnuje i vstupy projektů, které lze stáhnout samostatně.
+**Úložiště → Vstupní soubory** — Hledejte podle části cesty, názvu nebo ID projektu a data vytvoření (časové pásmo zařízení). Filtry lze kombinovat. Vyhledávání zahrnuje i vstupy projektů, které lze stáhnout samostatně.
+
+Každá stránka uvádí počet zdrojů, které vyhledávání podle názvu přeskočilo kvůli chybějícímu seznamu souborů.
 
 Přihlaste se jako vlastník vstupu. Otevřete podrobnosti vstupu z výsledku jednorázové úlohy nebo přejděte na `/app/sources/<sourceId>/`, pokud znáte ID. Stránka ukazuje dostupnost a umožní stáhnout původní ZIP či jednotlivý soubor, dokud je vstup uchováván a lze jej stáhnout.
 
 **Stáhnout zdroj a výsledky jako ZIP** ve výsledku jednorázové úlohy vloží původní `source.zip` a dostupné výstupy do jednoho ZIP. ZIP se zdrojem uložené revize stáhnete na stránce projektu.
+
+U uložených projektů obsahuje ZIP soubor `source.zip` z revize použité pro úlohu.
 
 ## Veřejné a soukromé informace {#公開される情報}
 

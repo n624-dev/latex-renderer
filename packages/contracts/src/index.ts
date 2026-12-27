@@ -413,7 +413,10 @@ export const sourceRenderResponseSchema = z.object({
 });
 export type SourceRenderResponse = z.infer<typeof sourceRenderResponseSchema>;
 
-export const sourceSearchSchema = z.object({
+const sourceInstant = z.iso
+  .datetime()
+  .regex(/(?:T\d{2}:\d{2}:\d{2})(?:\.\d{1,3})?Z$/);
+const sourceFilters = {
   fileName: sourceDownloadPathSchema
     .refine((value) => !hasNulCharacter(value))
     .optional(),
@@ -424,7 +427,29 @@ export const sourceSearchSchema = z.object({
     .refine((value) => !hasNulCharacter(value))
     .optional(),
   date: z.iso.date().optional(),
-});
+  createdFrom: sourceInstant.optional(),
+  createdBefore: sourceInstant.optional(),
+};
+type SourceDates = {
+  date?: string | undefined;
+  createdFrom?: string | undefined;
+  createdBefore?: string | undefined;
+};
+function validSourceDates({ date, createdFrom, createdBefore }: SourceDates) {
+  if (createdFrom === undefined && createdBefore === undefined) return true;
+  return (
+    date === undefined &&
+    createdFrom !== undefined &&
+    createdBefore !== undefined &&
+    Date.parse(createdFrom) < Date.parse(createdBefore)
+  );
+}
+const sourceDateHint = mcpConstraint(
+  "Use date or both createdFrom and createdBefore in ascending order",
+);
+export const sourceSearchSchema = z
+  .object(sourceFilters)
+  .refine(validSourceDates, sourceDateHint);
 export type SourceSearch = z.infer<typeof sourceSearchSchema>;
 
 export const projectIdSchema = z.string().regex(/^project_[a-f0-9]{32}$/);
@@ -1003,10 +1028,18 @@ export const projectBrowseInputSchema = z
     cursor: z.string().max(2048).optional(),
     pageSize: z.int().min(1).max(50).optional(),
     sources: z.literal(true).optional(),
+    ...sourceFilters,
     sourceId: sourceDownloadIdSchema.optional(),
     jobId: jobIdSchema.optional(),
     offset: z.int().min(0).max(999_999_999).optional(),
   })
+  .refine(validSourceDates, sourceDateHint)
+  .refine(
+    (input) =>
+      input.sources ||
+      !Object.keys(sourceFilters).some((key) => Object.hasOwn(input, key)),
+    mcpConstraint("Use sources=true with Source search filters"),
+  )
   .refine(
     ({ sources, sourceId, jobId, offset, cursor, pageSize }) =>
       sourceId || jobId

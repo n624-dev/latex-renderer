@@ -6,8 +6,8 @@ description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0c561fab8603"
-translatedFrom: "f37ab30ae5dd"
+revision: "b58cf2c387bd"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Workflow {#利用の流れ}
@@ -166,6 +166,10 @@ After automatic cleanup, Jobs stay in history until the record expires. When `st
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Search by part of a file path, project name or ID, or UTC creation date. You can combine filters. Keep the same filters and follow `nextCursor` even on an empty page. `nextCursor` → `cursor`.
 
+Instead of `date`, use both UTC timestamps. `createdFrom` is inclusive and `createdBefore` is exclusive.
+
+`skippedFileNameCount` — Each page shows how many sources the file name search skipped because they had no file list.
+
 `retentionReason=project` — Kept while a project uses it. `retentionReason=job` — Kept while a job uses it.
 
 Use a render API key with `render:read:own` and the Source ID from a Source reservation, Job status, or the `create_source` result (`source.id`) from a direct Remote MCP connection. An owned ready Source eligible for one-off download can be retrieved without a Job or after its Job fails, as long as the Source is still retained. Eligibility is recorded at creation. Sources created by Project edits or saves use the Project APIs.
@@ -176,9 +180,11 @@ For a single file, URL-encode its full relative ZIP path as the `path` query val
 
 `404` covers unknown or inaccessible Sources and missing files. `409 SOURCE_NOT_READY` means the upload has yet to complete. `410` distinguishes `SOURCE_EXPIRED`, `SOURCE_DELETED`, and `SOURCE_ARCHIVE_UNAVAILABLE` (storage missing or failed integrity verification). `429 SOURCE_DOWNLOAD_LIMIT` means the owner or service has reached its active download limit. Retry once a transfer finishes.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returns the outputs of a finished job and its original Source (`source.zip`) in one ZIP. It needs only the render API key that owns the job, with `render:read:own`. No `jobTicket` is required. Without `includeSource`, the ZIP contains the outputs only. It covers outputs that are still retained, and previews and logs can expire before the PDF. Every file is checked before the transfer starts, and the whole request fails if any of them is unavailable. A running job returns `409 JOB_NOT_FINISHED`, and unavailable outputs return `410 ARTIFACT_NOT_AVAILABLE`. If the connection closes early, the ZIP is incomplete. Discard it and try again.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returns the outputs of a finished job and its original Source (`source.zip`) in one ZIP. It needs the render API key that owns the job, with `render:read:own`. No `jobTicket` is required. Without `includeSource`, the ZIP contains the outputs only. It covers outputs that are still retained, and previews and logs can expire before the PDF. Every file is checked before the transfer starts, and the whole request fails if any of them is unavailable. A running job returns `409 JOB_NOT_FINISHED`, and unavailable outputs return `410 ARTIFACT_NOT_AVAILABLE`. If the connection closes early, the ZIP is incomplete. Discard it and try again.
 
 `manifest.json` lists the Job, engine, times, production details, file sizes, SHA-256 hashes and reasons for missing files. `source.zip` stays unchanged.
+
+For saved projects, the ZIP contains `source.zip` from the exact revision used by the job. Downloading that revision also requires `render:project:read`. For drafts, `omitted` records `unsaved_draft` and recovery steps. If that version is still current, save it as a revision and download it.
 
 ## Create a job {#ジョブ作成}
 

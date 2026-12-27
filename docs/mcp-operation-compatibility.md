@@ -48,6 +48,12 @@ Webアプリの変換履歴では、所有者が保存期限の切れた変換�
 
 Remote MCP と公開ゲートウェイの `tools/list` は、接続の権限で使えるツールだけを返します。下表は対応する操作の全体です。`mcp:cancel` は変換の中止、`mcp:delete` はプロジェクト、改訂、結果の削除と、結果の保存期間や最終版の変更を許可します。個々のファイルの編集と削除は `mcp:render` に含みます。中止と削除は Renderer の承認画面で個別に選択し、既定ではどちらもオフです。削除に必要な読み取りかレンダリングの権限も同時に許可できます。承認画面では各権限の下に説明を表示し、接続一覧では削除の説明だけを残します。既存の接続には権限を追加しません。追加するには接続し直し、アプリに古い一覧が残っていれば再読み込みしてください。権限のない直接呼び出しも拒否されます。
 
+権限を選ばずに承認した場合は、有効期限内なら戻って選び直せます。承認または拒否が完了した後は同じ画面から再送できません。
+
+旧版のエージェントで新しくコード接続する場合、中止はアプリが要求したときだけ Renderer で選べます（既定はオフ）。削除は許可できません。選べる権限がない場合は、有効期限内なら同じコードを対応版で使えます。
+
+個別選択に未対応の旧RendererとのHTTPS接続では、アプリが要求した場合だけ、公開ゲートウェイの確認画面で中止を選べます（既定はオフ）。削除にはアプリの要求と、同じアカウントへの既存の読み取りまたは描画権限が必要です。
+
 `tools/list` の入力と出力はそれぞれ独立した JSON Schema です。`$ref` は同じスキーマの `$defs` を参照します。公開ゲートウェイでは、ID を公開用の参照に置き換えてから重複をまとめます。
 
 直接 Remote MCP と Local MCP の共通ツールでは、`outputSchema` で応答の最上位の必須項目と操作名を検証できます。`result` と `error` の中は項目名と説明、オブジェクトや配列の構造を示します。入れ子のオブジェクトは `properties` だけで示すことがあり、各項目や配列要素の型も一部省略します。必須項目、型、列挙値や範囲はサーバーで検証します。入力の制約、権限、実際の応答は変わりません。
@@ -132,7 +138,7 @@ CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`req
 
 | ツール                               | 操作                             | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                                                                 |
 | ------------------------------------ | -------------------------------- | :-------: | :------------: | :-----: | ---------------------------------------------------------------------------------------------------------- |
-| `list_projects` | 保存Projectと自分の単発Source | ○ | ○ | ○ | Local `render:read:own`、Remote系 `mcp:read`。`sources=true` で一覧、`sourceId` または失敗時を含む `jobId` で詳細、ファイル一覧。公開接続では同じ接続の参照を使う。 |
+| `list_projects` | 保存Projectと自分の単発Source | ○ | ○ | ○ | Local `render:read:own`、Remote系 `mcp:read`。`sources=true` で一覧。検索条件は `fileName`、`project`、UTCの `date` またはUTC日時の範囲（`createdFrom` 以上 `createdBefore` 未満）。`skippedFileNameCount` はそのページでファイル名を検索できなかった件数。`sourceId` または失敗時を含む `jobId` で詳細、ファイル一覧。公開接続では同じ接続の参照を使う。 |
 | `get_project`                        | Project詳細と保存版一覧          |     ○     |       ○        |    ○    | Remote系 `mcp:read`                                                                                        |
 | `create_project`                     | Projectを作成                    |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`。同じ名前と `idempotencyKey` で24時間以内に再送すると同じIDを返します。 |
 | `rename_project`                     | Projectを改名                    |     ○     |       ○        |    ○    | Remote系 `mcp:render`                                                                                      |
@@ -190,8 +196,8 @@ Local、Remote、Public MCP の `get_render_status` は `waitSeconds`（0〜10�
 | `get_render_diagnostics`    | 診断一覧とページング                               |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
 | `read_render_log`           | ログの範囲読み取り                                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
 | `get_render_manifest`       | 入力、資源、工程別の計測、再現条件と保存済みPDF構造検査の結果 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`。構造検査は `render:pdf:inspect` と `Prefer: render-production-v5` で取得（v4は検査できた結果、v3は問題のみ）。`offset`、`limit` で各一覧を取得。成果物は `download_render_artifacts` |
-| `get_render_artifacts`      | 成果物情報と取得用参照                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。`jobId` と `bundle: true` で単発Jobの原本、成果物、`manifest.json` を1つのZIPで取得。`sourceId` と任意の `path` で単発Sourceを取得。公開MCPでは未対応の旧Rendererとエージェントに `renderer_upgrade_required` を返す。Localは `download_render_artifacts` または `download_source` |
-| `download_render_artifacts` | ローカルにPDF、SVG、ログ、指定PNGを保存            |     ○     |       ×        |    ×    | `bundle: true` で同じZIPを許可先に保存。PNGは `previewPages` と `dpi`、`longEdgePx`、`widthPx`、`heightPx` のいずれかでサイズを指定可 |
+| `get_render_artifacts`      | 成果物情報と取得用参照                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。`jobId` と `bundle: true` で単発または保存版のJobの原本、成果物、`manifest.json` を1つのZIPで取得。`sourceId` と任意の `path` で単発Sourceを取得。公開MCPでは未対応の旧Rendererとエージェントに `renderer_upgrade_required` を返す。Localは `download_render_artifacts` または `download_source` |
+| `download_render_artifacts` | ローカルにPDF、SVG、ログ、指定PNGを保存            |     ○     |       ×        |    ×    | `bundle: true` で同じZIPを許可先に保存。保存版の原本には `render:project:read` も必要。下書きでは `omitted` に理由と取得方法を記載。PNGは `previewPages` と `dpi`、`longEdgePx`、`widthPx`、`heightPx` のいずれかでサイズを指定可 |
 | `download_source`           | 単発Sourceの原本ZIPまたは個別ファイルを保存        |     ○     |       ×        |    ×    | Local `render:read:own`。出力先の既存ファイルは保護される                                      |
 | `get_render_preview`        | 個別のページプレビュー                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。Localは成果物ダウンロードで指定ページのPNGを保存可。`dpi`・`longEdgePx`・`widthPx`・`heightPx` のいずれかでサイズを指定可 |
 | `get_render_preview_pages`  | 指定ページ群のプレビュー                           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect` で所有Jobの各ページの状態を取得。PNGは `download_render_artifacts` で保存可 |

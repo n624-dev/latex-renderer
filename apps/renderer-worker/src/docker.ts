@@ -83,6 +83,68 @@ export interface RendererStageOptions {
   inspectionArguments?: readonly string[];
 }
 
+// stderr also carries renderer measurements and can contain credentials.
+// Keep the tail for the stage caller, but log only fixed launch diagnostics.
+const launchReasons = [
+  "Renderer output limits unavailable",
+  "No such image",
+  "Unable to find image",
+  "Pull access denied",
+  "Invalid reference format",
+  "Cannot connect to the Docker daemon",
+  "Permission denied",
+  "Operation not permitted",
+  "No space left on device",
+  "Read-only file system",
+  "Executable file not found",
+  "No such file or directory",
+  "Exec format error",
+  "OCI runtime create failed",
+];
+
+export function observeRendererStderr(
+  child: ChildProcessByStdio<null, Readable, Readable>,
+  jobId: string,
+  stage: RendererStageOptions["mode"],
+  state: { readonly timedOut: boolean },
+) {
+  let tail = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    tail = (tail + chunk).slice(-16_384);
+  });
+  // Use the real exit code, before cleanup can throw. A signal also maps
+  // to 125 in the processors, but is not a container launch failure.
+  child.once("close", (exitCode) => {
+    if (
+      state.timedOut ||
+      (exitCode !== 125 && exitCode !== 126 && exitCode !== 127)
+    )
+      return;
+    const diagnostic = tail
+      .split("\n")
+      .filter((line) => !line.includes("RENDERER_"))
+      .join("\n")
+      .toLowerCase();
+    const reason =
+      launchReasons.find((value) => diagnostic.includes(value.toLowerCase())) ??
+      (exitCode === 126
+        ? "Container command cannot be invoked"
+        : exitCode === 127
+          ? "Container command not found"
+          : "Docker failed to start the container");
+    console.error(
+      JSON.stringify({
+        event: "renderer_worker.container_start_failed",
+        jobId,
+        stage,
+        exitCode,
+        reason,
+      }),
+    );
+  });
+  return () => tail;
+}
+
 export function spawnRenderer(
   config: WorkerConfig,
   jobId: string,

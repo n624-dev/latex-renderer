@@ -8,6 +8,7 @@ import {
   rendererRelayRevokePath,
   type RendererMcpScope,
 } from "../packages/contracts/src/index.js";
+import { chosenScopes } from "../apps/remote-mcp/src/permission-choices.js";
 import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairing.js";
 import { createBrowserConsent } from "../apps/public-mcp-gateway/src/browser-consent.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
@@ -108,7 +109,9 @@ function fixture(renew = true, lifetimeMs = 120_000) {
       case "/.well-known/oauth-authorization-server":
         return {
           issuer: renderer,
-          renderer_permission_choices: localKeys.permissionChoices,
+          ...(localKeys.permissionChoices && {
+            renderer_permission_choices: true,
+          }),
           authorization_endpoint: `${renderer}/oauth/authorize`,
           registration_endpoint: `${renderer}/oauth/register`,
           token_endpoint: `${renderer}/oauth/token`,
@@ -324,7 +327,11 @@ function fixture(renew = true, lifetimeMs = 120_000) {
   };
 }
 
-async function openConsent(f: ReturnType<typeof fixture>, locale = "en") {
+async function openConsent(
+  f: ReturnType<typeof fixture>,
+  locale = "en",
+  requested: readonly RendererMcpScope[] = scopes,
+) {
   const url = `${gateway}/oauth/authorize`;
   const consent = await f.browser.showConsent(
     new Request(url, { headers: { "Accept-Language": locale } }),
@@ -336,7 +343,7 @@ async function openConsent(f: ReturnType<typeof fixture>, locale = "en") {
         .update("a".repeat(43))
         .digest("base64url"),
       state: null,
-      scopes,
+      scopes: requested,
     },
     { clientIdHost: "client.example.com", declaredName: null },
   );
@@ -431,6 +438,82 @@ describe("starting a connection in the browser", () => {
     ).toContain(expected);
     expect(html).not.toContain("UTC");
   });
+
+  it.each([
+    { choices: false, allow: false, granted: false },
+    { choices: false, allow: true, granted: true },
+    { choices: true, allow: false, granted: true },
+    { choices: true, allow: true, granted: false },
+  ])(
+    "handles the 1.10.1 approve form and the Renderer choice form ($choices, $allow)",
+    async ({ choices, allow, granted }) => {
+      using f = fixture(false);
+      const requested = [...scopes, "mcp:cancel"] as const;
+      f.localKeys.permissionChoices = choices;
+      const { consent, submit } = await openConsent(f, "en", requested);
+      const start = await submit("https", renderer);
+      const callback = f.callbackFor(
+        start,
+        consent,
+        choices ? [...requested, "mcp:delete"].join(" ") : requested.join(" "),
+      );
+      // The 1.10.1 Renderer posts the authorization fields unchanged plus
+      // csrf and decision. Its gateway review alone has allow_cancel.
+      const form = new URL(start.headers.get("Location") ?? "").searchParams;
+      form.set("csrf", "test");
+      form.set("decision", "approve");
+      if (choices && granted) form.set("allow_cancel", "1");
+      f.localKeys.scope = choices
+        ? (chosenScopes([...requested, "mcp:delete"], form)?.join(" ") ?? "")
+        : (form.get("scope") ?? "");
+      const review = await f.readCallback(callback.url, callback.cookie);
+      const html = await review?.text();
+      expect(html?.includes('name="allow_cancel"')).toBe(!choices);
+      expect(html).not.toMatch(/<input[^>]*allow_cancel[^>]*checked/);
+      expect(html?.includes(browserMessages.en.cancelScope)).toBe(
+        !choices || granted,
+      );
+      const approved = await submit(
+        "approve",
+        "",
+        allow ? { allow_cancel: "1" } : {},
+      );
+      const code =
+        new URL(approved.headers.get("Location") ?? "").searchParams.get(
+          "code",
+        ) ?? "";
+      const pair = f.tokens.exchangeCode(
+        "https://client.example.com/client.json",
+        new URLSearchParams({
+          code,
+          resource: f.tokens.resource,
+          redirect_uri: "https://client.example.com/callback",
+          code_verifier: "a".repeat(43),
+        }),
+      );
+      expect(pair.scope).toBe((granted ? requested : scopes).join(" "));
+    },
+  );
+
+  it.each([false, true])(
+    "requires prior base access for an explicit 1.10.1 deletion request (%s)",
+    async (prior) => {
+      using f = fixture(false);
+      if (!prior) f.localKeys.account = "another-user";
+      const requested = [...scopes, "mcp:delete"] as const;
+      f.localKeys.scope = requested.join(" ");
+      const { consent, submit } = await openConsent(f, "en", requested);
+      const callback = f.callbackFor(
+        await submit("https", renderer),
+        consent,
+        f.localKeys.scope,
+      );
+      const review = await f.readCallback(callback.url, callback.cookie);
+      expect(await review?.text()).toContain(browserMessages.en.deleteHint);
+      const approved = await submit("approve");
+      expect(approved.status).toBe(prior ? 303 : 403);
+    },
+  );
 
   it.each([false, true])(
     "uses only the verified HTTPS grant, permission choices supported %s",

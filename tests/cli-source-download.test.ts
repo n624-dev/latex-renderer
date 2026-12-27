@@ -75,6 +75,16 @@ it("lists, describes and saves one-off Sources without replacing local files", a
   const date = f.database.sources.get(id)?.created_at.slice(0, 10);
   assert.ok(date);
   const args = ["source", "list", "--file-name", "メモ", "--date", date];
+  const outside = await cli(f, [
+    "source",
+    "list",
+    "--created-from",
+    "2000-01-01T00:00:00Z",
+    "--created-before",
+    "2000-01-02T00:00:00Z",
+  ]);
+  expect(outside.code).toBe(0);
+  expect(JSON.stringify(outside.reply)).not.toContain(id);
   const matches = await cli(f, args);
   expect(matches.code).toBe(0);
   expect(JSON.stringify(matches.reply)).toContain(notesPath);
@@ -82,6 +92,17 @@ it("lists, describes and saves one-off Sources without replacing local files", a
   const filtered = await cli(f, [...args, "--project", "missing"]);
   expect(filtered.code).toBe(0);
   expect(JSON.stringify(filtered.reply)).not.toContain(id);
+  f.database.raw
+    .prepare("UPDATE sources SET paths_json=NULL WHERE id=?")
+    .run(id);
+  expect((await cli(f, args)).reply).toMatchObject({
+    result: { skippedFileNameCount: 1, items: [] },
+  });
+  const human = await cli(f, args, "text");
+  expect(human.code).toBe(0);
+  expect(human.reply.text).toContain(
+    "One source could not be searched by file name.",
+  );
   const details = await cli(f, ["source", "get", id]);
   expect(details.code).toBe(0);
   expect(JSON.stringify(details.reply)).toContain(notesPath);
@@ -260,6 +281,30 @@ it("saves the Source ZIP of a saved revision", async () => {
     displayName: "Revision",
     originalFilename: "upload.zip",
   });
+  f.database.raw
+    .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+    .run(id);
+  const { jobId } = await f.client.renderProjectRevision(
+    project.id,
+    revision.id,
+    "cli-saved-job-archive",
+  );
+  await f.runNext();
+  const combined = join(f.root, "bundle");
+  const bundle = await cli(f, [
+    "jobs",
+    "download",
+    jobId,
+    "--bundle",
+    "--output",
+    combined,
+  ]);
+  expect(bundle.code, JSON.stringify(bundle.reply)).toBe(0);
+  const files = await readZipBytes(
+    await readFile(join(combined, jobId + "-artifacts.zip")),
+  );
+  expect(files.get("source.zip")).toEqual(zip);
+  expect(files.has("result.pdf")).toBe(true);
   const output = join(f.root, "revision");
   const saved = await cli(f, [
     "projects",

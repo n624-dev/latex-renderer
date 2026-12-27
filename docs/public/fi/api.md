@@ -6,8 +6,8 @@ description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "92488c92df59"
-translatedFrom: "f37ab30ae5dd"
+revision: "e969d540a0ae"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -166,6 +166,10 @@ Automaattisen siivouksen jälkeen työt näkyvät historiassa, kunnes merkinnän
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Hae tiedostopolun osan, projektin nimen tai tunnuksen ja luontipäivän (UTC) perusteella. Voit yhdistää suodattimia. Säilytä suodattimet ja käytä `nextCursor`-arvoa myös tyhjällä sivulla. `nextCursor` → `cursor`.
 
+Anna kaksi UTC-aikaa arvon `date` sijaan. Alkuaika `createdFrom` sisältyy väliin, loppuaika `createdBefore` ei.
+
+`skippedFileNameCount` — Jokaisella sivulla näkyy, kuinka monta lähdettä tiedostonimihaku ohitti puuttuvan tiedostoluettelon vuoksi.
+
 `retentionReason=project` — Säilytetään niin kauan kuin projekti käyttää lähdettä. `retentionReason=job` — Säilytetään niin kauan kuin työ käyttää lähdettä.
 
 Käytä renderöinnin API-avainta, jolla on oikeus `render:read:own`. Syötteen tunnuksen saat varauksesta, työn tilasta tai suoran Remote MCP -yhteyden `create_source`-tuloksesta (`source.id`). Voit ladata omistamasi valmiin syötteen, joka täyttää kertatyön latausehdot, niin kauan kuin syöte on tallessa. Lataaminen onnistuu myös ilman työtä tai epäonnistuneen työn jälkeen. Latauskelpoisuus tallennetaan luonnin yhteydessä. Projektia muokattaessa tai tallennettaessa syntyneet syötteet ladataan projektien API:n kautta.
@@ -176,9 +180,11 @@ Kun lataat yhden tiedoston, URL-koodaa ZIP-paketin sisäinen täydellinen suhtee
 
 `404` tarkoittaa tuntematonta tai käyttöoikeuksien ulkopuolella olevaa syötettä tai puuttuvaa tiedostoa. `409 SOURCE_NOT_READY` tarkoittaa keskeneräistä lähetystä. `410` erottaa tapaukset `SOURCE_EXPIRED`, `SOURCE_DELETED` ja `SOURCE_ARCHIVE_UNAVAILABLE` (arkisto puuttuu tai eheystarkistus epäonnistui). `429 SOURCE_DOWNLOAD_LIMIT` tarkoittaa, että omistajan tai palvelun samanaikaisten latausten raja on täynnä. Yritä uudelleen, kun jokin siirto päättyy.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` palauttaa päättyneen työn tulokset ja alkuperäisen syötteen (`source.zip`) yhdessä ZIP-tiedostossa. Tarvitset vain työn omistavan renderöinnin API-avaimen, jolla on `render:read:own`-oikeus. `jobTicket`-arvoa ei tarvita. Ilman `includeSource`-parametria ZIP sisältää vain tulokset. Mukana ovat vielä säilytettävät tulokset; esikatselut ja lokit voivat vanhentua ennen PDF-tiedostoa. Kaikki tiedostot tarkistetaan ennen siirron alkua, ja koko pyyntö epäonnistuu, jos yksikin niistä ei ole saatavilla. Käynnissä oleva työ palauttaa `409 JOB_NOT_FINISHED` ja puuttuvat tulokset `410 ARTIFACT_NOT_AVAILABLE`. Jos yhteys katkeaa kesken, ZIP on vajaa. Hylkää se ja yritä uudelleen.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` palauttaa päättyneen työn tulokset ja alkuperäisen syötteen (`source.zip`) yhdessä ZIP-tiedostossa. Tarvitset työn omistavan renderöinnin API-avaimen, jolla on `render:read:own`-oikeus. `jobTicket`-arvoa ei tarvita. Ilman `includeSource`-parametria ZIP sisältää vain tulokset. Mukana ovat vielä säilytettävät tulokset; esikatselut ja lokit voivat vanhentua ennen PDF-tiedostoa. Kaikki tiedostot tarkistetaan ennen siirron alkua, ja koko pyyntö epäonnistuu, jos yksikin niistä ei ole saatavilla. Käynnissä oleva työ palauttaa `409 JOB_NOT_FINISHED` ja puuttuvat tulokset `410 ARTIFACT_NOT_AVAILABLE`. Jos yhteys katkeaa kesken, ZIP on vajaa. Hylkää se ja yritä uudelleen.
 
 `manifest.json` kertoo työn, moottorin, ajat, tuotantotiedot, tiedostokoot, SHA-256-tiivisteet ja puuttuvien tiedostojen syyt. `source.zip` säilyy ennallaan.
+
+Tallennetuissa projekteissa ZIP sisältää työssä käytetyn version `source.zip`-tiedoston. Version lataaminen vaatii myös oikeuden `render:project:read`. Luonnoksille `omitted` kertoo syyn `unsaved_draft` ja tiedostojen palautusohjeet. Jos versio on edelleen ajan tasalla, tallenna se versioksi ja lataa se.
 
 ## Työn luominen {#ジョブ作成}
 

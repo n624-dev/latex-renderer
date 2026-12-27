@@ -6,8 +6,8 @@ description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adg
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "476acb7af861"
-translatedFrom: "7c7cf1c1ca78"
+revision: "40bfc0ad8e83"
+translatedFrom: "eb4112a91497"
 ---
 
 Brug denne vejledning til at oprette forbindelse til din egen server via den offentlige gateway. [AI-forbindelser (Dette websted)](/da/docs/mcp/)
@@ -62,9 +62,13 @@ Tjek, at du kan åbne Renderer, f.eks. via lokalnettet eller VPN.
 Standardvalgene er `mcp:read` og `mcp:render`. Vælg separat i Renderer, om appen må annullere job eller slette gemte projekter og resultater. Begge valg er slået fra som standard. Sletning kræver adgang til læsning eller rendering, som du kan give samtidig. Opret forbindelse igen for at tilføje tilladelser. Kun tilladte værktøjer vises. Opdater listen i appen, hvis den er forældet.
 
 - **Se dokumenter og resultater** (`mcp:read`) — Appen kan også læse logfiler og indstillinger og hente filer.
-- **Opret, rediger og konverter dokumenter** (`mcp:render`) — Appen kan uploade filer, fjerne enkelte filer fra et dokument og gemme versioner.
+- **Opret, rediger og konverter dokumenter** (`mcp:render`) — Appen kan også tilføje og fjerne filer i dokumentet.
 - **Tillad at stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe både ventende og igangværende konverteringer.
-- **Tillad at slette gemt arbejde** (`mcp:delete`) — Appen kan slette projekter, versioner og resultater. Den kan også ændre, hvor længe resultaterne gemmes, og hvilken version der er den endelige.
+- **Tillad sletning af projekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisioner, ændre hvor længe resultaterne gemmes og vælge den endelige version.
+
+Med ældre Renderer via HTTPS viser gatewayen kun et tomt afkrydsningsfelt til annullering, hvis appen beder om det. Sletning kræver en udtrykkelig anmodning og tidligere læse- eller gengivelsesadgang.
+
+Hvis du bliver bedt om at vælge en tilladelse, skal du gå tilbage og vælge en. Når du opretter forbindelse med kode via en ældre agent, viser Renderer kun et tomt afkrydsningsfelt for annullering, hvis appen beder om det. Du kan ikke tillade sletning på denne måde.
 
 Kontrollér **Server**, **Konto** og **Tilladelser** på gatewayen. Vælg **Bekræft forbindelsen**.
 

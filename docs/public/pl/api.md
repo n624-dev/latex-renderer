@@ -6,8 +6,8 @@ description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "457d699c46e5"
-translatedFrom: "f37ab30ae5dd"
+revision: "e2b43a889c28"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -166,6 +166,10 @@ Po automatycznym czyszczeniu zadania pozostają w historii do wygaśnięcia wpis
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Szukaj według fragmentu ścieżki, nazwy lub ID projektu i daty utworzenia (UTC). Możesz łączyć filtry. Zachowaj filtry i użyj `nextCursor` nawet na pustej stronie. `nextCursor` → `cursor`.
 
+Zamiast `date` podaj dwa znaczniki czasu UTC. Zakres obejmuje początek `createdFrom`, ale nie obejmuje końca `createdBefore`.
+
+`skippedFileNameCount` — Każda strona podaje liczbę źródeł pominiętych przy wyszukiwaniu po nazwie z powodu braku listy plików.
+
 `retentionReason=project` — Przechowywane, dopóki projekt z tego korzysta. `retentionReason=job` — Przechowywane, dopóki zadanie z tego korzysta.
 
 Użyj klucza API do renderowania z uprawnieniem `render:read:own` i identyfikatora wejścia z rezerwacji, ze stanu zadania albo z wyniku `create_source` (`source.id`) przy bezpośrednim połączeniu Remote MCP. Gotowe wejście należące do Ciebie, które kwalifikuje się do pobrania jako wejście jednorazowe, można pobrać przez cały okres przechowywania, także bez zadania lub po jego niepowodzeniu. Kwalifikacja jest zapisywana przy tworzeniu. Wejścia powstałe przy edycji lub zapisie projektu pobieraj przez API projektów.
@@ -176,9 +180,11 @@ Aby pobrać jeden plik, zakoduj pełną ścieżkę względną w ZIP-ie jako wart
 
 `404` oznacza nieznane lub niedostępne wejście albo brak pliku. `409 SOURCE_NOT_READY` oznacza, że przesyłanie jeszcze się nie zakończyło. `410` rozróżnia `SOURCE_EXPIRED`, `SOURCE_DELETED` i `SOURCE_ARCHIVE_UNAVAILABLE` (brak archiwum lub nieudana weryfikacja integralności). `429 SOURCE_DOWNLOAD_LIMIT` oznacza osiągnięcie limitu równoczesnych pobrań dla właściciela lub usługi. Spróbuj ponownie po zakończeniu jednego z transferów.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` zwraca w jednym pliku ZIP wyniki zakończonego zadania i oryginalne dane wejściowe (`source.zip`). Wystarczy klucz API do renderowania, do którego należy zadanie, z uprawnieniem `render:read:own`. `jobTicket` nie jest potrzebny. Bez `includeSource` plik ZIP zawiera tylko wyniki. Obejmuje wyniki, które są jeszcze przechowywane; podglądy i logi mogą wygasnąć wcześniej niż PDF. Wszystkie pliki są sprawdzane przed rozpoczęciem przesyłania, a jeśli któryś jest niedostępny, całe żądanie kończy się błędem. Dla trwającego zadania zwracany jest kod `409 JOB_NOT_FINISHED`, a dla niedostępnych wyników `410 ARTIFACT_NOT_AVAILABLE`. Jeśli połączenie zostanie przerwane, ZIP jest niekompletny. Usuń go i spróbuj ponownie.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` zwraca w jednym pliku ZIP wyniki zakończonego zadania i oryginalne dane wejściowe (`source.zip`). Potrzebny jest klucz API do renderowania, do którego należy zadanie, z uprawnieniem `render:read:own`. `jobTicket` nie jest potrzebny. Bez `includeSource` plik ZIP zawiera tylko wyniki. Obejmuje wyniki, które są jeszcze przechowywane; podglądy i logi mogą wygasnąć wcześniej niż PDF. Wszystkie pliki są sprawdzane przed rozpoczęciem przesyłania, a jeśli któryś jest niedostępny, całe żądanie kończy się błędem. Dla trwającego zadania zwracany jest kod `409 JOB_NOT_FINISHED`, a dla niedostępnych wyników `410 ARTIFACT_NOT_AVAILABLE`. Jeśli połączenie zostanie przerwane, ZIP jest niekompletny. Usuń go i spróbuj ponownie.
 
 `manifest.json` podaje zadanie, silnik, czas, warunki generowania, rozmiary plików, skróty SHA-256 i przyczyny pominięć. `source.zip` pozostaje bez zmian.
+
+W zapisanych projektach archiwum ZIP zawiera plik `source.zip` z wersji użytej w zadaniu. Pobranie tej wersji wymaga też uprawnienia `render:project:read`. W przypadku szkiców pole `omitted` zawiera powód `unsaved_draft` i instrukcję odzyskania plików. Jeśli wersja nadal jest aktualna, zapisz ją jako rewizję i pobierz.
 
 ## Tworzenie zadania {#ジョブ作成}
 

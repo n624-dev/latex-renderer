@@ -630,13 +630,15 @@ export class RemoteRenderService {
     query: ProjectBrowseInput,
     signal: AbortSignal,
   ) {
-    const { cursor, pageSize, sources, jobId, sourceId, offset } = query;
+    const { cursor, pageSize, sources, jobId, sourceId, offset, ...filters } =
+      query;
     if (!sources && !jobId && !sourceId)
       return { page: this.listProjects(identity, { cursor, limit: pageSize }) };
     const owner = this.sourceOwner(identity);
     if (sources)
       return {
         sources: listSourceDownloads(this.database, owner, {
+          ...filters,
           cursor,
           limit: pageSize ?? 50,
         }),

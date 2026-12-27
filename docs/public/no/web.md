@@ -6,8 +6,8 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f92523b8ed5d"
-translatedFrom: "8e34417eaed4"
+revision: "4b5f6e630080"
+translatedFrom: "b556dfad1276"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ Når resultatet er utløpt, kan du prøve på nytt fra historikken hvis de oppri
 
 ## Last ned inndata {#source-downloads}
 
-**Lagringsplass → Inndatafiler** — Søk etter en del av filstien, prosjektnavn eller ID og opprettelsesdato (UTC). Du kan kombinere filtrene. Søket omfatter også tilknyttede prosjektfiler som kan lastes ned separat.
+**Lagringsplass → Inndatafiler** — Søk etter en del av filstien, prosjektnavn eller ID og opprettelsesdato (enhetens tidssone). Du kan kombinere filtrene. Søket omfatter også tilknyttede prosjektfiler som kan lastes ned separat.
+
+Hver side viser hvor mange kilder som ble hoppet over ved søk på filnavn fordi fillisten manglet.
 
 Logg inn som eier av inndataene. Åpne inndatadetaljene fra resultatet for en enkeltstående jobb, eller gå til `/app/sources/<sourceId>/` hvis du kjenner ID-en. Siden viser om inndataene er tilgjengelige. Der kan du laste ned den opprinnelige ZIP-filen eller en enkeltfil mens inndataene beholdes og kan lastes ned.
 
 **Last ned kilde og resultater som ZIP** i resultatet for en enkeltstående jobb samler den opprinnelige `source.zip` og de tilgjengelige resultatene i én ZIP-fil. Last ned kilde-ZIP for en lagret versjon fra prosjektsiden.
+
+For lagrede prosjekter inneholder ZIP-filen `source.zip` fra revisjonen som ble brukt i jobben.
 
 ## Offentlig og privat informasjon {#公開される情報}
 

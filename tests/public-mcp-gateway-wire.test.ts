@@ -2406,6 +2406,40 @@ describe("public gateway wire", () => {
         source: { paths: ["main.tex"], availability: "ready" },
       });
     }
+    const { id: projectId } = renders.createProject(owner, "Paper");
+    renders.attachProjectRevision(owner, {
+      projectId,
+      sourceId: local,
+      entrypoint: "main.tex",
+      displayName: "First",
+      originalFilename: "source.zip",
+      outputs: ["pdf"],
+    });
+    database.raw
+      .prepare("UPDATE sources SET paths_json=NULL WHERE id=?")
+      .run(local);
+    const filtered = await browse({ sources: true, fileName: "main" });
+    expect(filtered.result.structuredContent.result).toMatchObject({
+      sources: {
+        skippedFileNameCount: 1,
+        items: [{ matchedPath: "main.tex" }],
+      },
+    });
+    expect(JSON.stringify(filtered.result.content)).toContain(
+      "One source could not be searched by file name.",
+    );
+    const search = {
+      sources: true,
+      fileName: "main",
+      project: gateway.seal(projectId),
+    };
+    expect(
+      (await browse(search)).result.structuredContent.result,
+    ).toMatchObject({ sources: { items: [], skippedFileNameCount: 1 } });
+    expect((await browse(search, true)).result.isError).toBe(true);
+    expect(
+      (await browse({ ...search, project: sourceId })).result.isError,
+    ).toBe(true);
   });
 
   it("executes all reference and null combinations for both adoption IDs and rejects either omission", async () => {
@@ -4912,6 +4946,7 @@ describe("public gateway wire", () => {
                 "Content-Type": "application/json",
                 Accept: "application/json, text/event-stream",
                 "Mcp-Protocol-Version": revision,
+                "Accept-Language": "ja",
                 "Mcp-Method": method,
                 ...("name" in params && typeof params.name === "string"
                   ? { "Mcp-Name": params.name }
@@ -4959,6 +4994,9 @@ describe("public gateway wire", () => {
           download: {},
         });
         expect(native).toMatchObject({ result: { resultType: "complete" } });
+        expect(
+          native.result.content.map((item) => item.text).join(" "),
+        ).toContain("Web画面から保存してください");
         expect(
           validateInventory(native.result.structuredContent),
           ajv.errorsText(validateInventory.errors),
@@ -5201,12 +5239,20 @@ describe("public gateway wire", () => {
           browserUrls.push(browserUrl);
         }
         reportSize = 1025;
-        const overLimit = await publicRequest<ToolReply>(
+        const overLimit = await toolRequest<ToolReply>(
           mcp,
+          origin,
           token,
           "tools/call",
           revisionParams,
+          "ja",
         );
+        const instructions = overLimit.result.content
+          .map((item) => item.text)
+          .join(" ");
+        expect(instructions).toContain("Web画面から保存してください");
+        expect(instructions).toContain("接続を承認したブラウザー");
+        expect(instructions).not.toContain("Renderer Web app");
         expect(overLimit.result.structuredContent.result?.report).toMatchObject(
           {
             availability: "available",
@@ -5220,12 +5266,17 @@ describe("public gateway wire", () => {
         reportSize = reportBytes.length;
         if (kind === "agent") {
           productionSupported = false;
-          const older = await publicRequest<ToolReply>(
+          const older = await toolRequest<ToolReply>(
             mcp,
+            origin,
             token,
             "tools/call",
             revisionParams,
+            "de",
           );
+          expect(
+            older.result.content.map((item) => item.text).join(" "),
+          ).toContain("Aktualisieren Sie den verbundenen Renderer-Agenten");
           const result = older.result.structuredContent.result;
           for (const key of ["manifest", "report"]) {
             expect(result?.[key]).toMatchObject({

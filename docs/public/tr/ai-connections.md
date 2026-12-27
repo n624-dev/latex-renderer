@@ -6,8 +6,8 @@ description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve eri
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "cb83304af6a4"
-translatedFrom: "7c7cf1c1ca78"
+revision: "f9eea26639a2"
+translatedFrom: "eb4112a91497"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -62,9 +62,13 @@ Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini y
 Varsayılan izinler `mcp:read` ve `mcp:render` seçenekleridir. Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin.
 
 - **Belgeleri ve sonuçları görüntüleme** (`mcp:read`) — Uygulama günlükleri ve ayarları da okuyabilir, dosyaları indirebilir.
-- **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Uygulama dosya yükleyebilir, belgeden tek tek dosya kaldırabilir ve sürümleri kaydedebilir.
+- **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Belgeye dosya da ekleyebilir ve belgeden dosya silebilir.
 - **Dönüştürmeleri durdurmaya izin ver** (`mcp:cancel`) — Sırada bekleyen ve devam eden dönüştürmeleri durdurabilir.
-- **Kayıtlı çalışmaları silmeye izin ver** (`mcp:delete`) — Uygulama projeleri, sürümleri ve sonuçları silebilir. Sonuçların ne kadar saklanacağını ve hangi sürümün son sürüm sayılacağını da değiştirebilir.
+- **Projelerin ve dönüştürme sonuçlarının silinmesine izin ver** (`mcp:delete`) — Revizyonları da silebilir, sonuçların saklama süresini ve son sürümü değiştirebilir.
+
+Eski Renderer sürümlerine HTTPS ile bağlanırken ağ geçidi yalnızca uygulama isterse işaretlenmemiş iptal kutusunu gösterir. Silme için açık bir istek ve önceden verilmiş okuma veya işleme izni gerekir.
+
+Bir izin seçmeniz istenirse geri dönüp birini seçin. Eski bir aracıyla kod üzerinden bağlandığınızda Renderer, iptal kutusunu yalnızca uygulama isterse gösterir. Kutu başlangıçta işaretli değildir. Bu yolla silme izni veremezsiniz.
 
 Ağ geçidinde **Sunucu**, **Hesap** ve **İzinler** bilgilerini kontrol edip **Bağlantıyı onayla** seçeneğini kullanın.
 

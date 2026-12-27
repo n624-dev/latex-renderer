@@ -6,8 +6,8 @@ description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0a502da94ffb"
-translatedFrom: "fa90fcafc225"
+revision: "63c5dc461171"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Følg disse trin, hvis du har en konto på dette websted. [AI-forbindelser (Egen server)](/da/docs/ai-connections/)
@@ -30,9 +30,13 @@ Brug **Remote MCP** til at forbinde ChatGPT eller Claude (web eller skrivebord) 
 Vælg separat i Renderer, om appen må annullere job eller slette gemte projekter og resultater. Begge valg er slået fra som standard. Sletning kræver adgang til læsning eller rendering, som du kan give samtidig. Opret forbindelse igen for at tilføje tilladelser. Kun tilladte værktøjer vises. Opdater listen i appen, hvis den er forældet.
 
 - **Se dokumenter og resultater** (`mcp:read`) — Appen kan også læse logfiler og indstillinger og hente filer.
-- **Opret, rediger og konverter dokumenter** (`mcp:render`) — Appen kan uploade filer, fjerne enkelte filer fra et dokument og gemme versioner.
+- **Opret, rediger og konverter dokumenter** (`mcp:render`) — Appen kan også tilføje og fjerne filer i dokumentet.
 - **Tillad at stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe både ventende og igangværende konverteringer.
-- **Tillad at slette gemt arbejde** (`mcp:delete`) — Appen kan slette projekter, versioner og resultater. Den kan også ændre, hvor længe resultaterne gemmes, og hvilken version der er den endelige.
+- **Tillad sletning af projekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisioner, ændre hvor længe resultaterne gemmes og vælge den endelige version.
+
+Med ældre Renderer via HTTPS viser gatewayen kun et tomt afkrydsningsfelt til annullering, hvis appen beder om det. Sletning kræver en udtrykkelig anmodning og tidligere læse- eller gengivelsesadgang.
+
+Hvis du bliver bedt om at vælge en tilladelse, skal du gå tilbage og vælge en. Når du opretter forbindelse med kode via en ældre agent, viser Renderer kun et tomt afkrydsningsfelt for annullering, hvis appen beder om det. Du kan ikke tillade sletning på denne måde.
 
 ### Arbejd videre med gemt TeX {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Med en direkte Remote MCP-forbindelse kan du kalde `get_render_artifacts` med `s
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Vis projekter eller brug `sources=true` for egne kilder. Brug `sourceId` eller `jobId` til detaljer og filer, også hvis jobbet mislykkedes. Angiv `nextCursor` som `cursor` eller `nextOffset` som `offset`. Stol ikke på stier. `source.id` → `sourceId`. Brug kun referencer fra samme forbindelse.
 
+Filtre for inputfiler (`sources=true`) — `fileName`, `project`, `date` (UTC). Angiv to UTC-tidspunkter i stedet for `date`. Starten `createdFrom` er med, men ikke slutningen `createdBefore`.
+
+`skippedFileNameCount` — Hver side viser, hvor mange kilder der blev sprunget over ved søgning på filnavn, fordi fillisten manglede.
+
 Også via den offentlige gateway accepterer `get_render_artifacts` `sourceId` og en valgfri `path`. Downloadlinks udløber. Kald værktøjet igen for at få et nyt. Hvis svaret er `renderer_upgrade_required`, skal du opdatere den tilsluttede Renderer og dens agent.
 
 **Gem originalen og resultaterne i én ZIP-fil**
@@ -68,6 +76,8 @@ Også via den offentlige gateway accepterer `get_render_artifacts` `sourceId` og
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` viser job, motor, tidspunkter, produktionsdata, filstørrelser, SHA-256-værdier og årsager til manglende filer. `source.zip` er uændret.
+
+For gemte projekter indeholder ZIP-filen `source.zip` fra den revision, der blev brugt til jobbet. For kladder viser `omitted` årsagen `unsaved_draft` og hvordan du henter filerne. Hvis versionen stadig er aktuel, kan du gemme den som en revision og hente den.
 
 ### Find resultatet af import af vedhæftninger {#添付の取り込み結果を確認する}
 

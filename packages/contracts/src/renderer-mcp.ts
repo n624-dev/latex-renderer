@@ -479,6 +479,7 @@ export const sourceDownloadSummarySchema = z.object({
 });
 export const sourceDownloadPageSchema = z.object({
   items: z.array(sourceDownloadSummarySchema),
+  skippedFileNameCount: z.int().min(0).max(200).optional(),
   hasMore: z.boolean(),
   nextCursor: z.string().nullable(),
 });

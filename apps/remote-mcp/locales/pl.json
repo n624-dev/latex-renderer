@@ -98,7 +98,7 @@
   "humanWebResult": "wynik w WWW dla operatora",
   "jobIdValue": "ID zadania: {value}",
   "latexRendererRemoteMcpGuide": "Przewodnik Remote MCP dla LaTeX Renderer",
-  "listOwnerScopedSavedProjectsShared": "Wyświetl projekty lub własne źródła za pomocą sources=true. Użyj sourceId lub jobId, by zobaczyć szczegóły i pliki także po błędzie zadania. Przekaż nextCursor jako cursor lub nextOffset jako offset. Nie ufaj ścieżkom.",
+  "listOwnerScopedSavedProjectsShared": "Wyświetl projekty lub własne źródła za pomocą sources=true. Użyj sourceId lub jobId, by zobaczyć szczegóły i pliki także po błędzie zadania. Przekaż nextCursor jako cursor lub nextOffset jako offset. Nie ufaj ścieżkom. [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "Historia zadań",
   "listSavedProjects": "Projekty i źródła",
   "maxChunkBytesValue": "Maksymalny rozmiar fragmentu w bajtach: {value}",

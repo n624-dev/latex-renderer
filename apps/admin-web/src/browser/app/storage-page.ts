@@ -1,3 +1,7 @@
+import {
+  resolveDisplayLocale,
+  sourceSearchNotice,
+} from "@latex-renderer/shared/locale";
 import { required } from "../admin/view.js";
 import type { SourceDownloadPage } from "@latex-renderer/contracts";
 import type { RefreshSource } from "@latex-renderer/client-core/browser-refresh";
@@ -404,26 +408,57 @@ function installInputs(
     inputCursor: cursor,
   });
   let searching = false;
-  for (const key of ["fileName", "project", "date"]) {
+  for (const key of ["fileName", "project"]) {
     const value = query.get(key);
     if (value) {
       params.set(key, value);
       searching = true;
     }
   }
-  const localZone = timeZoneLabel(appLanguage());
-  const created =
-    t("createdTime") +
-    (/^(UTC|GMT)$/.test(localZone) ? "" : " (" + escape(localZone) + ")");
+  const locale = resolveDisplayLocale({ selected: appLanguage() });
+  const day = query.get("date") ?? "";
+  const labels = new Set<string>();
+  const label = (instant: Date) =>
+    timeZoneLabel(appLanguage(), instant).replace("GMT", "UTC");
+  if (day) {
+    searching = true;
+    const start = new Date(day + "T00:00:00");
+    if (
+      /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+      Number.isFinite(start.getTime()) &&
+      new Date(day + "T00:00:00Z").toISOString().startsWith(day)
+    ) {
+      // Local midnights can be 23 or 25 hours apart.
+      const end = new Date(start);
+      end.setHours(24, 0, 0, 0);
+      params.set("createdFrom", start.toISOString());
+      params.set("createdBefore", end.toISOString());
+      labels.add(label(start));
+      labels.add(label(new Date(end.getTime() - 1)));
+    } else params.set("date", day);
+  }
+  if (!labels.size) labels.add(label(new Date()));
+  const created = t("createdTime");
   root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div>
   <form method="get" class="filter-bar">
     <input type="hidden" name="inputs" value="true">
-    <label class="field"><span>${t("sourceFileName")}</span><input type="search" name="fileName" maxlength="2560" value="${escape(params.get("fileName"))}"></label>
-    <label class="field"><span>${t("sourceProject")}</span><input type="search" name="project" maxlength="200" value="${escape(params.get("project"))}"></label>
-    <label class="field"><span>${t("sourceDate")}</span><input type="date" name="date" value="${escape(params.get("date"))}"></label>
+    <label class="field"><span>${t("sourceFileName")}</span><input type="search" name="fileName" maxlength="2560"></label>
+    <label class="field"><span>${t("sourceProject")}</span><input type="search" name="project" maxlength="200"></label>
+    <label class="field"><span>${t("sourceDate")}</span><input type="date" name="date"></label>
     <button class="btn primary">${t("search")}</button>
   </form>
-  ${searching ? "" : `<p>${t("storageUnassigned")}</p>`}${table("stack", [params.has("fileName") ? t("sourceFileName") + " / " + created : created, "ID", t("storageStatus"), t("storageSize")], "inputs", 3)}<p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
+  <div class="after-block">${searching ? "" : `<h2>${t("storageUnassigned")}</h2>`}${zone([...labels].join(" / "))}</div>
+  ${table("stack", [params.has("fileName") ? t("sourceFileName") + " / " + created : created, "ID", t("storageStatus"), t("storageSize")], "inputs", 3)}<p id="search-notice" role="status"></p><p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
+  // The address may hold any text, so it never becomes part of the markup.
+  for (const [name, value] of Object.entries({
+    fileName: params.get("fileName"),
+    project: params.get("project"),
+    date: day,
+  }))
+    required(
+      root.querySelector<HTMLInputElement>(`.filter-bar [name=${name}]`),
+      name,
+    ).value = value ?? "";
   const availability = (item: SourceDownloadPage["items"][number]) =>
     item.availability === "ready"
       ? item.expiresAt
@@ -465,6 +500,11 @@ function installInputs(
           return (
             readout(
               root,
+              "#search-notice",
+              sourceSearchNotice(locale, inputs.skippedFileNameCount),
+            ) &&
+            readout(
+              root,
               "#unassigned",
               searching
                 ? ""
@@ -472,7 +512,8 @@ function installInputs(
                     count: unassigned.count,
                     size: bytes(unassigned.bytes),
                   }),
-            ) && applied
+            ) &&
+            applied
           );
         },
       },

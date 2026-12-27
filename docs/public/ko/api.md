@@ -6,8 +6,8 @@ description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "18e9218c88fb"
-translatedFrom: "f37ab30ae5dd"
+revision: "cca11f4e990e"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -166,6 +166,10 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — 파일 경로 일부, 프로젝트 이름 또는 ID, 생성일(UTC)을 조합해 검색할 수 있습니다. 빈 페이지라도 `nextCursor`가 있으면 같은 조건으로 계속 조회하세요. `nextCursor` → `cursor`.
 
+`date` 대신 두 UTC 시각을 지정할 수 있습니다. 시작 시각 `createdFrom`은 포함하고 종료 시각 `createdBefore`는 제외합니다.
+
+`skippedFileNameCount` — 파일 이름으로 검색할 때 파일 목록이 없어 건너뛴 입력 수가 페이지마다 표시됩니다.
+
 `retentionReason=project` — 프로젝트에서 사용하는 동안 보관합니다. `retentionReason=job` — 작업에서 사용하는 동안 보관합니다.
 
 `render:read:own` 권한이 있는 렌더링 API 키와 소스 ID를 사용하세요. ID는 소스 예약, 작업 상태 또는 직접 연결한 Remote MCP의 `create_source` 결과(`source.id`)에서 얻을 수 있습니다. 본인 소유의 준비된 일회성 렌더링용 소스는 보관되는 동안 작업 없이도, 또는 작업이 실패한 후에도 다운로드할 수 있습니다. 다운로드 자격은 소스 생성 시 기록됩니다. 프로젝트를 편집하거나 저장하면서 생성된 소스는 프로젝트 API를 사용하세요.
@@ -176,9 +180,11 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 
 소스를 찾을 수 없거나 접근할 수 없거나 파일이 없으면 `404`를 반환합니다. `409 SOURCE_NOT_READY`는 업로드가 끝나지 않았다는 뜻입니다. `410`은 `SOURCE_EXPIRED`, `SOURCE_DELETED`, `SOURCE_ARCHIVE_UNAVAILABLE`(압축 파일이 없거나 무결성 검증 실패)을 구분합니다. `429 SOURCE_DOWNLOAD_LIMIT`는 소유자 또는 서비스의 동시 다운로드 한도에 도달했다는 뜻입니다. 전송이 하나 끝나면 다시 시도하세요.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`는 완료된 작업의 출력과 원본 소스(`source.zip`)를 하나의 ZIP으로 반환합니다. 작업을 소유하고 `render:read:own` 권한이 있는 렌더링 API 키만 있으면 되며 `jobTicket`은 필요하지 않습니다. `includeSource`를 생략하면 출력만 포함됩니다. 보관 중인 출력이 대상이며 미리보기와 로그는 PDF보다 먼저 만료될 수 있습니다. 전송을 시작하기 전에 모든 파일을 확인하고, 하나라도 받을 수 없으면 요청 전체가 실패합니다. 실행 중인 작업은 `409 JOB_NOT_FINISHED`, 출력을 받을 수 없으면 `410 ARTIFACT_NOT_AVAILABLE`을 반환합니다. 연결이 도중에 끊긴 ZIP은 불완전하므로 버리고 다시 시도하세요.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`는 완료된 작업의 출력과 원본 소스(`source.zip`)를 하나의 ZIP으로 반환합니다. 작업을 소유하고 `render:read:own` 권한이 있는 렌더링 API 키가 필요하며 `jobTicket`은 필요하지 않습니다. `includeSource`를 생략하면 출력만 포함됩니다. 보관 중인 출력이 대상이며 미리보기와 로그는 PDF보다 먼저 만료될 수 있습니다. 전송을 시작하기 전에 모든 파일을 확인하고, 하나라도 받을 수 없으면 요청 전체가 실패합니다. 실행 중인 작업은 `409 JOB_NOT_FINISHED`, 출력을 받을 수 없으면 `410 ARTIFACT_NOT_AVAILABLE`을 반환합니다. 연결이 도중에 끊긴 ZIP은 불완전하므로 버리고 다시 시도하세요.
 
 `manifest.json`에 작업, 엔진, 시간, 생성 정보, 파일 크기, SHA-256, 파일이 빠진 이유를 기록합니다. `source.zip`은 원본 그대로입니다.
+
+저장된 프로젝트의 ZIP에는 작업에 사용한 리비전의 `source.zip` 이 들어 있습니다. 이 리비전을 받으려면 `render:project:read` 권한도 필요합니다. 초안은 `omitted` 에 `unsaved_draft` 와 받는 방법이 표시됩니다. 같은 버전이 남아 있으면 리비전으로 저장한 후 다운로드하세요.
 
 ## 작업 만들기 {#ジョブ作成}
 

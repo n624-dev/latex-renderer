@@ -6,8 +6,8 @@ description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et tél�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "aceb7aa0a366"
-translatedFrom: "f37ab30ae5dd"
+revision: "c5c23b746e91"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -166,6 +166,10 @@ Après le nettoyage automatique, les tâches restent dans l’historique jusqu�
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Recherchez par partie du chemin, nom ou ID du projet ou date de création (UTC). Vous pouvez combiner ces filtres. Gardez les filtres et utilisez `nextCursor` même si la page est vide. `nextCursor` → `cursor`.
 
+Au lieu de `date`, indiquez deux dates et heures UTC, de `createdFrom` inclus à `createdBefore` exclu.
+
+`skippedFileNameCount` — Chaque page indique combien de sources la recherche par nom a ignorées faute de liste de fichiers.
+
 `retentionReason=project` — Conservé tant qu’un projet l’utilise. `retentionReason=job` — Conservé tant qu’une tâche l’utilise.
 
 Utilisez une clé API de rendu avec la portée `render:read:own` et l’identifiant obtenu lors de la réservation de la source, dans l’état de la tâche ou dans le résultat de `create_source` (`source.id`) sur une connexion directe à Remote MCP. Une source prête qui vous appartient et qui est éligible à ce téléchargement reste accessible tant qu’elle est conservée, même sans tâche ou après l’échec d’une tâche. Cette possibilité est enregistrée à la création. Récupérez les sources créées par la modification ou l’enregistrement d’un projet via les API de projet.
@@ -176,9 +180,11 @@ Pour un fichier, encodez le chemin relatif complet dans le ZIP comme valeur du p
 
 `404` indique une source inconnue ou inaccessible, ou un fichier manquant. `409 SOURCE_NOT_READY` indique un téléversement inachevé. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` et `SOURCE_ARCHIVE_UNAVAILABLE` (archive manquante ou échec du contrôle d’intégrité). `429 SOURCE_DOWNLOAD_LIMIT` signifie que le propriétaire ou le service a atteint la limite de téléchargements simultanés. Réessayez après la fin d’un transfert.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` renvoie dans un seul ZIP les résultats d’une tâche terminée et sa source d’origine (`source.zip`). Il suffit de la clé API de rendu propriétaire de la tâche, avec `render:read:own`. Aucun `jobTicket` n’est nécessaire. Sans `includeSource`, le ZIP ne contient que les résultats. Il comprend les résultats encore conservés ; les aperçus et les journaux peuvent expirer avant le PDF. Tous les fichiers sont vérifiés avant le début du transfert et la requête échoue entièrement si l’un d’eux n’est pas disponible. Une tâche en cours renvoie `409 JOB_NOT_FINISHED`, et des résultats indisponibles renvoient `410 ARTIFACT_NOT_AVAILABLE`. Si la connexion est coupée en cours de route, le ZIP est incomplet. Supprimez-le et réessayez.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` renvoie dans un seul ZIP les résultats d’une tâche terminée et sa source d’origine (`source.zip`). Il faut la clé API de rendu propriétaire de la tâche, avec `render:read:own`. Aucun `jobTicket` n’est nécessaire. Sans `includeSource`, le ZIP ne contient que les résultats. Il comprend les résultats encore conservés ; les aperçus et les journaux peuvent expirer avant le PDF. Tous les fichiers sont vérifiés avant le début du transfert et la requête échoue entièrement si l’un d’eux n’est pas disponible. Une tâche en cours renvoie `409 JOB_NOT_FINISHED`, et des résultats indisponibles renvoient `410 ARTIFACT_NOT_AVAILABLE`. Si la connexion est coupée en cours de route, le ZIP est incomplet. Supprimez-le et réessayez.
 
 `manifest.json` indique la tâche, le moteur, les horaires, les conditions de production, les tailles, les empreintes SHA-256 et les raisons des omissions. `source.zip` reste intact.
+
+Pour un projet enregistré, le ZIP contient le `source.zip` de la révision utilisée pour la tâche. Le téléchargement de cette révision nécessite aussi `render:project:read`. Pour un brouillon, `omitted` indique `unsaved_draft` et la marche à suivre. Si cette version est encore la version actuelle, enregistrez-la comme révision et téléchargez-la.
 
 ## Créer une tâche {#ジョブ作成}
 

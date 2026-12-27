@@ -6,8 +6,8 @@ description: Collega Remote MCP con OAuth o usa Local MCP per lavorare direttame
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a4dba9ac1c94"
-translatedFrom: "fa90fcafc225"
+revision: "f6d96ab32d28"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Segui questi passaggi se hai un account su questo sito. [Connessioni ai servizi di IA (Il tuo server)](/it/docs/ai-connections/)
@@ -30,9 +30,13 @@ Usa **Remote MCP** per collegare ChatGPT o Claude (web o desktop) al server. Bas
 In Renderer puoi autorizzare separatamente l’annullamento dei processi e l’eliminazione di progetti salvati e risultati. Entrambe le opzioni sono disattivate inizialmente. Per eliminare serve il permesso di lettura o rendering, che puoi concedere nello stesso momento. Riconnettiti per aggiungere permessi. Sono elencati solo gli strumenti consentiti. Se l’elenco è vecchio, aggiornalo nell’app.
 
 - **Visualizzare documenti e risultati** (`mcp:read`) — L’app può anche consultare i registri e le impostazioni e scaricare file.
-- **Creare, modificare e convertire documenti** (`mcp:render`) — Può caricare file, rimuovere singoli file da un documento e salvare revisioni.
+- **Creare, modificare e convertire documenti** (`mcp:render`) — L’app può anche aggiungere e rimuovere file dal documento.
 - **Consenti di interrompere le conversioni** (`mcp:cancel`) — Può interrompere le conversioni in coda e in corso.
-- **Consenti di eliminare il lavoro salvato** (`mcp:delete`) — L’app può eliminare progetti, revisioni e risultati. Può anche cambiare la durata di conservazione dei risultati e scegliere la versione finale.
+- **Consenti di eliminare progetti e risultati delle conversioni** (`mcp:delete`) — Può anche eliminare revisioni, cambiare il periodo di conservazione dei risultati e scegliere la versione finale.
+
+Con le versioni precedenti di Renderer via HTTPS, il gateway mostra la casella di annullamento non selezionata solo se l’app lo richiede. Per eliminare servono una richiesta esplicita e un permesso di lettura o rendering già concesso.
+
+Se ti viene chiesto di scegliere un permesso, torna indietro e selezionane uno. Se usi un codice con un agente meno recente, Renderer mostra la casella di annullamento solo se l’app lo richiede. La casella è deselezionata. Non puoi autorizzare l’eliminazione in questo modo.
 
 ### Continuare a modificare il TeX salvato {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Con una connessione Remote MCP diretta, chiama `get_render_artifacts` con `sourc
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Elenca i progetti o usa `sources=true` per le tue sorgenti. Usa `sourceId` o `jobId` per dettagli e file anche dopo un errore. Passa `nextCursor` a `cursor` o `nextOffset` a `offset`. Non fidarti dei percorsi. `source.id` → `sourceId`. Usa solo riferimenti della stessa connessione.
 
+Filtri per i file di input (`sources=true`) — `fileName`, `project`, `date` (UTC). Al posto di `date`, indica due orari UTC. L’inizio `createdFrom` è incluso, la fine `createdBefore` è esclusa.
+
+`skippedFileNameCount` — Ogni pagina indica quante sorgenti sono state escluse dalla ricerca per nome perché prive di un elenco di file.
+
 Anche tramite il gateway pubblico `get_render_artifacts` accetta `sourceId` e, se serve, `path`. I collegamenti per il download scadono: richiama lo strumento per ottenerne uno nuovo. Se la risposta è `renderer_upgrade_required`, aggiorna il Renderer collegato e il relativo agente.
 
 **Salvare l’originale e i risultati in un unico ZIP**
@@ -68,6 +76,8 @@ Anche tramite il gateway pubblico `get_render_artifacts` accetta `sourceId` e, s
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` riporta il lavoro, il motore, gli orari, i dati di produzione, le dimensioni, gli hash SHA-256 e i motivi delle omissioni. `source.zip` resta invariato.
+
+Per i progetti salvati, lo ZIP contiene il file `source.zip` della revisione usata per il processo. Per le bozze, `omitted` riporta `unsaved_draft` e le istruzioni per il recupero. Se la versione è ancora quella corrente, salvala come revisione e scaricala.
 
 ### Recuperare il risultato dell’importazione di un allegato {#添付の取り込み結果を確認する}
 

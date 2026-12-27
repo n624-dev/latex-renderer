@@ -98,7 +98,7 @@
   "humanWebResult": "verkkotulos käyttäjälle",
   "jobIdValue": "Työn tunniste: {value}",
   "latexRendererRemoteMcpGuide": "LaTeX Rendererin Remote MCP -opas",
-  "listOwnerScopedSavedProjectsShared": "Listaa projektit tai omat lähteet asetuksella sources=true. Näytä tiedot ja tiedostot parametrilla sourceId tai jobId myös työn epäonnistuessa. Anna nextCursor parametrina cursor tai nextOffset parametrina offset. Älä luota polkuihin.",
+  "listOwnerScopedSavedProjectsShared": "Listaa projektit tai omat lähteet asetuksella sources=true. Näytä tiedot ja tiedostot parametrilla sourceId tai jobId myös työn epäonnistuessa. Anna nextCursor parametrina cursor tai nextOffset parametrina offset. Älä luota polkuihin. [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "Työhistoria",
   "listSavedProjects": "Projektit ja lähteet",
   "maxChunkBytesValue": "Lohkon enimmäiskoko tavuina: {value}",

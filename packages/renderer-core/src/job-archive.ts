@@ -8,6 +8,8 @@ import {
   artifactRetentionExpiresAt,
   artifactStoragePath,
   bindArtifactDownloadLeases,
+  ProjectOperations,
+  type ProjectActor,
   type ArtifactRow,
   type JobRow,
   type RendererDatabase,
@@ -16,10 +18,18 @@ import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import type { DocumentRequirementInventory } from "./document-requirements.js";
 import { jobArchiveManifest } from "./job-archive-manifest.js";
 import yazl from "yazl";
-import { openSizedDownload, openVerifiedDownload } from "./project-source.js";
+import {
+  assertRevisionJobMatch,
+  openVerifiedProjectSource,
+  openSizedDownload,
+  openVerifiedDownload,
+} from "./project-source.js";
 import type { openSourceDownload } from "./source-download.js";
 
-type OpenedSource = Awaited<ReturnType<typeof openSourceDownload>>;
+type OpenedSource = Pick<
+  Awaited<ReturnType<typeof openSourceDownload>>,
+  "stream" | "closed" | "size" | "sha256" | "expiresAt"
+>;
 
 const finishedStatuses: ReadonlySet<string> = new Set([
   "succeeded",
@@ -39,6 +49,8 @@ export async function jobArchiveResponse(input: {
   retentionHours: number;
   /** Authenticates and authorizes. Called again before the first byte. */
   readJob: () => JobRow;
+  /** Same authorization as the revision ZIP route, also rechecked before streaming. */
+  revisionActor?: () => ProjectActor;
   openSource?:
     ((sourceId: string, sha256: string) => Promise<OpenedSource>) | undefined;
   signal: AbortSignal;
@@ -59,11 +71,28 @@ export async function jobArchiveResponse(input: {
     requireJobOutputs(database, job, retentionHours, !!input.web);
     return job;
   };
+  function savedSource(job: JobRow) {
+    if (!input.openSource || !job.project_revision_id) return;
+    const actor = input.revisionActor?.();
+    if (!actor || actor.userId !== job.user_id) throw sourceUnavailable();
+    const projectId = database.projects.revisionOwned(
+      job.project_revision_id,
+      actor.userId,
+    )?.project_id;
+    if (!projectId) throw sourceUnavailable();
+    const { revision, source } = new ProjectOperations(database).revision(
+      actor,
+      projectId,
+      job.project_revision_id,
+    );
+    assertRevisionJobMatch(job, revision, source);
+    return source;
+  }
   const list = (id: string) => [
     ...database.artifacts.listDownloadable(id, { retentionHours }),
     ...database.artifacts.listPreviewVariants(id, { retentionHours }),
   ];
-  const { job, rows, leases } = database.transaction(() => {
+  const { job, rows, leases, saved } = database.transaction(() => {
     const job = readJob();
     const rows = list(job.id);
     if (!rows.length && input.web)
@@ -76,6 +105,7 @@ export async function jobArchiveResponse(input: {
     for (const row of rows) assertStoredArtifactPath(row.relative_path);
     return {
       job,
+      saved: savedSource(job),
       rows,
       leases: rows.map((row) => leaseArtifact(database, row)),
     };
@@ -84,8 +114,19 @@ export async function jobArchiveResponse(input: {
   let handedOff = false;
   try {
     const inventory = await input.inventory?.reference(job.runtime_digest);
-    if (input.openSource) {
-      if (!job.source_id) throw sourceUnavailable();
+    if (saved) {
+      const file = await openVerifiedProjectSource(storageRoot, saved, signal);
+      const stream = file.createReadStream({ signal, start: 0 });
+      source = {
+        stream,
+        closed: new Promise<void>((resolve) => {
+          stream.once("close", resolve);
+        }),
+        size: saved.size,
+        sha256: saved.sha256,
+        expiresAt: null,
+      };
+    } else if (input.openSource && job.source_id) {
       source = await input
         .openSource(job.source_id, job.source_sha256)
         .catch((error: unknown) => {
@@ -93,9 +134,9 @@ export async function jobArchiveResponse(input: {
             ? sourceUnavailable()
             : error;
         });
-      // Checked below: the Source can be lost while the outputs are read.
-      source.stream.once("error", () => undefined);
     }
+    // Checked below: the Source can be lost while the outputs are read.
+    source?.stream.once("error", () => undefined);
     for (const row of rows) {
       const file = await openVerifiedDownload(
         artifactStoragePath(storageRoot, row),
@@ -111,6 +152,7 @@ export async function jobArchiveResponse(input: {
       const selected = list(current.id);
       if (
         current.id !== job.id ||
+        current.project_revision_id !== job.project_revision_id ||
         current.source_id !== job.source_id ||
         current.source_sha256 !== job.source_sha256 ||
         selected.length !== rows.length ||
@@ -127,6 +169,14 @@ export async function jobArchiveResponse(input: {
         })
       )
         throw outputsUnavailable();
+      if (saved && savedSource(current)?.id !== saved.id)
+        throw sourceUnavailable();
+      if (
+        input.openSource &&
+        !source &&
+        !database.drafts.isPreviewJob(current.id)
+      )
+        throw sourceUnavailable();
       const now = Date.now();
       const renewed = leases.every((id) =>
         database.artifacts.renewLease(
@@ -152,6 +202,7 @@ export async function jobArchiveResponse(input: {
         },
         rows,
         source,
+        !!input.openSource,
       );
       if (
         input.expectedManifestSha256 !== undefined &&
@@ -251,7 +302,7 @@ function outputsUnavailable() {
 function sourceUnavailable() {
   return new AppError(
     "SOURCE_NOT_FOUND",
-    "This Job's Source is not available as a one-off download",
+    "This Job's original Source is unavailable",
     404,
   );
 }

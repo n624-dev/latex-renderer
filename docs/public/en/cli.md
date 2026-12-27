@@ -6,8 +6,8 @@ description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "83a9cb987f2b"
-translatedFrom: "0f6bfd33e9ee"
+revision: "a6de7ad6352a"
+translatedFrom: "a5b066c19a0d"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -177,8 +177,13 @@ You can also check when an uploaded source expires, list its files, and save the
 
 Search by part of a file path, project name or ID, or UTC creation date. You can combine filters. Keep the same filters and follow `nextCursor` even on an empty page.
 
+Instead of `--date`, use both UTC timestamps. `--created-from` is inclusive and `--created-before` is exclusive.
+
+`skippedFileNameCount` — Each page shows how many sources the file name search skipped because they had no file list.
+
 ```sh
 n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -342,6 +347,7 @@ n624-latex jobs delete <jobId> --yes
 - **Download and wait.** Job commands use the API key to refresh a short-lived token. `jobs download` waits for completion before replacing the saved artifacts. If it fails or is interrupted while waiting, the existing files remain intact. `delete` applies only to finished jobs.
 - **Save the source too.** `jobs download --include-source` saves the original source ZIP as `<sourceId>.zip` next to the output files. If the source is not available, the command states the reason and saves nothing.
 - **`--bundle`** — Save the original source and results in one ZIP. `manifest.json` lists the Job, engine, times, production details, file sizes, SHA-256 hashes and reasons for missing files. `source.zip` stays unchanged.
+  For saved projects, the ZIP contains `source.zip` from the exact revision used by the job. Downloading that revision also requires `render:project:read`. For drafts, `omitted` records `unsaved_draft` and recovery steps. If that version is still current, save it as a revision and download it.
 - **Retry the entire Job.** `jobs retry` queues a new Job with the finished Job’s Source, entrypoint, engine, and outputs. It requires the retained Source and the active render key for the Job (including a rotated successor) with `render:create` permission. Replay the same Job ID and `--idempotency-key` within 24 hours to recover the same new Job. Keys use 16–200 ASCII letters, digits, `.`, `_`, `:`, or `-`, starting with a letter or digit. If you omit the key, the CLI generates one and includes it in the error if it cannot confirm submission. With `--json`, the result contains `jobId`, `retryOfJobId`, and the current `status`. Exit code `0` indicates acceptance or successful replay, `1` indicates a CLI or API error, and `130` indicates Ctrl+C during submission. Use `jobs get` with the new ID to check completion.
 - **Operation deadline.** Rendering has a 30-minute deadline covering upload, rendering, and download. The server can keep processing an accepted job after this deadline. Use the same job ID with `jobs get` or `jobs download` to continue.
 - **Get additional PNG previews.** Only page 1 is generated initially. A normal download retrieves existing PNGs. A request such as `--preview-page 2 5` generates those pages, verifies their sizes and SHA-256 hashes, and saves them. It does not recompile the PDF or extend retention.

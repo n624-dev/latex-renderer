@@ -6,8 +6,8 @@ description: Conecta ChatGPT o Claude a tu propio Renderer y gestiona el acceso.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "3ee5a1b140c7"
-translatedFrom: "7c7cf1c1ca78"
+revision: "74707694085a"
+translatedFrom: "eb4112a91497"
 ---
 
 Usa esta guía para conectarte a tu propio servidor a través de la pasarela pública. [Conexiones con IA (Este sitio)](/es/docs/mcp/)
@@ -62,9 +62,13 @@ Comprueba que puedes abrir Renderer, por ejemplo desde tu red local o una VPN.
 Los permisos predeterminados son `mcp:read` y `mcp:render`. En Renderer, elige por separado si la aplicación puede cancelar trabajos o eliminar proyectos guardados y resultados. Ambas opciones están desactivadas de inicio. Para eliminar se necesita permiso de lectura o renderizado, que puedes conceder a la vez. Vuelve a conectarte para añadir permisos. Solo se muestran las herramientas permitidas. Si la lista está desactualizada, actualízala en la aplicación.
 
 - **Ver documentos y resultados** (`mcp:read`) — La aplicación también puede consultar registros y ajustes y descargar archivos.
-- **Crear, editar y convertir documentos** (`mcp:render`) — Puede subir archivos, quitar archivos individuales de un documento y guardar revisiones.
+- **Crear, editar y convertir documentos** (`mcp:render`) — También puede añadir y quitar archivos del documento.
 - **Permitir detener conversiones** (`mcp:cancel`) — Puede detener las conversiones en cola y en curso.
-- **Permitir borrar el trabajo guardado** (`mcp:delete`) — Puede borrar proyectos, revisiones y resultados. También puede cambiar cuánto tiempo se conservan los resultados y qué versión es la definitiva.
+- **Permitir eliminar proyectos y resultados de conversiones** (`mcp:delete`) — También puede eliminar revisiones, cambiar el plazo de conservación de los resultados y elegir la versión final.
+
+Con versiones anteriores de Renderer por HTTPS, la pasarela muestra la casilla de cancelación sin marcar solo si la aplicación la solicita. Para borrar se necesita una solicitud expresa y permiso previo de lectura o renderizado.
+
+Si se le pide que elija un permiso, vuelva atrás y seleccione uno. Al conectar por código con un agente antiguo, Renderer solo muestra la casilla de cancelación si la aplicación lo solicita. Está desmarcada de forma predeterminada. No puede conceder permiso para borrar por esta vía.
 
 En la pasarela, revisa **Servidor**, **Cuenta** y **Permisos**. Elige **Confirmar la conexión**.
 

@@ -688,7 +688,11 @@ it.each([true, false])(
     expect(await page.locator("[data-save-log]").count()).toBe(2);
     expect(await page.locator("[data-save-log]:enabled").count()).toBe(0);
     expect(await page.locator(".log .hit").count()).toBe(3);
-    expect(await page.locator(".warnrow").isVisible()).toBe(true);
+    // Both lists stay open: the current warning and the one of an earlier pass.
+    expect(await page.locator(".warnrow:visible").allInnerTexts()).toEqual([
+      expect.stringContaining("Unknown reference"),
+      expect.stringContaining("Rerun"),
+    ]);
     expect(errors).toEqual([]);
   },
 );

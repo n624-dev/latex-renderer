@@ -98,7 +98,7 @@
   "humanWebResult": "kullanıcı için web sonucu",
   "jobIdValue": "İş kimliği: {value}",
   "latexRendererRemoteMcpGuide": "LaTeX Renderer Remote MCP kılavuzu",
-  "listOwnerScopedSavedProjectsShared": "Projeleri veya sources=true ile kendi kaynaklarınızı listeleyin. İş başarısız olsa bile ayrıntılar ve dosyalar için sourceId veya jobId kullanın. nextCursor değerini cursor, nextOffset değerini offset olarak verin. Yollara güvenmeyin.",
+  "listOwnerScopedSavedProjectsShared": "Projeleri veya sources=true ile kendi kaynaklarınızı listeleyin. İş başarısız olsa bile ayrıntılar ve dosyalar için sourceId veya jobId kullanın. nextCursor değerini cursor, nextOffset değerini offset olarak verin. Yollara güvenmeyin. [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "İş geçmişi",
   "listSavedProjects": "Projeler ve kaynaklar",
   "maxChunkBytesValue": "En büyük parça boyutu (bayt): {value}",

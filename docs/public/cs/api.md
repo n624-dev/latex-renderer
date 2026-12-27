@@ -6,8 +6,8 @@ description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d6562df885b7"
-translatedFrom: "f37ab30ae5dd"
+revision: "55644bf90f28"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -166,6 +166,10 @@ Po automatickém úklidu zůstávají úlohy v historii až do vypršení platno
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Hledejte podle části cesty, názvu nebo ID projektu a data vytvoření (UTC). Filtry lze kombinovat. Ponechte filtry a použijte `nextCursor` i na prázdné stránce. `nextCursor` → `cursor`.
 
+Místo `date` zadejte dva časy v UTC. Začátek `createdFrom` se započítává, konec `createdBefore` nikoli.
+
+`skippedFileNameCount` — Každá stránka uvádí počet zdrojů, které vyhledávání podle názvu přeskočilo kvůli chybějícímu seznamu souborů.
+
 `retentionReason=project` — Uchovává se, dokud jej používá projekt. `retentionReason=job` — Uchovává se, dokud jej používá úloha.
 
 Použijte klíč API pro vykreslování s oprávněním `render:read:own` a ID vstupu z rezervace, ze stavu úlohy nebo z výsledku `create_source` (`source.id`) při přímém spojení přes Remote MCP. Připravený vlastní vstup způsobilý ke stažení jako jednorázový lze stáhnout po dobu jeho uchování, i bez úlohy nebo po jejím selhání. Způsobilost se zaznamená při vytvoření. Vstupy vytvořené úpravou nebo uložením projektu stahujte přes projektové API.
@@ -176,9 +180,11 @@ Při stažení jednoho souboru zakódujte celou jeho relativní cestu v ZIPu jak
 
 `404` znamená neznámý či nepřístupný vstup nebo chybějící soubor. `409 SOURCE_NOT_READY` znamená nedokončené nahrávání. `410` rozlišuje `SOURCE_EXPIRED`, `SOURCE_DELETED` a `SOURCE_ARCHIVE_UNAVAILABLE` (archiv chybí nebo neprošel kontrolou integrity). `429 SOURCE_DOWNLOAD_LIMIT` znamená, že vlastník nebo služba dosáhli limitu souběžných stahování. Zkuste to znovu po dokončení některého přenosu.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` vrátí v jednom ZIP výstupy dokončené úlohy a její původní vstup (`source.zip`). Stačí klíč API pro vykreslování, kterému úloha patří, s oprávněním `render:read:own`. `jobTicket` není potřeba. Bez `includeSource` obsahuje ZIP pouze výstupy. Zahrnuje výstupy, které jsou stále uchovávány; náhledy a protokoly mohou vypršet dříve než PDF. Všechny soubory se před zahájením přenosu zkontrolují, a pokud některý není dostupný, selže celý požadavek. Běžící úloha vrátí `409 JOB_NOT_FINISHED`, nedostupné výstupy `410 ARTIFACT_NOT_AVAILABLE`. Pokud se spojení předčasně přeruší, je ZIP neúplný. Zahoďte ho a zkuste to znovu.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` vrátí v jednom ZIP výstupy dokončené úlohy a její původní vstup (`source.zip`). Je potřeba klíč API pro vykreslování, kterému úloha patří, s oprávněním `render:read:own`. `jobTicket` není potřeba. Bez `includeSource` obsahuje ZIP pouze výstupy. Zahrnuje výstupy, které jsou stále uchovávány; náhledy a protokoly mohou vypršet dříve než PDF. Všechny soubory se před zahájením přenosu zkontrolují, a pokud některý není dostupný, selže celý požadavek. Běžící úloha vrátí `409 JOB_NOT_FINISHED`, nedostupné výstupy `410 ARTIFACT_NOT_AVAILABLE`. Pokud se spojení předčasně přeruší, je ZIP neúplný. Zahoďte ho a zkuste to znovu.
 
 `manifest.json` uvádí úlohu, engine, časy, údaje o vytvoření, velikosti souborů, otisky SHA-256 a důvody vynechání. `source.zip` zůstává beze změny.
+
+U uložených projektů obsahuje ZIP soubor `source.zip` z revize použité pro úlohu. Stažení této revize vyžaduje také `render:project:read`. U konceptů uvádí `omitted` důvod `unsaved_draft` a postup získání souborů. Pokud je verze stále aktuální, uložte ji jako revizi a stáhněte ji.
 
 ## Vytvoření úlohy {#ジョブ作成}
 

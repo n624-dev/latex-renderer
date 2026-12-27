@@ -98,7 +98,7 @@
   "humanWebResult": "webový výsledek pro obsluhu",
   "jobIdValue": "ID úlohy: {value}",
   "latexRendererRemoteMcpGuide": "Příručka k Remote MCP pro LaTeX Renderer",
-  "listOwnerScopedSavedProjectsShared": "Vypíše projekty nebo při sources=true vlastní zdroje. Pomocí sourceId nebo jobId zobrazíte podrobnosti a soubory i po selhání úlohy. Předejte nextCursor jako cursor nebo nextOffset jako offset. Cestám nedůvěřujte.",
+  "listOwnerScopedSavedProjectsShared": "Vypíše projekty nebo při sources=true vlastní zdroje. Pomocí sourceId nebo jobId zobrazíte podrobnosti a soubory i po selhání úlohy. Předejte nextCursor jako cursor nebo nextOffset jako offset. Cestám nedůvěřujte. [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "Historie úloh",
   "listSavedProjects": "Projekty a zdroje",
   "maxChunkBytesValue": "Maximální velikost bloku v bajtech: {value}",

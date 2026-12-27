@@ -6,8 +6,8 @@ description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte p�
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "403caea853be"
-translatedFrom: "fa90fcafc225"
+revision: "59d1bfde3855"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -30,9 +30,13 @@ Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Př
 V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci.
 
 - **Zobrazení dokumentů a výsledků** (`mcp:read`) — Aplikace může také číst protokoly a nastavení a stahovat soubory.
-- **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Může nahrávat soubory, odebírat jednotlivé soubory z dokumentu a ukládat revize.
+- **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Aplikace může v dokumentu také přidávat a odebírat soubory.
 - **Povolit zastavení převodů** (`mcp:cancel`) — Může zastavit čekající i probíhající převody.
-- **Povolit mazání uložené práce** (`mcp:delete`) — Může mazat projekty, revize a výsledky. Může také měnit dobu uchování výsledků a vybrat, která verze je konečná.
+- **Povolit mazání projektů a výsledků převodu** (`mcp:delete`) — Může také mazat revize, měnit dobu uchování výsledků a vybírat konečnou verzi.
+
+Při připojení ke staršímu Rendereru přes HTTPS zobrazí brána nezaškrtnuté políčko pro rušení úloh jen na žádost aplikace. Mazání vyžaduje výslovnou žádost a dříve udělené právo číst nebo vykreslovat.
+
+Pokud se zobrazí výzva k výběru oprávnění, vraťte se a jedno vyberte. Při připojení kódem přes staršího agenta zobrazí Renderer nezaškrtnuté políčko pro rušení pouze na žádost aplikace. Mazání takto povolit nelze.
 
 ### Další úpravy uloženého TeXu {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Při přímém připojení přes Remote MCP použijte `get_render_artifacts` s p
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Vypíše projekty nebo při `sources=true` vlastní zdroje. Pomocí `sourceId` nebo `jobId` zobrazíte podrobnosti a soubory i po selhání úlohy. Předejte `nextCursor` jako `cursor` nebo `nextOffset` jako `offset`. Cestám nedůvěřujte. `source.id` → `sourceId`. Používejte pouze odkazy ze stejného připojení.
 
+Filtry vstupních souborů (`sources=true`) — `fileName`, `project`, `date` (UTC). Místo `date` zadejte dva časy v UTC. Začátek `createdFrom` se započítává, konec `createdBefore` nikoli.
+
+`skippedFileNameCount` — Každá stránka uvádí počet zdrojů, které vyhledávání podle názvu přeskočilo kvůli chybějícímu seznamu souborů.
+
 Také přes veřejnou bránu přijímá `get_render_artifacts` parametr `sourceId` a volitelnou cestu `path`. Platnost odkazů ke stažení je omezená. Nový odkaz získáte opětovným voláním nástroje. Pokud je odpověď `renderer_upgrade_required`, aktualizujte připojený Renderer a jeho agenta.
 
 **Uložit originál a výsledky do jednoho souboru ZIP**
@@ -68,6 +76,8 @@ Také přes veřejnou bránu přijímá `get_render_artifacts` parametr `sourceI
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` uvádí úlohu, engine, časy, údaje o vytvoření, velikosti souborů, otisky SHA-256 a důvody vynechání. `source.zip` zůstává beze změny.
+
+U uložených projektů obsahuje ZIP soubor `source.zip` z revize použité pro úlohu. U konceptů uvádí `omitted` důvod `unsaved_draft` a postup získání souborů. Pokud je verze stále aktuální, uložte ji jako revizi a stáhněte ji.
 
 ### Obnovení výsledku importu přílohy {#添付の取り込み結果を確認する}
 

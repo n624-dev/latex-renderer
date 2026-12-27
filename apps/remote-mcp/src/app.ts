@@ -495,6 +495,21 @@ export function createRemoteMcpApp(
       principal,
       deps.database,
     );
+    const scopes =
+      body.get("decision") === "approve"
+        ? (chosenScopes(offered, body) ?? [])
+        : undefined;
+    if (scopes?.length === 0) {
+      const locale = resolveDisplayLocale({
+        saved: deps.database.users.displayLocale(userId) ?? undefined,
+        preferred: preferredDisplayLanguages(c.req.header("Accept-Language")),
+      });
+      throw new AppError(
+        "INVALID_SCOPE",
+        aiMessages[locale].selectPermission,
+        400,
+      );
+    }
     if (!loginContinuations.consumeConsent(csrf, binding))
       throw new AppError(
         "OAUTH_CSRF",
@@ -510,25 +525,13 @@ export function createRemoteMcpApp(
       `${OAUTH_CSRF_COOKIE}=; Path=/oauth/authorize; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
       { append: true },
     );
-    if (body.get("decision") !== "approve") {
+    if (!scopes) {
       oauthStage("consent_denied", c.get("requestId"));
       const redirect = new URL(request.redirectUri);
       redirect.searchParams.set("error", "access_denied");
       if (request.state !== undefined)
         redirect.searchParams.set("state", request.state);
       return c.redirect(redirect.toString(), 303);
-    }
-    const scopes = chosenScopes(offered, body);
-    if (!scopes?.length) {
-      const locale = resolveDisplayLocale({
-        saved: deps.database.users.displayLocale(userId) ?? undefined,
-        preferred: preferredDisplayLanguages(c.req.header("Accept-Language")),
-      });
-      throw new AppError(
-        "INVALID_SCOPE",
-        aiMessages[locale].selectPermission,
-        400,
-      );
     }
     const redirect = deps.database.transaction(() =>
       deps.oauth.authorize(userId, { ...request, scopes }),

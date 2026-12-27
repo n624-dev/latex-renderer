@@ -6,8 +6,8 @@ description: Compile a TeX file or ZIP, edit project drafts, and download PDF an
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c061c76e85af"
-translatedFrom: "8e34417eaed4"
+revision: "7aa077ef04f2"
+translatedFrom: "b556dfad1276"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ After a result expires, you can retry from History if the original input and job
 
 ## Download a Source {#source-downloads}
 
-**Storage → Input files** — Search by part of a file path, project name or ID, or UTC creation date. You can combine filters. Search includes linked project inputs eligible for one-off downloads.
+**Storage → Input files** — Search by part of a file path, project name or ID, or creation date in your device’s time zone. You can combine filters. Search includes linked project inputs eligible for one-off downloads.
+
+Each page shows how many sources the file name search skipped because they had no file list.
 
 Sign in as the Source owner. Open **Source details** from a one-off Job result or go to `/app/sources/<sourceId>/` with a known Source ID. The page shows availability and lets you download the original ZIP or an individual file while the Source is eligible and retained.
 
 **Download Source and results as ZIP** on a one-off Job result puts the original `source.zip` and the available outputs in one ZIP. For a saved revision, download its Source ZIP from the project page.
+
+For saved projects, the ZIP contains `source.zip` from the exact revision used by the job.
 
 ## What you can access {#公開される情報}
 

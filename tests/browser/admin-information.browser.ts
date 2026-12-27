@@ -2863,6 +2863,9 @@ it.each([
     await normal.selectOption("manual");
     await page.keyboard.press("Escape");
     await page
+      .locator('dialog[aria-labelledby^="discard-title-"] .danger')
+      .click();
+    await page
       .getByRole("button", { name: messages("checkForScheduledTexUpdates") })
       .click();
     const dialog = page.getByRole("dialog");

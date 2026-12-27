@@ -611,7 +611,7 @@ export async function clientMenu(
                     ? " …"
                     : ""));
             const usage =
-              item.available && item.kind
+              (item.available || item.reason === "wrong_kind") && item.kind
                 ? [
                     item.kind !== "class" && "\\usepackage",
                     item.kind !== "package" && "\\documentclass",
@@ -633,7 +633,11 @@ export async function clientMenu(
                     ? t.available
                     : t.unavailable) +
                 (usage
-                  ? " " + usage
+                  ? " " +
+                    usage +
+                    (item.reason === "wrong_kind"
+                      ? "{" + item.name.slice(0, -4) + "}"
+                      : "")
                   : item.reason === "distribution_only"
                     ? " TeX Live"
                     : "") +

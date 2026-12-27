@@ -6,8 +6,8 @@ description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resulta
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "94e10c3938dc"
-translatedFrom: "8e34417eaed4"
+revision: "ff54df517ce9"
+translatedFrom: "b556dfad1276"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ Cuando caduque el resultado, puede repetir la conversión desde el historial si 
 
 ## Descargar una fuente {#source-downloads}
 
-**Almacenamiento → Archivos de entrada** — Busca por parte de la ruta, nombre o ID del proyecto o fecha de creación (UTC). Puedes combinar filtros. La búsqueda incluye entradas vinculadas a proyectos que se pueden descargar por separado.
+**Almacenamiento → Archivos de entrada** — Busca por parte de la ruta, nombre o ID del proyecto o fecha de creación (zona horaria del dispositivo). Puedes combinar filtros. La búsqueda incluye entradas vinculadas a proyectos que se pueden descargar por separado.
+
+Cada página indica cuántas fuentes se omitieron en la búsqueda por nombre por falta de una lista de archivos.
 
 Inicia sesión como propietario de la fuente. Abre los detalles de la fuente desde el resultado de un trabajo puntual o ve a `/app/sources/<sourceId>/` si conoces el ID. La página indica si está disponible y permite descargar el ZIP original o un archivo suelto mientras la fuente sea apta y se conserve.
 
 **Descargar la fuente y los resultados en ZIP**, en el resultado de un trabajo puntual, reúne el `source.zip` original y los resultados disponibles en un solo ZIP. El ZIP de la fuente de una revisión guardada se descarga desde la página del proyecto.
+
+Para proyectos guardados, el ZIP contiene el `source.zip` de la revisión usada en el trabajo.
 
 ## Información pública y privada {#公開される情報}
 

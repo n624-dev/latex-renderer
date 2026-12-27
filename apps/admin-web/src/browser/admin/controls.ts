@@ -1,5 +1,5 @@
 import { siteCopy } from "../site-copy.js";
-import { openDialog } from "../dialogs.js";
+import { openDialog, requestDialogClose } from "../dialogs.js";
 import { formatDate, formatBytes } from "../format.js";
 import { readPage, type UserRow } from "./list-responses.js";
 import type { AdminInput } from "./view.js";
@@ -440,11 +440,9 @@ export function createControls({
     d.className = "admin-dialog" + (wide ? " wide" : "");
     d.setAttribute("aria-labelledby", heading);
     d.replaceChildren(...parsed.body.childNodes);
+    const credential = Boolean(d.querySelector("[data-issued-credential]"));
     requireElement<HTMLButtonElement>(d, ".dialog-close").onclick = () =>
-      closeAdminDialog(d);
-    d.addEventListener("cancel", (e) => {
-      if (d.dataset.busy === "true") e.preventDefault();
-    });
+      credential ? closeAdminDialog(d) : requestDialogClose(d);
     d.addEventListener(
       "close",
       () => {
@@ -455,7 +453,6 @@ export function createControls({
     );
     document.body.append(d);
     activeDialog = d;
-    const credential = Boolean(d.querySelector("[data-issued-credential]"));
     const row = trigger?.closest<HTMLElement>("[data-row]")?.dataset.row;
     if (row) d.dataset.row = row;
     const restore = openDialog(d, {
@@ -513,7 +510,7 @@ export function createControls({
     for (const cancel of dialog.querySelectorAll<HTMLButtonElement>(
       "[data-dialog-cancel]",
     ))
-      cancel.onclick = () => closeAdminDialog(dialog);
+      cancel.onclick = () => requestDialogClose(dialog);
     dialog.onsubmit = async (event) => {
       event.preventDefault();
       const form = event.target;

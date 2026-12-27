@@ -6,8 +6,8 @@ description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "eefa0e4fc890"
-translatedFrom: "f37ab30ae5dd"
+revision: "11118ce5814b"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -166,6 +166,10 @@ Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewah
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Suchen Sie nach einem Teil des Dateipfads, Projektname oder ID und Erstellungsdatum (UTC). Die Filter lassen sich kombinieren. Behalten Sie die Filter bei und folgen Sie `nextCursor` auch bei leeren Seiten. `nextCursor` → `cursor`.
 
+Statt `date` können Sie zwei UTC-Zeitpunkte angeben. Der Zeitraum beginnt mit `createdFrom` und endet vor `createdBefore`.
+
+`skippedFileNameCount` — Jede Seite zeigt, wie viele Quellen die Dateinamensuche wegen fehlender Dateilisten übersprungen hat.
+
 `retentionReason=project` — Bleibt erhalten, solange ein Projekt die Quelle nutzt. `retentionReason=job` — Bleibt erhalten, solange ein Auftrag die Quelle nutzt.
 
 Verwenden Sie einen Rendering-API-Schlüssel mit `render:read:own` und die Quellen-ID aus der Reservierung, dem Auftragsstatus oder dem Ergebnis von `create_source` (`source.id`) bei direktem Remote MCP. Eine fertige eigene Quelle, die für ein einmaliges Rendering angelegt wurde, lässt sich herunterladen, solange sie aufbewahrt wird, auch ohne Auftrag oder nach einem fehlgeschlagenen Auftrag. Der Server speichert die Downloadberechtigung beim Anlegen. Quellen aus Projektänderungen oder Speichervorgängen laden Sie über die Projekt-API herunter.
@@ -176,9 +180,11 @@ Für eine einzelne Datei kodieren Sie den vollständigen relativen ZIP-Pfad als 
 
 `404` steht für unbekannte oder nicht zugängliche Quellen und fehlende Dateien. `409 SOURCE_NOT_READY` bedeutet, dass der Upload noch läuft. `410` unterscheidet `SOURCE_EXPIRED`, `SOURCE_DELETED` und `SOURCE_ARCHIVE_UNAVAILABLE` (Archiv fehlt oder Integritätsprüfung fehlgeschlagen). `429 SOURCE_DOWNLOAD_LIMIT` meldet, dass der Eigentümer oder der Dienst zu viele laufende Downloads hat. Versuchen Sie es nach Abschluss einer Übertragung erneut.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` liefert die Ausgaben eines beendeten Auftrags und die ursprüngliche Quelle (`source.zip`) in einem ZIP. Nötig ist nur der Render-API-Schlüssel, dem der Auftrag gehört, mit `render:read:own`. Ein `jobTicket` ist nicht erforderlich. Ohne `includeSource` enthält das ZIP nur die Ausgaben. Enthalten sind die noch aufbewahrten Ausgaben. Vorschauen und Protokolle können vor dem PDF ablaufen. Alle Dateien werden vor Beginn der Übertragung geprüft. Ist eine davon nicht verfügbar, schlägt die gesamte Anfrage fehl. Ein laufender Auftrag ergibt `409 JOB_NOT_FINISHED`, nicht verfügbare Ausgaben ergeben `410 ARTIFACT_NOT_AVAILABLE`. Bricht die Verbindung vorzeitig ab, ist das ZIP unvollständig. Verwerfen Sie es und versuchen Sie es erneut.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` liefert die Ausgaben eines beendeten Auftrags und die ursprüngliche Quelle (`source.zip`) in einem ZIP. Nötig ist der Render-API-Schlüssel, dem der Auftrag gehört, mit `render:read:own`. Ein `jobTicket` ist nicht erforderlich. Ohne `includeSource` enthält das ZIP nur die Ausgaben. Enthalten sind die noch aufbewahrten Ausgaben. Vorschauen und Protokolle können vor dem PDF ablaufen. Alle Dateien werden vor Beginn der Übertragung geprüft. Ist eine davon nicht verfügbar, schlägt die gesamte Anfrage fehl. Ein laufender Auftrag ergibt `409 JOB_NOT_FINISHED`, nicht verfügbare Ausgaben ergeben `410 ARTIFACT_NOT_AVAILABLE`. Bricht die Verbindung vorzeitig ab, ist das ZIP unvollständig. Verwerfen Sie es und versuchen Sie es erneut.
 
 `manifest.json` enthält Auftrag, Engine, Zeitangaben, Produktionsdaten, Dateigrößen, SHA-256-Prüfsummen und Gründe für fehlende Dateien. `source.zip` bleibt unverändert.
+
+Bei gespeicherten Projekten enthält das ZIP die `source.zip` der für den Auftrag verwendeten Revision. Für diese Revision ist zusätzlich `render:project:read` erforderlich. Bei Entwürfen enthält `omitted` den Grund `unsaved_draft` und Hinweise zum Abruf. Ist die Version noch aktuell, speichern Sie sie als Revision und laden Sie diese herunter.
 
 ## Auftrag erstellen {#ジョブ作成}
 

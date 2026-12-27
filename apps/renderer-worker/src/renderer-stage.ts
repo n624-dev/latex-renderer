@@ -15,6 +15,7 @@ import {
   assertRendererOutput,
   type CleanupDetails,
   dockerStopVerified,
+  observeRendererStderr,
   RendererCleanupDeferred,
   rendererContainerLimits,
   spawnRenderer,
@@ -36,6 +37,7 @@ export async function runRendererStage(
 ): Promise<{
   exitCode: number;
   timedOut: boolean;
+  stderr: string;
   observation?: ContainerObservation | undefined;
   telemetry?: RendererStageTelemetry;
 }> {
@@ -85,7 +87,12 @@ export async function runRendererStage(
       )
     : undefined;
   if (!renderer.output && !readTelemetry) renderer.process.stdout.resume();
-  renderer.process.stderr.resume();
+  const readStderr = observeRendererStderr(
+    renderer.process,
+    job.id,
+    options.mode,
+    state,
+  );
   const exited = new Promise<number>((resolve, reject) => {
     renderer.process.once("error", reject);
     renderer.process.once("close", (code, signal) => {
@@ -220,6 +227,7 @@ export async function runRendererStage(
   return {
     exitCode,
     timedOut: state.timedOut,
+    stderr: readStderr(),
     observation: renderer.observation?.(),
     ...(readTelemetry && {
       telemetry: {

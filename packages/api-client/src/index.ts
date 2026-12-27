@@ -894,7 +894,13 @@ export class RendererClient {
     if (options.cursor !== undefined) query.set("cursor", options.cursor);
     if (options.pageSize !== undefined)
       query.set("pageSize", String(options.pageSize));
-    for (const key of ["fileName", "project", "date"] as const) {
+    for (const key of [
+      "fileName",
+      "project",
+      "date",
+      "createdFrom",
+      "createdBefore",
+    ] as const) {
       const value = options[key];
       if (value !== undefined) query.set(key, value);
     }

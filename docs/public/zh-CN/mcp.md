@@ -6,8 +6,8 @@ description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理�
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9c6a6f080480"
-translatedFrom: "fa90fcafc225"
+revision: "94ba77e18149"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -30,9 +30,13 @@ translatedFrom: "fa90fcafc225"
  在 Renderer 中，可分别允许取消任务和删除已保存的项目及结果。两项默认均关闭。删除需要读取或渲染权限，可同时授予。要添加权限，请重新连接。列表只显示可用工具。如果应用显示旧列表，请刷新。
 
 - **查看文档和结果** (`mcp:read`) — 应用还可以查看日志和设置，并下载文件。
-- **创建、编辑和转换文档** (`mcp:render`) — 应用可以上传文件、从文档中移除单个文件并保存修订版。
+- **创建、编辑和转换文档** (`mcp:render`) — 还可以在文档中添加和删除文件。
 - **允许停止转换** (`mcp:cancel`) — 应用可以停止排队中或正在进行的转换。
-- **允许删除已保存的内容** (`mcp:delete`) — 应用可以删除项目、修订版和结果，还可以更改结果的保留时间并重新指定最终版本。
+- **允许删除项目和转换结果** (`mcp:delete`) — 还可以删除修订版、更改结果的保存期限和指定最终版本。
+
+通过 HTTPS 连接旧版 Renderer 时，仅当应用请求取消权限时，网关才会显示默认未选中的复选框。删除权限需要应用明确请求，并且已有读取或渲染权限。
+
+如果提示选择权限，请返回上一页选择。通过旧版代理使用连接码时，只有应用请求取消权限，Renderer 才会显示默认未选中的取消选项。此方式无法授予删除权限。
 
 ### 继续编辑已保存的 TeX {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ translatedFrom: "fa90fcafc225"
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — 列出项目。设置 `sources=true` 列出自己的源文件。用 `sourceId` 或 `jobId` 查看详情和文件，包括失败的任务。将 `nextCursor` 传给 `cursor`，或将 `nextOffset` 传给 `offset`。请勿信任路径。 `source.id` → `sourceId`. 只使用同一连接返回的引用。
 
+源文件筛选条件 (`sources=true`) — `fileName`, `project`, `date` (UTC). 可用两个 UTC 时间代替 `date`。包含开始时间 `createdFrom`，不含结束时间 `createdBefore`。
+
+`skippedFileNameCount` — 按文件名搜索时，每页会显示因缺少文件列表而跳过的源文件包数量。
+
 通过公共网关时，`get_render_artifacts` 也接受同样的 `sourceId` 和可选的 `path`。下载链接会过期，需要时请再次调用该工具获取新链接。如果返回 `renderer_upgrade_required`，请更新所连接的 Renderer 及其代理。
 
 **将原始输入和结果保存到同一个 ZIP**
@@ -68,6 +76,8 @@ translatedFrom: "fa90fcafc225"
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` 记录任务、引擎、时间、生成信息、文件大小、SHA-256 和缺少文件的原因。`source.zip` 保持原样。
+
+对于已保存的项目，压缩包中的 `source.zip` 来自该作业实际使用的修订版。 对于草稿，`omitted` 会记录 `unsaved_draft` 和获取方法。如果仍是同一版本，请将其保存为修订版后下载。
 
 ### 恢复附件导入结果 {#添付の取り込み結果を確認する}
 

@@ -1,3 +1,4 @@
+import { downloadState } from "@latex-renderer/shared/ai-messages";
 import {
   Server,
   createMcpHandler,
@@ -34,6 +35,7 @@ import { draftFilePageConflict } from "@latex-renderer/contracts/renderer-mcp-me
 import { z } from "zod";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import {
+  sourceSearchNotice,
   preferredDisplayLanguages,
   resolveDisplayLocale,
 } from "@latex-renderer/shared/locale";
@@ -70,13 +72,6 @@ const nativeDownloadTools = new Set([
   "get_render_artifacts",
   "get_render_preview",
 ]);
-const revisionDownloadNames = {
-  sourceZip: "Source ZIP",
-  pdf: "PDF",
-  manifest: "Production manifest",
-  report: "Quality report",
-};
-
 export function createPublicMcp(options: {
   version: string;
   tokens: GatewayOAuthTokens;
@@ -302,6 +297,7 @@ export function createPublicMcp(options: {
               Object.assign(data, nextStatusCheck(data.job.status));
             const revisionDetails = revisionDownloads
               ? describeRevisionDownloads(
+                  messages,
                   structuredContent.result,
                   browserLinks,
                   options.maxDownloadBytes,
@@ -310,6 +306,7 @@ export function createPublicMcp(options: {
               : [];
             const artifactDetails = jobArtifacts
               ? describeJobArtifacts(
+                  messages,
                   structuredContent.result,
                   browserLinks,
                   options.maxDownloadBytes,
@@ -358,6 +355,17 @@ export function createPublicMcp(options: {
                   type: "text",
                   text: `Attachment import accepted. Source ID: ${JSON.stringify(source.id.slice(0, 256))}`,
                 });
+            }
+            if (
+              name === "list_projects" &&
+              isRecord(data) &&
+              isRecord(data.sources)
+            ) {
+              const notice = sourceSearchNotice(
+                locale,
+                data.sources.skippedFileNameCount,
+              );
+              if (notice) content.push({ type: "text", text: notice });
             }
             const recoveryDetails = describeRecovery(structuredContent.result);
             if (
@@ -549,6 +557,12 @@ export function createPublicMcp(options: {
           // so its reply has no structured result.
           if (
             (bundle ||
+              (name === "list_projects" &&
+                ("fileName" in validation.data ||
+                  "project" in validation.data ||
+                  "date" in validation.data ||
+                  "createdFrom" in validation.data ||
+                  "createdBefore" in validation.data)) ||
               ((name === "get_render_status" ||
                 name === "get_render_diagnostics") &&
                 ("compact" in validation.data ||
@@ -1000,6 +1014,7 @@ function describeRenderLog(
 }
 
 function describeJobArtifacts(
+  messages: Messages,
   result: unknown,
   browserLinks: Map<Record<string, unknown>, BrowserDownloadLink>,
   maxDownloadBytes: number | undefined,
@@ -1013,6 +1028,18 @@ function describeJobArtifacts(
     files.push(...(job.artifacts as unknown[]));
   }
   const details: string[] = [];
+  if (typeof result.sourceUnavailableReason === "string")
+    details.push(messages.downloadZip + " — " + messages.downloadUnavailable);
+  if (isRecord(job) && Array.isArray(job.unavailableArtifacts)) {
+    for (const artifact of job.unavailableArtifacts.slice(0, 20)) {
+      if (isRecord(artifact) && typeof artifact.relativePath === "string")
+        details.push(
+          JSON.stringify(artifact.relativePath.slice(0, 160)) +
+            " — " +
+            downloadState(messages, artifact.availability),
+        );
+    }
+  }
   for (const file of files) {
     if (!isRecord(file)) continue;
     file.availability ??= "available";
@@ -1051,13 +1078,12 @@ function describeJobArtifacts(
         ? file.filename.slice(0, 160)
         : "artifact",
     );
-    details.push(
-      browserLink
-        ? `${filename} is available in the browser that approved this Renderer connection: ${browserLink.url}`
-        : tooLarge
-          ? `${filename} exceeds the gateway download limit. Use the Renderer Web app.`
-          : `See the structured result for delivery methods for ${filename}, or use the Renderer Web app.`,
-    );
+    const guidance = browserLink
+      ? messages.openDownload + " " + browserLink.url
+      : tooLarge
+        ? messages.downloadLimit
+        : messages.downloadMethods;
+    details.push(filename + " — " + guidance);
   }
   return details;
 }
@@ -1110,12 +1136,19 @@ function artifactResourceFits(
 }
 
 function describeRevisionDownloads(
+  messages: Messages,
   result: unknown,
   browserLinks: Map<Record<string, unknown>, BrowserDownloadLink>,
   maxDownloadBytes: number | undefined,
   supportsProduction: boolean,
 ): string[] {
   if (!isRecord(result)) return [];
+  const revisionDownloadNames = {
+    sourceZip: messages.downloadZip,
+    pdf: "PDF",
+    manifest: messages.downloadManifest,
+    report: messages.downloadReport,
+  };
   return Object.entries(revisionDownloadNames).flatMap(([key, label]) => {
     const file = result[key];
     if (!isRecord(file)) return [];
@@ -1144,19 +1177,14 @@ function describeRevisionDownloads(
     else if (exceedsLimit)
       file.fallbackUnavailableReason = "gateway_size_limit";
     file.deliveryModes = modes;
-    const status =
-      typeof file.availability === "string" ? file.availability : "available";
-    return [
-      `${label} is ${status}.` +
-        (link
-          ? ` Open in the browser that approved this Renderer connection: ${link.url}`
-          : "") +
-        (agentUpgrade
-          ? " Upgrade the connected Renderer agent to download this file."
-          : exceedsLimit
-            ? " This file exceeds the gateway download limit. Use the Renderer Web app."
-            : ""),
-    ];
+    const guidance = agentUpgrade
+      ? messages.downloadUpgrade
+      : exceedsLimit
+        ? messages.downloadLimit
+        : link
+          ? messages.openDownload + " " + link.url
+          : downloadState(messages, file.availability ?? "available");
+    return [label + " — " + guidance];
   });
 }
 

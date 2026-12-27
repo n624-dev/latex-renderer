@@ -5,7 +5,10 @@ import {
   appCatalog,
   type AppMessage,
 } from "../../apps/admin-web/src/app-messages.js";
-import type { DisplayLocale } from "../../packages/shared/src/locale.js";
+import {
+  displayLocales,
+  type DisplayLocale,
+} from "../../packages/shared/src/locale.js";
 import {
   holdResponse,
   launchTestBrowser,
@@ -496,6 +499,61 @@ describe("Localized user Web states", () => {
     },
   );
 
+  it.each(displayLocales)(
+    "shows the full search choices on desktop and mobile in %s",
+    async (locale) => {
+      const { page, errors } = await openPage(locale);
+      try {
+        await page.route(origin + "/app/api/v1/environment", (route) =>
+          route.fulfill({ json: environment }),
+        );
+        await page.goto(origin + "/app/environment/");
+        const form = page.locator("#app-environment-search");
+        const select = form.locator("select");
+        for (const width of [1280, 721, 320]) {
+          await page.setViewportSize({ width, height: 800 });
+          for (const value of ["packages", "fonts"]) {
+            await select.selectOption(value);
+            const fits = await select.evaluate(
+              async (node: HTMLSelectElement) => {
+                await document.fonts.ready;
+                const style = getComputedStyle(node);
+                // Native selects can report clientWidth even when the text is clipped.
+                const probe = document.createElement("span");
+                Object.assign(probe.style, {
+                  position: "absolute",
+                  visibility: "hidden",
+                  whiteSpace: "nowrap",
+                  fontSize: style.fontSize,
+                  fontWeight: style.fontWeight,
+                  fontFamily: style.fontFamily,
+                  letterSpacing: style.letterSpacing,
+                });
+                probe.textContent = node.selectedOptions[0]?.text ?? "";
+                document.body.append(probe);
+                const available =
+                  node.clientWidth -
+                  parseFloat(style.paddingLeft) -
+                  parseFloat(style.paddingRight);
+                const measured = probe.scrollWidth;
+                probe.remove();
+                const fits =
+                  measured <= Math.ceil(available) &&
+                  node.scrollWidth <= node.clientWidth &&
+                  document.documentElement.scrollWidth <= window.innerWidth;
+                return fits;
+              },
+            );
+            expect(fits, locale + " " + String(width) + " " + value).toBe(true);
+          }
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
   it.each(["ja", "de"] as const)(
     "fits both search choices at 320px and explains loadable names in %s",
     async (locale) => {
@@ -528,13 +586,15 @@ describe("Localized user Web states", () => {
                 ? { matches: ["partB"] }
                 : { matches: ["partA"], nextCursor: "1" },
             });
-          const isClass = name === "article.cls";
+          const isClass = name?.startsWith("article.");
+          const wrong = name === "article.sty" || name === "tikz.cls";
           return route.fulfill({
             json: {
               matches: [isClass ? "article" : "tikz"],
               check: {
                 name,
-                available: true,
+                available: !wrong,
+                ...(wrong ? { reason: "wrong_kind" } : {}),
                 kind: isClass ? "class" : "package",
               },
             },
@@ -550,23 +610,6 @@ describe("Localized user Web states", () => {
           labels.packages,
           labels.fonts,
         ]);
-        expect(
-          await select.evaluate(async (node: HTMLSelectElement) => {
-            await document.fonts.ready;
-            const style = getComputedStyle(node),
-              ctx = document.createElement("canvas").getContext("2d");
-            if (!ctx) throw new Error("Missing canvas");
-            ctx.font =
-              style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
-            const width =
-              node.clientWidth -
-              parseFloat(style.paddingLeft) -
-              parseFloat(style.paddingRight);
-            return [...node.options].every(
-              (o) => ctx.measureText(o.text).width <= width,
-            );
-          }),
-        ).toBe(true);
         expect((await select.boundingBox())?.width).toBe(
           (await input.boundingBox())?.width,
         );
@@ -589,6 +632,20 @@ describe("Localized user Web states", () => {
         expect(await result.locator("code").textContent()).toBe(
           "\\usepackage{tikz}",
         );
+        await search("article.sty");
+        await result
+          .getByText(labels.classAvailable.replace("{name}", "article"))
+          .waitFor();
+        expect(await result.locator("code").textContent()).toBe(
+          "\\documentclass{article}",
+        );
+        await search("tikz.cls");
+        await result
+          .getByText(labels.packageAvailable.replace("{name}", "tikz"))
+          .waitFor();
+        expect(await result.locator("code").textContent()).toBe(
+          "\\usepackage{tikz}",
+        );
         await search("bundle");
         await result
           .getByText(labels.distributionOnly.replace("{name}", "bundle"))
@@ -598,7 +655,7 @@ describe("Localized user Web states", () => {
         expect(await result.innerText()).toContain(labels.partialMatches);
         await search("part");
         await result.getByText(labels.partialMatches).waitFor();
-        await result.getByRole("button").click();
+        await result.getByRole("button", { name: labels.moreResults }).click();
         await result.getByText("partB").waitFor();
         expect(await result.locator("li").allTextContents()).toEqual([
           "partA",

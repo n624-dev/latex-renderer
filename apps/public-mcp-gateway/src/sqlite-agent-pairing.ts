@@ -2,7 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   hasMcpBase,
   mcpConsentOptions,
-  optionalMcpScope,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 import { callbackHost } from "./oauth-redirects.js";
@@ -105,12 +104,11 @@ export class SqliteAgentPairing implements AgentPairingStore {
       const row = this.db
         .prepare(
           `
-        UPDATE agent_pairings SET transport_id = ?, local_profile_id = ?, nonce = ?
+        SELECT consent_id, client_id, scopes, expires_at FROM agent_pairings
         WHERE code_hash = ? AND expires_at > ? AND transport_id IS NULL
-        RETURNING consent_id, client_id, scopes, expires_at
       `,
         )
-        .get(agent.transportId, profileId, nonce, codeHash, now) as
+        .get(codeHash, now) as
         | {
             consent_id: string;
             client_id: string;
@@ -127,17 +125,33 @@ export class SqliteAgentPairing implements AgentPairingStore {
           .prepare("SELECT 1 FROM switch_pairings WHERE consent_id = ?")
           .get(row.consent_id)
       ) {
-        const canDelete =
-          hasMcpBase(scopes) ||
-          this.hasBaseAccess(agent.instanceId, profileId, now);
+        // The 1.10.1 approval form already has an unchecked cancellation
+        // box when requested. It cannot ask separately about deletion.
         scopes = permissionChoices
-          ? mcpConsentOptions(scopes, canDelete)
-          : scopes.filter((scope) => !optionalMcpScope(scope));
+          ? mcpConsentOptions(
+              scopes,
+              hasMcpBase(scopes) ||
+                this.hasBaseAccess(agent.instanceId, profileId, now),
+            )
+          : scopes.filter((scope) => scope !== "mcp:delete");
         if (!scopes.length) return undefined;
-        this.db
-          .prepare("UPDATE agent_pairings SET scopes = ? WHERE consent_id = ?")
-          .run(JSON.stringify(scopes), row.consent_id);
       }
+      const claimed = this.db
+        .prepare(
+          `
+          UPDATE agent_pairings SET transport_id = ?, local_profile_id = ?, nonce = ?, scopes = ?
+          WHERE consent_id = ? AND transport_id IS NULL AND expires_at > ?
+        `,
+        )
+        .run(
+          agent.transportId,
+          profileId,
+          nonce,
+          JSON.stringify(scopes),
+          row.consent_id,
+          now,
+        );
+      if (claimed.changes !== 1) return undefined;
       const host = this.db
         .prepare("SELECT host FROM pairing_callbacks WHERE consent_id = ?")
         .get(row.consent_id)?.host;

@@ -42,7 +42,7 @@ export type StageEvidence = z.infer<typeof stageEvidenceSchema>;
 // qpdf exits with 2 both for syntax errors and when it cannot open the file.
 // The latter may be the only evidence retained in a version 7 report.
 export function pdfCheckUnavailable(message: string) {
-  return /(?:^|\n)\s*(?:qpdf:\s*)?(?:open(?:ing)? |cannot open |unable to open |error (?:opening|reading) |read error|unknown option|unrecognized argument)|permission denied|operation not permitted|no such file or directory|input\/output error|too many open files|invalid password|bad password|cannot allocate memory|error while loading shared libraries/i.test(
+  return /^[ \t]*(?:qpdf:[ \t]*)?(?:open(?:ing)? |cannot open |unable to open |error (?:opening|reading) |read error|unknown option|unrecognized argument)|permission denied|operation not permitted|no such file or directory|input\/output error|too many open files|invalid password|bad password|cannot allocate memory|error while loading shared libraries/im.test(
     message,
   );
 }

@@ -180,7 +180,9 @@ paths:
       parameters:
         - { in: query, name: fileName, description: Literal part of a ready Source path in the stored file list (ASCII case insensitive), schema: { type: string, minLength: 1, maxLength: 2560 } }
         - { in: query, name: project, description: Owned live project ID or part of its name (ASCII case insensitive) referencing the Source in a revision or draft, schema: { type: string, minLength: 1, maxLength: 200 } }
-        - { in: query, name: date, description: UTC creation day, schema: { type: string, format: date } }
+        - { in: query, name: date, description: UTC creation day instead of the two time bounds, schema: { type: string, format: date } }
+        - { in: query, name: createdFrom, description: 'Inclusive start UTC instant (Z, seconds or milliseconds). Supply both bounds in ascending order without date.', schema: { type: string, format: date-time } }
+        - { in: query, name: createdBefore, description: 'Exclusive end UTC instant (Z, seconds or milliseconds). Supply both bounds in ascending order without date.', schema: { type: string, format: date-time } }
         - { in: query, name: cursor, schema: { type: string } }
         - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
@@ -194,6 +196,7 @@ paths:
                 required: [items, hasMore, nextCursor]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/SourceDownloadSummary" } }
+                  skippedFileNameCount: { type: integer, minimum: 0, maximum: 200, description: Ready Sources missing file names in this page's range after project and date filters. Returned for fileName only. }
                   hasMore: { type: boolean }
                   nextCursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Error" }
@@ -1724,12 +1727,12 @@ paths:
         The ZIP holds the outputs that are still available, under the paths listed in the Job status.
         manifest.json records Job identity, engine, times, production evidence, stored quality data,
         files (path, size, sha256, generation when applicable) and omitted entries (path, reason).
-        Reasons include expired, not_requested, failed, not_kept, too_large, pending, skipped, canceled and timeout.
+        Reasons include unsaved_draft, expired, not_requested, failed, not_kept, too_large, pending, skipped, canceled and timeout.
         The file list excludes the manifest itself. The original source.zip is unchanged.
         Previews and logs can expire before the PDF. Every file is verified before the transfer starts.
         The server checks each output again while streaming and stops the transfer on a size or SHA-256 mismatch.
         The whole request fails if the Job is still running (409 JOB_NOT_FINISHED), its outputs are not
-        available (410 ARTIFACT_NOT_AVAILABLE), or the requested Source is not available.
+        available (410 ARTIFACT_NOT_AVAILABLE), or a requested stored Source is unavailable.
         A connection that closes early leaves an incomplete ZIP, which must be discarded.
       security: [{ renderApiKey: [] }]
       parameters:
@@ -1743,8 +1746,10 @@ paths:
           name: includeSource
           schema: { type: string, enum: ["true"] }
           description: >-
-            Also add the original ZIP of the Job's one-off Source as source.zip. The limits for
-            Source downloads apply. Sources of saved revisions use the Project routes.
+            Add the original one-off ZIP or the ZIP of the exact owned revision as source.zip.
+            Saved revisions also require render:project:read. One-off Source limits still apply to one-off Jobs.
+            Missing stored archives fail the request. For drafts without a saved ZIP,
+            omitted records unsaved_draft and recovery steps for the required version.
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":

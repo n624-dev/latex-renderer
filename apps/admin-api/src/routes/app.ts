@@ -528,6 +528,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
             auditJobArchive(deps, actor, id, head, rows, sha),
         },
         ...(includeSource && {
+          revisionActor: () => authorizeSourceOwner(actor),
           openSource: (sourceId: string, expectedSha256: string) =>
             openSourceDownload({
               ...sourceDownloadInput(c, actor, sourceId),
@@ -540,6 +541,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       if (!includeSource) throw error;
       if (
         job.source_id &&
+        !job.project_revision_id &&
         error instanceof AppError &&
         error.code.startsWith("SOURCE_")
       )

@@ -6,8 +6,8 @@ description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6f1c772556df"
-translatedFrom: "f37ab30ae5dd"
+revision: "86835f390769"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -166,6 +166,10 @@ Na automatisch opschonen blijven taken in de geschiedenis staan tot de bewaarter
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Zoek op een deel van het bestandspad, projectnaam of ID en aanmaakdatum (UTC). Je kunt filters combineren. Behoud de filters en gebruik `nextCursor` ook bij een lege pagina. `nextCursor` → `cursor`.
 
+Geef in plaats van `date` twee UTC-tijdstippen op. Het begin `createdFrom` telt mee, het einde `createdBefore` niet.
+
+`skippedFileNameCount` — Elke pagina vermeldt hoeveel bronnen bij het zoeken op bestandsnaam zijn overgeslagen omdat de bestandslijst ontbrak.
+
 `retentionReason=project` — Bewaard zolang een project dit gebruikt. `retentionReason=job` — Bewaard zolang een taak dit gebruikt.
 
 Gebruik een render-API-sleutel met `render:read:own` en het bron-ID uit de bronreservering, de taakstatus of het resultaat van `create_source` (`source.id`) bij een rechtstreekse Remote MCP-verbinding. Je kunt een beschikbare bron voor een losse renderopdracht downloaden als die van jou is en nog wordt bewaard, ook zonder bijbehorende taak of na een mislukte taak. Bij het aanmaken wordt vastgelegd of de bron kan worden gedownload. Gebruik de project-API’s voor bronnen die ontstaan bij het bewerken of opslaan van een project.
@@ -176,9 +180,11 @@ Codeer voor een enkel bestand het volledige relatieve pad binnen het ZIP-bestand
 
 `404` betekent dat de bron onbekend of ontoegankelijk is, of dat het bestand ontbreekt. `409 SOURCE_NOT_READY` betekent dat de upload nog niet is voltooid. `410` maakt onderscheid tussen `SOURCE_EXPIRED`, `SOURCE_DELETED` en `SOURCE_ARCHIVE_UNAVAILABLE` (het archief ontbreekt of de integriteitscontrole is mislukt). `429 SOURCE_DOWNLOAD_LIMIT` geeft aan dat de eigenaar of de dienst het maximumaantal gelijktijdige downloads heeft bereikt. Probeer het opnieuw zodra een overdracht klaar is.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` geeft de resultaten van een voltooide taak en de originele bron (`source.zip`) in één ZIP terug. Je hebt alleen de render-API-sleutel nodig waarvan de taak is, met `render:read:own`. Een `jobTicket` is niet nodig. Zonder `includeSource` bevat de ZIP alleen de resultaten. Het gaat om resultaten die nog worden bewaard; voorbeelden en logboeken kunnen eerder verlopen dan de PDF. Alle bestanden worden vóór de overdracht gecontroleerd en als er één niet beschikbaar is, mislukt het hele verzoek. Een lopende taak geeft `409 JOB_NOT_FINISHED` en niet-beschikbare resultaten geven `410 ARTIFACT_NOT_AVAILABLE`. Wordt de verbinding voortijdig verbroken, dan is de ZIP onvolledig. Gooi hem weg en probeer het opnieuw.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` geeft de resultaten van een voltooide taak en de originele bron (`source.zip`) in één ZIP terug. Je hebt de render-API-sleutel nodig waarvan de taak is, met `render:read:own`. Een `jobTicket` is niet nodig. Zonder `includeSource` bevat de ZIP alleen de resultaten. Het gaat om resultaten die nog worden bewaard; voorbeelden en logboeken kunnen eerder verlopen dan de PDF. Alle bestanden worden vóór de overdracht gecontroleerd en als er één niet beschikbaar is, mislukt het hele verzoek. Een lopende taak geeft `409 JOB_NOT_FINISHED` en niet-beschikbare resultaten geven `410 ARTIFACT_NOT_AVAILABLE`. Wordt de verbinding voortijdig verbroken, dan is de ZIP onvolledig. Gooi hem weg en probeer het opnieuw.
 
 `manifest.json` vermeldt de taak, de engine, de tijden, de productiegegevens, de bestandsgroottes, de SHA-256-hashes en waarom bestanden ontbreken. `source.zip` blijft ongewijzigd.
+
+Voor opgeslagen projecten bevat de ZIP het bestand `source.zip` van de revisie die voor de taak is gebruikt. Voor het downloaden van die revisie is ook `render:project:read` nodig. Bij concepten vermeldt `omitted` de reden `unsaved_draft` en de stappen om de bestanden op te halen. Als die versie nog actueel is, sla je deze op als revisie en download je die.
 
 ## Een taak maken {#ジョブ作成}
 

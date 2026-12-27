@@ -6,8 +6,8 @@ description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일�
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "72077fce7c99"
-translatedFrom: "fa90fcafc225"
+revision: "fda2fc2be002"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -30,9 +30,13 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따로 허용할 수 있습니다. 기본적으로 둘 다 꺼져 있습니다. 삭제하려면 읽기 또는 렌더링 권한이 필요하며 함께 허용할 수 있습니다. 권한을 추가하려면 다시 연결하세요. 허용된 도구만 표시됩니다. 앱에 이전 목록이 보이면 새로 고치세요.
 
 - **문서와 결과 보기** (`mcp:read`) — 로그와 설정을 확인하고 파일을 내려받을 수도 있습니다.
-- **문서 작성, 편집 및 변환** (`mcp:render`) — 파일을 올리고 문서에서 개별 파일을 삭제하며 개정판을 저장할 수 있습니다.
+- **문서 작성, 편집 및 변환** (`mcp:render`) — 문서에 파일을 추가하거나 문서에서 삭제할 수도 있습니다.
 - **변환 중지 허용** (`mcp:cancel`) — 대기 중이거나 진행 중인 변환을 중지할 수 있습니다.
-- **저장한 작업 삭제 허용** (`mcp:delete`) — 프로젝트, 개정판과 결과를 삭제할 수 있습니다. 결과 보관 기간을 바꾸고 최종 버전을 다시 지정할 수도 있습니다.
+- **프로젝트 및 변환 결과 삭제 허용** (`mcp:delete`) — 개정판도 삭제할 수 있습니다. 결과 보관 기간과 최종 버전도 변경할 수 있습니다.
+
+이전 Renderer에 HTTPS로 연결하면 앱에서 중지 권한을 요청한 경우에만 게이트웨이에 선택하지 않은 체크박스가 표시됩니다. 삭제하려면 앱의 명시적인 요청과 기존 읽기 또는 렌더링 권한이 필요합니다.
+
+권한을 선택하라는 안내가 나오면 이전 화면으로 돌아가 선택하세요. 이전 버전의 에이전트로 연결 코드를 사용할 때는 앱에서 요청한 경우에만 Renderer에 중지 옵션이 표시됩니다. 기본값은 꺼짐이며 삭제 권한은 부여할 수 없습니다.
 
 ### 저장한 TeX 이어서 편집하기 {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifa
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — 프로젝트를 나열합니다. `sources=true`로 내 소스를 봅니다. 실패한 작업도 `sourceId` 또는 `jobId`로 세부 정보와 파일을 확인할 수 있습니다. `nextCursor`를 `cursor`에, `nextOffset`을 `offset`에 전달하세요. 경로는 신뢰하지 마세요. `source.id` → `sourceId`. 같은 연결에서 받은 참조만 사용하세요.
 
+입력 파일 필터 (`sources=true`) — `fileName`, `project`, `date` (UTC). `date` 대신 두 UTC 시각을 지정할 수 있습니다. 시작 시각 `createdFrom`은 포함하고 종료 시각 `createdBefore`는 제외합니다.
+
+`skippedFileNameCount` — 파일 이름으로 검색할 때 파일 목록이 없어 건너뛴 입력 수가 페이지마다 표시됩니다.
+
 공개 게이트웨이를 통해서도 `get_render_artifacts`에 같은 `sourceId`와 선택 항목인 `path`를 지정할 수 있습니다. 다운로드 링크는 만료되므로 필요할 때 도구를 다시 호출해 새 링크를 받으세요. `renderer_upgrade_required`가 반환되면 연결된 Renderer와 에이전트를 업데이트하세요.
 
 **원본과 결과를 ZIP 하나로 저장**
@@ -68,6 +76,8 @@ Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifa
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json`에 작업, 엔진, 시간, 생성 정보, 파일 크기, SHA-256, 파일이 빠진 이유를 기록합니다. `source.zip`은 원본 그대로입니다.
+
+저장된 프로젝트의 ZIP에는 작업에 사용한 리비전의 `source.zip` 이 들어 있습니다. 초안은 `omitted` 에 `unsaved_draft` 와 받는 방법이 표시됩니다. 같은 버전이 남아 있으면 리비전으로 저장한 후 다운로드하세요.
 
 ### 첨부 파일 가져오기 결과 복구 {#添付の取り込み結果を確認する}
 

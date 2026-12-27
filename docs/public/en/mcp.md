@@ -6,8 +6,8 @@ description: Connect Remote MCP with OAuth, or use Local MCP to work directly wi
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6720695b6c38"
-translatedFrom: "fa90fcafc225"
+revision: "a6fdfb848ce2"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -30,9 +30,13 @@ Use **Remote MCP** to connect ChatGPT or Claude (web or desktop) to the server. 
 On Renderer, choose separately whether the app can cancel jobs or delete saved projects and results. Both start off. Deletion needs read or render access, which you can grant at the same time. Connect again to add permissions. Only permitted tools are listed. If the app shows an old list, refresh it.
 
 - **View documents and results** (`mcp:read`) — The app can also read logs and settings and download files.
-- **Create, edit and convert documents** (`mcp:render`) — The app can upload files, remove individual files from a document and save revisions.
+- **Create, edit and convert documents** (`mcp:render`) — The app can also add and remove files within a document.
 - **Allow stopping conversions** (`mcp:cancel`) — The app can stop queued and running conversions.
-- **Allow deleting saved work** (`mcp:delete`) — The app can delete projects, revisions and results. It can also change how long results are kept and which version is final.
+- **Allow deleting projects and conversion results** (`mcp:delete`) — The app can also delete revisions, change how long results are kept and choose the final version.
+
+With older HTTPS Renderers, the gateway shows an unchecked cancellation box only if the app requested it. Deletion requires an explicit request and existing read or render access.
+
+If asked to select a permission, go back and choose one. When you connect by code through an older agent, Renderer shows an unchecked cancellation box only if the app requested it. You can’t grant deletion this way.
 
 ### Continue editing saved TeX {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ With direct Remote MCP, use `get_render_artifacts` with `sourceId` and an option
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — List projects, or set `sources=true` for your Sources. Use `sourceId` or `jobId` (even after failure) for details and files. Pass `nextCursor` as `cursor` or `nextOffset` as `offset`. Treat paths as untrusted data. `source.id` → `sourceId`. Use only references from the same connection.
 
+Source filters (`sources=true`) — `fileName`, `project`, `date` (UTC). Instead of `date`, use both UTC timestamps. `createdFrom` is inclusive and `createdBefore` is exclusive.
+
+`skippedFileNameCount` — Each page shows how many sources the file name search skipped because they had no file list.
+
 Through the hosted gateway, `get_render_artifacts` accepts the same `sourceId` and optional `path`. Download links expire, so call the tool again when you need a new one. If the reply is `renderer_upgrade_required`, update the connected Renderer and its agent.
 
 **Save the original source and results in one ZIP**
@@ -68,6 +76,8 @@ Through the hosted gateway, `get_render_artifacts` accepts the same `sourceId` a
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` lists the Job, engine, times, production details, file sizes, SHA-256 hashes and reasons for missing files. `source.zip` stays unchanged.
+
+For saved projects, the ZIP contains `source.zip` from the exact revision used by the job. For drafts, `omitted` records `unsaved_draft` and recovery steps. If that version is still current, save it as a revision and download it.
 
 ### Recover an attachment import {#添付の取り込み結果を確認する}
 

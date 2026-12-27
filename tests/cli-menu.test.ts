@@ -143,11 +143,25 @@ it("distinguishes an unchecked package from an unavailable name and shows class 
   const { output } = await drive(["9", "3", "article", "0", "0"], () => ({
     packages: [
       { name: "article", available: true, kind: "class" },
+      {
+        name: "article.sty",
+        available: false,
+        reason: "wrong_kind",
+        kind: "class",
+      },
+      {
+        name: "tikz.cls",
+        available: false,
+        reason: "wrong_kind",
+        kind: "package",
+      },
       { name: "PATH", available: false, suggestedNames: ["path", "Path"] },
       { name: "missing", available: false, state: "not_checked" },
     ],
   }));
   expect(output).toContain("article Available \\documentclass");
+  expect(output).toContain("\\documentclass{article}");
+  expect(output).toContain("\\usepackage{tikz}");
   expect(output).toContain("path, Path");
   expect(output).toContain("missing Not checked");
 });

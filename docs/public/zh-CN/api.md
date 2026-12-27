@@ -6,8 +6,8 @@ description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "283b5459ce6c"
-translatedFrom: "f37ab30ae5dd"
+revision: "08bf2e47413b"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -166,6 +166,10 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — 可按文件路径片段、项目名称或 ID、创建日期（UTC）组合筛选。 即使页面为空，也请保留筛选条件并使用 `nextCursor` 继续。 `nextCursor` → `cursor`.
 
+可用两个 UTC 时间代替 `date`。包含开始时间 `createdFrom`，不含结束时间 `createdBefore`。
+
+`skippedFileNameCount` — 按文件名搜索时，每页会显示因缺少文件列表而跳过的源文件包数量。
+
 `retentionReason=project` — 项目使用期间保留。 `retentionReason=job` — 任务使用期间保留。
 
 使用具有 `render:read:own` 权限的渲染 API 密钥，并提供源文件 ID。该 ID 可从源文件预留、作业状态或直连 Remote MCP 的 `create_source` 结果（`source.id`）中获取。只要源文件仍被保留，便可下载自己拥有的、已就绪且符合单次渲染下载条件的源文件，即使尚未创建作业或作业已失败。系统会在创建时记录下载资格。编辑或保存项目时创建的源文件需通过项目 API 获取。
@@ -176,9 +180,11 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 
 源文件不存在、无权访问或指定文件缺失时返回 `404`。`409 SOURCE_NOT_READY` 表示上传尚未完成。`410` 通过 `SOURCE_EXPIRED`、`SOURCE_DELETED` 和 `SOURCE_ARCHIVE_UNAVAILABLE` 分别表示已过期、已删除和归档缺失或未通过完整性验证。`429 SOURCE_DOWNLOAD_LIMIT` 表示所有者或服务的并行下载数已达上限。请在一次传输结束后重试。
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` 会将已结束作业的输出和原始源文件（`source.zip`）放入同一个 ZIP。只需使用拥有该作业且具有 `render:read:own` 权限的渲染 API 密钥，不需要 `jobTicket`。省略 `includeSource` 时，ZIP 只包含输出。仅包含仍在保留期内的输出，预览和日志可能比 PDF 更早过期。服务器会在开始传输前检查所有文件，只要有一个不可用，整个请求就会失败。作业仍在运行时返回 `409 JOB_NOT_FINISHED`，输出不可用时返回 `410 ARTIFACT_NOT_AVAILABLE`。如果连接提前中断，ZIP 不完整，请丢弃并重试。
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` 会将已结束作业的输出和原始源文件（`source.zip`）放入同一个 ZIP。需要使用拥有该作业且具有 `render:read:own` 权限的渲染 API 密钥，不需要 `jobTicket`。省略 `includeSource` 时，ZIP 只包含输出。仅包含仍在保留期内的输出，预览和日志可能比 PDF 更早过期。服务器会在开始传输前检查所有文件，只要有一个不可用，整个请求就会失败。作业仍在运行时返回 `409 JOB_NOT_FINISHED`，输出不可用时返回 `410 ARTIFACT_NOT_AVAILABLE`。如果连接提前中断，ZIP 不完整，请丢弃并重试。
 
 `manifest.json` 记录任务、引擎、时间、生成信息、文件大小、SHA-256 和缺少文件的原因。`source.zip` 保持原样。
+
+对于已保存的项目，压缩包中的 `source.zip` 来自该作业实际使用的修订版。 下载该修订版还需要 `render:project:read` 权限。 对于草稿，`omitted` 会记录 `unsaved_draft` 和获取方法。如果仍是同一版本，请将其保存为修订版后下载。
 
 ## 创建作业 {#ジョブ作成}
 

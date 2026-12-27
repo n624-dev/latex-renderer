@@ -6,8 +6,8 @@ description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcze�
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "dbf3628739b8"
-translatedFrom: "8e34417eaed4"
+revision: "7c8fd5ac0d4a"
+translatedFrom: "b556dfad1276"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ Po wygaśnięciu wyniku możesz ponowić konwersję z historii, jeśli pierwotne
 
 ## Pobieranie wejścia {#source-downloads}
 
-**Miejsce → Pliki wejściowe** — Szukaj według fragmentu ścieżki, nazwy lub ID projektu i daty utworzenia (UTC). Możesz łączyć filtry. Wyszukiwanie obejmuje dane wejściowe projektów dostępne do osobnego pobrania.
+**Miejsce → Pliki wejściowe** — Szukaj według fragmentu ścieżki, nazwy lub ID projektu i daty utworzenia (strefa czasowa urządzenia). Możesz łączyć filtry. Wyszukiwanie obejmuje dane wejściowe projektów dostępne do osobnego pobrania.
+
+Każda strona podaje liczbę źródeł pominiętych przy wyszukiwaniu po nazwie z powodu braku listy plików.
 
 Zaloguj się jako właściciel wejścia. Otwórz szczegóły wejścia z wyniku zadania jednorazowego albo przejdź do `/app/sources/<sourceId>/`, jeśli znasz identyfikator. Strona pozwala pobrać oryginalny ZIP lub pojedynczy plik, dopóki wejście jest przechowywane i kwalifikuje się do pobrania.
 
 **Pobierz źródło i wyniki jako ZIP** w wyniku zadania jednorazowego umieszcza oryginalny `source.zip` i dostępne wyniki w jednym pliku ZIP. ZIP ze źródłem zapisanej rewizji pobierzesz na stronie projektu.
+
+W zapisanych projektach archiwum ZIP zawiera plik `source.zip` z wersji użytej w zadaniu.
 
 ## Informacje publiczne i prywatne {#公開される情報}
 

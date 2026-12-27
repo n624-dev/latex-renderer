@@ -314,8 +314,8 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       c.req.raw.method === "HEAD",
     );
   }
-  // The outputs of a finished Job, with its one-off Source on request. The key
-  // needs the same scope and Job ownership as for a Job ticket.
+  // The outputs of a finished Job, with its original Source on request. The key
+  // needs Job ticket access and, for a saved Source, revision read access.
   r.get("/jobs/:jobId/archive", async (c) => {
     const authorize = sourceDownloadOwner(c);
     const readJob = () =>
@@ -344,6 +344,8 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       retentionHours: artifactRetentionHours ?? 24,
       readJob,
       ...(includeSource && {
+        revisionActor: () =>
+          actor(c.req.header("Authorization"), "render:project:read"),
         openSource: (sourceId: string, expectedSha256: string) =>
           openSourceDownload({
             database,

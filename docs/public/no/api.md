@@ -6,8 +6,8 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og las
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c0c6dbd5bf37"
-translatedFrom: "f37ab30ae5dd"
+revision: "870a445f8787"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -166,6 +166,10 @@ Etter automatisk opprydding blir jobbene i loggen til oppføringen utløper. Nå
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Søk etter en del av filstien, prosjektnavn eller ID og opprettelsesdato (UTC). Du kan kombinere filtrene. Behold filtrene og bruk `nextCursor` selv om siden er tom. `nextCursor` → `cursor`.
 
+Angi to UTC-tidspunkter i stedet for `date`. Starten `createdFrom` er med, men ikke slutten `createdBefore`.
+
+`skippedFileNameCount` — Hver side viser hvor mange kilder som ble hoppet over ved søk på filnavn fordi fillisten manglet.
+
 `retentionReason=project` — Beholdes så lenge et prosjekt bruker kilden. `retentionReason=job` — Beholdes så lenge en jobb bruker kilden.
 
 Bruk en konverteringsnøkkel med `render:read:own` og inndata-ID-en fra en reservasjon, jobbstatusen eller resultatet av `create_source` (`source.id`) via en direkte Remote MCP-tilkobling. Klare inndata som du eier og som kan lastes ned som enkeltstående inndata, er tilgjengelige så lenge de beholdes, også uten en jobb eller etter at en jobb har mislyktes. Dette registreres ved opprettelse. Bruk prosjekt-API-ene for inndata som ble opprettet ved å redigere eller lagre et prosjekt.
@@ -176,9 +180,11 @@ For én fil URL-koder du hele den relative stien i ZIP-filen som verdien til sp�
 
 `404` betyr at inndataene er ukjente eller utilgjengelige, eller at filen mangler. `409 SOURCE_NOT_READY` betyr at opplastingen ikke er fullført. `410` skiller mellom `SOURCE_EXPIRED`, `SOURCE_DELETED` og `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet mangler eller bestod ikke integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyr at eieren eller tjenesten har nådd grensen for samtidige nedlastinger. Prøv igjen når en overføring er ferdig.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultatene fra en avsluttet jobb og de opprinnelige inndataene (`source.zip`) i én ZIP-fil. Du trenger bare API-nøkkelen for rendering som eier jobben, med `render:read:own`. `jobTicket` er ikke nødvendig. Uten `includeSource` inneholder ZIP-filen bare resultatene. Den omfatter resultater som fortsatt er lagret; forhåndsvisninger og logger kan utløpe før PDF-en. Alle filer kontrolleres før overføringen starter, og hele forespørselen mislykkes hvis en av dem ikke er tilgjengelig. En jobb som kjører, gir `409 JOB_NOT_FINISHED`, og resultater som ikke er tilgjengelige, gir `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen brytes for tidlig, er ZIP-filen ufullstendig. Forkast den og prøv igjen.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultatene fra en avsluttet jobb og de opprinnelige inndataene (`source.zip`) i én ZIP-fil. Du trenger API-nøkkelen for rendering som eier jobben, med `render:read:own`. `jobTicket` er ikke nødvendig. Uten `includeSource` inneholder ZIP-filen bare resultatene. Den omfatter resultater som fortsatt er lagret; forhåndsvisninger og logger kan utløpe før PDF-en. Alle filer kontrolleres før overføringen starter, og hele forespørselen mislykkes hvis en av dem ikke er tilgjengelig. En jobb som kjører, gir `409 JOB_NOT_FINISHED`, og resultater som ikke er tilgjengelige, gir `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen brytes for tidlig, er ZIP-filen ufullstendig. Forkast den og prøv igjen.
 
 `manifest.json` viser jobb, motor, tidspunkter, produksjonsdata, filstørrelser, SHA-256-verdier og hvorfor filer mangler. `source.zip` er uendret.
+
+For lagrede prosjekter inneholder ZIP-filen `source.zip` fra revisjonen som ble brukt i jobben. Nedlasting av revisjonen krever også `render:project:read`. For utkast viser `omitted` årsaken `unsaved_draft` og hvordan du henter filene. Hvis versjonen fortsatt er gjeldende, kan du lagre den som en revisjon og laste den ned.
 
 ## Opprett en jobb {#ジョブ作成}
 

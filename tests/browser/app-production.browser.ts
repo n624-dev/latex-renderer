@@ -343,7 +343,13 @@ it("shows a tool access problem separately from PDF failures", async () => {
   const { page } = await fixture({ oneOff: true, unavailable: true });
   const panel = page.locator(".production");
   await panel.locator("summary").press("Enter");
-  await panel.getByText(text.pdfCheckUnavailable).waitFor();
+  await panel
+    .getByRole("heading", { name: text.pdfStructureCheck, exact: true })
+    .waitFor();
+  await panel
+    .locator("h3 + p > strong")
+    .filter({ hasText: text.pdfCheckUnavailable })
+    .waitFor();
   const content = await panel.innerText();
   expect(content).toContain("Permission denied");
   expect(content).not.toContain(text.pdfReviewNotice);
@@ -358,7 +364,7 @@ it.each([7, 8])(
     const panel = page.locator(".production");
     await panel.locator("summary").click();
     await panel
-      .locator("h3")
+      .locator("h3 + p > strong")
       .filter({ hasText: text.pdfCheckFailed })
       .waitFor();
     const content = await panel.innerText();
@@ -434,11 +440,11 @@ it("compares only two different saved PDFs from this project and opens the chang
   await panel.getByText(text.changedPages).waitFor();
   expect(await panel.locator("option").count()).toBe(1);
   const selection = panel.locator("[data-selected]");
-  expect(await selection.innerText()).toBe(
-    await panel.locator("option").textContent(),
-  );
-  for (const part of ["main.tex", "LuaLaTeX", other.slice(-8)])
-    expect(await selection.innerText()).toContain(part);
+  const choice = await panel.locator("option").innerText();
+  expect(choice.startsWith(other.slice(-8) + ", ")).toBe(true);
+  expect(choice).toMatch(/\d+:\d\d(?!:)/);
+  expect(choice).not.toMatch(/\d+:\d\d:\d\d|main\.tex|LuaLaTeX/);
+  expect(await selection.innerText()).toBe("main.tex, LuaLaTeX");
   await page.setViewportSize({ width: 320, height: 800 });
   expect(
     await selection.evaluate(

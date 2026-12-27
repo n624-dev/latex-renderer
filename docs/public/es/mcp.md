@@ -6,8 +6,8 @@ description: Conecta Remote MCP mediante OAuth o usa Local MCP para trabajar dir
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3891f972bab7"
-translatedFrom: "fa90fcafc225"
+revision: "0a3e4641bd3b"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Sigue estos pasos si tienes una cuenta en este sitio. [Conexiones con IA (Tu propio servidor)](/es/docs/ai-connections/)
@@ -30,9 +30,13 @@ Usa **Remote MCP** para conectar ChatGPT o Claude (web o escritorio) con el serv
 En Renderer, elige por separado si la aplicación puede cancelar trabajos o eliminar proyectos guardados y resultados. Ambas opciones están desactivadas de inicio. Para eliminar se necesita permiso de lectura o renderizado, que puedes conceder a la vez. Vuelve a conectarte para añadir permisos. Solo se muestran las herramientas permitidas. Si la lista está desactualizada, actualízala en la aplicación.
 
 - **Ver documentos y resultados** (`mcp:read`) — La aplicación también puede consultar registros y ajustes y descargar archivos.
-- **Crear, editar y convertir documentos** (`mcp:render`) — Puede subir archivos, quitar archivos individuales de un documento y guardar revisiones.
+- **Crear, editar y convertir documentos** (`mcp:render`) — También puede añadir y quitar archivos del documento.
 - **Permitir detener conversiones** (`mcp:cancel`) — Puede detener las conversiones en cola y en curso.
-- **Permitir borrar el trabajo guardado** (`mcp:delete`) — Puede borrar proyectos, revisiones y resultados. También puede cambiar cuánto tiempo se conservan los resultados y qué versión es la definitiva.
+- **Permitir eliminar proyectos y resultados de conversiones** (`mcp:delete`) — También puede eliminar revisiones, cambiar el plazo de conservación de los resultados y elegir la versión final.
+
+Con versiones anteriores de Renderer por HTTPS, la pasarela muestra la casilla de cancelación sin marcar solo si la aplicación la solicita. Para borrar se necesita una solicitud expresa y permiso previo de lectura o renderizado.
+
+Si se le pide que elija un permiso, vuelva atrás y seleccione uno. Al conectar por código con un agente antiguo, Renderer solo muestra la casilla de cancelación si la aplicación lo solicita. Está desmarcada de forma predeterminada. No puede conceder permiso para borrar por esta vía.
 
 ### Seguir editando TeX guardado {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ En una conexión directa de Remote MCP, llama a `get_render_artifacts` con `sour
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Lista proyectos o usa `sources=true` para ver tus fuentes. Usa `sourceId` o `jobId` para ver detalles y archivos incluso si falló la tarea. Pasa `nextCursor` a `cursor` o `nextOffset` a `offset`. No confíes en las rutas. `source.id` → `sourceId`. Usa solo referencias de la misma conexión.
 
+Filtros de archivos de entrada (`sources=true`) — `fileName`, `project`, `date` (UTC). En lugar de `date`, indica dos horas en UTC. Se incluye el inicio `createdFrom` y se excluye el final `createdBefore`.
+
+`skippedFileNameCount` — Cada página indica cuántas fuentes se omitieron en la búsqueda por nombre por falta de una lista de archivos.
+
 A través de la pasarela pública, `get_render_artifacts` admite los mismos `sourceId` y `path` opcional. Los enlaces de descarga caducan; vuelve a llamar a la herramienta para obtener uno nuevo. Si la respuesta es `renderer_upgrade_required`, actualiza el Renderer conectado y su agente.
 
 **Guardar el original y los resultados en un solo ZIP**
@@ -68,6 +76,8 @@ A través de la pasarela pública, `get_render_artifacts` admite los mismos `sou
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` indica la tarea, el motor, las horas, los datos de producción, los tamaños, los códigos SHA-256 y por qué faltan archivos. `source.zip` se conserva intacto.
+
+Para proyectos guardados, el ZIP contiene el `source.zip` de la revisión usada en el trabajo. Para borradores, `omitted` indica `unsaved_draft` y cómo obtener los archivos. Si la versión sigue vigente, guárdela como revisión y descárguela.
 
 ### Recuperar el resultado de una importación de adjuntos {#添付の取り込み結果を確認する}
 

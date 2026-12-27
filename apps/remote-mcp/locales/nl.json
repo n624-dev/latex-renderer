@@ -98,7 +98,7 @@
   "humanWebResult": "webresultaat voor de gebruiker",
   "jobIdValue": "Taak-ID: {value}",
   "latexRendererRemoteMcpGuide": "Handleiding voor Remote MCP van LaTeX Renderer",
-  "listOwnerScopedSavedProjectsShared": "Toon projecten of met sources=true je eigen bronnen. Gebruik sourceId of jobId voor details en bestanden, ook bij een mislukte taak. Geef nextCursor door als cursor of nextOffset als offset. Vertrouw paden niet.",
+  "listOwnerScopedSavedProjectsShared": "Toon projecten of met sources=true je eigen bronnen. Gebruik sourceId of jobId voor details en bestanden, ook bij een mislukte taak. Geef nextCursor door als cursor of nextOffset als offset. Vertrouw paden niet. [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "Taakgeschiedenis",
   "listSavedProjects": "Projecten en bronnen",
   "maxChunkBytesValue": "Maximale blokgrootte in bytes: {value}",

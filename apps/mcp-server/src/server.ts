@@ -1,5 +1,8 @@
 import { inputErrorTexts } from "./input-error-texts.js";
-import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  sourceSearchNotice,
+  terminalDisplayLocale,
+} from "@latex-renderer/shared/locale";
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import { AppError } from "@latex-renderer/shared";
 import {
@@ -1078,8 +1081,17 @@ function shortSummary(output: McpToolOutput): string {
   }
   switch (output.operation) {
     case "list_projects":
-      if (output.result && !("page" in output.result))
-        return JSON.stringify(output.result);
+      if (output.result && !("page" in output.result)) {
+        const notice =
+          "sources" in output.result &&
+          sourceSearchNotice(
+            locale,
+            output.result.sources.skippedFileNameCount,
+          );
+        return [notice, JSON.stringify(output.result)]
+          .filter(Boolean)
+          .join("\n");
+      }
       return mcpText(locale, "foundValueProjectS", {
         value: output.result?.page.items.length ?? 0,
       });

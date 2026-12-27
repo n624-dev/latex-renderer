@@ -6,8 +6,8 @@ description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer vi
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4e191f668923"
-translatedFrom: "fa90fcafc225"
+revision: "b2e12afb099d"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Följ de här stegen om du har ett konto på den här webbplatsen. [AI-anslutningar (Egen server)](/sv/docs/ai-connections/)
@@ -30,9 +30,13 @@ Använd **Remote MCP** för att ansluta ChatGPT eller Claude (webb eller skrivbo
 I Renderer väljer du separat om appen får avbryta jobb eller ta bort sparade projekt och resultat. Båda valen är avstängda från början. För att ta bort krävs läs- eller renderingsbehörighet som du kan ge samtidigt. Anslut igen för att lägga till behörigheter. Bara tillåtna verktyg visas. Uppdatera listan i appen om den är inaktuell.
 
 - **Visa dokument och resultat** (`mcp:read`) — Appen kan också läsa loggar och inställningar och hämta filer.
-- **Skapa, redigera och konvertera dokument** (`mcp:render`) — Appen kan ladda upp filer, ta bort enskilda filer från ett dokument och spara versioner.
+- **Skapa, redigera och konvertera dokument** (`mcp:render`) — Appen kan också lägga till och ta bort filer i dokumentet.
 - **Tillåt att appen stoppar konverteringar** (`mcp:cancel`) — Appen kan stoppa både köade och pågående konverteringar.
-- **Tillåt att appen tar bort sparat arbete** (`mcp:delete`) — Appen kan ta bort projekt, versioner och resultat. Den kan också ändra hur länge resultaten sparas och vilken version som är slutversionen.
+- **Tillåt radering av projekt och konverteringsresultat** (`mcp:delete`) — Appen kan även radera revisioner, ändra hur länge resultaten sparas och välja slutversion.
+
+Med äldre Renderer via HTTPS visas en omarkerad ruta för avbrytning på gatewayen endast om appen begär det. Radering kräver en uttrycklig begäran och tidigare läs- eller renderingsbehörighet.
+
+Om du uppmanas att välja en behörighet går du tillbaka och väljer en. När du ansluter med kod via en äldre agent visar Renderer en omarkerad ruta för att avbryta jobb bara om appen begär det. Du kan inte tillåta radering på det här sättet.
 
 ### Fortsätt redigera sparad TeX {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Med en direktanslutning till Remote MCP kan du anropa `get_render_artifacts` med
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Lista projekt eller använd `sources=true` för dina källor. Använd `sourceId` eller `jobId` för information och filer även om jobbet misslyckades. Ange `nextCursor` som `cursor` eller `nextOffset` som `offset`. Lita inte på sökvägar. `source.id` → `sourceId`. Använd bara referenser från samma anslutning.
 
+Filter för indatafiler (`sources=true`) — `fileName`, `project`, `date` (UTC). Ange två UTC-tider i stället för `date`. Starttiden `createdFrom` ingår men inte sluttiden `createdBefore`.
+
+`skippedFileNameCount` — Varje sida visar hur många källor som hoppades över vid sökning på filnamn eftersom fillistan saknades.
+
 Även via den offentliga gatewayen tar `get_render_artifacts` emot `sourceId` och en valfri `path`. Nedladdningslänkar upphör att gälla. Anropa verktyget igen för att få en ny. Om svaret är `renderer_upgrade_required` uppdaterar du den anslutna Renderer och dess agent.
 
 **Spara originalet och resultaten i en ZIP-fil**
@@ -68,6 +76,8 @@ Med en direktanslutning till Remote MCP kan du anropa `get_render_artifacts` med
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` visar jobb, motor, tider, produktionsuppgifter, filstorlekar, SHA-256-värden och varför filer saknas. `source.zip` är oförändrad.
+
+För sparade projekt innehåller ZIP-filen `source.zip` från den revision som användes för jobbet. För utkast visar `omitted` orsaken `unsaved_draft` och hur du hämtar filerna. Om versionen fortfarande är aktuell kan du spara den som en revision och hämta den.
 
 ### Hämta resultatet av en bilageimport {#添付の取り込み結果を確認する}
 

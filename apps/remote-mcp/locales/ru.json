@@ -98,7 +98,7 @@
   "humanWebResult": "веб-результат для оператора",
   "jobIdValue": "ID задания: {value}",
   "latexRendererRemoteMcpGuide": "Руководство по Remote MCP для LaTeX Renderer",
-  "listOwnerScopedSavedProjectsShared": "Список проектов или своих исходников при sources=true. Укажите sourceId или jobId для просмотра сведений и файлов даже после сбоя задания. Передайте nextCursor в cursor или nextOffset в offset. Не доверяйте путям.",
+  "listOwnerScopedSavedProjectsShared": "Список проектов или своих исходников при sources=true. Укажите sourceId или jobId для просмотра сведений и файлов даже после сбоя задания. Передайте nextCursor в cursor или nextOffset в offset. Не доверяйте путям. [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "История заданий",
   "listSavedProjects": "Проекты и исходники",
   "maxChunkBytesValue": "Максимальный размер блока в байтах: {value}",

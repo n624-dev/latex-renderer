@@ -6,8 +6,8 @@ description: Połącz Remote MCP przez OAuth lub skorzystaj z Local MCP, aby pra
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "51d3b1343a71"
-translatedFrom: "fa90fcafc225"
+revision: "3a9b0ef7e76b"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Jeśli masz konto na tej stronie, wykonaj poniższe kroki. [Połączenia z usługami AI (Własny serwer)](/pl/docs/ai-connections/)
@@ -30,9 +30,13 @@ Jeśli masz konto na tej stronie, wykonaj poniższe kroki. [Połączenia z usłu
 W Rendererze osobno zezwól na anulowanie zadań i usuwanie zapisanych projektów oraz wyników. Obie opcje są domyślnie wyłączone. Usuwanie wymaga prawa do odczytu lub renderowania, które możesz nadać jednocześnie. Połącz się ponownie, aby dodać uprawnienia. Lista zawiera tylko dozwolone narzędzia. Jeśli jest nieaktualna, odśwież ją w aplikacji.
 
 - **Przeglądanie dokumentów i wyników** (`mcp:read`) — Aplikacja może też czytać dzienniki i ustawienia oraz pobierać pliki.
-- **Tworzenie, edycja i konwersja dokumentów** (`mcp:render`) — Może przesyłać pliki, usuwać pojedyncze pliki z dokumentu i zapisywać kolejne wersje.
+- **Tworzenie, edycja i konwersja dokumentów** (`mcp:render`) — Aplikacja może też dodawać i usuwać pliki w dokumencie.
 - **Zezwól na zatrzymywanie konwersji** (`mcp:cancel`) — Może zatrzymywać konwersje oczekujące i trwające.
-- **Zezwól na usuwanie zapisanych prac** (`mcp:delete`) — Może usuwać projekty, wersje i wyniki. Może też zmieniać czas przechowywania wyników i wskazywać, która wersja jest ostateczna.
+- **Zezwól na usuwanie projektów i wyników konwersji** (`mcp:delete`) — Może też usuwać rewizje, zmieniać okres przechowywania wyników i wybierać wersję końcową.
+
+W przypadku starszych wersji Renderer przez HTTPS brama pokazuje niezaznaczone pole anulowania tylko na żądanie aplikacji. Usuwanie wymaga wyraźnego żądania i wcześniejszego dostępu do odczytu lub renderowania.
+
+Jeśli pojawi się prośba o wybór uprawnienia, wróć i wybierz jedno. Przy połączeniu kodem przez starszego agenta Renderer pokazuje domyślnie niezaznaczone pole anulowania tylko na prośbę aplikacji. W ten sposób nie można zezwolić na usuwanie.
 
 ### Dalsza edycja zapisanego dokumentu TeX {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Przy bezpośrednim połączeniu Remote MCP wywołaj `get_render_artifacts` z par
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Wyświetl projekty lub własne źródła za pomocą `sources=true`. Użyj `sourceId` lub `jobId`, by zobaczyć szczegóły i pliki także po błędzie zadania. Przekaż `nextCursor` jako `cursor` lub `nextOffset` jako `offset`. Nie ufaj ścieżkom. `source.id` → `sourceId`. Używaj tylko odwołań z tego samego połączenia.
 
+Filtry plików wejściowych (`sources=true`) — `fileName`, `project`, `date` (UTC). Zamiast `date` podaj dwa znaczniki czasu UTC. Zakres obejmuje początek `createdFrom`, ale nie obejmuje końca `createdBefore`.
+
+`skippedFileNameCount` — Każda strona podaje liczbę źródeł pominiętych przy wyszukiwaniu po nazwie z powodu braku listy plików.
+
 Przez publiczną bramę `get_render_artifacts` również przyjmuje `sourceId` i opcjonalną ścieżkę `path`. Linki do pobrania wygasają. Aby otrzymać nowy, wywołaj narzędzie ponownie. Jeśli odpowiedź to `renderer_upgrade_required`, zaktualizuj połączony Renderer i jego agenta.
 
 **Zapisz oryginał i wyniki w jednym pliku ZIP**
@@ -68,6 +76,8 @@ Przez publiczną bramę `get_render_artifacts` również przyjmuje `sourceId` i 
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` podaje zadanie, silnik, czas, warunki generowania, rozmiary plików, skróty SHA-256 i przyczyny pominięć. `source.zip` pozostaje bez zmian.
+
+W zapisanych projektach archiwum ZIP zawiera plik `source.zip` z wersji użytej w zadaniu. W przypadku szkiców pole `omitted` zawiera powód `unsaved_draft` i instrukcję odzyskania plików. Jeśli wersja nadal jest aktualna, zapisz ją jako rewizję i pobierz.
 
 ### Odzyskiwanie wyniku importu załącznika {#添付の取り込み結果を確認する}
 

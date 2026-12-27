@@ -23,10 +23,14 @@ type Fixture = Awaited<ReturnType<typeof sourcePipelineFixture>>;
 const contract = responseContract("gateway");
 const operation = "GET /api/v1/job-tickets/{jobId}/archive";
 
-async function setup() {
+async function setup(
+  authoringScopes: (
+    "render:project:read" | "render:draft:write" | "render:draft:read"
+  )[] = [],
+) {
   const f = await sourcePipelineFixture(
     {},
-    { inProcess: true, authoringScopes: [] },
+    { inProcess: true, authoringScopes },
   );
   onTestFinished(f.close);
   return f;
@@ -336,6 +340,131 @@ it("saves the combined ZIP exclusively under an allowed Local MCP root", async (
   );
   await expect(save(output)).rejects.toMatchObject({ code: "OUTPUT_CONFLICT" });
   expect(await readFile(result.bundle.path)).toEqual(bytes);
+});
+
+it.each([false, true])(
+  "requires revision access for the exact saved Job ZIP (project read %s)",
+  async (allowed) => {
+    const f = await setup(allowed ? ["render:project:read"] : []);
+    const { id, zip } = await upload(f);
+    const project = await f.client.createProject("Paper");
+    const revision = await f.client.attachProjectRevision({
+      projectId: project.id,
+      sourceId: id,
+      entrypoint: "main.tex",
+      engine: "xelatex",
+      displayName: "Original",
+      originalFilename: "paper.zip",
+    });
+    const { jobId } = await f.client.renderProjectRevision(
+      project.id,
+      revision.id,
+      "job-archive-revision",
+    );
+    await f.runNext();
+    f.database.raw
+      .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+      .run(id);
+    const plain = await get(f, url(jobId, false));
+    await checkBundle(
+      Buffer.from(await plain.arrayBuffer()),
+      await stored(f, jobId),
+    );
+    const response = await get(f, url(jobId));
+    if (!allowed) {
+      await failure(f, response, 403, "INSUFFICIENT_SCOPE");
+      return;
+    }
+    const expected = new Map([
+      ["source.zip", zip] as const,
+      ...(await stored(f, jobId)),
+    ]);
+    expect(
+      await checkBundle(Buffer.from(await response.arrayBuffer()), expected),
+    ).toMatchObject({
+      projectRevisionId: revision.id,
+      sourceId: id,
+    });
+    const operations = createMcpOperations({
+      clientFactory: () => Promise.resolve(f.client),
+      allowedRoots: [f.root],
+    });
+    const local = downloadArtifactsOutputSchema.parse(
+      await operations.downloadRenderArtifacts(
+        jobId,
+        join(f.root, "saved"),
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+    assert.ok(local.result?.bundle);
+    await checkBundle(await readFile(local.result.bundle.path), expected);
+    f.database.raw
+      .prepare("UPDATE jobs SET entrypoint='another.tex' WHERE id=?")
+      .run(jobId);
+    await failure(f, await get(f, url(jobId)), 409, "DELIVERY_TARGET_MISMATCH");
+    f.database.raw
+      .prepare("UPDATE projects SET deleted_at=? WHERE id=?")
+      .run(new Date().toISOString(), project.id);
+    await failure(f, await get(f, url(jobId)), 404, "SOURCE_NOT_FOUND");
+  },
+);
+
+it("explains how to recover the rendered draft version without substituting the base revision", async () => {
+  const f = await setup([
+    "render:project:read",
+    "render:draft:read",
+    "render:draft:write",
+  ]);
+  const { id } = await upload(f);
+  const { id: projectId } = await f.client.createProject("Draft");
+  const revision = await f.client.attachProjectRevision({
+    projectId,
+    sourceId: id,
+    entrypoint: "main.tex",
+    engine: "xelatex",
+    displayName: "Base",
+    originalFilename: "draft.zip",
+  });
+  await f.client.runAuthoringOperation("open_project_draft", {
+    projectId,
+    revisionId: revision.id,
+  });
+  const { jobId } = (await f.client.runAuthoringOperation(
+    "render_project_draft",
+    { projectId, version: 1 },
+  )) as { jobId: string };
+  await f.runNext();
+  const reply = await get(f, url(jobId));
+  expect(reply.status).toBe(200);
+  const manifest = await checkBundle(
+    Buffer.from(await reply.arrayBuffer()),
+    await stored(f, jobId),
+  );
+  expect(manifest).toMatchObject({
+    inputKind: "draft_manifest",
+    omitted: expect.arrayContaining([
+      {
+        path: "source.zip",
+        reason: "unsaved_draft",
+        recovery: {
+          projectId,
+          requiredDraftVersion: 1,
+          ifCurrent: {
+            cli: [
+              "n624-latex draft save <projectId> <requiredDraftVersion> <name>",
+              "n624-latex projects source <projectId> <revisionId>",
+            ],
+            mcp: ["save_project_draft", "get_project_revision_downloads"],
+          },
+          otherwise: "use_original_files",
+        },
+      },
+    ]) as unknown,
+  });
+  await idle(f);
 });
 
 it("answers HEAD like the Source download routes and keeps no lease", async () => {

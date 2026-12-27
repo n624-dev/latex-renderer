@@ -4,7 +4,10 @@ import {
   GatewayAgentPairing,
   pairingLifetimeMs,
 } from "../apps/public-mcp-gateway/src/agent-pairing.js";
-import { GatewayOAuthTokens } from "../apps/public-mcp-gateway/src/oauth-tokens.js";
+import {
+  GatewayOAuthTokens,
+  type OAuthAuthorizationRequest,
+} from "../apps/public-mcp-gateway/src/oauth-tokens.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
 
 const issuer = "https://gateway.example.com";
@@ -18,7 +21,10 @@ const request = {
   scopes: ["mcp:read", "mcp:render"] as const,
 };
 
-function fixture(lifetimeMs?: number) {
+function fixture(
+  lifetimeMs?: number,
+  authorization: OAuthAuthorizationRequest = request,
+) {
   const store = new SqliteConnectionStore(":memory:");
   let now = 1000;
   const clock = () => now;
@@ -47,11 +53,11 @@ function fixture(lifetimeMs?: number) {
   }
   const first = register("one", "agent-one");
   const second = register("two", "agent-two");
-  const session = tokens.beginConsent(request, {
+  const session = tokens.beginConsent(authorization, {
     lifetimeMs: 600_000,
     capacity: 5,
   });
-  const code = pairing.start(session, request);
+  const code = pairing.start(session, authorization);
   return {
     store,
     pairing,
@@ -69,6 +75,82 @@ function fixture(lifetimeMs?: number) {
 }
 
 describe("agent pairing", () => {
+  it("leaves a deletion-only code available when an older agent cannot offer any permission", () => {
+    using f = fixture(undefined, { ...request, scopes: ["mcp:delete"] });
+    expect(f.pairing.claim(f.first, "legacy", f.code)).toBeUndefined();
+    const profile = f.store.profileFor(f.second.instanceId, "reader");
+    f.store.createAuthorization(
+      {
+        profileId: profile.id,
+        transportId: f.second.transportId,
+        localGrantId: "existing",
+        scopes: ["mcp:read"],
+        expiresAt: 100_000,
+      },
+      1000,
+    );
+    const claim = f.pairing.claim(f.second, "reader", f.code, true);
+    if (!claim) throw new Error("Missing retry claim");
+    expect(claim.scopes).toContain("mcp:delete");
+    expect(f.pairing.claim(f.first, "legacy", f.code, true)).toBeUndefined();
+    expect(
+      f.pairing.approve(f.second, {
+        id: claim.id,
+        nonce: claim.nonce,
+        localProfileId: "reader",
+        localGrantId: "approved",
+        scopes: ["mcp:delete"],
+      }),
+    ).toBe(true);
+  });
+
+  it("allows a cancellation-only request through the 1.10.1 agent", () => {
+    using f = fixture(undefined, { ...request, scopes: ["mcp:cancel"] });
+    expect(f.pairing.claim(f.first, "local-user", f.code)?.scopes).toEqual([
+      "mcp:cancel",
+    ]);
+    expect(f.pairing.claim(f.second, "other", f.code)).toBeUndefined();
+  });
+
+  it.each([false, true])(
+    "keeps the 1.10.1 Renderer cancellation choice through token exchange (checked %s)",
+    (checked) => {
+      const requested = {
+        ...request,
+        scopes: ["mcp:read", "mcp:cancel", "mcp:delete"] as const,
+      };
+      using f = fixture(undefined, requested);
+      const claim = f.pairing.claim(f.first, "local-user", f.code);
+      if (!claim) throw new Error("Missing legacy claim");
+      expect(claim.scopes).toEqual(["mcp:read", "mcp:cancel"]);
+      const approval = {
+        id: claim.id,
+        nonce: claim.nonce,
+        localProfileId: "local-user",
+        localGrantId: "grant",
+      };
+      expect(
+        f.pairing.approve(f.first, { ...approval, scopes: requested.scopes }),
+      ).toBe(false);
+      // The 1.10.1 Renderer sends cancellation only for a checked allow_cancel.
+      const scopes = claim.scopes.filter(
+        (scope) => scope !== "mcp:cancel" || checked,
+      );
+      expect(f.pairing.approve(f.first, { ...approval, scopes })).toBe(true);
+      const url = f.tokens.completePairedConsent(f.session, requested, scopes);
+      const issued = f.tokens.exchangeCode(
+        request.clientId,
+        new URLSearchParams({
+          code: url.searchParams.get("code") ?? "",
+          code_verifier: verifier,
+          resource: request.resource,
+          redirect_uri: request.redirectUri,
+        }),
+      );
+      expect(issued.scope).toBe(checked ? "mcp:read mcp:cancel" : "mcp:read");
+    },
+  );
+
   it("checks earlier base access for the account claiming an optional-only request", () => {
     using f = fixture();
     const profile = f.store.profileFor(f.first.instanceId, "reader");
@@ -166,6 +248,9 @@ describe("agent pairing", () => {
     ).toBe(false);
     expect(
       f.pairing.approve(f.first, { ...approval, scopes: ["mcp:delete"] }),
+    ).toBe(false);
+    expect(
+      f.pairing.approve(f.first, { ...approval, scopes: ["mcp:cancel"] }),
     ).toBe(false);
     expect(
       f.pairing.approve(f.first, { ...approval, nonce: "wrong-nonce" }),

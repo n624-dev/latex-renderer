@@ -111,3 +111,71 @@ export function formatBytes(bytes: number | null | undefined): string {
   }
   return `${Number(bytes.toFixed(index === 0 || bytes >= 100 ? 0 : 1))} ${units[index]}`;
 }
+
+/** One notice shared by the Source list and the text views of its MCP page. */
+export function sourceSearchNotice(
+  locale: DisplayLocale,
+  count: unknown,
+): string {
+  if (
+    typeof count !== "number" ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    count > 200
+  )
+    return "";
+  const messages: Record<DisplayLocale, string> = {
+    en:
+      count === 1
+        ? "One source could not be searched by file name."
+        : "{count} sources could not be searched by file name.",
+    ja: "ファイル名で検索できなかった入力が{count}件あります。",
+    "zh-CN": "有 {count} 份源文件包无法按文件名搜索。",
+    ko: "입력 자료 {count}건은 파일 이름으로 검색할 수 없었습니다.",
+    es:
+      count === 1
+        ? "No se pudo buscar por nombre de archivo en un paquete de origen."
+        : "No se pudo buscar por nombre de archivo en {count} paquetes de origen.",
+    pt:
+      count === 1
+        ? "Não foi possível pesquisar por nome de ficheiro num pacote de origem."
+        : "Não foi possível pesquisar por nome de ficheiro em {count} pacotes de origem.",
+    fr:
+      count === 1
+        ? "La recherche par nom de fichier a été impossible pour une source."
+        : "La recherche par nom de fichier a été impossible pour {count} sources.",
+    de:
+      count === 1
+        ? "Bei einer Eingabe war die Suche nach Dateinamen nicht möglich."
+        : "Bei {count} Eingaben war die Suche nach Dateinamen nicht möglich.",
+    it:
+      count === 1
+        ? "Impossibile cercare per nome di file in un archivio sorgente."
+        : "Impossibile cercare per nome di file in {count} archivi sorgente.",
+    ru: "Не удалось выполнить поиск по имени файла в исходных архивах ({count}).",
+    tr: "{count} kaynakta dosya adına göre arama yapılamadı.",
+    pl: "Nie można było wyszukać plików po nazwie w części źródeł ({count}).",
+    cs: "V části zdrojů ({count}) nebylo možné hledat podle názvu souboru.",
+    nl:
+      count === 1
+        ? "Zoeken op bestandsnaam was niet mogelijk voor één bron."
+        : "Zoeken op bestandsnaam was niet mogelijk voor {count} bronnen.",
+    sv:
+      count === 1
+        ? "Det gick inte att söka efter filnamn i en källa."
+        : "Det gick inte att söka efter filnamn i {count} källor.",
+    no:
+      count === 1
+        ? "Det var ikke mulig å søke etter filnavn i én kilde."
+        : "Det var ikke mulig å søke etter filnavn i {count} kilder.",
+    da:
+      count === 1
+        ? "Det var ikke muligt at søge efter filnavn i én kilde."
+        : "Det var ikke muligt at søge efter filnavn i {count} kilder.",
+    fi:
+      count === 1
+        ? "Tiedostonimihaku ei onnistunut yhdessä lähteessä."
+        : "Tiedostonimihaku ei onnistunut {count} lähteessä.",
+  };
+  return messages[locale].replace("{count}", String(count));
+}

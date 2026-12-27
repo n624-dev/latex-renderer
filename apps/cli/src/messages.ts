@@ -150,6 +150,8 @@ const english = {
   sourceFileName: "File name or path",
   sourceProject: "Project name or ID",
   sourceDate: "Creation date (UTC)",
+  sourceFrom: "Created at or after this UTC time",
+  sourceBefore: "Created before this UTC time",
   listOneOffSources: "list one-off Sources, newest first",
   showOneOffSource: "show the state, expiry and files of a one-off Source",
   downloadOneOffSource: "save the original ZIP or one file of a one-off Source",
@@ -342,6 +344,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "ファイル名またはパス",
     sourceProject: "プロジェクト名またはID",
     sourceDate: "作成日（UTC）",
+    sourceFrom: "作成日時の開始（UTC、この時刻を含む）",
+    sourceBefore: "作成日時の終了（UTC、この時刻を除く）",
     listOneOffSources: "単発変換の入力データを新しい順に一覧表示します",
     showOneOffSource: "単発変換の入力データの状態、有効期限、ファイルを表示します",
     downloadOneOffSource: "単発変換の入力データの原本ZIPまたは1ファイルを保存します",
@@ -522,6 +526,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "文件名或路径",
     sourceProject: "项目名称或 ID",
     sourceDate: "创建日期（UTC）",
+    sourceFrom: "创建时间不早于此时间（UTC）",
+    sourceBefore: "创建时间早于此时间（UTC）",
     listOneOffSources: "按从新到旧的顺序列出单次渲染的源文件",
     showOneOffSource: "显示单次渲染源文件的状态、到期时间和文件",
     downloadOneOffSource: "保存单次渲染源文件的原始 ZIP 或其中一个文件",
@@ -705,6 +711,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "파일 이름 또는 경로",
     sourceProject: "프로젝트 이름 또는 ID",
     sourceDate: "생성일(UTC)",
+    sourceFrom: "생성 시작 시각(UTC, 포함)",
+    sourceBefore: "생성 종료 시각(UTC, 제외)",
     listOneOffSources: "일회성 렌더링용 소스를 최신순으로 표시",
     showOneOffSource: "일회성 렌더링용 소스의 상태, 만료 시각, 파일 표시",
     downloadOneOffSource: "일회성 렌더링용 소스의 원본 ZIP 또는 파일 하나를 저장",
@@ -901,6 +909,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Nombre o ruta del archivo",
     sourceProject: "Nombre o ID del proyecto",
     sourceDate: "Fecha de creación (UTC)",
+    sourceFrom: "Creado a partir de esta hora UTC",
+    sourceBefore: "Creado antes de esta hora UTC",
     listOneOffSources:
       "Listar las fuentes de renderizados puntuales, de la más reciente a la más antigua",
     showOneOffSource:
@@ -1111,6 +1121,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Nome ou caminho do ficheiro",
     sourceProject: "Nome ou ID do projeto",
     sourceDate: "Data de criação (UTC)",
+    sourceFrom: "Criado a partir desta hora UTC",
+    sourceBefore: "Criado antes desta hora UTC",
     listOneOffSources:
       "Listar as fontes de renderizações avulsas, da mais recente para a mais antiga",
     showOneOffSource:
@@ -1318,6 +1330,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Nom ou chemin du fichier",
     sourceProject: "Nom ou ID du projet",
     sourceDate: "Date de création (UTC)",
+    sourceFrom: "Créé à partir de cette heure UTC",
+    sourceBefore: "Créé avant cette heure UTC",
     listOneOffSources:
       "Lister les sources de rendu ponctuel, de la plus récente à la plus ancienne",
     showOneOffSource:
@@ -1528,6 +1542,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Dateiname oder Pfad",
     sourceProject: "Projektname oder ID",
     sourceDate: "Erstellungsdatum (UTC)",
+    sourceFrom: "Erstellt ab diesem Zeitpunkt (UTC)",
+    sourceBefore: "Erstellt vor diesem Zeitpunkt (UTC)",
     listOneOffSources:
       "Quellen für einmalige Renderings auflisten, neueste zuerst",
     showOneOffSource:
@@ -1735,6 +1751,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Nome o percorso del file",
     sourceProject: "Nome o ID del progetto",
     sourceDate: "Data di creazione (UTC)",
+    sourceFrom: "Creato a partire da questa ora UTC",
+    sourceBefore: "Creato prima di questa ora UTC",
     listOneOffSources:
       "Elencare le sorgenti per rendering singoli, dalla più recente",
     showOneOffSource:
@@ -1943,6 +1961,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Имя или путь файла",
     sourceProject: "Название или ID проекта",
     sourceDate: "Дата создания (UTC)",
+    sourceFrom: "Создано не ранее этого времени (UTC)",
+    sourceBefore: "Создано до этого времени (UTC)",
     listOneOffSources:
       "Показать исходные файлы для разовых сборок, сначала новые",
     showOneOffSource:
@@ -2145,6 +2165,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Dosya adı veya yolu",
     sourceProject: "Proje adı veya kimliği",
     sourceDate: "Oluşturma tarihi (UTC)",
+    sourceFrom: "Bu UTC saatinde veya sonrasında oluşturulanlar",
+    sourceBefore: "Bu UTC saatinden önce oluşturulanlar",
     listOneOffSources:
       "Tek seferlik render kaynaklarını yeniden eskiye listele",
     showOneOffSource:
@@ -2348,6 +2370,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Nazwa lub ścieżka pliku",
     sourceProject: "Nazwa lub ID projektu",
     sourceDate: "Data utworzenia (UTC)",
+    sourceFrom: "Utworzono od tej godziny (UTC) włącznie",
+    sourceBefore: "Utworzono przed tą godziną (UTC)",
     listOneOffSources:
       "Pokaż wejścia do jednorazowego renderowania, od najnowszych",
     showOneOffSource:
@@ -2550,6 +2574,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Název nebo cesta souboru",
     sourceProject: "Název nebo ID projektu",
     sourceDate: "Datum vytvoření (UTC)",
+    sourceFrom: "Vytvořeno od tohoto času včetně (UTC)",
+    sourceBefore: "Vytvořeno před tímto časem (UTC)",
     listOneOffSources:
       "Vypsat vstupy pro jednorázové vykreslení od nejnovějších",
     showOneOffSource:
@@ -2750,6 +2776,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Bestandsnaam of pad",
     sourceProject: "Projectnaam of ID",
     sourceDate: "Aanmaakdatum (UTC)",
+    sourceFrom: "Gemaakt vanaf dit tijdstip (UTC)",
+    sourceBefore: "Gemaakt vóór dit tijdstip (UTC)",
     listOneOffSources:
       "Bronnen voor losse renderopdrachten weergeven, nieuwste eerst",
     showOneOffSource:
@@ -2957,6 +2985,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Filnamn eller sökväg",
     sourceProject: "Projektnamn eller ID",
     sourceDate: "Skapad (UTC)",
+    sourceFrom: "Skapad från och med denna tid (UTC)",
+    sourceBefore: "Skapad före denna tid (UTC)",
     listOneOffSources: "Lista underlag för fristående renderingar, nyast först",
     showOneOffSource:
       "Visa status, utgångstid och filer för en fristående renderings underlag",
@@ -3163,6 +3193,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Filnavn eller sti",
     sourceProject: "Prosjektnavn eller ID",
     sourceDate: "Opprettet (UTC)",
+    sourceFrom: "Opprettet fra og med dette tidspunktet (UTC)",
+    sourceBefore: "Opprettet før dette tidspunktet (UTC)",
     listOneOffSources:
       "List opp inndata til enkeltstående konverteringer, nyeste først",
     showOneOffSource:
@@ -3368,6 +3400,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Filnavn eller sti",
     sourceProject: "Projektnavn eller ID",
     sourceDate: "Oprettet (UTC)",
+    sourceFrom: "Oprettet fra og med dette tidspunkt (UTC)",
+    sourceBefore: "Oprettet før dette tidspunkt (UTC)",
     listOneOffSources:
       "Vis input til enkeltstående konverteringer, nyeste først",
     showOneOffSource:
@@ -3569,6 +3603,8 @@ const select: Record<DisplayLocale, () => Catalog> = {
     sourceFileName: "Tiedostonimi tai polku",
     sourceProject: "Projektin nimi tai tunnus",
     sourceDate: "Luontipäivä (UTC)",
+    sourceFrom: "Luotu aikaisintaan tähän aikaan (UTC)",
+    sourceBefore: "Luotu ennen tätä aikaa (UTC)",
     listOneOffSources: "Luettele kertatöiden lähteet uusimmasta alkaen",
     showOneOffSource:
       "Näytä kertatyön lähteen tila, vanhenemisaika ja tiedostot",

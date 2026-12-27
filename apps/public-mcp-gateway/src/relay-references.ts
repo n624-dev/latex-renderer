@@ -202,7 +202,14 @@ export class RelayReferences {
     input: Record<string, unknown>,
   ): Record<string, unknown> {
     return mapRecord(input, (key, value) => {
-      const field = relayReferenceField(key);
+      // Source search accepts a literal project name or a bound project reference.
+      const field =
+        key === "project" &&
+        input.sources === true &&
+        typeof value === "string" &&
+        (encodedReference.test(value) || entityIds.project.test(value))
+          ? relayReferenceField("projectId")
+          : relayReferenceField(key);
       if (field === undefined || typeof value !== "string") return value;
       try {
         const opened = this.open(authorization, field.kind, value);

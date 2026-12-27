@@ -22,7 +22,10 @@ import { existsSync, openAsBlob } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { RendererClient } from "@latex-renderer/api-client";
-import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  sourceSearchNotice,
+  terminalDisplayLocale,
+} from "@latex-renderer/shared/locale";
 import {
   renderFailureRecovery,
   jobStatuses,
@@ -930,6 +933,8 @@ sources
   .option("--file-name <text>", humanText("sourceFileName"))
   .option("--project <text>", humanText("sourceProject"))
   .option("--date <YYYY-MM-DD>", humanText("sourceDate"))
+  .option("--created-from <UTC>", humanText("sourceFrom"))
+  .option("--created-before <UTC>", humanText("sourceBefore"))
   .option("--cursor <cursor>")
   .action(
     async (options: {
@@ -937,9 +942,18 @@ sources
       fileName?: string;
       project?: string;
       date?: string;
+      createdFrom?: string;
+      createdBefore?: string;
     }) => {
       const result = await (await configuredClient()).listSources(options);
-      emitSuccess("source.list", result, () => printData(result));
+      emitSuccess("source.list", result, () => {
+        printData(result);
+        const notice = sourceSearchNotice(
+          terminalDisplayLocale(process.env),
+          result.skippedFileNameCount,
+        );
+        if (notice) printLine(notice);
+      });
     },
   );
 sources

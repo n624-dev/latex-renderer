@@ -6,8 +6,8 @@ description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhan
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ba417affaad0"
-translatedFrom: "0f6bfd33e9ee"
+revision: "b530072582f0"
+translatedFrom: "a5b066c19a0d"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -177,8 +177,13 @@ Du kan också se när ett uppladdat underlag upphör att gälla, lista dess file
 
 Sök på en del av sökvägen, projektnamn eller ID och skapandedatum (UTC). Du kan kombinera filtren. Behåll filtren och använd `nextCursor` även om sidan är tom.
 
+Ange två UTC-tider i stället för `--date`. Starttiden `--created-from` ingår men inte sluttiden `--created-before`.
+
+`skippedFileNameCount` — Varje sida visar hur många källor som hoppades över vid sökning på filnamn eftersom fillistan saknades.
+
 ```sh
 n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -342,6 +347,7 @@ n624-latex jobs delete <jobId> --yes
 - **Hämta och vänta.** Kommandona använder API-nyckeln för att förnya en kortlivad token. `jobs download` väntar tills jobbet är klart innan den sparade filuppsättningen ersätts. Om väntan avbryts eller misslyckas behålls den tidigare uppsättningen. `delete` gäller bara slutförda jobb.
 - **Spara även underlaget.** `jobs download --include-source` sparar underlagets ursprungliga ZIP-arkiv som `<sourceId>.zip` tillsammans med resultaten. Om underlaget inte är tillgängligt anger kommandot orsaken och sparar ingenting.
 - **`--bundle`** — Spara originalet och resultaten i en ZIP-fil. `manifest.json` visar jobb, motor, tider, produktionsuppgifter, filstorlekar, SHA-256-värden och varför filer saknas. `source.zip` är oförändrad.
+  För sparade projekt innehåller ZIP-filen `source.zip` från den revision som användes för jobbet. För att hämta revisionen krävs även `render:project:read`. För utkast visar `omitted` orsaken `unsaved_draft` och hur du hämtar filerna. Om versionen fortfarande är aktuell kan du spara den som en revision och hämta den.
 - **Kör om hela jobbet.** `jobs retry` lägger ett nytt jobb i kön med det avslutade jobbets underlag, huvudfil, motor och utdataformat. Underlaget måste finnas kvar och jobbets aktiva renderingsnyckel (även en efterträdare efter rotation) måste ha behörigheten `render:create`. Om du inom 24 timmar upprepar samma jobb-id och `--idempotency-key` får du tillbaka samma nya jobb. Nycklar består av 16–200 ASCII-bokstäver, siffror, `.`, `_`, `:` eller `-` och börjar med en bokstav eller siffra. Utelämnar du nyckeln skapar CLI:t en och visar den i felet om inskickningen inte kan bekräftas. Med `--json` innehåller resultatet `jobId`, `retryOfJobId` och aktuell `status`. Slutkod `0` betyder att jobbet togs emot eller att upprepningen lyckades, `1` ett CLI- eller API-fel och `130` Ctrl+C under inskickningen. Kontrollera med `jobs get` och det nya id:t om jobbet är klart.
 - **Tidsgräns.** Uppladdning, rendering och nedladdning har en gemensam gräns på 30 minuter. Servern kan fortsätta att bearbeta ett mottaget jobb därefter. Fortsätt med samma jobb-id via `jobs get` eller `jobs download`.
 - **Hämta fler PNG-förhandsvisningar.** Först skapas endast den första sidan. En vanlig nedladdning hämtar befintliga PNG-filer. Använd till exempel `--preview-page 2 5` för att skapa de sidorna, verifiera storlek och SHA-256 och spara dem. PDF-filen kompileras inte om och lagringstiden förlängs inte.

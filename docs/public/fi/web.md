@@ -6,8 +6,8 @@ description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele a
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "95329e789285"
-translatedFrom: "8e34417eaed4"
+revision: "bffab5fbbc6c"
+translatedFrom: "b556dfad1276"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ Kun tulos on vanhentunut, voit yrittää muunnosta uudelleen historiasta, jos al
 
 ## Lataa syöte {#source-downloads}
 
-**Tallennustila → Syötetiedostot** — Hae tiedostopolun osan, projektin nimen tai tunnuksen ja luontipäivän (UTC) perusteella. Voit yhdistää suodattimia. Haku sisältää myös projektiin liitetyt syötteet, jotka voi ladata erikseen.
+**Tallennustila → Syötetiedostot** — Hae tiedostopolun osan, projektin nimen tai tunnuksen ja luontipäivän (laitteen aikavyöhyke) perusteella. Voit yhdistää suodattimia. Haku sisältää myös projektiin liitetyt syötteet, jotka voi ladata erikseen.
+
+Jokaisella sivulla näkyy, kuinka monta lähdettä tiedostonimihaku ohitti puuttuvan tiedostoluettelon vuoksi.
 
 Kirjaudu syötteen omistajana. Avaa syötteen tiedot kertatyön tuloksesta tai siirry osoitteeseen `/app/sources/<sourceId>/`, jos tiedät tunnisteen. Sivulta näet, onko syöte saatavilla. Voit ladata alkuperäisen ZIPin tai yksittäisen tiedoston, kun syöte on säilytyksessä ja ladattavissa.
 
 Kertatyön tuloksen **Lataa lähde ja tulokset ZIP-tiedostona** kokoaa alkuperäisen `source.zip`-tiedoston ja saatavilla olevat tulokset yhteen ZIP-tiedostoon. Tallennetun version lähde-ZIPin voit ladata projektin sivulta.
+
+Tallennetuissa projekteissa ZIP sisältää työssä käytetyn version `source.zip`-tiedoston.
 
 ## Julkiset ja yksityiset tiedot {#公開される情報}
 

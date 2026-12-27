@@ -413,14 +413,11 @@ export class RemoteArtifacts {
         const job = assertReadableJob(this.database, identity.userId, jobId, {
           provisionPrincipal: false,
         });
-        if (
-          job.project_revision_id ||
-          !job.source_id ||
-          this.database.users.get(identity.userId)?.status !== "active"
-        )
+        if (this.database.users.get(identity.userId)?.status !== "active")
           throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
         return job;
       },
+      revisionActor: () => projectActor(identity),
       openSource,
       onManifest,
       expectedManifestSha256,

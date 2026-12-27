@@ -140,6 +140,16 @@ describe("display locale", () => {
       }
     },
   );
+  it("distinguishes editing document files from deleting saved projects", () => {
+    expect(aiMessages.ja).toMatchObject({
+      renderHint: "文書内のファイルの追加と削除もできます。",
+      deleteScope: "プロジェクトや変換結果の削除を許可",
+      deleteHint: "改訂も削除できます。結果の保存期間や最終版も変更できます。",
+    });
+    expect(aiMessages.en.deleteScope).toBe(
+      "Allow deleting projects and conversion results",
+    );
+  });
   it("checks web catalogues before English fallback", () => {
     expect(validateAppCatalogs()).toEqual([]);
     expect(validateAdminCatalogs()).toEqual([]);

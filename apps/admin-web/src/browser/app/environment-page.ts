@@ -137,12 +137,19 @@ function searchResults(query: string, page: SearchPage, matches: Set<string>) {
   let partial = !!nextCursor;
   if (page.state === "not_checked" || check?.state === "not_checked") {
     answer = `<p class="muted">${m("inventoryUnavailable")}</p>`;
-  } else if (check?.available && check.kind) {
+  } else if (
+    check?.kind &&
+    (check.available || check.reason === "wrong_kind")
+  ) {
     const name = check.name.replace(/\.(?:cls|sty)$/, "");
     shown.add(name);
     for (const kind of ["class", "package"] as const) {
       if (check.kind !== "both" && check.kind !== kind) continue;
-      if (check.name.endsWith(kind === "class" ? ".sty" : ".cls")) continue;
+      if (
+        check.available &&
+        check.name.endsWith(kind === "class" ? ".sty" : ".cls")
+      )
+        continue;
       const command = kind === "class" ? "\\documentclass" : "\\usepackage";
       answer += `<p><strong>${m(kind === "class" ? "classAvailable" : "packageAvailable", { name })}</strong><br><code>${command}{${escape(name)}}</code></p>`;
     }
@@ -169,7 +176,7 @@ function searchResults(query: string, page: SearchPage, matches: Set<string>) {
     answer += `<ul class="files mono">${rest.map((name) => `<li>${escape(name)}</li>`).join("")}</ul>`;
   if (partial) answer += `<p class="muted">${m("partialMatches")}</p>`;
   if (nextCursor)
-    answer += `<button type="button" class="btn">${m("more")}</button>`;
+    answer += `<button type="button" class="btn">${m("moreResults")}</button>`;
   return (
     answer ||
     `<p><strong>${m("fileMissing", { file: query })}</strong></p><p class="muted small">${m("searchHint")}</p>`

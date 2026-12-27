@@ -6,8 +6,8 @@ description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scari
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c8a681123f37"
-translatedFrom: "f37ab30ae5dd"
+revision: "68ed3dd3a741"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -166,6 +166,10 @@ Dopo la pulizia automatica, i processi restano nella cronologia fino alla scaden
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Cerca per parte del percorso, nome o ID del progetto o data di creazione (UTC). Puoi combinare i filtri. Mantieni i filtri e usa `nextCursor` anche se la pagina è vuota. `nextCursor` → `cursor`.
 
+Al posto di `date`, indica due orari UTC. L’inizio `createdFrom` è incluso, la fine `createdBefore` è esclusa.
+
+`skippedFileNameCount` — Ogni pagina indica quante sorgenti sono state escluse dalla ricerca per nome perché prive di un elenco di file.
+
 `retentionReason=project` — Conservato finché un progetto lo usa. `retentionReason=job` — Conservato finché un processo lo usa.
 
 Usa una chiave API di rendering con l’ambito `render:read:own` e l’ID della sorgente indicato nella prenotazione, nello stato del lavoro o nel risultato di `create_source` (`source.id`) su una connessione Remote MCP diretta. Puoi scaricare una sorgente pronta di tua proprietà, idonea al download per un rendering singolo, finché è conservata. Puoi farlo anche senza un lavoro o dopo un lavoro non riuscito. L’idoneità viene registrata alla creazione. Per le sorgenti create modificando o salvando un progetto, usa le API dei progetti.
@@ -176,9 +180,11 @@ Per scaricare un file, applica la codifica URL al suo percorso relativo completo
 
 `404` indica una sorgente sconosciuta o inaccessibile, oppure un file mancante. `409 SOURCE_NOT_READY` indica che il caricamento è ancora in corso. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` e `SOURCE_ARCHIVE_UNAVAILABLE` (archivio mancante o verifica di integrità fallita). `429 SOURCE_DOWNLOAD_LIMIT` indica che il proprietario o il servizio ha raggiunto il limite di download simultanei. Riprova dopo la fine di un trasferimento.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` restituisce in un unico ZIP i risultati di un processo terminato e la sorgente originale (`source.zip`). Serve solo la chiave API di rendering proprietaria del processo, con `render:read:own`. Non occorre un `jobTicket`. Senza `includeSource`, lo ZIP contiene solo i risultati. Sono inclusi i risultati ancora conservati; anteprime e log possono scadere prima del PDF. Tutti i file vengono verificati prima dell’inizio del trasferimento e, se uno non è disponibile, l’intera richiesta fallisce. Un processo in corso restituisce `409 JOB_NOT_FINISHED`, i risultati non disponibili `410 ARTIFACT_NOT_AVAILABLE`. Se la connessione si interrompe, lo ZIP è incompleto. Eliminalo e riprova.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` restituisce in un unico ZIP i risultati di un processo terminato e la sorgente originale (`source.zip`). Serve la chiave API di rendering proprietaria del processo, con `render:read:own`. Non occorre un `jobTicket`. Senza `includeSource`, lo ZIP contiene solo i risultati. Sono inclusi i risultati ancora conservati; anteprime e log possono scadere prima del PDF. Tutti i file vengono verificati prima dell’inizio del trasferimento e, se uno non è disponibile, l’intera richiesta fallisce. Un processo in corso restituisce `409 JOB_NOT_FINISHED`, i risultati non disponibili `410 ARTIFACT_NOT_AVAILABLE`. Se la connessione si interrompe, lo ZIP è incompleto. Eliminalo e riprova.
 
 `manifest.json` riporta il lavoro, il motore, gli orari, i dati di produzione, le dimensioni, gli hash SHA-256 e i motivi delle omissioni. `source.zip` resta invariato.
+
+Per i progetti salvati, lo ZIP contiene il file `source.zip` della revisione usata per il processo. Per scaricare la revisione serve anche `render:project:read`. Per le bozze, `omitted` riporta `unsaved_draft` e le istruzioni per il recupero. Se la versione è ancora quella corrente, salvala come revisione e scaricala.
 
 ## Creare un processo {#ジョブ作成}
 

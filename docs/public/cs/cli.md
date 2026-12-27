@@ -6,8 +6,8 @@ description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "dac6547217c3"
-translatedFrom: "0f6bfd33e9ee"
+revision: "517c7e7524b8"
+translatedFrom: "a5b066c19a0d"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -177,8 +177,13 @@ Můžete také zjistit, kdy nahraný vstup vyprší, zobrazit jeho soubory a ulo
 
 Hledejte podle části cesty, názvu nebo ID projektu a data vytvoření (UTC). Filtry lze kombinovat. Ponechte filtry a použijte `nextCursor` i na prázdné stránce.
 
+Místo `--date` zadejte dva časy v UTC. Začátek `--created-from` se započítává, konec `--created-before` nikoli.
+
+`skippedFileNameCount` — Každá stránka uvádí počet zdrojů, které vyhledávání podle názvu přeskočilo kvůli chybějícímu seznamu souborů.
+
 ```sh
 n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -342,6 +347,7 @@ n624-latex jobs delete <jobId> --yes
 - **Stažení a čekání.** Tyto příkazy používají klíč API pro obnovení krátkodobého tokenu. `jobs download` vyčká na konec úlohy, než nahradí uloženou sadu. Při selhání nebo přerušení čekání zůstane původní sada zachována. `delete` lze použít jen u dokončených úloh.
 - **Uložení vstupu spolu s výstupy.** `jobs download --include-source` uloží k výstupům také původní ZIP vstupu jako `<sourceId>.zip`. Pokud vstup není dostupný, příkaz uvede důvod a nic neuloží.
 - **`--bundle`** — Uložit originál a výsledky do jednoho souboru ZIP. `manifest.json` uvádí úlohu, engine, časy, údaje o vytvoření, velikosti souborů, otisky SHA-256 a důvody vynechání. `source.zip` zůstává beze změny.
+  U uložených projektů obsahuje ZIP soubor `source.zip` z revize použité pro úlohu. Stažení této revize vyžaduje také `render:project:read`. U konceptů uvádí `omitted` důvod `unsaved_draft` a postup získání souborů. Pokud je verze stále aktuální, uložte ji jako revizi a stáhněte ji.
 - **Zopakování celé úlohy.** `jobs retry` zařadí do fronty novou úlohu se vstupem, hlavním souborem, enginem a výstupy dokončené úlohy. Vyžaduje dosud uložený vstup a aktivní klíč pro vykreslování dané úlohy (i jeho nástupce po obměně) s oprávněním `render:create`. Když do 24 hodin zopakujete stejné ID úlohy a `--idempotency-key`, získáte tutéž novou úlohu. Klíč má 16–200 písmen ASCII, číslic a znaků `.`, `_`, `:` nebo `-` a začíná písmenem nebo číslicí. Pokud ho vynecháte, CLI ho vygeneruje a uvede v chybě, když nemůže potvrdit přijetí. S `--json` obsahuje výsledek `jobId`, `retryOfJobId` a aktuální `status`. Návratový kód `0` znamená přijetí nebo úspěšné zopakování požadavku, `1` chybu CLI nebo API a `130` stisk Ctrl+C během odesílání. Dokončení ověříte příkazem `jobs get` s novým ID.
 - **Časový limit operace.** Nahrání, vykreslení a stažení mají společný limit 30 minut. Server může přijatou úlohu zpracovávat i potom. Pokračujte se stejným ID úlohy pomocí `jobs get` nebo `jobs download`.
 - **Stažení dalších náhledů PNG.** Na začátku se generuje jen první strana. Běžné stažení získá již vytvořené PNG. Použijte například `--preview-page 2 5`, chcete-li tyto strany vygenerovat, zkontrolovat jejich velikost a SHA-256 a uložit je. PDF se nepřekládá znovu a doba uchování se neprodlužuje.

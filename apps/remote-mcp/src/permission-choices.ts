@@ -2,7 +2,7 @@ import {
   optionalMcpScope,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
-import { permissionText } from "@latex-renderer/shared/ai-messages";
+import { permissionChoice } from "@latex-renderer/shared/ai-messages";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 
 const choices = [
@@ -17,10 +17,7 @@ export function permissionChoices(
 ) {
   return choices
     .filter(([, scope]) => offered.includes(scope))
-    .map(([field, scope]) => {
-      const { label, hint } = permissionText(locale, scope);
-      return `<label class="check permission-choice"><input name="${field}" type="checkbox" value="1" autocomplete="off" aria-labelledby="${field}-label" aria-describedby="${field}-hint"><span class="field"><span id="${field}-label">${escape(label)}</span><small id="${field}-hint">${escape(hint)}</small></span></label>`;
-    })
+    .map(([field, scope]) => permissionChoice(field, scope, locale, escape))
     .join("");
 }
 

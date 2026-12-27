@@ -6,8 +6,8 @@ description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämt
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ab0a26b871f5"
-translatedFrom: "f37ab30ae5dd"
+revision: "3e0a0448eada"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -166,6 +166,10 @@ Efter automatisk rensning finns jobben kvar i historiken tills posten löper ut.
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Sök på en del av sökvägen, projektnamn eller ID och skapandedatum (UTC). Du kan kombinera filtren. Behåll filtren och använd `nextCursor` även om sidan är tom. `nextCursor` → `cursor`.
 
+Ange två UTC-tider i stället för `date`. Starttiden `createdFrom` ingår men inte sluttiden `createdBefore`.
+
+`skippedFileNameCount` — Varje sida visar hur många källor som hoppades över vid sökning på filnamn eftersom fillistan saknades.
+
 `retentionReason=project` — Sparas så länge ett projekt använder källan. `retentionReason=job` — Sparas så länge ett jobb använder källan.
 
 Använd en renderingsnyckel med `render:read:own` och underlagets ID från reservationen, jobbstatusen eller svaret från `create_source` (`source.id`) vid en direktanslutning till Remote MCP. Klara underlag som du äger och som kan hämtas fristående går att hämta så länge de lagras, även utan ett jobb eller efter ett misslyckat jobb. Möjligheten att hämta underlaget registreras när det skapas. Hämta underlag som skapades när ett projekt ändrades eller sparades via projektens API:er.
@@ -176,9 +180,11 @@ För en enskild fil URL-kodar du hela den relativa sökvägen i ZIP-arkivet som 
 
 `404` betyder att underlaget är okänt eller otillgängligt, eller att filen saknas. `409 SOURCE_NOT_READY` betyder att uppladdningen är ofullständig. `410` skiljer mellan `SOURCE_EXPIRED`, `SOURCE_DELETED` och `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet saknas eller klarade inte integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyder att ägaren eller tjänsten har nått gränsen för samtidiga hämtningar. Försök igen när en överföring är klar.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerar resultaten från ett avslutat jobb och det ursprungliga underlaget (`source.zip`) i en ZIP-fil. Det räcker med den renderings-API-nyckel som äger jobbet, med `render:read:own`. Ingen `jobTicket` behövs. Utan `includeSource` innehåller ZIP-filen bara resultaten. Den omfattar resultat som fortfarande sparas; förhandsvisningar och loggar kan upphöra att gälla före PDF-filen. Alla filer kontrolleras innan överföringen börjar, och om någon inte är tillgänglig misslyckas hela begäran. Ett pågående jobb ger `409 JOB_NOT_FINISHED` och resultat som inte är tillgängliga ger `410 ARTIFACT_NOT_AVAILABLE`. Om anslutningen bryts i förtid är ZIP-filen ofullständig. Kassera den och försök igen.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerar resultaten från ett avslutat jobb och det ursprungliga underlaget (`source.zip`) i en ZIP-fil. Du behöver den renderings-API-nyckel som äger jobbet, med `render:read:own`. Ingen `jobTicket` behövs. Utan `includeSource` innehåller ZIP-filen bara resultaten. Den omfattar resultat som fortfarande sparas; förhandsvisningar och loggar kan upphöra att gälla före PDF-filen. Alla filer kontrolleras innan överföringen börjar, och om någon inte är tillgänglig misslyckas hela begäran. Ett pågående jobb ger `409 JOB_NOT_FINISHED` och resultat som inte är tillgängliga ger `410 ARTIFACT_NOT_AVAILABLE`. Om anslutningen bryts i förtid är ZIP-filen ofullständig. Kassera den och försök igen.
 
 `manifest.json` visar jobb, motor, tider, produktionsuppgifter, filstorlekar, SHA-256-värden och varför filer saknas. `source.zip` är oförändrad.
+
+För sparade projekt innehåller ZIP-filen `source.zip` från den revision som användes för jobbet. För att hämta revisionen krävs även `render:project:read`. För utkast visar `omitted` orsaken `unsaved_draft` och hur du hämtar filerna. Om versionen fortfarande är aktuell kan du spara den som en revision och hämta den.
 
 ## Skapa ett jobb {#ジョブ作成}
 

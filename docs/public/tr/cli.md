@@ -6,8 +6,8 @@ description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "057c222baa73"
-translatedFrom: "0f6bfd33e9ee"
+revision: "edd31ef3635a"
+translatedFrom: "a5b066c19a0d"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -177,8 +177,13 @@ Yüklenen bir girdinin ne zaman silineceğini ve dosyalarını görebilir, özg�
 
 Dosya yolunun bir kısmı, proje adı veya kimliği ve oluşturma tarihi (UTC) ile arayın. Filtreleri birleştirebilirsiniz. Sayfa boş olsa bile filtreleri koruyup `nextCursor` ile devam edin.
 
+`--date` yerine iki UTC zamanı belirtin. Başlangıç `--created-from` dahil, bitiş `--created-before` hariçtir.
+
+`skippedFileNameCount` — Her sayfada, dosya listesi olmadığı için ada göre aramada atlanan kaynak sayısı gösterilir.
+
 ```sh
 n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -342,6 +347,7 @@ n624-latex jobs delete <jobId> --yes
 - **İndirme ve bekleme.** Bu komutlar kısa ömürlü bir belirteci API anahtarıyla yeniler. `jobs download` kaydedilmiş kümeyi değiştirmeden önce iş bitene kadar bekler. Bekleme hatayla biter veya kesilirse önceki küme korunur. `delete` yalnızca tamamlanmış işler için geçerlidir.
 - **Girdiyi de kaydetme.** `jobs download --include-source`, çıktıların yanına özgün girdi ZIP’ini `<sourceId>.zip` adıyla kaydeder. Girdi kullanılamıyorsa komut nedenini bildirir ve hiçbir şey kaydetmez.
 - **`--bundle`** — Kaynağı ve sonuçları tek ZIP dosyasına kaydet. `manifest.json` iş, motor, zamanlar, üretim bilgileri, dosya boyutları, SHA-256 değerleri ve eksik dosyaların nedenlerini içerir. `source.zip` değişmez.
+  Kayıtlı projelerde ZIP, işte kullanılan sürümün `source.zip` dosyasını içerir. Bu sürümü indirmek için `render:project:read` izni de gerekir. Taslaklar için `omitted` alanında `unsaved_draft` ve dosyaları alma adımları yer alır. Sürüm hâlâ güncelse revizyon olarak kaydedip indirin.
 - **İşin tamamını yeniden deneme.** `jobs retry`, biten işin girdisi, ana dosyası, motoru ve çıktılarıyla kuyruğa yeni bir iş ekler. Girdinin hâlâ saklanıyor olması ve işin etkin işleme anahtarının (yenileme sonrası yerine geçen anahtar dahil) `render:create` iznine sahip olması gerekir. Aynı iş kimliğini ve `--idempotency-key` değerini 24 saat içinde yinelerseniz aynı yeni işi geri alırsınız. Anahtarlar 16–200 ASCII harf, rakam, `.`, `_`, `:` veya `-` içerir ve harf ya da rakamla başlar. Anahtarı belirtmezseniz CLI bir tane üretir ve gönderimi doğrulayamadığında hatada gösterir. `--json` ile sonuçta `jobId`, `retryOfJobId` ve güncel `status` bulunur. Çıkış kodu `0` kabulü veya başarılı yinelemeyi, `1` bir CLI ya da API hatasını, `130` gönderim sırasında Ctrl+C kullanıldığını gösterir. İşin bittiğini yeni kimlikle `jobs get` kullanarak denetleyin.
 - **İşlem süresi sınırı.** Yükleme, işleme ve indirme için toplam 30 dakikalık bir sınır vardır. Sunucu kabul edilen bir işi bundan sonra da işlemeyi sürdürebilir. Aynı iş kimliğiyle `jobs get` veya `jobs download` kullanarak devam edin.
 - **Ek PNG önizlemeleri alma.** Başlangıçta yalnızca ilk sayfa üretilir. Normal indirme zaten üretilmiş PNG’leri alır. Örneğin `--preview-page 2 5` ile seçili sayfaları üretin, boyut ve SHA-256 değerlerini doğrulayın ve kaydedin. PDF yeniden derlenmez ve saklama süresi uzamaz.

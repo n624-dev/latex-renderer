@@ -6,8 +6,8 @@ description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fr
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c2f3ef7a3300"
-translatedFrom: "8e34417eaed4"
+revision: "f20a84f3f283"
+translatedFrom: "b556dfad1276"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ Når resultatet er udløbet, kan du prøve igen fra historikken, hvis det oprind
 
 ## Hent input {#source-downloads}
 
-**Lagerplads → Inputfiler** — Søg efter en del af filstien, projektnavn eller ID og oprettelsesdato (UTC). Du kan kombinere filtrene. Søgningen omfatter også tilknyttede projektfiler, der kan hentes separat.
+**Lagerplads → Inputfiler** — Søg efter en del af filstien, projektnavn eller ID og oprettelsesdato (enhedens tidszone). Du kan kombinere filtrene. Søgningen omfatter også tilknyttede projektfiler, der kan hentes separat.
+
+Hver side viser, hvor mange kilder der blev sprunget over ved søgning på filnavn, fordi fillisten manglede.
 
 Log ind som ejer af inputtet. Åbn inputdetaljerne fra resultatet for et enkeltstående job, eller gå til `/app/sources/<sourceId>/`, hvis du kender id'et. Siden viser, om inputtet er tilgængeligt. Du kan hente den oprindelige ZIP-fil eller en enkelt fil, så længe inputtet er bevaret og kan hentes.
 
 **Download kilde og resultater som ZIP** i resultatet for et enkeltstående job samler den oprindelige `source.zip` og de tilgængelige resultater i én ZIP-fil. Hent kilde-ZIP for en gemt version på projektsiden.
+
+For gemte projekter indeholder ZIP-filen `source.zip` fra den revision, der blev brugt til jobbet.
 
 ## Offentlige og private oplysninger {#公開される情報}
 

@@ -1,4 +1,7 @@
-import { permissionList } from "@latex-renderer/shared/ai-messages";
+import {
+  permissionChoice,
+  permissionList,
+} from "@latex-renderer/shared/ai-messages";
 import { consentStyle } from "./consent-style.js";
 import {
   consentIdBytes,
@@ -181,8 +184,16 @@ export function createBrowserConsent(options: BrowserOptions) {
     address = "",
     error?: BrowserMessage,
   ): Response {
-    const { text, page, button, row, review, codePanel, addressField } =
-      browserView(request);
+    const {
+      text,
+      page,
+      button,
+      row,
+      review,
+      codePanel,
+      addressField,
+      cancelChoice,
+    } = browserView(request);
     const { redirectUri } = entry.authorization;
     const { clientIdHost, declaredName } = entry.client;
     const destination = callbackHost(redirectUri);
@@ -237,15 +248,20 @@ export function createBrowserConsent(options: BrowserOptions) {
     }
     if (entry.view.kind === "review-https") {
       const { attempt, identity, credentials } = entry.view;
+      const legacyCancel =
+        !attempt.connection.permissionChoices &&
+        credentials.scopes.includes("mcp:cancel");
       return form(
         "confirm",
         review(
           new URL(attempt.connection.issuer).hostname,
           identity.profile,
-          credentials.scopes,
+          legacyCancel
+            ? credentials.scopes.filter((scope) => scope !== "mcp:cancel")
+            : credentials.scopes,
           entry.view.displayName,
         ),
-        confirm,
+        (legacyCancel ? cancelChoice() : "") + confirm,
       );
     }
     return form("waiting", "", cancel);
@@ -369,12 +385,19 @@ export function createBrowserConsent(options: BrowserOptions) {
     if (entry.view.kind !== "review-https")
       return page("requestExpired", "", 400);
     const { attempt, identity, credentials, contactedAt } = entry.view;
-    // Only the verified Renderer token carries permission choices.
-    const scopes = credentials.scopes;
+    // Older Renderers approve the whole request. Narrow that grant here.
+    const cancel = fields.getAll("allow_cancel");
+    const scopes = attempt.connection.permissionChoices
+      ? credentials.scopes
+      : credentials.scopes.filter(
+          (scope) =>
+            scope !== "mcp:cancel" ||
+            (cancel.length === 1 && cancel[0] === "1"),
+        );
     if (scopes.length === 0) return page("selectPermission", "", 400);
     if (
       scopes.includes("mcp:delete") &&
-      !hasMcpBase(scopes) &&
+      (!attempt.connection.permissionChoices || !hasMcpBase(scopes)) &&
       !options.store.hasBaseAccess(
         identity.instance.id,
         identity.profile,
@@ -448,15 +471,11 @@ export function createBrowserConsent(options: BrowserOptions) {
     prune();
     if (pending.get(entry.session.id) !== entry || entry.view.kind !== "choose")
       return browserView(request).page("requestExpired", "", 400);
-    // Older Renderers would approve optional scopes with the whole form.
-    // Only ask a peer with independent checkboxes to offer them.
-    // The Renderer checks prior base access once the user signs in.
+    // Only a Renderer with independent choices can offer additional scopes.
     const offered =
-      entry.purpose !== "connect"
-        ? scopes
-        : connection.permissionChoices
-          ? mcpConsentOptions(scopes, true)
-          : scopes.filter((scope) => !optionalMcpScope(scope));
+      entry.purpose === "connect" && connection.permissionChoices
+        ? mcpConsentOptions(scopes, true)
+        : scopes;
     if (!offered.length)
       return browserView(request).page("updateHint", "", 400);
     const attempt = client.authorize(clientId, callback, offered);
@@ -1074,6 +1093,8 @@ function browserView(request: Request) {
   return {
     row,
     accountLabel,
+    cancelChoice: () =>
+      permissionChoice("allow_cancel", "mcp:cancel", locale, escape),
     permissions,
     formatDate,
     addressError,

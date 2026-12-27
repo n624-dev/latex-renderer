@@ -713,7 +713,87 @@ describe("renderer transient workspace cleanup", () => {
     ).toBe(0);
     expect(database.jobs.get(jobId)?.output_size).toBe(bytes);
   });
+  it.each([
+    ['["pdf"]', "pdf", 125, "No such image"],
+    ['["pdf","svg"]', "pdf", 125, "Renderer output limits unavailable"],
+    ['["pdf"]', "pdf", 126, "Permission denied"],
+    ['["pdf","svg"]', "svg", 127, "Container command not found"],
+  ] as const)(
+    "logs one safe launch reason for %s at %s exit %i",
+    async (outputs, stage, exitCode, reason) => {
+      const { database, config, root, jobId } = await fixture("validating");
+      database.raw
+        .prepare("UPDATE jobs SET outputs_json=? WHERE id=?")
+        .run(outputs, jobId);
+      await writeSourceArchive(root, jobId, ["main.tex"]);
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const stages = vi.spyOn(rendererStage, "runRendererStage");
+      const renderer = mirroringRenderer();
+      if (stage === "svg")
+        renderer.mockImplementationOnce(
+          defined(renderer.getMockImplementation()),
+        );
+      const diagnostic = [
+        "x".repeat(20_000),
+        "RENDERER_RESOURCE\tsource\tRenderer output limits unavailable",
+        exitCode === 127 ? "" : "docker: " + reason + ": private-image",
+        "Authorization: Bearer private-token",
+        "RENDERER_METRIC stage=setup elapsed_seconds=2",
+        "",
+      ].join("\n");
+      renderer.mockImplementationOnce(() => {
+        const child = spawn(
+          process.execPath,
+          [
+            "-e",
+            `process.stderr.write(${JSON.stringify(diagnostic)}); process.exitCode = ${exitCode}`,
+          ],
+          { stdio: ["ignore", "pipe", "pipe"] },
+        );
+        return {
+          containerName: "fixture",
+          process: child,
+          telemetry: child.stderr,
+          output: Promise.resolve(false),
+        };
+      });
+      await processJob(database, config, {
+        ...(await verifiedWorkerJob(database, root, jobId)),
+        outputs_json: outputs,
+      });
+      expect(log).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toEqual({
+        event: "renderer_worker.container_start_failed",
+        jobId,
+        stage,
+        exitCode,
+        reason,
+      });
+      if (outputs === '["pdf","svg"]')
+        await expect(stages.mock.results.at(-1)?.value).resolves.toMatchObject({
+          stderr: diagnostic.slice(-16_384),
+        });
+      const message = `${stage === "svg" ? "SVG generation" : "Rendering"} failed with exit code ${exitCode}.`;
+      expect(database.jobs.get(jobId)).toMatchObject({
+        status: "failed",
+        exit_code: exitCode,
+        error_message: message,
+      });
+      const prefix = stage === "svg" ? "svg/" : "";
+      for (const name of ["compile.log", "errors.json"]) {
+        const row = defined(
+          database.artifacts.getDownloadable(jobId, prefix + name),
+        );
+        const text = await fs.readFile(artifactStoragePath(root, row), "utf8");
+        expect(text).toContain(message);
+        expect(text).not.toMatch(/private-|RENDERER_/);
+        expect(text).not.toContain(reason);
+      }
+    },
+  );
+
   it("keeps the renderer failure classification when an abnormal exit left no compile log", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const { database, config, root, jobId } = await fixture("validating");
     await writeSourceArchive(root, jobId, ["main.tex"]);
     vi.spyOn(docker, "spawnRenderer").mockImplementation(() => ({
@@ -731,6 +811,9 @@ describe("renderer transient workspace cleanup", () => {
       database,
       config,
       await verifiedWorkerJob(database, root, jobId),
+    );
+    expect(log).not.toHaveBeenCalledWith(
+      expect.stringContaining("container_start_failed"),
     );
     const message = "Rendering failed with exit code 70.";
     expect(database.jobs.get(jobId)).toMatchObject({

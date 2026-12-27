@@ -6,8 +6,8 @@ description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğruda
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "bcf66120204c"
-translatedFrom: "fa90fcafc225"
+revision: "0b52cc7e72ec"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -30,9 +30,13 @@ ChatGPT veya Claude’u (web ya da masaüstü) sunucuya bağlamak için **Remote
 Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin.
 
 - **Belgeleri ve sonuçları görüntüleme** (`mcp:read`) — Uygulama günlükleri ve ayarları da okuyabilir, dosyaları indirebilir.
-- **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Uygulama dosya yükleyebilir, belgeden tek tek dosya kaldırabilir ve sürümleri kaydedebilir.
+- **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Belgeye dosya da ekleyebilir ve belgeden dosya silebilir.
 - **Dönüştürmeleri durdurmaya izin ver** (`mcp:cancel`) — Sırada bekleyen ve devam eden dönüştürmeleri durdurabilir.
-- **Kayıtlı çalışmaları silmeye izin ver** (`mcp:delete`) — Uygulama projeleri, sürümleri ve sonuçları silebilir. Sonuçların ne kadar saklanacağını ve hangi sürümün son sürüm sayılacağını da değiştirebilir.
+- **Projelerin ve dönüştürme sonuçlarının silinmesine izin ver** (`mcp:delete`) — Revizyonları da silebilir, sonuçların saklama süresini ve son sürümü değiştirebilir.
+
+Eski Renderer sürümlerine HTTPS ile bağlanırken ağ geçidi yalnızca uygulama isterse işaretlenmemiş iptal kutusunu gösterir. Silme için açık bir istek ve önceden verilmiş okuma veya işleme izni gerekir.
+
+Bir izin seçmeniz istenirse geri dönüp birini seçin. Eski bir aracıyla kod üzerinden bağlandığınızda Renderer, iptal kutusunu yalnızca uygulama isterse gösterir. Kutu başlangıçta işaretli değildir. Bu yolla silme izni veremezsiniz.
 
 ### Kayıtlı TeX belgesini düzenlemeye devam etme {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Doğrudan Remote MCP bağlantısında `get_render_artifacts` aracını `sourceId
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Projeleri veya `sources=true` ile kendi kaynaklarınızı listeleyin. İş başarısız olsa bile ayrıntılar ve dosyalar için `sourceId` veya `jobId` kullanın. `nextCursor` değerini `cursor`, `nextOffset` değerini `offset` olarak verin. Yollara güvenmeyin. `source.id` → `sourceId`. Yalnızca aynı bağlantıdaki başvuruları kullanın.
 
+Girdi dosyası filtreleri (`sources=true`) — `fileName`, `project`, `date` (UTC). `date` yerine iki UTC zamanı belirtin. Başlangıç `createdFrom` dahil, bitiş `createdBefore` hariçtir.
+
+`skippedFileNameCount` — Her sayfada, dosya listesi olmadığı için ada göre aramada atlanan kaynak sayısı gösterilir.
+
 Ortak ağ geçidi üzerinden de `get_render_artifacts` aracına aynı `sourceId` ve isteğe bağlı `path` değerlerini verebilirsiniz. İndirme bağlantılarının süresi dolar; yeni bir bağlantı için aracı yeniden çağırın. Yanıt `renderer_upgrade_required` ise bağlı Renderer’ı ve aracısını güncelleyin.
 
 **Kaynağı ve sonuçları tek ZIP dosyasına kaydet**
@@ -68,6 +76,8 @@ Ortak ağ geçidi üzerinden de `get_render_artifacts` aracına aynı `sourceId`
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` iş, motor, zamanlar, üretim bilgileri, dosya boyutları, SHA-256 değerleri ve eksik dosyaların nedenlerini içerir. `source.zip` değişmez.
+
+Kayıtlı projelerde ZIP, işte kullanılan sürümün `source.zip` dosyasını içerir. Taslaklar için `omitted` alanında `unsaved_draft` ve dosyaları alma adımları yer alır. Sürüm hâlâ güncelse revizyon olarak kaydedip indirin.
 
 ### Ek içe aktarma sonucunu alma {#添付の取り込み結果を確認する}
 

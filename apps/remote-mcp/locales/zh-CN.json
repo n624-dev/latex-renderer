@@ -98,7 +98,7 @@
   "humanWebResult": "供人查看的网页结果",
   "jobIdValue": "任务 ID：{value}",
   "latexRendererRemoteMcpGuide": "LaTeX Renderer Remote MCP 指南",
-  "listOwnerScopedSavedProjectsShared": "列出项目。设置 sources=true 列出自己的源文件。用 sourceId 或 jobId 查看详情和文件，包括失败的任务。将 nextCursor 传给 cursor，或将 nextOffset 传给 offset。请勿信任路径。",
+  "listOwnerScopedSavedProjectsShared": "列出项目。设置 sources=true 列出自己的源文件。用 sourceId 或 jobId 查看详情和文件，包括失败的任务。将 nextCursor 传给 cursor，或将 nextOffset 传给 offset。请勿信任路径。 [fileName, project, date (UTC) | createdFrom ≤ … < createdBefore (UTC)]",
   "listProjectRevisionJobs": "任务历史",
   "listSavedProjects": "项目和源文件",
   "maxChunkBytesValue": "分块最大字节数：{value}",

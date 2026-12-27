@@ -60,7 +60,7 @@ export function installComparison(
   details.innerHTML = `<summary>${m("comparePdf")}</summary>
     <div class="stack"><div class="inline-form">
     <label class="field"><span>${m("otherPdf")}</span><select disabled></select></label>
-    <button class="btn" data-more hidden>${m("more")}</button>
+    <button class="btn" data-more hidden>${m("fontMore")}</button>
     <button class="btn" data-compare disabled>${m("comparePdf")}</button></div>
     <p data-selected dir="auto" hidden></p>
     <div class="stack" role="status">${m("loading")}</div></div>`;
@@ -88,7 +88,8 @@ export function installComparison(
     pending = false;
   const options = new Map<string, HTMLOptionElement>();
   function describeSelection() {
-    selection.textContent = select.selectedOptions.item(0)?.textContent ?? "";
+    selection.textContent =
+      select.selectedOptions.item(0)?.dataset.description ?? "";
     selection.hidden = !selection.textContent;
   }
   function add(value: Page, first: boolean) {
@@ -107,8 +108,10 @@ export function installComparison(
       }
       const option = options.get(item.id) ?? new Option("", item.id);
       option.textContent = [
-        formatDate(item.createdAt, appLanguage()),
         item.id.slice(-8),
+        formatDate(item.createdAt, appLanguage(), "list"),
+      ].join(", ");
+      option.dataset.description = [
         item.documentName ?? item.entrypoint,
         formatEngine(item.engine ?? ""),
       ].join(", ");

@@ -232,6 +232,7 @@ async function fixture(withStorage = true) {
     rendererVersion,
     request,
     artifact,
+    scopes,
     successor,
     independent,
     key,
@@ -1724,7 +1725,9 @@ describe("Local MCP parity Internal API routes", () => {
     expect(await focused.json()).toMatchObject({
       diagnostics: {
         earlierWarningsOmitted: 1,
-        warningsHint: expect.stringContaining("includeEarlierPasses") as unknown,
+        warningsHint: expect.stringContaining(
+          "includeEarlierPasses",
+        ) as unknown,
         retryable: false,
         retryReason: expect.any(String) as unknown,
         logTool: "read_render_log",
@@ -2156,15 +2159,29 @@ describe("Local MCP parity Internal API routes", () => {
         }),
         quality.id,
       );
-    const withoutInspection = await gatewayResponse(
-      "GET /api/v1/job-tickets/{jobId}/manifest",
-      await requestManifest(
-        localMcpPdfAvailabilityPreference,
-        f.readOnly.token,
-      ),
-      200,
+    // The same account's unrelated read key cannot see the original key's job.
+    const unrelated = await requestManifest(
+      localMcpPdfAvailabilityPreference,
+      f.readOnly.token,
     );
-    expect(withoutInspection).toHaveProperty("production");
+    expect(unrelated.status).toBe(404);
+    expect(await unrelated.json()).toMatchObject({
+      error: { code: "JOB_NOT_FOUND" },
+    });
+
+    // Vary only the active successor's scopes, preserving the job's owner.
+    const setScopes = f.database.raw.prepare(
+      "UPDATE api_keys SET scopes_json=? WHERE id=?",
+    );
+    setScopes.run(JSON.stringify(["render:read:own"]), f.successor.id);
+    const withoutInspection = await manifestResponse(
+      localMcpPdfAvailabilityPreference,
+    );
+    setScopes.run(JSON.stringify(f.scopes), f.successor.id);
+    expect(withoutInspection).toHaveProperty(
+      "production.qualityReport.pdfSha256",
+      pdfSha256,
+    );
     expect(withoutInspection).not.toHaveProperty(
       "production.qualityReport.structure",
     );

@@ -6,8 +6,8 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringens status, og h
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e99be6b9aa8b"
-translatedFrom: "f37ab30ae5dd"
+revision: "97791fc640d8"
+translatedFrom: "7daaf424ce4c"
 ---
 
 ## Arbejdsgang {#利用の流れ}
@@ -166,6 +166,10 @@ Efter automatisk oprydning bliver job i historikken, indtil posten udløber. Nå
 
 `GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Søg efter en del af filstien, projektnavn eller ID og oprettelsesdato (UTC). Du kan kombinere filtrene. Behold filtrene og brug `nextCursor` selv på en tom side. `nextCursor` → `cursor`.
 
+Angiv to UTC-tidspunkter i stedet for `date`. Starten `createdFrom` er med, men ikke slutningen `createdBefore`.
+
+`skippedFileNameCount` — Hver side viser, hvor mange kilder der blev sprunget over ved søgning på filnavn, fordi fillisten manglede.
+
 `retentionReason=project` — Gemmes, så længe et projekt bruger kilden. `retentionReason=job` — Gemmes, så længe et job bruger kilden.
 
 Brug en konverterings-API-nøgle med `render:read:own` og input-id'et fra en reservation, jobbets status eller resultatet af `create_source` (`source.id`) via en direkte Remote MCP-forbindelse. Klargjort input, som du ejer, og som må hentes som enkeltstående input, kan hentes, så længe det opbevares, også uden et job eller efter et mislykket job. Adgangen til download registreres ved oprettelsen. Brug projekt-API'et til input fra projektredigering eller -lagring.
@@ -176,9 +180,11 @@ Ved download af en enkelt fil skal du URL-kode hele den relative sti i ZIP-filen
 
 `404` dækker ukendt eller utilgængeligt input og manglende filer. `409 SOURCE_NOT_READY` betyder, at uploaden ikke er fuldført. `410` skelner mellem `SOURCE_EXPIRED`, `SOURCE_DELETED` og `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet mangler eller bestod ikke integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyder, at ejeren eller tjenesten har nået grænsen for samtidige downloads. Prøv igen, når en overførsel er færdig.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultaterne fra et afsluttet job og det oprindelige input (`source.zip`) i én ZIP-fil. Du skal kun bruge den API-nøgle til rendering, som ejer jobbet, med `render:read:own`. `jobTicket` er ikke nødvendig. Uden `includeSource` indeholder ZIP-filen kun resultaterne. Den omfatter resultater, der stadig er gemt; forhåndsvisninger og logge kan udløbe før PDF-filen. Alle filer kontrolleres, før overførslen starter, og hele anmodningen mislykkes, hvis en af dem ikke er tilgængelig. Et kørende job giver `409 JOB_NOT_FINISHED`, og resultater, der ikke er tilgængelige, giver `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen afbrydes for tidligt, er ZIP-filen ufuldstændig. Kassér den, og prøv igen.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultaterne fra et afsluttet job og det oprindelige input (`source.zip`) i én ZIP-fil. Du skal bruge den API-nøgle til rendering, som ejer jobbet, med `render:read:own`. `jobTicket` er ikke nødvendig. Uden `includeSource` indeholder ZIP-filen kun resultaterne. Den omfatter resultater, der stadig er gemt; forhåndsvisninger og logge kan udløbe før PDF-filen. Alle filer kontrolleres, før overførslen starter, og hele anmodningen mislykkes, hvis en af dem ikke er tilgængelig. Et kørende job giver `409 JOB_NOT_FINISHED`, og resultater, der ikke er tilgængelige, giver `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen afbrydes for tidligt, er ZIP-filen ufuldstændig. Kassér den, og prøv igen.
 
 `manifest.json` viser job, motor, tidspunkter, produktionsdata, filstørrelser, SHA-256-værdier og årsager til manglende filer. `source.zip` er uændret.
+
+For gemte projekter indeholder ZIP-filen `source.zip` fra den revision, der blev brugt til jobbet. Download af revisionen kræver også `render:project:read`. For kladder viser `omitted` årsagen `unsaved_draft` og hvordan du henter filerne. Hvis versionen stadig er aktuel, kan du gemme den som en revision og hente den.
 
 ## Opret et job {#ジョブ作成}
 

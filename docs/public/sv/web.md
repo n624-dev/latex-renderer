@@ -6,8 +6,8 @@ description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från ti
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "96015e4ad264"
-translatedFrom: "8e34417eaed4"
+revision: "686cc417e305"
+translatedFrom: "b556dfad1276"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -76,11 +76,15 @@ När resultatet har gått ut kan du försöka igen från historiken om ursprungl
 
 ## Hämta ett underlag {#source-downloads}
 
-**Lagring → Indatafiler** — Sök på en del av sökvägen, projektnamn eller ID och skapandedatum (UTC). Du kan kombinera filtren. Sökningen omfattar även projektfiler som kan hämtas separat.
+**Lagring → Indatafiler** — Sök på en del av sökvägen, projektnamn eller ID och skapandedatum (enhetens tidszon). Du kan kombinera filtren. Sökningen omfattar även projektfiler som kan hämtas separat.
+
+Varje sida visar hur många källor som hoppades över vid sökning på filnamn eftersom fillistan saknades.
 
 Logga in som underlagets ägare. Öppna underlagsdetaljerna i resultatet för ett fristående jobb eller gå till `/app/sources/<sourceId>/` om du känner till ID:t. Sidan visar om underlaget är tillgängligt. Där kan du hämta den ursprungliga ZIP-filen eller en enskild fil så länge underlaget är sparat och får hämtas.
 
 **Ladda ner källan och resultaten som ZIP** i resultatet för ett fristående jobb samlar den ursprungliga `source.zip` och de tillgängliga resultaten i en ZIP-fil. Käll-ZIP för en sparad version hämtar du på projektsidan.
+
+För sparade projekt innehåller ZIP-filen `source.zip` från den revision som användes för jobbet.
 
 ## Publik och privat information {#公開される情報}
 

@@ -288,7 +288,11 @@ export class RendererEnvironment {
     if (names !== undefined) return searchPage(query, cursor, names);
     // Older images list distributions and helper files alongside packages.
     // A match is a search hint only, never proof of an installed package.
-    const folded = query.trim().toLowerCase();
+    // The list has no extensions and does not tell classes from packages.
+    const folded = query
+      .trim()
+      .toLowerCase()
+      .replace(/\.(?:sty|cls)$/, "");
     const mixed = await this.environmentList("packages.txt");
     return {
       ...searchPage(

@@ -6,8 +6,8 @@ description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvis
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a81fb29ad22e"
-translatedFrom: "0f6bfd33e9ee"
+revision: "54220b07fcb9"
+translatedFrom: "a5b066c19a0d"
 ---
 
 I mappen med `main.tex` kjører du `n624-latex main.tex` for å lagre PDF-filen i samme mappe. Ved første gangs bruk, [installer CLI](/no/docs/client/) og sett opp tilkoblingen.
@@ -177,8 +177,13 @@ Du kan også se når opplastede inndata utløper, vise filene og lagre den oppri
 
 Søk etter en del av filstien, prosjektnavn eller ID og opprettelsesdato (UTC). Du kan kombinere filtrene. Behold filtrene og bruk `nextCursor` selv om siden er tom.
 
+Angi to UTC-tidspunkter i stedet for `--date`. Starten `--created-from` er med, men ikke slutten `--created-before`.
+
+`skippedFileNameCount` — Hver side viser hvor mange kilder som ble hoppet over ved søk på filnavn fordi fillisten manglet.
+
 ```sh
 n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -342,6 +347,7 @@ n624-latex jobs delete <jobId> --yes
 - **Last ned og vent.** Disse kommandoene bruker API-nøkkelen til å fornye et kortlivet token. `jobs download` venter på at jobben blir ferdig før det lagrede settet erstattes. Hvis ventingen mislykkes eller avbrytes, beholdes forrige sett. `delete` gjelder bare avsluttede jobber.
 - **Lagre også inndataene.** `jobs download --include-source` lagrer den opprinnelige ZIP-filen med inndata som `<sourceId>.zip` sammen med resultatene. Hvis inndataene ikke er tilgjengelige, oppgir kommandoen årsaken og lagrer ingenting.
 - **`--bundle`** — Lagre originalen og resultatene i én ZIP-fil. `manifest.json` viser jobb, motor, tidspunkter, produksjonsdata, filstørrelser, SHA-256-verdier og hvorfor filer mangler. `source.zip` er uendret.
+  For lagrede prosjekter inneholder ZIP-filen `source.zip` fra revisjonen som ble brukt i jobben. Nedlasting av revisjonen krever også `render:project:read`. For utkast viser `omitted` årsaken `unsaved_draft` og hvordan du henter filene. Hvis versjonen fortsatt er gjeldende, kan du lagre den som en revisjon og laste den ned.
 - **Kjør hele jobben på nytt.** `jobs retry` legger en ny jobb i kø med inndataene, hovedfilen, motoren og utdataene fra den avsluttede jobben. Inndataene må fortsatt være lagret, og den aktive renderingsnøkkelen for jobben (også en etterfølger etter rotasjon) må ha tillatelsen `render:create`. Gjentar du samme jobb-ID og `--idempotency-key` innen 24 timer, får du tilbake den samme nye jobben. Nøkler består av 16–200 ASCII-bokstaver, sifre, `.`, `_`, `:` eller `-` og begynner med en bokstav eller et siffer. Utelater du nøkkelen, lager CLI-en en og viser den i feilen hvis innsendingen ikke kan bekreftes. Med `--json` inneholder resultatet `jobId`, `retryOfJobId` og gjeldende `status`. Avslutningskode `0` betyr godtatt eller vellykket gjentakelse, `1` en CLI- eller API-feil og `130` Ctrl+C under innsendingen. Bruk `jobs get` med den nye ID-en for å se om jobben er ferdig.
 - **Tidsgrense.** Opplasting, rendering og nedlasting har en samlet grense på 30 minutter. Serveren kan fortsette å behandle en godtatt jobb etterpå. Fortsett med samme jobb-ID via `jobs get` eller `jobs download`.
 - **Hent flere PNG-forhåndsvisninger.** Først genereres bare den første siden. Vanlig nedlasting henter eksisterende PNG-filer. Bruk for eksempel `--preview-page 2 5` for å generere disse sidene, kontrollere størrelse og SHA-256 og lagre dem. PDF-filen kompileres ikke om, og lagringstiden forlenges ikke.

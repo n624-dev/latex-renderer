@@ -103,7 +103,7 @@ function overview(value: Manifest) {
   </dl></section></div>
   ${
     check
-      ? `<section><h3>${m("pdfStructureCheck")} <strong>${m(check.status === "not_checked" ? "pdfCheckUnavailable" : check.status === "passed" ? "pdfCheckPassed" : check.status === "failed" ? "pdfCheckFailed" : "pdfCheckReview")}</strong></h3>
+      ? `<section><h3>${m("pdfStructureCheck")}</h3><p><strong>${m(check.status === "not_checked" ? "pdfCheckUnavailable" : check.status === "passed" ? "pdfCheckPassed" : check.status === "failed" ? "pdfCheckFailed" : "pdfCheckReview")}</strong></p>
   ${check.reasons.map((line) => `<p><bdi>${escape(line)}</bdi></p>`).join("")}
   ${check.truncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}
   ${check.status === "requires_review" ? `<p>${m("pdfReviewNotice")}</p>` : ""}
@@ -257,7 +257,7 @@ export function productionDetails(fetcher: Fetcher, id: string) {
   details.className = "production";
   details.innerHTML = `<summary>${m("productionDetails")}</summary>
     <div class="stack"><div class="actions"><a class="btn" download="${escape(id)}-manifest.json" href="/app/api/v1/jobs/${encodeURIComponent(id)}/manifest">${m("saveFile")} JSON</a></div>
-    <div class="stack" data-records></div><div class="actions"><button class="btn" hidden>${m("more")}</button><span role="status"></span></div></div>`;
+    <div class="stack" data-records></div><div class="actions"><button class="btn" hidden>${m("fontMore")}</button><span role="status"></span></div></div>`;
   const more = required(details.querySelector("button"), "button"),
     status = required(details.querySelector("span"), "status"),
     content = required(

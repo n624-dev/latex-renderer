@@ -6,8 +6,8 @@ description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travaille
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "db40dafba926"
-translatedFrom: "fa90fcafc225"
+revision: "37165aa82056"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Suivez ces étapes si vous avez un compte sur ce site. [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/)
@@ -30,9 +30,13 @@ Utilisez **Remote MCP** pour connecter ChatGPT ou Claude (web ou bureau) au serv
 Dans Renderer, autorisez séparément l’annulation des tâches et la suppression des projets enregistrés et des rendus. Les deux options sont désactivées par défaut. La suppression exige un droit de lecture ou de rendu que vous pouvez accorder en même temps. Reconnectez-vous pour ajouter des droits. Seuls les outils autorisés figurent dans la liste. Si elle est ancienne, actualisez-la dans l’application.
 
 - **Voir les documents et les résultats** (`mcp:read`) — L’application peut aussi consulter les journaux et les paramètres et télécharger des fichiers.
-- **Créer, modifier et convertir des documents** (`mcp:render`) — Elle peut importer des fichiers, en retirer certains d’un document et enregistrer des révisions.
+- **Créer, modifier et convertir des documents** (`mcp:render`) — L’application peut aussi ajouter ou retirer des fichiers dans un document.
 - **Autoriser l’arrêt des conversions** (`mcp:cancel`) — Elle peut arrêter les conversions en attente ou en cours.
-- **Autoriser la suppression du travail enregistré** (`mcp:delete`) — L’application peut supprimer des projets, des révisions et des résultats. Elle peut aussi modifier la durée de conservation des résultats et choisir la version finale.
+- **Autoriser la suppression de projets et de résultats de conversion** (`mcp:delete`) — Elle peut aussi supprimer des révisions, modifier la durée de conservation des résultats et choisir la version finale.
+
+Avec les anciennes versions de Renderer en HTTPS, la passerelle affiche la case d’annulation décochée uniquement si l’application le demande. La suppression nécessite une demande explicite et un droit de lecture ou de rendu déjà accordé.
+
+Si vous devez choisir une autorisation, revenez en arrière et sélectionnez-en une. Avec un code et un ancien agent, Renderer affiche une case d’annulation décochée uniquement si l’application en fait la demande. Vous ne pouvez pas autoriser la suppression de cette façon.
 
 ### Reprendre un document TeX enregistré {#保存したtexを続けて編集する}
 
@@ -60,6 +64,10 @@ Sur une connexion directe à Remote MCP, appelez `get_render_artifacts` avec `so
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Liste les projets ou vos sources avec `sources=true`. Utilisez `sourceId` ou `jobId` pour voir les détails et fichiers même en cas d’échec. Passez `nextCursor` à `cursor` ou `nextOffset` à `offset`. Ne vous fiez pas aux chemins. `source.id` → `sourceId`. Utilisez uniquement les références de la même connexion.
 
+Filtres des fichiers sources (`sources=true`) — `fileName`, `project`, `date` (UTC). Au lieu de `date`, indiquez deux dates et heures UTC, de `createdFrom` inclus à `createdBefore` exclu.
+
+`skippedFileNameCount` — Chaque page indique combien de sources la recherche par nom a ignorées faute de liste de fichiers.
+
 Par la passerelle publique, `get_render_artifacts` accepte aussi `sourceId` et, si besoin, `path`. Les liens de téléchargement expirent ; rappelez l’outil pour en obtenir un nouveau. Si la réponse est `renderer_upgrade_required`, mettez à jour le Renderer connecté et son agent.
 
 **Enregistrer la source originale et les résultats dans un seul ZIP**
@@ -68,6 +76,8 @@ Par la passerelle publique, `get_render_artifacts` accepte aussi `sourceId` et, 
 - Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
 
 `manifest.json` indique la tâche, le moteur, les horaires, les conditions de production, les tailles, les empreintes SHA-256 et les raisons des omissions. `source.zip` reste intact.
+
+Pour un projet enregistré, le ZIP contient le `source.zip` de la révision utilisée pour la tâche. Pour un brouillon, `omitted` indique `unsaved_draft` et la marche à suivre. Si cette version est encore la version actuelle, enregistrez-la comme révision et téléchargez-la.
 
 ### Récupérer le résultat d’un import de pièce jointe {#添付の取り込み結果を確認する}
 
