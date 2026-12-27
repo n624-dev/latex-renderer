@@ -7,7 +7,7 @@ navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
 revision: "7e0a7924a61e"
-translatedFrom: "811486560638"
+translatedFrom: "738d1a09d59c"
 ---
 
 ## Gesicherte Inhalte {#何が保存されるか}

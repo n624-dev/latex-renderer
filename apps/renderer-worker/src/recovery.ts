@@ -2,7 +2,12 @@ import { renderInterrupted } from "./queue.js";
 import type { RendererDatabase } from "@latex-renderer/database";
 import { nowIso } from "@latex-renderer/shared";
 import type { WorkerConfig } from "./config.js";
-import { dockerStopVerified, runDocker } from "./docker.js";
+import {
+  dockerStopVerified,
+  rendererContainerName,
+  RendererCleanupDeferred,
+  runDocker,
+} from "./docker.js";
 import { pruneRecoveredStageAttempt } from "./stage-recovery.js";
 
 export async function recoverStaleLeases(
@@ -29,6 +34,7 @@ export async function recoverStaleLeases(
     if (recoveryGeneration === undefined) continue;
 
     let containerIds: string[];
+    let operation = "inventory";
     try {
       containerIds = (
         await runDocker([
@@ -43,7 +49,18 @@ export async function recoverStaleLeases(
         .filter(Boolean);
       if (!containerIds.every((id) => /^[a-f0-9]{12,64}$/.test(id)))
         throw new Error("Docker returned an invalid renderer container ID");
+      operation = "stop";
       for (const id of containerIds) await dockerStopVerified(id);
+      // A disk cleanup helper reuses the exact attempt name but has no Job
+      // label. Fence it too, including after a worker restart.
+      if (config.outputDisk || config.outputPools?.length) {
+        operation = "cleanup_helper";
+        await dockerStopVerified(
+          rendererContainerName(job.id, attemptGeneration),
+          true,
+        );
+      }
+      operation = "prune";
       await pruneRecoveredStageAttempt(
         database,
         config,
@@ -51,7 +68,7 @@ export async function recoverStaleLeases(
         recoveryOwner,
         recoveryGeneration,
       );
-    } catch {
+    } catch (error) {
       database.transaction(() => {
         if (
           database.worker.expireRecoveryClaim(
@@ -69,7 +86,12 @@ export async function recoverStaleLeases(
           targetType: "job",
           targetId: job.id,
           result: "failed",
-          metadata: { reason: "container_state_unavailable" },
+          metadata: {
+            reason: "container_state_unavailable",
+            recoveryStep: operation,
+            attemptGeneration,
+            ...(error instanceof RendererCleanupDeferred && error.details),
+          },
         });
       });
       continue;

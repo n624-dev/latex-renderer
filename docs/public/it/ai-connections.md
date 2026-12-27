@@ -6,8 +6,8 @@ description: Collega ChatGPT o Claude al tuo Renderer e gestisci gli accessi.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "87359eeece20"
-translatedFrom: "b603d0658bd2"
+revision: "51bdebbd0e04"
+translatedFrom: "eb4112a91497"
 ---
 
 Usa questa guida per connetterti al tuo server tramite il gateway pubblico. [Connessioni ai servizi di IA (Questo sito)](/it/docs/mcp/)
@@ -59,7 +59,16 @@ Verifica di poter accedere a Renderer, ad esempio dalla rete locale o tramite VP
 
 ### Autorizzazioni {#権限}
 
-I permessi predefiniti sono **Leggere i documenti** e **Creare, modificare e renderizzare i documenti**. Se disponibile, seleziona **Consenti di annullare i processi di rendering** solo se serve. **Eliminare i contenuti salvati** richiede un’autorizzazione separata dopo quella di lettura o rendering.
+I permessi predefiniti sono `mcp:read` e `mcp:render`. In Renderer puoi autorizzare separatamente l’annullamento dei processi e l’eliminazione di progetti salvati e risultati. Entrambe le opzioni sono disattivate inizialmente. Per eliminare serve il permesso di lettura o rendering, che puoi concedere nello stesso momento. Riconnettiti per aggiungere permessi. Sono elencati solo gli strumenti consentiti. Se l’elenco è vecchio, aggiornalo nell’app.
+
+- **Visualizzare documenti e risultati** (`mcp:read`) — L’app può anche consultare i registri e le impostazioni e scaricare file.
+- **Creare, modificare e convertire documenti** (`mcp:render`) — L’app può anche aggiungere e rimuovere file dal documento.
+- **Consenti di interrompere le conversioni** (`mcp:cancel`) — Può interrompere le conversioni in coda e in corso.
+- **Consenti di eliminare progetti e risultati delle conversioni** (`mcp:delete`) — Può anche eliminare revisioni, cambiare il periodo di conservazione dei risultati e scegliere la versione finale.
+
+Con le versioni precedenti di Renderer via HTTPS, il gateway mostra la casella di annullamento non selezionata solo se l’app lo richiede. Per eliminare servono una richiesta esplicita e un permesso di lettura o rendering già concesso.
+
+Se ti viene chiesto di scegliere un permesso, torna indietro e selezionane uno. Se usi un codice con un agente meno recente, Renderer mostra la casella di annullamento solo se l’app lo richiede. La casella è deselezionata. Non puoi autorizzare l’eliminazione in questo modo.
 
 Sul gateway verifica **Server**, **Account** e **Autorizzazioni**. Scegli **Conferma la connessione**.
 

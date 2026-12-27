@@ -6,8 +6,8 @@ description: Koble ChatGPT eller Claude til din egen Renderer og administrer til
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "66594f69f56c"
-translatedFrom: "b603d0658bd2"
+revision: "0ee5ff4ce682"
+translatedFrom: "eb4112a91497"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -59,7 +59,16 @@ Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
 ### Tillatelser {#権限}
 
-Standardvalgene er **Lese dokumenter** og **Opprette, redigere og rendre dokumenter**. Merk av for **Tillat avbrudd av renderingsjobber** hvis valget finnes og du trenger det. **Slette lagret innhold** krever separat godkjenning etter at du har tillatt lesing eller gjengivelse.
+Standardvalgene er `mcp:read` og `mcp:render`. I Renderer velger du separat om appen kan avbryte jobber eller slette lagrede prosjekter og resultater. Begge valgene er av som standard. Sletting krever lese- eller renderingstilgang som du kan gi samtidig. Koble til på nytt for å legge til tillatelser. Bare tillatte verktøy vises. Oppdater listen i appen hvis den er utdatert.
+
+- **Se dokumenter og resultater** (`mcp:read`) — Appen kan også lese logger og innstillinger og laste ned filer.
+- **Opprette, redigere og konvertere dokumenter** (`mcp:render`) — Appen kan også legge til og fjerne filer i dokumentet.
+- **Tillat å stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe konverteringer i kø og under behandling.
+- **Tillat sletting av prosjekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisjoner, endre hvor lenge resultatene lagres og velge endelig versjon.
+
+Med eldre Renderer over HTTPS viser gatewayen en tom avkrysningsboks for avbryting bare hvis appen ber om det. Sletting krever en uttrykkelig forespørsel og tidligere lese- eller gjengivelsestilgang.
+
+Hvis du blir bedt om å velge en tillatelse, går du tilbake og velger en. Når du kobler til med kode via en eldre agent, viser Renderer en tom avkrysningsboks for avbryting bare hvis appen ber om det. Du kan ikke tillate sletting på denne måten.
 
 Sjekk **Server**, **Konto** og **Tillatelser** på gatewayen. Velg **Bekreft tilkoblingen**.
 

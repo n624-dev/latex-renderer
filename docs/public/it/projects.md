@@ -6,8 +6,8 @@ description: Scegli i file da inviare, controlla i limiti e configura modelli e 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b656e29a9090"
-translatedFrom: "26f06487f778"
+revision: "aaeb55b1cabe"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Struttura del progetto {#構成}
@@ -41,6 +41,9 @@ Il motore predefinito è **LuaLaTeX**. Per provare un documento in giapponese, s
 ```
 
 Cerca i pacchetti e i caratteri disponibili nell’[ambiente di rendering](/app/environment/). L’elenco viene generato dal contenitore del server durante il deployment ed è usato anche per le ricerche di Remote MCP. Se manca un pacchetto, invia all’amministratore il messaggio pertinente di `compile.log`.
+
+- **Pacchetti e classi** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Caratteri** — `Harano Aji`
 
 ## Modelli e bibliografie per motore {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ L’editor mostra lo stato di compilazione e l’anteprima mentre lavori.
 - Usa fino a 10 componenti per percorso, file incluso. Ogni nome può avere al massimo 200 caratteri e 255 byte UTF-8. Rinomina i percorsi che differiscono solo per maiuscole o normalizzazione Unicode.
 - **Dimensioni predefinite.** 20 MiB per lo ZIP, 100 MiB in totale dopo l’estrazione e 20 MiB per file.
 - **Punto di ingresso.** Percorso relativo a un file `.tex` nei sorgenti. Il valore predefinito è `main.tex` nella radice.
-- **Sicurezza.** Sono disattivati l’accesso alla shell da TeX (incluso `\write18`), l’esecuzione di comandi esterni e le connessioni alla rete esterna. I pacchetti che avviano programmi esterni, come `minted`, non funzionano.
+- **Sicurezza.** Sono disattivati l’accesso alla shell da TeX (incluso `\write18`), l’esecuzione di comandi esterni e le connessioni alla rete esterna. Le funzioni che avviano programmi esterni non sono disponibili.
 - **Risorse.** L’amministratore definisce limiti di tempo, spazio per utente e conservazione degli output.

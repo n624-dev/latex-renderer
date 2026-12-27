@@ -66,8 +66,14 @@
       "@latex-renderer/contracts/request-id": [
         "./packages/contracts/src/request-id.ts"
       ],
+      "@latex-renderer/contracts/font-upload": [
+        "./packages/contracts/src/font-upload.ts"
+      ],
       "@latex-renderer/contracts/draft-replies": [
         "./packages/contracts/src/draft-replies.ts"
+      ],
+      "@latex-renderer/contracts/render-messages": [
+        "./packages/contracts/src/render-messages.ts"
       ],
       "@latex-renderer/contracts/host-resource-wait": [
         "./packages/contracts/src/host-resource-wait.ts"

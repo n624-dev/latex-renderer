@@ -193,6 +193,78 @@ it("pages storage results through time ties and binds each cursor to its order",
   }
 });
 
+it("matches only the owner’s live revisions and draft references, once per Source", () => {
+  const projects = new ProjectOperations(db);
+  const target = projects.create(actor, "Research").id;
+  const foreign = projects.create(other, "Private").id;
+  const removed = projects.create(actor, "Deleted").id;
+  const shared = addSource("1", 10);
+  const draft = addSource("2", 5);
+  const first = addRevision(target, shared, 1);
+  addRevision(target, shared, 2, "part.tex");
+  addRevision(foreign, shared, 3);
+  addRevision(removed, shared, 4);
+  new ProjectDraftOperations(db).open(actor, target, first);
+  db.drafts.putFile(target, {
+    path: "extra.tex",
+    source_id: draft,
+    source_path: "main.tex",
+  });
+  projects.delete(actor, removed);
+  db.raw.exec("UPDATE sources SET one_off_download=1");
+  const search = (project: string, cursor?: string) =>
+    db.sources.listOneOffDownloads(actor.userId, timestamp, {
+      limit: 1,
+      project,
+      cursor,
+    });
+  const page = search("search");
+  expect(page.items).toMatchObject([
+    { id: draft, retention_reason: "project" },
+  ]);
+  expect(search("search", page.nextCursor ?? "")).toMatchObject({
+    items: [{ id: shared }],
+    hasMore: false,
+  });
+  for (const query of [foreign, "private", removed, "deleted"])
+    expect(search(query).items).toEqual([]);
+});
+
+it("counts missing path indexes only once across sparse pages and full result pages", () => {
+  const live = new ProjectOperations(db).create(actor, "Research").id;
+  const ids = ["1", "2", "3", "4", "5"].map((digit) => addSource(digit, 5));
+  ids.forEach((id, index) => addRevision(live, id, index + 1));
+  addSource("6", 5);
+  addSource("7", 5, other.userId);
+  db.raw.exec(
+    "UPDATE sources SET one_off_download=1; UPDATE sources SET paths_json=NULL WHERE substr(id,-1) NOT IN ('2','4')",
+  );
+  const search = (cursor?: string) =>
+    db.sources.listOneOffDownloads(actor.userId, timestamp, {
+      project: "search",
+      fileName: "main",
+      limit: 1,
+      cursor,
+    });
+  const first = search();
+  expect(first).toMatchObject({
+    items: [{ id: ids[3] }],
+    skippedFileNameCount: 1,
+    hasMore: true,
+  });
+  expect(search(first.nextCursor ?? "")).toMatchObject({
+    items: [{ id: ids[1] }],
+    skippedFileNameCount: 2,
+    hasMore: false,
+  });
+  const projectOnly = db.sources.listOneOffDownloads(actor.userId, timestamp, {
+    project: live,
+    limit: 10,
+  });
+  expect(projectOnly.items).toHaveLength(5);
+  expect(projectOnly).not.toHaveProperty("skippedFileNameCount");
+});
+
 it("lists only inputs outside live projects as unassigned", () => {
   const projects = new ProjectOperations(db);
   const storage = new ProjectStorage(db);

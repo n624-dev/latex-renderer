@@ -7,7 +7,7 @@ navOrder: 60
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "ab8877414c85"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "84279398c65c"
 ---
 
 ## Börja här {#確認する順序}

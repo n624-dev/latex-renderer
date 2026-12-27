@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "0f22f0e927eb"
-translatedFrom: "2ab665266fea"
+translatedFrom: "695a644f6e6e"
 ---
 
 - API anahtarı açığa çıkarsa yöneticiden anahtarı derhal iptal etmesini ve yenisini vermesini isteyin.

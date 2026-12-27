@@ -243,14 +243,14 @@ export class ArtifactsRepository {
       .get(jobId, type, relativePath) as ArtifactRow | undefined;
   }
 
-  listRecorded(jobId: string): ArtifactRow[] {
+  listRecorded(jobId: string, includeVariants = false): ArtifactRow[] {
     return (
       this.db
         .prepare(
           "SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path",
         )
         .all(jobId) as unknown as ArtifactRow[]
-    ).filter((row) => !isPreviewVariant(row));
+    ).filter((row) => includeVariants || !isPreviewVariant(row));
   }
 
   /** Pages with another size than 150 DPI are left out: clients read

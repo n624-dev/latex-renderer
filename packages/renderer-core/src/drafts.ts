@@ -18,8 +18,17 @@ import {
   type ProjectActor,
   type RendererDatabase,
 } from "@latex-renderer/database";
-import { AppError, newId, nowIso, sha256Hex } from "@latex-renderer/shared";
+import {
+  AppError,
+  decodePageCursor,
+  encodePageCursor,
+  newId,
+  nowIso,
+  pageSize,
+  sha256Hex,
+} from "@latex-renderer/shared";
 import type { RenderEngine, RenderOutput } from "@latex-renderer/contracts";
+import { draftFilePageConflict } from "@latex-renderer/contracts/renderer-mcp-messages";
 import {
   draftChangeResultSchema,
   type DraftChangeResult,
@@ -76,6 +85,33 @@ type DraftFile = DraftSnapshot["files"][number];
 type DraftChangeSummary = NonNullable<DraftChangeResult["summary"]>;
 type DraftFileSummary = DraftChangeSummary["files"][number];
 
+function invalidDraftCursor() {
+  return new AppError("INVALID_CURSOR", "Cursor is invalid", 400);
+}
+
+function draftCursorPosition(cursor: string) {
+  const position = decodePageCursor(
+    cursor,
+    ["projectId", "version", "baseRevisionId", "offset", "size"],
+    "draft-files",
+  );
+  if (!position) throw invalidDraftCursor();
+  const positive = (value: string) => {
+    const number = Number(value);
+    if (!Number.isSafeInteger(number) || number < 1 || String(number) !== value)
+      throw invalidDraftCursor();
+    return number;
+  };
+  const size = positive(position.size);
+  if (size > 50) throw invalidDraftCursor();
+  return {
+    ...position,
+    size,
+    version: positive(position.version),
+    offset: positive(position.offset),
+  };
+}
+
 type DraftFileChange =
   | { path: string; remove: true }
   | { path: string; text?: string | undefined; base64?: string | undefined }
@@ -106,6 +142,66 @@ export class RendererDrafts {
 
   getDraft(actor: ProjectActor, projectId: string) {
     return this.operations().get(actor, projectId);
+  }
+
+  getDraftListing(
+    actor: ProjectActor,
+    projectId: string,
+    options: { cursor?: string | undefined; pageSize?: number | undefined },
+  ) {
+    if (options.pageSize === undefined && options.cursor === undefined)
+      return { draft: this.getDraft(actor, projectId) };
+
+    const position =
+      options.cursor === undefined
+        ? undefined
+        : draftCursorPosition(options.cursor);
+    if (position && position.projectId !== projectId)
+      throw invalidDraftCursor();
+    const offset = position?.offset ?? 0;
+    const size = pageSize(options.pageSize ?? position?.size, { maxSize: 50 });
+    // The ordered rows and their version come from one SQLite snapshot. An
+    // offset stays stable within that version, even for paths too long for a cursor.
+    const draft = this.operations().get(actor, projectId, {
+      limit: size + 1,
+      offset,
+    });
+    // Saving a revision can change the base without advancing the edit version.
+    if (
+      position &&
+      (!draft ||
+        position.version !== draft.version ||
+        position.baseRevisionId !== (draft.baseRevisionId ?? ""))
+    )
+      throw draftVersionConflict(draft?.version, draftFilePageConflict);
+    if (!draft) return { draft: null, nextCursor: null };
+    if (position && !draft.files.length) throw invalidDraftCursor();
+
+    // Leave room for the version and cursor in direct MCP's 12,000 character text.
+    let remaining = 11_000;
+    let count = 0;
+    for (const { path } of draft.files) {
+      remaining -= JSON.stringify({ path }).length + 1;
+      if (remaining < 0 || count === size) break;
+      count++;
+    }
+    const nextCursor =
+      count < draft.files.length
+        ? encodePageCursor(
+            {
+              projectId,
+              version: String(draft.version),
+              baseRevisionId: draft.baseRevisionId ?? "",
+              offset: String(offset + count),
+              size: String(size),
+            },
+            "draft-files",
+          )
+        : null;
+    return {
+      draft: { ...draft, files: draft.files.slice(0, count) },
+      nextCursor,
+    };
   }
 
   async openSharedDraft(
@@ -709,7 +805,8 @@ export class RendererDrafts {
       const saved = this.database.transaction(() => {
         assertSourceWritable(this.database);
         const now = nowIso();
-        const existing = this.database.sources.findReady(
+        const existing = this.database.sources.findReusable(
+          this.sources.storageRoot,
           actor.userId,
           sha256,
           metadata.size,
@@ -1120,13 +1217,11 @@ class DraftEditReplayed extends Error {
   }
 }
 
-function draftVersionConflict(currentVersion: number | undefined) {
-  return new AppError(
-    "DRAFT_VERSION_CONFLICT",
-    "The draft has changed since it was loaded",
-    409,
-    {
-      currentVersion: currentVersion ?? null,
-    },
-  );
+function draftVersionConflict(
+  currentVersion: number | undefined,
+  message = "The draft has changed since it was loaded",
+) {
+  return new AppError("DRAFT_VERSION_CONFLICT", message, 409, {
+    currentVersion: currentVersion ?? null,
+  });
 }

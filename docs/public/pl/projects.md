@@ -6,8 +6,8 @@ description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5ff8b05a43c4"
-translatedFrom: "26f06487f778"
+revision: "ff353f766283"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Struktura projektu {#構成}
@@ -41,6 +41,9 @@ Domyślnym silnikiem jest **LuaLaTeX**. Aby przetestować dokument japoński, za
 ```
 
 Dostępne pakiety i czcionki znajdziesz w [środowisku renderowania](/app/environment/). Lista powstaje na podstawie kontenera serwera podczas wdrażania i jest używana również do wyszukiwania przez Remote MCP. Jeśli brakuje pakietu, przekaż administratorowi odpowiedni komunikat z `compile.log`.
+
+- **Pakiety i klasy** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Czcionki** — `Harano Aji`
 
 ## Szablony i bibliografia według silnika {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ Podczas pracy edytor pokazuje stan kompilacji i podgląd.
 - Ścieżka może mieć do 10 części wraz z nazwą pliku. Każda nazwa może mieć do 200 znaków i 255 bajtów UTF-8. Zmień nazwy ścieżek różniących się tylko wielkością liter lub normalizacją Unicode.
 - **Domyślne rozmiary.** 20 MiB na ZIP, 100 MiB łącznie po rozpakowaniu i 20 MiB na plik.
 - **Punkt wejścia.** Względna ścieżka do pliku `.tex` w źródłach. Domyślnie `main.tex` w katalogu głównym.
-- **Bezpieczeństwo.** Dostęp do powłoki z TeX (w tym `\write18`), wykonywanie poleceń zewnętrznych i zewnętrzne połączenia sieciowe są wyłączone. Pakiety uruchamiające programy zewnętrzne, takie jak `minted`, nie działają.
+- **Bezpieczeństwo.** Dostęp do powłoki z TeX (w tym `\write18`), wykonywanie poleceń zewnętrznych i zewnętrzne połączenia sieciowe są wyłączone. Funkcje pakietów uruchamiające zewnętrzne programy są niedostępne.
 - **Zasoby.** Administrator ustala limity czasu, miejsca na użytkownika i czasu przechowywania wyników.

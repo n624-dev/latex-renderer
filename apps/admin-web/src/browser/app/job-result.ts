@@ -285,7 +285,7 @@ function svgControls(
   )
     return;
   notice.hidden = false;
-  notice.innerHTML = `<div><div role="status"><strong>${partial ? m("svgFailed") : ""}</strong></div><div class="actions"></div></div>`;
+  notice.innerHTML = `<div><div role="status"><strong>${partial ? m("svgFailed") : ""}</strong>${partial && job.stages?.svg.errorMessage ? `<p><code>${escape(job.stages.svg.errorMessage)}</code></p>` : ""}</div><div class="actions"></div></div>`;
   const actions = required(
     notice.querySelector<HTMLElement>("div.actions"),
     "div.actions",
@@ -403,13 +403,37 @@ export function followJob(
   let refresh = () => {},
     archive: string | null = null;
   const add = jobActions(fetcher, root, () => refresh(), true);
+  // A one-off Source may outlive the saved revision required by this Job.
+  // Verify the actual archive only when the user opens the menu.
+  let archiveCheck: AbortController | undefined;
   function updateArchive() {
+    archiveCheck?.abort();
     const zip = options.querySelector<HTMLAnchorElement>("[data-bundle]");
-    if (zip) {
-      zip.hidden = !archive || !meta.hasOutputs;
-      menu.hidden = !options.querySelector("button,a:not([hidden])");
-    }
+    if (!zip) return;
+    zip.hidden = true;
+    const candidate = meta.hasOutputs && (meta.revisionId || archive);
+    menu.hidden =
+      !candidate && !options.querySelector("button,a:not([hidden])");
+    if (!candidate || !menu.hasAttribute("open")) return;
+    archiveCheck = new AbortController();
+    const { signal } = archiveCheck;
+    void fetcher(zip.href, {
+      method: "HEAD",
+      redirect: "error",
+      cache: "no-store",
+      signal,
+    })
+      .then((response) => {
+        if (
+          !signal.aborted &&
+          response.ok &&
+          response.headers.get("Content-Type") === "application/zip"
+        )
+          zip.hidden = false;
+      })
+      .catch(() => undefined);
   }
+  menu.addEventListener("toggle", updateArchive);
   if (!detail && sourcePanel) get(".inputs").append(sourcePanel);
   if (detail)
     loadSourceDownloads(
@@ -418,8 +442,10 @@ export function followJob(
       meta.sourceId ?? null,
       true,
       (url) => {
-        archive = url;
-        updateArchive();
+        if (!meta.revisionId) {
+          archive = url;
+          updateArchive();
+        }
       },
       meta.projectId && meta.revisionId
         ? "/app/api/v1/projects/" +

@@ -38,6 +38,7 @@ import {
 import {
   settingOptionLabel,
   settingValue,
+  showProxyContext,
 } from "../../packages/server-setup-core/src/setting-display.mjs";
 import { resourceFindingText } from "../../packages/server-setup-core/src/resource-finding-view.mjs";
 import type { ResourceFinding } from "./host-resources.mjs";
@@ -1586,6 +1587,27 @@ function installSetup() {
   >();
   function metadata(parent: HTMLElement, item: Field) {
     const ids: string[] = [];
+    const input = controls.get(item.name)?.input;
+    if (
+      input instanceof HTMLInputElement &&
+      item.unit === "bytes" &&
+      item.scale === 1
+    ) {
+      const hint = add(parent, "small");
+      hint.id = `bytes-${item.name}`;
+      ids.push(hint.id);
+      const updateHint = () => {
+        const bytes = input.valueAsNumber;
+        hint.textContent =
+          input.validity.valid && Number.isSafeInteger(bytes) && bytes >= 1024
+            ? formatBytes(bytes)
+            : "";
+        hint.hidden = !hint.textContent;
+      };
+      updateHint();
+      input.addEventListener("input", updateHint);
+      input.addEventListener("change", updateHint);
+    }
     if (item.description) {
       const description = add(parent, "small", msg(item.description));
       description.id = `description-${item.name}`;
@@ -1609,10 +1631,7 @@ function installSetup() {
       range.id = `range-${item.name}`;
       ids.push(range.id);
     }
-    if (ids.length)
-      controls
-        .get(item.name)
-        ?.input.setAttribute("aria-describedby", ids.join(" "));
+    if (ids.length) input?.setAttribute("aria-describedby", ids.join(" "));
     if (!initial && item.effective != null && item.effective !== "") {
       const element = add(
         parent,
@@ -2390,7 +2409,7 @@ function installSetup() {
       add(summary, "p", resourceFindingText(finding, t));
     if (
       value.trustLoopbackProxy !== undefined &&
-      !value.diff.some(({ name }) => name === "operator.trustLoopbackProxy")
+      showProxyContext(value.diff, fields, initial || ingress)
     ) {
       const field = fields.get("operator.trustLoopbackProxy");
       labelRow(

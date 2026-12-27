@@ -7,7 +7,7 @@ navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
 revision: "4286eee00451"
-translatedFrom: "811486560638"
+translatedFrom: "738d1a09d59c"
 ---
 
 ## Wat wordt bewaard? {#何が保存されるか}

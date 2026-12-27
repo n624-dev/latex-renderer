@@ -1,10 +1,14 @@
-import type { RendererClient } from "@latex-renderer/api-client";
+import type {
+  FontEvidence,
+  FontDiff,
+  RendererClient,
+} from "@latex-renderer/api-client";
 import type {
   getJob,
   planProjectRevisionCleanup,
 } from "@latex-renderer/client-core";
 import { humanDiagnostic, humanJobStatus, humanText } from "./messages.js";
-import { menuText as t } from "./menu-messages.js";
+import { menuText as t, resultSeparator } from "./menu-messages.js";
 
 type Reply<K extends keyof RendererClient> = Awaited<
   ReturnType<RendererClient[K]>
@@ -13,6 +17,10 @@ export type Job = Awaited<ReturnType<typeof getJob>>;
 export type Plan = Awaited<ReturnType<typeof planProjectRevisionCleanup>>;
 export type Entry = { id: string; label: string };
 export type Page = { rows: Entry[]; next: string | null; heading?: string[] };
+
+export function resultLine(label: string, value: string | number) {
+  return label + resultSeparator + String(value);
+}
 
 function date(value: string) {
   return value.slice(0, 16).replace("T", " ");
@@ -23,12 +31,12 @@ function projectLabel(project: Reply<"listProjects">["items"][number]) {
 }
 
 function sourceLabel(source: Reply<"listSources">["items"][number]) {
-  const status = source.availability === "ready" ? "" : " · " + t.unavailable;
-  return `${date(source.createdAt)} · ${source.size} B${status}`;
+  const status = source.availability === "ready" ? "" : " " + t.unavailable;
+  return `${date(source.createdAt)} ${source.size} B${status}`;
 }
 
 export function jobLabel(job: Pick<Job, "status" | "createdAt">) {
-  return humanJobStatus(job.status) + " · " + date(job.createdAt);
+  return resultLine(humanJobStatus(job.status), date(job.createdAt));
 }
 
 export function pageOf(command: string, result: unknown): Page {
@@ -64,10 +72,10 @@ export function pageOf(command: string, result: unknown): Page {
           label:
             jobLabel(job) +
             (typeof job.documentName === "string"
-              ? " · " + job.documentName
+              ? " " + job.documentName
               : "") +
             (job.detailAccess === "different_connection"
-              ? " · " + t.otherConnection
+              ? " " + t.otherConnection
               : ""),
         })),
         next: nextCursor,
@@ -82,9 +90,14 @@ export function pageOf(command: string, result: unknown): Page {
     }
     default: {
       const { search } = result as {
-        search: { matches: string[]; nextCursor: string | null };
+        search: {
+          matches: string[];
+          nextCursor: string | null;
+          state?: "not_checked";
+        };
       };
       return {
+        ...(search.state === "not_checked" && { heading: [t.unchecked] }),
         rows: search.matches.map((label) => ({ id: "", label })),
         next: search.nextCursor,
       };
@@ -117,6 +130,84 @@ export function jobLines(job: Job) {
   ].filter((line): line is string => !!line);
 }
 
+function fontLine(font: FontEvidence[keyof FontEvidence]["items"][number]) {
+  return [
+    font.name,
+    ...("id" in font
+      ? [font.version || t.notRecorded, font.id]
+      : [
+          font.embedded ? t.fontEmbedded : t.fontExternal,
+          ...(font.subset ? [t.fontSubset] : font.embedded ? [t.fontFull] : []),
+        ]),
+  ].join(" ");
+}
+function fontLines(title: string, list: FontEvidence[keyof FontEvidence]) {
+  return [
+    title,
+    ...(list.status === "recorded" && !list.items.length ? ["0"] : []),
+    ...(list.status === "partial"
+      ? [t.recordTruncated]
+      : list.status === "not_recorded"
+        ? [t.notRecorded]
+        : []),
+    ...list.items.map(fontLine),
+  ];
+}
+function changeLines(
+  title: string,
+  diff: FontDiff[keyof FontDiff],
+  before: string,
+  after: string,
+  unchanged: string,
+) {
+  const lines: string[] = [];
+  for (const [status, id] of [
+    [diff.before, before],
+    [diff.after, after],
+  ] as const)
+    if (status !== "recorded")
+      lines.push(
+        id + " " + (status === "partial" ? t.recordTruncated : t.notRecorded),
+      );
+  for (const font of diff.added) lines.push(t.fontAdded + " " + fontLine(font));
+  for (const font of diff.removed)
+    lines.push(t.fontRemoved + " " + fontLine(font));
+  for (const row of diff.changed)
+    lines.push(
+      t.fontChanged + " " + fontLine(row.before) + " → " + fontLine(row.after),
+    );
+  return [title, ...(lines.length ? lines : [unchanged])];
+}
+export function structureCheckLines(value: unknown) {
+  const quality = (
+    value as {
+      production?: {
+        qualityReport?: {
+          inspectorVersion: number;
+          structure?: { status: string; reasons: string[]; truncated: boolean };
+        } | null;
+      };
+    } | null
+  )?.production?.qualityReport;
+  const check = quality?.structure;
+  if (!check) return [];
+  if (check.status === "passed") return [t.pdfStructureCheck, t.pdfCheckPassed];
+  return [
+    t.pdfStructureCheck,
+    ...(check.status === "not_checked"
+      ? [t.pdfCheckUnavailable]
+      : [
+          check.status === "failed" ? t.pdfCheckFailed : t.pdfCheckReview,
+          check.status === "failed" ? t.pdfStructureNotice : t.pdfReviewNotice,
+        ]),
+    ...(check.status === "failed" && quality.inspectorVersion < 8
+      ? [t.pdfCheckLegacy]
+      : []),
+    ...check.reasons.map((line) => JSON.stringify(line)),
+    ...(check.truncated ? [t.recordTruncated] : []),
+  ];
+}
+
 export function manifestLines(value: unknown) {
   const item = value as {
     jobId: string;
@@ -129,6 +220,7 @@ export function manifestLines(value: unknown) {
     runtimeDigest: string | null;
     sourceId: string | null;
     projectRevisionId: string | null;
+    fontEvidence?: FontEvidence;
     settingsFingerprint?: string;
   };
   return [
@@ -139,11 +231,18 @@ export function manifestLines(value: unknown) {
     item.outputs.join(" + "),
     item.projectRevisionId,
     item.sourceId,
-    "Source SHA-256 · " + item.inputSha256,
-    "PDF SHA-256 · " + (item.pdfSha256 ?? t.unavailable),
-    item.runtimeDigest && t.renderer + " · " + item.runtimeDigest,
+    resultLine(t.source + " SHA-256", item.inputSha256),
+    resultLine("PDF SHA-256", item.pdfSha256 ?? t.unavailable),
+    ...structureCheckLines(value),
+    item.runtimeDigest && resultLine(t.renderer, item.runtimeDigest),
+    ...(item.fontEvidence
+      ? [
+          ...fontLines(t.fonts + " PDF", item.fontEvidence.pdf),
+          ...fontLines(t.pinnedFonts, item.fontEvidence.pinned),
+        ]
+      : []),
     item.settingsFingerprint &&
-      "settingsFingerprint · " + item.settingsFingerprint,
+      resultLine(t.settingsFingerprint, item.settingsFingerprint),
   ].filter((line): line is string => !!line);
 }
 export function comparisonLines(value: unknown) {
@@ -153,6 +252,7 @@ export function comparisonLines(value: unknown) {
     samePdfBytes: boolean;
     visual: string;
     extractedText: string;
+    fontDiff?: FontDiff;
     fontInventory: string;
     sourceComparison: string;
     visualCoverage: { comparedPages: number; changedPreviewPages: number[] };
@@ -169,19 +269,37 @@ export function comparisonLines(value: unknown) {
     item.before.pdfSha256,
     item.after.jobId,
     item.after.pdfSha256,
-    "PDF · " + (item.samePdfBytes ? t.same : t.different),
-    t.text + " · " + observation(item.extractedText),
-    t.fonts + " · " + observation(item.fontInventory),
-    "Source · " + observation(item.sourceComparison),
-    t.preview +
-      " · " +
-      observation(item.visual) +
-      " · " +
-      t.pages +
-      " × " +
-      String(coverage.comparedPages),
+    resultLine("PDF", item.samePdfBytes ? t.same : t.different),
+    resultLine(t.text, observation(item.extractedText)),
+    resultLine(t.pdfFontInfo, observation(item.fontInventory)),
+    ...(item.fontDiff
+      ? [
+          ...changeLines(
+            t.fonts + " PDF",
+            item.fontDiff.pdf,
+            item.before.jobId,
+            item.after.jobId,
+            t.pdfFontDetailsSame,
+          ),
+          ...changeLines(
+            t.pinnedFonts,
+            item.fontDiff.pinned,
+            item.before.jobId,
+            item.after.jobId,
+            t.same,
+          ),
+        ]
+      : []),
+    resultLine(t.source, observation(item.sourceComparison)),
+    resultLine(t.preview, observation(item.visual)),
+    resultLine(t.comparedPages, coverage.comparedPages),
     ...(coverage.changedPreviewPages.length
-      ? [t.different + " · " + coverage.changedPreviewPages.join(", ")]
+      ? [
+          resultLine(
+            t.changedPreviewPages,
+            coverage.changedPreviewPages.join(", "),
+          ),
+        ]
       : []),
   ];
 }
@@ -214,7 +332,7 @@ export type DraftResult = {
 export function draftLines({ draft }: DraftResult) {
   if (!draft)
     return [
-      humanText("sharedDraft") + " · " + t.empty,
+      resultLine(humanText("sharedDraft"), t.empty),
       t.open + " → draft open",
     ];
   return [
@@ -236,8 +354,8 @@ export function conditionLines(conditions: Conditions | null) {
     ? [versionLine(0), t.empty]
     : [
         versionLine(conditions.version),
-        ...conditions.entries.map(
-          ({ kind, text, basis }) => kind + " (" + basis + ") · " + text,
+        ...conditions.entries.map(({ kind, text, basis }) =>
+          resultLine(`${kind} (${basis})`, text),
         ),
       ];
 }
@@ -267,11 +385,14 @@ export function storageLines(value: unknown) {
   };
   const lines = [
     date(measuredAt),
-    `${t.project} · ${t.source} ${project.sourceBytes} B`,
-    `${t.all} · ${project.outputBytes} B`,
-    `${t.reserved} · ${project.reservedOutputBytes} B`,
-    `${t.account} · ${user.quotaUsedBytes ?? user.totalBytes} / ${user.quotaBytes} B`,
-    `${humanText("sharedDraft")} · ${user.draftCacheBytes} B`,
+    resultLine(t.project, `${t.source} ${project.sourceBytes} B`),
+    resultLine(t.all, `${project.outputBytes} B`),
+    resultLine(t.reserved, `${project.reservedOutputBytes} B`),
+    resultLine(
+      t.account,
+      `${user.quotaUsedBytes ?? user.totalBytes} / ${user.quotaBytes} B`,
+    ),
+    resultLine(humanText("sharedDraft"), `${user.draftCacheBytes} B`),
   ];
   for (const source of project.sourceAttribution ?? []) {
     lines.push(source.sourceId, `${source.archiveBytes} B`);
@@ -302,15 +423,15 @@ export function planLines(plan: Plan, selected: Entry[]) {
       Object.hasOwn(reasons, key) ? reasons[key] : key,
     );
     const action = why.length ? t.keep : blocked ? t.eligible : t.remove;
-    lines.push([action, ...why].join(" · "));
+    lines.push(why.length ? resultLine(action, why.join(", ")) : action);
     if (label && label !== entry.revisionId) lines.push(label);
     lines.push(entry.revisionId);
   }
   if (blocked) lines.push(t.blocked);
   else
     lines.push(
-      `${t.estimate} · ${plan.estimatedSourceBytes} B`,
-      `${t.shared} · ${plan.sharedSourceBytes} B`,
+      resultLine(t.estimate, `${plan.estimatedSourceBytes} B`),
+      resultLine(t.shared, `${plan.sharedSourceBytes} B`),
     );
   lines.push("planHash", plan.planHash);
   return { lines, blocked };
@@ -323,13 +444,13 @@ export type Cleanup = {
 };
 
 export function cleanupLines(cleanup: Cleanup | null) {
-  if (!cleanup) return [t.result + " · " + t.empty];
+  if (!cleanup) return [resultLine(t.result, t.empty)];
   const lines = [
     t.removed,
     ...cleanup.removed,
-    `${t.estimate} · ${cleanup.estimatedSourceBytes} B`,
+    resultLine(t.estimate, `${cleanup.estimatedSourceBytes} B`),
   ];
   for (const source of cleanup.retainedSources ?? [])
-    lines.push(t.keep, source.sourceId, source.reasons.join(" · "));
+    lines.push(t.keep, source.sourceId, source.reasons.join(", "));
   return lines;
 }

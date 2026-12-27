@@ -134,6 +134,7 @@ startHttpService(
     busyUntil: () =>
       Math.max(
         oauth.idleBlockedUntil(),
+        relayAgent?.idleBlockedUntil() ?? 0,
         registrationLimiter.idleBlockedUntil(),
         authentication.browserAuth.idleBlockedUntil(),
       ),

@@ -7,7 +7,7 @@ navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
 revision: "ec13fadb1b51"
-translatedFrom: "3e80c4b9cb27"
+translatedFrom: "936a2a06cb60"
 ---
 
 ## Wybór procedury {#どの手順を使うか}

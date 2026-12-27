@@ -1,3 +1,4 @@
+import { publicRenderMessage } from "@latex-renderer/contracts";
 import { createHash, randomBytes } from "node:crypto";
 import {
   AppError,
@@ -17,6 +18,8 @@ import {
   hasReadyRetrySource,
   requireReadyRenderSource,
   assertSourceWritable,
+  assertSourceArchivePresent,
+  sourceArchivePresent,
   createSourceReference,
   registerReservedSource,
   type JobRow,
@@ -209,6 +212,7 @@ export class AdminJobsService {
       : [];
     return {
       id: row.id,
+      observedAt: nowIso(),
       user_id: row.user_id,
       service_account_id: row.service_account_id,
       status: row.status,
@@ -236,7 +240,11 @@ export class AdminJobsService {
       artifacts_available: available,
       exit_code: row.exit_code,
       error_code: row.error_code,
-      error_message: row.error_message,
+      error_message: publicRenderMessage(
+        row.error_message,
+        row.exit_code,
+        row.error_code?.startsWith("SVG_"),
+      ),
       output_size: row.output_size,
       retry_of_job_id: row.retry_of_job_id,
       retries: this.deps.database.jobs.retries(id),
@@ -540,22 +548,26 @@ export class AdminJobsService {
         value: await this.issueExistingSource(identity, existing.resource_id),
       };
     }
-    const ready = this.deps.database.sources.findReady(
-      identity.user_id,
-      input.sha256,
-      input.size,
-      nowIso(),
-      { oneOffDownload: true },
-    );
-    await this.requireAvailableSourceEngine(
-      actor,
-      keyHash,
-      renderPrecondition,
-      ready?.id,
-    );
-    if (ready !== undefined) {
+    const findMatch = () =>
+      this.deps.database.sources.findReusable(
+        this.deps.storageRoot,
+        identity.user_id,
+        input.sha256,
+        input.size,
+        nowIso(),
+        { oneOffDownload: true },
+      );
+    for (;;) {
+      const ready = findMatch();
+      await this.requireAvailableSourceEngine(
+        actor,
+        keyHash,
+        renderPrecondition,
+        ready?.id,
+      );
+      if (ready === undefined) break;
       try {
-        this.deps.database.transaction(() => {
+        const reused = this.deps.database.transaction(() => {
           const timestamp = nowIso();
           assertSourceWritable(this.deps.database);
           if (
@@ -570,6 +582,8 @@ export class AdminJobsService {
               "Source is no longer available",
               409,
             );
+          // The archive may have disappeared during the engine check.
+          if (!sourceArchivePresent(this.deps.storageRoot, ready)) return false;
           this.deps.database.security.insertIdempotency({
             actorType: actor.type,
             actorId: actor.id,
@@ -581,7 +595,9 @@ export class AdminJobsService {
             expiresAt: sourceRequestExpiresAt(timestamp),
             createdAt: timestamp,
           });
+          return true;
         });
+        if (!reused) continue;
       } catch (caught) {
         const raced = this.deps.database.security.idempotency(
           actor.type,
@@ -1184,8 +1200,10 @@ export class AdminJobsService {
         "Idempotent Source reservation has expired",
         410,
       );
-    if (source.status === "ready")
+    if (source.status === "ready") {
+      assertSourceArchivePresent(this.deps.storageRoot, source);
       return { sourceId, uploadRequired: false, expiresAt: deadline };
+    }
     if (source.status !== "reserved")
       throw new AppError(
         "IDEMPOTENCY_IN_PROGRESS",

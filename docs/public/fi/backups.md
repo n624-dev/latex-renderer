@@ -7,7 +7,7 @@ navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
 revision: "dc3f45563205"
-translatedFrom: "811486560638"
+translatedFrom: "738d1a09d59c"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}

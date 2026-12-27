@@ -1,5 +1,10 @@
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { maxDraftReplyBytes } from "@latex-renderer/contracts/draft-replies";
+import {
+  fontUploadTimeoutMs,
+  isFontUpload,
+  maxFontUploadBytes,
+} from "@latex-renderer/contracts/font-upload";
 
 export { requestIdOptions } from "@latex-renderer/contracts/request-id";
 
@@ -38,10 +43,7 @@ export async function proxyGatewayJson(input: {
 }): Promise<Response> {
   const started = Date.now();
   const bodyRequired = input.bodyRequired !== false;
-  const fontUpload =
-    ["/internal/v1/fonts", "/internal/v1/fonts/import"].includes(
-      input.upstreamPath,
-    ) && input.request.method === "POST";
+  const fontUpload = isFontUpload(input.request.method, input.upstreamPath);
   const pdfReviews = input.upstreamPath.endsWith("/pdf-reviews");
   const draftEdit = input.upstreamPath.endsWith("/draft/changes");
   const sourceZip = !bodyRequired && input.upstreamPath.endsWith("/source.zip");
@@ -65,7 +67,7 @@ export async function proxyGatewayJson(input: {
         ? "application/zip"
         : undefined;
   const maxRequestBytes = fontUpload
-    ? 32 * 1024 ** 2 + 400 * 1024 + 1
+    ? maxFontUploadBytes
     : draftEdit
       ? MAX_DRAFT_EDIT_JSON_BYTES
       : pdfReviews || input.upstreamPath.endsWith("/document-state/conditions")
@@ -305,6 +307,7 @@ export async function proxyGatewayJson(input: {
     const search = new URL(input.request.url).search;
     const queryLimit =
       sourceFile ||
+      upstreamUrl.pathname === "/internal/v1/sources/downloads/list" ||
       upstreamUrl.pathname.endsWith("/files") ||
       upstreamUrl.pathname.endsWith("/draft/file")
         ? 8192
@@ -328,7 +331,7 @@ export async function proxyGatewayJson(input: {
   }
   const timeout =
     downloadType === undefined
-      ? AbortSignal.timeout(fontUpload ? 120_000 : 10_000)
+      ? AbortSignal.timeout(fontUpload ? fontUploadTimeoutMs : 10_000)
       : null;
   const signal =
     timeout === null

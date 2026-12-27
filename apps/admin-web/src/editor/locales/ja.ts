@@ -114,7 +114,7 @@ export default {
     editorView: "編集画面",
     code: "コード",
     errors: "エラー",
-    searchReplace: "検索・置換",
+    searchReplace: "検索と置換",
     zoom: "拡大率",
     fitWidth: "幅に合わせる",
     format: "表示形式",

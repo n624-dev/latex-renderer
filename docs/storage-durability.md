@@ -83,6 +83,14 @@ before the change it protects and is removed only after that change is durable.
   before queuing. A failed publication returns an error. Scheduled cleanup
   reconciles expired upload claims and removes their unpublished files.
   [Upload implementation](../apps/renderer-api/src/services/upload.ts), [Cleanup](../deploy/scripts/cleanup.mjs)
+- **Reuse and replay.** Before skipping an upload, the services check
+  that the stored ZIP is a regular file of the recorded size. Fresh requests exclude
+  missing or wrong-sized ZIPs from deduplication and try the next match.
+  If none remains, a new upload uses the usual quota. The original Source
+  keeps its ID, ownership, history and storage charge. Replaying its reservation or checking its
+  completed chunked upload returns `SOURCE_NOT_READY`.
+  Same-size corruption still requires the existing hash verification on
+  read. [Source lifecycle](../packages/database/src/source-lifecycle.ts)
 - **Remote MCP chunked Source uploads.** The service syncs the empty archive
   and its directory hierarchy before reporting a new upload as `uploading`.
   Each immutable offset chunk is synced and linked, and its directory is

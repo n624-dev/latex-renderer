@@ -6,8 +6,8 @@ description: Selecione os arquivos para envio, confira os limites e configure mo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1272ab067089"
-translatedFrom: "26f06487f778"
+revision: "744c80f16d2e"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -41,6 +41,9 @@ O mecanismo padrão é **LuaLaTeX**. Para testar um documento com japonês, salv
 ```
 
 Pesquise os pacotes e fontes disponíveis no [ambiente de renderização](/app/environment/). A lista é obtida do contêiner real durante o deploy e também é usada pelas pesquisas do Remote MCP. Se faltar algum pacote, envie ao administrador a mensagem correspondente de `compile.log`.
+
+- **Pacotes e classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Tipos de letra** — `Harano Aji`
 
 ## Modelos e bibliografias por motor {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ Acompanhe a compilação e as prévias no próprio editor.
 - Use até 10 componentes por caminho, incluindo o arquivo. Cada nome aceita até 200 caracteres e 255 bytes UTF-8. Renomeie caminhos que só diferem em maiúsculas ou normalização Unicode.
 - **Tamanhos padrão.** 20 MiB por ZIP enviado, 100 MiB no total após a extração e 20 MiB por arquivo.
 - **Ponto de entrada.** Caminho relativo de um `.tex` na entrada. O padrão é `main.tex` na raiz.
-- **Segurança.** O acesso ao shell a partir do TeX (incluindo `\write18`), a execução de comandos externos e as conexões externas estão desativados. Pacotes que executam programas externos, como o `minted`, não funcionam.
+- **Segurança.** O acesso ao shell a partir do TeX (incluindo `\write18`), a execução de comandos externos e as conexões externas estão desativados. As funções que executam programas externos estão indisponíveis.
 - **Recursos.** Aplicam-se os limites de tempo, armazenamento por usuário e retenção definidos pelo administrador.

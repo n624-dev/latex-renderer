@@ -4,12 +4,18 @@ import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished } from "vitest";
 import gateway from "../apps/gateway-worker/src/index.js";
 import {
+  jobStagesSchema,
+  renderStageStatusSchema,
   ticketResponseSchema,
   renderApiScopes,
   sourceRenderResponseSchema,
   sourceTicketResponseSchema,
 } from "../packages/contracts/src/index.js";
-import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
+import {
+  compactDiagnostics,
+  renderDiagnosticsSchema,
+  rendererApiAuthoringTools,
+} from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { openApiOperations } from "./helpers/http-route-contract.js";
 import {
@@ -23,6 +29,163 @@ import {
 
 const gatewayResponse = responseContract("gateway");
 const rendererResponse = responseContract("renderer");
+
+it("distinguishes full and compact diagnostic coverage and nullable counts", () => {
+  const validate = gatewayResponse.component("RenderDiagnostics");
+  const full = renderDiagnosticsSchema.parse({
+    jobId: `job_${"a".repeat(32)}`,
+    status: "succeeded",
+    engine: "lualatex",
+    diagnostics: [
+      {
+        severity: "warning",
+        type: "latex",
+        file: null,
+        line: null,
+        column: null,
+        message: "Missing reference",
+      },
+    ],
+    retryable: false,
+    logExcerpt: "",
+    rawLogResourceUri: null,
+    coverage: {
+      parser: null,
+      storedItems: 1,
+      storedListOmitted: 0,
+      offset: 0,
+      nextOffset: null,
+      logStatus: "absent",
+      logExcerptTruncated: false,
+    },
+  });
+  const compact = compactDiagnostics(full);
+  expect(validate(full)).toBe(true);
+  expect(validate(compact)).toBe(true);
+  expect(validate({ ...full, logSha256: "a".repeat(64) })).toBe(true);
+  expect(validate({ ...full, logSha256: "bad" })).toBe(false);
+  expect(validate({ ...compact, logExcerpt: "" })).toBe(false);
+  const pageOfSize = (size: number) =>
+    compactDiagnostics({
+      ...full,
+      diagnostics: Array.from({ length: size }).flatMap(() => full.diagnostics),
+      coverage: { ...full.coverage, storedItems: size },
+    });
+  expect(validate(pageOfSize(25))).toBe(true);
+  expect(validate(pageOfSize(26))).toBe(false);
+  for (const field of ["messageTruncated", "fileTruncated"]) {
+    const entry = { ...compact.diagnostics[0], [field]: "wrong" };
+    expect(validate({ ...compact, diagnostics: [entry] }), field).toBe(false);
+  }
+  expect(validate({ ...full, coverage: compact.coverage })).toBe(false);
+  expect(validate({ ...compact, coverage: full.coverage })).toBe(false);
+  const parser = {
+    scannedLines: 3,
+    errorsOmitted: 0,
+    warningsOmitted: 1,
+    messagesTruncated: 0,
+  };
+  const page = compactDiagnostics({
+    ...full,
+    coverage: { ...full.coverage, parser, storedItems: 2, nextOffset: 1 },
+  });
+  expect(page.totals).toBeNull();
+  expect(validate(page)).toBe(true);
+  for (const field of ["total", "totals", "logOmitted", "entriesOmitted"]) {
+    expect(validate({ ...compact, [field]: undefined }), field).toBe(false);
+    expect(validate({ ...compact, [field]: "wrong" }), field).toBe(false);
+  }
+  for (const field of ["errors", "warnings"]) {
+    const totals = { ...compact.totals, [field]: -1 };
+    expect(validate({ ...compact, totals }), field).toBe(false);
+  }
+  for (const field of Object.keys(full.coverage)) {
+    expect(
+      validate({ ...full, coverage: { ...full.coverage, [field]: -1 } }),
+      field,
+    ).toBe(false);
+  }
+  for (const field of Object.keys(parser)) {
+    const coverage = { ...page.coverage, parser: { ...parser, [field]: -1 } };
+    expect(validate({ ...page, coverage }), field).toBe(false);
+  }
+});
+
+it("documents optional Job stages and required nullable manifest stages", () => {
+  const stage = {
+    status: "queued",
+    completedAt: null,
+    errorCode: null,
+    errorMessage: null,
+  };
+  const { pdf, svg } = jobStagesSchema.parse({
+    pdf: { ...stage, sha256: null },
+    svg: { ...stage, attempt: 1 },
+  });
+  for (const [response, name, nullable] of [
+    [rendererResponse, "Job", false],
+    [gatewayResponse, "RenderManifestBase", true],
+  ] as const) {
+    const schema = response.component(name).schema as { required: string[] };
+    expect(schema.required.includes("stages"), name).toBe(nullable);
+    const validate = response.component(name + "/properties/stages");
+    expect(validate(null), name).toBe(nullable);
+    for (const status of renderStageStatusSchema.options) {
+      expect(
+        validate({ pdf: { ...pdf, status }, svg: { ...svg, status } }),
+        name,
+      ).toBe(true);
+    }
+    const completedAt = "2026-01-01T00:00:00Z";
+    expect(
+      validate({
+        pdf: {
+          ...pdf,
+          status: "succeeded",
+          completedAt,
+          sha256: "a".repeat(64),
+        },
+        svg: {
+          status: "failed",
+          completedAt,
+          attempt: 8,
+          errorCode: "SVG_GENERATION_FAILED",
+          errorMessage: "SVG export failed",
+        },
+      }),
+      name,
+    ).toBe(true);
+    for (const invalid of [
+      { pdf },
+      { svg },
+      { pdf: stage, svg },
+      { pdf, svg: stage },
+      { pdf: { ...pdf, status: "unknown" }, svg },
+      { pdf: { ...pdf, completedAt: "yesterday" }, svg },
+      { pdf: { ...pdf, sha256: "bad" }, svg },
+      { pdf, svg: { ...svg, errorCode: 1 } },
+      { pdf, svg: { ...svg, errorMessage: 1 } },
+      { pdf, svg: { ...svg, attempt: 0 } },
+      { pdf, svg: { ...svg, attempt: 9 } },
+    ])
+      expect(validate(invalid), name).toBe(false);
+  }
+});
+
+it("identifies unexpected response codes without exposing the error message", async () => {
+  const response = Response.json(
+    { error: { code: "JOB_NOT_FOUND", message: "private detail" } },
+    { status: 404 },
+  );
+  const check = gatewayResponse(
+    "GET /api/v1/job-tickets/{jobId}/manifest",
+    response,
+    200,
+  );
+  await expect(check).rejects.toThrow("JOB_NOT_FOUND");
+  await expect(check).rejects.not.toThrow("private detail");
+  expect(response.bodyUsed).toBe(false);
+});
 
 it("validates the unauthenticated error on every protected Gateway operation", async () => {
   const id = "0".repeat(32);
@@ -138,6 +301,16 @@ it("validates real Gateway replies for health, Projects, Drafts, environment and
   await expect(gatewayResponse(draftOperation, draft, 200)).resolves.toEqual({
     draft: null,
   });
+  const emptyPage = await request(
+    "GET",
+    `/api/v1/projects/${created.id}/draft?pageSize=1`,
+  );
+  await expect(
+    gatewayResponse(draftOperation, emptyPage, 200),
+  ).resolves.toEqual({
+    draft: null,
+    nextCursor: null,
+  });
   const missing = await request(
     "GET",
     `/api/v1/projects/project_${"0".repeat(32)}/draft`,
@@ -201,13 +374,16 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     );
   }
   const zip = await zipFiles(
-    [{ path: "main.tex", bytes: Buffer.from(pipelineDocument()) }],
+    [
+      { path: "main.tex", bytes: Buffer.from(pipelineDocument()) },
+      { path: "notes.tex", bytes: Buffer.from("% notes") },
+    ],
     {
       maxArchiveBytes: 1024,
       maxExtractedBytes: 1024,
       maxFileBytes: 1024,
-      maxFiles: 1,
-      maxEntries: 1,
+      maxFiles: 2,
+      maxEntries: 2,
       maxDepth: 10,
       maxNameLength: 200,
     },
@@ -276,8 +452,41 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
 
   await check("GET", "/api/v1/environment", 200);
   await check("GET", "/api/v1/environment/packages/search?query=latex", 503);
+  await expect(
+    check("POST", "/api/v1/environment/packages/check", 200, {
+      names: ["latex"],
+    }),
+  ).resolves.toMatchObject({
+    packages: [
+      {
+        name: "latex",
+        available: false,
+        state: "not_checked",
+        reason: "no_matching_runtime_inventory",
+      },
+    ],
+  });
   const environment = join(f.root, "environment");
   await mkdir(environment);
+  await writeFile(join(environment, "packages.txt"), "helper\n");
+  await writeFile(join(environment, "fonts.txt"), "Modern\n");
+  for (const [kind, name] of [
+    ["packages", "helper"],
+    ["fonts", "Modern"],
+  ] as const)
+    await expect(
+      check("GET", `/api/v1/environment/${kind}/search?query=${name}`, 200),
+    ).resolves.toMatchObject({
+      search: { matches: [name], state: "not_checked" },
+    });
+  await writeFile(
+    join(environment, "document-requirements.json"),
+    JSON.stringify({
+      version: 1,
+      runtime: `fixture@sha256:${"1".repeat(64)}`,
+      entries: "package\tlatex\n",
+    }),
+  );
   await Promise.all([
     writeFile(join(environment, "packages.txt"), "latex\n"),
     writeFile(join(environment, "fonts.txt"), "Latin Modern\n"),
@@ -290,7 +499,7 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
       check("POST", `/api/v1/environment/${kind}/check`, 200, {
         names: [name],
       }),
-    ).resolves.toEqual({ [kind]: [{ name, available: true }] });
+    ).resolves.toMatchObject({ [kind]: [{ name, available: true }] });
     await check(
       "GET",
       `/api/v1/environment/${kind}/search?query=${encodeURIComponent(name)}`,
@@ -404,7 +613,28 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   );
 
   await check("POST", projectPath + "/draft/open", 200, { revisionId });
-  await check("GET", projectPath + "/draft", 200);
+  expect(await check("GET", projectPath + "/draft", 200)).not.toHaveProperty(
+    "nextCursor",
+  );
+  const listing = (query: string, status = 200) =>
+    check("GET", projectPath + "/draft?" + query, status);
+  for (const query of [
+    "pageSize=1.5",
+    "pageSize=0",
+    "pageSize=51",
+    "cursor=",
+    "cursor=wrong",
+  ])
+    await listing(query, 400);
+  const firstPage = (await listing("pageSize=1")) as { nextCursor: string };
+  expect(firstPage).toMatchObject({
+    draft: { version: 1, files: [{ path: "main.tex" }] },
+  });
+  const continuation = "cursor=" + firstPage.nextCursor;
+  expect(await listing(continuation)).toMatchObject({
+    draft: { version: 1, files: [{ path: "notes.tex" }] },
+    nextCursor: null,
+  });
   await check("GET", projectPath + "/draft/file?version=1&path=main.tex", 200);
   const edit = {
     version: 1,
@@ -414,6 +644,13 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   await check("POST", projectPath + "/draft/changes", 200, edit);
   await check("POST", projectPath + "/draft/changes", 200, edit);
   await check("GET", projectPath + "/draft/file?version=1&path=main.tex", 409);
+  expect(await listing(continuation, 409)).toMatchObject({
+    error: {
+      code: "DRAFT_VERSION_CONFLICT",
+      currentVersion: 2,
+      message: expect.stringContaining("Restart") as unknown,
+    },
+  });
   const save = {
     version: 2,
     displayName: "Revised",

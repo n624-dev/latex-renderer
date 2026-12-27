@@ -6,8 +6,8 @@ description: 了解可上传的文件和大小限制，并为各引擎设置模�
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b619d34f6ab3"
-translatedFrom: "26f06487f778"
+revision: "3636a34f34f5"
+translatedFrom: "b40b428f880a"
 ---
 
 ## 项目目录结构 {#構成}
@@ -41,6 +41,9 @@ project/
 ```
 
 [渲染环境](/app/environment/)可以搜索可用宏包和字体。这份清单在部署时从实际的渲染器容器生成，与 Remote MCP 搜索使用同一数据源。如果缺少宏包，请将 `compile.log` 中的相关消息告知服务器管理员。
+
+- **宏包和文档类** — `\documentclass{article}`, `\usepackage{tikz}`
+- **字体** — `Harano Aji`
 
 ## 各引擎的模板与参考文献 {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 - 路径最多 10 级，含文件名。每个名称最多 200 个字符且不超过 255 个 UTF-8 字节。仅大小写或 Unicode 规范化形式不同的路径需要重命名。
 - **默认大小限制。** 上传 ZIP 为 20 MiB，解压后总计 100 MiB，单文件 20 MiB。
 - **入口文件。** 输入包中 `.tex` 文件的相对路径，默认为根目录的 `main.tex`。
-- **安全限制。** 禁用 shell escape（包括 `\write18`）、外部命令执行和外部网络通信。`minted` 等需要调用外部程序的宏包无法使用。
+- **安全限制。** 禁用 shell escape（包括 `\write18`）、外部命令执行和外部网络通信。无法使用调用外部程序的功能。
 - **资源限制。** 处理时间、每用户存储量及输出保留期均受管理员设置的上限约束。

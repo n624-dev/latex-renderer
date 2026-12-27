@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "9c956171d61a"
-translatedFrom: "2ab665266fea"
+translatedFrom: "695a644f6e6e"
 ---
 
 - In caso di divulgazione di una chiave API, chiedi subito all’amministratore di revocarla e di emetterne un’altra.

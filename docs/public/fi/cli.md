@@ -6,8 +6,8 @@ description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esi
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8607c8f00ec0"
-translatedFrom: "c2338acf1948"
+revision: "a6627eb713f5"
+translatedFrom: "a5b066c19a0d"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -175,8 +175,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 Voit myös tarkistaa, milloin lähetetty aineisto vanhenee, katsoa sen tiedostot ja tallentaa alkuperäisen ZIP-tiedoston tai yksittäisen tiedoston. Jos samanniminen tiedosto on jo olemassa, komento pysähtyy korvaamatta sitä. Käytä tallennetun projektin versiolle komentoa `projects source`.
 
+Hae tiedostopolun osan, projektin nimen tai tunnuksen ja luontipäivän (UTC) perusteella. Voit yhdistää suodattimia. Säilytä suodattimet ja käytä `nextCursor`-arvoa myös tyhjällä sivulla.
+
+Anna kaksi UTC-aikaa arvon `--date` sijaan. Alkuaika `--created-from` sisältyy väliin, loppuaika `--created-before` ei.
+
+`skippedFileNameCount` — Jokaisella sivulla näkyy, kuinka monta lähdettä tiedostonimihaku ohitti puuttuvan tiedostoluettelon vuoksi.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +223,13 @@ n624-latex projects delete <projectId> --yes
 
 Käytä komennon `show` versiota. Lataa UTF-8-teksti uuteen tiedostoon, muokkaa sitä ja lähetä luonnoksen polut ja paikalliset tiedostot pareittain. Käytä palautettua versiota esikatseluun tai tallennukseen. Jos versiot ovat ristiriidassa, lataa erillinen kopio ja yhdistä muutokset ensin.
 
+`draft show` — Lue luonnoksen tiedostoluettelo sivuittain asettamalla `--page-size` (1–50). Anna `nextCursor` parametrin `--cursor` arvoksi, kunnes `nextCursor` on `null`. Jos saat virheen `DRAFT_VERSION_CONFLICT`, hylkää aiemmat sivut ja aloita alusta ilman parametria `--cursor`.
+
 `draft put` — Enintään 100 tiedostoa kerralla, 1 MiB tiedostoa kohti ja yhteensä 4 MiB.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -241,6 +250,8 @@ n624-latex requirements check ./check.json
 ```
 
 ### Ympäristön ominaisuudet, paketit ja fontit {#cli-renderer}
+
+Merkintä `not_checked` tarkoittaa, ettei tulosta ole tarkistettu. Pakettihaku voi löytää myös jakeluiden nimiä ja aputiedostoja.
 
 ```sh
 n624-latex renderer capabilities
@@ -319,15 +330,24 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `--limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `--offset` arvoksi.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `--limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `--offset` arvoksi. Oikeudella `render:pdf:inspect` voit lukea myös tallennetut qpdf-viestit. PDF voi avautua, vaikka rakenteen tarkistus epäonnistuisi.
+  - **PDF-rakenteen tarkistus**
+    - `passed` — Hyväksytty
+    - `failed` — Hylätty
+    - `requires_review` — Tarkistettava
+    - `not_checked` — PDF-rakennetta ei voitu tarkistaa. Ennen versiota 8 lukuvirhe saattoi näkyä hylättynä tarkistuksena. Pyydä uusi raportti.
 - `jobs compare` (`render:pdf:inspect`) — Pyydä ensin kummankin PDF-tiedoston tarkistus ja odota molempia raportteja. Vertaa raportteja työn tunnuksen ja PDF-tiedoston SHA-256-tiivisteen avulla. Tarkista metatiedot, teksti ja sivukuvat erikseen. Pelkkä tiiviste ei takaa toistettavuutta. PDF ja SVG voivat erota toisistaan.
+  PDF:n fonttien nimiä, upotusta ja osajoukkoja verrataan erillään kuhunkin työhön kiinnitetyistä rekisteröidyistä versioista. Uutta tarkistusta ei aloiteta. Puuttuvat tai vajaat tiedot ohitetaan.
 
 - **Lataaminen ja odottaminen.** Nämä komennot uusivat lyhytikäisen tunnisteen API-avaimella. `jobs download` odottaa työn päättymistä ennen tallennettujen tulosten korvaamista. Jos odotus epäonnistuu tai keskeytyy, aiempi tulosjoukko säilyy. `delete` koskee vain päättyneitä töitä.
 - **Aineiston tallentaminen tulosten mukana.** `jobs download --include-source` tallentaa alkuperäisen aineiston ZIP-tiedoston nimellä `<sourceId>.zip` tulosten yhteyteen. Jos aineisto ei ole saatavilla, komento kertoo syyn eikä tallenna mitään.
+- **`--bundle`** — Tallenna alkuperäinen lähde ja tulokset yhteen ZIP-tiedostoon. `manifest.json` kertoo työn, moottorin, ajat, tuotantotiedot, tiedostokoot, SHA-256-tiivisteet ja puuttuvien tiedostojen syyt. `source.zip` säilyy ennallaan.
+  Tallennetuissa projekteissa ZIP sisältää työssä käytetyn version `source.zip`-tiedoston. Version lataaminen vaatii myös oikeuden `render:project:read`. Luonnoksille `omitted` kertoo syyn `unsaved_draft` ja tiedostojen palautusohjeet. Jos versio on edelleen ajan tasalla, tallenna se versioksi ja lataa se.
 - **Koko työn uusiminen.** `jobs retry` lisää jonoon uuden työn, jossa on päättyneen työn syöte, päätiedosto, moottori ja tulosmuodot. Syötteen on oltava yhä tallessa, ja työn voimassa olevalla renderöintiavaimella (myös vaihdon jälkeen käyttöön otetulla avaimella) on oltava oikeus `render:create`. Kun toistat saman työn tunnuksen ja `--idempotency-key`-arvon 24 tunnin kuluessa, saat saman uuden työn. Avaimessa on 16–200 ASCII-kirjainta, numeroa tai merkkiä `.`, `_`, `:` tai `-`, ja se alkaa kirjaimella tai numerolla. Jos jätät avaimen pois, CLI luo sen ja näyttää sen virheessä, jos lähetystä ei voi vahvistaa. Valitsimella `--json` tulos sisältää kentät `jobId`, `retryOfJobId` ja nykyisen tilan `status`. Paluuarvo `0` tarkoittaa hyväksyntää tai onnistunutta toistoa, `1` CLI- tai API-virhettä ja `130` Ctrl+C-keskeytystä lähetyksen aikana. Tarkista valmistuminen komennolla `jobs get` ja uudella tunnuksella.
 - **Toiminnon aikaraja.** Lähetyksellä, renderöinnillä ja latauksella on yhteinen 30 minuutin aikaraja. Palvelin voi jatkaa hyväksytyn työn käsittelyä sen jälkeen. Jatka samalla työn tunnuksella komennolla `jobs get` tai `jobs download`.
 - **Lisää PNG-esikatseluja.** Aluksi luodaan vain ensimmäinen sivu. Tavallinen lataus noutaa valmiit PNG:t. Esimerkiksi `--preview-page 2 5` luo pyydetyt sivut, tarkistaa niiden koon ja SHA-256-tiivisteen ja tallentaa ne. Tämä ei käännä PDF:ää uudelleen eikä pidennä säilytysaikaa.
@@ -342,7 +362,7 @@ Jos haluat ladata PDF:n ensin, valita PNG-sivuja tai yrittää SVG-vaihetta uude
 | --- | --- |
 | `.render/result.pdf` | Onnistuneesti luotu PDF |
 | `.render/compile.log` | LaTeX-käännöksen loki |
-| `.render/errors.json` | Virheiden rakenteiset tiedot |
+| `.render/errors.json` | Kaikkien ajokertojen virheet ja varoitukset. Aiemmat varoitukset lasketaan erikseen. |
 | `.render/job.json` | Työn lopullinen tila |
 | `.render/previews/page-N.png` | Enintään 100 sivun esikatselut |
 | `.render/svg/manifest.json` | SVG-tiedostojen, lähdekohtien ja PDF-koordinaattien vastaavuudet |

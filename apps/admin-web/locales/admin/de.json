@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Warnungen aus früheren TeX-Durchläufen",
   "outputAutomaticWarning": "Wenn sich nicht beide Grenzen bestätigen lassen, wechselt der Automatikmodus zur Überwachung.",
   "outputLiveMonitoring": "Der Worker überwacht die Ausgabe, da Speichergrenzen den Auftrag möglicherweise zu spät stoppen.",
   "chooseRenderKey": "Wählen Sie einen Render-Schlüssel aus.",
@@ -582,6 +583,7 @@
   "retentionReasonRequired": "Geben Sie einen Grund für die Änderung der Aufbewahrungsgrenzen an.",
   "retentionReview": "Prüfen Sie die Löschliste und bestätigen Sie die Grenzen, um die Bereinigung zu starten.",
   "retentionSavedPruneFailed": "Die Aufbewahrungsgrenzen wurden gespeichert. Die sofortige Bereinigung ist fehlgeschlagen.",
+  "backupControlUnavailable": "Backup-Aktionen waren nicht verfügbar. Prüfen Sie den Backup-Dienst auf dem Server.",
   "retentionSavedPruneSucceeded": "Die Aufbewahrungsgrenzen wurden gespeichert und die Bereinigung ist abgeschlossen.",
   "retentionSchedule": "Automatische Backups",
   "retentionSuggestedLimits": "Empfohlen",

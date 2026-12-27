@@ -1,8 +1,11 @@
+import { rendererMcpEnglishMessages as messages } from "@latex-renderer/contracts/renderer-mcp-messages";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import type { JobRow } from "@latex-renderer/database";
 import {
   diagnosticCoverageSchema,
+  publicRenderMessage,
+  splitWarnings,
   texPassSchema,
   type JobStages,
   type RenderEngine,
@@ -19,6 +22,7 @@ export interface RemoteRenderDiagnostic {
   message: string;
   logLine?: number;
   messageTruncated?: boolean;
+  fileTruncated?: boolean;
   tool?: string;
   texPass?: TexPass;
 }
@@ -28,6 +32,7 @@ export interface RemoteRenderDiagnostics {
   status: JobRow["status"];
   engine: RenderEngine;
   diagnostics: RemoteRenderDiagnostic[];
+  totals?: { errors: number; warnings: number };
   missingFonts?: string[];
   logExcerpt: string;
   logSha256?: string;
@@ -41,7 +46,11 @@ export interface RemoteRenderDiagnostics {
     logStatus: "absent" | "available" | "unavailable";
     logExcerptTruncated: boolean;
   };
+  earlierWarningsOmitted: number;
+  warningsHint?: string;
+  logTool?: "read_render_log";
   retryable: boolean;
+  retryReason: string;
   stage?: "pdf" | "svg";
 }
 
@@ -53,18 +62,29 @@ export async function renderDiagnostics({
   offset,
   limit,
   errorsJson,
+  compact = false,
+  includeEarlierPasses = false,
   readLog,
   logSha256,
   rawLogResourceUri = null,
 }: {
-  row: Pick<JobRow, "id" | "status" | "engine">;
+  row: Pick<JobRow, "id" | "status" | "engine"> &
+    Partial<Pick<JobRow, "error_code">>;
   stages: JobStages | undefined;
   selectedStage: "pdf" | "svg";
   stageWasRequested: boolean;
   offset: number | undefined;
   limit: number | undefined;
   errorsJson: string | undefined;
-  readLog?: () => Promise<{ text: string; startByte: number }>;
+  compact?: boolean;
+  includeEarlierPasses?: boolean;
+  readLog?: (range: RenderLogRange) => Promise<{
+    text: string;
+    startByte: number;
+    startLine?: number | null;
+    endByte?: number;
+    totalBytes?: number;
+  }>;
   logSha256?: string;
   rawLogResourceUri?: string | null;
 }): Promise<RemoteRenderDiagnostics> {
@@ -76,15 +96,25 @@ export async function renderDiagnostics({
     );
   const parsed =
     errorsJson === undefined
-      ? { errors: [], warnings: [], coverage: null, storedListOmitted: 0 }
-      : parseDiagnosticsJson(errorsJson);
+      ? {
+          errors: [],
+          warnings: [],
+          coverage: null,
+          errorsOmitted: 0,
+          warningsOmitted: 0,
+        }
+      : parseDiagnosticsJson(errorsJson, compact);
+  const warnings = includeEarlierPasses
+    ? parsed.warnings
+    : splitWarnings(parsed.warnings).current;
+  const earlierWarningsOmitted = parsed.warnings.length - warnings.length;
   const entries: RemoteRenderDiagnostic[] = [
     ...parsed.errors.map((item) => ({
       ...item,
       severity: "error" as const,
       column: null,
     })),
-    ...parsed.warnings.map((item) => ({
+    ...warnings.map((item) => ({
       ...item,
       severity: "warning" as const,
       column: null,
@@ -105,10 +135,29 @@ export async function renderDiagnostics({
     );
   const diagnostics =
     limit === undefined ? entries : entries.slice(start, start + limit);
-  const log = (await readLog?.().catch(() => null)) ?? null;
-  const excerpt = log === null ? null : diagnosticLogExcerpt(log.text, entries);
+  const stage = stages?.[selectedStage];
+  const status =
+    stage &&
+    (stage.status === "succeeded" ||
+      stage.errorCode ||
+      stage.status === "canceled")
+      ? stage.status
+      : row.status;
+  const failed = ["failed", "timeout", "rejected", "canceled"].includes(status);
+  const first = parsed.errors[0];
+  const line = first?.logLine;
+  const skipLog = compact || !failed;
+  const log =
+    skipLog || !readLog
+      ? null
+      : await readLog(
+          line ? { startLine: Math.max(1, line - 1), endLine: line + 4 } : {},
+        ).catch(() => null);
+  const excerpt =
+    log === null ? null : diagnosticLogExcerpt(log.text, first, log.startLine);
+  const code = stage?.errorCode ?? row.error_code;
   const missingFonts = new Set<string>();
-  if (row.status === "failed") {
+  if (!compact && failed) {
     const messages = [
       ...parsed.errors.map((item) => item.message),
       log?.text ?? "",
@@ -124,11 +173,28 @@ export async function renderDiagnostics({
     }
   }
   return {
+    ...(compact && {
+      totals: {
+        errors:
+          parsed.errors.length +
+          parsed.errorsOmitted +
+          (parsed.coverage?.errorsOmitted ?? 0),
+        warnings:
+          warnings.length +
+          parsed.warningsOmitted +
+          (parsed.coverage?.warningsOmitted ?? 0),
+      },
+    }),
     ...(missingFonts.size && { missingFonts: [...missingFonts] }),
     jobId: row.id,
     status: row.status,
     engine: row.engine,
     diagnostics,
+    earlierWarningsOmitted,
+    ...(earlierWarningsOmitted && {
+      warningsHint: "includeEarlierPasses=true",
+    }),
+    ...(readLog && { logTool: "read_render_log" as const }),
     logExcerpt: excerpt?.text ?? "",
     ...(logSha256 === undefined ? {} : { logSha256 }),
     rawLogResourceUri,
@@ -140,17 +206,26 @@ export async function renderDiagnostics({
         start + diagnostics.length < entries.length
           ? start + diagnostics.length
           : null,
-      storedListOmitted: parsed.storedListOmitted,
+      storedListOmitted: parsed.errorsOmitted + parsed.warningsOmitted,
       logStatus:
-        readLog === undefined ? "absent" : log ? "available" : "unavailable",
+        readLog === undefined
+          ? "absent"
+          : log || skipLog
+            ? "available"
+            : "unavailable",
       logExcerptTruncated:
-        log !== null && (log.startByte > 0 || excerpt?.truncated === true),
+        log !== null &&
+        (log.startByte > 0 ||
+          log.endByte !== log.totalBytes ||
+          excerpt?.truncated === true),
     },
-    retryable:
-      ["failed", "timeout", "rejected"].includes(row.status) ||
-      (row.status === "canceled" &&
-        stages?.pdf.status === "succeeded" &&
-        stages.svg.attempt < 8),
+    ...retryAdvice(
+      status,
+      code,
+      parsed.errors.some(
+        (item) => item.logLine !== undefined && item.tool !== "svg",
+      ),
+    ),
     ...(stages === undefined && !stageWasRequested
       ? {}
       : { stage: selectedStage }),
@@ -339,7 +414,7 @@ function boundLogLines(
 
 type ParsedDiagnosticItem = Omit<RemoteRenderDiagnostic, "severity" | "column">;
 
-function parseDiagnosticsJson(value: string) {
+function parseDiagnosticsJson(value: string, compact: boolean) {
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
@@ -357,16 +432,18 @@ function parseDiagnosticsJson(value: string) {
   const count = (entries: unknown): number =>
     Array.isArray(entries) ? Math.max(0, entries.length - 500) : 0;
   return {
-    errors: diagnosticItems(object.errors, "latex-error"),
-    warnings: diagnosticItems(object.warnings, "latex-warning"),
+    errors: diagnosticItems(object.errors, "latex-error", compact),
+    warnings: diagnosticItems(object.warnings, "latex-warning", compact),
     coverage: coverage.success ? coverage.data : null,
-    storedListOmitted: count(object.errors) + count(object.warnings),
+    errorsOmitted: count(object.errors),
+    warningsOmitted: count(object.warnings),
   };
 }
 
 function diagnosticItems(
   value: unknown,
   fallbackType: string,
+  compact: boolean,
 ): ParsedDiagnosticItem[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 500).flatMap((item) => {
@@ -393,7 +470,11 @@ function diagnosticItems(
           Number.isSafeInteger(candidate.line)
             ? candidate.line
             : null,
-        message: candidate.message.slice(0, 2000),
+        ...(compact &&
+          typeof candidate.file === "string" &&
+          candidate.file.length > 500 && { fileTruncated: true }),
+        message:
+          publicRenderMessage(candidate.message.slice(0, 2000), null) ?? "",
         ...(typeof logLine === "number" &&
         Number.isSafeInteger(logLine) &&
         logLine > 0
@@ -412,22 +493,62 @@ function diagnosticItems(
   });
 }
 
+function retryAdvice(
+  status: string,
+  code: string | null | undefined,
+  documentError: boolean,
+) {
+  const no = (retryReason: string) => ({ retryable: false, retryReason });
+  const yes = (retryReason: string) => ({ retryable: true, retryReason });
+  if (!["failed", "timeout", "rejected", "canceled"].includes(status))
+    return no(messages.retryNone);
+  if (code === "LATEX_COMPILE_TIMEOUT") return no(messages.retryTexTimeout);
+  if (code === "RENDERER_MEMORY_LIMIT" || code === "SVG_MEMORY_LIMIT")
+    return no(messages.retryMemory);
+  if (status === "rejected" || code === "LATEX_COMPILE_FAILED" || documentError)
+    return no(messages.retryInput);
+  if (status === "canceled" || code === "WORKER_CRASHED")
+    return yes(messages.retryInterrupted);
+  if (code === "INSUFFICIENT_STORAGE" || code === "HOST_RESOURCE_WAIT")
+    return yes(messages.retryResources);
+  if (
+    code === "JOB_TIMEOUT" ||
+    code === "PREVIEW_TIMEOUT" ||
+    code === "SVG_TIMEOUT"
+  )
+    return yes(messages.retryServiceTimeout);
+  return no(messages.retryUnknown);
+}
+
 function diagnosticLogExcerpt(
   text: string,
-  entries: readonly RemoteRenderDiagnostic[],
+  first: ParsedDiagnosticItem | undefined,
+  startLine?: number | null,
 ) {
   const lines = text.split(/\r?\n/);
-  const needle = entries
-    .find((item) => item.severity === "error")
-    ?.message.slice(0, 160);
-  const match = needle ? lines.findIndex((line) => line.includes(needle)) : -1;
-  const start =
-    match < 0 ? Math.max(0, lines.length - 80) : Math.max(0, match - 12);
-  const end = match < 0 ? lines.length : Math.min(lines.length, match + 12);
-  return {
-    text: lines.slice(start, end).join("\n"),
-    truncated: start > 0 || end < lines.length,
-  };
+  const known = first?.logLine && startLine ? first.logLine - startLine : -1;
+  const needle = first?.message.slice(0, 160);
+  let match =
+    known >= 0 && known < lines.length
+      ? known
+      : needle
+        ? lines.findIndex((line) => line.includes(needle))
+        : -1;
+  if (match < 0)
+    match = lines.findIndex((line) =>
+      /^(?:! |Runaway argument\?|.*\.(?:tex|sty|cls):\d+:|.*Fatal error|.* Error:|renderer: )/i.test(
+        line,
+      ),
+    );
+  if (match < 0) return { text: "", truncated: text.length > 0 };
+  const start = Math.max(0, match - 1);
+  const end = Math.min(lines.length, match + 5);
+  const context = lines
+    .slice(start, end)
+    .filter((line) => !line.startsWith("RENDERER_"))
+    .map((line) => line.slice(0, 1000))
+    .join("\n");
+  return { text: context, truncated: context.length < text.length };
 }
 
 function sanitizeLog(value: string): string {

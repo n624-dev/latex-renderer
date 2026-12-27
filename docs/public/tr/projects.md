@@ -6,8 +6,8 @@ description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her mot
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f43a98ce259d"
-translatedFrom: "26f06487f778"
+revision: "cc96c2eb0a2d"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Proje yapısı {#構成}
@@ -41,6 +41,9 @@ Varsayılan motor **LuaLaTeX**’tir. Japonca bir belgeyi denemek için aşağı
 ```
 
 Kullanılabilen paketleri ve yazı tiplerini [işleme ortamında](/app/environment/) arayın. Liste dağıtım sırasında sunucu kapsayıcısından oluşturulur ve Remote MCP aramalarında da kullanılır. Bir paket yoksa `compile.log` içindeki ilgili iletiyi yöneticiye gönderin.
+
+- **Paketler ve sınıflar** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Yazı tipleri** — `Harano Aji`
 
 ## Motora göre şablonlar ve kaynakçalar {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ Düzenleyici, çalışırken derleme durumunu ve önizlemeyi gösterir.
 - Dosya adı dahil en fazla 10 yol bileşeni kullanın. Her ad en fazla 200 karakter ve 255 UTF-8 baytı olabilir. Yalnızca harf büyüklüğü veya Unicode normalleştirmesi farklı olan yolları yeniden adlandırın.
 - **Varsayılan boyutlar.** ZIP için 20 MiB, açıldıktan sonra toplam 100 MiB, dosya başına 20 MiB.
 - **Giriş noktası.** Kaynaklardaki bir `.tex` dosyasının göreli yolu. Varsayılan olarak kökteki `main.tex` kullanılır.
-- **Güvenlik.** TeX’ten kabuk erişimi (`\write18` dahil), dış komut çalıştırma ve dış ağ bağlantıları devre dışıdır. `minted` gibi harici programları çağıran paketler çalışmaz.
+- **Güvenlik.** TeX’ten kabuk erişimi (`\write18` dahil), dış komut çalıştırma ve dış ağ bağlantıları devre dışıdır. Harici program çalıştıran paket işlevleri kullanılamaz.
 - **Kaynaklar.** Süre sınırlarını, kullanıcı başına depolama alanını ve çıktı saklama süresini yönetici belirler.

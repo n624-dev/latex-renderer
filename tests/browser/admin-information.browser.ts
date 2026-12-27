@@ -234,7 +234,7 @@ async function fixture(
   const retentionStatus: {
     policy: unknown;
     plan: typeof initialPlan | typeof proposedPlan;
-    lastRun: BackupRetentionRun;
+    lastRun: Omit<BackupRetentionRun, "at"> & { at?: string };
   } = {
     policy: { maxAgeDays: 30, maxGenerations: 30, maxTotalBytes: 60000 },
     plan: initialPlan,
@@ -767,6 +767,7 @@ async function fixture(
     keyResponse,
     keyRequests,
     retention,
+    retentionStatus,
   };
 }
 
@@ -802,7 +803,10 @@ it.each([false, true])(
       messages("retentionNoDeletions"),
     );
     expect(await summary.locator("thead th").count()).toBe(2);
-    expect(await backups.innerText()).toContain(messages("retentionReview"));
+    const review = summary
+      .locator("section:has(.backup-limits)")
+      .getByText(messages("retentionReview"), { exact: true });
+    expect(await review.isVisible()).toBe(true);
     const rows = backups.locator("#stored-backups tbody tr");
     expect(await rows.first().innerText()).toContain(
       messages("retentionLatestLocalBackup"),
@@ -904,17 +908,91 @@ it.each([false, true])(
       expect(await result.textContent()).toContain(
         "BACKUP_CONTROL_UNAVAILABLE",
       );
+      const visible = await result.innerText();
+      expect(visible).toContain(messages("retentionSavedPruneFailed"));
+      expect(visible).toContain(messages("backupControlUnavailable"));
+      expect(visible).not.toContain("BACKUP_CONTROL_UNAVAILABLE");
+      const details = result.locator(".warning li details");
+      expect(await details.locator("summary").innerText()).toBe(
+        messages("technicalInformation"),
+      );
+      expect(await details.getAttribute("open")).toBeNull();
+      expect(await details.locator("code").textContent()).toBe(
+        "BACKUP_CONTROL_UNAVAILABLE",
+      );
+      const state = await page.locator("#backup-state").innerText();
+      expect(state).toContain(messages("backupNotVerified"));
+      expect(state).toContain(messages("backupVerifyTimeout"));
     } else {
+      expect(await result.textContent()).not.toContain(
+        messages("backupControlUnavailable"),
+      );
       expect(await result.textContent()).toContain(
         "1件のバックアップを削除しました。",
       );
     }
     expect(await result.textContent()).not.toContain(".tar.age");
-    // The refreshed plan has warnings. Only successful pruning replaces
-    // the previous run, which then shows its own copy of the warnings.
+    const limits = summary.locator("section:has(.backup-limits)");
+    const reasons = [
+      messages("retentionProtectedOverGenerations"),
+      messages("retentionProtectedOverBytes"),
+      messages("retentionProtectedOverAge"),
+    ];
     await expect
-      .poll(() => summary.locator(".warning").count())
-      .toBe(failPrune ? 1 : 2);
+      .poll(() =>
+        limits
+          .locator("div:has(> .backup-limits) + div .warning li")
+          .allTextContents(),
+      )
+      .toEqual(reasons);
+    const resultBottom = await result.evaluate(
+      (el) => el.getBoundingClientRect().bottom,
+    );
+    const statusTop = await page
+      .locator("#backup-state")
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(statusTop).toBeGreaterThan(resultBottom);
+    expect(await summary.locator(".warning ul").count()).toBe(1);
+    expect(await summary.locator(".warning").count()).toBe(failPrune ? 2 : 1);
+    expect(await summary.locator(".warning li").allTextContents()).toEqual(
+      reasons,
+    );
+    expect(await result.locator(".warning li").count()).toBe(failPrune ? 1 : 0);
+    const record = failPrune ? limits : result;
+    expect(await record.locator("p.small span").innerText()).toMatch(
+      /^前回の整理：.+\d+:\d+.+に完了。 1件のバックアップを削除しました。$/,
+    );
+    expect(
+      (await backups.innerText()).match(/1件のバックアップを削除しました。/g),
+    ).toHaveLength(1);
+    expect((await backups.innerText()).match(/前回の整理：/g)).toHaveLength(1);
+    expect(
+      await backups
+        .getByText(messages("deletedBackups"), { exact: true })
+        .count(),
+    ).toBe(1);
+    const deleted = record
+      .locator("details")
+      .filter({ hasText: messages("deletedBackups") });
+    expect(await deleted.getAttribute("open")).toBeNull();
+    expect(await deleted.locator("li time").getAttribute("datetime")).toBe(
+      failPrune ? "2026-11-25T02:15:00.000Z" : "2026-11-26T02:15:00.000Z",
+    );
+    expect(await review.isVisible()).toBe(failPrune);
+    if (failPrune) {
+      for (const alerts of [
+        result.locator(".notice"),
+        summary.locator(".warning"),
+      ]) {
+        const bottom = await alerts
+          .first()
+          .evaluate((el) => el.getBoundingClientRect().bottom);
+        const top = await alerts
+          .last()
+          .evaluate((el) => el.getBoundingClientRect().top);
+        expect(top).toBeGreaterThan(bottom);
+      }
+    }
     expect(await summary.count()).toBe(1);
     expect(
       await summary.locator("[data-retention-policy]").allTextContents(),
@@ -942,6 +1020,169 @@ it.each([false, true])(
     expect(errors).toEqual([]);
   },
 );
+
+async function saveBackupLimits(page: Page, failed = false) {
+  await page.locator("#retention-edit").click();
+  const form = page.locator("#retention-form");
+  await form.locator('[name="maxAgeDays"]').fill("2");
+  await form.locator('[name="maxGenerations"]').fill("1");
+  await form.locator('[name="maxTotalBytes"]').fill("0");
+  await form.locator('button[type="submit"]').click();
+  await page.locator('dialog[open] [name="reason"]').fill("容量制限のため");
+  await page.locator("#retention-confirm").click();
+  await page
+    .locator("#retention-result")
+    .getByText(
+      messages(
+        failed ? "retentionSavedPruneFailed" : "retentionSavedPruneSucceeded",
+      ),
+    )
+    .waitFor();
+}
+
+async function returnToBackups(page: Page) {
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+}
+
+it("keeps the saved cleanup through a delayed, failed and then deferred retention read", async () => {
+  const { page, retentionStatus, errors } = await fixture("backups");
+  const read = holdResponse();
+  await page.route(origin + retentionPath, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await read.pending;
+    await route.fulfill({ status: 503, json: {} });
+  });
+  const result = page.locator("#retention-result");
+  const summary = page.locator("#retention-summary");
+  const savedWarnings = result.locator(".warning li");
+  const planWarnings = summary.locator(".warning li");
+  const generations = messages("retentionProtectedOverGenerations");
+  const bytes = messages("retentionProtectedOverBytes");
+  const age = messages("retentionProtectedOverAge");
+  await saveBackupLimits(page);
+  expect(await savedWarnings.allTextContents()).toEqual([
+    generations,
+    bytes,
+    age,
+  ]);
+  read.release();
+  await page.locator(".livebar.stale").waitFor({ state: "attached" });
+  expect(await savedWarnings.allTextContents()).toEqual([
+    generations,
+    bytes,
+    age,
+  ]);
+  expect(await result.locator("details time").getAttribute("datetime")).toBe(
+    "2026-11-26T02:15:00.000Z",
+  );
+  await page.unroute(origin + retentionPath);
+  await returnToBackups(page);
+  await expect.poll(() => savedWarnings.count()).toBe(0);
+  expect(await planWarnings.allTextContents()).toEqual([
+    generations,
+    bytes,
+    age,
+  ]);
+
+  // The selected first reason cannot be patched until selection leaves it.
+  await planWarnings
+    .first()
+    .evaluate((el) => document.getSelection()?.selectAllChildren(el));
+  const unknown = "<i>RUN_ONLY</i>";
+  retentionStatus.lastRun = {
+    ...retentionStatus.lastRun,
+    warnings: [unknown, "PROTECTED_OVER_BYTES"],
+  };
+  retentionStatus.plan = {
+    ...retentionStatus.plan,
+    warnings: ["PROTECTED_OVER_BYTES", "PLAN_ONLY"],
+  };
+  await returnToBackups(page);
+  await expect
+    .poll(() => savedWarnings.allTextContents())
+    .toEqual([generations, bytes, age, unknown]);
+  expect(await planWarnings.allTextContents()).toEqual([
+    generations,
+    "PLAN_ONLY",
+  ]);
+  expect(await result.locator("i").count()).toBe(0);
+  await page.evaluate(() => document.getSelection()?.removeAllRanges());
+  await returnToBackups(page);
+  await expect
+    .poll(() => savedWarnings.allTextContents())
+    .toEqual([generations, age, unknown]);
+  expect(await planWarnings.allTextContents()).toEqual([bytes, "PLAN_ONLY"]);
+  expect(await summary.getByText(messages("deletedBackups")).count()).toBe(0);
+
+  retentionStatus.plan = { ...retentionStatus.plan, warnings: [] };
+  retentionStatus.lastRun.warnings = [];
+  await returnToBackups(page);
+  await expect
+    .poll(() => savedWarnings.allTextContents())
+    .toEqual([generations, bytes, age]);
+  expect(await planWarnings.count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+it("keeps separate cleanup records when deletion evidence or timestamps differ or are missing", async () => {
+  const { page, retentionStatus, errors } = await fixture("backups");
+  await saveBackupLimits(page);
+  const result = page.locator("#retention-result");
+  const summary = page.locator("#retention-summary");
+  await expect.poll(() => result.locator(".warning li").count()).toBe(0);
+  const saved = retentionStatus.lastRun;
+  for (const run of [
+    {
+      ...saved,
+      deleted: [previouslyDeletedBackup],
+      warnings: ["OTHER_ARCHIVE"],
+    },
+    { ...saved, at: "2026-11-29T09:00:00.000Z", warnings: ["OTHER_TIME"] },
+    {
+      status: saved.status,
+      deleted: saved.deleted,
+      warnings: ["MISSING_TIME"],
+    },
+  ]) {
+    retentionStatus.lastRun = run;
+    await returnToBackups(page);
+    await summary.getByText(run.warnings.join(), { exact: true }).waitFor();
+    expect(await summary.locator("details time").getAttribute("datetime")).toBe(
+      run.deleted[0] === olderBackup
+        ? "2026-11-26T02:15:00.000Z"
+        : "2026-11-25T02:15:00.000Z",
+    );
+    expect(await result.locator("details time").getAttribute("datetime")).toBe(
+      "2026-11-26T02:15:00.000Z",
+    );
+    expect(
+      await page.getByText(messages("deletedBackups"), { exact: true }).count(),
+    ).toBe(2);
+  }
+  expect(errors).toEqual([]);
+});
+
+it("does not merge two failed cleanups without timestamps", async () => {
+  const { page, retention, retentionStatus, errors } = await fixture("backups");
+  retention.failPrune = true;
+  retentionStatus.lastRun = {
+    status: "failed",
+    deleted: [],
+    warnings: ["EARLIER_FAILURE"],
+  };
+  await saveBackupLimits(page, true);
+  const summary = page.locator("#retention-summary");
+  await summary.getByText("EARLIER_FAILURE", { exact: true }).waitFor();
+  expect(await summary.innerText()).toContain(
+    messages("retentionNoDeletedArchives"),
+  );
+  expect(await page.locator("#retention-result").innerText()).toContain(
+    messages("backupControlUnavailable"),
+  );
+  expect(errors).toEqual([]);
+});
 
 it.each([false, true])(
   "selects an owner beyond the first page without silently changing it after search: disabled=%s",
@@ -1029,6 +1270,25 @@ it.each([
       expect(await page.locator(".top summary > .only-phone").isVisible()).toBe(
         width <= 1100,
       );
+    }
+    if (kind === "settings") {
+      const headings = await page
+        .locator(".list.set th:nth-child(4)")
+        .evaluateAll((cells) =>
+          cells.map((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return {
+              left: Math.round(cell.getBoundingClientRect().left),
+              lines: new Set(
+                Array.from(range.getClientRects(), (rect) => rect.top),
+              ).size,
+            };
+          }),
+        );
+      expect(headings.length).toBeGreaterThan(1);
+      expect(new Set(headings.map(({ left }) => left)).size).toBe(1);
+      expect(headings.every(({ lines }) => lines === 1)).toBe(true);
     }
     if (kind === "backups") {
       const edges = await page
@@ -1479,7 +1739,7 @@ it("resets an override on Settings after confirmation", async () => {
     messages("edit"),
   ]);
   expect(await page.getByText("524288001 B", { exact: true }).count()).toBe(2);
-  expect(await page.getByText("ホスト設定", { exact: true }).count()).toBe(1);
+  expect(await page.getByText("サーバー設定", { exact: true }).count()).toBe(1);
   expect(
     await page.getByText("組み込みの既定値", { exact: true }).count(),
   ).toBe(3);
@@ -1497,14 +1757,16 @@ it("resets an override on Settings after confirmation", async () => {
   expect(await reason.getAttribute("required")).not.toBeNull();
   expect(mutations).toEqual([]);
   await reason.fill("設定を見直したため");
-  await dialog.getByRole("button", { name: "ホスト既定値に戻す" }).click();
+  await dialog.getByRole("button", { name: "サーバーの既定値に戻す" }).click();
   await page
     .locator("#success")
-    .filter({ hasText: "ホスト既定値に戻しました。" })
+    .filter({ hasText: "サーバーの既定値に戻しました。" })
     .waitFor();
-  await queue.getByText("ホスト設定", { exact: true }).waitFor();
+  await queue.getByText("サーバー設定", { exact: true }).waitFor();
   expect(await queue.getByText("32", { exact: true }).count()).toBe(2);
-  expect(await queue.getByText("ホスト設定", { exact: true }).count()).toBe(1);
+  expect(await queue.getByText("サーバー設定", { exact: true }).count()).toBe(
+    1,
+  );
   expect(mutations).toEqual([
     {
       path: "/admin/api/v1/system/config/reset",
@@ -2007,6 +2269,28 @@ it("discards an in-flight issuance response after the administrator changes", as
     releaseResponse();
   }
 });
+
+it.each([
+  ["tr", "Vazgeç", "API anahtarını iptal et"],
+  ["ja", "キャンセル", "APIキーを失効"],
+] as const)(
+  "distinguishes cancel from API key revocation in %s",
+  async (locale, cancel, revoke) => {
+    const { page, errors, mutations } = await fixture("keys", { locale });
+    await page.locator(".row-options summary").first().click();
+    const action = page.locator("[data-k-revoke]");
+    expect(await action.innerText()).toBe(revoke);
+    await action.click();
+    const dialog = page.getByRole("dialog");
+    expect(await dialog.locator('button[type="submit"]').innerText()).toBe(
+      revoke,
+    );
+    await dialog.getByRole("button", { name: cancel, exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
 
 it.each([
   ["keys", "[data-k-revoke]", "/admin/api/v1/api-keys/key-fixture/revoke"],
@@ -2863,6 +3147,9 @@ it.each([
     await normal.selectOption("manual");
     await page.keyboard.press("Escape");
     await page
+      .locator('dialog[aria-labelledby^="discard-title-"] .danger')
+      .click();
+    await page
       .getByRole("button", { name: messages("checkForScheduledTexUpdates") })
       .click();
     const dialog = page.getByRole("dialog");
@@ -2986,7 +3273,11 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
   await page.route(/\/tex-environment\/inventory\/packages\?q=/, (route) => {
     const query = new URL(route.request().url()).searchParams.get("q");
     return route.fulfill({
-      json: { total: 1, items: [`${query ?? ""}-package`] },
+      json: {
+        total: 1,
+        items: [`${query ?? ""}-package`],
+        state: "not_checked",
+      },
     });
   });
   await page.evaluate(() => {
@@ -3033,6 +3324,9 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
   await form.locator('input[name="query"]').fill("fresh");
   await form.getByRole("button").click();
   await expect.poll(() => result.textContent()).toBe("fresh-package");
+  expect(await page.locator("#tex-inventory-result p").textContent()).toContain(
+    messages("healthUnverified"),
+  );
 
   await page.evaluate(() => {
     document.dispatchEvent(new Event("release-old-inventory"));

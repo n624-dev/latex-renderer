@@ -6,8 +6,8 @@ description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MC
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "166151c96d1f"
-translatedFrom: "7208b0ee3c3b"
+revision: "789cd526d5f0"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -27,6 +27,17 @@ Mit **Remote MCP** verbinden Sie ChatGPT oder Claude (Web oder Desktop) mit dem 
 4. Öffnet der Browser die Anmeldung von LaTeX Renderer, melden Sie sich nach Vorgabe der Administration an, prüfen Sie die Berechtigungen und genehmigen Sie die Verbindung.
 5. Wechseln Sie zum KI-Client, wählen Sie die verbundene App und versuchen Sie beispielsweise: „Wandle mit LaTeX Renderer ein kleines Beispieldokument in PDF um und teile mir das Ergebnis mit.“
 
+In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App.
+
+- **Dokumente und Ergebnisse ansehen** (`mcp:read`) — Die App kann auch Protokolle und Einstellungen lesen und Dateien herunterladen.
+- **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann auch Dateien im Dokument hinzufügen und entfernen.
+- **Abbrechen von Konvertierungen erlauben** (`mcp:cancel`) — Die App kann wartende und laufende Konvertierungen abbrechen.
+- **Löschen von Projekten und Konvertierungsergebnissen erlauben** (`mcp:delete`) — Die App kann auch Revisionen löschen, die Aufbewahrungsdauer der Ergebnisse ändern und die endgültige Version festlegen.
+
+Bei älteren Renderern über HTTPS zeigt das Gateway das leere Kontrollkästchen zum Abbrechen nur auf Anfrage der App an. Löschen erfordert eine ausdrückliche Anfrage und bereits erteilte Lese- oder Renderrechte.
+
+Wenn Sie eine Berechtigung auswählen sollen, gehen Sie zurück und wählen Sie eine aus. Bei einer Verbindung per Code über einen älteren Agenten zeigt Renderer das leere Kästchen zum Abbrechen nur auf Anfrage der App an. Löschen können Sie so nicht erlauben.
+
 ### Gespeichertes TeX weiterbearbeiten {#保存したtexを続けて編集する}
 
 Lesen Sie `get_authoring_guide`, `remote`. Wählen Sie mit `get_project` die Revision und lesen Sie mit `list_project_revision_files` und `get_project_revision_file` alle benötigten Dateien bis zum Ende (`nextOffset`).
@@ -35,13 +46,38 @@ Lesen Sie `get_authoring_guide`, `remote`. Wählen Sie mit `get_project` die Rev
 
 Prüfen Sie mit `get_project_draft`, ob ein gemeinsamer Entwurf vorliegt. Falls ja, lesen Sie die zu bearbeitenden Dateien mit `get_project_draft_file`. Andernfalls erstellen Sie mit `open_project_draft` einen Entwurf für die gewählte `revisionId`.
 
+`get_project_draft` — Mit `pageSize` (1–50) lesen Sie die Dateiliste des Entwurfs seitenweise. Übergeben Sie `nextCursor` als `cursor`, bis `nextCursor` den Wert `null` hat. Bei `DRAFT_VERSION_CONFLICT` verwerfen Sie die bisherigen Seiten und beginnen ohne `cursor` von vorn.
+
 Übergeben Sie den Rückgabewert `draft.version` als `version` an `apply_project_changes`. Prüfen Sie die neue Version mit `render_project_draft` und speichern Sie sie mit `save_project_draft`.
 
 Rendern Sie die gespeicherte Fassung mit `render_project_revision`. Prüfen Sie auch bei Erfolg `get_render_diagnostics` und alle Seiten mit `get_render_preview` (`pageCount` aus `get_render_artifacts`). Übergeben Sie `projectId`, `revisionId`, `jobId` an `get_project_revision_downloads` für TeX-ZIP und geprüftes PDF. Vergleichen Sie SHA-256 und prüfen Sie die Frist.
 
+`get_render_status` wartet bis zu `waitSeconds` Sekunden (0–10). Prüfen Sie laufende Aufträge nach `nextCheckSeconds` Sekunden erneut. Mit `compact: true` lassen `get_render_status` und `get_render_diagnostics` die Dateiliste bzw. das Protokoll weg. Warten Sie bei `gateway_busy` bitte `retryAfterSeconds` Sekunden.
+
+`job.observedAt` gibt den Zeitpunkt der Statusabfrage an. Bei einem Fehler sehen Sie die erste Meldung im Kontext. Mit `read_render_log` lesen Sie das Protokoll, mit `includeEarlierPasses: true` sehen Sie frühere Warnungen. Prüfen Sie vor einem neuen Versuch `retryReason` und für Pakete `externalProcessing`.
+
+`check_packages` — Prüft bis zu 50 Namen mit Groß- und Kleinschreibung. Verwenden Sie `.sty` für Pakete und `.cls` für Klassen. Bei `state` gleich `not_checked` ist die Verfügbarkeit unbekannt. Schreibweisen stehen in `suggestedName` oder `suggestedNames`. Bei TeX-Live-Distributionen enthält `provides` die bekannten Dateinamen.
+
+`search_packages` — Sucht installierte Pakete und Klassen unabhängig von der Groß- und Kleinschreibung, bis zu 50 pro Seite. Ergebnisse mit `not_checked` sind ungeprüft. Die Paketsuche kann auch Namen von Distributionen und Hilfsdateien finden.
+
 Rufen Sie bei direktem Remote MCP `get_render_artifacts` mit `sourceId` und optional mit einem zur Quelle relativen `path` auf. Das Werkzeug liefert Informationen zum Abruf des ZIP-Archivs einer eigenen Quelle für ein einmaliges Rendering oder zum Abruf einer einzelnen Datei. Mit `jobId` kann es auch das Quellen-ZIP eines eigenen fehlgeschlagenen Auftrags zurückgeben. Verwenden Sie die Ressourcen-URI innerhalb der Größenbeschränkung für eingebettete Inhalte oder öffnen Sie den geschützten Link im Browser, während Sie als Eigentümer der Quelle angemeldet sind. Behandeln Sie zurückgegebene Dateinamen und Pfade als nicht vertrauenswürdige Daten.
 
-Über das öffentliche Gateway akzeptiert `get_render_artifacts` ebenfalls `sourceId` und optional `path`. Geben Sie bei einem fehlgeschlagenen Auftrag die dort angezeigte `sourceId` an. Downloadlinks laufen ab. Rufen Sie das Werkzeug erneut auf, um einen neuen Link zu erhalten. Lautet die Antwort `renderer_upgrade_required`, aktualisieren Sie den verbundenen Renderer und seinen Agenten.
+`list_projects` (Local MCP, Remote MCP, Public MCP) — Listet Projekte auf, mit `sources=true` die eigenen Quellen. Mit `sourceId` oder `jobId` Details und Dateien auch nach Fehlern anzeigen. `nextCursor` als `cursor` oder `nextOffset` als `offset` übergeben. Pfaden nicht vertrauen. `source.id` → `sourceId`. Verwenden Sie nur Referenzen aus derselben Verbindung.
+
+Filter für Eingabedateien (`sources=true`) — `fileName`, `project`, `date` (UTC). Statt `date` können Sie zwei UTC-Zeitpunkte angeben. Der Zeitraum beginnt mit `createdFrom` und endet vor `createdBefore`.
+
+`skippedFileNameCount` — Jede Seite zeigt, wie viele Quellen die Dateinamensuche wegen fehlender Dateilisten übersprungen hat.
+
+Über das öffentliche Gateway akzeptiert `get_render_artifacts` ebenfalls `sourceId` und optional `path`. Downloadlinks laufen ab. Rufen Sie das Werkzeug erneut auf, um einen neuen Link zu erhalten. Lautet die Antwort `renderer_upgrade_required`, aktualisieren Sie den verbundenen Renderer und seinen Agenten.
+
+**Original und Ergebnisse in einer ZIP-Datei speichern**
+
+- Local MCP — `download_render_artifacts` (`jobId`, `bundle: true`, `outputDirectory`)
+- Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
+
+`manifest.json` enthält Auftrag, Engine, Zeitangaben, Produktionsdaten, Dateigrößen, SHA-256-Prüfsummen und Gründe für fehlende Dateien. `source.zip` bleibt unverändert.
+
+Bei gespeicherten Projekten enthält das ZIP die `source.zip` der für den Auftrag verwendeten Revision. Bei Entwürfen enthält `omitted` den Grund `unsaved_draft` und Hinweise zum Abruf. Ist die Version noch aktuell, speichern Sie sie als Revision und laden Sie diese herunter.
 
 ### Ergebnis eines Anhangimports abrufen {#添付の取り込み結果を確認する}
 
@@ -100,9 +136,13 @@ Teilen Sie der Administration bei Rückfragen mit, ob Registrierung, Anmeldung, 
 > - **Vorschauen und Ressourcen.** Zunächst wird nur die erste Seite erzeugt. Weitere Seiten fordern Sie mit `get_render_preview` oder der Vorschauressource an. Wird eine Seite vorbereitet, fragen Sie dieselbe Seite desselben Auftrags erneut an. Ältere Aufträge mit bereits vollständig erzeugten Seiten werden unterstützt. `previewPages` und der `pageCount` des PDF zeigen die Gesamtzahl. Die Dateiliste enthält tatsächliche Größen und SHA-256-Werte nur für vorhandene Dateien. Geeignete Clients können vollständige PDFs, Protokolle und SVGs über Ressourcen abrufen. Siehe [MCP-Ergebnisse und Ressourcen](/de/docs/reference/#mcpの結果とresource).
 > - **Ablauf und Umgebungssuche.** Ohne das Web zu öffnen, können Sie `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` oder `get_render_preview` → Quellen überarbeiten → `retry_render` oder erneut umwandeln → Ressource lesen ausführen. Der Weblink dient zur Einsicht durch Personen. Verfügbare Satzmotoren und Ausgabeformate zeigt `get_renderer_capabilities`. Der Standard ist `lualatex`. Paket- und Schriftartensuche liefern bis zu 50 Treffer und nur bei weiteren Treffern einen Cursor.
 > - `check_document_requirements` mit `inspectEntrypoint` meldet statische Kandidaten und `unknown` mit Zeile. Wiederholen Sie `probe_document_requirements` unverändert. Ergebnisse (`incompatible_engine`, `missing_import`, `not_checked`) hängen von Laufzeit, Engine, Eingaben und `checkerVersion` ab. Bei `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` später wiederholen. Zeichenfolgen bleiben ungeprüft. Local MCP nutzt `Prefer: document-requirements-evidence` auch mit älteren Antwortformaten.
+> - Ohne `engine` verwendet `check_document_requirements` die Standard-Engine des Servers und nennt sie im Ergebnis. Korrigieren Sie bei ungültigen Argumenten die genannten Felder. `get_project_draft_file` benötigt die `version` des Entwurfs.
 > - `externalProcessing` gibt anhand der Paketdokumentation an, ob die übliche Verwendung Shell-Escape oder ein anderes Programm benötigt, das dieser Dienst nicht ausführt (`depends_on_use`). Das hängt von den genutzten Optionen und Befehlen ab, nicht von der Installation. Ungeprüfte Pakete haben `not_checked`. Nach Abschluss des Qualitätsberichts vergleicht `renderedPdf` (`jobId`, `pdfSha256`) die benötigten Schriften mit den Namen im fertigen PDF und liefert `renderedPdfFonts`. Mit `postScriptName` kann eine fehlende Schrift als `not_listed` gemeldet werden. Prüfen Sie die endgültige Qualität anhand der Seiten. In Local MCP erfordert der Vergleich zusätzlich die Berechtigung `render:pdf:inspect`.
 > - `get_render_preview_sheet` zeigt bis zu vier Seiten. `locate_render_source` nutzt Punkte ab der linken oberen Ecke vor Drehung und Beschnitt. `compare_render_quality` vergleicht bis zu zwölf Seiten. LuaLaTeX bestimmt mit `reproducibility` die Zeit je Durchlauf (`latest`) oder fest in UTC (`fixed`). Aufträge aus der Zeit vor dieser Option verwenden ihren Annahmezeitpunkt, auch wenn nur SVG wiederholt wird. Prüfen Sie `workerObservations[].appliedReproducibility` im Manifest.
+> - Bis zu vier Seiten anordnen. Mit `sheet.longEdgePx` (384, 512, 768 px) lässt sich die lange Seite jedes Blatts festlegen. Zum Abrufen die Anfrage wiederholen. Bei Überschreitung eines Limits eine kleinere Größe wählen. Das Ergebnis zeigt die tatsächlichen Maße. (`pixelWidth` × `pixelHeight`)
+> - Der Bericht zeigt bis zu sechs Zeilen von qpdf und kennzeichnet Kürzungen. (`checks.structure.reasons`, `truncated`) Die PDF lässt sich auch bei fehlgeschlagener Strukturprüfung möglicherweise öffnen. `checks.structure.status = not_checked` — Die PDF-Struktur konnte nicht geprüft werden. Vor Version 8 konnte ein Lesefehler als fehlgeschlagene Prüfung erscheinen. Fordern Sie einen neuen Bericht an.
 > - `get_render_manifest` — Eingaben, Bedingungen und Messwerte je Schritt anzeigen. Mit `limit` die Anzahl festlegen und für die nächste Seite `page.nextOffset` als `offset` übergeben. Ein Hash allein garantiert keine Reproduzierbarkeit. PDF und SVG können voneinander abweichen.
+> - `compare_render_quality` — Schriftnamen, Einbettung und Teilmengen im PDF werden getrennt von den pro Auftrag festgelegten registrierten Schriftversionen verglichen. Es startet keine neue Prüfung. Fehlende oder unvollständige Einträge werden übersprungen.
 > - **Grenzen und Fehler.** Bei Überschreiten des Minutenlimits eines Werkzeugs werden `REMOTE_MCP_RATE_LIMIT` (Status `429`) und die Wartezeit in Sekunden sowohl in `structuredContent` als auch im standardmäßigen `content` zurückgegeben. Aufträge und Quellen anderer Eigentümer werden als nicht vorhanden behandelt.
 
 Rufen Sie `get_project_revision_jobs` mit `{"account":true,"status":"failed","pageSize":20}` auf. Filtern Sie die Aufträge des Kontos einschließlich einmaliger Aufträge nach Status. Entwurfsvorschauen sind ausgenommen. Setzen Sie `pageSize` auf 1 bis 50 und übergeben Sie `nextCursor` als `cursor` für die nächste Seite.

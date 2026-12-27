@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "565c6c1c4749"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 Deze handleiding is voor beheerders van een eigen certificaatdienst. Wil je de gedeelde dienst met LaTeX Renderer gebruiken, zie dan [HTTPS op het LAN met Akebi](/nl/docs/lan-https/).

@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Avvisi dei passaggi TeX precedenti",
   "outputAutomaticWarning": "Se non è possibile verificare entrambi i limiti, la modalità automatica usa il monitoraggio.",
   "outputLiveMonitoring": "Il processo controlla l’output perché i limiti di archiviazione potrebbero non fermare il lavoro in tempo.",
   "chooseRenderKey": "Seleziona una chiave di rendering per continuare.",
@@ -582,6 +583,7 @@
   "retentionReasonRequired": "Inserisci il motivo della modifica dei limiti di conservazione.",
   "retentionReview": "Controlla i backup da eliminare e conferma i limiti per avviare la pulizia.",
   "retentionSavedPruneFailed": "Limiti di conservazione salvati. La pulizia immediata non è riuscita.",
+  "backupControlUnavailable": "Le operazioni di backup non erano disponibili. Controlla il servizio di backup sul server.",
   "retentionSavedPruneSucceeded": "Limiti di conservazione salvati e pulizia completata.",
   "retentionSchedule": "Backup automatici",
   "retentionSuggestedLimits": "Suggerito",

@@ -6,8 +6,8 @@ description: Velg filene som skal sendes, kontroller grensene og sett opp maler 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "91711aaf4f13"
-translatedFrom: "26f06487f778"
+revision: "bf25109a280c"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -41,6 +41,9 @@ Standardmotoren er **LuaLaTeX**. Vil du prøve et japansk dokument, lagrer du f�
 ```
 
 Søk etter tilgjengelige pakker og skrifter i [renderingsmiljøet](/app/environment/). Listen genereres fra serverens container ved utrulling og brukes også til søk i Remote MCP. Mangler det en pakke, send administratoren den aktuelle meldingen fra `compile.log`.
+
+- **Pakker og klasser** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Skrifter** — `Harano Aji`
 
 ## Maler og litteraturlister per motor {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ Redigeringsverktøyet viser kompileringsstatus og forhåndsvisning mens du arbei
 - Bruk høyst 10 deler i stien inkludert filnavnet. Hvert navn kan ha høyst 200 tegn og 255 UTF-8-byte. Endre navn på stier som bare skiller seg i store og små bokstaver eller Unicode-normalisering.
 - **Standardstørrelser.** 20 MiB for ZIP-arkivet, 100 MiB totalt etter utpakking og 20 MiB per fil.
 - **Startfil.** Relativ sti til en `.tex` i inndataene. Standarden er `main.tex` i roten.
-- **Sikkerhet.** Skalltilgang fra TeX (inkludert `\write18`), kjøring av eksterne kommandoer og eksterne nettverksforbindelser er deaktivert. Pakker som starter eksterne programmer, for eksempel `minted`, fungerer ikke.
+- **Sikkerhet.** Skalltilgang fra TeX (inkludert `\write18`), kjøring av eksterne kommandoer og eksterne nettverksforbindelser er deaktivert. Pakkefunksjoner som starter eksterne programmer, kan ikke brukes.
 - **Ressurser.** Administratoren angir tidsgrenser, lagringskvote per bruker og hvor lenge resultatene beholdes.

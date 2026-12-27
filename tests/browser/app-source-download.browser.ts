@@ -132,10 +132,10 @@ async function fixture(
     artifactRetentionHours: 24,
   });
   server.on("request", (incoming, outgoing) => {
+    const cancel = new AbortController();
     void (async () => {
       const url = new URL(incoming.url ?? "/", origin);
       const method = incoming.method ?? "GET";
-      const cancel = new AbortController();
       outgoing.on("close", () => cancel.abort());
       const forwarded = new Headers();
       for (const [name, value] of Object.entries(incoming.headers)) {
@@ -173,11 +173,14 @@ async function fixture(
         );
       else outgoing.end();
     })().catch((error: unknown) =>
-      outgoing.destroy(error instanceof Error ? error : undefined),
+      // The browser closed this connection, so nobody receives the error.
+      outgoing.destroy(
+        error instanceof Error && !cancel.signal.aborted ? error : undefined,
+      ),
     );
   });
 
-  async function openPage(id: string, locale = "en") {
+  async function openPage(id: string, locale = "en", timezoneId = "UTC") {
     if (!browser) throw new Error("Browser not started");
     const testBrowser = browser;
     if (!database.users.get(id))
@@ -206,6 +209,7 @@ async function fixture(
     const context = await testBrowser.newContext({
       hasTouch: browserSettings().hasTouch,
       locale,
+      timezoneId,
       ignoreHTTPSErrors: true,
     });
     onTestFinished(() => context.close());
@@ -478,6 +482,19 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
     entrypoint: tex.path,
     timestamp,
   });
+  database.raw
+    .prepare("UPDATE jobs SET project_revision_id=? WHERE id=?")
+    .run(revisionId, id);
+  await page.goto(origin + jobPath);
+  await page.locator("#app-job-detail details.menu > summary").click();
+  const [saved] = await Promise.all([
+    page.waitForEvent("download"),
+    both.click(),
+  ]);
+  const bundle = await readZipBytes(await readFile(await saved.path()));
+  expect(bundle.get("source.zip")).toEqual(input.zip);
+  expect(bundle.get("compile.log")).toEqual(logBytes);
+  await saved.delete();
   await page.goto(`${origin}/app/projects/${projectId}/`);
   await page.locator("#revisions summary").click();
   await downloaded(
@@ -485,6 +502,25 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
     `${revisionId}.zip`,
     input.zip,
   );
+
+  database.raw
+    .prepare("UPDATE sources SET one_off_download=1 WHERE id=?")
+    .run(input.id);
+  database.raw
+    .prepare("UPDATE projects SET deleted_at=? WHERE id=?")
+    .run(timestamp, projectId);
+  await page.goto(origin + jobPath);
+  await page.getByRole("link", { name: zipLabel }).waitFor();
+  const [denied] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "HEAD" &&
+        response.url().endsWith("/archive?includeSource=true"),
+    ),
+    page.locator("#app-job-detail details.menu > summary").click(),
+  ]);
+  expect(denied.status()).toBe(404);
+  expect(await both.isVisible()).toBe(false);
 });
 
 it("shows a single file for a standalone Source and localizes its unavailable reasons", async () => {
@@ -719,6 +755,226 @@ it.each(["projects", "render-tickets"])(
     );
   },
 );
+
+it.each([
+  [
+    "Asia/Tokyo",
+    "2026-12-28",
+    "2026-12-27T15:00:00.000Z",
+    "2026-12-28T15:00:00.000Z",
+    "JST (UTC+9)",
+  ],
+  [
+    "America/Los_Angeles",
+    "2026-12-28",
+    "2026-12-28T08:00:00.000Z",
+    "2026-12-29T08:00:00.000Z",
+    "UTC-8",
+  ],
+  [
+    "America/New_York",
+    "2026-03-08",
+    "2026-03-08T05:00:00.000Z",
+    "2026-03-09T04:00:00.000Z",
+    "UTC-4",
+  ],
+  [
+    "America/New_York",
+    "2026-11-01",
+    "2026-11-01T04:00:00.000Z",
+    "2026-11-02T05:00:00.000Z",
+    "UTC-5",
+  ],
+] as const)(
+  "searches one local day in %s on %s",
+  async (zone, day, start, end, offset) => {
+    const { origin, openPage, source, database } = await fixture();
+    const page = await openPage(userId, "en", zone);
+    await page.setViewportSize({ width: 320, height: 800 });
+    const times = [
+      Date.parse(start) - 1,
+      Date.parse(start),
+      Date.parse(end) - 1,
+      Date.parse(end),
+    ];
+    const paths: string[] = [];
+    for (const [index, time] of times.entries()) {
+      const input = await source([
+        { ...tex, bytes: Buffer.from("sample" + String(index)) },
+      ]);
+      database.raw
+        .prepare("UPDATE sources SET created_at=? WHERE id=?")
+        .run(new Date(time).toISOString(), input.id);
+      paths.push(input.path);
+    }
+    const requested = page.waitForRequest((req) =>
+      req.url().includes("/storage-usage?"),
+    );
+    await page.goto(origin + "/app/storage/?inputs=true&date=" + day);
+    const params = new URL((await requested).url()).searchParams;
+    expect(params.get("createdFrom")).toBe(start);
+    expect(params.get("createdBefore")).toBe(end);
+    expect(params.has("date")).toBe(false);
+    const links = page.locator("#inputs a");
+    await links.first().waitFor();
+    expect(
+      await links.evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("href")),
+      ),
+    ).toEqual([paths[2], paths[1]]);
+    const localDay = day.split("-").slice(1).join("/") + "/" + day.slice(0, 4);
+    for (const text of await links.allInnerTexts()) {
+      expect(text).toContain(localDay);
+      expect(text.includes("UTC")).toBe(
+        Date.parse(end) - Date.parse(start) !== 24 * 60 * 60 * 1000,
+      );
+    }
+    for (const width of [320, 1200]) {
+      await page.setViewportSize({ width, height: 800 });
+      const label = page.locator("main .tz");
+      expect(await label.isVisible()).toBe(true);
+      expect(await label.innerText()).toContain(offset);
+      expect(await page.locator("main .tz").count()).toBe(1);
+    }
+  },
+);
+
+it("distinguishes both local 1:30 times when the clocks go back", async () => {
+  const { origin, openPage, source, database } = await fixture();
+  const page = await openPage(userId, "en", "America/New_York");
+  for (const hour of ["05", "06"]) {
+    const input = await source([{ ...tex, bytes: Buffer.from(hour) }]);
+    database.raw
+      .prepare("UPDATE sources SET created_at=? WHERE id=?")
+      .run(`2026-11-01T${hour}:30:00.000Z`, input.id);
+  }
+  for (const filter of ["date=2026-11-01", "fileName=main"]) {
+    await page.goto(origin + "/app/storage/?inputs=true&" + filter);
+    const links = page.locator("#inputs a");
+    await links.first().waitFor();
+    expect(await links.allInnerTexts()).toEqual([
+      expect.stringMatching(/\b0?1:30\s*AM.*UTC-5/),
+      expect.stringMatching(/\b0?1:30\s*AM.*UTC-4/),
+    ]);
+  }
+});
+
+it("sets search values only on the fields and explains missing names even on an empty page", async () => {
+  const { origin, openPage, source, database } = await fixture();
+  const page = await openPage(userId);
+  const input = await source([tex]);
+  database.raw
+    .prepare("UPDATE sources SET paths_json=NULL WHERE id=?")
+    .run(input.id);
+  const values = {
+    fileName: '"><b id="injected">',
+    project: 'Paper " & <x>',
+    date: "2026-01-02",
+  };
+  await page.goto(
+    origin +
+      "/app/storage/?inputs=true&" +
+      new URLSearchParams(values).toString(),
+  );
+  await page.locator("#no-inputs").waitFor();
+  expect(await page.locator("#no-inputs").innerText()).toBe(
+    "No matching items.",
+  );
+  expect(await page.locator("#search-notice").innerText()).toBe("");
+  for (const [name, value] of Object.entries(values)) {
+    const field = page.locator('input[name="' + name + '"]');
+    expect(await field.inputValue()).toBe(value);
+    expect(await field.getAttribute("value")).toBeNull();
+  }
+  expect(await page.locator("#injected").count()).toBe(0);
+  await page.goto(origin + "/app/storage/?inputs=true&fileName=main");
+  await page
+    .getByText("One source could not be searched by file name.")
+    .waitFor();
+  expect(await page.locator("#inputs a").count()).toBe(0);
+  expect(await page.locator("#no-inputs").isHidden()).toBe(true);
+  const notice = await page.locator("#search-notice").innerText();
+  expect(notice).toContain("No matches among the sources we could search.");
+  expect(notice).toContain(
+    "This page’s count covers sources with no recorded file names.",
+  );
+  expect(notice).toContain(
+    "Remove the file name filter and search by creation date or project.",
+  );
+});
+
+it("explains missing names alongside matches without saying the page is empty", async () => {
+  const { origin, openPage, source, database } = await fixture();
+  const page = await openPage(userId, "ja");
+  const skipped = await source([tex]);
+  database.raw
+    .prepare("UPDATE sources SET paths_json=NULL WHERE id=?")
+    .run(skipped.id);
+  const match = await source([{ ...tex, bytes: Buffer.from("match") }]);
+  await page.goto(origin + "/app/storage/?inputs=true&fileName=main");
+  const link = page.locator("#inputs a");
+  await link.waitFor();
+  expect(await link.getAttribute("href")).toBe(match.path);
+  const notice = await page.locator("#search-notice").innerText();
+  expect(notice).toContain("1件");
+  expect(notice).toContain("今回調べた中に、ファイル名の記録がなく");
+  expect(notice).toContain(
+    "ファイル名の指定を外し、作成日かプロジェクト名で検索",
+  );
+  expect(notice).not.toContain("見つかりませんでした");
+  expect(await page.locator("#no-inputs").isHidden()).toBe(true);
+});
+
+it("finds an owned input linked to a project by path, name and UTC day", async () => {
+  const { origin, openPage, source, database } = await fixture();
+  const page = await openPage(userId);
+  const chapter = { ...tex, path: "章/図+1.tex" };
+  const input = await source([tex, chapter]);
+  const timestamp = database.sources.get(input.id)?.created_at;
+  assert.ok(timestamp);
+  const projectId = newId("project");
+  database.projects.insert({
+    id: projectId,
+    ownerUserId: userId,
+    displayName: "Paper & notes",
+    timestamp,
+  });
+  database.projects.insertRevision({
+    id: newId("revision"),
+    projectId,
+    sourceId: input.id,
+    displayName: "First",
+    originalFilename: "source.zip",
+    entrypoint: tex.path,
+    timestamp,
+  });
+  await page.goto(origin + "/app/storage/?inputs=true");
+  await page.locator("#no-inputs").waitFor();
+  await page
+    .getByRole("heading", { name: "Inputs outside projects" })
+    .waitFor();
+  await page.locator('input[name="fileName"]').fill("図+1");
+  await page.locator('input[name="project"]').fill("Paper &");
+  await page.locator('input[name="date"]').fill(timestamp.slice(0, 10));
+  await page.locator("form.filter-bar button").click();
+  const link = page.locator("#inputs a").filter({ hasText: chapter.path });
+  await link.waitFor();
+  expect(await link.getAttribute("href")).toBe(input.path);
+  const headings = await page
+    .locator("table:has(#inputs) thead th")
+    .allTextContents();
+  expect(headings[0]).toContain("File name or path");
+  expect(headings[0]).toContain("Created");
+  expect(headings[2]).toBe("Storage status");
+  expect((await page.locator("main").innerText()).match(/UTC/g)).toHaveLength(
+    1,
+  );
+  expect(await page.locator("#inputs").innerText()).toContain(
+    "Kept while a project uses it.",
+  );
+  await link.click();
+  await page.waitForURL(origin + input.path);
+});
 
 it.each(["cross-site", "same-site"])(
   "rejects native download navigation from a %s external origin",

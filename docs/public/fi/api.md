@@ -6,8 +6,8 @@ description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1855afd84aff"
-translatedFrom: "9de2033cef61"
+revision: "cc9d5a6d572a"
+translatedFrom: "bcc04dcf25b3"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -79,6 +79,8 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 
 ### Ympäristö, fontit ja diagnostiikka {#api-environment}
 
+Merkintä `not_checked` tarkoittaa, ettei tulosta ole tarkistettu. Pakettihaku voi löytää myös jakeluiden nimiä ja aputiedostoja.
+
 | Menetelmä | Polku | Tarkoitus |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | Lue renderöintiympäristön tiedot ja rajat |
@@ -106,9 +108,17 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 | `POST` | `/api/v1/pdf-inspections/compare` | Vertaa kahden PDF:n tarkistustuloksia |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lue tai pyydä annetun PDF:n tarkistus |
 
-Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: render-production-v1`.
+Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: render-production-v2`.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `offset` arvoksi.
+`fontEvidence` / `fontDiff` — PDF:n fonttien nimiä, upotusta ja osajoukkoja verrataan erillään kuhunkin työhön kiinnitetyistä rekisteröidyistä versioista. Uutta tarkistusta ei aloiteta. Puuttuvat tai vajaat tiedot ohitetaan.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `offset` arvoksi. (`Prefer: render-production-v5`) Oikeudella `render:pdf:inspect` voit lukea myös tallennetut qpdf-viestit. PDF voi avautua, vaikka rakenteen tarkistus epäonnistuisi.
+  - **PDF-rakenteen tarkistus**
+    - `passed` — Hyväksytty
+    - `failed` — Hylätty
+    - `requires_review` — Tarkistettava
+    - `not_checked` — PDF-rakennetta ei voitu tarkistaa. Ennen versiota 8 lukuvirhe saattoi näkyä hylättynä tarkistuksena. Pyydä uusi raportti.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Raportissa näkyy enintään kuusi riviä qpdf-viestejä. Lyhennykset on merkitty. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Pyydä ensin kummankin PDF-tiedoston tarkistus ja odota molempia raportteja. Vertaa raportteja työn tunnuksen ja PDF-tiedoston SHA-256-tiivisteen avulla. Tarkista metatiedot, teksti ja sivukuvat erikseen. Pelkkä tiiviste ei takaa toistettavuutta. PDF ja SVG voivat erota toisistaan.
 
 ### Versiot ja tallennustila {#api-revisions}
@@ -144,6 +154,8 @@ Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: rend
 >   - `read-only` — Lukeminen on sallittu. Projektien muutokset ja lähdetiedostojen kirjoitus estetään, myös aiemmin varatut siirrot.
 >   - `lockdown` (`503 LOCKDOWN`) — Uudet pyynnöt, katselu ja lataukset estetään. Siirrot keskeytyvät. Käynnissä olevat työt palaavat jonoon, kunnes ylläpitäjä poistaa pysäytyksen. Lyhytkin pysäytys palauttaa esikatselut, PDF-tarkistukset ja asiakirjatestit jonoon.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Lue luonnoksen tiedostoluettelo sivuittain asettamalla `pageSize` (1–50). Anna `nextCursor` parametrin `cursor` arvoksi, kunnes `nextCursor` on `null`. Jos saat virheen `DRAFT_VERSION_CONFLICT`, hylkää aiemmat sivut ja aloita alusta ilman parametria `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Suodata tilin työt tilan mukaan. Mukana ovat myös kertaluonteiset työt. Luonnosten esikatselut jäävät pois. Seuraava sivu — `status=failed&cursor=<nextCursor>`.
 
 Automaattisen siivouksen jälkeen työt näkyvät historiassa, kunnes merkinnän säilytysaika päättyy. Kun kenttien `status` ja `detailAccess` arvo on `expired`, tietoja ei voi avata.
@@ -151,6 +163,14 @@ Automaattisen siivouksen jälkeen työt näkyvät historiassa, kunnes merkinnän
 **`POST /api/v1/projects`** Otsake `Idempotency-Key` on valinnainen. Saat projektin tunnuksen lähettämällä saman nimen ja avaimen uudelleen 24 tunnin kuluessa. Jos muutat arvoa `displayName`, palvelin palauttaa `409 IDEMPOTENCY_CONFLICT`. Jos projekti on poistettu, se palauttaa `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Kertatyön syötteen lataaminen {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Hae tiedostopolun osan, projektin nimen tai tunnuksen ja luontipäivän (UTC) perusteella. Voit yhdistää suodattimia. Säilytä suodattimet ja käytä `nextCursor`-arvoa myös tyhjällä sivulla. `nextCursor` → `cursor`.
+
+Anna kaksi UTC-aikaa arvon `date` sijaan. Alkuaika `createdFrom` sisältyy väliin, loppuaika `createdBefore` ei.
+
+`skippedFileNameCount` — Jokaisella sivulla näkyy, kuinka monta lähdettä tiedostonimihaku ohitti puuttuvan tiedostoluettelon vuoksi.
+
+`retentionReason=project` — Säilytetään niin kauan kuin projekti käyttää lähdettä. `retentionReason=job` — Säilytetään niin kauan kuin työ käyttää lähdettä.
 
 Käytä renderöinnin API-avainta, jolla on oikeus `render:read:own`. Syötteen tunnuksen saat varauksesta, työn tilasta tai suoran Remote MCP -yhteyden `create_source`-tuloksesta (`source.id`). Voit ladata omistamasi valmiin syötteen, joka täyttää kertatyön latausehdot, niin kauan kuin syöte on tallessa. Lataaminen onnistuu myös ilman työtä tai epäonnistuneen työn jälkeen. Latauskelpoisuus tallennetaan luonnin yhteydessä. Projektia muokattaessa tai tallennettaessa syntyneet syötteet ladataan projektien API:n kautta.
 
@@ -160,7 +180,11 @@ Kun lataat yhden tiedoston, URL-koodaa ZIP-paketin sisäinen täydellinen suhtee
 
 `404` tarkoittaa tuntematonta tai käyttöoikeuksien ulkopuolella olevaa syötettä tai puuttuvaa tiedostoa. `409 SOURCE_NOT_READY` tarkoittaa keskeneräistä lähetystä. `410` erottaa tapaukset `SOURCE_EXPIRED`, `SOURCE_DELETED` ja `SOURCE_ARCHIVE_UNAVAILABLE` (arkisto puuttuu tai eheystarkistus epäonnistui). `429 SOURCE_DOWNLOAD_LIMIT` tarkoittaa, että omistajan tai palvelun samanaikaisten latausten raja on täynnä. Yritä uudelleen, kun jokin siirto päättyy.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` palauttaa päättyneen työn tulokset ja alkuperäisen syötteen (`source.zip`) yhdessä ZIP-tiedostossa. Tarvitset vain työn omistavan renderöinnin API-avaimen, jolla on `render:read:own`-oikeus. `jobTicket`-arvoa ei tarvita. Ilman `includeSource`-parametria ZIP sisältää vain tulokset. Mukana ovat vielä säilytettävät tulokset; esikatselut ja lokit voivat vanhentua ennen PDF-tiedostoa. Kaikki tiedostot tarkistetaan ennen siirron alkua, ja koko pyyntö epäonnistuu, jos yksikin niistä ei ole saatavilla. Käynnissä oleva työ palauttaa `409 JOB_NOT_FINISHED` ja puuttuvat tulokset `410 ARTIFACT_NOT_AVAILABLE`. Jos yhteys katkeaa kesken, ZIP on vajaa. Hylkää se ja yritä uudelleen.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` palauttaa päättyneen työn tulokset ja alkuperäisen syötteen (`source.zip`) yhdessä ZIP-tiedostossa. Tarvitset työn omistavan renderöinnin API-avaimen, jolla on `render:read:own`-oikeus. `jobTicket`-arvoa ei tarvita. Ilman `includeSource`-parametria ZIP sisältää vain tulokset. Mukana ovat vielä säilytettävät tulokset; esikatselut ja lokit voivat vanhentua ennen PDF-tiedostoa. Kaikki tiedostot tarkistetaan ennen siirron alkua, ja koko pyyntö epäonnistuu, jos yksikin niistä ei ole saatavilla. Käynnissä oleva työ palauttaa `409 JOB_NOT_FINISHED` ja puuttuvat tulokset `410 ARTIFACT_NOT_AVAILABLE`. Jos yhteys katkeaa kesken, ZIP on vajaa. Hylkää se ja yritä uudelleen.
+
+`manifest.json` kertoo työn, moottorin, ajat, tuotantotiedot, tiedostokoot, SHA-256-tiivisteet ja puuttuvien tiedostojen syyt. `source.zip` säilyy ennallaan.
+
+Tallennetuissa projekteissa ZIP sisältää työssä käytetyn version `source.zip`-tiedoston. Version lataaminen vaatii myös oikeuden `render:project:read`. Luonnoksille `omitted` kertoo syyn `unsaved_draft` ja tiedostojen palautusohjeet. Jos versio on edelleen ajan tasalla, tallenna se versioksi ja lataa se.
 
 ## Työn luominen {#ジョブ作成}
 
@@ -177,7 +201,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Lähetä ZIP vain, kun `uploadRequired: true`. Sen koon ja SHA-256-tiivisteen on vastattava varausta täsmälleen. Onnistuneen vastauksen HTTP-tila on `204`.
+**Kun toistat saman toiminnon `POST`-pyynnön samalla voimassa olevalla `Idempotency-Key`-avaimella**
+
+Koko tai SHA-256 on muuttunut → `409 IDEMPOTENCY_CONFLICT`. Jos pyyntö on sama, vastaus riippuu Source-kohteen tilasta.
+
+- Varaus on voimassa ja nonce on käytettävissä → `200` (`uploadRequired: true`, `uploadTicket`)
+- Lähetys on käynnissä → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP-tiedosto löytyy ja sen koko vastaa kirjattua kokoa → `200` (`uploadRequired: false`)
+- `ready` — ZIP-tiedosto puuttuu tai sen koko poikkeaa kirjatusta → `409 SOURCE_NOT_READY`. Tee uusi varaus uudella avaimella.
+
+2. Lähetä ZIP vain, kun `uploadRequired: true`. Sen koon ja SHA-256-tiivisteen on vastattava varausta täsmälleen. Onnistunut `PUT`-pyyntö palauttaa tilakoodin HTTP `204`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

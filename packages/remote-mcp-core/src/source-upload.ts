@@ -14,6 +14,7 @@ import { basename, dirname, join } from "node:path";
 import {
   requestSignal,
   assertSourceWritable,
+  assertSourceArchivePresent,
   registerReservedSourceBatch,
   sourceRetentionDeadline,
   type RendererDatabase,
@@ -85,14 +86,15 @@ export class RemoteSourceUploads {
     this.validateUpload({ expectedBytes, sha256 });
     const existing = nativeAttachment
       ? undefined
-      : this.database.sources.findReady(
+      : this.database.sources.findReusable(
+          this.storageRoot,
           identity.userId,
           sha256,
           expectedBytes,
           nowIso(),
           { oneOffDownload: true },
         );
-    if (existing !== undefined)
+    if (existing !== undefined) {
       return {
         uploadId: existing.id,
         sourceId: existing.id,
@@ -101,6 +103,7 @@ export class RemoteSourceUploads {
         expiresAt: sourceRetentionDeadline(existing),
         maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
       };
+    }
     const [upload] = await this.reserveUploads(
       identity.userId,
       { expectedBytes, sha256 },
@@ -309,6 +312,8 @@ export class RemoteSourceUploads {
             sourceRetentionDeadline(source) <= now
           ? "expired"
           : source.status;
+    if (status === "ready")
+      assertSourceArchivePresent(this.storageRoot, source);
     return {
       ...uploadProgress(
         source,
@@ -345,8 +350,10 @@ export class RemoteSourceUploads {
     base64: string,
   ): Promise<RemoteSourceUpload> {
     const source = this.sources.assertOwnedSource(userId, uploadId);
-    if (source.status === "ready")
+    if (source.status === "ready") {
       this.sources.resolveOwnedSource(userId, uploadId);
+      assertSourceArchivePresent(this.storageRoot, source);
+    }
     if (source.status !== "ready" && source.expires_at <= nowIso())
       throw new AppError(
         "SOURCE_UPLOAD_EXPIRED",
@@ -487,12 +494,11 @@ export class RemoteSourceUploads {
     uploadId: string,
   ): Promise<RemoteSourceSummary> {
     const source = this.sources.assertOwnedSource(userId, uploadId);
-    if (source.status === "ready")
-      return summarizeSource(
-        this.database,
-        this.sources.resolveOwnedSource(userId, uploadId),
-        null,
-      );
+    if (source.status === "ready") {
+      const ready = this.sources.resolveOwnedSource(userId, uploadId);
+      assertSourceArchivePresent(this.storageRoot, ready);
+      return summarizeSource(this.database, ready, null);
+    }
     if (source.expires_at <= nowIso())
       throw new AppError(
         "SOURCE_UPLOAD_EXPIRED",

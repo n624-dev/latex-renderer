@@ -6,8 +6,8 @@ description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määrit
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5c03e825122b"
-translatedFrom: "26f06487f778"
+revision: "4eb8468cd87e"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Projektin rakenne {#構成}
@@ -41,6 +41,9 @@ Oletusmoottori on **LuaLaTeX**. Kokeile japaninkielistä asiakirjaa tallentamall
 ```
 
 Hae saatavilla olevia paketteja ja fontteja [käännösympäristöstä](/app/environment/). Luettelo muodostetaan palvelimen säilöstä käyttöönoton yhteydessä. Myös etä-MCP käyttää sitä hauissa. Jos paketti puuttuu, lähetä ylläpitäjälle asiaa koskeva ilmoitus tiedostosta `compile.log`.
+
+- **Paketit ja luokat** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fontit** — `Harano Aji`
 
 ## Mallipohjat ja lähdeluettelot moottoreittain {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ Editori näyttää käännöksen tilan ja esikatselun muokkauksen aikana.
 - Polussa voi olla enintään 10 osaa tiedostonimi mukaan lukien. Kussakin nimessä saa olla enintään 200 merkkiä ja 255 UTF-8-tavua. Nimeä uudelleen polut, jotka eroavat vain kirjainkoon tai Unicode-normalisoinnin osalta.
 - **Oletuskoot.** ZIP-tiedosto 20 MiB, purettu sisältö yhteensä 100 MiB ja yksittäinen tiedosto 20 MiB.
 - **Aloitustiedosto.** Syötteen sisäinen suhteellinen polku `.tex`-tiedostoon. Oletuksena käytetään juuressa olevaa tiedostoa `main.tex`.
-- **Suojaus.** TeXin komentotulkkiyhteys (myös `\write18`), ulkoisten komentojen suorittaminen ja ulkoiset verkkoyhteydet on poistettu käytöstä. Ulkoisia ohjelmia käynnistävät paketit, kuten `minted`, eivät toimi.
+- **Suojaus.** TeXin komentotulkkiyhteys (myös `\write18`), ulkoisten komentojen suorittaminen ja ulkoiset verkkoyhteydet on poistettu käytöstä. Toimintoja, jotka käynnistävät ulkoisia ohjelmia, ei voi käyttää.
 - **Resurssit.** Ylläpitäjä määrittää aikarajat, käyttäjän tallennustilan ja tulosten säilytysajan.

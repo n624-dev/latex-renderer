@@ -6,8 +6,8 @@ description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보�
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "023c205465b4"
-translatedFrom: "c2338acf1948"
+revision: "639fc014e687"
+translatedFrom: "a5b066c19a0d"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -175,8 +175,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 업로드한 소스의 만료 시각과 파일 목록을 확인하고 원본 ZIP이나 파일 하나를 저장할 수도 있습니다. 같은 이름의 파일이 있으면 덮어쓰지 않고 종료합니다. 저장된 프로젝트의 버전은 `projects source`로 저장하세요.
 
+파일 경로 일부, 프로젝트 이름 또는 ID, 생성일(UTC)을 조합해 검색할 수 있습니다. 빈 페이지라도 `nextCursor`가 있으면 같은 조건으로 계속 조회하세요.
+
+`--date` 대신 두 UTC 시각을 지정할 수 있습니다. 시작 시각 `--created-from`은 포함하고 종료 시각 `--created-before`는 제외합니다.
+
+`skippedFileNameCount` — 파일 이름으로 검색할 때 파일 목록이 없어 건너뛴 입력 수가 페이지마다 표시됩니다.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +223,13 @@ n624-latex projects delete <projectId> --yes
 
 `show`의 버전을 사용하세요. UTF-8 본문을 새 파일에 내려받아 편집하고 초안 경로와 로컬 파일을 쌍으로 보냅니다. 반환된 버전으로 미리 보거나 저장하세요. 충돌 시 별도 사본을 받아 먼저 병합하세요.
 
+`draft show` — 초안 파일 목록을 페이지별로 보려면 `--page-size`(1~50)를 지정하세요. `nextCursor`가 `null`이 될 때까지 `nextCursor`를 `--cursor`에 넣으세요. `DRAFT_VERSION_CONFLICT`가 발생하면 이전 페이지를 버리고 `--cursor` 없이 처음부터 다시 읽으세요.
+
 `draft put` — 한 번에 최대 100개 파일, 파일당 1 MiB, 합계 4 MiB입니다.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -241,6 +250,8 @@ n624-latex requirements check ./check.json
 ```
 
 ### 렌더러 기능, 패키지 및 글꼴 {#cli-renderer}
+
+`not_checked`로 표시된 검색 결과는 확인되지 않았습니다. 패키지 검색에는 배포판 이름과 보조 파일도 포함될 수 있습니다.
 
 ```sh
 n624-latex renderer capabilities
@@ -319,15 +330,24 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — 입력, 조건, 단계별 측정값을 확인합니다. `--limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `--offset`에 전달하세요.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — 입력, 조건, 단계별 측정값을 확인합니다. `--limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `--offset`에 전달하세요. `render:pdf:inspect` 권한이 있으면 저장된 qpdf 메시지도 볼 수 있습니다. 구조 검사에 실패해도 PDF가 열릴 수 있습니다.
+  - **PDF 구조 검사**
+    - `passed` — 통과
+    - `failed` — 실패
+    - `requires_review` — 검토 필요
+    - `not_checked` — PDF 구조를 검사할 수 없습니다. 검사 도구 8판 이전에는 읽기 오류도 검사 실패로 표시될 수 있었습니다. 보고서를 다시 요청하세요.
 - `jobs compare` (`render:pdf:inspect`) — 먼저 두 PDF의 검사를 요청하고 보고서가 모두 나올 때까지 기다리세요. 작업 ID와 PDF SHA-256으로 두 검사 결과를 지정하고 메타데이터, 본문, 페이지 이미지를 따로 비교합니다. 해시만으로는 재현을 보장할 수 없습니다. PDF와 SVG는 다를 수 있습니다.
+  PDF 글꼴 이름, 포함 여부, 하위 집합 여부와 작업마다 고정한 등록 글꼴 버전을 따로 비교합니다. 새 검사는 시작하지 않습니다. 기록이 없거나 일부만 있으면 해당 항목을 건너뜁니다.
 
 - **다운로드와 대기.** 작업 명령은 API 키로 단기 토큰을 갱신합니다. `jobs download`는 완료까지 기다렸다가 결과 파일을 교체합니다. 대기 중 중단되거나 실패하면 기존 파일을 보존합니다. `delete`는 종료된 작업에만 적용됩니다.
 - **소스도 함께 저장.** `jobs download --include-source`는 출력 파일과 함께 원본 소스 ZIP을 `<sourceId>.zip`으로 저장합니다. 소스를 가져올 수 없으면 이유를 표시하고 아무것도 저장하지 않습니다.
+- **`--bundle`** — 원본과 결과를 ZIP 하나로 저장. `manifest.json`에 작업, 엔진, 시간, 생성 정보, 파일 크기, SHA-256, 파일이 빠진 이유를 기록합니다. `source.zip`은 원본 그대로입니다.
+  저장된 프로젝트의 ZIP에는 작업에 사용한 리비전의 `source.zip` 이 들어 있습니다. 이 리비전을 받으려면 `render:project:read` 권한도 필요합니다. 초안은 `omitted` 에 `unsaved_draft` 와 받는 방법이 표시됩니다. 같은 버전이 남아 있으면 리비전으로 저장한 후 다운로드하세요.
 - **전체 작업 재시도.** `jobs retry`는 종료된 작업의 소스, 기본 파일, 엔진, 출력 형식으로 새 작업을 대기열에 추가합니다. 소스가 남아 있어야 하며, 해당 작업의 유효한 렌더링 키(교체 후 이어진 키 포함)에 `render:create` 권한이 있어야 합니다. 24시간 안에 같은 작업 ID와 `--idempotency-key`를 반복하면 같은 새 작업을 다시 받습니다. 키는 ASCII 문자, 숫자, `.`, `_`, `:`, `-`로 된 16~200자이며 문자나 숫자로 시작합니다. 키를 생략하면 CLI가 생성하고, 제출을 확인할 수 없을 때 오류에 표시합니다. `--json` 결과에는 `jobId`, `retryOfJobId`와 현재 `status`가 포함됩니다. 종료 코드 `0`은 접수 또는 재전송 성공, `1`은 CLI 또는 API 오류, `130`은 제출 중 Ctrl+C를 뜻합니다. 완료 여부는 새 ID로 `jobs get`을 실행해 확인합니다.
 - **작업 제한 시간.** 업로드, 렌더링, 다운로드를 합쳐 30분의 제한 시간이 적용됩니다. 서버는 접수한 작업을 그 이후에도 계속 처리할 수 있습니다. 같은 작업 ID로 `jobs get` 또는 `jobs download`를 실행해 이어서 진행하세요.
 - **PNG 추가 다운로드.** 처음에는 1페이지만 생성합니다. 일반 다운로드는 이미 생성된 PNG만 받습니다. `--preview-page 2 5`처럼 지정하면 해당 페이지를 생성하고 크기와 SHA-256을 검증한 뒤 저장합니다. PDF를 다시 컴파일하거나 보관 기한을 늘리지 않습니다.
@@ -342,7 +362,7 @@ PDF를 먼저 받거나 특정 페이지의 PNG를 받고 SVG 추출을 재시�
 | --- | --- |
 | `.render/result.pdf` | 성공한 컴파일의 PDF |
 | `.render/compile.log` | LaTeX 컴파일 로그 |
-| `.render/errors.json` | 구조화된 오류 정보 |
+| `.render/errors.json` | 모든 실행의 오류와 경고. 이전 실행의 경고는 따로 집계합니다. |
 | `.render/job.json` | 최종 작업 상태 |
 | `.render/previews/page-N.png` | 페이지 미리 보기 이미지(최대 100페이지) |
 | `.render/svg/manifest.json` | SVG와 소스 위치, PDF 좌표의 대응 관계 |

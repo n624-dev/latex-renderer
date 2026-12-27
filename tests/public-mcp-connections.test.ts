@@ -1,10 +1,14 @@
+import { createDecipheriv } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBrowserConsent } from "../apps/public-mcp-gateway/src/browser-consent.js";
-import type { NewAuthorization } from "../apps/public-mcp-gateway/src/connections.js";
+import {
+  canSwitchScopes,
+  type NewAuthorization,
+} from "../apps/public-mcp-gateway/src/connections.js";
 import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairing.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
 import { createHttpsDispatch } from "../apps/public-mcp-gateway/src/https-dispatch.js";
@@ -25,7 +29,7 @@ import {
   httpsContactSchema,
   httpsMaintenanceSchema,
 } from "../apps/public-mcp-gateway/src/sqlite-schema.js";
-import { publicGatewayBearer } from "./helpers/public-mcp.js";
+import { publicGatewaySession } from "./helpers/public-mcp.js";
 
 const stores = new Set<SqliteConnectionStore>();
 const directories: string[] = [];
@@ -66,12 +70,140 @@ function fixture(store = open()) {
   return { store, https, agent, profile, input };
 }
 
+it("keeps one reference per item for a client on the same Renderer profile", () => {
+  const key = Buffer.alloc(32, 7);
+  const references = new RelayReferences(key);
+  const connection = {
+    id: "authorization-a",
+    clientId: "client-a",
+    instanceId: "instance-a",
+    profileId: "profile-a",
+  } as Parameters<RelayReferences["seal"]>[0];
+  const others = [
+    { ...connection, profileId: "profile-b" },
+    { ...connection, instanceId: "instance-b" },
+  ];
+  const id = "job_" + "a".repeat(32);
+  const reference = references.seal(connection, "object", id);
+  expect(references.seal(connection, "object", id)).toBe(reference);
+  expect(references.open(connection, "object", reference)).toBe(id);
+  expect(reference).not.toContain("a".repeat(32));
+  const different = [
+    references.seal(connection, "cursor", id),
+    references.seal(connection, "object", "job_" + "b".repeat(32)),
+    new RelayReferences(Buffer.alloc(32, 8)).seal(connection, "object", id),
+    ...others.map((other) => references.seal(other, "object", id)),
+  ];
+  // The first 16 characters after the prefix hold the nonce.
+  const nonce = (value: string) => value.replace("lrref_", "").slice(0, 16);
+  expect(new Set([reference, ...different].map(nonce)).size).toBe(6);
+  for (const other of others)
+    expect(() => references.open(other, "object", reference)).toThrow();
+  expect(() => references.open(connection, "cursor", reference)).toThrow();
+
+  const otherClient = { ...connection, clientId: "client-b" };
+  expect(nonce(references.seal(otherClient, "object", id))).not.toBe(
+    nonce(reference),
+  );
+  expect(() => references.open(otherClient, "object", reference)).toThrow(
+    "invalid_reference",
+  );
+
+  // Fixed v1 output for this key, instance, profile, kind and job.
+  const legacy =
+    "lrref_Si0PLdosuTPUW3pLlmmaTkFsdqtFS_QaoFmgJjMliUFBMgS4EzM6yhXG7Yen1i4oN6a3s5gbHiGugi9CgOHW1A";
+  expect(references.open(connection, "object", legacy)).toBe(id);
+  expect(references.open(otherClient, "object", legacy)).toBe(id);
+  for (const other of others)
+    expect(() => references.open(other, "object", legacy)).toThrow(
+      "invalid_reference",
+    );
+  expect(() => references.open(connection, "cursor", legacy)).toThrow(
+    "invalid_reference",
+  );
+
+  // Check the old reader independently of the gateway's dual reader.
+  function openLegacy(value: string) {
+    const bytes = Buffer.from(value.slice("lrref_".length), "base64url");
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      key,
+      bytes.subarray(0, 12),
+    );
+    decipher.setAAD(
+      Buffer.from(
+        JSON.stringify([
+          "latex-renderer-reference-v1",
+          "instance-a",
+          "profile-a",
+          "object",
+        ]),
+      ),
+    );
+    decipher.setAuthTag(bytes.subarray(12, 28));
+    return Buffer.concat([
+      decipher.update(bytes.subarray(28)),
+      decipher.final(),
+    ]).toString();
+  }
+  expect(openLegacy(legacy)).toBe(id);
+  expect(() => openLegacy(reference)).toThrow();
+});
+
+it("isolates authorizations without a recorded client even from a matching client ID", () => {
+  const { store, input } = fixture();
+  const first = store.createAuthorization(input, 0, () => "first");
+  const second = store.createAuthorization(
+    { ...input, localGrantId: "second" },
+    0,
+    () => "second",
+  );
+  const stored = store.authorization(first.id);
+  if (!stored) throw new Error("Missing authorization");
+  expect(stored.clientId).toBeNull();
+  const references = new RelayReferences(Buffer.alloc(32, 7));
+  const value = references.seal(first, "cursor", "next");
+  expect(references.open(stored, "cursor", value)).toBe("next");
+  for (const other of [second, { ...first, clientId: first.id }]) {
+    expect(references.seal(other, "cursor", "next")).not.toBe(value);
+    expect(() => references.open(other, "cursor", value)).toThrow(
+      "invalid_reference",
+    );
+  }
+});
+
 describe("public MCP connection storage", () => {
+  it("prevents a method switch adding scopes or dropping the base for deletion", () => {
+    expect(canSwitchScopes(["mcp:read"], ["mcp:read", "mcp:cancel"])).toBe(
+      false,
+    );
+    expect(canSwitchScopes(["mcp:read", "mcp:delete"], ["mcp:delete"])).toBe(
+      false,
+    );
+    expect(canSwitchScopes(["mcp:read", "mcp:delete"], ["mcp:read"])).toBe(
+      true,
+    );
+    expect(canSwitchScopes(["mcp:delete"], ["mcp:delete"])).toBe(true);
+  });
   it("removes an expired approval after seven days and keeps the profile ID", () => {
     const { store, https, profile, input } = fixture();
     expect(expiredConnectionRetentionMs).toBe(7 * 86_400_000);
     store.profileFor("instance-a", "local-user", "Example device");
-    const approved = store.createAuthorization(input, 0, () => "fixture");
+    let now = 0;
+    const tokens = new GatewayOAuthTokens(
+      "https://gateway.example.com",
+      store.oauth,
+      Buffer.alloc(32, 6),
+      300_000,
+      () => now,
+    );
+    const { auth: approved } = publicGatewaySession(
+      tokens,
+      store.createAuthorization(input, now, () => "fixture"),
+    );
+    const references = new RelayReferences(Buffer.alloc(32, 7));
+    const id = "job_" + "a".repeat(32);
+    const original = references.seal(approved, "object", id);
     store.pruneExpiredCredentials(
       input.expiresAt + expiredConnectionRetentionMs - 1,
     );
@@ -82,7 +214,7 @@ describe("public MCP connection storage", () => {
     expect(store.authorization(approved.id)).toBeUndefined();
     expect(store.transport(https.id)).toBeUndefined();
     expect(store.profileFor("instance-a", "local-user")).toEqual(profile);
-    const now = input.expiresAt + expiredConnectionRetentionMs;
+    now = input.expiresAt + expiredConnectionRetentionMs;
     const transport = store.addTransport("instance-a", https.endpoint);
     const enrolled = store.profileFor(
       "instance-a",
@@ -100,21 +232,16 @@ describe("public MCP connection storage", () => {
       now,
       () => "new-credentials",
     );
-    const tokens = new GatewayOAuthTokens(
-      "https://gateway.example.com",
-      store.oauth,
-      Buffer.alloc(32, 6),
-      300_000,
-      () => now,
-    );
-    expect(
-      tokens.authenticate(publicGatewayBearer(tokens, reconnected)),
-    ).toMatchObject({
+    const { auth } = publicGatewaySession(tokens, reconnected);
+    expect(auth).toMatchObject({
       id: reconnected.id,
+      clientId: "test-client",
       profileId: profile.id,
       transportId: transport.id,
     });
     expect(reconnected.id).not.toBe(approved.id);
+    expect(references.open(auth, "object", original)).toBe(id);
+    expect(references.seal(auth, "object", id)).toBe(original);
   });
 
   it("revokes downstream access when a disconnect overlaps a token refresh", async () => {
@@ -423,6 +550,7 @@ describe("public MCP connection storage", () => {
         store.oauth.accessAuthorization("access-hash", `${issuer}/mcp`, aged),
       ).toMatchObject({
         id: "legacy-approval",
+        clientId,
         profileId: "stable-profile",
         scopes: ["mcp:read"],
       });

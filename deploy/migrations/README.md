@@ -235,3 +235,7 @@ Migration 56 adds empty sign-in requests and rate limits. Manual identity
 registration clears a pending request for that exact identity. Snapshots
 include requests and cooldowns. Upgrade APIs and cleanup together. Restore
 the matching pre-upgrade database and storage to downgrade.
+
+Migration 57 indexes one-off Sources by owner, purpose, creation time and ID
+for paged searches. It leaves the stored Sources unchanged. Restore the
+matching pre-upgrade database and storage to downgrade.

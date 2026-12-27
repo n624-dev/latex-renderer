@@ -7,7 +7,7 @@ navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
 revision: "146873e6e05f"
-translatedFrom: "1d5631962c95"
+translatedFrom: "530ed0095d34"
 ---
 
 ## Åpne og lagre en PDF {#pdf-を開く-保存する}

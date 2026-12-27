@@ -1,6 +1,13 @@
 import { z } from "zod";
+import { mcpConstraint } from "./mcp-input-error.js";
 import { documentProbeFontFaceSchema } from "./document-probe-fonts.js";
-import { maxPreviewSheetPages } from "./renderer-mcp.js";
+import {
+  maxPreviewSheetPages,
+  sourceDownloadDetailSchema,
+  sourceDownloadIdSchema,
+  sourceDownloadPathSchema,
+  sourceDownloadPageSchema,
+} from "./renderer-mcp.js";
 import { previewVariantSchema } from "./preview-resolution.js";
 import { authoringProfileSchema } from "./accessibility.js";
 
@@ -125,12 +132,14 @@ export const renderOutputsSchema = z
   .array(renderOutputSchema)
   .min(1)
   .max(2)
-  .refine((outputs) => new Set(outputs).size === outputs.length, {
-    error: "Render outputs must be unique",
-  })
-  .refine((outputs) => outputs.includes("pdf"), {
-    error: "PDF output is required",
-  })
+  .refine(
+    (outputs) => new Set(outputs).size === outputs.length,
+    mcpConstraint("Render outputs must be unique"),
+  )
+  .refine(
+    (outputs) => outputs.includes("pdf"),
+    mcpConstraint("PDF output is required"),
+  )
   .default(["pdf"]);
 export const renderReproducibilitySchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("fixed"), date: z.iso.datetime() }).strict(),
@@ -403,6 +412,45 @@ export const sourceRenderResponseSchema = z.object({
   expiresAt: z.iso.datetime(),
 });
 export type SourceRenderResponse = z.infer<typeof sourceRenderResponseSchema>;
+
+const sourceInstant = z.iso
+  .datetime()
+  .regex(/(?:T\d{2}:\d{2}:\d{2})(?:\.\d{1,3})?Z$/);
+const sourceFilters = {
+  fileName: sourceDownloadPathSchema
+    .refine((value) => !hasNulCharacter(value))
+    .optional(),
+  project: z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((value) => !hasNulCharacter(value))
+    .optional(),
+  date: z.iso.date().optional(),
+  createdFrom: sourceInstant.optional(),
+  createdBefore: sourceInstant.optional(),
+};
+type SourceDates = {
+  date?: string | undefined;
+  createdFrom?: string | undefined;
+  createdBefore?: string | undefined;
+};
+function validSourceDates({ date, createdFrom, createdBefore }: SourceDates) {
+  if (createdFrom === undefined && createdBefore === undefined) return true;
+  return (
+    date === undefined &&
+    createdFrom !== undefined &&
+    createdBefore !== undefined &&
+    Date.parse(createdFrom) < Date.parse(createdBefore)
+  );
+}
+const sourceDateHint = mcpConstraint(
+  "Use date or both createdFrom and createdBefore in ascending order",
+);
+export const sourceSearchSchema = z
+  .object(sourceFilters)
+  .refine(validSourceDates, sourceDateHint);
+export type SourceSearch = z.infer<typeof sourceSearchSchema>;
 
 export const projectIdSchema = z.string().regex(/^project_[a-f0-9]{32}$/);
 export const projectRevisionIdSchema = z
@@ -709,9 +757,10 @@ export const pdfCropRequestSchema = z
     height: z.number().min(0.001).max(1),
   })
   .strict()
-  .refine(({ x, y, width, height }) => x + width <= 1 && y + height <= 1, {
-    error: "The crop must fit in the displayed page",
-  });
+  .refine(
+    ({ x, y, width, height }) => x + width <= 1 && y + height <= 1,
+    mcpConstraint("The crop must fit in the displayed page"),
+  );
 export type PdfCropRequest = z.infer<typeof pdfCropRequestSchema>;
 export type JobPdfTarget = { jobId: string; pdfSha256: string };
 export const pdfSyncQuerySchema = z.discriminatedUnion("direction", [
@@ -732,15 +781,17 @@ export const pdfSyncQuerySchema = z.discriminatedUnion("direction", [
     .strict(),
 ]);
 export type PdfSyncQuery = z.infer<typeof pdfSyncQuerySchema>;
+export const pdfInspectionDetails = { details: z.literal("v2").optional() };
 export const pdfSheetQuerySchema = z
   .object({
+    longEdgePx: z.literal([384, 512, 768]).optional(),
     pages: z
       .array(z.number().int().min(1).max(100))
       .min(1)
       .max(maxPreviewSheetPages)
       .refine(
         (pages) => new Set(pages).size === pages.length,
-        "Select distinct page numbers",
+        mcpConstraint("Select distinct page numbers"),
       ),
   })
   .strict();
@@ -804,10 +855,12 @@ const probeFontName = z
   .min(1)
   .max(100)
   // The tool list has no room left for this rule, so a refusal explains it.
-  .refine((name) => probeFontNamePattern.test(name) && name.trim() === name, {
-    error:
+  .refine(
+    (name) => probeFontNamePattern.test(name) && name.trim() === name,
+    mcpConstraint(
       "Use letters, digits, spaces and . _ + - without a leading or trailing space",
-  });
+    ),
+  );
 // Bump when document check or probe semantics change. Wire and inventory
 // format versions are independent of this cache version.
 export const DOCUMENT_CHECKER_VERSION = 3;
@@ -827,7 +880,14 @@ export const documentProbeSchema = z
       (!input.font && !input.mathFont && !input.japanese) ||
       input.engine === "lualatex" ||
       (input.engine === "xelatex" && !input.japanese),
-    "Named font probes require LuaLaTeX or XeLaTeX; the Japanese font sample uses LuaLaTeX",
+    {
+      error:
+        "Named font probes require LuaLaTeX or XeLaTeX; the Japanese font sample uses LuaLaTeX",
+      params: {
+        mcpHint:
+          "Use engine lualatex or xelatex for font or mathFont and lualatex for japanese",
+      },
+    },
   );
 export type DocumentProbe = z.infer<typeof documentProbeSchema>;
 export const projectDocumentConditionsSchema = z
@@ -962,6 +1022,46 @@ export const projectPageSchema = z.object({
   hasMore: z.boolean(),
   nextCursor: z.string().nullable(),
 });
+/** list_projects keeps its original default. The two detail selectors are exclusive. */
+export const projectBrowseInputSchema = z
+  .strictObject({
+    cursor: z.string().max(2048).optional(),
+    pageSize: z.int().min(1).max(50).optional(),
+    sources: z.literal(true).optional(),
+    ...sourceFilters,
+    sourceId: sourceDownloadIdSchema.optional(),
+    jobId: jobIdSchema.optional(),
+    offset: z.int().min(0).max(999_999_999).optional(),
+  })
+  .refine(validSourceDates, sourceDateHint)
+  .refine(
+    (input) =>
+      input.sources ||
+      !Object.keys(sourceFilters).some((key) => Object.hasOwn(input, key)),
+    mcpConstraint("Use sources=true with Source search filters"),
+  )
+  .refine(
+    ({ sources, sourceId, jobId, offset, cursor, pageSize }) =>
+      sourceId || jobId
+        ? !(sourceId && jobId) &&
+          !sources &&
+          cursor === undefined &&
+          pageSize === undefined
+        : offset === undefined,
+    {
+      params: {
+        mcpHint:
+          "Use sourceId or jobId alone with optional offset, or omit all three to list items",
+      },
+    },
+  );
+export type ProjectBrowseInput = z.infer<typeof projectBrowseInputSchema>;
+export const projectBrowseResultSchema = z.union([
+  z.strictObject({ page: projectPageSchema }),
+  z.strictObject({ sources: sourceDownloadPageSchema }),
+  z.strictObject({ source: sourceDownloadDetailSchema }),
+]);
+
 export const projectDetailSchema = projectSummarySchema
   .extend({
     revisions: z.array(projectRevisionSummarySchema),
@@ -1032,7 +1132,14 @@ export const previewRecoverySchema = z.object({
 });
 export type PreviewRecovery = z.infer<typeof previewRecoverySchema>;
 
+export {
+  publicRenderMessage,
+  renderFailureMessage,
+  splitWarnings,
+} from "./render-messages.js";
+
 export const jobResponseSchema = z.object({
+  observedAt: z.iso.datetime().optional(),
   fontIds: fontIdsSchema.optional(),
   id: z.string(),
   status: JobStatusSchema,

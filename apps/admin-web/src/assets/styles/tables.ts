@@ -45,6 +45,8 @@ main:has(.livebar.stale) .state[data-icon=success]::before {color:var(--text-mut
 .usage-note, h2 .muted { font-weight: 400; }
 .filter { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-block-end: 0.75rem; }
 .filter .field { flex: 0 1 11rem; }
+#app-environment-search .field:first-child { flex: 0 0 max-content; max-inline-size: 100%; }
+@media(min-width:721px) { #app-environment-search select { inline-size: auto; } }
 .filter .field.q { flex: 1 1 16rem; max-inline-size: 26rem; }
 
 
@@ -112,6 +114,7 @@ body:is([data-app-page="storage"],[data-app-page="projects"]) .list .menu > div 
 #app-storage .crumb {block-size:auto}
 #app-storage .usage .left::before {inline-size:1.75rem;block-size:1.75rem}
 #app-storage .after-block {margin-block-start:0.75rem}
+#app-storage .filter-bar + .after-block {margin-block-start:1rem}
 #app-storage .list.sel .main label {display:block}
 #app-storage .list.sel input {margin:0}
 main:has(.livebar.stale) .state[data-icon]::before {color:var(--text-muted)}

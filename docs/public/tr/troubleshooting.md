@@ -7,7 +7,7 @@ navOrder: 60
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "25a23ff87ac9"
-translatedFrom: "af8be4538ef1"
+translatedFrom: "84279398c65c"
 ---
 
 ## Nereden başlamalı {#確認する順序}

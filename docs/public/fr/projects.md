@@ -6,8 +6,8 @@ description: Choisissez les fichiers à envoyer, vérifiez les limites et config
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "27853f2e4182"
-translatedFrom: "26f06487f778"
+revision: "f2d6a00d4ef5"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Structure du projet {#構成}
@@ -41,6 +41,9 @@ Le moteur par défaut est **LuaLaTeX**. Pour essayer un document en japonais, en
 ```
 
 Recherchez les paquets et polices disponibles dans l’[environnement de rendu](/app/environment/). La liste est établie à partir du conteneur du serveur lors du déploiement et sert également aux recherches dans Remote MCP. S’il manque un paquet, transmettez à l’administrateur le message correspondant de `compile.log`.
+
+- **Paquets et classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Polices** — `Harano Aji`
 
 ## Modèles et bibliographies par moteur {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ L’éditeur affiche l’état de la compilation et l’aperçu pendant votre tr
 - Un chemin compte au plus 10 éléments, fichier compris. Limitez chaque nom à 200 caractères et 255 octets UTF-8. Renommez les chemins qui ne diffèrent que par la casse ou la normalisation Unicode.
 - **Tailles par défaut.** 20 Mio pour le ZIP, 100 Mio après extraction au total et 20 Mio par fichier.
 - **Point d’entrée.** Chemin relatif d’un fichier `.tex` dans les sources. La valeur par défaut est `main.tex` à la racine.
-- **Sécurité.** L’accès au shell depuis TeX (y compris `\write18`), l’exécution de commandes externes et les connexions au réseau extérieur sont désactivés. Les paquets qui lancent des programmes externes, comme `minted`, ne fonctionnent pas.
+- **Sécurité.** L’accès au shell depuis TeX (y compris `\write18`), l’exécution de commandes externes et les connexions au réseau extérieur sont désactivés. Les fonctions qui lancent des programmes externes sont indisponibles.
 - **Ressources.** L’administrateur fixe les limites de temps, de stockage par utilisateur et de conservation des résultats.

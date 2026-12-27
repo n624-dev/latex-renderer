@@ -71,6 +71,7 @@ for arg do
   case "$arg" in
     type=bind,src=*,dst=/work/input,readonly) input="\${arg#type=bind,src=}"; input="\${input%,dst=/work/input,readonly}" ;;
     type=bind,src=*,dst=/work/pdf,readonly) pdf="\${arg#type=bind,src=}"; pdf="\${pdf%,dst=/work/pdf,readonly}" ;;
+    type=bind,src=*,dst=/mnt/pdf,readonly) pdf="\${arg#type=bind,src=}"; pdf="\${pdf%,dst=/mnt/pdf,readonly}" ;;
     LATEX_RENDER_STAGE=*) stage="\${arg#*=}" ;;
   esac
 done
@@ -80,6 +81,7 @@ case "$stage" in
   pdf|svg|preview)
     node '${resolve("tests/fixtures/source-pipeline-renderer.mjs")}' "$input" "$staging" main.tex '' "$stage" "\${pdf:-}" 0 2 1 >&2 ;;
   inspection)
+    test -r "$pdf/result.pdf"
     printf 'Pages: 2\\n' > "$staging/page-info" ;;
   *)
     printf '%%PDF-1.7\\n%%%%EOF\\n' > "$staging/result.pdf"

@@ -6,8 +6,8 @@ description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f0a144311bf5"
-translatedFrom: "26f06487f778"
+revision: "17e31bfd4529"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Struktura projektu {#構成}
@@ -41,6 +41,9 @@ Výchozí engine je **LuaLaTeX**. Pro vyzkoušení japonského dokumentu uložte
 ```
 
 Dostupné balíčky a písma vyhledejte v [prostředí vykreslování](/app/environment/). Seznam vzniká při nasazení z kontejneru serveru a používá jej také vyhledávání v Remote MCP. Pokud balíček chybí, pošlete správci příslušnou zprávu z `compile.log`.
+
+- **Balíčky a třídy** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Písma** — `Harano Aji`
 
 ## Šablony a bibliografie podle překladače {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ Editor při práci zobrazuje stav překladu a náhled.
 - Cesta může mít nejvýše 10 částí včetně názvu souboru. Každý název může mít až 200 znaků a 255 bajtů v UTF-8. Přejmenujte cesty, které se liší jen velikostí písmen nebo normalizací Unicode.
 - **Výchozí velikosti.** 20 MiB pro ZIP, 100 MiB celkem po rozbalení a 20 MiB na soubor.
 - **Hlavní soubor.** Relativní cesta k `.tex` ve vstupu. Výchozí je `main.tex` v kořeni.
-- **Zabezpečení.** Přístup TeXu k shellu (včetně `\write18`), spouštění externích příkazů a přístup k externí síti jsou vypnuté. Balíčky, které spouštějí externí programy, například `minted`, nefungují.
+- **Zabezpečení.** Přístup TeXu k shellu (včetně `\write18`), spouštění externích příkazů a přístup k externí síti jsou vypnuté. Funkce, které spouštějí externí programy, nejsou dostupné.
 - **Prostředky.** Správce nastavuje časové limity, úložnou kvótu uživatele a dobu uchování výsledků.

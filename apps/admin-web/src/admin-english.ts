@@ -1,4 +1,5 @@
 export const english = {
+  earlierWarnings: "Earlier TeX warnings",
   outputAutomaticWarning: "If both limits cannot be verified, automatic mode uses monitoring.",
   outputLiveMonitoring: "The worker monitors output because storage limits may not stop a job in time.",
   chooseRenderKey: "Select a render key to continue.",
@@ -703,6 +704,8 @@ export const english = {
   retentionReasonRequired: "Enter a reason for changing retention limits.",
   retentionReview: "Review the deletions and confirm the limits to start cleanup.",
   retentionSavedPruneFailed: "Limits saved. Cleanup failed.",
+  backupControlUnavailable:
+    "Backup operations were unavailable. Check the backup service on the server.",
   retentionSavedPruneSucceeded: "Limits saved and cleanup completed.",
   retentionSchedule: "Automatic backups",
   retentionSuggestedLimits: "Suggested",

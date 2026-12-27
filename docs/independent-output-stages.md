@@ -21,6 +21,33 @@ SVG処理中でも、通常の所有者認証とダウンロードleaseを通じ
 PDFのログは従来の `compile.log` / `errors.json`、SVGのログは
 `svg/compile.log` / `svg/errors.json` です。再試行中は前の試行のSVG成果物を隠します。
 
+### 開始時刻と待ち時間
+
+`startedAt` はその試行が検証を終えて実行に移った時刻です。確定PDFからSVGを復旧した場合も保持します。
+PDFから作り直す場合と、利用者がSVGだけを再試行する場合は開始前に空にします。
+復旧までの時間はJobの経過時間に含まれます。復旧したSVGの `queueWaitMs` は再開前の処理時間を
+待ち時間に含めないようにnullとし、PDFの観測値はそのまま残します。
+
+Docker が終了コード 125、126、127 を返した場合は、Worker のログで
+`renderer_worker.container_start_failed` の `jobId`、`stage`、`exitCode`、`reason` を確認します。
+`reason` には既知の原因か、原因を特定できなかった場合は終了コードの意味を記録します。
+標準エラー出力の原文はログにも利用者向けのメッセージにも残しません。
+
+### 片付けと復旧
+
+片付けを確認できるまで、Workerは次のJobを開始しません。
+
+- コンテナの照会に失敗したときは元の片付け期限内で最大3回照会します。確認できれば既存の
+  終了コードと転送結果を使います。クォータ用ソケットの一時的な切断や応答遅延は1回だけ再照会し、
+  制限の変更や拒否はそのまま失敗として扱います。
+- 片付けを確認できなければ所有中のleaseを失効させ、直ちに復旧処理に渡します。古い所有者を
+  排除し、Jobのコンテナとディスク片付け用の同名コンテナを確認するまで同じJobを再実行しません。
+  再起動したWorkerは、前の所有者の有効なleaseを強制失効させません。
+- `renderer_worker.cleanup_deferred` の `stage`、`leaseGeneration`、`operation`、`helper`、
+  `attempts`、`exitCode`、`transfer`、`causeCode` を確認します。値のある項目だけを記録します。
+  `render.lease_recovery_deferred` と `render.lease_recovered` の監査記録、
+  `renderer_worker.output_wait` と `renderer_worker.admission` の記録を時刻で照合します。
+
 ## SVGのみを再試行する
 
 SVGが失敗・タイムアウト・キャンセルとなり、元Sourceと確定PDFが利用できる間だけ
@@ -101,10 +128,38 @@ Local MCPのHTTP経路では `Prefer: split-pdf-comparison` でこの2項目を�
 `not_checked` になります。Local MCPのHTTP経路では
 `Prefer: compare-pdf-execution-dates` で実行日時の比較も取得できます。
 
+### 構造検査と一覧画像
+
+品質検査の第8版では、入力を読み取れない場合やqpdfの起動失敗、時間切れなどで
+検査できない場合、`checks.structure.status` は `not_checked`、`text` はnullになります。
+Ubuntu 26.04では、ホストのAppArmorがコンテナ内のqpdfによる `/work/pdf` の読み取りを
+拒否し、PDFに問題がなくても終了コード2が返る場合がありました。第7版の保存済みの理由から
+読み取り拒否が分かる場合は、保存内容とハッシュを変えずに検査不能として表示します。
+理由が残っていない古い結果からは判別できません。再度依頼すると第8版で検査します。
+
+Workerは検査、目次、リンク、タグの抽出、切り抜き、一覧画像、SyncTeXで
+`/mnt/pdf` を読み取り専用で使います。既存イメージのSVG工程とプレビューは
+`/work/pdf` のままです。TeXに添付したPDFの事前検査には、同じ入力を読み取り専用で
+`/mnt/input` にもマウントします。この事前検査の修正には更新したRuntimeが必要です。
+管理対象のRuntimeの有効化前に、生成した検証用PDFをqpdfで読み取れるか確認します。
+
+第7版以降の構造検査では `failed`、`requires_review`、第8版の `not_checked` の場合に
+`report.checks.structure.reasons` へqpdfのメッセージを最大6行、合計1024バイトまで記録します。
+制御文字と内部パスを除き、省略したときは `truncated` がtrueになります。
+検査に失敗してもPDFを開ける場合があります。旧版を読むと理由がない場合があります。
+Local MCPは検査のGETのクエリまたはPOSTの本文に `details` を `v2` として指定します。
+制作情報は `Prefer: render-production-v5` と `render:pdf:inspect` 権限で
+`production.qualityReport.structure` を取得できます。`render-production-v4` では検査できた結果、`render-production-v3` では問題がある場合だけ返します。WebとCLIでは合格、不合格、要確認、検査できずの4通りを各言語で表示します。
+
+`get_render_preview_sheet` の `sheet.longEdgePx` は1ページごとに384、512、768から選べます。
+省略時は252で、容量に合わせて縮小します。サイズ指定時に画素数、40,000バイト、時間の
+上限に収まらなければ失敗します。同じページ順とサイズで結果を取得します。
+`pixelWidth` と `pixelHeight` は画像全体の実寸です。
+
 ### 制作情報と比較の読み方
 
-`get_render_manifest` と `compare_render_quality` は、HTTPでは `Prefer: render-production-v1` で
-制作情報を含めます。旧形式の指定も引き続き使えます。マニフェストに `offset`（0から）または
+`get_render_manifest` と `compare_render_quality` は、HTTPでは `Prefer: render-production-v2` で
+制作情報とフォントの記録を取得できます。`render-production-v1` など旧形式の指定も引き続き使えます。マニフェストに `offset`（0から）または
 `limit`（1〜50、既定25）を指定すると、入力ファイル、成果物、PDFフォント、各工程のrecorderを
 同じ範囲で返します。全リストを読み終えると `page.nextOffset` はnullです。両方省略した場合と
 保存版のZIPでは保持分を一括で返します。収集時の省略は `truncated` に残ります。

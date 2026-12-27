@@ -421,7 +421,7 @@ const english = {
   svgTotalHelp: "Maximum total size of the extracted SVG objects.",
   svgTimeoutHelp: "Time allowed for SVG conversion.",
   queueHelp: "Maximum number of jobs waiting in the render queue.",
-  quotaHelp: "Maximum artifact storage per user.",
+  quotaHelp: "Input files, conversion results and reserved space all count toward this limit.",
   freeDiskHelp: "Storage to keep free before accepting work.",
   jobTimeoutHelp: "Maximum execution time for a render job.",
   freeRamHelp: "Available RAM required before starting a job.",
@@ -683,7 +683,7 @@ const english = {
     "Use Keyless signing while no local certificate is usable",
   useKeylessWhileNoLocalCertificate:
     "Use Keyless while no local certificate is usable? yes/no [no]:",
-  userQuota: "Storage quota per user (bytes)",
+  userQuota: "Total storage limit per user (bytes)",
   zipEntryCount: "ZIP entry count",
 };
 let cached;

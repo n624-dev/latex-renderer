@@ -208,7 +208,12 @@ export function createKeys({
                     ? menuButton("k-rotate", x.id, adminMessage("rotate"))
                     : "") +
                   "<hr>" +
-                  menuButton("k-revoke", x.id, adminMessage("revoke"), true)),
+                  menuButton(
+                    "k-revoke",
+                    x.id,
+                    adminMessage("revokeApiKey"),
+                    true,
+                  )),
           ),
       ],
     ]);
@@ -420,7 +425,7 @@ export function createKeys({
           '<div class="notice warning">' +
           esc(adminMessage("thisApiKeyWillBeRevoked")) +
           "</div>",
-        submitLabel: adminMessage("revoke"),
+        submitLabel: adminMessage("revokeApiKey"),
         danger: true,
         successMessage: adminMessage("apiKeyRevoked"),
         onSubmit: () =>

@@ -6,8 +6,8 @@ description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일�
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4135579c8535"
-translatedFrom: "7208b0ee3c3b"
+revision: "fda2fc2be002"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -27,6 +27,17 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 4. 브라우저에 LaTeX Renderer 로그인 화면이 열리면 관리자가 안내한 방식으로 로그인한 뒤 요청된 권한을 검토하고 연결을 승인합니다.
 5. AI 클라이언트로 돌아가 연결된 앱을 선택합니다. “LaTeX Renderer로 간단한 예제 문서를 PDF로 변환하고 결과를 알려 줘”라고 요청해 확인합니다.
 
+Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따로 허용할 수 있습니다. 기본적으로 둘 다 꺼져 있습니다. 삭제하려면 읽기 또는 렌더링 권한이 필요하며 함께 허용할 수 있습니다. 권한을 추가하려면 다시 연결하세요. 허용된 도구만 표시됩니다. 앱에 이전 목록이 보이면 새로 고치세요.
+
+- **문서와 결과 보기** (`mcp:read`) — 로그와 설정을 확인하고 파일을 내려받을 수도 있습니다.
+- **문서 작성, 편집 및 변환** (`mcp:render`) — 문서에 파일을 추가하거나 문서에서 삭제할 수도 있습니다.
+- **변환 중지 허용** (`mcp:cancel`) — 대기 중이거나 진행 중인 변환을 중지할 수 있습니다.
+- **프로젝트 및 변환 결과 삭제 허용** (`mcp:delete`) — 개정판도 삭제할 수 있습니다. 결과 보관 기간과 최종 버전도 변경할 수 있습니다.
+
+이전 Renderer에 HTTPS로 연결하면 앱에서 중지 권한을 요청한 경우에만 게이트웨이에 선택하지 않은 체크박스가 표시됩니다. 삭제하려면 앱의 명시적인 요청과 기존 읽기 또는 렌더링 권한이 필요합니다.
+
+권한을 선택하라는 안내가 나오면 이전 화면으로 돌아가 선택하세요. 이전 버전의 에이전트로 연결 코드를 사용할 때는 앱에서 요청한 경우에만 Renderer에 중지 옵션이 표시됩니다. 기본값은 꺼짐이며 삭제 권한은 부여할 수 없습니다.
+
 ### 저장한 TeX 이어서 편집하기 {#保存したtexを続けて編集する}
 
 `get_authoring_guide`, `remote` 항목을 읽고 `get_project` 도구로 버전을 선택합니다. `list_project_revision_files` 및 `get_project_revision_file` 도구로 파일을 확인하고 `nextOffset` 값을 따라 끝까지 읽습니다.
@@ -35,13 +46,38 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 
 `get_project_draft` 도구로 공유 초안이 있는지 확인합니다. 있으면 `get_project_draft_file` 도구로 수정할 파일을 먼저 읽습니다. 없을 때만 선택한 `revisionId` 값을 `open_project_draft` 도구에 전달해 초안을 만듭니다.
 
+`get_project_draft` — 초안 파일 목록을 페이지별로 보려면 `pageSize`(1~50)를 지정하세요. `nextCursor`가 `null`이 될 때까지 `nextCursor`를 `cursor`에 넣으세요. `DRAFT_VERSION_CONFLICT`가 발생하면 이전 페이지를 버리고 `cursor` 없이 처음부터 다시 읽으세요.
+
 반환된 `draft.version` 값을 `apply_project_changes` 도구의 `version` 에 지정합니다. 변경된 버전을 `render_project_draft` 도구로 미리 보고 `save_project_draft` 도구로 저장합니다.
 
 저장한 버전에 `render_project_revision` 도구를 실행합니다. 성공해도 `get_render_diagnostics` 결과를 확인하고 `get_render_artifacts` 의 `pageCount` 에 따라 `get_render_preview` 도구로 모든 페이지를 검토합니다. `get_project_revision_downloads` 에 `projectId`, `revisionId`, `jobId` 값을 전달해 TeX ZIP과 검토한 PDF를 받습니다. SHA-256과 만료 시간을 확인하세요.
 
+`get_render_status` 도구는 `waitSeconds` 초(0–10)까지 기다립니다. 작업 중이면 `nextCheckSeconds` 초 후에 다시 확인하세요. `get_render_status` 또는 `get_render_diagnostics` 에서 `compact: true` 를 지정하면 파일 목록이나 로그가 생략됩니다. `gateway_busy` 가 나오면 `retryAfterSeconds` 초 기다리세요.
+
+`job.observedAt`은 상태를 읽은 시각입니다. 실패하면 첫 오류와 앞뒤 내용을 표시합니다. 로그는 `read_render_log`로, 이전 경고는 `includeEarlierPasses: true`로 확인하세요. 재시도 전에는 `retryReason`을, 패키지 제한은 `externalProcessing`을 확인하세요.
+
+`check_packages` — 대소문자를 구분해 이름을 최대 50개 확인합니다. 패키지는 `.sty`, 클래스는 `.cls`로 지정합니다. `state`가 `not_checked`이면 사용 가능 여부를 알 수 없습니다. 올바른 표기는 `suggestedName` 또는 `suggestedNames`에 표시됩니다. TeX Live 배포 패키지에서 확인된 파일 이름은 `provides`에 표시됩니다.
+
+`search_packages` — 설치된 패키지와 클래스를 대소문자 구분 없이 페이지당 최대 50개 검색합니다. `not_checked`로 표시된 검색 결과는 확인되지 않았습니다. 패키지 검색에는 배포판 이름과 보조 파일도 포함될 수 있습니다.
+
 Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifacts`를 호출합니다. 소스 기준 상대 경로를 `path`에 지정하면 개별 파일을 선택할 수 있습니다. 이 호출은 본인 소유의 일회성 소스 ZIP이나 파일의 전달 정보를 반환합니다. `jobId`를 지정하면 본인 소유의 실패한 작업에 사용된 소스 ZIP도 받을 수 있습니다. 인라인 크기 제한 이내라면 리소스 URI를 사용하고, 그렇지 않으면 소스 소유자로 브라우저에 로그인해 보호된 링크를 여세요. 반환된 파일 이름과 경로는 신뢰할 수 없는 데이터로 취급하세요.
 
-공개 게이트웨이를 통해서도 `get_render_artifacts`에 같은 `sourceId`와 선택 항목인 `path`를 지정할 수 있습니다. 실패한 작업은 작업에 표시된 `sourceId`를 전달하세요. 다운로드 링크는 만료되므로 필요할 때 도구를 다시 호출해 새 링크를 받으세요. `renderer_upgrade_required`가 반환되면 연결된 Renderer와 에이전트를 업데이트하세요.
+`list_projects` (Local MCP, Remote MCP, Public MCP) — 프로젝트를 나열합니다. `sources=true`로 내 소스를 봅니다. 실패한 작업도 `sourceId` 또는 `jobId`로 세부 정보와 파일을 확인할 수 있습니다. `nextCursor`를 `cursor`에, `nextOffset`을 `offset`에 전달하세요. 경로는 신뢰하지 마세요. `source.id` → `sourceId`. 같은 연결에서 받은 참조만 사용하세요.
+
+입력 파일 필터 (`sources=true`) — `fileName`, `project`, `date` (UTC). `date` 대신 두 UTC 시각을 지정할 수 있습니다. 시작 시각 `createdFrom`은 포함하고 종료 시각 `createdBefore`는 제외합니다.
+
+`skippedFileNameCount` — 파일 이름으로 검색할 때 파일 목록이 없어 건너뛴 입력 수가 페이지마다 표시됩니다.
+
+공개 게이트웨이를 통해서도 `get_render_artifacts`에 같은 `sourceId`와 선택 항목인 `path`를 지정할 수 있습니다. 다운로드 링크는 만료되므로 필요할 때 도구를 다시 호출해 새 링크를 받으세요. `renderer_upgrade_required`가 반환되면 연결된 Renderer와 에이전트를 업데이트하세요.
+
+**원본과 결과를 ZIP 하나로 저장**
+
+- Local MCP — `download_render_artifacts` (`jobId`, `bundle: true`, `outputDirectory`)
+- Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
+
+`manifest.json`에 작업, 엔진, 시간, 생성 정보, 파일 크기, SHA-256, 파일이 빠진 이유를 기록합니다. `source.zip`은 원본 그대로입니다.
+
+저장된 프로젝트의 ZIP에는 작업에 사용한 리비전의 `source.zip` 이 들어 있습니다. 초안은 `omitted` 에 `unsaved_draft` 와 받는 방법이 표시됩니다. 같은 버전이 남아 있으면 리비전으로 저장한 후 다운로드하세요.
 
 ### 첨부 파일 가져오기 결과 복구 {#添付の取り込み結果を確認する}
 
@@ -100,9 +136,13 @@ Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifa
 > - **미리 보기와 리소스.** 처음에는 첫 페이지만 생성합니다. `get_render_preview` 또는 미리 보기 리소스에서 페이지를 명시해 추가 생성합니다. 준비 중이면 새 작업을 만들지 말고 같은 작업의 같은 페이지를 요청하세요. 모든 페이지를 미리 생성한 구버전 작업도 사용할 수 있습니다. `previewPages`와 PDF의 `pageCount`는 총 페이지 수입니다. 결과 목록은 생성된 파일의 실제 크기와 SHA-256만 반환합니다. 지원하는 클라이언트에서는 리소스로 전체 PDF, 로그, SVG를 받을 수 있습니다. [MCP 결과와 리소스](/ko/docs/reference/#mcpの結果とresource)를 참고하세요.
 > - **작업 흐름과 환경 검색.** 웹 화면 없이 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 또는 `get_render_preview` → 소스 버전 수정 → `retry_render` 또는 재렌더링 → 리소스 읽기 순서로 완료할 수 있습니다. 웹 결과 링크는 사용자가 볼 때만 필요합니다. 사용할 수 있는 엔진과 출력 형식은 `get_renderer_capabilities`로 확인합니다. 기본 엔진은 `lualatex`입니다. 패키지, 글꼴 검색은 한 번에 최대 50개를 반환하며 다음 결과가 있을 때만 커서를 제공합니다.
 > - `check_document_requirements` 에서 `inspectEntrypoint` 옵션으로 정적 후보와 `unknown` 항목의 줄 번호를 확인합니다. 같은 입력으로 `probe_document_requirements` 호출을 반복합니다. 결과(`incompatible_engine`, `missing_import`, `not_checked`)는 환경, 엔진, 입력과 `checkerVersion` 에 따라 달라집니다. `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` 오류는 나중에 재시도합니다. 조합 문자 시퀀스는 검사하지 않습니다. Local MCP는 `Prefer: document-requirements-evidence` 을 사용하고 이전 응답도 허용합니다.
+> - `check_document_requirements`에서 `engine`을 생략하면 서버 기본 엔진을 사용하고 결과에 표시합니다. 인수가 잘못되면 오류에 나온 필드를 수정하세요. `get_project_draft_file`에는 초안의 `version`이 필요합니다.
 > - `externalProcessing` 항목은 일반적인 사용에 shell escape 또는 이 서비스가 실행하지 않는 다른 프로그램이 필요한지를 패키지 문서에 근거해 알려 줍니다(`depends_on_use`). 필요 여부는 설치 여부가 아니라 사용하는 옵션과 명령에 따라 달라집니다. 확인하지 않은 패키지는 `not_checked` 입니다. 품질 보고서가 완료된 뒤 `renderedPdf` (`jobId`, `pdfSha256`)를 지정하면 필요한 글꼴과 완성된 PDF의 글꼴 이름을 비교해 `renderedPdfFonts` 로 반환합니다. `postScriptName` 도 지정하면 PDF에 없는 글꼴을 `not_listed` 로 표시할 수 있습니다. 최종 품질은 페이지에서 확인하세요. Local MCP에서 비교하려면 `render:pdf:inspect` 권한도 필요합니다.
 > - `get_render_preview_sheet` 도구는 최대 네 페이지를 표시합니다. `locate_render_source` 좌표는 회전과 자르기 전 왼쪽 위 기준의 포인트 값입니다. `compare_render_quality` 도구는 최대 열두 페이지를 비교합니다. LuaLaTeX의 `reproducibility` 옵션은 실행별 시작 시각(`latest`) 또는 고정 UTC 시각(`fixed`)을 사용합니다. 이 옵션이 도입되기 전에 만든 작업은 SVG만 재시도할 때도 접수 시각을 사용합니다. 매니페스트에서 `workerObservations[].appliedReproducibility` 값을 확인하세요.
+> - 최대 네 페이지를 나란히 표시합니다. `sheet.longEdgePx` (384, 512, 768 px)로 각 페이지의 긴 변을 지정할 수 있습니다. 같은 요청으로 결과를 확인하세요. 한도를 넘으면 더 작은 크기를 선택하세요. 결과에 실제 이미지 크기가 표시됩니다. (`pixelWidth` × `pixelHeight`)
+> - qpdf 메시지는 최대 여섯 줄이며 생략 여부가 표시됩니다. (`checks.structure.reasons`, `truncated`) 구조 검사에 실패해도 PDF가 열릴 수 있습니다. `checks.structure.status = not_checked` — PDF 구조를 검사할 수 없습니다. 검사 도구 8판 이전에는 읽기 오류도 검사 실패로 표시될 수 있었습니다. 보고서를 다시 요청하세요.
 > - `get_render_manifest` — 입력, 조건, 단계별 측정값을 확인합니다. `limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `offset`에 전달하세요. 해시만으로는 재현을 보장할 수 없습니다. PDF와 SVG는 다를 수 있습니다.
+> - `compare_render_quality` — PDF 글꼴 이름, 포함 여부, 하위 집합 여부와 작업마다 고정한 등록 글꼴 버전을 따로 비교합니다. 새 검사는 시작하지 않습니다. 기록이 없거나 일부만 있으면 해당 항목을 건너뜁니다.
 > - **속도 제한과 오류.** 도구별 분당 한도 초과 시 `REMOTE_MCP_RATE_LIMIT`(상태 `429`)와 재시도까지의 초를 `structuredContent`와 표준 `content`에 모두 반환합니다. 다른 사용자의 소스와 작업은 존재하지 않는 것으로 처리합니다.
 
 `{"account":true,"status":"failed","pageSize":20}`로 `get_project_revision_jobs`을 호출합니다. 일회성 렌더링을 포함한 계정 작업을 상태별로 볼 수 있습니다. 초안 미리보기는 제외됩니다. `pageSize`을 1~50으로 설정하고 다음 페이지에는 `nextCursor`를 `cursor`으로 전달합니다.

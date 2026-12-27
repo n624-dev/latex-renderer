@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Varování z předchozích průchodů TeXu",
   "outputAutomaticWarning": "Pokud nelze ověřit oba limity, automatický režim použije sledování.",
   "outputLiveMonitoring": "Pracovní proces sleduje výstup, protože úložiště nemusí zastavit úlohu včas.",
   "chooseRenderKey": "Vyberte klíč pro vykreslení.",
@@ -582,6 +583,7 @@
   "retentionReasonRequired": "Zadejte důvod změny limitů uchovávání.",
   "retentionReview": "Zkontrolujte zálohy ke smazání a potvrzením limitů spusťte úklid.",
   "retentionSavedPruneFailed": "Limity uchovávání byly uloženy. Okamžité čištění se nezdařilo.",
+  "backupControlUnavailable": "Operace se zálohami nebyly dostupné. Zkontrolujte zálohovací službu na serveru.",
   "retentionSavedPruneSucceeded": "Limity uchovávání byly uloženy a čištění bylo dokončeno.",
   "retentionSchedule": "Automatické zálohy",
   "retentionSuggestedLimits": "Doporučení",

@@ -6,8 +6,8 @@ description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhånd
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b69e32b48928"
-translatedFrom: "c2338acf1948"
+revision: "fff3348b6321"
+translatedFrom: "a5b066c19a0d"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
@@ -175,8 +175,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 Du kan også se, hvornår et uploadet input udløber, få vist dets filer og gemme det oprindelige ZIP-arkiv eller en enkelt fil. Hvis der allerede findes en fil med samme navn, stopper kommandoen uden at erstatte den. Brug `projects source` til en version af et gemt projekt.
 
+Søg efter en del af filstien, projektnavn eller ID og oprettelsesdato (UTC). Du kan kombinere filtrene. Behold filtrene og brug `nextCursor` selv på en tom side.
+
+Angiv to UTC-tidspunkter i stedet for `--date`. Starten `--created-from` er med, men ikke slutningen `--created-before`.
+
+`skippedFileNameCount` — Hver side viser, hvor mange kilder der blev sprunget over ved søgning på filnavn, fordi fillisten manglede.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +223,13 @@ n624-latex projects delete <projectId> --yes
 
 Brug versionen fra `show`. Hent UTF-8-teksten til en ny fil, rediger den og send stier i kladden og lokale filer parvis. Brug den returnerede version til forhåndsvisning eller lagring. Ved konflikt skal du hente en separat kopi og flette ændringerne først.
 
+`draft show` — Angiv `--page-size` (1–50) for at læse kladdens filliste side for side. Send `nextCursor` som `--cursor`, indtil `nextCursor` er `null`. Ved `DRAFT_VERSION_CONFLICT` skal du kassere de tidligere sider og starte forfra uden `--cursor`.
+
 `draft put` — Højst 100 filer pr. ændring, 1 MiB pr. fil og 4 MiB i alt.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -241,6 +250,8 @@ n624-latex requirements check ./check.json
 ```
 
 ### Miljøets funktioner, pakker og skrifttyper {#cli-renderer}
+
+Resultater mærket `not_checked` er ikke bekræftet. Pakkesøgning kan også finde distributionsnavne og hjælpefiler.
 
 ```sh
 n624-latex renderer capabilities
@@ -319,15 +330,24 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Se input, betingelser og målinger for hvert trin. Angiv `--limit`, og brug `page.nextOffset` som `--offset` på næste side.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Se input, betingelser og målinger for hvert trin. Angiv `--limit`, og brug `page.nextOffset` som `--offset` på næste side. Med `render:pdf:inspect` kan du også læse gemte beskeder fra qpdf. PDF-filen kan muligvis åbnes, selv om strukturkontrollen mislykkes.
+  - **Kontrol af PDF-struktur**
+    - `passed` — Godkendt
+    - `failed` — Ikke godkendt
+    - `requires_review` — Kræver gennemgang
+    - `not_checked` — PDF-strukturen kunne ikke kontrolleres. Før version 8 kunne en læsefejl blive vist som en underkendt kontrol. Bed om en ny rapport.
 - `jobs compare` (`render:pdf:inspect`) — Bestil først et eftersyn af hver PDF, og vent på begge rapporter. Sammenlign rapporterne med job-id og PDF-filens SHA-256. Tjek metadata, tekst og sidebilleder hver for sig. En hashværdi alene garanterer ikke, at resultatet kan genskabes. PDF og SVG kan være forskellige.
+  Skriftnavne, integrering og delmængder i PDF-filen sammenlignes adskilt fra de registrerede versioner, der er låst for hvert job. Der startes ingen ny kontrol. Manglende eller ufuldstændige oplysninger springes over.
 
 - **Hent og vent.** Kommandoerne bruger API-nøglen til at forny et kortlivet token. `jobs download` venter, til jobbet er afsluttet, før det gemte sæt erstattes. Hvis ventetiden afbrydes eller ender med en fejl, bevares det tidligere sæt. `delete` virker kun på afsluttede job.
 - **Gem også inputtet.** `jobs download --include-source` gemmer det oprindelige ZIP-arkiv med inputtet som `<sourceId>.zip` sammen med resultaterne. Hvis inputtet ikke er tilgængeligt, angiver kommandoen årsagen og gemmer intet.
+- **`--bundle`** — Gem originalen og resultaterne i én ZIP-fil. `manifest.json` viser job, motor, tidspunkter, produktionsdata, filstørrelser, SHA-256-værdier og årsager til manglende filer. `source.zip` er uændret.
+  For gemte projekter indeholder ZIP-filen `source.zip` fra den revision, der blev brugt til jobbet. Download af revisionen kræver også `render:project:read`. For kladder viser `omitted` årsagen `unsaved_draft` og hvordan du henter filerne. Hvis versionen stadig er aktuel, kan du gemme den som en revision og hente den.
 - **Gentag hele jobbet.** `jobs retry` sætter et nyt job i kø med det afsluttede jobs input, hovedfil, motor og outputformater. Det kræver, at inputtet stadig er gemt, og at jobbets aktive renderingsnøgle (også en efterfølger efter rotation) har tilladelsen `render:create`. Hvis du inden for 24 timer gentager samme job-id og `--idempotency-key`, får du det samme nye job igen. Nøgler består af 16–200 ASCII-bogstaver, cifre, `.`, `_`, `:` eller `-` og begynder med et bogstav eller et ciffer. Udelader du nøglen, opretter CLI’en en og viser den i fejlen, hvis indsendelsen ikke kan bekræftes. Med `--json` indeholder resultatet `jobId`, `retryOfJobId` og den aktuelle `status`. Afslutningskode `0` betyder accept eller vellykket gentagelse, `1` en CLI- eller API-fejl og `130` Ctrl+C under indsendelsen. Brug `jobs get` med det nye id for at se, om jobbet er færdigt.
 - **Tidsgrænse.** Upload, rendering og download har en samlet grænse på 30 minutter. Serveren kan fortsætte med et accepteret job bagefter. Fortsæt med samme job-id via `jobs get` eller `jobs download`.
 - **Hent flere PNG-forhåndsvisninger.** I begyndelsen oprettes kun første side. Almindelig download henter eksisterende PNG-filer. Brug f.eks. `--preview-page 2 5` til at oprette disse sider, verificere størrelse og SHA-256 og gemme dem. PDF-filen genkompileres ikke, og opbevaringstiden forlænges ikke.
@@ -342,7 +362,7 @@ Se [Hent PDF, PNG og SVG](/da/docs/outputs/) for tidlig download af PDF, valg af
 | --- | --- |
 | `.render/result.pdf` | PDF fra vellykket kompilering |
 | `.render/compile.log` | Log fra LaTeX-kompileringen |
-| `.render/errors.json` | Strukturerede fejloplysninger |
+| `.render/errors.json` | Fejl og advarsler fra alle kørsler. Tidligere advarsler tælles separat. |
 | `.render/job.json` | Jobbets slutstatus |
 | `.render/previews/page-N.png` | Forhåndsvisninger af højst 100 sider |
 | `.render/svg/manifest.json` | Sammenhæng mellem SVG, kildeplacering og PDF-koordinater |

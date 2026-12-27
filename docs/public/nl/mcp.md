@@ -6,8 +6,8 @@ description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestan
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4c18ed01e50c"
-translatedFrom: "7208b0ee3c3b"
+revision: "cd9942a902bb"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -27,6 +27,17 @@ Gebruik **Remote MCP** om ChatGPT of Claude (web of desktop) met de server te ve
 4. Meld je volgens de aanwijzingen van de beheerder aan wanneer de browser de aanmeldpagina van LaTeX Renderer opent. Controleer de rechten en keur de verbinding goed.
 5. Ga terug naar de AI-client, kies de verbonden app en probeer “Zet een klein voorbeelddocument met LaTeX Renderer om naar PDF en vertel me het resultaat.”
 
+Kies in Renderer apart of de app taken mag annuleren of opgeslagen projecten en resultaten mag verwijderen. Beide opties staan standaard uit. Voor verwijderen is lees- of rendertoegang nodig. Die kun je tegelijk geven. Maak opnieuw verbinding om rechten toe te voegen. Je ziet alleen toegestane tools. Vernieuw de lijst in de app als die verouderd is.
+
+- **Documenten en resultaten bekijken** (`mcp:read`) — De app kan ook logboeken en instellingen lezen en bestanden downloaden.
+- **Documenten maken, bewerken en converteren** (`mcp:render`) — De app kan ook bestanden aan een document toevoegen en eruit verwijderen.
+- **De app toestaan conversies te stoppen** (`mcp:cancel`) — De app kan wachtende en lopende conversies stoppen.
+- **Verwijderen van projecten en conversieresultaten toestaan** (`mcp:delete`) — De app kan ook revisies verwijderen, de bewaartermijn van resultaten wijzigen en de definitieve versie kiezen.
+
+Bij oudere Renderers via HTTPS toont de gateway het lege selectievakje voor annuleren alleen als de app daarom vraagt. Verwijderen vereist een uitdrukkelijk verzoek en eerder verleende lees- of renderrechten.
+
+Ga terug en kies een machtiging als daarom wordt gevraagd. Bij verbinding met een code via een oudere agent toont Renderer het standaard uitgeschakelde vakje voor annuleren alleen als de app daarom vraagt. U kunt zo geen toestemming geven om te verwijderen.
+
 ### Opgeslagen TeX verder bewerken {#保存したtexを続けて編集する}
 
 Lees `get_authoring_guide`, `remote`. Kies de revisie met `get_project`. Lees met `list_project_revision_files` en `get_project_revision_file` alle benodigde bestanden tot het einde via `nextOffset`.
@@ -35,13 +46,38 @@ Geef `conditions.version` uit `get_project_document_state` als `conditionsVersio
 
 Controleer met `get_project_draft` of er een gedeeld concept is. Zo ja, lees dan met `get_project_draft_file` de bestanden die je wilt bewerken. Zo niet, maak dan met `open_project_draft` een concept aan met de gekozen `revisionId`.
 
+`get_project_draft` — Stel `pageSize` (1–50) in om de bestanden van het concept per pagina te bekijken. Geef `nextCursor` door als `cursor` tot `nextCursor` gelijk is aan `null`. Negeer bij `DRAFT_VERSION_CONFLICT` de eerdere pagina’s en begin opnieuw zonder `cursor`.
+
 Geef de ontvangen waarde `draft.version` als `version` door aan `apply_project_changes`. Controleer de nieuwe versie met `render_project_draft` en sla die op met `save_project_draft`.
 
 Voer `render_project_revision` uit op de opgeslagen versie. Controleer ook bij succes `get_render_diagnostics` en alle pagina’s met `get_render_preview` (`pageCount` uit `get_render_artifacts`). Geef `projectId`, `revisionId`, `jobId` door aan `get_project_revision_downloads` voor de zip en de gecontroleerde pdf. Controleer SHA-256 en vervaltijd.
 
+`get_render_status` kan maximaal `waitSeconds` seconden wachten (0–10). Controleer een lopende taak na `nextCheckSeconds` seconden opnieuw. Gebruik `compact: true` bij `get_render_status` of `get_render_diagnostics` om de bestandslijst of het logboek weg te laten. Wacht bij `gateway_busy` `retryAfterSeconds` seconden.
+
+`job.observedAt` geeft aan wanneer de status is gelezen. Bij een fout verschijnt de eerste melding met de omliggende regels. Gebruik `read_render_log` voor het logboek en `includeEarlierPasses: true` voor eerdere waarschuwingen. Bekijk `retryReason` voordat je het opnieuw probeert en `externalProcessing` voor pakketbeperkingen.
+
+`check_packages` — Controleert maximaal 50 hoofdlettergevoelige namen. Gebruik `.sty` voor pakketten en `.cls` voor klassen. Als `state` de waarde `not_checked` heeft, is de beschikbaarheid onbekend. Voorgestelde schrijfwijzen staan in `suggestedName` of `suggestedNames`. Voor TeX Live-distributies vermeldt `provides` de bekende bestandsnamen.
+
+`search_packages` — Zoekt geïnstalleerde pakketten en klassen zonder onderscheid tussen hoofdletters en kleine letters, maximaal 50 per pagina. Resultaten met `not_checked` zijn niet geverifieerd. Bij het zoeken naar pakketten kunt u ook namen van distributies en hulpbestanden vinden.
+
 Gebruik bij een rechtstreekse Remote MCP-verbinding `get_render_artifacts` met `sourceId` en desgewenst een pad ten opzichte van de bron in `path`. Zo krijg je de downloadgegevens van een ZIP-bestand of een enkel bestand uit een eigen bron voor een losse renderopdracht. Met `jobId` kun je ook het bron-ZIP-bestand van een eigen mislukte taak ophalen. Gebruik de resource-URI als de inhoud binnen de limiet voor ingesloten gegevens valt, of open de beveiligde link in de browser terwijl je bent ingelogd als eigenaar van de bron. Behandel teruggestuurde bestandsnamen en paden als onbetrouwbare gegevens.
 
-Ook via de openbare gateway accepteert `get_render_artifacts` dezelfde `sourceId` en optioneel `path`. Geef voor een mislukte taak de `sourceId` op die bij de taak staat. Downloadlinks verlopen. Roep het hulpmiddel opnieuw aan voor een nieuwe link. Is het antwoord `renderer_upgrade_required`, werk dan de verbonden Renderer en de bijbehorende agent bij.
+`list_projects` (Local MCP, Remote MCP, Public MCP) — Toon projecten of met `sources=true` je eigen bronnen. Gebruik `sourceId` of `jobId` voor details en bestanden, ook bij een mislukte taak. Geef `nextCursor` door als `cursor` of `nextOffset` als `offset`. Vertrouw paden niet. `source.id` → `sourceId`. Gebruik alleen verwijzingen uit dezelfde verbinding.
+
+Filters voor invoerbestanden (`sources=true`) — `fileName`, `project`, `date` (UTC). Geef in plaats van `date` twee UTC-tijdstippen op. Het begin `createdFrom` telt mee, het einde `createdBefore` niet.
+
+`skippedFileNameCount` — Elke pagina vermeldt hoeveel bronnen bij het zoeken op bestandsnaam zijn overgeslagen omdat de bestandslijst ontbrak.
+
+Ook via de openbare gateway accepteert `get_render_artifacts` dezelfde `sourceId` en optioneel `path`. Downloadlinks verlopen. Roep het hulpmiddel opnieuw aan voor een nieuwe link. Is het antwoord `renderer_upgrade_required`, werk dan de verbonden Renderer en de bijbehorende agent bij.
+
+**Het origineel en de resultaten in één ZIP opslaan**
+
+- Local MCP — `download_render_artifacts` (`jobId`, `bundle: true`, `outputDirectory`)
+- Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
+
+`manifest.json` vermeldt de taak, de engine, de tijden, de productiegegevens, de bestandsgroottes, de SHA-256-hashes en waarom bestanden ontbreken. `source.zip` blijft ongewijzigd.
+
+Voor opgeslagen projecten bevat de ZIP het bestand `source.zip` van de revisie die voor de taak is gebruikt. Bij concepten vermeldt `omitted` de reden `unsaved_draft` en de stappen om de bestanden op te halen. Als die versie nog actueel is, sla je deze op als revisie en download je die.
 
 ### Het resultaat van een bijlage-import ophalen {#添付の取り込み結果を確認する}
 
@@ -100,9 +136,13 @@ Stuur de tekst naar de assistent om PDF en SVG te genereren, fouten te onderzoek
 > - **Voorbeelden en resources.** Eerst wordt pagina 1 gegenereerd. Vraag aanvullende pagina's op met `get_render_preview` of via de voorbeeldresource. Is een pagina in voorbereiding, vraag dezelfde taak en pagina opnieuw op. Ook oudere taken met alle pagina's al gegenereerd worden ondersteund. `previewPages` en de `pageCount` van de PDF geven het totaalaantal aan. De bestandenlijst bevat alleen werkelijke grootten en SHA-256-waarden van bestaande bestanden. Clients die het ondersteunen, halen volledige PDF's, logboeken en SVG's als resources op. Zie [MCP-resultaten en -resources](/nl/docs/reference/#mcpの結果とresource).
 > - **Werkwijze en zoeken in de omgeving.** Zonder de webapp te openen kun je `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` of `get_render_preview` → invoer aanpassen → `retry_render` of nieuwe conversie → resource lezen doorlopen. De weblink is bedoeld voor menselijke controle. Bekijk de beschikbare engines en uitvoerformaten met `get_renderer_capabilities`. De standaardengine is `lualatex`. Zoekopdrachten naar pakketten en lettertypen geven maximaal 50 resultaten en alleen een cursor als er nog meer zijn.
 > - `check_document_requirements` met `inspectEntrypoint` toont statische kandidaten en `unknown` met regelnummer. Herhaal `probe_document_requirements` ongewijzigd. Resultaten (`incompatible_engine`, `missing_import`, `not_checked`) hangen af van omgeving, engine, invoer en `checkerVersion`. Probeer bij `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` later opnieuw. Samengestelde tekenreeksen blijven ongecontroleerd. Local MCP gebruikt `Prefer: document-requirements-evidence` en accepteert oudere antwoorden.
+> - Zonder `engine` gebruikt `check_document_requirements` de standaardengine van de server en vermeldt deze in het resultaat. Corrigeer bij ongeldige argumenten de genoemde velden. `get_project_draft_file` vereist de `version` van het concept.
 > - `externalProcessing` geeft op basis van de pakketdocumentatie aan of normaal gebruik shell escape of een ander programma vereist dat deze dienst niet uitvoert (`depends_on_use`). Dat hangt af van de gebruikte opties en opdrachten, niet van de installatie. Niet-gecontroleerde pakketten hebben `not_checked`. Na voltooiing van het kwaliteitsrapport vergelijkt `renderedPdf` (`jobId`, `pdfSha256`) de vereiste lettertypen met de namen in de voltooide PDF in `renderedPdfFonts`. Met `postScriptName` kan een ontbrekend lettertype als `not_listed` worden gemeld. Controleer de uiteindelijke kwaliteit op de pagina’s. In Local MCP vereist de vergelijking ook het recht `render:pdf:inspect`.
 > - `get_render_preview_sheet` toont maximaal vier pagina’s. `locate_render_source` meet in punten vanaf linksboven vóór draaien en bijsnijden. `compare_render_quality` vergelijkt maximaal twaalf pagina’s. LuaLaTeX gebruikt via `reproducibility` de starttijd per uitvoering (`latest`) of vaste UTC-tijd (`fixed`). Taken van vóór deze optie gebruiken het tijdstip waarop ze zijn geaccepteerd, ook als alleen SVG opnieuw wordt uitgevoerd. Zie `workerObservations[].appliedReproducibility` in het manifest.
+> - Combineer maximaal vier pagina’s. Met `sheet.longEdgePx` (384, 512, 768 px) stel je de lange zijde van elke pagina in. Herhaal het verzoek om het resultaat te zien. Kies een kleiner formaat als je een limiet overschrijdt. Het resultaat toont de werkelijke afmetingen. (`pixelWidth` × `pixelHeight`)
+> - Het rapport toont maximaal zes regels van qpdf en vermeldt of er tekst is weggelaten. (`checks.structure.reasons`, `truncated`) De pdf kan soms nog worden geopend als de structuurcontrole mislukt. `checks.structure.status = not_checked` — De PDF-structuur kon niet worden gecontroleerd. Vóór versie 8 kon een leesfout als een mislukte controle worden weergegeven. Vraag een nieuw rapport aan.
 > - `get_render_manifest` — Bekijk invoer, omstandigheden en metingen per fase. Stel `limit` in en geef `page.nextOffset` als `offset` door voor de volgende pagina. Een hash alleen garandeert geen reproduceerbaarheid. PDF en SVG kunnen verschillen.
+> - `compare_render_quality` — Namen, insluiting en deelverzamelingen van PDF-lettertypen worden apart vergeleken van de geregistreerde versies die per taak zijn vastgezet. Er start geen nieuwe inspectie. Ontbrekende of onvolledige gegevens worden overgeslagen.
 > - **Limieten en fouten.** Bij overschrijding van het maximum per minuut voor een tool wordt `REMOTE_MCP_RATE_LIMIT` (status `429`) geretourneerd, met het aantal te wachten seconden in zowel `structuredContent` als de standaard-`content`. Taken en invoer van anderen worden behandeld alsof ze niet bestaan.
 
 Roep `get_project_revision_jobs` aan met `{"account":true,"status":"failed","pageSize":20}`. Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. Stel `pageSize` in op 1 tot 50 en geef `nextCursor` door als `cursor` voor de volgende pagina.

@@ -6,8 +6,8 @@ description: Compilez du TeX dans un terminal et téléchargez le PDF, les journ
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3e553c5a602e"
-translatedFrom: "c2338acf1948"
+revision: "4fd2c66e1d49"
+translatedFrom: "a5b066c19a0d"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -175,8 +175,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 Vous pouvez aussi consulter la date d’expiration de sources envoyées, afficher leurs fichiers et enregistrer le ZIP d’origine ou un seul fichier. Si un fichier du même nom existe déjà, la commande s’arrête sans le remplacer. Pour une révision d’un projet enregistré, utilisez `projects source`.
 
+Recherchez par partie du chemin, nom ou ID du projet ou date de création (UTC). Vous pouvez combiner ces filtres. Gardez les filtres et utilisez `nextCursor` même si la page est vide.
+
+Au lieu de `--date`, indiquez deux dates et heures UTC, de `--created-from` inclus à `--created-before` exclu.
+
+`skippedFileNameCount` — Chaque page indique combien de sources la recherche par nom a ignorées faute de liste de fichiers.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +223,13 @@ n624-latex projects delete <projectId> --yes
 
 Utilisez la version de `show`. Téléchargez le texte UTF-8 dans un nouveau fichier, modifiez-le puis envoyez chaque chemin du brouillon avec son fichier local. Utilisez la version renvoyée pour prévisualiser ou enregistrer. En cas de conflit, téléchargez une autre copie et fusionnez les deux.
 
+`draft show` — Pour paginer la liste des fichiers du brouillon, indiquez `--page-size` (1 à 50). Passez `nextCursor` dans `--cursor` jusqu’à ce que `nextCursor` vaille `null`. En cas de `DRAFT_VERSION_CONFLICT`, ignorez les pages précédentes et recommencez sans `--cursor`.
+
 `draft put` — Jusqu’à 100 fichiers par envoi, 1 MiB chacun et 4 MiB au total.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -241,6 +250,8 @@ n624-latex requirements check ./check.json
 ```
 
 ### Fonctions, paquets et polices du moteur {#cli-renderer}
+
+Les résultats marqués `not_checked` ne sont pas vérifiés. La recherche d’extensions peut aussi inclure des noms de distributions et des fichiers auxiliaires.
 
 ```sh
 n624-latex renderer capabilities
@@ -319,15 +330,24 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consultez les entrées, les conditions et les mesures par étape. Utilisez `--limit` puis passez `page.nextOffset` à `--offset` pour la page suivante.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consultez les entrées, les conditions et les mesures par étape. Utilisez `--limit` puis passez `page.nextOffset` à `--offset` pour la page suivante. Avec `render:pdf:inspect`, vous pouvez aussi lire les messages qpdf enregistrés. Le PDF peut s’ouvrir même si le contrôle de la structure échoue.
+  - **Vérification de la structure du PDF**
+    - `passed` — Réussie
+    - `failed` — Échec
+    - `requires_review` — À vérifier
+    - `not_checked` — Impossible de vérifier la structure du PDF. Avant la version 8, une erreur de lecture pouvait être signalée comme un échec du contrôle. Demandez un nouveau rapport.
 - `jobs compare` (`render:pdf:inspect`) — Demandez d’abord une inspection par PDF et attendez les deux rapports. Comparez les deux rapports avec les identifiants des tâches et les SHA-256 des PDF. Vérifiez séparément les métadonnées, le texte et les images des pages. Une empreinte seule ne garantit pas la reproductibilité. Le PDF et le SVG peuvent différer.
+  Les noms, l’incorporation et les sous-ensembles des polices du PDF sont comparés séparément des versions enregistrées fixées pour chaque tâche. Aucune nouvelle inspection ne démarre. Les données absentes ou partielles sont ignorées.
 
 - **Téléchargement et attente.** Ces commandes utilisent la clé d’API pour renouveler un jeton de courte durée. `jobs download` attend la fin de la tâche avant de remplacer les fichiers enregistrés. En cas d’échec ou d’interruption de l’attente, les fichiers précédents sont conservés. `delete` s’applique uniquement aux tâches terminées.
 - **Enregistrer aussi les sources.** `jobs download --include-source` enregistre le ZIP d’origine des sources sous le nom `<sourceId>.zip` avec les résultats. Si les sources ne sont pas disponibles, la commande en indique la raison et n’enregistre rien.
+- **`--bundle`** — Enregistrer la source originale et les résultats dans un seul ZIP. `manifest.json` indique la tâche, le moteur, les horaires, les conditions de production, les tailles, les empreintes SHA-256 et les raisons des omissions. `source.zip` reste intact.
+  Pour un projet enregistré, le ZIP contient le `source.zip` de la révision utilisée pour la tâche. Le téléchargement de cette révision nécessite aussi `render:project:read`. Pour un brouillon, `omitted` indique `unsaved_draft` et la marche à suivre. Si cette version est encore la version actuelle, enregistrez-la comme révision et téléchargez-la.
 - **Relancer toute la tâche.** `jobs retry` met en file d’attente une nouvelle tâche avec les sources, le fichier principal, le moteur et les sorties de la tâche terminée. Les sources doivent être encore conservées et la clé de rendu active de la tâche (y compris la clé renouvelée) doit avoir l’autorisation `render:create`. En répétant dans les 24 heures le même identifiant de tâche et le même `--idempotency-key`, vous retrouvez la même nouvelle tâche. Une clé contient de 16 à 200 lettres ASCII, chiffres, `.`, `_`, `:` ou `-` et commence par une lettre ou un chiffre. Si vous l’omettez, la CLI en génère une et l’indique dans l’erreur lorsqu’elle ne peut pas confirmer l’envoi. Avec `--json`, le résultat contient `jobId`, `retryOfJobId` et le `status` actuel. Le code de sortie `0` indique une acceptation ou une répétition réussie, `1` une erreur de la CLI ou de l’API et `130` un Ctrl+C pendant l’envoi. Vérifiez la fin avec `jobs get` et le nouvel identifiant.
 - **Délai maximal.** L’envoi, le rendu et le téléchargement partagent un délai de 30 minutes. Le serveur peut continuer à traiter une tâche acceptée après ce délai. Reprenez avec le même identifiant au moyen de `jobs get` ou `jobs download`.
 - **Obtenir davantage d’aperçus PNG.** Initialement, seule la première page est générée. Le téléchargement normal récupère les PNG déjà produits. Utilisez par exemple `--preview-page 2 5` pour générer ces pages, vérifier leur taille et leur SHA-256 et les enregistrer. Le PDF n’est pas recompilé et sa conservation n’est pas prolongée.
@@ -342,7 +362,7 @@ Pour télécharger le PDF en avance, choisir les pages PNG ou relancer les SVG, 
 | --- | --- |
 | `.render/result.pdf` | PDF généré avec succès |
 | `.render/compile.log` | Journal de la compilation LaTeX |
-| `.render/errors.json` | Détails structurés des erreurs |
+| `.render/errors.json` | Erreurs et avertissements de toutes les passes. Les avertissements précédents sont comptés séparément. |
 | `.render/job.json` | État final de la tâche |
 | `.render/previews/page-N.png` | Aperçus, jusqu’à 100 pages |
 | `.render/svg/manifest.json` | Correspondance entre SVG, positions dans les sources et coordonnées du PDF |

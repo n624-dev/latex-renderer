@@ -6,6 +6,7 @@ import {
   type SystemClientPackage,
 } from "@latex-renderer/setup-core";
 import {
+  type PackageCheck,
   renderEngineSchema,
   jobStatuses,
   renderFailureRecovery,
@@ -15,6 +16,7 @@ import { menuText as t } from "./menu-messages.js";
 import { writeMenuLine, type MenuTerminal } from "./menu-terminal.js";
 import {
   pageOf,
+  resultLine,
   sourceLines,
   jobLines,
   jobLabel,
@@ -150,8 +152,8 @@ export async function clientMenu(
     return entry.id;
   }
   function choiceLabel({ id, label }: Entry, recent: boolean) {
-    const suffix = label === id ? "" : " · " + id.slice(-6);
-    return (recent ? t.recent + " · " : "") + label + suffix;
+    const choice = label === id ? label : label + " (" + id.slice(-6) + ")";
+    return recent ? resultLine(t.recent, choice) : choice;
   }
   async function page(
     command: string,
@@ -522,8 +524,8 @@ export async function clientMenu(
   async function removeClient() {
     const { paths, state } = (await run("setup status")) as SetupStatus;
     if (manager || !state) return write(t.unavailable);
-    const credentials = await yes(t.remove + " · " + t.allKeys + "?");
-    const skills = await yes(t.remove + " · Skill?");
+    const credentials = await yes(resultLine(t.remove, t.allKeys) + "?");
+    const skills = await yes(resultLine(t.remove, "Skill?"));
     const options = [
       ...(credentials ? [] : ["--keep-credential"]),
       ...(skills ? [] : ["--keep-skills"]),
@@ -532,10 +534,13 @@ export async function clientMenu(
       humanText("confirmRemoval"),
       paths.installDirectory,
       state.binDirectory,
-      t.remove + " · MCP · " + (state.managedMcpClients.join(", ") || t.empty),
-      (credentials ? t.remove : t.keep) + " · " + t.allKeys,
+      resultLine(
+        t.remove + " MCP",
+        state.managedMcpClients.join(", ") || t.empty,
+      ),
+      resultLine(credentials ? t.remove : t.keep, t.allKeys),
       paths.credentialPath,
-      (skills ? t.remove : t.keep) + " · Skill",
+      resultLine(skills ? t.remove : t.keep, "Skill"),
       ["setup remove", ...options].join(" "),
     );
     const result = (await run("setup remove", [], [...options, "--yes"])) as {
@@ -553,12 +558,12 @@ export async function clientMenu(
     const after = await job();
     const operands: string[] = [];
     for (const id of [before, after]) {
-      let hash = await ask(id + " · PDF SHA-256 (" + t.auto + ")", "");
+      let hash = await ask(resultLine(id, "PDF SHA-256 (" + t.auto + ")"), "");
       if (!hash) {
         const manifest = (await run("jobs manifest", [id])) as {
           pdfSha256: string | null;
         };
-        if (!manifest.pdfSha256) return write("PDF · " + t.unavailable);
+        if (!manifest.pdfSha256) return write(resultLine("PDF", t.unavailable));
         hash = manifest.pdfSha256;
       }
       operands.push(id, hash);
@@ -591,24 +596,68 @@ export async function clientMenu(
     const prefix = "renderer " + resource;
     environment.push(
       [
-        label + " · " + t.search,
+        label + " / " + t.search,
         async () => list(prefix + " search", [await ask(t.search)]),
       ],
       [
-        label + " · " + t.check,
+        label + " / " + t.check,
         async () => {
           const result = (await run(prefix + " check", [
             await ask(t.name),
-          ])) as Record<
-            typeof resource,
-            { name: string; available: boolean }[]
-          >;
-          for (const item of result[resource])
+          ])) as Record<typeof resource, PackageCheck[]>;
+          for (const item of result[resource]) {
+            const suggestion =
+              item.suggestedName ?? item.suggestedNames?.join(", ");
+            const usage =
+              (item.available || item.reason === "wrong_kind") && item.kind
+                ? [
+                    item.kind !== "class" &&
+                      !(item.available && item.name.endsWith(".cls")) &&
+                      "\\usepackage",
+                    item.kind !== "package" &&
+                      !(item.available && item.name.endsWith(".sty")) &&
+                      "\\documentclass",
+                  ]
+                    .filter(Boolean)
+                    .join(" / ")
+                : "";
             write(
               item.name +
-                " · " +
-                (item.available ? t.available : t.unavailable),
+                " " +
+                (item.state === "not_checked"
+                  ? t.unchecked
+                  : item.available
+                    ? t.available
+                    : t.unavailable) +
+                (usage
+                  ? " " +
+                    usage +
+                    (item.reason === "wrong_kind"
+                      ? "{" + item.name.slice(0, -4) + "}"
+                      : "")
+                  : item.reason === "distribution_only"
+                    ? " TeX Live"
+                    : "") +
+                (suggestion
+                  ? ` → ${suggestion}${item.suggestionsTruncated ? " …" : ""} ${t.available}`
+                  : ""),
             );
+            if (item.provides?.length)
+              write(
+                t.distributionNames +
+                  " — " +
+                  item.provides.join(", ") +
+                  (item.providesTruncated ? " …" : ""),
+              );
+            if (item.externalProcessing?.state === "depends_on_use")
+              write(
+                humanText(
+                  item.externalProcessing.requires === "shell_escape"
+                    ? "packageShell"
+                    : "packageProgram",
+                ),
+              );
+          }
         },
       ],
     );
@@ -635,7 +684,7 @@ export async function clientMenu(
             ])) as { sourceId: string; size: number; files: number };
             remember("Source", {
               id: sourceId,
-              label: `${size} B · ${t.files} × ${files}`,
+              label: `${size} B, ${t.files} × ${files}`,
             });
           },
         ],
@@ -908,7 +957,7 @@ export async function clientMenu(
               await ask("request.json"),
             ])) as { engine: string; items: { name: string; state: string }[] };
             write(engine);
-            for (const item of items) write(item.name + " · " + item.state);
+            for (const item of items) write(resultLine(item.name, item.state));
           },
         ],
       ]),

@@ -279,6 +279,19 @@ describe("renderer audit regressions", () => {
           recursive: true,
         });
         await mkdir(join(work, "input", "cafe\u0301"));
+        const inputPdf = "chapters/section space/Figure.PdF";
+        if (entrypoint === "result.tex") {
+          await writeFile(join(work, "input", inputPdf), "%PDF-1.7");
+          await symlink(join(work, "input"), join(root, "alias"));
+          await executable(
+            join(bin, "qpdf"),
+            `import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(join(root, "xref-checked"))}, JSON.stringify(process.argv.slice(2)));`,
+          );
+          await mkdir(join(scratch, "svg-capture"));
+          await writeFile(join(scratch, "svg-capture/stale"), "old");
+        }
+        await executable(join(bin, "rm"), "process.exit(126);");
         const outside = join(root, "outside");
         await mkdir(outside);
         await symlink(outside, join(work, "input", "external"), "dir");
@@ -288,6 +301,9 @@ describe("renderer audit regressions", () => {
 import fs from 'node:fs';
 import path from 'node:path';
 const args = process.argv.slice(2);
+for (const file of ['image-dimensions', 'pdf-pages', 'pdf-info', 'pdf-xref']) {
+  if (fs.existsSync(path.join(process.env.TEST_SCRATCH, file))) process.exit(91);
+}
 const out = args.find(x => x.startsWith('-outdir=')).slice(8);
 const name = args.find(x => x.startsWith('-jobname='))?.slice(9) ?? path.basename(args.at(-1)).replace(/\\.[^.]*$/, '');
 if (process.env.LATEX_ENGINE !== process.env.TEST_ENGINE || !args.includes(process.env.TEST_LATEXMK_MODE) || !args.includes('-norc')) process.exit(94);
@@ -342,7 +358,10 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
         const scriptPath = join(root, "compile.sh");
         await writeFile(
           scriptPath,
-          await sandboxCompileScript(work, opt, scratch),
+          (await sandboxCompileScript(work, opt, scratch)).replaceAll(
+            "/mnt/input",
+            join(root, "alias"),
+          ),
         );
         const { stdout, stderr } = await execute("sh", [scriptPath], {
           timeout: 10_000,
@@ -362,6 +381,7 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
             TEST_PAGE_COUNT: String(pages),
             LATEX_REUSE_INPUT_CHECKS: workCache ? "1" : undefined,
             TEST_PROJECT_ROOT: join(work, "input"),
+            TEST_SCRATCH: scratch,
             TEST_ENTRYPOINT_ABSOLUTE: join(work, "input", entrypoint),
           },
         });
@@ -387,6 +407,16 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
           stdout.includes("stage=svg_capture "),
           outputs.includes("svg"),
         );
+        if (entrypoint === "result.tex")
+          assert.deepEqual(
+            JSON.parse(await readFile(join(root, "xref-checked"), "utf8")),
+            ["--show-xref", join(root, "alias", inputPdf)],
+          );
+        if (outputs.includes("svg"))
+          assert.equal(
+            (await readdir(join(scratch, "svg-capture"))).includes("stale"),
+            false,
+          );
         assert.equal(
           stdout.includes("stage=svg_export "),
           outputs.includes("svg"),

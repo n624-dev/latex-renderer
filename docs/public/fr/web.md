@@ -4,10 +4,10 @@ category: Application web
 title: Convertir des documents dans le navigateur
 description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP et retrouvez vos conversions précédentes.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "11a2f2f7b005"
-translatedFrom: "a9517fa46538"
+revision: "0e7da64e8d69"
+translatedFrom: "4cf884e4bd9d"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Seul l’aperçu PNG de la première page est créé initialement. Les autres so
 - **[Historique](/app/history/)** affiche l’avancement et les fichiers générés. Vous pouvez revenir à la même page de résultats après avoir fermé le navigateur.
 - **[Projets](/app/projects/)** affiche les documents et les révisions enregistrés. Pour reconvertir un jeu de sources antérieur, ouvrez la révision et cliquez sur **Convertir à nouveau**.
 - Ouvrez [Stockage](/app/storage/) dans le menu du compte. Les résultats les plus volumineux apparaissent en premier. Vous pouvez aussi afficher les plus récents ou les plus anciens en premier avant de choisir ceux à supprimer. Sauvegardez d’abord les entrées sans projet.
-- L’**[environnement de rendu](/app/environment/)** permet de rechercher les paquets LaTeX et les polices disponibles sur le serveur.
+- L’**[environnement de rendu](/app/environment/)** permet de rechercher les paquets LaTeX et les polices disponibles sur le serveur. En cas d’avertissement sur l’inventaire, les résultats proviennent d’une liste non vérifiée. La recherche d’extensions peut aussi inclure des noms de distributions et des fichiers auxiliaires.
 
 L’historique se met à jour automatiquement. Le PDF, l’aperçu et le journal peuvent expirer séparément. Les conversions expirées restent visibles jusqu’à la fin de conservation de leur fiche. Supprimer une conversion la retire de l’historique. En cas d’échec, consultez le message original. Pour une révision enregistrée, le lien du fichier et de la ligne ouvre l’éditeur.
 
 Ouvrez une conversion dans l’historique. Les détails indiquent la durée des étapes et signalent les fichiers et polices déclarés par le document. Le JSON contient toutes les données. Comparez deux PDF du même projet. Les métadonnées, le texte extrait et les images des pages sont vérifiés séparément. Un élément non vérifié ne vaut pas égalité. Ouvrez les pages différentes dans chaque aperçu.
+
+Les noms, l’incorporation et les sous-ensembles des polices du PDF sont comparés séparément des versions enregistrées fixées pour chaque tâche. Aucune nouvelle inspection ne démarre. Les données absentes ou partielles sont ignorées.
 
 Le propriétaire peut consulter les motifs et les échéances de conservation dans la conversion et le projet. Avant de valider une modification, vérifiez le nombre d’expirations immédiates dans l’aperçu.
 
@@ -74,9 +76,15 @@ Après expiration du résultat, vous pouvez relancer la conversion depuis l’hi
 
 ## Télécharger une source {#source-downloads}
 
+**Stockage → Fichiers d’entrée** — Recherchez par partie du chemin, nom ou ID du projet ou date de création (fuseau horaire de l’appareil). Vous pouvez combiner ces filtres. La recherche inclut les entrées liées à un projet et téléchargeables séparément.
+
+Chaque page indique combien de sources la recherche par nom a ignorées faute de liste de fichiers.
+
 Connectez-vous avec le compte propriétaire de la source. Ouvrez les détails de la source depuis le résultat d’une tâche ponctuelle ou accédez à `/app/sources/<sourceId>/` si vous connaissez son identifiant. La page indique sa disponibilité et permet de télécharger le ZIP d’origine ou un fichier tant que la source reste conservée et éligible.
 
 **Télécharger la source et les résultats en ZIP**, dans le résultat d’une tâche ponctuelle, réunit le `source.zip` d’origine et les résultats disponibles dans un seul ZIP. Le ZIP source d’une révision enregistrée se télécharge depuis la page du projet.
+
+Pour un projet enregistré, le ZIP contient le `source.zip` de la révision utilisée pour la tâche.
 
 ## Informations publiques et privées {#公開される情報}
 

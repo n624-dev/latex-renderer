@@ -1,4 +1,8 @@
-import { AppError, normalizeConnectionFailure } from "@latex-renderer/shared";
+import {
+  AppError,
+  normalizeConnectionFailure,
+  RENDERER_CONNECTION_FAILED_MESSAGE,
+} from "@latex-renderer/shared";
 import {
   mkdtemp,
   mkdir,
@@ -49,6 +53,41 @@ afterEach(async () => {
 });
 
 describe("MCP core", () => {
+  it.each(["cancellation", "timeout"])(
+    "stops a project list request on %s",
+    async (cause) => {
+      const controller = new AbortController();
+      const cancelled = new Error("Cancelled");
+      const operations = createMcpOperations({
+        clientFactory: () =>
+          Promise.resolve(
+            new RendererClient("https://renderer.invalid", "fixture-key"),
+          ),
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        vi.stubGlobal("fetch", (_url: URL, init?: RequestInit) => {
+          if (cause === "cancellation") controller.abort(cancelled);
+          else vi.advanceTimersByTime(30 * 60_000);
+          init?.signal?.throwIfAborted();
+          return Promise.resolve(
+            Response.json({ items: [], hasMore: false, nextCursor: null }),
+          );
+        });
+        const request = operations.listProjects({}, controller.signal);
+        if (cause === "cancellation")
+          await expect(request).rejects.toBe(cancelled);
+        else
+          await expect(request).rejects.toMatchObject({
+            code: "CLIENT_OPERATION_TIMEOUT",
+          });
+      } finally {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it.each([
     { count: undefined, generated: 0 },
     { count: 0, generated: 0 },
@@ -62,6 +101,7 @@ describe("MCP core", () => {
       const job: JobResponse = {
         id,
         status: "succeeded",
+        observedAt: "2026-10-22T00:00:06Z",
         sourceSize: 1,
         sourceSha256: "b".repeat(64),
         createdAt: "2026-10-22T00:00:00Z",
@@ -107,9 +147,13 @@ describe("MCP core", () => {
           ),
       });
       const output = await operations.getRenderStatus(id);
-      expect(output.result?.job.previewPageCount).toBe(count);
-      expect(output.result?.job.previews).toHaveLength(generated);
-      expect(output.result?.job.previewRecovery).toEqual(
+      const fullJob = output.result?.job;
+      if (!fullJob || "compact" in fullJob)
+        throw new Error("Expected full status");
+      expect(fullJob.observedAt).toBe(job.observedAt);
+      expect(fullJob.previewPageCount).toBe(count);
+      expect(fullJob.previews).toHaveLength(generated);
+      expect(fullJob.previewRecovery).toEqual(
         count === 1
           ? {
               page: 1,
@@ -121,6 +165,23 @@ describe("MCP core", () => {
           : undefined,
       );
       expect(assertValidMcpOutput(output)).toEqual(output);
+      const short = await operations.getRenderStatus(id, undefined, {
+        compact: true,
+        waitSeconds: 10,
+      });
+      expect(assertValidMcpOutput(short)).toMatchObject({
+        result: {
+          job: {
+            compact: true,
+            observedAt: job.observedAt,
+            pageCount: count ?? null,
+            artifactsOmitted: generated > 0,
+            artifactCounts: generated ? { preview: generated } : {},
+          },
+        },
+      });
+      expect(short.result?.job).not.toHaveProperty("previews");
+      expect(short.result).not.toHaveProperty("nextCheckSeconds");
     },
   );
   it.each([true, false])(
@@ -241,6 +302,31 @@ describe("MCP core", () => {
       }).success,
     ).toBe(false);
   });
+  it("keeps bundle downloads separate from page and PNG size requests", () => {
+    const jobId = `job_${"a".repeat(32)}`;
+    const bundle = { jobId, bundle: true };
+    expect(downloadArtifactsInputSchema.parse(bundle)).toEqual({
+      ...bundle,
+      outputDirectory: ".render",
+    });
+    for (const preview of [
+      { previewPages: [] },
+      { previewPages: [2] },
+      { dpi: 150 },
+      { longEdgePx: 720 },
+      { widthPx: 640 },
+      { heightPx: 480 },
+    ]) {
+      expect(
+        downloadArtifactsInputSchema.safeParse({ ...bundle, ...preview })
+          .success,
+      ).toBe(false);
+      const individual = { jobId, previewPages: [2], ...preview };
+      expect(downloadArtifactsInputSchema.parse(individual)).toMatchObject(
+        individual,
+      );
+    }
+  });
   it("exposes Source and entrypoint tools alongside stable job tools", () => {
     expect(MCP_TOOL_NAMES).toEqual([
       "upload_source",
@@ -297,8 +383,20 @@ describe("MCP core", () => {
       code: "RENDERER_CONNECTION_FAILED",
       status: 503,
     });
-    expect(result.error.message).toContain("ECONNREFUSED");
+    expect(result.error.message).toBe(
+      `${RENDERER_CONNECTION_FAILED_MESSAGE} Cause: ECONNREFUSED.`,
+    );
     expect(assertValidMcpOutput(result)).toEqual(result);
+  });
+
+  it("does not append private connection details as a cause code", () => {
+    const result = mcpFailure(
+      "get_render_status",
+      new AppError("RENDERER_CONNECTION_FAILED", "Connection failed", 503, {
+        cause: "ECONNREFUSED at private-host",
+      }),
+    );
+    expect(result.error.message).toBe("Connection failed");
   });
 
   it("requires a bounded positive render timeout", () => {

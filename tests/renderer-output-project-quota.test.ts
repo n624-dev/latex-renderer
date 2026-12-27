@@ -133,6 +133,53 @@ it.each([
   },
 );
 
+it
+  .skipIf(typeof process.getuid !== "function")
+  .each(["eof", "timeout", "reset"])(
+  "rechecks a quota socket after %s and verifies the new answer",
+  (failure) => {
+    const uid = vi.spyOn(process, "getuid").mockReturnValue(1000);
+    fs.lstatSync.mockReturnValue({ dev: 1n, ino: 3n });
+    fs.readFileSync.mockReturnValue(
+      "1 0 8:1 / /fixtures rw - ext4 /dev/fixture rw,prjquota\n",
+    );
+    const answer = {
+      device: "1",
+      inode: "3",
+      project: "1847",
+      enforced: true,
+      hardBytes: "40960",
+      hardInodes: "40",
+    };
+    fs.execFileSync
+      .mockImplementationOnce(() => {
+        if (failure === "eof") return "";
+        throw Object.assign(new Error("query failed"), {
+          stderr:
+            failure === "timeout"
+              ? "timed out\n"
+              : "[Errno 104] Connection reset by peer\n",
+        });
+      })
+      .mockReturnValueOnce(JSON.stringify(answer));
+    try {
+      expect(readProjectHardLimits("/fixtures/output", 1847)).toEqual({
+        bytes: 40960n,
+        files: 40n,
+      });
+      expect(fs.execFileSync).toHaveBeenCalledTimes(2);
+      fs.execFileSync.mockReturnValueOnce(
+        JSON.stringify({ ...answer, enforced: false }),
+      );
+      expect(() => readProjectHardLimits("/fixtures/output", 1847)).toThrow(
+        "enforcement changed",
+      );
+      expect(fs.execFileSync).toHaveBeenCalledTimes(3);
+    } finally {
+      uid.mockRestore();
+    }
+  },
+);
 it.each([
   {
     reason: "the reader misses its deadline",

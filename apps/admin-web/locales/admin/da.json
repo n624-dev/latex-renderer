@@ -1,4 +1,5 @@
 {
+  "earlierWarnings": "Advarsler fra tidligere TeX-kørsler",
   "outputAutomaticWarning": "Hvis begge grænser ikke kan bekræftes, bruges overvågning i automatisk tilstand.",
   "outputLiveMonitoring": "Arbejdsprocessen overvåger output, da lagergrænserne måske ikke stopper jobbet i tide.",
   "chooseRenderKey": "Vælg en renderingsnøgle for at fortsætte.",
@@ -582,6 +583,7 @@
   "retentionReasonRequired": "Angiv grunden til at ændre opbevaringsgrænserne.",
   "retentionReview": "Gennemgå de kopier, der skal slettes, og bekræft grænserne for at starte oprydningen.",
   "retentionSavedPruneFailed": "Opbevaringsgrænserne blev gemt. Den øjeblikkelige oprydning mislykkedes.",
+  "backupControlUnavailable": "Det var ikke muligt at arbejde med sikkerhedskopier. Kontrollér tjenesten til sikkerhedskopiering på serveren.",
   "retentionSavedPruneSucceeded": "Opbevaringsgrænserne blev gemt, og oprydningen er fuldført.",
   "retentionSchedule": "Automatiske sikkerhedskopier",
   "retentionSuggestedLimits": "Forslag",

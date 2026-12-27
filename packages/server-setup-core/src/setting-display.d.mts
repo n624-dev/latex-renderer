@@ -5,6 +5,11 @@ export function settingOptionLabel(
   value: string,
   t: Translate,
 ): string;
+export function showProxyContext(
+  diff: readonly { name: string }[],
+  fields: ReadonlyMap<string, { category: string }>,
+  initialOrIngress: boolean,
+): boolean;
 export function settingValue(
   item:
     | {

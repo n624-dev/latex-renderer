@@ -39,6 +39,10 @@ export function responseContract(
   if (surface === "app") ajv.addSchema(read("gateway"), id("gateway"));
   const pointerSegment = (segment: string) =>
     segment.replaceAll("~", "~0").replaceAll("/", "~1");
+  function validator(pointer: string) {
+    const uri = id(surface) + pointer;
+    return ajv.getSchema(uri) ?? ajv.compile({ $ref: uri });
+  }
 
   const succeeded = new Set<string>();
   const conform = async (
@@ -48,7 +52,25 @@ export function responseContract(
   ) => {
     const [method = "", path = ""] = operation.split(" ");
     const label = `${surface} ${operation} ${status}`;
-    expect(response.status, label).toBe(status);
+    let diagnostic = label;
+    if (
+      response.status !== status &&
+      response.status >= 400 &&
+      response.headers.get("content-type")?.startsWith("application/json")
+    ) {
+      // Identify the failing route or authorization check without printing a response body.
+      const body = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { error?: { code?: unknown } } | null;
+      const errorCode = body?.error?.code;
+      if (
+        typeof errorCode === "string" &&
+        /^[A-Z][A-Z0-9_]{0,79}$/.test(errorCode)
+      )
+        diagnostic += ` (${errorCode})`;
+    }
+    expect(response.status, diagnostic).toBe(status);
     const responses = doc.paths[path]?.[method.toLowerCase()]?.responses;
     const code = responses?.[status] ? String(status) : "default";
     if (status < 400) succeeded.add(operation);
@@ -71,8 +93,7 @@ export function responseContract(
       detail: string,
       base = pointer,
     ) {
-      const uri = id(surface) + base + location;
-      const check = ajv.getSchema(uri) ?? ajv.compile({ $ref: uri });
+      const check = validator(base + location);
       expect(check(value), `${detail}: ${ajv.errorsText(check.errors)}`).toBe(
         true,
       );
@@ -124,6 +145,7 @@ export function responseContract(
     return body;
   };
   return Object.assign(conform, {
+    component: (path: string) => validator(`#/components/schemas/${path}`),
     /** Requires a checked successful reply from each documented operation. */
     expectComplete(checkedElsewhere: readonly string[] = []) {
       const documented = openApiOperations(

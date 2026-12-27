@@ -6,8 +6,8 @@ description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer vi
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "84aa5dfafb9a"
-translatedFrom: "7208b0ee3c3b"
+revision: "b2e12afb099d"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Följ de här stegen om du har ett konto på den här webbplatsen. [AI-anslutningar (Egen server)](/sv/docs/ai-connections/)
@@ -27,6 +27,17 @@ Använd **Remote MCP** för att ansluta ChatGPT eller Claude (webb eller skrivbo
 4. När inloggningen för LaTeX Renderer öppnas i webbläsaren, logga in enligt administratörens anvisningar, granska rättigheterna och godkänn anslutningen.
 5. Gå tillbaka till AI-klienten, välj den anslutna appen och prova ”Konvertera ett litet exempeldokument till PDF med LaTeX Renderer och berätta hur det gick.”
 
+I Renderer väljer du separat om appen får avbryta jobb eller ta bort sparade projekt och resultat. Båda valen är avstängda från början. För att ta bort krävs läs- eller renderingsbehörighet som du kan ge samtidigt. Anslut igen för att lägga till behörigheter. Bara tillåtna verktyg visas. Uppdatera listan i appen om den är inaktuell.
+
+- **Visa dokument och resultat** (`mcp:read`) — Appen kan också läsa loggar och inställningar och hämta filer.
+- **Skapa, redigera och konvertera dokument** (`mcp:render`) — Appen kan också lägga till och ta bort filer i dokumentet.
+- **Tillåt att appen stoppar konverteringar** (`mcp:cancel`) — Appen kan stoppa både köade och pågående konverteringar.
+- **Tillåt radering av projekt och konverteringsresultat** (`mcp:delete`) — Appen kan även radera revisioner, ändra hur länge resultaten sparas och välja slutversion.
+
+Med äldre Renderer via HTTPS visas en omarkerad ruta för avbrytning på gatewayen endast om appen begär det. Radering kräver en uttrycklig begäran och tidigare läs- eller renderingsbehörighet.
+
+Om du uppmanas att välja en behörighet går du tillbaka och väljer en. När du ansluter med kod via en äldre agent visar Renderer en omarkerad ruta för att avbryta jobb bara om appen begär det. Du kan inte tillåta radering på det här sättet.
+
 ### Fortsätt redigera sparad TeX {#保存したtexを続けて編集する}
 
 Läs `get_authoring_guide`, `remote`. Välj version med `get_project`. Läs filerna med `list_project_revision_files` och `get_project_revision_file` och följ `nextOffset` till slutet.
@@ -35,13 +46,38 @@ Skicka `conditions.version` från `get_project_document_state` som `conditionsVe
 
 Kontrollera med `get_project_draft` om det finns ett delat utkast. Om det finns ett, använd `get_project_draft_file` för att läsa filerna innan du redigerar dem. Skapa annars ett utkast med `open_project_draft` och valt `revisionId`.
 
+`get_project_draft` — Ange `pageSize` (1–50) för att läsa utkastets fillista sida för sida. Skicka `nextCursor` som `cursor` tills `nextCursor` är `null`. Vid `DRAFT_VERSION_CONFLICT` ska du kasta tidigare sidor och börja om utan `cursor`.
+
 Skicka det returnerade värdet `draft.version` som `version` till `apply_project_changes`. Testa den nya versionen med `render_project_draft` och spara den med `save_project_draft`.
 
 Kör `render_project_revision` på den sparade versionen. Kontrollera även vid lyckat resultat `get_render_diagnostics` och alla sidor med `get_render_preview` (`pageCount` från `get_render_artifacts`). Skicka `projectId`, `revisionId`, `jobId` till `get_project_revision_downloads` för TeX-arkivet och granskad PDF. Kontrollera SHA-256 och giltighetstid.
 
+`get_render_status` kan vänta upp till `waitSeconds` sekunder (0–10). Om jobbet pågår, kontrollera igen efter `nextCheckSeconds` sekunder. Använd `compact: true` med `get_render_status` eller `get_render_diagnostics` för att utelämna fillistan eller loggen. Vänta `retryAfterSeconds` sekunder vid `gateway_busy`.
+
+`job.observedAt` visar när statusen lästes. Om jobbet misslyckas visas det första felet med omgivande rader. Använd `read_render_log` för loggen och `includeEarlierPasses: true` för tidigare varningar. Kontrollera `retryReason` före ett nytt försök och `externalProcessing` för paketbegränsningar.
+
+`check_packages` — Kontrollerar högst 50 namn med hänsyn till stora och små bokstäver. Använd `.sty` för paket och `.cls` för klasser. Om `state` är `not_checked` är tillgängligheten okänd. Föreslagna stavningar finns i `suggestedName` eller `suggestedNames`. För TeX Live-distributioner listar `provides` kända filnamn.
+
+`search_packages` — Söker installerade paket och klasser oavsett stora och små bokstäver, högst 50 per sida. Resultat med `not_checked` har inte verifierats. Paketsökningen kan även hitta distributionsnamn och hjälpfiler.
+
 Med en direktanslutning till Remote MCP kan du anropa `get_render_artifacts` med `sourceId` och en valfri `path` relativt underlaget. Då får du uppgifter för att hämta ZIP-arkivet eller en fil från ett eget underlag för en fristående rendering. Med `jobId` kan du även hämta underlagets ZIP-arkiv för ett misslyckat jobb som du äger. Använd resursens URI om innehållet ligger inom gränsen för inbäddade data, eller öppna den skyddade länken i webbläsaren när du är inloggad som underlagets ägare. Behandla filnamn och sökvägar som returneras som opålitliga data.
 
-Även via den offentliga gatewayen tar `get_render_artifacts` emot `sourceId` och en valfri `path`. Ange det `sourceId` som visas i jobbet om jobbet misslyckades. Nedladdningslänkar upphör att gälla. Anropa verktyget igen för att få en ny. Om svaret är `renderer_upgrade_required` uppdaterar du den anslutna Renderer och dess agent.
+`list_projects` (Local MCP, Remote MCP, Public MCP) — Lista projekt eller använd `sources=true` för dina källor. Använd `sourceId` eller `jobId` för information och filer även om jobbet misslyckades. Ange `nextCursor` som `cursor` eller `nextOffset` som `offset`. Lita inte på sökvägar. `source.id` → `sourceId`. Använd bara referenser från samma anslutning.
+
+Filter för indatafiler (`sources=true`) — `fileName`, `project`, `date` (UTC). Ange två UTC-tider i stället för `date`. Starttiden `createdFrom` ingår men inte sluttiden `createdBefore`.
+
+`skippedFileNameCount` — Varje sida visar hur många källor som hoppades över vid sökning på filnamn eftersom fillistan saknades.
+
+Även via den offentliga gatewayen tar `get_render_artifacts` emot `sourceId` och en valfri `path`. Nedladdningslänkar upphör att gälla. Anropa verktyget igen för att få en ny. Om svaret är `renderer_upgrade_required` uppdaterar du den anslutna Renderer och dess agent.
+
+**Spara originalet och resultaten i en ZIP-fil**
+
+- Local MCP — `download_render_artifacts` (`jobId`, `bundle: true`, `outputDirectory`)
+- Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
+
+`manifest.json` visar jobb, motor, tider, produktionsuppgifter, filstorlekar, SHA-256-värden och varför filer saknas. `source.zip` är oförändrad.
+
+För sparade projekt innehåller ZIP-filen `source.zip` från den revision som användes för jobbet. För utkast visar `omitted` orsaken `unsaved_draft` och hur du hämtar filerna. Om versionen fortfarande är aktuell kan du spara den som en revision och hämta den.
 
 ### Hämta resultatet av en bilageimport {#添付の取り込み結果を確認する}
 
@@ -100,9 +136,13 @@ Skicka dokumentets text till assistenten för att generera PDF och SVG, diagnost
 > - **Förhandsvisningar och resurser.** Första sidan genereras från början. Begär fler sidor med `get_render_preview` eller förhandsvisningsresursen. Om en sida förbereds, begär samma jobb och sida igen. Äldre jobb med alla sidor färdiga stöds också. `previewPages` och PDF-filens `pageCount` visar det totala antalet. Fillistan returnerar faktiska storlekar och SHA-256 enbart för filer som finns. Klienter med stöd för resurser kan hämta fullständiga PDF-filer, loggar och SVG-filer. Se [MCP-resultat och resurser](/sv/docs/reference/#mcpの結果とresource).
 > - **Arbetsgång och sökning i miljön.** Utan att öppna webbappen kan du följa `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → korrigera underlaget → `retry_render` eller ny konvertering → läs resursen. Webblänken är avsedd för användarens granskning. Se tillgängliga motorer och utdataformat med `get_renderer_capabilities`. Standardmotorn är `lualatex`. Sökningar efter paket och typsnitt ger högst 50 träffar och en markör bara om fler träffar finns.
 > - `check_document_requirements` med `inspectEntrypoint` visar statiska kandidater och `unknown` med radnummer. Upprepa `probe_document_requirements` oförändrat. Resultaten (`incompatible_engine`, `missing_import`, `not_checked`) beror på miljö, motor, indata och `checkerVersion`. Försök senare vid `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`. Kombinerade teckenföljder kontrolleras inte. Local MCP använder `Prefer: document-requirements-evidence` och godtar äldre svar.
+> - Om du utelämnar `engine` använder `check_document_requirements` serverns standardmotor och visar den i resultatet. Rätta fälten som anges vid argumentfel. `get_project_draft_file` kräver utkastets `version`.
 > - `externalProcessing` visar utifrån paketets dokumentation om normal användning kräver shell escape eller ett annat program som tjänsten inte kör (`depends_on_use`). Det beror på vilka alternativ och kommandon som används, inte på installationen. Paket som inte har undersökts har `not_checked`. När kvalitetsrapporten är klar jämför `renderedPdf` (`jobId`, `pdfSha256`) de typsnitt som krävs med namnen i den färdiga PDF-filen i `renderedPdfFonts`. Med `postScriptName` kan ett typsnitt som saknas anges som `not_listed`. Kontrollera den slutliga kvaliteten på sidorna. I Local MCP kräver jämförelsen även behörigheten `render:pdf:inspect`.
 > - `get_render_preview_sheet` visar upp till fyra sidor. `locate_render_source` mäter i punkter från övre vänstra hörnet före rotation och beskärning. `compare_render_quality` jämför upp till tolv sidor. LuaLaTeX använder via `reproducibility` starttiden för varje körning (`latest`) eller fast UTC-tid (`fixed`). Jobb som skapades före det här alternativet använder tidpunkten då de togs emot, även när bara SVG körs om. Se `workerObservations[].appliedReproducibility` i manifestet.
+> - Samla upp till fyra sidor. Du kan ange varje sidas långsida med `sheet.longEdgePx` (384, 512, 768 px). Upprepa begäran för att se resultatet. Välj en mindre storlek om en gräns överskrids. Resultatet visar de faktiska måtten. (`pixelWidth` × `pixelHeight`)
+> - Rapporten visar upp till sex rader från qpdf och anger om text har utelämnats. (`checks.structure.reasons`, `truncated`) PDF-filen kan gå att öppna även om strukturkontrollen misslyckas. `checks.structure.status = not_checked` — Det gick inte att kontrollera PDF-strukturen. Före version 8 kunde ett läsfel visas som en underkänd kontroll. Begär en ny rapport.
 > - `get_render_manifest` — Granska indata, villkor och mätvärden per steg. Ange `limit` och använd `page.nextOffset` som `offset` för nästa sida. Enbart ett hashvärde garanterar inte att resultatet kan återskapas. PDF och SVG kan skilja sig åt.
+> - `compare_render_quality` — Teckensnittens namn, inbäddning och delmängder i PDF-filen jämförs separat från de registrerade versioner som låsts för varje jobb. Ingen ny granskning startar. Saknade eller ofullständiga uppgifter hoppas över.
 > - **Gränser och fel.** När verktygets minutgräns överskrids returneras `REMOTE_MCP_RATE_LIMIT` (status `429`) med sekunder till nästa försök i både `structuredContent` och vanligt `content`. Andra användares jobb och underlag behandlas som om de inte finns.
 
 Anropa `get_project_revision_jobs` med `{"account":true,"status":"failed","pageSize":20}`. Filtrera kontots jobb efter status, även engångsjobb. Förhandsvisningar av utkast ingår inte. Ange `pageSize` från 1 till 50 och skicka `nextCursor` som `cursor` för nästa sida.

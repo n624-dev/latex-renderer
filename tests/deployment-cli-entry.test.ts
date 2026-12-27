@@ -264,7 +264,7 @@ it.skipIf(process.platform !== "linux")(
 );
 
 it.skipIf(process.platform !== "linux")(
-  "completes the agent key option after an HTTPS origin in Bash",
+  "completes ticket-keys and the agent key option after an HTTPS origin in Bash",
   () => {
     const result = spawnSync("bash", ["--noprofile", "--norc", "-i"], {
       encoding: "utf8",
@@ -276,7 +276,8 @@ it.skipIf(process.platform !== "linux")(
       },
       input: [
         "source deploy/apt/n624-latex.bash",
-        'n624-latex() { echo "$2 $5"; }',
+        'n624-latex() { echo "$2${5:+ $5}"; }',
+        "n624-latex server tick\t",
         "n624-latex server ai --connect https://gateway.example.com --rot\t",
         "n624-latex server chatgpt --connect https://gateway.example.com:8443 --rot\t",
         "exit",
@@ -285,6 +286,7 @@ it.skipIf(process.platform !== "linux")(
     });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim().split("\n")).toEqual([
+      "ticket-keys",
       "ai --rotate-agent-key",
       "chatgpt --rotate-agent-key",
     ]);

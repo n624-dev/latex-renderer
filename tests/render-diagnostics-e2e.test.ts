@@ -74,6 +74,26 @@ describe("compile diagnostics through MCP", () => {
                 ),
                 ([, severity, number]) => [severity, number].join("-"),
               );
+            const short = await call("get_render_diagnostics", {
+              jobId,
+              compact: true,
+              limit: 1,
+            });
+            expect(JSON.parse(short) as unknown, surface).toMatchObject({
+              compact: true,
+              total: 700 + errorsOmitted + warningsOmitted,
+              totals: {
+                errors: 200 + errorsOmitted,
+                warnings: 500 + warningsOmitted,
+              },
+              logOmitted: true,
+              entriesOmitted: true,
+              coverage: { nextOffset: 1 },
+              diagnostics: [
+                { line: 1, severity: "error", messageTruncated: true },
+              ],
+            });
+            expect(short).not.toContain("Compiler fixture preamble");
             const first = await call("get_render_diagnostics", { jobId });
             expect(first, surface).toContain("Status: failed");
             expect(first, surface).toContain("Offset: 0; nextOffset: 25.");

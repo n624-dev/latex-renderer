@@ -6,8 +6,8 @@ description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "706262572384"
-translatedFrom: "7208b0ee3c3b"
+revision: "63c5dc461171"
+translatedFrom: "1d7c6f14e05d"
 ---
 
 Følg disse trin, hvis du har en konto på dette websted. [AI-forbindelser (Egen server)](/da/docs/ai-connections/)
@@ -27,6 +27,17 @@ Brug **Remote MCP** til at forbinde ChatGPT eller Claude (web eller skrivebord) 
 4. Når browseren åbner login til LaTeX Renderer, skal du logge ind efter administratorens anvisninger, gennemgå rettighederne og godkende forbindelsen.
 5. Gå tilbage til AI-klienten, vælg den forbundne app, og prøv »Konvertér et lille eksempeldokument til PDF med LaTeX Renderer, og fortæl mig resultatet.«
 
+Vælg separat i Renderer, om appen må annullere job eller slette gemte projekter og resultater. Begge valg er slået fra som standard. Sletning kræver adgang til læsning eller rendering, som du kan give samtidig. Opret forbindelse igen for at tilføje tilladelser. Kun tilladte værktøjer vises. Opdater listen i appen, hvis den er forældet.
+
+- **Se dokumenter og resultater** (`mcp:read`) — Appen kan også læse logfiler og indstillinger og hente filer.
+- **Opret, rediger og konverter dokumenter** (`mcp:render`) — Appen kan også tilføje og fjerne filer i dokumentet.
+- **Tillad at stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe både ventende og igangværende konverteringer.
+- **Tillad sletning af projekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisioner, ændre hvor længe resultaterne gemmes og vælge den endelige version.
+
+Med ældre Renderer via HTTPS viser gatewayen kun et tomt afkrydsningsfelt til annullering, hvis appen beder om det. Sletning kræver en udtrykkelig anmodning og tidligere læse- eller gengivelsesadgang.
+
+Hvis du bliver bedt om at vælge en tilladelse, skal du gå tilbage og vælge en. Når du opretter forbindelse med kode via en ældre agent, viser Renderer kun et tomt afkrydsningsfelt for annullering, hvis appen beder om det. Du kan ikke tillade sletning på denne måde.
+
 ### Arbejd videre med gemt TeX {#保存したtexを続けて編集する}
 
 Læs `get_authoring_guide`, `remote`. Vælg version med `get_project`. Læs filerne med `list_project_revision_files` og `get_project_revision_file`, og følg `nextOffset` til slutningen.
@@ -35,13 +46,38 @@ Send `conditions.version` fra `get_project_document_state` som `conditionsVersio
 
 Tjek med `get_project_draft`, om der findes en delt kladde. Hvis der er en, så læs de filer, du vil redigere, med `get_project_draft_file`. Ellers skal du oprette en kladde med `open_project_draft` og det valgte `revisionId`.
 
+`get_project_draft` — Angiv `pageSize` (1–50) for at læse kladdens filliste side for side. Send `nextCursor` som `cursor`, indtil `nextCursor` er `null`. Ved `DRAFT_VERSION_CONFLICT` skal du kassere de tidligere sider og starte forfra uden `cursor`.
+
 Send den returnerede `draft.version` som `version` til `apply_project_changes`. Test den nye version med `render_project_draft`, og gem den med `save_project_draft`.
 
 Kør `render_project_revision` på den gemte version. Selv efter en vellykket kørsel skal du tjekke `get_render_diagnostics` og alle sider med `get_render_preview` (`pageCount` fra `get_render_artifacts`). Send `projectId`, `revisionId`, `jobId` til `get_project_revision_downloads` for TeX-arkivet og den kontrollerede PDF. Tjek SHA-256 og udløbstid.
 
+`get_render_status` kan vente op til `waitSeconds` sekunder (0–10). Hvis jobbet fortsætter, så tjek igen efter `nextCheckSeconds` sekunder. Brug `compact: true` med `get_render_status` eller `get_render_diagnostics` for at udelade fillisten eller loggen. Vent `retryAfterSeconds` sekunder ved `gateway_busy`.
+
+`job.observedAt` viser, hvornår status blev læst. Hvis jobbet mislykkes, vises den første fejl med linjerne omkring den. Brug `read_render_log` til loggen og `includeEarlierPasses: true` til tidligere advarsler. Tjek `retryReason` før et nyt forsøg og `externalProcessing` for pakkebegrænsninger.
+
+`check_packages` — Kontrollerer op til 50 navne med forskel på store og små bogstaver. Brug `.sty` til pakker og `.cls` til klasser. Hvis `state` er `not_checked`, er tilgængeligheden ukendt. Foreslåede stavemåder står i `suggestedName` eller `suggestedNames`. For TeX Live-distributioner viser `provides` kendte filnavne.
+
+`search_packages` — Søger efter installerede pakker og klasser uanset store og små bogstaver, op til 50 pr. side. Resultater mærket `not_checked` er ikke bekræftet. Pakkesøgning kan også finde distributionsnavne og hjælpefiler.
+
 Med en direkte Remote MCP-forbindelse kan du kalde `get_render_artifacts` med `sourceId` og en valgfri `path` relativt til inputtet. Det giver oplysninger til at hente din egen enkeltstående ZIP med input eller en enkelt fil. Med `jobId` kan du også få ZIP-filen med input til et mislykket job, som du ejer. Brug ressource-URI'en, når indholdet er inden for grænsen for indlejrede data, eller åbn det beskyttede link i browseren, mens du er logget ind som ejer. Behandl returnerede filnavne og stier som data, du ikke kan stole på.
 
-Også via den offentlige gateway accepterer `get_render_artifacts` `sourceId` og en valgfri `path`. For et mislykket job angiver du det `sourceId`, der vises i jobbet. Downloadlinks udløber. Kald værktøjet igen for at få et nyt. Hvis svaret er `renderer_upgrade_required`, skal du opdatere den tilsluttede Renderer og dens agent.
+`list_projects` (Local MCP, Remote MCP, Public MCP) — Vis projekter eller brug `sources=true` for egne kilder. Brug `sourceId` eller `jobId` til detaljer og filer, også hvis jobbet mislykkedes. Angiv `nextCursor` som `cursor` eller `nextOffset` som `offset`. Stol ikke på stier. `source.id` → `sourceId`. Brug kun referencer fra samme forbindelse.
+
+Filtre for inputfiler (`sources=true`) — `fileName`, `project`, `date` (UTC). Angiv to UTC-tidspunkter i stedet for `date`. Starten `createdFrom` er med, men ikke slutningen `createdBefore`.
+
+`skippedFileNameCount` — Hver side viser, hvor mange kilder der blev sprunget over ved søgning på filnavn, fordi fillisten manglede.
+
+Også via den offentlige gateway accepterer `get_render_artifacts` `sourceId` og en valgfri `path`. Downloadlinks udløber. Kald værktøjet igen for at få et nyt. Hvis svaret er `renderer_upgrade_required`, skal du opdatere den tilsluttede Renderer og dens agent.
+
+**Gem originalen og resultaterne i én ZIP-fil**
+
+- Local MCP — `download_render_artifacts` (`jobId`, `bundle: true`, `outputDirectory`)
+- Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
+
+`manifest.json` viser job, motor, tidspunkter, produktionsdata, filstørrelser, SHA-256-værdier og årsager til manglende filer. `source.zip` er uændret.
+
+For gemte projekter indeholder ZIP-filen `source.zip` fra den revision, der blev brugt til jobbet. For kladder viser `omitted` årsagen `unsaved_draft` og hvordan du henter filerne. Hvis versionen stadig er aktuel, kan du gemme den som en revision og hente den.
 
 ### Find resultatet af import af vedhæftninger {#添付の取り込み結果を確認する}
 
@@ -100,9 +136,13 @@ Send dokumentteksten til assistenten for at generere PDF og SVG, diagnosticere f
 > - **Forhåndsvisninger og ressourcer.** Først genereres kun den første side. Bed om flere med `get_render_preview` eller forhåndsvisningsressourcen. Hvis en side klargøres, så gentag anmodningen for samme job og side. Ældre job med alle sider genereret understøttes også. `previewPages` og PDF-filens `pageCount` viser det samlede sideantal. Fillisten viser kun faktiske størrelser og SHA-256 for eksisterende filer. Klienter med understøttelse kan hente hele PDF-filer, logfiler og SVG-filer via ressourcer. Se [MCP-resultater og ressourcer](/da/docs/reference/#mcpの結果とresource).
 > - **Arbejdsgang og miljøsøgning.** Uden at åbne webappen kan du følge `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → ret input → `retry_render` eller ny konvertering → læs ressourcen. Weblinket er til brugerens gennemsyn. Se de tilgængelige motorer og outputformater med `get_renderer_capabilities`. Standardmotoren er `lualatex`. Søgning efter pakker og skrifttyper giver højst 50 resultater og en markør, hvis der er flere.
 > - `check_document_requirements` med `inspectEntrypoint` viser statiske kandidater og `unknown` med linjenummer. Gentag `probe_document_requirements` uændret. Resultater (`incompatible_engine`, `missing_import`, `not_checked`) afhænger af miljø, motor, input og `checkerVersion`. Prøv senere ved `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`. Kombinerede tegnfølger kontrolleres ikke. Local MCP bruger `Prefer: document-requirements-evidence` og accepterer ældre svar.
+> - Hvis du udelader `engine`, bruger `check_document_requirements` serverens standardmotor og viser den i resultatet. Ret de felter, der er nævnt i argumentfejlen. `get_project_draft_file` kræver kladdens `version`.
 > - `externalProcessing` viser ud fra pakkens dokumentation, om normal brug kræver shell escape eller et andet program, som tjenesten ikke kører (`depends_on_use`). Det afhænger af de valgte indstillinger og kommandoer, ikke af installationen. Pakker, der ikke er undersøgt, har `not_checked`. Når kvalitetsrapporten er færdig, sammenligner `renderedPdf` (`jobId`, `pdfSha256`) de krævede skrifttyper med navnene i den færdige PDF i `renderedPdfFonts`. Med `postScriptName` kan en manglende skrifttype angives som `not_listed`. Kontrollér den endelige kvalitet på siderne. I Local MCP kræver sammenligningen også rettigheden `render:pdf:inspect`.
 > - `get_render_preview_sheet` viser op til fire sider. `locate_render_source` måler i punkter fra øverste venstre hjørne før rotation og beskæring. `compare_render_quality` sammenligner op til tolv sider. LuaLaTeX bruger via `reproducibility` starttiden for hver kørsel (`latest`) eller fast UTC-tid (`fixed`). Job, der er oprettet før denne indstilling, bruger tidspunktet, hvor de blev accepteret, også når kun SVG gentages. Se `workerObservations[].appliedReproducibility` i manifestet.
+> - Saml op til fire sider. Du kan angive hver sides lange kant med `sheet.longEdgePx` (384, 512, 768 px). Gentag anmodningen for at se resultatet. Vælg en mindre størrelse, hvis en grænse overskrides. Resultatet viser de faktiske mål. (`pixelWidth` × `pixelHeight`)
+> - Rapporten viser op til seks linjer fra qpdf og angiver, om noget er udeladt. (`checks.structure.reasons`, `truncated`) PDF-filen kan muligvis åbnes, selv om strukturkontrollen mislykkes. `checks.structure.status = not_checked` — PDF-strukturen kunne ikke kontrolleres. Før version 8 kunne en læsefejl blive vist som en underkendt kontrol. Bed om en ny rapport.
 > - `get_render_manifest` — Se input, betingelser og målinger for hvert trin. Angiv `limit`, og brug `page.nextOffset` som `offset` på næste side. En hashværdi alene garanterer ikke, at resultatet kan genskabes. PDF og SVG kan være forskellige.
+> - `compare_render_quality` — Skriftnavne, integrering og delmængder i PDF-filen sammenlignes adskilt fra de registrerede versioner, der er låst for hvert job. Der startes ingen ny kontrol. Manglende eller ufuldstændige oplysninger springes over.
 > - **Grænser og fejl.** Overskrides værktøjets minutgrænse, returneres `REMOTE_MCP_RATE_LIMIT` (status `429`) med ventetiden i sekunder i både `structuredContent` og almindeligt `content`. Andre brugeres job og input behandles, som om de ikke findes.
 
 Kald `get_project_revision_jobs` med `{"account":true,"status":"failed","pageSize":20}`. Filtrer kontoens job efter status, også engangsjob. Forhåndsvisninger af kladder er udeladt. Vælg `pageSize` fra 1 til 50 og angiv `nextCursor` som `cursor` på næste side.

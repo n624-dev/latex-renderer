@@ -6,8 +6,8 @@ description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegan
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "bb417276c0f7"
-translatedFrom: "b603d0658bd2"
+revision: "b84604258fc5"
+translatedFrom: "eb4112a91497"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -59,7 +59,16 @@ Controleer of je Renderer kunt bereiken, bijvoorbeeld via je lokale netwerk of V
 
 ### Machtigingen {#権限}
 
-Standaard gelden **Documenten lezen** en **Documenten maken, bewerken en renderen**. Vink **Toestaan dat rendertaken worden geannuleerd** aan als die optie beschikbaar en nodig is. Voor **Opgeslagen inhoud verwijderen** geef je apart toestemming nadat je lezen of renderen hebt toegestaan.
+Standaard gelden `mcp:read` en `mcp:render`. Kies in Renderer apart of de app taken mag annuleren of opgeslagen projecten en resultaten mag verwijderen. Beide opties staan standaard uit. Voor verwijderen is lees- of rendertoegang nodig. Die kun je tegelijk geven. Maak opnieuw verbinding om rechten toe te voegen. Je ziet alleen toegestane tools. Vernieuw de lijst in de app als die verouderd is.
+
+- **Documenten en resultaten bekijken** (`mcp:read`) — De app kan ook logboeken en instellingen lezen en bestanden downloaden.
+- **Documenten maken, bewerken en converteren** (`mcp:render`) — De app kan ook bestanden aan een document toevoegen en eruit verwijderen.
+- **De app toestaan conversies te stoppen** (`mcp:cancel`) — De app kan wachtende en lopende conversies stoppen.
+- **Verwijderen van projecten en conversieresultaten toestaan** (`mcp:delete`) — De app kan ook revisies verwijderen, de bewaartermijn van resultaten wijzigen en de definitieve versie kiezen.
+
+Bij oudere Renderers via HTTPS toont de gateway het lege selectievakje voor annuleren alleen als de app daarom vraagt. Verwijderen vereist een uitdrukkelijk verzoek en eerder verleende lees- of renderrechten.
+
+Ga terug en kies een machtiging als daarom wordt gevraagd. Bij verbinding met een code via een oudere agent toont Renderer het standaard uitgeschakelde vakje voor annuleren alleen als de app daarom vraagt. U kunt zo geen toestemming geven om te verwijderen.
 
 Controleer **Server**, **Account** en **Machtigingen** op de gateway. Kies **Verbinding bevestigen**.
 

@@ -1,3 +1,7 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   AccessJwtVerifier,
   ApiKeyService,
@@ -7,6 +11,7 @@ import { RendererDatabase, SignInRequests } from "@latex-renderer/database";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { WaitingWork } from "../deploy/scripts/management-work.mjs";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { createReverseProxyStatus } from "../apps/admin-api/src/services/reverse-proxy-status.js";
 import { Notifications } from "../apps/admin-api/src/services/notifications.js";
 import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
@@ -24,11 +29,83 @@ import { defined } from "./helpers/assert-defined.js";
 
 const conform = responseContract("admin");
 
+async function directRoute(method: string, target: string) {
+  return new Response(null, {
+    status: 401,
+    headers: {
+      [standaloneGatewayHeader]: await standaloneGatewayMarker(method, target),
+    },
+  });
+}
+
+it("gives later proxy checks a fresh timeout after slow initial replies and the refill delay", async () => {
+  const initialReplies = delay(2_000);
+  const request = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    await initialReplies;
+    init?.signal?.throwIfAborted();
+    return directRoute(init?.method ?? "GET", url.pathname + url.search);
+  });
+  const status = createReverseProxyStatus(
+    "https://proxy.example.test",
+    request,
+  );
+  expect(await status()).toBeNull();
+  expect(request).toHaveBeenCalledTimes(movedGatewayOperations.length);
+  const initial = request.mock.calls[0]?.[1]?.signal;
+  expect(initial).toBeInstanceOf(AbortSignal);
+  for (const [, init] of request.mock.calls.slice(12)) {
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(init?.signal).not.toBe(initial);
+  }
+});
+
+it("bounds overlapping proxy probes when only one initial route replies promptly", async () => {
+  let release = () => {};
+  const slow = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let active = 0;
+  let peak = 0;
+  const routes: string[][] = [];
+  const request = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const method = init?.method ?? "GET";
+    const target = url.pathname + url.search;
+    routes.push([method, target]);
+    peak = Math.max(peak, ++active);
+    try {
+      if (routes.length === 13) release();
+      if (routes.length > 1 && routes.length <= 12) await slow;
+      return await directRoute(method, target);
+    } finally {
+      active--;
+    }
+  });
+  const status = createReverseProxyStatus(
+    "https://proxy.example.test",
+    request,
+  );
+  expect(await status()).toBeNull();
+  expect(peak).toBeLessThanOrEqual(20);
+  expect(routes).toEqual(movedGatewayOperations);
+});
+
 it("validates authenticated Admin response schemas and enforces scopes and ownership", async () => {
   const logs = vi.spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => {
     logs.mockRestore();
   });
+  const environmentRoot = await mkdtemp(join(tmpdir(), "admin-inventory-"));
+  onTestFinished(() => rm(environmentRoot, { recursive: true, force: true }));
+  await writeFile(
+    join(environmentRoot, "document-requirements.json"),
+    JSON.stringify({
+      version: 1,
+      runtime: "fixture",
+      entries: "class\tarticle\npackage\tstyle\ndistribution\tother\n",
+    }),
+  );
   const database = new RendererDatabase(":memory:");
   onTestFinished(() => database.close());
   database.migrate();
@@ -254,6 +331,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     writeEnabled: true,
     storageRoot: process.cwd(),
     rendererVersion: "fixture",
+    environmentRoot,
     maxOutputBytes: 1024,
     maxQueueLength: 20,
     maxUserStorageBytes: 1024,
@@ -572,6 +650,10 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     monotonicTime += 15_000;
     return check("GET", "/system/status", 200);
   };
+  for (forwardedPath of ["/api/v1/fonts", "/api/v1/fonts/import"])
+    await expect(refreshStatus()).resolves.toMatchObject({
+      reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
+    });
   forwardedPath = comparePath;
   await expect(refreshStatus()).resolves.toMatchObject({
     reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
@@ -679,6 +761,35 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     undefined,
     "/tex-environment/inventory/fonts",
   );
+  await expect(
+    check(
+      "GET",
+      "/tex-environment/inventory/{kind}",
+      200,
+      undefined,
+      "/tex-environment/inventory/packages",
+    ),
+  ).resolves.toMatchObject({
+    items: ["article", "style"],
+    total: 2,
+    truncated: false,
+  });
+  await rm(join(environmentRoot, "document-requirements.json"));
+  for (const kind of ["packages", "fonts"])
+    await expect(
+      check(
+        "GET",
+        "/tex-environment/inventory/{kind}",
+        200,
+        undefined,
+        `/tex-environment/inventory/${kind}`,
+      ),
+    ).resolves.toMatchObject({
+      items: ["test"],
+      total: 1,
+      truncated: false,
+      state: "not_checked",
+    });
   await check("GET", "/tex-environment/operations", 200);
   await check("POST", "/tex-environment/country", 200, { country: "JP" });
   await check("POST", "/tex-environment/update-policy", 200, {

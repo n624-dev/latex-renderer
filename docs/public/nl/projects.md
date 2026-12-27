@@ -6,8 +6,8 @@ description: Kies de bestanden die je verstuurt, controleer de limieten en stel 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d74ed96ef7b9"
-translatedFrom: "26f06487f778"
+revision: "61301cdb3341"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Projectstructuur {#構成}
@@ -41,6 +41,9 @@ De standaardengine is **LuaLaTeX**. Sla de volgende tekst op als `main.tex` in U
 ```
 
 Zoek beschikbare pakketten en lettertypen in de [renderomgeving](/app/environment/). De lijst wordt tijdens de implementatie uit de servercontainer samengesteld en wordt ook door Remote MCP gebruikt om te zoeken. Ontbreekt een pakket, stuur de beheerder dan de bijbehorende melding uit `compile.log`.
+
+- **Pakketten en klassen** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Lettertypen** — `Harano Aji`
 
 ## Sjablonen en bibliografieën per engine {#エンジン別のテンプレートと書誌}
 
@@ -150,5 +153,5 @@ Tijdens het bewerken toont de editor de compilatiestatus en het voorbeeld.
 - Gebruik maximaal 10 padonderdelen inclusief de bestandsnaam. Elke naam mag maximaal 200 tekens en 255 UTF-8-bytes bevatten. Hernoem paden die alleen verschillen in hoofdletters of Unicode-normalisatie.
 - **Standaardgrootten.** 20 MiB voor de ZIP, 100 MiB na uitpakken en 20 MiB per bestand.
 - **Invoerbestand.** Een relatief pad naar een `.tex` in de invoer. De standaardwaarde is `main.tex` in de hoofdmap.
-- **Beveiliging.** Shelltoegang vanuit TeX (inclusief `\write18`), externe opdrachten en externe netwerkverbindingen zijn uitgeschakeld. Pakketten die externe programma’s aanroepen, zoals `minted`, werken niet.
+- **Beveiliging.** Shelltoegang vanuit TeX (inclusief `\write18`), externe opdrachten en externe netwerkverbindingen zijn uitgeschakeld. Pakketfuncties die externe programma’s starten, zijn niet beschikbaar.
 - **Systeembronnen.** De beheerder bepaalt de tijdslimieten, opslag per gebruiker en bewaartermijn voor resultaten.
