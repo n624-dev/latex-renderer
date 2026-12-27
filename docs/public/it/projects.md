@@ -6,8 +6,8 @@ description: Scegli i file da inviare, controlla i limiti e configura modelli e 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b656e29a9090"
-translatedFrom: "26f06487f778"
+revision: "3184397f143a"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Struttura del progetto {#構成}
@@ -42,6 +42,9 @@ Il motore predefinito è **LuaLaTeX**. Per provare un documento in giapponese, s
 
 Cerca i pacchetti e i caratteri disponibili nell’[ambiente di rendering](/app/environment/). L’elenco viene generato dal contenitore del server durante il deployment ed è usato anche per le ricerche di Remote MCP. Se manca un pacchetto, invia all’amministratore il messaggio pertinente di `compile.log`.
 
+- **Pacchetti e classi** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Caratteri** — `Harano Aji`
+
 ## Modelli e bibliografie per motore {#エンジン別のテンプレートと書誌}
 
 Inizia con `main.tex` in UTF-8. Per un documento vuoto, l’editor offre i modelli `article` e `report`. Se scegli pLaTeX o upLaTeX, offre anche il modello giapponese `jsarticle`. La classe LuaLaTeX `ltjsarticle` mostrata sopra richiede un ambiente con la raccolta giapponese.
@@ -74,6 +77,12 @@ Se serve spazio, scegli un progetto e rimuovi le vecchie revisioni. Le revisioni
 
 ### Cambia la conservazione dei risultati {#project-output-retention}
 
+**Elimina risultati non protetti** — Conferma entro 15 minuti. Solo i risultati contrassegnati per l’eliminazione in questa pagina diventano subito inaccessibili. La pulizia può liberare spazio in seguito. Ogni pagina indica entro quando puoi applicare le modifiche. La scadenza di conservazione di ogni risultato è indicata separatamente.
+
+**Pagina successiva senza eliminare** lascia invariata questa pagina. Il pulsante di eliminazione mostra quanti risultati verranno eliminati solo da questa pagina. Dopo la conferma, verifica quanti ne sono stati eliminati. Se c’è un’altra pagina, scegli **Esamina i candidati rimanenti**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito.
 
 ```json
@@ -89,6 +98,8 @@ La modalità vale per i nuovi lavori. I risultati protetti restano fino alla rim
 - `individual` — Applica `individual` prima di usare `pin`. Puoi usare `release` in qualsiasi modalità.
 
 Se l’amministratore blocca le nuove conservazioni a lungo termine, la modalità attuale resta visibile. Puoi passare a `timed` o `final` e revocare le conservazioni esistenti.
+
+Se il server o l’account vieta la conservazione senza scadenza, i risultati dei nuovi progetti scadono indipendentemente dall’opzione predefinita. I risultati già salvati senza scadenza restano tali.
 
 Controlla e spiega gli effetti. Ripeti con `planHash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta.
 
@@ -150,5 +161,5 @@ L’editor mostra lo stato di compilazione e l’anteprima mentre lavori.
 - Usa fino a 10 componenti per percorso, file incluso. Ogni nome può avere al massimo 200 caratteri e 255 byte UTF-8. Rinomina i percorsi che differiscono solo per maiuscole o normalizzazione Unicode.
 - **Dimensioni predefinite.** 20 MiB per lo ZIP, 100 MiB in totale dopo l’estrazione e 20 MiB per file.
 - **Punto di ingresso.** Percorso relativo a un file `.tex` nei sorgenti. Il valore predefinito è `main.tex` nella radice.
-- **Sicurezza.** Sono disattivati l’accesso alla shell da TeX (incluso `\write18`), l’esecuzione di comandi esterni e le connessioni alla rete esterna. I pacchetti che avviano programmi esterni, come `minted`, non funzionano.
+- **Sicurezza.** Sono disattivati l’accesso alla shell da TeX (incluso `\write18`), l’esecuzione di comandi esterni e le connessioni alla rete esterna. Le funzioni che avviano programmi esterni non sono disponibili.
 - **Risorse.** L’amministratore definisce limiti di tempo, spazio per utente e conservazione degli output.

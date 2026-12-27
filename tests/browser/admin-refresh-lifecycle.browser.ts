@@ -57,7 +57,8 @@ it("retries a deferred key menu without a second focus event", async () => {
   await menu.evaluate((el: HTMLDetailsElement) => {
     el.open = true;
   });
-  const timers = await holdLongTimers(page);
+  // End the menu retry even if the notification count finishes reading last.
+  const timers = await holdLongTimers(page, { below: 30_000 });
   revoked = true;
   await refresh();
   await expect

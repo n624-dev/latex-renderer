@@ -6,8 +6,8 @@ description: Choisissez les fichiers à envoyer, vérifiez les limites et config
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "27853f2e4182"
-translatedFrom: "26f06487f778"
+revision: "1321a5f00c91"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Structure du projet {#構成}
@@ -42,6 +42,9 @@ Le moteur par défaut est **LuaLaTeX**. Pour essayer un document en japonais, en
 
 Recherchez les paquets et polices disponibles dans l’[environnement de rendu](/app/environment/). La liste est établie à partir du conteneur du serveur lors du déploiement et sert également aux recherches dans Remote MCP. S’il manque un paquet, transmettez à l’administrateur le message correspondant de `compile.log`.
 
+- **Paquets et classes** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Polices** — `Harano Aji`
+
 ## Modèles et bibliographies par moteur {#エンジン別のテンプレートと書誌}
 
 Commencez avec un fichier `main.tex` en UTF-8. Pour un document vide, l’éditeur propose les modèles `article` et `report`. Si vous choisissez pLaTeX ou upLaTeX, il propose aussi le modèle japonais `jsarticle`. La classe LuaLaTeX `ltjsarticle` présentée ci-dessus nécessite un environnement avec la collection japonaise.
@@ -74,6 +77,12 @@ Si nécessaire, choisissez un projet et supprimez ses anciennes révisions. Supp
 
 ### Modifier la conservation des résultats {#project-output-retention}
 
+**Supprimer les résultats non protégés** — Confirmez dans les 15 minutes. Seuls les résultats à supprimer sur cette page deviennent immédiatement indisponibles. Le nettoyage pourra libérer de l’espace plus tard. Chaque page indique jusqu’à quand vous pouvez appliquer les modifications. L’échéance de conservation de chaque résultat est indiquée séparément.
+
+**Page suivante sans supprimer** laisse cette page intacte. Le bouton de suppression indique le nombre de résultats à supprimer sur cette page uniquement. Après confirmation, vérifiez le nombre de résultats supprimés. Si une autre page est disponible, choisissez **Examiner les autres résultats**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate.
 
 ```json
@@ -89,6 +98,8 @@ Le mode vaut pour les nouvelles tâches. Les résultats déjà protégés le res
 - `individual` — Activez `individual` avant `pin`. Vous pouvez utiliser `release` dans tous les modes.
 
 Si l’administrateur bloque les nouvelles conservations à long terme, le mode actuel reste visible. Vous pouvez passer à `timed` ou `final` et lever les protections existantes.
+
+Si le serveur ou le compte interdit la conservation illimitée, les résultats des nouveaux projets expirent quel que soit le réglage par défaut. Les résultats déjà conservés sans limite de durée le restent.
 
 Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée.
 
@@ -150,5 +161,5 @@ L’éditeur affiche l’état de la compilation et l’aperçu pendant votre tr
 - Un chemin compte au plus 10 éléments, fichier compris. Limitez chaque nom à 200 caractères et 255 octets UTF-8. Renommez les chemins qui ne diffèrent que par la casse ou la normalisation Unicode.
 - **Tailles par défaut.** 20 Mio pour le ZIP, 100 Mio après extraction au total et 20 Mio par fichier.
 - **Point d’entrée.** Chemin relatif d’un fichier `.tex` dans les sources. La valeur par défaut est `main.tex` à la racine.
-- **Sécurité.** L’accès au shell depuis TeX (y compris `\write18`), l’exécution de commandes externes et les connexions au réseau extérieur sont désactivés. Les paquets qui lancent des programmes externes, comme `minted`, ne fonctionnent pas.
+- **Sécurité.** L’accès au shell depuis TeX (y compris `\write18`), l’exécution de commandes externes et les connexions au réseau extérieur sont désactivés. Les fonctions qui lancent des programmes externes sont indisponibles.
 - **Ressources.** L’administrateur fixe les limites de temps, de stockage par utilisateur et de conservation des résultats.

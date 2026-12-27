@@ -118,6 +118,17 @@ also identifies incompatible sign-in sessions and the session impact of any
 Owner preparation. For scripts, use `server config preview` and `server config
 apply` with `--set` or `--file`.
 
+Allow conversion results to be kept without expiry with `--set operator.allowProjectArtifactPinning=allow`
+or `deny`. Set the default for new projects with `--set operator.projectOutputMode=final`.
+Other choices are `timed`, `individual`, `latest` and `all`. English text output uses these words.
+Other languages show the setup labels for these values. Use the English words
+shown in the schema for `--set` in every language.
+JSON and the environment retain the numeric values. `ALLOW_PROJECT_ARTIFACT_PINNING`
+uses 1 for allow and 0 for deny. `PROJECT_OUTPUT_MODE` uses 1 for timed, 2 for final,
+3 for individual, 4 for latest and 5 for all.
+If either the effective server setting or the user limit denies permission, new
+projects start in `timed` mode regardless of the default. Existing holds remain.
+
 If an Admin database override differs from the host value, Setup displays both
 values and the effective result. Use the System configuration in Admin Web or
 `n624-latex admin system config reset KEY --reason "Use host value" --yes` to

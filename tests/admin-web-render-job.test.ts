@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
@@ -138,6 +141,8 @@ describe("administrator Web render jobs", () => {
           Promise.resolve({ subject: "subject", payload: { sub: "subject" } }),
       } as unknown as AccessJwtVerifier;
     let freeStorageBytes = 1;
+    const storageRoot = await mkdtemp(join(tmpdir(), "admin-web-render-job-"));
+    onTestFinished(() => rm(storageRoot, { recursive: true, force: true }));
     const app = createAdminApp({
       database,
       apiKeys: new ApiKeyService(
@@ -150,7 +155,7 @@ describe("administrator Web render jobs", () => {
       publicOrigin: "https://latex.example.com",
       allowedOrigins: new Set(),
       writeEnabled: true,
-      storageRoot: process.cwd(),
+      storageRoot,
       rendererVersion: "test",
       maxOutputBytes: 1,
       maxQueueLength: 5,
@@ -466,6 +471,9 @@ describe("administrator Web render jobs", () => {
       api_key_id: "key_target",
     });
     expect(database.sources.get(sourceId)?.owner_user_id).toBe("user_target");
+    const directory = join(storageRoot, "sources", sourceId);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "source.zip"), Buffer.alloc(metadata.size));
     database.sources.transition(sourceId, ["reserved"], "ready", now, {
       paths_json: JSON.stringify(["main.tex"]),
       uploaded_at: now,

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { expect, it, onTestFinished } from "vitest";
 import {
   artifactStoragePath,
+  retentionFor,
   ProjectDocumentState,
   ProjectOperations,
   ProjectOutputRetention,
@@ -17,6 +18,9 @@ import {
 } from "../packages/contracts/src/index.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
+import { artifactAvailabilityParameters } from "../packages/database/src/artifact-availability.js";
+import { auxiliaryCleanupEligibleSql } from "../packages/database/src/cleanup-backlog.js";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import {
   pipelineDocument,
   realPipelineImage,
@@ -82,6 +86,9 @@ it.skipIf(realPipelineImage !== undefined)(
     };
     expect(await cli("set-retention", "hours", "--hours", "48")).toMatchObject({
       result: { plan: { change: "hours", proposedHours: 48 } },
+    });
+    expect(await cli("set-retention", "cleanup")).toMatchObject({
+      result: { plan: { change: "cleanup", cleanup: { applied: false } } },
     });
     const preview = (await cli("set-retention", "all")) as {
       result: { plan: { planHash: string } };
@@ -244,6 +251,67 @@ it.skipIf(realPipelineImage !== undefined)(
         target: { revisionId: revision.id, jobId: trialId },
       }),
     ).rejects.toMatchObject({ code: "FINAL_VERSION_UNAVAILABLE" });
+  },
+  25_000,
+);
+
+it.skipIf(realPipelineImage !== undefined)(
+  "keeps final PDF and SVG downloads and expired diagnostic reasons across cleanup",
+  async () => {
+    const { f, projectId, jobId, select } = await finalVersionFixture();
+    await f.runNext();
+    await f.client.projectFinalVersion(projectId, select);
+    const db = f.database.raw;
+    db.prepare(
+      "UPDATE job_output_stages SET pdf_completed_at=? WHERE job_id=?",
+    ).run(new Date(Date.now() - 31 * 86_400_000).toISOString(), jobId);
+    const diagnostics = ["", "svg/"].flatMap((prefix) =>
+      ["compile.log", "errors.json", "dependencies.json"].map(
+        (name) => prefix + name,
+      ),
+    );
+    const checkArchive = async (name: string) => {
+      const path = join(f.root, name);
+      await f.client.downloadJobArchive(jobId, path);
+      const files = await readZipBytes(await readFile(path));
+      for (const output of [
+        "result.pdf",
+        "svg/manifest.json",
+        "svg/objects/math-000001.svg",
+      ])
+        expect(files.get(output)?.length).toBeGreaterThan(0);
+      const manifest = JSON.parse(
+        files.get("manifest.json")?.toString() ?? "",
+      ) as { omitted: unknown[] };
+      for (const path of diagnostics) {
+        expect(files.has(path)).toBe(false);
+        expect(manifest.omitted).toContainEqual({ path, reason: "expired" });
+      }
+    };
+    await checkArchive("before.zip");
+    const eligible =
+      db.prepare(`SELECT a.id FROM artifacts a JOIN jobs j ON j.id=a.job_id
+      WHERE a.id=? AND ${auxiliaryCleanupEligibleSql}`);
+    const rows = f.database.artifacts
+      .listRecorded(jobId)
+      .filter((row) => diagnostics.includes(row.relative_path));
+    expect(rows).toHaveLength(diagnostics.length);
+    for (const row of rows) {
+      expect(
+        eligible.get(
+          {
+            ...artifactAvailabilityParameters(),
+            now: new Date().toISOString(),
+          },
+          row.id,
+        ),
+      ).toBeDefined();
+      await rm(artifactStoragePath(f.storage, row));
+      expect(
+        db.prepare("DELETE FROM artifacts WHERE id=?").run(row.id).changes,
+      ).toBe(1);
+    }
+    await checkArchive("after.zip");
   },
   25_000,
 );
@@ -610,6 +678,20 @@ it.skipIf(realPipelineImage !== undefined)(
       expectedSelectionRevision: null,
       target: third,
     });
+    const selectedRow = f.database.jobs.get(third.jobId);
+    if (!selectedRow) throw new Error("Missing selected Job");
+    expect(
+      retentionFor(f.database, {
+        kind: "job",
+        row: selectedRow,
+        stages: undefined,
+        hours: 24,
+      }),
+    ).toMatchObject({
+      state: "none",
+      deadline: null,
+      reasons: ["final", "project"],
+    });
     expect(usage()).toBe(beforeFinal);
     const bytes = kept.reduce((total, job) => total + job.bytes, 0);
     expect(retention.get(actor, projectId).retainedBytes).toEqual({
@@ -683,6 +765,95 @@ it.skipIf(realPipelineImage !== undefined)(
     );
   },
   30000,
+);
+
+it.skipIf(realPipelineImage !== undefined)(
+  "reviews trials made after a final, refuses a new hold and never deletes the final or running Jobs",
+  async () => {
+    const {
+      f,
+      db,
+      select,
+      projectId,
+      jobId,
+      renderTrial,
+      update,
+      apply,
+      start,
+    } = await retentionFixture();
+    await f.runNext();
+    await f.client.projectFinalVersion(projectId, select);
+    await apply({ change: "individual" });
+    const trial = await renderTrial();
+    const running = start(700);
+    const cleanup = { change: "cleanup" } as const;
+    const stale = await update(cleanup);
+    expect(stale.plan?.cleanup?.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: jobId, reasons: ["final"] }),
+        expect.objectContaining({ id: running, reasons: ["job_lease"] }),
+        expect.objectContaining({ id: trial, reasons: [] }),
+      ]),
+    );
+    const reviewed = stale.plan?.cleanup?.entries.find(
+      (entry) => entry.id === trial,
+    );
+    expect(reviewed?.currentRetention).toMatchObject({
+      state: "timed",
+      deadline: reviewed?.currentExpiresAt,
+    });
+    expect(reviewed?.proposedRetention).toMatchObject({
+      origin: "project",
+      deadline: reviewed?.proposedExpiresAt,
+    });
+    const target = { ...select.target, jobId: trial };
+    await apply({ change: "pin", target });
+    if (!stale.plan) throw new Error("Missing cleanup plan");
+    await expect(
+      update({ ...cleanup, planHash: stale.plan.planHash }),
+    ).rejects.toMatchObject({ code: "RETENTION_CHANGED" });
+    expect(
+      (await update(cleanup)).plan?.cleanup?.entries.find((e) => e.id === trial)
+        ?.reasons,
+    ).toContain("separate_hold");
+    await apply({ change: "release", target });
+    const pdf = db.artifacts.recordedPdf(trial);
+    const beforeDownload = await update(cleanup);
+    if (!pdf || !beforeDownload.plan)
+      throw new Error("Missing trial PDF or plan");
+    db.artifacts.createLease({
+      id: "trial-transfer",
+      jobId: trial,
+      artifactId: pdf.id,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    await expect(
+      update({ ...cleanup, planHash: beforeDownload.plan.planHash }),
+    ).rejects.toMatchObject({ code: "RETENTION_CHANGED" });
+    expect(
+      (await update(cleanup)).plan?.cleanup?.entries.find((e) => e.id === trial)
+        ?.reasons,
+    ).toContain("download_lease");
+    db.artifacts.deleteLease("trial-transfer");
+    const { plan } = await update(cleanup);
+    expect(plan?.cleanup?.estimatedReleaseBytes).toBeGreaterThan(0);
+    if (!plan) throw new Error("Missing cleanup plan");
+    const request = { ...cleanup, planHash: plan.planHash };
+    const receipt = await update(request);
+    expect(receipt.cleanup).toMatchObject({
+      changed: 1,
+      applied: true,
+      freedBytes: 0,
+    });
+    expect((await update(request)).cleanup).toEqual(receipt.cleanup);
+    expect(db.jobs.get(trial)?.deletion_status).toBe("pending");
+    expect(db.jobs.get(jobId)?.deletion_status).toBe("retained");
+    expect(db.jobs.get(running)?.status).toBe("running");
+    expect(
+      (await f.client.projectFinalVersion(projectId)).finalVersion?.jobId,
+    ).toBe(jobId);
+  },
 );
 
 async function retentionFixture() {
@@ -940,6 +1111,11 @@ it.skipIf(realPipelineImage !== undefined)(
     const first = start(301);
     finish(first);
     expect(db.jobs.get(first)?.artifact_retention_hours).toBe(100);
+    expect(read().keptJobs[0]?.originalRetention).toMatchObject({
+      state: "timed",
+      origin: "project",
+      reasons: ["project"],
+    });
     expect(db.jobs.get(jobId)?.artifact_retention_hours).toBe(720);
     db.settings.upsert(key, 50, "admin", now);
     expect(read().hours).toMatchObject({
@@ -1010,6 +1186,8 @@ it.skipIf(realPipelineImage !== undefined)(
       bytes: 10,
       artifactCount: 1,
       currentHours: 72,
+      currentRetention: { state: "timed", origin: "project" },
+      proposedRetention: { state: "timed", origin: "project" },
       overridden: false,
       expiresNow: false,
       estimatedReleaseBytes: 0,
@@ -1021,6 +1199,20 @@ it.skipIf(realPipelineImage !== undefined)(
       artifactId: `artifact_${jobId}`,
       createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const downloading = db.jobs.get(jobId);
+    if (!downloading) throw new Error("Missing Job");
+    expect(
+      retentionFor(db, {
+        kind: "job",
+        row: downloading,
+        stages: undefined,
+        hours: 24,
+      }),
+    ).toMatchObject({
+      state: "timed",
+      deadline: preview.plan?.job?.currentExpiresAt,
+      reasons: ["project", "download"],
     });
     await expect(
       update({ ...input, planHash: preview.plan?.planHash }),

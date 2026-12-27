@@ -1,7 +1,15 @@
+import { record, nullable, isNumber } from "./response-fields.js";
+import {
+  retentionWord,
+  retentionCode,
+  readableRetentionRow,
+} from "../../../../../packages/server-setup-core/src/retention-options.mjs";
 import { browserFetch } from "../request-error.js";
 import { bindPassword, passwordError, passwordField } from "./password.js";
 import { statusBadge } from "../status.js";
 import {
+  projectPinningHelp,
+  retentionSelect,
   copyText,
   dailyHeader,
   dailyList,
@@ -16,11 +24,14 @@ import {
 import { normalizeBrowserLoginConfiguration } from "../auth-configuration.js";
 import type { ApiKeyRow, LinkedIdentity, UserRow } from "./list-responses.js";
 import {
+  hasText,
+  isPendingRequest,
   isApiKeyRow,
   isServiceAccountRow,
   isUserRow,
   readPage,
 } from "./list-responses.js";
+import { reviewContentAccess } from "./content-access.js";
 import type { AdminView } from "./view.js";
 import { formText, requireElement, required } from "./view.js";
 
@@ -28,6 +39,7 @@ export function createUsers({
   adminMessage,
   bindAction,
   bindPagedChoices,
+  bytes,
   confirmDialog,
   details,
   displayLabel,
@@ -61,9 +73,20 @@ export function createUsers({
     });
     if (!response.ok)
       throw new Error(adminMessage("couldNotRetrieveSignInSettings"));
-    const configInput: unknown = await response.json();
-    const config = normalizeBrowserLoginConfiguration(configInput),
-      passwordEnabled = config.methods.some(
+    const invalid = adminMessage("theServerReturnedAnInvalidResponse");
+    function loginConfig(value: unknown) {
+      try {
+        return normalizeBrowserLoginConfiguration(value);
+      } catch {
+        throw new Error(invalid);
+      }
+    }
+    const config = loginConfig(
+      await response.json().catch(() => {
+        throw new Error(invalid);
+      }),
+    );
+    const passwordEnabled = config.methods.some(
         (method) => method.id === "password",
       ),
       oidc = config.methods.find((method) => method.id === "oidc"),
@@ -84,18 +107,8 @@ export function createUsers({
       adminMessage("theServerReturnedAnInvalidResponse"),
     );
     const pending = me.requestCount
-      ? (
-          (await request("/users/requests")) as {
-            items: {
-              id: string;
-              provider: string;
-              displayName: string;
-              email: string | null;
-              requestedAt: string;
-              emailConflict: boolean;
-            }[];
-          }
-        ).items
+      ? readPage(await request("/users/requests"), isPendingRequest, invalid)
+          .items
       : [];
     const roles =
       "<label>" +
@@ -218,6 +231,16 @@ export function createUsers({
               adminMessage,
               x.display_name,
               menuButton("u-detail", x.id, adminMessage("details")) +
+                (me.role === "owner" &&
+                active &&
+                (x.role === "admin" || x.role === "owner")
+                  ? menuButton(
+                      "content-access",
+                      x.id,
+                      adminMessage("contentPermission"),
+                    )
+                  : "") +
+                menuButton("u-limits", x.id, adminMessage("userLimits")) +
                 (x.role === "owner" && me.role !== "owner"
                   ? ""
                   : menuButton("u-edit", x.id, adminMessage("edit")) +
@@ -271,10 +294,7 @@ export function createUsers({
         {
           url: "/auth/config",
           change(value) {
-            if (
-              JSON.stringify(normalizeBrowserLoginConfiguration(value)) ===
-              JSON.stringify(config)
-            )
+            if (JSON.stringify(loginConfig(value)) === JSON.stringify(config))
               return;
             const dialog =
               document.querySelector<HTMLDialogElement>("dialog[open]");
@@ -292,7 +312,7 @@ export function createUsers({
                 change(value: unknown) {
                   const ids = (rows: { id: string }[]) =>
                     rows.map((row) => row.id).join();
-                  const { items } = value as { items: { id: string }[] };
+                  const { items } = readPage(value, isPendingRequest, invalid);
                   if (ids(items) === ids(pending)) return;
                   // Keep an open form and text being typed.
                   if (
@@ -327,10 +347,8 @@ export function createUsers({
     const path = (id: string) => "/users/requests/" + encodeURIComponent(id);
     bindAction("[data-technical]", async (b) => {
       const row = required(pending[Number(b.dataset.technical)], "request");
-      const data = (await request(path(row.id))) as Pick<
-        LinkedIdentity,
-        "issuer" | "subject"
-      >;
+      const data = await request(path(row.id));
+      if (!hasText(data, "issuer", "subject")) throw new Error(invalid);
       details(data, adminMessage("details"), requestInfo(row, data));
     });
     bindAction("[data-reject]", (b) => {
@@ -534,6 +552,237 @@ export function createUsers({
         adminMessage("userDetails"),
       ),
     );
+    bindAction("[data-u-limits]", async (button) => {
+      const userId = required(button.dataset.uLimits, "user ID");
+      const retentionLabels = {
+        artifact_retention_hours: adminMessage("oneOffArtifactRetention"),
+        project_artifact_retention_hours: adminMessage(
+          "projectArtifactRetention",
+        ),
+        source_retention_hours: adminMessage("oneOffSourceRetention"),
+        preview_retention_hours: adminMessage("renderPreviewRetention"),
+        log_retention_hours: adminMessage("renderLogRetention"),
+        allow_project_artifact_pinning: adminMessage("pinningSetting"),
+      };
+      type Limit = {
+        key: "max_user_active_jobs" | "max_user_storage_bytes";
+        used: number;
+        value: number;
+        hostValue: number;
+        override: number | null;
+        source: "host" | "user";
+        minimum: number;
+        maximum: number;
+      };
+      type RetentionLimit = Omit<Limit, "key" | "used" | "source"> & {
+        key: keyof typeof retentionLabels;
+        source: "user" | "database" | "host" | "default";
+        unit: string;
+      };
+      const user = (await request(
+        "/users/" + encodeURIComponent(userId),
+      )) as UserRow & { limits: Limit[]; retention?: RetentionLimit[] };
+      if (
+        !isUserRow(user) ||
+        user.id !== userId ||
+        !Array.isArray(user.limits) ||
+        (user.retention !== undefined &&
+          (!Array.isArray(user.retention) ||
+            user.retention.some(
+              (x) =>
+                !record(x) ||
+                !hasText(x, "key", "source") ||
+                !["user", "host", "database", "default"].includes(x.source) ||
+                !nullable(x.override, isNumber) ||
+                !Object.hasOwn(retentionLabels, x.key) ||
+                ![x.minimum, x.maximum, x.value, x.hostValue].every(
+                  Number.isSafeInteger,
+                ),
+            ))) ||
+        user.limits.some(
+          (x) =>
+            !record(x) ||
+            !hasText(x, "key", "source") ||
+            !["user", "host"].includes(x.source) ||
+            !nullable(x.override, isNumber) ||
+            !["max_user_active_jobs", "max_user_storage_bytes"].includes(
+              x.key,
+            ) ||
+            ![x.used, x.value, x.hostValue, x.minimum, x.maximum].every(
+              Number.isSafeInteger,
+            ),
+        )
+      )
+        throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+      const owner = me.role === "owner";
+      const editable = owner || user.role !== "owner";
+      const limits = [
+        ...user.limits.map((limit) => {
+          const storage = limit.key === "max_user_storage_bytes";
+          const label = adminMessage(
+            storage
+              ? "storageQuotaPerUser"
+              : "concurrentConversionLimitPerUser",
+          );
+          const format = storage ? bytes : String;
+          const maximum = owner
+            ? limit.maximum
+            : Math.min(limit.maximum, limit.value, limit.hostValue);
+          return {
+            ...limit,
+            label,
+            format,
+            maximum,
+            storage,
+            unit: "",
+            canReset: owner || limit.hostValue <= limit.value,
+          };
+        }),
+        ...(user.retention ?? []).map((limit) => {
+          const flag = limit.key === "allow_project_artifact_pinning";
+          const unit = flag ? "" : adminMessage("hourUnit");
+          return {
+            ...limit,
+            label: retentionLabels[limit.key],
+            format: (n: number) =>
+              retentionWord(limit.key, n, adminMessage) ??
+              String(n) + (unit ? " " + unit : ""),
+            used: null,
+            storage: false,
+            unit,
+            maximum: flag && !owner ? limit.value : limit.maximum,
+            canReset: !flag || owner || limit.override === 1,
+          };
+        }),
+      ];
+      const dialog = details(
+        [
+          ...user.limits,
+          ...(user.retention ?? []).map((row) =>
+            readableRetentionRow(row, adminMessage),
+          ),
+        ],
+        adminMessage("userLimits") + ": " + userLabel(user),
+        table(
+          limits,
+          [
+            [adminMessage("settings"), (x) => x.label],
+            [
+              adminMessage("limitUsage"),
+              (x) => (x.used === null ? "" : x.format(x.used)),
+            ],
+            [adminMessage("effectiveValue"), (x) => x.format(x.value)],
+            [
+              adminMessage("configurationSource"),
+              (x) =>
+                adminMessage(
+                  x.source === "database"
+                    ? "adminOverride"
+                    : x.source === "default"
+                      ? "builtInDefault"
+                      : x.source === "user"
+                        ? "user"
+                        : "hostSetting",
+                ) +
+                (x.override !== null && x.override !== x.value
+                  ? " (" + x.format(x.override).replaceAll(" ", "\u00a0") + ")"
+                  : ""),
+            ],
+            [adminMessage("hostDefault"), (x) => x.format(x.hostValue)],
+          ],
+          editable
+            ? (x) =>
+                (x.maximum >= x.minimum
+                  ? `<button data-limit-edit="${esc(x.key)}">${esc(adminMessage("edit"))}</button>`
+                  : "") +
+                (x.override !== null && x.canReset
+                  ? `<button data-limit-reset="${esc(x.key)}">${esc(adminMessage("returnToHostDefault"))}</button>`
+                  : "")
+            : "",
+        ),
+      );
+      dialog.classList.add("user-limits");
+      for (const b of dialog.querySelectorAll<HTMLButtonElement>(
+        "[data-limit-edit],[data-limit-reset]",
+      )) {
+        b.onclick = () => {
+          const x = required(
+            limits.find(
+              (row) =>
+                row.key === (b.dataset.limitEdit ?? b.dataset.limitReset),
+            ),
+            "limit",
+          );
+          const description = userLabel(user) + ": " + x.label;
+          const summary = `<dl class="kv wide"><dt>${esc(adminMessage("effectiveValue"))}</dt><dd>${esc(x.format(x.value))}</dd><dt>${esc(adminMessage("hostDefault"))}</dt><dd>${esc(x.format(x.hostValue))}</dd></dl>${projectPinningHelp(x.key, adminMessage)}`;
+          const body = (form: FormData) => ({
+            userId,
+            key: x.key,
+            reason: formText(form, "reason"),
+          });
+          if (b.dataset.limitReset) {
+            confirmDialog({
+              title: adminMessage("returnToHostDefault"),
+              description,
+              summary,
+              reason: true,
+              submitLabel: adminMessage("returnToHostDefault"),
+              successMessage: adminMessage("settingReset"),
+              onSubmit: (f) =>
+                request("/system/config/reset", {
+                  method: "POST",
+                  ...jsonBody(body(f)),
+                }),
+            });
+            return;
+          }
+          const scale = x.storage && x.value % 1024 ** 2 === 0 ? 1024 ** 2 : 1;
+          const unit = x.storage ? (scale === 1 ? "B" : "MiB") : x.unit;
+          const min = Math.ceil(x.minimum / scale),
+            max = Math.floor(x.maximum / scale);
+          formDialog({
+            title: adminMessage("editSetting", { setting: x.label }),
+            description:
+              x.key === "allow_project_artifact_pinning"
+                ? userLabel(user)
+                : description,
+            successMessage: adminMessage("settingsUpdated"),
+            fields:
+              summary +
+              `<label class="wide">${esc(adminMessage("newValue"))} ${esc(unit)}
+              ${
+                retentionSelect(x.key, x.value, max, adminMessage) ??
+                `<input type="number" required autofocus name="value" min="${min}" max="${max}" value="${Math.min(x.value / scale, max)}">
+              <small>${x.unit ? `${esc(adminMessage("newJobsOnly"))} ${min} – ${max}` : esc(adminMessage("ownerRequiredToIncreaseLimit", { min, max, unit }))}</small>`
+              }</label>
+              <label class="wide">${esc(adminMessage("reasonForThisActionSavedIn"))}<input name="reason" required maxlength="500">
+              <small>${esc(adminMessage("doNotEnterSecretsOrApi"))}</small></label>`,
+            onSubmit: (f) =>
+              request("/system/config", {
+                method: "PATCH",
+                ...jsonBody({
+                  ...body(f),
+                  value:
+                    retentionCode(x.key, formText(f, "value")) ??
+                    Number(formText(f, "value")) * scale,
+                }),
+              }),
+          });
+        };
+      }
+    });
+    bindAction("[data-content-access]", (b) => {
+      const row = required(
+        d.items.find((item) => item.id === b.dataset.contentAccess),
+        "user row",
+      );
+      return reviewContentAccess(
+        { request, jsonBody, confirmDialog, adminMessage, esc },
+        "user",
+        row.id,
+        row.display_name,
+      );
+    });
     bindAction("[data-u-edit]", (b) => {
       const x = required(
           d.items.find((v) => v.id === b.dataset.uEdit),
@@ -839,7 +1088,9 @@ export function createUsers({
         isUserRow,
         adminMessage("theServerReturnedAnInvalidResponse"),
       );
-    const owners = new Map(u.items.map((x) => [x.id, x]));
+    const owners = new Map<string, Pick<UserRow, "id" | "display_name">>(
+      u.items.map((x) => [x.id, x]),
+    );
     // Owners outside the first user page are read individually; a missing owner keeps the details fallback.
     const missingOwners = [
       ...new Set(a.items.map((x) => x.owner_user_id)),
@@ -847,13 +1098,15 @@ export function createUsers({
     // Look owners up a few at a time so one page cannot start dozens of requests at once.
     for (let start = 0; start < missingOwners.length; start += 6)
       for (const owner of await Promise.all(
-        missingOwners
-          .slice(start, start + 6)
-          .map((id) =>
-            (
-              request("/users/" + encodeURIComponent(id)) as Promise<UserRow>
-            ).catch(() => null),
-          ),
+        missingOwners.slice(start, start + 6).map(async (id) => {
+          const owner = await request("/users/" + encodeURIComponent(id)).catch(
+            () => undefined,
+          );
+          if (owner === undefined) return undefined;
+          if (!hasText(owner, "id", "display_name") || owner.id !== id)
+            throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+          return owner;
+        }),
       ))
         if (owner) owners.set(owner.id, owner);
     const ownerOptions = u.items
@@ -995,9 +1248,12 @@ export function createUsers({
           onSubmit: async (f) => {
             if (isLoading())
               throw new Error(adminMessage("checkingTheListOfOwners"));
-            const owner = (await request(
-              "/users/" + encodeURIComponent(formText(f, "ownerUserId")),
-            )) as Pick<UserRow, "id" | "status">;
+            const id = formText(f, "ownerUserId");
+            const owner = await request("/users/" + encodeURIComponent(id));
+            if (!hasText(owner, "id", "status") || owner.id !== id)
+              throw new Error(
+                adminMessage("theServerReturnedAnInvalidResponse"),
+              );
             if (owner.status !== "active")
               throw new Error(adminMessage("selectAnActiveOwner"));
             return request("/service-accounts", {

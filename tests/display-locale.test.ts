@@ -1,8 +1,12 @@
-import { aiMessages } from "../packages/shared/src/ai-messages.js";
+import {
+  aiMessages,
+  permissionList,
+} from "../packages/shared/src/ai-messages.js";
 import { cliCatalog } from "../apps/cli/src/messages.js";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { AppError } from "@latex-renderer/shared";
+import { retentionLabel } from "../packages/shared/src/retention-labels.js";
 import {
   localizedDiagnostic,
   localizedStorageQuotaDetails,
@@ -38,7 +42,10 @@ import { editorChrome } from "../apps/admin-web/src/editor/chrome-messages.js";
 import { catalog as localMcpCatalog } from "../apps/mcp-server/src/mcp-messages.js";
 import { browserMessages } from "../apps/public-mcp-gateway/src/browser-messages.js";
 import { consentCatalog } from "../apps/remote-mcp/src/consent-messages.js";
-import { rendererMcpEnglishMessages } from "../packages/contracts/src/renderer-mcp-messages.js";
+import {
+  draftFilePageConflict,
+  rendererMcpEnglishMessages,
+} from "../packages/contracts/src/renderer-mcp-messages.js";
 import { setupDiagnosticCatalog } from "../packages/setup-core/src/user-diagnostics.js";
 import { clientSetupMessages } from "../packages/setup-web/src/messages.js";
 import {
@@ -94,6 +101,105 @@ function keyedBySource(messages: Catalog): Record<string, string> {
 
 describe("display locale", () => {
   it.each(displayLocales)(
+    "distinguishes page actions and cleanup outcomes in %s",
+    (locale) => {
+      const app = appCatalog(locale);
+      const actions = [
+        app.cleanupSkipPage,
+        app.cleanupDeletePage,
+        app.cleanupReviewRemaining,
+      ];
+      const outcomes = [app.cleanupPageMore, app.cleanupPageLast];
+      const messages = [...actions, ...outcomes];
+      expect(new Set(messages).size).toBe(messages.length);
+      for (const old of [
+        app.more,
+        app.cleanupOutputs,
+        app.storageDeleteResults,
+        app.retentionSaved,
+      ])
+        expect(messages).not.toContain(old);
+      for (const label of [app.cleanupDeletePage, ...outcomes])
+        expect(parameters(label)).toEqual(["{count}"]);
+      for (const label of [app.cleanupSkipPage, app.cleanupReviewRemaining])
+        expect(parameters(label)).toEqual([]);
+    },
+  );
+
+  it.each(displayLocales)(
+    "distinguishes admin deadline actions in %s",
+    (locale) => {
+      const admin = adminCatalog(locale);
+      const actions = [
+        admin.cleanupSkipPage,
+        admin.cleanupReviewCurrent,
+        admin.cleanupApplyPage,
+      ];
+      expect(new Set(actions).size).toBe(actions.length);
+      expect(actions).not.toContain(admin.nextPage);
+      expect(actions).not.toContain(admin.applyChanges);
+      expect(parameters(admin.cleanupApplyPage)).toEqual(["{count}"]);
+      expect(parameters(admin.cleanupSkipPage)).toEqual([]);
+      expect(parameters(admin.cleanupReviewCurrent)).toEqual([]);
+    },
+  );
+
+  it("uses Japanese wording and punctuation for retention reasons, including regional tags", () => {
+    const value = {
+      state: "none",
+      reasons: ["user", "job", "download"],
+    } as const;
+    expect(retentionLabel(value, "ja-JP")).toBe(
+      "期限なし、利用者の設定、変換で使用中、ダウンロード中",
+    );
+    expect(retentionLabel(value, "ja", false)).toBe(
+      "利用者の設定、変換で使用中、ダウンロード中",
+    );
+    expect(retentionLabel(value, "en", false)).toBe(
+      "User setting, Used by a job, Download in progress",
+    );
+  });
+
+  it.each(displayLocales)(
+    "distinguishes review and file deadlines in %s",
+    (locale) => {
+      const app = appCatalog(locale),
+        admin = adminCatalog(locale);
+      expect(app.cleanupApplyBy).toBe(admin.cleanupApplyBy);
+      expect(app.cleanupApplyBy).toContain("{date}");
+      expect(app.cleanupApplyBy).not.toBe(app.keptUntil);
+      expect(admin.cleanupBefore).not.toBe(admin.cleanupAfter);
+      expect(admin.cleanupUnchanged).toBe(app.cleanupUnchanged);
+      expect(app.cleanupUnchanged).not.toBe(app.cleanupRemove);
+      expect(admin.cleanupBackup).not.toBe(admin.cleanupBackupPending);
+    },
+  );
+
+  it.each(displayLocales)("uses the Project mode names in %s", (locale) => {
+    const project = appCatalog(locale);
+    const help = adminCatalog(locale).projectPinningHelp;
+    expect(help.trim()).not.toBe("");
+    expect(setupTexts(locale).projectPinningHelp).toBe(help);
+    for (const catalog of [
+      adminCatalog(locale),
+      adminCliCatalog(locale),
+      setupTexts(locale),
+    ]) {
+      for (const key of [
+        "timedOutputs",
+        "finalOnly",
+        "individualOutputs",
+        "latestSuccess",
+        "allSuccesses",
+      ] as const)
+        expect(catalog[key]).toBe(project[key]);
+      expect(catalog.pinningSetting).toBe(adminCatalog(locale).pinningSetting);
+      expect(catalog.pinningSetting).not.toMatch(/[0-9]/);
+      expect(catalog.projectOutputMode).not.toMatch(/[0-9]/);
+    }
+  });
+
+  it.each(displayLocales)(
     "uses the connection page name throughout the web menus in %s",
     (locale) => {
       const name = aiMessages[locale].connections;
@@ -102,6 +208,48 @@ describe("display locale", () => {
       expect(adminCatalog(locale).aiIntegrations).toBe(name);
     },
   );
+  it.each(displayLocales)(
+    "keeps only the deletion explanation in the %s connection overview",
+    (locale) => {
+      const t = aiMessages[locale];
+      const scopes = [
+        "mcp:read",
+        "mcp:render",
+        "mcp:cancel",
+        "mcp:delete",
+      ] as const;
+      const approval = permissionList(
+        scopes,
+        locale,
+        (value) => value,
+        "approval",
+      );
+      const overview = permissionList(
+        scopes,
+        locale,
+        (value) => value,
+        "overview",
+      );
+      for (const key of ["read", "render", "cancel", "delete"] as const) {
+        const label = t[`${key}Scope`];
+        const hint = t[`${key}Hint`];
+        expect(approval).toContain(label);
+        expect(approval).toContain(hint);
+        expect(overview).toContain(label);
+        expect(overview.includes(hint)).toBe(key === "delete");
+      }
+    },
+  );
+  it("distinguishes editing document files from deleting saved projects", () => {
+    expect(aiMessages.ja).toMatchObject({
+      renderHint: "文書内のファイルの追加と削除もできます。",
+      deleteScope: "プロジェクトや変換結果の削除を許可",
+      deleteHint: "改訂も削除できます。結果の保存期間や最終版も変更できます。",
+    });
+    expect(aiMessages.en.deleteScope).toBe(
+      "Allow deleting projects and conversion results",
+    );
+  });
   it("checks web catalogues before English fallback", () => {
     expect(validateAppCatalogs()).toEqual([]);
     expect(validateAdminCatalogs()).toEqual([]);
@@ -145,18 +293,19 @@ describe("display locale", () => {
       const keys = keyedBySource(canonical);
       // Non-Japanese catalogues also accept five legacy Japanese consent messages.
       if (locale !== "ja") {
-        const consent = consentCatalog("ja");
         for (const key of [
-          "title",
-          "ownership",
-          "all",
-          "render",
-          "read",
-        ] as const) {
-          keys[consent[key]] = consent[key];
-        }
+          "Remote MCPを承認 | LaTeX Renderer",
+          "ジョブ状態と成果物メタデータの確認",
+          "レンダリングの作成・確認・中止・削除",
+          "レンダリングジョブの作成",
+          "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。",
+        ])
+          keys[key] = key;
       }
       checkCatalog("diagnostics", keys, diagnostics);
+      expect(localizedDiagnostic(draftFilePageConflict, locale)).toBe(
+        localMcpCatalog(locale).restartDraftFiles,
+      );
       checkCatalog(
         "setup diagnostics",
         keyedBySource(setupDiagnosticCatalog("ja")),
@@ -202,6 +351,9 @@ describe("display locale", () => {
         app.countRevisionsDate,
         app.projectRevisionCount,
         app.storageLoseTex,
+        app.cleanupDeletePage,
+        app.cleanupPageMore,
+        app.cleanupPageLast,
         admin.retryJobsCreated,
         admin.retentionDeletionList,
         admin.retentionDeletedArchives,

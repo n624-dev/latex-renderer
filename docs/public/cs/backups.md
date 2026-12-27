@@ -6,8 +6,8 @@ description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, o
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "69f325106436"
-translatedFrom: "811486560638"
+revision: "8f6a6a9fa393"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
@@ -39,6 +39,8 @@ V klientovi nastavte klíč Admin API vlastníka a poté si zálohu vyžádejte.
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+Stránka správy a terminál zobrazují časy další zálohy, ověření a úklidu systému podle systemd. U čekajících úloh se místo času zobrazuje stav. Ověření se ve výchozím nastavení spouští ručně.
 
 Po vytvoření spusťte `n624-latex admin backup verify`. Pomocí `n624-latex admin backup status` zkontrolujte název souboru a čas v `latestVerification`. Server ukládá zálohu do `BACKUP_DIRECTORY`, ve výchozím nastavení `/var/lib/latex-renderer/backups`. U starších klientů bez příkazu `backup` použijte výše uvedenou stránku správy.
 

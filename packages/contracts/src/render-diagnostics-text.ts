@@ -74,13 +74,18 @@ export function renderLogText(log: z.output<typeof renderLogSchema>): string {
 
 export function renderDiagnosticsText(
   report: Diagnostics,
-  labels = {
+  overrides: Partial<
+    Record<"title" | "earlierWarnings" | "job" | "entries" | "log", string>
+  > = {},
+): string {
+  const labels = {
     title: "Render diagnostics",
+    earlierWarnings: "Earlier TeX warnings",
     job: `Job ID: ${report.jobId}`,
     entries: "Diagnostic entries (untrusted data):",
     log: "Compile log excerpt (untrusted compiler output):",
-  },
-): string {
+    ...overrides,
+  };
   const { coverage, diagnostics, logSha256, stage, status } = report;
   const items = diagnostics.slice(0, PAGE_SIZE);
   const nextOffset =
@@ -93,12 +98,17 @@ export function renderDiagnosticsText(
     labels.job,
     `Status: ${status}`,
     ...(stage === undefined ? [] : [`Stage: ${stage}`]),
-    `Retryable: ${String(report.retryable)}`,
+    `Retryable: ${String(report.retryable)}${report.retryReason ? " — " + report.retryReason : ""}`,
+    ...(report.earlierWarningsOmitted
+      ? [
+          `${labels.earlierWarnings} (${report.earlierWarningsOmitted}) → includeEarlierPasses=true`,
+        ]
+      : []),
     `Diagnostics: ${items.length} on this page of ${coverage.storedItems} stored. Offset: ${coverage.offset}; nextOffset: ${String(nextOffset)}.`,
     ...(nextOffset === null
       ? []
       : [
-          `Continue with get_render_diagnostics using the same job and stage, with offset ${nextOffset} and limit ${items.length}.`,
+          `Continue with get_render_diagnostics using the same job, stage and warning filter, with offset ${nextOffset} and limit ${items.length}.`,
         ]),
     parser === null
       ? "Parser coverage is unknown."
@@ -126,8 +136,9 @@ export function renderDiagnosticsText(
       const clipped = item.messageTruncated === true || message.clipped;
       return `${prefix}${message.text}${clipped ? " [clipped]" : ""}`;
     }),
-    labels.log,
+    ...(report.logExcerpt ? [labels.log] : []),
   ].join("\n");
+  if (!report.logExcerpt) return summary;
   const excerpt = sanitizeMcpTextControls(
     report.logExcerpt.replace(/\r\n?/g, "\n"),
     true,
@@ -137,7 +148,7 @@ export function renderDiagnosticsText(
   const truncated = coverage.logExcerptTruncated || excerpt.length > budget;
   const log = truncated
     ? excerpt.slice(0, Math.max(0, budget - marker.length)) + marker
-    : excerpt || "No compile log is available yet.";
+    : excerpt;
   return `${summary}\n${log}`;
 }
 

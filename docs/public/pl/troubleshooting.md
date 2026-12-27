@@ -4,10 +4,10 @@ category: Rozwiązywanie problemów i bezpieczeństwo
 title: Rozwiązywanie problemów
 description: Jak ustalić przyczynę problemów z logowaniem, instalacją, konwersją i pobieraniem.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "47f0a4f82c69"
-translatedFrom: "af8be4538ef1"
+revision: "6afa791b041e"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Od czego zacząć {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 W menu administracji otwórz [Powiadomienia](/admin/notifications/), aby zobaczyć otwarte problemy i historię. Liczba oznacza nieprzeczytane otwarte powiadomienia. Link w powiadomieniu prowadzi do miejsca, w którym można zbadać problem. Oznaczenie jako przeczytane dla wszystkich nie zamyka problemu.
 
 Administratorzy mogą uruchomić `n624-latex admin notifications list` lub wybrać `notifications` w menu `n624-latex admin`. Dodaj `--all`, aby zobaczyć historię. `n624-latex admin notifications get ID` wyświetla szczegóły. `n624-latex admin notifications seen ID --yes` oznacza powiadomienie jako przeczytane dla wszystkich. Zamyka się ono po usunięciu problemu. Tylko właściciele widzą powiadomienia o kopiach zapasowych.
+
+[Wysyłanie powiadomień](/pl/docs/server-setup/#notification-delivery) — Serwer zgłasza wystąpienie i rozwiązanie problemu, podejmując do pięciu prób. Właściciele mogą sprawdzić błędy i długość kolejki, poprawić ustawienia i wysłać test.
 
 ## Typowe problemy {#代表的な問題}
 

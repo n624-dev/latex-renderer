@@ -6,6 +6,7 @@ export * from "./content-disposition.js";
 export * from "./pagination.js";
 export * from "./resource-limits.js";
 export * from "./retry.js";
+import { sleep } from "./retry.js";
 export * from "./standalone-proxy.js";
 export {
   ApiKeyReceiptUncertainError,
@@ -185,6 +186,14 @@ const permanentConnectionCauses: ReadonlySet<string> = new Set([
   "EAI_FAIL",
 ]);
 
+export function isKnownConnectionCause(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    (retryableConnectionCauses.has(value) ||
+      permanentConnectionCauses.has(value))
+  );
+}
+
 /**
  * Return the connection-level cause code of a failed fetch or body read, or
  * undefined for any other error. Aborts, timeouts requested by the caller and
@@ -197,9 +206,7 @@ export function connectionFailureCause(error: unknown): string | undefined {
     typeof cause === "object" &&
     cause !== null &&
     "code" in cause &&
-    typeof cause.code === "string" &&
-    (retryableConnectionCauses.has(cause.code) ||
-      permanentConnectionCauses.has(cause.code))
+    isKnownConnectionCause(cause.code)
   )
     return cause.code;
   return undefined;
@@ -249,11 +256,7 @@ export function reportedConnectionCause(error: unknown): string | undefined {
   const direct = connectionFailureCode(error);
   if (direct !== undefined || !(error instanceof AppError)) return direct;
   const cause = error.details?.cause;
-  return typeof cause === "string" &&
-    (retryableConnectionCauses.has(cause) ||
-      permanentConnectionCauses.has(cause))
-    ? cause
-    : undefined;
+  return isKnownConnectionCause(cause) ? cause : undefined;
 }
 
 /** True when the error is a normalized or raw connection-level failure. */
@@ -311,6 +314,59 @@ export async function abortable<T>(
     return await Promise.race([operation(), aborted]);
   } finally {
     signal.removeEventListener("abort", onAbort);
+  }
+}
+
+export const terminalJobStatuses: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "timeout",
+  "canceled",
+  "rejected",
+  "deleted",
+  "expired",
+]);
+
+export function nextStatusCheck(status: string) {
+  return terminalJobStatuses.has(status) ? {} : { nextCheckSeconds: 2 };
+}
+
+/** A status read may wait for completion, but expiry returns the last observation.
+ * Each read owns its resources only until it resolves. A custom wait may
+ * decline the next read by returning false. */
+export async function waitForJobStatus<T>(
+  read: (signal: AbortSignal) => Promise<T>,
+  status: (value: T) => string | undefined,
+  seconds: number | undefined,
+  signal: AbortSignal,
+  waitForNext?: (signal: AbortSignal) => Promise<boolean>,
+): Promise<T> {
+  signal.throwIfAborted();
+  if (!seconds) return read(signal);
+  const deadline = new AbortController();
+  const combined = AbortSignal.any([signal, deadline.signal]);
+  const timer = setTimeout(() => deadline.abort(), seconds * 1000);
+  let latest: T | undefined;
+  try {
+    for (;;) {
+      // The deadline limits the waiting. The first read always gets an answer.
+      const reading = latest === undefined ? signal : combined;
+      latest = await abortable(reading, () => read(reading));
+      const state = status(latest);
+      if (!state || terminalJobStatuses.has(state)) return latest;
+      if (waitForNext) {
+        if (!(await waitForNext(combined))) {
+          signal.throwIfAborted();
+          return latest;
+        }
+      } else await sleep(seconds === 1 ? 500 : 1000, combined);
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (deadline.signal.aborted && latest !== undefined) return latest;
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

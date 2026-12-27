@@ -207,6 +207,53 @@ describe("client core", () => {
     );
   });
 
+  it.each(["failed", "succeeded"] as const)(
+    "filters earlier warnings for CLI compile (%s)",
+    async (status) => {
+      const root = await temporaryRoot();
+      await writeFile(join(root, "main.tex"), "document");
+      const current = job(status);
+      const warning = {
+        file: null,
+        line: null,
+        type: "latex-warning",
+        message: "Unknown pass",
+      };
+      const data = JSON.stringify({
+        success: status === "succeeded",
+        exitCode: status === "succeeded" ? 0 : 12,
+        errors: [],
+        warnings: [
+          warning,
+          {
+            ...warning,
+            message: "Rerun",
+            texPass: { number: 1, isFinal: false },
+          },
+        ],
+      });
+      const metadata = current.artifacts.find(
+        (item) => item.relativePath === "errors.json",
+      );
+      if (!metadata) throw new Error("missing artifact");
+      metadata.size = Buffer.byteLength(data);
+      metadata.sha256 = createHash("sha256").update(data).digest("hex");
+      const client = new FakeClient([current]);
+      const download = client.download.bind(client);
+      client.download = (url, ticket, path) =>
+        url === "artifact:errors.json"
+          ? writeFile(path, data)
+          : download(url, ticket, path);
+      const result = await compileProjectPdf(client, "main.tex", {
+        projectRoot: root,
+      });
+      expect(result.diagnostics).toMatchObject({
+        warnings: [warning],
+        earlierWarningsOmitted: 1,
+      });
+    },
+  );
+
   it("retains the previous PDF on rendering or transfer failure", async () => {
     const root = await temporaryRoot();
     await writeFile(join(root, "main.tex"), "document");

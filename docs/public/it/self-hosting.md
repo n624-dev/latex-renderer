@@ -7,7 +7,7 @@ navOrder: 63
 updated: "2026-12-27"
 since: "v1.2.0"
 revision: "8ff451c1a951"
-translatedFrom: "1789c12e7ebb"
+translatedFrom: "b6a31fc99c22"
 ---
 
 ## Opzioni di installazione {#現在の提供状況}

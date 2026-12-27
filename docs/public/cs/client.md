@@ -7,7 +7,7 @@ navOrder: 15
 updated: "2026-12-25"
 since: "v1.0.0"
 revision: "9260a21c5f8e"
-translatedFrom: "3cbdd80d25a7"
+translatedFrom: "9936c39fd7c9"
 ---
 
 ## Podporované platformy {#対応環境}

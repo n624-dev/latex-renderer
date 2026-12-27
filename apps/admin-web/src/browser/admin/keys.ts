@@ -13,14 +13,14 @@ import {
   blockDialog,
 } from "./view.js";
 import { ApiKeyReceiptUncertainError } from "@latex-renderer/shared/api-key-receipt";
-import type { ServiceAccountRow } from "./list-responses.js";
 import {
   isApiKeyRow,
   isServiceAccountRow,
   readPage,
 } from "./list-responses.js";
+import { reviewContentAccess } from "./content-access.js";
 import type { AdminView } from "./view.js";
-import { formText, requireElement } from "./view.js";
+import { formText, requireElement, required } from "./view.js";
 
 interface IssuedCredential {
   apiKey: string;
@@ -129,16 +129,18 @@ export function createKeys({
     );
     const { renderScopes, adminScopes } = keyPermissions(adminMessage);
     const scopeFields = (items: readonly Scope[], kind: "render" | "admin") =>
-      `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("scopes"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(label)}<small><code>${value}</code></small></span></label>`).join("")}</fieldset>`;
+      `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("scopes"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(label)}<small><code>${value}</code></small>${value === "admin:*" ? `<small>${esc(adminMessage("contentReview"))}</small>` : ""}</span></label>`).join("")}</fieldset>`;
     const requestedAccount = params.get("account");
     if (
       requestedAccount &&
       !a.items.some((account) => account.id === requestedAccount)
     ) {
-      const account = (await request(
+      const account = await request(
         "/service-accounts/" + encodeURIComponent(requestedAccount),
-      )) as ServiceAccountRow;
+      );
       if (generation !== keysGeneration) return;
+      if (!isServiceAccountRow(account) || account.id !== requestedAccount)
+        throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       a.items.push(account);
     }
     if (
@@ -202,13 +204,27 @@ export function createKeys({
             adminMessage,
             x.name,
             menuButton("k-detail", x.id, adminMessage("details")) +
+              (me.role === "owner" &&
+              x.kind === "admin" &&
+              x.canReviewContentAccess === true
+                ? menuButton(
+                    "content-access",
+                    x.id,
+                    adminMessage("contentPermission"),
+                  )
+                : "") +
               (x.revoked_at !== null
                 ? ""
                 : (me.role === "owner" || x.kind === "render"
                     ? menuButton("k-rotate", x.id, adminMessage("rotate"))
                     : "") +
                   "<hr>" +
-                  menuButton("k-revoke", x.id, adminMessage("revoke"), true)),
+                  menuButton(
+                    "k-revoke",
+                    x.id,
+                    adminMessage("revokeApiKey"),
+                    true,
+                  )),
           ),
       ],
     ]);
@@ -412,6 +428,18 @@ export function createKeys({
           ),
       });
     });
+    bindAction("[data-content-access]", (b) => {
+      const row = required(
+        k.items.find((item) => item.id === b.dataset.contentAccess),
+        "key row",
+      );
+      return reviewContentAccess(
+        { request, jsonBody, confirmDialog, adminMessage, esc },
+        "admin_key",
+        row.id,
+        row.name,
+      );
+    });
     bindAction("[data-k-revoke]", (b) =>
       confirmDialog({
         title: adminMessage("revokeApiKey"),
@@ -420,7 +448,7 @@ export function createKeys({
           '<div class="notice warning">' +
           esc(adminMessage("thisApiKeyWillBeRevoked")) +
           "</div>",
-        submitLabel: adminMessage("revoke"),
+        submitLabel: adminMessage("revokeApiKey"),
         danger: true,
         successMessage: adminMessage("apiKeyRevoked"),
         onSubmit: () =>

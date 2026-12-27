@@ -174,6 +174,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /environment/fonts/search:
     get:
+      description: Results from the fallback list have state=not_checked.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
@@ -182,6 +183,8 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /environment/packages/check:
     post:
+      summary: Check exact package and class names with optional .sty or .cls suffix
+      description: When the runtime inventory cannot be verified, available is false and state is not_checked.
       parameters: [{ $ref: "#/components/parameters/origin" }]
       requestBody:
         required: true
@@ -189,20 +192,23 @@ paths:
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { $ref: "gateway.openapi.yaml#/components/schemas/AvailabilityItems" } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "gateway.openapi.yaml#/components/schemas/PackageCheck" } } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/packages/search:
     get:
+      summary: Search installed packages and classes without regard to case
+      description: Includes the exact check of the query. If the inventory cannot be verified, mixed-list matches have state=not_checked and the check reports available=false.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch", properties: { check: { $ref: "gateway.openapi.yaml#/components/schemas/PackageCheck" }, suggestedName: { type: string, description: Installed spelling for a case-only mismatch. } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /storage-usage:
     get:
       summary: Read account quota and projects by input size
-      parameters: [{ in: query, name: inputs, schema: { type: boolean, default: false } }, { in: query, name: inputCursor, schema: { type: string } }, { $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }, { $ref: "#/components/parameters/pageCursor" }]
+      description: With inputs=true the default list excludes project inputs. Filters search all eligible owned Sources including linked inputs. Repeat filters with nextCursor as inputCursor even after an empty page.
+      parameters: [{ in: query, name: inputs, schema: { type: boolean, default: false } }, { in: query, name: fileName, description: Part of a ready Source path, schema: { type: string, minLength: 1, maxLength: 2560 } }, { in: query, name: project, description: Live project ID or part of its name, schema: { type: string, minLength: 1, maxLength: 200 } }, { in: query, name: date, description: UTC creation day instead of the two time bounds, schema: { type: string, format: date } }, { in: query, name: createdFrom, description: 'Inclusive start UTC instant (Z, seconds or milliseconds). Supply both bounds in ascending order without date.', schema: { type: string, format: date-time } }, { in: query, name: createdBefore, description: 'Exclusive end UTC instant (Z, seconds or milliseconds). Supply both bounds in ascending order without date.', schema: { type: string, format: date-time } }, { in: query, name: inputCursor, schema: { type: string } }, { $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "304": { $ref: "#/components/responses/NotModified" }
@@ -262,7 +268,7 @@ paths:
   /jobs:
     get:
       description: Owner history includes automatically expired conversions until record cleanup. Explicit deletions are omitted. historyRetentionDays is the current policy for new conversions.
-      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: projectId, description: "Filter history by an owned Project. Ignored when sort is set.", schema: { type: string, pattern: "^project_[a-f0-9]{32}$" } }, { in: query, name: status, description: "Filter displayed status before pagination, including expired outputs awaiting cleanup. Ignored when sort is set.", schema: { type: string, enum: [reserved, uploading, queued, validating, running, succeeded, failed, timeout, canceled, rejected, deleting, deleted, expired] } }, { in: query, name: sort, description: "Omit for history. With sort, return up to 50 completed results with nonempty output. Use size for largest first, newest or oldest for creation time. Cursors are specific to each order.", schema: { type: string, enum: [size, newest, oldest] } }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: sourceId, description: "Filter history by an owned Source before pagination, newest first. Returns sourceId and results for each match. Ignored when sort is set.", schema: { type: string, pattern: "^source_[a-f0-9]{32}$" } }, { in: query, name: projectId, description: "Filter history by an owned Project. Ignored when sort is set.", schema: { type: string, pattern: "^project_[a-f0-9]{32}$" } }, { in: query, name: status, description: "Filter displayed status before pagination, including expired outputs awaiting cleanup. Ignored when sort is set.", schema: { type: string, enum: [reserved, uploading, queued, validating, running, succeeded, failed, timeout, canceled, rejected, deleting, deleted, expired] } }, { in: query, name: sort, description: "Omit for history. With sort, return up to 50 completed results with nonempty output. Use size for largest first, newest or oldest for creation time. Cursors are specific to each order.", schema: { type: string, enum: [size, newest, oldest] } }]
       responses:
         "400": { $ref: "#/components/responses/Error", description: "Invalid sort, page size, cursor or history filter" }
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
@@ -301,11 +307,11 @@ paths:
       summary: Read the first 25 diagnostics and any missingFonts for an owned Job
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [diagnostics], properties: { diagnostics: { type: object, properties: { missingFonts: { type: array, items: { type: string } } } } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [diagnostics], properties: { diagnostics: { $ref: "gateway.openapi.yaml#/components/schemas/RenderDiagnostics" } } } } } }
   /jobs/{id}/manifest:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     get:
-      summary: Read production records for an owned Job. Use page.nextOffset to continue all lists.
+      summary: Read production records including PDF fonts and pinned versions for an owned Job. Use page.nextOffset to continue all lists.
       parameters:
         - $ref: "#/components/parameters/IfNoneMatch"
         - $ref: "#/components/parameters/BackgroundRefresh"
@@ -313,12 +319,12 @@ paths:
         - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50 } }
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Recorded production evidence, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/RenderManifestWithEvidence" } } } }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Recorded production evidence including the saved qpdf structure check result and bounded reasons. A not_checked result means the tool could not check the PDF. The PDF may still open after a failed check., content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/RenderManifestWithEvidence" } } } }
         "503": { $ref: "#/components/responses/Error", description: LOCKDOWN }
         default: { $ref: "#/components/responses/Error" }
   /pdf-inspections/compare:
     post:
-      summary: Compare two owned Job PDFs and recorded conditions without starting an inspection
+      summary: Compare two owned Job PDFs, font records and execution conditions without starting an inspection
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       requestBody:
@@ -340,15 +346,22 @@ paths:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     get:
       summary: Download the available outputs of an owned Job as one ZIP
-      description: The server checks each output while streaming the ZIP. Discard the incomplete ZIP if the transfer stops early.
+      description: >-
+        manifest.json records Job identity, engine, times, production details, stored quality data,
+        files (path, size, sha256) and omitted entries (path, reason).
+        The server checks each output while streaming the ZIP. Discard the incomplete ZIP if the transfer stops early.
       parameters:
+        - in: query
+          name: manifestSha256
+          schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+          description: Require this manifest digest from get_render_artifacts. A change returns 409 JOB_ARCHIVE_STALE.
         - in: query
           name: includeSource
           schema: { type: string, enum: ["true"] }
           description: >-
-            Also add the original ZIP of the Job's one-off Source as source.zip.
-            The request fails instead of returning an incomplete set when the
-            Source is not available.
+            Add the original one-off ZIP or the ZIP of the exact owned revision as source.zip.
+            Missing stored archives fail the request. For drafts without a saved ZIP,
+            omitted records unsaved_draft and recovery steps for the required version.
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { $ref: "#/components/responses/Zip" }
@@ -669,6 +682,10 @@ paths:
         Use hours or inherit for new Jobs. With either change, supply target to change
         one eligible Job instead. Check plan.job for the new deadline and immediate
         expiry before applying.
+        Use cleanup to expire unprotected results on one page in any mode. Check plan.cleanup.
+        Apply by plan.cleanup.expiresAt. Entries with reasons stay unchanged.
+        Repeat with planHash within 15 minutes. Applied receipts are in cleanup.
+        Pass nextCursor as cursor to review another page. Each page needs its own confirmation.
         Use release-all without a target to release all separate holds on this Project.
         Check plan.releaseAll for Job count, bytes and immediate expirations. The final
         version and mode stay in place. Preview again on 409 RETENTION_CHANGED.
@@ -767,6 +784,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /source-tickets:
     post:
+      description: New requests skip missing or wrong-sized ZIPs and require an upload if no usable match remains.
       parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/sourceIdempotencyKey" }]
       requestBody:
         required: true
@@ -776,6 +794,7 @@ paths:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
         "201": { description: Created, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
+        "409": { $ref: "#/components/responses/Error", description: "Reservation conflict or SOURCE_NOT_READY on replay if the stored ZIP is missing or its size changed" }
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}:
     parameters: [{ $ref: "#/components/parameters/sourcePathId" }]
@@ -794,6 +813,7 @@ paths:
                 type: object
                 required: [availability, expiresAt, paths]
                 properties:
+                  retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
                   availability: { enum: [ready, expired, deleted, not_eligible, not_ready, unavailable] }
                   expiresAt:
                     type: [string, "null"]
@@ -898,7 +918,7 @@ components:
     PreviewDpi:
       in: query
       name: dpi
-      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx. Parameter maxima are hard ceilings. Check previewLimits in the Job for current limits.
       schema: { type: integer, minimum: 1, maximum: 1200 }
     PreviewLongEdgePx:
       in: query
@@ -1259,7 +1279,8 @@ components:
       additionalProperties: false
       required: [quotaBytes, quotaUsedBytes, sourceBytes, outputBytes, reservedOutputBytes, reservationCount, outputReservationBytes, unassigned, items, hasMore, nextCursor]
       properties:
-        quotaBytes: { type: integer, minimum: 0 }
+        activeJobs: { $ref: "gateway.openapi.yaml#/components/schemas/ActiveJobUsage" }
+        quotaBytes: { type: integer, minimum: 0, description: Effective account storage limit }
         quotaUsedBytes: { type: integer, minimum: 0 }
         sourceBytes: { type: integer, minimum: 0 }
         outputBytes: { type: integer, minimum: 0 }
@@ -1271,6 +1292,7 @@ components:
           required: [items, nextCursor, hasMore]
           properties:
             items: { type: array, items: { $ref: "gateway.openapi.yaml#/components/schemas/SourceDownloadSummary" } }
+            skippedFileNameCount: { type: integer, minimum: 0, maximum: 200, description: Ready Sources missing file names in this page's range after project and date filters. Returned for fileName only. }
             nextCursor: { type: [string, "null"] }
             hasMore: { type: boolean }
         unassigned: { type: object, required: [count, bytes], properties: { count: { type: integer }, bytes: { type: integer } } }
@@ -1297,6 +1319,7 @@ components:
         outputBytes: { type: integer, minimum: 0 }
         projectId: { type: [string, "null"] }
         projectName: { type: [string, "null"] }
+        sourceRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
         sourceExpiresAt: { type: [string, "null"] }
         isFinal: { type: boolean, description: True for the selected final version. }
         keptReason: { enum: [latest, all, individual], description: A separate hold protects this result from deletion even when isFinal is false. }
@@ -1363,9 +1386,19 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         errorCode: { type: [string, "null"] }
+        sourceId: { type: [string, "null"], description: Source visible to the owner. Included in Source-filtered history and Job detail. }
+        results:
+          type: [object, "null"]
+          description: Only in Source-filtered history. Null when no output is available. Otherwise lists available PDF and SVG files. The combined archive also requires a downloadable Source.
+          required: [pdf, svg]
+          properties:
+            pdf: { type: boolean }
+            svg: { type: array, items: { type: string, description: Relative artifact path } }
+            bundleEligible: { type: boolean, description: "Job and Source metadata permit a combined ZIP. A project Job requires its exact saved revision. The download still verifies the files." }
         stages: { type: object }
         canRetry: { type: boolean, description: Whole-job retry requires an active render identity and the original Source to be ready. A finished Job remains eligible after automatic cleanup of one-off outputs while its history is retained. For expired project results the web app uses the revision render operation. }
         expiredAt: { type: [string, "null"], format: date-time, description: Output deadline once expired. }
+        retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
         retentionExpiresAt: { type: [string, "null"], format: date-time, description: Output deadline when applicable. Final and separately kept outputs have no deadline. }
         keptReason: { enum: [latest, all, individual], description: Separate hold on the outputs independent of final version selection. }
         isFinal: { type: boolean, description: True for the selected final version. }
@@ -1374,6 +1407,10 @@ components:
       allOf:
         - type: object
           properties:
+            previewRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
+            logRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
+            observedAt: { type: string, format: date-time, description: Time of this status read. }
+            errorMessage: { type: [string, "null"] }
             previewExpiresAt: { type: [string, "null"], format: date-time }
             logExpiresAt: { type: [string, "null"], format: date-time }
         - { $ref: "#/components/schemas/Job" }
@@ -1382,7 +1419,29 @@ components:
             fontIds: { $ref: "gateway.openapi.yaml#/components/schemas/FontIds" }
             runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
             previousRuntimeDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: Original Job or previous run of the same saved revision when the Runtime changed. }
-        - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+        - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewLimits: { $ref: "#/components/schemas/PreviewLimits" }, previewPageSizes: { $ref: "#/components/schemas/PreviewPageSizes" }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+    PreviewLimits:
+      type: object
+      description: Effective server limits for new PNG sizes. The default 150 DPI preview is independent.
+      required: [maxDpi, maxEdgePixels, maxPixels, maxFileBytes, maxVariantsPerPage, maxVariantsPerJob]
+      properties:
+        maxDpi: { type: integer, minimum: 150, maximum: 1200 }
+        maxEdgePixels: { type: integer, minimum: 1, maximum: 8192 }
+        maxPixels: { type: integer, minimum: 1, maximum: 16000000 }
+        maxFileBytes: { type: integer, const: 10485760 }
+        maxVariantsPerPage: { type: integer, minimum: 1, maximum: 8 }
+        maxVariantsPerJob: { type: integer, minimum: 1, maximum: 200 }
+    PreviewPageSizes:
+      type: array
+      description: Displayed MediaBox in PDF points after rotation, in page order. A missing array or null entry means unknown.
+      minItems: 1
+      maxItems: 100
+      items:
+        type: [object, "null"]
+        required: [width, height]
+        properties:
+          width: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
+          height: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
     PreviewVariant:
       type: object
       required:

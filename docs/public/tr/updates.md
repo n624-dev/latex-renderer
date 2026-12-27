@@ -6,8 +6,8 @@ description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumund
 navOrder: 68
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "7d50905e32d6"
-translatedFrom: "acf2f759367d"
+revision: "d4535a769377"
+translatedFrom: "62db26115570"
 ---
 
 ## Güncellemeden önce {#更新する前に}
@@ -63,13 +63,15 @@ Sayfada **Başarısız adım** veya **Son doğrulanan adım**, neden, geçerli s
 
 `n624-latex admin update status --json` komutu, `toolchain.node` alanında çalışan Updater’ın kullandığı Node.js sürümünü ve desteklenen ana sürümleri gösterir. `toolchain.corepack` yüklü Corepack sürümünü, belirlenemiyorsa `null` değerini gösterir.
 
-### v1.7.2’den güncellerken bağımsız ters proxy’ler {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+### v1.7.2–v1.10.x’den güncellerken bağımsız ters proxy’ler {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
 
 Uygulamanın Updater’ı yüklü proxy kurallarını değiştirmez. Güncellenen Renderer API, v1.7.2 proxy’lerinin hâlâ 3100 numaralı bağlantı noktasına gönderdiği ortam, PDF karşılaştırma ve tek seferlik Source indirme isteklerini bağımsız Gateway’e iletir. Bu yol istemci adresi başına dakikada 120 isteğe ve 20 isteklik ani artışa izin verir, ardından HTTP `429` döndürür.
 
+v1.10.x ve önceki sürümlerin vekil sunucu kurallarıyla Renderer API yazı tipi isteklerini de iletir. Yüklemelerde `Content-Length` başlığını koruyun.
+
 Web yönetimindeki gösterge paneli veya sistem ekranı, `n624-latex admin system status` ya da Admin API sistem durumu **ters proxy yapılandırması güncel değil** bildirirse kuralları yenileyin. Erişimi kurulum yönetiyorsa, Akebi LAN HTTPS dahil, `sudo /usr/bin/n624-latex server setup --web --ingress` komutunu yeniden çalıştırın ve gözden geçirilen ayarları uygulayın.
 
-Nginx, Caddy veya Apache’yi kendiniz yönetiyorsanız yeni sürümün `deploy/reverse-proxy/` örneğindeki ilgili kuralları ekleyin, yapılandırmayı doğrulayın ve proxy’yi yeniden yükleyin. Yeni kurallar `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` ve `/api/v1/sources/downloads/*` isteklerini doğrudan `127.0.0.1:3105` adresine gönderir. Ana makine adını, TLS ayarlarını ve erişim denetimlerini koruyun.
+Nginx, Caddy veya Apache’yi kendiniz yönetiyorsanız yeni sürümün `deploy/reverse-proxy/` örneğindeki ilgili kuralları ekleyin, yapılandırmayı doğrulayın ve proxy’yi yeniden yükleyin. Yeni kurallar `/api/v1/fonts`, `/api/v1/fonts/*`, `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` ve `/api/v1/sources/downloads/*` isteklerini doğrudan `127.0.0.1:3105` adresine gönderir. Ana makine adını, TLS ayarlarını ve erişim denetimlerini koruyun.
 
 ## Bildirimler ve otomatik güncellemeler {#通知と自動更新}
 

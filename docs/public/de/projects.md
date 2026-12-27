@@ -6,8 +6,8 @@ description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und r
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6ce697247357"
-translatedFrom: "26f06487f778"
+revision: "60b72a30ab39"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Projektstruktur {#構成}
@@ -42,6 +42,9 @@ Der Standard-Satzmotor ist **LuaLaTeX**. Speichern Sie für ein japanisches Test
 
 In der [Render-Umgebung](/app/environment/) können Sie verfügbare Pakete und Schriftarten suchen. Die Liste entsteht bei der Bereitstellung aus dem Servercontainer und wird auch für Suchanfragen über Remote MCP verwendet. Fehlt ein Paket, senden Sie der Administration die zugehörige Meldung aus `compile.log`.
 
+- **Pakete und Klassen** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Schriftarten** — `Harano Aji`
+
 ## Vorlagen und Literaturverzeichnisse nach Satzmotor {#エンジン別のテンプレートと書誌}
 
 Beginnen Sie mit `main.tex` in UTF-8. Für ein leeres Dokument bietet der Editor die Vorlagen `article` und `report` an. Wenn Sie pLaTeX oder upLaTeX wählen, steht auch die japanische Vorlage `jsarticle` zur Verfügung. Die oben gezeigte LuaLaTeX-Klasse `ltjsarticle` benötigt eine Umgebung mit der japanischen Sammlung.
@@ -74,6 +77,12 @@ Bei Bedarf ein Projekt wählen und alte Revisionen löschen. Revisionen verschwi
 
 ### Aufbewahrung der Ergebnisse ändern {#project-output-retention}
 
+**Ungeschützte Ergebnisse löschen** — Bestätigen Sie innerhalb von 15 Minuten. Nur die auf dieser Seite zum Löschen markierten Ergebnisse sind sofort nicht mehr verfügbar. Die Bereinigung kann später Speicherplatz freigeben. Jede Seite zeigt, bis wann Sie die Änderungen anwenden können. Die Aufbewahrungsfrist jedes Ergebnisses wird separat angezeigt.
+
+Mit **Nächste Seite ohne Löschen** bleibt diese Seite unverändert. Die Schaltfläche zum Löschen zeigt nur die Anzahl der zu löschenden Ergebnisse auf dieser Seite. Nach der Bestätigung sehen Sie, wie viele gelöscht wurden. Gibt es eine weitere Seite, wählen Sie **Übrige Löschkandidaten prüfen**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen.
 
 ```json
@@ -89,6 +98,8 @@ Der Modus gilt für neue Aufträge. Bestehender Schutz bleibt bis zur Freigabe e
 - `individual` — Aktivieren Sie vor `pin` den Modus `individual`. `release` funktioniert in jedem Modus.
 
 Wenn die Administration die langfristige Aufbewahrung neuer Ergebnisse sperrt, bleibt der aktuelle Modus sichtbar. Sie können zu `timed` oder `final` wechseln und bestehende Aufbewahrungen aufheben.
+
+Ist unbefristetes Speichern für den Server oder das Konto gesperrt, laufen Ergebnisse neuer Projekte unabhängig von der Voreinstellung ab. Bereits unbefristet gespeicherte Ergebnisse bleiben erhalten.
 
 Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt.
 
@@ -150,5 +161,5 @@ Der Editor zeigt beim Arbeiten den Kompilierungsstatus und die Vorschau an.
 - Ein Pfad darf einschließlich Datei 10 Teile haben. Je Name gelten höchstens 200 Zeichen und 255 UTF-8-Bytes. Benennen Sie Pfade um, die sich nur in Großschreibung oder Unicode-Normalisierung unterscheiden.
 - **Standardgrößen.** 20 MiB für das ZIP, 100 MiB insgesamt nach dem Entpacken und 20 MiB pro Datei.
 - **Einstiegspunkt.** Relativer Pfad zu einer `.tex` innerhalb der Quellen. Standard ist `main.tex` im Projektstamm.
-- **Sicherheit.** Shell-Zugriff aus TeX (einschließlich `\write18`), externe Befehle und externe Netzwerkverbindungen sind deaktiviert. Pakete wie `minted`, die externe Programme aufrufen, funktionieren nicht.
+- **Sicherheit.** Shell-Zugriff aus TeX (einschließlich `\write18`), externe Befehle und externe Netzwerkverbindungen sind deaktiviert. Paketfunktionen, die externe Programme starten, sind nicht verfügbar.
 - **Ressourcen.** Die Administration legt Zeitgrenzen, Speicherplatz pro Benutzer und Aufbewahrung der Ergebnisse fest.

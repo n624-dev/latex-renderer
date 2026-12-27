@@ -7,7 +7,7 @@ navOrder: 20
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "2a4e6dfa3f60"
-translatedFrom: "6edc96b779af"
+translatedFrom: "dad0e270fb31"
 ---
 
 ## 설치 {#インストール}

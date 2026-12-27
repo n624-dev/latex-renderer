@@ -6,8 +6,8 @@ description: Elige los archivos que vas a enviar, comprueba los límites y confi
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8eaa34f3c56f"
-translatedFrom: "26f06487f778"
+revision: "9e432bd39497"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -42,6 +42,9 @@ El motor predeterminado es **LuaLaTeX**. Para probar un documento en japonés, g
 
 Busca los paquetes y fuentes disponibles en el [entorno de renderizado](/app/environment/). La lista se genera a partir del contenedor del servidor durante el despliegue y también se usa para las búsquedas de Remote MCP. Si falta un paquete, envía al administrador el mensaje correspondiente de `compile.log`.
 
+- **Paquetes y clases** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fuentes** — `Harano Aji`
+
 ## Plantillas y bibliografías por motor {#エンジン別のテンプレートと書誌}
 
 Empieza con `main.tex` en UTF-8. Para un documento vacío, el editor ofrece las plantillas `article` y `report`. Si eliges pLaTeX o upLaTeX, también ofrece la plantilla japonesa `jsarticle`. La clase `ltjsarticle` de LuaLaTeX mostrada arriba necesita un entorno con la colección japonesa.
@@ -74,6 +77,12 @@ Si falta espacio, elija un proyecto y quite revisiones antiguas. Las revisiones 
 
 ### Cambiar la conservación de resultados {#project-output-retention}
 
+**Eliminar resultados sin protección** — Confirma en 15 minutos. Solo los resultados marcados para eliminar en esta página dejan de estar disponibles de inmediato. La limpieza puede liberar espacio más tarde. Cada página indica hasta cuándo puedes aplicar los cambios. El plazo de conservación de cada resultado se muestra por separado.
+
+**Página siguiente sin eliminar** deja esta página sin cambios. El botón de eliminación indica cuántos resultados se eliminarán solo de esta página. Tras confirmar, comprueba la cantidad eliminada. Si hay otra página, elige **Revisar los candidatos restantes**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato.
 
 ```json
@@ -89,6 +98,8 @@ El modo se aplica a trabajos nuevos. Lo ya guardado se conserva hasta que lo lib
 - `individual` — Activa `individual` antes de usar `pin`. Puedes usar `release` en cualquier modo.
 
 Si el administrador bloquea las nuevas retenciones de larga duración, el modo actual sigue visible. Puedes cambiar a `timed` o `final` y quitar las retenciones existentes.
+
+Si el servidor o la cuenta prohíben guardar sin caducidad, los resultados de los proyectos nuevos caducan sea cual sea el valor predeterminado. Los ya guardados sin caducidad se conservan.
 
 Revisa y explica el efecto. Repite con `planHash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida.
 
@@ -150,5 +161,5 @@ El editor muestra el estado de compilación y la vista previa mientras trabajas.
 - Usa hasta 10 componentes por ruta, incluido el archivo. Cada nombre admite hasta 200 caracteres y 255 bytes UTF-8. Renombra las rutas que solo difieran en mayúsculas o normalización Unicode.
 - **Tamaños predeterminados.** 20 MiB para el ZIP, 100 MiB en total tras la extracción y 20 MiB por archivo.
 - **Punto de entrada.** Ruta relativa a un archivo `.tex` dentro de la entrada. Por defecto se usa `main.tex` en la raíz.
-- **Seguridad.** Se desactivan el acceso al intérprete de comandos desde TeX (incluido `\write18`), la ejecución de órdenes externas y las conexiones de red externas. Los paquetes que ejecutan programas externos, como `minted`, no funcionan.
+- **Seguridad.** Se desactivan el acceso al intérprete de comandos desde TeX (incluido `\write18`), la ejecución de órdenes externas y las conexiones de red externas. No se pueden usar las funciones que ejecutan programas externos.
 - **Recursos.** El administrador fija los límites de tiempo, espacio de almacenamiento por usuario y conservación de los resultados.

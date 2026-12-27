@@ -1,8 +1,11 @@
 import {
+  pdfCheckUnavailable,
   pdfInspectionInputSchema,
   pdfTagObservationSchema,
   taggedJapaneseProfile,
   type JobPdfTarget,
+  type FontEvidence,
+  type FontDiff,
   type PdfCropRequest,
   type PdfInspectionInput,
   type RenderManifestInputFiles,
@@ -74,8 +77,40 @@ type StoredReport = {
   checks?: Record<string, TextObservation>;
   coverage?: { totalPages?: number | null };
   tagStructure?: unknown;
+  pixelWidth?: number;
+  pixelHeight?: number;
 };
-type TextObservation = { text: string | null; truncated: boolean };
+type TextObservation = {
+  status?: "observed" | "not_checked";
+  text: string | null;
+  truncated: boolean;
+  reasons?: string[];
+};
+
+export function pdfStructureCheck(
+  report: StoredReport | null,
+  details: true | "issues" | "observed" = true,
+) {
+  const check = report?.checks?.structure;
+  const status =
+    check?.status === "not_checked" && details === true
+      ? "not_checked"
+      : check?.text?.trim();
+  if (
+    !check ||
+    (details === "issues" && status === "passed") ||
+    (status !== "passed" &&
+      status !== "failed" &&
+      status !== "requires_review" &&
+      status !== "not_checked")
+  )
+    return undefined;
+  return {
+    status,
+    reasons: check.reasons ?? [],
+    truncated: check.truncated,
+  } as const;
+}
 
 function fullTextObservation(report: StoredReport, name: string) {
   const first = report.checks?.[name];
@@ -88,6 +123,22 @@ function fullTextObservation(report: StoredReport, name: string) {
     text: first.text + parts.map(({ text }) => text).join(""),
     truncated: last.truncated,
   };
+}
+
+export function parseStoredReport(json: string | undefined) {
+  const report = json ? (JSON.parse(json) as StoredReport | null) : null;
+  // Keep stored bytes and digests intact. Only correct an old failure when
+  // the saved diagnostics actually identify an unavailable check.
+  const check = report?.checks?.structure;
+  if (
+    report?.version === 7 &&
+    check?.text?.trim() === "failed" &&
+    check.reasons?.some(pdfCheckUnavailable)
+  ) {
+    check.status = "not_checked";
+    check.text = null;
+  }
+  return report;
 }
 
 function pdfFontLines(report: StoredReport | null) {
@@ -107,9 +158,8 @@ function pdfFontLines(report: StoredReport | null) {
  * establish which file TeX read or which package supplied it. */
 export function observedPdfFonts(
   pdf: ArtifactRow | undefined,
-  json: string | undefined,
+  report: StoredReport | null,
 ) {
-  const report = json ? (JSON.parse(json) as StoredReport) : null;
   const listing = pdfFontLines(report);
   if (!pdf || !listing) return { status: "unknown" as const };
 
@@ -153,9 +203,14 @@ export function observedPdfFonts(
 // A name without spaces ends at the first space, even when it overflows the
 // name column. The remaining columns have to match completely.
 const pdfFontRow =
-  /^(\S+) +(Type 1|Type 1C|Type 1C \(OT\)|Type 3|TrueType|TrueType \(OT\)|CID Type 0|CID Type 0C|CID Type 0C \(OT\)|CID TrueType|CID TrueType \(OT\)) +(\S+) +(yes|no) +(?:yes|no) +(?:yes|no) +\d+ +\d+ *$/;
+  /^(\S+) +(Type 1|Type 1C|Type 1C \(OT\)|Type 3|TrueType|TrueType \(OT\)|CID Type 0|CID Type 0C|CID Type 0C \(OT\)|CID TrueType|CID TrueType \(OT\)) +(\S+) +(yes|no) +(yes|no) +(?:yes|no) +\d+ +\d+ *$/;
 export function parsePdfFontRow(line: string) {
-  const [, printed, type, encoding, embedded] = pdfFontRow.exec(line) ?? [];
+  const row = fontFlags(line);
+  return row && { name: row.name, embedded: row.embedded };
+}
+function fontFlags(line: string) {
+  const [, printed, type, encoding, embedded, subset] =
+    pdfFontRow.exec(line) ?? [];
   if (!printed || !type || !encoding) return undefined;
   let name = printed.replace(/^[A-Z]{6}\+/, "");
   // Composite fonts can append the CMap name to the PostScript name.
@@ -165,6 +220,92 @@ export function parsePdfFontRow(line: string) {
     name:
       type !== "Type 3" && /^[A-Za-z0-9][!-~]{0,199}$/.test(name) ? name : null,
     embedded: embedded === "yes",
+    subset: subset === "yes",
+  };
+}
+
+export function recordedFonts(
+  database: RendererDatabase,
+  job: JobRow,
+  report: StoredReport | null,
+): FontEvidence {
+  const selection = database.fonts.recordedSelection(job.id, job.user_id);
+  const pinned: FontEvidence["pinned"] = selection
+    ? { status: "recorded", items: selection }
+    : { status: "not_recorded", items: [] };
+  const listing = pdfFontLines(report);
+  if (!listing) return { pinned, pdf: { status: "not_recorded", items: [] } };
+  const pages = report?.coverage?.totalPages;
+  const paged = (report?.version ?? 0) > PDF_INSPECTOR_VERSION;
+  let partial = listing.truncated || (!paged && (!pages || pages > 100));
+  const names = new Map<string, FontEvidence["pdf"]["items"][number]>();
+  for (const line of listing.lines) {
+    if (!line.trim()) continue;
+    const row = fontFlags(line);
+    if (!row?.name) {
+      partial = true;
+      continue;
+    }
+    const previous = names.get(row.name);
+    if (previous) {
+      if (previous.embedded !== row.embedded || previous.subset !== row.subset)
+        partial = true;
+      continue;
+    }
+    if (names.size === 96) {
+      partial = true;
+      break;
+    }
+    names.set(row.name, { ...row, name: row.name });
+  }
+  return {
+    pinned,
+    pdf: {
+      status: partial ? "partial" : "recorded",
+      items: [...names.values()],
+    },
+  };
+}
+
+function fontChanges<T extends { name: string }>(
+  left: { status: FontEvidence["pdf"]["status"]; items: T[] },
+  right: { status: FontEvidence["pdf"]["status"]; items: T[] },
+  differs: (a: T, b: T) => boolean,
+) {
+  const added: T[] = [],
+    removed: T[] = [],
+    changed: { before: T; after: T }[] = [];
+  const result = {
+    before: left.status,
+    after: right.status,
+    added,
+    removed,
+    changed,
+  };
+  if (left.status !== "recorded" || right.status !== "recorded") return result;
+  const remaining = new Map(left.items.map((item) => [item.name, item]));
+  for (const after of right.items) {
+    const before = remaining.get(after.name);
+    if (!before) added.push(after);
+    else if (differs(before, after)) changed.push({ before, after });
+    remaining.delete(after.name);
+  }
+  removed.push(...remaining.values());
+  return result;
+}
+
+function compareFonts(left: FontEvidence, right: FontEvidence): FontDiff {
+  return {
+    pdf: fontChanges(
+      left.pdf,
+      right.pdf,
+      (a, b) => a.embedded !== b.embedded || a.subset !== b.subset,
+    ),
+    pinned: fontChanges(
+      left.pinned,
+      right.pinned,
+      (a, b) => a.id !== b.id || a.version !== b.version,
+    ),
   };
 }
 
@@ -187,7 +328,7 @@ export function compareRenderedPdfFonts(
     retentionHours,
   );
   const json = jobQualityReport(database, pdf)?.json;
-  const report = json ? (JSON.parse(json) as StoredReport | null) : null;
+  const report = parseStoredReport(json);
   const listing = pdfFontLines(report);
   const names = new Set<string>();
   // The report lists fonts for the first 100 pages.
@@ -355,6 +496,7 @@ type PdfInspectionOptions = {
   cursor?: string | undefined;
   forComparison?: boolean | undefined;
   includeAccessibilityReview?: boolean;
+  includePdfDetails?: boolean;
 };
 
 function pdfAccessibility(
@@ -482,9 +624,16 @@ function jobPdfInspectionLookup(
           true,
           position?.inspection,
         );
-    const stored = row?.result_json
-      ? (JSON.parse(row.result_json) as StoredReport | null)
-      : null;
+    const stored = parseStoredReport(row?.result_json ?? undefined);
+    // Older local clients validate strict observation and sheet schemas.
+    // Only change the in-memory view of this response.
+    if (stored && options.includePdfDetails === false) {
+      if (stored.checks?.structure) delete stored.checks.structure.reasons;
+      if (geometry && "pages" in geometry) {
+        delete stored.pixelWidth;
+        delete stored.pixelHeight;
+      }
+    }
     const accessibility =
       geometry === undefined
         ? pdfAccessibility(
@@ -500,6 +649,17 @@ function jobPdfInspectionLookup(
       revisionId: job.project_revision_id,
       pdfSha256: pdf.sha256,
       generation: pdf.storage_generation ?? null,
+      // Use the same ready, unexpired evidence as the production record,
+      // even when a newer inspection is still queued.
+      ...(options.forComparison && {
+        fontEvidence: recordedFonts(
+          database,
+          job,
+          row?.status === "ready" && row.expires_at > nowIso() && stored
+            ? stored
+            : parseStoredReport(jobQualityReport(database, pdf)?.json),
+        ),
+      }),
       inspectorVersion: row?.inspector_version ?? PDF_INSPECTOR_VERSION,
       expiresAt,
       state: row?.status ?? ("not_requested" as const),
@@ -652,6 +812,12 @@ export function compareJobPdfInspections(
     },
     extractedText: compare("extracted-text"),
     fontInventory: compare("font-info"),
+    fontDiff: compareFonts(
+      left.fontEvidence ??
+        recordedFonts(database, leftJob, left.report as StoredReport | null),
+      right.fontEvidence ??
+        recordedFonts(database, rightJob, right.report as StoredReport | null),
+    ),
     pageInfoAndMetadata: compare("page-info"),
     pdfMetadata: metadata.includes("changed_observation")
       ? ("changed_observation" as const)

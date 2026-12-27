@@ -1,3 +1,4 @@
+import { shot } from "../helpers/browser-engine.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { Browser, Page } from "playwright";
@@ -20,6 +21,8 @@ const seen = "2026-12-04T10:02:00.000Z";
 const closed = "2026-12-04T11:00:00.000Z";
 const labels = adminCatalog("en");
 const causes = [
+["delivery_failed","warning","/admin/notifications/#delivery"],
+["font_unavailable","warning","/admin/jobs/"],
   ["update_failed", "critical", "/admin/updates/"],
   ["update_withheld", "warning", "/admin/updates/"],
   ["image_failed", "critical", "/admin/tex-environment/"],
@@ -50,14 +53,18 @@ function refresh(page: Page) {
   );
 }
 
-async function fixture() {
+function entryId(i: number) {
+  return "2ef2f219-3037-4250-b33e-" + String(i).padStart(12, "0");
+}
+
+async function fixture(locale="en") {
   const state = {
     role: "owner",
     writeEnabled: true,
     expired: false,
     failMark: false,
     entries: causes.map(([cause, severity], i) => ({
-      id: "2ef2f219-3037-4250-b33e-" + String(i).padStart(12, "0"),
+      id: entryId(i),
       cause,
       severity,
       openedAt: opened,
@@ -102,9 +109,15 @@ async function fixture() {
         (state.role === "owner" || !item.cause.startsWith("backup_")) &&
         (url.searchParams.get("all") === "true" || !item.closedAt),
     );
-    response
-      .writeHead(200, { "Content-Type": "application/json" })
-      .end(JSON.stringify({ items }));
+    response.writeHead(200, { "Content-Type": "application/json" }).end(
+      JSON.stringify({
+        items,
+        delivery: [
+          { channel: "webhook", enabled: true, failed: true, pending: 3 },
+          { channel: "smtp", enabled: false, failed: false, pending: 0 },
+        ],
+      }),
+    );
   });
   onTestFinished(async () => {
     if (server.listening) {
@@ -120,7 +133,7 @@ async function fixture() {
     throw new Error("Missing notification listener");
   const page = await openAdminPage(
     browser,
-    "en",
+    locale,
     (route, endpoint) => {
       const req = route.request();
       if (endpoint === "/admin/api/v1/system/status")
@@ -157,11 +170,24 @@ async function fixture() {
   page.setDefaultTimeout(6000);
   await page.route("**/admin/api/v1/me", (route) =>
     route.fulfill({
-      json: { role: state.role, userId: "user_owner", displayLocale: "en" },
+      json: { role: state.role, userId: "user_owner", displayLocale: locale },
     }),
   );
   return { page, state, reads, writes, changed: () => version++ };
 }
+
+it("shows delivery failures and queued counts only for owners", async () => {
+  const { page, state } = await fixture();
+  await page.goto(path);
+  const status = page.locator("#delivery");
+  await expect.poll(() => status.textContent()).toContain(labels.failed);
+  expect(await status.textContent()).toContain(labels.queued + " 3");
+  expect(await status.innerText()).toContain(labels.disabled);
+  state.role = "admin";
+  await page.reload();
+  await page.locator("#notificationOpen").waitFor();
+  expect(await status.count()).toBe(0);
+});
 
 it("shows the open unseen count on other pages and reads history once on the notification page", async () => {
   const { page, reads, writes } = await fixture();
@@ -179,6 +205,7 @@ it("shows the open unseen count on other pages and reads history once on the not
   expect(await page.locator("#content h2").allTextContents()).toEqual([
     "Open (10)",
     "Resolved (1)",
+    labels.delivery,
   ]);
   for (const [cause, severity, href] of causes) {
     const row = page.locator("#content li").filter({ hasText: labels[cause] });
@@ -224,6 +251,75 @@ it("shows the open unseen count on other pages and reads history once on the not
     }
   }
 });
+
+it.each([0, 1, 11, 100])(
+  "fits the German navigation label and %i unseen notifications on one line",
+  async (count) => {
+    const { page, state } = await fixture();
+    const [entry] = state.entries;
+    if (!entry) throw new Error("Missing notification fixture");
+    state.entries = Array.from({ length: count }, (_, i) => ({
+      ...entry,
+      id: entryId(i),
+    }));
+    const de = adminCatalog("de");
+    const link = page.locator('.side-nav a[href="/admin/notifications/"]');
+    for (const view of ["docs", "notifications"]) {
+      await page.goto(`/admin/${view}/?locale=de`);
+      await expect
+        .poll(() => link.locator("strong").textContent())
+        .toBe(String(count));
+      expect(await link.getAttribute("aria-current")).toBe(
+        view === "notifications" ? "page" : null,
+      );
+      expect(await link.locator(".sr").textContent()).toBe(
+        de.notificationUnseen,
+      );
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      for (const width of [1101, 1440]) {
+        await page.setViewportSize({ width, height: 850 });
+        const layout = await link.evaluate((row) => {
+          const nav = row.closest("nav");
+          const label = row.querySelector("span");
+          const number = row.querySelector("strong");
+          if (!nav || !label || !number)
+            throw new Error("Missing notification navigation");
+          const range = document.createRange();
+          const line = (element: Element) => {
+            range.selectNodeContents(element);
+            const rects = range.getClientRects();
+            if (rects.length !== 1)
+              throw new Error(
+                `Expected one visible line for ${element.textContent}`,
+              );
+            return range.getBoundingClientRect();
+          };
+          const text = line(label);
+          const digits = line(number);
+          return {
+            label: label.textContent,
+            beside:
+              text.right < digits.left &&
+              text.top < digits.bottom &&
+              digits.top < text.bottom,
+            inside: digits.right <= row.getBoundingClientRect().right,
+            fits:
+              row.scrollWidth <= row.clientWidth &&
+              nav.scrollWidth <= nav.clientWidth,
+          };
+        });
+        expect(layout).toEqual({
+          label: de.notifications,
+          beside: true,
+          inside: true,
+          fits: true,
+        });
+      }
+    }
+  },
+);
 
 it("keeps the issue open on a shared seen mark and follows conditional changes through resolution", async () => {
   const { page, state, reads, writes, changed } = await fixture();
@@ -365,3 +461,33 @@ it("wraps long labels on a phone and opens the server storage section", async ()
   await page.locator("#storage h2").waitFor();
   expect(new URL(page.url()).hash).toBe("#storage");
 });
+
+it.each(["ja","en","de"] as const)("captures v112 delivery status in %s",async(locale)=>{
+const {page}=await fixture(); await page.goto("/admin/notifications/?locale="+locale);
+await page.locator("#delivery").waitFor();
+await shot(page,"v112-delivery-status-"+locale);
+
+},60000);
+
+it.each(["ja","en","de"] as const)("captures supplemental alerts in %s",async(locale)=>{
+const {page}=await fixture(locale); await page.goto("/admin/notifications/?locale="+locale);
+await page.locator("#delivery").waitFor();
+await shot(page,"v112-delivery-alerts-"+locale);
+
+},60000);
+
+it.each([0,1,11,100])("captures correction German notifications with %i unread",async(count)=>{
+  const {page,state}=await fixture("de");
+  const [entry]=state.entries;
+  if(!entry) throw new Error("Missing notification");
+  state.entries=Array.from({length:count},(_,i)=>({...entry,id:entryId(i)}));
+  await page.goto("/admin/docs/?locale=de");
+  const row=page.locator(".side-nav .notification-link");
+  await expect.poll(()=>row.locator("strong").textContent()).toBe(String(count));
+  await page.evaluate(async()=>{await document.fonts.ready});
+  for (const width of [1101,1440]) for (const colorScheme of ["light","dark"] as const) {
+    await page.setViewportSize({width,height:850});
+    await page.emulateMedia({colorScheme});
+    await row.locator("xpath=..").screenshot({path:"shots/new/v112-notification-"+String(count)+"-"+String(width)+"-de_pc"+(colorScheme==="dark"?"-dark":"")+".jpg", type:"jpeg",quality:90});
+  }
+},60000);

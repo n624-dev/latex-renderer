@@ -3,6 +3,7 @@ import type { ProductionAuthenticationPlan } from "../../packages/server-setup-c
 import type {
   AuthenticationChangeHost,
   AuthenticationChangeStore,
+  AuthenticationJournal,
 } from "./authentication-change.mjs";
 export function createAuthenticationChangeHost(setupOperation?: boolean): {
   store: AuthenticationChangeStore;
@@ -10,10 +11,10 @@ export function createAuthenticationChangeHost(setupOperation?: boolean): {
   gid: number;
 };
 export function authenticationFailureDiagnostic(phase: unknown): string;
-export function authenticationChangeStatus(): Promise<{
-  format: 1 | 2 | 3 | 4;
-  phase: "pending" | "committed" | "restoring-activation";
-} | null>;
+export function authenticationChangeStatus(): Promise<Pick<
+  AuthenticationJournal,
+  "format" | "phase"
+> | null>;
 export function requireServerSetupRecoveryOrdering(
   before: unknown,
   apiRequires: unknown,

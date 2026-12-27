@@ -2,6 +2,9 @@ export const login = `
 /* Login */
 .auth { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: clamp(2rem, 14vh, 8rem) 1.25rem 4rem; }
 .auth > div { inline-size: 100%; max-inline-size: 22rem; }
+.auth .permissions { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-2); padding:0; }
+.auth .permission-choice input { align-self:flex-start; margin-block-start:0.125rem; min-block-size:0; }
+.auth .permission-choice small { font-weight:400; }
 .auth .notice { margin-block-end: 1.25rem; }
 .auth .links { display: flex; flex-wrap: wrap; margin-block-start: 1.5rem; margin-inline: -0.6875rem; font-size: var(--font-sm); }
 .auth .links a { display: inline-flex; align-items: center; padding-inline: 0.6875rem; min-block-size: var(--control); }

@@ -88,6 +88,9 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
       expect(await page.locator("#success").textContent()).toBe("");
     }
     await policy.locator("[data-dialog-cancel]").click();
+    await page
+      .locator('dialog[aria-labelledby^="discard-title-"] .danger')
+      .click();
     await page.locator("#update-apply").click();
     await page.locator("dialog textarea").fill("Fixture deployment");
     await page.locator('dialog button[type="submit"]').click();

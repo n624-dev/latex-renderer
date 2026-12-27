@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { type Unstable_Config, unstable_readConfig } from "wrangler";
+import { movedGatewayRoutes } from "@latex-renderer/shared";
+import { gatewayLocations } from "../deploy/ci/standalone-fixture.mjs";
+import {
+  gatewayIngressPaths,
+  publicHealthPaths,
+} from "../packages/server-setup-core/src/public-routing.mjs";
+import { unstable_readConfig } from "wrangler";
 import gateway from "../apps/gateway-worker/src/index.js";
 import { desiredLatexRoutes } from "../deploy/scripts/sync-cloudflare-tunnel-config.mjs";
 import { desiredPublicWorkerPatterns } from "../deploy/scripts/sync-public-worker-routes.mjs";
@@ -13,7 +19,7 @@ const config = unstable_readConfig({
   config: fileURLToPath(
     new URL("../apps/gateway-worker/wrangler.example.jsonc", import.meta.url),
   ),
-}) as Unstable_Config;
+});
 const gatewayPatterns = (config.routes ?? []).map((route) =>
   typeof route === "string" ? route : route.pattern,
 );
@@ -116,10 +122,64 @@ it("an Nginx configuration installed by v1.7.2 already sends Job archives to the
   expect(longest?.[2]).toBe("http://127.0.0.1:3105");
 });
 
+function caddyMatchers(template: string) {
+  return new Map(
+    [...template.matchAll(/^\s+@(\w+) path (.+)$/gm)].map(
+      ([, name, patterns]) => [name, patterns?.split(/\s+/) ?? []],
+    ),
+  );
+}
+
+it("forwards every Gateway location added to any Standalone template since v1.7.2", () => {
+  const read = (name: string) =>
+    readFileSync(new URL(name, import.meta.url), "utf8");
+  const nginx = (template: string) => {
+    const routes = gatewayLocations(template).map(({ route }) => route);
+    // The only named Gateway upstream is the passive health fallback.
+    expect(template).toContain("location @latex_renderer_legacy_api_health");
+    expect(
+      template.match(/proxy_pass\s+http:\/\/127\.0\.0\.1:3105\b/g),
+    ).toHaveLength(routes.length + 1);
+    return [publicHealthPaths.api, ...routes];
+  };
+  const baseline = nginx(read("fixtures/nginx-v1.7.2.conf"));
+  const expected = [...baseline, ...movedGatewayRoutes].sort();
+  expect([...gatewayIngressPaths].sort()).toEqual(expected);
+  expect(
+    nginx(read("../deploy/reverse-proxy/nginx.conf.example")).sort(),
+  ).toEqual(expected);
+
+  const caddy = read("../deploy/reverse-proxy/Caddyfile.example");
+  expect(caddy.match(/127\.0\.0\.1:3105\b/g)).toHaveLength(1);
+  expect(caddy).toMatch(/reverse_proxy\s+@gateway\s+127\.0\.0\.1:3105\b/);
+  expect(caddyMatchers(caddy).get("gateway")?.sort()).toEqual(expected);
+
+  const apache = read("../deploy/reverse-proxy/apache.conf.example");
+  const routes = apache
+    .split("\n")
+    .filter((line) => line.includes("127.0.0.1:3105"))
+    .flatMap((line) => {
+      const prefix = /^\s*ProxyPass\s+(\S+)/.exec(line)?.[1];
+      if (prefix)
+        return prefix.endsWith("/") ? [prefix + "*"] : [prefix, prefix + "/*"];
+      // Expand the anchored alternatives used by the shipped ProxyPassMatch rules.
+      const alternatives =
+        /^\s*ProxyPassMatch\s+"\^\(\/api\/v1\/\((.+)\)\)\$"/.exec(line)?.[1];
+      if (!alternatives) throw new Error(`Unrecognized Gateway rule: ${line}`);
+      return alternatives.split("|").flatMap((part) => {
+        const path = "/api/v1/" + part.replace("(?:/.*)?", "");
+        return part.endsWith("(?:/.*)?") ? [path, path + "/*"] : [path];
+      });
+    });
+  expect(routes.sort()).toEqual(expected);
+});
+
 describe("shipped Caddy and Apache Source routing", () => {
   const source = `source_${"0".repeat(32)}`;
   const prefix = `/api/v1/sources/downloads/${source}`;
   const paths = [
+    ["/api/v1/fonts?pageSize=2", "3105"],
+    ["/api/v1/fonts/import", "3105"],
     [prefix + "/archive", "3105"],
     [prefix + "/file?path=%E7%AB%A0%2Fpart%20%2B%23.tex", "3105"],
     [`/api/v1/sources/${source}/content`, "3100"],
@@ -135,11 +195,7 @@ describe("shipped Caddy and Apache Source routing", () => {
       "utf8",
     );
     const url = new URL(path, "https://latex.example.com");
-    const matchers = new Map(
-      [...template.matchAll(/^\s+@(\w+) path (.+)$/gm)].map(
-        ([, name, patterns]) => [name, patterns?.split(/\s+/) ?? []],
-      ),
-    );
+    const matchers = caddyMatchers(template);
     const rule = [
       ...template.matchAll(/^\s+reverse_proxy (?:@(\w+) )?(\S+) \{/gm),
     ].find(

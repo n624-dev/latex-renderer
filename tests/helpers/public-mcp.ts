@@ -19,13 +19,26 @@ export function publicGatewayBearer(
   return publicGatewayTokenPair(tokens, auth).access_token;
 }
 
+// Code issuance records the client after createAuthorization returns.
+export function publicGatewaySession(
+  tokens: GatewayOAuthTokens,
+  pending: ConnectionAuthorization,
+  client = "test-client",
+) {
+  const pair = publicGatewayTokenPair(tokens, pending, client);
+  const token = pair.access_token;
+  const auth = tokens.authenticate(token);
+  if (!auth) throw new Error("Missing gateway authorization");
+  return { auth, token, pair };
+}
+
 export function publicGatewayTokenPair(
   tokens: GatewayOAuthTokens,
   auth: ConnectionAuthorization,
+  client = "test-client",
 ) {
   const redirect = "https://client.example.com/callback",
-    verifier = "a".repeat(43),
-    client = "test-client";
+    verifier = "a".repeat(43);
   const query = new URLSearchParams({
     client_id: client,
     redirect_uri: redirect,

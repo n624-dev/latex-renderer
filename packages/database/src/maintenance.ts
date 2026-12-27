@@ -47,6 +47,7 @@ const requests = new AsyncLocalStorage<{
   db: Database;
   generation: string;
   stop: AbortController;
+  guard?: TransferGuard;
 }>();
 
 export function requestGeneration(): string | undefined {
@@ -79,7 +80,10 @@ const watchers = new WeakMap<
   { callbacks: Set<Watch>; timer: NodeJS.Timeout }
 >();
 
-export function watchRequest(onStop: () => void): () => void {
+export function watchRequest(
+  onStop: () => void,
+  onTick?: () => void,
+): () => void {
   const request = requests.getStore();
   if (!request) return () => {};
   const { db } = request;
@@ -105,23 +109,37 @@ export function watchRequest(onStop: () => void): () => void {
     if (current !== request.generation) {
       release();
       onStop();
-    }
+    } else onTick?.();
   };
   callbacks.add(check);
   return release;
+}
+
+export interface TransferGuard {
+  check(): void;
+  finish(completed: boolean): void;
+}
+
+export function guardResponse(guard: TransferGuard) {
+  const current = requests.getStore();
+  if (!current || current.guard) throw stopped();
+  current.guard = guard;
 }
 
 function monitored(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   releaseResponse?: () => void,
+  guard?: TransferGuard,
 ) {
   const reader = body.getReader();
   let finished = false;
-  function finish() {
+  function finish(completed = false) {
+    if (finished) return;
     finished = true;
     signal.removeEventListener("abort", abort);
     releaseResponse?.();
+    guard?.finish(completed);
   }
   function fail(error: unknown) {
     if (finished) return;
@@ -147,13 +165,15 @@ function monitored(
         try {
           const chunk = await reader.read();
           if (finished) return;
+          guard?.check();
           if (!chunk.done) controller.enqueue(chunk.value);
           else {
-            finish();
+            finish(true);
             controller.close();
           }
         } catch (error) {
           fail(error);
+          if (guard) void reader.cancel(error).catch(() => {});
         }
       },
       cancel(reason) {
@@ -162,7 +182,7 @@ function monitored(
       },
     },
     // Let the handler check access and size before reading any upload bytes.
-    releaseResponse ? undefined : { highWaterMark: 0 },
+    releaseResponse && !guard ? undefined : { highWaterMark: 0 },
   );
 }
 
@@ -178,7 +198,17 @@ export async function ordinaryRequest(
   const stop = new AbortController();
   if (initial !== undefined) {
     await requests.run({ db, generation: initial, stop }, async () => {
-      const release = watchRequest(() => stop.abort(stopped()));
+      const state = requests.getStore();
+      const release = watchRequest(
+        () => stop.abort(stopped()),
+        () => {
+          try {
+            state?.guard?.check();
+          } catch (error) {
+            stop.abort(error);
+          }
+        },
+      );
       const request = context.req.raw;
       const signal = requestSignal(request.signal);
       try {
@@ -195,11 +225,12 @@ export async function ordinaryRequest(
         if (!response.body) release();
         else
           context.res = new Response(
-            monitored(response.body, signal, release),
+            monitored(response.body, signal, release, state?.guard),
             response,
           );
       } catch (error) {
         release();
+        state?.guard?.finish(false);
         // A stop that the watcher has not seen yet still decides the response.
         if (lockdownGeneration(db) !== initial) stop.abort(stopped());
         if (!stop.signal.aborted) throw error;
