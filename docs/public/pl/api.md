@@ -6,8 +6,8 @@ description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3267840230d0"
-translatedFrom: "33c1ed78b0cb"
+revision: "e8e944f99bdb"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -468,7 +468,7 @@ Przesłane czcionki są prywatne. Tylko administratorzy mogą udostępniać wła
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Wyślij plik TTF/OTF/TTC/OTC do 32 MiB na `POST /api/v1/fonts` w formacie `application/octet-stream`. Limit dla `licenseText` wynosi 64 KiB.
+Wyślij plik TTF/OTF/TTC do 32 MiB na `POST /api/v1/fonts` w formacie `application/octet-stream`. Limit dla `licenseText` wynosi 64 KiB.
 
 Użyj nazwy pliku w ASCII o długości do 128 bajtów wraz z rozszerzeniem.
 Wyślij jeden wiersz JSON w UTF-8, LF i bajty czcionki. W Content-Length podaj łączny rozmiar.

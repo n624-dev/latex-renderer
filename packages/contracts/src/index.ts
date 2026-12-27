@@ -242,9 +242,10 @@ export const fontIdsSchema = z.array(fontIdSchema).max(16);
 export const maxFontFilenameBytes = 128;
 export function isFontFilename(filename: string) {
   // Only ASCII is allowed, so the length includes one byte per character.
+  // TeX opens collections by the .ttc name only, also those with CFF outlines.
   return (
     filename.length <= maxFontFilenameBytes &&
-    /^[A-Za-z0-9][A-Za-z0-9_.-]*\.(ttf|otf|ttc|otc)$/i.test(filename)
+    /^[A-Za-z0-9][A-Za-z0-9_.-]*\.(ttf|otf|ttc)$/i.test(filename)
   );
 }
 export const fontDeclarationSchema = z.strictObject({

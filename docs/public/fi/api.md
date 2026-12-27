@@ -6,8 +6,8 @@ description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1d9888a96cf4"
-translatedFrom: "33c1ed78b0cb"
+revision: "1855afd84aff"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -468,7 +468,7 @@ Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaa
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Lähetä enintään 32 MiB kokoinen TTF/OTF/TTC/OTC-tiedosto osoitteeseen `POST /api/v1/fonts` muodossa `application/octet-stream`. Kentän `licenseText` raja on 64 KiB.
+Lähetä enintään 32 MiB kokoinen TTF/OTF/TTC-tiedosto osoitteeseen `POST /api/v1/fonts` muodossa `application/octet-stream`. Kentän `licenseText` raja on 64 KiB.
 
 Käytä ASCII-tiedostonimeä, jonka pituus on enintään 128 tavua tiedostopääte mukaan lukien.
 Lähetä yksi UTF-8-koodattu JSON-rivi, LF ja fontin tavut. Anna kokonaiskoko Content-Length-otsakkeessa.

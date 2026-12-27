@@ -90,7 +90,7 @@ paths:
         description: >-
           Send one UTF-8 JSON line (up to 400 KiB) with filename, version,
           licenseName and licenseText (up to 64 KiB), then LF and the raw
-          TTF, OTF, TTC or OTC bytes (up to 32 MiB). The Gateway needs Content-Length.
+          TTF, OTF or TTC bytes (up to 32 MiB). The Gateway needs Content-Length.
           Use an ASCII filename of up to 128 bytes including the extension.
           Uploads share Source intake capacity. Transfers have a 90 second limit.
           Send one uncompressed file. Archives, CFF2 and nonzero fsType are rejected.

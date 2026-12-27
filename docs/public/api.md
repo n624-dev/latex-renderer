@@ -6,7 +6,7 @@ description: HTTP リクエストで ZIP を送り、変換の状態を確認し
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "33c1ed78b0cb"
+revision: "9de2033cef61"
 ---
 
 ## 利用の流れ
@@ -475,7 +475,7 @@ Linux の Bash で、`source.zip` があるフォルダーから予約・送信�
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-32 MiB以下のTTF/OTF/TTC/OTCファイルを`application/octet-stream`形式で`POST /api/v1/fonts`に送信します。`licenseText`の上限は64 KiBです。
+32 MiB以下のTTF/OTF/TTCファイルを`application/octet-stream`形式で`POST /api/v1/fonts`に送信します。`licenseText`の上限は64 KiBです。
 
 ファイル名は拡張子を含めて ASCII で 128 バイトまでです。
 UTF-8 の JSON 1行、LF、フォントの原本の順に送り、Content-Length に全体のバイト数を指定します。

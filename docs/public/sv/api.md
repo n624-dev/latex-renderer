@@ -6,8 +6,8 @@ description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämt
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b99283361443"
-translatedFrom: "33c1ed78b0cb"
+revision: "38d4e6660f93"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -468,7 +468,7 @@ Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. 
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Skicka en TTF/OTF/TTC/OTC-fil på högst 32 MiB till `POST /api/v1/fonts` som `application/octet-stream`. Gränsen för `licenseText` är 64 KiB.
+Skicka en TTF/OTF/TTC-fil på högst 32 MiB till `POST /api/v1/fonts` som `application/octet-stream`. Gränsen för `licenseText` är 64 KiB.
 
 Använd ett filnamn i ASCII på högst 128 byte inklusive filändelsen.
 Skicka en JSON-rad i UTF-8, LF och teckensnittets byte. Ange den totala storleken i Content-Length.

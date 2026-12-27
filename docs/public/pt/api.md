@@ -6,8 +6,8 @@ description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PD
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "25a200a45219"
-translatedFrom: "33c1ed78b0cb"
+revision: "0e251be9ae0f"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -468,7 +468,7 @@ As fontes enviadas são privadas. Só administradores podem compartilhar as pró
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Envie um ficheiro TTF/OTF/TTC/OTC de até 32 MiB para `POST /api/v1/fonts` no formato `application/octet-stream`. O limite de `licenseText` é 64 KiB.
+Envie um ficheiro TTF/OTF/TTC de até 32 MiB para `POST /api/v1/fonts` no formato `application/octet-stream`. O limite de `licenseText` é 64 KiB.
 
 Use um nome de arquivo em ASCII de até 128 bytes, incluindo a extensão.
 Envie uma linha JSON em UTF-8, LF e os bytes da fonte. Informe o tamanho total em Content-Length.

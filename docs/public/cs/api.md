@@ -6,8 +6,8 @@ description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "55f2696dd195"
-translatedFrom: "33c1ed78b0cb"
+revision: "baf67ba9bd78"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -468,7 +468,7 @@ Nahraná písma jsou soukromá. Jen správci mohou sdílet svá písma. Ostatní
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Na `POST /api/v1/fonts` odešlete soubor TTF/OTF/TTC/OTC do 32 MiB jako `application/octet-stream`. Limit pro `licenseText` je 64 KiB.
+Na `POST /api/v1/fonts` odešlete soubor TTF/OTF/TTC do 32 MiB jako `application/octet-stream`. Limit pro `licenseText` je 64 KiB.
 
 Název souboru v ASCII může mít nejvýše 128 bajtů včetně přípony.
 Odešlete jeden řádek JSON v UTF-8, LF a bajty písma. Do Content-Length zadejte celkovou velikost.
