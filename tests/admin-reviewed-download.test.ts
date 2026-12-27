@@ -21,6 +21,7 @@ function transfer(chunks: number[][], length?: string, interrupt = false) {
   if (length !== undefined) headers.set("Content-Length", length);
   const response = new Response(body, { headers });
   return {
+    response,
     request: vi.fn(() => Promise.resolve(response)),
     pull,
     cancel,
@@ -144,6 +145,17 @@ it.each([undefined, "1", "invalid", "10"])(
     expect(body.locked).toBe(false);
   },
 );
+
+it("rejects an oversized decoded Source before reading a compressed response", async () => {
+  const { request, pull, cancel, response } = transfer([[1, 2, 3]], "1");
+  response.headers.set("Content-Encoding", "gzip");
+  response.headers.set("X-Source-Download-Size", "3");
+  await expect(
+    reviewedDownload("file", request, message, undefined, 2),
+  ).rejects.toThrow("reviewedDownloadLimit");
+  expect(pull).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
 
 it("does not offer a partial fallback after a stream error", async () => {
   const { request } = transfer([[1]], undefined, true);

@@ -10,6 +10,15 @@ type Picker = (options: { suggestedName: string }) => Promise<{
   createWritable(): Promise<Destination>;
 }>;
 
+export const reviewedBufferLimit = 32 * 1024 * 1024;
+
+export function downloadPicker() {
+  const picker = (
+    globalThis as typeof globalThis & { showSaveFilePicker?: Picker }
+  ).showSaveFilePicker;
+  return typeof picker === "function" ? picker : undefined;
+}
+
 // Bound both the payload and the number of parts, even for tiny network reads.
 // Blob construction may temporarily need a second copy.
 class DownloadBuffer {
@@ -42,9 +51,8 @@ export async function reviewedDownload(
   suggestedName: string,
   request: () => Promise<unknown>,
   adminMessage: AdminInput["adminMessage"],
-  picker = (globalThis as typeof globalThis & { showSaveFilePicker?: Picker })
-    .showSaveFilePicker,
-  limit = 32 * 1024 * 1024,
+  picker = downloadPicker(),
+  limit = reviewedBufferLimit,
 ): Promise<Blob | undefined> {
   const failed = adminMessage("reviewedSaveFailed");
   let file: Destination | undefined;
@@ -73,14 +81,16 @@ export async function reviewedDownload(
     const buffer = new DownloadBuffer();
     let size = 0;
     try {
-      const length = response.headers.get("Content-Length");
-      const expected =
-        length !== null &&
-        /^\d+$/.test(length) &&
-        !response.headers.has("Content-Encoding")
-          ? Number(length)
-          : undefined;
-      if (!file && expected !== undefined && expected > limit) throw overflow;
+      // Source size describes the decoded bytes even when HTTP uses compression.
+      const lengths = [
+        response.headers.get("X-Source-Download-Size"),
+        response.headers.has("Content-Encoding")
+          ? null
+          : response.headers.get("Content-Length"),
+      ].flatMap((length) =>
+        length !== null && /^\d+$/.test(length) ? [Number(length)] : [],
+      );
+      if (!file && lengths.some((length) => length > limit)) throw overflow;
       for (;;) {
         const chunk = await reader.read();
         if (chunk.done) break;
@@ -91,7 +101,7 @@ export async function reviewedDownload(
           buffer.append(chunk.value);
         }
       }
-      if (expected !== undefined && size !== expected) throw new Error(failed);
+      if (lengths.some((length) => length !== size)) throw new Error(failed);
       if (file) await file.close();
       else return buffer.blob(response.headers.get("Content-Type") ?? "");
     } catch (error) {

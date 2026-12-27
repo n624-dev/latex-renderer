@@ -90,7 +90,7 @@ type JobArtifactFixture = {
   download_url?: string;
   relative_path: string;
   type: string;
-  size: number;
+  size: number | string;
   sha256: string;
 };
 type JobFixture = Omit<typeof job, "artifacts" | "previews"> & {
@@ -137,6 +137,7 @@ async function fixture(
     pagedOwners = false,
     adminKey = false,
     contentAccess = false,
+    sourceSize = 100,
     pagedAccounts = false,
     denyStorage = false,
     initialError = "",
@@ -755,7 +756,7 @@ async function fixture(
         contentAccess,
         id: sourceId,
         status: "ready",
-        size: 100,
+        size: sourceSize,
         sha256: "e".repeat(64),
         paths: ["main.tex"],
         entrypoints: ["main.tex"],
@@ -5498,6 +5499,18 @@ it.each(["jobs", "sources"])(
         0,
       );
     } else await page.locator("[data-source-file]").click();
+    const summary = page.locator("dialog[open] .dialog-summary");
+    expect(await summary.textContent()).toContain(
+      messages("reviewedDownloadLimit"),
+    );
+    expect(await summary.textContent()).toContain(
+      isJob ? "> 104 B" : messages("unknown"),
+    );
+    expect(
+      await page
+        .locator("dialog .dialog-summary + label textarea[name=reason]")
+        .inputValue(),
+    ).toBe("");
     const submit = page.locator('dialog button[type="submit"]');
     await submit.click();
     expect(requests).toEqual([]);
@@ -5522,10 +5535,105 @@ it.each(["jobs", "sources"])(
   },
 );
 
+it.each([0, 1])(
+  "checks the Source ZIP size before asking for a reason at 32 MiB plus %i bytes",
+  async (extra) => {
+    const { page, errors } = await fixture("sources", {
+      query: "?source=" + sourceId,
+      contentAccess: true,
+      sourceSize: 32 * 1024 * 1024 + extra,
+    });
+    await page.evaluate(() => {
+      Object.defineProperty(window, "showSaveFilePicker", {
+        value: undefined,
+        configurable: true,
+      });
+    });
+    const requests: string[] = [];
+    await page.route(
+      "**/admin/api/v1/sources/" + sourceId + "/download",
+      (route) => {
+        requests.push(route.request().method());
+        return route.abort();
+      },
+    );
+    await page.locator("#source-zip").click();
+    const dialog = page.locator("dialog[open]");
+    expect(await dialog.textContent()).toContain(
+      messages("reviewedDownloadLimit"),
+    );
+    expect(await dialog.textContent()).toContain(
+      messages("size") + (extra ? " 33,554,433 B" : " 32 MiB"),
+    );
+    expect(await dialog.locator("textarea[name=reason]").count()).toBe(
+      extra ? 0 : 1,
+    );
+    expect(await dialog.locator("button[type=submit]").count()).toBe(
+      extra ? 0 : 1,
+    );
+    await dialog.locator(".dialog-close").click();
+    if (extra) {
+      // The size of an individual file is independent of its containing ZIP.
+      await page.locator("[data-source-file]").click();
+      await dialog.locator("textarea[name=reason]").waitFor();
+      expect(await dialog.textContent()).toContain(messages("unknown"));
+    }
+    expect(requests).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["number", "string"])(
+  "accounts for the manifest when the listed bundle entries already fill 32 MiB with a %s size",
+  async (kind) => {
+    const { page, errors, jobState } = await fixture("jobs", {
+      query: "?job=" + jobId,
+      contentAccess: true,
+    });
+    await page.evaluate(() => {
+      Object.defineProperty(window, "showSaveFilePicker", {
+        value: undefined,
+        configurable: true,
+      });
+    });
+    await page.locator("#job-technical").waitFor({ state: "attached" });
+    const size = 32 * 1024 * 1024 - job.source_size;
+    jobState.current = {
+      ...job,
+      status: "succeeded",
+      user_id: "user_other",
+      contentAccess: true,
+      artifacts: [
+        {
+          type: "pdf",
+          relative_path: "result.pdf",
+          size: kind === "string" ? String(size) : size,
+          sha256: "a".repeat(64),
+          open_url: "/unused",
+        },
+      ],
+    };
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    await page.locator("#download-bundle").click();
+    const dialog = page.locator("dialog[open]");
+    expect(await dialog.textContent()).toContain("> 32 MiB");
+    expect(await dialog.textContent()).toContain(
+      messages("reviewedDownloadLimit"),
+    );
+    expect(await dialog.locator("textarea, button[type=submit]").count()).toBe(
+      0,
+    );
+    expect(errors).toEqual([]);
+  },
+);
+
 it("picks the Source ZIP before posting and cancels without a request", async () => {
   const { page, errors } = await fixture("sources", {
     query: "?source=" + sourceId,
     contentAccess: true,
+    sourceSize: 33 * 1024 * 1024,
   });
   const requests: unknown[] = [];
   await page.route(
@@ -5576,6 +5684,11 @@ it("picks the Source ZIP before posting and cancels without a request", async ()
   });
   for (const attempt of [1, 2]) {
     await page.locator("#source-zip").click();
+    const summary = page.locator("dialog[open] .dialog-summary");
+    expect(await summary.textContent()).toContain("33 MiB");
+    expect(await summary.textContent()).not.toContain(
+      messages("reviewedDownloadLimit"),
+    );
     await page.locator("dialog textarea[name=reason]").fill("Case 42");
     await page.locator('dialog button[type="submit"]').click();
     await page.locator("dialog[open]").waitFor({ state: "hidden" });
@@ -5599,7 +5712,7 @@ it("picks the Source ZIP before posting and cancels without a request", async ()
   expect(errors).toEqual([]);
 });
 
-it.each([200, 206])(
+it.each([200, 206, 403])(
   "rejects an oversized or partial reviewed HTTP %s response before saving",
   async (status) => {
     const { page, errors } = await fixture("sources", {

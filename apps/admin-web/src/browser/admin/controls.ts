@@ -908,6 +908,7 @@ export function createControls({
     jsonBody,
     linkageLabel,
     nextPage,
+    openAdminDialog,
     section,
     table,
     userDetails,

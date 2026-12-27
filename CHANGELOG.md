@@ -9,7 +9,7 @@
 - HTTPS relay setup now checks the metadata URL in the Bearer challenge even when the server offers several sign-in methods.
 - Admin CLI `system config set`, `reset` and `preview` again return numeric JSON by default for long-term storage and the output mode for new projects. The menu and `--format text` still show names.
 - Admin deadline reviews now let you skip a page or apply only the changes counted on it. If a plan changes or expires, review the same page again with your reason preserved before confirming.
-- Admin downloads that require a reason now stream input files, Source ZIPs and Job bundles directly to a chosen file in supported browsers. Other browsers can download up to 32 MiB per file. For larger files, use a supported browser or the separately authorized admin CLI (#525).
+- Admin downloads that require a reason now stream input files, Source ZIPs and Job bundles directly to a chosen file in supported browsers. Other browsers show the 32 MiB limit before asking for a reason and stop early when the listed sizes already exceed it. For larger files, use a supported browser or the separately authorized admin CLI (#525).
 - Admin retention reviews show which data will change and whether the change applies to one user or everyone. Per-user limits show usage only for storage and concurrent conversions.
 - Server setup now identifies Webhook and SMTP tests as queued, rejected or unconfirmed. The browser shows the result beside the channel controls and announces it at the top of the page.
 - The Admin OpenAPI schema for `PATCH /system/config` now enforces the same integer ranges as the server for all five PNG preview limits.

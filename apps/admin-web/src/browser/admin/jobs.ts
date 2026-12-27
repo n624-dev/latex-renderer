@@ -19,7 +19,11 @@ import {
   splitWarnings,
   publicRenderMessage,
 } from "@latex-renderer/contracts/render-messages";
-import { reviewedDownload } from "./reviewed-download.js";
+import {
+  downloadPicker,
+  reviewedBufferLimit,
+  reviewedDownload,
+} from "./reviewed-download.js";
 import { browserFetch } from "../request-error.js";
 import { jobFailure } from "../job-failure.js";
 import { formatDate, formatEngine, formatBytes } from "../format.js";
@@ -67,7 +71,7 @@ import { formText, requireElement, required } from "./view.js";
 interface AdminArtifact {
   type: string;
   relative_path: string;
-  size: number;
+  size: number | string;
   sha256: string;
   content_type?: string;
   download_url?: string;
@@ -473,6 +477,7 @@ export function createJobs({
   formDialog,
   jsonBody,
   nextPage,
+  openAdminDialog,
   out,
   request,
   section,
@@ -598,8 +603,6 @@ export function createJobs({
     a: AdminArtifact,
     data: Uint8Array<ArrayBuffer>,
   ) {
-    // Keep accepting JSON sizes that can be coerced to the declared size.
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-conversion
     if (Number(a.size) !== data.byteLength)
       throw new Error(adminMessage("artifactSizeMismatch"));
     const digest = [
@@ -642,11 +645,37 @@ export function createJobs({
     id: string,
     name: string,
     selection: Record<string, unknown>,
+    size?: number,
   ) {
     const filename = name.split("/").at(-1) ?? name;
+    const fallback = !downloadPicker();
+    // Job ZIPs also contain the manifest and ZIP headers. Individual Source
+    // entries have no size in the listing, even when the ZIP size is known.
+    const bundle = resource === "jobs";
+    const tooLarge =
+      fallback &&
+      size !== undefined &&
+      (bundle ? size >= reviewedBufferLimit : size > reviewedBufferLimit);
+    const amount =
+      size === undefined
+        ? adminMessage("unknown")
+        : (bundle ? "> " : "") +
+          (size % (1024 * 1024) === 0
+            ? bytes(size)
+            : size.toLocaleString(document.documentElement.lang || undefined) +
+              " B");
+    const summary =
+      `<p><code>${esc(id)}</code></p><p>${esc(name)}</p><p>${esc(adminMessage("size"))} ${esc(amount)}</p>` +
+      (fallback
+        ? `<p class="notice${tooLarge ? " warn" : ""}">${esc(adminMessage("reviewedDownloadLimit"))}</p>`
+        : "");
+    if (tooLarge) {
+      openAdminDialog(adminMessage("dailySizeLimit"), summary);
+      return;
+    }
     confirmDialog({
       title: adminMessage("download"),
-      summary: `<p><code>${esc(id)}</code></p><p>${esc(name)}</p>`,
+      summary,
       reason: true,
       reload: false,
       submitLabel: adminMessage("download"),
@@ -1444,7 +1473,7 @@ export function createJobs({
             [
               [adminMessage("file"), "relative_path"],
               [adminMessage("type"), "type"],
-              [adminMessage("size"), (x) => bytes(x.size)],
+              [adminMessage("size"), (x) => bytes(Number(x.size))],
               ["SHA-256", (x) => x.sha256.slice(0, 16) + "…"],
             ],
             (a) =>
@@ -1477,11 +1506,26 @@ export function createJobs({
         ),
       ),
     );
-    bindAction("#download-bundle", () =>
-      reviewDownload("jobs", job.id, job.id + "-bundle.zip", {
-        includeSource: true,
-      }),
-    );
+    bindAction("#download-bundle", () => {
+      // jobArchiveResponse stores these entries without compression.
+      const payload = [
+        ...job.artifacts,
+        ...job.previews,
+        ...(job.preview_variants ?? []),
+      ].reduce((sum, entry) => {
+        const size = Number(entry.size);
+        return Number.isSafeInteger(size) && size > 0 ? sum + size : sum;
+      }, job.source_size);
+      reviewDownload(
+        "jobs",
+        job.id,
+        job.id + "-bundle.zip",
+        {
+          includeSource: true,
+        },
+        payload,
+      );
+    });
     const all = document.querySelector<HTMLButtonElement>("#download-all");
     if (all)
       all.onclick = () =>
@@ -1889,9 +1933,15 @@ export function createJobs({
       .join("")}
     <dt>${esc(adminMessage("created"))}</dt><dd>${esc(fmt(source.created_at))}</dd><dt>${esc(adminMessage("uploadedAt"))}</dt><dd id="source-uploaded">${esc(fmt(source.uploaded_at))}</dd></dl></details>`;
     bindAction("#source-zip", () =>
-      reviewDownload("sources", source.id, source.id + ".zip", {
-        sha256: source.sha256,
-      }),
+      reviewDownload(
+        "sources",
+        source.id,
+        source.id + ".zip",
+        {
+          sha256: source.sha256,
+        },
+        source.size,
+      ),
     );
     bindAction("[data-source-file]", (b) => {
       const file = required(b.dataset.sourceFile, "source file");
