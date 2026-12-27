@@ -150,6 +150,7 @@ async function fixture(
 ) {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser, {
+    timezoneId: "UTC",
     viewport: { width: 390, height: 844 },
   });
   pages.push(page);

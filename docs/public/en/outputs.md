@@ -6,8 +6,8 @@ description: Save a PDF, download page images, and export or retry SVGs of equat
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "d0005962b477"
-translatedFrom: "64764dd21a1a"
+revision: "10f42b0b4b9a"
+translatedFrom: "5274f6fc75d9"
 ---
 
 ## Open and save a PDF {#pdf-を開く-保存する}
@@ -44,9 +44,9 @@ n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 
 The web app and administration show the estimated PNG width and height. If the size exceeds a known limit, Save is disabled. Reduce the setting to the maximum shown or less. If page dimensions are missing, you can still try saving without an estimate.
 
-Administrators can lower the following defaults. Check the current limits in the Job details (API or CLI) under `previewLimits` or in MCP under `capabilities.connection.previewLimits`.
+Administrators can lower the limits on resolution, side length, pixel count and the number of sizes per page and per Job. The file size limit is fixed at 10 MiB per PNG. Check the current limits in the Job details (API or CLI) under `previewLimits` or in MCP under `capabilities.connection.previewLimits`.
 
-You can request up to 1,200 DPI or 8,192 px per side. An image can have up to 16 million pixels and 10 MiB, which is about 400 DPI for A4. A larger request returns an error, never a smaller image. The PDF is not recompiled. Each page allows 8 custom sizes, up to 200 per Job. Failed requests count for one hour. For `PREVIEW_VARIANT_LIMIT`, use an existing size.
+The default limits are 1,200 DPI, 8,192 px per side and 16 million pixels per image. The pixel limit corresponds to about 400 DPI for A4. A larger request returns an error, never a smaller image. The PDF is not recompiled. Each page allows 8 custom sizes, up to 200 per Job. Failed requests count for one hour. For `PREVIEW_VARIANT_LIMIT`, use an existing size.
 
 ## Save equations and TikZ diagrams as SVGs {#数式と-tikz-を-svg-で保存する}
 

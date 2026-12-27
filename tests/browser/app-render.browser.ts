@@ -86,7 +86,7 @@ async function fixture(
   sourceLimits?: ResourceLimits,
 ) {
   if (!browser) throw new Error("Browser not started");
-  const page = await newTestPage(browser);
+  const page = await newTestPage(browser, { timezoneId: "UTC" });
   pages.push(page);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

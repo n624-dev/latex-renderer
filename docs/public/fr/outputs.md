@@ -6,8 +6,8 @@ description: Enregistrez le PDF, téléchargez des images des pages et exportez 
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "23bcf4a0c3a7"
-translatedFrom: "64764dd21a1a"
+revision: "78f23c4febf3"
+translatedFrom: "5274f6fc75d9"
 ---
 
 ## Ouvrir et enregistrer un PDF {#pdf-を開く-保存する}
@@ -44,9 +44,9 @@ n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 
 L’application web et l’interface d’administration affichent la largeur et la hauteur estimées du PNG. Si la taille dépasse une limite connue, le bouton d’enregistrement est désactivé. Saisissez une valeur inférieure ou égale au maximum indiqué. Si les dimensions de la page manquent, vous pouvez essayer d’enregistrer le PNG sans estimation.
 
-L’administrateur peut réduire les limites par défaut ci-dessous. Consultez les limites actuelles dans `previewLimits` dans les détails de la tâche (API ou CLI) ou dans `capabilities.connection.previewLimits` avec MCP.
+L’administrateur peut réduire les limites de résolution, de longueur des côtés, de nombre de pixels et de nombre de formats par page et par tâche. La limite de 10 Mio par fichier PNG est fixe. Consultez les limites actuelles dans `previewLimits` dans les détails de la tâche (API ou CLI) ou dans `capabilities.connection.previewLimits` avec MCP.
 
-Les maximums sont de 1 200 DPI et de 8 192 px par côté. Une image peut compter jusqu’à 16 millions de pixels et 10 Mio, soit environ 400 DPI pour une page A4. Une demande plus grande renvoie une erreur, jamais une image plus petite. Le PDF n’est pas recompilé. Vous pouvez demander 8 tailles personnalisées par page, dans la limite de 200 par tâche. Les échecs comptent pendant une heure. En cas de `PREVIEW_VARIANT_LIMIT`, choisissez une taille existante.
+Les limites par défaut sont de 1 200 DPI, 8 192 px par côté et 16 millions de pixels par image. La limite de pixels correspond à environ 400 DPI pour une page A4. Une demande plus grande renvoie une erreur, jamais une image plus petite. Le PDF n’est pas recompilé. Vous pouvez demander 8 tailles personnalisées par page, dans la limite de 200 par tâche. Les échecs comptent pendant une heure. En cas de `PREVIEW_VARIANT_LIMIT`, choisissez une taille existante.
 
 ## Enregistrer les équations et TikZ en SVG {#数式と-tikz-を-svg-で保存する}
 

@@ -52,6 +52,7 @@ async function fixture(
 ) {
   const page = await newTestPage(browser, {
     locale: options.locale ?? "en",
+    timezoneId: "UTC",
     viewport: { width: 360, height: 800 },
     colorScheme: "dark",
   });
