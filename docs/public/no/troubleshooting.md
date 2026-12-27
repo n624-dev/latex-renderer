@@ -6,8 +6,8 @@ description: Finn årsaken til problemer med innlogging, installasjon, konverter
 navOrder: 60
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "554bd3300438"
-translatedFrom: "af8be4538ef1"
+revision: "390cebc94f2f"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Begynn her {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 Åpne [Varsler](/admin/notifications/) i administrasjonsmenyen for å se åpne problemer og historikk. Tallet viser antall uleste åpne varsler. Følg lenken i varselet for å undersøke problemet. Å merke det som lest for alle lukker ikke problemet.
 
 Administratorer kan kjøre `n624-latex admin notifications list` eller velge `notifications` i menyen `n624-latex admin`. Legg til `--all` for historikk. `n624-latex admin notifications get ID` viser detaljer. `n624-latex admin notifications seen ID --yes` merker varselet som lest for alle. Varselet lukkes når problemet er løst. Bare eiere ser varsler om sikkerhetskopier.
+
+[Sending av varsler](/no/docs/server-setup/#notification-delivery) — Serveren varsler når et problem oppstår og løses, og prøver opptil fem ganger. Eiere kan sjekke feil og kølengde, rette innstillingene og sende en testmelding.
 
 ## Vanlige problemer {#代表的な問題}
 

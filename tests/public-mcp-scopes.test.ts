@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   effectivePublicMcpScopes,
+  mayUseRendererTool,
+  rendererMcpScopes,
+  rendererMcpToolPolicies,
+  mcpConsentOptions,
   parsePublicMcpRequestedScopes,
 } from "../packages/contracts/src/renderer-mcp.js";
 
@@ -25,6 +29,29 @@ describe("public MCP scopes", () => {
       expect(parsePublicMcpRequestedScopes(requested)).toBeNull();
     },
   );
+
+  it("only offers the two optional permissions beyond the initial request", () => {
+    expect(mcpConsentOptions(["mcp:render"])).toEqual([
+      "mcp:render",
+      "mcp:cancel",
+      "mcp:delete",
+    ]);
+    expect(mcpConsentOptions(["mcp:cancel"])).toEqual(["mcp:cancel"]);
+  });
+
+  it("checks every tool for every subset, including grants without read access", () => {
+    for (let mask = 0; mask < 16; mask++) {
+      const scopes = rendererMcpScopes.filter(
+        (_, index) => mask & (1 << index),
+      );
+      for (const [name, { scope }] of Object.entries(rendererMcpToolPolicies)) {
+        expect(mayUseRendererTool(name, scopes)).toBe(
+          scope === null || scopes.includes(scope),
+        );
+        expect(mayUseRendererTool(name, ["mcp"])).toBe(true);
+      }
+    }
+  });
 
   it("limits effective scopes to the token, authorization, local grant and user", () => {
     expect(

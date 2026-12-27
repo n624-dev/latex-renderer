@@ -4,10 +4,10 @@ category: Aplicación web
 title: Convertir documentos en el navegador
 description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resultados de conversiones anteriores.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "da5975a9ec43"
-translatedFrom: "a9517fa46538"
+revision: "532156679ba8"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Al principio solo se genera la vista previa PNG de la primera página. Las demá
 - **[Historial](/app/history/)** muestra el progreso y los archivos resultantes. Puedes volver a la misma página de resultados después de cerrar el navegador.
 - **[Proyectos](/app/projects/)** muestra los documentos y revisiones guardados. Para convertir una entrada anterior, abre la revisión y pulsa **Convertir de nuevo**.
 - Abra [Almacenamiento](/app/storage/) en el menú de la cuenta. Los resultados más grandes aparecen primero. También puede mostrar primero los más recientes o los más antiguos antes de elegir cuáles eliminar. Guarde antes las entradas sin proyecto.
-- En **[Entorno de renderizado](/app/environment/)** puedes buscar los paquetes de LaTeX y las fuentes disponibles en el servidor.
+- En **[Entorno de renderizado](/app/environment/)** puedes buscar los paquetes de LaTeX y las fuentes disponibles en el servidor. Si aparece un aviso sobre el inventario, los resultados proceden de una lista sin verificar. La búsqueda de paquetes también puede incluir nombres de distribuciones y archivos auxiliares.
 
 El historial se actualiza automáticamente. El PDF, la vista previa y el registro pueden caducar por separado. Las conversiones caducadas permanecen hasta que caduque la entrada. Las eliminadas desaparecen. Si falla la conversión, consulta el mensaje original. En las revisiones guardadas, el enlace del archivo y la línea abre el editor.
 
 Abre una conversión del historial. Los detalles indican la duración de cada etapa y señalan los archivos y las fuentes declarados por el documento. El JSON incluye todos los registros. Compara dos PDF del mismo proyecto. Los metadatos, el texto extraído y las imágenes de páginas se comprueban por separado. Los datos sin comprobar no cuentan como coincidencias. Abre las páginas distintas en ambas vistas previas.
+
+Los nombres, la incrustación y los subconjuntos de fuentes del PDF se comparan por separado de las versiones registradas fijadas para cada tarea. No se inicia otra inspección. Se omiten los registros ausentes o incompletos.
 
 El propietario puede ver el motivo y el plazo de conservación en la conversión y el proyecto. Antes de guardar un cambio, comprueba en la vista previa cuántos resultados caducarán de inmediato.
 
@@ -74,9 +76,17 @@ Cuando caduque el resultado, puede repetir la conversión desde el historial si 
 
 ## Descargar una fuente {#source-downloads}
 
+**Almacenamiento → Archivos de entrada** — Busca por parte de la ruta, nombre o ID del proyecto o fecha de creación (zona horaria del dispositivo). Puedes combinar filtros. La búsqueda incluye entradas vinculadas a proyectos que se pueden descargar por separado.
+
+Cada página indica cuántas fuentes se omitieron en la búsqueda por nombre por falta de una lista de archivos.
+
 Inicia sesión como propietario de la fuente. Abre los detalles de la fuente desde el resultado de un trabajo puntual o ve a `/app/sources/<sourceId>/` si conoces el ID. La página indica si está disponible y permite descargar el ZIP original o un archivo suelto mientras la fuente sea apta y se conserve.
 
+Los detalles de la fuente muestran tus conversiones de esa fuente, desde la más reciente. La fuente y los resultados caducan por separado. Elige una conversión por fecha y motor para abrirla o guardar el PDF, los SVG o el ZIP conjunto si están disponibles. Consulta las conversiones anteriores en la página siguiente.
+
 **Descargar la fuente y los resultados en ZIP**, en el resultado de un trabajo puntual, reúne el `source.zip` original y los resultados disponibles en un solo ZIP. El ZIP de la fuente de una revisión guardada se descarga desde la página del proyecto.
+
+Para proyectos guardados, el ZIP contiene el `source.zip` de la revisión usada en el trabajo.
 
 ## Información pública y privada {#公開される情報}
 

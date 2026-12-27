@@ -220,7 +220,25 @@ it("puts a Job's outputs and its original Source in one ZIP, or fails as a whole
   const outputs = await files(`${jobId}/archive`);
   expect(outputs.has("source.zip")).toBe(false);
   expect(outputs.has("result.pdf")).toBe(true);
-  expect(await files(set)).toEqual(new Map([["source.zip", zip], ...outputs]));
+  const bundle = await files(set);
+  const manifest = bundle.get("manifest.json");
+  assert.ok(manifest);
+  expect(JSON.parse(manifest.toString())).toMatchObject({
+    jobId,
+    sourceId: id,
+    inputSha256: sha256Hex(zip),
+  });
+  bundle.delete("manifest.json");
+  outputs.delete("manifest.json");
+  expect(bundle).toEqual(new Map([["source.zip", zip], ...outputs]));
+  expect(
+    (await files(set + "&manifestSha256=" + sha256Hex(manifest))).get(
+      "manifest.json",
+    ),
+  ).toEqual(manifest);
+  expect((await job(set + "&manifestSha256=" + "0".repeat(64))).status).toBe(
+    409,
+  );
   await idle();
 
   const head = await job(set, {}, "HEAD");
@@ -307,6 +325,10 @@ it("reports an indexed Source unavailable when its archive changes without chang
   expect(detail.status).toBe(200);
   expect(await detail.json()).toEqual({
     availability: "unavailable",
+    retention: expect.objectContaining({
+      state: "timed",
+      reasons: ["host"],
+    }) as unknown,
     paths: [],
     expiresAt: null,
   });
@@ -377,9 +399,41 @@ it("delivers the identical ZIP and original Unicode, text and binary files throu
     );
     await expectBytes(reply, file.bytes);
   }
+  assert.ok(original);
   const local = createMcpOperations({
     allowedRoots: [f.root],
     clientFactory: () => Promise.resolve(f.client),
+  });
+  expect((await local.listProjects({ sources: true })).result).toMatchObject({
+    sources: { items: [{ id, availability: "ready" }], nextCursor: null },
+  });
+  const instant = Date.parse(original.created_at);
+  const bounds = (begin: number, end: number) => ({
+    sources: true as const,
+    createdFrom: new Date(begin).toISOString(),
+    createdBefore: new Date(end).toISOString(),
+  });
+  expect(
+    (await local.listProjects(bounds(instant, instant + 1))).result,
+  ).toMatchObject({
+    sources: { items: [{ id }] },
+  });
+  expect(
+    (await local.listProjects(bounds(instant - 1, instant))).result,
+  ).toMatchObject({
+    sources: { items: [] },
+  });
+  expect(
+    (await local.listProjects({ sources: true, date: "2001-01-01" })).result,
+  ).toMatchObject({ sources: { items: [] } });
+  expect(
+    (await local.listProjects({ sourceId: id, offset: 1 })).result,
+  ).toMatchObject({
+    source: {
+      id,
+      paths: f.database.sources.paths(original).slice(1),
+      nextOffset: null,
+    },
   });
   const outputDirectory = join(f.root, "local-source");
   const savedZip = await local.downloadSource({
@@ -444,6 +498,16 @@ it("delivers the identical ZIP and original Unicode, text and binary files throu
   f.failNextPdf(1);
   await f.runNext();
   expect(f.database.jobs.get(job.jobId)?.status).toBe("failed");
+  expect((await local.listProjects({ jobId: job.jobId })).result).toMatchObject(
+    {
+      source: {
+        id,
+        sha256: sha256Hex(zip),
+        availability: "ready",
+        expiresAt: f.database.sources.get(id)?.render_retained_until,
+      },
+    },
+  );
   orphan(f, id);
   await expectBytes(await request(f, `${base}/archive`), zip);
   await expectBytes(await request(f, `${base}/file?path=main.tex`), tex);
@@ -480,6 +544,19 @@ it("lists only the owner's one-off Sources and reads their state without changin
   const original = f.database.sources.get(id);
 
   const listPath = `${downloadBase}/list`;
+  const longPath = "章/".repeat(200) + "main.tex";
+  const search = await gateway.request(
+    listPath + "?fileName=" + encodeURIComponent(longPath),
+    { headers: { Authorization: `Bearer ${f.token}` } },
+    {
+      INTERNAL_API: {
+        fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+          Promise.resolve(f.internalFetch(new Request(input, init))),
+      },
+    },
+  );
+  expect(search.status).toBe(200);
+  expect(await search.json()).toMatchObject({ items: [] });
   await contract(`GET ${listPath}`, await request(f, listPath), 200);
   const first = await f.client.listSources({ pageSize: 1 });
   expect(first).toMatchObject({ hasMore: true });
@@ -496,10 +573,39 @@ it("lists only the owner's one-off Sources and reads their state without changin
     sha256: sha256Hex(zip),
     createdAt: original?.created_at,
     expiresAt: original?.expires_at,
+    retention: {
+      deadline: original?.expires_at,
+      state: "timed",
+      origin: "host",
+      reasons: ["host"],
+    },
   };
   expect(listed.find((item) => item.id === id)).toEqual(summary);
+  const date = original?.created_at.slice(0, 10);
+  const filters = { date, fileName: "図.CSV" };
+  expect((await f.client.listSources(filters)).items).toEqual([
+    { ...summary, matchedPath: "章/図.csv" },
+  ]);
+  expect(
+    (await f.client.listSources({ ...filters, date: "2001-01-01" })).items,
+  ).toEqual([]);
+  expect((await f.client.listSources({ fileName: "%" })).items).toEqual([]);
+  expect((await f.outsider.listSources(filters)).items).toEqual([]);
+  for (const query of [
+    "date=2026-02-29",
+    "date=tomorrow",
+    "createdFrom=2026-01-01T00:00:00Z",
+    "createdBefore=2026-01-01T00:00:00Z",
+    "createdFrom=2026-01-02T00:00:00Z&createdBefore=2026-01-01T00:00:00Z",
+    "createdFrom=2026-01-01T00:00:00Z&createdBefore=2026-01-01T00:00:00Z",
+    "date=2026-01-01&createdFrom=2026-01-01T00:00:00Z&createdBefore=2026-01-02T00:00:00Z",
+    "fileName=%00",
+    "project=",
+  ])
+    expect((await request(f, listPath + "?" + query)).status).toBe(400);
   expect(listed.find((item) => item.id === second.sourceId)).toMatchObject({
     availability: "not_ready",
+    retention: { state: "unknown", deadline: null, reasons: ["unknown"] },
     expiresAt: null,
   });
 
@@ -529,12 +635,60 @@ it("lists only the owner's one-off Sources and reads their state without changin
 
   orphan(f, id);
   const expiredState = { availability: "expired", expiresAt: null };
+  expect((await f.client.listSources(filters)).items).toEqual([]);
   expect(
     (await f.client.listSources()).items.find((item) => item.id === id),
   ).toMatchObject(expiredState);
   expect(await f.client.getSource(id)).toMatchObject({
     ...expiredState,
     paths: [],
+  });
+});
+
+it("advances a bounded file search past an empty page and tied creation dates", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { authoringScopes: [], sameOriginUploads: true },
+  );
+  onTestFinished(f.close);
+  const { id } = await upload(f);
+  const db = f.database.raw;
+  db.prepare("UPDATE sources SET created_at=? WHERE id=?").run(expired, id);
+  db.exec(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<200)
+    INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,one_off_download)
+    SELECT printf('source_%032x',n),'pipeline_user',1,printf('%064x',n),'test/'||n,'reserved','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z',1 FROM seq`);
+  const first = await f.client.listSources({ fileName: "main" });
+  expect(first).toMatchObject({
+    items: [],
+    hasMore: true,
+    skippedFileNameCount: 0,
+  });
+  db.exec("UPDATE sources SET status='ready' WHERE status='reserved'");
+  const legacy = await f.client.listSources({ fileName: "main" });
+  expect(legacy).toMatchObject({
+    items: [],
+    skippedFileNameCount: 200,
+    hasMore: true,
+  });
+  expect(await f.outsider.listSources({ fileName: "main" })).toMatchObject({
+    skippedFileNameCount: 0,
+  });
+  expect(
+    await f.client.listSources({ fileName: "main", date: "2000-01-01" }),
+  ).toMatchObject({ skippedFileNameCount: 0 });
+  assert.ok(first.nextCursor);
+  expect(
+    await f.client.listSources({ fileName: "main", cursor: first.nextCursor }),
+  ).toMatchObject({
+    items: [
+      {
+        id,
+        matchedPath: "main.tex",
+        retention: { state: "timed", reasons: ["host"] },
+      },
+    ],
+    skippedFileNameCount: 0,
+    nextCursor: null,
   });
 });
 
@@ -625,6 +779,26 @@ it("applies owner and scope checks before exposing Source state or contents", as
     originalFilename: "source.zip",
   });
   const readOnly = createKey(f, ["render:read:own"]);
+  for (const query of [project.id, "saved"]) {
+    const search = { project: query, fileName: "main" };
+    expect((await f.client.listSources(search)).items).toMatchObject([
+      {
+        id,
+        retentionReason: "project",
+        retention: { state: "none", deadline: null, reasons: ["revision"] },
+        expiresAt: null,
+      },
+    ]);
+    expect((await f.outsider.listSources(search)).items).toEqual([]);
+  }
+  expect((await f.client.listSources({ project: "missing" })).items).toEqual(
+    [],
+  );
+  expect(await f.client.getSource(id)).toMatchObject({
+    retentionReason: "project",
+    retention: { state: "none", deadline: null, reasons: ["revision"] },
+    expiresAt: null,
+  });
   await expectBytes(await request(f, `${base}/archive`, readOnly.token), zip);
   const saved = await request(
     f,
@@ -1136,6 +1310,19 @@ it("blocks cleanup while a response is open, rejects expired starts and releases
   const active = await request(f, url);
   expect(active.status).toBe(200);
   expect(leaseCount(f)).toEqual({ count: 1 });
+  expect(
+    (await f.client.listSources({ fileName: "big.dat" })).items,
+  ).toMatchObject([
+    {
+      id,
+      matchedPath: "big.dat",
+      retention: {
+        deadline: f.database.sources.get(id)?.expires_at,
+        state: "timed",
+        reasons: ["host", "download"],
+      },
+    },
+  ]);
   expect(f.database.sources.markDeleting(id, new Date().toISOString())).toBe(0);
   orphan(f, id);
   const denied = await request(f, url);

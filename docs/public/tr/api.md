@@ -6,8 +6,8 @@ description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulay�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b86d9c3a29e3"
-translatedFrom: "9de2033cef61"
+revision: "3abe289030b9"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -79,6 +79,8 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 
 ### Ortam, yazı tipleri ve tanılama {#api-environment}
 
+`not_checked` işaretli sonuçlar doğrulanmamıştır. Paket araması dağıtım adlarını ve yardımcı dosyaları da bulabilir.
+
 | Yöntem | Yol | Amaç |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | İşleme ortamını ve sınırları okuma |
@@ -106,9 +108,17 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `POST` | `/api/v1/pdf-inspections/compare` | İki PDF’nin denetim sonuçlarını karşılaştırma |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Belirtilen PDF’nin denetimini okuma veya isteme |
 
-Çalıştırma ayrıntıları için her iki istekte de `Prefer: render-production-v1` başlığını gönderin.
+Çalıştırma ayrıntıları için her iki istekte de `Prefer: render-production-v2` başlığını gönderin.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `offset` olarak iletin.
+`fontEvidence` / `fontDiff` — PDF yazı tipi adları, gömülme durumu ve alt kümeler, her iş için sabitlenen kayıtlı sürümlerden ayrı karşılaştırılır. Yeni inceleme başlatılmaz. Eksik kayıtlar atlanır.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `offset` olarak iletin. (`Prefer: render-production-v5`) `render:pdf:inspect` izniyle kayıtlı qpdf iletilerini de okuyabilirsiniz. Yapı denetimi başarısız olsa bile PDF açılabilir.
+  - **PDF yapı denetimi**
+    - `passed` — Başarılı
+    - `failed` — Başarısız
+    - `requires_review` — İnceleme gerekiyor
+    - `not_checked` — PDF yapısı denetlenemedi. 8. sürümden önce okuma hatası denetim başarısızlığı olarak görünebiliyordu. Yeni bir rapor isteyin.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Raporda en fazla altı satır qpdf iletisi yer alır. Kısaltmalar belirtilir. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Önce her PDF için inceleme isteyin ve iki raporun da hazır olmasını bekleyin. İş kimlikleri ve PDF SHA-256 değerleriyle iki raporu karşılaştırın. Üst verileri, metni ve sayfa görüntülerini ayrı ayrı inceleyin. Özet değeri tek başına aynı sonucu garanti etmez. PDF ve SVG farklı olabilir.
 
 ### Revizyonlar ve depolama {#api-revisions}
@@ -124,7 +134,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Beklenen sürümde koşulları değiştirme |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Benimsenen revizyonu ayarlama veya kaldırma |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Korunmayan sonuçları sil (`plan.cleanup`). Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Projenin PDF incelemelerini listeleme veya kaydetme |
@@ -144,6 +154,8 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 >   - `read-only` — Okumaya izin verir. Proje değişiklikleri ve önceden ayrılmış yüklemeler dahil kaynak dosyalara yazma engellenir.
 >   - `lockdown` (`503 LOCKDOWN`) — Yeni istekler, görüntüleme ve indirme engellenir. Aktarımlar durur. Çalışan işler kuyruğa döner ve yönetici hizmeti yeniden başlatana kadar bekler. Kısa bir durdurmada bile önizlemeler, PDF kontrolleri ve belge testleri kuyruğa geri döner.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Taslak dosyalarını sayfa sayfa listelemek için `pageSize` (1–50) ayarlayın. `nextCursor` değeri `null` olana kadar `nextCursor` değerini `cursor` olarak gönderin. `DRAFT_VERSION_CONFLICT` hatasında önceki sayfaları atıp `cursor` olmadan baştan başlayın.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Sonraki sayfa — `status=failed&cursor=<nextCursor>`.
 
 Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır. `status` ve `detailAccess` değerleri `expired` ise ayrıntılar açılamaz.
@@ -151,6 +163,16 @@ Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır.
 **`POST /api/v1/projects`** `Idempotency-Key` başlığı isteğe bağlıdır. Proje kimliğini almak için aynı adı ve anahtarı 24 saat içinde tekrar gönderin. `displayName` değişirse sunucu `409 IDEMPOTENCY_CONFLICT` döndürür. Proje silindiyse `410 IDEMPOTENT_RESOURCE_GONE` döndürür.
 
 ## Tek seferlik render için oluşturulan kaynağı indirme {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Dosya yolunun bir kısmı, proje adı veya kimliği ve oluşturma tarihi (UTC) ile arayın. Filtreleri birleştirebilirsiniz. Sayfa boş olsa bile filtreleri koruyup `nextCursor` ile devam edin. `nextCursor` → `cursor`.
+
+`date` yerine iki UTC zamanı belirtin. Başlangıç `createdFrom` dahil, bitiş `createdBefore` hariçtir.
+
+`skippedFileNameCount` — Her sayfada, dosya listesi olmadığı için ada göre aramada atlanan kaynak sayısı gösterilir.
+
+`retentionReason=project` — Bir proje kullandığı sürece saklanır. `retentionReason=job` — Bir iş kullandığı sürece saklanır.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Bir proje kullandığı sürece saklanır. `retention.reasons=["job"]` — Bir iş kullandığı sürece saklanır.
 
 `render:read:own` yetkisine sahip bir render API anahtarı ve kaynak kimliğini kullanın. Kimliği kaynak rezervasyonundan, iş durumundan veya doğrudan Remote MCP bağlantısındaki `create_source` sonucundan (`source.id`) alabilirsiniz. Size ait, tek seferlik render için oluşturulan hazır bir kaynağı saklandığı sürece indirebilirsiniz. Bunun için bir iş olması veya işin başarılı olması gerekmez. İndirmeye uygunluk kaynak oluşturulurken kaydedilir. Proje düzenlenirken veya kaydedilirken oluşturulan kaynaklar için proje API’lerini kullanın.
 
@@ -160,7 +182,11 @@ Tek bir dosya için ZIP içindeki göreli yolun tamamını, özgün yazımı ve 
 
 `404`, kaynağın bilinmediğini veya erişilemediğini ya da dosyanın eksik olduğunu gösterir. `409 SOURCE_NOT_READY`, yüklemenin tamamlanmadığı anlamına gelir. `410`, `SOURCE_EXPIRED`, `SOURCE_DELETED` ve `SOURCE_ARCHIVE_UNAVAILABLE` (arşiv eksik ya da bütünlük doğrulaması başarısız) durumlarını ayırır. `429 SOURCE_DOWNLOAD_LIMIT`, sahibin veya hizmetin eşzamanlı indirme sınırına ulaştığını belirtir. Aktarımlardan biri bitince yeniden deneyin.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`, biten bir işin çıktılarını ve özgün kaynağını (`source.zip`) tek bir ZIP’te döndürür. Yalnızca işin sahibi olan ve `render:read:own` yetkisi bulunan render API anahtarı gerekir. `jobTicket` gerekmez. `includeSource` verilmezse ZIP yalnızca çıktıları içerir. Hâlâ saklanan çıktılar eklenir; önizlemelerin ve günlüklerin süresi PDF’ten önce dolabilir. Aktarım başlamadan önce tüm dosyalar denetlenir ve biri bile kullanılamıyorsa isteğin tamamı başarısız olur. Çalışan bir iş `409 JOB_NOT_FINISHED`, kullanılamayan çıktılar `410 ARTIFACT_NOT_AVAILABLE` döndürür. Bağlantı erken kesilirse ZIP eksiktir. Dosyayı silip yeniden deneyin.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`, biten bir işin çıktılarını ve özgün kaynağını (`source.zip`) tek bir ZIP’te döndürür. İşin sahibi olan ve `render:read:own` yetkisi bulunan render API anahtarı gerekir. `jobTicket` gerekmez. `includeSource` verilmezse ZIP yalnızca çıktıları içerir. Hâlâ saklanan çıktılar eklenir; önizlemelerin ve günlüklerin süresi PDF’ten önce dolabilir. Aktarım başlamadan önce tüm dosyalar denetlenir ve biri bile kullanılamıyorsa isteğin tamamı başarısız olur. Çalışan bir iş `409 JOB_NOT_FINISHED`, kullanılamayan çıktılar `410 ARTIFACT_NOT_AVAILABLE` döndürür. Bağlantı erken kesilirse ZIP eksiktir. Dosyayı silip yeniden deneyin.
+
+`manifest.json` iş, motor, zamanlar, üretim bilgileri, dosya boyutları, SHA-256 değerleri ve eksik dosyaların nedenlerini içerir. `source.zip` değişmez.
+
+Kayıtlı projelerde ZIP, işte kullanılan sürümün `source.zip` dosyasını içerir. Bu sürümü indirmek için `render:project:read` izni de gerekir. Taslaklar için `omitted` alanında `unsaved_draft` ve dosyaları alma adımları yer alır. Sürüm hâlâ güncelse revizyon olarak kaydedip indirin.
 
 ## İş oluşturma {#ジョブ作成}
 
@@ -177,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. ZIP’i yalnızca `uploadRequired: true` olduğunda yükleyin. Boyut ve SHA-256 ayrılan değerlerle tam eşleşmelidir. Başarı yanıtı HTTP `204` olur.
+**Aynı işlem için hâlâ geçerli olan aynı `Idempotency-Key` ile `POST` isteğini yinelediğinizde**
+
+Boyut veya SHA-256 değişti → `409 IDEMPOTENCY_CONFLICT`. İstek aynıysa yanıt Source durumuna bağlıdır.
+
+- Rezervasyon etkin ve nonce kullanılabilir → `200` (`uploadRequired: true`, `uploadTicket`)
+- Yükleme sürüyor → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — ZIP mevcut ve boyutu kayıtla eşleşiyor → `200` (`uploadRequired: false`)
+- `ready` — ZIP eksik veya boyutu kayıttan farklı → `409 SOURCE_NOT_READY`. Yeni bir anahtarla yeniden rezervasyon yapın.
+
+2. ZIP’i yalnızca `uploadRequired: true` olduğunda yükleyin. Boyut ve SHA-256 ayrılan değerlerle tam eşleşmelidir. Başarılı `PUT` isteği HTTP `204` döndürür.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -293,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Siliniyor, silinmiş veya süresi dolmuş | Gerekirse yeni iş oluşturun |
 
 ### Saklama ve devam eden indirmelerin korunması {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Girdi veya sonuç için saklama süresi ve nedenleri. Bağlantı ayrı bir zamanda sona erer. `none` = Süresiz, `unknown` = Bilinmiyor.
 
 Tek seferlik çıktılar otomatik olarak temizlendikten sonra Source ve iş geçmişi kullanılabildiği sürece işi tekrarlayabilirsiniz.
 

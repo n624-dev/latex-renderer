@@ -38,6 +38,14 @@ export function createAppApiFixture(
   const environmentRoot = join(root, "environment");
   mkdirSync(environmentRoot);
   writeFileSync(
+    join(environmentRoot, "document-requirements.json"),
+    JSON.stringify({
+      version: 1,
+      runtime: "test",
+      entries: "package\tamsmath\npackage\ttabularray\npackage\ttikz\n",
+    }),
+  );
+  writeFileSync(
     join(environmentRoot, "packages.txt"),
     "amsmath\ntabularray\ntikz\n",
   );

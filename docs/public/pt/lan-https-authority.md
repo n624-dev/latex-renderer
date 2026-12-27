@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "f63a015b4f6b"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 Este guia se destina a quem administra seu próprio serviço de certificados. Para usar o serviço compartilhado com o LaTeX Renderer, consulte [Usar HTTPS na LAN com Akebi](/pt/docs/lan-https/).

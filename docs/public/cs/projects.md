@@ -6,8 +6,8 @@ description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f0a144311bf5"
-translatedFrom: "26f06487f778"
+revision: "fdbd0e210a8b"
+translatedFrom: "3ceff86ed245"
 ---
 
 ## Struktura projektu {#構成}
@@ -42,6 +42,9 @@ Výchozí engine je **LuaLaTeX**. Pro vyzkoušení japonského dokumentu uložte
 
 Dostupné balíčky a písma vyhledejte v [prostředí vykreslování](/app/environment/). Seznam vzniká při nasazení z kontejneru serveru a používá jej také vyhledávání v Remote MCP. Pokud balíček chybí, pošlete správci příslušnou zprávu z `compile.log`.
 
+- **Balíčky a třídy** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Písma** — `Harano Aji`
+
 ## Šablony a bibliografie podle překladače {#エンジン別のテンプレートと書誌}
 
 Začněte souborem `main.tex` v kódování UTF-8. Pro prázdný dokument nabízí editor šablony `article` a `report`. Po výběru pLaTeX nebo upLaTeX nabídne také japonskou šablonu `jsarticle`. Třída `ltjsarticle` pro LuaLaTeX z ukázky výše vyžaduje prostředí s japonskou kolekcí.
@@ -73,6 +76,12 @@ V nabídce revize (…) najdete převody a vyberete finální verzi. Smazání p
 Podle potřeby vyberte projekt a smažte staré revize. Revize se ihned nevratně smažou. Místo se uvolní po uplynutí lhůt a ochrany záloh.
 
 ### Změnit uchování výstupů {#project-output-retention}
+
+**Smazat nechráněné výsledky** — Potvrďte do 15 minut. Ihned přestanou být dostupné pouze výsledky označené ke smazání na této stránce. Místo se může uvolnit později při čištění. Na každé stránce je uvedeno, dokdy můžete změny použít. Termín uchování každého výsledku je uveden zvlášť.
+
+Volba **Další stránka bez mazání** ponechá tuto stránku beze změn. Tlačítko pro smazání ukazuje počet výsledků ke smazání pouze z této stránky. Po potvrzení zkontrolujte, kolik výsledků bylo smazáno. Pokud je k dispozici další stránka, vyberte **Zkontrolovat zbývající výsledky**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení.
 
@@ -150,5 +159,5 @@ Editor při práci zobrazuje stav překladu a náhled.
 - Cesta může mít nejvýše 10 částí včetně názvu souboru. Každý název může mít až 200 znaků a 255 bajtů v UTF-8. Přejmenujte cesty, které se liší jen velikostí písmen nebo normalizací Unicode.
 - **Výchozí velikosti.** 20 MiB pro ZIP, 100 MiB celkem po rozbalení a 20 MiB na soubor.
 - **Hlavní soubor.** Relativní cesta k `.tex` ve vstupu. Výchozí je `main.tex` v kořeni.
-- **Zabezpečení.** Přístup TeXu k shellu (včetně `\write18`), spouštění externích příkazů a přístup k externí síti jsou vypnuté. Balíčky, které spouštějí externí programy, například `minted`, nefungují.
+- **Zabezpečení.** Přístup TeXu k shellu (včetně `\write18`), spouštění externích příkazů a přístup k externí síti jsou vypnuté. Funkce, které spouštějí externí programy, nejsou dostupné.
 - **Prostředky.** Správce nastavuje časové limity, úložnou kvótu uživatele a dobu uchování výsledků.

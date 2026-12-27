@@ -6,8 +6,8 @@ description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8161141e855c"
-translatedFrom: "9de2033cef61"
+revision: "1744895b55c9"
+translatedFrom: "a6404cd87a02"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -79,6 +79,8 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 
 ### 환경, 글꼴 및 진단 {#api-environment}
 
+`not_checked`로 표시된 검색 결과는 확인되지 않았습니다. 패키지 검색에는 배포판 이름과 보조 파일도 포함될 수 있습니다.
+
 | 메서드 | 경로 | 용도 |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | 렌더링 환경과 제한 조회 |
@@ -106,9 +108,17 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `POST` | `/api/v1/pdf-inspections/compare` | 두 PDF의 검사 결과 비교 |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | 지정한 PDF의 검사 결과 읽기 또는 검사 요청 |
 
-다음 두 응답에 실행 정보를 포함하려면 요청 헤더에 `Prefer: render-production-v1`을 지정하세요.
+다음 두 응답에 실행 정보를 포함하려면 요청 헤더에 `Prefer: render-production-v2`을 지정하세요.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — 입력, 조건, 단계별 측정값을 확인합니다. `limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `offset`에 전달하세요.
+`fontEvidence` / `fontDiff` — PDF 글꼴 이름, 포함 여부, 하위 집합 여부와 작업마다 고정한 등록 글꼴 버전을 따로 비교합니다. 새 검사는 시작하지 않습니다. 기록이 없거나 일부만 있으면 해당 항목을 건너뜁니다.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — 입력, 조건, 단계별 측정값을 확인합니다. `limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `offset`에 전달하세요. (`Prefer: render-production-v5`) `render:pdf:inspect` 권한이 있으면 저장된 qpdf 메시지도 볼 수 있습니다. 구조 검사에 실패해도 PDF가 열릴 수 있습니다.
+  - **PDF 구조 검사**
+    - `passed` — 통과
+    - `failed` — 실패
+    - `requires_review` — 검토 필요
+    - `not_checked` — PDF 구조를 검사할 수 없습니다. 검사 도구 8판 이전에는 읽기 오류도 검사 실패로 표시될 수 있었습니다. 보고서를 다시 요청하세요.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — qpdf 메시지는 최대 여섯 줄이며 생략 여부가 표시됩니다. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — 먼저 두 PDF의 검사를 요청하고 보고서가 모두 나올 때까지 기다리세요. 작업 ID와 PDF SHA-256으로 두 검사 결과를 지정하고 메타데이터, 본문, 페이지 이미지를 따로 비교합니다. 해시만으로는 재현을 보장할 수 없습니다. PDF와 SVG는 다를 수 있습니다.
 
 ### 버전 및 저장 공간 {#api-revisions}
@@ -124,7 +134,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 예상한 버전에서 조건 교체 |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 채택한 버전 설정 또는 해제 |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [프로젝트 결과 보관 설정 보기](/ko/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 보호되지 않은 결과 삭제 (`plan.cleanup`). 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 프로젝트의 PDF 검토 목록 조회 또는 기록 |
@@ -144,6 +154,8 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 >   - `read-only` — 조회는 가능합니다. 예약된 업로드를 포함한 소스 쓰기와 프로젝트 변경은 차단됩니다.
 >   - `lockdown` (`503 LOCKDOWN`) — 새 요청, 조회, 다운로드를 차단하고 전송을 중단합니다. 실행 중인 렌더링은 대기열로 돌아가 관리자가 중지를 해제할 때까지 기다립니다. 잠시만 중지해도 미리보기 생성, PDF 검사, 문서 테스트가 대기열로 돌아갑니다.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — 초안 파일 목록을 페이지별로 보려면 `pageSize`(1~50)를 지정하세요. `nextCursor`가 `null`이 될 때까지 `nextCursor`를 `cursor`에 넣으세요. `DRAFT_VERSION_CONFLICT`가 발생하면 이전 페이지를 버리고 `cursor` 없이 처음부터 다시 읽으세요.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — 일회성 렌더링을 포함한 계정 작업을 상태별로 볼 수 있습니다. 초안 미리보기는 제외됩니다. 다음 페이지 — `status=failed&cursor=<nextCursor>`.
 
 결과물이 자동으로 삭제돼도 기록 보관 기간까지 작업이 목록에 남습니다. `status`와 `detailAccess`가 모두 `expired`이면 세부 정보를 열 수 없습니다.
@@ -151,6 +163,16 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 **`POST /api/v1/projects`** `Idempotency-Key` 헤더는 선택 사항입니다. 24시간 이내에 같은 이름과 키로 다시 요청하면 기존 프로젝트 ID를 받습니다. `displayName`을 변경하면 `409 IDEMPOTENCY_CONFLICT`가 반환됩니다. 프로젝트가 삭제된 경우 `410 IDEMPOTENT_RESOURCE_GONE`이 반환됩니다.
 
 ## 일회성 렌더링용 소스 다운로드 {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — 파일 경로 일부, 프로젝트 이름 또는 ID, 생성일(UTC)을 조합해 검색할 수 있습니다. 빈 페이지라도 `nextCursor`가 있으면 같은 조건으로 계속 조회하세요. `nextCursor` → `cursor`.
+
+`date` 대신 두 UTC 시각을 지정할 수 있습니다. 시작 시각 `createdFrom`은 포함하고 종료 시각 `createdBefore`는 제외합니다.
+
+`skippedFileNameCount` — 파일 이름으로 검색할 때 파일 목록이 없어 건너뛴 입력 수가 페이지마다 표시됩니다.
+
+`retentionReason=project` — 프로젝트에서 사용하는 동안 보관합니다. `retentionReason=job` — 작업에서 사용하는 동안 보관합니다.
+
+`retention.state=none`, `retention.reasons=["revision"]` — 프로젝트에서 사용하는 동안 보관합니다. `retention.reasons=["job"]` — 작업에서 사용하는 동안 보관합니다.
 
 `render:read:own` 권한이 있는 렌더링 API 키와 소스 ID를 사용하세요. ID는 소스 예약, 작업 상태 또는 직접 연결한 Remote MCP의 `create_source` 결과(`source.id`)에서 얻을 수 있습니다. 본인 소유의 준비된 일회성 렌더링용 소스는 보관되는 동안 작업 없이도, 또는 작업이 실패한 후에도 다운로드할 수 있습니다. 다운로드 자격은 소스 생성 시 기록됩니다. 프로젝트를 편집하거나 저장하면서 생성된 소스는 프로젝트 API를 사용하세요.
 
@@ -160,7 +182,11 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 
 소스를 찾을 수 없거나 접근할 수 없거나 파일이 없으면 `404`를 반환합니다. `409 SOURCE_NOT_READY`는 업로드가 끝나지 않았다는 뜻입니다. `410`은 `SOURCE_EXPIRED`, `SOURCE_DELETED`, `SOURCE_ARCHIVE_UNAVAILABLE`(압축 파일이 없거나 무결성 검증 실패)을 구분합니다. `429 SOURCE_DOWNLOAD_LIMIT`는 소유자 또는 서비스의 동시 다운로드 한도에 도달했다는 뜻입니다. 전송이 하나 끝나면 다시 시도하세요.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`는 완료된 작업의 출력과 원본 소스(`source.zip`)를 하나의 ZIP으로 반환합니다. 작업을 소유하고 `render:read:own` 권한이 있는 렌더링 API 키만 있으면 되며 `jobTicket`은 필요하지 않습니다. `includeSource`를 생략하면 출력만 포함됩니다. 보관 중인 출력이 대상이며 미리보기와 로그는 PDF보다 먼저 만료될 수 있습니다. 전송을 시작하기 전에 모든 파일을 확인하고, 하나라도 받을 수 없으면 요청 전체가 실패합니다. 실행 중인 작업은 `409 JOB_NOT_FINISHED`, 출력을 받을 수 없으면 `410 ARTIFACT_NOT_AVAILABLE`을 반환합니다. 연결이 도중에 끊긴 ZIP은 불완전하므로 버리고 다시 시도하세요.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`는 완료된 작업의 출력과 원본 소스(`source.zip`)를 하나의 ZIP으로 반환합니다. 작업을 소유하고 `render:read:own` 권한이 있는 렌더링 API 키가 필요하며 `jobTicket`은 필요하지 않습니다. `includeSource`를 생략하면 출력만 포함됩니다. 보관 중인 출력이 대상이며 미리보기와 로그는 PDF보다 먼저 만료될 수 있습니다. 전송을 시작하기 전에 모든 파일을 확인하고, 하나라도 받을 수 없으면 요청 전체가 실패합니다. 실행 중인 작업은 `409 JOB_NOT_FINISHED`, 출력을 받을 수 없으면 `410 ARTIFACT_NOT_AVAILABLE`을 반환합니다. 연결이 도중에 끊긴 ZIP은 불완전하므로 버리고 다시 시도하세요.
+
+`manifest.json`에 작업, 엔진, 시간, 생성 정보, 파일 크기, SHA-256, 파일이 빠진 이유를 기록합니다. `source.zip`은 원본 그대로입니다.
+
+저장된 프로젝트의 ZIP에는 작업에 사용한 리비전의 `source.zip` 이 들어 있습니다. 이 리비전을 받으려면 `render:project:read` 권한도 필요합니다. 초안은 `omitted` 에 `unsaved_draft` 와 받는 방법이 표시됩니다. 같은 버전이 남아 있으면 리비전으로 저장한 후 다운로드하세요.
 
 ## 작업 만들기 {#ジョブ作成}
 
@@ -177,7 +203,16 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. `uploadRequired: true`일 때만 ZIP을 업로드합니다. 예약한 크기 및 SHA-256과 정확히 일치해야 하며 성공 시 HTTP `204`를 반환합니다.
+**같은 작업에 아직 유효한 동일한 `Idempotency-Key`로 `POST` 요청을 다시 보낼 때**
+
+크기 또는 SHA-256 변경 → `409 IDEMPOTENCY_CONFLICT`. 요청 내용이 같으면 Source 상태에 따라 응답이 달라집니다.
+
+- 예약이 유효하고 nonce 사용 가능 → `200` (`uploadRequired: true`, `uploadTicket`)
+- 업로드 진행 중 → `409 IDEMPOTENCY_IN_PROGRESS`
+- `ready` — 저장된 ZIP이 있고 크기가 기록과 일치 → `200` (`uploadRequired: false`)
+- `ready` — 저장된 ZIP이 없거나 크기가 기록과 다름 → `409 SOURCE_NOT_READY`. 새 키로 다시 예약하세요.
+
+2. `uploadRequired: true`일 때만 ZIP을 업로드합니다. 예약한 크기 및 SHA-256과 정확히 일치해야 합니다. `PUT` 요청이 성공하면 HTTP `204`를 반환합니다.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -293,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | 삭제 중, 삭제됨 또는 만료됨 | 필요하면 새로 생성 |
 
 ### 결과 보관 기한과 전송 중 보호 {#render-retention}
+
+`retention.deadline`, `retention.reasons` — 입력 또는 결과의 보관 기한과 이유입니다. 링크 만료는 별도입니다. `none` = 기한 없음, `unknown` = 알 수 없음.
 
 일회성 작업의 결과물이 자동 삭제된 후에도 Source와 작업 기록이 남아 있으면 다시 실행할 수 있습니다.
 

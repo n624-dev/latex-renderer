@@ -210,9 +210,11 @@ export async function storeDraftWorkCache(
     const bytes = config.draftWorkCacheBytes ?? 0;
     reserved = database.transaction(() => {
       if (
-        config.maxUserStorageBytes !== undefined &&
-        database.jobs.storageUsageForUser(identity.userId) >
-          config.maxUserStorageBytes - receiptBytes
+        receiptBytes >
+        database.jobs.storageHeadroomForUser(
+          identity.userId,
+          config.maxUserStorageBytes ?? 1024 ** 3,
+        )
       )
         return false;
       return database.drafts.reserveWorkCache(

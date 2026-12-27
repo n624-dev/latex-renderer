@@ -21,6 +21,7 @@ export const jobCleanupEligibleSql = `(
   OR (j.deletion_status IN ('pending','deleting','retry')
       AND (j.deletion_next_attempt_at IS NULL OR j.deletion_next_attempt_at<=:now))
 ) AND NOT ${jobHasKeptOutputsSql} AND j.lease_owner IS NULL
+  AND (j.reviewed_cleanup IS NULL OR NOT EXISTS (SELECT 1 FROM project_pdf_reviews r WHERE r.job_id=j.id))
   AND NOT EXISTS (SELECT 1 FROM pdf_inspections i WHERE i.job_id=j.id
     AND i.status='running' AND (i.lease_until IS NULL OR i.lease_until>:now))
   AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=j.id AND l.expires_at>:now)
@@ -52,7 +53,10 @@ export const sourceCleanupEligibleSql = `(
   OR s.deletion_status IN ('pending','deleting','retry')
 ) AND (${sourceDeletionOverridesDeadlineSql} OR ${sourceExpirySql("s")}<=:now)
   AND COALESCE(${sourceDeletionRetryAtSql},:now)<=:now
-  AND ${sourceReferenceCountSql("s")}=0 AND ${noSourceDownloadLeaseSql("s", ":now")}`;
+  AND ${sourceReferenceCountSql("s")}=0 AND ${noSourceDownloadLeaseSql("s", ":now")}
+  AND (s.reviewed_cleanup IS NULL OR (s.upload_lease_owner IS NULL
+    AND NOT EXISTS (SELECT 1 FROM source_refs r WHERE r.source_id=s.id
+      AND r.revoked_at IS NULL AND r.expires_at>:now)))`;
 
 export const sourceCleanupEligibleAtSql = `CASE
   WHEN ${sourceDeletionOverridesDeadlineSql} THEN COALESCE(s.deletion_next_attempt_at,s.updated_at)

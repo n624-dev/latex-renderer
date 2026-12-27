@@ -76,9 +76,10 @@ export async function applyWithPredecessorProxy(
 
 const sourceId = `source_${"0".repeat(32)}`;
 const firstGatewayRoutesVersion = `${[1, 7, 3].join(".")}-rc.1`;
-// Both the transition and subsequent releases carry this v1.7.3 route set.
-// The retained proxy remains the original predecessor's on each hop.
-const gatewayRouteProbes = [
+const firstFontRoutesVersion = `${[1, 11, 0].join(".")}-rc.1`;
+// Keep the transition probes valid on v1.7.3 itself. Later Source operations
+// share its downloads location and did not move another proxy route.
+const transitionProbes = [
   ["GET", "/api/v1/environment"],
   ["GET", "/api/v1/environment/profiles"],
   ["POST", "/api/v1/environment/fonts/check"],
@@ -91,8 +92,29 @@ const gatewayRouteProbes = [
   ["GET", `/api/v1/sources/downloads/${sourceId}/archive`],
   ["GET", `/api/v1/sources/downloads/${sourceId}/file?path=main.tex`],
 ];
+const font = `/api/v1/fonts/font_${"0".repeat(32)}`;
+const gatewayRouteProbes = [
+  ...transitionProbes,
+  ["GET", "/api/v1/fonts"],
+  ["POST", "/api/v1/fonts"],
+  ["POST", "/api/v1/fonts/check"],
+  ["POST", "/api/v1/fonts/diagnose"],
+  ["POST", "/api/v1/fonts/export"],
+  ["POST", "/api/v1/fonts/import"],
+  ["GET", font],
+  ["DELETE", font],
+  ["POST", `${font}/share`],
+  ["POST", `${font}/disable`],
+];
 
-function gatewayLocations(proxy) {
+function expectedRoutes(version) {
+  if (compareReleaseVersions(version, firstGatewayRoutesVersion) < 0) return [];
+  return compareReleaseVersions(version, firstFontRoutesVersion) < 0
+    ? transitionProbes
+    : gatewayRouteProbes;
+}
+
+export function gatewayLocations(proxy) {
   return Array.from(
     proxy.matchAll(
       /^\s*location\s+(=|\^~)\s+(\/api\/[^\s{]+)\s*\{([^{}]*)\}/gm,
@@ -103,6 +125,7 @@ function gatewayLocations(proxy) {
     )
     .map(([, modifier, path]) => ({
       key: `${modifier} ${path}`,
+      route: modifier === "=" ? path : path + "*",
       matches: (urlPath) =>
         modifier === "=" ? urlPath === path : urlPath.startsWith(path),
     }));
@@ -116,10 +139,6 @@ export async function verifyPredecessorProxyRoutes(
 ) {
   const before = gatewayLocations(predecessorProxy);
   const after = gatewayLocations(releaseProxy);
-  const expectedRoutes = (version) =>
-    compareReleaseVersions(version, firstGatewayRoutesVersion) >= 0
-      ? gatewayRouteProbes
-      : [];
   const expectedBefore = expectedRoutes(predecessorVersion);
   const expectedAfter = expectedRoutes(releaseVersion);
   const pathOnly = ([, route]) => route.split("?", 1)[0];
@@ -148,11 +167,20 @@ export async function verifyPredecessorProxyRoutes(
     );
   }
   for (const [method, path] of probes) {
-    // A registered Gateway route rejects a missing key before validation or mutation.
-    const response = await proxyRequest(request, path, { method });
+    // The reserved value cannot authenticate or spend the client burst
+    // needed by the authenticated content checks that follow.
+    const response = await proxyRequest(request, path, {
+      method,
+      headers: { Authorization: "LatexRendererRouteProbe" },
+    });
     const text = await response.text();
     const context = `Predecessor proxy ${method} ${path}: HTTP ${response.status} forwarded=${response.headers.get("X-Latex-Renderer-Gateway-Forwarded") ?? "no"} ${text.slice(0, 200)}`;
     assert.equal(response.status, 401, context);
+    assert.equal(
+      response.headers.get("X-Latex-Renderer-Gateway-Forwarded"),
+      "1",
+      context,
+    );
     assert.equal(JSON.parse(text)?.error?.code, "UNAUTHORIZED", context);
   }
 }

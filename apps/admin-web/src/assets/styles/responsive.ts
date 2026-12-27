@@ -1,4 +1,4 @@
-const narrowLists = `
+export const narrowLists = `
   /* List rows: title first, state next, the rest as one quiet line. The title link covers the row. */
   .list, .list tbody { display: block; }
   .list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -53,6 +53,7 @@ export const responsive = `
   .list.proj .main { grid-column: 1 / 3; }
   .list.proj .act { position: relative; inset: auto; grid-column: 3; grid-row: 1 / 3; align-self: center; }
   .filter { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0.5rem; }
+  #app-environment-search { grid-template-columns:minmax(0,1fr); }
   .filter .actions { grid-column: 1 / -1; }
   .filter .actions .btn { flex: 1; }
   .filter .field.q { max-inline-size: none; }

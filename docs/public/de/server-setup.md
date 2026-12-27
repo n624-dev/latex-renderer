@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "b7ad07438d04"
-translatedFrom: "3e80c4b9cb27"
+revision: "d1930cfeda80"
+translatedFrom: "ba855a5512d8"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Einstellungen](/admin/settings/) → **Maximale Warteschlangenlänge** → **Bearbeiten**. Zum Aufheben wählen Sie **Host-Standardwert wiederherstellen**, geben einen Grund ein und bestätigen. Setzen und Aufheben erfordern Schreibzugriff auf die Admin-API. Nur Eigentümer dürfen eine Grenze erhöhen.
 
+Öffnen Sie unter Verwaltung → Benutzer den Eintrag **Nutzung und Limits**. Dort sehen Sie den belegten Speicher, offene Aufträge, die Limits und ihre Herkunft. Nur Eigentümer dürfen Limits erhöhen, auch durch Zurücksetzen. Beim Senken bleiben Dateien und angenommene Aufträge erhalten. Die eigenen Limits stehen unter Speicher und in `n624-latex projects storage <project-id>`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Bedingungen für den Start eines Renderings {#start-conditions}
 
 Vor dem Start prüft der Worker freien RAM, Speicherdruck, Druck auf die Datenträger-E/A und freien Speicherplatz. Solange eine Bedingung nicht erfüllt ist, bleiben neue Aufträge in der Warteschlange. Sie starten automatisch, sobald alle Bedingungen erfüllt sind. Laufende Aufträge werden fortgesetzt. Die Prüfungen reservieren keinen Arbeitsspeicher und ändern nicht das Speicherlimit eines laufenden Renderings.
@@ -156,12 +164,32 @@ Die [Seite „System“](/admin/system/) zeigt, ob die Begrenzung aktiv ist. Nur
 
 ### Aufbewahrung von Render-Ergebnissen und Quellen {#render-retention-controls}
 
-Mit `--user` legen Sie ein Benutzerlimit innerhalb des Serverlimits fest. Der Wert 0 für `allow_project_artifact_pinning` sperrt neue Langzeitspeicherungen. Bestehende bleiben erhalten. Nur ein Eigentümer kann die Sperre aufheben.
+**Aufbewahrung auf vorhandene Daten anwenden** — `POST /system/retention`, `admin:jobs:write`
+
+- **Zu ändernde Daten** — Umwandlungsergebnisse (`outputs`) / Eingabedateien (`sources`)
+- **Gilt für** — Einen Benutzer (`--user <user-id>`) / Alle Benutzer
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Legen Sie Stunden und Langzeitspeicherung in den Benutzerlimits fest. Nur der Eigentümer darf die Frist für den Verlauf verlängern, auch beim Zurücksetzen.
+
+- Nächste Bereinigung — Aufbewahrung des Eingabeverlaufs (`source_history_retention_days`), Aufbewahrung des Prüfprotokolls (`audit_log_retention_days`).
+- Neue Projekte (`project_output_mode`) — Befristet `timed`, Nur Endfassung `final`, Ausgewählte Konvertierungen `individual`, Letzte erfolgreiche Konvertierung `latest`, Alle erfolgreichen Konvertierungen `all`
+- Langzeitspeicherung (`allow_project_artifact_pinning`) — Ja `allow`, Nein `deny`
+
+Mit `--user` legen Sie ein Benutzerlimit innerhalb des Serverlimits fest. Der Wert `deny` für `allow_project_artifact_pinning` sperrt neue Langzeitspeicherungen. Bestehende bleiben erhalten. Nur ein Eigentümer kann die Sperre aufheben.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Unter [Einstellungen in der Administration](/admin/settings/) können Sie die geltenden Einstellungen und eine Vorschau der Änderungen einsehen. Auf der Kommandozeile geht das mit `n624-latex admin system config preview <key> [value]`. Stellen Sie die Aufbewahrung für einmalige Ergebnisse, Projektergebnisse und einmalige Quellen getrennt ein. Neue Aufträge übernehmen die Einstellungen bei der Annahme. Auch Entwurfsvorschauen speichern die Einstellungen bei der Annahme. Gilt für neu angenommene Aufträge. Für ältere Einträge ohne gespeicherten Wert verwendet die Bereinigung den Standardwert des Hosts. Siehe [Aufbewahrung und Schutz laufender Downloads](/de/docs/api/#render-retention).
 
@@ -201,3 +229,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Wiederherstellung ausstehend — `sudo n624-latex server config recover`
+
+## Benachrichtigungsversand {#notification-delivery}
+
+Der Versand ist standardmäßig deaktiviert. Nach der Installation kann der Serverinhaber im Browser oder Terminal Ereignisse je Ziel auswählen, speichern und einen Test senden. Verwenden Sie HTTPS mit einem HMAC-Schlüssel von mindestens 32 Zeichen oder SMTP. Wählen Sie für SMTP TLS ab Verbindungsbeginn (meist Port 465) oder STARTTLS (meist Port 587).
+
+Ereignisse auswählen. Alle Zielfelder leer lassen, um das Ziel zu behalten. Ändern oder Deaktivieren löscht wartende Nachrichten. Bleibt das Ziel gleich, werden nur wartende Nachrichten zu abgewählten Ereignissen gelöscht.
+
+Tests gehen an das gespeicherte Ziel. Übernehmen Sie zuerst die Änderungen für diesen Kanal. Prüfen Sie vor der Bestätigung die ID. Sie ändert sich beim Ersetzen des Ziels und verrät keine Adresse.
+
+Ein Test in der Warteschlange wurde vom Server angenommen. Prüfen Sie den Eingang am Ziel. Ist die Annahme unklar, prüfen Sie vor einem neuen Versuch den Zustellstatus unter Benachrichtigungen in Admin Web.
+
+Ändern sich während der Prüfung das gespeicherte Ziel oder die Ereignisse dieses Kanals, bricht der Assistent das Speichern, Deaktivieren oder Testen ab. Öffnen Sie den Benachrichtigungsversand erneut und prüfen Sie die aktuellen Einstellungen.
+
+Der Server meldet Beginn und Ende einer Störung und versucht den Versand bis zu fünfmal. Inhaber können Fehler und Warteschlange prüfen, die Einstellungen korrigieren und einen Test senden.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

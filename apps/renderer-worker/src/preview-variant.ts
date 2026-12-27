@@ -4,6 +4,8 @@ import {
   previewRelativePath,
   previewResolutionLimits,
   type PreviewResolution,
+  type PreviewResolutionLimits,
+  type PreviewSize,
 } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 
@@ -16,7 +18,7 @@ export const previewVariantTimeoutMs = 75_000;
 export const previewVariantProgram = String.raw`
 umask 0007
 export LC_ALL=C.UTF-8
-page=$1 mode=$2 value=$3 output=$4 max_edge=$5 max_pixels=$6 max_bytes=$7
+page=$1 mode=$2 value=$3 output=$4 max_edge=$5 max_pixels=$6 max_bytes=$7 planned_width=$8 planned_height=$9
 pdf=/work/pdf/result.pdf
 cd /work/output
 [ -f "$pdf" ] || exit 79
@@ -49,12 +51,19 @@ width=$1 height=$2 turned=$3
 awk -v w="$width" -v h="$height" -v edge="$max_edge" -v pixels="$max_pixels" \
   'BEGIN { exit !(w<=edge && h<=edge && w*h<=pixels) }' || exit 75
 printf '%s %s\n' "$width" "$height" > geometry
-if [ "$mode" = dpi ]; then
+# For measured pages use both final sides, also at a chosen DPI. This
+# avoids re-rounding unprinted fractional points inside Poppler. Clip any
+# extra row/column caused by floating-point scaling.
+if [ "$mode" = dpi ] && [ "$planned_width" = 0 ]; then
   set -- -r "$value"
 elif [ "$turned" = 1 ]; then
   set -- -scale-to-x "$height" -scale-to-y "$width"
 else
   set -- -scale-to-x "$width" -scale-to-y "$height"
+fi
+if [ "$planned_width" != 0 ]; then
+  [ "$width" = "$planned_width" ] && [ "$height" = "$planned_height" ] || exit 71
+  set -- "$@" -W "$width" -H "$height"
 fi
 mkdir -p "$(dirname "$output")"
 converting=$(date +%s)
@@ -84,15 +93,21 @@ export function previewVariantArguments(
   page: number,
   resolution: PreviewResolution,
   maxBytes: number,
+  limits: PreviewResolutionLimits = previewResolutionLimits,
+  planned?: PreviewSize,
 ): string[] {
   return [
     String(page),
     resolution.mode,
     String(resolution.value),
     previewRelativePath(page, resolution),
-    String(previewResolutionLimits.maxEdgePixels),
-    String(previewResolutionLimits.maxPixels),
-    String(maxBytes),
+    String(
+      Math.min(limits.maxEdgePixels, previewResolutionLimits.maxEdgePixels),
+    ),
+    String(Math.min(limits.maxPixels, previewResolutionLimits.maxPixels)),
+    String(Math.min(maxBytes, previewResolutionLimits.maxFileBytes)),
+    String(planned?.width ?? 0),
+    String(planned?.height ?? 0),
   ];
 }
 
@@ -139,6 +154,7 @@ export function isFinalVariantFailure(error: unknown): boolean {
     error instanceof AppError &&
     [
       "OUTPUT_LIMIT",
+      "PREVIEW_RESOLUTION_INVALID",
       "PREVIEW_PIXEL_LIMIT",
       "PREVIEW_MEMORY_LIMIT",
       "PREVIEW_CONVERSION_TIMEOUT",
@@ -170,12 +186,13 @@ export async function pngPixels(
   }
 }
 
-/** The requested side must be exact. For the sides derived from the page box,
- * pdfinfo prints two decimals, so allow one pixel of rounding. */
+/** Measured pages must match both planned sides. Legacy Jobs allow one
+ * pixel of rounding on derived sides because pdfinfo prints two decimals. */
 export function assertVariantPixels(
   resolution: PreviewResolution,
   pixels: { width: number; height: number },
   geometry: string,
+  planned?: PreviewSize,
 ): void {
   const [width = NaN, height = NaN] = geometry.trim().split(" ").map(Number);
   const { mode, value } = resolution;
@@ -188,6 +205,8 @@ export function assertVariantPixels(
   const { maxEdgePixels, maxPixels } = previewResolutionLimits;
   if (
     requested !== value ||
+    (planned &&
+      (pixels.width !== planned.width || pixels.height !== planned.height)) ||
     !(Math.abs(pixels.width - width) <= 1) ||
     !(Math.abs(pixels.height - height) <= 1)
   )

@@ -13,6 +13,14 @@ updates:
       timezone: Asia/Tokyo
     open-pull-requests-limit: 10
     versioning-strategy: increase
+    ignore:
+      # 0.8.4 writes other ZIP bytes for the same files, so unchanged Sources
+      # would no longer be recognized. A local patch is tied to 0.8.3 as well.
+      - dependency-name: fflate
+        versions: ["0.8.4"]
+      # WebKit in 1.66 names downloads with special characters differently.
+      - dependency-name: playwright
+        versions: ["1.66.x"]
     groups:
       production-dependencies:
         dependency-type: production

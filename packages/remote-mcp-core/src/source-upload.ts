@@ -14,8 +14,10 @@ import { basename, dirname, join } from "node:path";
 import {
   requestSignal,
   assertSourceWritable,
+  assertSourceArchivePresent,
   registerReservedSourceBatch,
   sourceRetentionDeadline,
+  retentionFor,
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
@@ -46,7 +48,10 @@ import {
 } from "../../../deploy/scripts/durable-storage.mjs";
 import { acquireInheritedMutationLockForPath } from "../../../deploy/scripts/inherited-mutation-lock.mjs";
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
-import { summarizeSource, type RemoteSourceSummary } from "./source-ingest.js";
+import {
+  summarizeSourceWithRetention,
+  type RemoteSourceSummary,
+} from "./source-ingest.js";
 
 const SOURCE_UPLOAD_LEASE_MS = 60_000;
 const NATIVE_ATTACHMENT_UPLOAD_MS = 90 * 60_000;
@@ -63,6 +68,7 @@ export interface RemoteSourceUpload {
   receivedBytes: number;
   expiresAt: string;
   maxChunkBytes: number;
+  retention?: import("@latex-renderer/contracts").Retention;
 }
 
 export class RemoteSourceUploads {
@@ -85,22 +91,28 @@ export class RemoteSourceUploads {
     this.validateUpload({ expectedBytes, sha256 });
     const existing = nativeAttachment
       ? undefined
-      : this.database.sources.findReady(
+      : this.database.sources.findReusable(
+          this.storageRoot,
           identity.userId,
           sha256,
           expectedBytes,
           nowIso(),
           { oneOffDownload: true },
         );
-    if (existing !== undefined)
+    if (existing !== undefined) {
       return {
         uploadId: existing.id,
         sourceId: existing.id,
         expectedBytes,
         receivedBytes: expectedBytes,
+        retention: retentionFor(this.database, {
+          kind: "source",
+          id: existing.id,
+        }),
         expiresAt: sourceRetentionDeadline(existing),
         maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
       };
+    }
     const [upload] = await this.reserveUploads(
       identity.userId,
       { expectedBytes, sha256 },
@@ -309,7 +321,15 @@ export class RemoteSourceUploads {
             sourceRetentionDeadline(source) <= now
           ? "expired"
           : source.status;
+    if (status === "ready")
+      assertSourceArchivePresent(this.storageRoot, source);
     return {
+      ...(ready && {
+        retention: retentionFor(this.database, {
+          kind: "source",
+          id: source.id,
+        }),
+      }),
       ...uploadProgress(
         source,
         status === "ready" ? source.size : source.upload_received_bytes,
@@ -345,8 +365,10 @@ export class RemoteSourceUploads {
     base64: string,
   ): Promise<RemoteSourceUpload> {
     const source = this.sources.assertOwnedSource(userId, uploadId);
-    if (source.status === "ready")
+    if (source.status === "ready") {
       this.sources.resolveOwnedSource(userId, uploadId);
+      assertSourceArchivePresent(this.storageRoot, source);
+    }
     if (source.status !== "ready" && source.expires_at <= nowIso())
       throw new AppError(
         "SOURCE_UPLOAD_EXPIRED",
@@ -392,7 +414,13 @@ export class RemoteSourceUploads {
       } finally {
         await handle.close();
       }
-      return uploadProgress(source, source.size);
+      return {
+        ...uploadProgress(source, source.size),
+        retention: retentionFor(this.database, {
+          kind: "source",
+          id: source.id,
+        }),
+      };
     }
     const leaseOwner = `remote-mcp:${process.pid}:${randomUUID()}`,
       timestamp = nowIso(),
@@ -487,12 +515,11 @@ export class RemoteSourceUploads {
     uploadId: string,
   ): Promise<RemoteSourceSummary> {
     const source = this.sources.assertOwnedSource(userId, uploadId);
-    if (source.status === "ready")
-      return summarizeSource(
-        this.database,
-        this.sources.resolveOwnedSource(userId, uploadId),
-        null,
-      );
+    if (source.status === "ready") {
+      const ready = this.sources.resolveOwnedSource(userId, uploadId);
+      assertSourceArchivePresent(this.storageRoot, ready);
+      return summarizeSourceWithRetention(this.database, ready, null);
+    }
     if (source.expires_at <= nowIso())
       throw new AppError(
         "SOURCE_UPLOAD_EXPIRED",
@@ -695,7 +722,7 @@ export class RemoteSourceUploads {
                 "SOURCE_CREATE_FAILED",
                 "Source creation failed",
               );
-            return summarizeSource(this.database, ready, null);
+            return summarizeSourceWithRetention(this.database, ready, null);
           } finally {
             if (staged !== undefined) await rm(staged, { force: true });
           }

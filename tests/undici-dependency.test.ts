@@ -1,11 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 
-// Wrangler also embeds Undici in its CLI: fixing Miniflare's installed copy
-// alone does not replace that code. Keep both dependency boundaries covered.
 function patchedVersion(version: string | undefined) {
   if (version === undefined) return false;
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
@@ -28,40 +26,69 @@ it("keeps every locked Undici copy outside the selected advisories", () => {
   }
 });
 
-it("also checks the Undici implementation embedded in the published Wrangler CLI", () => {
+it.each(["wrangler", "miniflare"] as const)(
+  "%s loads a fixed Undici from its installed dependencies",
+  (name) => {
+    const root = createRequire(join(process.cwd(), "package.json"));
+    const entry =
+      name === "wrangler"
+        ? root.resolve("wrangler")
+        : createRequire(root.resolve("wrangler")).resolve("miniflare");
+    const source = readFileSync(entry, "utf8");
+    expect(source).toContain('require("undici")');
+    expect(source).not.toContain("node_modules/undici/");
+    const installed = createRequire(entry)("undici/package.json") as {
+      version: string;
+    };
+    expect(installed.version).toBe("8.13.1");
+  },
+);
+
+// Extract only Wrangler's imports and workers-utils transport. Running the
+// entire CLI would also initialize unrelated commands and configuration.
+function wranglerTransport() {
   const root = createRequire(join(process.cwd(), "package.json"));
-  const cli = readFileSync(
-    join(
-      dirname(root.resolve("wrangler/package.json")),
-      "wrangler-dist/cli.js",
-    ),
-    "utf8",
-  );
-  const versions = [
-    ...cli.matchAll(/\.pnpm\/undici@([^/]+)\/node_modules\/undici\//g),
-  ];
-  // Fail closed if a future bundle removes these provenance markers.
-  expect(versions.length).toBeGreaterThan(0);
-  for (const version of new Set(versions.map((match) => match[1]))) {
-    if (patchedVersion(version)) continue;
-    // The published bundle keeps its original provenance marker. Its fixed
-    // implementation is exercised below, independently of this pin guard.
-    expect(version).toBe("7.29.1");
-    const metadata = root("wrangler/package.json") as { version: string };
-    expect(metadata.version).toBe("4.152.0");
-    expect(readFileSync("pnpm-workspace.yaml", "utf8")).toContain(
-      "wrangler@4.152.0: patches/wrangler@4.152.0.patch",
-    );
-    expect(readFileSync("pnpm-lock.yaml", "utf8")).toMatch(
-      /wrangler@4\.152\.0\(patch_hash=[a-f0-9]+\)/,
-    );
+  const cli = readFileSync(root.resolve("wrangler"), "utf8");
+  function extract(pattern: RegExp, boundary: string) {
+    const match = pattern.exec(cli);
+    if (!match)
+      throw new Error(`Wrangler bundle changed: expected ${boundary}`);
+    return match[0];
   }
-});
+
+  const api = extract(
+    /^async function performApiFetchBase\([^\n]*\n[\s\S]*?^\}/m,
+    "performApiFetchBase",
+  );
+  expect(api, "Wrangler API must use the workers-utils transport").toMatch(
+    /^\s*return await fetch\$2\(`\$\{getCloudflareApiBaseUrl\(complianceConfig\)\}/m,
+  );
+  const transport = extract(
+    /^\/\/ \.\.\/workers-utils\/src\/http-transport\.ts\n[\s\S]*?(?=^var init_http_transport = )/m,
+    "workers-utils http-transport.ts",
+  );
+  expect(
+    transport,
+    "Unexpected module inside Wrangler transport",
+  ).not.toContain("\n// ");
+  expect(transport).toContain("function fetch$2(input, init)");
+  return [
+    extract(/^let undici = require\("undici"\);$/m, "Undici import"),
+    extract(
+      /^let undici_lib_web_fetch_request_js = require\("undici\/lib\/web\/fetch\/request\.js"\);$/m,
+      "Undici Request import",
+    ),
+    transport,
+    "fetch$2",
+  ].join("\n");
+}
 
 function runUndici(
   source: string,
   implementation: "miniflare" | "wrangler" = "miniflare",
 ) {
+  const transportSource =
+    implementation === "wrangler" ? wranglerTransport() : null;
   execFileSync(
     process.execPath,
     [
@@ -76,24 +103,30 @@ function runUndici(
       import { readFileSync } from "node:fs";
       import { dirname } from "node:path";
       const root = createRequire(process.cwd() + "/package.json");
-      const wrangler = createRequire(root.resolve("wrangler/package.json"));
+      const wrangler = createRequire(root.resolve("wrangler"));
       const miniflare = createRequire(wrangler.resolve("miniflare"));
-      let undici;
-      if (${JSON.stringify(implementation)} === "wrangler") {
-        const filename = root.resolve("wrangler");
-        const bundle = readFileSync(filename, "utf8");
-        const start = bundle.indexOf("var require_undici = __commonJS({");
-        const end = bundle.indexOf("\\n// ../workers-utils/src/cfetch/errors.ts", start);
-        assert(start > 0 && end > start, "Wrangler bundle boundary changed");
-        // Execute the shipped modules verbatim, stopping before CLI commands.
-        // Only expose the same private Undici export used by its API caller.
-        const loaded = new Module(filename);
-        loaded.filename = filename;
-        loaded.paths = Module._nodeModulePaths(dirname(filename));
-        loaded._compile(bundle.slice(0, end) + "\\nmodule.exports = require_undici();", filename);
-        undici = loaded.exports;
-      } else undici = miniflare("undici");
-      const { fetch, Client, Pool, BalancedPool, interceptors } = undici;
+      const transportSource = ${JSON.stringify(transportSource)};
+      const consumer = transportSource === null ? miniflare : wrangler;
+      const undici = consumer("undici");
+      const { Client, Pool, BalancedPool, interceptors } = undici;
+      let fetch = undici.fetch;
+      if (transportSource !== null) {
+        const { runInNewContext } = await import("node:vm");
+        const transport = runInNewContext(transportSource, { require: wrangler });
+        // Observe the real dependency in this child only, on both dispatcher paths.
+        const originalFetch = undici.fetch;
+        let calls = 0;
+        undici.fetch = (url, init) => {
+          calls++;
+          return originalFetch(url, init);
+        };
+        fetch = (url, init) => {
+          const before = calls;
+          const response = transport(url, init);
+          assert.equal(calls, before + 1, "Wrangler must call its installed Undici fetch");
+          return response;
+        };
+      }
       async function withServer(handler, run) {
         const server = createServer(handler);
         server.listen(0, "127.0.0.1");
@@ -193,6 +226,7 @@ it("keeps Miniflare's default cf fetch fallback and compressed JSON initializati
     loaded._compile(readFileSync(filename, "utf8") +
       "\\nmodule.exports.fixture = { setupCf, fallbackCf };", filename);
     const { setupCf, fallbackCf } = loaded.exports.fixture;
+    const loadCf = () => setupCf(log, undefined, undici.getGlobalDispatcher);
     const originalFetch = undici.fetch;
     let origin, warnings = 0, requests = 0;
     // Redirect only the fixed upstream cf.json request; retain the real fetch.
@@ -213,7 +247,7 @@ it("keeps Miniflare's default cf fetch fallback and compressed JSON initializati
     try {
       await once(bad.listen(0, "127.0.0.1"), "listening");
       origin = "http://127.0.0.1:" + bad.address().port;
-      assert.deepEqual(await setupCf(log, undefined), fallbackCf);
+      assert.deepEqual(await loadCf(), fallbackCf);
       await socketClosed;
       assert.equal(warnings, 1);
       assert.equal(existsSync(process.env.CLOUDFLARE_CF_FETCH_PATH), false);
@@ -224,9 +258,9 @@ it("keeps Miniflare's default cf fetch fallback and compressed JSON initializati
         res.end(gzipSync(JSON.stringify(data)));
       }, async url => {
         origin = url;
-        assert.deepEqual(await setupCf(log, undefined), data);
+        assert.deepEqual(await loadCf(), data);
         // The successful cache prevents a second request.
-        assert.deepEqual(await setupCf(log, undefined), data);
+        assert.deepEqual(await loadCf(), data);
       });
       assert.equal(requests, 2);
       assert.equal(warnings, 1);

@@ -6,7 +6,7 @@ import {
   readRequirements,
   submitDraftOperation,
 } from "@latex-renderer/client-core";
-import { AppError } from "@latex-renderer/shared";
+import { AppError, pageSize } from "@latex-renderer/shared";
 import { humanText } from "./messages.js";
 
 function version(value: string) {
@@ -66,19 +66,34 @@ export function registerJobReads(jobs: Command, run: Run) {
 
 export function registerAuthoring(program: Command, run: Run) {
   const draft = program.command("draft").description(humanText("sharedDraft"));
-  for (const name of ["show", "open"] as const)
-    draft
-      .command(name)
-      .argument("<project-id>")
-      .action((projectId: string) =>
-        run(`draft.${name}`, (client, signal) =>
-          client.runAuthoringOperation(
-            name === "show" ? "get_project_draft" : "open_project_draft",
-            { projectId },
-            { signal },
-          ),
+  draft
+    .command("show")
+    .argument("<project-id>")
+    .option("--page-size <number>", "1–50", (value: string) =>
+      pageSize(value, { maxSize: 50 }),
+    )
+    .option("--cursor <cursor>")
+    .action((projectId: string, page: { pageSize?: number; cursor?: string }) =>
+      run("draft.show", (client, signal) =>
+        client.runAuthoringOperation(
+          "get_project_draft",
+          { projectId, ...page },
+          { signal },
         ),
-      );
+      ),
+    );
+  draft
+    .command("open")
+    .argument("<project-id>")
+    .action((projectId: string) =>
+      run("draft.open", (client, signal) =>
+        client.runAuthoringOperation(
+          "open_project_draft",
+          { projectId },
+          { signal },
+        ),
+      ),
+    );
 
   const exact = (name: string) =>
     draft
@@ -251,8 +266,15 @@ export function registerAuthoring(program: Command, run: Run) {
   }
 }
 
-export function authoringError(error: unknown): never {
+export function authoringError(error: unknown, command?: string): never {
   if (error instanceof AppError) {
+    if (command === "draft.show" && error.code === "DRAFT_VERSION_CONFLICT")
+      throw new AppError(
+        error.code,
+        humanText("restartDraftFiles"),
+        error.status,
+        error.details,
+      );
     if (
       error.code === "DRAFT_VERSION_CONFLICT" ||
       error.code === "DOCUMENT_CONDITIONS_CONFLICT"

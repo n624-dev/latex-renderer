@@ -6,8 +6,8 @@ description: Configurez l’authentification, HTTPS et les limites d’exécutio
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "83bb09c772d2"
-translatedFrom: "3e80c4b9cb27"
+revision: "57891ef6ffb0"
+translatedFrom: "ba855a5512d8"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Paramètres](/admin/settings/) → **Longueur maximale de la file** → **Modifier**. Pour supprimer un remplacement, choisissez **Rétablir la valeur par défaut de l’hôte**, indiquez un motif et confirmez. Définir ou supprimer un remplacement nécessite l’accès en écriture à l’Admin API. Seul un propriétaire peut augmenter une limite.
 
+Dans Administration → Utilisateurs, ouvrez **Utilisation et limites** pour voir le stockage utilisé, les tâches en attente ou en cours, les limites et leur origine. Seuls les propriétaires peuvent augmenter les limites, même par réinitialisation. Une baisse préserve les fichiers et les tâches acceptées. Chaque utilisateur peut consulter ses limites dans Stockage ou avec `n624-latex projects storage <project-id>`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Conditions de démarrage d’un rendu {#start-conditions}
 
 Avant de démarrer, le Worker vérifie la RAM libre, la pression mémoire, la pression des E/S disque et l’espace de stockage libre. Tant qu’une condition n’est pas remplie, les nouvelles tâches restent en file d’attente. Elles démarrent automatiquement dès que toutes les conditions sont remplies. Les tâches en cours se poursuivent. Ces vérifications ne réservent pas de mémoire et ne changent pas la limite de mémoire d’un rendu en cours.
@@ -156,12 +164,32 @@ La [page Système](/admin/system/) indique si la limite est active. Seul un prop
 
 ### Conservation des rendus et des sources {#render-retention-controls}
 
-Avec `--user`, fixez une limite par utilisateur dans la limite du serveur. Régler `allow_project_artifact_pinning` sur 0 bloque les nouvelles conservations de longue durée. Les précédentes restent en place. Seul un propriétaire peut lever cette restriction.
+**Appliquer la conservation aux données existantes** — `POST /system/retention`, `admin:jobs:write`
+
+- **Données à modifier** — Résultats (`outputs`) / Fichiers d’entrée (`sources`)
+- **Champ d’application** — Un utilisateur (`--user <user-id>`) / Tous les utilisateurs
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Réglez la durée et la conservation longue durée dans les limites du compte. Seul le propriétaire peut prolonger la conservation de l’historique, même par réinitialisation.
+
+- Prochain nettoyage — Conservation de l’historique des entrées (`source_history_retention_days`), Conservation du journal d’audit (`audit_log_retention_days`).
+- Nouveaux projets (`project_output_mode`) — Durée limitée `timed`, Version finale uniquement `final`, Conversions choisies `individual`, Dernière conversion réussie `latest`, Toutes les conversions réussies `all`
+- Conservation longue durée (`allow_project_artifact_pinning`) — Oui `allow`, Non `deny`
+
+Avec `--user`, fixez une limite par utilisateur dans la limite du serveur. Régler `allow_project_artifact_pinning` sur `deny` bloque les nouvelles conservations de longue durée. Les précédentes restent en place. Seul un propriétaire peut lever cette restriction.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Dans [Paramètres, dans l’administration](/admin/settings/), vérifiez les réglages en vigueur et prévisualisez les modifications. Vous pouvez aussi utiliser `n624-latex admin system config preview <key> [value]`. Réglez séparément la conservation des résultats ponctuels, des résultats de projet et des sources ponctuelles. Chaque nouvelle tâche enregistre ces valeurs à son admission. Les paramètres de conservation sont aussi enregistrés à l’admission des aperçus de brouillon. S’applique aux tâches nouvellement acceptées. Le nettoyage utilise la valeur par défaut de l’hôte pour les anciennes entrées sans valeur enregistrée. Voir la [conservation des rendus et la protection des téléchargements](/fr/docs/api/#render-retention).
 
@@ -201,3 +229,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Récupération en attente — `sudo n624-latex server config recover`
+
+## Envoi des notifications {#notification-delivery}
+
+L’envoi est désactivé par défaut. Après l’installation, le propriétaire du serveur peut choisir les événements par destination dans le navigateur ou le terminal, enregistrer et envoyer un test. Utilisez HTTPS avec une clé HMAC d’au moins 32 caractères ou SMTP. Pour SMTP, choisissez TLS dès la connexion (port 465 en général) ou STARTTLS (port 587 en général).
+
+Sélectionnez les événements. Laissez tous les champs de destination vides pour la conserver. La modifier ou la désactiver efface les messages en attente. Si vous conservez la destination, seuls les messages en attente pour les événements désélectionnés sont supprimés.
+
+Le test utilise la destination enregistrée. Appliquez d’abord les modifications de ce canal. Vérifiez l’identifiant avant de confirmer. Il change quand vous remplacez la destination et ne révèle aucune adresse.
+
+La mise en file d’attente indique que le serveur a accepté le test. Vérifiez sa réception à destination. En cas de doute sur son acceptation, consultez l’état de livraison dans les notifications d’Admin Web avant de réessayer.
+
+Si la destination enregistrée ou les événements de ce canal changent pendant la vérification, l’assistant annule l’enregistrement, la désactivation ou le test. Rouvrez les paramètres d’envoi des notifications et vérifiez les valeurs actuelles.
+
+Le serveur signale l’ouverture et la résolution des incidents et fait jusqu’à cinq tentatives. Les propriétaires peuvent vérifier les échecs et la file d’attente, corriger les paramètres et envoyer un test.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

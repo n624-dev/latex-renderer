@@ -8,6 +8,7 @@ export interface RendererHttpsConnection {
   tokenEndpoint: string;
   registrationEndpoint: string;
   responseIncludesIssuer: boolean;
+  permissionChoices?: true;
 }
 
 export class InvalidRendererAddress extends Error {}
@@ -120,6 +121,9 @@ export async function discoverRendererHttps(
     authorizationEndpoint,
     tokenEndpoint,
     registrationEndpoint,
+    ...(authorizationServer.renderer_permission_choices === true && {
+      permissionChoices: true as const,
+    }),
     responseIncludesIssuer:
       authorizationServer.authorization_response_iss_parameter_supported ===
       true,

@@ -1,6 +1,13 @@
 import { createPublicKey, randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import {
+  mkdir,
+  writeFile,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+} from "node:fs/promises";
 import { createServer, type RequestOptions } from "node:https";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { createRequire } from "node:module";
@@ -38,12 +45,14 @@ import {
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { zipStoredFiles } from "../apps/admin-web/src/browser/render/zip-writer.js";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import { RelayReferences } from "../apps/public-mcp-gateway/src/relay-references.js";
 import {
   connectionCode,
   publicGatewayBearer,
+  publicGatewaySession,
   switchToHttps,
 } from "./helpers/public-mcp.js";
 import { hasPreviousRelay, previousRelay } from "./helpers/previous-relay.js";
@@ -93,6 +102,7 @@ async function fixture(
     agentFrame?: number;
     gatewayFrame?: number;
     concurrency?: number;
+    agentCapacity?: number;
     agent?: typeof createAgent;
     gateway?: typeof createGateway;
     renderer?: typeof createLocalRelay;
@@ -199,7 +209,7 @@ async function fixture(
     const profile = store.profileFor(instanceId, "user");
     const scopes = ["mcp:read", "mcp:render"] as const;
     const grant = grants.create("user", 1, scopes, Date.now());
-    const auth = store.createAuthorization(
+    const pending = store.createAuthorization(
       {
         profileId: profile.id,
         transportId: transport.id,
@@ -209,7 +219,10 @@ async function fixture(
       },
       Date.now(),
     );
-    const bearer = publicGatewayBearer(gateway.tokens, auth);
+    const { auth, token: bearer } = publicGatewaySession(
+      gateway.tokens,
+      pending,
+    );
     const secret = "a".repeat(43);
     const localFetch = vi.fn<typeof fetch>((url, init) => {
       const request = new Request(url, init);
@@ -227,7 +240,7 @@ async function fixture(
       transportId: transport.id,
       key: keys.agentPrivateKey,
       maximumBytes: options.agentFrame ?? 1024 ** 2,
-      capacity: 2,
+      capacity: options.agentCapacity ?? 2,
       timeoutMs: 15_000,
       secret,
       adminSecret: "b".repeat(43),
@@ -362,6 +375,7 @@ async function fixture(
   }
   return {
     ...(await connect()),
+    root,
     mcp,
     renders,
     connect,
@@ -761,6 +775,34 @@ it("requires a matching final length and digest before publication", async () =>
   }
 });
 
+it("reports the agent's own busy refusal while the gateway still has capacity", async () => {
+  const f = await fixture((_req, res) => res.end(), {
+    concurrency: 2,
+    agentCapacity: 1,
+  });
+  const events = new EventEmitter();
+  const started = once(events, "started");
+  const localFetch = f.localFetch.getMockImplementation();
+  if (!localFetch) throw new Error("Missing Renderer fixture");
+  f.localFetch.mockClear().mockImplementationOnce(async (...args) => {
+    events.emit("started");
+    await once(events, "release");
+    return localFetch(...args);
+  });
+  const running = f.invoke("get_renderer_capabilities", {});
+  try {
+    await started;
+    expect((await f.invoke("get_renderer_capabilities", {})).error).toEqual({
+      code: "gateway_busy",
+      retryAfterSeconds: 2,
+    });
+    expect(f.localFetch).toHaveBeenCalledTimes(1);
+  } finally {
+    events.emit("release");
+    await running;
+  }
+});
+
 it("limits simultaneous calls per connection and overall and ends upstream reads on cancellation and disconnect", async () => {
   const events = new EventEmitter();
   const closed: string[] = [];
@@ -783,12 +825,18 @@ it("limits simultaneous calls per connection and overall and ends upstream reads
   const first = f.call("first", controller.signal).catch(() => undefined);
   await firstOpen;
   expect(destination.requests).toHaveLength(1);
-  expect((await f.call("busy")).error?.code).toBe("gateway_busy");
+  expect((await f.call("busy")).error).toEqual({
+    code: "gateway_busy",
+    retryAfterSeconds: 2,
+  });
   const secondOpen = once(events, "/second");
   const other = second.call("second");
   await secondOpen;
   expect(destination.requests).toHaveLength(2);
-  expect((await third.call("busy")).error?.code).toBe("gateway_busy");
+  expect((await third.call("busy")).error).toEqual({
+    code: "gateway_busy",
+    retryAfterSeconds: 2,
+  });
   // Cancellation must not depend on objects that only a signal refers to.
   const collect =
     globalThis.gc ??
@@ -1522,8 +1570,110 @@ async function oneOffSource(options: Parameters<typeof fixture>[1] = {}) {
   };
 }
 
+it.each([false, true])(
+  "streams the same Job ZIP over the agent file channel and rejects stale links (saved %s)",
+  checkJobArchive,
+);
+
+async function checkJobArchive(saved: boolean) {
+  const f = await oneOffSource();
+  const render = async () => {
+    if (!saved) return f.renders.createRender(f.owner, { sourceId: f.id });
+    const { id: projectId } = f.renders.createProject(f.owner, "Paper");
+    const revision = f.renders.attachProjectRevision(f.owner, {
+      projectId,
+      sourceId: f.id,
+      entrypoint: "main.tex",
+      displayName: "Saved",
+      originalFilename: "paper.zip",
+      outputs: ["pdf"],
+    });
+    f.database.raw
+      .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+      .run(f.id);
+    return f.renders.renderProjectRevision(f.owner, projectId, revision.id);
+  };
+  const { id: jobId } = await render();
+  const now = new Date().toISOString();
+  f.database.raw
+    .prepare("UPDATE jobs SET status='failed',completed_at=? WHERE id=?")
+    .run(now, jobId);
+  const output = join(f.root, "jobs", jobId, "output");
+  await mkdir(output, { recursive: true });
+  const log = Buffer.from("failed");
+  await writeFile(join(output, "compile.log"), log);
+  f.database.artifacts.insert({
+    id: "artifact_" + "b".repeat(32),
+    job_id: jobId,
+    type: "log",
+    relative_path: "compile.log",
+    size: log.length,
+    sha256: sha256Hex(log),
+    created_at: now,
+  });
+  const reply = await f.invoke("get_render_artifacts", {
+    jobId: f.seal(jobId),
+    bundle: true,
+  });
+  expect(JSON.stringify(reply)).not.toContain(jobId);
+  const bundle = reply.result?.bundle as {
+    downloadUrl: string;
+    sha256: string;
+  };
+  expect(bundle).toMatchObject({
+    deliveryModes: expect.arrayContaining([
+      "gateway_download",
+      "protected_web_download",
+    ]) as unknown,
+    protectedFallback: { access: "gateway_approved_browser" },
+  });
+  const response = await f.get(bundle.downloadUrl);
+  expect(response.status).toBe(200);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  expect(sha256Hex(bytes)).toBe(bundle.sha256);
+  const entries = await readZipBytes(bytes);
+  expect(sha256Hex(entries.get("source.zip") ?? "")).toBe(f.sha256);
+  expect(entries.get("compile.log")).toEqual(log);
+  expect(entries.has("manifest.json")).toBe(true);
+  const range = await f.get(bundle.downloadUrl, {
+    headers: { Range: "bytes=601000-601399" },
+  });
+  expect(Buffer.from(await range.arrayBuffer())).toEqual(
+    bytes.subarray(601000, 601400),
+  );
+  await vi.waitFor(() => expect(f.leases()).toBe(0));
+  f.database.raw
+    .prepare("UPDATE jobs SET error_code='OUTPUT_LIMIT' WHERE id=?")
+    .run(jobId);
+  expect((await f.get(bundle.downloadUrl)).status).toBe(409);
+  await vi.waitFor(() => expect(f.leases()).toBe(0));
+}
+
 it("delivers an owned one-off Source ZIP and file through the agent", async () => {
   const f = await oneOffSource();
+  const past = await f.invoke("list_projects", {
+    sources: true,
+    createdFrom: "2000-01-01T00:00:00Z",
+    createdBefore: "2000-01-02T00:00:00Z",
+  });
+  expect(past.result?.sources).toMatchObject({ items: [] });
+  const list = await f.invoke("list_projects", { sources: true });
+  const page = list.result?.sources as { items: { id: string }[] };
+  const id = page.items[0]?.id;
+  expect(id).toMatch(/^lrref_/);
+  expect(JSON.stringify(list)).not.toContain(f.id);
+  const job = await f.renders.createRender(f.owner, { sourceId: f.id });
+  f.database.raw
+    .prepare("UPDATE jobs SET status='failed' WHERE id=?")
+    .run(job.id);
+  for (const args of [{ sourceId: id }, { jobId: f.seal(job.id) }]) {
+    const detail = await f.invoke("list_projects", args);
+    expect(detail.result?.source).toMatchObject({
+      sha256: f.sha256,
+      paths: expect.arrayContaining([sourcePath]) as unknown,
+    });
+    expect(JSON.stringify(detail)).not.toContain(f.id);
+  }
   const file = await f.link(sourcePath);
   expect(file.download).toMatchObject({
     path: sourcePath,
@@ -1749,18 +1899,29 @@ it.skipIf(!hasPreviousRelay)(
     const previous = await previousRelay<{
       createGateway: typeof createGateway;
     }>("public-mcp-gateway", "gateway");
+    const legacy = await previousRelay<{
+      RelayReferences: typeof RelayReferences;
+    }>("public-mcp-gateway", "relay-references");
     const f = await oneOffSource({ gateway: previous.createGateway });
+    const key = Buffer.alloc(32, 7);
+    const references = new legacy.RelayReferences(key);
     const job = await f.renders.createRender(f.owner, { sourceId: f.id });
     f.database.raw
       .prepare("UPDATE jobs SET status='failed' WHERE id=?")
       .run(job.id);
-    const reply = await f.invoke("get_render_artifacts", {
+    const current = await f.invoke("get_render_artifacts", {
       jobId: f.seal(job.id),
     });
+    expect(current.error?.code).toBe("invalid_reference");
+
+    // Use references issued by the same release as the gateway under test.
+    const jobId = references.seal(f.auth, "object", job.id);
+    const sourceId = references.seal(f.auth, "object", f.id);
+    expect(new RelayReferences(key).open(f.auth, "object", jobId)).toBe(job.id);
+    const reply = await f.invoke("get_render_artifacts", { jobId });
     expect(Object.keys(reply.result ?? {})).toEqual(["job"]);
     expect(
-      (await f.invoke("get_render_artifacts", { sourceId: f.seal(f.id) })).error
-        ?.code,
+      (await f.invoke("get_render_artifacts", { sourceId })).error?.code,
     ).toBe("invalid_operation");
   },
 );

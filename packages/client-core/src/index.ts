@@ -22,7 +22,7 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import type {
@@ -38,10 +38,14 @@ import type {
 import {
   maxLocalPreviewDownloadPages,
   normalizePreviewResolution,
+  previewLimitViolation,
+  plannedPreviewSize,
   previewRelativePath,
   previewResolutionModes,
   renderIdempotencyKeyPattern,
   renderRecoverySchema,
+  publicRenderMessage,
+  splitWarnings,
   structuredErrorsSchema,
   storageQuotaDiagnosticSchema,
   type RenderRecovery,
@@ -49,6 +53,7 @@ import {
 } from "@latex-renderer/contracts";
 import {
   abortable,
+  waitForJobStatus,
   AppError,
   DEFAULT_RESOURCE_LIMITS,
   connectionFailureCode,
@@ -67,6 +72,8 @@ import {
 import ignore, { type Ignore } from "ignore";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { reviewArchive, type ReviewFiles } from "./preflight.js";
+import type { SourceZipOrigin } from "@latex-renderer/shared/source-preflight";
+export type { PackageCheck } from "@latex-renderer/contracts/renderer-mcp-definitions";
 export type { ReviewFiles, MissingReference } from "./preflight.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
 import { pollUntilTerminal, readStatusWithRetry, waitFor } from "./polling.js";
@@ -103,6 +110,8 @@ export {
   saveRevisionSource,
   saveSourceDownload,
 } from "./source-download.js";
+import { downloadDirectory } from "./source-download.js";
+import { withSourceDownloadDestination } from "./source-download-destination.js";
 export { withSourceDownloadDestination } from "./source-download-destination.js";
 
 export { shouldExcludeProjectPath } from "./project-files.js";
@@ -210,6 +219,7 @@ export type ClientCoreEvent =
   | { type: "artifact.downloaded"; name: string; path: string };
 
 export interface ArtifactPaths {
+  warningCounts?: { warnings: number; earlierWarningsOmitted: number };
   pdf?: string;
   errors?: string;
   log?: string;
@@ -267,6 +277,7 @@ async function reviewedSource(
   source: { size: number; files: number; sha256: string },
   limits: ResourceLimits | undefined,
   options: RenderOptions,
+  origin: SourceZipOrigin,
 ) {
   if (!options.reviewFiles) return source;
   assertArchiveSize(source.size, limits ?? DEFAULT_RESOURCE_LIMITS);
@@ -276,6 +287,7 @@ async function reviewedSource(
     limits,
     options.reviewFiles,
     options.signal,
+    origin,
   );
   return update
     ? { ...update, sha256: await hashFile(zip, options.signal) }
@@ -328,6 +340,7 @@ export async function renderProject(
       prepared.source,
       limits,
       options,
+      prepared.origin,
     );
     options.onEvent?.({ type: "archive.created", ...prepared.source });
     const outputDirectory =
@@ -358,6 +371,25 @@ export async function renderProject(
   }
 }
 
+async function readDiagnostics(path: string) {
+  try {
+    const report = structuredErrorsSchema.parse(
+      JSON.parse(await readFile(path, "utf8")),
+    );
+    for (const error of report.errors)
+      error.message = publicRenderMessage(error.message, report.exitCode) ?? "";
+    const { current, earlier } = splitWarnings(report.warnings);
+    return {
+      ...report,
+      warnings: current,
+      earlierWarningsOmitted: earlier.length,
+    };
+  } catch {
+    // Optional diagnostics must not change the outcome of the render.
+    return undefined;
+  }
+}
+
 /** Compile a project entrypoint and publish only the verified PDF. */
 export async function compileProjectPdf(
   client: ClientTransport,
@@ -379,7 +411,7 @@ export async function compileProjectPdf(
 ): Promise<{
   job: JobResponse;
   pdf?: string;
-  diagnostics?: StructuredErrors;
+  diagnostics?: StructuredErrors & { earlierWarningsOmitted: number };
 }> {
   const root = resolve(options.projectRoot ?? process.cwd());
   const entrypoint = validateEntrypointPath(
@@ -423,6 +455,7 @@ export async function compileProjectPdf(
       initial,
       limits,
       options,
+      "generated",
     );
     options.onEvent?.({ type: "archive.created", ...archive });
     const engine =
@@ -444,32 +477,27 @@ export async function compileProjectPdf(
     });
     const { job } = settled;
     const access = artifactTicketAccess(client, settled, options);
-    if (job.status !== "succeeded") {
-      const artifact = job.artifacts.find(
-        ({ relativePath }) => relativePath === "errors.json",
-      );
-      if (artifact !== undefined && artifact.size <= 1024 ** 2) {
-        try {
-          const path = join(work, "errors.json");
-          await downloadVerified(
-            client,
-            client.artifactUrl(job.id, "errors.json"),
-            access,
-            path,
-            artifact,
-          );
-          const diagnostics = structuredErrorsSchema.safeParse(
-            JSON.parse(await readFile(path, "utf8")),
-          );
-          if (diagnostics.success)
-            return { job, diagnostics: diagnostics.data };
-        } catch {
-          options.signal?.throwIfAborted();
-          // The Job failure remains authoritative if optional diagnostics are unavailable.
-        }
+    let diagnostics: Awaited<ReturnType<typeof readDiagnostics>>;
+    const artifact = job.artifacts.find(
+      ({ relativePath }) => relativePath === "errors.json",
+    );
+    if (artifact !== undefined && artifact.size <= 1024 ** 2) {
+      try {
+        const path = join(work, "errors.json");
+        await downloadVerified(
+          client,
+          client.artifactUrl(job.id, "errors.json"),
+          access,
+          path,
+          artifact,
+        );
+        diagnostics = await readDiagnostics(path);
+      } catch {
+        options.signal?.throwIfAborted();
       }
-      return { job };
     }
+    if (job.status !== "succeeded")
+      return { job, ...(diagnostics && { diagnostics }) };
 
     const pdf = job.artifacts.find(
       ({ relativePath }) => relativePath === "result.pdf",
@@ -522,7 +550,7 @@ export async function compileProjectPdf(
         name: "result.pdf",
         path: destination,
       });
-      return { job, pdf: destination };
+      return { job, pdf: destination, ...(diagnostics && { diagnostics }) };
     } finally {
       await rm(stage, { recursive: true, force: true }).catch(() => undefined);
     }
@@ -828,6 +856,12 @@ export function quotaDiagnostic(error: unknown) {
 export function renderRecoveryMessage(
   recovery?: RenderRecovery,
   cliCommand?: string,
+  labels?: {
+    check: (command: string, status: string | undefined) => string;
+    draft: (key: string) => string;
+    replay: (command: string) => string;
+    retryLookup: (command: string) => string;
+  },
 ) {
   const {
     admissionUncertain,
@@ -839,20 +873,51 @@ export function renderRecoveryMessage(
     jobId,
     lastStatus,
   } = recovery ?? {};
-  if (recovery?.projectCreation && idempotencyKey)
+  if (recovery?.projectCreation && idempotencyKey) {
+    const command = `${cliCommand} projects create <name> --idempotency-key ${idempotencyKey}`;
     return cliCommand
-      ? `${cliCommand} projects create <name> --idempotency-key ${idempotencyKey}`
-      : `create_project · idempotencyKey=${idempotencyKey}`;
+      ? labels
+        ? labels.replay(command)
+        : command
+      : `create_project, idempotencyKey=${idempotencyKey}`;
+  }
   let check: string | undefined;
   if (jobId) {
     const query = cliCommand
       ? `Run ${cliCommand} jobs get ${jobId}`
       : `Call get_render_status with jobId ${jobId}`;
-    check = `${query} (last observed status: ${lastStatus ?? "unknown"}).`;
+    check =
+      labels && cliCommand
+        ? labels.check(
+            `${cliCommand} jobs get ${jobId}`,
+            lastStatus ?? undefined,
+          )
+        : `${query} (last observed status: ${lastStatus ?? "unknown"}).`;
   }
   if (idempotencyKey && admissionUncertain && projectId && !revisionId)
-    return `The result is unknown. Repeat the same Draft ${cliCommand ? "command with --idempotency-key" : "operation with idempotencyKey"} ${idempotencyKey} within 24 hours.`;
+    return labels && cliCommand
+      ? labels.draft(idempotencyKey)
+      : `The result is unknown. Repeat the same Draft ${cliCommand ? "command with --idempotency-key" : "operation with idempotencyKey"} ${idempotencyKey} within 24 hours.`;
   if (idempotencyKey && (admissionUncertain || (projectId && revisionId))) {
+    if (labels && cliCommand) {
+      const operation =
+        projectId && revisionId
+          ? `projects render ${projectId} ${revisionId}`
+          : retryOfJobId
+            ? `jobs retry ${retryOfJobId}`
+            : sourceId
+              ? `render --source ${sourceId}`
+              : "render";
+      const command = `${cliCommand} ${operation} --idempotency-key ${idempotencyKey}`;
+      return [
+        check,
+        admissionUncertain
+          ? labels.replay(command)
+          : labels.retryLookup(command),
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
     let instruction: string;
     if (cliCommand && projectId && revisionId) {
       instruction = `\`${cliCommand} projects render ${projectId} ${revisionId} --idempotency-key ${idempotencyKey}\` with the original render options`;
@@ -945,8 +1010,30 @@ export async function getJob(
   client: ClientTransport,
   jobId: string,
   signal?: AbortSignal,
+  waitSeconds?: number,
 ): Promise<JobResponse> {
   signal?.throwIfAborted();
+  if (waitSeconds) {
+    let access: JobTicketAccess | undefined;
+    return waitForJobStatus(
+      async (readSignal) => {
+        access ??= createJobTicketAccess(
+          client,
+          {
+            jobId,
+            ...(await client.renewJobTicket(jobId, { signal: readSignal })),
+          },
+          { signal: readSignal },
+        );
+        return access.read((ticket) =>
+          client.job(jobId, ticket, { signal: readSignal }),
+        );
+      },
+      (job) => job.status,
+      waitSeconds,
+      signal ?? new AbortController().signal,
+    );
+  }
   const renewed = await client.renewJobTicket(jobId, { signal });
   return client.job(jobId, renewed.jobTicket, { signal });
 }
@@ -977,6 +1064,70 @@ function checkDownloadAvailability(job: JobResponse): void {
       "The Job results have expired.",
       410,
     );
+}
+
+export async function downloadJobBundle(
+  client: Pick<ClientTransport, "job" | "renewJobTicket"> & {
+    downloadJobArchive(
+      jobId: string,
+      destination: Writable,
+      options: { includeSource: boolean; signal: AbortSignal },
+    ): Promise<{ size: number; sha256: string }>;
+  },
+  jobId: string,
+  outputDirectory: string,
+  options: RenderOptions & { signal: AbortSignal },
+  allowedRoot?: string,
+) {
+  if (
+    options.previewPages !== undefined ||
+    options.pdfOnly ||
+    selectedPreviewResolution(options)
+  )
+    throw new AppError(
+      "INVALID_REQUEST",
+      "A bundle includes all stored outputs",
+      400,
+    );
+  const { signal } = options;
+  const { root, output } = allowedRoot
+    ? { root: allowedRoot, output: outputDirectory }
+    : await downloadDirectory(outputDirectory);
+  const { jobTicket, expiresAt } = await client.renewJobTicket(jobId, {
+    signal,
+  });
+  const { job } = await pollUntilTerminal(
+    client,
+    { jobId, jobTicket, expiresAt },
+    options,
+  );
+  return withSourceDownloadDestination(
+    { jobId },
+    root,
+    output,
+    signal,
+    async ({ path, filename, save }) => {
+      let metadata: { size: number; sha256: string } | undefined;
+      await save(async (destination) => {
+        metadata = await client.downloadJobArchive(jobId, destination, {
+          signal,
+          includeSource: true,
+        });
+      });
+      if (!metadata)
+        throw new AppError("EMPTY_DOWNLOAD", "Job archive unavailable");
+      return {
+        job,
+        outputDirectory: output,
+        bundle: {
+          path,
+          filename,
+          mimeType: "application/zip" as const,
+          ...metadata,
+        },
+      };
+    },
+  );
 }
 
 export async function downloadJobArtifacts(
@@ -1022,6 +1173,19 @@ export async function downloadJobArtifacts(
       );
     for (const page of new Set(options.previewPages)) {
       if (hasPreview(job, page, resolution)) continue;
+      const limits = job.previewLimits;
+      if (resolution && limits) {
+        const points = job.previewPageSizes?.[page - 1];
+        const violation = previewLimitViolation(
+          resolution,
+          points ? plannedPreviewSize(points, resolution) : undefined,
+          limits,
+        );
+        if (violation)
+          throw new AppError(violation.code, violation.message, 400, {
+            previewLimits: limits,
+          });
+      }
       if (!client.preparePreview)
         throw new AppError(
           "PREVIEW_UNSUPPORTED",
@@ -1179,6 +1343,7 @@ async function prepareInputArchive(
 ): Promise<{
   source: { size: number; sha256: string; files: number };
   outputRoot: string;
+  origin: SourceZipOrigin;
 }> {
   signal?.throwIfAborted();
   const info = await stat(input).catch(() => undefined);
@@ -1193,6 +1358,7 @@ async function prepareInputArchive(
         limits,
       ),
       outputRoot: input,
+      origin: "generated",
     };
   if (info?.isFile() && extname(input).toLowerCase() === ".zip") {
     if (entrypoint !== undefined) validateEntrypointPath(entrypoint);
@@ -1227,6 +1393,7 @@ async function prepareInputArchive(
         files: 0,
       },
       outputRoot: dirname(input),
+      origin: "user",
     };
   }
   throw new AppError(
@@ -1580,6 +1747,7 @@ async function downloadArtifacts(
     const finalPath = (path: string) =>
       join(outputDirectory, relative(stage, path));
     return {
+      ...(paths.warningCounts && { warningCounts: paths.warningCounts }),
       ...(paths.pdf === undefined ? {} : { pdf: finalPath(paths.pdf) }),
       ...(paths.errors === undefined
         ? {}
@@ -1711,6 +1879,19 @@ async function stageArtifacts(
       );
       if (path !== undefined) svgDiagnostics.push(path);
     }
+  const reports = [];
+  for (const path of [errors, ...svgDiagnostics]) {
+    if (
+      !path ||
+      basename(path) !== "errors.json" ||
+      (paths.get(relative(outputDirectory, path).split(sep).join("/"))?.size ??
+        Infinity) >
+        1024 ** 2
+    )
+      continue;
+    const report = await readDiagnostics(path);
+    if (report) reports.push(report);
+  }
   const keep = new Set(
     [pdf, errors, log, ...previews, ...svg, ...svgDiagnostics]
       .filter((path): path is string => path !== undefined)
@@ -1731,6 +1912,20 @@ async function stageArtifacts(
     path: jobPath,
   });
   return {
+    ...(reports.some(
+      (report) => report.warnings.length || report.earlierWarningsOmitted,
+    ) && {
+      warningCounts: {
+        warnings: reports.reduce(
+          (sum, report) => sum + report.warnings.length,
+          0,
+        ),
+        earlierWarningsOmitted: reports.reduce(
+          (sum, report) => sum + report.earlierWarningsOmitted,
+          0,
+        ),
+      },
+    }),
     ...(pdf === undefined ? {} : { pdf }),
     ...(errors === undefined ? {} : { errors }),
     ...(log === undefined ? {} : { log }),

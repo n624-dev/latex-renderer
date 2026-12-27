@@ -6,8 +6,8 @@ description: Compare scheduled backups with update recovery points, verify an ar
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "baf54db4eac1"
-translatedFrom: "811486560638"
+revision: "c4c3bb4e59c0"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## What each backup contains {#何が保存されるか}
@@ -39,6 +39,8 @@ Configure an owner's admin API key on your client, then request the backup.
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+The administration page and terminal show the next backup, verification and system cleanup times from systemd. Waiting tasks show their status instead of a time. Verification is manual by default.
 
 When creation finishes, run `n624-latex admin backup verify`. Use `n624-latex admin backup status` to check the file name and time in `latestVerification`. The server saves the backup in `BACKUP_DIRECTORY`, which defaults to `/var/lib/latex-renderer/backups`. On older clients that lack the `backup` command, use the administration page above.
 

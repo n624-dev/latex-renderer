@@ -9,6 +9,7 @@ import {
   rendererRelayDownloadTargetSchema,
   rendererRelayVersion,
   staleExportDescriptor,
+  staleJobArchiveDescriptor,
   type RendererRelayDownloadRequest,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
@@ -36,7 +37,8 @@ const prefix = "/downloads/";
 const browserPrefix = "/oauth/downloads/";
 
 export function downloadMimeType(target: RendererRelayDownloadTarget) {
-  if (target.kind === "source") return "application/zip";
+  if (target.kind === "source" || target.kind === "job_archive")
+    return "application/zip";
   if (target.kind === "one_off_source")
     return target.path === undefined
       ? "application/zip"
@@ -142,7 +144,9 @@ export function createDownloads(options: {
     });
     // The Renderer holds one Source lease for all chunks of this transfer.
     const transferId =
-      target.kind === "one_off_source" ? randomUUID() : undefined;
+      target.kind === "one_off_source" || target.kind === "job_archive"
+        ? randomUUID()
+        : undefined;
     let transferStarted = false;
     const release = () => {
       if (released) return;
@@ -331,11 +335,20 @@ export function createDownloads(options: {
       )
         return lockdownResponse();
       if (
-        target.kind === "one_off_source" &&
+        (target.kind === "one_off_source" || target.kind === "job_archive") &&
         error instanceof HttpsResponseError &&
         (error.status === 410 || error.status === 429)
       )
         return response(error.status);
+      if (
+        target.kind === "job_archive" &&
+        error instanceof HttpsResponseError &&
+        error.status === 409
+      )
+        return Response.json(
+          { error: staleJobArchiveDescriptor },
+          { status: 409, headers: protectedHeaders },
+        );
       if (
         (target.kind === "production" || target.kind === "one_off_source") &&
         error instanceof HttpsResponseError &&

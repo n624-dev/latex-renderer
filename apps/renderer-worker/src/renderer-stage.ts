@@ -13,7 +13,9 @@ import {
 import { resolveRenderDate } from "./render-date.js";
 import {
   assertRendererOutput,
+  type CleanupDetails,
   dockerStopVerified,
+  observeRendererStderr,
   RendererCleanupDeferred,
   rendererContainerLimits,
   spawnRenderer,
@@ -63,8 +65,7 @@ export async function runRendererStage(
     timedOut: boolean;
     stopping?: Promise<void>;
   } = { closed: false, uncertain: false, timedOut: false };
-  let stderr = "",
-    monitorFailure: Error | undefined;
+  let monitorFailure: Error | undefined;
   let monitoring: Promise<void> | undefined;
   const requestStop = (checkFirst = false) =>
     (state.stopping ??= dockerStopVerified(
@@ -86,10 +87,12 @@ export async function runRendererStage(
       )
     : undefined;
   if (!renderer.output && !readTelemetry) renderer.process.stdout.resume();
-  renderer.process.stderr.setEncoding("utf8");
-  renderer.process.stderr.on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-16384);
-  });
+  const readStderr = observeRendererStderr(
+    renderer.process,
+    job.id,
+    options.mode,
+    state,
+  );
   const exited = new Promise<number>((resolve, reject) => {
     renderer.process.once("error", reject);
     renderer.process.once("close", (code, signal) => {
@@ -102,7 +105,10 @@ export async function runRendererStage(
     if (monitoring) return;
     monitoring = (async () => {
       assertRenderActive(database, job.id, lifecycle?.generation);
-      if (!state.closed) renderer.verifyOutput?.();
+      // The successful CLI exit can precede stdout closing. The remaining
+      // export and daemon removal checks still run below.
+      if (!state.closed && renderer.process.exitCode !== 0)
+        renderer.verifyOutput?.();
       if (config.outputMonitored) await inspectOutputTree(config, staging);
       if (renderer.monitoredDirectory)
         await inspectLiveScopedOutput(
@@ -168,6 +174,19 @@ export async function runRendererStage(
   if (oomKills !== undefined) config.observeContainerOomKills?.(oomKills);
   failure ??= monitorFailure;
   const stopRequested = state.stopping !== undefined;
+  const completion: CleanupDetails = {
+    stage: options.mode,
+    exitCode,
+    timedOut: state.timedOut,
+    ...(rendererOutput !== undefined && {
+      transfer:
+        rendererOutput === true
+          ? "complete"
+          : rendererOutput === false
+            ? "missing"
+            : "failed",
+    }),
+  };
   let cleanupFailure: RendererCleanupDeferred | undefined;
   try {
     if (
@@ -182,15 +201,22 @@ export async function runRendererStage(
     cleanupFailure = new RendererCleanupDeferred(
       "Renderer stage cleanup could not be verified",
       { cause: error },
+      completion,
     );
   } finally {
     if (!state.closed) renderer.process.kill("SIGKILL");
   }
   if (cleanupFailure !== undefined) throw cleanupFailure;
   assertRenderActive(database, job.id, lifecycle?.generation);
-  if (failure !== undefined) throw failure;
-  if (!state.timedOut && !stopRequested)
-    assertRendererOutput(rendererOutput, exitCode, config);
+  try {
+    if (failure !== undefined) throw failure;
+    if (!state.timedOut && !stopRequested)
+      assertRendererOutput(rendererOutput, exitCode, config);
+  } catch (error) {
+    if (error instanceof RendererCleanupDeferred)
+      Object.assign(error.details, completion);
+    throw error;
+  }
   if (
     config.outputMonitored &&
     exitCode === 0 &&
@@ -201,7 +227,7 @@ export async function runRendererStage(
   return {
     exitCode,
     timedOut: state.timedOut,
-    stderr,
+    stderr: readStderr(),
     observation: renderer.observation?.(),
     ...(readTelemetry && {
       telemetry: {

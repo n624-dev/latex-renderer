@@ -1,3 +1,12 @@
+import { narrowLists } from "./responsive.js";
+
+const narrowSettings = `
+  /* The button keeps its own column, so a long translation never covers the name. */
+  .list.set tr { padding-inline-end: 0; } .list.set tr::after { content: ""; order: 2; flex: 1 1 100%; }
+  .list.set td { order: 3; } .list.set .main { order: 0; flex: 1 1 0; min-inline-size: 0; }
+  .list.set .act { position: static; order: 1; align-self: start; margin-block-start: -0.625rem; }
+`;
+
 export const management = `
 .lead-state { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.25rem 0.625rem; align-items: start; }
 .lead-state strong { font-weight: 600; font-size: var(--font-lg); line-height: 1.5; }
@@ -23,7 +32,7 @@ ol.plain-ol, ul.plain-ul { padding-inline-start: 1.25rem; font-size: var(--font-
 ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 .over { color: var(--text); font-weight: 500; }
 .filter.audit { display: grid; grid-template-columns: repeat(4, minmax(0, 14rem)); }
-@media (min-width: 721px) { .set .val { inline-size: 7rem; white-space: nowrap; } .set td:nth-child(3) { inline-size: 13rem; } .set td:nth-child(4) { inline-size: 8rem; } .auditlist .main { inline-size: 34%; } }
+@media (min-width: 721px) { .set .val { inline-size: 7rem; white-space: nowrap; } .set td:nth-child(3) { inline-size: 13rem; } .set td:nth-child(4) { inline-size: 10rem; } .auditlist .main { inline-size: 34%; } }
 @media (max-width: 720px) {
   .lead-state { grid-template-columns: auto minmax(0, 1fr); }
   .lead-state > .actions { grid-column: 1 / -1; margin-block-start: 0.5rem; }
@@ -31,22 +40,31 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
   .pair, .cols { grid-template-columns: minmax(0, 1fr); }
   .ops li { grid-template-columns: minmax(0, 1fr); }
   .defs { grid-template-columns: minmax(0, 1fr); gap: 0; } .defs dd { margin-block-end: 0.75rem; }
-  /* The button keeps its own column, so a long translation never covers the name. */
-  .list.set tr { padding-inline-end: 0; } .list.set tr::after { content: ""; order: 2; flex: 1 1 100%; }
-  .list.set td { order: 3; } .list.set .main { order: 0; flex: 1 1 0; min-inline-size: 0; }
-  .list.set .act { position: static; order: 1; align-self: start; margin-block-start: -0.625rem; }
+  ${narrowSettings}
   .filter.audit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter.audit .field { max-inline-size: none; }
+}
+/* Zoom can leave a narrow settings column beside the desktop sidebar. */
+@media (min-width: 721px) {
+  .admin .sec:has(> .list.set) { container: settings / inline-size; }
+  @container settings (max-width: 40rem) {
+    ${narrowLists}
+    ${narrowSettings}
+    .list.set td { inline-size: auto; }
+  }
 }
 .outdated [data-icon=success]::before {color:var(--text-muted)}
 .outdated .continues {display:none}
 .admin .list.health { table-layout:fixed; }
 .admin .pair .kv, .admin-dialog .kv {grid-template-columns:fit-content(45%) minmax(0,1fr)}
 .admin .list th,.admin .list .state > span {white-space:normal; word-break:normal;overflow-wrap:anywhere}
+.admin .auditlist th:last-child {overflow-wrap:normal}
 /* "anywhere" lets a column shrink to one character. Keep room for a short word. */
 .admin .list .state > span {min-inline-size:3em}
 .admin .list .act,.admin .list .act button {white-space:normal; word-break:keep-all;overflow-wrap:break-word}
-.admin .after-block, #retention-summary dl + .notice, #render-start :is(p + .btn, p + button) {margin-block-start:.75rem}
+.admin .after-block, #retention-summary section .notice, #render-start :is(p + .btn, p + button) {margin-block-start:.75rem}
+#retention-result:not(:empty), #backup-state > div:first-child > .notice { margin-block-end:.75rem; }
+#retention-result .notice + .notice { margin-block-start:.75rem; }
 .backup-limits { max-inline-size:32rem; }
 .backup-limits :is(th,td) { padding-block:.25rem; border:0; }
 .backup-limits :is(th,td):not(:last-child) { padding-inline-end:.5rem; }
