@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.11.0-rc.2 - 2026-12-27
+
+- The rendering check at the end of a server update can delete its own test job again, so updates to this version finish.
 - The public MCP gateway in `open` mode accepts apps that are not listed in the client file, such as Codex, when it runs with the supplied service unit.
 
 ## 1.11.0-rc.1 - 2026-12-27

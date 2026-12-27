@@ -1538,6 +1538,33 @@ describe("render ticket admission", () => {
     expect(database.jobs.get(completed.jobId)?.status).toBe("deleting");
   });
 
+  it("lets the hidden key of the update check delete its own job", async () => {
+    const f = fixture({ maxStorage: 100, maxQueue: 20 });
+    const { database, service, apiKeys, tickets } = f;
+    const key = insertKey(f, "service");
+    const {
+      value: { jobId },
+    } = await service.create(
+      apiKeys.authenticate(key.token),
+      { sourceId: readySource(database) },
+      "production-smoke-fixture",
+    );
+    database.raw
+      .prepare(
+        "UPDATE service_accounts SET purpose='production-smoke' WHERE id='service'",
+      )
+      .run();
+    expect(database.apiKeys.get(key.id)).toBeUndefined();
+    const { jobTicket } = await service.renewForApiKey(
+      apiKeys.authenticate(key.token),
+      jobId,
+    );
+    for (const scope of ["cancel", "delete"] as const)
+      await expect(
+        tickets.verify(jobTicket, scope, jobId),
+      ).resolves.toMatchObject({ api_key_id: key.id });
+  });
+
   it("denies renewal without the read scope and denies queued work and tickets after account disable", async () => {
     const f = fixture({ maxStorage: 100, maxQueue: 20 });
     const { database, service, apiKeys, tickets } = f;
