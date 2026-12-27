@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The public MCP gateway in `open` mode accepts apps that are not listed in the client file, such as Codex, when it runs with the supplied service unit.
+
 ## 1.11.0-rc.1 - 2026-12-27
 
 - Font collections are registered with the `.ttc` extension, the only one that LuaLaTeX and XeLaTeX open. Rename an `.otc` file to `.ttc` before uploading it.

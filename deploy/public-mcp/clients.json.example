@@ -9,11 +9,22 @@
     {
       "id": "https://chatgpt.com/oauth/client.json",
       "jwksUri": "https://chatgpt.com/oauth/jwks.json",
-      "redirectUris": ["https://chatgpt.com/connector_platform_oauth_redirect"]
+      "redirectUris": [
+        "https://chatgpt.com/connector_platform_oauth_redirect"
+      ]
     },
     {
       "id": "https://claude.ai/oauth/mcp-oauth-client-metadata",
-      "redirectUris": ["https://claude.ai/api/mcp/auth_callback"]
+      "redirectUris": [
+        "https://claude.ai/api/mcp/auth_callback"
+      ]
+    },
+    {
+      "id": "https://chatgpt.com/oauth/codex/client.json",
+      "redirectUris": [
+        "http://127.0.0.1/callback",
+        "http://localhost/callback"
+      ]
     }
   ]
 }
