@@ -6,7 +6,7 @@ description: LAN の IP アドレスから決まる HTTPS URL でサーバーに
 navOrder: 66
 updated: "2026-12-27"
 since: "v1.6.0"
-revision: "9dbc89a79cf6"
+revision: "9028dd54959a"
 ---
 
 ## LAN の IP アドレスからアクセスする
@@ -23,12 +23,12 @@ Akebi は、サーバーのプライベート IP アドレスをホスト名に�
 
 ## 証明書の方式を選ぶ
 
-| 方式 | 必要なもの・特徴 |
+| 方式 | 必要なもの、特徴 |
 | --- | --- |
-| **共通サービス・公開 CA** | 共通サービスの設定と公開 CA 規約への同意。証明書の秘密鍵はサーバー手元に保存される |
-| **独自サービス・公開 CA** | [独自の Akebi 証明書サービス](/docs/lan-https-authority/)の URL と LAN ドメイン（招待制の場合は招待コード） |
+| **共通サービス、公開 CA** | 共通サービスの設定と公開 CA 規約への同意。証明書の秘密鍵はサーバー手元に保存される |
+| **独自サービス、公開 CA** | [独自の Akebi 証明書サービス](/docs/lan-https-authority/)の URL と LAN ドメイン（招待制の場合は招待コード） |
 | **Keyless** | Keyless 対応の証明書サービス。TLS ハンドシェイク時の署名を証明書サービス側へ委任する |
-| **手持ちの証明書・プライベート CA** | サーバー名に一致する証明書と秘密鍵。プライベート CA の場合は接続する全端末とサーバーにルート CA の信頼設定が必要 |
+| **手持ちの証明書、プライベート CA** | サーバー名に一致する証明書と秘密鍵。プライベート CA の場合は接続する全端末とサーバーにルート CA の信頼設定が必要 |
 
 > [!NOTE]
 > - 公開 CA を利用すると、発行された証明書のホスト名は公開の **Certificate Transparency（CT）ログ**に記録されます。
@@ -55,4 +55,4 @@ sudo journalctl --namespace=latex-renderer-lan --since '1 hour ago'
 
 発行や更新に失敗した場合は、サーバーのシステム時刻のズレ、証明書サービスへの HTTPS 疎通、ドメインと IP の設定、CA が返す再試行待機時刻を確認してください。一時的に更新が失敗しても有効期限内の既存証明書は維持され、次回のタイマー実行時に記録済みの発行処理から再開します（秘密鍵と発行状態が食い違う場合は、保管されている同じ世代の状態ファイルを確認してください）。
 
-詳細資料：[Akebi の設計・詳細な障害対応](https://github.com/n624-dev/latex-renderer/blob/main/docs/akebi-lan-https.md)
+詳細資料：[Akebi の設計、詳細な障害対応](https://github.com/n624-dev/latex-renderer/blob/main/docs/akebi-lan-https.md)

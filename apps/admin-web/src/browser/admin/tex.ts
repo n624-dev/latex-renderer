@@ -136,6 +136,7 @@ interface TexLanguages {
 }
 
 interface TexInventory {
+  state?: "not_checked";
   total: number;
   items: string[];
   truncated?: boolean;
@@ -1116,7 +1117,10 @@ export function createTex(view: AdminView) {
                 document.documentElement.lang,
               ).format(data.total),
             }) +
-            (data.truncated ? adminMessage("showingTheFirst500Entries") : "");
+            (data.truncated ? adminMessage("showingTheFirst500Entries") : "") +
+            (data.state === "not_checked"
+              ? " " + adminMessage("healthUnverified")
+              : "");
           const pre = document.createElement("pre");
           pre.textContent = data.items.join("\n");
           inventoryResult.replaceChildren(summary, pre);

@@ -6,8 +6,8 @@ description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort 
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "0f217d574875"
-translatedFrom: "3e80c4b9cb27"
+revision: "74c6e0889e10"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Indstillinger](/admin/settings/) → **Maksimal kølængde** → **Rediger**. Fjern tilsidesættelsen ved at vælge **Gendan værtens standardværdi**, angive en årsag og bekræfte. Det kræver skriveadgang til Admin API at angive eller fjerne en tilsidesættelse. Kun en ejer kan hæve en grænse.
 
+Åbn **Forbrug og grænser** under Administration → Brugere. Her ser du brugt lagerplads, uafsluttede job, grænserne og hvor de er angivet. Kun ejere må hæve grænser, også ved nulstilling. Filer og accepterede job bevares, når grænsen sænkes. Brugerne ser deres egne grænser under Lager eller med `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Betingelser for at starte en rendering {#start-conditions}
 
 Før en rendering starter, kontrollerer Worker ledig RAM, hukommelsespres, pres på disk-I/O og ledig lagerplads. Så længe en betingelse ikke er opfyldt, bliver nye job i køen. De starter automatisk, når alle betingelser er opfyldt. Kørende job fortsætter. Kontrollerne reserverer ikke hukommelse og ændrer ikke hukommelsesgrænsen for en kørende rendering.
@@ -156,12 +164,29 @@ Mens begrænsningen er aktiv, returnerer nye job, nye kladdeforhåndsvisninger o
 
 ### Opbevaring af resultater og input {#render-retention-controls}
 
-Brug `--user` til at angive en brugergrænse inden for servergrænsen. Sæt `allow_project_artifact_pinning` til 0 for at blokere ny langtidsopbevaring. Eksisterende opbevaring bevares. Kun en ejer kan ophæve blokeringen.
+**Brug opbevaringstiden på eksisterende data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Alle brugere
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Angiv timer og langtidslagring under brugergrænser. Kun ejeren kan forlænge opbevaring af historik, også ved nulstilling.
+
+- Næste oprydning — Opbevaring af inputhistorik (`source_history_retention_days`), Opbevaring af revisionslog (`audit_log_retention_days`).
+- Nye projekter (`project_output_mode`) — Tidsbegrænset `timed`, Kun endelig version `final`, Valgte konverteringer `individual`, Seneste vellykkede konvertering `latest`, Alle vellykkede konverteringer `all`
+- Langtidslagring (`allow_project_artifact_pinning`) — Ja `allow`, Nej `deny`
+
+Brug `--user` til at angive en brugergrænse inden for servergrænsen. Sæt `allow_project_artifact_pinning` til `deny` for at blokere ny langtidsopbevaring. Eksisterende opbevaring bevares. Kun en ejer kan ophæve blokeringen.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Åbn [Indstillinger i administrationen](/admin/settings/) for at se de gældende indstillinger og kontrollere virkningen af ændringer, eller brug `n624-latex admin system config preview <key> [value]`. Indstil opbevaring af enkeltstående resultater, projektresultater og enkeltstående input hver for sig. Nye job gemmer værdierne ved modtagelsen. Indstillingerne gemmes også, når forhåndsvisninger af kladder modtages. Gælder nye godkendte job. Ved oprydning af ældre poster uden gemte værdier bruges værtens standardindstillinger. Se [opbevaring og beskyttelse af igangværende downloads](/da/docs/api/#render-retention).
 
@@ -201,3 +226,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Gendannelse afventer — `sudo n624-latex server config recover`
+
+## Afsendelse af beskeder {#notification-delivery}
+
+Afsendelse er som standard slået fra. Efter installationen kan serverejeren vælge hændelser pr. destination i browseren eller terminalen, gemme og sende en prøve. Brug HTTPS med en HMAC-nøgle på mindst 32 tegn eller SMTP. Vælg TLS fra starten (normalt port 465) eller STARTTLS efter velkomsten (normalt port 587) for SMTP.
+
+Vælg hændelser. Lad alle destinationsfelter stå tomme for at bevare destinationen. Ændring eller deaktivering sletter ventende beskeder.
+
+Serveren giver besked, når et problem opstår og løses, og prøver op til fem gange. Ejere kan kontrollere fejl og kølængde, rette indstillingerne og sende en prøve.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

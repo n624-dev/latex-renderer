@@ -1,3 +1,4 @@
+import { shot } from "../helpers/browser-engine.js";
 import type { Browser, Request } from "playwright";
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
@@ -44,6 +45,7 @@ const entry = {
   reasons: [],
 };
 const usage = {
+  activeJobs: { used: 2, limit: 3 },
   quotaBytes: 5000,
   quotaUsedBytes: 4096,
   outputReservationBytes: 1024,
@@ -63,11 +65,11 @@ const receipt = {
 
 async function fixture(
   path: string,
-  respond: (request: Request, url: URL) => unknown,
+  respond: (request: Request, url: URL) => unknown, locale='en',
 ) {
   const page = await newTestPage(browser, {
     viewport: { width: 390, height: 800 },
-    locale: "en",
+    locale,
   });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -144,7 +146,7 @@ async function fixture(
       return route.fulfill({ json: data });
     }
     const response = await web.request(url.href, {
-      headers: { "Accept-Language": "en" },
+      headers: { "Accept-Language": locale },
     });
     return route.fulfill({
       status: response.status,
@@ -197,6 +199,7 @@ it("keeps storage order in the URL across reload, pagination and Back without lo
   expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await target.click({ position: { x: 4, y: 4 } });
   expect(await checked.isChecked()).toBe(true);
+  await page.getByText("Active jobs: 2 / 3").waitFor();
   expect(await order.inputValue()).toBe("size");
   expect(await order.locator("option").allTextContents()).toEqual([
     text.storageLargest,
@@ -607,7 +610,14 @@ it("keeps an edited name when the project changes and offers the latest ZIP befo
   await dialog.locator("[type=submit]:disabled").waitFor();
   expect(await dialog.locator("input").inputValue()).toBe("Unsaved title");
   await page.keyboard.press("Escape");
-  await page.locator("dialog").waitFor({ state: "detached" });
+  const question = page.getByRole("dialog", { name: "Discard your changes?" });
+  await question.getByRole("button", { name: "Keep editing" }).waitFor();
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
+  expect(await dialog.locator("input").inputValue()).toBe("Unsaved title");
+  await dialog.locator(".foot button").first().click();
+  await question.getByRole("button", { name: "Discard changes" }).click();
+  await expect.poll(() => page.locator("dialog").count()).toBe(0);
   await more.click();
   await page.locator("[data-delete]").click();
   expect(await dialog.innerText()).toContain(name);
@@ -617,3 +627,93 @@ it("keeps an edited name when the project changes and offers the latest ZIP befo
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
 });
+
+it.each(["ja","en","de"] as const)("captures v112 storage in %s",async(locale)=>{
+const deletes: string[] = [];
+  const page = await fixture("/app/storage/", (request, url) => {
+    if (request.method() === "DELETE") {
+      deletes.push(url.pathname);
+      return deletes.length === 1 ? null : "changed";
+    }
+    expect(url.searchParams.get("sort")).toBe("size");
+    return {
+      items: [1, 2, 3, 4]
+        .map((i) => ({
+          id: "job_" + String(i).repeat(32),
+          entrypoint: String(i) + ".tex",
+          createdAt: timestamp,
+          outputBytes: 1024,
+          isFinal: i === 3,
+          ...(i === 4 && { keptReason: "individual" }),
+          projectId: i === 1 ? null : projectId,
+          projectName: i === 1 ? null : "Research",
+          sourceExpiresAt: timestamp,
+        }))
+        .filter((item) => !deletes[0]?.endsWith(item.id)),
+      nextCursor: null,
+    };
+  },locale);
+  await page.locator("progress.full").waitFor();
+
+const boxes=page.locator("#storage-rows input");
+await boxes.first().check();await boxes.nth(1).check();
+await shot(page,"v112-storage-"+locale);
+
+await page.locator(".sum button").click();await page.locator("dialog[open]").waitFor();
+await shot(page,"v112-storage-review-"+locale);
+
+},60000);
+
+it.each(["ja","en","de"] as const)("captures v112 revisions in %s",async(locale)=>{
+const mode="success";
+const calls: string[] = [];
+    let protectedRevision = true;
+    const page = await fixture(
+      "/app/projects/" + projectId + "/storage/",
+      (request, url) => {
+        if (url.pathname.endsWith("/revision-protection")) {
+          protectedRevision = (request.postDataJSON() as { protected: boolean })
+            .protected;
+          return {};
+        }
+        if (url.pathname.endsWith("/plan")) {
+          calls.push("plan");
+          expect(request.postDataJSON()).toEqual({ revisionIds: [revisionId] });
+          return {
+            entries: [entry],
+            estimatedSourceBytes: 2048,
+            sharedSourceBytes: 0,
+            planHash,
+          };
+        }
+        if (url.pathname.endsWith("/apply")) {
+          calls.push("apply");
+          expect(request.postDataJSON()).toEqual({
+            revisionIds: [revisionId],
+            planHash,
+          });
+          return mode === "success" ? receipt : mode;
+        }
+        if (url.pathname.endsWith("/status")) {
+          calls.push("status");
+          expect(url.searchParams.get("planHash")).toBe(planHash);
+          return { cleanup: receipt };
+        }
+        return {
+          ...project,
+          cleanupEntries: [
+            { ...entry, reasons: protectedRevision ? ["protected"] : [] },
+          ],
+        };
+      },
+    locale);
+    await page.locator(".reasons summary").click();
+    const box = page.locator("#storage-rows input");
+    await box.waitFor();
+
+await shot(page,"v112-revisions-"+locale);
+
+await page.locator("td summary").click();await page.locator("[data-protect]").click();await box.check();await page.locator(".sum button").click();await page.locator("dialog[open]").waitFor();
+await shot(page,"v112-revision-review-"+locale);
+
+},60000);

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import {
   gatewayForwardingHeader,
   movedGatewayOperations,
@@ -32,31 +33,42 @@ export function createReverseProxyStatus(
   async function probe(): Promise<Result> {
     // Use the configured origin even for status requests made over the local API.
     const signal = AbortSignal.timeout(3_000);
-    const routes = await Promise.all(
-      movedGatewayOperations.map(async ([method, path]) => {
-        try {
-          const response = await request(new URL(path, publicOrigin), {
-            method,
-            redirect: "error",
-            credentials: "omit",
-            headers: { Authorization: standaloneProbeAuthorization },
-            signal,
-          });
-          await response.body?.cancel();
-          if (response.headers.get(gatewayForwardingHeader) === "1")
-            return "forwarded";
-          if (
-            response.status === 401 &&
-            response.headers.get(standaloneGatewayHeader) ===
-              (await standaloneGatewayMarker(method, path))
-          )
-            return "direct";
-          return "unknown";
-        } catch {
-          return "unknown";
-        }
-      }),
-    );
+    const check = async ([
+      method,
+      path,
+    ]: (typeof movedGatewayOperations)[number]) => {
+      try {
+        const response = await request(new URL(path, publicOrigin), {
+          method,
+          redirect: "error",
+          credentials: "omit",
+          headers: { Authorization: standaloneProbeAuthorization },
+          signal,
+        });
+        await response.body?.cancel();
+        if (response.headers.get(gatewayForwardingHeader) === "1")
+          return "forwarded";
+        if (
+          response.status === 401 &&
+          response.headers.get(standaloneGatewayHeader) ===
+            (await standaloneGatewayMarker(method, path))
+        )
+          return "direct";
+        return "unknown";
+      } catch {
+        return "unknown";
+      }
+    };
+    // Nginx allows 20 connections and 21 immediate requests per peer.
+    // Start the refill interval after a reply, so DNS/TLS setup doesn't
+    // consume the second needed for two more requests at 120/min.
+    const first = movedGatewayOperations.slice(0, 12).map(check);
+    await Promise.race(first);
+    await delay(1_100, undefined, { signal }).catch(() => {});
+    const routes = await Promise.all([
+      ...first,
+      ...movedGatewayOperations.slice(12).map(check),
+    ]);
     if (routes.includes("forwarded")) return warning;
     return routes.every((route) => route === "direct") ? null : unknown;
   }

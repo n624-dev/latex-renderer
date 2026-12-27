@@ -4,10 +4,10 @@ category: Verkkosovellus ja CLI
 title: PDF-, PNG- ja SVG-tiedostojen lataaminen
 description: Tallenna PDF, lataa sivuja kuvina ja vie kaavat ja TikZ-kuvat SVG-muodossa tai yritä niiden erotusta uudelleen.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "80d6a74e6a52"
-translatedFrom: "1d5631962c95"
+revision: "bf2bf6fecc93"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## PDF:n avaaminen ja tallentaminen {#pdf-を開く-保存する}
@@ -41,6 +41,8 @@ PNG-kuvien oletustarkkuus on 150 DPI. Jos tarvitset muun koon, anna täsmälleen
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+Verkkosovellus näyttää leveyden ja korkeuden ennen tallennusta. Jos sivun mitat puuttuvat, näkyviin tulee ”Tuntematon”. Ylläpitäjä voi pienentää alla olevia oletusrajoja. Nykyiset rajat näkyvät API:n ja CLI:n työn tietojen kohdassa `previewLimits` ja MCP:n kohdassa `capabilities.connection.previewLimits`.
 
 Enimmäisarvot ovat 1 200 DPI ja 8 192 px sivua kohti. Kuvassa voi olla enintään 16 miljoonaa kuvapistettä ja 10 MiB, mikä vastaa A4-koossa noin 400 DPI:tä. Suurempi pyyntö palauttaa virheen, ei koskaan pienempää kuvaa. PDF:ää ei käännetä uudelleen. Voit valita 8 lisäkokoa sivua kohti, yhteensä 200 työtä kohti. Epäonnistuneet pyynnöt lasketaan mukaan tunnin ajan. Jos saat virheen `PREVIEW_VARIANT_LIMIT`, valitse aiemmin käytetty koko.
 

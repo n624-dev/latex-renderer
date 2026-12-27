@@ -6,8 +6,8 @@ description: 정식 버전을 적용하고 결과를 확인하며 실패 시 복
 navOrder: 68
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "9f474fea102e"
-translatedFrom: "acf2f759367d"
+revision: "3573e7d6d038"
+translatedFrom: "62db26115570"
 ---
 
 ## 업데이트하기 전에 {#更新する前に}
@@ -63,13 +63,15 @@ translatedFrom: "acf2f759367d"
 
 `n624-latex admin update status --json`을 실행하면 `toolchain.node`에서 실행 중인 Updater가 사용하는 Node.js 버전과 지원되는 주 버전을 확인할 수 있습니다. `toolchain.corepack`에는 설치된 Corepack 버전이 표시되며, 확인할 수 없으면 `null`이 표시됩니다.
 
-### v1.7.2에서 업데이트할 때의 독립형 리버스 프록시 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+### v1.7.2–v1.10.x에서 업데이트할 때의 독립형 리버스 프록시 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
 
 애플리케이션 Updater는 이미 설치된 프록시 규칙을 변경하지 않습니다. 업데이트된 Renderer API는 v1.7.2 프록시가 여전히 3100번 포트로 보내는 환경 정보, PDF 비교, 단발 Source 다운로드 요청을 독립형 Gateway로 전달합니다. 이 경로는 클라이언트 주소마다 분당 120건, 버스트 20건까지 허용하며, 이를 넘으면 HTTP `429`를 반환합니다.
 
+v1.10.x까지의 프록시 규칙에서는 Renderer API가 글꼴 요청도 전달합니다. 업로드할 때 `Content-Length`를 유지하세요.
+
 관리 웹의 대시보드나 시스템 화면, `n624-latex admin system status` 또는 Admin API의 시스템 상태에 **리버스 프록시 구성이 오래되었습니다**라고 표시되면 규칙을 갱신하세요. Akebi LAN HTTPS를 포함해 설정 마법사가 관리하는 구성에서는 `sudo /usr/bin/n624-latex server setup --web --ingress`를 다시 실행하고 검토한 설정을 적용하세요.
 
-Nginx, Caddy 또는 Apache를 직접 관리한다면 업데이트된 릴리스의 `deploy/reverse-proxy/` 예에서 해당 규칙을 반영하고, 설정을 검증한 뒤 프록시를 다시 불러오세요. 새 규칙은 `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, `/api/v1/sources/downloads/*`를 `127.0.0.1:3105`로 직접 보냅니다. 호스트 이름, TLS 설정, 접근 제어는 그대로 유지하세요.
+Nginx, Caddy 또는 Apache를 직접 관리한다면 업데이트된 릴리스의 `deploy/reverse-proxy/` 예에서 해당 규칙을 반영하고, 설정을 검증한 뒤 프록시를 다시 불러오세요. 새 규칙은 `/api/v1/fonts`, `/api/v1/fonts/*`, `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, `/api/v1/sources/downloads/*`를 `127.0.0.1:3105`로 직접 보냅니다. 호스트 이름, TLS 설정, 접근 제어는 그대로 유지하세요.
 
 ## 알림과 자동 업데이트 {#通知と自動更新}
 

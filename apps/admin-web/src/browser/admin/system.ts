@@ -1,4 +1,9 @@
 import {
+  retentionWord,
+  retentionCode,
+  retentionAudit,
+} from "../../../../../packages/server-setup-core/src/retention-options.mjs";
+import {
   auditActionOptions,
   auditChoices,
   describeAudit,
@@ -17,6 +22,7 @@ import {
 } from "./management-refresh.js";
 import { formatBytes, formatDate, timeZoneLabel } from "../format.js";
 import { statusBadge } from "../status.js";
+import { reviewRetention } from "./reviewed-retention.js";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
 import type { RendererOutputStatus } from "../../../../../deploy/scripts/renderer-output-settings.mjs";
 import type {
@@ -36,7 +42,15 @@ import {
   type ShortageLimit,
 } from "./resource-status.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
-import { formText, required, requireElement, type AdminView } from "./view.js";
+import {
+  formText,
+  required,
+  requireElement,
+  type AdminView,
+  retentionSelect,
+  retentionSettingLabel,
+  selectOptions,
+} from "./view.js";
 import { workerUnavailableLabel } from "./worker-status.js";
 import {
   outputStatusFields,
@@ -152,14 +166,23 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
     draft_preview_retention_hours: t("draftPreviewRetention"),
     draft_preview_keep_generations: t("draftGenerations"),
     draft_preview_max_retained_bytes_per_project: t("draftPreviewSizeLimit"),
+    source_history_retention_days: t("inputHistory"),
+    audit_log_retention_days: t("auditRetention"),
+    project_output_mode: t("projectOutputMode"),
+    allow_project_artifact_pinning: t("pinningSetting"),
     job_history_retention_days: t("jobHistoryRetention"),
+    preview_max_dpi: t("pngSizeDpi"),
+    preview_max_edge_pixels: t("pngEdgeLimit"),
+    preview_max_pixels: t("pngSizeValuePixels"),
+    preview_max_variants_per_page: t("pngPageLimit"),
+    preview_max_variants_per_job: t("pngJobLimit"),
   } satisfies Record<RuntimeLimit["key"], string>;
 
   function settingName(item: AuditEntry) {
-    return item.target_type === "system_setting" &&
-      Object.hasOwn(settingLabels, item.target_id)
+    if (item.target_type !== "system_setting") return;
+    return Object.hasOwn(settingLabels, item.target_id)
       ? settingLabels[item.target_id]
-      : undefined;
+      : retentionSettingLabel(item.target_id, t);
   }
   async function settings() {
     const signal = view.beginManagerWatch();
@@ -204,6 +227,8 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         if (isBytes) unit = scale === mib ? "MiB" : "B";
         if (entry.unit === "minutes") unit = t("min");
         if (entry.unit === "percent") unit = "%";
+        if (entry.unit === "px" || entry.unit === "DPI" || entry.unit === "PNG")
+          unit = entry.unit;
         const timeUnit =
           entry.unit === "hours"
             ? "hour"
@@ -217,7 +242,8 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
             unit: timeUnit,
           });
         const format = (n: number | "off") =>
-          n === "off" || (n === 0 && entry.minimumEnabled !== undefined)
+          retentionWord(key, n, t) ??
+          (n === "off" || (n === 0 && entry.minimumEnabled !== undefined)
             ? t("resourceOff")
             : isBytes && scale === mib
               ? view.bytes(n)
@@ -230,7 +256,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
                   ? time.format(n)
                   : unit
                     ? `${n / scale} ${unit}`
-                    : String(n / scale);
+                    : String(n / scale));
         return {
           ...entry,
           label: settingLabels[key] ?? key,
@@ -275,6 +301,24 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           ],
         ],
         [
+          "pngLimits",
+          [
+            "preview_max_dpi",
+            "preview_max_edge_pixels",
+            "preview_max_pixels",
+            "preview_max_variants_per_page",
+            "preview_max_variants_per_job",
+          ],
+        ],
+        [
+          "nextCleanup",
+          ["source_history_retention_days", "audit_log_retention_days"],
+        ],
+        [
+          "projectArtifactRetention",
+          ["project_output_mode", "allow_project_artifact_pinning"],
+        ],
+        [
           "retentionSettings",
           [
             "source_orphan_retention_minutes",
@@ -294,7 +338,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
             .map((key) => configs.find((c) => c.key === key))
             .filter((c) => c !== undefined);
           if (!rows.length) return "";
-          return `<section class="sec"><h2>${label(heading)}</h2>${heading === "retentionSettings" ? `<p class="small muted">${label("newJobsOnly")}</p>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row">${(["settings", "effectiveValue", "configurationSource", "hostDefault", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map((c) => `<tr role="row"><td class="main" role="cell">${esc(c.label)}</td><td role="cell" class="val named" data-label="${label("effectiveValue")}">${esc(c.display)}</td><td role="cell" class="${c.source === "database" ? "over" : "sub"}">${esc(sourceLabels[c.source])}</td><td class="sub named" data-label="${label("hostDefault")}" role="cell">${esc(c.fallbackDisplay)}</td><td role="cell" class="act"><button class="btn quiet" data-config="${esc(c.key)}" aria-label="${esc(t("editSetting", { setting: c.label }))}">${label("edit")}</button></td></tr>`).join("")}</tbody></table></section>`;
+          return `<section class="sec"><h2>${label(heading)}</h2>${heading === "retentionSettings" ? `<p class="small muted">${label("newJobsOnly")}</p><button class="btn" data-retention>${label("existingRetention")}</button>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row">${(["settings", "effectiveValue", "configurationSource", "hostDefault", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map((c) => `<tr role="row"><td class="main" role="cell">${esc(c.label)}</td><td role="cell" class="val named" data-label="${label("effectiveValue")}">${esc(c.display)}</td><td role="cell" class="${c.source === "database" ? "over" : "sub"}">${esc(sourceLabels[c.source])}</td><td class="sub named" data-label="${label("hostDefault")}" role="cell">${esc(c.fallbackDisplay)}</td><td role="cell" class="act"><button class="btn quiet" data-config="${esc(c.key)}" aria-label="${esc(t("editSetting", { setting: c.label }))}">${label("edit")}</button></td></tr>`).join("")}</tbody></table></section>`;
         })
         .join("");
       if (previous) {
@@ -362,6 +406,13 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         });
       }
       out.onclick = (event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest("[data-retention]")
+        ) {
+          reviewRetention(view, live, signal);
+          return;
+        }
         const button =
           event.target instanceof Element
             ? event.target.closest<HTMLButtonElement>("[data-config]")
@@ -381,10 +432,21 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
                 unit: config.unit,
               });
         const title = t("editSetting", { setting: config.label });
+        const choice = retentionSelect(
+          config.key,
+          config.value,
+          me.role === "owner"
+            ? config.max
+            : Math.min(config.max, Number(config.value)),
+          t,
+        );
         const field = `<dl class="kv wide"><dt>${label("currentValue")}</dt><dd>${esc(config.display)}</dd><dt>${label("configurationSource")}</dt><dd>${esc(sourceLabels[config.source])}</dd><dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd></dl>
       <label class="wide">${label("newValue")} ${config.unit ? "(" + esc(config.unit) + ")" : ""}
-      <input name="value" ${config.allowOff ? 'pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off"' : `type="number" min="${config.min}" max="${config.max}"`} value="${esc(config.value)}" required autofocus>
-      <small>${config.allowOff ? label("psiLimitHelp") + " " + esc(range) : esc(range)}</small></label>
+      ${
+        choice ??
+        `<input name="value" ${config.allowOff ? 'pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off"' : `type="number" min="${config.min}" max="${config.max}"`} value="${esc(config.value)}" required autofocus>
+      <small>${config.allowOff ? label("psiLimitHelp") + " " + esc(range) : esc(range)}</small>`
+      }</label>
       ${config.allowOff ? `<p class="wide warnline" data-icon="warning">${label("psiLimitRisk")}</p>` : ""}
       ${config.appliesToNewJobs ? "" : `<label class="wide">${label("reasonForThisActionSavedIn")}<input name="reason" required maxlength="500"><small>${label("doNotEnterSecretsOrApi")}</small></label>`}
       ${config.source === "database" ? `<button class="quiet wide" data-config-reset="${esc(config.key)}" type="button">${label("returnToHostDefault")}</button>` : ""}`;
@@ -395,7 +457,11 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           submitLabel: t(config.appliesToNewJobs ? "preview" : "saveChanges"),
           onSubmit: async (form, dialog) => {
             const raw = formText(form, "value");
-            const value = raw === "off" ? "off" : Number(raw) * config.scale;
+            const value =
+              raw === "off"
+                ? "off"
+                : (retentionCode(config.key, raw) ??
+                  Number(raw) * config.scale);
             if (
               value !== "off" &&
               ((config.allowOff && (value <= 0 || value > 100)) ||
@@ -765,13 +831,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
     const locale = document.documentElement.lang;
     const catalog = required(auditCatalog, "audit labels");
     const options = (entries: [string, string][]) =>
-      `<option value="">${label("all")}</option>` +
-      entries
-        .map(
-          ([value, name]) =>
-            `<option value="${esc(value)}">${esc(name)}</option>`,
-        )
-        .join("");
+      `<option value="">${label("all")}</option>` + selectOptions(entries);
 
     out.innerHTML = `<form id="audit-filter" class="filter audit">
       <label class="field">${label("actions")}<select name="action">${options(auditActionOptions(catalog, document.documentElement.lang))}</select></label>
@@ -844,9 +904,19 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         target,
       } = describeAudit(item, catalog);
       const name = settingName(item);
+      const transitions = retentionAudit(item, t)
+        ?.transitions.map((change) => {
+          const values = [change.before, change.after]
+            .filter(Boolean)
+            .join(" → ");
+          return esc(
+            `${retentionSettingLabel(change.name, t) ?? change.name}: ${values}`,
+          );
+        })
+        .join("<br>");
       const actorLabel = auditTypeLabel("actor", item.actor_type);
       const targetLabel = auditTypeLabel("target", item.target_type);
-      return `<tr role="row"><td role="cell" class="main">${esc(title)}</td>
+      return `<tr role="row"><td role="cell" class="main">${esc(title)}${transitions ? `<br>${transitions}` : ""}</td>
       <td role="cell">${statusBadge(outcome === "in_progress" ? "running" : outcome, result)}</td>
       <td class="sub" role="cell">${!item.actor_id && !item.actor_name ? esc(actorLabel ? t(actorLabel) : item.actor_type) : link(item.actor_type, item.actor_id, actor, Boolean(item.actor_name))}</td>
       <td class="sub" role="cell">${name ? link("system_setting", item.target_id, name, true) : item.target_name === undefined && target === item.target_id ? esc(targetLabel ? t(targetLabel) : item.target_type) : link(item.action.startsWith("backup.") ? "backup" : item.target_type, item.target_id, target, item.target_name !== null)}</td>

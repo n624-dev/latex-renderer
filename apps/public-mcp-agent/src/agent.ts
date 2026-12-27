@@ -151,7 +151,13 @@ export function createAgent(
           value &&
           typeof value === "object"
         )
-          Object.assign(value, { clientLabel: true });
+          Object.assign(value, {
+            clientLabel: true,
+            ...(connection.supportsPermissionChoices &&
+              request.headers.get("Relay-Permission-Choices") === "1" && {
+                permissionChoices: true,
+              }),
+          });
         const result = await connection.call(method, value, request.signal);
         return Response.json(result);
       } catch {

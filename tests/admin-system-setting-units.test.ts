@@ -37,8 +37,8 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
   } as unknown as HTMLElement;
   class SettingButton {
     constructor(readonly dataset: { config: string }) {}
-    closest() {
-      return this;
+    closest(selector: string) {
+      return selector === "[data-config]" ? this : null;
     }
   }
   vi.stubGlobal("Element", SettingButton);
@@ -121,7 +121,37 @@ describe("admin system setting units", () => {
     try {
       database.migrate();
       const { effective, html, edit } = await renderSettings(database);
-      expect(html.match(/data-config=/g)).toHaveLength(17);
+      expect(effective).toHaveLength(26);
+      expect(html.match(/data-config=/g)).toHaveLength(effective.length);
+      for (const entry of effective.filter((e) =>
+        e.key.startsWith("preview_max_"),
+      )) {
+        const fields = edit(entry.key);
+        expect(fields).toContain(`max="${entry.maximum}"`);
+        expect(fields).toContain(`min="${entry.minimum}"`);
+      }
+      expect(html).toContain("Next cleanup");
+      for (const key of [
+        "source_history_retention_days",
+        "audit_log_retention_days",
+      ]) {
+        const fields = edit(key);
+        expect(fields).toContain('min="1"');
+        expect(fields).toContain('max="36500"');
+        expect(fields).toContain('name="reason"');
+      }
+      const pinning = edit("allow_project_artifact_pinning");
+      expect(pinning).toContain('<select name="value"');
+      expect(pinning).toContain('value="allow" selected>Yes');
+      expect(pinning).toContain('value="deny">No');
+      const mode = edit("project_output_mode");
+      expect(mode).toContain('value="final" selected>Final version only');
+      expect(mode).toContain(
+        'value="latest" disabled>Latest successful conversion',
+      );
+      expect(mode).toContain('value="all" disabled>All successful conversions');
+      expect(mode).not.toContain('type="number"');
+      expect(html).not.toContain("1 timed");
       const bytes = effective.filter((entry) => entry.unit === "bytes");
       expect(bytes.map((entry) => entry.key)).toEqual(
         expect.arrayContaining([

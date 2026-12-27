@@ -13,6 +13,7 @@ import {
   acceptedJobRecovery,
   createSourceRenderJob,
   downloadJobArtifacts,
+  downloadJobBundle,
   ensureSecureDirectory,
   getJob,
   readAcceptedJob,
@@ -29,8 +30,10 @@ import {
 } from "@latex-renderer/client-core";
 import {
   maxLocalPreviewDownloadPages,
+  retentionSchema,
   jobStatuses,
-  projectPageSchema,
+  type ProjectBrowseInput,
+  projectBrowseResultSchema,
   projectDetailSchema,
   projectRevisionJobsPageSchema,
   projectIdSchema,
@@ -42,6 +45,7 @@ import {
   renderRecoverySchema,
   jobStagesSchema,
   previewRecoverySchema,
+  previewLimitsSchema,
   previewResolutionFields,
   storageQuotaDiagnosticSchema,
   sourceDownloadTargetSchema,
@@ -54,9 +58,14 @@ import {
   type RenderEngine,
 } from "@latex-renderer/contracts";
 import { clientConnections } from "@latex-renderer/setup-core";
-import type { RendererApiAuthoringTool } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import {
+  compactJob,
+  compactJobSchema,
+  type RendererApiAuthoringTool,
+} from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   AppError,
+  nextStatusCheck,
   publicPreviewErrorDetails,
   safeError,
   reportedConnectionCause,
@@ -121,6 +130,7 @@ export const downloadArtifactsInputSchema = z
   .object({
     jobId: mcpJobIdSchema,
     outputDirectory: z.string().min(1).default(".render"),
+    bundle: z.literal(true).optional(),
     previewPages: z
       .array(z.number().int().min(1).max(100))
       .max(maxLocalPreviewDownloadPages)
@@ -185,6 +195,7 @@ const artifactSchema = z
   .strict();
 const jobSchema = z
   .object({
+    observedAt: z.iso.datetime().optional(),
     id: mcpJobIdSchema,
     status: z.enum(jobStatuses),
     sourceSize: z.number().int().nonnegative(),
@@ -193,9 +204,11 @@ const jobSchema = z
     updatedAt: z.string(),
     errorCode: z.string().nullable(),
     errorMessage: z.string().nullable(),
+    retention: retentionSchema.optional(),
     retentionExpiresAt: z.string().nullable(),
     artifacts: z.array(artifactSchema),
     previews: z.array(artifactSchema),
+    previewLimits: previewLimitsSchema.optional(),
     previewPageCount: z.number().int().nonnegative().optional(),
     previewRecovery: previewRecoverySchema
       .extend({ retryTool: z.literal("download_render_artifacts").nullable() })
@@ -251,7 +264,7 @@ function projectOutput<Name extends string, Result extends z.ZodType>(
 }
 export const listProjectsOutputSchema = projectOutput(
   "list_projects",
-  z.object({ page: projectPageSchema }).strict(),
+  projectBrowseResultSchema,
 );
 export const getProjectOutputSchema = projectOutput(
   "get_project",
@@ -366,7 +379,12 @@ export const getRenderStatusOutputSchema = z
   .object({
     success: z.boolean(),
     operation: z.literal("get_render_status"),
-    result: z.object({ job: jobSchema }).strict().optional(),
+    result: z
+      .strictObject({
+        job: z.union([jobSchema, compactJobSchema]),
+        nextCheckSeconds: z.int().positive().optional(),
+      })
+      .optional(),
     error: errorSchema.optional(),
   })
   .strict();
@@ -375,12 +393,18 @@ export const downloadArtifactsOutputSchema = z
     success: z.boolean(),
     operation: z.literal("download_render_artifacts"),
     result: z
-      .object({
+      .strictObject({
         job: jobSchema,
         outputDirectory: z.string(),
-        artifacts: localArtifactsSchema,
+        artifacts: localArtifactsSchema.optional(),
+        bundle: downloadRevisionSourceOutputSchema.shape.result
+          .unwrap()
+          .shape.sourceZip.optional(),
       })
-      .strict()
+      .refine(
+        ({ artifacts, bundle }) =>
+          (artifacts === undefined) !== (bundle === undefined),
+      )
       .optional(),
     error: errorSchema.optional(),
   })
@@ -477,6 +501,10 @@ export interface McpOperations {
   getRenderStatus(
     jobId: string,
     signal?: AbortSignal,
+    options?: {
+      waitSeconds?: number | undefined;
+      compact?: boolean | undefined;
+    },
   ): Promise<GetRenderStatusOutput>;
   downloadRenderArtifacts(
     jobId: string,
@@ -484,6 +512,7 @@ export interface McpOperations {
     previewPages?: number[],
     signal?: AbortSignal,
     previewResolution?: PreviewResolutionInput,
+    bundle?: boolean,
   ): Promise<DownloadArtifactsOutput>;
   downloadSource(
     input: z.infer<typeof downloadSourceInputSchema>,
@@ -491,10 +520,10 @@ export interface McpOperations {
   ): Promise<z.infer<typeof downloadSourceOutputSchema>>;
   cancelRender(jobId: string): Promise<CancelRenderOutput>;
   deleteRender(jobId: string): Promise<DeleteRenderOutput>;
-  listProjects(options: {
-    cursor?: string | undefined;
-    pageSize?: number | undefined;
-  }): Promise<ListProjectsOutput>;
+  listProjects(
+    options: ProjectBrowseInput,
+    signal?: AbortSignal,
+  ): Promise<ListProjectsOutput>;
   getProject(
     projectId: string,
     options: { cursor?: string | undefined; pageSize?: number | undefined },
@@ -682,15 +711,26 @@ export function createMcpOperations(
         },
         { signal: requestSignal, timeoutMs: renderTimeoutMs },
       ),
-    getRenderStatus: (jobId, requestSignal) =>
+    getRenderStatus: (jobId, requestSignal, statusOptions) =>
       withClientOperationDeadline(
-        async (signal) => ({
-          success: true,
-          operation: "get_render_status",
-          result: {
-            job: summarizeJob(await getJob(await client(), jobId, signal)),
-          },
-        }),
+        async (signal) => {
+          const job = summarizeJob(
+            await getJob(
+              await client(),
+              jobId,
+              signal,
+              statusOptions?.waitSeconds,
+            ),
+          );
+          return {
+            success: true,
+            operation: "get_render_status",
+            result: {
+              job: statusOptions?.compact ? compactJob(job) : job,
+              ...nextStatusCheck(job.status),
+            },
+          };
+        },
         { signal: requestSignal },
       ),
     downloadRenderArtifacts: (
@@ -699,9 +739,33 @@ export function createMcpOperations(
       previewPages,
       requestSignal,
       previewResolution,
+      bundle,
     ) =>
-      withClientOperationDeadline(
+      withClientOperationDeadline<DownloadArtifactsOutput>(
         async (signal, remainingMs) => {
+          if (bundle) {
+            const { root, output } = sourceDownloadOutput(
+              outputDirectory,
+              await roots(),
+            );
+            const downloaded = await downloadJobBundle(
+              await client(),
+              jobId,
+              output,
+              {
+                signal,
+                remainingMs,
+                ...(previewPages !== undefined && { previewPages }),
+                ...(previewResolution && { previewResolution }),
+              },
+              root,
+            );
+            return {
+              success: true,
+              operation: "download_render_artifacts",
+              result: { ...downloaded, job: summarizeJob(downloaded.job) },
+            };
+          }
           const localOutput = await resolveAllowedMcpPath(
             outputDirectory,
             allowedRoots(),
@@ -740,11 +804,61 @@ export function createMcpOperations(
       operation: "delete_render",
       result: await requestJobAction(await client(), jobId, "delete"),
     }),
-    listProjects: async (query) => ({
-      success: true,
-      operation: "list_projects",
-      result: { page: await (await client()).listProjects(query) },
-    }),
+    listProjects: (query, requestSignal) =>
+      withClientOperationDeadline(
+        async (signal) => {
+          const {
+            jobId,
+            sourceId,
+            sources,
+            offset,
+            cursor,
+            pageSize,
+            ...filters
+          } = query;
+          const api = await client();
+          const envelope = {
+            success: true,
+            operation: "list_projects",
+          } as const;
+          if (!jobId && !sourceId && !sources)
+            return {
+              ...envelope,
+              result: {
+                page: await api.listProjects({ cursor, pageSize, signal }),
+              },
+            };
+          if (sources)
+            return {
+              ...envelope,
+              result: {
+                sources: await api.listSources({
+                  ...filters,
+                  cursor,
+                  pageSize,
+                  signal,
+                }),
+              },
+            };
+          const job = jobId ? await getJob(api, jobId, signal) : undefined;
+          const id = job?.sourceId ?? sourceId;
+          if (!id)
+            throw new AppError(
+              "SOURCE_NOT_FOUND",
+              "Source does not exist",
+              404,
+            );
+          const source = await api.getSourcePage(id, offset, { signal });
+          if (source.id !== id || (job && source.sha256 !== job.sourceSha256))
+            throw new AppError(
+              "SOURCE_ARCHIVE_UNAVAILABLE",
+              "Source archive is unavailable",
+              410,
+            );
+          return { ...envelope, result: { source } };
+        },
+        { signal: requestSignal },
+      ),
     getProject: async (projectId, query) => ({
       success: true,
       operation: "get_project",
@@ -984,6 +1098,7 @@ function summarizeJob(job: JobResponse): z.infer<typeof jobSchema> {
   return {
     id: job.id,
     status: job.status,
+    observedAt: job.observedAt,
     sourceSize: job.sourceSize,
     sourceSha256: job.sourceSha256,
     createdAt: job.createdAt,
@@ -991,9 +1106,11 @@ function summarizeJob(job: JobResponse): z.infer<typeof jobSchema> {
     errorCode: job.errorCode,
     errorMessage:
       job.errorMessage === null ? null : redactSecrets(job.errorMessage),
+    ...(job.retention && { retention: job.retention }),
     retentionExpiresAt: job.retentionExpiresAt,
     artifacts: job.artifacts.map(summarizeArtifact),
     previews: job.previews.map(summarizeArtifact),
+    ...(job.previewLimits && { previewLimits: job.previewLimits }),
     ...(job.previewPageCount === undefined
       ? {}
       : { previewPageCount: job.previewPageCount }),

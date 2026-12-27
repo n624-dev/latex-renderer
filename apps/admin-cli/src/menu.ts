@@ -1,3 +1,9 @@
+import {
+  retentionOptions,
+  retentionWord,
+} from "../../../packages/server-setup-core/src/retention-options.mjs";
+import { adminLabels as a, words as t, locale } from "./terminal.js";
+import { terminalText } from "../../../packages/server-setup-core/src/text-view.mjs";
 import { auditMenuOptions } from "./audit.js";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -55,6 +61,7 @@ function tokenizeList(value: string): string[] | undefined {
 export async function openAdminMenu(
   program: Command,
   loadRenderEngines: (signal: AbortSignal) => Promise<readonly string[]>,
+  loadSettings?: (signal: AbortSignal) => Promise<string>,
 ): Promise<AdminMenuInvocation | undefined> {
   let hidden = false;
   const output = new Writable({
@@ -92,6 +99,7 @@ export async function openAdminMenu(
       },
       terminalDisplayLocale(process.env) === "ja",
       () => loadRenderEngines(controller.signal),
+      loadSettings && (() => loadSettings(controller.signal)),
     );
   } catch (error) {
     if (!controller.signal.aborted) throw error;
@@ -106,6 +114,7 @@ export async function chooseAdminInvocation(
   terminal: MenuTerminal,
   japanese: boolean,
   loadRenderEngines?: () => Promise<readonly string[]>,
+  loadSettings?: () => Promise<string>,
 ): Promise<AdminMenuInvocation | undefined> {
   const message = japanese
     ? {
@@ -123,20 +132,35 @@ export async function chooseAdminInvocation(
         apiKey: "管理用APIキー（非表示）: ",
         password: "パスワード（非表示）: ",
       }
-    : {
-        title: "LaTeX Renderer administration",
-        exit: "Exit",
-        back: "Back",
-        runCommand: "Run this command",
-        optional: "optional",
-        required: "Enter a value.\n",
-        invalidChoice: "Choose a listed value.\n",
-        invalidList: "Unclosed quote or trailing backslash.\n",
-        advanced: "Set optional fields? [y/N] ",
-        confirm: "Run this operation? [y/N] ",
-        apiKey: "Admin API key (hidden): ",
-        password: "Password (hidden): ",
-      };
+    : locale !== "en"
+      ? {
+          title: a.administrationLatexRenderer,
+          exit: t.exit,
+          back: t.back,
+          runCommand: a.run,
+          optional: t.optional,
+          required: t.required + "\n",
+          invalidChoice: a.selectAnOption + "\n",
+          invalidList: t.invalidList + "\n",
+          advanced: t.options + " (" + t.optional + ")? [y/N] ",
+          confirm: t.confirm + "? [y/N] ",
+          apiKey: a.auditAdminKey + " (" + t.secret + "): ",
+          password: a.password + " (" + t.secret + "): ",
+        }
+      : {
+          title: "LaTeX Renderer administration",
+          exit: "Exit",
+          back: "Back",
+          runCommand: "Run this command",
+          optional: "optional",
+          required: "Enter a value.\n",
+          invalidChoice: "Choose a listed value.\n",
+          invalidList: "Unclosed quote or trailing backslash.\n",
+          advanced: "Set optional fields? [y/N] ",
+          confirm: "Run this operation? [y/N] ",
+          apiKey: "Admin API key (hidden): ",
+          password: "Password (hidden): ",
+        };
   const ask = async (prompt: string) => (await terminal.ask(prompt)).trim();
   const confirm = async (prompt: string) =>
     /^y(?:es)?$/i.test(await ask(prompt));
@@ -214,13 +238,72 @@ export async function chooseAdminInvocation(
       else return items;
     }
   }
+  async function chooseOption(
+    label: string,
+    options: readonly (readonly [string, string])[],
+    required: boolean,
+    showWords = false,
+  ) {
+    terminal.write(
+      options
+        .map(
+          ([word, name], index) =>
+            `  ${index + 1}. ${name}${showWords ? " " + word : ""}\n`,
+        )
+        .join(""),
+    );
+    const [answer] = await field(
+      label,
+      required,
+      false,
+      options.flatMap(([word, name], index) => [
+        String(index + 1),
+        word,
+        name,
+        name.toLowerCase(),
+      ]),
+    );
+    return (
+      options.find(
+        ([word, name]) =>
+          word === answer || name === answer || name.toLowerCase() === answer,
+      )?.[0] ?? options[Number(answer) - 1]?.[0]
+    );
+  }
   const selection = await select(program, []);
   if (selection === undefined) return undefined;
   const { command: selected, path } = selection;
 
+  if (
+    loadSettings &&
+    ["system config set", "system config reset"].includes(path.join(" "))
+  )
+    terminal.write(await loadSettings());
   const positions: string[] = [];
   for (const item of selected.registeredArguments) {
-    positions.push(...(await field(item.name(), item.required, item.variadic)));
+    const key = positions[0];
+    const choices =
+      key &&
+      item.name() === "value" &&
+      path[0] === "system" &&
+      path[1] === "config"
+        ? retentionOptions(key)
+        : undefined;
+    if (key && choices) {
+      const word = await chooseOption(
+        item.required ? item.name() : humanText("previewRetentionReset"),
+        choices.map(
+          (word) =>
+            [word, retentionWord(key, word, humanText) ?? word] as const,
+        ),
+        item.required,
+        true,
+      );
+      if (word) positions.push(word);
+    } else
+      positions.push(
+        ...(await field(item.name(), item.required, item.variadic)),
+      );
   }
   // Options registered on a selected subcommand's parent groups (not the
   // program itself) apply to it as well. Each is placed right after the name
@@ -257,8 +340,17 @@ export async function chooseAdminInvocation(
       .map((option) => ({ command, option })),
   );
   type MenuOption = (typeof options)[number]["option"];
+  const userLimit =
+    (path.join(" ") === "system config set" ||
+      path.join(" ") === "system config reset") &&
+    (positions[0] === "max_user_storage_bytes" ||
+      positions[0] === "max_user_active_jobs" ||
+      positions[0] === "allow_project_artifact_pinning");
   const alwaysAsked = (command: Command, option: MenuOption) =>
-    approval || option.mandatory || command !== selected;
+    approval ||
+    (userLimit && option.long === "--user") ||
+    option.mandatory ||
+    command !== selected;
   const valueRequired = (command: Command, option: MenuOption) =>
     approval ||
     option.mandatory ||
@@ -290,18 +382,7 @@ export async function chooseAdminInvocation(
       if (flag === "--result" || flag === "--view") continue;
       const options = auditMenuOptions(flag);
       if (options.length) {
-        terminal.write(
-          options
-            .map(([, label], index) => `  ${index + 1}. ${label}\n`)
-            .join(""),
-        );
-        const [number] = await field(
-          flag,
-          false,
-          false,
-          options.map((_, index) => String(index + 1)),
-        );
-        const selectedValue = options[Number(number) - 1]?.[0];
+        const selectedValue = await chooseOption(flag, options, false);
         if (selectedValue) push(command, flag + "=" + selectedValue);
         continue;
       }
@@ -352,6 +433,25 @@ export async function chooseAdminInvocation(
       // An ancestor command can consume a separate value that looks like a flag.
       push(command, `${flag}${value}`);
     }
+  }
+  if (userLimit) {
+    const scoped = flags.find((flag) => flag.startsWith("--user="));
+    terminal.write(
+      (scoped ? terminalText(scoped) : humanText("hostSetting")) + "\n",
+    );
+  }
+  if (
+    path[0] === "system" &&
+    path[1] === "config" &&
+    positions[0] &&
+    retentionOptions(positions[0])
+  ) {
+    const word = positions[1];
+    terminal.write(
+      (word
+        ? `${retentionWord(positions[0], word, humanText) ?? ""} (${word})`
+        : humanText("returnToHostDefault")) + "\n",
+    );
   }
   if (!(await confirm(message.confirm))) return undefined;
   if (selected.options.some((option) => option.long === "--yes"))

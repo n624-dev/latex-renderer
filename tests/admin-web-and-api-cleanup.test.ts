@@ -1103,7 +1103,7 @@ describe("public and administrative Web", () => {
       /img\.alt\s*=\s*adminMessage\("previewPageNumber",\s*\{\s*page\s*\}\)/,
     );
     expect(adminScript).toContain("数十分〜数時間");
-    expect(adminScript).toContain("CPU・ディスク容量");
+    expect(adminScript).toContain("CPUとディスク容量");
     expect(adminScript).toContain("responsive-table");
     expect(adminScript).toContain("システム状態");
   });

@@ -4,10 +4,10 @@ category: Webapp
 title: Documenten omzetten in de browser
 description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de resultaten van eerdere conversies.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "17cf8d4dbb93"
-translatedFrom: "a9517fa46538"
+revision: "b564be0f89dc"
+translatedFrom: "8ee23e92deb6"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Aanvankelijk wordt alleen het PNG-voorbeeld van de eerste pagina gemaakt. Andere
 - **[Geschiedenis](/app/history/)** toont de voortgang en de uitvoerbestanden. Ook na het sluiten van de browser kun je naar dezelfde resultatenpagina terugkeren.
 - **[Projecten](/app/projects/)** toont de opgeslagen documenten en revisies. Open een revisie en klik op **Opnieuw converteren** om eerdere invoer opnieuw te gebruiken.
 - Open [Opslag](/app/storage/) in het accountmenu. De grootste resultaten staan bovenaan. Je kunt ook de nieuwste of oudste resultaten bovenaan zetten en dan kiezen welke je wilt verwijderen. Bewaar eerst invoer zonder project.
-- In de **[renderomgeving](/app/environment/)** kun je zoeken naar LaTeX-pakketten en lettertypen op de server.
+- In de **[renderomgeving](/app/environment/)** kun je zoeken naar LaTeX-pakketten en lettertypen op de server. Bij een waarschuwing over de inventaris komen de resultaten uit een niet-geverifieerde lijst. Bij het zoeken naar pakketten kunt u ook namen van distributies en hulpbestanden vinden.
 
 De geschiedenis wordt automatisch bijgewerkt. PDF, voorbeeld en logboek kunnen apart verlopen. Verlopen conversies blijven staan tot de vermelding vervalt. Verwijderde conversies verdwijnen. Controleer bij fouten de oorspronkelijke melding. Bij opgeslagen versies opent de link met bestand en regel de editor.
 
 Open een conversie in de geschiedenis. De productiedetails tonen de tijden per stap en markeren bestanden en lettertypen die het document opgeeft. Het JSON-bestand bevat alle gegevens. Vergelijk twee PDF’s uit hetzelfde project. Metadata, uitgelezen tekst en paginabeelden worden apart gecontroleerd. Ongecontroleerde onderdelen gelden niet als gelijk. Open afwijkende pagina’s in beide voorbeelden.
+
+Namen, insluiting en deelverzamelingen van PDF-lettertypen worden apart vergeleken van de geregistreerde versies die per taak zijn vastgezet. Er start geen nieuwe inspectie. Ontbrekende of onvolledige gegevens worden overgeslagen.
 
 De eigenaar ziet bij de conversie en het project de reden en de bewaartermijn. Controleer in het voorbeeld hoeveel resultaten direct vervallen voordat u een wijziging opslaat.
 
@@ -74,9 +76,17 @@ Na het verlopen van een resultaat kunt u de conversie vanuit de geschiedenis opn
 
 ## Een bron downloaden {#source-downloads}
 
+**Opslag → Invoerbestanden** — Zoek op een deel van het bestandspad, projectnaam of ID en aanmaakdatum (tijdzone van je apparaat). Je kunt filters combineren. De zoekopdracht omvat ook gekoppelde projectinvoer die je apart kunt downloaden.
+
+Elke pagina vermeldt hoeveel bronnen bij het zoeken op bestandsnaam zijn overgeslagen omdat de bestandslijst ontbrak.
+
 Meld je aan als eigenaar van de bron. Open de brondetails vanuit het resultaat van een losse opdracht of ga naar `/app/sources/<sourceId>/` als je de ID kent. De pagina toont of de bron beschikbaar is en biedt het originele ZIP-bestand of een afzonderlijk bestand aan zolang de bron nog bewaard wordt en in aanmerking komt.
 
+De brondetails tonen je conversies van deze bron, de nieuwste eerst. De bron en de resultaten hebben elk een eigen vervaldatum. Kies een conversie op datum en engine om deze te openen of de beschikbare PDF, SVG-bestanden of gecombineerde ZIP op te slaan. Oudere conversies staan op de volgende pagina.
+
 **Bron en resultaten als ZIP downloaden** in het resultaat van een losse opdracht zet de originele `source.zip` en de beschikbare resultaten in één ZIP. De bron-ZIP van een opgeslagen revisie download je op de projectpagina.
+
+Voor opgeslagen projecten bevat de ZIP het bestand `source.zip` van de revisie die voor de taak is gebruikt.
 
 ## Openbare en afgeschermde informatie {#公開される情報}
 

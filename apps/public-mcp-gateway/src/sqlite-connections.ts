@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
   isRendererMcpScope,
+  hasMcpBase,
   type RendererRelayAgentEnrollment,
 } from "@latex-renderer/contracts";
 import type { AgentEnrollmentStore } from "./agent-enrollment.js";
 import {
   decodeStoredScopes,
   isActiveAuthorization,
+  canSwitchScopes,
   type HttpsRevocation,
   type SwitchTarget,
   type ConnectionAuthorization,
@@ -139,8 +141,10 @@ export class SqliteConnectionStore
       this.#database.exec(
         "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON",
       );
-      this.agentPairing = new SqliteAgentPairing(this.#database, (operation) =>
-        this.#transaction(operation),
+      this.agentPairing = new SqliteAgentPairing(
+        this.#database,
+        (operation) => this.#transaction(operation),
+        (instance, profile, now) => this.hasBaseAccess(instance, profile, now),
       );
       this.oauth = new SqliteOAuthTokens(
         this.#database,
@@ -494,6 +498,9 @@ export class SqliteConnectionStore
       );
     if (
       scopes.includes("mcp:delete") &&
+      // Base and deletion are committed atomically for the same profile.
+      // Keep prior base grants valid for older deletion-only connections.
+      !hasMcpBase(scopes) &&
       !this.hasBaseAccess(profile.instanceId, profile.localProfileId, now)
     )
       throw new Error(
@@ -777,8 +784,7 @@ export class SqliteConnectionStore
         grant.instanceId !== current.instanceId ||
         grant.transportId !== current.transportId ||
         grant.localGrantId !== current.localGrantId ||
-        !target.scopes.length ||
-        target.scopes.some((scope) => !grant.scopes.includes(scope))
+        !canSwitchScopes(grant.scopes, target.scopes)
       )
         return false;
 

@@ -74,6 +74,10 @@ describe("public documentation CI validation", () => {
       expect(page("web")).toContain(labels.inheritRetention);
       expect(page("self-hosting")).toContain("`operator.managerBuilder=true`");
       expect(page("self-hosting")).toMatch(/\| `weekly` \|/);
+      expect(page("outputs")).toContain("`previewLimits`");
+      expect(page("outputs")).toContain(
+        "`capabilities.connection.previewLimits`",
+      );
       const { maxVariantsPerPage, maxVariantsPerJob } = previewResolutionLimits;
       expect(page("outputs")).toMatch(
         new RegExp(

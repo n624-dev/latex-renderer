@@ -64,7 +64,10 @@ render() {
       /opt/renderer/compile.sh
       export LC_ALL=C.UTF-8
       cd /work/output
-      qpdf --check result.pdf
+      if ! qpdf --check /mnt/pdf/result.pdf; then
+        echo "qpdf could not read or validate the generated PDF. For permission errors, check the host AppArmor log." >&2
+        exit 1
+      fi
       { pdftoppm -v; pdftotext -v; pdfinfo -v; qpdf --version; } > versions 2>&1
       pdftotext -enc UTF-8 result.pdf content
       grep -Fxq "2024-5-6 / 754" content || fail "Expected the fixed TeX date and time (2024-5-6 / 754)."
@@ -73,7 +76,7 @@ render() {
       pdfinfo -f 1 -l 2 -box result.pdf > /tmp/page-info
       grep -Eq "^Pages:[[:space:]]+2$" /tmp/page-info || fail "Expected a two-page PDF."
       sed -n "/^Pages:/p; /^Tagged:/p; /^Page[[:space:]]\\{1,\\}[12][[:space:]]/p" /tmp/page-info > structure
-      qpdf --json --json-key=pages --json-key=outlines result.pdf > /tmp/outlines
+      qpdf --json --json-key=pages --json-key=outlines /mnt/pdf/result.pdf > /tmp/outlines
       perl /work/reproducibility-outlines.pl < /tmp/outlines >> structure
       pdftoppm -r 150 -cropbox result.pdf /tmp/page
       set -- /tmp/page-*.ppm

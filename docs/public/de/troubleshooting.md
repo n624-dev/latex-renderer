@@ -4,10 +4,10 @@ category: Fehlerbehebung und Sicherheit
 title: Fehlerbehebung
 description: Finden Sie die Ursache von Problemen bei Anmeldung, Installation, Umwandlung und Download.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ba823f40b1ba"
-translatedFrom: "af8be4538ef1"
+revision: "8cada23ea950"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Erste Prüfungen {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 Öffnen Sie [Benachrichtigungen](/admin/notifications/) im Verwaltungsmenü für offene Probleme und den Verlauf. Die Zahl gibt an, wie viele offene Meldungen ungelesen sind. Folgen Sie dem Link in der Meldung, um die Ursache zu prüfen. Wenn Sie sie für alle als gelesen markieren, bleibt das Problem offen.
 
 Administratoren können `n624-latex admin notifications list` ausführen oder im Menü `n624-latex admin` den Eintrag `notifications` wählen. `--all` zeigt auch den Verlauf. `n624-latex admin notifications get ID` zeigt Details. `n624-latex admin notifications seen ID --yes` markiert die Meldung für alle als gelesen. Nach Behebung schließt sie sich automatisch. Nur Eigentümer sehen Meldungen zu Sicherungen.
+
+[Benachrichtigungsversand](/de/docs/server-setup/#notification-delivery) — Der Server meldet Beginn und Ende einer Störung und versucht den Versand bis zu fünfmal. Inhaber können Fehler und Warteschlange prüfen, die Einstellungen korrigieren und einen Test senden.
 
 ## Häufige Probleme {#代表的な問題}
 

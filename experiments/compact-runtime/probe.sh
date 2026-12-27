@@ -91,7 +91,8 @@ run_engine --rm --init --pull=never \
     awk "NF==2 && \$1~/^[0-9]+$/ && \$2>0 && 2*\$1==3*\$2 {ok=1} END {exit !ok}" cpu.max
     cd /work/input
     /opt/renderer/compile.sh
-    qpdf --check /work/output/result.pdf >/dev/null
+    cp /work/output/result.pdf /tmp/compact-probe.pdf
+    qpdf --check /tmp/compact-probe.pdf >/dev/null
     pdftotext /work/output/result.pdf /tmp/compact-probe.txt
     grep -Fq "Compact probe 4729" /tmp/compact-probe.txt
     printf "container_memory_peak_bytes=%s\n" "$(cat /sys/fs/cgroup/memory.peak)"

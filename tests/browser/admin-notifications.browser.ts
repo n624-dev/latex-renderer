@@ -1,3 +1,4 @@
+import { shot } from "../helpers/browser-engine.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { Browser, Page } from "playwright";
@@ -102,9 +103,15 @@ async function fixture() {
         (state.role === "owner" || !item.cause.startsWith("backup_")) &&
         (url.searchParams.get("all") === "true" || !item.closedAt),
     );
-    response
-      .writeHead(200, { "Content-Type": "application/json" })
-      .end(JSON.stringify({ items }));
+    response.writeHead(200, { "Content-Type": "application/json" }).end(
+      JSON.stringify({
+        items,
+        delivery: [
+          { channel: "webhook", enabled: true, failed: true, pending: 3 },
+          { channel: "smtp", enabled: false, failed: false, pending: 0 },
+        ],
+      }),
+    );
   });
   onTestFinished(async () => {
     if (server.listening) {
@@ -163,6 +170,19 @@ async function fixture() {
   return { page, state, reads, writes, changed: () => version++ };
 }
 
+it("shows delivery failures and queued counts only for owners", async () => {
+  const { page, state } = await fixture();
+  await page.goto(path);
+  const status = page.locator("#delivery");
+  await expect.poll(() => status.textContent()).toContain(labels.failed);
+  expect(await status.textContent()).toContain(labels.queued + " 3");
+  expect(await status.innerText()).toContain(labels.disabled);
+  state.role = "admin";
+  await page.reload();
+  await page.locator("#notificationOpen").waitFor();
+  expect(await status.count()).toBe(0);
+});
+
 it("shows the open unseen count on other pages and reads history once on the notification page", async () => {
   const { page, reads, writes } = await fixture();
   await page.goto("/admin/docs/?locale=en");
@@ -179,6 +199,7 @@ it("shows the open unseen count on other pages and reads history once on the not
   expect(await page.locator("#content h2").allTextContents()).toEqual([
     "Open (10)",
     "Resolved (1)",
+    labels.delivery,
   ]);
   for (const [cause, severity, href] of causes) {
     const row = page.locator("#content li").filter({ hasText: labels[cause] });
@@ -365,3 +386,10 @@ it("wraps long labels on a phone and opens the server storage section", async ()
   await page.locator("#storage h2").waitFor();
   expect(new URL(page.url()).hash).toBe("#storage");
 });
+
+it.each(["ja","en","de"] as const)("captures v112 delivery status in %s",async(locale)=>{
+const {page}=await fixture(); await page.goto("/admin/notifications/?locale="+locale);
+await page.locator("#delivery").waitFor();
+await shot(page,"v112-delivery-status-"+locale);
+
+},60000);

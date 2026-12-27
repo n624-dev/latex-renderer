@@ -1,3 +1,8 @@
+import {
+  retentionCode,
+  retentionWord,
+  retentionOptions,
+} from "../../packages/server-setup-core/src/retention-options.mjs";
 import { requestError } from "../../apps/admin-web/src/browser/request-error.js";
 import { installSecretField } from "../../apps/admin-web/src/browser/secret-field.js";
 import { installPreferences } from "../../packages/setup-web/src/preferences.js";
@@ -151,7 +156,19 @@ type ApplyRequest = {
   confirmation: string;
   credentials?: ServerInitialCredentials;
 };
+type DeliveryReview = import("./setup-notifications.mjs").DeliveryReview;
+type DeliveryChannel = import("./notification-settings.mjs").Channel;
 type SetupApi = {
+  "/api/notifications": [
+    {
+      action: "status" | "set" | "disable" | "test";
+      channel?: DeliveryChannel;
+      locale?: string;
+      kinds?: string[];
+      destination?: Record<string, unknown>;
+    },
+    DeliveryReview,
+  ];
   "/api/session": [{ bootstrap: string }, { token: string; csrf: string }];
   "/api/status": [Record<string, never>, Status];
   "/api/section": [{ section: string }, Status];
@@ -166,6 +183,19 @@ type SetupApi = {
       pending: { id: string | null } | null;
       points: { id: string; createdAt: number; bytes: number }[];
       bytes: number;
+    },
+  ];
+  "/api/relay-https": [
+    { action: string; approval: string },
+    {
+      enabled: boolean;
+      reachable: boolean;
+      origin: string | null;
+      issue?: string | null;
+      error?: string;
+      approval?: string;
+      createIdentity?: boolean;
+      units?: string[];
     },
   ];
   "/api/ticket-keys": [
@@ -583,9 +613,11 @@ function installSetup() {
     if (page !== "progress") setText(el("audit-warning"), "");
     refresh?.stop();
     open("connection", false);
+    if (page === "delivery") clearDelivery();
     page = name;
     for (const id of [
       "overview",
+      "delivery",
       "tools",
       "environment",
       "settings",
@@ -601,7 +633,7 @@ function installSetup() {
     open(
       "home",
       (!initial && name !== "overview" && name !== "progress") ||
-        (initial && name === "agent"),
+        (initial && (name === "agent" || name === "relayHttps")),
     );
     open("steps", initial);
     setText(el("title"), msg(title));
@@ -827,7 +859,7 @@ function installSetup() {
         {
           url: backup
             ? "/api/backup-status"
-            : initial && page !== "agent"
+            : initial && page !== "agent" && page !== "relayHttps"
               ? "/api/status"
               : "/api/overview",
           change(value) {
@@ -900,7 +932,12 @@ function installSetup() {
         setText(el("last-read"), () =>
           disconnected ? t("lost", { time: lastRead() }) : t("connectedAgain"),
         );
-        if (page === "agent" || page === "points" || page === "ticketKeys")
+        if (
+          page === "agent" ||
+          page === "points" ||
+          page === "ticketKeys" ||
+          page === "relayHttps"
+        )
           el("tools").inert = disconnected;
         if (dialog.open && disconnected)
           el("confirm").setAttribute("disabled", "");
@@ -1114,6 +1151,8 @@ function installSetup() {
       } else if (!patchReadout(field, value)) ok = false;
     }
     const hints = {
+      relayHttps: origin,
+      delivery: "Webhook / SMTP",
       ticketKeys: t("ticketHelp"),
       network: network + "\n" + cert,
       authentication: login,
@@ -1365,6 +1404,111 @@ function installSetup() {
     });
     if (key === "retire") trigger.className = "danger";
   }
+
+  function clearDelivery() {
+    (el("notify-connection") as HTMLSelectElement).selectedIndex = 0;
+    for (const field of el("delivery").querySelectorAll("input")) {
+      if (field.type === "checkbox") field.checked = false;
+      else field.value = "";
+    }
+    hideSecrets();
+  }
+  function showDelivery(review: DeliveryReview) {
+    clearDelivery();
+    for (const channel of ["webhook", "smtp"] as const) {
+      const enabled = review[channel].length > 0;
+      setText(el("state-" + channel), msg(enabled ? "enabled" : "disabled"));
+      const choices = el("kinds-" + channel);
+      choices.replaceChildren();
+      const checkboxes = review.kinds.map((kind) => {
+        const checkbox = add(add(choices, "label", msg(kind)), "input");
+        checkbox.type = "checkbox";
+        checkbox.value = kind;
+        checkbox.checked = review[channel].includes(kind);
+        return checkbox;
+      });
+      const actions = el("actions-" + channel);
+      actions.replaceChildren();
+      for (const action of ["set", "test", "disable"] as const) {
+        if (!enabled && action !== "set") continue;
+        const title =
+          action === "set"
+            ? "applyTheseSettings"
+            : action === "test"
+              ? "deliveryTest"
+              : "deliveryDisable";
+        button(actions, msg(title), () => {
+          const request: SetupApi["/api/notifications"][0] = {
+            action,
+            channel,
+            locale: language,
+          };
+          if (action === "set") {
+            request.kinds = checkboxes
+              .filter((box) => box.checked)
+              .map((box) => box.value);
+            if (!request.kinds.length) {
+              status("invalidSettings");
+              return;
+            }
+            const destination: Record<string, unknown> = {};
+            for (const key of review.fields[channel]) {
+              const { value } = el("notify-" + key) as
+                HTMLInputElement | HTMLSelectElement;
+              destination[key] = key === "port" ? Number(value) : value;
+            }
+            if (Object.values(destination).some(Boolean)) {
+              if (channel === "smtp" && !destination.connection) {
+                status("invalidSettings");
+                return;
+              }
+              request.destination = destination;
+            } else if (!enabled) {
+              status("invalidSettings");
+              return;
+            }
+          }
+          ask(
+            title,
+            () =>
+              [
+                channel === "webhook" ? "Webhook" : "SMTP",
+                ...(request.kinds ?? []).map((kind) => t(kind)),
+              ].join("\n"),
+            async () => {
+              foreground(true);
+              el("delivery").inert = true;
+              open("home", false);
+              try {
+                const result = await post("/api/notifications", request);
+                if (!expired) {
+                  showDelivery(result);
+                  status(action === "test" ? "deliveryQueued" : "hostDone");
+                }
+              } catch {
+                status("operationFailed");
+              } finally {
+                foreground(false);
+                el("delivery").inert = false;
+                open("home");
+              }
+            },
+          );
+        });
+      }
+    }
+  }
+  onClick("open-delivery", async () => {
+    screen("delivery", "delivery");
+    try {
+      const review = await post("/api/notifications", { action: "status" });
+      if (page !== "delivery" || expired) return;
+      showDelivery(review);
+      open("delivery");
+    } catch {
+      status("couldNotVerify");
+    }
+  });
   async function tools(name: string) {
     screen(name, name === "agent" ? "optionalChatGptConnection" : name);
     const target = el("tools");
@@ -1373,6 +1517,61 @@ function installSetup() {
     open("tools");
     toolState = undefined;
     try {
+      if (name === "relayHttps") {
+        const path = "/api/relay-https";
+        const state = await post(path, { action: "status", approval: "" });
+        if (page !== name) return;
+        if (state.error) return status(state.error);
+        const details = add(target, "dl");
+        labelRow(
+          details,
+          msg("relayHttps"),
+          msg(state.enabled ? "enabled" : "disabled"),
+        );
+        labelRow(details, msg("publicUrl"), state.origin ?? msg("notSet"));
+        add(target, "p", msg(state.issue ?? "relayReady"));
+        const action = state.enabled ? "disable" : "enable";
+        const title = state.enabled ? "relayDisable" : "relayEnable";
+        if (state.enabled || state.reachable)
+          button(target, msg(title), async () => {
+            try {
+              const plan = await post(path, { action, approval: "" });
+              if (page !== name) return;
+              const approval = plan.approval;
+              if (!approval) return status(plan.error ?? "SETTINGS_CHANGED");
+              ask(
+                title,
+                () =>
+                  [
+                    plan.origin,
+                    t(plan.createIdentity ? "relayCreate" : "relayKeep"),
+                    ...(plan.units ?? []),
+                  ].join(" "),
+                async () => {
+                  target.inert = true;
+                  foreground(true);
+                  open("home", false);
+                  try {
+                    const result = await post(path, { action, approval });
+                    if (result.error) return status(result.error);
+                    await tools(name);
+                  } catch {
+                    status("ticketRecover");
+                  } finally {
+                    foreground(false);
+                    target.inert = false;
+                    open("home");
+                  }
+                },
+              );
+            } catch {
+              status("operationFailed");
+            }
+          });
+        button(target, msg("retry"), () => tools(name));
+        watch("return");
+        return;
+      }
       if (name === "ticketKeys") {
         const state = await post("/api/ticket-keys", {
           action: "status",
@@ -1566,8 +1765,13 @@ function installSetup() {
       status("couldNotVerify");
     }
   }
-  for (const name of ["agent", "points", "ticketKeys"])
+  for (const name of ["agent", "points", "ticketKeys", "relayHttps"])
     onClick("open-" + name, () => tools(name));
+  onClick("setup-relay", () => {
+    returnToBackup = initial;
+    backupVisible = !el("backup-retention").hidden;
+    return tools("relayHttps");
+  });
   onClick("register-agent", () => {
     returnToBackup = initial;
     backupVisible = !el("backup-retention").hidden;
@@ -1663,7 +1867,8 @@ function installSetup() {
     );
     input.id = ids[name] ?? `setting-${name}`;
     if (!("checked" in input)) {
-      if (name !== "backupSchedule") option(input, "", msg("selectAnOption"));
+      if (name !== "backupSchedule" && !retentionOptions(name))
+        option(input, "", msg("selectAnOption"));
       for (const value of (item.values ?? []).filter(
         (value) => value !== "cloudflare" || name !== tls,
       ))
@@ -1699,14 +1904,16 @@ function installSetup() {
         input.dataset.edited = "true";
       draft[name] =
         item.type === "boolean" && "checked" in input
-          ? input.checked
+          ? retentionOptions(name)
+            ? Number(input.checked)
+            : input.checked
           : value === ""
             ? null
             : item.type === "integer"
               ? Number(value) * item.scale
               : item.type === "string[]"
                 ? value.split(",").map((entry) => entry.trim())
-                : value;
+                : (retentionCode(name, value) ?? value);
       if (
         name === "deploymentMode" &&
         value === "standalone" &&
@@ -1754,14 +1961,14 @@ function installSetup() {
     const { item, input } = control;
     const value = draft[name];
     if (item.type === "boolean" && "checked" in input)
-      input.checked = value === true;
+      input.checked = value === true || value === 1;
     else if (item.type === "integer")
       input.value = typeof value === "number" ? String(value / item.scale) : "";
     else
       input.value =
         typeof value === "object" && value !== null
           ? value.join(", ")
-          : String(value ?? "");
+          : (retentionWord(name, value) ?? String(value ?? ""));
   }
   function set(name: string, value: Settings[string]) {
     draft[name] = value;
@@ -1969,7 +2176,8 @@ function installSetup() {
   function runtimeGroup(name: string) {
     if (name.startsWith("backup")) return "backups";
     if (/draft/i.test(name)) return "web_DRAFT_PREVIEW_RETENTION_HOURS";
-    if (/Retention/.test(name)) return "retentionGroup";
+    if (/Retention/.test(name) || retentionOptions(name))
+      return "retentionGroup";
     if (/Svg|svg/.test(name)) return "SVG";
     if (
       /Upload|Extracted|Zip|FileCount$|sourceTree/.test(name) &&
@@ -2165,7 +2373,11 @@ function installSetup() {
         )
           add(info, "p", () => overrideWarning(field)).className =
             "setting-warning";
-        add(info, "small", msg(row.reason));
+        add(
+          info,
+          "small",
+          msg(field && retentionOptions(field.name) ? field.label : row.reason),
+        );
       }
     }
     sync();

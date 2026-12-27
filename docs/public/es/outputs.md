@@ -4,10 +4,10 @@ category: Web y CLI
 title: Obtener PDF, PNG y SVG
 description: Guarda el PDF, descarga imágenes de páginas y exporta o vuelve a extraer las ecuaciones y los diagramas TikZ en SVG.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "8eeb983fb448"
-translatedFrom: "1d5631962c95"
+revision: "614bf6b886f5"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## Abrir y guardar un PDF {#pdf-を開く-保存する}
@@ -41,6 +41,8 @@ Los PNG tienen 150 DPI de forma predeterminada. Para otro tamaño, indica un sol
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+La web muestra el ancho y el alto antes de guardar. Si faltan las dimensiones de la página, muestra «Desconocido». El administrador puede reducir los límites predeterminados que se indican a continuación. Consulta los límites actuales en `previewLimits` en los detalles del trabajo de la API o la CLI, o en `capabilities.connection.previewLimits` en MCP.
 
 Se admiten hasta 1200 DPI u 8192 px por lado. Una imagen puede tener hasta 16 millones de píxeles y 10 MiB, unos 400 DPI en A4. Una solicitud mayor devuelve un error, nunca una imagen más pequeña. El PDF no se vuelve a compilar. Cada página admite 8 tamaños personalizados, hasta 200 por trabajo. Los intentos fallidos cuentan durante una hora. Si aparece `PREVIEW_VARIANT_LIMIT`, elige un tamaño existente.
 

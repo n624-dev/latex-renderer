@@ -1,4 +1,7 @@
-import { aiMessages } from "../packages/shared/src/ai-messages.js";
+import {
+  aiMessages,
+  permissionList,
+} from "../packages/shared/src/ai-messages.js";
 import { cliCatalog } from "../apps/cli/src/messages.js";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
@@ -38,7 +41,10 @@ import { editorChrome } from "../apps/admin-web/src/editor/chrome-messages.js";
 import { catalog as localMcpCatalog } from "../apps/mcp-server/src/mcp-messages.js";
 import { browserMessages } from "../apps/public-mcp-gateway/src/browser-messages.js";
 import { consentCatalog } from "../apps/remote-mcp/src/consent-messages.js";
-import { rendererMcpEnglishMessages } from "../packages/contracts/src/renderer-mcp-messages.js";
+import {
+  draftFilePageConflict,
+  rendererMcpEnglishMessages,
+} from "../packages/contracts/src/renderer-mcp-messages.js";
 import { setupDiagnosticCatalog } from "../packages/setup-core/src/user-diagnostics.js";
 import { clientSetupMessages } from "../packages/setup-web/src/messages.js";
 import {
@@ -93,6 +99,26 @@ function keyedBySource(messages: Catalog): Record<string, string> {
 }
 
 describe("display locale", () => {
+  it.each(displayLocales)("uses the Project mode names in %s", (locale) => {
+    const project = appCatalog(locale);
+    for (const catalog of [
+      adminCatalog(locale),
+      adminCliCatalog(locale),
+      setupTexts(locale),
+    ]) {
+      for (const key of [
+        "timedOutputs",
+        "finalOnly",
+        "individualOutputs",
+        "latestSuccess",
+        "allSuccesses",
+      ] as const)
+        expect(catalog[key]).toBe(project[key]);
+      expect(catalog.pinningSetting).not.toMatch(/[0-9]/);
+      expect(catalog.projectOutputMode).not.toMatch(/[0-9]/);
+    }
+  });
+
   it.each(displayLocales)(
     "uses the connection page name throughout the web menus in %s",
     (locale) => {
@@ -102,6 +128,48 @@ describe("display locale", () => {
       expect(adminCatalog(locale).aiIntegrations).toBe(name);
     },
   );
+  it.each(displayLocales)(
+    "keeps only the deletion explanation in the %s connection overview",
+    (locale) => {
+      const t = aiMessages[locale];
+      const scopes = [
+        "mcp:read",
+        "mcp:render",
+        "mcp:cancel",
+        "mcp:delete",
+      ] as const;
+      const approval = permissionList(
+        scopes,
+        locale,
+        (value) => value,
+        "approval",
+      );
+      const overview = permissionList(
+        scopes,
+        locale,
+        (value) => value,
+        "overview",
+      );
+      for (const key of ["read", "render", "cancel", "delete"] as const) {
+        const label = t[`${key}Scope`];
+        const hint = t[`${key}Hint`];
+        expect(approval).toContain(label);
+        expect(approval).toContain(hint);
+        expect(overview).toContain(label);
+        expect(overview.includes(hint)).toBe(key === "delete");
+      }
+    },
+  );
+  it("distinguishes editing document files from deleting saved projects", () => {
+    expect(aiMessages.ja).toMatchObject({
+      renderHint: "文書内のファイルの追加と削除もできます。",
+      deleteScope: "プロジェクトや変換結果の削除を許可",
+      deleteHint: "改訂も削除できます。結果の保存期間や最終版も変更できます。",
+    });
+    expect(aiMessages.en.deleteScope).toBe(
+      "Allow deleting projects and conversion results",
+    );
+  });
   it("checks web catalogues before English fallback", () => {
     expect(validateAppCatalogs()).toEqual([]);
     expect(validateAdminCatalogs()).toEqual([]);
@@ -145,18 +213,19 @@ describe("display locale", () => {
       const keys = keyedBySource(canonical);
       // Non-Japanese catalogues also accept five legacy Japanese consent messages.
       if (locale !== "ja") {
-        const consent = consentCatalog("ja");
         for (const key of [
-          "title",
-          "ownership",
-          "all",
-          "render",
-          "read",
-        ] as const) {
-          keys[consent[key]] = consent[key];
-        }
+          "Remote MCPを承認 | LaTeX Renderer",
+          "ジョブ状態と成果物メタデータの確認",
+          "レンダリングの作成・確認・中止・削除",
+          "レンダリングジョブの作成",
+          "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。",
+        ])
+          keys[key] = key;
       }
       checkCatalog("diagnostics", keys, diagnostics);
+      expect(localizedDiagnostic(draftFilePageConflict, locale)).toBe(
+        localMcpCatalog(locale).restartDraftFiles,
+      );
       checkCatalog(
         "setup diagnostics",
         keyedBySource(setupDiagnosticCatalog("ja")),

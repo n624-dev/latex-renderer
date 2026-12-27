@@ -21,8 +21,16 @@ import {
   validateAndExtract,
   validateSourceFilePath,
 } from "@latex-renderer/zip-validation";
-import { packSourceFiles } from "../apps/admin-web/src/browser/render/source-files.js";
-import { zipSourceFiles } from "../apps/admin-web/src/browser/render/zip-writer.js";
+import {
+  addSourceFile,
+  packSourceFiles,
+} from "../apps/admin-web/src/browser/render/source-files.js";
+import { inspectSourceZip } from "../apps/admin-web/src/browser/render/zip-inspection.js";
+import {
+  zipSourceFiles,
+  zipStoredFiles,
+} from "../apps/admin-web/src/browser/render/zip-writer.js";
+import { reviewArchive } from "../packages/client-core/src/preflight.js";
 import {
   createProjectArchive,
   uploadProjectSource,
@@ -89,6 +97,45 @@ it("packs a folder in the web app like the CLI and the server", async () => {
   if (web === undefined) throw new Error("Missing web archive");
   expect(await readFile(cli)).toEqual(Buffer.from(web.archive));
   expect(await readFile(server)).toEqual(Buffer.from(web.archive));
+});
+
+it("appends the same missing file in Web and CLI without repacking the existing ZIP", async () => {
+  const main = { name: "main.tex", bytes: Buffer.from("\\input{body}") };
+  const original = zipStoredFiles([main]);
+  const before = inspectSourceZip(original, DEFAULT_RESOURCE_LIMITS);
+  const path = "body.tex";
+  const bytes = Buffer.from("% 章");
+  const local = join(root, "chapter.tex");
+  const cli = join(root, "staging.zip");
+  await writeFile(local, bytes);
+  await writeFile(cli, original);
+  const web = await addSourceFile(
+    original,
+    { path, file: new File([new Uint8Array(bytes)], "chapter.tex") },
+    DEFAULT_RESOURCE_LIMITS,
+    () => true,
+  );
+  if (!web) throw new Error("Missing updated archive");
+  await reviewArchive(cli, main.name, DEFAULT_RESOURCE_LIMITS, (missing) =>
+    missing.some((item) => item.path === path) ? { path, local } : undefined,
+  );
+  const updated = await readFile(cli);
+  expect(updated).toEqual(Buffer.from(web.archive));
+  const after = inspectSourceZip(updated, DEFAULT_RESOURCE_LIMITS);
+  expect(after.records.subarray(0, before.records.length)).toEqual(
+    Buffer.from(before.records),
+  );
+  expect(after.directory.subarray(0, before.directory.length)).toEqual(
+    Buffer.from(before.directory),
+  );
+  expect(web.names).toEqual([main.name, path]);
+  expect(updated).not.toEqual(
+    Buffer.from(zipSourceFiles([main, { name: path, bytes }])),
+  );
+  const extracted = join(root, "extracted");
+  await validateAndExtract(cli, extracted, zipLimits, main.name);
+  expect(await readFile(join(extracted, main.name))).toEqual(main.bytes);
+  expect(await readFile(join(extracted, path))).toEqual(bytes);
 });
 
 it.each([

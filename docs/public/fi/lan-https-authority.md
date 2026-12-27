@@ -7,7 +7,7 @@ navOrder: 67
 updated: "2026-11-25"
 since: "v1.6.0"
 revision: "874c85ff9995"
-translatedFrom: "3f08c136d0bf"
+translatedFrom: "52388806ad69"
 ---
 
 Tämä ohje on tarkoitettu omaa varmennepalvelua ylläpitäville. Jos käytät LaTeX Rendererin kanssa jaettua palvelua, katso [HTTPS lähiverkossa Akebilla](/fi/docs/lan-https/).

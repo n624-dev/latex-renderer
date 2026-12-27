@@ -4,10 +4,10 @@ category: Web ve CLI
 title: PDF, PNG ve SVG alma
 description: PDF’yi kaydedin, sayfa görüntülerini indirin ve denklemlerle TikZ çizimlerini SVG olarak dışa aktarın veya yeniden çıkarın.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "6e28a410b409"
-translatedFrom: "1d5631962c95"
+revision: "f96b8b94c6f2"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## PDF açma ve kaydetme {#pdf-を開く-保存する}
@@ -41,6 +41,8 @@ PNG dosyaları varsayılan olarak 150 DPI’dır. Başka bir boyut için yalnız
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+Web uygulaması kaydetmeden önce genişliği ve yüksekliği gösterir. Sayfa ölçüleri yoksa “Bilinmiyor” yazar. Yönetici aşağıdaki varsayılan sınırları düşürebilir. Güncel sınırlar için API veya CLI iş ayrıntılarındaki `previewLimits` alanına veya MCP’de `capabilities.connection.previewLimits` alanına bakın.
 
 En fazla 1.200 DPI veya kenar başına 8.192 px istenebilir. Bir görüntü en fazla 16 milyon piksel ve 10 MiB olabilir. Bu, A4 için yaklaşık 400 DPI’dır. Daha büyük istekler hata döndürür, hiçbir zaman daha küçük bir görüntü döndürmez. PDF yeniden derlenmez. Sayfa başına 8, iş başına toplam 200 özel boyut seçebilirsiniz. Başarısız istekler bir saat boyunca sayılır. `PREVIEW_VARIANT_LIMIT` için mevcut bir boyutu seçin.
 

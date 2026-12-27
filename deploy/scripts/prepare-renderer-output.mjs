@@ -792,7 +792,7 @@ export function selectRendererOutputBackend(
         configuredMode,
         ...(reasons.length && {
           reasonCode: "automatic-alternative",
-          fallbackReason: reasons.join(" · "),
+          fallbackReason: reasons.join(" "),
         }),
       };
     } catch (error) {
@@ -807,7 +807,7 @@ export function selectRendererOutputBackend(
     ...backends.monitoring(),
     configuredMode,
     reasonCode: "no-automatic-backend",
-    fallbackReason: reasons.join(" · "),
+    fallbackReason: reasons.join(" "),
   };
 }
 

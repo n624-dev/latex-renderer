@@ -4,10 +4,10 @@ category: Risoluzione dei problemi e sicurezza
 title: Risoluzione dei problemi
 description: Individua le cause dei problemi di accesso, installazione, conversione e download.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e17457a07e47"
-translatedFrom: "af8be4538ef1"
+revision: "74050f5b3ffa"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Da dove iniziare {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 Apri [Notifiche](/admin/notifications/) nel menu di amministrazione per vedere i problemi aperti e la cronologia. Il numero indica le notifiche aperte non lette. Segui il link in ciascuna notifica per esaminare il problema. Contrassegnarla come letta per tutti non chiude il problema.
 
 Gli amministratori possono eseguire `n624-latex admin notifications list` o scegliere `notifications` nel menu `n624-latex admin`. Aggiungi `--all` per la cronologia. `n624-latex admin notifications get ID` mostra i dettagli. `n624-latex admin notifications seen ID --yes` contrassegna la notifica come letta per tutti. La notifica si chiude dopo il ripristino. Solo i proprietari vedono gli avvisi sui backup.
+
+[Invio delle notifiche](/it/docs/server-setup/#notification-delivery) — Il server segnala l’apertura e la risoluzione dei problemi con un massimo di cinque tentativi. I proprietari possono controllare errori e coda, correggere le impostazioni e inviare una prova.
 
 ## Problemi frequenti {#代表的な問題}
 

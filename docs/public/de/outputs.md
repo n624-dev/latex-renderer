@@ -4,10 +4,10 @@ category: Web und CLI
 title: PDF, PNG und SVG abrufen
 description: Speichern Sie das PDF, laden Sie Seitenbilder herunter und exportieren Sie Formeln und TikZ-Grafiken als SVG oder wiederholen Sie deren Extraktion.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "84db1b7f154e"
-translatedFrom: "1d5631962c95"
+revision: "5ecc7e53b3d1"
+translatedFrom: "3942795cc5c1"
 ---
 
 ## PDF öffnen und speichern {#pdf-を開く-保存する}
@@ -41,6 +41,8 @@ PNGs haben standardmäßig 150 DPI. Für eine andere Größe geben Sie genau ein
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+Die Web-App zeigt vor dem Speichern Breite und Höhe an. Fehlen die Seitenmaße, steht dort „Unbekannt“. Die Administration kann die folgenden Standardgrenzen senken. Die aktuellen Werte stehen in den Auftragsdetails von API und CLI unter `previewLimits` und in MCP unter `capabilities.connection.previewLimits`.
 
 Möglich sind bis zu 1.200 DPI oder 8.192 px pro Seite. Ein Bild darf höchstens 16 Millionen Pixel und 10 MiB umfassen, bei A4 sind das etwa 400 DPI. Größere Anfragen führen zu einem Fehler, nie zu einem kleineren Bild. Das PDF wird nicht neu kompiliert. Pro Seite sind 8 zusätzliche Größen möglich, pro Auftrag insgesamt 200. Fehlversuche zählen eine Stunde lang. Wählen Sie bei `PREVIEW_VARIANT_LIMIT` eine vorhandene Größe.
 
