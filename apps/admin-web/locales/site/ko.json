@@ -1,4 +1,14 @@
 {
+  "automaticNode": "Node.js가 자동으로 설치됩니다.",
+  "requestRetryAt": "신청이 거절되었습니다. {date}부터 다시 신청할 수 있습니다.",
+  "showPassword": "비밀번호 표시",
+  "hidePassword": "비밀번호 숨기기",
+  "requestAccess": "이용 신청",
+  "requestIntro": "로그인했지만 아직 이용 등록이 되지 않았습니다. 이용을 신청하면 관리자가 승인한 후 사용할 수 있습니다.",
+  "requestWaiting": "신청을 접수했습니다. 관리자의 승인을 기다려 주세요. 승인 후 다시 로그인하면 사용할 수 있습니다.",
+  "requestDeclined": "신청이 승인되지 않았습니다. 필요한 경우 관리자에게 문의해 주세요.",
+  "requestFull": "지금은 신청을 받을 수 없습니다. 잠시 후 다시 시도해 주세요.",
+  "requestOtherAccount": "다른 계정으로 로그인",
   "menu": "메뉴",
   "appearance": "테마",
   "appearanceLanguage": "테마 및 언어",
@@ -47,7 +57,7 @@
   "convertInBrowser": "브라우저에서 변환",
   "downloadClient": "클라이언트 다운로드",
   "readGuides": "사용법 보기",
-  "getStarted": "시작하기",
+  "getStarted": "변환 방법 선택",
   "homeSignIn": "브라우저에서 사용할 때는 관리자가 안내한 계정으로 로그인합니다.",
   "webApp": "브라우저 사용법",
   "aiIntegrations": "AI 연동",
@@ -94,7 +104,7 @@
   "statusItem": "{label}: {state}",
   "cliName": "명령줄",
   "cliUse": "명령 하나로 로컬 파일을 변환합니다.",
-  "externalName": "외부 연동",
+  "externalName": "AI 연동",
   "externalUse": "지원되는 앱에서 문서를 만들고 변환합니다.",
   "apiUse": "직접 만든 프로그램에서 변환을 요청합니다.",
   "os": "운영 체제",
@@ -112,7 +122,7 @@
   "renderProblem": "변환을 사용할 수 없을 수 있습니다",
   "otherProblem": "일부 서비스를 사용할 수 없을 수 있습니다",
   "disconnected": "연결이 끊겼습니다. 마지막 업데이트",
-  "reconnected": "다시 연결되었습니다",
+  "reconnected": "다시 연결됨",
   "expired": "로그인이 만료되었습니다",
   "afterLogin": "로그인하면 이전 페이지로 돌아갑니다.",
   "missingPage": "URL을 확인하세요. 페이지가 이동하거나 삭제되었을 수 있습니다.",
@@ -121,5 +131,5 @@
   "renderStopped": "렌더링이 중지되었거나 상태를 확인할 수 없습니다.",
   "configError": "로그인 방법을 확인할 수 없습니다. 관리자에게 문의하세요.",
   "identityProvider": "ID 공급자",
-  "installHeading": "CLI 설치"
+  "installHeading": "명령줄 클라이언트 설치"
 }

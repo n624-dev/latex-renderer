@@ -1,4 +1,5 @@
 import { assertImageManagerCommands } from "../deploy/ci/credential-startup-regression.mjs";
+import { ownerUpdates } from "../deploy/ci/current-stable.mjs";
 import { stageLegacyUnitPolicy } from "../deploy/scripts/host-mutation-policy.mjs";
 import { managedCandidate } from "./fixtures/managed-version.js";
 import { execFileSync } from "node:child_process";
@@ -162,6 +163,137 @@ it.each(["failed", "succeeded"])(
     }
   },
 );
+
+it("uses Stable's guarded Updater for the second hop without another bootstrap", async () => {
+  const inOrder = async (file: string, steps: string[]) => {
+    const source = await readFile(`deploy/ci/${file}.mjs`, "utf8");
+    let previous = -1;
+    for (const step of steps) {
+      const index = source.indexOf(step, previous + 1);
+      expect(index, step).toBeGreaterThan(previous);
+      previous = index;
+    }
+  };
+  await inOrder("update-e2e", [
+    "if (seed) {",
+    "await applyWithInstalledController(",
+    "from: { ...seed, tag: seedTag }",
+    "tag: baselineTag",
+    "if (!currentStable) await activateUpdater()",
+    "if (currentStable) {",
+    "return updateFromCurrentStable(",
+  ]);
+  await inOrder("installed-update-apply", [
+    "const expectedUpdater = firstManaged ? release : from",
+    "const legacyVerifier = !managedRelease(expectedUpdater.version)",
+    "await withReleaseFixture(",
+    "await requireAppliedOperation(",
+    "adminApply,",
+  ]);
+  await inOrder("current-stable", [
+    "await verifyManagedHost(slots, baseline)",
+    "await applyWithInstalledController(",
+    "from: baseline",
+    "release: target",
+    "adminApply: admin.apply",
+    "latex-renderer-updater-activate.service",
+    "await verifyManagedHost(slots, target)",
+    "assert.deepEqual(after.policy, before.policy)",
+    "await verifyUpdateRecoveryPoint(",
+    "standaloneSmokeArgs",
+    '"--failed"',
+  ]);
+});
+
+it("requests the exact candidate through the Stable owner's admin API and waits for its durable Apply", async () => {
+  const root = await temporaryDirectory();
+  const passwordFile = join(root, "password");
+  await writeFile(passwordFile, "fixture-password");
+  const session = {
+    authenticated: true,
+    authMode: "password",
+    csrfToken: "token",
+    user: { id: "owner", role: "owner" },
+  };
+  const headers = new Headers();
+  headers.append(
+    "Set-Cookie",
+    "__Host-latex_renderer_session=owner; Secure; HttpOnly; SameSite=Lax; Path=/",
+  );
+  headers.append(
+    "Set-Cookie",
+    "__Host-latex_renderer_csrf=token; Secure; Path=/",
+  );
+  const operation = {
+    id: "updop_admin",
+    type: "apply",
+    requestedVersion: release.version,
+    status: "succeeded",
+    finishedAt: new Date(0).toISOString(),
+    error: null,
+  };
+  const policy = { channel: "stable", mode: "automatic" };
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(session, { headers }))
+    .mockResolvedValueOnce(Response.json(session))
+    .mockResolvedValueOnce(Response.json(policy))
+    .mockResolvedValueOnce(Response.json({ id: operation.id }, { status: 202 }))
+    .mockResolvedValueOnce(
+      Response.json({ id: operation.id }, { status: 200 }),
+    );
+  const admin = await ownerUpdates(
+    {
+      passwordFile,
+      fixture: {
+        owner: session.user,
+        credential: { login_name: "release-e2e" },
+      },
+    },
+    request,
+  );
+  await admin.setPolicy(policy);
+  await writeFile(
+    join(root, operation.id + ".json"),
+    JSON.stringify(operation),
+  );
+  const call = vi.fn(() =>
+    Promise.resolve({ lastError: null, activeOperationId: null }),
+  );
+  const result = await requireAppliedOperation({
+    call,
+    release,
+    operationsRoot: root,
+    adminApply: admin.apply,
+  });
+  expect(result.operation).toEqual(operation);
+  expect(call.mock.calls).toEqual([["/v1/state"]]);
+  const origin = "https://latex-renderer-ci.test";
+  for (const [index, action, payload] of [
+    [3, "policy", policy],
+    [4, "apply", { version: release.version }],
+  ] as const)
+    expect(request).toHaveBeenNthCalledWith(
+      index,
+      `${origin}/admin/api/v1/updates/${action}`,
+      expect.objectContaining({
+        method: "POST",
+        redirect: "error",
+        headers: {
+          Origin: origin,
+          Cookie:
+            "__Host-latex_renderer_session=owner; __Host-latex_renderer_csrf=token",
+          "X-CSRF-Token": "token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ...payload,
+          reason: "Validate update from current Stable",
+        }),
+      }),
+    );
+  await expect(admin.apply(release.version)).rejects.toThrow(/HTTP 200/);
+});
 
 it("assigns the caller's ownership to the staged archive and attestation copies", async () => {
   const root = await temporaryDirectory();

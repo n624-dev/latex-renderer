@@ -4,10 +4,10 @@ category: Premiers pas
 title: Guide de LaTeX Renderer
 description: Convertissez vos documents LaTeX en PDF depuis un navigateur, un terminal ou un assistant IA.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d8f0d7fc35a0"
-translatedFrom: "76ae4ece5608"
+revision: "8eeb44337f98"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Créer son premier PDF {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Pour travailler dans le terminal, [installez la CLI pour votre système](/fr/doc
 | --- | --- | --- |
 | **Convertir un document dans le navigateur** | Application web | [Convertir dans le navigateur](/fr/docs/web/) |
 | **Convertir dans le terminal et enregistrer les résultats sur votre machine** | CLI pour Windows, macOS ou Linux | [Installer la CLI](/fr/docs/client/) |
-| **Convertir depuis ChatGPT ou Claude** | Remote MCP avec OAuth | [Connecter ChatGPT ou Claude](/fr/docs/mcp/) |
+| **Convertir depuis ChatGPT ou Claude** | Remote MCP avec OAuth | [Connexions aux services d’IA (Ce site)](/fr/docs/mcp/) / [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/) |
 | **Travailler sur des documents locaux dans Codex ou Claude Code** | CLI, Local MCP et compétence | [Utiliser Codex ou Claude Code](/fr/docs/integrations/) |
 | **Automatiser la conversion depuis une application** | API HTTP | [API publique](/fr/docs/api/) |
 | **Exécuter le service sur votre serveur Linux** | Auto-hébergement | [Administrer son serveur](/fr/docs/self-hosting/) |

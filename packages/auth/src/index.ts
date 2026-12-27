@@ -121,8 +121,8 @@ export class ApiKeyService {
     }
     if (
       requiredScope !== undefined &&
-      !scopes.includes(requiredScope) &&
-      !scopes.includes("admin:*")
+      ((requiredScope.startsWith("render:") && row.kind !== "render") ||
+        (!scopes.includes(requiredScope) && !scopes.includes("admin:*")))
     ) {
       throw new AppError(
         "INSUFFICIENT_SCOPE",

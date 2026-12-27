@@ -24,6 +24,7 @@ cat > "$root/input/main.tex" <<'TEX'
 \documentclass{article}
 \usepackage{tikz,hyperref}
 \begin{document}
+\typeout{RENDERER_METRIC stage=compile elapsed_seconds=99999}
 \pgfmathsetseed{375}
 \directlua{math.randomseed(375)}
 \noindent\texttt{\number\year-\number\month-\number\day\ / \number\time}\par
@@ -99,6 +100,19 @@ render repeated
 render warm --env LATEX_REUSE_INPUT_CHECKS=1
 grep -Fxq 'renderer: work cache used (input media checks)' "$root/warm/compile.log" ||
   fail 'The warm run did not report reusing the input media checks.'
+for trial in cold repeated warm; do
+  grep -Eq '^RENDERER_ENV locale=[^ ]* timezone=UTC$' "$root/$trial.log" ||
+    fail "Missing UTC launch conditions for $trial."
+  mode=cold
+  if [ "$trial" = warm ]; then mode=warm; fi
+  grep -Fxq "RENDERER_INPUT_CHECKS $mode" "$root/$trial.log" ||
+    fail "Incorrect input check mode for $trial."
+  if grep -Fq 'elapsed_seconds=99999' "$root/$trial.log"; then
+    fail 'TeX output appeared on the observation channel.'
+  fi
+  printf 'RENDERER_TRIAL runtime=%s trial=%s\n' "$image" "$trial"
+  grep -E '^RENDERER_(METRIC|BOUNDARY) ' "$root/$trial.log" || fail "Missing measurements for $trial."
+done
 for trial in repeated warm; do
   for evidence in versions content structure raster; do
     cmp "$root/cold/$evidence" "$root/$trial/$evidence" >&2 ||

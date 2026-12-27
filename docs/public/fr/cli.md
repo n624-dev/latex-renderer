@@ -4,13 +4,28 @@ category: CLI
 title: Convertir des documents et télécharger les résultats avec la CLI
 description: Compilez du TeX dans un terminal et téléchargez le PDF, les journaux et les aperçus.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "11a9173100ab"
-translatedFrom: "a37bc94d3141"
+revision: "3e553c5a602e"
+translatedFrom: "c2338acf1948"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
+
+Dans un terminal, lancez `n624-latex` sans argument ou utilisez `n624-latex menu` (`latex-render menu`). Entrez un numéro. Échap ou Ctrl+C permet de revenir ou de quitter. La connexion choisie ne vaut que pour cette session. Appuyez sur Entrée pour refuser la suppression ou le remplacement. Le menu ne s’ouvre pas avec `--json` ou si l’entrée ou la sortie est redirigée.
+
+Choisissez un Project, une révision, un Job ou une Source dans la liste. **Voir la suite** ouvre la page suivante. Filtrez les tâches du compte par état, y compris les rendus ponctuels. Les aperçus de brouillons sont exclus. Sélectionnez une Source pour voir ses fichiers. Le dernier élément choisi ou créé apparaît en tête jusqu’au changement de connexion.
+
+Le menu permet d’ajouter les fichiers manquants ou de continuer. Si un fichier manque, `--check-files` arrête la conversion avant l’envoi. Répétez `--add-file` pour chaque chemin indiqué. Seule la copie envoyée change.
+
+Vérifiez la suppression ou les intégrations dans le menu d’installation avant de confirmer. Les connexions, clés et compétences sont conservées par défaut.
+
+Le menu affiche et utilise la version actuelle pour modifier le brouillon ou les exigences. En cas de conflit, comparez et fusionnez les deux copies avant de réessayer. Après un rendu ou un essai, vérifiez le statut et téléchargez les résultats ou consultez l’erreur. Pour le nettoyage, sélectionnez les révisions et vérifiez ce qui sera supprimé ou conservé.
+
+```sh
+n624-latex main.tex --check-files
+n624-latex render . --check-files --add-file chapters/one.tex=../one.tex
+```
 
 ## Authentification {#認証}
 
@@ -129,8 +144,10 @@ Le traitement bibliographique dépend des paquets et des réglages du document. 
 
 Utilisez la sous-commande `render` pour convertir un ZIP ou télécharger l’ensemble des sorties, y compris les journaux, aperçus et SVG.
 
+Utilisez `--engine xelatex` avec `render` ou `projects save`. Le moteur par défaut est LuaLaTeX. `projects render` utilise le moteur enregistré dans l’environnement actuel. `jobs get` affiche `runtimeDigest` et, en cas de changement, `previousRuntimeDigest`.
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **Exemples**
@@ -159,7 +176,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 Vous pouvez aussi consulter la date d’expiration de sources envoyées, afficher leurs fichiers et enregistrer le ZIP d’origine ou un seul fichier. Si un fichier du même nom existe déjà, la commande s’arrête sans le remplacer. Pour une révision d’un projet enregistré, utilisez `projects source`.
 
 ```sh
-n624-latex source list
+n624-latex source list [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -180,7 +197,7 @@ La CLI permet de gérer et de recompiler les projets et révisions du serveur. L
 ```sh
 n624-latex projects list
 n624-latex projects create <name> [--idempotency-key <key>]
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
 n624-latex projects source <projectId> <revisionId> --output .render
@@ -194,6 +211,66 @@ n624-latex projects delete <projectId> --yes
 - **`render`** crée une tâche à partir d’une révision enregistrée. Seul `--svg` remplace les paramètres de sortie. Si la réponse à l’envoi est perdue, répétez la commande dans les 24 heures avec les mêmes options et la valeur `--idempotency-key` indiquée dans l’erreur. Utilisez une nouvelle clé pour demander une autre tâche.
 - **`list`, `get` et `jobs`** acceptent `--cursor` pour obtenir la page suivante.
 - **`delete`** masque le projet dans la liste. Les tâches existantes ne sont pas supprimées immédiatement.
+
+### Brouillon partagé {#cli-draft}
+
+Utilisez la version de `show`. Téléchargez le texte UTF-8 dans un nouveau fichier, modifiez-le puis envoyez chaque chemin du brouillon avec son fichier local. Utilisez la version renvoyée pour prévisualiser ou enregistrer. En cas de conflit, téléchargez une autre copie et fusionnez les deux.
+
+`draft put` — Jusqu’à 100 fichiers par envoi, 1 MiB chacun et 4 MiB au total.
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
+n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
+n624-latex draft save <project-id> <new-version> <name> [--idempotency-key <key>]
+```
+
+### Exigences du document {#cli-requirements}
+
+Pour `edit`, fournissez le tableau `conditions.entries` complet et sa version (0 si absente). Pour `check`, fournissez une demande de vérification de l’environnement.
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### Fonctions, paquets et polices du moteur {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query> [--cursor <nextCursor>]
+n624-latex renderer packages check <name...>
+n624-latex renderer fonts search <query> [--cursor <nextCursor>]
+n624-latex renderer fonts check <name...>
+```
+
+### Modifier la conservation des résultats {#project-output-retention}
+
+`hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate.
+
+[Voir la conservation des résultats du projet](/fr/docs/projects/#project-output-retention). Vérifiez et expliquez les effets. Renvoyez avec `--plan-hash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. Activez `individual` avant `pin`. Vous pouvez utiliser `release` dans tous les modes.
+
+```sh
+n624-latex projects retention <project-id> [nextCursor]
+n624-latex projects set-retention <project-id> <timed|final|all>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> individual
+n624-latex projects set-retention <project-id> individual --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### Version finale d’un projet {#project-final-version}
 
@@ -225,21 +302,33 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 ## Opérations sur les tâches {#ジョブ操作}
 
+Le menu Jobs affiche les détails de production. Pour comparer des PDF, laissez un champ SHA-256 vide pour lire sa valeur dans le manifeste. La commande exige les deux empreintes.
+
+`jobs list` nécessite `render:read:own`. Utilisez `--cursor <nextCursor>` pour la page suivante. Fixez `--page-size` entre 1 et 100 (50 par défaut).
+
+Après le nettoyage automatique, les tâches restent dans l’historique jusqu’à l’expiration de leur fiche. Si `status` et `detailAccess` valent `expired`, les détails sont indisponibles.
+
 ```sh
+n624-latex jobs list --status failed --page-size 20 [--cursor <nextCursor>] --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
-n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consultez les entrées, les conditions et les mesures par étape. Utilisez `--limit` puis passez `page.nextOffset` à `--offset` pour la page suivante.
+- `jobs compare` (`render:pdf:inspect`) — Demandez d’abord une inspection par PDF et attendez les deux rapports. Comparez les deux rapports avec les identifiants des tâches et les SHA-256 des PDF. Vérifiez séparément les métadonnées, le texte et les images des pages. Une empreinte seule ne garantit pas la reproductibilité. Le PDF et le SVG peuvent différer.
+
 - **Téléchargement et attente.** Ces commandes utilisent la clé d’API pour renouveler un jeton de courte durée. `jobs download` attend la fin de la tâche avant de remplacer les fichiers enregistrés. En cas d’échec ou d’interruption de l’attente, les fichiers précédents sont conservés. `delete` s’applique uniquement aux tâches terminées.
 - **Enregistrer aussi les sources.** `jobs download --include-source` enregistre le ZIP d’origine des sources sous le nom `<sourceId>.zip` avec les résultats. Si les sources ne sont pas disponibles, la commande en indique la raison et n’enregistre rien.
-- **Relancer toute la tâche.** `jobs retry` met en file d’attente une nouvelle tâche avec les sources, le fichier principal, le moteur et les sorties de la tâche terminée. Les sources doivent être encore conservées et la clé de rendu active de la tâche (y compris celle issue d’une rotation) doit avoir l’autorisation `render:create`. En répétant dans les 24 heures le même identifiant de tâche et le même `--idempotency-key`, vous retrouvez la même nouvelle tâche. Une clé contient de 16 à 200 lettres ASCII, chiffres, `.`, `_`, `:` ou `-` et commence par une lettre ou un chiffre. Si vous l’omettez, la CLI en génère une et l’indique dans l’erreur lorsqu’elle ne peut pas confirmer l’envoi. Avec `--json`, le résultat contient `jobId`, `retryOfJobId` et le `status` actuel. Le code de sortie `0` indique une acceptation ou une répétition réussie, `1` une erreur de la CLI ou de l’API et `130` un Ctrl+C pendant l’envoi. Vérifiez la fin avec `jobs get` et le nouvel identifiant.
+- **Relancer toute la tâche.** `jobs retry` met en file d’attente une nouvelle tâche avec les sources, le fichier principal, le moteur et les sorties de la tâche terminée. Les sources doivent être encore conservées et la clé de rendu active de la tâche (y compris la clé renouvelée) doit avoir l’autorisation `render:create`. En répétant dans les 24 heures le même identifiant de tâche et le même `--idempotency-key`, vous retrouvez la même nouvelle tâche. Une clé contient de 16 à 200 lettres ASCII, chiffres, `.`, `_`, `:` ou `-` et commence par une lettre ou un chiffre. Si vous l’omettez, la CLI en génère une et l’indique dans l’erreur lorsqu’elle ne peut pas confirmer l’envoi. Avec `--json`, le résultat contient `jobId`, `retryOfJobId` et le `status` actuel. Le code de sortie `0` indique une acceptation ou une répétition réussie, `1` une erreur de la CLI ou de l’API et `130` un Ctrl+C pendant l’envoi. Vérifiez la fin avec `jobs get` et le nouvel identifiant.
 - **Délai maximal.** L’envoi, le rendu et le téléchargement partagent un délai de 30 minutes. Le serveur peut continuer à traiter une tâche acceptée après ce délai. Reprenez avec le même identifiant au moyen de `jobs get` ou `jobs download`.
 - **Obtenir davantage d’aperçus PNG.** Initialement, seule la première page est générée. Le téléchargement normal récupère les PNG déjà produits. Utilisez par exemple `--preview-page 2 5` pour générer ces pages, vérifier leur taille et leur SHA-256 et les enregistrer. Le PDF n’est pas recompilé et sa conservation n’est pas prolongée.
 - **Télécharger le PDF en avance et relancer les SVG.** Pour une tâche PDF et SVG, utilisez `--pdf-only` pour obtenir le PDF sans attendre les SVG. Si seule l’extraction SVG échoue, le PDF est conservé et la réussite est partielle. `retry-svg` relance uniquement l’extraction. Huit tentatives sont admises, première comprise, sans prolongation de la conservation. Si l’environnement d’exécution a changé, créez une autre tâche. Consultez [Disponibilité anticipée du PDF et nouvelle tentative SVG](/fr/docs/api/#pdfの先行公開とsvgの再試行).
@@ -274,3 +363,43 @@ n624-latex doctor --json
 ```
 
 Consultez le [format JSON de la CLI](/fr/docs/reference/#cliのjson形式) pour les schémas de réussite et d’erreur et les codes de sortie.
+
+## Polices supplémentaires {#追加フォント}
+
+Les polices envoyées sont privées. Seuls les administrateurs peuvent partager les leurs. Les autres utilisateurs peuvent lire l’original via TeX. Ne partagez que si la redistribution est autorisée.
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — Sélectionnez par ID. Répétez pour en ajouter. Les polices supplémentaires exigent LuaLaTeX ou XeLaTeX. Sélectionnez au plus 16 polices (64 MiB).
+
+Une famille peut avoir des fichiers Regular et Bold séparés. Utilisez des noms de fichiers et de styles distincts. La graisse, l’inclinaison ou la largeur doit différer. Sélectionnez une police variable seule dans sa famille.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
+
+- `render:fonts:read` — Lister et consulter les polices
+- `render:fonts:write` — Envoyer, désactiver et supprimer des polices
+- `render:fonts:share` — Partager avec tous (administrateurs uniquement)
+
+- Vérifier les polices requises (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- Administrateurs uniquement (`render:fonts:write` + `render:fonts:share`)
+  - Exporter un lot de polices — `fonts export pack.bin <id> [ids...]`
+  - Importer un lot de polices — `fonts import pack.bin`
+  - Vérifier le stockage des polices — `fonts diagnose` → `plan`
+  - Nettoyer les envois expirés — `fonts diagnose --repair <plan>`
+
+Vérifiez que la licence autorise l’utilisation sur le serveur, l’incorporation et le partage. Envoyez un fichier à la fois, sans archive.
+
+Utilisez LuaLaTeX pour les polices variables. Les polices couleur ne sont pas prises en charge. `fonts show <id>` → `engines`.
+
+## Journal d’audit {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` affiche les échecs, refus et délais dépassés compris. Le JSON conserve chaque événement et ajoute `outcome`.

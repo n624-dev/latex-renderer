@@ -1,4 +1,14 @@
 {
+  "automaticNode": "Node.js si installa automaticamente.",
+  "requestRetryAt": "Richiesta respinta. Puoi riprovare a partire da {date}.",
+  "showPassword": "Mostra password",
+  "hidePassword": "Nascondi password",
+  "requestAccess": "Richiedi accesso",
+  "requestIntro": "Hai effettuato l’accesso, ma non hai ancora l’autorizzazione. Richiedila per iniziare appena un amministratore approva la richiesta.",
+  "requestWaiting": "Abbiamo ricevuto la richiesta. Attendi l’approvazione di un amministratore, poi accedi di nuovo.",
+  "requestDeclined": "La richiesta non è stata approvata. Se serve, contatta un amministratore.",
+  "requestFull": "Al momento non possiamo accettare richieste. Riprova più tardi.",
+  "requestOtherAccount": "Accedi con un altro account",
   "menu": "Menu",
   "appearance": "Aspetto",
   "appearanceLanguage": "Aspetto e lingua",
@@ -47,10 +57,10 @@
   "convertInBrowser": "Converti nel browser",
   "downloadClient": "Scarica client",
   "readGuides": "Leggi la documentazione",
-  "getStarted": "Inizia",
+  "getStarted": "Scegli come convertire",
   "homeSignIn": "Per usare il browser, accedi con l'account fornito dall'amministratore.",
   "webApp": "Uso nel browser",
-  "aiIntegrations": "Integrazione IA",
+  "aiIntegrations": "Connessioni ai servizi di IA",
   "homeMethods": "Scegli come usarlo: {web}, {cli}, {ai} o {api}.",
   "homeFailure": "Anche se la conversione non riesce, puoi consultare i log e i dettagli degli errori.",
   "signIn": "Accedi",
@@ -94,7 +104,7 @@
   "statusItem": "{label}: {state}",
   "cliName": "Riga di comando",
   "cliUse": "Converti i file locali con un comando.",
-  "externalName": "Integrazioni",
+  "externalName": "Connessioni ai servizi di IA",
   "externalUse": "Crea e converti documenti nelle app supportate.",
   "apiUse": "Avvia la conversione dal tuo programma.",
   "os": "Sistema operativo",
@@ -121,5 +131,5 @@
   "renderStopped": "Il rendering è fermo o non è stato possibile verificarne lo stato.",
   "configError": "Impossibile verificare i metodi di accesso. Contatta l’amministratore.",
   "identityProvider": "Provider di identità",
-  "installHeading": "Installa la CLI"
+  "installHeading": "Installa il client da riga di comando"
 }

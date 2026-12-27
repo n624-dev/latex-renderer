@@ -39,8 +39,14 @@ export const zone = () =>
   `<p class="tz">${t("projectZone", { zone: timeZoneLabel(appLanguage()) })}</p>`;
 export const menu = (title: string, actions: string) =>
   `<details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${escape(title)}"></summary><div>${actions}</div></details>`;
-export const table = (classes: string, headers: string[], id: string) =>
-  `<table class="list ${classes}" role="table"><thead role="rowgroup"><tr role="row">${headers.map((h) => `<th role="columnheader" scope="col">${h}</th>`).join("")}</tr></thead><tbody role="rowgroup" id="${id}"></tbody></table>`;
+export const table = (
+  classes: string,
+  headers: string[],
+  id: string,
+  // Index of the column with right-aligned numbers.
+  end = -1,
+) =>
+  `<table class="list ${classes}" role="table"><thead role="rowgroup"><tr role="row">${headers.map((h, i) => `<th role="columnheader" scope="col"${i === end ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody role="rowgroup" id="${id}"></tbody></table>`;
 
 export function projectDialog(
   title: string,
@@ -119,6 +125,7 @@ export function watchProjects(
   let recovery: ReturnType<typeof recoverSession> | undefined;
   function start() {
     return startRefresh({
+      // Keep the live list so later revision pages and open details refresh too.
       sources,
       read: fetcher,
       mode: "list",
@@ -148,7 +155,10 @@ export function watchProjects(
       const login = document.createElement("a");
       login.href = loginLink(status);
       login.textContent = appMessage("projectSignIn");
-      if (dialog || container.querySelector("input:checked")) {
+      if (
+        dialog ||
+        container.querySelector("input:checked,.output-retention[open]")
+      ) {
         login.target = "_blank";
         login.rel = "noopener";
         dialog?.querySelector(".dialog-error")?.append(login.cloneNode(true));
@@ -244,7 +254,7 @@ export function rows<T extends { id: string }>(
     if (append) body.append(fragment);
     else body.prepend(fragment);
   }
-  function apply(items: T[], complete: boolean) {
+  function apply(items: T[], complete: boolean, ordered = false) {
     const changes = planRows([...current.keys()], items, {
       atTop: window.scrollY === 0,
       selected:
@@ -254,6 +264,7 @@ export function rows<T extends { id: string }>(
       dialogOpen: !!document.querySelector("dialog[open]"),
     });
     if (!current.size) {
+      pending.hidden = true;
       insert(items);
       return true;
     }
@@ -279,18 +290,40 @@ export function rows<T extends { id: string }>(
       if (patch(node, item, previous)) current.set(id, item);
       else applied = false;
     }
+    function reveal(added: T[]) {
+      if (!added.length) return;
+      insert(added);
+      if (!ordered) return;
+      // Place only the new rows, keeping existing controls and focus intact.
+      const rows = new Map([...body.rows].map((row) => [row.dataset.id, row]));
+      const incoming = new Set<string | undefined>(items.map(({ id }) => id));
+      const all = [...body.rows];
+      const last = all.findLastIndex(
+        ({ dataset: { id } }) => incoming.has(id) && nodes.has(id),
+      );
+      // Rows that only the earlier pages contain stay below this page.
+      let before =
+        all.slice(last + 1).find((row) => !incoming.has(row.dataset.id)) ??
+        null;
+      for (const item of [...items].reverse()) {
+        const row = rows.get(item.id);
+        if (!row) continue;
+        if (!nodes.has(item.id)) body.insertBefore(row, before);
+        before = row;
+      }
+    }
     pending.hidden = !changes.pending.length;
     if (!pending.hidden) {
       pending.textContent = appMessage("projectNewRows", {
         count: changes.pending.length,
       });
       pending.onclick = () => {
-        insert(changes.pending);
+        reveal(changes.pending);
         pending.hidden = true;
         body.closest("table")?.scrollIntoView();
       };
     }
-    insert(changes.prepend);
+    reveal(changes.prepend);
     return applied;
   }
   return { current, apply, insert };

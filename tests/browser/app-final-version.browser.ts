@@ -132,12 +132,13 @@ it("sets, replaces and clears the Project final version only after showing the e
   const detail = page.locator("#app-project-detail"),
     section = detail.locator(".fin");
   const status = page.locator("#app-project-status");
-  const button = (id: string) => page.locator(`[data-final-job="${id}"]`);
+  const dialog = page.locator("dialog[open]");
+  const button = (id: string) => dialog.locator(`[data-final-job="${id}"]`);
   const history = async () => {
     await detail.locator("tbody summary").click();
     await page.locator("[data-history]").click();
+    await dialog.locator("#revision-history").waitFor({ state: "attached" });
   };
-  const dialog = page.locator("dialog[open]");
   await history();
   expect(await button(jobs.failed).count()).toBe(0);
   await button(jobs.first).click();
@@ -157,6 +158,7 @@ it("sets, replaces and clears the Project final version only after showing the e
     text.projectCancel,
   );
   await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
   expect(updates).toHaveLength(1);
   await history();
   await button(jobs.second).click();

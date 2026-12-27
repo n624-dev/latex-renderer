@@ -136,6 +136,63 @@ it("counts archives once while identifying owner-visible revisions and Drafts th
   ).toEqual(result);
 });
 
+it("pages storage results through time ties and binds each cursor to its order", () => {
+  const storage = new ProjectStorage(db);
+  const earlier = "2026-11-28T00:00:00.000Z";
+  for (const [id, createdAt, size, owner] of [
+    ["a", timestamp, 30, actor],
+    ["b", earlier, 10, actor],
+    ["c", timestamp, 20, actor],
+    ["d", earlier, 0, actor],
+    ["e", timestamp, 40, other],
+  ] as const) {
+    const principal = db.webPrincipals.ensure(owner.userId);
+    db.jobs.insertReserved({
+      id,
+      userId: owner.userId,
+      serviceAccountId: principal.service_account_id,
+      apiKeyId: principal.api_key_id,
+      rendererVersion: "test",
+      sourceSize: 10,
+      sourceSha256: "1".repeat(64),
+      timestamp: createdAt,
+      reservedOutputBytes: 50,
+    });
+    db.raw
+      .prepare("UPDATE jobs SET status='succeeded',output_size=? WHERE id=?")
+      .run(size, id);
+  }
+
+  const orders = ["size", "newest", "oldest"] as const;
+  const expected = {
+    size: ["a", "c", "b"],
+    newest: ["c", "a", "b"],
+    oldest: ["b", "a", "c"],
+  };
+  expect(storage.results(actor, undefined, 1)).toEqual(
+    storage.results(actor, undefined, 1, "size"),
+  );
+  for (const sort of orders) {
+    let cursor: string | undefined;
+    for (const [index, id] of expected[sort].entries()) {
+      const page = storage.results(actor, cursor, 1, sort);
+      expect(page.items.map((item) => item.id)).toEqual([id]);
+      expect(page.hasMore).toBe(index < 2);
+      if (!page.hasMore) {
+        expect(page.nextCursor).toBeNull();
+        break;
+      }
+      if (!page.nextCursor) throw new Error("Missing storage cursor");
+      cursor = page.nextCursor;
+      for (const wrong of orders)
+        if (wrong !== sort)
+          expect(() => storage.results(actor, cursor, 1, wrong)).toThrow(
+            expect.objectContaining({ code: "INVALID_CURSOR" }),
+          );
+    }
+  }
+});
+
 it("lists only inputs outside live projects as unassigned", () => {
   const projects = new ProjectOperations(db);
   const storage = new ProjectStorage(db);

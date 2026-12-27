@@ -4,17 +4,17 @@ category: Eigen server
 title: De server bijwerken of een vorige versie terugzetten
 description: Installeer een stabiele versie, controleer het resultaat en kies een herstelprocedure als het misgaat.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "8e9b846b6316"
-translatedFrom: "1295a972c17e"
+revision: "be1d9f2f43de"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Voor het bijwerken {#更新する前に}
 
 | Wat wil je wijzigen? | Waar? |
 | --- | --- |
-| Serverapplicatie | **Beheer → Updates** |
+| Serverapplicatie | **Beheer → Software-updates** |
 | Versie of talen van TeX Live | **Beheer → TeX-omgeving**. Zie [De TeX-omgeving wijzigen](/nl/docs/self-hosting/#tex環境の初期設定). |
 | Lokaal APT-pakket `n624-latex` | [Het APT-pakket bijwerken](/nl/docs/client/#apt-版の更新) |
 
@@ -36,7 +36,7 @@ De voorafgaande controle registreert apart geïnstalleerde hulpmiddelen automati
 Controleer na elke stap de actieve Updater-versie.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Kopie bewaren · v1.7.2](/nl/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Kopie bewaren, v1.7.2](/nl/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [bovenstaande stappen](#update-preflight)
 
 ## Als de update stopt {#更新が失敗した場合}

@@ -4,10 +4,10 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "772ce2581aa5"
-translatedFrom: "1dc566373d49"
+revision: "c181cc4a1493"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -79,6 +79,8 @@ Varaa Updaterille 4 GiB vapaata tilaa. Jos lähetät varmuuskopioita, määritä
 
 Kun pystyt kirjautumaan omistajana kohteeseen `/admin/`, rekisteröi käyttäjät.
 
+- Jos käytät salasanakirjautumista, kirjoita vähintään 12 merkkiä tai valitse **Luo salasana**. Valitse **Kopioi** ja tallenna salasana turvalliseen paikkaan ennen käyttäjän luomista. Et voi tarkastella sitä myöhemmin.
+- **Cloudflare Access / OIDC** — Lähetä ensin sovelluksen osoite. Valitse kirjautumisen jälkeen **Pyydä käyttöoikeutta**. Tarkista henkilöllisyys kohdassa **Hallinta → Käyttäjät**, valitse rooli ja hyväksy tai hylkää pyyntö. Vain omistaja voi valita tilin nimellä tai sähköpostilla. Liittäminen antaa kaikki tilin oikeudet. Kirjaudu hyväksynnän jälkeen uudelleen. Pyyntö vanhenee 14 päivässä. Odota hylkäyksen jälkeen 7 päivää. Jos pyynnöt ovat poissa käytöstä, valitse käyttäjää luodessasi **Lisää tunnisteella**.
 - **Verkko ja etä-MCP.** Luo käyttäjä kohdassa **Käyttäjät**, rekisteröi valitun kirjautumistavan tunniste ja anna käyttäjälle verkkosovelluksen osoite.
 - **Komentorivi, paikallinen MCP ja HTTP API.** Luo käyttäjään sidottu palvelutili. Myönnä kohdassa **API-avaimet → Myönnä API-avain** käännösavain, jolla on oikeudet `render:create` ja `render:read:own` (etuliite `lrk_...`). Toimita se suojatun kanavan kautta.
 
@@ -200,10 +202,17 @@ Alkumääritys valmistelee käännösympäristön. Lisää kieliä tai vaihda Te
 
 | Asetus | Suositusarvo |
 | --- | --- |
-| Image | `latest` (jos käytät päivättyä tunnistetta, valitse arkkitehtuurillesi sopiva) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (oletuksena pois käytöstä) |
+| Valintatapa | `latest` (jos käytät päivättyä tunnistetta, valitse arkkitehtuurillesi sopiva) |
+| Kieli | `collection-langenglish`, `collection-langjapanese` |
+| Tavalliset automaattiset päivitykset | `weekly` |
+
+Valitse **Valintatapa → Päivämäärä** ja syötä kenttään **Versio** arvo `2026-12-03-r2` (`-r2`–`-r99`). Tavalliset päivitykset vaihtuvat manuaalisiksi. Puuttuvan levykuvan voi rakentaa paikallisesti vain pelkällä päivämäärällä. Asetus on oletuksena käytössä. Asetus `operator.managerBuilder=true` edellyttää julkaistua peruskuvaa.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- Tarkista `current.debianSnapshot` komennon `n624-latex admin tex status` tulosteesta.
+- Hae tunnus komennolla `n624-latex admin tex history` ja tiedot komennolla `n624-latex admin tex operation <id>`.
+
+Valitse tavallisille päivityksille `daily`, `weekly`, `monthly` tai `manual`. Viikko- ja kuukausitunnisteet pysyvät samoina. Erikseen sallitut tietoturvapäivitykset voivat asentaa allekirjoitetun korjauksen myös käsikäyttötilassa tai kiinnitettyyn levykuvaan. `n624-latex admin tex status` näyttää vakavuuden ja ehdotetut korjaukset, `n624-latex admin tex history` historian.
 
 - Julkisesta GHCR-paketista ladataan vain kieletön **peruslevykuva**, jonka versio kiinnitetään tiivisteellä. Palvelin luo **ajonaikaisen levykuvan**, joka sisältää valitut kielet ja käännöspalvelun nykyisen koodin. Jos paikallisesti on jo samoilla asetuksilla tehty levykuva, se käytetään uudelleen. Ajonaikaisia levykuvia ei julkaista ulkopuolelle.
 - Rakennus jatkuu, vaikka suljet selaimen. Tarkista jälkeenpäin hallinnasta aktiivinen ympäristö ja kielet. Jos lataus epäonnistuu, tarkista HTTPS-yhteys kohteeseen `ghcr.io` ja arkkitehtuurin yhteensopivuus.
@@ -245,7 +254,8 @@ Isäntäkonekohtaiset asetukset ja salaisuudet säilytetään sovelluksen ja Git
 | `/etc/latex-renderer/update-manager.env` | Käyttöönoton käyttäjätili ilman root-oikeuksia | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Tuotannon Workerin sidonnat ja reitit | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnelin sisääntuloreitit | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, lippujen avain ja hallintapalvelujen tunnistetiedot | Tiedostokohtainen |
+| `/etc/latex-renderer/secrets/` | Pepper ja hallintapalvelujen tunnistetiedot | Tiedostokohtainen |
+| `/etc/latex-renderer/ticket-keys/` | Lippujen allekirjoitusavaimet (`TICKET_SIGNING_KEY_DIR`) | Kansio `0750`, avaintiedostot `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC-profiilin asiakassalaisuus | `0440` |
 
 > [!WARNING]

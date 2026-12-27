@@ -4,10 +4,10 @@ category: Kom igång
 title: Guide till LaTeX Renderer
 description: Konvertera LaTeX-dokument till PDF i webbläsaren, terminalen eller med en AI-assistent.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e8038aed2eda"
-translatedFrom: "76ae4ece5608"
+revision: "b23a04cf2c4f"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Skapa din första PDF {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Vill du använda terminalen, [installera kommandoradsverktyget för ditt system]
 | --- | --- | --- |
 | **Konvertera dokument i webbläsaren** | Webbapp | [Konvertera i webbläsaren](/sv/docs/web/) |
 | **Konvertera i terminalen och spara resultaten lokalt** | CLI för Windows, macOS eller Linux | [Installera CLI](/sv/docs/client/) |
-| **Konvertera från ChatGPT eller Claude** | Remote MCP med OAuth | [Anslut ChatGPT eller Claude](/sv/docs/mcp/) |
+| **Konvertera från ChatGPT eller Claude** | Remote MCP med OAuth | [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/) / [AI-anslutningar (Egen server)](/sv/docs/ai-connections/) |
 | **Arbeta med lokala dokument i Codex eller Claude Code** | CLI, Local MCP och en skill | [Använd Codex eller Claude Code](/sv/docs/integrations/) |
 | **Automatisera konverteringar i din app** | HTTP-API | [Publikt API](/sv/docs/api/) |
 | **Kör tjänsten på en egen Linuxserver** | Egen server | [Driv en egen server](/sv/docs/self-hosting/) |

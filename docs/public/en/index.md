@@ -4,10 +4,10 @@ category: Getting started
 title: LaTeX Renderer documentation
 description: Compile TeX in your browser, from the command line, or with an AI assistant.
 navOrder: 10
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c5cb90e64cff"
-translatedFrom: "76ae4ece5608"
+revision: "4558b6099812"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Make your first PDF {#最短でpdfを作る}
@@ -39,7 +39,7 @@ Open a project and choose **Edit TeX**. The editor saves changes as a draft and 
 | --- | --- | --- |
 | **Convert a file in your browser** | Web app | [Browser guide](/en/docs/web/) |
 | **Compile in a terminal and save the result locally** | CLI for Windows, macOS, or Linux | [Install the CLI](/en/docs/client/) |
-| **Compile from ChatGPT or Claude** | Remote MCP with OAuth sign-in | [Connect ChatGPT or Claude](/en/docs/mcp/) |
+| **Compile from ChatGPT or Claude** | Remote MCP with OAuth sign-in | [AI connections (This site)](/en/docs/mcp/) / [AI connections (Your own server)](/en/docs/ai-connections/) |
 | **Work with local documents in Codex or Claude Code** | CLI with Local MCP and a skill | [Use Codex or Claude Code](/en/docs/integrations/) |
 | **Automate conversion in your own application** | HTTP API | [Public API](/en/docs/api/) |
 | **Run the service on your Linux server** | Self-hosted deployment | [Self-hosting guide](/en/docs/self-hosting/) |

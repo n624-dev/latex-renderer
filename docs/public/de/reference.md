@@ -4,10 +4,10 @@ category: Betrieb und Entwicklung
 title: Referenz für Betrieb und Entwicklung
 description: Lesen Sie nach, wie der Client Ergebnisse speichert und wiederherstellt, wie MCP authentifiziert und wie ältere Installationen migriert werden.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b77cc39bf751"
-translatedFrom: "e55c8399e38c"
+revision: "6e011385de07"
+translatedFrom: "229685a8abae"
 ---
 
 ## Ausgaben speichern und wiederherstellen {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Bei einem Upgrade von v1.7.4 bis einschließlich v1.7.8 führen Sie zuerst die V
 
 > [!DETAILS] 履歴資料　Älteren Updater migrieren und Entpackfehler beheben
 >
-> ### Voraussetzungen für Updates von älteren Versionen · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Voraussetzungen für Updates von älteren Versionen (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Diese Anleitung deckt keine direkte Aktualisierung von v1.0.0–v1.1.6 / v1.3.0 ab. Behalten Sie den alten Server samt Daten und [richten Sie einen separaten Server ein](/de/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Tragen Sie in `/etc/latex-renderer/update-manager.env` für `UPDATE_DEPLOY_USER` ein bestehendes Konto ohne Root-Rechte mit Zugangsdaten für die Bereitstellung und einer anderen UID als `latex-renderer-update` ein.
 >
 > Bei der Bereitstellung von v1.3.3–v1.3.4 muss das Bereitstellungskonto `$HOME/.local/share/pnpm/bin/pnpm` in Version `11.24.0` ausführen können.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Installieren Sie diese Pakete vor dem ersten Update. Für v1.7.3 ist `/usr/bin/bsdtar` erforderlich.
+> **v1.2.x / v1.3.1–v1.3.9** — Installieren Sie diese Pakete vor dem ersten Update. Für v1.7.3 ist `/usr/bin/bsdtar` erforderlich.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Erstellen und prüfen Sie die Sicherung mit den folgenden Befehlen statt über die Verwaltungsoberfläche.
+> **v1.2.x / v1.3.1–v1.6.9** — Erstellen und prüfen Sie die Sicherung mit den folgenden Befehlen statt über die Verwaltungsoberfläche.
 >
 > Sichern Sie vor jedem Schritt Speicherinhalte und Konfiguration separat. Prüfen Sie das neue Archiv aus `BACKUP_DIRECTORY` mit der vertrauenswürdigen installierten Version. Warten Sie auf `restore_test.completed`. v1.2.x sichert nur SQLite.
 >
@@ -131,11 +131,11 @@ Bei einem Upgrade von v1.7.4 bis einschließlich v1.7.8 führen Sie zuerst die V
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Aktualisierungen → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Aktualisierungen → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Web und API erhalten weder sudo-Rechte noch GitHub-Token.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -210,7 +210,7 @@ Bei einem Upgrade von v1.7.4 bis einschließlich v1.7.8 führen Sie zuerst die V
 > - **Projekt löschen.** Sobald die Löschung festgeschrieben ist, verschwindet das Projekt. In derselben Transaktion werden der Entwurf, Änderungsbeschreibungen, Notizen aus PDF-Prüfungen und Dokumentbedingungen ohne Verweis durch eine Änderung oder Prüfung entfernt. Der Text referenzierter Bedingungen sowie Revisions-, Prüfungs- und Auditdatensätze bleiben erhalten. Bei vor Migration 034 gelöschten Projekten bereinigt der geplante Lauf bis zu 100 Projekte auf dieselbe Weise.
 > - **Quelldateien und Kontingent.** ZIP-Dateien, die aktive Revisionen, Entwürfe oder aufbewahrte Aufträge verwenden, können über ihre Ablaufzeit hinaus erhalten bleiben. Nach Ablauf kann die automatische Bereinigung eine ZIP-Datei entfernen, sobald aktive Verweise und der Sicherungsschutz entfallen. Bei einer zulässigen Löschanforderung durch die Administration entfernt die Bereinigung die Datei. Projektmetadaten zählen nicht zum Speicherkontingent. Die Größe einer Quelle zählt bis zum Abschluss der Dateilöschung.
 > - **Datenbankzeilen für Quellen.** Eine Zeile kann standardmäßig 30 Tage nach der Dateilöschung bereinigt werden (`SOURCE_HISTORY_RETENTION_DAYS`). Pro Lauf werden bis zu 1.000 Zeilen entfernt. Referenzen, etwa durch Revisionen gelöschter Projekte oder gültige Datensätze für wiederholte Anfragen, halten die Zeile fest. Zeilen mit gelöschten Dateien belegen kein Kontingent.
-> - **Wiederherstellung.** Benutzer können die Projektlöschung nicht rückgängig machen. Geplante Sicherungen erfassen die Datenbank und die ZIP-Dateien für aktive Revisionen, Entwürfe und laufende Vorschauen. Ältere Sicherungen können die zum Sicherungszeitpunkt vorhandenen Daten bis zum Ablauf ihrer Aufbewahrung enthalten.
+> - **Wiederherstellung.** Benutzer können die Projektlöschung nicht rückgängig machen. Ältere Sicherungen können die zum Sicherungszeitpunkt vorhandenen Daten bis zum Ablauf ihrer Aufbewahrung enthalten. [Backups erstellen, prüfen und wiederherstellen](/de/docs/backups/)
 
 ## Sprache der Oberfläche {#表示言語}
 
@@ -225,6 +225,14 @@ Der Editor speichert **Anzeigesprache** im Konto. Fehlt eine Einstellung, prüft
 
 Der Editor unterstützt Englisch, Japanisch, vereinfachtes Chinesisch, Koreanisch, Spanisch, Portugiesisch, Französisch, Deutsch, Italienisch, Russisch, Türkisch, Polnisch, Tschechisch, Niederländisch, Schwedisch, Norwegisch (Bokmål), Dänisch und Finnisch. Protokolle von TeX und externen Paketen behalten zur Diagnose den Originalwortlaut bei.
 
+## Audit-Protokoll {#監査ログ}
+
+Die Verwaltung zeigt pro Vorgang Akteur, Ziel und Ergebnis. Die Details enthalten beide Zeitpunkte. Ein fehlendes Ergebnis bedeutet keinen Fehler.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Erfolgreich (`succeeded`), Fehlgeschlagen (`failed`), In Arbeit (`in_progress`), Kein Ergebnis erfasst (`no_result`)
+
 ## Audit-Protokolle wiederherstellen {#監査ログの復旧}
 
 Nach einer Rücksicherung der Datenbank kann die Exportposition (`export_database_id`, Zeilensequenz `export_sequence` und `export_token`) vom Datenbankstand abweichen. Export und Bereinigung stoppen dann zum Schutz der Daten.
@@ -235,3 +243,7 @@ Nach einer Rücksicherung der Datenbank kann die Exportposition (`export_databas
 4. Führen Sie einen manuellen Export mit den Zugangsdaten des Produktionsdienstes aus. Prüfen Sie, dass sich die Ausgabe entschlüsseln lässt und ein neuer Kontrollpunkt im Format 3 entstanden ist, bevor Sie die Timer neu starten.
 
 Nur in der wiederhergestellten Datenbank vorhandene Zeilen werden erneut exportiert. Gleichen Sie Duplikate mithilfe der Kombination aus `export_database_id`, `export_sequence` und `export_token` ab. Der Zeitstempel allein identifiziert eine Zeile nicht.
+
+## Signaturschlüssel für Tickets {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Verwenden Sie das Standardverzeichnis ticket-keys ohne TICKET_SIGNING_KEY_FILE. Rotieren Sie den Schlüssel in der Servereinrichtung. `sudo n624-latex server ticket-keys status --format text`

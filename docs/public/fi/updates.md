@@ -4,17 +4,17 @@ category: Oma palvelin
 title: Palvelimen päivittäminen ja edellisen version palauttaminen
 description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valitse palautustapa, jos päivitys epäonnistuu.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "6c2c1e010547"
-translatedFrom: "1295a972c17e"
+revision: "9eb5d99c910f"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Ennen päivitystä {#更新する前に}
 
 | Päivitettävä kohde | Päivityspaikka |
 | --- | --- |
-| Palvelinsovellus | **Hallinta → Päivitykset** |
+| Palvelinsovellus | **Hallinta → Ohjelmistopäivitykset** |
 | TeX Liven versio tai kielituki | **Hallinta → TeX-ympäristö**. Katso [TeX-ympäristön vaihtaminen](/fi/docs/self-hosting/#tex環境の初期設定). |
 | Paikallinen APT-paketti `n624-latex` | [APT-paketin päivittäminen](/fi/docs/client/#apt-版の更新) |
 
@@ -36,7 +36,7 @@ Ennakkotarkistus rekisteröi erikseen asennetut työkalut automaattisesti, jos N
 Tarkista Updaterin aktiivinen versio joka vaiheessa.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Tallenna kopio · v1.7.2](/fi/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Tallenna kopio, v1.7.2](/fi/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [yllä olevat vaiheet](#update-preflight)
 
 ## Jos päivitys keskeytyy {#更新が失敗した場合}

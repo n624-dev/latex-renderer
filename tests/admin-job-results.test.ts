@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 describe("administrator Job results and Sources", () => {
-  it("rejects Jobs selected as final when bulk deletion starts and accepts other terminal Jobs", async () => {
+  it("reports both output protections during bulk deletion and accepts other terminal Jobs", async () => {
     const { app, database, headers } = await setup();
     const timestamp = new Date().toISOString();
     const projectId = `project_${"a".repeat(32)}`;
@@ -43,13 +43,14 @@ describe("administrator Job results and Sources", () => {
     const eligibleId = `job_${"b".repeat(32)}`;
     const activeId = `job_${"c".repeat(32)}`;
     const missingId = `job_${"d".repeat(32)}`;
+    const heldId = `job_${"e".repeat(32)}`;
     database.projects.insert({
       id: projectId,
       ownerUserId: "user_owner",
       displayName: "Final version",
       timestamp,
     });
-    for (const id of [finalId, eligibleId, activeId]) {
+    for (const id of [finalId, heldId, eligibleId, activeId]) {
       database.jobs.insertReserved({
         id,
         userId: "user_owner",
@@ -63,8 +64,13 @@ describe("administrator Job results and Sources", () => {
       });
     }
     database.raw
-      .prepare("UPDATE jobs SET status='succeeded' WHERE id IN (?,?)")
-      .run(finalId, eligibleId);
+      .prepare("UPDATE jobs SET status='succeeded' WHERE id IN (?,?,?)")
+      .run(finalId, eligibleId, heldId);
+    database.raw
+      .prepare(
+        "INSERT INTO project_kept_jobs(job_id, project_id, reason, policy_id, kept_at) VALUES (?, ?, 'individual', ?, ?)",
+      )
+      .run(heldId, projectId, "policy_test", timestamp);
 
     const transaction = database.transaction.bind(database);
     const startingDeletion = vi
@@ -87,7 +93,7 @@ describe("administrator Job results and Sources", () => {
           "X-CSRF-Token": "1",
         },
         body: JSON.stringify({
-          ids: [finalId, eligibleId, activeId, missingId, finalId],
+          ids: [finalId, eligibleId, activeId, missingId, finalId, heldId],
         }),
       });
       const result = await adminResponse(
@@ -104,8 +110,15 @@ describe("administrator Job results and Sources", () => {
             message:
               "Heben Sie die Auswahl der Endfassung des Projekts auf, bevor Sie diesen Auftrag löschen.",
           },
+          {
+            id: heldId,
+            code: "OUTPUTS_PROTECTED",
+            message:
+              "Geben Sie die gespeicherten Projektergebnisse frei, bevor Sie diesen Auftrag löschen.",
+          },
         ],
       });
+      expect(database.jobs.get(heldId)?.deletion_status).toBe("retained");
     } finally {
       startingDeletion.mockRestore();
     }
@@ -802,6 +815,7 @@ describe("administrator Job results and Sources", () => {
           entrypoint: "main.tex",
           outputs: request.outputs,
           engine: "xelatex",
+          fontIds: [],
           ...(hasRevision ? { projectRevisionId: project.revisionId } : {}),
         }),
       })),

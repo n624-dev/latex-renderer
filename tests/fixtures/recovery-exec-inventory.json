@@ -135,11 +135,18 @@
   "deploy/scripts/release-publication.mjs": [
     ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"check-release\", name, ]"]
   ],
+  "deploy/scripts/restore-host.mjs": [
+    ["execFileSync", "\"/bin/sh\"", "[ join(import.meta.dirname, \"configure-renderer-storage-acl.sh\"), storage, join(config, \"renderer.env\"), ]"]
+  ],
   "deploy/scripts/restore-test.mjs": [
     ["run", "\"/usr/bin/age\"", "[\"-d\", \"-i\", identity, \"-o\", tarPath, archive]"],
     ["run", "\"/usr/bin/tar\"", "[\"-xOf\", tarPath, \"--occurrence=1\", \"manifest.json\"]"],
     ["run", "\"/usr/bin/tar\"", "[ \"-C\", work, \"--no-same-owner\", \"--no-same-permissions\", \"-xf\", tarPath, ]"],
     ["spawn", "command", "args"]
+  ],
+  "deploy/scripts/runtime-builder.mjs": [
+    ["spawn", "\"/usr/bin/docker\"", "[\"image\", \"save\", \"--\", id]"],
+    ["spawn", "\"/usr/sbin/runuser\"", "workerArgs"]
   ],
   "deploy/scripts/runtime-image-identity.mjs": [
     ["execFileSync", "\"docker\"", "[\"image\", \"inspect\", baseRef, \"--format\", \"{{.Id}}\"]"],
@@ -147,6 +154,9 @@
   ],
   "deploy/scripts/scoped-renderer-storage.mjs": [
     ["execFileSync", "file", "args"]
+  ],
+  "deploy/scripts/server-host-commands.mjs": [
+    ["execFile", "reference", "execFile"]
   ],
   "deploy/scripts/server-ingress.mjs": [
     ["execFileSync", "\"/usr/bin/getent\"", "[\"group\", \"latex-renderer\"]"]
@@ -252,5 +262,9 @@
   "deploy/scripts/worker-health.mjs": [
     ["execFile", "\"/usr/bin/systemctl\"", "workerUnitQuery"],
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"]
+  ],
+  "deploy/scripts/worker-subordinate-ids.mjs": [
+    ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", worker]"],
+    ["execFileSync", "\"/usr/sbin/usermod\"", "[...args, worker]"]
   ]
 }

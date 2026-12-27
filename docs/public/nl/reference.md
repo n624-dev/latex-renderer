@@ -4,10 +4,10 @@ category: Beheer en ontwikkeling
 title: Naslag voor beheerders en ontwikkelaars
 description: Lees hoe de client resultaten opslaat en herstelt, hoe MCP-authenticatie werkt en hoe je versies migreert.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9cd684af2665"
-translatedFrom: "e55c8399e38c"
+revision: "77fa703ae1b3"
+translatedFrom: "229685a8abae"
 ---
 
 ## Resultaten opslaan en herstellen {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Voer bij een upgrade vanaf v1.7.4 t/m v1.7.8 eerst de voorcontrole uit en werk d
 
 > [!DETAILS] 履歴資料　Een verouderde updater migreren en uitpakfouten oplossen
 >
-> ### Voorbereiding op een update vanaf een oudere versie · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Voorbereiding op een update vanaf een oudere versie (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Deze handleiding behandelt geen upgrade op dezelfde host vanaf v1.0.0–v1.1.6 / v1.3.0. Bewaar de oude server met alle gegevens en [richt een aparte server in](/nl/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Stel `UPDATE_DEPLOY_USER` in `/etc/latex-renderer/update-manager.env` in op een bestaand account zonder rootrechten met de inloggegevens voor implementatie en een andere UID dan `latex-renderer-update`.
 >
 > Bij de uitrol van v1.3.3–v1.3.4 moet het implementatieaccount `$HOME/.local/share/pnpm/bin/pnpm` in versie `11.24.0` kunnen uitvoeren.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Installeer deze pakketten vóór de eerste update. Voor v1.7.3 is `/usr/bin/bsdtar` vereist.
+> **v1.2.x / v1.3.1–v1.3.9** — Installeer deze pakketten vóór de eerste update. Voor v1.7.3 is `/usr/bin/bsdtar` vereist.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Maak en controleer de back-up met de onderstaande opdrachten in plaats van via het beheerpaneel.
+> **v1.2.x / v1.3.1–v1.6.9** — Maak en controleer de back-up met de onderstaande opdrachten in plaats van via het beheerpaneel.
 >
 > Bewaar vóór elke stap de inhoud van de opslag en de configuratie apart. Controleer het nieuwe archief uit `BACKUP_DIRECTORY` met de vertrouwde geïnstalleerde versie. Wacht op `restore_test.completed`. v1.2.x maakt alleen een back-up van SQLite.
 >
@@ -131,11 +131,11 @@ Voer bij een upgrade vanaf v1.7.4 t/m v1.7.8 eerst de voorcontrole uit en werk d
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Updates → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Updates → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > De webapp en de API krijgen geen sudo-rechten of GitHub-tokens.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -210,7 +210,7 @@ Voer bij een upgrade vanaf v1.7.4 t/m v1.7.8 eerst de voorcontrole uit en werk d
 > - **Project verwijderen.** Zodra de verwijdering is vastgelegd, verdwijnt het project. Dezelfde transactie verwijdert het concept, wijzigingsbeschrijvingen, PDF-beoordelingsnotities en documentvoorwaarden waarnaar geen wijziging of beoordeling verwijst. De tekst van voorwaarden waarnaar wordt verwezen en revisie-, beoordelings- en auditgegevens blijven bewaard. Geplande opschoning verwerkt projecten die vóór migratie 034 zijn verwijderd op dezelfde manier, met maximaal 100 projecten per uitvoering.
 > - **Invoerbestanden en quotum.** ZIP-bestanden die actieve revisies, concepten of bewaarde taken gebruiken, kunnen na hun vervaltijd blijven bestaan. Na het verstrijken daarvan kan automatische opschoning een ZIP-bestand verwijderen zodra actieve verwijzingen en back-upbescherming vervallen. Als een beheerder om een toegestane verwijdering van invoer vraagt, verwijdert de opschoning het bestand. Projectmetadata vallen buiten het quotum. De invoergrootte telt mee totdat het bestand is verwijderd.
 > - **Databaserijen voor invoer.** Een rij komt standaard 30 dagen na bestandsverwijdering in aanmerking voor opschoning (`SOURCE_HISTORY_RETENTION_DAYS`). Per uitvoering worden maximaal 1.000 rijen verwijderd. Verwijzingen vanuit revisies van verwijderde projecten en geldige registraties voor herhaalde verzoeken houden de rij in stand. Rijen waarvan het bestand is verwijderd tellen niet mee voor het quotum.
-> - **Herstel.** Gebruikers kunnen het verwijderen van een project niet ongedaan maken. Geplande back-ups bevatten de database en ZIP-bestanden die nodig zijn voor actieve revisies, concepten en lopende voorvertoningen. Eerdere back-ups kunnen de data van het moment van vastleggen bevatten zolang die back-ups worden bewaard.
+> - **Herstel.** Gebruikers kunnen het verwijderen van een project niet ongedaan maken. Eerdere back-ups kunnen de data van het moment van vastleggen bevatten zolang die back-ups worden bewaard. [Back-ups maken, verifiëren en terugzetten](/nl/docs/backups/)
 
 ## Interfacetaal {#表示言語}
 
@@ -225,6 +225,14 @@ De editor slaat **Weergavetaal** op in het account. Ontbreekt een instelling, da
 
 De editor ondersteunt Engels, Japans, vereenvoudigd Chinees, Koreaans, Spaans, Portugees, Frans, Duits, Italiaans, Russisch, Turks, Pools, Tsjechisch, Nederlands, Zweeds, Noors Bokmål, Deens en Fins. Logboeken van TeX en externe pakketten behouden voor de diagnostiek de oorspronkelijke tekst.
 
+## Auditlogboek {#監査ログ}
+
+Beheer toont per bewerking de uitvoerder, het doel en het resultaat. Details tonen beide tijdstippen. Een ontbrekend resultaat betekent geen fout.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Geslaagd (`succeeded`), Mislukt (`failed`), Bezig (`in_progress`), Geen resultaat vastgelegd (`no_result`)
+
 ## Auditlogboeken herstellen {#監査ログの復旧}
 
 Na herstel van de database kan de exportpositie (`export_database_id`, rijvolgorde `export_sequence` en `export_token`) afwijken van de toestand van de database. De export en opschoning stoppen dan om de gegevens te beschermen.
@@ -235,3 +243,7 @@ Na herstel van de database kan de exportpositie (`export_database_id`, rijvolgor
 4. Voer een handmatige export uit met de toegangsgegevens van de productiedienst. Controleer of de uitvoer kan worden ontsleuteld en of een nieuw controlepunt in formaat 3 is gemaakt voordat je de timers opnieuw start.
 
 Alleen rijen die daadwerkelijk in de herstelde database staan, worden opnieuw geëxporteerd. Vergelijk voor het herkennen van duplicaten `export_database_id`, `export_sequence` en `export_token` samen. Alleen het tijdstip identificeert een rij niet.
+
+## Ondertekeningssleutels voor tickets {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Gebruik de standaardmap ticket-keys zonder TICKET_SIGNING_KEY_FILE. Roteer de sleutel in de serverconfiguratie. `sudo n624-latex server ticket-keys status --format text`

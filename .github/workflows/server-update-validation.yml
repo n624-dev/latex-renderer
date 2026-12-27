@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       baseline:
-        description: Run all update hosts or select the historical stable or predecessor case
+        description: Run all update hosts or select a baseline
         required: false
         default: all
         type: choice
-        options: [all, previous-stable, predecessor, transition]
+        options: [all, current-stable, previous-stable, predecessor, transition]
       transition_cell:
         description: Installed transition cell for rehearsal
         default: all
@@ -272,9 +272,10 @@ jobs:
       fail-fast: false
       matrix:
         baseline: >-
-          ${{ fromJSON(inputs.baseline == 'previous-stable' && '["previous-stable"]' ||
+          ${{ fromJSON(inputs.baseline == 'current-stable' && '["current-stable"]' ||
+          inputs.baseline == 'previous-stable' && '["previous-stable"]' ||
           inputs.baseline == 'predecessor' && '["previous-stable","predecessor","managed-predecessor","policy-predecessor"]' ||
-          format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}{1}]',
+          format('["legacy","installed","current-stable","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}{1}]',
           vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',"configured-predecessor"' || '',
           inputs.measure_idle && ',"idle"' || '')) }}
         architecture: [amd64]

@@ -27,9 +27,10 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
  <button id="editor-cancel" hidden disabled data-editor-message="cancel">${label("cancel")}</button>
  <button class="primary" id="editor-build" disabled data-editor-message="compile">${label("compile")}</button>
  <details class="menu" id="editor-more"><summary class="btn quiet icon" data-editor-aria="more">${icon("more")}</summary><div>
- <button class="item" id="editor-save-revision" disabled data-editor-dialog="editor-keep-dialog"><span data-editor-message="saveRevision">${label("saveARevision")}</span>…</button>
+ <button class="item" id="editor-save-revision" disabled data-editor-dialog="editor-keep-dialog"><span data-editor-message="saveRevision">${label("saveARevision")}</span></button>
+ <button class="item" id="editor-fonts" disabled><span data-editor-message="extraFonts"></span></button>
  <a class="item" id="editor-build-detail" hidden data-editor-message="buildLog"></a><hr>
- <button class="item" data-editor-dialog="editor-settings-dialog"><span data-editor-message="editorSettings">${escapeHtml(chrome.editorSettings)}</span>…</button>
+ <button class="item" data-editor-dialog="editor-settings-dialog"><span data-editor-message="editorSettings">${escapeHtml(chrome.editorSettings)}</span></button>
  </div></details></div></header>
  <div id="editor-panels" class="seg" role="group" data-editor-aria="editorView">
  <button data-panel="source" aria-controls="editor-workspace" aria-pressed="true" data-editor-message="code"></button>
@@ -84,7 +85,7 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
  <p id="editor-preview-version" class="notice warn" data-icon="warning"></p>
  <p id="editor-pdf-error" role="alert" class="notice bad" data-icon="failure" hidden></p>
  <p id="editor-preview-notice" class="notice" data-icon="info" role="status" hidden></p>
- <canvas id="editor-canvas" hidden></canvas></div></div></div>
+ <canvas id="editor-canvas" role="img" hidden></canvas></div></div></div>
  <div id="editor-connection" role="status"><span id="editor-connection-label"></span> <a id="editor-login" hidden target="_blank" rel="noopener" data-editor-message="signIn"></a></div>
  <dialog id="editor-settings-dialog" aria-labelledby="editor-settings-title"><form method="dialog">
  <h2 id="editor-settings-title" data-editor-message="editorSettings"></h2>
@@ -103,6 +104,7 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
  <h2 id="editor-keep-title" data-editor-message="saveRevision"></h2><p data-editor-message="revisionHint"></p>
  <label class="field"><span data-editor-message="revisionName"></span><input id="editor-revision-name" required autofocus></label>
  <label class="field"><span data-editor-message="revisionOutputs"></span><select id="editor-revision-outputs"><option value="pdf">PDF</option><option value="svg">PDF + SVG</option></select></label>
+ <details id="editor-revision-fonts"><summary id="editor-fonts-summary" data-editor-message="extraFonts"></summary><p class="small muted" data-editor-message="fontPreview"></p></details>
  <div class="foot"><button formnovalidate data-editor-message="dismiss" value="cancel" type="button" id="editor-keep-cancel"></button><button class="primary" data-editor-message="saveRevision"></button></div></form></dialog>
  <dialog id="editor-question" aria-labelledby="editor-question-title"><form method="dialog">
  <h2 id="editor-question-title"></h2>
@@ -113,9 +115,9 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
         <h2 id="editor-recovery-title" data-editor-message="unsaved"></h2>
         <p id="editor-recovery-path"></p>
         <p id="editor-recovery-status" role="status"></p>
-        <button id="editor-recovery-restore" type="button" data-editor-message="restoreUnsaved"></button>
+        <div class="foot"><button id="editor-recovery-restore" type="button" data-editor-message="restoreUnsaved"></button>
         <button id="editor-recovery-copy" type="button" class="secondary" data-editor-message="saveUnsavedCopy"></button>
-        <button id="editor-recovery-discard" type="button" class="ghost" data-editor-message="discardUnsaved"></button>
+        <button id="editor-recovery-discard" type="button" class="ghost" data-editor-message="discardUnsaved"></button></div>
       </dialog>
       <dialog id="editor-conflict-dialog" aria-labelledby="editor-conflict-title">
         <h2 id="editor-conflict-title" data-editor-message="reviewConflict"></h2>
@@ -123,13 +125,13 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
         <p id="editor-conflict-status" role="status"></p>
         <div id="editor-conflict-diff" class="editor-conflict-diff" hidden>
           <div><h3 id="editor-conflict-server-title" data-editor-message="currentServerFile"></h3><pre id="editor-conflict-server" tabindex="0" role="region" aria-labelledby="editor-conflict-server-title"></pre></div>
-          <div><h3 id="editor-conflict-local-title" data-editor-message="unsaved"></h3><pre id="editor-conflict-local" tabindex="0" role="region" aria-labelledby="editor-conflict-local-title"></pre></div>
+          <div><h3 id="editor-conflict-local-title" data-editor-message="myEdits"></h3><pre id="editor-conflict-local" tabindex="0" role="region" aria-labelledby="editor-conflict-local-title"></pre></div>
         </div>
-        <button id="editor-conflict-apply" type="button" data-editor-message="applyMyEdits" hidden disabled></button>
+        <div class="foot"><button id="editor-conflict-apply" type="button" data-editor-message="applyMyEdits" hidden disabled></button>
         <button id="editor-conflict-reload" type="button" class="secondary" data-editor-message="reloadComparison" hidden></button>
         <button id="editor-conflict-save-copy" type="button" class="secondary" data-editor-message="saveUnsavedCopy" hidden></button>
         <button id="editor-conflict-open-latest" type="button" data-editor-message="openLatestDraft" hidden disabled></button>
-        <form method="dialog"><button class="ghost" data-editor-message="close"></button></form>
+        <form method="dialog"><button data-editor-message="close"></button></form></div>
       </dialog>
 </section>`;
 }

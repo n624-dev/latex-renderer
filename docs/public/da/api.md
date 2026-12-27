@@ -4,10 +4,10 @@ category: API
 title: Offentligt API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringens status, og hent PDF-filen.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "87e7d1bdd2cb"
-translatedFrom: "8db217d2ad48"
+revision: "958f2dca46b2"
+translatedFrom: "33c1ed78b0cb"
 ---
 
 ## Arbejdsgang {#利用の流れ}
@@ -26,18 +26,18 @@ OpenAPI-definitionerne dækker [reservation og oprettelse af job (gateway.openap
 Send alle loginoplysninger i HTTP-headeren `Authorization: Bearer <TOKEN>`.
 
 - **API-nøgle (`lrk_...`).** Bruges til at reservere input, oprette job, arbejde med projekter, genudstede jobtokens (`job-tickets`) og forsøge SVG igen.
-  - `render:create` giver adgang til at oprette job, oprette, omdøbe og slette projekter, gemme revisioner og indstille beskyttelse af revisioner.
+  - `render:create` giver adgang til at oprette job, oprette, omdøbe og slette projekter, gemme versioner og indstille beskyttelse af versioner.
   - `render:read:own` giver adgang til at forny kortlivede tokens til egne job og læse projekter og historik.
-  - `render:project:read` — Læs filer, forskelle og Source-ZIP-filer i gemte revisioner, se projektets lagerforbrug, og planlæg oprydning af revisioner. Vælg den udtrykkeligt, når nøglen udstedes.
-  - `render:project:state:read` — Læs dokumentbetingelser, den godkendte revision og registrerede PDF-gennemgange.
-  - `render:project:state:write` — Ændr dokumentbetingelser, godkend en revision, og registrer en PDF-gennemgang.
-  - `render:project:delete` — Udfør oprydning af gemte revisioner.
+  - `render:project:read` — Læs filer, forskelle og Source-ZIP-filer i gemte versioner, se projektets lagerforbrug, og planlæg oprydning af versioner. Vælg den udtrykkeligt, når nøglen udstedes.
+  - `render:project:state:read` — Læs dokumentbetingelser, den godkendte version og registrerede PDF-gennemgange.
+  - `render:project:state:write` — Ændr dokumentbetingelser, godkend en version, og registrer en PDF-gennemgang.
+  - `render:project:delete` — Udfør oprydning af gemte versioner.
   - `render:draft:read` — Læs den delte kladdes metadata og filer.
   - `render:draft:write` — Åbn, rediger og gem delte kladder.
   - `render:pdf:inspect` — Anmod om og læs PDF-kontroller for job, der ejes af nøglen.
-- **Kortlivede tokens (`uploadTicket` og `jobTicket`).** Bruges til at uploade ZIP, kontrollere status, annullere, hente filer eller slette et job.
+- **Kortlivede tokens (`uploadTicket` og `jobTicket`).** Bruges til at uploade ZIP, kontrollere status, annullere, hente filer eller slette et job. For at annullere eller slette med en fornyet billet skal nøglen også have `render:create`.
 
-Vælg udtrykkeligt rettighederne til at læse eller ændre dokumenttilstand og udføre oprydning af revisioner, når nøglen udstedes.
+Vælg udtrykkeligt rettighederne til at læse eller ændre dokumenttilstand og udføre oprydning af versioner, når nøglen udstedes.
 
 > [!WARNING]
 > Hold API-nøglen, `uploadTicket` og `jobTicket` ude af logfiler, URL-forespørgselsstrenge og input-ZIP'er.
@@ -50,6 +50,7 @@ Nøgler, der er udstedt uafhængigt, får `404` ved disse handlinger, også når
 
 | Metode | Sti | Formål |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Jobhistorik (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Kontrollér, om gatewayen svarer. Kræver ikke godkendelse. HEAD returnerer intet indhold. |
 | `GET` | `/api/v1/source-tickets` | Læs de aktuelle ZIP-grænser med en API-nøgle til rendering |
 | `POST` | `/api/v1/source-tickets` | Reservér input, eller genbrug et ZIP-arkiv fra samme bruger |
@@ -65,20 +66,35 @@ Nøgler, der er udstedt uafhængigt, får `404` ved disse handlinger, også når
 | `GET` | `/api/v1/jobs/{jobId}` | Hent jobbets status og fejl |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Annuller et job i kø eller under kørsel |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Hent PDF, logfiler, strukturerede fejl eller SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hent en forhåndsvisning `page-N.png` (`?dpi=300`) |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hent en forhåndsvisning `page-N.png` (`page-2.png?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Markér et afsluttet job til sletning |
 | `GET` / `POST` | `/api/v1/projects` | Vis eller opret gemte projekter |
-| `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Læs detaljer og revisioner, omdøb eller slet projektet (skjul posten) |
+| `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Læs detaljer og versioner, omdøb eller slet projektet (skjul posten) |
 | `GET` | `/api/v1/projects/{projectId}/draft` | Hent den delte kladdes metadata og filliste |
 | `GET` | `/api/v1/projects/{projectId}/draft/file` | Læs tekst fra den angivne kladdeversion |
 | `POST` | `/api/v1/projects/{projectId}/draft/open` | Åbn en delt kladde |
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | Anvend et sæt ændringer på den nøjagtige kladdeversion |
 | `POST` | `/api/v1/projects/{projectId}/draft/preview` | Generér eller genbrug en PDF-forhåndsvisning af den angivne version |
-| `POST` | `/api/v1/projects/{projectId}/draft/save` | Gem en kladde som en uforanderlig revision |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Gem en kladde som en uforanderlig version |
+
+### Miljø, skrifttyper og diagnosticering {#api-environment}
+
+| Metode | Sti | Formål |
+| --- | --- | --- |
 | `GET` | `/api/v1/environment` | Læs renderingsmiljøet og grænserne |
 | `GET` | `/api/v1/environment/profiles` | Læs forfatterprofiler og deres verificeringsstatus |
 | `POST` | `/api/v1/environment/packages/check` | Kontrollér, om de angivne pakker er installeret |
 | `GET` | `/api/v1/environment/packages/search` | Søg efter pakkenavne |
+| `GET` | `/api/v1/fonts` | Vis skrifttyper (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Kontrollér nødvendige skrifttyper (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Importér skrifttypepakke (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Eksportér skrifttypepakke (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Kontrollér skrifttypelager (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Upload skrifttype (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Vis skrifttypedetaljer (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Del med alle (kun administratorer) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Deaktiver skrifttype (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Slet skrifttype (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Kontrollér, om de angivne skrifttyper er installeret |
 | `GET` | `/api/v1/environment/fonts/search` | Søg efter skrifttypenavne |
 | `POST` | `/api/v1/environment/requirements/check` | Sammenlign dokumentets krav med Runtime |
@@ -89,32 +105,50 @@ Nøgler, der er udstedt uafhængigt, får `404` ved disse handlinger, også når
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Læs id’erne for jobbets input, Runtime og output |
 | `POST` | `/api/v1/pdf-inspections/compare` | Sammenlign kontrolresultaterne for to PDF-filer |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Læs eller anmod om kontrol af den angivne PDF |
-| `POST` | `/api/v1/projects/{projectId}/revisions` | Gem klargjort input som en uforanderlig revision |
-| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Hent jobhistorikken for en revision |
-| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Vis filerne i en gemt revision, eller læs tekst ved at angive `path` |
-| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Sammenlign én fil i to gemte revisioner af samme projekt. Fortsæt med `nextOffset` |
-| `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Konvertér en revision igen |
-| `GET` | `/api/v1/projects/{projectId}/document-state` | Læs betingelser, godkendelse og eventuelt revisionernes ændringshistorik |
+
+Send headeren `Prefer: render-production-v1` med begge forespørgsler for at få oplysninger om kørslen.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Se input, betingelser og målinger for hvert trin. Angiv `limit`, og brug `page.nextOffset` som `offset` på næste side.
+- `POST /api/v1/pdf-inspections/compare` — Bestil først et eftersyn af hver PDF, og vent på begge rapporter. Sammenlign rapporterne med job-id og PDF-filens SHA-256. Tjek metadata, tekst og sidebilleder hver for sig. En hashværdi alene garanterer ikke, at resultatet kan genskabes. PDF og SVG kan være forskellige.
+
+### Versioner og lagerplads {#api-revisions}
+
+| Metode | Sti | Formål |
+| --- | --- | --- |
+| `POST` | `/api/v1/projects/{projectId}/revisions` | Gem klargjort input som en uforanderlig version |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Hent jobhistorikken for en version |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Vis filerne i en gemt version, eller læs tekst ved at angive `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Sammenlign én fil i to gemte versioner af samme projekt. Fortsæt med `nextOffset` |
+| `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Konvertér en version igen |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Læs betingelser, godkendelse og eventuelt versionernes ændringshistorik |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Erstat betingelserne ved den forventede version |
-| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Angiv eller ryd den godkendte revision |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | Læs slutversionen af dit eget projekt og bevarede output |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Angiv, erstat eller ryd det nøjagtige slutjob. Når det ryddes, gælder den oprindelige udløbstid igen. |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Angiv eller ryd den godkendte version |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Vis hvordan projektresultater gemmes](/da/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Gennemgå og forklar følgerne. Gentag først med `planHash` efter bekræftelse. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet. (`render:project:state:write`) |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Slutversion af et projekt](/da/docs/projects/#project-final-version) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Slutversion af et projekt](/da/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Vis eller registrer PDF-gennemgange for projektet |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Læs projektets lagerforbrug, Source-referencer, som ejeren kan se, og kontoens kvote |
-| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Angiv eller fjern udtrykkelig beskyttelse af en gemt revision |
-| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Planlæg oprydning af udvalgte gemte revisioner |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Angiv eller fjern udtrykkelig beskyttelse af en gemt version |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Planlæg oprydning af udvalgte gemte versioner |
 | `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Udfør oprydning med den aktuelle planhash. Gentag samme valg og hash inden for 24 timer for at få det oprindelige resultat igen. |
-| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Angiv `planHash` som forespørgselsparameter for inden for 24 timer efter oprydningen at se, hvilke revisioner der blev fjernet. Et manglende eller udløbet resultat returnerer `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Angiv `planHash` som forespørgselsparameter for inden for 24 timer efter oprydningen at se, hvilke versioner der blev fjernet. Et manglende eller udløbet resultat returnerer `{"cleanup":null}`. |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Hent den nøjagtige gemte Source-ZIP |
 
 > [!DETAILS] Gemte projekter og vedligeholdelsestilstande
 >
 > - **Forhåndsvisning af delt kladde.** Send `version` med en API-nøgle, der har `render:create` og `render:draft:write`. Når tokenet for det returnerede `jobId` hentes, kan samme bruger læse forhåndsvisningens status og output. Tokens til delte forhåndsvisninger giver ikke adgang til at annullere eller slette.
-> - **`POST /api/v1/projects`** Headeren `Idempotency-Key` er valgfri. Send samme navn og nøgle igen inden for 24 timer for at hente projektets ID.
-> - **Projektparametre.** Brug `cursor` og `pageSize` til sideinddeling af lister, detaljer og jobhistorik. For at gemme en revision (`POST .../revisions`) sendes `sourceId`, `entrypoint` (relativ sti til en `.tex`), `displayName`, `originalFilename` og `outputs`. Revisionen genbruges, når projekt, input og startfil stemmer overens. Rendering af en revision (`POST .../render`) kræver en `Idempotency-Key` på 16–200 tegn. Udelades `outputs`, bruges de oprindelige indstillinger.
+> - Brug `cursor` og `pageSize` til lister. Send `sourceId`, `entrypoint`, `displayName` og `originalFilename` til `POST .../revisions` for at gemme en version. Handlingen genbruger en version i samme projekt uden forfatterprofil, når `sourceId`, `entrypoint`, `engine`, `outputs` og `fontIds` er ens. Rendering af en version (`POST .../render`) kræver en `Idempotency-Key` på 16–200 tegn. Udelades `outputs`, bruges de oprindelige indstillinger.
 > - **Begrænsninger under vedligeholdelse**
->   - `reject-new-jobs` tillader visning, omdøbning og sletning af projekter, lagring af revisioner og klargøring af input. Nye job afvises.
->   - `read-only` og `lockdown` afviser projektændringer samt reservationer, uploads, ændringer og referencer til input. Allerede reserverede uploads kontrolleres igen før offentliggørelse. De afsluttes ikke, hvis den nye tilstand forbyder det.
+>   - `reject-new-jobs` tillader visning, omdøbning og sletning af projekter, lagring af versioner og klargøring af input. Nye job afvises.
+>   - `read-only` — Læsning er tilladt. Projektændringer og skrivning til kildefiler blokeres, også for tidligere reserverede uploads.
+>   - `lockdown` (`503 LOCKDOWN`) — Nye anmodninger, visninger og downloads blokeres. Overførsler afbrydes. Igangværende job går tilbage i køen, indtil en administrator ophæver stoppet. Selv ved et kort stop kommer forhåndsvisninger, PDF-kontroller og dokumenttest tilbage i køen.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrer kontoens job efter status, også engangsjob. Forhåndsvisninger af kladder er udeladt. Næste side — `status=failed&cursor=<nextCursor>`.
+
+Efter automatisk oprydning bliver job i historikken, indtil posten udløber. Når både `status` og `detailAccess` er `expired`, er detaljerne ikke tilgængelige.
+
+**`POST /api/v1/projects`** Headeren `Idempotency-Key` er valgfri. Send samme navn og nøgle igen inden for 24 timer for at hente projektets ID. Ændres `displayName`, returnerer serveren `409 IDEMPOTENCY_CONFLICT`. Hvis projektet er slettet, returnerer den `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Hent input til en enkeltstående konvertering {#単発sourceのダウンロード}
 
@@ -152,7 +186,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Opret jobbet med det klargjorte `sourceId`. Standardværdien for `entrypoint` er `main.tex` og for `outputs` er den `["pdf"]`. Det er ikke muligt kun at anmode om `["svg"]`. Hvis den ledige plads er under den indstillede grænse, returnerer nye jobanmodninger `503 STORAGE_PRESSURE`. Det gælder også konvertering af gemte revisioner, nye kladdeforhåndsvisninger og gentagelse af kun SVG. Reservationer i det ældre forløb med ét job kontrollerer pladsen ved upload. Hvis en administrator har slået den automatiske begrænsning til, returnerer nye jobanmodninger `503 RESOURCE_SHORTAGE` under en lang ressourcemangel. Modtagne job og gentagne anmodninger med samme `Idempotency-Key` påvirkes ikke.
+3. Opret jobbet med det klargjorte `sourceId`. Standardværdien for `entrypoint` er `main.tex` og for `outputs` er den `["pdf"]`. Det er ikke muligt kun at anmode om `["svg"]`. Hvis den ledige plads er under den indstillede grænse, returnerer nye jobanmodninger `503 STORAGE_PRESSURE`. Det gælder også konvertering af gemte versioner, nye kladdeforhåndsvisninger og gentagelse af kun SVG. Reservationer i det ældre forløb med ét job kontrollerer pladsen ved upload. Hvis en administrator har slået den automatiske begrænsning til, returnerer nye jobanmodninger `503 RESOURCE_SHORTAGE` under en lang ressourcemangel. Modtagne job og gentagne anmodninger med samme `Idempotency-Key` påvirkes ikke.
 
 ```http
 POST /api/v1/render-tickets
@@ -198,9 +232,9 @@ Send ZIP-arkivet til den returnerede `uploadUrl` (`/api/v1/jobs/{jobId}/source`)
 
 > [!DETAILS] Opbevaring af input og Idempotency-Key
 >
-> - **Forældreløst input og referencer.** Den seneste af den oprindelige frist (som standard 1 time, justerbar fra 5 minutter til 24 timer med `source_orphan_retention_minutes`) og en eventuel opbevaringsfrist fra en konvertering gælder. Når et enkeltstående job modtages, gemmes inputtets opbevaringstid (som standard 7 dage). Et senere enkeltstående job kan forlænge fristen for fælles input. Gemte revisioner, input til kladder og ældre job uden en opbevaringsregel for input kan gøre inputtet tilgængeligt til genbrug efter fristen. Hvis fristen er udløbet, når den sidste af disse referencer forsvinder, bliver inputtet utilgængeligt og kan ryddes. En reference gør ikke en uafsluttet upload eller et input under sletning klar igen.
+> - **Forældreløst input og referencer.** Den seneste af den oprindelige frist (som standard 1 time, justerbar fra 5 minutter til 24 timer med `source_orphan_retention_minutes`) og en eventuel opbevaringsfrist fra en konvertering gælder. Når et enkeltstående job modtages, gemmes inputtets opbevaringstid (som standard 7 dage). Et senere enkeltstående job kan forlænge fristen for fælles input. Gemte versioner, input til kladder og ældre job uden en opbevaringsregel for input kan gøre inputtet tilgængeligt til genbrug efter fristen. Hvis fristen er udløbet, når den sidste af disse referencer forsvinder, bliver inputtet utilgængeligt og kan ryddes. En reference gør ikke en uafsluttet upload eller et input under sletning klar igen.
 > - **Betydningen af `expiresAt`.** Når `uploadRequired` er `true`, angiver inputbilletten fristen for uploadreservationen (10 minutter). For klargjort input angiver billetten den gældende frist beskrevet ovenfor. Downloadoplysningerne på [inputsiden i webappen](/da/docs/web/#source-downloads) bruger samme frist. Her er `expiresAt` lig med `null`, hvis referencer gør det muligt at genbruge inputtet, eller hvis inputtet ikke kan hentes. En MCP-`sourceRef` gælder i højst 15 minutter og forlænger ikke opbevaringen.
-> - Hvordan inputtet blev oprettet, afgør, om det kan hentes som enkeltstående input. Det gælder også ældre input, hvis enkeltstående oprindelse kunne fastslås. Ældre input af ukendt oprindelse kan stadig bruges til konvertering. Hent input til revisioner via projekternes downloadruter.
+> - Hvordan inputtet blev oprettet, afgør, om det kan hentes som enkeltstående input. Det gælder også ældre input, hvis enkeltstående oprindelse kunne fastslås. Ældre input af ukendt oprindelse kan stadig bruges til konvertering. Hent input til versioner via projekternes downloadruter.
 > - **Håndtering af `Idempotency-Key`.** Ved genbrug af et identisk ZIP-arkiv registreres nøglen i 24 timer fra accept. Gentagen afsendelse forlænger ikke perioden. I perioden giver andet indhold `409`, udløbet oprindeligt input `410`, slettet input `404` og igangværende upload `409`. Efter 24 timer kan du genbruge nøglen uden at vente på periodisk oprydning. Det gendanner ikke det oprindelige input.
 
 ### Tidlig adgang til PDF og nye SVG-forsøg {#pdfの先行公開とsvgの再試行}
@@ -210,7 +244,7 @@ For webapp og CLI, se [Hent PDF, PNG og SVG](/da/docs/outputs/).
 - **Tidlig adgang og `stages`.** I et PDF- og SVG-job kan verificeret PDF og forhåndsvisninger hentes, før SVG er færdig. Den overordnede `status` angiver resultatet for hele sættet. `stages.pdf` (med `sha256`) og `stages.svg` (med `attempt`) angiver status, afslutningstidspunkt og fejl for hver fase. Felterne udledes ikke for ældre job.
 - **Prøv kun SVG igen.** Brug `POST /api/v1/render-tickets` med API-nøglegodkendelse (`jobTicket` accepteres ikke), indholdet `{"retrySvgJobId":"job_..."}` og en `Idempotency-Key`. Det oprindelige `jobTicket` returneres, og udtrækket gentages uden at genkompilere PDF eller forlænge opbevaringstiden. Højst 8 forsøg inklusive det første er tilladt, hvis input, PDF og kørselsmiljø stemmer overens. SVG-diagnostik findes i `svg/compile.log`, `svg/errors.json` og `svg/dependencies.json`.
 
-> [!DETAILS] Koordinater og skema for `svg/manifest.json` (schemaVersion 2)
+> [!DETAILS] Koordinater og skema for svg/manifest.json (schemaVersion 2)
 >
 > SVG-filer gemmes som `svg/objects/math-NNNNNN.svg` eller `tikz-NNNNNN.svg` med `Content-Type: image/svg+xml` og `Content-Disposition: attachment`. Forkert antal objekter eller aktivt indhold (eksterne referencer, scripts eller hændelsesattributter) får hele jobbet til at fejle. `svg/manifest.json` beskriver tilknytningerne. Nye resultater bruger altid `schemaVersion: 2`, og version `1` kan stadig læses.
 >
@@ -260,9 +294,11 @@ Content-Length: <ZIP size in bytes>
 
 ### Opbevaring og beskyttelse af igangværende downloads {#render-retention}
 
-Resultater fra nye job udløber som standard efter 7 dage for engangsgengivelse og 30 dage for gengivelse af projektrevisioner. Fristen løber fra publiceringen af PDF'en eller fra afslutningen eller den seneste opdatering af jobbet. Efter udløb kan nye downloads ikke begynde, selvom filerne endnu ikke er ryddet. Det gælder for web, API, renderer og Remote MCP. Downloads, hentning af ZIP og MCP-læsninger, der begyndte i tide, fornyer kun en beskyttelse mod sletning under dataoverførslen. Den frigives ved afslutning eller afbrydelse af forbindelsen. Ved unormal afbrydelse udløber den 5 minutter efter seneste fornyelse. Mislykkes fornyelsen, standses overførslen uden at genaktivere udløbne filer.
+Efter automatisk oprydning af engangsresultater kan du køre jobbet igen, så længe Source og jobhistorikken er tilgængelige.
 
-Hvert nyt job gemmer opbevaringsindstillingerne ved modtagelsen. Ændringer gælder nye job. En [slutversion af et projekt](/da/docs/projects/#project-final-version) bevarer den valgte PDF og publicerede SVG-filer uden udløbsdato. Hvis valget fjernes eller erstattes, bruger det tidligere job igen sin oprindelige frist, som allerede kan være udløbet. Se [opbevaringsindstillingerne i administrationen](/da/docs/server-setup/#render-retention-controls).
+Resultater fra nye job udløber som standard efter 7 dage for engangsgengivelse og 30 dage for gengivelse af projektversioner. Fristen løber fra publiceringen af PDF'en eller fra afslutningen eller den seneste opdatering af jobbet. Efter udløb kan nye downloads ikke begynde, selvom filerne endnu ikke er ryddet. Det gælder for web, API, renderer og Remote MCP. Downloads, hentning af ZIP og MCP-læsninger, der begyndte i tide, fornyer kun en beskyttelse mod sletning under dataoverførslen. Den frigives ved afslutning eller afbrydelse af forbindelsen. Ved unormal afbrydelse udløber den 5 minutter efter seneste fornyelse. Mislykkes fornyelsen, standses overførslen uden at genaktivere udløbne filer.
+
+Hvert nyt job gemmer opbevaringsindstillingerne ved modtagelsen. Ændringer gælder nye job. En [slutversion af et projekt](/da/docs/projects/#project-final-version) bevarer den valgte PDF og publicerede SVG-filer uden udløbsdato. Se [opbevaringsindstillingerne i administrationen](/da/docs/server-setup/#render-retention-controls). Særskilt beskyttelse bevares, når du ændrer den endelige version. Fjern begge beskyttelser, før du sletter et job eller projekt eller prøver SVG igen.
 
 ## Almindelige fejl {#共通エラー}
 
@@ -279,6 +315,7 @@ HTTP-API’erne returnerer headeren både ved succes og ved fejl. De accepterer 
 | `400` | Ugyldigt input, headere eller ZIP-indhold | Ret data før ny afsendelse |
 | `401` / `403` | Ugyldigt eller udløbet token eller utilstrækkeligt omfang | Kontroller loginoplysninger og rettigheder |
 | `404` / `410` | Job eller fil mangler, tilhører en anden nøgle, eller input er udløbet | Opret eventuelt et nyt job |
+| `408` | `UPLOAD_TIMEOUT` | Prøv at uploade igen |
 | `409` | Uforenelig tilstand eller konflikt med `Idempotency-Key` | Kontroller aktuel status |
 | `429` / `503` | Frekvensgrænse, kapacitetsmangel, fuld kø eller vedligeholdelse | Vent før nyt forsøg |
 
@@ -424,3 +461,36 @@ Er jobbet stadig i gang efter 60 forespørgsler, kan du bruge det viste `jobId` 
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Ekstra skrifttyper {#追加フォント}
+
+Uploadede skrifttyper er private. Kun administratorer kan dele deres egne. Andre kan læse originalen via TeX. Del kun, hvis videredistribution er tilladt.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+Send en TTF/OTF/TTC/OTC-fil på højst 32 MiB til `POST /api/v1/fonts` som `application/octet-stream`. Grænsen for `licenseText` er 64 KiB.
+
+Brug et ASCII-filnavn på højst 128 byte inklusive filtypenavnet.
+Send en JSON-linje i UTF-8, LF og skrifttypens byte. Angiv den samlede størrelse i Content-Length.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Brug `fontIds` ved gengivelse af en Source og lagring af en version. Ændringer og forhåndsvisning af kladden arver valget. MCP tillader ikke upload af skrifttyper. Ekstra skrifttyper kræver LuaLaTeX eller XeLaTeX. Vælg højst 16 skrifttyper (64 MiB). `"fontIds": ["font_…"]`
+
+Når du prøver at gemme en kladde igen, er rækkefølgen i `fontIds` ligegyldig. Udelad feltet for at arve skrifttyperne, eller send `[]` for at rydde valget.
+
+Regular og Bold i samme familie kan have hver sin fil. Brug entydige filnavne og stilnavne. Vægt, hældning eller bredde skal være forskellig. Vælg en variabel skrifttype som den eneste i sin familie.
+
+Send `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` eller `{"projectId":"project_…","revisionId":"revision_…"}` til `POST /api/v1/fonts/check` for at kontrollere skrifttyper. Svaret indeholder `items`, `candidates`, `unavailable`, `truncated`.
+
+Send `GET /api/v1/job-tickets/{jobId}/diagnostics` med `Prefer: diagnostics-fonts` for at få `diagnostics.missingFonts`.
+
+Administratorer kan sende `{"fontIds":["font_…"]}` til `/fonts/export` og sende den modtagne `application/octet-stream`-fil til `/fonts/import` (≤ 16 skrifttyper, 32 MiB). Ryd udløbne overførsler ved at sende `{}` til `/fonts/diagnose` og bruge den returnerede `plan` i `{"repair":"…"}`.
+
+Ved lagring kontrolleres også, om nedarvede skrifttyper virker med den valgte motor. Hver proces kan eksportere to pakker ad gangen. `503 FONT_EXPORT_BUSY` betyder, at du skal vente det antal sekunder, der står i `Retry-After`, før du prøver igen.
+
+Kontrollér, at licensen tillader brug på serveren, indlejring og deling. Upload én fil ad gangen uden arkiv.
+
+Brug LuaLaTeX til variable skrifttyper. Farveskrifttyper understøttes ikke. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

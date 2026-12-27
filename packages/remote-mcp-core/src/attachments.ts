@@ -1,3 +1,4 @@
+import { requestSignal } from "@latex-renderer/database";
 import { createReadStream } from "node:fs";
 import { mkdir, open, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
@@ -129,16 +130,12 @@ async function receiveAttachment(
   readStaged: ReadStagedAttachment | undefined,
   onPendingLookup: (pending: Promise<unknown>) => void,
 ) {
+  signal = requestSignal(signal ?? AbortSignal.timeout(attachmentTimeoutMs));
   if (readStaged) return readStaged(file.file_id, path, maxBytes);
   try {
     if (!file.download_url) throw new Error("Missing attachment URL");
     if (typeof delivery === "function")
-      return await delivery(
-        file.download_url,
-        path,
-        maxBytes,
-        signal ?? AbortSignal.timeout(attachmentTimeoutMs),
-      );
+      return await delivery(file.download_url, path, maxBytes, signal);
     await downloadAttachment(
       file.download_url,
       delivery,

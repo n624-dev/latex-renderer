@@ -5,6 +5,7 @@ import {
   ARTIFACT_AVAILABLE_SQL,
   ARTIFACT_CURRENT_GENERATION_SQL,
   artifactAvailabilityParameters,
+  jobHasKeptOutputsSql,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
 import { JobsRepository } from "./jobs.js";
@@ -70,6 +71,14 @@ export class ArtifactsRepository {
     );
   }
 
+  hasKeptOutputs(jobId: string): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM jobs j WHERE id=? AND ${jobHasKeptOutputsSql}`)
+        .get(jobId) !== undefined
+    );
+  }
+
   finalVersionArtifactPaths(jobId: string): string[] {
     const rows = this.db
       .prepare(
@@ -78,6 +87,16 @@ export class ArtifactsRepository {
        WHERE f.job_id=?`,
       )
       .all(jobId) as { relative_path: string }[];
+    return rows.map(({ relative_path }) => relative_path);
+  }
+
+  keptArtifactPaths(jobId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT relative_path FROM project_final_output_matches WHERE job_id=?
+       UNION SELECT relative_path FROM project_kept_output_matches WHERE job_id=?`,
+      )
+      .all(jobId, jobId) as { relative_path: string }[];
     return rows.map(({ relative_path }) => relative_path);
   }
 
@@ -205,11 +224,23 @@ export class ArtifactsRepository {
   }
 
   recordedPdf(jobId: string): ArtifactRow | undefined {
+    return this.recordedArtifact(jobId, "pdf", "result.pdf");
+  }
+
+  recordedSvgManifest(jobId: string): ArtifactRow | undefined {
+    return this.recordedArtifact(jobId, "svg_manifest", "svg/manifest.json");
+  }
+
+  private recordedArtifact(
+    jobId: string,
+    type: string,
+    relativePath: string,
+  ): ArtifactRow | undefined {
     return this.db
       .prepare(
-        "SELECT * FROM artifacts WHERE job_id=? AND type='pdf' AND relative_path='result.pdf'",
+        "SELECT * FROM artifacts WHERE job_id=? AND type=? AND relative_path=?",
       )
-      .get(jobId) as ArtifactRow | undefined;
+      .get(jobId, type, relativePath) as ArtifactRow | undefined;
   }
 
   listRecorded(jobId: string): ArtifactRow[] {

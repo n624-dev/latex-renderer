@@ -4,10 +4,10 @@ category: Egen server
 title: Driv LaTeX Renderer på en egen server
 description: Välj en konfiguration som stöds, förbered värden och installera tjänsten med uppdateringar och säkerhetskopiering.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "0afd42cb078a"
-translatedFrom: "1dc566373d49"
+revision: "0f2de9bb5cd7"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Installationsalternativ {#現在の提供状況}
@@ -79,6 +79,8 @@ Lämna 4 GiB ledigt för Updater. Om du laddar upp säkerhetskopior ska `BACKUP_
 
 När du kan logga in som ägare i `/admin/` kan du registrera användare.
 
+- För inloggning med lösenord anger du minst 12 tecken eller väljer **Generera lösenord**. Välj **Kopiera** och spara lösenordet på en säker plats innan du skapar kontot. Du kan inte visa det senare.
+- **Cloudflare Access / OIDC** — Skicka först appens adress. Välj **Begär åtkomst** efter inloggning. Kontrollera identiteten under **Administration → Användare**, välj roll och godkänn eller avslå. Bara ägare kan välja ett befintligt konto efter namn eller e-post. Länkningen ger alla kontots rättigheter. Logga in igen efter godkännande. Begäran gäller i 14 dagar. Vänta 7 dagar efter avslag. Om begäran är avstängd väljer du följande när du skapar användaren **Lägg till med en identifierare**.
 - **Webb och Remote MCP.** Skapa användaren under **Användare**, registrera identiteten för vald metod och ge användaren webbappens adress.
 - **CLI, Local MCP och HTTP-API.** Skapa ett tjänstekonto kopplat till användaren. Utfärda under **API-nycklar → Utfärda API-nyckel** en renderingsnyckel med `render:create` och `render:read:own` (prefix `lrk_...`) och lämna den via en säker kanal.
 
@@ -200,10 +202,17 @@ Den första konfigurationen förbereder kompileringsmiljön. För att lägga til
 
 | Inställning | Rekommenderat värde |
 | --- | --- |
-| Image | `latest` (välj en tagg för din arkitektur vid användning av fast datumtagg) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (avstängt som standard) |
+| Urvalsmetod | `latest` (välj en tagg för din arkitektur vid användning av fast datumtagg) |
+| Språk | `collection-langenglish`, `collection-langjapanese` |
+| Vanliga automatiska uppdateringar | `weekly` |
+
+Välj **Urvalsmetod → Datum** och ange `2026-12-03-r2` (`-r2`–`-r99`) i **Version**. Vanliga uppdateringar ändras till manuella. Endast ett datum utan suffix tillåter att en saknad avbild byggs lokalt. Alternativet är aktiverat som standard. Med `operator.managerBuilder=true` krävs en publicerad basavbildning.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- Kontrollera `current.debianSnapshot` i utdata från `n624-latex admin tex status`.
+- Hitta ID:t med `n624-latex admin tex history` och visa detaljerna med `n624-latex admin tex operation <id>`.
+
+Välj `daily`, `weekly`, `monthly` eller `manual` för vanliga uppdateringar. Vecko- och månadstaggar är fasta. Om du aktiverar säkerhetsuppdateringar separat kan signerade rättningar även tillämpas i manuellt läge eller för en låst avbildning. Se allvarlighetsgrad och föreslagna rättningar med `n624-latex admin tex status` och historik med `n624-latex admin tex history`.
 
 - Från det publika GHCR-paketet hämtas bara **basavbilden** utan språk, låst till sin kontrollsumma. Servern bygger en **körningsavbild** med de valda språken och aktuell renderarkod. En lokal avbild med samma konfiguration återanvänds. Körningsavbilder publiceras inte externt.
 - Bygget fortsätter om webbläsaren stängs. Kontrollera sedan aktiv miljö och språk i administrationen. Om hämtningen misslyckas, kontrollera HTTPS-åtkomst till `ghcr.io` och arkitekturstöd.
@@ -245,7 +254,8 @@ Värdspecifika inställningar och hemligheter lagras utanför applikationen och 
 | `/etc/latex-renderer/update-manager.env` | Driftsättningskonto utan root-behörighet | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Bindningar och vägar för produktions-Workern | `0600` |
 | `/etc/cloudflared/config.yml` | Inkommande trafik för Cloudflare Tunnel | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, biljettnyckel och inloggningsuppgifter för hanteringstjänster | Beror på filen |
+| `/etc/latex-renderer/secrets/` | Pepper och inloggningsuppgifter för hanteringstjänster | Beror på filen |
+| `/etc/latex-renderer/ticket-keys/` | Signeringsnycklar för biljetter (`TICKET_SIGNING_KEY_DIR`) | Mapp `0750`, nyckelfiler `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Klienthemlighet för OIDC-profilen | `0440` |
 
 > [!WARNING]

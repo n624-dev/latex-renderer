@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Administrar o LaTeX Renderer no seu servidor
 description: Escolha uma configuração compatível, prepare o host e instale o serviço com atualizações e backups.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "86eee78809bc"
-translatedFrom: "1dc566373d49"
+revision: "929953030eeb"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Opções de instalação {#現在の提供状況}
@@ -79,6 +79,8 @@ Reserve 4 GiB para o Updater. Se enviar cópias de segurança, indique em `BACKU
 
 Assim que conseguir entrar como proprietário em `/admin/`, cadastre os usuários.
 
+- Para entrar com senha, digite pelo menos 12 caracteres ou escolha **Gerar senha**. Use **Copiar** e guarde a senha gerada em local seguro antes de criar o usuário. Depois não será possível vê-la.
+- **Cloudflare Access / OIDC** — Envie primeiro o URL da aplicação. Após iniciar sessão, escolha **Pedir acesso**. Em **Administração → Utilizadores**, confirme a identidade, escolha a função e aprove ou recuse. Só o proprietário pode escolher um utilizador existente pelo nome ou e-mail. A associação concede todas as permissões da conta. Volte a iniciar sessão após a aprovação. O pedido expira em 14 dias. Após recusa, aguarde 7 dias. Se os pedidos estiverem desativados, ao criar o utilizador escolha **Adicionar com um identificador**.
 - **Web e Remote MCP.** Crie o usuário em **Usuários**, registre a identidade para o método de login escolhido e forneça a URL da aplicação web.
 - **CLI, Local MCP e API HTTP.** Crie uma conta de serviço vinculada ao usuário. Em **Chaves de API → Emitir chave de API**, emita uma chave de renderização com `render:create` e `render:read:own` (prefixo `lrk_...`) e entregue-a por um canal seguro.
 
@@ -200,10 +202,17 @@ A configuração inicial prepara o ambiente de compilação. Para adicionar idio
 
 | Configuração | Valor recomendado |
 | --- | --- |
-| Image | `latest` (para tags com data fixa, escolha uma compatível com sua arquitetura) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (desativado por padrão) |
+| Método de seleção | `latest` (para tags com data fixa, escolha uma compatível com sua arquitetura) |
+| Idioma | `collection-langenglish`, `collection-langjapanese` |
+| Atualizações automáticas normais | `weekly` |
+
+Escolha **Método de seleção → Data** e introduza `2026-12-03-r2` (`-r2`–`-r99`) em **Versão**. As atualizações normais passam a manuais. Somente uma data sem sufixo permite criar localmente uma imagem ausente. A opção vem ativada por padrão. Com `operator.managerBuilder=true`, é necessária uma imagem base publicada.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- Verifique `current.debianSnapshot` na saída de `n624-latex admin tex status`.
+- Encontre o ID com `n624-latex admin tex history` e consulte os detalhes com `n624-latex admin tex operation <id>`.
+
+Escolha `daily`, `weekly`, `monthly` ou `manual` para atualizações normais. As etiquetas semanais e mensais são fixas. Ativar separadamente as atualizações de segurança permite aplicar correções assinadas mesmo no modo manual ou com uma imagem fixa. Veja a gravidade e as correções propostas com `n624-latex admin tex status` e o histórico com `n624-latex admin tex history`.
 
 - Do pacote público no GHCR, baixa-se apenas a **imagem base** sem idiomas, fixada por digest. O servidor cria uma **imagem de execução** com os idiomas selecionados e o código atual do renderizador. Se existir uma imagem local com a mesma configuração, ela será reutilizada. As imagens de execução não são publicadas externamente.
 - A criação da imagem continua mesmo se você fechar o navegador. Depois, confira o ambiente ativo e os idiomas na administração. Se o download falhar, verifique o acesso HTTPS a `ghcr.io` e a compatibilidade da arquitetura.
@@ -245,7 +254,8 @@ As configurações e segredos do host são armazenados fora da aplicação e da 
 | `/etc/latex-renderer/update-manager.env` | Conta de implantação sem root | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Vinculações e rotas do Worker de produção | `0600` |
 | `/etc/cloudflared/config.yml` | Ingresso do Cloudflare Tunnel | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, chave de tíquetes e credenciais dos gerenciadores | Conforme o arquivo |
+| `/etc/latex-renderer/secrets/` | Pepper e credenciais dos gerenciadores | Conforme o arquivo |
+| `/etc/latex-renderer/ticket-keys/` | Chaves de assinatura de tickets (`TICKET_SIGNING_KEY_DIR`) | Pasta `0750`, ficheiros de chave `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Segredo do cliente do perfil OIDC | `0440` |
 
 > [!WARNING]

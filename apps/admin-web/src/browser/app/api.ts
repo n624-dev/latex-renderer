@@ -1,3 +1,4 @@
+import { requestError } from "../request-error.js";
 import { loginLink, recordSignIn } from "../login-link.js";
 import {
   sessionRecovery,
@@ -59,7 +60,7 @@ export async function json(
         status: response.status,
       });
     try {
-      const body = (await response.json()) as {
+      const body = (await response.json().catch(requestError)) as {
         error?: {
           code?: string;
           message?: string;
@@ -85,7 +86,9 @@ export async function json(
     error.status = response.status;
     throw error;
   }
-  return response.status === 204 ? null : ((await response.json()) as unknown);
+  return response.status === 204
+    ? null
+    : ((await response.json().catch(requestError)) as unknown);
 }
 
 export async function establishSession(fetcher: Fetcher) {
@@ -97,10 +100,14 @@ export async function establishSession(fetcher: Fetcher) {
     location.replace(loginLink());
     return false;
   }
-  const session = (await response.json()) as {
+  const session = (await response.json().catch(requestError)) as {
     csrfToken?: string;
-    error?: { message?: string };
+    error?: { message?: string; code?: string };
   };
+  if (session.error?.code === "IDENTITY_NOT_PROVISIONED") {
+    location.replace(loginLink(403) + "&request=1");
+    return false;
+  }
   if (
     !response.ok ||
     typeof session.csrfToken !== "string" ||
@@ -176,13 +183,13 @@ export async function withRequestKey<T>(
   }
 }
 
-export async function createProject(
+export function createProject(
   fetcher: Fetcher,
   owner: object,
   displayName: string,
 ) {
   const body = JSON.stringify({ displayName });
-  return withRequestKey(owner, "app-project", body, async (key) => {
+  return withRequestKey(owner, "app-project", body, async (key, forget) => {
     const project = (await json(fetcher, "/app/api/v1/projects", {
       method: "POST",
       headers: { "Idempotency-Key": key },
@@ -190,6 +197,7 @@ export async function createProject(
     })) as { id?: unknown } | null;
     if (typeof project?.id !== "string" || !project.id)
       throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    forget();
     return { id: project.id, displayName };
   });
 }

@@ -37,7 +37,9 @@ const localProjectScopes = new Map([
   ["plan_project_revision_cleanup", "render:project:read"],
   ["apply_project_revision_cleanup", "render:project:delete"],
   ["get_project_revision_cleanup_status", "render:project:read"],
+  ["get_project_output_retention", "render:project:state:read"],
   ["get_project_final_version", "render:project:state:read"],
+  ["update_project_output_retention", "render:project:state:write"],
   ["update_project_final_version", "render:project:state:write"],
 ]);
 
@@ -107,6 +109,11 @@ it("documents each MCP tool and its connection support", () => {
       .filter((entry) => entry.isDirectory())
       .map(({ name }) => `docs/public/${name}/mcp.md`),
   ];
+  for (const path of ["docs/mcp-operation-compatibility.md", ...guides]) {
+    const guide = read(path);
+    expect(guide, path).toContain("`search_fonts.registered`");
+    expect(guide, path).toContain("`search_fonts.check`");
+  }
   for (const guide of guides) {
     const table = read(guide)
       .split("\n\n")
@@ -121,6 +128,8 @@ it("documents each MCP tool and its connection support", () => {
     for (const [name, scope] of [...localScopes, ...localProjectScopes])
       expect(inventory.get(name), `${guide} ${name}`).toContain(`\`${scope}\``);
     for (const name of [
+      "cancel_render",
+      "delete_render",
       "render_project_draft",
       "get_render_preview_pages",
       "download_render_artifacts",

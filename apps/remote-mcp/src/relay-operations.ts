@@ -9,6 +9,7 @@ import {
   DEFAULT_NEGOTIATED_PROTOCOL_VERSION,
   type McpHttpHandler,
 } from "@modelcontextprotocol/server";
+import { requestGeneration } from "@latex-renderer/database";
 import { AppError } from "@latex-renderer/shared";
 import { readBoundedBody } from "@latex-renderer/shared/bounded-body";
 import type { RelayAttachmentReader } from "./relay-attachment.js";
@@ -26,6 +27,11 @@ export async function dispatchRelayOperation(options: {
   const { operation, scopes } = options;
   let params: Record<string, unknown>;
   if (operation.method === "tools/call") {
+    if (operation.name === "check_renderer_availability")
+      return Response.json({
+        available: true,
+        generation: requestGeneration(),
+      });
     if (
       operation.name === "get_profile" ||
       operation.name === "verify_attachment_delivery_origin" ||

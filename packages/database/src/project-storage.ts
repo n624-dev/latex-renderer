@@ -52,29 +52,42 @@ const projectSourceRefsSql = `WITH owned AS (SELECT id,display_name FROM project
 export class ProjectStorage {
   constructor(private readonly db: RendererDatabase) {}
 
-  /** Size-ordered pages have separate cursors from chronological history. */
-  results(actor: ProjectActor, cursor: string | undefined, limit: number) {
-    const after = decodePageCursor(cursor, ["size", "id"], "storage-results");
+  /** Preserve existing size cursors and keep each time order separate from history. */
+  results(
+    actor: ProjectActor,
+    cursor: string | undefined,
+    limit: number,
+    sort: "size" | "newest" | "oldest" = "size",
+  ) {
+    const scope =
+      sort === "size" ? "storage-results" : `storage-results-${sort}`;
+    const key = sort === "size" ? "size" : "createdAt";
+    const after = decodePageCursor(cursor, [key, "id"], scope);
+    const column = sort === "size" ? "j.output_size" : "j.created_at";
+    const direction = sort === "oldest" ? "ASC" : "DESC";
+    const seek = after
+      ? `AND (${column},j.id) ${sort === "oldest" ? ">" : "<"} (:value,:id)`
+      : "";
     const items = this.db.raw
       .prepare(
         `
       SELECT j.id,j.entrypoint,j.created_at AS createdAt,j.output_size AS outputBytes,
         p.id AS projectId,p.display_name AS projectName,
-        ${jobIsFinalSql} AS isFinal,${sourceExpirySql("s")} AS sourceExpiresAt
+        ${jobIsFinalSql} AS isFinal,k.reason AS keptReason,${sourceExpirySql("s")} AS sourceExpiresAt
       FROM jobs j
+      LEFT JOIN project_kept_jobs k ON k.job_id=j.id
       LEFT JOIN project_revisions r ON r.id=j.project_revision_id
       LEFT JOIN projects p ON p.id=r.project_id AND p.owner_user_id=j.user_id AND p.deleted_at IS NULL
       LEFT JOIN sources s ON s.id=j.source_id AND s.owner_user_id=j.user_id AND s.purpose='user' AND s.status='ready' AND s.one_off_download=1
       WHERE j.user_id=:userId AND ${userJobSql("j")} AND j.deleted_at IS NULL
         AND j.status IN ('succeeded','failed','timeout','canceled','rejected') AND j.output_size>0
         AND NOT EXISTS (SELECT 1 FROM job_draft_inputs d WHERE d.job_id=j.id)
-        AND (:size IS NULL OR (j.output_size,j.id)<(:size,:id))
-      ORDER BY j.output_size DESC,j.id DESC LIMIT :limit`,
+        ${seek}
+      ORDER BY ${column} ${direction},j.id ${direction} LIMIT :limit`,
       )
       .all({
         userId: actor.userId,
-        size: after?.size ?? null,
-        id: after?.id ?? null,
+        ...(after && { value: after[key], id: after.id }),
         limit: limit + 1,
       }) as {
       id: string;
@@ -84,19 +97,28 @@ export class ProjectStorage {
       projectId: string | null;
       projectName: string | null;
       isFinal: number;
+      keptReason: "latest" | "all" | "individual" | null;
       sourceExpiresAt: string | null;
     }[];
     const hasMore = items.length > limit;
     if (hasMore) items.pop();
     const last = items.at(-1);
     return {
-      items: items.map((row) => ({ ...row, isFinal: !!row.isFinal })),
+      items: items.map(({ keptReason, ...row }) => ({
+        ...row,
+        isFinal: !!row.isFinal,
+        ...(keptReason && { keptReason }),
+      })),
       hasMore,
       nextCursor:
         hasMore && last
           ? encodePageCursor(
-              { size: String(last.outputBytes), id: last.id },
-              "storage-results",
+              {
+                [key]:
+                  sort === "size" ? String(last.outputBytes) : last.createdAt,
+                id: last.id,
+              },
+              scope,
             )
           : null,
     };

@@ -27,3 +27,7 @@ Include the affected version or commit, deployment profile, impact, and a minima
 - The Web and Admin API never run `sudo`. Privileged application updates cross a local Unix-socket boundary to a root-owned helper that accepts only allowlisted operations and immutable project Releases. It verifies the locked release tag, GitHub asset digest, archive paths, and embedded version/commit metadata before executing the fixed deployment entry point. Update logs are redacted and host secrets/configuration remain outside release artifacts and Git.
 
 Development may use `ALLOW_ROOTFUL_DOCKER=true` only on an isolated machine; production must not. Key rotation, emergency revocation, and incident procedures are in [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
+
+## Ticket key compromise
+
+Follow the [host rotation procedure](OPERATIONS.md#ticket-signing-keys), then revoke the previous ID immediately and remove it before revocation expires. Keep the revocation for at least 35 minutes. Only the privileged host setup can change key files and restart services. Administration shows revocation to owners while an old key or a revocation record exists.

@@ -1,3 +1,4 @@
+import { assertRequestActive } from "@latex-renderer/database";
 import { consentStyle } from "./consent-style.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -126,6 +127,16 @@ export function createLocalRelay(
 
   async function handle(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
+    // This route is only mounted when the local agent is configured. Checking
+    // availability must not create a form or replace another tab's CSRF cookie.
+    if (pathname === localApprovalPath && request.method === "HEAD")
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "X-Renderer-Connection-Codes": "available",
+          "Cache-Control": "no-store",
+        },
+      });
     if (
       pathname === rendererRelayAgentOperationPath ||
       pathname === rendererRelayAgentRevokePath ||
@@ -271,7 +282,7 @@ export function createLocalRelay(
       if (!label) return `<p>${text("unknownClient")}</p>`;
       for (const key of ["requestedBy", "returnsTo"] as const) {
         if (label.startsWith(key + ":"))
-          return `<p>${text(key)} · <strong>${html(label.slice(key.length + 1))}</strong></p>`;
+          return `<dl><dt>${text(key)}</dt><dd><strong>${html(label.slice(key.length + 1))}</strong></dd></dl>`;
       }
       // Earlier grants stored the display text without its source.
       return `<p><strong>${html(label)}</strong></p>`;
@@ -286,12 +297,12 @@ export function createLocalRelay(
         .map((grant) =>
           form(
             csrf,
-            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><details><summary>${text("disconnect")}…</summary><p>${text("disconnectImpact")}</p><button name="action" value="revoke">${text("disconnect")}</button></details>`,
+            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><details><summary>${text("disconnect")}</summary><p>${text("disconnectImpact")}</p><button name="action" value="revoke">${text("disconnect")}</button></details>`,
           ),
         )
         .join("");
       const result = response(
-        `${form(csrf, `<label>${text("code")} <input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required></label><button name="action" value="claim">${text("continue")}</button>`)}${list}`,
+        `${form(csrf, `<div class="field"><label for="code">${text("code")}</label><small id="code-hint">${text("codeHint")}</small><input id="code" aria-describedby="code-hint" name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required></div><button name="action" value="claim">${text("continue")}</button>`)}${list}`,
       );
       result.headers.append(
         "Set-Cookie",
@@ -367,6 +378,7 @@ export function createLocalRelay(
       );
       if (scopes.length === 0) return response(text("selectPermission"), 400);
       pending.delete(id);
+      assertRequestActive();
       const grant = options.grants.create(
         userId,
         user.security_version,
@@ -390,6 +402,7 @@ export function createLocalRelay(
           )) !== true
         )
           throw new Error("Gateway rejected the approval");
+        assertRequestActive();
       } catch (error) {
         options.grants.revoke(grant, userId);
         return agentFailure(error);

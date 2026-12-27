@@ -427,6 +427,12 @@ export function createGatewayAgentSockets(options: {
       result !== null &&
       "relayStatus" in result
     ) {
+      if (
+        result.relayStatus === 503 &&
+        "relayCode" in result &&
+        result.relayCode === "LOCKDOWN"
+      )
+        throw new DispatchFailure("LOCKDOWN");
       if (result.relayStatus === 401) {
         options.store.requireAgentReauthentication(authorization);
         throw new DispatchFailure("reauthentication_required");

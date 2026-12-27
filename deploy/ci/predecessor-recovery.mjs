@@ -647,6 +647,13 @@ export async function verifyRecoveryContents(root, point) {
 }
 
 export async function verifyRestoredOwnerLogin(
+  options,
+  request = globalThis.fetch,
+) {
+  return (await verifiedOwnerSession(options, request)).session;
+}
+
+export async function verifiedOwnerSession(
   { passwordFile, fixture },
   request = globalThis.fetch,
 ) {
@@ -700,10 +707,12 @@ export async function verifyRestoredOwnerLogin(
   assert(!settings.has("domain"), "Restored session cookie must be host-only");
   // A browser returns both cookies. Without the CSRF cookie, the session
   // endpoint rotates the session and revokes the cookie just replayed.
-  const csrf = response.headers
-    .getSetCookie()
-    .find((cookie) => cookie.startsWith("__Host-latex_renderer_csrf="))
-    ?.split(";", 1)[0];
+  const csrfCookie = (response) =>
+    response.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith("__Host-latex_renderer_csrf="))
+      ?.split(";", 1)[0];
+  const csrf = csrfCookie(response);
   const replay = await request(`${origin}/auth/session`, {
     method: "GET",
     headers: { Cookie: csrf ? `${session}; ${csrf}` : session },
@@ -711,15 +720,20 @@ export async function verifyRestoredOwnerLogin(
     signal: globalThis.AbortSignal.timeout(15_000),
   });
   assert.equal(replay.status, 200, "Restored owner session replay failed");
+  const ownerSession = await replay.json();
   assert(
-    isOwner(await replay.json()),
+    isOwner(ownerSession),
     "Session replay did not authenticate the restored owner",
   );
   const rotated = replay.headers
     .getSetCookie()
     .find((cookie) => cookie.startsWith("__Host-latex_renderer_session="))
     ?.split(";", 1)[0];
-  return rotated ?? session;
+  return {
+    session: rotated ?? session,
+    csrf: csrfCookie(replay) ?? csrf,
+    csrfToken: ownerSession.csrfToken,
+  };
 }
 
 export async function startPredecessorRecovery(

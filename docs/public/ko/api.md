@@ -4,10 +4,10 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e7e7b41c6b02"
-translatedFrom: "8db217d2ad48"
+revision: "fa351d410811"
+translatedFrom: "33c1ed78b0cb"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -26,7 +26,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 모든 인증 정보는 HTTP 헤더 `Authorization: Bearer <TOKEN>`로 보냅니다.
 
 - **API 키(`lrk_...`) 사용.** 소스 예약, 작업 생성, 저장 프로젝트 관리, 작업 토큰 재발행(`job-tickets`), SVG 재시도에 사용합니다.
-  - `render:create`는 작업 생성, 프로젝트 생성·이름 변경·삭제, 버전 저장 및 버전 보호 설정을 허용합니다.
+  - `render:create`는 작업 생성, 프로젝트 생성, 이름 변경, 삭제, 버전 저장 및 버전 보호 설정을 허용합니다.
   - `render:read:own`는 자신의 작업을 위한 단기 토큰 갱신 및 프로젝트와 기록 조회를 허용합니다.
   - `render:project:read` — 저장된 버전의 파일, 차이, Source ZIP을 읽고 프로젝트 저장 용량을 확인하며 버전 정리를 계획합니다. 키를 발급할 때 명시적으로 선택하세요.
   - `render:project:state:read` — 문서 조건, 채택한 버전, PDF 검토 기록을 읽습니다.
@@ -35,7 +35,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
   - `render:draft:read` — 공유 초안의 메타데이터와 파일을 읽습니다.
   - `render:draft:write` — 공유 초안을 열고 편집하고 저장합니다.
   - `render:pdf:inspect` — 해당 키가 소유한 작업의 PDF 검사를 요청하고 읽습니다.
-- **단기 토큰(`uploadTicket`, `jobTicket`) 사용.** ZIP 업로드, 작업 상태 조회, 취소, 결과 다운로드 및 삭제에 사용합니다.
+- **단기 토큰(`uploadTicket`, `jobTicket`) 사용.** ZIP 업로드, 작업 상태 조회, 취소, 결과 다운로드 및 삭제에 사용합니다. 갱신한 티켓으로 작업을 취소하거나 삭제하려면 키에 `render:create` 권한도 필요합니다.
 
 문서 상태를 읽거나 변경하는 권한과 버전 정리를 실행하는 권한은 키를 발급할 때 명시적으로 선택하세요.
 
@@ -50,6 +50,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 
 | 메서드 | 경로 | 용도 |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | 작업 기록 (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | 게이트웨이가 응답하는지 확인. 인증 불필요. HEAD는 본문을 반환하지 않음 |
 | `GET` | `/api/v1/source-tickets` | 렌더링 API 키로 현재 ZIP 제한 조회 |
 | `POST` | `/api/v1/source-tickets` | 소스 예약 또는 같은 사용자의 기존 ZIP 재사용 |
@@ -65,7 +66,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `GET` | `/api/v1/jobs/{jobId}` | 작업 상태 및 오류 정보 조회 |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | 대기 또는 처리 중인 작업 취소 |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | PDF, 로그, 구조화된 오류 및 SVG 조회 |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | `page-N.png` 페이지 미리 보기 조회 (`?dpi=300`) |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | `page-N.png` 페이지 미리 보기 조회 (`page-2.png?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | 종료된 작업을 삭제 대상으로 전환 |
 | `GET` / `POST` | `/api/v1/projects` | 저장 프로젝트 목록 조회 또는 생성 |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | 프로젝트 상세 및 버전 기록 조회, 이름 변경 또는 삭제(기록 숨김) |
@@ -75,10 +76,25 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | 정확히 지정한 초안 버전에 변경 사항을 일괄 적용 |
 | `POST` | `/api/v1/projects/{projectId}/draft/preview` | 지정한 버전의 PDF 미리보기 생성 또는 재사용 |
 | `POST` | `/api/v1/projects/{projectId}/draft/save` | 초안을 변경 불가능한 버전으로 저장 |
+
+### 환경, 글꼴 및 진단 {#api-environment}
+
+| 메서드 | 경로 | 용도 |
+| --- | --- | --- |
 | `GET` | `/api/v1/environment` | 렌더링 환경과 제한 조회 |
 | `GET` | `/api/v1/environment/profiles` | 작성 프로필과 검증 상태 조회 |
 | `POST` | `/api/v1/environment/packages/check` | 지정한 패키지의 설치 여부 확인 |
 | `GET` | `/api/v1/environment/packages/search` | 패키지 이름 검색 |
+| `GET` | `/api/v1/fonts` | 글꼴 목록 (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | 글꼴 의존성 확인 (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | 글꼴 팩 가져오기 (관리자 전용, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | 글꼴 팩 내보내기 (관리자 전용, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | 글꼴 저장소 확인 (관리자 전용, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | 글꼴 업로드 (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | 글꼴 상세 정보 보기 (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | 모두와 공유(관리자 전용) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | 글꼴 비활성화 (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | 글꼴 삭제 (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | 지정한 글꼴의 설치 여부 확인 |
 | `GET` | `/api/v1/environment/fonts/search` | 글꼴 이름 검색 |
 | `POST` | `/api/v1/environment/requirements/check` | 문서 요구 사항과 Runtime 비교 |
@@ -89,6 +105,16 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | 작업의 입력, Runtime, 결과물 식별자 읽기 |
 | `POST` | `/api/v1/pdf-inspections/compare` | 두 PDF의 검사 결과 비교 |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | 지정한 PDF의 검사 결과 읽기 또는 검사 요청 |
+
+다음 두 응답에 실행 정보를 포함하려면 요청 헤더에 `Prefer: render-production-v1`을 지정하세요.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — 입력, 조건, 단계별 측정값을 확인합니다. `limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `offset`에 전달하세요.
+- `POST /api/v1/pdf-inspections/compare` — 먼저 두 PDF의 검사를 요청하고 보고서가 모두 나올 때까지 기다리세요. 작업 ID와 PDF SHA-256으로 두 검사 결과를 지정하고 메타데이터, 본문, 페이지 이미지를 따로 비교합니다. 해시만으로는 재현을 보장할 수 없습니다. PDF와 SVG는 다를 수 있습니다.
+
+### 버전 및 저장 공간 {#api-revisions}
+
+| 메서드 | 경로 | 용도 |
+| --- | --- | --- |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | 준비된 소스를 변경 불가능한 버전으로 저장 |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | 특정 버전의 작업 기록 조회 |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | 저장된 버전의 파일 목록 조회 또는 `path`를 지정해 텍스트 읽기 |
@@ -97,8 +123,10 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `GET` | `/api/v1/projects/{projectId}/document-state` | 조건, 채택 상태, 선택적으로 버전 변경 기록 읽기 |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 예상한 버전에서 조건 교체 |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 채택한 버전 설정 또는 해제 |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | 소유한 프로젝트의 최종 버전과 보관된 결과물 조회 |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | 최종 작업을 정확히 지정하거나 교체 또는 해제. 해제하면 원래 만료 시각이 복원됨 |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [프로젝트 결과 보관 설정 보기](/ko/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 프로젝트의 PDF 검토 목록 조회 또는 기록 |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | 프로젝트 저장 용량, 소유자가 볼 수 있는 Source 참조, 계정 할당량 조회 |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | 저장된 버전의 명시적 보호 설정 또는 해제 |
@@ -109,12 +137,18 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 
 > [!DETAILS] 저장 프로젝트 API와 유지보수 모드
 >
-> - **공유 초안 미리보기.** `render:create`와 `render:draft:write`가 있는 API 키로 `version`을 보냅니다. 반환된 `jobId`의 토큰을 받으면 같은 사용자가 미리보기의 상태와 결과물을 읽을 수 있습니다. 공유 미리보기 토큰에는 취소·삭제 권한이 없습니다.
-> - **`POST /api/v1/projects`** `Idempotency-Key` 헤더는 선택 사항입니다. 24시간 이내에 같은 이름과 키로 다시 요청하면 기존 프로젝트 ID를 받습니다.
-> - **프로젝트 매개변수.** 목록, 상세 정보 및 작업 기록은 `cursor`와 `pageSize`로 페이지를 나눕니다. 버전 저장(`POST .../revisions`)에는 `sourceId`, `entrypoint`(상대 `.tex` 경로), `displayName`, `originalFilename`, `outputs`를 보냅니다. 프로젝트·소스·진입점이 같으면 기존 버전을 재사용합니다. 버전 렌더링(`POST .../render`)에는 16~200자의 `Idempotency-Key`가 필수이며 `outputs`을 생략하면 해당 버전의 초기 설정을 사용합니다.
+> - **공유 초안 미리보기.** `render:create`와 `render:draft:write`가 있는 API 키로 `version`을 보냅니다. 반환된 `jobId`의 토큰을 받으면 같은 사용자가 미리보기의 상태와 결과물을 읽을 수 있습니다. 공유 미리보기 토큰에는 취소, 삭제 권한이 없습니다.
+> - 목록은 `cursor`와 `pageSize`로 나눕니다. 버전 저장(`POST .../revisions`)에는 `sourceId`, `entrypoint`, `displayName`, `originalFilename`이 필요합니다. 이 작업은 같은 프로젝트에서 작성 프로필이 없고 `sourceId`, `entrypoint`, `engine`, `outputs`, `fontIds`가 일치하는 버전을 재사용합니다. 버전 렌더링(`POST .../render`)에는 16~200자의 `Idempotency-Key`가 필수이며 `outputs`을 생략하면 해당 버전의 초기 설정을 사용합니다.
 > - **유지보수 제한**
->   - `reject-new-jobs`에서는 프로젝트 조회·이름 변경·삭제·버전 저장 및 소스 준비가 가능하며 새 작업은 거부합니다.
->   - `read-only`와 `lockdown`에서는 프로젝트 변경뿐 아니라 소스 예약·업로드·버전 및 참조 생성도 거부합니다. 예약된 업로드도 공개 직전에 유지보수 모드를 다시 확인하며 금지된 상태로 변경됐다면 완료 처리하지 않습니다.
+>   - `reject-new-jobs`에서는 프로젝트 조회, 이름 변경, 삭제, 버전 저장 및 소스 준비가 가능하며 새 작업은 거부합니다.
+>   - `read-only` — 조회는 가능합니다. 예약된 업로드를 포함한 소스 쓰기와 프로젝트 변경은 차단됩니다.
+>   - `lockdown` (`503 LOCKDOWN`) — 새 요청, 조회, 다운로드를 차단하고 전송을 중단합니다. 실행 중인 렌더링은 대기열로 돌아가 관리자가 중지를 해제할 때까지 기다립니다. 잠시만 중지해도 미리보기 생성, PDF 검사, 문서 테스트가 대기열로 돌아갑니다.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — 일회성 렌더링을 포함한 계정 작업을 상태별로 볼 수 있습니다. 초안 미리보기는 제외됩니다. 다음 페이지 — `status=failed&cursor=<nextCursor>`.
+
+결과물이 자동으로 삭제돼도 기록 보관 기간까지 작업이 목록에 남습니다. `status`와 `detailAccess`가 모두 `expired`이면 세부 정보를 열 수 없습니다.
+
+**`POST /api/v1/projects`** `Idempotency-Key` 헤더는 선택 사항입니다. 24시간 이내에 같은 이름과 키로 다시 요청하면 기존 프로젝트 ID를 받습니다. `displayName`을 변경하면 `409 IDEMPOTENCY_CONFLICT`가 반환됩니다. 프로젝트가 삭제된 경우 `410 IDEMPOTENT_RESOURCE_GONE`이 반환됩니다.
 
 ## 일회성 렌더링용 소스 다운로드 {#単発sourceのダウンロード}
 
@@ -200,7 +234,7 @@ Idempotency-Key: <16–200 characters>
 >
 > - **고립 소스와 참조 보호.** 원래 만료 시각(기본 1시간, `source_orphan_retention_minutes`로 5분~24시간 설정 가능)과 렌더링으로 정해진 보관 기한 중 더 늦은 시각을 적용합니다. 일회성 작업을 접수할 때 소스 보관 기간(기본 7일)을 기록합니다. 이후 같은 소스를 사용하는 일회성 작업이 보관 기한을 연장할 수 있습니다. 저장된 프로젝트 버전, 초안 입력, 소스 보관 정책이 기록되지 않은 이전 작업이 참조하면 기한이 지나도 소스를 다시 사용할 수 있습니다. 마지막 참조가 사라질 때 이미 기한이 지났다면 소스를 사용할 수 없으며 정리 대상이 됩니다. 참조를 만들어도 업로드 중이거나 삭제 중인 소스가 준비 상태로 돌아가지는 않습니다.
 > - **`expiresAt`의 의미.** `uploadRequired`가 `true`이면 소스 티켓은 업로드 예약 만료 시각(10분)을 반환합니다. 소스가 준비되면 위에서 설명한 유효 기한을 반환합니다. [웹 소스 페이지](/ko/docs/web/#source-downloads)의 다운로드 메타데이터에도 같은 기한이 적용됩니다. 참조가 있어 소스를 계속 재사용할 수 있거나 다운로드할 수 없으면 다운로드 메타데이터의 `expiresAt`은 `null`입니다. MCP의 `sourceRef`는 최대 15분간 유효하며 소스의 보관 기간을 연장하지 않습니다.
-> - 소스의 다운로드 가능 여부는 생성 방식에 따라 결정됩니다. 일회성으로 생성된 사실이 확인된 이전 소스도 다운로드할 수 있습니다. 생성 경로를 알 수 없는 이전 소스도 렌더링에는 사용할 수 있습니다. 프로젝트 리비전의 입력은 프로젝트 다운로드 API에서 가져옵니다.
+> - 소스의 다운로드 가능 여부는 생성 방식에 따라 결정됩니다. 일회성으로 생성된 사실이 확인된 이전 소스도 다운로드할 수 있습니다. 생성 경로를 알 수 없는 이전 소스도 렌더링에는 사용할 수 있습니다. 프로젝트 버전의 입력은 프로젝트 다운로드 API에서 가져옵니다.
 > - **`Idempotency-Key`의 처리.** 같은 ZIP을 재사용할 때 키는 접수 후 24시간 기록되며 재전송해도 늘어나지 않습니다. 유효 기간에 다른 내용으로 같은 키를 사용하면 `409`, 원본 소스가 만료됐으면 `410`, 삭제됐으면 `404`, 업로드 중이면 `409`를 반환합니다. 24시간 후에는 정기 정리를 기다리지 않고 키를 재사용할 수 있지만 원본 소스는 복원되지 않습니다.
 
 ### PDF 조기 제공과 SVG 재시도 {#pdfの先行公開とsvgの再試行}
@@ -208,11 +242,11 @@ Idempotency-Key: <16–200 characters>
 웹과 CLI 사용 절차는 [PDF, PNG, SVG 받기](/ko/docs/outputs/)를 참고하세요.
 
 - **PDF 먼저 받기 및 `stages`.** PDF와 SVG를 요청한 작업은 SVG 완료 전 검증된 PDF와 미리 보기를 받을 수 있습니다. 전체 `status`는 요청한 모든 출력의 결과이며 `stages.pdf`(`sha256` 포함)와 `stages.svg`(`attempt` 포함)에 단계별 상태, 완료 시각, 오류가 담깁니다. 이전 작업의 정보를 추정하여 추가하지 않습니다.
-- **SVG만 재시도.** `POST /api/v1/render-tickets`에 API 키로 인증하여(`jobTicket` 인증 불가) `{"retrySvgJobId":"job_..."}`와 `Idempotency-Key`를 보냅니다. 원래 `jobTicket`이 반환되며 PDF를 재컴파일하거나 보관 기한을 늘리지 않고 SVG만 다시 추출합니다. 원본 소스·PDF·런타임이 일치하면 최초 시도를 포함해 최대 8회입니다. SVG 전용 진단은 `svg/compile.log`, `svg/errors.json`, `svg/dependencies.json`에 있습니다.
+- **SVG만 재시도.** `POST /api/v1/render-tickets`에 API 키로 인증하여(`jobTicket` 인증 불가) `{"retrySvgJobId":"job_..."}`와 `Idempotency-Key`를 보냅니다. 원래 `jobTicket`이 반환되며 PDF를 재컴파일하거나 보관 기한을 늘리지 않고 SVG만 다시 추출합니다. 원본 소스, PDF, 런타임이 일치하면 최초 시도를 포함해 최대 8회입니다. SVG 전용 진단은 `svg/compile.log`, `svg/errors.json`, `svg/dependencies.json`에 있습니다.
 
-> [!DETAILS] `svg/manifest.json` 좌표 및 스키마(schemaVersion 2)
+> [!DETAILS] svg/manifest.json 좌표 및 스키마(schemaVersion 2)
 >
-> 추출된 SVG는 `svg/objects/math-NNNNNN.svg` 또는 `tikz-NNNNNN.svg`로 저장하며 응답은 `Content-Type: image/svg+xml`와 `Content-Disposition: attachment`을 사용합니다. 개수가 일치하지 않거나 외부 참조·스크립트·이벤트 속성 등 능동 콘텐츠가 있으면 작업 전체가 실패합니다. 대응 정보는 `svg/manifest.json`에 있습니다. 신규 출력은 항상 `schemaVersion: 2`이며 기존 `1` 읽기도 지원합니다.
+> 추출된 SVG는 `svg/objects/math-NNNNNN.svg` 또는 `tikz-NNNNNN.svg`로 저장하며 응답은 `Content-Type: image/svg+xml`와 `Content-Disposition: attachment`을 사용합니다. 개수가 일치하지 않거나 외부 참조, 스크립트, 이벤트 속성 등 능동 콘텐츠가 있으면 작업 전체가 실패합니다. 대응 정보는 `svg/manifest.json`에 있습니다. 신규 출력은 항상 `schemaVersion: 2`이며 기존 `1` 읽기도 지원합니다.
 >
 > - **좌표계(`coordinateSystem`).** `id`와 `page`는 1부터 시작합니다. 단위는 PDF 포인트(1/72인치)이며 원점은 페이지 왼쪽 위, x축은 오른쪽, y축은 아래쪽입니다.
 > - **위치를 확인한 경우(`placementStatus: "known"`)**
@@ -252,7 +286,7 @@ Content-Length: <ZIP size in bytes>
 | 상태 | 의미 | 클라이언트 처리 |
 | --- | --- | --- |
 | `reserved` / `uploading` | 예약됨 또는 업로드 중 | 기한 내 ZIP 전송 |
-| `queued` / `validating` / `running` | 대기·검증·변환 중 | 간격을 두고 상태 조회 |
+| `queued` / `validating` / `running` | 대기, 검증, 변환 중 | 간격을 두고 상태 조회 |
 | `succeeded` | 성공 | PDF 및 필요한 결과 파일 받기 |
 | `failed` / `timeout` / `rejected` | 실패, 시간 초과 또는 거부 | 오류 정보 확인 |
 | `canceled` | 취소됨 | 필요하면 새 작업 생성 |
@@ -260,9 +294,11 @@ Content-Length: <ZIP size in bytes>
 
 ### 결과 보관 기한과 전송 중 보호 {#render-retention}
 
-새 작업의 결과물은 PDF 공개 시각부터 단발 렌더링은 기본 7일, 프로젝트 리비전 렌더링은 기본 30일간 유지됩니다. PDF 공개 기록이 없으면 작업 완료 시각 또는 마지막 업데이트 시각을 기준으로 합니다. 기한이 지나면 정리 전이라 파일이 남아 있어도 새로 받을 수 없습니다. 웹, API, 렌더러, Remote MCP 모두에 적용됩니다. 기한 안에 시작한 다운로드, ZIP 조회, MCP 읽기는 전송 중에만 삭제 방지 예약을 자동 갱신하고 완료·연결 해제 시 해제합니다. 비정상 종료 시 마지막 갱신 후 5분에 만료됩니다. 예약 갱신에 실패하면 전송을 중단하며 만료된 결과를 되살리지 않습니다.
+일회성 작업의 결과물이 자동 삭제된 후에도 Source와 작업 기록이 남아 있으면 다시 실행할 수 있습니다.
 
-새 작업은 접수 시 보관 설정을 기록합니다. 설정 변경은 새 작업에 적용됩니다. [프로젝트 최종 버전](/ko/docs/projects/#project-final-version)으로 지정하면 선택한 PDF와 게시된 SVG가 기한 없이 보관됩니다. 선택을 해제하거나 변경하면 이전 작업의 원래 기한이 다시 적용되며, 이미 지났을 수 있습니다. [관리자 보관 설정](/ko/docs/server-setup/#render-retention-controls)을 참조하세요.
+새 작업의 결과물은 PDF 공개 시각부터 단발 렌더링은 기본 7일, 프로젝트 버전 렌더링은 기본 30일간 유지됩니다. PDF 공개 기록이 없으면 작업 완료 시각 또는 마지막 업데이트 시각을 기준으로 합니다. 기한이 지나면 정리 전이라 파일이 남아 있어도 새로 받을 수 없습니다. 웹, API, 렌더러, Remote MCP 모두에 적용됩니다. 기한 안에 시작한 다운로드, ZIP 조회, MCP 읽기는 전송 중에만 삭제 방지 예약을 자동 갱신하고 완료, 연결 해제 시 해제합니다. 비정상 종료 시 마지막 갱신 후 5분에 만료됩니다. 예약 갱신에 실패하면 전송을 중단하며 만료된 결과를 되살리지 않습니다.
+
+새 작업은 접수 시 보관 설정을 기록합니다. 설정 변경은 새 작업에 적용됩니다. [프로젝트 최종 버전](/ko/docs/projects/#project-final-version)으로 지정하면 선택한 PDF와 게시된 SVG가 기한 없이 보관됩니다. [관리자 보관 설정](/ko/docs/server-setup/#render-retention-controls)을 참조하세요. 최종본을 변경해도 별도 보관은 유지됩니다. 작업이나 프로젝트를 삭제하거나 SVG를 다시 시도하려면 두 보호를 모두 해제하세요.
 
 ## 공통 오류 {#共通エラー}
 
@@ -279,6 +315,7 @@ HTTP API는 요청의 성공 여부와 관계없이 이 헤더를 반환합니�
 | `400` | 잘못된 입력값, 헤더 또는 ZIP 내용 | 입력 수정 후 실행 |
 | `401` / `403` | 토큰이 잘못됐거나 만료됨, 또는 범위 부족 | 자격 증명과 권한 확인 |
 | `404` / `410` | 작업이나 결과 없음(다른 키가 소유한 경우 포함), 또는 원본 데이터 만료 | 필요하면 새 작업 생성 |
+| `408` | `UPLOAD_TIMEOUT` | 업로드 재시도 |
 | `409` | 작업 상태 불일치 또는 `Idempotency-Key` 충돌 | 현재 상태를 확인한 뒤 결정 |
 | `429` / `503` | 속도 제한, 용량 부족, 큐 포화 또는 유지보수 | 잠시 뒤 재시도 |
 
@@ -424,3 +461,36 @@ HTTP API는 요청의 성공 여부와 관계없이 이 헤더를 반환합니�
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## 추가 글꼴 {#追加フォント}
+
+처음에는 본인만 사용할 수 있습니다. 관리자만 자신의 글꼴을 공유할 수 있습니다. 다른 사용자가 TeX로 원본을 읽을 수 있으므로 재배포가 허용된 글꼴만 공유하세요.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+32 MiB 이하의 TTF/OTF/TTC/OTC 파일을 `application/octet-stream` 형식으로 `POST /api/v1/fonts`에 보냅니다. `licenseText`의 한도는 64 KiB입니다.
+
+파일 이름은 확장자를 포함해 ASCII로 최대 128바이트입니다.
+UTF-8 JSON 한 줄, LF, 글꼴 바이트 순서로 보내세요. Content-Length에 전체 바이트 수를 적으세요.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Source 렌더링과 버전 저장 시 `fontIds`를 지정하세요. 편집과 초안 미리보기는 저장된 선택을 따릅니다. MCP로 글꼴을 업로드할 수 없습니다. 추가 글꼴에는 LuaLaTeX 또는 XeLaTeX가 필요합니다. 글꼴을 최대 16개까지 선택하세요 (64 MiB). `"fontIds": ["font_…"]`
+
+초안 저장을 다시 시도할 때 `fontIds` 순서는 상관없습니다. 필드를 생략하면 글꼴을 이어받고 `[]`를 보내면 선택을 해제합니다.
+
+같은 글꼴 모음의 Regular와 Bold를 별도 파일로 쓸 수 있습니다. 파일 이름과 스타일 이름이 달라야 하며 굵기, 기울기 또는 너비도 달라야 합니다. 가변 글꼴은 같은 글꼴 모음에서 단독으로 선택하세요.
+
+글꼴을 확인하려면 `POST /api/v1/fonts/check`에 `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` 또는 `{"projectId":"project_…","revisionId":"revision_…"}`를 보냅니다. 응답에는 `items`, `candidates`, `unavailable`, `truncated`가 포함됩니다.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics`에 `Prefer: diagnostics-fonts`를 추가하면 `diagnostics.missingFonts`을 받을 수 있습니다.
+
+관리자는 `/fonts/export`에 `{"fontIds":["font_…"]}`을 보내고 받은 `application/octet-stream` 파일을 `/fonts/import` (≤ 글꼴 16개, 32 MiB)에 보낼 수 있습니다. 만료된 업로드를 정리하려면 `/fonts/diagnose`에 `{}`을 보내고 반환된 `plan`을 `{"repair":"…"}`에 사용합니다.
+
+저장할 때 상속한 글꼴도 선택한 엔진과 호환되는지 확인합니다. 프로세스당 한 번에 팩 두 개까지 내보낼 수 있습니다. `503 FONT_EXPORT_BUSY` 응답을 받으면 `Retry-After`에 표시된 초만큼 기다린 뒤 다시 시도하세요.
+
+서버 사용, 임베딩, 공유가 허용되는지 확인하세요. 압축하지 않고 한 파일씩 올리세요.
+
+가변 글꼴에는 LuaLaTeX를 사용하세요. 컬러 글꼴은 지원하지 않습니다. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

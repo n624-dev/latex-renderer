@@ -6,7 +6,7 @@ import {
 import { createWebApp } from "./app.js";
 import { loadClientDistribution } from "./client-distribution.js";
 import { loadWebConfig } from "./config.js";
-import { createStatusProbe } from "./status-probe.js";
+import { appAvailable, createStatusProbe } from "./status-probe.js";
 
 if (process.env.ADMIN_UI_ENABLED === "false")
   throw new Error("Web administration is disabled by configuration");
@@ -17,6 +17,7 @@ const config = loadWebConfig(),
     createStatusProbe(config, distribution),
     undefined,
     config.siteOrigin,
+    () => appAvailable(config),
   );
 const activity = createHttpActivity();
 startHttpService(

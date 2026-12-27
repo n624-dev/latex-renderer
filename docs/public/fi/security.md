@@ -4,10 +4,10 @@ category: Vianmääritys ja tietoturva
 title: Tilien ja asiakirjojen suojaaminen
 description: Suojaa tunnistetiedot ja lähetettävät tiedostot. Tutustu käännöspalvelun ja hallinnan käyttöoikeusrajoihin.
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3b69b56002da"
-translatedFrom: "be2bd4b5e558"
+revision: "22b12e303a17"
+translatedFrom: "2ab665266fea"
 ---
 
 - Jos API-avain paljastuu, pyydä ylläpitäjää heti mitätöimään se ja myöntämään uusi avain.
@@ -28,7 +28,7 @@ Järjestelmä käsittelee kaikkia LaTeX-lähteitä ja liitteitä epäluotettavan
 Julkiset ohjeet ja lataukset, kirjautumista edellyttävät sivut (`/app/` ja `/admin/`) sekä käännösrajapinta toimivat eri poluissa samassa ensisijaisessa HTTPS-alkuperässä.
 
 - **Verkkoraja.** Cloudflare-profiilin ainoa sisääntuloreitti on Tunnel/Workers. Itsenäisessä profiilissa se on TLS-käänteisvälityspalvelin. Kaikki sovelluspalvelut kuuntelevat paikallista silmukkaliitäntää. Sisäinen API, SQLite ja hallintasoketit pysyvät yksityisinä. Kirjautumista edellyttävät alueet jätetään hakukoneiden indeksien ulkopuolelle.
-- **Selaimen tunnistautuminen ja istunnot.** Ulkoisen tunnistuspalvelun käyttäjätunnisteen `provider + issuer + subject` on täsmättävä tarkasti. Sähköpostiosoite tai näyttönimi ei yhdistä tilejä automaattisesti. Palvelin voi mitätöidä istunnon heti. Tilaa muuttavat pyynnöt vaativat tarkan `Origin`-vastaavuuden ja istuntokohtaisen CSRF-tunnisteen. Salasanat suojataan menetelmällä `scrypt` ja rootin omistamalla palvelinkohtaisella lisäsalaisuudella (pepper). Käytä julkisessa asennuksessa lisäksi välityspalvelimen yhteys- ja pyyntötiheysrajoja sekä palveluntarjoajan DDoS-suojausta.
+- **Selaimen tunnistautuminen ja istunnot.** Ulkoisen tunnistuspalvelun käyttäjätunnisteen `provider + issuer + subject` on täsmättävä tarkasti. Sähköpostiosoite tai näyttönimi ei yhdistä tilejä automaattisesti. Palvelin voi mitätöidä istunnon heti. Tilaa muuttavat pyynnöt vaativat tarkan `Origin`-vastaavuuden ja istuntokohtaisen CSRF-tunnisteen. Salasanat suojataan menetelmällä `scrypt` ja rootin omistamalla palvelinkohtaisella lisäsalaisuudella (pepper). Käytä julkisessa asennuksessa lisäksi välityspalvelimen yhteys- ja pyyntötiheysrajoja sekä palveluntarjoajan DDoS-suojausta. Hyväksyntä liittää vain varmennetun henkilöllisyyden. Pyyntö edellyttää samaa alkuperää eikä luo istuntoa.
 - **Etä-MCP.** `/mcp`, OAuth-tunnisteiden päätepiste ja palvelun löytämiseen tarvittavat metatiedot ovat julkisia. Työkalun kutsu vaatii lyhytikäisen Bearer-tunnisteen, jonka kohdeyleisö ja käyttöoikeudet ovat rajatut. Valtuutus käyttää palvelun `/app/` selainistuntoa ja kytkee oikeuden nimenomaisesti olemassa olevaan aktiiviseen käyttäjään.
   - Tavallinen vastaus (`content`) sisältää vain jatkamiseen tarvittavat omistajakohtaiset tunnisteet, tilat, kohdistimet ja rajatut diagnostiikkatiedot. Käyttäjän antamat polut ja diagnostiikkatiedot palautetaan epäluotettavina tietoina. Ohjausmerkit poistetaan ja pituutta ja määrää rajoitetaan.
   - Tavalliseen `content`-sisältöön ja diagnostiikkalokeihin ei sisälly OAuth-tunnisteita, API-avaimia, käyttölippuja, raakaa base64-dataa, kokonaisia lähteitä tai lokeja, pinovedoksia, Accessin subject-tunnisteita tai palvelimen sisäisiä polkuja. Kokonaisia PDF-tiedostoja ja lokeja voi lukea vain resurssipyynnöllä, joka tarkistaa omistajuuden uudelleen.
@@ -40,3 +40,7 @@ Julkiset ohjeet ja lataukset, kirjautumista edellyttävät sivut (`/app/` ja `/a
 - Komentorivityökalun avaaman osoitteen fragmentti (`#...`) sisältää kertakäyttöisen käynnistystunnisteen. Selain poistaa sen heti historiasta ja vaihtaa sen lyhytikäiseen istuntoon.
 - Jokainen API-toimi edellyttää tarkkaa `Origin`-vastaavuutta, Bearer-istuntoa ja erillistä CSRF-tunnistetta. CORS on poistettu käytöstä. Palvelu tarkistaa Host-otsakkeen ja asiakkaan paikallisen silmukkaosoitteen sekä käyttää tiukkaa CSP-käytäntöä ja asetuksia `frame-ancestors 'none'` ja `no-store`.
 - Annettu avain välitetään vain tallennustoiminnolle. Sitä ei palauteta tila-, diagnostiikka- tai koemuunnosvastauksissa. Käyttöliittymä sulkeutuu 30 minuutin käyttämättömyyden tai kahden tunnin kokonaisajan jälkeen.
+
+## Lippujen allekirjoitusavaimet {#ticket-keys}
+
+Vaihda avain palvelimen asetuksissa. Poista vanha avain normaalisti 35 minuutin kuluttua. Jos avain vuoti, omistajan pitää mitätöidä se heti kohdassa Hallinta → Järjestelmä. Sen avoimet liput lakkaavat toimimasta. `n624-latex admin ticket-keys revoke --help`

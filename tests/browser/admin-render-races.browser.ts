@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import type { Browser, Route } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import {
   browserSettings,
   launchTestBrowser,
   newTestPage,
+  routeConnectionCheck,
 } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { holdLongTimers } from "../helpers/held-timers.js";
@@ -55,15 +55,18 @@ async function fixture(
   intercept: (route: Route) => Promise<boolean>,
   {
     slowFile = false,
+    controlTime = false,
     locale = "ja",
   }: {
     slowFile?: boolean;
+    controlTime?: boolean;
     locale?: DisplayLocale;
   } = {},
 ) {
   const page = await newTestPage(browser);
   page.setDefaultTimeout(8_000);
   pages.push(page);
+  if (controlTime) await page.clock.install();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   if (slowFile)
@@ -97,6 +100,8 @@ async function fixture(
   await page.route(/^https?:\/\//, async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/admin/api/v1/notifications")
+      return route.fulfill({ json: { items: [] } });
     if (await intercept(route)) return;
     if (url.pathname === "/admin/render/")
       return route.fulfill({
@@ -158,6 +163,7 @@ async function fixture(
     errors.push(`Unexpected request: ${url.pathname}`);
     return route.abort();
   });
+  await routeConnectionCheck(page, origin);
   await routeWebFonts(page, origin);
   await page.goto(`${origin}/admin/render/`);
   return { page, errors };
@@ -388,9 +394,12 @@ it("shows the French ZIP limit in the admin alert and reports readiness after re
     mimeType: "application/zip",
     buffer: zip(),
   });
-  await expect
-    .poll(() => page.locator("#render-status").textContent())
-    .toBe("Documents disponibles à la sélection (1)");
+  await page.locator("#render-summary:visible").waitFor();
+  expect(await page.locator("#render-status").textContent()).toBe("");
+  expect(await page.locator("#chosen-count").textContent()).toBe(
+    adminLabels("fr")("selectedCount").replace("{count}", "1"),
+  );
+  expect(await page.locator("#no-key").isVisible()).toBe(true);
   expect(await alert.textContent()).toBe("");
   expect(errors).toEqual([]);
 });
@@ -523,13 +532,27 @@ it.each(["zip", "tex"])(
         digest = subtle.digest.bind(subtle);
       subtle.digest = async (...args) => {
         const result = await digest(...args);
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        await new Promise<void>((resolve) => {
+          document.body.addEventListener("release-digest", () => resolve(), {
+            once: true,
+          });
+          document.body.dataset.oldDigest = "pending";
+        });
         subtle.digest = digest;
         document.body.dataset.oldDigest = "complete";
         return result;
       };
       (globalThis as typeof globalThis & { releaseA: () => void }).releaseA();
     });
+    await f.page
+      .locator('body[data-old-digest="pending"]')
+      .waitFor({ state: "attached" });
+    expect(await f.page.locator("#render-selection").innerText()).toContain(
+      `B.${extension}`,
+    );
+    await f.page.evaluate(() =>
+      document.body.dispatchEvent(new Event("release-digest")),
+    );
     await expect
       .poll(() => f.page.locator("body").getAttribute("data-old-digest"))
       .toBe("complete");
@@ -559,43 +582,45 @@ it("queues the third Source upload and waits for Retry-After before retrying", a
   let reservations = 0;
   let firstUploadsHeld = true;
   const attempts: number[] = [];
-  let rejectedAt: number | undefined;
-  let retryDelay: number | undefined;
-  const { page, errors } = await fixture(async (route) => {
-    const request = route.request();
-    if (request.url().endsWith("/source-tickets")) {
-      const id = `source_${String(++reservations).padStart(32, "0")}`;
-      await route.fulfill({
-        json: {
-          sourceId: id,
-          uploadRequired: true,
-          uploadTicket: "fixture-source-upload-ticket",
-          uploadUrl: `${origin}/api/v1/sources/${id}/content`,
-          expiresAt: "2099-01-01T00:00:00Z",
-        },
-      });
+  let rejected = false;
+  const { page, errors } = await fixture(
+    async (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/source-tickets")) {
+        const id = `source_${String(++reservations).padStart(32, "0")}`;
+        await route.fulfill({
+          json: {
+            sourceId: id,
+            uploadRequired: true,
+            uploadTicket: "fixture-source-upload-ticket",
+            uploadUrl: `${origin}/api/v1/sources/${id}/content`,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        });
+        return true;
+      }
+      if (request.method() !== "PUT") return false;
+      const upload = Number(
+        request.url().split("/").at(-2)?.slice("source_".length),
+      );
+      attempts.push(upload);
+      if (upload <= 2) await firstUploads;
+      if (upload === 3 && (firstUploadsHeld || !rejected)) {
+        rejected = true;
+        await route.fulfill({
+          status: 503,
+          headers: { "Retry-After": "2" },
+          json: {
+            error: { code: "ZIP_INTAKE_BUSY", message: "Retry shortly." },
+          },
+        });
+      } else await route.fulfill({ status: 204 });
       return true;
-    }
-    if (request.method() !== "PUT") return false;
-    const upload = Number(
-      request.url().split("/").at(-2)?.slice("source_".length),
-    );
-    attempts.push(upload);
-    if (upload <= 2) await firstUploads;
-    if (upload === 3 && (firstUploadsHeld || rejectedAt === undefined)) {
-      rejectedAt ??= performance.now();
-      await route.fulfill({
-        status: 503,
-        headers: { "Retry-After": "2" },
-        json: { error: { code: "ZIP_INTAKE_BUSY", message: "Retry shortly." } },
-      });
-    } else {
-      if (upload === 3 && rejectedAt !== undefined)
-        retryDelay = performance.now() - rejectedAt;
-      await route.fulfill({ status: 204 });
-    }
-    return true;
-  });
+    },
+    { controlTime: true },
+  );
+  // The page clock can advance independently of the test runner's clock.
+  const retryTimer = await holdLongTimers(page, 2_000);
   try {
     await page.locator("#project-files").setInputFiles(
       ["a", "b", "c"].map((name) => ({
@@ -607,18 +632,22 @@ it("queues the third Source upload and waits for Retry-After before retrying", a
     await page.locator("#render-target").selectOption("key_fixture");
     await page.locator("#render-now").uncheck();
     await page.locator("#start-render").click();
-    await expect.poll(() => attempts.slice().sort()).toContain(2);
-    await delay(2_300);
+    await expect.poll(() => attempts.slice().sort()).toEqual([1, 2]);
+    await page.clock.fastForward(2_300);
     expect(attempts.slice().sort()).toEqual([1, 2]);
+    expect(await retryTimer.delays()).toEqual([]);
   } finally {
     firstUploadsHeld = false;
     releaseUploads();
   }
+  await expect.poll(retryTimer.delays).toEqual([2_000]);
+  expect(attempts.slice().sort()).toEqual([1, 2, 3]);
+  await retryTimer.endLast();
   await expect
     .poll(() => page.locator("#render-items a").count(), { timeout: 8_000 })
     .toBe(3);
   expect(attempts.slice().sort()).toEqual([1, 2, 3, 3]);
-  expect(retryDelay).toBeGreaterThanOrEqual(2_000);
+  expect(await retryTimer.delays()).toEqual([2_000]);
   expect(errors).toEqual([]);
 });
 

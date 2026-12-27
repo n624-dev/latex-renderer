@@ -81,6 +81,7 @@ export class RenderTicketsService {
       | {
           sourceId: string;
           entrypoint?: string | undefined;
+          fontIds?: readonly string[] | undefined;
           outputs?: RenderOutput[];
           engine?: RenderEngine | undefined;
           project?: { projectId: string; revisionId: string };
@@ -120,7 +121,7 @@ export class RenderTicketsService {
     jobId: string,
     idempotencyKey?: string,
   ) {
-    this.requireOwnedJob(actor, jobId);
+    this.requireOwnedJob(actor, jobId, true);
     const row = retryRenderJob(
       this.deps.database,
       {
@@ -131,7 +132,7 @@ export class RenderTicketsService {
       jobId,
       idempotencyKey,
       {
-        readJob: (id) => this.requireOwnedJob(actor, id),
+        readJob: (id) => this.requireOwnedJob(actor, id, id === jobId),
         limits: this.deps,
       },
     );
@@ -300,6 +301,7 @@ export class RenderTicketsService {
     input: {
       sourceId: string;
       entrypoint?: string | undefined;
+      fontIds?: readonly string[] | undefined;
       outputs?: RenderOutput[];
       engine?: RenderEngine | undefined;
       project?: { projectId: string; revisionId: string };
@@ -321,6 +323,9 @@ export class RenderTicketsService {
         .update(
           JSON.stringify({
             ...normalized,
+            fontIds: input.fontIds?.length
+              ? [...input.fontIds].sort()
+              : undefined,
             ...(engine === defaultRenderEngine ? {} : { engine }),
           }),
         )
@@ -378,6 +383,7 @@ export class RenderTicketsService {
             userId: actor.userId,
           },
           action: "render.queued",
+          fontIds: input.fontIds,
           sourceId: input.sourceId,
           entrypoint,
           outputs,
@@ -441,6 +447,12 @@ export class RenderTicketsService {
     };
   }
   async renewForApiKey(actor: AuthenticatedServiceAccount, jobId: string) {
+    if (actor.keyKind !== "render")
+      throw new AppError(
+        "INSUFFICIENT_SCOPE",
+        "A rendering API key is required",
+        403,
+      );
     if (
       canRenderDraftPreview(actor) &&
       this.deps.database.drafts.isOwnedProjectPreview(jobId, actor.userId)
@@ -464,11 +476,16 @@ export class RenderTicketsService {
       );
     return this.issueAccess(actor, jobId, "render:read:own");
   }
-  requireOwnedJob(actor: AuthenticatedServiceAccount, jobId: string) {
+  requireOwnedJob(
+    actor: AuthenticatedServiceAccount,
+    jobId: string,
+    forWholeRetry = false,
+  ) {
     const row = this.deps.database.jobs.getOwned(
       jobId,
       actor.userId,
       actor.serviceAccountId,
+      forWholeRetry,
     );
     if (
       row === undefined ||

@@ -7,7 +7,7 @@ navOrder: 40
 updated: "2026-11-25"
 since: "v1.0.0"
 revision: "c5b4c15c13f7"
-translatedFrom: "8628438c4d0c"
+translatedFrom: "04e5df50cc56"
 ---
 
 ## Instalace dovednosti {#skillの導入}

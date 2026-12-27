@@ -19,6 +19,9 @@ export interface Conversion {
   revisionId?: string | null;
   projectName?: string | null;
   engine?: string;
+  runtimeDigest?: string | null;
+  previousRuntimeDigest?: string;
+  fontIds?: string[];
   sourceId?: string | null;
   retryOfJobId?: string | null;
   canRetry?: boolean;
@@ -29,6 +32,7 @@ export interface Conversion {
   logExpiresAt?: string | null;
   retentionExpiresAt?: string | null;
   isFinal?: boolean;
+  keptReason?: "latest" | "all" | "individual";
 }
 export function editorUrl(row: Conversion, file?: string, line?: number) {
   if (!row.projectId || !row.revisionId) return "";
@@ -62,7 +66,7 @@ function confirmAction(
   dialog.dataset.job = job;
   const heading = "confirm-" + crypto.randomUUID();
   dialog.setAttribute("aria-labelledby", heading);
-  dialog.innerHTML = `<form method="dialog"><h2 id="${heading}">${escape(title)}</h2><p>${escape(description)}</p><p role="alert"></p><div class="foot"><button class="btn" value="cancel" autofocus>${m("dialogCancel")}</button><button class="btn danger solid" value="ok">${escape(action)}</button></div></form>`;
+  dialog.innerHTML = `<form method="dialog"><h2 id="${heading}">${escape(title)}</h2><p>${escape(description).replaceAll("\n", "<br>")}</p><p role="alert"></p><div class="foot"><button class="btn" value="cancel" autofocus>${m("dialogCancel")}</button><button class="btn danger solid" value="ok">${escape(action)}</button></div></form>`;
   required(document.querySelector("main"), "main").append(dialog);
   openDialog(dialog, { trigger });
   return new Promise<boolean>((resolve) => {
@@ -154,7 +158,7 @@ export function jobActions(
     );
     b.textContent =
       kind === "remove" || kind === "cancel"
-        ? appMessage(kind === "remove" ? "shortRemove" : "shortStop") + "…"
+        ? appMessage(kind === "remove" ? "shortRemove" : "shortStop")
         : label;
     b.type = "button";
     b.dataset.mutation = kind;
@@ -190,7 +194,9 @@ export function jobActions(
             remove
               ? appMessage(editorUrl(row) ? "revisionKept" : "saveInputsFirst")
               : appMessage("stopEffect"),
-          ].join(" ");
+          ]
+            .filter(Boolean)
+            .join("\n");
           if (
             !(await confirmAction(b, title, description, label, id)) ||
             root.closest("[data-readonly]")

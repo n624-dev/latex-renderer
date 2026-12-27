@@ -104,7 +104,13 @@ export function artifactButton(
             },
             cache: "no-store",
           });
-          if (!lazyPage || response.status !== 503 || attempt === 4) break;
+          if (
+            !lazyPage ||
+            response.status !== 503 ||
+            response.headers.get("X-Renderer-Error") === "LOCKDOWN" ||
+            attempt === 4
+          )
+            break;
           await response.body?.cancel();
           button.textContent = appMessage("waitingForPreviewGeneration");
           await new Promise((resolve) => setTimeout(resolve, 2000));

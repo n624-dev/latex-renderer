@@ -4,10 +4,10 @@ category: Egen server
 title: Guiden för serverkonfiguration
 description: Ställ in autentisering, HTTPS och körningsgränser på en förberedd server via webbläsaren eller terminalen.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "dea0a999edff"
-translatedFrom: "d3e81591d49c"
+revision: "3de472612acd"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -46,6 +46,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Om du aktiverar både lösenord och OIDC vid nyinstallation, registrera först ägaren med lösenord och lägg sedan till OIDC-värdena `issuer` och `subject` på kontot. Bland körningsgränserna anger starttröskeln hur mycket RAM som måste vara ledigt innan jobbet startar. Körningsgränsen anger hur mycket RAM containern får använda.
 
+På som standard för Access och av för OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). Endast verifierad identitet länkas vid godkännande. Begäran kräver samma ursprung och skapar ingen session.
+
 Kontrollera resultatet av åtgärden om guiden varnar för att det inte gick att skriva till granskningsloggen. Skrivfelet återställer inte ändringar som redan har genomförts.
 
 ## Granska en avbruten ändring {#中断した変更を確認する}
@@ -62,17 +64,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Öppna en kategori och välj de inställningar du vill ändra. Tryck på Retur för att behålla ett värde. Gå tillbaka till menyn för att granska ändringarna. Automatiskt HTTPS i det lokala nätet finns i kategorin för nätverk och HTTPS.
 
+Första installationen visar krav och ledigt utrymme. Du kan registrera agenten eller hoppa över steget. Kontrollera status och återställning efter uppdateringar på en installerad server, hantera agenten eller välj lokal återställning. Kontrollera målet innan du skriver `APPLY`. Om alla externa nycklar återkallas slutar även renderingsnycklarna fungera. Välj `tex` → `history` i `n624-latex admin` för orsaker och resultat.
+
 ### Icke-interaktiv konfiguration {#non-interactive-server-settings}
 
 Använd kommandona vid första installationen med egen HTTPS eller Cloudflare och för att ändra autentisering, publicering, gränser och inaktivitet. Kontrollera schemat och granska ändringar och konsekvenser. Spara det återgivna ID:t i `approval` och upprepa samma ändring.
 
+Utelämna `--reason` vid [första konfigurationen](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`). Exemplet ändrar kögränsen på en befintlig server.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-Utdata är JSON. Returkoderna är 0 för framgång, 2 för ogiltiga indata eller godkännande, 3 för autentisering eller behörighet, 4 vid fel och 5 när återställning krävs. Efter ett avbrott, kontrollera `server config status` och använd vid behov `server config recover`. Förbered ägaren med `server auth prepare-owner` före metodbytet. Ange hemligheter via standardindata eller privata filer. [Första installationen, privata indata och JSON-format](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+Standardformatet är JSON. Använd `--format text` för tabeller. Returkoderna är 0 för framgång, 2 för ogiltiga indata eller godkännande, 3 för autentisering eller behörighet, 4 vid fel och 5 när återställning krävs. Efter ett avbrott, kontrollera `server config status` och använd vid behov `server config recover`. Förbered ägaren med `server auth prepare-owner` före metodbytet. Ange hemligheter via standardindata eller privata filer. [Första installationen, privata indata och JSON-format](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Ändra kögränsen på en server i drift {#稼働中のキュー上限を変更する}
 
@@ -89,7 +95,7 @@ Det här kommandot tar bort åsidosättningen och återställer värdens standar
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-Systemsidan i webbadministrationen visar också gällande värde, källa och värdens standardvärde. Ta bort åsidosättningen genom att välja **Återställ värdens standardvärde**, ange en orsak och bekräfta. Att ange eller ta bort en åsidosättning kräver skrivåtkomst till Admin API. Endast en ägare kan höja en gräns.
+[Inställningar](/admin/settings/) → **Maximal kölängd** → **Redigera**. Ta bort åsidosättningen genom att välja **Återställ värdens standardvärde**, ange en orsak och bekräfta. Att ange eller ta bort en åsidosättning kräver skrivåtkomst till Admin API. Endast en ägare kan höja en gräns.
 
 ### Villkor för att starta en rendering {#start-conditions}
 
@@ -124,6 +130,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Se [driftstatus och mätvärden (på engelska)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) för vad varje värde betyder, ett exempel för Prometheus node exporter och begränsningarna.
 
+### Bygg med Image Manager {#runtime-builder}
+
+Av som standard. Förbered byggaren innan du aktiverar den. Aktiv Runtime fortsätter att användas. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Begränsa nya jobb under en lång resursbrist {#shortage-limit}
 
 Som standard fortsätter servern att ta emot jobb under en resursbrist och låter dem vänta. Du kan också låta den sluta ta emot nya jobb när inget jobb har kunnat starta på ett angivet antal minuter i följd. Ange 5 till 1440 minuter. Standardvärdet `0` stänger av detta.
@@ -138,6 +155,13 @@ Medan begränsningen är aktiv returnerar nya jobb, nya förhandsvisningar av ut
 [Sidan System](/admin/system/) visar om begränsningen är aktiv. Bara en ägare kan ange en längre tid eller stänga av begränsningen. De 30 minuterna ovan är ett exempel och inte en uppmätt rekommendation. Följ **Väntetid** på sidan och välj en tid som är längre än de vanliga perioderna av resursbrist på din värd.
 
 ### Lagring av resultat och underlag {#render-retention-controls}
+
+Ange en användargräns inom serverns gräns med `--user`. Sätt `allow_project_artifact_pinning` till 0 för att stoppa ny långtidslagring. Befintlig lagring påverkas inte. Endast en ägare kan häva spärren.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
 
 Öppna [Inställningar i administrationen](/admin/settings/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. Gäller nya godkända jobb. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
 
@@ -163,3 +187,17 @@ Medan begränsningen är aktiv returnerar nya jobb, nya förhandsvisningar av ut
 >   ```
 
 Se [specifikationen för guidens indata och återställning](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Signeringsnycklar för biljetter {#ticket-keys}
+
+Rotera nyckeln i serverinställningarna. `server setup --web` / `server setup --cui`. Räkna med några minuter för att starta om API:erna. Pågående renderingar fortsätter. Ta normalt bort den gamla nyckeln efter 35 minuter. Vid en läcka ska ägaren genast återkalla den under Administration → System. Dess öppna biljetter slutar gälla.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Återställning väntar — `sudo n624-latex server config recover`

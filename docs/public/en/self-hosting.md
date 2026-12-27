@@ -4,10 +4,10 @@ category: Self-hosting
 title: Run LaTeX Renderer on your own server
 description: Choose a supported server configuration, prepare the host, and set up updates and backups.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "07e564659ee8"
-translatedFrom: "1dc566373d49"
+revision: "bc33c7b39b75"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Installation options {#現在の提供状況}
@@ -79,6 +79,8 @@ Allow 4 GiB free for the Updater. If you upload backups, set `BACKUP_UPLOAD_EXEC
 
 After signing in to `/admin/` as an owner, register your users.
 
+- For password sign-in, enter at least 12 characters or choose **Generate password**. Use **Copy** to save the generated password securely before creating the user. You cannot view it later.
+- **Cloudflare Access / OIDC** — Send the app URL first. After sign-in, choose **Request access**. In **Administration → Users**, verify the person, choose a role and approve or decline. Only owners can select an existing user by name or email. Linking grants all the rights of that account. Sign in again after approval. Requests expire after 14 days. After a decline, wait 7 days. If requests are off, open **Create user** and choose **Add with an identifier**.
 - **Web and Remote MCP users.** Create the account under **Users**, register the identity information required by its sign-in method, and give the user the web app URL.
 - **CLI, Local MCP, and HTTP API users.** Create a **Service account** associated with the user. Under **API keys → Issue API key**, issue a rendering key (`lrk_...`) with `render:create` and `render:read:own` and deliver it through a secure channel.
 
@@ -200,10 +202,17 @@ Initial setup prepares the TeX runtime. To add languages or change the TeX Live 
 
 | Setting | Recommended value |
 | --- | --- |
-| Image | `latest` (for a date-pinned tag, choose one supporting your host architecture) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (default) |
+| Selection method | `latest` (for a date-pinned tag, choose one supporting your host architecture) |
+| Language | `collection-langenglish`, `collection-langjapanese` |
+| Normal automatic updates | `weekly` |
+
+Choose **Selection method → Date** and enter `2026-12-03-r2` (`-r2`–`-r99`) in **Version**. Applying this sets normal updates to Manual. Only a plain date allows a local build if the image is missing. The option is on by default. With `operator.managerBuilder=true`, a published base image is required.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- Check `current.debianSnapshot` in the output of `n624-latex admin tex status`.
+- Use `n624-latex admin tex history` to find the ID and `n624-latex admin tex operation <id>` to see the details.
+
+Choose `daily`, `weekly`, `monthly` or `manual` for normal updates. Weekly and monthly tags stay fixed. Separately enabling security updates allows a signed fix even in manual mode or on a pinned image. Check severity and proposed fixes with `n624-latex admin tex status` and past operations with `n624-latex admin tex history`.
 
 - The server pulls only the **base image**, which has no languages, from the public GHCR package and pins it by digest. It builds a **runtime image** locally using the selected languages and current renderer code. It reuses a matching local runtime when available. Runtime images are never published externally.
 - The build continues if you close the browser. When it finishes, check the active runtime and selected languages in the administration interface. If the pull fails, check HTTPS connectivity to `ghcr.io` and architecture support.
@@ -245,7 +254,8 @@ Host-specific settings and secrets are stored outside the application and Git wo
 | `/etc/latex-renderer/update-manager.env` | Non-root deployment user settings | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Production Worker bindings and routes | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel ingress configuration | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, ticket key, and manager credentials | Per file |
+| `/etc/latex-renderer/secrets/` | Pepper and manager credentials | Per file |
+| `/etc/latex-renderer/ticket-keys/` | Ticket signing keys (`TICKET_SIGNING_KEY_DIR`) | Folder `0750`, key files `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC client secret for the OIDC profile | `0440` |
 
 > [!WARNING]

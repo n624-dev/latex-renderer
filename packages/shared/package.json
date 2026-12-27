@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/shared",
-  "version": "1.10.1",
+  "version": "1.11.0-rc.1",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -10,6 +10,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./audit": {
+      "types": "./dist/audit.d.ts",
+      "import": "./dist/audit.js"
+    },
+    "./audit-messages": {
+      "types": "./dist/audit-messages.d.ts",
+      "import": "./dist/audit-messages.js"
     },
     "./retry": {
       "types": "./dist/retry.d.ts",
@@ -71,6 +79,10 @@
       "types": "./dist/relay-rpc.d.ts",
       "import": "./dist/relay-rpc.js"
     },
+    "./source-path": {
+      "types": "./dist/source-path.d.ts",
+      "import": "./dist/source-path.js"
+    },
     "./tex-tokens": {
       "types": "./dist/tex-tokens.d.ts",
       "import": "./dist/tex-tokens.js"
@@ -78,6 +90,10 @@
     "./source-zip": {
       "types": "./dist/source-zip.d.ts",
       "import": "./dist/source-zip.js"
+    },
+    "./source-preflight": {
+      "types": "./dist/source-preflight.d.ts",
+      "import": "./dist/source-preflight.js"
     },
     "./source-zip-node": {
       "types": "./dist/source-zip-node.d.ts",

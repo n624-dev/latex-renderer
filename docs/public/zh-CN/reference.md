@@ -4,10 +4,10 @@ category: 运维与开发
 title: 运维与开发参考
 description: 查询客户端存储与恢复机制、MCP 认证及旧版迁移流程。
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "93810ede6616"
-translatedFrom: "e55c8399e38c"
+revision: "aa17043dd4ae"
+translatedFrom: "229685a8abae"
 ---
 
 ## 输出文件的保存与恢复 {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ translatedFrom: "e55c8399e38c"
 
 > [!DETAILS] 履歴資料　旧版更新程序迁移和解压错误
 >
-> ### 从旧版本升级前的准备工作 · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### 从旧版本升级前的准备工作（≤ v1.6.9） {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > 本指南不涵盖 v1.0.0–v1.1.6 / v1.3.0 的原地升级。请保留原服务器及其数据，并[另行搭建新服务器](/zh-CN/docs/self-hosting/#初回導入の順序)。
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3**：Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > 在 `/etc/latex-renderer/update-manager.env` 中将 `UPDATE_DEPLOY_USER` 设为已有的非 root 账号。该账号须具备部署凭据，且 UID 与 `latex-renderer-update` 不同。
 >
 > 部署 v1.3.3–v1.3.4 时，部署账户必须能运行 `$HOME/.local/share/pnpm/bin/pnpm`，且版本必须为 `11.24.0`。
 >
-> **v1.2.x / v1.3.1–v1.3.9** · 首次更新前请安装以下软件包。v1.7.3 需要 `/usr/bin/bsdtar`。
+> **v1.2.x / v1.3.1–v1.3.9**：首次更新前请安装以下软件包。v1.7.3 需要 `/usr/bin/bsdtar`。
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · 请使用以下命令创建并验证备份，无需通过管理界面操作。
+> **v1.2.x / v1.3.1–v1.6.9**：请使用以下命令创建并验证备份，无需通过管理界面操作。
 >
 > 每一步前都要单独备份存储内容和配置。使用已安装且可信的版本验证 `BACKUP_DIRECTORY` 中的新归档，确认出现 `restore_test.completed`。v1.2.x 仅备份 SQLite。
 >
@@ -131,11 +131,11 @@ translatedFrom: "e55c8399e38c"
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → 更新 → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3**：Admin Web → 更新 → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > 不向 Web 或 API 提供 sudo 权限或 GitHub 令牌。
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3**：`User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -210,7 +210,7 @@ translatedFrom: "e55c8399e38c"
 > - **项目删除。** 删除提交后，项目立即隐藏。同一事务删除草稿、修订变更说明、PDF 审阅备注，以及变更或审阅均未引用的文档条件。被引用的条件正文以及修订、审阅和审计记录会保留。对于迁移 034 前已删除的项目，定期清理会执行相同操作，每次最多处理 100 个项目。
 > - **输入文件与存储配额。** 有效修订、草稿或保留中的作业使用的 ZIP 可以在自身到期后继续保留。ZIP 到期且有效引用和备份保护均已解除后，自动清理可以删除文件。管理员发起符合条件的输入删除后，也由清理任务删除文件。项目元数据不占用配额。输入文件在删除完成之前仍计入配额。
 > - **输入的数据库行。** 文件删除后默认满 30 天即可清理对应行（`SOURCE_HISTORY_RETENTION_DAYS`）。每次最多回收 1,000 行。已删除项目的修订或尚未过期的请求重放记录等引用仍会保留对应行。文件已删除的行不占用配额。
-> - **恢复。** 用户无法撤销项目删除。定期备份包含数据库，以及有效修订、草稿和正在处理的预览所需的 ZIP。较早的备份在其保留期内仍可能包含创建时存在的数据。
+> - **恢复。** 用户无法撤销项目删除。较早的备份在其保留期内仍可能包含创建时存在的数据。 [创建、验证和恢复备份](/zh-CN/docs/backups/)
 
 ## 显示语言 {#表示言語}
 
@@ -225,6 +225,14 @@ translatedFrom: "e55c8399e38c"
 
 编辑器支持英语、日语、简体中文、韩语、西班牙语、葡萄牙语、法语、德语、意大利语、俄语、土耳其语、波兰语、捷克语、荷兰语、瑞典语、挪威语（书面语）、丹麦语和芬兰语。TeX 及第三方宏包的日志保留原文，便于排查错误。
 
+## 审计日志 {#監査ログ}
+
+管理页面按操作显示执行者、目标和结果。详情显示请求和完成时间。未记录结果不代表失败。
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+成功 (`succeeded`), 失败 (`failed`), 进行中 (`in_progress`), 未记录结果 (`no_result`)
+
 ## 恢复审计日志 {#監査ログの復旧}
 
 恢复数据库后，审计日志导出位置记录（`export_database_id`、行序号 `export_sequence`、`export_token`）可能与数据库不符。为保护数据，导出和清理会停止。
@@ -235,3 +243,7 @@ translatedFrom: "e55c8399e38c"
 4. 使用与生产服务相同的凭据手动执行一次导出，验证加密输出可解密且已生成格式 3 的新检查点后，重新启动定时器。
 
 只会重新导出已恢复数据库中仍存的记录。与历史输出比对时，请使用 `export_database_id`、`export_sequence` 和 `export_token` 的组合去重，仅凭时间戳无法确认。
+
+## 票据签名密钥 {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). 请使用默认的 ticket-keys 目录，不要设置 TICKET_SIGNING_KEY_FILE。 在服务器设置中轮换密钥。 `sudo n624-latex server ticket-keys status --format text`

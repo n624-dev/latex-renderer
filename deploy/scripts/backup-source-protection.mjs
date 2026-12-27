@@ -8,7 +8,7 @@ import { acquireMutationLockForPath } from "./mutation-lock.mjs";
 const leaseName = /^lease-[a-f0-9-]{36}$/;
 const sourceId = /^source_[a-f0-9]{32}$/;
 const jobId = /^job_[a-f0-9]{32}$/;
-const backupId = /^(?:source|job)_[a-f0-9]{32}$/;
+const backupId = /^(?:(?:source|job)_[a-f0-9]{32}|font_[a-f0-9]{64})$/;
 
 async function tryLock(path) {
   try {
@@ -78,6 +78,14 @@ export function claimUnprotectedSources(directory, claim) {
   return withBackupSourceProtection(
     directory,
     (ids) => (ids === null ? [] : claim([...ids])),
+    true,
+  );
+}
+
+export function withBackupFontProtection(directory, use) {
+  return withBackupProtection(
+    directory,
+    (ids) => (ids === null ? undefined : use(ids)),
     true,
   );
 }

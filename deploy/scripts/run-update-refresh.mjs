@@ -15,7 +15,8 @@ const reconnectErrors = new Set([
 
 function requestManager(socketPath, token, method, path, signal) {
   return new Promise((resolve, reject) => {
-    const body = method === "POST" ? "{}" : undefined;
+    const body =
+      method === "POST" ? JSON.stringify({ scheduled: true }) : undefined;
     const request = httpRequest(
       {
         socketPath,

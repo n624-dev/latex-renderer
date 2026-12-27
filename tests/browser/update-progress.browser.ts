@@ -164,6 +164,8 @@ async function open(
   return { page, writes, card: page.locator(`${target} article`) };
 }
 const step = (page: Page, id: string) => page.locator(`li[data-step="${id}"]`);
+const cells = (page: Page, id: string) =>
+  step(page, id).locator(".step-state,.step-time,.step-size").allTextContents();
 
 it.each(["application", "tex"] as const)(
   "keeps %s progress visible without owner actions for administrators",
@@ -243,14 +245,12 @@ it.each(["application", "tex"] as const)(
         .waitFor();
       await card.getByText(elapsed, { exact: true }).waitFor();
       await card.getByText(text.progressContinues, { exact: true }).waitFor();
-      expect(await step(page, "check").innerText()).toMatch(/Done · 0:10$/);
-      expect(await step(page, "verify").innerText()).toMatch(
-        /Processing · 0:04$/,
-      );
+      expect(await cells(page, "check")).toEqual(["Done", "0:10", ""]);
+      expect(await cells(page, "verify")).toEqual(["Processing", "0:04", ""]);
       expect(await step(page, "verify").getAttribute("aria-current")).toBe(
         "step",
       );
-      expect(await step(page, "switch").innerText()).toMatch(/Planned$/);
+      expect(await cells(page, "switch")).toEqual(["Planned", "", ""]);
       expect(
         await card.locator(".step-icon:not([aria-hidden=true])").count(),
       ).toBe(0);
@@ -260,7 +260,7 @@ it.each(["application", "tex"] as const)(
         .getByText(text.reconnectingToAdminApi, { exact: true })
         .waitFor();
       expect(await current.textContent()).toBe(label);
-      expect(await step(page, "check").innerText()).toMatch(/Done · 0:10$/);
+      expect(await cells(page, "check")).toEqual(["Done", "0:10", ""]);
       expect(await card.getByText(elapsed, { exact: true }).count()).toBe(1);
 
       server.unavailable = false;
@@ -276,7 +276,7 @@ it.each(["application", "tex"] as const)(
       await step(page, "switch")
         .and(page.locator('[data-status="running"]'))
         .waitFor();
-      expect(await step(page, "check").innerText()).toMatch(/Done · 0:10$/);
+      expect(await cells(page, "check")).toEqual(["Done", "0:10", ""]);
       expect(writes).toEqual([]);
       expect(await page.locator("#success").textContent()).toBe("");
     } finally {
@@ -306,10 +306,9 @@ it("announces step changes only, and shows transferred bytes without guessing a 
   const server = { operation: download(10 * 1048576, 14) };
   const { page, card } = await open("application", server);
   try {
-    const state = step(page, "download").locator(".step-state");
-    await state
-      .getByText("Processing · 0:04 · 10 MiB", { exact: true })
-      .waitFor();
+    await expect
+      .poll(() => cells(page, "download"))
+      .toEqual(["Processing", "0:04", "10 MiB"]);
     expect(await card.locator("progress").count()).toBe(0);
     await card.getByRole("status").evaluate((node) => {
       new MutationObserver((records) => {
@@ -324,11 +323,30 @@ it("announces step changes only, and shows transferred bytes without guessing a 
         .count(),
     ).toBe(0);
     server.operation = download(20 * 1048576, 20, 80 * 1048576);
-    await state
-      .getByText("Processing · 0:10 · 20 MiB / 80 MiB (25%)", {
-        exact: true,
-      })
-      .waitFor();
+    await expect
+      .poll(() => cells(page, "download"))
+      .toEqual(["Processing", "0:10", "20 MiB / 80 MiB (25%)"]);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const edges = await card.getByRole("listitem").evaluateAll((items) =>
+        [".step-state", ".step-time"].map((selector) => [
+          ...new Set(
+            items.map((item) => {
+              const cell = item.querySelector(selector);
+              if (!cell) throw new Error("Missing " + selector);
+              const { left, right } = cell.getBoundingClientRect();
+              return `${Math.round(left)}-${Math.round(right)}`;
+            }),
+          ),
+        ]),
+      );
+      for (const column of edges) expect(column).toHaveLength(1);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+    }
     expect(
       await card
         .getByRole("progressbar")
@@ -420,7 +438,7 @@ const failures: Array<{
     at: "verify",
     status: "failed",
     heading: "failed",
-    lines: [text.progressCauseVerify, text.progressUnchanged],
+    lines: [text.progressUnchanged],
     offer: false,
   },
   {
@@ -516,8 +534,8 @@ it.each(
       expect(await card.locator(".operation-error").innerText()).toBe(
         "Internal error text",
       );
-      expect(await card.locator(".opline .mono").textContent()).toBe(
-        "Operation ID: op-1 (apply)",
+      expect(await card.locator("details .mono").textContent()).toBe(
+        "Operation ID op-1",
       );
 
       server.state = kinds[kind].noRollback;
@@ -664,7 +682,7 @@ it.each(["application", "tex"] as const)(
       expect(await card.count()).toBe(1);
       expect(await isOpen()).toBe(false);
       expect(await pre.textContent()).toBe("Second log");
-      expect(await step(page, "verify").innerText()).toMatch(/Planned$/);
+      expect(await cells(page, "verify")).toEqual(["Planned", "", ""]);
       expect(await card.locator(".notice").isVisible()).toBe(false);
     } finally {
       await page.close();
@@ -695,7 +713,7 @@ it("copies the state, operation ID, error and log", async () => {
     });
     await card.getByRole("button", { name: text.copyAllFields }).click();
     expect(await page.evaluate(() => document.body.dataset.copied)).toBe(
-      "Failed\n\nOperation ID: op-1 (rollback)\n\nInternal error text\n\nFailure log",
+      "Failed\n\nOperation ID op-1\n\nInternal error text\n\nFailure log",
     );
     expect(await card.locator(".notice p").allTextContents()).toEqual([
       kinds.tex.current,

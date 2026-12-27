@@ -4,9 +4,9 @@ category: インストール
 title: Windows に CLI をインストール
 description: PowerShell で CLI をインストールし、API キーを登録して PDF を作ります。
 navOrder: 20
-updated: "2026-12-22"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0c13c21554ae"
+revision: "6edc96b779af"
 ---
 
 ## インストール
@@ -26,14 +26,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\install-latex-rend
 
 ## 最初の変換
 
-1. エクスプローラーで `main.tex` があるフォルダを開きます。[最初のサンプル文書](/docs/#最短でpdfを作る)も使えます。
+1. エクスプローラーで `main.tex` があるフォルダーを開きます。[最初のサンプル文書](/docs/#最短でpdfを作る)も使えます。
 2. エクスプローラーのアドレス欄に `powershell` と入力して Enter を押します。開いた PowerShell で次を実行します。
 
 ```powershell
 n624-latex main.tex
 ```
 
-同じフォルダに `main.pdf` ができます。ZIP や複数の成果物を扱うには[CLI の変換手順](/docs/cli/#レンダリング)を参照してください。
+同じフォルダーに `main.pdf` ができます。ZIP や複数の成果物を扱うには[CLI の変換手順](/docs/cli/#レンダリング)を参照してください。
 
 ## 更新
 

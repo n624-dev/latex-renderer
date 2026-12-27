@@ -1,4 +1,14 @@
 {
+  "automaticNode": "Node.js s’installe automatiquement.",
+  "requestRetryAt": "Demande refusée. Vous pourrez refaire une demande à partir du {date}.",
+  "showPassword": "Afficher le mot de passe",
+  "hidePassword": "Masquer le mot de passe",
+  "requestAccess": "Demander l’accès",
+  "requestIntro": "La connexion a réussi. Il vous manque encore l’accès. Demandez-le pour commencer dès qu’un administrateur l’aura approuvé.",
+  "requestWaiting": "Nous avons reçu votre demande. Attendez qu’un administrateur l’approuve, puis reconnectez-vous.",
+  "requestDeclined": "Votre demande n’a pas été approuvée. Si besoin, contactez un administrateur.",
+  "requestFull": "Nous ne pouvons pas accepter de demandes pour le moment. Veuillez réessayer plus tard.",
+  "requestOtherAccount": "Se connecter avec un autre compte",
   "menu": "Menu",
   "appearance": "Apparence",
   "appearanceLanguage": "Apparence et langue",
@@ -47,10 +57,10 @@
   "convertInBrowser": "Convertir dans le navigateur",
   "downloadClient": "Télécharger le client",
   "readGuides": "Voir la documentation",
-  "getStarted": "Commencer",
+  "getStarted": "Choisissez un mode de conversion",
   "homeSignIn": "Dans le navigateur, connectez-vous avec le compte fourni par votre administrateur.",
   "webApp": "Utilisation web",
-  "aiIntegrations": "Intégration IA",
+  "aiIntegrations": "Connexions aux services d’IA",
   "homeMethods": "Choisissez votre mode d'utilisation : {web}, {cli}, {ai} ou {api}.",
   "homeFailure": "En cas d'échec, vous pouvez consulter les journaux et le détail des erreurs.",
   "signIn": "Se connecter",
@@ -94,7 +104,7 @@
   "statusItem": "{label} : {state}",
   "cliName": "Ligne de commande",
   "cliUse": "Convertissez vos fichiers locaux en une commande.",
-  "externalName": "Intégrations",
+  "externalName": "Connexions aux services d’IA",
   "externalUse": "Créez et convertissez des documents dans les applications compatibles.",
   "apiUse": "Lancez la conversion depuis votre programme.",
   "os": "Système",
@@ -121,5 +131,5 @@
   "renderStopped": "Le rendu est arrêté ou son état est inconnu.",
   "configError": "Impossible de vérifier les modes de connexion. Contactez votre administrateur.",
   "identityProvider": "Fournisseur d’identité",
-  "installHeading": "Installer la CLI"
+  "installHeading": "Installer le client en ligne de commande"
 }

@@ -3,10 +3,11 @@ import {
   ApiKeyService,
   BrowserAuthenticationService,
 } from "@latex-renderer/auth";
-import { RendererDatabase } from "@latex-renderer/database";
+import { RendererDatabase, SignInRequests } from "@latex-renderer/database";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { WaitingWork } from "../deploy/scripts/management-work.mjs";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { Notifications } from "../apps/admin-api/src/services/notifications.js";
 import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
 import {
@@ -19,6 +20,7 @@ import {
 } from "@latex-renderer/shared";
 import { openApiOperations } from "./helpers/http-route-contract.js";
 import { responseContract } from "./helpers/openapi-response.js";
+import { defined } from "./helpers/assert-defined.js";
 
 const conform = responseContract("admin");
 
@@ -133,6 +135,9 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     items: ["test"],
     total: 1,
     truncated: false,
+  });
+  vi.spyOn(imageManager, "operations").mockResolvedValue({
+    items: [{ ...operation, updateReason: "manual" }],
   });
   vi.spyOn(imageManager, "operation").mockResolvedValue({
     ...operation,
@@ -376,6 +381,16 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     await call("GET", "/audit-logs", owner),
     200,
   );
+  const grouped = await call(
+    "GET",
+    "/audit-logs?view=operations&outcome=succeeded&pageSize=1",
+    owner,
+  );
+  expect(grouped.status).toBe(200);
+  await expect(grouped.json()).resolves.toMatchObject({
+    pageSize: 1,
+    items: [{ outcome: "succeeded" }],
+  });
   await conform(
     "GET /audit-logs",
     await call("GET", "/audit-logs", admin),
@@ -664,6 +679,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     undefined,
     "/tex-environment/inventory/fonts",
   );
+  await check("GET", "/tex-environment/operations", 200);
   await check("POST", "/tex-environment/country", 200, { country: "JP" });
   await check("POST", "/tex-environment/update-policy", 200, {
     normalAutoUpdateMode: "weekly",
@@ -705,6 +721,52 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   await check("POST", "/updates/refresh", 200, { reason: "test" });
   await check("POST", "/updates/apply", 202, { reason: "test" });
   await check("POST", "/updates/rollback", 202, { reason: "test" });
+  const queue = new SignInRequests(database);
+  for (const action of ["decline", "approve"]) {
+    database.transaction(() =>
+      queue.submit(
+        {
+          provider: "cloudflare-access",
+          issuer: access.issuer,
+          subject: "fixture-" + action,
+          displayName: "New user",
+          email: null,
+        },
+        new Date(),
+      ),
+    );
+    const pending = (await check("GET", "/users/requests", 200)) as {
+      items: { id: string }[];
+    };
+    const url = "/users/requests/" + defined(pending.items[0]).id;
+    await check("GET", "/users/requests/{id}", 200, undefined, url);
+    await check(
+      "POST",
+      "/users/requests/{id}/" + action,
+      200,
+      action === "approve" ? { role: "user" } : undefined,
+      url + "/" + action,
+    );
+  }
+  const notifications = new Notifications(database);
+  notifications.observe(notifications.beginPoll(), { storage_low: true });
+  const list = (await conform(
+    "GET /notifications",
+    await call("GET", "/notifications", owner),
+    200,
+  )) as { items: { id: string }[] };
+  if (!list.items[0]) throw new Error("Expected a storage notification");
+  const notice = `/notifications/${list.items[0].id}`;
+  await conform(
+    "GET /notifications/{id}",
+    await call("GET", notice, owner),
+    200,
+  );
+  await conform(
+    "POST /notifications/{id}/seen",
+    await call("POST", notice + "/seen", owner),
+    200,
+  );
   conform.expectComplete([
     // browser-auth-method-policy.test.ts
     "POST /users/{id}/password",

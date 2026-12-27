@@ -29,7 +29,11 @@ import { createWorkerMetrics } from "./metrics.js";
 import { workerOutputHealth } from "./output-health.js";
 import { processJob } from "./job-processor.js";
 import { createPeriodicLeaseRecovery } from "./periodic-recovery.js";
-import { claimNextJob, workerClaimsAllowed } from "./queue.js";
+import {
+  claimNextJob,
+  returnInterruptedJob,
+  workerClaimsAllowed,
+} from "./queue.js";
 import {
   createAdmissionPublisher,
   createWorkerResourceMonitor,
@@ -62,7 +66,10 @@ import {
   recoverPdfInspections,
 } from "./pdf-inspection.js";
 import { processPreview, recoverPreviewRequests } from "./preview-processor.js";
-import { hasCommittedRuntime } from "./preview-runtime-policy.js";
+import {
+  hasCommittedRuntime,
+  verifyManagerAdmission,
+} from "./preview-runtime-policy.js";
 import {
   collectSourceTrees,
   recoverSourceTreeReaders,
@@ -295,6 +302,7 @@ export async function runWorker(
   const assertEngine = async () => {
     try {
       await assertDockerIsolation(config);
+      await verifyManagerAdmission(config);
       recordEngine("ready");
     } catch (error) {
       recordEngine("failed");
@@ -754,6 +762,7 @@ export async function runWorker(
           );
           continue;
         }
+        if (returnInterruptedJob(database, config.workerId, job)) continue;
         const storageFull = isArtifactStorageFull(error);
         const message = storageFull
             ? "Renderer artifact storage is full"
@@ -788,6 +797,7 @@ export async function runWorker(
               : "RENDERER_FAILED",
           rejected ? "rejected" : "failed",
         );
+        if (returnInterruptedJob(database, config.workerId, job)) continue;
         console.error(
           JSON.stringify({
             event: "renderer_worker.job_failed",

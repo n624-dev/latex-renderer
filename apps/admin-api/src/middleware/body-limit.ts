@@ -3,12 +3,16 @@ import { AppError } from "@latex-renderer/shared";
 
 export function installBodyLimit(app: Hono, maximum: number): void {
   app.use("*", async (c, next) => {
-    // The Draft upload handler reserves disk and counts bytes as it streams.
+    // Upload handlers bound the stream after authentication.
     if (
-      c.req.method === "PUT" &&
-      /^\/app\/api\/v1\/projects\/project_[a-f0-9]{32}\/draft\/file\/content$/.test(
-        c.req.path,
-      )
+      (c.req.method === "POST" &&
+        ["/app/api/v1/fonts", "/app/api/v1/fonts/import"].includes(
+          c.req.path,
+        )) ||
+      (c.req.method === "PUT" &&
+        /^\/app\/api\/v1\/projects\/project_[a-f0-9]{32}\/draft\/file\/content$/.test(
+          c.req.path,
+        ))
     ) {
       await next();
       return;

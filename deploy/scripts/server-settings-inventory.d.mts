@@ -10,7 +10,8 @@ export function supplementalInventory(
   files?: Record<string, Record<string, string> | null>,
   options?: {
     initial?: boolean;
-    imageUpdateState?: { desired: Record<string, unknown> } | null | false;
+    imageUpdateState?:
+      { current?: unknown; desired: Record<string, unknown> } | null | false;
   },
 ): Inventory;
 export function readSettingsInventory(

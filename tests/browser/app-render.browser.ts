@@ -13,7 +13,7 @@ import {
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createServer, type Server } from "node:http";
-import { cssPixels } from "../helpers/browser-layout.js";
+import { checkScreenSpacing, cssPixels } from "../helpers/browser-layout.js";
 import type { Browser, Locator, Page } from "playwright";
 import {
   sourceArchiveBenchmarkFiles,
@@ -23,6 +23,7 @@ import {
 import { previewPng } from "../fixtures/preview-png.js";
 import {
   browserSettings,
+  triggerRefreshAndWaitForBody,
   launchTestBrowser,
   newTestPage,
 } from "../helpers/browser-engine.js";
@@ -238,7 +239,11 @@ async function fixture(
     if (/^\/app\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(path)) {
       await json({
         entrypoint: "main.tex",
-        status: state.complete ? "succeeded" : "running",
+        status: state.svgFailed
+          ? "failed"
+          : state.complete
+            ? "succeeded"
+            : "running",
         canRetry: state.complete,
         retryOfJobId: null,
       });
@@ -636,6 +641,7 @@ it.each([true, false])(
     await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
     const issue = page.locator(".issue.lead");
     await issue.waitFor();
+    expect(await page.locator(".primary-actions .primary").count()).toBe(1);
     expect(await issue.locator("mark").textContent()).toBe("\\typo");
     expect(await issue.locator(".orig code").textContent()).toBe(
       "Undefined control sequence.",
@@ -657,7 +663,8 @@ it.each([true, false])(
       await page
         .getByRole("link", { name: "Choose corrected files" })
         .waitFor();
-      await page.getByRole("link", { name: "Save input files" }).waitFor();
+      await page.getByRole("link", { name: "Download Source ZIP" }).waitFor();
+      expect(await page.locator('a[href$="/archive"]').count()).toBe(1);
     }
     pastDeadline = true;
     await page.evaluate(() =>
@@ -674,6 +681,80 @@ it.each([true, false])(
     expect(errors).toEqual([]);
   },
 );
+
+it("checks the engine and pins selected fonts on the project conversion and Job detail", async () => {
+  const { page, state, errors } = await fixture(undefined, "en");
+  const font = {
+    id: "font_" + "a".repeat(32),
+    family: "Demo",
+    filename: "Demo.ttf",
+    scope: "private",
+    version: "v1",
+    licenseName: "Example",
+    size: 1000,
+    state: "ready",
+    engines: ["lualatex"],
+    faces: [{ family: "Demo", style: "Italic" }],
+  };
+  await page.route("**/app/api/v1/fonts?*", (route) =>
+    route.fulfill({ json: { items: [font], nextCursor: null } }),
+  );
+  await page.locator("#app-files").setInputFiles(tex("local.tex"));
+  await ready(page);
+  await page.locator("#app-render-options > summary").click();
+  await page.locator("#app-render-fonts summary").click();
+  const choice = page.locator("#app-render-fonts input");
+  await page.locator("#app-render-engine").selectOption("xelatex");
+  await choice.waitFor();
+  expect(await choice.isDisabled()).toBe(true);
+  await page.locator("#app-render-engine").selectOption("lualatex");
+  await choice.check();
+  expect(
+    await page
+      .locator("#app-render-fonts .font-options > label > span")
+      .last()
+      .evaluate((el) => getComputedStyle(el).gridColumnStart),
+  ).toBe("2");
+  const status = page.locator("#app-render-fonts [role=status]");
+  await page.locator("#app-render-engine").selectOption("xelatex");
+  expect(await status.innerText()).toBe(
+    "Demo Italic works only with LuaLaTeX.",
+  );
+  await page.locator("#app-render-engine").selectOption("lualatex");
+  expect(await status.textContent()).toBe("");
+  // After a lost response, even a now-incompatible form selection must
+  // leave the original request and its font versions intact.
+  await page.route("**/app/api/v1/render-tickets", (route) => route.abort(), {
+    times: 1,
+  });
+  await start(page).click();
+  await ready(page);
+  await page.locator("#app-render-engine").selectOption("xelatex");
+  await start(page).click();
+  await expect.poll(() => state.requests[0]?.body.fontIds).toEqual([font.id]);
+  expect(state.requests[0]?.body.engine).toBeUndefined();
+  expect(state.projects).toHaveLength(1);
+  await finish(page);
+  const id = "job_" + "1".repeat(32);
+  await page.route("**/app/api/v1/jobs/" + id, (route) =>
+    route.fulfill({
+      json: {
+        id,
+        status: "succeeded",
+        entrypoint: "local.tex",
+        fontIds: [font.id],
+      },
+    }),
+  );
+  await page.route("**/app/api/v1/fonts/" + font.id, (route) =>
+    route.fulfill({ json: font }),
+  );
+  await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
+  await page.locator("#app-job-detail .pinned-fonts > summary").click();
+  await page.getByText("Demo Italic", { exact: false }).waitFor();
+  expect(await page.locator("#app-job-detail").innerText()).toContain(font.id);
+  expect(errors).toEqual([]);
+});
 
 it("preserves the selected file and form during sign-in and resumes only for the original owner", async () => {
   const { page, state, errors } = await fixture(undefined, "en");
@@ -699,7 +780,7 @@ it("preserves the selected file and form during sign-in and resumes only for the
     (route) => route.fulfill({ json: { userId: "other" } }),
     { times: 1 },
   );
-  await Promise.all([page.waitForResponse("**/app/api/v1/me"), focus()]);
+  await triggerRefreshAndWaitForBody(page, "/app/api/v1/me", "focus");
   expect(await start(page).isDisabled()).toBe(true);
   await focus();
   await ready(page);
@@ -740,6 +821,11 @@ it("resumes a render after ticket renewal signs out and releases the batch for t
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.locator('#app-render-items [data-run="succeeded"]').waitFor();
   await finish(page);
+  expect(
+    await page
+      .locator("main .primary:visible")
+      .evaluateAll((nodes) => nodes.map((node) => node.id)),
+  ).toEqual(["app-render-start"]);
   expect(tokens).toEqual(["test-csrf", "renewed-csrf"]);
   expect(state.requests).toHaveLength(1);
   expect(errors).toEqual([]);
@@ -756,6 +842,7 @@ it.each([410, 404])(
     await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
     const detail = page.locator("#app-job-detail");
     await detail.locator("[data-pdf]").waitFor();
+    expect(await detail.locator("[data-pdf].primary").count()).toBe(1);
     const timers = await holdLongTimers(page);
     await timers.setHidden(true);
     let renewals = 0;
@@ -892,6 +979,7 @@ describe("Owned Job detail actions in the selected browser", () => {
     visitor: "user" | "other" = "user",
     eligibility:
       "ready" | "no source" | "expired source" | "read only" = "ready",
+    svgError?: string,
   ) {
     const { page, errors } = await fixture();
     const origin = new URL(page.url()).origin;
@@ -1009,6 +1097,7 @@ describe("Owned Job detail actions in the selected browser", () => {
         const id =
           new URL(route.request().url()).pathname.split("/").at(-1) ?? "";
         const row = database.jobs.get(id);
+        const partial = id === jobId && svgError;
         await route.fulfill(
           row
             ? {
@@ -1017,9 +1106,27 @@ describe("Owned Job detail actions in the selected browser", () => {
                   status: row.status,
                   errorCode: row.error_code,
                   errorMessage: row.error_message,
-                  retentionExpiresAt: null,
+                  retentionExpiresAt: partial ? expiresAt : null,
+                  ...(partial && {
+                    stages: {
+                      pdf: {
+                        status: "succeeded",
+                        sha256: "a".repeat(64),
+                        completedAt: now,
+                        errorCode: null,
+                        errorMessage: null,
+                      },
+                      svg: {
+                        status: "failed",
+                        attempt: 1,
+                        completedAt: now,
+                        errorCode: svgError,
+                        errorMessage: null,
+                      },
+                    },
+                  }),
                   artifacts:
-                    row.status === "succeeded"
+                    partial || row.status === "succeeded"
                       ? [
                           {
                             type: "pdf",
@@ -1080,11 +1187,116 @@ describe("Owned Job detail actions in the selected browser", () => {
   const openActions = (page: Page) =>
     page.locator("#app-job-detail details.menu > summary").click();
 
+  it.each(["status", "retry"] as const)(
+    "offers a new PDF and SVG conversion on a Runtime change from %s",
+    async (when) => {
+      const { page, database, jobId, jobApi, detail, errors, jobMutations } =
+        await openJob(
+          "failed",
+          "user",
+          "ready",
+          when === "status" ? "SVG_RUNTIME_CHANGED" : "SVG_GENERATION_FAILED",
+        );
+      if (when === "retry") {
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.emulateMedia({ colorScheme: "dark" });
+      }
+      const original = detail.locator("[data-pdf]");
+      await original.waitFor();
+      const download = detail.locator(".outputs a");
+      const pdf = jobApi + "/artifacts/result.pdf";
+      expect(await download.getAttribute("href")).toBe(pdf);
+      const retrySvg = detail.locator('[data-mutation="retry-svg"]');
+      if (when === "retry") {
+        await page.route("**/retry-svg", (route) =>
+          route.fulfill({
+            status: 409,
+            json: {
+              error: {
+                code: "SVG_RUNTIME_CHANGED",
+                message: "untranslated server text",
+              },
+            },
+          }),
+        );
+        await retrySvg.focus();
+        await page.keyboard.press("Enter");
+      }
+      const retry = detail.getByRole("button", {
+        name: "新しいジョブでPDFとSVGを生成",
+      });
+      await retry.waitFor();
+      expect(await detail.locator(".svg-notice").textContent()).toContain(
+        "TeX環境が変わりました",
+      );
+      expect(await retrySvg.count()).toBe(0);
+      if (when === "retry") {
+        expect(
+          await retry.evaluate((button) => button === document.activeElement),
+        ).toBe(true);
+        expect(
+          await retry.evaluate(
+            (button) => button.getBoundingClientRect().right <= innerWidth,
+          ),
+        ).toBe(true);
+      }
+      expect(await detail.locator('[data-mutation="retry"]').count()).toBe(1);
+      expect(await original.isEnabled()).toBe(true);
+      expect(await download.getAttribute("href")).toBe(pdf);
+      expect(await detail.locator(".runtime").isHidden()).toBe(true);
+      expect(jobMutations).toEqual([]);
+      const setRuntime = database.raw.prepare(
+        "UPDATE jobs SET runtime_digest=? WHERE id=?",
+      );
+      const old = "sha256:" + "1".repeat(64);
+      const current = "sha256:" + "2".repeat(64);
+      setRuntime.run(old, jobId);
+      await retry.click();
+      await page.waitForURL(
+        (url) =>
+          url.pathname.startsWith("/app/jobs/") &&
+          !url.pathname.includes(jobId),
+      );
+      const next = new URL(page.url()).pathname.split("/").at(-2) ?? "";
+      expect(database.jobs.get(next)).toMatchObject({
+        retry_of_job_id: jobId,
+        outputs_json: '["pdf","svg"]',
+      });
+      expect(database.jobs.get(jobId)?.status).toBe("failed");
+      // Wait for the new Job's first status so reload cannot abort session setup.
+      await detail.locator('[data-mutation="cancel"]').waitFor();
+      setRuntime.run(current, next);
+      await page.reload();
+      await detail.locator(".runtime").waitFor();
+      expect(await detail.locator(".runtime").textContent()).toContain(
+        "前回と異なるTeX環境",
+      );
+      for (const digest of [old, current])
+        expect(await detail.locator(`code[title="${digest}"]`).count()).toBe(1);
+      expect(
+        await detail.getByRole("link", { name: jobId }).getAttribute("href"),
+      ).toBe(`/app/jobs/${jobId}/`);
+      expect(errors).toEqual([]);
+    },
+  );
+
+  it("keeps the PDF without offering a forbidden Runtime rerun", async () => {
+    const { detail } = await openJob(
+      "failed",
+      "user",
+      "read only",
+      "SVG_RUNTIME_CHANGED",
+    );
+    await detail.locator(".svg-notice").waitFor();
+    expect(await detail.locator("[data-pdf]").isEnabled()).toBe(true);
+    expect(await detail.locator('[data-mutation^="retry"]').count()).toBe(0);
+  });
+
   it("confirms cancellation of a queued Job and renders the canceled status", async () => {
     const { page, database, jobId, jobApi, jobMutations, errors, url, detail } =
       await openJob("queued");
     const cancel = page.getByRole("button", {
-      name: "中止…",
+      name: "中止",
       exact: true,
     });
     expect(
@@ -1094,7 +1306,7 @@ describe("Owned Job detail actions in the selected browser", () => {
         .isVisible(),
     ).toBe(true);
     expect(
-      await page.getByRole("button", { name: "削除…", exact: true }).count(),
+      await page.getByRole("button", { name: "削除", exact: true }).count(),
     ).toBe(0);
     expect(
       await page
@@ -1113,7 +1325,7 @@ describe("Owned Job detail actions in the selected browser", () => {
       .filter({ hasText: "中止を要求しました。" })
       .waitFor();
     await detail.getByText("中止", { exact: true }).waitFor();
-    expect(await cancel.count()).toBe(0);
+    await expect.poll(() => cancel.count()).toBe(0);
     expect(jobMutations).toEqual([
       {
         path: `${jobApi}/cancel`,
@@ -1156,7 +1368,7 @@ describe("Owned Job detail actions in the selected browser", () => {
     const { page, database, jobId, jobApi, jobMutations, errors, url } =
       await openJob("succeeded");
     const remove = page.getByRole("button", {
-      name: "削除…",
+      name: "削除",
       exact: true,
     });
     await openActions(page);
@@ -1197,7 +1409,7 @@ describe("Owned Job detail actions in the selected browser", () => {
       )
       .run(projectId, jobId, new Date().toISOString());
     await openActions(page);
-    await page.getByRole("button", { name: "削除…", exact: true }).click();
+    await page.getByRole("button", { name: "削除", exact: true }).click();
     await accept(page);
     const error = page.locator("#app-error");
     const guide = error.getByRole("link", {
@@ -1243,7 +1455,7 @@ describe("Owned Job detail actions in the selected browser", () => {
     await openActions(page);
     await retry.waitFor();
     expect(
-      await page.getByRole("button", { name: "中止…", exact: true }).count(),
+      await page.getByRole("button", { name: "中止", exact: true }).count(),
     ).toBe(0);
 
     type AcceptedRetry = { jobId: string; key: string };
@@ -1285,7 +1497,7 @@ describe("Owned Job detail actions in the selected browser", () => {
       await retry.evaluate((button: HTMLButtonElement) => button.click());
       expect(
         await page
-          .getByRole("button", { name: "削除…", exact: true })
+          .getByRole("button", { name: "削除", exact: true })
           .isDisabled(),
       ).toBe(true);
       expect(jobMutations).toEqual([]);
@@ -1293,6 +1505,21 @@ describe("Owned Job detail actions in the selected browser", () => {
       dropResponse();
     }
     await page.locator("#app-error summary").waitFor();
+    const alert = page.locator("#app-error");
+    expect(await alert.innerText()).toContain(
+      "通信を確認して、もう一度お試しください。",
+    );
+    expect(await alert.innerText()).not.toMatch(
+      /Failed to fetch|Load failed|NetworkError/,
+    );
+    expect(
+      await alert.evaluate((el) => getComputedStyle(el).borderTopWidth),
+    ).toBe("0px");
+    expect(
+      await alert
+        .locator(":scope > .notice")
+        .evaluate((el) => getComputedStyle(el).borderTopWidth),
+    ).toBe("1px");
     expect(await retry.isEnabled()).toBe(true);
     expect(page.url()).toBe(url);
 
@@ -1397,7 +1624,7 @@ describe("Owned Job detail actions in the selected browser", () => {
         .locator("code")
         .filter({ hasText: "JOB_NOT_FOUND:" })
         .waitFor();
-      for (const name of ["中止…", "削除…", "もう一度変換"])
+      for (const name of ["中止", "削除", "もう一度変換"])
         expect(
           await page.getByRole("button", { name, exact: true }).count(),
         ).toBe(0);
@@ -1432,6 +1659,64 @@ describe("Owned Job detail actions in the selected browser", () => {
       expect(errors).toEqual([]);
     },
   );
+});
+
+describe("Independent Source upload", () => {
+  it("uploads one ZIP without selecting an entrypoint or creating a Project or Job", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    const archive = Buffer.from(
+      zipStoredFiles(
+        ["a.tex", "b.tex"].map((name) => ({ name, bytes: Buffer.from(name) })),
+      ),
+    );
+    await page.locator("#app-files").setInputFiles({
+      name: "input.zip",
+      mimeType: "application/zip",
+      buffer: archive,
+    });
+    const upload = page.getByRole("button", {
+      name: "Upload without converting",
+    });
+    await upload.waitFor();
+    expect(await start(page).isDisabled()).toBe(true);
+    await upload.press("Enter");
+    await page
+      .locator("#app-render-results a[href^='/app/sources/']")
+      .waitFor();
+    expect(state.uploads).toEqual([archive]);
+    expect(state.projects).toEqual([]);
+    expect(state.requests).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+  it("can retry a failed folder upload and keeps nested paths", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    const folder = await mkdtemp(join(tmpdir(), "source-only-"));
+    try {
+      await mkdir(join(folder, "parts"));
+      await writeFile(join(folder, "parts", "first.tex"), "text");
+      await writeFile(join(folder, "build.aux"), "excluded");
+      await page.locator("#app-directory").setInputFiles(folder);
+      const upload = page.locator("#app-upload-source");
+      state.sourceError = true;
+      await upload.click();
+      await expect
+        .poll(() => page.locator("#app-error").textContent())
+        .not.toBe("");
+      state.sourceError = false;
+      await upload.click();
+      await page
+        .locator("#app-render-results a[href^='/app/sources/']")
+        .waitFor();
+      expect(
+        inspectZipCandidates(state.uploads[0] ?? Buffer.alloc(0)),
+      ).toMatchObject({ files: 1, texFiles: ["parts/first.tex"] });
+      expect(state.projects).toEqual([]);
+      expect(state.requests).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Missing file warnings before upload", () => {
@@ -1561,9 +1846,14 @@ describe("Missing file warnings before upload", () => {
     try {
       await start(page).click();
       await expect.poll(() => state.sources.length).toBe(3);
+      await checkScreenSpacing(page);
       const chooser = page.waitForEvent("filechooser");
       await notice.getByRole("button", { name: /Add file/ }).click();
       await (await chooser).setFiles(tex("chapter.tex"));
+      await page
+        .locator("#app-render-form #app-file-added", { hasText: "chapter.tex" })
+        .waitFor();
+      await checkScreenSpacing(page);
       await expect.poll(() => notice.textContent()).toBe("");
     } finally {
       release();
@@ -1781,7 +2071,7 @@ describe("Missing file warnings before upload", () => {
     await finish(page);
     expect(
       await page.locator(".job-technical code.diagnostic").textContent(),
-    ).toContain("COMPILE_ERROR · " + message);
+    ).toContain("COMPILE_ERROR\n" + message);
     expect(errors).toEqual([]);
   });
 
@@ -1995,7 +2285,6 @@ describe("App render in the selected browser", () => {
     "requests only the selected missing PNG, retries pending generation and verifies SHA before display: mismatch=%s",
     async (mismatch) => {
       const { page, state, errors } = await fixture();
-      await fastTimers(page);
       state.lazyPages = 3;
       state.previewPending = 1;
       state.previewDigestMismatch = mismatch;
@@ -2006,7 +2295,11 @@ describe("App render in the selected browser", () => {
       const select = page.getByLabel("プレビューのページ");
       await expect.poll(() => select.count()).toBe(1);
       expect(state.previewCalls).toEqual([]);
+      const timers = await holdLongTimers(page, 2000);
       await select.selectOption("3");
+      await expect.poll(async () => (await timers.delays()).at(-1)).toBe(2000);
+      expect(state.previewCalls).toEqual([3]);
+      await timers.endLast();
       await expect.poll(() => state.previewCalls.length).toBe(2);
       expect(state.previewCalls).toEqual([3, 3]);
       if (mismatch) {
@@ -2018,6 +2311,7 @@ describe("App render in the selected browser", () => {
         await page.locator(".sheet img").waitFor();
         expect(await page.locator("#app-error").textContent()).toBe("");
       }
+      expect(state.previewCalls).toEqual([3, 3]);
       expect(state.requests).toHaveLength(1);
       expect(errors).toEqual([]);
     },
@@ -2137,6 +2431,18 @@ describe("App render in the selected browser", () => {
       .poll(() => settings.getByRole("status").textContent())
       .toContain("保存しました");
     expect(calls).toBe(13);
+    // An emergency stop is final even with time left for more retries.
+    await page.route("**/previews/*.png?dpi=*", (route) =>
+      route.fulfill({
+        status: 503,
+        headers: { "X-Renderer-Error": "LOCKDOWN" },
+        json: { error: { code: "LOCKDOWN" } },
+      }),
+    );
+    await settings.locator("dialog .primary").click();
+    await expect
+      .poll(() => settings.locator('[role="status"]').textContent())
+      .toContain("HTTP 503");
     expect(errors).toEqual([]);
   });
 
@@ -2177,7 +2483,7 @@ describe("App render in the selected browser", () => {
     await page.getByLabel("プレビューのページ").selectOption("2");
     await settings.locator(":scope > button").click();
     const status = settings.getByRole("status");
-    const save = settings.getByRole("button", {
+    const save = settings.getByRole("dialog").getByRole("button", {
       name: "PNGを保存",
       exact: true,
     });
@@ -2271,6 +2577,7 @@ describe("App render in the selected browser", () => {
       expect(state.previewCalls).toEqual([]);
 
       if (retryable) {
+        const timers = await holdLongTimers(page, 2000);
         const opened = page.waitForEvent("popup");
         await retry.click();
         const popup = await opened;
@@ -2281,6 +2588,9 @@ describe("App render in the selected browser", () => {
         await pending.waitFor();
         expect(await pending.isDisabled()).toBe(true);
         expect(await pdf.isEnabled()).toBe(true);
+        await expect.poll(timers.delays).toEqual([2000]);
+        expect(state.previewCalls).toEqual([1]);
+        await timers.endLast();
 
         await expect
           .poll(() => popup.url(), { timeout: 5_000 })
@@ -2511,12 +2821,19 @@ describe("App render in the selected browser", () => {
     await start(page).click();
 
     const cards = page.locator("#app-render-items .render-result-card");
-    const links = cards.getByRole("link", { name: "変換結果" });
+    const links = cards.getByRole("link", { name: "変換の詳細" });
     await expect.poll(() => links.count()).toBe(2);
     // A reload must not replace the batch with one of its Jobs.
     expect(new URL(page.url()).pathname).toBe("/app/");
     state.complete = true;
     await finish(page);
+    const announcement = page.locator("#app-render-status[role=status]");
+    expect(await announcement.textContent()).toContain(".tex");
+    expect(
+      await announcement.evaluate(
+        (node) => node.getBoundingClientRect().height,
+      ),
+    ).toBeLessThanOrEqual(1);
 
     for (const [index, request] of state.requests.entries()) {
       const id = `job_${(index + 1).toString(16).padStart(32, "0")}`;
@@ -2527,7 +2844,10 @@ describe("App render in the selected browser", () => {
         }),
       });
       expect(
-        await card.getByRole("link", { name: "変換結果" }).getAttribute("href"),
+        await card
+          .locator(".head")
+          .getByRole("link", { name: "変換の詳細" })
+          .getAttribute("href"),
       ).toBe(`/app/jobs/${id}/`);
       expect(
         await card
@@ -2544,7 +2864,7 @@ describe("App render in the selected browser", () => {
     await page
       .getByRole("button", { name: "もう一度変換", exact: true })
       .waitFor();
-    await page.getByRole("button", { name: "削除…", exact: true }).waitFor();
+    await page.getByRole("button", { name: "削除", exact: true }).waitFor();
     expect(errors).toEqual([]);
   });
 
@@ -2688,6 +3008,16 @@ describe("App render in the selected browser", () => {
       const { page, state, errors } = await fixture();
       state.capacityAlways = failure === "capacity";
       state.ticketError = failure === "permanent" ? "MAINTENANCE" : "";
+      // A ready Source can be reused even after a definite Job refusal.
+      await page.route("**/app/api/v1/source-tickets", (route) =>
+        route.fulfill({
+          json: {
+            sourceId: "source_" + "a".repeat(32),
+            uploadRequired: false,
+            expiresAt,
+          },
+        }),
+      );
       await fastTimers(page);
       await page.locator("#app-files").setInputFiles(tex("one.tex"));
       await ready(page);
@@ -2695,6 +3025,12 @@ describe("App render in the selected browser", () => {
       await ready(page);
       expect(state.requests).toHaveLength(failure === "capacity" ? 6 : 1);
       expect(new Set(state.requests.map((r) => r.key)).size).toBe(1);
+      state.capacityAlways = false;
+      state.ticketError = "";
+      await start(page).click();
+      await finish(page);
+      expect(state.requests.at(-1)?.body).toEqual(state.requests[0]?.body);
+      expect(state.requests.at(-1)?.key).not.toBe(state.requests[0]?.key);
       expect(state.projects).toHaveLength(1);
       expect(errors).toEqual([]);
     },
@@ -2747,6 +3083,8 @@ describe("App render in the selected browser", () => {
       name: "Send again",
       exact: true,
     });
+    await resume.waitFor();
+    await checkScreenSpacing(page);
     const accepted = (await page.locator("#app-entrypoints input").all()).slice(
       0,
       3,
@@ -2850,8 +3188,12 @@ describe("App render in the selected browser", () => {
       await expect.poll(() => choices.getByRole("checkbox").count()).toBe(4);
       expect(await start(page).isDisabled()).toBe(true);
       expect(await page.locator("#app-selection-status").textContent()).toBe(
-        "Files to send: 6 · Documents ready to select (4)",
+        "Files to send: 6",
       );
+      expect(await page.locator("#app-start-hint").innerText()).toBe(
+        "Select a document to convert.",
+      );
+      expect(await page.locator("#app-output-summary.kv dt").count()).toBe(3);
       const root = basename(folder);
       // WebKit does not pass hidden files of a chosen folder to the page.
       const omitted =
@@ -2863,13 +3205,14 @@ describe("App render in the selected browser", () => {
         .click();
       expect(
         await page
-          .locator("#app-selection-files details")
+          .locator("#app-selection-files details[open]")
           .locator("li")
           .allTextContents(),
       ).toEqual(omitted);
       await choices
         .getByRole("checkbox", { name: sourceArchiveEntrypoint })
         .check();
+      expect(await page.locator("#app-start-hint").isHidden()).toBe(true);
       await start(page).click();
       await finish(page);
       expect(state.sources).toHaveLength(1);
@@ -2979,6 +3322,7 @@ describe("App render in the selected browser", () => {
     for (const [selected, message] of [
       [["main.tex", "figure.eps"], "figure.eps cannot be used."],
       [["main.tex", "source.zip"], "Select one ZIP file on its own."],
+      [["main.tex", "aux.bib"], "The path of aux.bib cannot be used."],
       [
         ["refs.bib", "figure.png"],
         "The selected files contain no TeX document.",

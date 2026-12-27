@@ -1,3 +1,8 @@
+import {
+  lockdownGeneration,
+  ordinaryRequest,
+  requestGeneration,
+} from "@latex-renderer/database";
 import { requestIdOptions } from "@latex-renderer/contracts/request-id";
 import { routePath } from "hono/route";
 import { cleanupRecovery } from "@latex-renderer/contracts/renderer-mcp-definitions";
@@ -10,7 +15,7 @@ import {
 import { Hono } from "hono";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
-import { AppError, safeError } from "@latex-renderer/shared";
+import { AppError, lockdownResponse, safeError } from "@latex-renderer/shared";
 import {
   isDraftReplyQuotaErrorCode,
   localizedDiagnostic,
@@ -39,8 +44,42 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
     c.header("Expires", "0");
     await next();
   });
+  app.use("*", async (c, next) => {
+    if (c.req.path === "/health") return next();
+    const expected = c.req.header("X-Renderer-Generation");
+    await ordinaryRequest(deps.database, c, c.get("requestId"), async () => {
+      if (
+        expected !== undefined &&
+        expected !== (requestGeneration() || "initial")
+      ) {
+        c.res = lockdownResponse(c.get("requestId"));
+        return;
+      }
+      await next();
+    });
+  });
   app.route("/internal/v1", createInternalV1Router(deps));
-  app.get("/health", (c) => c.json({ status: "ok" }));
+  app.get("/health", (c) => {
+    // A slow Gateway intake can check access without changing liveness.
+    if (c.req.method === "HEAD") {
+      const generation = lockdownGeneration(deps.database);
+      c.header(
+        "X-Renderer-Access",
+        generation === undefined ? "stopped" : "open",
+      );
+      if (generation !== undefined)
+        c.header("X-Renderer-Generation", generation || "initial");
+      if (generation) {
+        const row = deps.database.settings.get("lockdown_generation");
+        if (row && JSON.parse(row.value_json) === generation)
+          c.header(
+            "X-Renderer-Generation-Age-Ms",
+            String(Date.now() - Date.parse(row.updated_at)),
+          );
+      }
+    }
+    return c.json({ status: "ok" });
+  });
   app.onError((error, c) => {
     const { code, message, status } = safeError(error);
     console.error(
@@ -51,6 +90,16 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         ...errorLogFields(error, c.get("requestId")),
       }),
     );
+    if (
+      (status === 429 || status === 503) &&
+      c.req.path.startsWith("/internal/v1/fonts")
+    ) {
+      const retry =
+        error instanceof AppError
+          ? error.details?.retryAfterSeconds
+          : undefined;
+      c.header("Retry-After", String(typeof retry === "number" ? retry : 2));
+    }
     const currentVersion =
       error instanceof AppError &&
       (code === "DRAFT_VERSION_CONFLICT" ||
@@ -71,7 +120,14 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         error: {
           code,
           message:
+            c.req.path.startsWith("/internal/v1/fonts") ||
+            code.startsWith("FONT_") ||
+            code === "INVALID_FONT" ||
             code === "USER_STORAGE_QUOTA" ||
+            code === "OUTPUTS_PROTECTED" ||
+            code === "PROJECT_HAS_KEPT_OUTPUTS" ||
+            code === "RETENTION_CHANGED" ||
+            code === "RETENTION_CONFLICT" ||
             (extended && isDraftReplyQuotaErrorCode(code))
               ? localizedDiagnostic(message, language)
               : message,

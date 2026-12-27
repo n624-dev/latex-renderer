@@ -4,10 +4,10 @@ category: Felsökning och säkerhet
 title: Felsökning
 description: Hitta orsaken till problem med inloggning, installation, konvertering och nedladdning.
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6c0337d7bf37"
-translatedFrom: "59b55b859db2"
+revision: "ab8877414c85"
+translatedFrom: "af8be4538ef1"
 ---
 
 ## Börja här {#確認する順序}
@@ -15,6 +15,10 @@ translatedFrom: "59b55b859db2"
 1. **Kontrollera [tjänstens status](/status/)** för att se om ett allmänt avbrott eller underhåll pågår.
 2. **Kontrollera det befintliga jobbet.** Om konverteringen redan har startat, öppna samma jobb under **Historik** eller kör `n624-latex jobs get <jobId>` i CLI.
 3. **Läs diagnostik och logg.** På webben öppnar du diagnostiken på resultatsidan. I CLI, kontrollera `.render/errors.json` och den detaljerade loggen `.render/compile.log`.
+
+Öppna [Aviseringar](/admin/notifications/) i administrationsmenyn för att se öppna problem och historik. Siffran visar antalet olästa öppna aviseringar. Följ länken i aviseringen för att undersöka problemet. Att markera den som läst för alla stänger inte problemet.
+
+Administratörer kan köra `n624-latex admin notifications list` eller välja `notifications` i menyn `n624-latex admin`. Lägg till `--all` för historik. `n624-latex admin notifications get ID` visar detaljer. `n624-latex admin notifications seen ID --yes` markerar aviseringen som läst för alla. Den stängs när problemet är löst. Bara ägare ser aviseringar om säkerhetskopior.
 
 ## Vanliga problem {#代表的な問題}
 
@@ -47,7 +51,7 @@ translatedFrom: "59b55b859db2"
 - **Målet används eller `OUTPUT_BUSY` visas.**
   Stäng visaren där utdatafilen är öppen eller vänta tills processen som skriver till samma mapp är klar och försök hämta igen.
 - **Resultatet har gått ut eller utrymmet är slut.**
-  Har resultatet gått ut, konvertera den sparade revisionen eller de lokala filerna på nytt. Har du nått din kvot, ta bort avslutade jobb som inte behövs. Är serverns disk full, meddela administratören. Du kan också [planera och ta bort sparade revisioner](/sv/docs/cli/#revision-cleanup) som du inte längre behöver.
+  Har resultatet gått ut, konvertera den sparade versionen eller de lokala filerna på nytt. Har du nått din kvot, ta bort avslutade jobb som inte behövs. Är serverns disk full, meddela administratören. Du kan också [planera och ta bort sparade versioner](/sv/docs/cli/#revision-cleanup) som du inte längre behöver.
 
 ## Lagring av renderingsutdata på en egen server {#output-storage}
 

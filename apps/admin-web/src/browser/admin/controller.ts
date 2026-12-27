@@ -1,3 +1,5 @@
+import { browserFetch, requestError } from "../request-error.js";
+import type { AuditLabels } from "@latex-renderer/shared/audit";
 import { sessionMatches } from "../session-recovery.js";
 import { loginLink, recordSignIn, finishSignOut } from "../login-link.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
@@ -13,9 +15,11 @@ import type { AdminBrowserPage } from "../../browser-pages.js";
 import { fillMessage } from "../message-template.js";
 import { storageDiagnosticMessage } from "../render/responses.js";
 import { createControls } from "./controls.js";
-import { registerAdminSession } from "./view.js";
+import { registerAdminSession, showRequestCount } from "./view.js";
 import { createDashboard } from "./dashboard.js";
 import { adminJobLabel, createJobs } from "./jobs.js";
+import { createNotifications } from "./notifications.js";
+import { watchNotificationCount } from "./notification-count.js";
 import { createKeys } from "./keys.js";
 import { createSystem } from "./system.js";
 import { createTex } from "./tex.js";
@@ -48,7 +52,9 @@ function messageFrom(value: unknown, fallback: string): string {
 }
 
 export function installAdmin(
-  catalog: Readonly<Partial<Record<AdminMessage, string>>>,
+  catalog: Readonly<Partial<Record<AdminMessage, string>>> & {
+    audit?: AuditLabels;
+  },
 ): void {
   const adminMessage = (
     key: AdminMessage,
@@ -69,6 +75,7 @@ export function installAdmin(
   const me: AdminIdentity = { role: "admin" };
   let csrfToken = "";
   let loadGeneration = 0;
+  let stopCount: (() => void) | undefined;
 
   const showError = (error: unknown) => {
     displayError(err, error instanceof Error ? error.message : String(error));
@@ -94,7 +101,7 @@ export function installAdmin(
       headers.set("X-CSRF-Token", csrfToken);
     }
     const url = "/admin/api/v1" + path;
-    const pending = fetch(url, {
+    const pending = browserFetch(url, {
       credentials: "same-origin",
       cache: "no-store",
       ...options,
@@ -127,7 +134,7 @@ export function installAdmin(
             {
               url,
               async read(path, init) {
-                const result = await fetch(path, init);
+                const result = await browserFetch(path, init);
                 // Offline notifications are coalesced, so check every reply.
                 if (
                   !init.signal?.aborted &&
@@ -175,7 +182,7 @@ export function installAdmin(
   }
 
   async function readResponse(response: Response): Promise<unknown> {
-    const text = await response.text();
+    const text = await response.text().catch(requestError);
     let value: unknown = null;
     if (text) {
       try {
@@ -185,7 +192,12 @@ export function installAdmin(
       }
     }
     if (!response.ok)
-      throw new Error(messageFrom(value, `HTTP ${response.status}`));
+      throw Object.assign(
+        new Error(messageFrom(value, `HTTP ${response.status}`)),
+        {
+          code: asRecord(asRecord(value)?.error)?.code,
+        },
+      );
     return value;
   }
 
@@ -224,6 +236,11 @@ export function installAdmin(
   if (keys) pages.keys = keys.keys;
   if (
     typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "notifications"
+  )
+    pages.notifications = createNotifications(context);
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
     __ADMIN_BROWSER_PAGE__ === "jobs" ||
     __ADMIN_BROWSER_PAGE__ === "sources"
   )
@@ -246,16 +263,17 @@ export function installAdmin(
     __ADMIN_BROWSER_PAGE__ === "system" ||
     __ADMIN_BROWSER_PAGE__ === "audit"
   )
-    Object.assign(pages, createSystem(context));
+    Object.assign(pages, createSystem(context, catalog.audit));
 
   const load = async () => {
     const generation = ++loadGeneration;
+    stopCount?.();
     updates?.suspendUpdateActions();
     controls.stopManagerWatch();
     keys?.invalidateKeys();
     err.textContent = "";
     try {
-      const response = await fetch("/auth/session", {
+      const response = await browserFetch("/auth/session", {
         credentials: "same-origin",
         cache: "no-store",
       });
@@ -266,6 +284,12 @@ export function installAdmin(
       }
       const session: unknown = await response.json();
       if (generation !== loadGeneration) return;
+      if (
+        asRecord(asRecord(session)?.error)?.code === "IDENTITY_NOT_PROVISIONED"
+      ) {
+        location.replace(loginLink(403) + "&request=1");
+        return;
+      }
       const token = asRecord(session)?.csrfToken;
       if (!response.ok || typeof token !== "string" || !token)
         throw new Error(messageFrom(session, adminMessage("couldNotSignIn")));
@@ -286,6 +310,9 @@ export function installAdmin(
         controls.closeAdminDialog();
         out.textContent = "";
       }
+      me.requestCount =
+        typeof person.requestCount === "number" ? person.requestCount : 0;
+      showRequestCount(me.requestCount);
       me.role = person.role;
       me.userId = person.userId;
       csrfToken = token;
@@ -302,7 +329,7 @@ export function installAdmin(
       const locale = synchronizeDisplayLocale(
         me.displayLocale,
         (language) =>
-          fetch("/app/api/v1/me/locale", {
+          browserFetch("/app/api/v1/me/locale", {
             method: "PATCH",
             credentials: "same-origin",
             headers: {
@@ -318,6 +345,7 @@ export function installAdmin(
       );
       if (locale === false) return;
       showAccount(me);
+      stopCount = watchNotificationCount();
       const page =
         typeof __ADMIN_BROWSER_PAGE__ === "undefined"
           ? (document.body.dataset.page ?? "dashboard")
@@ -344,6 +372,7 @@ export function installAdmin(
 
   const stop = () => {
     loadGeneration++;
+    stopCount?.();
     keys?.invalidateKeys();
     controls.stopManagerWatch();
     controls.closeAdminDialog();
@@ -359,7 +388,7 @@ export function installAdmin(
   }
   document.querySelector("#logout")?.addEventListener("click", () => {
     stop();
-    void fetch("/auth/logout", {
+    void browserFetch("/auth/logout", {
       method: "POST",
       credentials: "same-origin",
       headers: { "X-CSRF-Token": csrfToken },

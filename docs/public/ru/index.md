@@ -4,10 +4,10 @@ category: Начало работы
 title: Руководство по LaTeX Renderer
 description: Преобразуйте документы LaTeX в PDF из браузера, терминала или с помощью ИИ-ассистента.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5e321dbbe36e"
-translatedFrom: "76ae4ece5608"
+revision: "a07ab22376f0"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Создайте свой первый PDF {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Hello, LaTeX!
 | --- | --- | --- |
 | **Преобразовать документ в браузере** | Веб-приложение | [Преобразование в браузере](/ru/docs/web/) |
 | **Запустить преобразование в терминале и сохранить результат локально** | CLI для Windows, macOS или Linux | [Установка CLI](/ru/docs/client/) |
-| **Преобразовать документ из ChatGPT или Claude** | Remote MCP с OAuth | [Подключение ChatGPT или Claude](/ru/docs/mcp/) |
+| **Преобразовать документ из ChatGPT или Claude** | Remote MCP с OAuth | [Подключения к сервисам ИИ (Этот сайт)](/ru/docs/mcp/) / [Подключения к сервисам ИИ (Свой сервер)](/ru/docs/ai-connections/) |
 | **Работать с локальными документами в Codex или Claude Code** | CLI, Local MCP и навык | [Работа с Codex или Claude Code](/ru/docs/integrations/) |
 | **Автоматизировать преобразование в своём приложении** | HTTP API | [Публичный API](/ru/docs/api/) |
 | **Запустить сервис на своём сервере Linux** | Самостоятельное размещение | [Эксплуатация своего сервера](/ru/docs/self-hosting/) |

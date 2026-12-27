@@ -22,6 +22,14 @@ export function handleAdminError(error: Error, c: Context): Response {
   const safe = safeError(error);
   const language = c.req.header("Accept-Language");
   const extended = c.req.header("Prefer") === storageDiagnosticsPreference;
+  if (
+    (safe.status === 429 || safe.status === 503) &&
+    c.req.path.startsWith("/app/api/v1/fonts")
+  ) {
+    const retry =
+      error instanceof AppError ? error.details?.retryAfterSeconds : undefined;
+    c.header("Retry-After", String(typeof retry === "number" ? retry : 2));
+  }
   if (safe.status === 503 && safe.code.startsWith("PREVIEW_"))
     c.header("Retry-After", "2");
   // Fixed categories only: no provider URL, response content or credential.

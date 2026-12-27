@@ -4,10 +4,10 @@ category: Problemen oplossen en beveiliging
 title: Beveiliging van accounts en documenten
 description: Bescherm inloggegevens en ingezonden bestanden en lees hoe de toegang tot de renderer en het beheer is afgebakend.
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a4811087c929"
-translatedFrom: "be2bd4b5e558"
+revision: "8929324f3ab3"
+translatedFrom: "2ab665266fea"
 ---
 
 - Vraag de beheerder onmiddellijk om een gelekte API-sleutel in te trekken en een nieuwe uit te geven.
@@ -28,7 +28,7 @@ Alle LaTeX-bronnen en bijlagen gelden als onbetrouwbare invoer. Symbolische kopp
 Openbare documentatie en downloads, afgeschermde pagina's (`/app/` en `/admin/`) en de render-API gebruiken aparte paden op één canonieke HTTPS-origin.
 
 - **Netwerkgrens.** In het Cloudflare-profiel vormen Tunnel/Workers de enige ingang. In het standalone-profiel is dit een reverse proxy met TLS. De applicatiediensten luisteren op de loopbackinterface. De interne API, SQLite en beheersockets blijven privé. Afgeschermde pagina's worden buiten zoekindexen gehouden.
-- **Browserauthenticatie en sessies.** Aanmelden via een externe identiteitsprovider vereist een exacte overeenkomst van `provider + issuer + subject`. Accounts worden niet automatisch gekoppeld op basis van e-mail of weergavenaam. De server kan sessies direct intrekken. Verzoeken die de toestand wijzigen, vereisen een exacte overeenkomst van `Origin` en een sessiegebonden CSRF-token. Wachtwoorden worden beschermd met `scrypt` en een extra geheim (pepper) dat aan root toebehoort. Beperk bij openbare installaties ook verbindingen en verzoekfrequentie op de proxy en gebruik DDoS-bescherming van de provider.
+- **Browserauthenticatie en sessies.** Aanmelden via een externe identiteitsprovider vereist een exacte overeenkomst van `provider + issuer + subject`. Accounts worden niet automatisch gekoppeld op basis van e-mail of weergavenaam. De server kan sessies direct intrekken. Verzoeken die de toestand wijzigen, vereisen een exacte overeenkomst van `Origin` en een sessiegebonden CSRF-token. Wachtwoorden worden beschermd met `scrypt` en een extra geheim (pepper) dat aan root toebehoort. Beperk bij openbare installaties ook verbindingen en verzoekfrequentie op de proxy en gebruik DDoS-bescherming van de provider. Goedkeuring koppelt alleen de gecontroleerde identiteit. Het verzoek vereist dezelfde oorsprong en maakt geen sessie aan.
 - **Remote MCP.** `/mcp`, het OAuth-tokenendpoint en de metadata voor servicedetectie zijn openbaar bereikbaar. Tools vereisen een kortlevend Bearer-token met beperkte doelgroep en scopes. Autorisatie gebruikt de browsersessie van `/app/` en koppelt toegang expliciet aan een bestaande actieve gebruiker.
   - Het standaardantwoord (`content`) bevat alleen eigenaarsgebonden ID's, statussen, cursors en begrensde diagnostiek die nodig zijn voor een volgende stap. Paden en diagnostiek uit gebruikersinvoer worden als onbetrouwbare gegevens teruggegeven, zonder controletekens en met grenzen aan lengte en aantal.
   - De standaardinhoud `content` en diagnostische logboeken bevatten geen OAuth-tokens, API-sleutels, tickets, onbewerkte base64, volledige bronnen, complete logboeken, stacktraces, subject-ID's van Access of interne serverpaden. Volledige PDF's en logboeken zijn alleen beschikbaar door een resource te lezen, waarbij het eigendom opnieuw wordt gecontroleerd.
@@ -40,3 +40,7 @@ Openbare documentatie en downloads, afgeschermde pagina's (`/app/` en `/admin/`)
 - Het fragment (`#...`) van de URL die de CLI opent, bevat een eenmalig starttoken. De browser verwijdert het direct uit de geschiedenis en wisselt het in voor een kortdurende sessie.
 - Elke API-bewerking vereist een exacte overeenkomst van `Origin`, een Bearer-sessie en een afzonderlijk CSRF-token. CORS is uitgeschakeld, de Host en het loopbackadres van de client worden gecontroleerd en er gelden een strikt CSP-beleid, `frame-ancestors 'none'` en `no-store`.
 - De ingevoerde sleutel gaat uitsluitend naar de opslagbewerking en verschijnt niet in antwoorden over status, diagnostiek of testconversies. Het scherm sluit na 30 minuten inactiviteit of 2 uur na het starten.
+
+## Ondertekeningssleutels voor tickets {#ticket-keys}
+
+Roteer de sleutel in de serverconfiguratie. Verwijder de oude sleutel normaal gesproken na 35 minuten. Bij een lek moet de eigenaar de sleutel direct intrekken via Beheer → Systeem. Openstaande tickets met die sleutel vervallen. `n624-latex admin ticket-keys revoke --help`

@@ -12,6 +12,7 @@ import {
 import {
   acquireMutationLockOnHandle,
   applicationRuntimeGroup,
+  guardHostMutation,
   HOST_MUTATION_DIRECTORY,
   HOST_SOCKET_DIRECTORY,
   openHostMutationLockForPath,
@@ -106,13 +107,16 @@ export async function acquireDirectMutationLocks({
         await parent.close();
       }
     }
-    return {
+    const locks = {
       primaryFd: primary.fd,
       legacyFd: legacy?.fd,
       async release() {
         await Promise.all([primary.release(), legacy?.release()]);
       },
     };
+    return directory === HOST_MUTATION_DIRECTORY
+      ? guardHostMutation(locks)
+      : locks;
   } catch (error) {
     await Promise.all([primary?.release(), legacy?.release()]);
     throw error;

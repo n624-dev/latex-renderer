@@ -8,6 +8,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/server";
 import {
+  compactMcpSchema,
   mcpConnectionCapabilitiesSchema,
   cleanupRecovery,
   renderDiagnosticsSchema,
@@ -101,12 +102,20 @@ export function createPublicMcp(options: {
         description,
         annotations,
         _meta,
-        inputSchema: publicReferenceJsonSchema(
-          z.toJSONSchema(inputSchema, { io: "input", unrepresentable: "any" }),
+        // Seal field-specific references before sharing identical schemas.
+        inputSchema: compactMcpSchema(
+          publicReferenceJsonSchema(
+            z.toJSONSchema(inputSchema, {
+              io: "input",
+              unrepresentable: "any",
+            }),
+          ),
         ) as Tool["inputSchema"],
         ...(name === "get_profile"
           ? {
-              outputSchema: z.toJSONSchema(definition.outputSchema),
+              outputSchema: compactMcpSchema(
+                z.toJSONSchema(definition.outputSchema),
+              ),
             }
           : name === "get_render_artifacts"
             ? { outputSchema: publicArtifactOutputSchema(definitions) }
@@ -636,16 +645,18 @@ export function createPublicMcp(options: {
       );
     if (!options.transport(access.transportId))
       return new Response(null, { status: 403 });
-    return mcp.fetch(request, {
-      authInfo: {
-        token,
-        clientId: access.profileId,
-        scopes: [...access.scopes],
-        resource: new URL(options.tokens.resource),
-        expiresAt: Math.floor(access.expiresAt / 1000),
-        extra: { signal: request.signal },
-      },
-    });
+    return options.dispatch.serve(access, request.signal, async () =>
+      mcp.fetch(request, {
+        authInfo: {
+          token,
+          clientId: access.profileId,
+          scopes: [...access.scopes],
+          resource: new URL(options.tokens.resource),
+          expiresAt: Math.floor(access.expiresAt / 1000),
+          extra: { signal: request.signal },
+        },
+      }),
+    );
   };
 }
 
@@ -753,7 +764,7 @@ function publicArtifactOutputSchema(
       .strict()
       .optional(),
   });
-  return publicReferenceJsonSchema(z.toJSONSchema(schema));
+  return compactMcpSchema(publicReferenceJsonSchema(z.toJSONSchema(schema)));
 }
 
 const recoverableTools: ReadonlySet<string> = new Set<RendererMcpTool>([
@@ -807,7 +818,7 @@ function resultText(structuredContent: Record<string, unknown>): string {
   const text = JSON.stringify(structuredContent.result ?? structuredContent);
   return text.length <= maxResultTextLength
     ? text
-    : `${text.slice(0, maxResultTextLength)}\n[Shortened after ${maxResultTextLength} of ${text.length} characters. Ask for a smaller page or range.]`;
+    : `${text.slice(0, maxResultTextLength)}\n[Shortened after ${maxResultTextLength} of ${text.length} characters. The structured result is complete. Tools with pages or ranges can return less at once.]`;
 }
 
 /** Diagnostics or log range as text, with the public Job ID and cursor. */

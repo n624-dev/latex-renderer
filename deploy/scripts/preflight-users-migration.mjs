@@ -46,6 +46,8 @@ try {
     migrated.migrate();
     const afterUsers = usersSnapshot(db);
     const afterCounts = tableCounts(db);
+    for (const table of ["sign_in_requests", "sign_in_limits"])
+      if (!afterCounts.has(table)) throw new Error("Missing table " + table);
     if (JSON.stringify(afterUsers) !== JSON.stringify(beforeUsers))
       throw new Error("Existing user identity, role, or status data changed");
     for (const [table, count] of beforeCounts) {
@@ -212,6 +214,16 @@ function assertSchema(db) {
     ["table", "job_output_stages"],
     ["trigger", "output_stages_terminal"],
     ["trigger", "output_stages_recover"],
+    ["table", "job_preview_variants"],
+    ["table", "project_output_policies"],
+    ["table", "job_output_policies"],
+    ["table", "output_policy_order"],
+    ["table", "project_kept_jobs"],
+    ["table", "project_kept_artifacts"],
+    ["view", "project_kept_output_matches"],
+    ["trigger", "record_project_output_policy"],
+    ["trigger", "record_kept_artifacts"],
+    ["trigger", "keep_successful_project_outputs"],
   ]) {
     if (
       !db
@@ -220,6 +232,10 @@ function assertSchema(db) {
     )
       throw new Error(`Output stage ${type} ${name} is absent`);
   }
+  db.prepare(`SELECT jobs.history_expired_at,job_preview_requests.lockdown_generation,
+    job_preview_variants.lockdown_generation,pdf_inspections.lockdown_generation,
+    document_probes.lockdown_generation FROM jobs,job_preview_requests,
+    job_preview_variants,pdf_inspections,document_probes LIMIT 0`);
   if (db.prepare("PRAGMA foreign_key_check").all().length !== 0)
     throw new Error("SQLite foreign_key_check failed");
 }

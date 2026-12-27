@@ -1,7 +1,10 @@
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { openAdminPage, origin } from "../helpers/admin-page.js";
-import { launchTestBrowser } from "../helpers/browser-engine.js";
+import {
+  launchTestBrowser,
+  triggerRefreshAndWaitForBody,
+} from "../helpers/browser-engine.js";
 
 const path = "/app/projects/?q=a%26b";
 const owner = { userId: "first", role: "user" };
@@ -115,12 +118,7 @@ it.each([
     state.me = me;
     state.token = "renewed";
     state.signedIn = true;
-    const checked = page.waitForResponse(origin + "/app/api/v1/me");
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await (await checked).finished();
-    await page.evaluate(
-      () => new Promise<void>((done) => requestAnimationFrame(() => done())),
-    );
+    await triggerRefreshAndWaitForBody(page, "/app/api/v1/me", "focus");
     expect(await field.inputValue()).toBe("Unfinished");
     expect(await submit.isEnabled()).toBe(allowed);
     expect(state.writes).toEqual([]);

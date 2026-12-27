@@ -4,17 +4,17 @@ category: Kendi sunucunuzda barındırma
 title: Sunucuyu güncelleme veya önceki sürüme dönme
 description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumunda uygun kurtarma yolunu seçin.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "ec461503711a"
-translatedFrom: "1295a972c17e"
+revision: "7d50905e32d6"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Güncellemeden önce {#更新する前に}
 
 | Değiştirilecek öğe | Kullanılacak bölüm |
 | --- | --- |
-| Sunucu uygulaması | **Yönetim → Güncellemeler** |
+| Sunucu uygulaması | **Yönetim → Yazılım güncellemeleri** |
 | TeX Live sürümü veya dilleri | **Yönetim → TeX ortamı**. [TeX ortamını değiştirme](/tr/docs/self-hosting/#tex環境の初期設定) bölümüne bakın. |
 | Yerel APT paketi `n624-latex` | [APT paketini güncelleme](/tr/docs/client/#apt-版の更新) |
 
@@ -36,7 +36,7 @@ Node.js çalıştırılabilir dosyası ve Corepack paketinin tamamı belirtilen 
 Her adımda etkin Updater sürümünü kontrol edin.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Kopyasını kaydet · v1.7.2](/tr/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Kopyasını kaydet, v1.7.2](/tr/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [yukarıdaki adımlar](#update-preflight)
 
 ## Güncelleme durursa {#更新が失敗した場合}

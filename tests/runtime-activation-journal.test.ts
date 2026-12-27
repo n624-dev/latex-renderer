@@ -20,8 +20,11 @@ import {
   restoreActivationJournalRecord,
   serializeManagerRecord,
 } from "../deploy/scripts/manager-demand.mjs";
+import {
+  imageManagerSource as source,
+  workerBuildDeclarations,
+} from "./helpers/image-manager-vm.js";
 
-const source = readFileSync("deploy/scripts/image-manager.mjs", "utf8");
 const storage = readFileSync("deploy/scripts/durable-storage.mjs", "utf8");
 const functions = [
   "emptyState",
@@ -174,6 +177,7 @@ function fixture(
     };
     return runInNewContext(
       `(async () => {
+      ${workerBuildDeclarations}
       ${functions}
       const operations = new Map();
       let state = await loadState();

@@ -107,6 +107,20 @@ export const publicRoutingCases = [
     gatewayStatus: 404,
   },
   {
+    method: "POST",
+    path: "/api/v1/fonts",
+    cloudflare: "gateway",
+    standalone: "gateway",
+    gatewayStatus: 401,
+  },
+  {
+    method: "GET",
+    path: `/api/v1/fonts/font_${"0".repeat(32)}`,
+    cloudflare: "gateway",
+    standalone: "gateway",
+    gatewayStatus: 401,
+  },
+  {
     method: "PATCH",
     path: `/api/v1/projects/project_${"0".repeat(32)}`,
     cloudflare: "gateway",

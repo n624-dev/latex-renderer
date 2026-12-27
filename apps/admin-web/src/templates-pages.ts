@@ -91,7 +91,7 @@ export function downloadsPage(
     ${tableHead([t("os"), t("method"), t("needs")])}
     ${row(doc("client") + "#debian-ubuntu-の-apt-パッケージ", "Debian / Ubuntu", "APT", t("bundledNode"))}
     ${row(doc("windows"), "Windows", t("installer"), t("requiredNode"))}
-    ${row(doc("client") + "#homebrew-でインストール", "Mac (Apple Silicon)", "Homebrew")}
+    ${row(doc("client") + "#homebrew-でインストール", "Mac (Apple Silicon)", "Homebrew", t("automaticNode"))}
     ${row(doc("client") + "#linux-macos", "Mac (Intel) / " + t("otherLinux"), t("commonInstaller"), t("requiredNode"))}
     </tbody></table></section>
     ${mcpbSection}

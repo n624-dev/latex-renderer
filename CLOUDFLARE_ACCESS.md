@@ -79,6 +79,8 @@ latex.example.com/api/v1/job-tickets/*
 latex.example.com/api/v1/environment
 latex.example.com/api/v1/environment/*
 latex.example.com/api/v1/pdf-inspections/compare
+latex.example.com/api/v1/fonts
+latex.example.com/api/v1/fonts/*
 latex.example.com/api/v1/projects
 latex.example.com/api/v1/projects/*
 ```

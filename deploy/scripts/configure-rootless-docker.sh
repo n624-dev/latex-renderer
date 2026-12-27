@@ -1,13 +1,18 @@
 #!/bin/sh
 set -eu
 
-if [ "$(id -u)" -ne 0 ] || [ "$#" -ne 0 ]; then
-  echo "Run configure-rootless-docker.sh as root without arguments" >&2
+if [ "$(id -u)" -ne 0 ] || [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --builder ]; }; then
+  echo "Run configure-rootless-docker.sh as root with optional --builder" >&2
   exit 64
 fi
 worker_user=latex-render-worker
-worker_uid=$(id -u "$worker_user")
 worker_home=/var/lib/latex-render-worker
+if [ "$#" -eq 1 ]; then
+  worker_user=latex-render-builder
+  worker_home=/var/lib/latex-render-builder
+  [ "$(stat -c '%U:%a' "$worker_home")" = "$worker_user:700" ] || exit 78
+fi
+worker_uid=$(id -u "$worker_user")
 runtime_dir="/run/user/$worker_uid"
 user_bus="unix:path=$runtime_dir/bus"
 
@@ -31,7 +36,9 @@ if [ ! -f "$worker_home/.config/systemd/user/docker.service" ]; then
   run_worker dockerd-rootless-setuptool.sh install --force
 fi
 source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
-if [ -f /etc/latex-renderer/renderer.env ]; then
+if [ "$#" -eq 1 ]; then
+  runtime_mode=classic
+elif [ -f /etc/latex-renderer/renderer.env ]; then
   runtime_mode=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$source_root/deploy/scripts/runtime-mode.mjs")
 else
   # Account/engine preparation precedes profile creation on a fresh host.

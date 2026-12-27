@@ -1,4 +1,14 @@
 {
+  "automaticNode": "Node.js asennetaan automaattisesti.",
+  "requestRetryAt": "Hakemus hylättiin. Voit hakea uudelleen alkaen {date}.",
+  "showPassword": "Näytä salasana",
+  "hidePassword": "Piilota salasana",
+  "requestAccess": "Pyydä käyttöoikeutta",
+  "requestIntro": "Olet kirjautunut sisään, mutta sinulla ei vielä ole käyttöoikeutta. Pyydä sitä, niin pääset alkuun ylläpitäjän hyväksyttyä pyynnön.",
+  "requestWaiting": "Saimme pyyntösi. Odota ylläpitäjän hyväksyntää ja kirjaudu sitten uudelleen sisään.",
+  "requestDeclined": "Pyyntöäsi ei hyväksytty. Ota tarvittaessa yhteyttä ylläpitäjään.",
+  "requestFull": "Emme voi ottaa pyyntöjä vastaan juuri nyt. Yritä myöhemmin uudelleen.",
+  "requestOtherAccount": "Kirjaudu toisella tilillä",
   "menu": "Valikko",
   "appearance": "Ulkoasu",
   "appearanceLanguage": "Ulkoasu ja kieli",
@@ -47,10 +57,10 @@
   "convertInBrowser": "Muunna selaimessa",
   "downloadClient": "Lataa asiakasohjelma",
   "readGuides": "Lue ohjeet",
-  "getStarted": "Aloita käyttö",
+  "getStarted": "Valitse muuntotapa",
   "homeSignIn": "Selaimessa käyttöä varten kirjaudu ylläpitäjän antamalla tilillä.",
   "webApp": "Käyttö selaimessa",
-  "aiIntegrations": "Tekoälyintegraatio",
+  "aiIntegrations": "Tekoäly-yhteydet",
   "homeMethods": "Valitse käyttötapa: {web}, {cli}, {ai} tai {api}.",
   "homeFailure": "Vaikka muunnos epäonnistuisi, voit tarkistaa lokin ja virhetiedot.",
   "signIn": "Kirjaudu sisään",
@@ -94,7 +104,7 @@
   "statusItem": "{label}: {state}",
   "cliName": "Komentorivi",
   "cliUse": "Muunna paikalliset tiedostot yhdellä komennolla.",
-  "externalName": "Integraatiot",
+  "externalName": "Tekoäly-yhteydet",
   "externalUse": "Luo ja muunna asiakirjoja tuetuissa sovelluksissa.",
   "apiUse": "Käynnistä muunnos omasta ohjelmasta.",
   "os": "Käyttöjärjestelmä",
@@ -121,5 +131,5 @@
   "renderStopped": "Renderöinti on pysähtynyt tai sen tilaa ei voitu tarkistaa.",
   "configError": "Kirjautumistapoja ei voitu tarkistaa. Ota yhteys ylläpitäjään.",
   "identityProvider": "Tunnistuspalvelu",
-  "installHeading": "Asenna CLI"
+  "installHeading": "Asenna komentoriviasiakas"
 }

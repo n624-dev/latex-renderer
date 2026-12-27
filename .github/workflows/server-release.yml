@@ -41,6 +41,7 @@ jobs:
       artifact-id: ${{ steps.assets.outputs.artifact-id }}
       commit: ${{ steps.source.outputs.commit }}
       draft-assets: ${{ steps.source.outputs.draft-assets }}
+      promotion-stable: ${{ steps.source.outputs.promotion-stable }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -126,6 +127,14 @@ jobs:
                 --deny-self-hosted-runners
               node deploy/scripts/verify-release-candidate-promotion.mjs \
                 "$CANDIDATE_TAG" "$RELEASE_TAG"
+              # Promotion advances the pointer on the Stable tag. The verified RC
+              # still describes the published release that users are upgrading from.
+              if ! published=$(git show "${CANDIDATE_TAG}:docs/self-hosting-release.json" | jq -er '.version | strings') ||
+                 [[ ! "$published" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::Missing or invalid Stable predecessor in $CANDIDATE_TAG:docs/self-hosting-release.json"
+                exit 65
+              fi
+              echo "promotion-stable=$published" >> "$GITHUB_OUTPUT"
               ;;
             *) exit 64 ;;
           esac
@@ -392,6 +401,8 @@ jobs:
             architecture: amd64
           - baseline: policy-predecessor
             architecture: amd64
+          - baseline: current-stable
+            architecture: amd64
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 360
     permissions:
@@ -447,6 +458,7 @@ jobs:
         env:
           UPDATE_MINUTES: 220
           CI_UPDATE_BASELINE: ${{ matrix.baseline }}
+          CI_PROMOTION_STABLE: ${{ needs.build.outputs.promotion-stable }}
           CI_UPDATE_PREDECESSOR_TAG: ${{ matrix.baseline == 'configured-predecessor' && vars.SERVER_UPDATE_PREDECESSOR_TAG || '' }}
           RELEASE_TAG: ${{ inputs.version }}
           RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
@@ -459,6 +471,7 @@ jobs:
           sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             TRANSITION_PHASE=update-e2e TRANSITION_PHASE_SECONDS="$((UPDATE_MINUTES * 60 - SECONDS))" \
             CI_UPDATE_BASELINE="$CI_UPDATE_BASELINE" \
+            CI_PROMOTION_STABLE="$CI_PROMOTION_STABLE" \
             CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
             /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \

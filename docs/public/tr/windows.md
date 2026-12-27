@@ -7,7 +7,7 @@ navOrder: 20
 updated: "2026-12-22"
 since: "v1.0.0"
 revision: "a8114e69fb46"
-translatedFrom: "0c13c21554ae"
+translatedFrom: "6edc96b779af"
 ---
 
 ## Kurulum {#インストール}

@@ -285,6 +285,46 @@ it("refreshes forms on return without a periodic timer", async () => {
   expect(send).toHaveBeenCalledTimes(2);
 });
 
+it("coalesces returns during the initial read into one subsequent check", async () => {
+  const initial = deferred<Response>();
+  send.mockReturnValueOnce(initial.promise).mockResolvedValueOnce(reply(2));
+  const page = start("return");
+  await tick();
+  window.dispatchEvent(new Event("focus"));
+  window.dispatchEvent(new Event("focus"));
+  await tick();
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+  initial.resolve(reply(1));
+  await tick(60_000);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(
+    new Headers(send.mock.calls[1]?.[1]?.headers).get("If-None-Match"),
+  ).toBe('W/"1"');
+  expect(page.change.mock.calls).toEqual([[1], [2]]);
+  page.stop();
+});
+
+it("respects Retry-After when a return overlaps a failed check", async () => {
+  const initial = deferred<Response>();
+  send.mockReturnValueOnce(initial.promise);
+  const page = start("return");
+  await tick();
+  window.dispatchEvent(new Event("focus"));
+  initial.resolve(
+    new Response(null, { status: 503, headers: { "Retry-After": "7" } }),
+  );
+  await tick(6999);
+  expect(send).toHaveBeenCalledOnce();
+  expect(page.event.mock.calls.map(([event]) => event.state)).toEqual([
+    "stale",
+  ]);
+  await tick(1);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(page.change.mock.calls).toEqual([[1]]);
+  page.stop();
+});
+
 it("holds new rows while interacting and preserves old order and missing rows", () => {
   const view = {
     atTop: true,

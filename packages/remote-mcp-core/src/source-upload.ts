@@ -12,6 +12,7 @@ import {
 import { createReadStream, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
+  requestSignal,
   assertSourceWritable,
   registerReservedSourceBatch,
   sourceRetentionDeadline,
@@ -707,7 +708,7 @@ export class RemoteSourceUploads {
         const directory = dirname(this.sources.sourcePath(leased));
         await rm(directory, { recursive: true, force: true });
         await syncRemovedAncestors(directory, this.storageRoot);
-        this.database.transaction(() => {
+        this.database.cleanupTransaction(() => {
           renewLease();
           this.database.sources.discardReservation(uploadId);
         });
@@ -810,6 +811,7 @@ async function assembleUploadChunks(
 ): Promise<string> {
   // A failed exclusive open must never unlink another writer's archive.
   const output = await open(archive, "wx", 0o660);
+  const signal = requestSignal();
   let offset = 0;
   try {
     try {
@@ -828,7 +830,7 @@ async function assembleUploadChunks(
             "Uploaded Source chunks do not match the durable offset",
             422,
           );
-        for await (const chunk of createReadStream(path)) {
+        for await (const chunk of createReadStream(path, { signal })) {
           await output.writeFile(chunk as Buffer);
         }
         offset += metadata.size;

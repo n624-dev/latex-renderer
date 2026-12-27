@@ -45,6 +45,7 @@ import {
 import type { RemoteSourceIngest } from "./source-ingest.js";
 
 export type RenderInput = {
+  fontIds?: readonly string[] | undefined;
   entrypoint?: string | undefined;
   outputs?: Array<"pdf" | "svg"> | undefined;
   engine?: RenderEngine | undefined;
@@ -125,6 +126,7 @@ export class RemoteJobs {
         entrypoint: input.entrypoint,
         outputs: input.outputs,
         engine: input.engine,
+        fontIds: input.fontIds?.length ? [...input.fontIds].sort() : undefined,
         reproducibility: input.reproducibility,
       },
     );
@@ -198,6 +200,7 @@ export class RemoteJobs {
         entrypoint,
         outputs,
         engine,
+        fontIds: input.fontIds,
         project: "project" in input ? input.project : undefined,
         timestamp,
       });
@@ -238,6 +241,7 @@ export class RemoteJobs {
           readJob: (id) =>
             assertOwnedJob(this.database, identity.userId, id, {
               provisionPrincipal: false,
+              forWholeRetry: id === jobId,
             }),
           limits: this.registrationLimits,
         },
@@ -326,8 +330,21 @@ export class RemoteJobs {
   cancel(identity: RemoteMcpIdentity, jobId: string): RemoteJobSummary {
     requireScope(identity.scopes, "mcp:cancel");
     assertOwnedJob(this.database, identity.userId, jobId);
-    if (this.database.jobs.cancel(jobId, nowIso()) !== 1)
-      throw new AppError("JOB_NOT_CANCELABLE", "Job is not cancelable", 409);
+    this.database.transaction(() => {
+      if (this.database.jobs.cancel(jobId, nowIso()) !== 1)
+        throw new AppError("JOB_NOT_CANCELABLE", "Job is not cancelable", 409);
+      this.database.audit({
+        actorType: "oauth",
+        actorId: identity.userId,
+        action: "render.canceled",
+        targetType: "job",
+        targetId: jobId,
+        result:
+          this.database.jobs.get(jobId)?.status === "canceled"
+            ? "success"
+            : "requested",
+      });
+    });
     return this.job({ ...identity, scopes: ["mcp"] }, jobId);
   }
 
@@ -343,6 +360,14 @@ export class RemoteJobs {
         throw new AppError(protection.code, protection.message, 409);
       if (this.database.jobs.markDeleting(jobId, nowIso()) !== 1)
         throw new AppError("JOB_NOT_DELETABLE", "Job is not deletable", 409);
+      this.database.audit({
+        actorType: "oauth",
+        actorId: identity.userId,
+        action: "render.deleted",
+        targetType: "job",
+        targetId: jobId,
+        result: "requested",
+      });
     });
     return { jobId, accepted: true };
   }

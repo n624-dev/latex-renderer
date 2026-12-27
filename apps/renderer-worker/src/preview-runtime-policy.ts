@@ -1,3 +1,4 @@
+import { verifyBuilderImage } from "../../../deploy/scripts/runtime-builder-image.mjs";
 import { readFile } from "node:fs/promises";
 import { get } from "node:http";
 import console from "node:console";
@@ -132,6 +133,21 @@ async function runtimeBase(
 
 async function readAdvisoryState(path: string): Promise<AdvisoryState> {
   return JSON.parse(await readFile(path, "utf8")) as AdvisoryState;
+}
+
+export async function verifyManagerAdmission(config: WorkerConfig) {
+  if (
+    process.env.RENDERER_MANAGER_BUILDER !== "true" ||
+    !config.imageManagerStatePath
+  )
+    return;
+  const { current } = await readAdvisoryState(config.imageManagerStatePath);
+  if (!current || current.runtimeImageId !== config.image)
+    throw new Error("Runtime differs from manager state");
+  const info = await inspect(config.image);
+  if (info.Id !== config.image) throw new Error("Unexpected Runtime image ID");
+  if (current.runtimeBuildProof?.builder === "manager")
+    verifyBuilderImage(info, current.runtimeBuildProof, config.image);
 }
 
 export async function hasCommittedRuntime({
@@ -324,7 +340,11 @@ export async function previewRuntimeSelection(
     ) {
       const mode = { requireCheckpoint: true, preview: true };
       const candidate = recordedBase(current);
-      if (hasTrustedRuntimeBuildProof(current, candidate)) {
+      if (
+        hasTrustedRuntimeBuildProof(current, candidate) &&
+        (process.env.RENDERER_MANAGER_BUILDER !== "true" ||
+          current.runtimeBuildProof?.builder === "manager")
+      ) {
         const replacement = await inspectRuntime(current.runtimeImageId);
         const target = await runtimeBase(replacement, checkpoint, candidate);
         const latest = await readAdvisoryState(path);

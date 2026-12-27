@@ -1,23 +1,35 @@
 import type {
   AuthoringProfile,
+  ManifestPage,
   PreviewRecovery,
   RecordedDateProfile,
   RenderEngine,
 } from "@latex-renderer/contracts";
 import {
+  pinnedFontIds,
   artifactHoursForJob,
   artifactRetentionExpiresAt,
   type JobRow,
   type RendererDatabase,
 } from "@latex-renderer/database";
+import {
+  renderManifestInputFileBytesLimit,
+  renderManifestInputFileLimit,
+} from "@latex-renderer/contracts";
 import { sha256Hex } from "@latex-renderer/shared";
 import type { DocumentRequirementInventory } from "./document-requirements.js";
-import { observedPdfFonts, recordedPdfDate } from "./pdf-inspection.js";
+import { measurements, stageEvidence } from "./render-measurements.js";
+import {
+  jobQualityReport,
+  observedPdfFonts,
+  recordedPdfDate,
+} from "./pdf-inspection.js";
 
 export interface RenderJobSummary {
   id: string;
   status: JobRow["status"];
   engine: RenderEngine;
+  fontIds?: string[];
   runtimeDigest: string | null;
   previousRuntimeDigest?: string;
   rendererVersion: string;
@@ -87,6 +99,7 @@ export function summarizeRenderJob(
     id: row.id,
     status: row.status,
     ...database.jobs.renderProvenance(row),
+    fontIds: pinnedFontIds(database, row.id),
     rendererVersion: row.renderer_version,
     sourceId: row.source_id,
     projectRevisionId: row.project_revision_id,
@@ -99,7 +112,7 @@ export function summarizeRenderJob(
     startedAt: row.started_at,
     finishedAt: row.completed_at,
     retentionExpiresAt:
-      !database.artifacts.isFinalJob(row.id) &&
+      !database.artifacts.hasKeptOutputs(row.id) &&
       (pdfPublished || artifacts.length > 0 || row.completed_at !== null)
         ? renderArtifactExpiry(database, row, retentionHours)
         : null,
@@ -159,12 +172,18 @@ export function renderJobManifest(
     extendedEvidence = true,
     resourceEvidence = extendedEvidence,
     stageDateEvidence = extendedEvidence,
+    productionEvidence = extendedEvidence,
+    configuredDigest = null,
+    offset,
+    limit,
   }: {
     inventory?: Awaited<ReturnType<DocumentRequirementInventory["reference"]>>;
     extendedEvidence?: boolean;
     resourceEvidence?: boolean;
     stageDateEvidence?: boolean;
-  } = {},
+    productionEvidence?: boolean;
+    configuredDigest?: string | null;
+  } & ManifestPage = {},
 ) {
   const jobId = row.id;
   const summary = summarizeRenderJob(
@@ -183,6 +202,10 @@ export function renderJobManifest(
   const recordedPdf = extendedEvidence
     ? database.artifacts.recordedPdf(jobId)
     : undefined;
+  const svgManifest =
+    productionEvidence && checkpoint?.svg_status === "succeeded"
+      ? database.artifacts.recordedSvgManifest(jobId)
+      : undefined;
   const downloadablePdf = summary.artifacts.find(
     ({ relativePath }) => relativePath === "result.pdf",
   );
@@ -206,9 +229,115 @@ export function renderJobManifest(
         ...(summary.authoringProfile ? [summary.authoringProfile] : []),
       ]),
     );
+  const pdf =
+    recordedPdf?.sha256 === recordedPdfSha256 &&
+    (checkpoint?.pdf_generation == null ||
+      recordedPdf?.storage_generation === checkpoint.pdf_generation)
+      ? recordedPdf
+      : undefined;
+  const report =
+    resourceEvidence && pdf ? jobQualityReport(database, pdf) : null;
+  const document =
+    productionEvidence && recordedPdfSha256
+      ? database.previews.document(jobId)
+      : undefined;
+  const revision =
+    productionEvidence && row.project_revision_id
+      ? database.projects.revisionOwned(row.project_revision_id, row.user_id, {
+          includeDeleted: true,
+        })
+      : undefined;
+  const draft =
+    productionEvidence && !row.source_id
+      ? database.drafts.renderInputIdentity(jobId)
+      : undefined;
+  const inputFiles = extendedEvidence
+    ? database.jobs.inputFileHashes(jobId)
+    : null;
+  const fonts = resourceEvidence
+    ? observedPdfFonts(pdf, report?.json)
+    : undefined;
+  // Page each list independently with the same window. Collection truncation
+  // describes what was saved and never changes with the requested window.
+  const page =
+    offset === undefined && limit === undefined
+      ? undefined
+      : {
+          offset: offset ?? 0,
+          limit: limit ?? 25,
+          nextOffset: null as number | null,
+        };
+  function window<T>(items: T[]) {
+    if (!page) return items;
+    const end = page.offset + page.limit;
+    if (items.length > end) page.nextOffset = end;
+    return items.slice(page.offset, end);
+  }
   return {
     schemaVersion: 1 as const,
     jobId,
+    ...(productionEvidence && {
+      production: {
+        version: 1 as const,
+        projectId: revision?.project_id ?? draft?.projectId ?? null,
+        draftVersion: draft?.version ?? null,
+        rendererVersion: row.renderer_version,
+        previousRuntimeDigest: summary.previousRuntimeDigest ?? null,
+        runtimeSelection:
+          !configuredDigest || !row.runtime_digest
+            ? ("unknown" as const)
+            : configuredDigest === row.runtime_digest
+              ? ("configured" as const)
+              : ("different_runtime" as const),
+        regeneration: "not_checked" as const,
+        datePolicyVersion: dateProfile?.policyVersion ?? null,
+        resourceLimits: {
+          recorderBytes: 262144,
+          recorderPathsPerStage: 96,
+          recorderPathBytes: 240,
+          pdfFontNames: 96,
+          inputFiles: renderManifestInputFileLimit,
+          inputFileListBytes: renderManifestInputFileBytesLimit,
+        } as const,
+        pdfPageCount:
+          document &&
+          document.pdf_sha256 === recordedPdfSha256 &&
+          (!pdf || document.pdf_artifact_id === pdf.id)
+            ? document.page_count
+            : null,
+        qualityReport:
+          report && pdf
+            ? {
+                inspectorVersion: report.inspectorVersion,
+                sha256: sha256Hex(report.json),
+                pdfSha256: pdf.sha256,
+                generation: pdfGeneration,
+                expiresAt: report.expiresAt,
+              }
+            : null,
+        svgManifest:
+          svgManifest?.storage_generation != null &&
+          svgManifest.storage_generation === checkpoint?.svg_generation
+            ? {
+                sha256: svgManifest.sha256,
+                generation: svgManifest.storage_generation,
+                downloadable: summary.artifacts.some(
+                  (artifact) =>
+                    artifact.relativePath === svgManifest.relative_path &&
+                    artifact.sha256 === svgManifest.sha256,
+                ),
+              }
+            : null,
+        svgLocationMatch: "unknown" as const,
+        observationScope: "last_recorded_generation_per_stage" as const,
+        missingStages: summary.outputs.filter(
+          (stage) => !observations.some((item) => item.stage === stage),
+        ),
+        recorderTrust: "tex_supplied" as const,
+        pdfFontTrust: "document_supplied" as const,
+        measurements,
+      },
+    }),
     status: summary.status,
     projectRevisionId: row.project_revision_id,
     ...(summary.authoringProfile && {
@@ -218,7 +347,11 @@ export function renderJobManifest(
     inputSha256: row.source_sha256,
     inputKind: row.source_id
       ? ("source_zip" as const)
-      : database.drafts.isPreviewJob(jobId)
+      : (
+            productionEvidence
+              ? draft !== undefined
+              : database.drafts.isPreviewJob(jobId)
+          )
         ? ("draft_manifest" as const)
         : ("unknown" as const),
     entrypoint: row.entrypoint,
@@ -227,7 +360,10 @@ export function renderJobManifest(
     outputs: summary.outputs,
     pdfSha256: downloadablePdf?.sha256 ?? null,
     ...(extendedEvidence && {
-      inputFiles: database.jobs.inputFileHashes(jobId),
+      inputFiles: inputFiles && {
+        ...inputFiles,
+        files: window(inputFiles.files),
+      },
       settingsFingerprint: fingerprint("render-settings-v1", reproducibility),
       ...(appliedPdfDate && {
         appliedPdfSettingsFingerprint: {
@@ -238,21 +374,19 @@ export function renderJobManifest(
       errorCode: row.error_code,
       runtimeInventory:
         inventory?.runtimeDigest === row.runtime_digest ? inventory : null,
-      ...(resourceEvidence && {
-        pdfFontResources: observedPdfFonts(
-          database,
-          recordedPdf?.sha256 === recordedPdfSha256 &&
-            (checkpoint?.pdf_generation == null ||
-              recordedPdf?.storage_generation === checkpoint.pdf_generation)
-            ? recordedPdf
-            : undefined,
-        ),
+      ...(fonts && {
+        pdfFontResources:
+          fonts.status === "observed"
+            ? { ...fonts, items: window(fonts.items) }
+            : fonts,
       }),
       canonicalPdf: recordedPdfSha256
         ? {
             sha256: recordedPdfSha256,
             generation: pdfGeneration,
-            downloadable: downloadablePdf?.sha256 === recordedPdfSha256,
+            downloadable:
+              downloadablePdf?.sha256 === recordedPdfSha256 &&
+              pdf !== undefined,
           }
         : null,
       svgAssociation:
@@ -284,7 +418,7 @@ export function renderJobManifest(
             }
           : null,
     }),
-    artifacts: summary.artifacts,
+    artifacts: window(summary.artifacts),
     stages: summary.stages ?? null,
     recordedTiming: {
       createdAt: row.created_at,
@@ -292,50 +426,56 @@ export function renderJobManifest(
       startedAt: row.started_at,
       finishedAt: row.completed_at,
     },
-    workerObservations: observations.map(
-      ({ telemetry, queueWaitMs, svgAttempt, errorCode, ...record }) => {
-        const phases = telemetry?.runtimePhaseSeconds;
-        return {
-          ...record,
-          ...(extendedEvidence && {
-            queueWaitMs,
-            ...(errorCode !== undefined && { errorCode }),
-            svgAttempt:
-              svgAttempt ??
-              (record.stage === "svg" &&
-              checkpoint?.svg_generation === record.generation
-                ? checkpoint.svg_attempt
-                : null),
-            runtimeBoundarySamples: telemetry?.runtimeBoundarySamples ?? {},
-            containerLimits: telemetry?.containerLimits ?? null,
-            ...(stageDateEvidence &&
-              reproducibility && {
-                appliedReproducibility:
-                  telemetry?.appliedReproducibility ?? null,
-              }),
-            ...(resourceEvidence && {
-              recorderResources: telemetry?.recorderResources ?? null,
+    workerObservations: observations.map((observation) => {
+      const { telemetry, queueWaitMs, svgAttempt, errorCode, ...record } =
+        observation;
+      const phases = telemetry?.runtimePhaseSeconds;
+      const runtimePhaseSeconds = {
+        setup: phases?.setup ?? null,
+        ...(record.stage === "pdf"
+          ? {
+              compile: phases?.compile ?? null,
+              pdfinfo: phases?.pdfinfo ?? null,
+              preview: phases?.preview ?? null,
+            }
+          : {
+              svg_capture: phases?.svg_capture ?? null,
+              svg_export: phases?.svg_export ?? null,
             }),
+      };
+      const resources = telemetry?.recorderResources;
+      return {
+        ...record,
+        ...(productionEvidence && {
+          evidence: stageEvidence(observation, runtimePhaseSeconds),
+        }),
+        ...(extendedEvidence && {
+          queueWaitMs,
+          ...(errorCode !== undefined && { errorCode }),
+          svgAttempt:
+            svgAttempt ??
+            (record.stage === "svg" &&
+            checkpoint?.svg_generation === record.generation
+              ? checkpoint.svg_attempt
+              : null),
+          runtimeBoundarySamples: telemetry?.runtimeBoundarySamples ?? {},
+          containerLimits: telemetry?.containerLimits ?? null,
+          ...(stageDateEvidence &&
+            reproducibility && {
+              appliedReproducibility: telemetry?.appliedReproducibility ?? null,
+            }),
+          ...(resourceEvidence && {
+            recorderResources: resources
+              ? { ...resources, items: window(resources.items) }
+              : null,
           }),
-          // A null duration means no sample was observed for that phase.
-          runtimePhaseSeconds: {
-            setup: phases?.setup ?? null,
-            ...(record.stage === "pdf"
-              ? {
-                  compile: phases?.compile ?? null,
-                  pdfinfo: phases?.pdfinfo ?? null,
-                  preview: phases?.preview ?? null,
-                }
-              : {
-                  svg_capture: phases?.svg_capture ?? null,
-                  svg_export: phases?.svg_export ?? null,
-                }),
-          },
-          workCacheFallbackReason: telemetry?.workCacheFallbackReason ?? null,
-          containerSampleMissing: record.containerSample === null,
-        };
-      },
-    ),
+        }),
+        runtimePhaseSeconds,
+        workCacheFallbackReason: telemetry?.workCacheFallbackReason ?? null,
+        containerSampleMissing: record.containerSample === null,
+      };
+    }),
+    ...(page && { page }),
     reproducibility,
     pdfSvgMatch: "not_checked" as const,
   };
@@ -347,11 +487,16 @@ export async function readRenderJobManifest(
   retentionHours: number,
   publicOrigin: string,
   inventory: DocumentRequirementInventory,
-  evidence: { resourceEvidence?: boolean; stageDateEvidence?: boolean } = {},
+  evidence: {
+    resourceEvidence?: boolean;
+    stageDateEvidence?: boolean;
+    productionEvidence?: boolean;
+  } & ManifestPage = {},
 ) {
   const reference = await inventory.reference(readJob().runtime_digest);
   return renderJobManifest(database, readJob(), retentionHours, publicOrigin, {
     inventory: reference,
+    configuredDigest: inventory.configuredDigest,
     ...evidence,
   });
 }

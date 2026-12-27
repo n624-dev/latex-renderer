@@ -4,10 +4,10 @@ category: Vlastní server
 title: Provoz LaTeX Renderer na vlastním serveru
 description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstalujte službu s aktualizacemi a zálohami.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "2ae4ec6edb91"
-translatedFrom: "1dc566373d49"
+revision: "8a8d594e5eaa"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -79,6 +79,8 @@ Pro Updater ponechte 4 GiB volného místa. Pokud odesíláte zálohy, nastavte 
 
 Po přihlášení vlastníka do `/admin/` zaregistrujte uživatele.
 
+- Pro přihlášení heslem zadejte alespoň 12 znaků nebo zvolte **Vygenerovat heslo**. Před vytvořením účtu klikněte na **Kopírovat** a heslo bezpečně uložte. Později ho už nepůjde zobrazit.
+- **Cloudflare Access / OIDC** — Nejprve pošlete adresu aplikace. Po přihlášení vyberte **Požádat o přístup**. Ve **Správě → Uživatelé** ověřte totožnost, vyberte roli a žádost schvalte nebo zamítněte. Jen vlastník může vybrat stávající účet podle jména nebo e-mailu. Propojením se udělí všechna práva účtu. Po schválení se znovu přihlaste. Žádost vyprší po 14 dnech. Po zamítnutí počkejte 7 dní. Pokud jsou žádosti vypnuté, při vytváření uživatele zvolte **Přidat pomocí identifikátoru**.
 - **Web a Remote MCP.** V části **Uživatelé** vytvořte uživatele, zaregistrujte jeho identitu pro zvolený způsob přihlášení a předejte mu adresu webové aplikace.
 - **CLI, Local MCP a HTTP API.** Vytvořte účet služby propojený s uživatelem. V části **Klíče API → Vydat klíč API** vydejte vykreslovací klíč s `render:create` a `render:read:own` (předpona `lrk_...`) a předejte jej bezpečným kanálem.
 
@@ -200,10 +202,17 @@ První nastavení připraví překladové prostředí. Pro přidání jazyků ne
 
 | Nastavení | Doporučená hodnota |
 | --- | --- |
-| Image | `latest` (pro značky s pevným datem vyberte značku odpovídající architektuře) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (ve výchozím nastavení vypnuto) |
+| Způsob výběru | `latest` (pro značky s pevným datem vyberte značku odpovídající architektuře) |
+| Jazyk | `collection-langenglish`, `collection-langjapanese` |
+| Běžné automatické aktualizace | `weekly` |
+
+Vyberte **Způsob výběru → Datum** a do pole **Verze** zadejte `2026-12-03-r2` (`-r2`–`-r99`). Běžné aktualizace se přepnou na ruční. Chybějící obraz lze sestavit místně jen při zadání data bez přípony. Volba je ve výchozím nastavení zapnutá. Při nastavení `operator.managerBuilder=true` je nutný publikovaný základní obraz.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- Ve výstupu `n624-latex admin tex status` zkontrolujte `current.debianSnapshot`.
+- Pomocí `n624-latex admin tex history` zjistíte ID a pomocí `n624-latex admin tex operation <id>` zobrazíte podrobnosti.
+
+Pro běžné aktualizace vyberte `daily`, `weekly`, `monthly` nebo `manual`. Týdenní a měsíční značky se nemění. Samostatné povolení bezpečnostních aktualizací umožní použít podepsanou opravu i v ručním režimu nebo u pevně zvoleného obrazu. Závažnost a návrhy oprav zobrazí `n624-latex admin tex status`, historii operací `n624-latex admin tex history`.
 
 - Z veřejného balíčku GHCR se stahuje pouze **základní obraz** bez jazyků, určený pevným otiskem. Server vytvoří **běhový obraz** s vybranými jazyky a aktuálním kódem vykreslovací služby. Místní obraz téže konfigurace se použije znovu. Běhové obrazy se veřejně nepublikují.
 - Sestavení pokračuje i po zavření prohlížeče. Poté ve správě ověřte aktivní prostředí a jazyky. Při chybě stažení zkontrolujte přístup HTTPS k `ghcr.io` a odpovídající architekturu.
@@ -245,7 +254,8 @@ Konfiguraci a tajné údaje daného hostitele uchovávejte mimo aplikaci a praco
 | `/etc/latex-renderer/update-manager.env` | Účet pro nasazení bez práv roota | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Vazby a trasy produkčního Workeru | `0600` |
 | `/etc/cloudflared/config.yml` | Pravidla pro příchozí provoz Cloudflare Tunnel | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, klíč tiketů a přihlašovací údaje správcovských služeb | Podle souboru |
+| `/etc/latex-renderer/secrets/` | Pepper a přihlašovací údaje správcovských služeb | Podle souboru |
+| `/etc/latex-renderer/ticket-keys/` | Klíče pro podepisování tiketů (`TICKET_SIGNING_KEY_DIR`) | Složka `0750`, soubory klíčů `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Klientské tajemství profilu OIDC | `0440` |
 
 > [!WARNING]

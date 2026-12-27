@@ -4,17 +4,17 @@ category: Alojamiento propio
 title: Actualizar el servidor o volver a una versión anterior
 description: Aplica una versión estable, comprueba el resultado y elige una vía de recuperación si falla.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "caf7fd0c7b34"
-translatedFrom: "1295a972c17e"
+revision: "2c342b9c1804"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Antes de actualizar {#更新する前に}
 
 | Qué quieres cambiar | Dónde hacerlo |
 | --- | --- |
-| Aplicación del servidor | **Administración → Actualizaciones** |
+| Aplicación del servidor | **Administración → Actualizaciones de software** |
 | Versión o idiomas de TeX Live | **Administración → Entorno TeX**. Consulta [Cambiar el entorno TeX](/es/docs/self-hosting/#tex環境の初期設定). |
 | Paquete APT local `n624-latex` | [Actualizar el paquete APT](/es/docs/client/#apt-版の更新) |
 
@@ -36,7 +36,7 @@ La comprobación previa registra automáticamente las herramientas instaladas po
 Compruebe la versión activa de Updater tras cada paso.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Guardar una copia · v1.7.2](/es/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Guardar una copia, v1.7.2](/es/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [pasos anteriores](#update-preflight)
 
 ## Si se detiene la actualización {#更新が失敗した場合}

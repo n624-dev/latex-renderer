@@ -24,7 +24,7 @@ export async function openStorageFile(root: string, key: string) {
 // lstat/realpath followed by a pathname open alone would leave a parent-swap
 // race. This requires Linux /proc/self/fd; if unavailable it
 // fails closed instead of falling back to a symlink-following pathname open.
-async function openStorageDirectory(
+export async function openStorageDirectory(
   root: string,
   parts: readonly string[],
   visit?: (directory: FileHandle, depth: number) => Promise<void>,

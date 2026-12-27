@@ -27,10 +27,33 @@ export type OutputMessage =
   | "outputCheck-failed"
   | "outputCheck-pending"
   | "outputCheck-monitoring"
+  | "outputUnavailable"
+  | "outputPrepare"
+  | "outputNoBackend"
+  | "outputAlternative"
+  | "outputLimitsLost"
+  | "outputProbe"
   | "outputReason"
   | "outputSharedStorage";
 export function outputModeLabel(mode: string | null): string;
+export function outputStatusFields(
+  status: RendererOutputStatus,
+  text: (key: OutputMessage) => string,
+  formatBytes: (bytes: number) => string,
+  initial?: boolean,
+): [label: string, value: string, detail?: string, sharedLimitLabel?: string][];
+export function outputWarning(
+  status: RendererOutputStatus,
+  text: (
+    key:
+      | "outputMonitoringWarning"
+      | "outputAutomaticWarning"
+      | "outputLiveMonitoring",
+  ) => string,
+): string;
 export function outputStatusRows(
   status: RendererOutputStatus,
   text: (key: OutputMessage) => string,
+  formatBytes: (bytes: number) => string,
+  initial?: boolean,
 ): [string, string][];

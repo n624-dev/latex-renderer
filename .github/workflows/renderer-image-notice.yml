@@ -1,0 +1,64 @@
+name: renderer-image-notice
+
+on:
+  workflow_run:
+    workflows: [renderer-image-daily, renderer-image-scan, renderer-security-advisories]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: renderer-image-notice
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'n624-dev/latex-renderer' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      # No checkout, artifact downloads, logs or user-supplied text.
+      - name: Maintain one public review issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RESULT: ${{ github.event.workflow_run.conclusion }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+        run: |
+          set -euo pipefail
+          case "$WORKFLOW" in
+            renderer-image-daily|renderer-image-scan|renderer-security-advisories) ;;
+            *) exit 65 ;;
+          esac
+          repo="repos/$GITHUB_REPOSITORY"
+          link="https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT"
+          status='Run did not succeed'
+          if [[ "$RESULT" == success ]]; then
+            reviews=$(gh api --paginate "$repo/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+              --jq '.jobs[].steps[]? | select(.name=="Review Base findings" and .conclusion=="success") | .number')
+            [[ -n "$reviews" ]] || exit 0
+            status='Review reported findings, including those without a fix'
+          fi
+          title='TeX Base security and publication review'
+          marker='<!-- renderer-image-notice-v1 -->'
+          number=$(gh api --paginate "$repo/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request==null and .user.login=="github-actions[bot]" and ((.body // "") | startswith("<!-- renderer-image-notice-v1 -->"))) | .number')
+          line="- $WORKFLOW · $status · [Run $RUN_ID/$ATTEMPT]($link)"
+          if [[ -z "$number" ]]; then
+            body=$(printf '%s\nReview the linked run summaries. Use the private security reporting channel for undisclosed issues.\n\n%s' "$marker" "$line")
+            gh api --silent -X POST "$repo/issues" -f title="$title" -f body="$body"
+          else
+            [[ "$number" =~ ^[0-9]+$ ]]
+            gh api --silent -X POST "$repo/issues/$number/comments" -f body="$line"
+            gh api --silent -X PATCH "$repo/issues/$number" -f state=open
+          fi

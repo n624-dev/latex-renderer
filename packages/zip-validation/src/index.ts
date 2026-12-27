@@ -13,12 +13,17 @@ import { dirname, extname, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
 import yauzl, { type Entry, type ZipFile } from "yauzl";
+import { AppError, SOURCE_FILE_EXTENSIONS } from "@latex-renderer/shared";
 import {
-  AppError,
-  isSourceZipName,
-  SOURCE_FILE_EXTENSIONS,
-} from "@latex-renderer/shared";
+  SOURCE_PATH_LIMITS,
+  SourcePathIndex,
+  sourcePathIssue,
+  type SourcePathIssue,
+  type SourcePathLimits,
+} from "@latex-renderer/shared/source-path";
+export { writeUploadBody } from "./upload-body.js";
 export {
+  withBufferedIntake,
   reclaimZipIntake,
   withZipIntake,
   zipExtractionFootprint,
@@ -32,6 +37,13 @@ export {
 } from "./verified-tree.js";
 
 const allowedExtensions = new Set(SOURCE_FILE_EXTENSIONS);
+const pathIssueMessages: Readonly<Record<SourcePathIssue, string>> = {
+  ZIP_CONTROL_CHARACTER: "ZIP path contains control characters",
+  ZIP_ABSOLUTE_PATH: "ZIP contains an absolute path",
+  ZIP_DEPTH: "ZIP path depth is invalid",
+  ZIP_DOT_PATH: "ZIP path has an unsafe component",
+  ZIP_UNSAFE_NAME: "ZIP path contains an unsafe file name",
+};
 
 export interface ZipLimits {
   maxExtractedBytes: number;
@@ -73,11 +85,9 @@ export async function validateAndExtract(
   // declared size and report ZIP_SIZE_MISMATCH themselves.
   const zip = await openZip(zipPath, { validateEntrySizes: false });
   const zipHandle = await open(zipPath, "r");
-  const seen = new Set<string>();
-  const canonicalNames = new Map<
-    string,
-    { path: string; directory: boolean }
-  >();
+  // Compare paths canonically, but keep the ZIP spelling on disk so TeX
+  // references written in NFD still resolve byte-for-byte.
+  const names = new SourcePathIndex();
   const paths: string[] = [];
   let entries = 0;
   let files = 0;
@@ -101,33 +111,12 @@ export async function validateAndExtract(
         );
       await assertLocalHeader(zipHandle, entry);
       const normalized = normalizeEntry(entry.fileName, limits);
-      const duplicateKey = normalized.normalize("NFC").toLowerCase();
-      if (seen.has(duplicateKey))
+      if (names.add(normalized) !== undefined)
         throw new AppError(
           "ZIP_DUPLICATE_PATH",
           "ZIP contains duplicate normalized paths",
           422,
         );
-      seen.add(duplicateKey);
-      // Compare every path component canonically, but keep the ZIP spelling on
-      // disk so TeX references written in NFD still resolve byte-for-byte.
-      const components = normalized.replace(/\/$/, "").split("/");
-      for (let index = 1; index <= components.length; index += 1) {
-        const original = components.slice(0, index).join("/");
-        const key = original.normalize("NFC").toLowerCase();
-        const prior = canonicalNames.get(key);
-        const directory = index < components.length || normalized.endsWith("/");
-        if (
-          prior !== undefined &&
-          (prior.path !== original || prior.directory !== directory)
-        )
-          throw new AppError(
-            "ZIP_DUPLICATE_PATH",
-            "ZIP contains duplicate normalized paths",
-            422,
-          );
-        canonicalNames.set(key, { path: original, directory });
-      }
       assertEntryType(entry, normalized);
       if (normalized.endsWith("/")) continue;
       files += 1;
@@ -445,10 +434,7 @@ export async function extractValidatedSourceFiles(
 
 export function validateEntrypointPath(
   value: string,
-  limits: Pick<ZipLimits, "maxDepth" | "maxNameLength"> = {
-    maxDepth: 10,
-    maxNameLength: 200,
-  },
+  limits: Readonly<SourcePathLimits> = SOURCE_PATH_LIMITS,
 ): string {
   if (value.endsWith("/") || value.includes("\\"))
     throw new AppError(
@@ -456,13 +442,7 @@ export function validateEntrypointPath(
       "Entrypoint must be a relative POSIX .tex path",
       422,
     );
-  const normalized = normalizeEntry(value, {
-    ...limits,
-    maxExtractedBytes: 1,
-    maxFileBytes: 1,
-    maxEntries: 1,
-    maxFiles: 1,
-  });
+  const normalized = normalizeEntry(value, limits);
   if (extname(normalized).toLowerCase() !== ".tex")
     throw new AppError(
       "INVALID_ENTRYPOINT",
@@ -474,10 +454,7 @@ export function validateEntrypointPath(
 
 export function validateSourceFilePath(
   value: string,
-  limits: Pick<ZipLimits, "maxDepth" | "maxNameLength"> = {
-    maxDepth: 10,
-    maxNameLength: 200,
-  },
+  limits: Readonly<SourcePathLimits> = SOURCE_PATH_LIMITS,
 ): string {
   if (value.endsWith("/"))
     throw new AppError(
@@ -485,13 +462,7 @@ export function validateSourceFilePath(
       "Source path must name a file",
       422,
     );
-  const normalized = normalizeEntry(value, {
-    ...limits,
-    maxExtractedBytes: 1,
-    maxFileBytes: 1,
-    maxEntries: 1,
-    maxFiles: 1,
-  });
+  const normalized = normalizeEntry(value, limits);
   const extension = extname(normalized).toLowerCase();
   if (!allowedExtensions.has(extension))
     throw new AppError(
@@ -598,47 +569,14 @@ async function assertLocalHeader(
   }
 }
 
-function normalizeEntry(name: string, limits: ZipLimits): string {
-  // eslint-disable-next-line no-control-regex -- ZIP paths must reject every C0/DEL control byte.
-  if (name.includes("\0") || /[\u0001-\u001f\u007f]/.test(name))
-    throw new AppError(
-      "ZIP_CONTROL_CHARACTER",
-      "ZIP path contains control characters",
-      422,
-    );
-  const replaced = name.replaceAll("\\", "/");
-  if (
-    replaced.startsWith("/") ||
-    replaced.startsWith("//") ||
-    /^[A-Za-z]:/.test(replaced)
-  ) {
-    throw new AppError(
-      "ZIP_ABSOLUTE_PATH",
-      "ZIP contains an absolute path",
-      422,
-    );
-  }
-  const directory = replaced.endsWith("/");
-  const parts = replaced.split("/");
-  if (directory) parts.pop();
-  if (parts.length === 0 || parts.length > limits.maxDepth)
-    throw new AppError("ZIP_DEPTH", "ZIP path depth is invalid", 422);
-  for (const part of parts) {
-    if (part.length === 0 || part === "." || part === "..")
-      throw new AppError(
-        "ZIP_DOT_PATH",
-        "ZIP path has an unsafe component",
-        422,
-      );
-    if (!isSourceZipName(part, limits.maxNameLength)) {
-      throw new AppError(
-        "ZIP_UNSAFE_NAME",
-        "ZIP path contains an unsafe file name",
-        422,
-      );
-    }
-  }
-  return `${parts.join("/")}${directory ? "/" : ""}`;
+function normalizeEntry(
+  name: string,
+  limits: Readonly<SourcePathLimits>,
+): string {
+  const issue = sourcePathIssue(name, limits);
+  if (issue !== undefined)
+    throw new AppError(issue, pathIssueMessages[issue], 422);
+  return name.replaceAll("\\", "/");
 }
 
 function assertEntryType(entry: Entry, normalized: string): void {

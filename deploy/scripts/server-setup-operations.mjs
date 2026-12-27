@@ -1,5 +1,7 @@
+import { controlled } from "./server-setup-preflight.mjs";
 import { readSettingsInventory } from "./server-settings-inventory.mjs";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile, realpath } from "node:fs/promises";
+import { parseEnv } from "node:util";
 import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -34,7 +36,7 @@ import {
   validateSetupOwnerRequest,
 } from "../../packages/server-setup-core/src/index.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
-import { acquireMutationLock } from "./mutation-lock.mjs";
+import { withHostMutationLock } from "./mutation-lock.mjs";
 import { prepareServerSetupMutationLock } from "./server-setup-prepare.mjs";
 import {
   readSetupDatabase,
@@ -116,15 +118,6 @@ export async function requireSetupIdle({ allowInitialRetry = false } = {}) {
     );
 }
 
-async function withLock(operation) {
-  const lock = await acquireMutationLock();
-  try {
-    return await operation();
-  } finally {
-    await lock.release();
-  }
-}
-
 export async function recoverSetupOperation() {
   const { installation, authentication } = await setupOperationStatus();
   if (installation) {
@@ -132,7 +125,7 @@ export async function recoverSetupOperation() {
     return (await createInitialServerSetupHost("auto")).recover();
   }
   if (authentication)
-    return withLock(async () => {
+    return withHostMutationLock(async () => {
       const { store, host } = createAuthenticationChangeHost(
         authentication.format === 2,
       );
@@ -187,7 +180,9 @@ export async function setupBackupRetention(request) {
       ),
     );
   };
-  return request?.create || request?.confirmation ? withLock(run) : run();
+  return request?.create || request?.confirmation
+    ? withHostMutationLock(run)
+    : run();
 }
 
 export async function setupApprovalKey() {
@@ -229,6 +224,10 @@ async function reviewExisting(candidate, store) {
   if (oidcProvider(candidate))
     requireManagedOidcSecretSlot(store, prepared.after);
   const old = importServerSetupReview(before);
+  if (candidate.operator?.managerBuilder && !old.operator?.managerBuilder) {
+    const { preflightBuilder } = await import("./runtime-builder.mjs");
+    await preflightBuilder();
+  }
   const ready = ownerReady(candidate);
   return {
     current: old,
@@ -275,7 +274,7 @@ export async function applySetupOperation(
   { reason } = {},
 ) {
   if (scope === "existing")
-    return withLock(async () => {
+    return withHostMutationLock(async () => {
       await requireSetupIdle();
       if ((await controlledServerSetupRelease()) !== release)
         throw Object.assign(new Error("Release changed"), {
@@ -556,7 +555,7 @@ export async function prepareSetupOwner(candidate, request, confirm, release) {
     requireOwnerPreparation(reviewed, request);
     return reviewed;
   }
-  return withLock(async () => {
+  return withHostMutationLock(async () => {
     await requireSetupIdle();
     if ((await controlledServerSetupRelease()) !== release)
       throw Object.assign(new Error("Release changed"), {
@@ -695,4 +694,86 @@ export async function readPendingInitialSetupInventory() {
   if (journal?.kind !== "initial") return undefined;
   const { gid } = createAuthenticationChangeHost();
   return readSettingsInventory(journal.after.environment, gid);
+}
+
+// Keep this adapter local to the host. It accepts no paths or environment
+// from the terminal and opens the managed database only after confirmation.
+export async function setupLocalRecovery(action, input) {
+  if (process.geteuid?.() !== 0) throw new Error("Root required");
+  return withHostMutationLock(async () => {
+    await requireSetupIdle();
+    const release = await controlledServerSetupRelease();
+    if (
+      import.meta.filename !==
+        join(release, "deploy/scripts/server-setup-operations.mjs") ||
+      (await realpath("/opt/latex-renderer/current")) !== release
+    )
+      throw new Error("Release changed");
+    const entry = join(release, "apps/admin-local/dist/recovery.js");
+    if ((await controlled(entry)) !== entry)
+      throw new Error("Untrusted local administration module");
+    const { withLocalRecovery } = await import(entry);
+    const { uid, gid } = applicationDatabaseIdentity();
+    const file = await lstat(setupDatabasePath);
+    if (
+      !file.isFile() ||
+      file.nlink !== 1 ||
+      !uid ||
+      file.uid !== uid ||
+      (await realpath(setupDatabasePath)) !== setupDatabasePath
+    )
+      throw new Error("Managed database required");
+    const store = new ServerSetupSecrets(secrets, gid, 0, 0, true);
+    const keys = { pepperId: "v1" };
+    if (
+      (action === "bootstrap" || action === "provisionOwner") &&
+      input?.authMode === "password"
+    )
+      keys.password = await store.read("auth-password-pepper");
+    if (action === "issueKey") {
+      const settings =
+        await createAuthenticationChangeHost().store.environment();
+      keys.pepperId = parseEnv(settings).API_KEY_PEPPER_ID ?? "v1";
+      keys.apiKey = await store.read("api-key-pepper");
+    }
+    try {
+      return await withLocalRecovery(
+        setupDatabasePath,
+        keys,
+        input?.password,
+        (ops) => {
+          switch (action) {
+            case "bootstrap":
+              return ops.bootstrap(input);
+            case "provisionOwner":
+              return ops.provisionOwner(input);
+            case "enableUser":
+              return ops.enableUser(input[0]);
+            case "issueKey":
+              return ops.issueKey(input[0]);
+            case "revokeAll":
+              return ops.revokeAll();
+            case "listUsers":
+              return ops.listUsers();
+            case "diagnose":
+              return ops.diagnose();
+            case "repair":
+              return ops.repair(input[0]);
+            case "retire":
+              return ops.retire(input[0], input[1]);
+            case "revokeTicket":
+              return ops.revokeTicket(input[0], {
+                expiresAt: input[1],
+                reason: input[2],
+              });
+            default:
+              throw new Error("Invalid recovery action");
+          }
+        },
+      );
+    } finally {
+      keys.password?.fill(0);
+      keys.apiKey?.fill(0);
+    }
+  });
 }

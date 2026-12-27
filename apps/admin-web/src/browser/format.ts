@@ -1,5 +1,7 @@
 import { formatStatusTime } from "../status-time.js";
 
+export { timeZoneLabel } from "../status-time.js";
+
 export function formatDate(
   value: string | null | undefined,
   locale: string,
@@ -18,24 +20,7 @@ export function formatDate(
   });
 }
 
-export function timeZoneLabel(locale: string, date = new Date()) {
-  return (
-    new Intl.DateTimeFormat(locale, { timeZoneName: "short" })
-      .formatToParts(date)
-      .find((p) => p.type === "timeZoneName")?.value ?? ""
-  );
-}
-
-export function formatBytes(bytes: number | null | undefined): string {
-  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—";
-  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
-  let index = 0;
-  while (bytes >= 1024 && index < units.length - 1) {
-    bytes /= 1024;
-    index++;
-  }
-  return `${Number(bytes.toFixed(index === 0 || bytes >= 100 ? 0 : 1))} ${units[index]}`;
-}
+export { formatBytes } from "@latex-renderer/shared/locale";
 
 const engines = new Map([
   ["lualatex", "LuaLaTeX"],

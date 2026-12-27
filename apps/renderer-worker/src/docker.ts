@@ -1,3 +1,4 @@
+import { fontCommand } from "./render-fonts.js";
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import {
   chmodSync,
@@ -416,7 +417,7 @@ export function rendererRunArguments(
     : Math.max(config.maxOutputBytes, rendererTemporaryMiB * MIB);
   // Older images cannot select non-Lua engines, but still use the same
   // default entrypoint for LuaLaTeX, PDF inspection and saved PDF previews.
-  const command =
+  let command =
     script !== undefined
       ? [
           "/bin/sh",
@@ -430,6 +431,8 @@ export function rendererRunArguments(
             ? "/opt/renderer/compile.sh"
             : "/opt/renderer/compile-with-engine.sh",
         ];
+  const fonts = conversion ? undefined : config.renderFonts;
+  if (fonts?.length) command = fontCommand(fonts, command);
   const containerName = rendererContainerName(
     jobId,
     leaseGeneration,
@@ -496,6 +499,10 @@ export function rendererRunArguments(
     `SVG_CONVERSION_TIMEOUT_SECONDS=${config.svgConversionTimeoutSeconds}`,
     "--mount",
     `type=bind,src=${extracted},dst=/work/input,readonly`,
+    ...(fonts?.flatMap(({ path, filename }) => [
+      "--mount",
+      `type=bind,src=${path},dst=/work/fonts/${filename},readonly`,
+    ]) ?? []),
     ...(stage === undefined
       ? []
       : ["--env", `LATEX_RENDER_STAGE=${stage.mode}`]),

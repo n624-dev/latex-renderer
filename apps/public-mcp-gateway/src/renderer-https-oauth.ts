@@ -3,6 +3,7 @@ import {
   isRendererMcpScope,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
+import { displayClientName } from "./oauth-clients.js";
 import type { HttpsCredentials } from "./https-credential-keys.js";
 import { requestHttpsJson, type HttpsJsonClient } from "./https-json.js";
 import {
@@ -172,7 +173,7 @@ export class RendererHttpsOAuth {
     accessToken: string,
     protocolVersion: string,
     signal: AbortSignal,
-  ): Promise<{ id: string }> {
+  ): Promise<{ id: string; displayName?: string }> {
     const id = randomBytes(16).toString("hex");
     const message = await this.request({
       url: new URL(this.connection.resource),
@@ -202,7 +203,14 @@ export class RendererHttpsOAuth {
       !isSafeIdentifier(message.result.structuredContent.id)
     )
       throw new Error("Renderer did not return a verified profile");
-    return { id: message.result.structuredContent.id };
+    // Older servers return only the ID. Treat an optional label as display text.
+    const { displayName } = message.result.structuredContent;
+    const name =
+      typeof displayName === "string" ? displayClientName(displayName) : null;
+    return {
+      id: message.result.structuredContent.id,
+      ...(name ? { displayName: name } : {}),
+    };
   }
 
   async #token(

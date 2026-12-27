@@ -5,7 +5,11 @@ import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-scri
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { previewPng } from "../fixtures/preview-png.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  launchTestBrowser,
+  newTestPage,
+  routeConnectionCheck,
+} from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { holdLongTimers } from "../helpers/held-timers.js";
 import {
@@ -16,6 +20,7 @@ import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { adminBrowserPages } from "../../apps/admin-web/src/browser-pages.js";
 import type { BackupRetentionRun } from "../../deploy/scripts/backup-retention.mjs";
+import { auditLabels } from "../../packages/shared/src/audit-messages.js";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import { resolveRuntimeSetting } from "../../packages/server-setup-core/src/runtime-settings.mjs";
 import { rendererOutputStatus } from "../../deploy/scripts/renderer-output-settings.mjs";
@@ -131,6 +136,8 @@ async function fixture(
     extraUsers = [] as Array<Record<string, unknown>>,
     farOwner = false,
     pagedKeys = false,
+    verificationKids = [] as string[],
+    revokedTicketKids = [] as string[],
   } = {},
 ) {
   if (!browser) throw new Error("Browser not started");
@@ -401,7 +408,10 @@ async function fixture(
       await route.fulfill({
         json: {
           ...retentionStatus,
-          archives: retentionStatus.plan.keep.map((name) => ({
+          archives: [
+            ...retentionStatus.plan.keep,
+            ...retentionStatus.plan.delete,
+          ].map((name) => ({
             name,
             bytes: 2000,
           })),
@@ -577,6 +587,7 @@ async function fixture(
       return;
     }
     const values: Record<string, unknown> = {
+      "/notifications": { items: [] },
       "/me": identity,
       "/users": { items: [user, ...extraUsers], nextCursor: null },
       [`/users/${userId}`]: user,
@@ -621,6 +632,7 @@ async function fixture(
         deletable: false,
       },
       "/system/status": {
+        revokedTicketKids,
         maintenance: "normal",
         worker: "running",
         writeEnabled: true,
@@ -687,7 +699,7 @@ async function fixture(
           },
         ],
       },
-      "/system/ticket-keys": { activeKid: "fixture", verificationKids: [] },
+      "/system/ticket-keys": { activeKid: "fixture", verificationKids },
       "/backups/status": {
         backup: { active: "inactive", result: "success" },
         verification: { active: "failed", result: "timeout" },
@@ -721,6 +733,7 @@ async function fixture(
           : kind === "tex"
             ? "tex-environment"
             : kind;
+  await routeConnectionCheck(page, origin);
   await routeWebFonts(page, origin);
   await page.goto(`${origin}/admin/${path}/${query}`);
   if (kind !== "docs") {
@@ -765,24 +778,41 @@ it.each([false, true])(
     const summary = page.locator("#retention-summary");
     expect(await summary.textContent()).toContain("12時間ごと");
     expect(await summary.textContent()).toContain("977 KiB");
-    expect(
-      await summary
-        .locator("dd")
-        .filter({ hasText: latestBackup })
-        .textContent(),
-    ).toContain(latestBackup);
     const backups = page.locator("#backups-content");
-    expect(await backups.textContent()).toContain("失敗 (timeout)");
-    expect(await summary.textContent()).toContain(verifiedBackup);
-    expect(
-      await backups
-        .getByRole("row")
-        .filter({ hasText: latestBackup })
-        .textContent(),
-    ).toContain(messages("protectedArchive"));
-    expect(await summary.textContent()).toContain("前回の整理");
-    expect(await summary.textContent()).toContain(previouslyDeletedBackup);
-    expect(await backups.textContent()).toContain("削除対象の一覧を確定");
+    expect(await backups.innerText()).not.toMatch(/待機中|\.tar\.age| · /);
+    expect(await backups.innerText()).toContain(messages("backupNotVerified"));
+    expect(await backups.innerText()).toContain(
+      messages("backupVerifyTimeout"),
+    );
+    expect(await backups.innerText()).not.toContain(
+      messages("backupCheckFailed"),
+    );
+    expect(await backups.innerText()).toContain("状態を確認した日時");
+    expect(await summary.textContent()).not.toContain(".tar.age");
+    expect(await summary.locator("dd").first().innerText()).toContain("2 KiB");
+    expect(await summary.locator("dd").nth(1).innerText()).toContain(
+      messages("backupOther"),
+    );
+    expect(await summary.innerText()).toContain("バックアップを残す期間と量");
+    expect(await summary.innerText()).toContain("前回の整理");
+    expect(await summary.innerText()).toContain(
+      "1件のバックアップを削除しました。",
+    );
+    expect(await summary.innerText()).toContain(
+      messages("retentionNoDeletions"),
+    );
+    expect(await summary.locator("thead th").count()).toBe(2);
+    expect(await backups.innerText()).toContain(messages("retentionReview"));
+    const rows = backups.locator("#stored-backups tbody tr");
+    expect(await rows.first().innerText()).toContain(
+      messages("retentionLatestLocalBackup"),
+    );
+    expect(await rows.nth(1).innerText()).toContain(
+      messages("backupKeepVerified"),
+    );
+    expect(await rows.last().locator("td").nth(2).textContent()).toBe(
+      messages("backupWillKeep"),
+    );
     await page.locator("#retention-edit").click();
     const form = page.locator("#retention-form");
     const age = form.locator('[name="maxAgeDays"]');
@@ -801,20 +831,30 @@ it.each([false, true])(
     await bytes.fill("0");
     await previewButton.click();
     await expect.poll(() => preview.textContent()).toContain(olderBackup);
-    expect(
-      await preview.locator("ul").first().locator("li").allTextContents(),
-    ).toEqual([olderBackup]);
-    expect(await preview.textContent()).toContain(latestBackup);
-    expect(await preview.textContent()).toContain(verifiedBackup);
+    expect(await preview.innerText()).not.toContain(".tar.age");
+    expect(await preview.locator("details[open]").count()).toBe(0);
+    const deletion = preview.locator("ul").first();
+    expect(await deletion.locator("time").getAttribute("datetime")).toBe(
+      "2026-11-26T02:15:00.000Z",
+    );
+    expect(await deletion.innerText()).toContain("2 KiB");
+    expect(await preview.locator("details code").allTextContents()).toEqual([
+      olderBackup,
+      latestBackup,
+      verifiedBackup,
+    ]);
+    await deletion.locator("summary").click();
+    expect(await deletion.innerText()).toContain(olderBackup);
     expect(await preview.locator(".warning li").allTextContents()).toEqual([
-      "保護されたバックアップの世代数が上限を超えています。",
-      "保護されたバックアップの合計サイズが上限を超えています。",
-      "保護されたバックアップが保持日数の上限を超えています。",
+      messages("retentionProtectedOverGenerations"),
+      messages("retentionProtectedOverBytes"),
+      messages("retentionProtectedOverAge"),
     ]);
     const dialog = page.locator("dialog[open]");
     expect(await dialog.textContent()).toContain("すぐに削除されます");
     expect(await confirmButton.getAttribute("class")).toContain("danger");
     await dialog.locator("[data-dialog-cancel]").click();
+    await page.locator("dialog.admin-dialog").waitFor({ state: "detached" });
     expect(mutations).toEqual([]);
     await page.locator("#retention-edit").click();
     await age.fill("2");
@@ -840,7 +880,13 @@ it.each([false, true])(
     const result = page.locator("#retention-result");
     await expect
       .poll(() => result.textContent())
-      .toContain(failPrune ? "整理は失敗しました" : "整理が完了しました");
+      .toContain(
+        messages(
+          failPrune
+            ? "retentionSavedPruneFailed"
+            : "retentionSavedPruneSucceeded",
+        ),
+      );
     expect(mutations).toEqual([
       {
         path: retentionPath,
@@ -858,29 +904,33 @@ it.each([false, true])(
       expect(await result.textContent()).toContain(
         "BACKUP_CONTROL_UNAVAILABLE",
       );
-      expect(await summary.textContent()).toContain(previouslyDeletedBackup);
     } else {
-      expect(await result.textContent()).toContain(olderBackup);
-      await expect
-        .poll(() => summary.textContent())
-        .not.toContain(previouslyDeletedBackup);
-      expect(await summary.textContent()).not.toContain(
-        previouslyDeletedBackup,
+      expect(await result.textContent()).toContain(
+        "1件のバックアップを削除しました。",
       );
     }
+    expect(await result.textContent()).not.toContain(".tar.age");
     // The refreshed plan has warnings. Only successful pruning replaces
     // the previous run, which then shows its own copy of the warnings.
     await expect
       .poll(() => summary.locator(".warning").count())
       .toBe(failPrune ? 1 : 2);
     expect(await summary.count()).toBe(1);
-    expect(await summary.locator("details").count()).toBe(1);
     expect(
-      await summary.locator("details").getAttribute("open"),
-    ).not.toBeNull();
-    expect(await summary.locator("[data-retention-policy]").textContent()).toBe(
-      "2日 ／ 1世代 ／ 0 B",
-    );
+      await summary.locator("[data-retention-policy]").allTextContents(),
+    ).toEqual(["2", "1", "0 B"]);
+    expect(await summary.locator("thead th").count()).toBe(3);
+    expect(await rows.count()).toBe(failPrune ? 3 : 2);
+    if (failPrune) {
+      expect(await summary.innerText()).toContain("1件（合計2 KiB）");
+      expect(
+        await summary.locator("ul.attributes li time").getAttribute("datetime"),
+      ).toBe("2026-11-26T02:15:00.000Z");
+    } else {
+      expect(await summary.innerText()).toContain(
+        messages("retentionNoDeletions"),
+      );
+    }
     expect(await confirmButton.count()).toBe(0);
     if (!failPrune) {
       await page.reload();
@@ -967,18 +1017,32 @@ it.each([
       ).toBe(1);
       expect(await page.locator("#backups-content").count()).toBe(0);
     }
-    for (const width of [390, 768, 960, 1200]) {
+    for (const width of [320, 390, 768, 960, 1200]) {
       await page.setViewportSize({ width, height: 900 });
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
-      expect(await page.locator(".side-nav a").count()).toBe(14);
+      expect(await page.locator(".side-nav a").count()).toBe(15);
       expect(await page.locator(".side-nav").isVisible()).toBe(width > 1100);
       expect(await page.locator(".top summary > .only-phone").isVisible()).toBe(
         width <= 1100,
       );
+    }
+    if (kind === "backups") {
+      const edges = await page
+        .locator("#backups-content table:has(th.r)")
+        .first()
+        .evaluate((table) =>
+          Array.from(table.querySelectorAll("th.r,td.r"), (cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return Math.round(range.getBoundingClientRect().right);
+          }),
+        );
+      expect(edges.length).toBeGreaterThan(1);
+      expect(new Set(edges).size).toBe(1);
     }
     await page.evaluate(() => {
       document.documentElement.style.zoom = "2";
@@ -1078,6 +1142,47 @@ it.each(["system", "settings", "backups"])(
     expect(errors).toEqual([]);
   },
 );
+it.each([
+  { verificationKids: [], revokedTicketKids: [], shown: false, button: false },
+  {
+    verificationKids: ["fixture"],
+    revokedTicketKids: [],
+    shown: false,
+    button: false,
+  },
+  {
+    verificationKids: ["old"],
+    revokedTicketKids: [],
+    shown: true,
+    button: true,
+  },
+  {
+    verificationKids: [],
+    revokedTicketKids: ["old"],
+    shown: true,
+    button: false,
+  },
+  {
+    verificationKids: ["old"],
+    revokedTicketKids: ["old"],
+    shown: true,
+    button: false,
+  },
+])("shows only relevant ticket controls %j", async (options) => {
+  const { page, identity } = await fixture("system", options);
+  const row = page
+    .locator("#operate")
+    .getByText(messages("signingKeyRevocation"), { exact: true });
+  await page.locator("[data-maint]").first().waitFor();
+  expect(await row.count()).toBe(Number(options.shown));
+  expect(await page.locator("#ticket-revoke").count()).toBe(
+    Number(options.button),
+  );
+  identity.role = "admin";
+  await page.reload();
+  await page.locator("[data-maint]").first().waitFor();
+  expect(await row.count()).toBe(0);
+});
 it("confirms worker changes without waiting on backups", async () => {
   const { page, errors } = await fixture("system");
   let reads = 0;
@@ -1168,9 +1273,18 @@ it("keeps the input and blocks a stale settings edit after another change", asyn
 
 it("keeps the emergency stop separate from worker controls", async () => {
   const { page, mutations } = await fixture("system");
-  await page.locator('[data-maint="lockdown"]').click();
+  const maintenance = page.locator('.ops li:has([data-maint="lockdown"])');
+  await maintenance.waitFor();
+  expect(await maintenance.locator("p strong").allTextContents()).toEqual([
+    messages("readOnly"),
+    messages("emergencyLockdown"),
+  ]);
+  await maintenance.locator('[data-maint="lockdown"]').click();
   const dialog = page.locator("dialog[open]");
-  await dialog.getByText(messages("lockdownEffect")).waitFor();
+  await dialog.getByText(messages("stopAllUse")).waitFor();
+  expect(await dialog.locator("h2").innerText()).toBe(
+    messages("startEmergencyLockdown"),
+  );
   expect(
     await dialog.locator("[name=reason]").getAttribute("required"),
   ).not.toBeNull();
@@ -1190,7 +1304,8 @@ it("holds new audit rows while a filter is being edited and keeps the raw action
   const { page } = await fixture("audit");
   await page.locator("#audit-prev").waitFor();
   const filter = page.locator("#audit-filter [name=action]");
-  await filter.fill("render.");
+  await filter.selectOption("render.failed");
+  await filter.focus();
   await page.route("**/admin/api/v1/audit-logs?*", (route) =>
     route.fulfill({
       json: {
@@ -1218,17 +1333,80 @@ it("holds new audit rows while a filter is being edited and keeps the raw action
   );
   const show = page.locator("#audit-new button");
   await show.waitFor();
-  expect(await filter.inputValue()).toBe("render.");
+  expect(await filter.inputValue()).toBe("render.failed");
   expect(await page.locator("#audit-table tr").count()).toBe(0);
   await show.click();
   const row = page.locator("#audit-table tbody tr");
-  expect(await row.textContent()).toContain(messages("auditRenderFailed"));
-  expect(await row.textContent()).toContain("render.failed");
+  expect(await row.textContent()).toContain(
+    auditLabels("ja", []).actions["render.failed"] ?? "missing",
+  );
+  expect(await row.textContent()).not.toContain("render.failed");
   await row.locator("summary").click();
   await row.locator("[data-log]").click();
   await page.locator("dialog details summary").click();
   expect(await page.locator("dialog pre").textContent()).toContain("job1");
+  expect(await page.locator("dialog pre").textContent()).toContain(
+    "render.failed",
+  );
 });
+
+it.each([320, 1200])(
+  "shows named audit operations and both times at %i px",
+  async (width) => {
+    const { page, errors } = await fixture("audit");
+    await page.setViewportSize({ width, height: 900 });
+    const item = {
+      id: "request",
+      actor_type: "admin_key",
+      actor_id: "key",
+      actor_name: "Deploy",
+      action: "application_update.apply_requested",
+      target_type: "application_update",
+      target_id: "updop_test",
+      target_name: "updop_test",
+      created_at: "2026-12-24T10:00:00Z",
+      result: "requested",
+      outcome: "succeeded",
+      completion: {
+        id: "final",
+        result: "succeeded",
+        created_at: "2026-12-24T10:10:00Z",
+        metadata_json: JSON.stringify({
+          fromVersion: "1.9.0",
+          toVersion: "1.10.0",
+        }),
+      },
+    };
+    await page.route("**/admin/api/v1/audit-logs?*", (route) =>
+      route.fulfill({
+        json: { items: [item], page: 1, total: 1, totalPages: 1, pageSize: 50 },
+      }),
+    );
+    await page.reload();
+    const row = page.locator("#audit-table tbody tr");
+    await row.waitFor();
+    expect(await row.innerText()).toContain("Deploy");
+    expect(await row.innerText()).toContain("v1.9.0 → v1.10.0");
+    expect(await row.innerText()).toContain("成功");
+    expect(await row.innerText()).not.toContain(item.action);
+    expect(await page.locator("select[name=outcome] option").count()).toBe(5);
+    expect(
+      await page
+        .locator('select[name=action] option[value="render.queued"]')
+        .textContent(),
+    ).toBe("変換を受け付けました");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await row.locator("summary").click();
+    await row.locator("[data-log]").click();
+    await page.locator("dialog details summary").click();
+    const json = await page.locator("dialog pre").textContent();
+    expect(json).toContain(item.created_at);
+    expect(json).toContain(item.completion.created_at);
+    expect(errors).toEqual([]);
+  },
+);
 
 it("translates audit types and escapes unknown ones", async () => {
   const { page, errors } = await fixture("audit");
@@ -1267,9 +1445,9 @@ it("translates audit types and escapes unknown ones", async () => {
     ),
   );
   expect(cells).toEqual([
-    ["system.changed", "管理キー", "アプリケーション更新"],
-    ["system.changed", "ローカル操作", "署名鍵"],
-    ["system.changed", "<b>new</b>", "future_type"],
+    ["system changed", "管理キー", "アプリケーション更新"],
+    ["system changed", "ローカル操作", "署名鍵"],
+    ["system changed", "<b>new</b>", "future_type"],
   ]);
   expect(errors).toEqual([]);
 });
@@ -1413,13 +1591,20 @@ it("shows both job types' capped durations and the configured log duration", asy
   await page.locator('[data-config="log_retention_hours"]').click();
   await dialog.locator('input[name="value"]').fill("48");
   await dialog.locator('button[type="submit"]').click();
-  await dialog.getByText(/^設定値 · 1\s*日 → 2\s*日$/).waitFor();
-  await dialog
-    .getByText(/^単発ジョブの実効保持期間 · 12\s*時間 → 12\s*時間$/)
-    .waitFor();
-  await dialog
-    .getByText(/^プロジェクトジョブの実効保持期間 · 1\s*日 → 36\s*時間$/)
-    .waitFor();
+  const impact = dialog
+    .locator("dl.kv")
+    .filter({ hasText: "単発ジョブの実効保持期間" });
+  await impact.waitFor();
+  expect(await impact.locator("dt").allTextContents()).toEqual([
+    "設定値",
+    "単発ジョブの実効保持期間",
+    "プロジェクトジョブの実効保持期間",
+  ]);
+  expect(await impact.locator("dd").allTextContents()).toEqual([
+    expect.stringMatching(/^1\s*日 → 2\s*日$/),
+    expect.stringMatching(/^12\s*時間 → 12\s*時間$/),
+    expect.stringMatching(/^1\s*日 → 36\s*時間$/),
+  ]);
   expect(mutations).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -2121,10 +2306,17 @@ it.each(["operation failed", "monitor unavailable"])(
         document.dispatchEvent(new Event("visibilitychange")),
       );
     }
-    await page
-      .locator("#error")
-      .filter({ hasText: "TeX verification failed" })
-      .waitFor();
+    const failureText = "TeX verification failed";
+    const failureNotice = page.getByText(failureText, { exact: true });
+    await failureNotice.waitFor();
+    expect(await failureNotice.count()).toBe(1);
+    expect(
+      await page
+        .locator("#tex-operation details[open] .operation-error")
+        .innerText(),
+    ).toBe(failureText);
+    expect(await page.locator("#tex-operation ol").isVisible()).toBe(false);
+    expect(await page.locator("#error").textContent()).toBe("");
     await expect.poll(() => apply.isEnabled()).toBe(true);
     expect(await page.locator("#tex-cleanup").isEnabled()).toBe(true);
     expect(await page.locator("#tex-rollback").isDisabled()).toBe(true);
@@ -2321,6 +2513,79 @@ it.each(["saved selector", "active digest"])(
   },
 );
 
+it("selects a TeX revision in the date field", async () => {
+  const { page, errors } = await fixture("tex");
+  const revision = { mode: "revision", value: "2026-12-03-r2" };
+  await page.route(origin + texApi + "/state", (route) =>
+    route.fulfill({
+      json: {
+        desired: {
+          selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+          languages: [],
+        },
+        current: {
+          selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+          periodSelector: revision,
+          snapshotDate: "2026-12-03",
+        },
+        previous: {
+          selector: { mode: "date", value: "2026-12-03" },
+          snapshotDate: "2026-12-03",
+        },
+      },
+    }),
+  );
+  await page.route(origin + texApi + "/images", (route) =>
+    route.fulfill({
+      json: {
+        daily: ["2026-12-03"],
+        revisions: ["2026-12-03-r3", revision.value],
+      },
+    }),
+  );
+  await page.route(origin + texApplyPath, (route) =>
+    route.fulfill({
+      status: 202,
+      json: { id: "imgop_revision", status: "succeeded" },
+    }),
+  );
+  // The page reads the image catalogue on load. Live updates only read state.
+  await page.reload();
+  await expect
+    .poll(() => page.locator("#tex-image-value").inputValue())
+    .toBe(revision.value);
+  const shownVersion = (title: Parameters<typeof messages>[0]) =>
+    page
+      .locator("#tex-environments > section")
+      .filter({
+        has: page.getByRole("heading", { name: messages(title), exact: true }),
+      })
+      .locator("dd")
+      .first()
+      .textContent();
+  expect(await shownVersion("currentEnvironment")).toBe(revision.value);
+  expect(await shownVersion("previousWorkingEnvironment")).toBe("2026-12-03");
+  expect(await page.locator("#tex-image-mode").inputValue()).toBe("date");
+  expect(
+    await page
+      .locator('#tex-image-values option[value="2026-12-03-r3"]')
+      .count(),
+  ).toBe(1);
+
+  await page.locator("#tex-image-value").fill("2026-12-03-r3");
+  await page.locator("#tex-apply").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("textarea").fill("Newer Debian packages");
+  const [response] = await Promise.all([
+    page.waitForResponse(origin + texApplyPath),
+    dialog.locator('button[type="submit"]').click(),
+  ]);
+  expect(response.request().postDataJSON()).toMatchObject({
+    selector: { mode: "revision", value: "2026-12-03-r3" },
+  });
+  expect(errors).toEqual([]);
+});
+
 it("labels an expired checkpoint's previous security check as history", async () => {
   const { page, errors } = await fixture("tex");
   await page.route(origin + texApi + "/state", (route) =>
@@ -2341,9 +2606,15 @@ it("labels an expired checkpoint's previous security check as history", async ()
   await expect
     .poll(() => form.textContent())
     .toContain(messages("texSecurityAwaitingEvidence"));
-  expect(await form.textContent()).toContain(
-    `${messages("lastVerification")} — ${messages("texSecurityNoApplicableAdvisory")}`,
-  );
+  expect(
+    await form
+      .locator("dl.kv")
+      .filter({
+        has: page.locator("dt", { hasText: messages("lastVerification") }),
+      })
+      .last()
+      .textContent(),
+  ).toContain(messages("texSecurityNoApplicableAdvisory"));
   expect(await form.locator("time").getAttribute("datetime")).toBe(
     "2026-12-03T12:00:00.000Z",
   );
@@ -2383,6 +2654,7 @@ it("shows the signed fix and enables the security check in Manual mode", async (
     messages("overrideTexSecurityUpdate"),
   );
   await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
   expect(
     await page
       .getByRole("button", {
@@ -2415,6 +2687,18 @@ it.each([true, false])(
               ? "Running an affected image"
               : "Cannot verify advisory applicability for the configured Runtime",
             advisoryIds: ["LR-RENDER"],
+            ...(affected
+              ? {
+                  advisories: [
+                    {
+                      id: "LR-RENDER",
+                      cves: ["CVE-2026-12345"],
+                      severity: "HIGH",
+                      fixedDigest: null,
+                    },
+                  ],
+                }
+              : {}),
             cves: ["CVE-2026-12345"],
             retryAt: "2026-12-03T13:00:00.000Z",
           },
@@ -2430,7 +2714,11 @@ it.each([true, false])(
     await expect
       .poll(() => warning.textContent())
       .toContain("LR-RENDER, CVE-2026-12345");
-    expect(await warning.locator("p").count()).toBe(2);
+    if (affected) {
+      expect(await warning.textContent()).toContain(messages("texHigh"));
+      expect(await warning.textContent()).toContain(messages("texNoFix"));
+    }
+    expect(await warning.locator("p").count()).toBe(affected ? 1 : 2);
     expect(errors).toEqual([]);
   },
 );
@@ -2467,6 +2755,45 @@ it.each([
   },
 );
 
+it("reads retained TeX history on demand and displays escaped errors and Debian pins", async () => {
+  const { page, errors } = await fixture("tex");
+  const sha = "sha256:" + "a".repeat(64);
+  await page.route(origin + texApi + "/state", (route) =>
+    route.fulfill({
+      json: {
+        current: { debianImageDigest: sha, debianSnapshot: "20261201T235959Z" },
+      },
+    }),
+  );
+  await page.route(origin + texApi + "/operations", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: "imgop_history",
+            type: "refresh",
+            status: "failed",
+            updateReason: "security",
+            startedAt: "2026-12-02T00:00:00Z",
+            error: "<b>validation failed</b>",
+          },
+        ],
+      },
+    }),
+  );
+  await page.reload();
+  await page.locator("#tex-history summary").click();
+  const history = page.locator("#tex-history");
+  await expect
+    .poll(() => history.textContent())
+    .toContain("<b>validation failed</b>");
+  expect(await history.textContent()).toContain(messages("securityTexUpdates"));
+  const details = await page.locator("#tex-fingerprints").textContent();
+  expect(details).toContain(sha);
+  expect(details).toContain("20261201T235959Z");
+  expect(errors).toEqual([]);
+});
+
 it("asks separately before sending a TeX rollback security override", async () => {
   const { page, errors } = await fixture("tex");
   await page.route(origin + texApi + "/state", (route) =>
@@ -2477,6 +2804,10 @@ it("asks separately before sending a TeX rollback security override", async () =
           securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] },
         },
         previous: { baseDigest: `sha256:${"b".repeat(64)}` },
+        rollbackAffectedImage: {
+          advisoryIds: ["LR-PREVIOUS"],
+          cves: ["CVE-2026-9999"],
+        },
       },
     }),
   );
@@ -2494,6 +2825,7 @@ it("asks separately before sending a TeX rollback security override", async () =
   await page.locator("#tex-override-security-update").check();
   await page.locator("#tex-rollback").click();
   const dialog = page.getByRole("dialog");
+  expect(await dialog.textContent()).toContain("LR-PREVIOUS, CVE-2026-9999");
   const override = dialog.getByRole("checkbox", {
     name: messages("overrideTexSecurityUpdate"),
   });
@@ -2729,7 +3061,10 @@ it("opens the newly created Job with its engine after an administrator retry", a
   await page.locator('dialog button[type="submit"]').click();
   await page.waitForURL(`${origin}/admin/jobs/?job=${retryId}`);
   await page.locator("#job-technical summary").click();
-  await page.getByText("main.tex · xelatex", { exact: true }).waitFor();
+  const technical = page.locator("#job-technical dd code");
+  expect(await technical.allTextContents()).toEqual(
+    expect.arrayContaining(["main.tex", "xelatex"]),
+  );
   expect(mutations).toEqual([
     {
       path: `/admin/api/v1/jobs/${jobId}/retry`,
@@ -2757,15 +3092,16 @@ it("keeps a job's chosen disclosures across a status refresh", async () => {
   );
   await expect
     .poll(() => page.locator(".error-summary").textContent())
-    .toBe("fixture error");
+    .toBe(messages("conversionFailed"));
+  expect(await page.locator("#job-code").textContent()).toBe("fixture error");
   expect(
     await page.locator("#job-technical").getAttribute("open"),
   ).not.toBeNull();
   expect(
     await page.locator("#artifact-panel").getAttribute("open"),
   ).not.toBeNull();
-  expect(await page.locator(".error-summary").textContent()).toBe(
-    "fixture error",
+  expect(await page.locator(".error-summary + p").textContent()).toBe(
+    messages("renderFailureHelp"),
   );
   expect(errors).toEqual([]);
 });
@@ -3055,16 +3391,18 @@ const linkedUser = {
 
 it("warns only when the signed-in administrator disables their own account", async () => {
   const { page, errors } = await fixture("users", { extraUsers: [linkedUser] });
-  const rows = page.locator("tbody tr");
-  await rows.nth(0).locator(".row-options summary").click();
-  await rows.nth(0).locator("[data-u-status]").click();
+  const ownRow = page.locator(`[data-row="${userId}"]`);
+  await ownRow.locator(".row-options summary").click();
+  await ownRow.locator("[data-u-status]").click();
   const dialog = page.locator("dialog");
   expect(await dialog.locator(".notice.warning").textContent()).toContain(
     messages("youAreDisablingYourOwnAccount"),
   );
   await dialog.locator("[data-dialog-cancel]").click();
-  await rows.nth(1).locator(".row-options summary").click();
-  await rows.nth(1).locator("[data-u-status]").click();
+  await dialog.waitFor({ state: "detached" });
+  const other = page.locator(`[data-row="${linkedUser.id}"]`);
+  await other.locator(".row-options summary").click();
+  await other.locator("[data-u-status]").click();
   expect(await page.locator("dialog").textContent()).not.toContain(
     messages("youAreDisablingYourOwnAccount"),
   );
@@ -3111,10 +3449,16 @@ it("shows an owner outside the first user page and every key in the account deta
   const summary = page.locator("dialog dl.details");
   await summary.waitFor();
   expect(await summary.textContent()).toContain(messages("apiKeys"));
-  expect(await summary.locator(".detail-list li").allTextContents()).toEqual([
-    "検証キー · lrk_example",
-    "二つ目のキー · lrk_second",
-    `失効したキー · lrk_revoked · ${messages("revokedState")}`,
+  expect(
+    await summary
+      .locator(".detail-list li")
+      .evaluateAll((rows) =>
+        rows.map((row) => Array.from(row.children, (cell) => cell.textContent)),
+      ),
+  ).toEqual([
+    ["検証キー", "lrk_example"],
+    ["二つ目のキー", "lrk_second"],
+    ["失効したキー", "lrk_revoked", messages("revokedState")],
   ]);
   expect(errors).toEqual([]);
 });
@@ -3141,12 +3485,19 @@ it("shows linked identities and English labels in the user details", async () =>
     english("loginName"),
     english("lastSignIn"),
   ]);
-  expect(await summary.locator(".detail-list li").allTextContents()).toEqual([
-    "Cloudflare Access · https://team.example.test · access-subject",
-    "OpenID Connect · https://issuer.example.test · oidc-subject",
+  expect(
+    await summary
+      .locator(".detail-list li")
+      .evaluateAll((rows) =>
+        rows.map((row) => Array.from(row.children, (cell) => cell.textContent)),
+      ),
+  ).toEqual([
+    ["Cloudflare Access", "https://team.example.test", "access-subject"],
+    ["OpenID Connect", "https://issuer.example.test", "oidc-subject"],
   ]);
   expect(await page.locator("dialog").textContent()).not.toContain("外部認証");
   await page.locator("[data-dialog-close]").click();
+  await summary.waitFor({ state: "detached" });
   await page.locator(`[data-row="${userId}"] summary`).click();
   await page.locator(`[data-u-detail="${userId}"]`).click();
   expect(await page.locator("dialog dl.details dd").nth(6).textContent()).toBe(
@@ -3159,7 +3510,7 @@ it("unlinks only the external identity the administrator selects", async () => {
   const { page, errors, mutations } = await fixture("users", {
     extraUsers: [linkedUser],
   });
-  const row = page.locator("tbody tr").nth(1);
+  const row = page.locator(`[data-row="${linkedUser.id}"]`);
   await row.locator(".row-options summary").click();
   await row.locator("[data-u-unlink]").click();
   const dialog = page.locator("dialog");

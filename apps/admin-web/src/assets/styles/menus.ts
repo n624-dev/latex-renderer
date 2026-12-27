@@ -4,10 +4,10 @@ export const menus = `
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
 .menu[open] > summary { background: var(--bg-strong); }
-.menu > div { position: absolute; z-index: 30; inset-inline-end: 0; inset-block-start: calc(100% + 0.25rem); min-inline-size: 13rem; max-inline-size: calc(100vw - 2rem); max-block-size: calc(100dvh - 5rem); overflow: auto; padding: 0.375rem; border: var(--border); border-radius: var(--radius-lg); background: var(--bg); box-shadow: var(--shadow-overlay); text-align: start; }
+.menu > div { position: absolute; z-index: 30; inset-inline-end: 0; inset-block-start: calc(100% + 0.25rem); min-inline-size: 13rem; max-inline-size: calc(100vw - 2rem); max-block-size: calc(100dvh - 5rem); overflow: auto; padding: var(--space-1); border: var(--border); border-radius: var(--radius-lg); background: var(--bg); box-shadow: var(--shadow-overlay); text-align: start; }
 /* A long menu fades out at the bottom and shows an arrow until its end is reached. */
 .menu > .more-below { scroll-padding-block-end: 3rem; }
-.menu > .more-below::after { content: ""; position: sticky; inset-block-end: -0.375rem; display: block; block-size: 3rem; margin: -3rem -0.375rem -0.375rem; pointer-events: none; background: url("/assets/icons/chevron.svg") center calc(100% - 0.5rem) / 1.125rem no-repeat, linear-gradient(transparent, var(--bg) 60%); }
+.menu > .more-below::after { content: ""; position: sticky; inset-block-end: -0.25rem; display: block; block-size: 3rem; margin: -3rem -0.25rem -0.25rem; pointer-events: none; background: url("/assets/icons/chevron.svg") center calc(100% - 0.5rem) / 1.125rem no-repeat, linear-gradient(transparent, var(--bg) 60%); }
 .menu:has(.seg) > div { min-inline-size: 16.5rem; }
 .menu.start > div { inset-inline-end: auto; inset-inline-start: 0; }
 .menu.up > div { inset-block: auto calc(100% + 0.25rem); }
@@ -16,17 +16,16 @@ export const menus = `
 .item:has(> svg) { justify-content: flex-start; gap: 0.625rem; }
 .item > svg { color: var(--text-muted); }
 .item[aria-current] > svg { color: inherit; }
-.item.danger { color: var(--danger); }
-.item[aria-current] { font-weight: 600; }
+.item[aria-current] { background: var(--selected); color: var(--text); font-weight: 500; text-decoration: underline; text-underline-offset: 0.2em; }
 .menu hr { margin: 0.375rem 0.625rem; border: 0; border-block-start: var(--border); }
 .menu-head { padding: 0.375rem 0.625rem; }
-.menu-head strong { display: block; font-weight: 600; font-size: var(--font-sm); }
+.menu-head strong { display: block; font-weight: 500; font-size: var(--font-sm); }
 .menu-head span { color: var(--text-muted); font-size: var(--font-sm); }
-.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: var(--radius); background: var(--bg-strong); }
-.seg button { min-block-size: var(--control); padding: 0.125rem 0.5rem; border: 0; border-radius: 0.25rem; background: none; color: var(--text-muted); font: 400 var(--font-sm)/1.3 var(--font-ui); white-space: nowrap; cursor: pointer; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: calc(var(--radius) + 2px); background: var(--bg-subtle); }
+.seg button { min-block-size: var(--control); padding: 0.125rem 0.5rem; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text-muted); font: 400 var(--font-sm)/1.3 var(--font-ui); white-space: nowrap; cursor: pointer; }
 /* A language with long words stacks the three choices. The product sets this class after measuring. */
 .seg.stacked { grid-auto-flow: row; }
-.seg button[aria-pressed="true"] { background: var(--bg); color: var(--text); font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--selected); color: var(--text); border-color: var(--line-control); font-weight: 500; }
 .menu .seg { margin: 0.25rem 0.625rem 0.5rem; }
 .menu .label { padding: 0.375rem 0.625rem 0; color: var(--text-muted); font-size: var(--font-sm); }
 .langs > summary { list-style: none; }
@@ -36,6 +35,5 @@ export const menus = `
 
 .menu > div { inline-size:max-content; overscroll-behavior:contain; }
 .menu:has(.seg) > div { inline-size:min(19rem,100vw - 2rem); min-inline-size:0; }
-.menu .item[aria-current] { background:var(--accent-soft); color:var(--accent); }
 .seg.stacked button { white-space:normal; overflow-wrap:break-word; }
 `;

@@ -297,10 +297,30 @@ it("requires the predecessor host in release CI and allows targeting it in branc
   expect(release).toMatch(
     /- baseline: policy-predecessor\s+architecture: amd64/,
   );
+  expect(release).toMatch(
+    /update-e2e:\s+needs: \[build, verify\][\s\S]+- baseline: current-stable\s+architecture: amd64/,
+  );
+  expect(release).toMatch(
+    /stable\)[\s\S]+verify-release-candidate-promotion\.mjs[\s\S]+git show "\$\{CANDIDATE_TAG\}:docs\/self-hosting-release\.json"[\s\S]+echo "promotion-stable=\$published" >> "\$GITHUB_OUTPUT"/,
+  );
+  expect(release).toContain(
+    "promotion-stable: ${{ steps.source.outputs.promotion-stable }}",
+  );
+  expect(release).toContain(
+    "CI_PROMOTION_STABLE: ${{ needs.build.outputs.promotion-stable }}",
+  );
+  expect(release).toContain('CI_PROMOTION_STABLE="$CI_PROMOTION_STABLE"');
   expect(release).toMatch(/upload-draft:\s+needs: \[[^\]]*\bupdate-e2e\b/);
   expect(validation).toContain(
-    "options: [all, previous-stable, predecessor, transition]",
+    "options: [all, current-stable, previous-stable, predecessor, transition]",
   );
+  expect(validation).toContain(
+    `inputs.baseline == 'current-stable' && '["current-stable"]'`,
+  );
+  expect(validation).toContain(
+    `format('["legacy","installed","current-stable","previous-stable"`,
+  );
+  expect(validation).not.toContain("CI_PROMOTION_STABLE");
   expect(release).toContain('["legacy","installed","configured-predecessor"]');
   expect(validation).toContain(
     'inputs.baseline == \'predecessor\' && \'["previous-stable","predecessor","managed-predecessor","policy-predecessor"]\'',

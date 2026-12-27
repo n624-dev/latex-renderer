@@ -23,6 +23,10 @@ export function snapshotDateFromRepository(
   repository: string | null | undefined,
 ): string | null;
 export type RuntimeBuildProof = {
+  builder?: "manager";
+  configDigest?: string;
+  layers?: string[];
+  identity?: string;
   version?: number;
   runtimeImageId: string;
   baseImageId: string;

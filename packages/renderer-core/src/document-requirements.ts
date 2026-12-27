@@ -1,6 +1,6 @@
 import { open } from "node:fs/promises";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { brotliDecompressSync, crc32, gunzipSync } from "node:zlib";
 import {
   documentProbeCharacters,
   documentProbeFontReportPrefix,
@@ -11,8 +11,10 @@ import type { DocumentProbeRow } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import { packageExternalProcessing } from "./external-processing.js";
 
-// Match the raw scan limit in deploy/scripts/document-requirements-inventory.mjs.
+// Match deploy/scripts/document-requirements-inventory.mjs.
+const maxEncodedInventoryBytes = 2 * 1024 * 1024;
 const maxUncompressedInventoryBytes = 16 * 1024 * 1024;
+const maxInventoryRows = 500_000;
 
 export type DocumentRequirement =
   | { kind: "package" | "class" | "distribution"; name: string }
@@ -27,14 +29,18 @@ export type DocumentRequirement =
   | { kind: "feature"; name: "network" | "shell_escape" };
 
 export class DocumentRequirementInventory {
-  private cached?: { fingerprint: string; version: 1 | 2; data: string };
+  private cached?: { fingerprint: string; version: 1 | 2 | 3; data: string };
   constructor(
     private readonly root: string,
     private readonly runtime: string,
   ) {}
 
+  get configuredDigest() {
+    return /(?:^|@)(sha256:[a-f0-9]{64})$/.exec(this.runtime)?.[1] ?? null;
+  }
+
   async reference(runtimeDigest: string | null) {
-    const digest = /(?:^|@)(sha256:[a-f0-9]{64})$/.exec(this.runtime)?.[1];
+    const digest = this.configuredDigest;
     if (!digest || digest !== runtimeDigest || !(await this.read()))
       return null;
     return {
@@ -126,7 +132,8 @@ export class DocumentRequirementInventory {
       // Coverage applies to one concrete face. Never union multiple faces to
       // claim the requested style renders characters in the document.
       const coverage = candidates.map(({ charset }) => {
-        const ranges = charsetRanges(charset);
+        const ranges: [number, number][] = [];
+        parseCharset(charset, ranges);
         return codePoints.filter(
           ({ point }) =>
             !ranges.some(([lower, upper]) => point >= lower && point <= upper),
@@ -154,6 +161,19 @@ export class DocumentRequirementInventory {
     return { items, inventoryVersion };
   }
 
+  // Older inventories may lack TeX file names.
+  async texFontFiles() {
+    const inventory = await this.read();
+    const metrics = new Set<string>();
+    const definitions = new Set<string>();
+    for (const line of inventory?.data.split("\n") ?? []) {
+      if (line.startsWith("metric\t")) metrics.add(line.slice(7));
+      if (line.startsWith("nfss\t"))
+        definitions.add(line.slice(5).toLowerCase());
+    }
+    return { metrics, definitions };
+  }
+
   private async read() {
     try {
       const file = await open(
@@ -167,24 +187,39 @@ export class DocumentRequirementInventory {
         if (this.cached?.fingerprint === fingerprint) return this.cached;
         const bytes = Buffer.alloc(stat.size);
         if ((await file.read(bytes)).bytesRead !== stat.size) return undefined;
-        const value = JSON.parse(bytes.toString("utf8")) as {
+        const value = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+        ) as {
           version?: number;
           runtime?: string;
           entries?: string;
+          crc32?: number;
         } | null;
         if (
-          (value?.version !== 1 && value?.version !== 2) ||
+          (value?.version !== 1 &&
+            value?.version !== 2 &&
+            value?.version !== 3) ||
           value.runtime !== this.runtime ||
           typeof value.entries !== "string"
         )
           return undefined;
         const { version, entries } = value;
-        const data =
-          version === 1
-            ? entries
-            : gunzipSync(Buffer.from(entries, "base64"), {
-                maxOutputLength: maxUncompressedInventoryBytes,
-              }).toString("utf8");
+        let data = entries;
+        if (version !== 1) {
+          if (entries.length > maxEncodedInventoryBytes) return undefined;
+          const compressed = Buffer.from(entries, "base64");
+          if (compressed.toString("base64") !== entries) return undefined;
+          const decompress = version === 2 ? gunzipSync : brotliDecompressSync;
+          const decoded = decompress(compressed, {
+            maxOutputLength: maxUncompressedInventoryBytes,
+            rejectGarbageAfterEnd: true,
+          });
+          if (version === 3 && crc32(decoded) !== value.crc32) return undefined;
+          data = new TextDecoder("utf-8", { fatal: version === 3 }).decode(
+            decoded,
+          );
+        }
+        if (!validInventoryRows(data, version === 3)) return undefined;
         this.cached = { fingerprint, version, data };
         return this.cached;
       } finally {
@@ -196,13 +231,55 @@ export class DocumentRequirementInventory {
   }
 }
 
-function charsetRanges(charset: string): [number, number][] {
-  return charset.split(" ").flatMap((range) => {
-    const [start, end] = range.split("-");
-    if (start === undefined || !/^[0-9a-f]+$/i.test(start)) return [];
-    const lower = Number.parseInt(start, 16);
-    return [[lower, end === undefined ? lower : Number.parseInt(end, 16)]];
-  });
+function validInventoryRows(data: string, strict: boolean) {
+  // Bound the split itself, even for a file made entirely of newlines.
+  const rows = data.split("\n", maxInventoryRows + 2);
+  if (rows.at(-1) === "") rows.pop();
+  if (!rows.length || rows.length > maxInventoryRows) return false;
+  // Earlier writers copied Fontconfig rows unchecked, including empty fields.
+  if (!strict) return true;
+  for (const row of rows) {
+    if (row.includes("\0") || row.includes("\r")) return false;
+    const fields = row.split("\t", 5);
+    const [kind, name, styles, charset] = fields;
+    if (!name) return false;
+    if (kind === "font") {
+      if (fields.length !== 4 || !styles || !charset || !parseCharset(charset))
+        return false;
+      continue;
+    }
+    if (fields.length !== 2 || name.includes("/")) return false;
+    switch (kind) {
+      case "package":
+      case "class":
+      case "distribution":
+        break;
+      case "metric":
+        if (!name.endsWith(".tfm") || name.length === 4) return false;
+        break;
+      case "nfss":
+        if (!name.endsWith(".fd") || name.length === 3) return false;
+        break;
+      default:
+        return false;
+    }
+  }
+  return true;
+}
+
+// Validate every range at load time, allocating ranges only for queried faces.
+function parseCharset(charset: string, ranges?: [number, number][]) {
+  const range = /([0-9a-f]{1,6})(?:-([0-9a-f]{1,6}))?(?: |$)/iy;
+  while (range.lastIndex < charset.length) {
+    const match = range.exec(charset);
+    if (!match?.[1]) return false;
+    const lower = Number.parseInt(match[1], 16);
+    const upper =
+      match[2] === undefined ? lower : Number.parseInt(match[2], 16);
+    if (lower > upper || upper > 0x10ffff) return false;
+    ranges?.push([lower, upper]);
+  }
+  return !charset.endsWith(" ");
 }
 
 export function requirementsFingerprint(input: unknown) {

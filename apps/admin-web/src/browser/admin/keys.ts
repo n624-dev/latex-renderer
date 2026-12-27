@@ -1,3 +1,5 @@
+import { keyPermissions, type Scope } from "../../key-permissions.js";
+import { timeZoneLabel } from "../format.js";
 import { statusBadge } from "../status.js";
 import { patchReadout } from "@latex-renderer/client-core/browser-refresh";
 import {
@@ -23,8 +25,6 @@ import { formText, requireElement } from "./view.js";
 interface IssuedCredential {
   apiKey: string;
 }
-
-type Scope = readonly [value: string, label: string, selected?: boolean];
 
 export function createKeys({
   adminMessage,
@@ -110,6 +110,8 @@ export function createKeys({
     const keyApi = new URLSearchParams();
     const cursor = params.get("cursor");
     if (cursor) keyApi.set("cursor", cursor);
+    const filter = params.get("query");
+    if (filter) keyApi.set("query", filter);
     const [keyPage, accountPage] = await Promise.all([
       request("/api-keys" + (keyApi.size ? "?" + keyApi.toString() : "")),
       request("/service-accounts"),
@@ -125,53 +127,7 @@ export function createKeys({
       isServiceAccountRow,
       adminMessage("theServerReturnedAnInvalidResponse"),
     );
-    const renderScopes: Scope[] = [
-      ["render:create", adminMessage("createJob"), true],
-      ["render:read:own", adminMessage("renewAShortLivedTokenFor"), true],
-      ["render:project:read", adminMessage("readSavedRevisionFiles"), false],
-      ["render:draft:read", adminMessage("readSharedDrafts"), false],
-      ["render:draft:write", adminMessage("editSharedDrafts"), false],
-      ["render:pdf:inspect", adminMessage("inspectOwnedPdfs"), false],
-      [
-        "render:project:state:read",
-        adminMessage("readProjectDocumentState"),
-        false,
-      ],
-      [
-        "render:project:state:write",
-        adminMessage("writeProjectDocumentState"),
-        false,
-      ],
-      [
-        "render:project:delete",
-        adminMessage("applyProjectRevisionCleanup"),
-        false,
-      ],
-    ];
-    const adminScopes: Scope[] = [
-      ["admin:users:read", adminMessage("viewUsers")],
-      ["admin:users:write", adminMessage("changeUsers")],
-      ["admin:service-accounts:read", adminMessage("viewServiceAccounts")],
-      ["admin:service-accounts:write", adminMessage("changeServiceAccounts")],
-      ["admin:api-keys:read", adminMessage("viewApiKeys")],
-      ["admin:api-keys:write", adminMessage("issueAndRevokeApiKeys")],
-      ["admin:jobs:read", adminMessage("viewJobs")],
-      ["admin:jobs:write", adminMessage("manageJobs")],
-      ["admin:system:read", adminMessage("viewSystemInformation")],
-      ["admin:system:write", adminMessage("changeSystemSettings")],
-      ["admin:update:read", adminMessage("viewApplicationUpdateStatus")],
-      [
-        "admin:update:write",
-        adminMessage("requestApplicationUpdatesOwnersOnly"),
-      ],
-      ["admin:tex-environment:read", adminMessage("viewTexEnvironmentStatus")],
-      [
-        "admin:tex-environment:write",
-        adminMessage("requestTexEnvironmentOperationsRuntimeChanges"),
-      ],
-      ["admin:audit:read", adminMessage("viewAuditLogs")],
-      ["admin:*", adminMessage("allAdministrativeOperationsEmergencyUse")],
-    ];
+    const { renderScopes, adminScopes } = keyPermissions(adminMessage);
     const scopeFields = (items: readonly Scope[], kind: "render" | "admin") =>
       `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("scopes"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(label)}<small><code>${value}</code></small></span></label>`).join("")}</fieldset>`;
     const requestedAccount = params.get("account");
@@ -223,19 +179,19 @@ export function createKeys({
       ],
       [
         adminMessage("serviceAccount"),
-        "sub",
+        "sub named",
         (x) =>
           `<span data-key-account="${esc(x.service_account_id)}">${esc(accountName(x))}</span>`,
       ],
       [
         adminMessage("expires"),
-        "sub num",
+        "sub num named",
         (x) =>
           esc(x.expires_at ? listDate(x.expires_at) : adminMessage("none")),
       ],
       [
         adminMessage("lastUsed"),
-        "sub num",
+        "sub num named",
         (x) => esc(listDate(x.last_used_at)),
       ],
       [
@@ -249,15 +205,10 @@ export function createKeys({
               (x.revoked_at !== null
                 ? ""
                 : (me.role === "owner" || x.kind === "render"
-                    ? menuButton("k-rotate", x.id, adminMessage("rotate") + "…")
+                    ? menuButton("k-rotate", x.id, adminMessage("rotate"))
                     : "") +
                   "<hr>" +
-                  menuButton(
-                    "k-revoke",
-                    x.id,
-                    adminMessage("revoke") + "…",
-                    true,
-                  )),
+                  menuButton("k-revoke", x.id, adminMessage("revoke"), true)),
           ),
       ],
     ]);
@@ -351,8 +302,8 @@ export function createKeys({
           : "") +
         "</select></label>";
       const accountPicker =
-        '<div class="wide"><label>' +
-        esc(adminMessage("search")) +
+        '<div class="wide stack"><label>' +
+        esc(adminMessage("searchServiceAccounts")) +
         '<input data-account-query maxlength="200" autocomplete="off"></label><div class="actions">' +
         '<button type="button" class="secondary" data-account-search>' +
         esc(adminMessage("search")) +
@@ -379,6 +330,7 @@ export function createKeys({
           (me.role === "owner" ? scopeFields(adminScopes, "admin") : "") +
           "<label>" +
           esc(adminMessage("expires")) +
+          ` (${esc(timeZoneLabel(document.documentElement.lang))})` +
           '<input name="expiresAt" type="datetime-local"></label>',
         submitLabel: adminMessage("issue"),
         successMessage: adminMessage("apiKeyIssued"),
@@ -443,7 +395,6 @@ export function createKeys({
       const id = String(button.dataset.kRotate);
       return confirmDialog({
         title: adminMessage("rotateApiKey"),
-        description: id,
         summary:
           summary(id) +
           `<div class="notice warning">${esc(adminMessage("theOldKeyWillBeRevoked"))}</div>`,
@@ -464,7 +415,6 @@ export function createKeys({
     bindAction("[data-k-revoke]", (b) =>
       confirmDialog({
         title: adminMessage("revokeApiKey"),
-        description: b.dataset.kRevoke,
         summary:
           summary(String(b.dataset.kRevoke)) +
           '<div class="notice warning">' +

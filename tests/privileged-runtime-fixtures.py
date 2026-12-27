@@ -81,6 +81,7 @@ class FilesystemTest(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory(prefix="runtime-test-")))
         self.host = HostFixture(str(self.root))
         self.enterContext(patch.object(runtime, "os", self.host))
+        self.enterContext(patch.object(runtime, "RESTORE_STATE", str(self.root / "restore-state")))
 
     def write(self, path, content="", mode=0o644):
         target = self.root / path
@@ -112,6 +113,7 @@ assert sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_sit
 fixture = runpy.run_path({str(Path(__file__).resolve())!r})
 guard = fixture['runtime']
 guard.APP = {runtime.APP!r}
+guard.RESTORE_STATE = {runtime.RESTORE_STATE!r}
 guard.LIBEXEC = {runtime.LIBEXEC!r}
 guard.LOCAL_BIN = {runtime.LOCAL_BIN!r}
 guard.os = fixture['HostFixture'](guard.APP)
@@ -557,7 +559,7 @@ for (const fn of [registerCiRuntime, provisionCiRuntime, prepareUnregisteredRunt
             shutil.rmtree(self.root / "host-runtime")
 
     def test_guarded_setup_wizard_imports(self):
-        release = self.root / "release"
+        release = self.root / "releases/verified"
         repo = SCRIPTS.parents[1]
         for directory in ("deploy/scripts", "deploy/lan-https", "packages/server-setup-core/src",
                           "packages/auth/src", "packages/shared/src", "packages/database/src"):
@@ -566,6 +568,9 @@ for (const fn of [registerCiRuntime, provisionCiRuntime, prepareUnregisteredRunt
                     self.write(release / source.relative_to(repo), source.read_text())
         # Browser bundle is read as data, never imported by Node.
         self.write(release / "packages/setup-web/dist/browser-assets/server-setup.js")
+        entry = release / "deploy/scripts/n624-latex-server.mjs"
+        entry.write_text(entry.read_text().replace('const root = "/opt/latex-renderer";',
+                                                    f'const root = {json.dumps(str(self.root))};'))
         tree = runtime.check_code_tree(str(release), release=True)
         environment = {}
         with runtime.snapshot_option([tree], environment=environment) as preload:
@@ -579,6 +584,27 @@ await import(process.argv[1]);
 """], cwd=release, env=environment, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr[-2000:])
             self.assertIn("Usage: n624-latex server setup", result.stdout)
+            self.assertIn("server restore --help", result.stdout)
+            # Model root-owned fixture ancestors while keeping the real verified
+            # module snapshot and the CLI's release selection and import checks.
+            result = subprocess.run([os.environ["FIXTURE_NODE"], *preload,
+                                     "--stack-trace-limit=0", "--input-type=module", "-e", """
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+process.geteuid = () => 0;
+const lstat = fs.lstat;
+fs.lstat = async (...args) => {
+  const info = await lstat(...args);
+  info.uid = 0;
+  info.mode &= ~0o022;
+  return info;
+};
+syncBuiltinESMExports();
+process.argv = [process.execPath, './deploy/scripts/n624-latex-server.mjs', 'restore', '--help'];
+await import(process.argv[1]);
+"""], cwd=release, env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+            self.assertIn("server restore apply ARCHIVE --approval ID", result.stdout)
 
     def test_published_config_continuation_snapshots_both_trees(self):
         launch = self.capture_launch()
@@ -680,6 +706,9 @@ for (const fd of locks)
     {{status: 1}});
 // Setup records who ran sudo. Other commands do not receive the variable.
 assert.equal(process.env.SUDO_UID, /server(-setup)?\\.mjs$/.test(process.argv[1]) ? '1000' : undefined);
+assert.equal(process.env.LC_MESSAGES, undefined);
+assert.equal(process.env.N624_SETUP_LOCALE,
+  ['setup', 'restore', '--cui'].includes(process.argv[2]) ? 'ja_JP.UTF-8' : undefined);
 console.log(JSON.stringify(process.argv.slice(1)));
 """
         for name in ("n624-latex-server", "server-setup-prepare", "image-manager", "server-setup", "prepare-renderer-output"):
@@ -690,6 +719,7 @@ console.log(JSON.stringify(process.argv.slice(1)));
         # The real execve must still consume the very same descriptor.
         for operation, args, script, flags in (
             ("server", ["setup", "--plan"], "n624-latex-server", ["setup", "--plan"]),
+            ("server", ["restore", "recover"], "n624-latex-server", ["restore", "recover"]),
             ("server", ["config", "preview", "--file", "current/../patch.json", "--set", "X=a.json",
                         "--tls-key-file=/keys/../key.pem", "--secrets-file=secrets", "--file", "-", "--file"], "n624-latex-server",
              ["config", "preview", "--file", f"{caller}/current/../patch.json", "--set", "X=a.json",
@@ -699,6 +729,7 @@ console.log(JSON.stringify(process.argv.slice(1)));
              ["config", "get", "--", "--file", "a"]),
             ("prepare", [], "server-setup-prepare", []),
             ("wizard", ["--web", "--initial"], "server-setup", ["--web", "--initial"]),
+            ("wizard", ["--cui", "--existing"], "server-setup", ["--cui", "--existing"]),
             ("existing", ["--inspect"], "server-setup", ["--existing-operation", "--inspect"]),
             ("image", [], "image-manager", ["--prepare-initial-runtime"]),
             ("image", ["sha256:" + "b"*64], "image-manager", ["--prepare-initial-runtime", "sha256:" + "b"*64]),
@@ -707,7 +738,8 @@ console.log(JSON.stringify(process.argv.slice(1)));
             with self.subTest(operation=operation):
                 request = ["setup-server"] if operation == "server" else ["setup", operation, str(release)]
                 result = subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-setup",
-                                         str(self.root), *request, *args], env={"NODE_OPTIONS": "--invalid", "SUDO_UID": "1000"},
+                                         str(self.root), *request, *args], env={"NODE_OPTIONS": "--invalid", "SUDO_UID": "1000",
+                                                                                "N624_SETUP_LOCALE": "ja_JP.UTF-8", "LC_MESSAGES": "C"},
                                         cwd=caller, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr[-1000:])
                 self.assertEqual(json.loads(result.stdout), [str(scripts / (script + ".mjs")), *flags])
@@ -960,18 +992,30 @@ class SlotProcess(RuntimeFixture):
     def test_chunked_activation_preparation(self):
         request = b'{"verb":"prepare-host-mutation"}\n'
         saved = os.dup(0)
+        reader, writer = os.pipe()
+        chunks = []
+
+        def read_chunk(fd, size):
+            part = os.read(fd, size)
+            chunks.append(part)
+            if len(chunks) == 1:
+                os.write(writer, request[8:])
+            return part
+
         try:
-            with subprocess.Popen([sys.executable, "-I", "-B", "-S", "-c",
-                    "import os,time; time.sleep(.05); os.write(1, %r); time.sleep(.05); os.write(1, %r)"
-                    % (request[:8], request[8:])], stdout=subprocess.PIPE) as writer, \
+            os.dup2(reader, 0)
+            os.write(writer, request[:8])
+            with patch.object(runtime.os, "read", side_effect=read_chunk), \
                     patch.object(runtime, "updater_state", return_value={"pending": True}), \
                     patch.object(runtime, "bootstrap_owns_mutation", return_value=True):
-                os.dup2(writer.stdout.fileno(), 0)
                 self.assertTrue(runtime.activation_preparation(42))
+                self.assertEqual(chunks, [request[:8], request[8:]])
                 self.assertEqual(os.read(0, 1024), request)
         finally:
             os.dup2(saved, 0)
             os.close(saved)
+            os.close(reader)
+            os.close(writer)
 
     def test_resume_checks_retained_directory_after_admission(self):
         entry = self.write("bootstrap-recovery/privileged-runtime.py")
@@ -997,6 +1041,30 @@ class SlotProcess(RuntimeFixture):
         finally:
             os.fchdir(saved)
             os.close(saved)
+
+    def test_restore_blocks_other_work_until_the_last_unit_starts(self):
+        self.updater()
+        journal = self.write("restore-state/pending.json", mode=0o600)
+        commands = [["updater-helper"], ["updater-activation-step"], ["recovery-point", "create"],
+                    ["backup", "request"], ["backup", "--create-only"], ["backup", "verify-latest"],
+                    ["update-preflight"], ["setup", "agent", "release", "--retire-key"]]
+        with patch.object(runtime, "dispatch") as dispatch:
+            for name in ("pending.json", "resume.json"):
+                if name != journal.name:
+                    journal = journal.rename(journal.with_name(name))
+                for command in commands:
+                    with self.subTest(journal=name, command=command), self.assertRaisesRegex(
+                            runtime.GenerationBusy, "sudo n624-latex server restore recover"):
+                        runtime.main(command)
+                dispatch.assert_not_called()
+                for command in (["setup-server", "restore", "recover"], ["setup-server", "setup", "--cui"]):
+                    runtime.main(command)
+                    self.assertEqual(dispatch.call_args.args[0], command)
+                dispatch.reset_mock()
+            journal.rename(journal.with_name("last.json"))
+            for command in commands:
+                runtime.main(command)
+            self.assertEqual(dispatch.call_count, len(commands))
 
     def test_installed_admission_precedes_every_generation(self):
         self.updater()
@@ -1724,6 +1792,9 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         self.assertEqual(run("acknowledge", "rp-1234567890000-012345ABCDEf").returncode, 64)
         self.assertEqual(json.loads(server("setup", "--plan").stdout),
                          [runtime.SYSTEM_PATH, "setup-server", "setup", "--plan"])
+        self.assertEqual(json.loads(server("--help").stdout),
+                         [runtime.SYSTEM_PATH, "setup-server", "setup", "--help"])
+        self.assertEqual(server("--help", "extra").returncode, 64)
         for installed in (True, False):
             if not installed:
                 current.unlink()
@@ -1747,7 +1818,10 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         self.write("server/deploy/scripts/privileged-runtime.py", guard.read_text())
         (self.root / "current").rename(self.root / "release")
         (self.root / "current").symlink_to("release")
-        for invalid in ([], ["--help"], ["unknown"], ["setup --plan"]):
+        self.assertEqual(json.loads(package("--help").stdout),
+                         [runtime.SYSTEM_PATH, "setup-server", "setup", "--help"])
+        self.assertEqual(package("--help", "extra").returncode, 64)
+        for invalid in ([], ["unknown"], ["setup --plan"]):
             result = package(*invalid)
             self.assertEqual(result.returncode, 64)
             self.assertIn("Usage: n624-latex server", result.stderr)
@@ -4041,6 +4115,7 @@ chown() { :; }
             "server-setup-owner", "refresh-host-runtime", "update-manager", "update-manager-helper",
             "install-updater", "updater-slot-entry", "updater-activation", "updater-bootstrap", "upgrade-updater", "release-build-worker",
             "backup-control", "restore-test", "backup", "release-retention", "update-recovery-entry", "n624-latex-server",
+            "restore-command",
         )] + [SCRIPTS.parent / "lan-https/cli.mjs"]
         seen = set()
         while pending:
@@ -4341,6 +4416,10 @@ denied(() => execFileSync('/usr/bin/findmnt', ['--tab-file', '/etc/other']));
 assert.equal(execFileSync('/usr/sbin/runuser', [...worker, '/usr/bin/docker', 'info']), 'accepted');
 assert.equal(execFileSync('/usr/sbin/runuser', [...worker, '/usr/bin/docker', 'info'], policyCwd), 'accepted');
 const docker = '/usr/bin/docker';
+// The manager streams the verified image to the worker's Docker over stdin.
+assert.equal(execFileSync('/usr/sbin/runuser', [...worker, docker, 'image', 'load']), 'accepted');
+denied(() => execFileSync(docker, ['image', 'load']));
+denied(() => execFileSync('/usr/sbin/runuser', [...worker.with(1, 'root'), docker, 'image', 'load']));
 for (const call of [args => execFileSync(docker, args), args => execFileSync('/usr/sbin/runuser', [...worker, docker, ...args])]) {{
   assert.equal(call(['--host', 'unix:///run/user/1000/docker.sock', 'image', 'inspect', 'sha256:abc']), 'accepted');
   assert.equal(call(['info', '--format', '{{{{json .SecurityOptions}}}}']), 'accepted');
@@ -4356,7 +4435,8 @@ for (const call of [args => execFileSync(docker, args), args => execFileSync('/u
   denied(() => call(['info', '--context', 'other']));
   denied(() => call(['image', 'inspect', 'image', '--host=tcp://example.org']));
   denied(() => call(['run', '-v/data:/data', 'image']));
-  for (const args of [['exec', 'id'], ['plugin', 'ls'], ['image', 'load'], ['run', '--entrypoint', '/bin/sh', 'image'],
+  for (const args of [['exec', 'id'], ['plugin', 'ls'], ['image', 'load', '--input', '/data/archive'],
+                      ['--host', 'unix:///run/user/1000/docker.sock', 'image', 'load'], ['run', '--entrypoint', '/bin/sh', 'image'],
                       ['run', '--entrypoint', '/bin/sh', 'image', '/bin/sh'], ['run', 'image', '--entrypoint=bash'],
                       ['run', '--entrypoint', 'find', 'image', 'sh'], ['run', 'image', 'env'], ['run', 'image', '/bin/./bash']])
     denied(() => call(args));
@@ -4371,18 +4451,25 @@ for (const call of [args => execFileSync(docker, args), args => execFileSync('/u
   }}
 }}
 import {{recoveryInventory, collectDocumentRequirementsInventory}} from '{scripts}/document-requirements-inventory.mjs';
-import {{gunzipSync}} from 'node:zlib';
+import {{brotliDecompressSync, crc32}} from 'node:zlib';
 const capture = args => {{
   assert.equal(execFileSync('/usr/sbin/runuser', [...worker, docker, ...args]), 'accepted');
   const tool = args[args.indexOf('--entrypoint') + 1];
   if (tool === 'tlmgr') return 'name: collection-langtest\\n';
-  if (tool === 'fc-list') return 'Example,Example\\n';
-  if (args.includes('*.sty')) return 'sample.sty\\n';
+  if (tool === 'fc-list') return args.at(-1).startsWith('font')
+    ? 'font\\tExample\\tRegular\\t41\\nfont\\tExample\\tBold\\t41\\n' : 'Example,Example\\n';
+  if (args.includes('*.sty')) return args.includes('*.cls') ? 'sample.sty\\n' : 'package\\tsample.sty\\n';
+  if (args.includes('*.tfm')) return 'metric\\tz.tfm\\nmetric\\ta.tfm\\nmetric\\ta.tfm\\n';
+  if (args.includes('*.fd')) return 'nfss\\tOT1cmr.fd\\n';
   return '';
 }};
 assert.deepEqual(await recoveryInventory('image', capture), {{packages: 'collection-langtest\\nsample\\n', fonts:'Example\\n'}});
 const document = JSON.parse(await collectDocumentRequirementsInventory('image', capture));
-assert.match(gunzipSync(Buffer.from(document.entries, 'base64')).toString(), /distribution\\tcollection-langtest/);
+assert.equal(document.version, 3);
+const rows = brotliDecompressSync(Buffer.from(document.entries, 'base64'));
+assert.equal(document.crc32, crc32(rows));
+assert.equal(rows.toString(), 'distribution\\tcollection-langtest\\npackage\\tsample\\n' +
+  'metric\\ta.tfm\\nmetric\\tz.tfm\\nnfss\\tOT1cmr.fd\\nfont\\tExample\\tRegular,Bold\\t41\\n');
 const engine = [...worker, '/usr/bin/systemctl', '--user', 'start', 'docker.service'];
 denied(() => execFileSync('/usr/sbin/runuser', engine));
 assert.equal(guarded.spawnAsUser(engine, {{}}), 'accepted');
@@ -6262,20 +6349,29 @@ class PreflightJournal(PreflightFixture):
         files = {Path(name): b"new policy" for name in manifest}
         pending = pf.POLICY.parent / "host-policy-pending.json"
         lock = pf.POLICY / "provision.lock"
-        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            os.fchmod(fd, 0o600)
-            fcntl.flock(fd, fcntl.LOCK_EX)
+        # Signal from the fixture copy only after the real lock attempt failed.
+        module = self.root / "fixture/host-mutation-boot.mjs"
+        reader, writer = socket.socketpair()
+        with reader, writer, patch.object(host, "run", functools.partial(host.run, pass_fds=(writer.fileno(),))):
+            reader.settimeout(30)
+            source = module.read_text()
+            marker = "await delay(100);"
+            self.assertIn(marker, source)
+            module.write_text(source.replace(marker,
+                f"if (!attempts) (await import('node:fs')).writeSync({writer.fileno()}, 'B'); {marker}", 1))
             worker = threading.Thread(target=host.policy_batch, args=("publish", files))
-            worker.start()
-            time.sleep(1.5)
-            # The installer still owns the provisioning lock: no preflight
-            # journal entry or publication may appear meanwhile.
-            self.assertFalse(pending.exists())
-            self.assertTrue(worker.is_alive())
-        finally:
-            os.close(fd)
-        worker.join(30)
+            with lock.open("a+b") as installer_lock:
+                os.fchmod(installer_lock.fileno(), 0o600)
+                fcntl.flock(installer_lock, fcntl.LOCK_EX)
+                worker.start()
+                try:
+                    self.assertEqual(reader.recv(1), b"B")
+                    self.assertFalse(pending.exists())
+                    self.assertTrue(worker.is_alive())
+                finally:
+                    fcntl.flock(installer_lock, fcntl.LOCK_UN)
+                    worker.join(30)
+                    module.write_text(source)
         self.assertFalse(worker.is_alive())
         self.assertTrue(pending.exists())
         self.assertTrue(all(path.read_bytes() == b"new policy" for path in files))

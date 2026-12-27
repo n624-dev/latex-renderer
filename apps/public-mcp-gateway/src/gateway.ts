@@ -164,6 +164,7 @@ export function createGateway(options: {
     allowEnrollment: options.allowRegistration,
   });
   const downloads = createDownloads({
+    dispatch,
     origin,
     references,
     store,

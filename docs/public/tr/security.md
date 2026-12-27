@@ -4,10 +4,10 @@ category: Sorun giderme ve güvenlik
 title: Hesap ve belge güvenliği
 description: Kimlik bilgilerini ve yüklenen dosyaları koruyun, işleyici ile yönetim arayüzünün erişim sınırlarını öğrenin.
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a64778f3ffd5"
-translatedFrom: "be2bd4b5e558"
+revision: "0f22f0e927eb"
+translatedFrom: "2ab665266fea"
 ---
 
 - API anahtarı açığa çıkarsa yöneticiden anahtarı derhal iptal etmesini ve yenisini vermesini isteyin.
@@ -28,7 +28,7 @@ Tüm LaTeX kaynakları ve ekler güvenilmeyen girdi olarak değerlendirilir. Sem
 Herkese açık belgeler ve indirmeler, kimlik doğrulamalı sayfalar (`/app/` ve `/admin/`) ve işleme API’si tek bir asıl HTTPS kaynağında farklı yollar kullanır.
 
 - **Ağ sınırı.** Cloudflare profilinin tek giriş noktası Tunnel/Workers, standalone profilininki ise TLS ters vekilidir. Tüm uygulama hizmetleri geri döngü arabirimini dinler. Dahili API, SQLite ve yönetim soketleri özel kalır. Kimlik doğrulamalı alanlar arama motoru dizinlerinden çıkarılır.
-- **Tarayıcıda kimlik doğrulama ve oturumlar.** Dış IdP üzerinden kimlik tespiti için `provider + issuer + subject` tam eşleşmelidir. E-posta ve görünen ad hesapları otomatik bağlamaz. Sunucu oturumu hemen iptal edebilir. Durumu değiştiren isteklerde `Origin` tam eşleşmeli ve oturuma özgü CSRF belirteci bulunmalıdır. Parolalar `scrypt` ve root kullanıcısına ait ek bir sırla (pepper) korunur. Herkese açık kurulumlarda vekilde bağlantı ve hız sınırları, sağlayıcıda da DDoS koruması uygulayın.
+- **Tarayıcıda kimlik doğrulama ve oturumlar.** Dış IdP üzerinden kimlik tespiti için `provider + issuer + subject` tam eşleşmelidir. E-posta ve görünen ad hesapları otomatik bağlamaz. Sunucu oturumu hemen iptal edebilir. Durumu değiştiren isteklerde `Origin` tam eşleşmeli ve oturuma özgü CSRF belirteci bulunmalıdır. Parolalar `scrypt` ve root kullanıcısına ait ek bir sırla (pepper) korunur. Herkese açık kurulumlarda vekilde bağlantı ve hız sınırları, sağlayıcıda da DDoS koruması uygulayın. Onay yalnızca doğrulanmış kimliği bağlar. İstek aynı kaynaktan gelmelidir ve oturum oluşturmaz.
 - **Remote MCP.** `/mcp`, OAuth belirteç uç noktası ve keşif meta verileri herkese açıktır. Araç çalıştırmak için hedef kitlesi ve kapsamı sınırlandırılmış kısa ömürlü Bearer belirteci gerekir. Yetkilendirme `/app/` tarayıcı oturumunu kullanır ve erişimi mevcut, etkin bir kullanıcıya açıkça bağlar.
   - Standart yanıt (`content`) yalnızca sahibine göre sınırlandırılmış kimlikleri, durumları, imleçleri ve devam etmek için gereken sınırlı tanılama bilgilerini içerir. Kullanıcıdan gelen yollar ve tanılama bilgileri, denetim karakterlerinden arındırılmış, uzunluğu ve sayısı sınırlı güvenilmeyen veriler olarak döner.
   - Standart `content` içeriği ve tanılama günlükleri OAuth belirteçleri, API anahtarları, biletler, ham base64, tam kaynaklar, tam günlükler, yığın izleri, Access subject kimlikleri ve dahili sunucu yollarını içermez. Tam PDF’ler ve günlükler yalnızca sahipliği yeniden denetleyen kaynak okumalarıyla alınabilir.
@@ -40,3 +40,7 @@ Herkese açık belgeler ve indirmeler, kimlik doğrulamalı sayfalar (`/app/` ve
 - CLI’nin açtığı URL’nin parçası (`#...`), tek kullanımlık başlangıç belirteci içerir. Tarayıcı bunu hemen geçmişten siler ve kısa ömürlü bir oturumla değiştirir.
 - Tüm API işlemleri için `Origin` tam eşleşmesi, Bearer oturumu ve ayrı bir CSRF belirteci gerekir. CORS kapalıdır, Host ve istemcinin geri döngü adresi doğrulanır, katı bir CSP ile `frame-ancestors 'none'` ve `no-store` uygulanır.
 - Girilen anahtar yalnızca kaydetme işlemine aktarılır. Durum, tanılama ve deneme dönüştürmesi yanıtlarına eklenmez. Arayüz 30 dakika işlem yapılmadığında veya başlangıçtan 2 saat sonra kapanır.
+
+## Bilet imzalama anahtarları {#ticket-keys}
+
+Anahtarı sunucu kurulumunda yenileyin. Normalde eski anahtarı 35 dakika sonra silin. Sızıntı varsa sahip, Yönetim → Sistem bölümünden anahtarı hemen iptal etmelidir. Bu anahtarla imzalanmış açık biletler geçersiz olur. `n624-latex admin ticket-keys revoke --help`

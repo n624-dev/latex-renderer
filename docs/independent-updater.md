@@ -1166,8 +1166,8 @@ server-release runs on explicit RC/stable release dispatch, not ordinary PRs:
    source-pinned attestations, then uploads those exact bytes to Draft without
    rebuilding. Existing stable promotion and Base-only GHCR policy are unchanged.
 
-The historical baseline is explicit in deploy/ci/update-e2e.mjs; review it when
-changing the migration floor and never rewrite it during RC-to-stable promotion.
+The historical baselines are pinned in `deploy/ci/update-baseline.mjs`. Review
+them when changing the migration floor and keep them fixed during promotion.
 On the disposable CI host, a runtime-only systemd condition skips automatic
 activation while the CI host marker exists. The positive cutover test temporarily
 uses the real installed activation service with an authenticated controller
@@ -1230,9 +1230,39 @@ tag; branch-validation proofs are not a release publication authority.
 Both E2E workflows require separate disposable runners for the historical
 `v1.3.3` to `v1.3.4` transition and the installed bootstrap in `v1.3.5-rc.1`.
 They also run native ARM64 from `v1.5.0-rc.1`. The installed and ARM64 cases
-verify the baseline slot and frozen bootstrap before applying the candidate;
-the release upload waits for all three cases. A new baseline is an explicit
-test-policy change, not a moving latest release.
+verify the baseline slot and frozen bootstrap before applying the candidate.
+Draft upload waits for the entire update matrix and the installed transitions.
+
+### Update from current Stable
+
+The `current-stable` amd64 cell runs for both release kinds and for branch
+validation with `baseline=all`. To rehearse only this update path after the
+shared build and verification jobs, run
+
+```sh
+gh workflow run server-update-validation.yml --ref YOUR_BRANCH -f baseline=current-stable
+```
+
+The cell reads `docs/self-hosting-release.json` at the tested RC or branch
+commit. Stable promotion advances that file before publication, so the Stable
+job reads it at the verified `candidate_tag`. The pointer must identify an
+older, immutable published Stable with a managed Updater. A missing or invalid
+predecessor fails the run. The historical `previous-stable` cell stays pinned.
+
+The runner deploys v1.7.4, runs the published Stable's preflight and Updater
+bootstrap, then applies Stable. It reuses the verified archive and attestation
+for that hop. On the running Stable host, an owner enables automatic updates
+and explicitly requests the exact target through `/admin/api/v1/updates/apply`.
+The installed controller and helper verify the target. After the operation
+commits, the installed systemd service activates the nominated slot.
+
+Check the `release.update_e2e.passed` log entry for both tags, commits and
+slots. The cell compares all bootstrap modules against each signed archive,
+checks the running application and Updater, preserves the policy and data,
+verifies the encrypted recovery point, and requires a clean recovery journal,
+successful rendering and no failed systemd units.
+
+### Disposable host setup and downloads
 
 During first installation, a signed driver that includes and invokes
 `application-database-file.mjs` owns database creation after its read-only
@@ -1291,7 +1321,7 @@ or credentials; a 403 alone does not prove rate limiting. Check these headers
 and job permissions before retrying, without bypassing integrity verification.
 
 The artifact is transferred by immutable Actions artifact ID, not build cache,
-and retained for one day. All three runners are disposable; E2E staging and temporary
+and retained for one day. All runners are disposable. E2E staging and temporary
 DB probes are removed in `finally` blocks. Interrupted runner execution is
 reclaimed with the runner. There is no release-upload job or contents-write
 permission. Passing this workflow does not replace the release-only E2E: the

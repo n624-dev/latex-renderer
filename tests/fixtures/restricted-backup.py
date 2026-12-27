@@ -61,7 +61,7 @@ else:
     database.parent.chmod(0o550)
 try:
     failed = subprocess.run(backup, capture_output=True, text=True, timeout=10)
-    assert failed.returncode and "projectSourceRows" in failed.stderr, failed.stderr
+    assert failed.returncode and "backup-boundary.mjs" in failed.stderr, failed.stderr
     # EROFS gives SQLITE_CANTOPEN. EACCES can give SQLITE_READONLY_DIRECTORY.
     codes = (14,) if bind else (14, 1544)
     assert any(f"errcode: {code}," in failed.stderr for code in codes), failed.stderr

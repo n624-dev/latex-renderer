@@ -4,17 +4,17 @@ category: Egen server
 title: Uppdatera servern eller återgå till föregående version
 description: Installera en stabil version, verifiera resultatet och välj en återställningsmetod vid fel.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "6d8e53188777"
-translatedFrom: "1295a972c17e"
+revision: "7dd3d9da0118"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Före uppdateringen {#更新する前に}
 
 | Vad vill du ändra? | Var? |
 | --- | --- |
-| Serverapplikationen | **Administration → Uppdateringar** |
+| Serverapplikationen | **Administration → Programuppdateringar** |
 | Version eller språk i TeX Live | **Administration → TeX-miljö**. Se [Byt TeX-miljö](/sv/docs/self-hosting/#tex環境の初期設定). |
 | Lokalt APT-paket `n624-latex` | [Uppdatera APT-paketet](/sv/docs/client/#apt-版の更新) |
 
@@ -36,7 +36,7 @@ Förhandskontrollen registrerar separat installerade verktyg automatiskt om den 
 Kontrollera aktiv Updater-version efter varje steg.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Spara en kopia · v1.7.2](/sv/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Spara en kopia, v1.7.2](/sv/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [stegen ovan](#update-preflight)
 
 ## Om uppdateringen stannar {#更新が失敗した場合}

@@ -4,10 +4,10 @@ category: 시작하기
 title: LaTeX Renderer 사용 안내
 description: 브라우저, 터미널 또는 AI 도구에서 LaTeX 문서를 PDF로 변환합니다.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f1b4afb5b5bf"
-translatedFrom: "76ae4ece5608"
+revision: "02b394b1b599"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## 첫 PDF 만들기 {#最短でpdfを作る}
@@ -36,8 +36,8 @@ Hello, LaTeX!
 | 하려는 작업 | 사용할 기능 | 안내 |
 | --- | --- | --- |
 | **브라우저에서 간편하게 변환** | 웹 앱 | [브라우저에서 변환하기](/ko/docs/web/) |
-| **터미널에서 변환하여 로컬에 저장** | Windows·macOS·Linux용 CLI | [CLI 설치](/ko/docs/client/) |
-| **ChatGPT 또는 Claude에서 변환** | Remote MCP 및 OAuth 로그인 | [ChatGPT 또는 Claude 연결](/ko/docs/mcp/) |
+| **터미널에서 변환하여 로컬에 저장** | Windows, macOS, Linux용 CLI | [CLI 설치](/ko/docs/client/) |
+| **ChatGPT 또는 Claude에서 변환** | Remote MCP 및 OAuth 로그인 | [AI 연동 (이 사이트)](/ko/docs/mcp/) / [AI 연동 (자체 서버)](/ko/docs/ai-connections/) |
 | **Codex 또는 Claude Code에서 로컬 문서 작업** | CLI, Local MCP, 스킬 | [Codex와 Claude Code에서 사용](/ko/docs/integrations/) |
 | **자체 앱에서 변환 자동화** | HTTP API | [공개 API](/ko/docs/api/) |
 | **자체 Linux 서버에서 운영** | 자체 호스팅 | [서버 운영 안내](/ko/docs/self-hosting/) |

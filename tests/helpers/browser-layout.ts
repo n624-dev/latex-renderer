@@ -8,9 +8,147 @@ export function cssPixels(value: number) {
   return Math.round(value * 1000) / 1000;
 }
 
+/** Measure rendered neighbours, including the variants reached through screen.prepare. */
+export async function checkScreenSpacing(page: Page) {
+  const failures = await page.evaluate(() => {
+    const issues: string[] = [];
+    const visible = (node: Element) => node.getClientRects().length > 0;
+    const contentTop = (node: Element) => {
+      const style = getComputedStyle(node);
+      return (
+        node.getBoundingClientRect().top +
+        parseFloat(style.borderTopWidth) +
+        parseFloat(style.paddingTop)
+      );
+    };
+    // Compare the icon centre to the first line, even when a button makes its row taller.
+    const headings =
+      ".lead-state[data-icon], .warnline[data-icon], .state.big[data-icon], .alerts li[data-icon], :is(h2,h3)[data-icon], #health [data-icon], #checks [data-icon], #controls .lead[data-icon]";
+    for (const row of document.querySelectorAll(headings)) {
+      if (!visible(row)) continue;
+      const title =
+        row.querySelector(
+          ":scope > div > :is(strong,h2):not([hidden]), :scope > strong, :scope > span",
+        ) ?? row;
+      const svg = row.querySelector(":scope > svg.i");
+      const icon = getComputedStyle(row, "::before");
+      if (!svg && icon.display === "none") continue;
+      const middle = svg
+        ? svg.getBoundingClientRect().top +
+          svg.getBoundingClientRect().height / 2
+        : contentTop(row) +
+          parseFloat(icon.marginTop) +
+          parseFloat(icon.height) / 2;
+      const line =
+        contentTop(title) + parseFloat(getComputedStyle(title).lineHeight) / 2;
+      if (!(Math.abs(middle - line) < 2))
+        issues.push(
+          `${row.outerHTML.slice(0, 90)} icon offset ${middle - line}px`,
+        );
+    }
+    // Terms use the 0.5rem field gap, other neighbours the 0.75rem section gap.
+    // Measure boxes to catch changes in layout and margin collapsing.
+    const adjacent = [
+      ".dialog-summary > dl + .notice",
+      "#retention-summary dl + .notice",
+      "dialog summary.btn + fieldset",
+      "#impact dl + p",
+      ".setting > .terms",
+      "#tex-history",
+      "#tex-fingerprints",
+      "#app-file-added:not(:empty)",
+      "#app-file-added:not(:empty) + #app-selection-files",
+      "#app-render-items [data-resume-batch]",
+      ".render-result-card > div > p + .btn",
+      ".render-result-card > [data-source]",
+      "#controls section > h2 + p",
+      "#legacy > p + button",
+      "#no-key p + a",
+      "#create-source-ref",
+    ];
+    for (const selector of adjacent) {
+      for (const item of document.querySelectorAll(selector)) {
+        let before = item.previousElementSibling;
+        // The current value is hidden when it matches the input.
+        if (item.matches(".terms") && before?.matches(".current-value[hidden]"))
+          before = before.previousElementSibling;
+        if (!before || !visible(item) || !visible(before)) continue;
+        const gap =
+          item.getBoundingClientRect().top -
+          before.getBoundingClientRect().bottom;
+        const minimum = item.matches(".terms") ? 8 : 12;
+        if (gap < minimum - 0.5) issues.push(`${selector} gap ${gap}px`);
+      }
+    }
+    const close = document.querySelector("header #close");
+    const menu = document.querySelector("header details.menu > summary");
+    if (
+      innerWidth === 390 &&
+      close &&
+      menu &&
+      visible(close) &&
+      visible(menu)
+    ) {
+      // Long labels, for example in English, may need a second row.
+      const header = close.closest("header") ?? close;
+      const style = getComputedStyle(header);
+      // The product name is plain text beside the controls.
+      const widths = [...header.childNodes].flatMap((node) => {
+        const range = document.createRange();
+        range.selectNode(node);
+        const { width } = range.getBoundingClientRect();
+        if (!width) return [];
+        const margin =
+          node instanceof Element
+            ? parseFloat(getComputedStyle(node).marginInlineStart) || 0
+            : 0;
+        return [width + (node === close ? 0 : margin)];
+      });
+      const fits =
+        widths.reduce(
+          (sum, width) => sum + width,
+          (widths.length - 1) * parseFloat(style.columnGap),
+        ) <=
+        header.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight);
+      if (
+        getComputedStyle(close).fontSize !== getComputedStyle(menu).fontSize ||
+        (fits &&
+          Math.abs(
+            close.getBoundingClientRect().top -
+              menu.getBoundingClientRect().top,
+          ) > 2)
+      )
+        issues.push("Setup header controls differ in size or wrap");
+    }
+    const key = document.querySelector("#controls .secret-field");
+    if (key && visible(key)) {
+      for (const label of document.querySelectorAll("#controls label[for]")) {
+        const input = label.nextElementSibling;
+        if (!input || !visible(input)) continue;
+        const box = input.getBoundingClientRect();
+        const gap = box.top - label.getBoundingClientRect().bottom;
+        if (
+          Math.abs(gap - 4) > 0.5 ||
+          Math.abs(box.width - key.getBoundingClientRect().width) > 1
+        )
+          issues.push(
+            `${label.textContent} gap ${gap}px, width ${box.width}px`,
+          );
+      }
+    }
+    return issues;
+  });
+  expect(failures).toEqual([]);
+}
+
 export async function checkLayout(page: Page) {
-  const issues = await page.evaluate(async (touch) => {
-    await document.fonts.ready;
+  // Firefox can leave fonts.ready pending when page scripts are disabled.
+  await expect
+    .poll(() => page.evaluate(() => document.fonts.status))
+    .toBe("loaded");
+  const issues = await page.evaluate((touch) => {
     const found: string[] = [];
     const root = document.documentElement;
     if (root.scrollWidth > root.clientWidth)
@@ -83,7 +221,7 @@ export async function checkLayout(page: Page) {
             report(link, "small row target");
         }
       for (const el of visible(
-        "button, .btn, .button, summary, select, textarea, input:not([type=hidden],[type=file],[type=checkbox],[type=radio]), label.check, .group a, .tabs a, .auth .links a, .brand, .item, .crumb, .sec-head > a, .sec-head .actions > a, #storage-rows input",
+        "button, .btn, .button, summary, select, textarea, input:not([type=hidden],[type=file],[type=checkbox],[type=radio]), label.check, .group a, .tabs a, .auth .links a, .brand, .item, .crumb, .sec-head > a, .sec-head .actions > a, #storage-rows .ck label",
       )) {
         const box = el.getBoundingClientRect();
         if (box.width < 43.99 || box.height < 43.99)
@@ -96,6 +234,13 @@ export async function checkLayout(page: Page) {
     issues,
     `${page.url()} at ${page.viewportSize()?.width ?? 0}px`,
   ).toEqual([]);
+}
+
+export async function checkConsentLayout(page: Page) {
+  for (const width of [320, 1200]) {
+    await page.setViewportSize({ width, height: 800 });
+    await checkLayout(page);
+  }
 }
 
 export async function checkMenu(page: Page) {

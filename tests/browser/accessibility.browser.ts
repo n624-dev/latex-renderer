@@ -1,3 +1,4 @@
+import { checkScreenSpacing } from "../helpers/browser-layout.js";
 import { adminPageRoutes } from "../../apps/admin-web/src/browser-pages.js";
 import { describe, expect, it } from "vitest";
 import { staticContentSecurityPolicy } from "../../apps/admin-web/src/content-security-policy.js";
@@ -86,9 +87,6 @@ describe("Accessibility", () => {
     async (_name, { path, ready, prepare, answers, exceptions }) => {
       const { page, errors, origin } = await openPage(answers);
       try {
-        // The selected language inside the closed header menu changes
-        // background on a theme switch. Disable transitions from first paint.
-        await page.emulateMedia({ reducedMotion: "reduce" });
         await page.goto(origin + path);
         await page
           .locator(ready)
@@ -106,33 +104,23 @@ describe("Accessibility", () => {
         for (const [size, colorScheme] of views) {
           await page.setViewportSize({ width: widths[size], height });
           await page.emulateMedia({ colorScheme });
+          await checkScreenSpacing(page);
           const violations = await accessibilityViolations(page, exceptions);
           const unclear = await page
             .locator("a[href], button:enabled")
             .evaluateAll((elements) => {
-              const palette = getComputedStyle(document.documentElement);
-              const probe = document.createElement("span");
-              document.body.append(probe);
-              const cues = ["--accent", "--accent-hover", "--danger"].map(
-                (key) => {
-                  probe.style.color = palette.getPropertyValue(key);
-                  return getComputedStyle(probe).color;
-                },
-              );
-              probe.remove();
               return elements
                 .filter((element) => {
                   if (
                     !element.getClientRects().length ||
                     element.closest(
-                      ".cm-editor, .seg, .menu > div, .brand, [aria-current]",
+                      "nav, .cm-editor, .seg, .menu > div, .brand, [aria-current]",
                     )
                   )
                     return false;
                   const s = getComputedStyle(element);
                   return !(
                     s.textDecorationLine.includes("underline") ||
-                    cues.includes(s.color) ||
                     element.querySelector("svg, img") ||
                     element.matches("[data-icon]") ||
                     (parseFloat(s.borderTopWidth) > 0 &&

@@ -1,3 +1,4 @@
+import { observeStatus, publicStatus } from "../services/audit-operations.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
@@ -22,6 +23,10 @@ const selectorSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("monthly"),
     value: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  }),
+  z.object({
+    mode: z.literal("revision"),
+    value: z.string().regex(/^\d{4}-\d{2}-\d{2}-r(?:[2-9]|[1-9]\d)$/),
   }),
   z.object({
     mode: z.literal("digest"),
@@ -258,7 +263,9 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
 
   r.get("/state", async (c) => {
     await requireActor(deps, c, "admin:tex-environment:read");
-    return c.json(await manager().state());
+    const value = await manager().state();
+    observeStatus(deps, "tex_environment", value);
+    return c.json(publicStatus(value));
   });
   r.get("/images", async (c) => {
     await requireActor(deps, c, "admin:tex-environment:read");
@@ -275,6 +282,7 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
         repository: null,
         latest: false,
         daily: [],
+        revisions: [],
         weekly: [],
         monthly: [],
         registryUnavailable: true,
@@ -364,9 +372,17 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
     const query = c.req.query("q")?.slice(0, 200);
     return c.json(await manager().inventory(kind, query));
   });
+  r.get("/operations", async (c) => {
+    await requireActor(deps, c, "admin:tex-environment:read");
+    const value = await manager().operations();
+    observeStatus(deps, "tex_environment", value);
+    return c.json(value);
+  });
   r.get("/operations/:id", async (c) => {
     await requireActor(deps, c, "admin:tex-environment:read");
-    return c.json(await manager().operation(c.req.param("id")));
+    const value = await manager().operation(c.req.param("id"));
+    observeStatus(deps, "tex_environment", value);
+    return c.json(value);
   });
   r.post("/update-policy", async (c) => {
     const actor = await requireOwnerActor(

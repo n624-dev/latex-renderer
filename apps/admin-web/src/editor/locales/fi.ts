@@ -2,6 +2,20 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Tallentamattomat muutokseni",
+    extraFonts: "Lisäfontit",
+    fontWorksWith: "Vain {engines} tukee fonttia {font}.",
+    fontLimit: "Enintään 16 tiedostoa, yhteensä 64 MiB.",
+    fontRequirement: "Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB.",
+    fontEmpty: "Ei lisäfontteja.",
+    fontUnavailable: "Ei käytettävissä",
+    fontUnknown: "Ei tarkistettu",
+    fontMore: "Lataa lisää",
+    fontLoadError: "Lataus epäonnistui. Yritä uudelleen.",
+    fontPrivate: "Yksityinen",
+    fontShared: "Jaettu",
+    fontConflict: "Sama tiedostonimi tai fonttityyli esiintyy kahdesti.",
+    fontPreview: "Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa.",
     symbols: "Merkit",
     more: "Lisää toimintoja",
     main: "Päätiedosto",
@@ -13,7 +27,7 @@ export default {
     checking: "Tarkistus",
     checkingErrors: "Etsitään virheitä",
     errorCount: "Virheet {count}",
-    location: "{path} · rivi {line}",
+    location: "{path}, rivi {line}",
     notSaved: "Ei tallennettu",
     saveFailed: "Luonnoksen tallennus epäonnistui.",
     conflict: "Ristiriita",
@@ -114,7 +128,6 @@ export default {
     stalePdf:
       "Näytetään luonnosta {version}. PDF ei vielä sisällä viimeisimpiä muutoksia.",
     currentPdf: "Luonnoksen {version} PDF",
-    connectionFailed: "Palvelimeen ei saatu yhteyttä.",
     saving: "Tallennetaan…",
     saved: "Luonnos tallennettu",
     unsaved: "Tallentamattomia muutoksia",
@@ -145,6 +158,8 @@ export default {
     revisionSaved: "Versio tallennettu",
     engineSaved:
       "Ladontamoottori tallennettu. Käytettävissä olevat asiakirjaluokat ja fontit voivat muuttua.",
+    previewPage: "{format}, sivu {page}/{total}",
+    previewFallback: "PDF-tiedostoa ei voitu näyttää. Näytetään PNG-kuva.",
     pdfUnavailable: "PDF-esikatselua ei voitu avata.",
     pngUnavailable: "PNG-esikatselua ei voitu ladata.",
   },

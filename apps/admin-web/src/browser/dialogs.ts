@@ -61,6 +61,44 @@ function returnTarget(trigger: HTMLElement | null) {
   };
 }
 
+/** Closes a dialog like Escape when a press starts and ends outside of it.
+ * Text selected by dragging out of the dialog and edited forms stay open. */
+function closeFromOutside(dialog: HTMLDialogElement, signal: AbortSignal) {
+  let pressed = false,
+    edited = false;
+  const outside = (event: MouseEvent) => {
+    if (event.target !== dialog || event.button !== 0) return false;
+    const box = dialog.getBoundingClientRect();
+    return (
+      event.clientX < box.left ||
+      event.clientX > box.right ||
+      event.clientY < box.top ||
+      event.clientY > box.bottom
+    );
+  };
+  dialog.addEventListener("input", () => (edited = true), { signal });
+  dialog.addEventListener(
+    "pointerdown",
+    (event) => (pressed = outside(event)),
+    { signal },
+  );
+  dialog.addEventListener(
+    "click",
+    (event) => {
+      const close = pressed && !edited && outside(event);
+      pressed = false;
+      // Dialogs that are saving refuse this event, as they do for Escape.
+      if (
+        close &&
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true })) &&
+        dialog.open
+      )
+        dialog.close();
+    },
+    { signal },
+  );
+}
+
 export function openDialog(
   dialog: HTMLDialogElement,
   options: { trigger?: HTMLElement; initial?: string; locked?: boolean } = {},
@@ -86,7 +124,7 @@ export function openDialog(
     dialog.addEventListener("cancel", (event) => event.preventDefault(), {
       signal,
     });
-  }
+  } else closeFromOutside(dialog, signal);
   dialog.addEventListener(
     "close",
     () => {

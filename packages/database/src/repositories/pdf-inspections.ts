@@ -1,3 +1,4 @@
+import { claimGenerationSql } from "../maintenance.js";
 import type { PdfInspectionInput } from "@latex-renderer/contracts";
 import type { DatabaseSync } from "node:sqlite";
 import { AppError, newId, sha256Hex } from "@latex-renderer/shared";
@@ -49,6 +50,7 @@ export type PdfInspectionRow = {
   status: "queued" | "running" | "ready" | "failed";
   requested_at: string;
   expires_at: string;
+  lockdown_generation: string;
   lease_owner: string | null;
   lease_until: string | null;
   result_json: string | null;
@@ -355,7 +357,7 @@ export class PdfInspectionsRepository {
     if (!next) return undefined;
     this.db
       .prepare(
-        "UPDATE pdf_inspections SET status='running',lease_owner=?,lease_until=? WHERE id=?",
+        `UPDATE pdf_inspections SET status='running',lockdown_generation=${claimGenerationSql},lease_owner=?,lease_until=? WHERE id=?`,
       )
       .run(
         owner,

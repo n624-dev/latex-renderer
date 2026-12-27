@@ -1,3 +1,4 @@
+import { connectionCode } from "./helpers/public-mcp.js";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -166,8 +167,7 @@ describe("central OAuth HTTP protocol", () => {
           );
         const pairing = await submit("pair");
         expect(pairing.status).toBe(200);
-        const code = /class="code">(\d{8})</.exec(await pairing.text())?.[1];
-        if (!code) throw new Error("Missing pairing code");
+        const code = connectionCode(await pairing.text());
         const instanceId = "instance";
         const publicKey = "agent-key";
         store.putVerifiedInstance({

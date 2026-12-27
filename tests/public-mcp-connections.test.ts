@@ -545,11 +545,17 @@ describe("public MCP connection storage", () => {
           }),
         )
       )?.text();
-    expect(await list()).toContain("Offline · Agent");
+    expect(await list()).toContain(
+      "Offline</dd><dt>Connection method</dt><dd>Agent",
+    );
     online = true;
-    expect(await list()).toContain("Update required · Agent");
+    expect(await list()).toContain(
+      "Update required</dd><dt>Connection method</dt><dd>Agent",
+    );
     needsUpdate = false;
-    expect(await list()).toContain("Connected · Agent");
+    expect(await list()).toContain(
+      "Connected</dd><dt>Connection method</dt><dd>Agent",
+    );
   });
 
   it("forgets one approval and retains only its pending revocation while an agent is offline", () => {

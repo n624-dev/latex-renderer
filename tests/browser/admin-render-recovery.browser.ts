@@ -60,6 +60,8 @@ it.each([true, false])(
           contentType: "application/javascript",
           body: localizedAdminRenderScript("ja"),
         });
+      if (url.pathname === "/admin/api/v1/notifications")
+        return route.fulfill({ json: { items: [] } });
       if (url.pathname === "/admin/api/v1/me")
         return route.fulfill({
           json: { role: "owner", userId: "user_fixture" },

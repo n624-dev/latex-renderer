@@ -71,6 +71,15 @@ on the Internal API; success requires Gateway service activation and `3105`
 health, not only working authentication endpoints. Cloudflare leaves unrelated
 Standalone services untouched.
 
+In Authentication, Setup Web, the terminal wizard and `server config` use
+`authentication.accessRequestsEnabled` for Cloudflare Access
+(`CLOUDFLARE_ACCESS_REQUESTS_ENABLED`, default true) and
+`authentication.oidc.requestsEnabled` for OIDC
+(`OIDC_REQUESTS_ENABLED`, default false). Both accept true or false.
+Enable OIDC requests only if administrators can review requests from anyone
+the provider authenticates. Disabling requests blocks submission and approval.
+Existing requests may still be declined and expire normally.
+
 Initial scope refuses existing configuration or an unattributable DB. It stages
 application-only directories, fixed units/helper policy, seccomp, tmpfiles and
 independent Updater from the verified release. Missing files are installed;
@@ -242,6 +251,20 @@ are printable 64-digit hex. Valid existing keys are preserved, never rotated to
 repair restore failures. Backup age identity/recipient must match. Owner
 creation uses the actual atomic SQLite bootstrap, not a parallel implementation.
 
+## Ticket signing keys
+
+On an installed host, open **Ticket signing keys** in Setup Web or the terminal wizard. The equivalent commands start with `sudo n624-latex server ticket-keys`.
+
+| Command | Effect |
+| --- | --- |
+| `status` | Show the active ID, verification IDs, removal times and current revocations. |
+| `rotate --reason TEXT` | Preview a fresh key ID, affected units and approval ID. |
+| `remove KID --reason TEXT` | Preview removal of a retired or revoked key. |
+
+Repeat the preview command with `--approval ID` to apply it. Output defaults to JSON. Use `--format text` for a table. The reason is audited. Do not include credentials. After interruption run `sudo n624-latex server config recover`.
+
+The managed `TICKET_SIGNING_KEY_DIR` is `/etc/latex-renderer/ticket-keys`. Each file contains 32 bytes and belongs to `root:latex-renderer` with mode `0440`. The host sets `TICKET_SIGNING_KID` (initially `v1`) after checking the new signature on the renderer. Hosts using `TICKET_SIGNING_KEY_FILE` or custom directories must retain their own key management.
+
 ## Non-interactive server settings
 
 Run on the managed host with sudo. The commands use the same review and local
@@ -254,7 +277,7 @@ requirements. `server recovery status` is for application update recovery.
 | `config list [--scope SCOPE]`                          | Current settings and their sources                                                                                 |
 | `config get NAME [--scope SCOPE]`                      | One setting by dotted name or EnvironmentFile name                                                                 |
 | `config preview [--scope SCOPE] [CHANGES]`             | Local validation, diff, impact, warnings and an approval ID                                                        |
-| `config apply --approval ID [--scope SCOPE] [CHANGES]` | Applies the approved candidate, or reports `unchanged`                                                             |
+| `config apply --approval ID [--scope SCOPE] [CHANGES] [--reason TEXT]` | Applies the approved candidate, or reports `unchanged`                                                             |
 | `config status`                                        | Pending setup work, service states, credential and Owner readiness, warnings, and the installed output mode       |
 | `config recover`                                       | Recovers the pending setup transaction. An initial transaction waiting on credentials requires the original inputs |
 | `auth prepare-owner [OPTIONS]`                         | Previews separate Owner preparation. Repeat with `--approval ID` to confirm it                                     |
@@ -432,7 +455,8 @@ pair first. Confirm sign-in and a representative render after cutover.
 
 ### JSON results and exit codes
 
-Every invocation emits one JSON object to stdout. All results have `format: 1`
+With the default `--format json`, each invocation writes one JSON object to
+stdout. All results have `format: 1`
 and `ok`. A preview has `status: "previewed"`, `scope`, `approval`,
 `validation`, `diff`, and `impact`. Configuration previews also include
 `warnings` and `credentialChanges`. A successful apply has
@@ -618,6 +642,10 @@ to 100, or `off`. The defaults are 10 and 50. The review warns about high limits
 `off`, and memory, swap or storage settings that the host cannot satisfy. It does
 not change these settings. See [start conditions](runtime-resource-and-oauth-recovery.md#ホストの資源が不足した場合).
 
+On an existing host, [prepare the separate Runtime builder](runtime-builder.md)
+before setting `operator.managerBuilder=true`. The default is false. Check the
+active image with `sudo n624-latex server config get activeRuntimeBuilder`.
+
 `operator.metricsEnabled` provides Prometheus metrics to administrators of the
 host. The default is `false`. See [operating states and metrics](health-and-metrics.md#metrics).
 
@@ -630,7 +658,10 @@ The default retention periods are 168 hours for one-off artifacts and Sources
 and 720 hours for Project revision artifacts. Each setting applies to newly
 registered Jobs. An explicitly configured `ARTIFACT_RETENTION_HOURS` supplies
 the inherited value until you set the corresponding new key. Reset a new key to
-restore inheritance. The orphan Source lifetime is a separate setting.
+restore inheritance. Set the initial lifetime of new unused Sources with
+`operator.sourceOrphanRetentionMinutes` (`SOURCE_ORPHAN_RETENTION_MINUTES`,
+5–1440 minutes, default 60). The admin override takes precedence. Resetting
+it restores the host setting. Existing deadlines stay unchanged.
 
 An unset Draft preview lifetime inherits the legacy artifact limit, which
 defaults to 24 hours. Clear the Draft

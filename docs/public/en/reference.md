@@ -4,10 +4,10 @@ category: Operations and development
 title: Operations and developer reference
 description: Look up client storage and recovery behavior, MCP authentication, and migration procedures for older releases.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4017a5d505e2"
-translatedFrom: "e55c8399e38c"
+revision: "3fd8100a001f"
+translatedFrom: "229685a8abae"
 ---
 
 ## Artifact storage and recovery {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater
 
 > [!DETAILS] 履歴資料　Migrate an older updater or recover from extraction errors
 >
-> ### Prerequisites for upgrading older versions · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Prerequisites for upgrading older versions (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > No in-place upgrade is covered for v1.0.0–v1.1.6 / v1.3.0. Keep the old host and its data intact. [Set up a separate server](/en/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > In `/etc/latex-renderer/update-manager.env`, set `UPDATE_DEPLOY_USER` to an existing non-root account with deployment credentials and a different UID from `latex-renderer-update`.
 >
 > When deploying v1.3.3–v1.3.4, the deployment account must be able to run `$HOME/.local/share/pnpm/bin/pnpm` at version `11.24.0`.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Install these packages before the first update. v1.7.3 requires `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Install these packages before the first update. v1.7.3 requires `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Use the commands below to create and verify the backup instead of using the Admin interface.
+> **v1.2.x / v1.3.1–v1.6.9** — Use the commands below to create and verify the backup instead of using the Admin interface.
 >
 > Before each step, save storage and configuration separately. Verify the new archive from `BACKUP_DIRECTORY` with the trusted installed version. Wait for `restore_test.completed`. v1.2.x backs up only SQLite.
 >
@@ -131,11 +131,11 @@ When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Updates → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Updates → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > The web interface and API receive neither sudo privileges nor GitHub tokens.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -210,7 +210,7 @@ When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater
 > - **Project deletion.** Once deletion commits, the project disappears. The same transaction removes its draft, clears revision change descriptions and PDF review notes, and removes document conditions that no change or review references. Referenced condition text and the revision, review, and audit records are retained. For projects deleted before migration 034, scheduled cleanup applies the same scrub to up to 100 projects per run.
 > - **Source files and quota.** Input ZIPs used by active revisions, drafts, or retained jobs can outlive their own expiry. On expiry, automatic cleanup can remove a ZIP once active references and backup protection clear. If an administrator requests an allowed Source deletion, cleanup removes the file. Project metadata is outside the storage quota. Source bytes count until file deletion completes.
 > - **Source database rows.** A row becomes eligible for cleanup 30 days after file deletion by default (`SOURCE_HISTORY_RETENTION_DAYS`). Cleanup removes up to 1,000 rows per run. References, including revisions of deleted projects and unexpired replay records, keep the row. Rows whose files have been deleted use no storage quota.
-> - **Recovery.** Users have no undelete action for projects. Scheduled backups capture the database and ZIPs needed by active revisions, drafts, and in-flight previews. Earlier backups can contain data that was still present when they were taken, for as long as those backups are retained.
+> - **Recovery.** Users have no undelete action for projects. Earlier backups can contain data that was still present when they were taken, for as long as those backups are retained. [Create, verify, and restore backups](/en/docs/backups/)
 
 ## Display language {#表示言語}
 
@@ -225,6 +225,14 @@ The editor saves **Display language** to your account. If unset, it checks your 
 
 The editor supports English, Japanese, Simplified Chinese, Korean, Spanish, Portuguese, French, German, Italian, Russian, Turkish, Polish, Czech, Dutch, Swedish, Norwegian Bokmål, Danish, and Finnish. Messages from TeX itself and third-party packages keep their original wording for troubleshooting.
 
+## Audit log {#監査ログ}
+
+Administration shows one row per operation with the actor, target and outcome. Details show both times. A missing result does not imply failure.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Succeeded (`succeeded`), Failed (`failed`), In progress (`in_progress`), No result recorded (`no_result`)
+
 ## Recover audit logs {#監査ログの復旧}
 
 After a database restore, the audit export position (`export_database_id`, row sequence `export_sequence`, and `export_token`) may no longer match the database. Audit log export and cleanup stop to protect the data.
@@ -235,3 +243,7 @@ After a database restore, the audit export position (`export_database_id`, row s
 4. Run one manual export using the production service credentials. Verify that the encrypted output can be decrypted and a new format 3 checkpoint exists, then restart the timers.
 
 Only rows still present in the restored database are exported again. To match duplicates with past output, use the combination of `export_database_id`, `export_sequence`, and `export_token`. Timestamps alone cannot identify duplicates.
+
+## Ticket signing keys {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Use the standard ticket-keys directory without TICKET_SIGNING_KEY_FILE. Rotate keys in server setup. `sudo n624-latex server ticket-keys status --format text`

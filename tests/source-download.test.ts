@@ -1171,14 +1171,18 @@ it("blocks cleanup while a response is open, rejects expired starts and releases
     vi.useRealTimers();
   });
   const losing = await request(f, url);
+  expect(losing.status).toBe(200);
+  expect(leaseCount(f)).toEqual({ count: 1 });
   assert.ok(losing.body);
   const reader = losing.body.getReader();
+  // A paused reader must see lease loss without requesting another chunk.
   const interrupted = expect(reader.closed).rejects.toThrow();
   f.database.raw
     .prepare("UPDATE source_download_leases SET expires_at=?")
     .run(expired);
   await vi.advanceTimersByTimeAsync(30_000);
   await interrupted;
+  await expect(reader.read()).rejects.toMatchObject({ name: "AbortError" });
   await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
   vi.useRealTimers();
   orphan(f, id);

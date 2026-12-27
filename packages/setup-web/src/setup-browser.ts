@@ -1,5 +1,11 @@
 import { installPreferences } from "./preferences.js";
-import { openDialog, installDialogTriggers, statusIcon } from "./ui.mjs";
+import {
+  requestError,
+  installSecretField,
+  openDialog,
+  installDialogTriggers,
+  statusIcon,
+} from "./ui.mjs";
 import { decorate } from "./icons.js";
 import type { SkillTarget } from "@latex-renderer/setup-core";
 import type { SetupMessage } from "./messages.js";
@@ -167,11 +173,36 @@ function installSetup(): void {
               ? "failure"
               : "warning";
         item.textContent =
-          ((typeof check.status === "string" && labels[check.status]) ||
-            setupMessage("unverified")) +
-          (check.status === "pass" && check.id !== "credential"
-            ? ""
-            : " — " + setupDiagnostic(String(check.message)));
+          (typeof check.status === "string" && labels[check.status]) ||
+          setupMessage("unverified");
+        const detail = setupDiagnostic(String(check.message));
+        // Older reports carry both fields in the terminal diagnostic.
+        const profile =
+          check.id === "credential" && check.status === "pass"
+            ? /^Renderer connection: (.+) · (https?:\/\/\S+)$/.exec(detail)
+            : null;
+        const cell = row.cells[1];
+        if (cell && profile) {
+          const list = document.createElement("dl");
+          for (const [label, value] of [
+            ["Renderer", profile[1]],
+            ["URL", profile[2]],
+          ] as const) {
+            const term = document.createElement("dt"),
+              description = document.createElement("dd");
+            term.textContent = label;
+            description.textContent = value ?? "";
+            list.append(term, description);
+          }
+          cell.append(list);
+        } else if (
+          cell &&
+          (check.status !== "pass" || check.id === "credential")
+        ) {
+          const note = document.createElement("p");
+          note.textContent = detail;
+          cell.append(note);
+        }
         decorate(item, item.dataset.icon);
       }
       summary.append(list);
@@ -197,12 +228,12 @@ function installSetup(): void {
         ...headers,
       },
       body: JSON.stringify(body),
-    });
+    }).catch(requestError);
   const readResult = async (
     response: Response,
     errorMessage: (message: string | undefined) => string,
   ): Promise<unknown> => {
-    const payload: unknown = await response.json();
+    const payload: unknown = await response.json().catch(requestError);
     const value = asRecord(payload);
     if (!response.ok || value?.success !== true) {
       const message = asRecord(value?.error)?.message;
@@ -309,9 +340,15 @@ function installSetup(): void {
       setBusy(false);
     }
   };
+  const keyField = installSecretField(
+    apiKey,
+    () => [setupMessage("showKey"), setupMessage("hideKey")],
+    decorate,
+  );
   onClick("refresh", checkStatus);
   onClick("save-key", () =>
     run(async () => {
+      keyField.hide();
       const value = await api("/api/auth", { apiKey: apiKey.value });
       apiKey.value = "";
       return value;
@@ -368,6 +405,7 @@ function installSetup(): void {
     }),
   );
   onClick("close", async () => {
+    keyField.hide();
     try {
       await api("/api/close");
     } finally {
@@ -385,6 +423,7 @@ function installSetup(): void {
       )?.content ?? "{}",
     ) as SetupCopy;
     Object.assign(messages, copy.messages);
+    keyField.paint();
     Object.assign(diagnostics, copy.diagnostics);
     if (!connection.hidden) showConnection(connectionMessage);
     if (initialized && sessionToken)

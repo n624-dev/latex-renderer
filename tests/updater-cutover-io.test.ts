@@ -7,7 +7,6 @@ import {
 } from "node:http";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Socket } from "node:net";
@@ -300,7 +299,10 @@ it("executes the real generated CI controller through timeout, invalid state and
     script,
     activationBarrierControllerSource({ socket, committed, invalid, timedOut })
       .replace("chmodSync(socket, 0o660);", '$& process.send("listening");')
-      .replace("if (reads++ === 0) {", '$& process.send("stalled");'),
+      .replace(
+        "if (reads++ === 0) {",
+        '$& setImmediate(() => process.send("stalled"));',
+      ),
   );
   const child = spawn(process.execPath, ["--max-old-space-size=32", script], {
     env: { PATH: process.env.PATH, UPDATE_MANAGER_TOKEN_FILE: tokenFile },
@@ -311,8 +313,10 @@ it("executes the real generated CI controller through timeout, invalid state and
   );
   child.once("error", () => {});
   cleanups.push(async () => {
-    if (child.exitCode === null && child.signalCode === null)
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGCONT");
       child.kill("SIGTERM");
+    }
     await closed;
   });
   const message = async (expected: string) => {
@@ -328,8 +332,6 @@ it("executes the real generated CI controller through timeout, invalid state and
   };
   await message("listening");
   const options = { socketPath: socket, tokenFile };
-  child.kill("SIGSTOP");
-  const resumed = delay(500).then(() => child.kill("SIGCONT"));
   // Keep socket I/O real. Advance the request deadline only after the
   // historical endpoint has installed its stalled response.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -337,13 +339,14 @@ it("executes the real generated CI controller through timeout, invalid state and
     const stalled = message("stalled");
     const pending = readControllerState({ ...options, timeoutMs: 300 });
     await Promise.race([stalled, pending]);
+    expect(child.kill("SIGSTOP")).toBe(true);
     vi.advanceTimersByTime(300);
     await expect(pending).rejects.toMatchObject({
       code: "UPDATER_CONTROLLER_UNAVAILABLE",
     });
   } finally {
+    child.kill("SIGCONT");
     vi.useRealTimers();
-    await resumed;
   }
   const marker = await vi.waitUntil(
     async () => {

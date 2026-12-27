@@ -1,11 +1,28 @@
 import {
+  choose,
+  passwordInput,
+  hostChoices,
+  runHostChoice,
+} from "./server-host-cui.mjs";
+import {
   inventoryLine,
   setupEnvironmentInventory,
 } from "./server-settings-inventory.mjs";
 import { networkInterfaces } from "node:os";
-import { outputStatusRows } from "../../packages/server-setup-core/src/output-status-view.mjs";
+import { formatBytes } from "../../packages/shared/src/locale.ts";
+import {
+  outputStatusRows,
+  outputWarning,
+} from "../../packages/server-setup-core/src/output-status-view.mjs";
 import { resourceFindingText } from "../../packages/server-setup-core/src/resource-finding-view.mjs";
-import { terminalSetupText as t } from "./setup-messages.mjs";
+import {
+  settingOptionLabel,
+  settingValue,
+} from "../../packages/server-setup-core/src/setting-display.mjs";
+import {
+  terminalSetupLocale,
+  terminalSetupText as t,
+} from "./setup-messages.mjs";
 import {
   createServerSetupSession,
   lanHttpsInterfaceChoices,
@@ -28,19 +45,6 @@ const tls = "ingress.tlsProvider";
 const address = "ingress.listenAddress";
 const networks = "ingress.allowedNetworks";
 
-async function choose(io, options, label) {
-  for (const [index, option] of options.entries())
-    io.print(`${index + 1}. ${option}`);
-  const value = (await io.ask(label + " ")).trim();
-  if (!value) return -1;
-  const index = Number(value) - 1;
-  if (!Number.isInteger(index) || index < 0 || index >= options.length) {
-    io.print(t("invalidChoice"));
-    return -1;
-  }
-  return index;
-}
-
 function warnOverride(io, item) {
   io.print(
     t("overrideWarning", {
@@ -52,17 +56,23 @@ function warnOverride(io, item) {
 async function editSetting(io, item, draft, edited) {
   const { name } = item;
   const current = draft[name];
-  io.print(t(item.description));
+  if (item.description)
+    io.print(
+      t(item.description) +
+        (item.description === "managerBuilderHelp"
+          ? ` ${t("activeRuntime")}  ${item.activeBuilder ?? "unknown"}`
+          : ""),
+    );
   for (const [label, value] of [
     ["currentValue", item.host],
     ["defaultValue", item.default],
     ["effectiveValue", item.effective],
   ])
-    io.print(`${t(label)} · ${wizardValue(item, value, t)}`);
-  io.print(`${t("settingSource")} · ${t(wizardSource(item))}`);
-  if (item.minimum !== undefined)
+    io.print(`${t(label)}  ${wizardValue(item, value, t)}`);
+  io.print(`${t("settingSource")}  ${t(wizardSource(item))}`);
+  if (item.minimum !== undefined && item.maximum < Number.MAX_SAFE_INTEGER)
     io.print(
-      `${t("allowedValues")} · ${wizardValue(item, item.minimum, t)} – ${wizardValue(item, item.maximum, t)}`,
+      `${t("allowedValues")}  ${wizardValue(item, item.minimum, t)} – ${wizardValue(item, item.maximum, t)}`,
     );
   if (name === "backupSchedule" || name === "runtime.outputMode") {
     const selected = await choose(
@@ -188,13 +198,6 @@ async function editSetting(io, item, draft, edited) {
     draft["ingress.lanHttps.termsAccepted"] = false;
 }
 
-async function passwordInput(io) {
-  const password = await io.askSecret(t("ownerPasswordHidden") + " ");
-  if (password !== (await io.askSecret(t("confirmOwnerPasswordHidden") + " ")))
-    throw new Error(t("passwordMismatch"));
-  return password;
-}
-
 async function ownerPreparation(io, requirements) {
   const methods = requirements.methods;
   const method =
@@ -214,7 +217,9 @@ async function ownerPreparation(io, requirements) {
       requirements.canStageSecretOnly &&
       (await choose(io, [t("secretOnly")], t("chooseSecretOnly"))) === 0;
     if (!result.secretOnly)
-      result.subject = await io.ask(t("exactProviderSubjectNotEmail") + " ");
+      result.subject = await io.askSecret(
+        t("exactProviderSubjectNotEmail") + " ",
+      );
     if (method === "oidc") {
       const secret = await io.askSecret(t("oidcClientSecretHidden") + " ");
       if (secret) result.oidcClientSecret = secret;
@@ -239,7 +244,9 @@ async function installCredentials(io, review, initial, reuseTls) {
       owner.loginName = await io.ask(t("ownerLoginName") + " ");
       owner.password = await passwordInput(io);
     } else
-      owner.subject = await io.ask(t("exactProviderSubjectNotEmail") + " ");
+      owner.subject = await io.askSecret(
+        t("exactProviderSubjectNotEmail") + " ",
+      );
     credentials.deploymentUser = await io.ask(
       t("existingNonRootDeploymentUserFor") + " ",
     );
@@ -275,14 +282,14 @@ function showConfirmation(io, fields, value, initial, ingress) {
   if (value.unchanged) io.print(t("noChanges"));
   for (const change of value.diff) {
     const item = fields.get(change.name);
-    const before = wizardValue(item, change.before, t);
-    const after = wizardValue(item, change.after, t);
-    io.print(`${t(item.label)} · ${initial ? after : `${before} → ${after}`}`);
+    const display = (value) =>
+      settingValue(item, value, t, terminalSetupLocale(), formatBytes);
+    const before = display(change.before);
+    const after = display(change.after);
+    io.print(`${t(item.label)}  ${initial ? after : `${before} → ${after}`}`);
     if (change.retentionReduced) io.print(t("retentionReduced"));
     if (change.shadowed) {
-      io.print(
-        `${t("effectiveValue")} · ${wizardValue(item, change.effective, t)}`,
-      );
+      io.print(`${t("effectiveValue")}  ${display(change.effective)}`);
       warnOverride(io, item);
     }
   }
@@ -292,7 +299,7 @@ function showConfirmation(io, fields, value, initial, ingress) {
   ) {
     const field = fields.get("operator.trustLoopbackProxy");
     io.print(
-      `${t(field?.label ?? "STANDALONE_TRUST_LOOPBACK_PROXY")} · ${wizardValue(field, value.trustLoopbackProxy, t)}`,
+      `${t(field?.label ?? "trustProxy")}  ${wizardValue(field, value.trustLoopbackProxy, t)}`,
     );
   }
   for (const [heading, changes] of [
@@ -303,17 +310,17 @@ function showConfirmation(io, fields, value, initial, ingress) {
     io.print(t(heading));
     for (const change of changes) io.print(`  ${t(change)}`);
   }
-  for (const [label, content] of outputStatusRows(value.outputStorage, t))
-    io.print(`${label} · ${content}`);
-  if (value.outputStorage.effectiveMode === "monitoring")
-    io.print(t("outputMonitoringWarning"));
-  else if (
-    value.outputStorage.configuredMode !== "tmpfs" &&
-    value.outputStorage.warning
-  )
-    io.print(value.outputStorage.warning);
-  io.print(t("outputTmpfsWarning"));
-  if (value.outputMemoryWarning) io.print(value.outputMemoryWarning);
+  for (const [label, content] of outputStatusRows(
+    value.outputStorage,
+    t,
+    formatBytes,
+    initial,
+  ))
+    io.print(`${label}  ${content}`);
+  const warning = outputWarning(value.outputStorage, t);
+  if (warning) io.print(warning);
+  if (value.tmpfsOutputWarning) io.print(t("outputTmpfsWarning"));
+  if (value.outputMemoryWarning) io.print(t("outputLowMemory"));
   for (const finding of value.resourceFindings)
     io.print(resourceFindingText(finding, t));
   if (value.services.length) {
@@ -321,12 +328,14 @@ function showConfirmation(io, fields, value, initial, ingress) {
     for (const service of value.services) io.print(`  ${service}`);
   }
   if (value.sessions.length)
-    io.print(`${t("sessionImpact")} · ${value.sessions.join(", ")}`);
+    io.print(
+      `${t("sessionImpact")}  ${value.sessions.map((method) => (method === "Password" ? t("password") : method)).join(", ")}`,
+    );
   if (ingress && value.diff.some((change) => change.name === "publicOrigin"))
     io.print(t("originSessionImpact"));
   if (value.ownerPreparation) {
     io.print(
-      `${t("prepareOwnerImpact")} · ${value.ownerPreparation.method} · ${value.ownerPreparation.ownerId ?? ""}`,
+      `${t("prepareOwnerImpact")}  ${settingOptionLabel(backend, value.ownerPreparation.method, t)}  ${value.ownerPreparation.ownerId ?? ""}`,
     );
     if (value.ownerPreparation.revokesOwnerSessions)
       io.print(t("ownerSessionImpact"));
@@ -338,7 +347,17 @@ function showConfirmation(io, fields, value, initial, ingress) {
   if (value.cloudflare) io.print(t("cloudflareSetupImpact"));
 }
 
-export async function runServerSetupCui(host, io) {
+export async function runServerSetupCui(host, io, operations, finish) {
+  const result = await runSession(host, io, operations);
+  if (result.restore) {
+    const { restoreMenu } = await import("./restore-command.mjs");
+    return restoreMenu(io);
+  }
+  if (result.applied) await finish?.();
+  return result;
+}
+
+async function runSession(host, io, operations) {
   const session = createServerSetupSession(host);
   function warnIfUnaudited(result) {
     if (result.audit === "failed") io.print(t("auditWriteFailed"));
@@ -355,7 +374,25 @@ export async function runServerSetupCui(host, io) {
     }
   };
   try {
-    let state = await session.status();
+    let state;
+    try {
+      state = await session.status();
+    } catch (error) {
+      // A broken configuration must not hide the local recovery commands.
+      if (!operations) throw error;
+      io.print(t("HOST_REVIEW_FAILED"));
+      const choices = hostChoices();
+      for (;;) {
+        const selected = await choose(
+          io,
+          [...choices, t("restoreMenu")],
+          t("selectSetting"),
+        );
+        if (selected < 0) return { applied: false };
+        if (selected === choices.length) return { restore: true };
+        await runHostChoice(io, operations, selected);
+      }
+    }
     for (;;) {
       const initial = state.scope === "initial-prepared-host";
       const ingress = state.scope === "ingress-prepared-host";
@@ -398,6 +435,9 @@ export async function runServerSetupCui(host, io) {
       const applicable = (item) =>
         item.editable &&
         item.when.every(([key, value]) => draft[key] === value);
+      const existing = !initial && !ingress;
+      const choices = existing && operations ? hostChoices() : [];
+      const hostStart = categories.length + 4;
       for (;;) {
         const selected = await choose(
           io,
@@ -407,11 +447,19 @@ export async function runServerSetupCui(host, io) {
             t("recoverInterruptedSetup"),
             t("quitMenu"),
             t("environmentInventory"),
+            ...choices,
+            ...(existing ? [t("restoreMenu")] : []),
           ],
           t("selectCategory"),
         );
         if (selected === -1 || selected === categories.length + 2)
           return { applied: false };
+        if (existing && selected === hostStart + choices.length)
+          return { restore: true };
+        if (selected >= hostStart) {
+          await runHostChoice(io, operations, selected - hostStart);
+          continue;
+        }
         if (selected === categories.length + 3) {
           const inventory = setupEnvironmentInventory(
             state.review,
@@ -609,11 +657,11 @@ export async function runSetupBackupCui(retention, io) {
     let review = await retention({});
     while (review.status === "awaiting-backup" || review.status === "review") {
       io.print(
-        t("backupCapacity", {
-          schedule: t(review.schedule),
-          free: review.freeBytes,
-          size: review.firstBackup?.bytes ?? "—",
-        }),
+        [
+          t(review.schedule),
+          `${t("backupFreeSpace")}  ${formatBytes(review.freeBytes)}`,
+          `${t("backupSize")}  ${formatBytes(review.firstBackup?.bytes)}`,
+        ].join("\n"),
       );
       if (review.status === "review") break;
       io.print(

@@ -1,3 +1,4 @@
+import { lockdownResponse } from "@latex-renderer/shared";
 import { createHash, randomBytes } from "node:crypto";
 import {
   ProtocolError,
@@ -465,8 +466,10 @@ export function createNativeUploads(options: {
     const received = target.stage === "received";
     receiving++;
     if (!received) target.stage = "receiving";
+    const stop = new AbortController();
     const signal = AbortSignal.any([
       request.signal,
+      stop.signal,
       AbortSignal.timeout(intakeMs),
     ]);
     const reader = request.body.getReader();
@@ -483,6 +486,8 @@ export function createNativeUploads(options: {
     let used = 0;
 
     async function append() {
+      // A poll must not take the last dispatch slot from its own chunk.
+      if (watch.pending) await watch.pending;
       signal.throwIfAborted();
       if (!currentAuthorization(authorization))
         throw new DispatchFailure("connection_revoked");
@@ -514,7 +519,11 @@ export function createNativeUploads(options: {
       used = 0;
     }
 
+    const watch = options.dispatch.watch(authorization, signal, () =>
+      stop.abort(),
+    );
     try {
+      await watch.check();
       for (;;) {
         signal.throwIfAborted();
         const { value, done } = await reader.read();
@@ -541,14 +550,22 @@ export function createNativeUploads(options: {
       if (hash.digest("hex") !== target.digest)
         return new Response(null, { status: 422 });
       // Never commit the final offset before the full body matches its digest.
+      await watch.check();
       if (!received) await append();
+      signal.throwIfAborted();
       target.stage = "received";
       if (!currentAuthorization(authorization))
         return new Response(null, { status: 404 });
       return new Response(null, { status: 204 });
-    } catch {
+    } catch (error) {
+      if (
+        stop.signal.aborted ||
+        (error instanceof DispatchFailure && error.code === "LOCKDOWN")
+      )
+        return lockdownResponse();
       return new Response(null, { status: 503 });
     } finally {
+      watch.close();
       if (target.stage === "receiving") target.stage = "pending";
       receiving--;
       signal.removeEventListener("abort", cancel);

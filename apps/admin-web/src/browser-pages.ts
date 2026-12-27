@@ -1,5 +1,6 @@
 export const adminPageRoutes = {
   "/admin/": "dashboard",
+  "/admin/notifications/": "notifications",
   "/admin/users/": "users",
   "/admin/service-accounts/": "accounts",
   "/admin/api-keys/": "keys",
@@ -23,6 +24,7 @@ export const appBrowserPages = [
   "source",
   "projects",
   "storage",
+  "fonts",
   "environment",
   "editor",
 ] as const;

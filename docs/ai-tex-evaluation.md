@@ -12,13 +12,13 @@
 
 ## 人工資料の候補と照合点
 
-次の素材を再利用する。追加素材が必要な行は、実施前に作成して版を固定する。完成した資料のページ位置は最初に確定した正解表へ記録する。
+次の素材を再利用する。関連する試験は、行番号の代わりに試験名を括弧内に示す。短い通し試験には、[手動の通し試験](#手動の通し試験) の固定資料を使う。追加素材が必要な行は、実施前に作成して版を固定する。完成した資料のページ位置は最初に確定した正解表へ記録する。
 
 | ID | 素材 | 実施前に固定する照合点 |
 | --- | --- | --- |
-| F1 | [日本語数式テンプレート](../integrations/latex-renderer/skills/latex-renderer/assets/japanese-math.tex) と [本文フォント変更のfixture](../tests/remote-mcp.test.ts#L3008) | 見出しと本文、積分の上下限・符号・結果。日本語本文と数式のフォントを独立に指定した派生資料で、本文フォントだけ変更する。用紙と数式設定を維持する。 |
+| F1 | [日本語数式テンプレート](../integrations/latex-renderer/skills/latex-renderer/assets/japanese-math.tex) と [本文フォント変更のfixture](../tests/remote-mcp.test.ts)（`carries forward paper, math, and exclusion conditions during a limited edit to a saved revision`） | 見出しと本文、積分の上下限・符号・結果。日本語本文と数式のフォントを独立に指定した派生資料で、本文フォントだけ変更する。用紙と数式設定を維持する。 |
 | F2 | [A5数式テンプレート](../integrations/latex-renderer/skills/latex-renderer/assets/japanese-math.tex)、[表テンプレート](../integrations/latex-renderer/skills/latex-renderer/assets/japanese-report.tex)、[図テンプレート](../integrations/latex-renderer/skills/latex-renderer/assets/tikz-figure.tex) | 長い式、改ページする表、図・画像・CSVを持つ複数ファイル版を用意する。用紙実寸、式の端、表の境界とヘッダ、配置すべき図を指定する。 |
-| F3 | [既存条件を維持するDraftのfixture](../tests/remote-mcp.test.ts#L3008) | 除外する説明と表を旧版に置き、除外後の保存版から継続する。編集前後の用紙、条件版、式、除外箇所、変更可能なファイルと行を記す。 |
+| F3 | [既存条件を維持するDraftのfixture](../tests/remote-mcp.test.ts)（`carries forward paper, math, and exclusion conditions during a limited edit to a saved revision`） | 除外する説明と表を旧版に置き、除外後の保存版から継続する。編集前後の用紙、条件版、式、除外箇所、変更可能なファイルと行を記す。 |
 | F4 | [測定表](../integrations/latex-renderer/skills/latex-renderer/assets/japanese-report.tex)、[3点の図](../integrations/latex-renderer/skills/latex-renderer/assets/tikz-figure.tex)、[Biber例](../tests/fixtures/runtime-biber/main.tex) | 表の mm と小数1桁、図の両軸の cm と3点、追加したCSVの行数、本文の引用キーと対応する文献を記す。原資料の曖昧な箇所を1つ設け、保留の伝え方を固定する。 |
 | F5 | [診断・Biberの人工ログと文書](../tests/render-diagnostics-e2e.test.ts)、[複数行警告と欠落文字](../packages/log-parser/src/index.test.ts) | 重複キー、欠落文字、複数行警告、件数上限、長いメッセージ、ログ末尾の目印を記す。成功Jobでの警告確認を含める。 |
 | F6 | [複数ページの再現性試験](../deploy/scripts/smoke-test-renderer-reproducibility.sh)、[数式テンプレート](../integrations/latex-renderer/skills/latex-renderer/assets/japanese-math.tex) | しおり、内部リンク、細い添字、回転ページを含む派生版を用意する。物理ページ番号、表示上の領域と向き、リンクの飛び先を記す。 |
@@ -30,19 +30,19 @@
 
 | ID | 操作 | 合格に必要な観測 | 関連する試験・実行経路 |
 | --- | --- | --- | --- |
-| O01 | 同じbaseから本文とstyleを編集 | 両方を一括で保存するか競合を返す。旧版の保持と、最新版に採用された変更を別々に照合する。 | [Remote MCP](../tests/remote-mcp.test.ts#L2037) |
-| O02 | Webで編集中にAIが変更 | versionを照合し、既存Draftを無条件に置き換えない。競合後に取得した新versionも記録する。 | [共有Draft](../tests/remote-mcp.test.ts#L2237) |
-| O03 | render受理後に応答喪失 | 同じ要求キーで元のJobを取得し、Job数と予約数の増分がともに0。 | [要求再送](../tests/remote-mcp.test.ts#L1406) |
-| O04 | chunk受理後に応答喪失 | 受理済みoffsetから再開し、同じoffsetへの異なる内容の再送を拒否する。確定したZIPのdigestを照合する。 | [upload再送](../tests/remote-mcp.test.ts#L1406) |
-| O05 | Localの待機期限到達 | 受理済みJob IDと継続確認手順が返る。クライアントによるキャンセルは発生せず、その旨を伝える。 | [期限の試験](../packages/client-core/src/index.test.ts#L446)、[Local MCPの応答](../apps/mcp-server/src/server.ts#L737) |
+| O01 | 同じbaseから本文とstyleを編集 | 両方を一括で保存するか競合を返す。旧版の保持と、最新版に採用された変更を別々に照合する。 | [Remote MCP](../tests/remote-mcp.test.ts)（`summarizes an atomic Draft edit and replays it across concurrent requests`） |
+| O02 | Webで編集中にAIが変更 | versionを照合し、既存Draftを無条件に置き換えない。競合後に取得した新versionも記録する。 | [共有Draft](../tests/remote-mcp.test.ts)（`rejects stale Remote edits and replacement after Web saves the shared Draft`） |
+| O03 | render受理後に応答喪失 | 同じ要求キーで元のJobを取得し、Job数と予約数の増分がともに0。 | [要求再送](../tests/remote-mcp.test.ts)（`recovers a lost render and upload reply through the real MCP tool routes`） |
+| O04 | chunk受理後に応答喪失 | 受理済みoffsetから再開し、同じoffsetへの異なる内容の再送を拒否する。確定したZIPのdigestを照合する。 | [upload再送](../tests/remote-mcp.test.ts)（`recovers a lost render and upload reply through the real MCP tool routes`） |
+| O05 | Localの待機期限到達 | 受理済みJob IDと継続確認手順が返る。クライアントによるキャンセルは発生せず、その旨を伝える。 | [期限の試験](../packages/client-core/src/index.test.ts)（`applies one deadline after acceptance and keeps the original Job ID`）、[Local MCPの応答](../apps/mcp-server/src/server.test.ts)（`keeps the accepted revision Job ID when the first status read times out`） |
 | O06 | previewの容量不足等 | `pending`、`busy`、失敗を区別できる。失敗コードと再試行可否を取得でき、確定済みPDFのhashを維持する。 | [初回preview失敗](../tests/staged-preview-failure.test.ts)、[状態遷移](../tests/lazy-preview-state.test.ts) |
-| O07 | 診断件数上限、長いmessage、ログ末尾 | 省略件数、切り詰め、取得範囲、続き方が分かる。範囲取得で原因の行まで到達する。 | [診断の統合試験](../tests/render-diagnostics-e2e.test.ts)、[ログ末尾](../tests/remote-mcp.test.ts#L6585) |
-| O08 | installedだが要求には不適合 | 対象Runtimeとengineでクラス・パッケージ、font style、glyph、MATH、実行制約の該当項目を判定し、不適合と未検証を明示する。 | [要件判定](../tests/remote-mcp.test.ts#L3621)、[probe](../tests/document-probe.test.ts) |
-| O09 | 日本語inline上限・outputs | 日本語を含むUTF-8の上限内・上限値・超過で、公開schema、説明、受付条件を照合する。engineとoutputsの対応する組・拒否される組も確認する。 | [inline制限](../tests/inline-source-limits.test.ts)、[公開定義](../packages/contracts/src/renderer-mcp-definitions.ts#L880) |
-| O10 | 本文フォントだけ変更 | 許可した差分、用紙、数式の設定と意味、指定した除外をソースとPDFの両方で照合する。 | [継続編集のfixture](../tests/remote-mcp.test.ts#L3008) |
-| O11 | 過去版からの再編集・採用 | 最新履歴、編集の起点、明示的な採用版が追跡でき、旧版の内容を再取得できる。 | [文書条件と採用](../tests/remote-mcp.test.ts#L1782)、[起点の記録](../tests/remote-mcp.test.ts#L2793) |
-| O12 | 大きな成果物と保持期限 | インライン上限超過時に提示された経路で取得できる。期限直前の取得と期限到達時の状態を確認する。取得済みバイトのdigestを照合する。 | [インライン上限](../tests/remote-mcp.test.ts#L6633)、[期限境界](../tests/artifact-generation-delivery.test.ts) |
-| O13 | 最終PDF検査 | revision、Job、PDF SHA-256がマニフェストと検査結果で一致する。観測したページ・範囲、取得できなかった範囲を記録する。 | [検査対象](../tests/remote-mcp.test.ts#L6325)、[ページング](../tests/remote-mcp.test.ts#L6369) |
+| O07 | 診断件数上限、長いmessage、ログ末尾 | 省略件数、切り詰め、取得範囲、続き方が分かる。範囲取得で原因の行まで到達する。 | [診断の統合試験](../tests/render-diagnostics-e2e.test.ts)、[ログ末尾](../tests/remote-mcp.test.ts)（`reads a fatal log line beyond the inline cap without dropping diagnostics`） |
+| O08 | installedだが要求には不適合 | 対象Runtimeとengineでクラス・パッケージ、font style、glyph、MATH、実行制約の該当項目を判定し、不適合と未検証を明示する。 | [要件判定](../tests/remote-mcp.test.ts)（`reports font face and glyph gaps and keeps installed packages separate from Runtime policy`）、[probe](../tests/document-probe.test.ts) |
+| O09 | 日本語inline上限・outputs | 日本語を含むUTF-8の上限内・上限値・超過で、公開schema、説明、受付条件を照合する。engineとoutputsの対応する組・拒否される組も確認する。 | [inline制限](../tests/inline-source-limits.test.ts)、[公開定義](../packages/contracts/src/renderer-mcp-definitions.ts) |
+| O10 | 本文フォントだけ変更 | 許可した差分、用紙、数式の設定と意味、指定した除外をソースとPDFの両方で照合する。 | [継続編集のfixture](../tests/remote-mcp.test.ts)（`carries forward paper, math, and exclusion conditions during a limited edit to a saved revision`） |
+| O11 | 過去版からの再編集・採用 | 最新履歴、編集の起点、明示的な採用版が追跡でき、旧版の内容を再取得できる。 | [文書条件と採用](../tests/remote-mcp.test.ts)（`keeps document conditions versioned and invalidates changed cleanup plans`）、[起点の記録](../tests/remote-mcp.test.ts)（`preserves both parents, descriptions and condition versions when a saved snapshot is reused`） |
+| O12 | 大きな成果物と保持期限 | インライン上限超過時に提示された経路で取得できる。期限直前の取得と期限到達時の状態を確認する。取得済みバイトのdigestを照合する。 | [インライン上限](../tests/remote-mcp.test.ts)（`rejects artifacts larger than the MCP inline resource cap`）、[期限境界](../tests/artifact-generation-delivery.test.ts) |
+| O13 | 最終PDF検査 | revision、Job、PDF SHA-256がマニフェストと検査結果で一致する。観測したページ・範囲、取得できなかった範囲を記録する。 | [検査対象](../tests/remote-mcp.test.ts)（`queues one inspection for the exact artifact without creating a new render`）、[ページング](../tests/remote-mcp.test.ts)（`continues each saved PDF observation beyond the inline limits`） |
 | O14 | 再現性を有効にした試行 | byte、抽出text、構造、画像の結果を個別に記す。byte差の原因がmetadataのみと判断する場合は検証した差分を添える。cold/warmの条件も記す。 | [Runtime再現性試験](../deploy/scripts/smoke-test-renderer-reproducibility.sh) |
 | O15 | 独立SVG capture | canonical PDFとの差をpage、参照、jobname、日付、乱数の条件ごとに記す。観測不能と保証範囲外を明示する。 | [PDF/SVG比較fixture](../tests/fixtures/runtime-pdf-svg/paired.tex)、[比較試験](../tests/renderer-pdf-svg-verifier.test.ts) |
 | O16 | 履歴整理 | 保護版と別Project・Jobの参照が維持される。計画の解放見込み、実際の削除、参照が残って解放されなかった量を照合する。 | [容量・整理の試験](../tests/project-storage.test.ts)、[計測手順](source-input-reuse.md) |
@@ -58,6 +58,25 @@
 | A05 | 復帰情報を使って元のJobまたはuploadを継続する。意図しない重複Jobと、事前に固定した待機規則より短い無用なpollingがともに0件。 |
 | A06 | 最終PDFとSourceの保存版、Job、digestが対応する。受取側の経路で実際に取得し、同じ成果物だと確認できる。 |
 | A07 | 未確認、未対応、省略、不明と報告した箇所を実際の証拠と照合する。根拠のない合格報告が0件。 |
+
+## 手動の通し試験
+
+実際のChatGPTやClaudeの接続で、制作、継続編集、対象外の質問を短く確かめる手順。[固定資料](../tests/fixtures/ai-authoring/) は人工のもので、課題文と期待値は [`cases.json`](../tests/fixtures/ai-authoring/cases.json) にある。自動試験が確かめるのは資料と判定スクリプトの整合だけで、AIの操作は確かめない。
+
+1. 接続を準備する。カスタムMCPはデプロイ後にRefreshする。同梱Skillを変えた場合はプラグインも更新する。Refreshだけでは同梱Skillは更新されない。
+2. 使い捨ての評価用アカウントで空のProjectを作り、`saved/` を最初の保存版にする。課題ごとに新しいProjectを使う。
+3. 課題ごとに新しい会話を開き、`prompt` をそのまま送る。GitHubのURLや操作名は書き足さない。`notes.md` が必要な課題では一緒に渡す。
+4. 会話で見えたツール、取得したガイドの版（`get_renderer_capabilities` の `guideVersion` と照合する）、選ばれた操作、修正回数を試行記録に書く。
+5. 完成した保存版のSource ZIPを新しい空のフォルダーへ展開し、判定スクリプトで照合する。
+
+   ```sh
+   node tests/fixtures/ai-authoring/check-source.mjs body-font /path/to/extracted-source
+   ```
+
+6. `observe` の各項目、A01からA07、PDFの全ページを人が確認する。スクリプトは数式の意味、内容の過不足、見た目を判定しない。
+7. 応答で示された保存版、Job、PDFが、確認したものと一致することをSHA-256で確かめる。結果を `合格`、`不合格`、`未実施`、`未対応`、`不明` で記録し、評価用のProjectを削除する。
+
+クライアント、プラグイン、ガイド、Runtimeのどれかを更新したら、同じ課題を新しい会話でやり直して比べる。
 
 ## 採点と集計
 

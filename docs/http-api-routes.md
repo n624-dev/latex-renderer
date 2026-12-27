@@ -2,7 +2,7 @@
 
 | Client surface          | Canonical contract                                   | Service                                                                                                                                                                             |
 | ----------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/v1` control plane | [Gateway OpenAPI](../openapi/gateway.openapi.yaml)   | Gateway dispatches Projects, revisions, Drafts, job and source tickets, environment, and PDF inspection to the private Internal API. The Gateway handles its health check directly. |
+| `/api/v1` control plane | [Gateway OpenAPI](../openapi/gateway.openapi.yaml)   | Gateway handles health and forwards fonts, Projects, revisions, Drafts, Job and Source tickets, account Jobs, Source downloads, Job archives, environment and PDF inspection to the private Internal API. |
 | `/api/v1` transfers     | [Renderer OpenAPI](../openapi/renderer.openapi.yaml) | Renderer accepts ticket-authorized ZIP uploads and serves job state, artifacts, and previews.                                                                                       |
 | `/admin/api/v1`         | [Admin OpenAPI](../openapi/admin.openapi.yaml)       | Admin API serves the administrative Web UI and CLI. Use the canonical prefix on both Standalone and Cloudflare.                                                                     |
 | `/app/api/v1`           | [App API route inventory](app-api-routes.md)         | Same-origin Web application endpoint. The browser session identifies the user, and mutations require CSRF validation.                                                               |
@@ -26,7 +26,22 @@ use the Gateway paths and the existing render-key authorization.
 | Renderer      | `GET /health`, `GET /ready`                                                                                                                  | Service liveness and readiness probes.                                           |
 | Internal      | `GET /health`                                                                                                                                | Service liveness probe on the private origin.                                    |
 | Admin service | `GET /health`, `GET /health/rendering`                                                                                                       | Operational health probes.                                                       |
-| Admin service | `GET /auth/config`, `GET /auth/session`, `POST /auth/password/login`, `GET /auth/oidc/start`, `GET /auth/oidc/callback`, `POST /auth/logout` | Same-origin browser sign-in, session, and redirect endpoints used by the Web UI. |
+| Admin service | `GET /auth/request`, `POST /auth/request`, `GET /auth/config`, `GET /auth/session`, `POST /auth/password/login`, `GET /auth/oidc/start`, `GET /auth/oidc/callback`, `POST /auth/logout` | Same-origin browser sign-in, session, and redirect endpoints used by the Web UI. |
 
 Hono supplies implicit `HEAD` for `GET`. Admin serves CORS preflight through
 shared `OPTIONS` middleware. The Gateway registers its health `HEAD` explicitly.
+
+### External sign-in requests
+
+`GET /auth/config` includes `requestsEnabled` so administrators can share the
+right instructions. For an OIDC account switch, the login page can pass
+`prompt=select_account` to `GET /auth/oidc/start`. Only this value is forwarded.
+The provider controls whether an account chooser appears.
+
+On an unlinked Access identity the login client reads `GET /auth/request`.
+An opted-in OIDC callback redirects to `/login/?request=1` with an opaque
+five-minute HttpOnly cookie. Only the verifying process can accept it.
+`POST /auth/request` takes an empty JSON object and requires the exact origin.
+Both return only `state` (available, waiting, cooldown, full, busy or linked).
+Repeat sign-in if the proof expires. Neither route issues a session.
+See the Admin OpenAPI for review under `/admin/api/v1/users/requests`.

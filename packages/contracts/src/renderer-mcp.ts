@@ -104,7 +104,7 @@ export const rendererMcpToolPolicies = {
   },
   create_project: {
     scope: "mcp:render",
-    replay: "unknown_outcome",
+    replay: "optional_key",
   },
   create_render: {
     scope: "mcp:render",
@@ -163,6 +163,10 @@ export const rendererMcpToolPolicies = {
     replay: "read",
   },
   get_project_draft_file: {
+    scope: "mcp:read",
+    replay: "read",
+  },
+  get_project_output_retention: {
     scope: "mcp:read",
     replay: "read",
   },
@@ -334,6 +338,10 @@ export const rendererMcpToolPolicies = {
     scope: "mcp:render",
     replay: "check_state",
   },
+  update_project_output_retention: {
+    scope: "mcp:delete",
+    replay: "check_state",
+  },
   update_project_final_version: {
     scope: "mcp:delete",
     replay: "check_state",
@@ -362,8 +370,10 @@ export const localMcpCapabilitiesPreference = "renderer-mcp-capabilities";
 export const localMcpOperationAvailabilityPreference = "operation-availability";
 export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const localMcpManifestResourcesPreference = "render-manifest-resources";
+export const localMcpProductionPreference = "render-production-v1";
 export const localMcpManifestStageDatesPreference =
   "render-manifest-stage-dates";
+export const fontDiagnosticsPreference = "diagnostics-fonts";
 export const localMcpDiagnosticsLogDigestPreference = "diagnostics-log-digest";
 export const localMcpSplitPdfComparisonPreference = "split-pdf-comparison";
 export const localMcpPdfComparisonDatesPreference =
@@ -440,6 +450,7 @@ export const authoringTopics = [
   "local",
   "planning",
   "layout",
+  "troubleshooting",
   "quality",
   "diagnostics",
   "security",

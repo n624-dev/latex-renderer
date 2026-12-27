@@ -4,17 +4,17 @@ category: Self-hosting
 title: Update or roll back the server
 description: Apply a stable release, verify the update, and choose a recovery or rollback procedure if it fails.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "8a10652181d5"
-translatedFrom: "1295a972c17e"
+revision: "b18ba94d4691"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Before updating {#更新する前に}
 
 | What you want to change | Where to change it |
 | --- | --- |
-| Server application | **Administration → Updates** |
+| Server application | **Administration → Software updates** |
 | TeX Live version or languages | **Administration → TeX environment**. See [Configure the TeX environment](/en/docs/self-hosting/#tex環境の初期設定). |
 | Local `n624-latex` APT package | [Update the APT package](/en/docs/client/#apt-版の更新) |
 
@@ -36,7 +36,7 @@ Preflight automatically registers separately installed tools when the Node.js ex
 Check the active Updater version after each step.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Save a copy · v1.7.2](/en/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Save a copy, v1.7.2](/en/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [steps above](#update-preflight)
 
 ## If an update stops {#更新が失敗した場合}

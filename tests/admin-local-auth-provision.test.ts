@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,6 +19,37 @@ afterEach(() => {
 });
 
 describe("local authentication-mode recovery", () => {
+  it("refuses inspection and recovery on an older database without migrating it", () => {
+    const root = mkdtempSync(join(tmpdir(), "admin-local-schema-"));
+    roots.push(root);
+    const path = join(root, "renderer.sqlite3");
+    const db = new RendererDatabase(path);
+    try {
+      db.migrate();
+      db.raw.exec(
+        "DELETE FROM schema_migrations WHERE version=(SELECT MAX(version) FROM schema_migrations)",
+      );
+    } finally {
+      db.close();
+    }
+    const before = readFileSync(path);
+    for (const args of [
+      ["users", "list"],
+      ["internal-principals", "diagnose"],
+      ["users", "enable", "--email", "owner@example.org", "--yes"],
+      ["revoke-all", "--yes"],
+    ]) {
+      const result = runAdminLocal(args, {
+        ...process.env,
+        DATABASE_PATH: path,
+        LATEX_RENDERER_ADMIN_GID: String(process.getgid?.() ?? 0),
+      });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("server recovery status");
+      expect(result.stdout).toBe("");
+      expect(readFileSync(path).equals(before)).toBe(true);
+    }
+  });
   it("provisions the exact OIDC issuer for an existing password owner", () => {
     const root = mkdtempSync(join(tmpdir(), "latex-renderer-oidc-provision-"));
     roots.push(root);
@@ -177,6 +215,11 @@ describe("local authentication-mode recovery", () => {
           .list()
           .some((entry) => entry.target_id === key.keyId),
       ).toBe(false);
+      // Keep the original connection open across the CLI's schema inspection
+      // and commit. Its WAL must not be unlinked and recreated under it.
+      const wal = databasePath + "-wal";
+      const inode = statSync(wal).ino;
+      expect(statSync(wal).size).toBe(0);
       const revoked = runAdminLocal(
         [
           "smoke-key",
@@ -190,6 +233,7 @@ describe("local authentication-mode recovery", () => {
         environment,
       );
       expect(revoked.status, revoked.stderr).toBe(0);
+      expect(statSync(wal).ino).toBe(inode);
       expect(
         database.raw
           .prepare("SELECT revoked_at FROM api_keys WHERE id=?")

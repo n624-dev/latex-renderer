@@ -83,8 +83,7 @@ const causes: Readonly<Record<string, AdminMessage>> = {
   check: "progressCauseCheck",
   download: "progressCauseDownload",
   pull: "progressCauseDownload",
-  verify: "progressCauseVerify",
-  build: "progressCauseVerify",
+
   backup: "progressCausePrepare",
   preflight: "progressCausePrepare",
   switch: "progressCauseSwitch",
@@ -200,12 +199,13 @@ export function createOperationProgress(
         "",
         adminMessage(kind === "tex" ? "showDetailedLog" : "detailedLog"),
       ),
+      identifier,
       error,
       copy,
       log,
     );
     const meta = element("div", "small muted opline");
-    meta.append(elapsed, identifier);
+    meta.append(elapsed);
     card.append(heading, versions, continues, failure, list, meta, details);
     const created = {
       id,
@@ -225,7 +225,10 @@ export function createOperationProgress(
       scrollTop: 0,
       stepIds: "",
       rows: [] as Array<
-        Record<"item" | "icon" | "label" | "state", HTMLElement>
+        Record<
+          "item" | "icon" | "label" | "state" | "time" | "size",
+          HTMLElement
+        >
       >,
     };
     log.addEventListener("scroll", () => {
@@ -276,13 +279,11 @@ export function createOperationProgress(
               { style: "percent" },
             ).format(Math.min(received / total, 1))})`
           : bytes(received);
-    return [
-      adminMessage(state),
-      duration(time(step.startedAt), end),
-      transferred,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    return {
+      state: adminMessage(state),
+      time: duration(time(step.startedAt), end),
+      size: transferred,
+    };
   }
 
   // The first step that did not end well, or the last one known to be reached.
@@ -360,8 +361,11 @@ export function createOperationProgress(
           stepLabel(step.id, rollback),
         );
         const state = element("span", "step-state muted");
-        item.append(icon, label, state);
-        return { item, icon, label, state };
+        // Separate columns keep states, times and sizes aligned between steps.
+        const time = element("span", "step-time muted");
+        const size = element("span", "step-size muted");
+        item.append(icon, label, state, time, size);
+        return { item, icon, label, state, time, size };
       });
       card.list.replaceChildren(...card.rows.map((row) => row.item));
     }
@@ -375,7 +379,10 @@ export function createOperationProgress(
         row.item.setAttribute("aria-current", "step");
       else row.item.removeAttribute("aria-current");
       row.icon.dataset.icon = statusIcon(step.status);
-      setText(row.state, stepDetails(step, observedAt));
+      const details = stepDetails(step, observedAt);
+      setText(row.state, details.state);
+      setText(row.time, details.time);
+      setText(row.size, details.size);
       const total = size(step.totalBytes),
         received = size(step.receivedBytes);
       let meter = row.item.querySelector("progress");
@@ -406,7 +413,6 @@ export function createOperationProgress(
       )
         return false;
       view = createCard(operation.id);
-      view.details.open = operation.status === "failed";
     }
     const card = view;
     restore(target, operation.id);
@@ -420,6 +426,7 @@ export function createOperationProgress(
     if (reconnecting) {
       // Keep the last confirmed progress as it is.
       card.heading.dataset.icon = "warning";
+      card.status.hidden = false;
       card.continues.hidden = true;
       setText(card.status, adminMessage("reconnectingToAdminApi"));
       return;
@@ -443,12 +450,17 @@ export function createOperationProgress(
         ? adminMessage("progressInterrupted")
         : context.status,
     );
+    // A running operation can fail without reporting any steps. Reveal its
+    // error once, then respect a reader who closes the log during refresh.
+    if (operation.status === "failed" && card.card.dataset.status !== "failed")
+      card.details.open = true;
     card.card.dataset.status = pending ? "running" : operation.status;
 
     const running = pending
       ? steps.findLast((step) => step.status === "running")
       : undefined;
     const stopped = pending || complete ? undefined : stoppedStep(steps);
+    card.status.hidden = stopped?.status === "failed";
     setOptional(
       card.current,
       running
@@ -499,10 +511,7 @@ export function createOperationProgress(
     }
     card.failure.hidden = lines.length === 0;
 
-    setText(
-      card.identifier,
-      `${adminMessage("operationId")} ${operation.id}${operation.type ? ` (${operation.type})` : ""}`,
-    );
+    setText(card.identifier, `${adminMessage("operationId")} ${operation.id}`);
     setOptional(card.error, operation.error ?? "");
     const log = operation.log || adminMessage("noLogEntriesYet");
     if (card.log.textContent !== log) {

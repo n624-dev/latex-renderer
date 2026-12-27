@@ -1,21 +1,14 @@
-import {
-  SOURCE_FILE_EXTENSIONS,
-  type ResourceLimits,
-} from "@latex-renderer/shared/resource-limits";
+import { type ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import type { SelectedSourceFile } from "./source-files.js";
 import { UploadDiagnostic } from "../upload-messages.js";
+
+import { isSupportedSourceFile } from "@latex-renderer/shared/source-preflight";
+export { isSupportedSourceFile };
 
 export interface SourceSelection {
   files: SelectedSourceFile[];
   /** Files and folders which stay on the user's device. */
   omitted: ReadonlySet<string>;
-}
-
-export function isSupportedSourceFile(name: string): boolean {
-  const dot = name.lastIndexOf(".");
-  return (
-    dot > 0 && SOURCE_FILE_EXTENSIONS.includes(name.slice(dot).toLowerCase())
-  );
 }
 
 const isHidden = (name: string) =>

@@ -12,7 +12,27 @@ import {
 
 export const defaultMaxUserActiveJobs = 20;
 export const defaultMaxServiceAccountActiveJobs = 5;
-export const defaultSourceOrphanRetentionMinutes = 60;
+const orphan = OPERATOR_SETTINGS.sourceOrphanRetentionMinutes;
+export const defaultSourceOrphanRetentionMinutes = orphan.default;
+// Migration 003 wrote the original default. Keep its row for installed
+// upgrade checks. An operator saving even the same number sets an override.
+export function isLegacyOrphanDefault(row) {
+  return (
+    row.key === "source_orphan_retention_minutes" &&
+    row.updated_by === "migration" &&
+    row.value_json === "60"
+  );
+}
+
+export function sourceOrphanRetentionMinutes(environment = process.env) {
+  return boundedIntegerEnvironment(
+    environment,
+    orphan.environment,
+    orphan.default,
+    orphan.minimum,
+    orphan.maximum,
+  );
+}
 
 const retentionOperators = {
   artifact_retention_hours: "renderArtifactRetentionHours",
@@ -170,11 +190,12 @@ export function runtimeSettingDefinitions(limits, environment = process.env) {
       environment: null,
     },
     source_orphan_retention_minutes: {
-      unit: "minutes",
-      minimum: 5,
-      maximum: 1_440,
-      fallback: defaultSourceOrphanRetentionMinutes,
-      environment: null,
+      unit: orphan.unit,
+      minimum: orphan.minimum,
+      maximum: orphan.maximum,
+      fallback: sourceOrphanRetentionMinutes(environment),
+      environment: orphan.environment,
+      host: environment[orphan.environment] !== undefined,
     },
     renderer_memory_psi_limit_percent: psiLimitDefinition(
       environment,

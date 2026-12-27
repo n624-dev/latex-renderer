@@ -1,22 +1,15 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { RendererDatabase } from "../packages/database/src/index.js";
-const numbered = readFileSync(
-  "deploy/migrations/022_lazy_previews.sql",
-  "utf8",
-);
+import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
+
 describe("migration 22 deployment/application parity", () => {
   it.each(["application", "numbered"])(
     "supports normal startup and quota queries after %s migration",
     (mode) => {
       const db = new RendererDatabase(":memory:");
       try {
-        db.migrate();
-        db.raw
-          .exec(`DROP TABLE job_preview_requests; DROP TABLE job_preview_documents; DROP TABLE source_tree_readers; DROP TABLE source_trees;
-        DROP TRIGGER internal_job_deleted; DROP TRIGGER internal_source_deleted; DROP TRIGGER internal_key_deleted; DROP TRIGGER internal_account_deleted;
-        DROP TABLE internal_resource_tombstones; DELETE FROM schema_migrations WHERE version=22;`);
-        if (mode === "numbered") db.raw.exec(numbered);
+        // Startup applies 022 in application mode and all later migrations in both modes.
+        applyMigrationsThrough(db, mode === "numbered" ? 22 : 21);
         db.migrate();
         expect(db.jobs.storageUsageForUser("missing")).toBe(0);
         expect(

@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 자체 서버에서 운영하기
 description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 설정, 업데이트 및 백업을 수행합니다.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "567526e0d44a"
-translatedFrom: "1dc566373d49"
+revision: "8a1f538f422e"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## 설치 옵션 {#現在の提供状況}
@@ -29,7 +29,7 @@ LAN에서는 **Akebi**로 사설 IP 주소에서 정해지는 HTTPS URL을 설�
 
 ## 지원 구성 {#対応する構成}
 
-APT 신규 설치는 `systemd`를 실행하는 단일 호스트에서 지원합니다. 지원 OS는 Debian 12·13 또는 Ubuntu 24.04·26.04이며 아키텍처는 amd64와 arm64입니다. LaTeX 변환은 전용 사용자의 rootless Docker에서 실행합니다.
+APT 신규 설치는 `systemd`를 실행하는 단일 호스트에서 지원합니다. 지원 OS는 Debian 12, 13 또는 Ubuntu 24.04, 26.04이며 아키텍처는 amd64와 arm64입니다. LaTeX 변환은 전용 사용자의 rootless Docker에서 실행합니다.
 
 | 배포 모드(`DEPLOYMENT_MODE`) | 인그레스 | 로그인 방식 |
 | --- | --- | --- |
@@ -79,6 +79,8 @@ Updater용 여유 공간을 4 GiB 확보하세요. 백업을 업로드한다면 
 
 소유자로 `/admin/`에 로그인할 수 있으면 사용자를 등록합니다.
 
+- 비밀번호로 로그인하려면 12자 이상 입력하거나 **비밀번호 생성**을 선택하세요. 사용자 등록 전에 **복사**를 눌러 생성한 비밀번호를 안전하게 보관하세요. 등록 후에는 다시 볼 수 없습니다.
+- **Cloudflare Access / OIDC** — 먼저 앱 주소를 안내합니다. 로그인 후 **이용 신청**을 선택하세요. **관리 → 사용자**에서 본인을 확인하고 역할을 선택해 승인하거나 거절하세요. 소유자만 이름이나 이메일로 기존 사용자를 선택할 수 있습니다. 연결하면 해당 계정의 모든 권한이 부여됩니다. 승인 후 다시 로그인하세요. 신청은 14일 후 만료되며 거절 후 7일간 다시 신청할 수 없습니다. 이용 신청이 꺼져 있으면 사용자를 만들 때 **식별자로 등록**을 선택하세요.
 - **웹 및 Remote MCP 사용자.** 관리 화면의 **사용자**에서 계정을 만들고 로그인 방식에 맞는 식별 정보를 등록한 뒤 웹 앱 URL을 안내합니다.
 - **CLI, Local MCP, HTTP API 사용자.** 사용자에게 연결된 **서비스 계정**을 만든 뒤 **API 키 → API 키 발급**에서 `render:create` 및 `render:read:own` 범위를 가진 렌더링 키(`lrk_...`)를 발급하여 안전한 경로로 전달합니다.
 
@@ -137,7 +139,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 | 호스트 초기화가 unsafe path에서 중단됨 | `/var/lib/latex-renderer`의 소유권이 `root:latex-renderer`이고 모드가 `2770`인지 확인 |
 | 업데이트 화면만 시작되지 않음 | 릴리스의 `client-dist/manifest.json` 존재 여부 및 Admin Web 서비스 상태 |
 | 렌더링이 시작되지 않음 | 큐 상태, 여유 디스크 5 GiB 이상, 워커 서비스, rootless Docker 소켓 |
-| 업데이트 직후 문제 발생 | 새 작업 접수를 중단하고 이전·새 릴리스 및 런타임을 확인한 뒤 롤백 여부 결정 |
+| 업데이트 직후 문제 발생 | 새 작업 접수를 중단하고 이전, 새 릴리스 및 런타임을 확인한 뒤 롤백 여부 결정 |
 
 조사할 때는 작업 ID, 실패 단계, 공유해도 안전한 오류 코드를 기록하세요. [문제 해결](/ko/docs/troubleshooting/), [계정과 문서 보안](/ko/docs/security/), [배포 구성과 설정 파일 목록(DEPLOYMENT.md)](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md)도 참고할 수 있습니다.
 
@@ -200,10 +202,17 @@ ZFS, Btrfs, 외부 스토리지를 사용할 때는 root가 소유하고 그룹�
 
 | 항목 | 권장값 |
 | --- | --- |
-| Image | `latest`(날짜 고정 태그를 사용하려면 호스트 아키텍처 지원 버전을 지정) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off(기본 비활성) |
+| 선택 방식 | `latest`(날짜 고정 태그를 사용하려면 호스트 아키텍처 지원 버전을 지정) |
+| 언어 | `collection-langenglish`, `collection-langjapanese` |
+| 일반 자동 업데이트 | `weekly` |
+
+**선택 방식 → 날짜**를 선택하고 **버전**에 `2026-12-03-r2` (`-r2`–`-r99`)를 입력합니다. 적용하면 일반 업데이트가 수동으로 바뀝니다. 날짜만 지정한 경우에만 이미지가 없을 때 로컬에서 빌드할 수 있습니다. 기본값은 켜짐입니다. `operator.managerBuilder=true`인 경우에는 게시된 기본 이미지가 필요합니다.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status`의 출력에서 `current.debianSnapshot`을 확인합니다.
+- `n624-latex admin tex history`로 ID를 찾고 `n624-latex admin tex operation <id>`로 세부 정보를 확인합니다.
+
+일반 업데이트는 `daily`, `weekly`, `monthly`, `manual` 중에서 선택합니다. 주간 및 월간 태그는 고정됩니다. 보안 업데이트를 별도로 허용하면 수동 모드나 고정 이미지에도 서명된 수정 버전을 적용할 수 있습니다. 심각도와 수정 후보는 `n624-latex admin tex status`로, 작업 기록은 `n624-latex admin tex history`로 확인합니다.
 
 - 공개 GHCR 패키지에서 받는 것은 언어를 포함하지 않는 **기본 이미지**뿐이며 받은 뒤 다이제스트로 고정합니다. 서버에서 선택한 언어와 현재 렌더러 코드를 더해 **런타임 이미지**를 빌드합니다. 동일 구성의 로컬 런타임이 있으면 재사용하며 런타임은 외부에 공개하지 않습니다.
 - 브라우저를 닫아도 빌드는 계속됩니다. 완료 후 관리 화면에서 활성 런타임과 언어를 확인하세요. 가져오기 실패 시 `ghcr.io` HTTPS 연결 및 지원 아키텍처를 확인합니다.
@@ -212,7 +221,7 @@ ZFS, Btrfs, 외부 스토리지를 사용할 때는 root가 소유하고 그룹�
 
 > [!DETAILS] 미사용 이미지 및 빌드 캐시 자동 정리
 >
-> Image Manager는 기본적으로 24시간마다 사용하지 않는 관리 대상 이미지를 정리합니다. 현재와 직전 롤백용 기본 이미지·런타임 및 설정에서 참조하는 이미지는 보호합니다. 나머지 관리 이미지는 생성 후 24시간부터 삭제 대상이며 미사용 빌드 캐시는 2 GiB를 기준으로 정리합니다. Docker 전체 용량 상한은 아닙니다.
+> Image Manager는 기본적으로 24시간마다 사용하지 않는 관리 대상 이미지를 정리합니다. 현재와 직전 롤백용 기본 이미지, 런타임 및 설정에서 참조하는 이미지는 보호합니다. 나머지 관리 이미지는 생성 후 24시간부터 삭제 대상이며 미사용 빌드 캐시는 2 GiB를 기준으로 정리합니다. Docker 전체 용량 상한은 아닙니다.
 >
 > `/etc/latex-renderer/renderer.env`에서 조정할 수 있습니다. TeX 업데이트 중이 아닐 때 `sudo systemctl restart latex-renderer-image-manager.service`로 적용합니다.
 >
@@ -222,7 +231,7 @@ ZFS, Btrfs, 외부 스토리지를 사용할 때는 root가 소유하고 그룹�
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
-> - `INTERVAL_HOURS`는 `0`이면 자동 정리를 끄고, 그 외에는 `1`~`720`시간으로 설정합니다. 시작 5분 후부터 5분마다 정리 시점을 검사하고 업데이트·배포 중에는 공용 잠금으로 연기합니다. 웹/CLI의 수동 정리는 보관 기간을 기다리지 않고 보호 대상 밖의 항목을 정리합니다.
+> - `INTERVAL_HOURS`는 `0`이면 자동 정리를 끄고, 그 외에는 `1`~`720`시간으로 설정합니다. 시작 5분 후부터 5분마다 정리 시점을 검사하고 업데이트, 배포 중에는 공용 잠금으로 연기합니다. 웹/CLI의 수동 정리는 보관 기간을 기다리지 않고 보호 대상 밖의 항목을 정리합니다.
 > - `RETENTION_HOURS`는 `0`~`8760`시간, `BUILD_CACHE_MAX_GIB`는 `0`~`1024` GiB입니다.
 > - `1.3.4-rc.2`부터 비 root Docker의 Buildx 메타데이터를 워커 홈의 `.docker/buildx-worker`에 분리해 root 빌드와 권한 충돌을 방지합니다. 이전 구성 이미지 및 수동 복구 디렉터리는 자동 정리되지 않습니다. 불필요함을 확인한 항목만 개별 삭제하고 Docker 데이터 디렉터리 자체는 직접 삭제하지 마세요.
 
@@ -245,11 +254,12 @@ ZFS, Btrfs, 외부 스토리지를 사용할 때는 root가 소유하고 그룹�
 | `/etc/latex-renderer/update-manager.env` | 비 root 배포 사용자 설정 | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | 운영 Worker 바인딩 및 경로 | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel 인그레스 설정 | `0640` |
-| `/etc/latex-renderer/secrets/` | pepper, 티켓 키, 관리자 자격 증명 | 파일별 지정 |
+| `/etc/latex-renderer/secrets/` | pepper, 관리자 자격 증명 | 파일별 지정 |
+| `/etc/latex-renderer/ticket-keys/` | 티켓 서명 키 (`TICKET_SIGNING_KEY_DIR`) | 폴더 `0750`, 키 파일 `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC 프로필 전용 클라이언트 시크릿 | `0440` |
 
 > [!WARNING]
-> `.env`, Cloudflare 토큰, Tunnel 자격 증명, API 키, SQLite DB, 사용자 문서, PDF, 편집하지 않은 실제 로그를 Git에 커밋하거나 이슈·지원 요청에 붙이지 마세요. 저장소의 `*.example`은 항목 확인용 템플릿입니다.
+> `.env`, Cloudflare 토큰, Tunnel 자격 증명, API 키, SQLite DB, 사용자 문서, PDF, 편집하지 않은 실제 로그를 Git에 커밋하거나 이슈, 지원 요청에 붙이지 마세요. 저장소의 `*.example`은 항목 확인용 템플릿입니다.
 
 ## tarball 수동 설치와 이전 버전 배포 {#手動配置-旧版向けの構築手順-tarball-導入}
 
@@ -389,13 +399,13 @@ APT 패키지와 `sudo /usr/bin/n624-latex server setup`를 쓰는 표준 설치
 > ```
 >
 > - 첫 설치 전용 부트스트랩은 공개된 불변 아티팩트를 다시 받아 서명을 검증합니다. root 소유 제어 트리와 비 root 빌드 트리를 분리해 `client-dist`를 빌드하고 `/opt/latex-renderer/releases/$release_id`에 배치합니다. 기존 DB나 `current`가 있으면 거부하므로 설치 후에는 일반 업데이트 기능을 사용하세요.
-> - 배치 전 `renderer.env`(root 소유, `0640`, 중복 키 없음), `PUBLIC_ORIGIN`, 인증 설정 및 pepper와 시크릿의 소유권·권한·길이를 검사합니다. 비밀값 자체는 출력하지 않습니다.
+> - 배치 전 `renderer.env`(root 소유, `0640`, 중복 키 없음), `PUBLIC_ORIGIN`, 인증 설정 및 pepper와 시크릿의 소유권, 권한, 길이를 검사합니다. 비밀값 자체는 출력하지 않습니다.
 > - 업데이터는 `/opt/latex-renderer/updater`에 분리 설치합니다. 자세한 내용은 저장소의 `docs/independent-updater.md`를 참고하세요. 임시 영역 `/opt/latex-renderer/update-staging`은 배포 사용자의 기본 그룹만 통과할 수 있으며 각 단계는 `0700`으로 격리합니다. 정상 종료 시 삭제하고 중단된 작업은 24시간이 지난 뒤 시작할 때 정리합니다.
 >
 > ### 공개 경계 {#公開境界}
 >
-> - **`cloudflare-access`.** 동일한 일반 사용자용 Access Application으로 `/auth/*`, `/app/`, `/admin/`, `/oauth/authorize`를 보호하고 오리진에서도 audience를 검증합니다. Cloudflare에서 OIDC 또는 암호를 쓰는 경우 `/auth/*`를 Access로 차단하지 않습니다. 공개 문서와 다운로드에는 인증이 필요하지 않으며 Renderer API의 공개 부분만 Worker Routes로 처리합니다. Tunnel 인그레스는 세부 API·관리 경로, 웹 대체 경로, `http_status:404` 순서로 둡니다.
-> - **`standalone`.** TLS 프록시가 경로별로 루프백 서비스에 전달하고 작은 JSON 티켓 작업만 3105번 포트의 Standalone Gateway로 보냅니다. Nginx 예제에는 연결 수와 암호 로그인 및 티켓 API의 속도 제한이 포함됩니다. 기본 Caddy·Apache에는 같은 수준의 클라이언트별 요청 제한이 없으므로 상위 로드 밸런서나 호스팅에서 반드시 속도를 제한합니다. `/internal/*`, DB, 관리자 소켓은 공개하지 않습니다.
+> - **`cloudflare-access`.** 동일한 일반 사용자용 Access Application으로 `/auth/*`, `/app/`, `/admin/`, `/oauth/authorize`를 보호하고 오리진에서도 audience를 검증합니다. Cloudflare에서 OIDC 또는 암호를 쓰는 경우 `/auth/*`를 Access로 차단하지 않습니다. 공개 문서와 다운로드에는 인증이 필요하지 않으며 Renderer API의 공개 부분만 Worker Routes로 처리합니다. Tunnel 인그레스는 세부 API, 관리 경로, 웹 대체 경로, `http_status:404` 순서로 둡니다.
+> - **`standalone`.** TLS 프록시가 경로별로 루프백 서비스에 전달하고 작은 JSON 티켓 작업만 3105번 포트의 Standalone Gateway로 보냅니다. Nginx 예제에는 연결 수와 암호 로그인 및 티켓 API의 속도 제한이 포함됩니다. 기본 Caddy, Apache에는 같은 수준의 클라이언트별 요청 제한이 없으므로 상위 로드 밸런서나 호스팅에서 반드시 속도를 제한합니다. `/internal/*`, DB, 관리자 소켓은 공개하지 않습니다.
 >
 > ### 첫 소유자 등록 {#最初のowner}
 >

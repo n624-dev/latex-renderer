@@ -6,7 +6,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 dialog .foot { display: flex; justify-content: flex-end; gap: 0.5rem; }
 dialog fieldset { display: grid; gap: 0.75rem; margin: 0; padding: 0; border: 0; }
-dialog legend { padding: 0; margin-block-end: 0.5rem; font-size: var(--font-sm); font-weight: 600; float: inline-start; inline-size: 100%; }
+dialog legend { padding: 0; margin-block-end: 0.5rem; font-size: var(--font-sm); font-weight: 500; float: inline-start; inline-size: 100%; }
 dialog .inline { display: flex; align-items: end; gap: 0.5rem; } dialog .inline .field { flex: 1; }
 
 
@@ -19,7 +19,11 @@ dialog.wide { inline-size:min(54rem,100% - 2rem); }
 .dialog-actions { flex-wrap:wrap; justify-content:flex-end; margin-block-start:var(--space-3); }
 .dialog-description { color:var(--text-muted); margin-block-end:var(--space-3); }
 .dialog-fields { align-items:start; }
+.dialog-summary > dl + .notice, dialog summary.btn + fieldset { margin-block-start:var(--space-3); }
 .dialog-json { max-height:65vh; }
 .credential { user-select:all; padding:var(--space-3); border-radius:var(--radius); background:var(--bg-subtle); }
+/* The button keeps its full size while the symbol lines up with the content. */
+.dialog-close { flex:none; margin-block:-0.375rem; margin-inline-end:-0.5rem; }
+.dialog-heading .dialog-close::before { width:1.375rem; height:1.375rem; }
 .admin-dialog[data-busy=true] .dialog-close { visibility:hidden; }
 `;

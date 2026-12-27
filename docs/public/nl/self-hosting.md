@@ -4,10 +4,10 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "3426ac81d79f"
-translatedFrom: "1dc566373d49"
+revision: "d9725e910132"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -79,6 +79,8 @@ Houd 4 GiB vrij voor de Updater. Upload je back-ups, laat `BACKUP_UPLOAD_EXECUTA
 
 Registreer de gebruikers zodra je als eigenaar kunt inloggen bij `/admin/`.
 
+- Voer voor aanmelding met een wachtwoord minstens 12 tekens in of kies **Wachtwoord genereren**. Kies **Kopiëren** en bewaar het wachtwoord op een veilige plek voordat je het account aanmaakt. Daarna kun je het niet meer bekijken.
+- **Cloudflare Access / OIDC** — Stuur eerst de app-URL. Kies na aanmelding **Toegang aanvragen**. Controleer onder **Beheer → Gebruikers** de identiteit, kies een rol en keur het verzoek goed of wijs het af. Alleen eigenaren kunnen een bestaand account op naam of e-mail kiezen. De koppeling geeft alle rechten van dat account. Meld u na goedkeuring opnieuw aan. Verzoeken verlopen na 14 dagen. Wacht na afwijzing 7 dagen. Zijn aanvragen uitgeschakeld, kies dan bij het aanmaken van de gebruiker **Toevoegen met een identificatiecode**.
 - **Web en Remote MCP.** Maak een gebruiker aan onder **Gebruikers**, registreer de identiteit voor de gekozen aanmeldmethode en geef de gebruiker de URL van de webapp.
 - **CLI, Local MCP en HTTP-API.** Maak een serviceaccount dat aan de gebruiker is gekoppeld. Geef onder **API-sleutels → API-sleutel uitgeven** een rendersleutel uit met `render:create` en `render:read:own` (voorvoegsel `lrk_...`) en lever deze via een veilig kanaal.
 
@@ -200,10 +202,17 @@ De eerste installatie bereidt de compilatieomgeving voor. Open **Beheer → TeX-
 
 | Instelling | Aanbevolen waarde |
 | --- | --- |
-| Image | `latest` (kies voor een vaste datumtag een tag voor jouw architectuur) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (standaard uitgeschakeld) |
+| Selectiemethode | `latest` (kies voor een vaste datumtag een tag voor jouw architectuur) |
+| Taal | `collection-langenglish`, `collection-langjapanese` |
+| Reguliere automatische updates | `weekly` |
+
+Kies **Selectiemethode → Datum** en vul `2026-12-03-r2` (`-r2`–`-r99`) in bij **Versie**. Normale updates worden op handmatig gezet. Alleen bij een datum zonder achtervoegsel kan een ontbrekende image lokaal worden gebouwd. Deze optie staat standaard aan. Bij `operator.managerBuilder=true` is een gepubliceerde basisimage vereist.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- Controleer `current.debianSnapshot` in de uitvoer van `n624-latex admin tex status`.
+- Zoek de ID met `n624-latex admin tex history` en bekijk de details met `n624-latex admin tex operation <id>`.
+
+Kies `daily`, `weekly`, `monthly` of `manual` voor gewone updates. Week- en maandtags blijven vast. Schakel beveiligingsupdates apart in om ondertekende oplossingen ook in de handmatige modus of bij een vastgezet image toe te staan. Bekijk de ernst en voorgestelde oplossingen met `n624-latex admin tex status` en de geschiedenis met `n624-latex admin tex history`.
 
 - Van het openbare GHCR-pakket wordt alleen het **basisimage** zonder talen gedownload en vastgezet op digest. De server bouwt een **runtime-image** met de gekozen talen en de huidige renderercode. Een lokaal image met dezelfde configuratie wordt hergebruikt. Runtime-images worden niet extern gepubliceerd.
 - Het bouwen gaat door als je de browser sluit. Controleer naderhand de actieve omgeving en talen in Beheer. Controleer bij downloadfouten HTTPS-toegang tot `ghcr.io` en de ondersteunde architecturen.
@@ -245,7 +254,8 @@ Hostgebonden instellingen en geheimen staan buiten de applicatie en de Git-werkm
 | `/etc/latex-renderer/update-manager.env` | Implementatieaccount zonder rootrechten | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Bindings en routes van de productie-Worker | `0600` |
 | `/etc/cloudflared/config.yml` | Inkomende routes voor Cloudflare Tunnel | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, ticketsleutel en inloggegevens voor beheerdiensten | Afhankelijk van het bestand |
+| `/etc/latex-renderer/secrets/` | Pepper en inloggegevens voor beheerdiensten | Afhankelijk van het bestand |
+| `/etc/latex-renderer/ticket-keys/` | Ondertekeningssleutels voor tickets (`TICKET_SIGNING_KEY_DIR`) | Map `0750`, sleutelbestanden `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Clientgeheim voor het OIDC-profiel | `0440` |
 
 > [!WARNING]

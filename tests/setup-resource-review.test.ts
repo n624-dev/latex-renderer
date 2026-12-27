@@ -146,6 +146,9 @@ describe("administrator diagnostics", () => {
     const html = resourceStatus(view("en"), admission);
     expect(html).toContain("resource information is unavailable");
     expect(html).toContain("not current");
+    // The age is stated once below. A met condition keeps its check mark.
+    const io = html.split("</tr>").find((row) => row.includes(">I/O"));
+    expect(io).toContain('data-icon="success"');
     expect(html).toContain(">Unknown<");
     expect(html).toContain("required: ≥ 1 GiB");
     expect(html).toContain("unknown, work waits");
@@ -163,15 +166,18 @@ describe("administrator diagnostics", () => {
     expect(html).not.toContain(label);
     for (const [minutes, active, expected] of [
       [0, false, "off"],
-      [30, false, "not active · limit: 30 min"],
-      [30, true, "active, new Jobs are not accepted · limit: 30 min"],
-    ] as const)
-      expect(
-        resourceStatus(view("en"), admission, {
-          minutes,
-          active,
-          shortageSince: null,
-        }),
-      ).toContain(`<dt>${label}</dt><dd>${expected}</dd>`);
+      [30, false, "not active"],
+      [30, true, "active, new Jobs are not accepted"],
+    ] as const) {
+      const result = resourceStatus(view("en"), admission, {
+        minutes,
+        active,
+        shortageSince: null,
+      });
+      expect(result).toContain(`<dt>${label}</dt><dd>${expected}</dd>`);
+      expect(result.includes("<dt>Wait limit</dt><dd>30 min</dd>")).toBe(
+        minutes === 30,
+      );
+    }
   });
 });

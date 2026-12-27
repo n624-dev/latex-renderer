@@ -4,9 +4,9 @@ category: セルフホスト
 title: 自分のサーバーで運用する
 description: 対応するサーバー構成、導入前の準備、初期設定、更新とバックアップを説明します。
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "1dc566373d49"
+revision: "1789c12e7ebb"
 ---
 
 ## 現在の提供状況
@@ -17,7 +17,7 @@ revision: "1dc566373d49"
 
 1. **サーバーを準備する。** [対応 OS と公開方法](#対応する構成)を確認し、[Docker Engine と Nginx を準備](#準備するもの)します。
 2. **APT パッケージを入れる。** [Debian / Ubuntu の手順](/docs/client/#debian-ubuntu-の-apt-パッケージ)で `n624-latex` をインストールします。
-3. **構築する。** 非 root のデプロイ用アカウントで `sudo /usr/bin/n624-latex server setup --plan` を実行します。表示された不足項目を解消したら、[ブラウザでセットアップ](/docs/server-setup/#ブラウザで開く)を進めます。
+3. **構築する。** 非 root のデプロイ用アカウントで `sudo /usr/bin/n624-latex server setup --plan` を実行します。表示された不足項目を解消したら、[ブラウザーでセットアップ](/docs/server-setup/#ブラウザで開く)を進めます。
 4. **最初の PDF を作る。** 設定した HTTPS URL を開き、[ログインしてテスト文書を変換](#導入完了の確認)します。最初の TeX 実行環境はセットアップで用意されます。
 
 既存サーバーのバージョンを上げる場合は [管理画面で更新する](/docs/updates/)に進みます。tarball から構築する場合は [手動配置の手順](#v1-6-9をダウンロードして検証)を参照してください。
@@ -48,7 +48,7 @@ Updater 用に 4 GiB の空きを確保します。バックアップを送信�
 
 - **作業アカウント。** 非 root のアカウントで接続し、サーバー設定コマンドを `sudo` で実行します。
 - **ディスク。** 初回の事前確認では `/opt` と `/var/lib` の各ファイルシステムに **5 GiB 以上の空き**が必要です。これに加えて TeX イメージ、リリース、成果物、暗号化バックアップの分を確保してください。
-- **Docker Engine。** 公式リポジトリから Docker Engine と `docker-ce-rootless-extras` を導入します。ウィザードが変換用の rootless Docker を構成します。[Docker の公式手順（Debian）](https://docs.docker.com/engine/install/debian/) · [Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
+- **Docker Engine。** 公式リポジトリから Docker Engine と `docker-ce-rootless-extras` を導入します。ウィザードが変換用の rootless Docker を構成します。[Docker の公式手順（Debian）](https://docs.docker.com/engine/install/debian/)：[Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
 - **Nginx。** `sudo apt install nginx` で導入します。Caddy、Apache、Cloudflare で公開する場合も、APT 版の新規セットアップは Nginx の存在を確認します。
 - **公開経路と TLS。** 独自の HTTPS を使う場合はホスト名・証明書・秘密鍵を用意し、組み込み HTTPS で使うアドレスとポートを空けます。Cloudflare を使う場合は Tunnel・DNS・Worker を準備します。[LAN HTTPS を選ぶ場合の前提](#lan-内の自動-https)
 - **認証情報**：
@@ -78,6 +78,8 @@ Updater 用に 4 GiB の空きを確保します。バックアップを送信�
 
 所有者として `/admin/` にログインできたら、利用者を登録します。
 
+- パスワードでログインする場合は、12文字以上のパスワードを入力するか、**パスワードを生成**を選びます。生成したパスワードは登録前に**コピー**して安全に保管してください。登録後は表示できません。
+- **Cloudflare Access / OIDC**：先にアプリのURLを案内します。ログイン後に**利用を申請**を選びます。**管理 → ユーザー**で本人を確認し、ロールを選んで**承認**するか、**承認しない**を選びます。所有者だけが、名前やメールアドレスで既存ユーザーを選んで紐付けられます。選んだアカウントの全権限が付与されます。承認後に再度ログインします。申請は14日で失効し、承認されなかった場合は7日後に再申請できます。申請が無効な場合は「ユーザーを作成」の**識別子を指定して登録**を選びます。
 - **Web・Remote MCP の利用者**：管理画面の**ユーザー**から利用者を作成し、ログイン方式に対応する識別情報を登録して Web アプリの URL を案内します。
 - **CLI・Local MCP・HTTP API の利用者**：管理画面で利用者に紐づく**サービスアカウント**を作成し、**APIキー → APIキーを発行**から `render:create` と `render:read:own` を付けたレンダリングキー（`lrk_...`）を発行して安全な経路で渡します。
 
@@ -199,13 +201,20 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 
 | 項目 | 推奨値 |
 | --- | --- |
-| Image | `latest`（日付固定タグを使う場合はホストのアーキテクチャ対応版を指定） |
-| Languages | `collection-langenglish`、`collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off（既定で無効） |
+| バージョンの選択方法 | `latest`（日付固定タグを使う場合はホストのアーキテクチャ対応版を指定） |
+| 言語 | `collection-langenglish`、`collection-langjapanese` |
+| 通常の自動更新 | `weekly` |
+
+**バージョンの選択方法 → 日付** を選び、**バージョン** に `2026-12-03-r2`（`-r2`～`-r99`）を入力します。適用すると、通常の自動更新は「手動」になります。指定したイメージがないときのローカルビルドは、日付のみの指定で使えます。既定では有効です。ただし、`operator.managerBuilder=true` の場合は公開済みのベースイメージが必要です。
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status`の出力で`current.debianSnapshot`を確認します。
+- `n624-latex admin tex history`で ID を調べ、`n624-latex admin tex operation <id>`で詳細を確認します。
+
+通常更新は `daily`、`weekly`、`monthly`、`manual` から選びます。週・月の固定タグは期間中に変わりません。セキュリティ更新を別途許可すると、手動モードや固定環境でも署名済みの修正版に切り替わることがあります。重要度と修正候補は `n624-latex admin tex status`、履歴は `n624-latex admin tex history` で確認できます。
 
 - 公開 GHCR パッケージから取得するのは言語を含まない **Base イメージ**（取得後はダイジェスト固定）だけです。サーバー上で選択した言語と現在の Renderer コードを重ねて **Runtime イメージ**をビルドします（同一構成のローカル Runtime が残っていれば再利用し、Runtime を外部へ公開することはありません）。
-- ビルドはブラウザを閉じても継続します。完了後に管理画面で稼働中の Runtime と選択言語を確認してください（取得失敗時は `ghcr.io` への HTTPS 疎通と対応アーキテクチャを確認します）。
+- ビルドはブラウザーを閉じても継続します。完了後に管理画面で稼働中の Runtime と選択言語を確認してください（取得失敗時は `ghcr.io` への HTTPS 疎通と対応アーキテクチャを確認します）。
 
 ### 自動容量整理
 
@@ -244,7 +253,8 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 | `/etc/latex-renderer/update-manager.env` | 非 root のデプロイ用ユーザー設定 | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | 本番 Worker の binding と route | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel の ingress 設定 | `0640` |
-| `/etc/latex-renderer/secrets/` | pepper、ticket key、manager 資格情報 | 個別指定 |
+| `/etc/latex-renderer/secrets/` | pepper、manager 資格情報 | 個別指定 |
+| `/etc/latex-renderer/ticket-keys/` | チケット署名鍵 (`TICKET_SIGNING_KEY_DIR`) | フォルダー `0750`、鍵ファイル `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC プロファイル専用の Client Secret | `0440` |
 
 > [!WARNING]
@@ -339,7 +349,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 >
 > 手動で新規導入する場合は `renderer.env` の `RENDERER_OUTPUT_MODE` を設定します。初期値は `auto` です。各方式の条件と既存環境での変更手順は[レンダリング出力ストレージ](/docs/self-hosting/#output-storage)を参照してください。
 >
-> 全プロファイル共通で `renderer.env` を作成し、`PUBLIC_ORIGIN`・`DEPLOYMENT_MODE`・`AUTH_MODE` を設定します（`ADMIN_ALLOWED_ORIGINS` のような別名設定はなく、ブラウザ操作の許可 Origin は `PUBLIC_ORIGIN` の完全一致のみです）。
+> 全プロファイル共通で `renderer.env` を作成し、`PUBLIC_ORIGIN`・`DEPLOYMENT_MODE`・`AUTH_MODE` を設定します（`ADMIN_ALLOWED_ORIGINS` のような別名設定はなく、ブラウザー操作の許可 Origin は `PUBLIC_ORIGIN` の完全一致のみです）。
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0640 \
@@ -437,7 +447,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 > ### 後からAUTH_MODEを変更する場合
 >
 > 以下は[サーバー設定ウィザード](/docs/server-setup/)が使えない場合の手順です。
-> 先に暗号化バックアップを取り、Admin API を停止してから、管理画面または `users list` で確認した不変の `user_...` ID に対して新しい認証方式を追加します（既存 credential の上書きは拒否され、既存ブラウザセッションは失効します）。追加後に `renderer.env` を書き換えて Admin API と Web を再起動し、プライベートウィンドウで新方式でのログインを確認するまで旧資格情報は消さないでください。
+> 先に暗号化バックアップを取り、Admin API を停止してから、管理画面または `users list` で確認した不変の `user_...` ID に対して新しい認証方式を追加します（既存 credential の上書きは拒否され、既存ブラウザーセッションは失効します）。追加後に `renderer.env` を書き換えて Admin API と Web を再起動し、プライベートウィンドウで新方式でのログインを確認するまで旧資格情報は消さないでください。
 >
 > 次の準備を実行してから、変更先の方式に対応するコマンドだけを実行します。
 >

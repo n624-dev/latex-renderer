@@ -20,6 +20,8 @@ interface PagedChoices<Item> {
   select: HTMLSelectElement;
   label: (item: Item) => string;
   emptyLabel: string;
+  include?: (item: Item) => boolean;
+  clearOnLoad?: boolean;
 }
 
 interface ManagerWatch<Operation> {
@@ -37,10 +39,12 @@ interface DialogOptions<Result> {
   title: string;
   description?: string | undefined;
   fields: string;
+  disclosure?: { intro: string; summary: string; fields: string };
   submitLabel?: string;
   danger?: boolean;
   successMessage?: string;
   onSubmit: (form: FormData, dialog: HTMLDialogElement) => Promise<Result>;
+  onError?: (form: HTMLFormElement, error: unknown) => boolean;
   afterSuccess?: ((result: Result) => void) | undefined;
   wide?: boolean;
   reload?: boolean;
@@ -48,7 +52,7 @@ interface DialogOptions<Result> {
 
 interface ConfirmOptions<Result> extends Omit<
   DialogOptions<Result>,
-  "fields" | "wide"
+  "fields" | "wide" | "disclosure"
 > {
   summary?: string;
   reason?: boolean;
@@ -80,8 +84,8 @@ export function createControls({
     const value = textValue(v);
     return /^(?:[a-z]+_[a-f0-9]{32}|[a-f0-9]{64}|[a-f0-9-]{36})$/.test(value)
       ? '<details class="identifier"><summary>' +
-          esc(value.slice(0, 14)) +
-          "…</summary><code>" +
+          esc(value.slice(0, 10) + "…" + value.slice(-4)) +
+          "</summary><code>" +
           esc(value) +
           "</code></details>"
       : esc(value);
@@ -97,18 +101,18 @@ export function createControls({
       "</section>"
     );
   }
-  function nextPage(
-    cursor: string | null | undefined,
-    label = adminMessage("nextPage"),
-  ) {
-    if (!cursor) return "";
+  function nextPage(cursor: string | null | undefined, summary = "") {
+    if (!cursor && !summary) return "";
+    if (!cursor) return '<div class="pager">' + summary + "</div>";
     const query = new URLSearchParams(location.search);
     query.set("cursor", cursor);
     return (
-      '<div class="actions"><a class="button secondary" href="' +
+      '<div class="pager">' +
+      summary +
+      '<a class="button secondary" href="' +
       esc(location.pathname + "?" + query.toString()) +
       '">' +
-      esc(label) +
+      esc(adminMessage("nextPage")) +
       "</a></div>"
     );
   }
@@ -142,11 +146,11 @@ export function createControls({
             (select
               ? '<td role="cell" data-label="' +
                 esc(adminMessage("select")) +
-                '"><input type="checkbox" data-select="' +
+                '"><label class="check"><input type="checkbox" data-select="' +
                 esc(id) +
                 '" aria-label="' +
                 esc(adminMessage("selectRow", { id })) +
-                '"></td>'
+                '"></label></td>'
               : "") +
             cols
               .map(
@@ -236,6 +240,8 @@ export function createControls({
       select,
       label,
       emptyLabel,
+      include,
+      clearOnLoad,
     }: PagedChoices<Item>,
   ) {
     const search = requireElement<HTMLButtonElement>(
@@ -268,6 +274,10 @@ export function createControls({
       search.disabled = true;
       next.disabled = true;
       status.textContent = "";
+      if (clearOnLoad) {
+        select.replaceChildren(new Option(adminMessage("selectAnOption"), ""));
+        select.dispatchEvent(new Event("change"));
+      }
       const selected = select.selectedOptions[0],
         value = select.value;
       const parameters = new URLSearchParams({ pageSize: "50" });
@@ -283,7 +293,9 @@ export function createControls({
           adminMessage("theServerReturnedAnInvalidResponse"),
         );
         if (!isOpen()) return;
-        const accounts = page.items.filter((item) => item.status === "active");
+        const accounts = page.items.filter(
+          (item) => item.status === "active" && (!include || include(item)),
+        );
         const selectedItem = page.items.find((item) => item.id === value);
         const options = accounts.map(
           (item) => new Option(label(item), item.id),
@@ -295,7 +307,7 @@ export function createControls({
           ...options,
         );
         select.value =
-          selectedItem && selectedItem.status !== "active" ? "" : value;
+          selectedItem && !accounts.includes(selectedItem) ? "" : value;
         cursor = page.nextCursor || null;
         currentQuery = requestedQuery;
         if (!accounts.length) status.textContent = emptyLabel;
@@ -417,9 +429,9 @@ export function createControls({
         heading +
         '">' +
         esc(title) +
-        ('</h2><button type="button" class="ghost dialog-close" aria-label="' +
+        ('</h2><button type="button" class="quiet icon dialog-close" data-icon="close" aria-label="' +
           esc(adminMessage("close")) +
-          '">×</button></div>') +
+          '"></button></div>') +
         (description
           ? '<p class="dialog-description">' + esc(description) + "</p>"
           : "") +
@@ -461,32 +473,56 @@ export function createControls({
     title,
     description = "",
     fields,
+    disclosure,
     submitLabel = adminMessage("save"),
     danger = false,
     successMessage = "",
     onSubmit,
+    onError,
     afterSuccess,
     wide = false,
     reload = true,
   }: DialogOptions<Result>) {
-    const { dialog, restore } = openAdminDialog(
-      title,
-      `<form class="dialog-form">
-    <div class="stack dialog-fields">${fields}</div>
+    const formHtml = (content: string) => `<form class="dialog-form">
+    <div class="stack dialog-fields">${content}</div>
     <p class="dialog-error" role="alert"></p>
     <div class="dialog-actions">
       <button type="button" class="secondary" data-dialog-cancel>${esc(adminMessage("cancel"))}</button>
       <button type="submit"${danger ? ' class="danger solid"' : ' class="primary"'}>${esc(submitLabel)}</button>
     </div>
-  </form>`,
+  </form>`;
+    const { dialog, restore } = openAdminDialog(
+      title,
+      (fields || !disclosure ? formHtml(fields) : "") +
+        (disclosure
+          ? `${disclosure.intro}<details data-alternative><summary class="btn">${esc(disclosure.summary)}</summary><fieldset disabled>${formHtml(disclosure.fields)}</fieldset></details>`
+          : ""),
       { description, wide },
     );
-    const form = requireElement<HTMLFormElement>(dialog, "form");
-    const localError = requireElement<HTMLElement>(dialog, ".dialog-error");
-    requireElement<HTMLButtonElement>(dialog, "[data-dialog-cancel]").onclick =
-      () => closeAdminDialog(dialog);
-    form.onsubmit = async (event) => {
+    const alternative =
+      dialog.querySelector<HTMLDetailsElement>("[data-alternative]");
+    if (alternative) {
+      const group = requireElement<HTMLFieldSetElement>(
+        alternative,
+        "fieldset",
+      );
+      alternative.ontoggle = () => {
+        group.disabled = !alternative.open;
+      };
+    }
+    for (const cancel of dialog.querySelectorAll<HTMLButtonElement>(
+      "[data-dialog-cancel]",
+    ))
+      cancel.onclick = () => closeAdminDialog(dialog);
+    dialog.onsubmit = async (event) => {
       event.preventDefault();
+      const form = event.target;
+      if (
+        !(form instanceof HTMLFormElement) ||
+        form.closest("details:not([open])")
+      )
+        return;
+      const localError = requireElement<HTMLElement>(form, ".dialog-error");
       if (
         dialog.hasAttribute("data-paused") ||
         dialog.dataset.busy === "true" ||
@@ -510,11 +546,12 @@ export function createControls({
         afterSuccess?.(value);
       } catch (error) {
         dialog.dataset.busy = "false";
-        localError.textContent = dialog.dataset.blocked
-          ? ""
-          : error instanceof Error
-            ? error.message
-            : String(error);
+        localError.textContent =
+          dialog.dataset.blocked || onError?.(form, error)
+            ? ""
+            : error instanceof Error
+              ? error.message
+              : String(error);
         for (const button of buttons)
           button.disabled =
             button.type === "submit" &&
@@ -633,20 +670,27 @@ export function createControls({
       );
     if (typeof record.revoked_at === "string" && record.revoked_at)
       parts.push(adminMessage("revokedState"));
-    return esc(parts.join(" · ") || textValue(record.id) || "—");
+    return parts.length
+      ? parts.map((part) => `<span>${esc(part)}</span>`).join("")
+      : esc(textValue(record.id) || "—");
   }
   function detailValue(item: DetailValue) {
     if (!Array.isArray(item))
       return esc(displayLabel(item as string | number | boolean));
     return item.length
-      ? '<ul class="detail-list">' +
+      ? '<ul class="detail-list attributes">' +
           item
             .map((entry) => "<li>" + detailListItem(entry) + "</li>")
             .join("") +
           "</ul>"
       : esc(adminMessage("none"));
   }
-  function details(value: unknown, title = adminMessage("details")) {
+  function details(
+    value: unknown,
+    title = adminMessage("details"),
+    summaryHtml?: string,
+    setting?: string,
+  ) {
     const labels: Readonly<Record<string, string>> = {
         id: adminMessage("identifier"),
         kind: adminMessage("keyType"),
@@ -681,6 +725,8 @@ export function createControls({
         action: adminMessage("actions"),
         result: adminMessage("result"),
         reason: adminMessage("reason"),
+        oldValue: adminMessage("oldValue"),
+        newValue: adminMessage("newValue"),
       },
       entries =
         value && typeof value === "object" && !Array.isArray(value)
@@ -697,7 +743,33 @@ export function createControls({
               },
             )
           : [],
-      summary = entries.length
+      record = value as {
+        action?: string;
+        metadata_json?: string;
+        metadata?: unknown;
+      } | null;
+    if (
+      record &&
+      (record.action === "system.config_updated" ||
+        record.action === "system.config.reset")
+    ) {
+      try {
+        const metadata: unknown =
+          record.metadata ?? JSON.parse(record.metadata_json ?? "{}");
+        if (metadata && typeof metadata === "object") {
+          const target = entries.find(([key]) => key === "target_type");
+          if (setting && target) target[1] = setting;
+          for (const key of ["oldValue", "newValue", "reason"]) {
+            const item = (metadata as Record<string, unknown>)[key];
+            if (typeof item === "number" || typeof item === "string")
+              entries.push([key, item]);
+          }
+        }
+      } catch {
+        // The original record remains available for older log formats.
+      }
+    }
+    const summary = entries.length
         ? '<dl class="details">' +
           entries
             .map(
@@ -717,7 +789,7 @@ export function createControls({
         : "<p>" + esc(adminMessage("openDetailedDataToSeeEvery")) + "</p>",
       { dialog: d } = openAdminDialog(
         title,
-        summary +
+        (summaryHtml ?? summary) +
           ("<details><summary>" +
             esc(adminMessage("detailedDataJson")) +
             '</summary><pre class="dialog-json" tabindex="0" role="region" aria-label="' +

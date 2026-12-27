@@ -59,7 +59,7 @@ export function recoveryPolicy(value = {}) {
   return result;
 }
 
-async function digest(path) {
+export async function digest(path) {
   const file = await open(
     path,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -95,7 +95,7 @@ async function digest(path) {
   }
 }
 
-async function copyBounded(input, output, expectedBytes) {
+export async function copyBounded(input, output, expectedBytes) {
   const source = await open(
     input,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -132,7 +132,7 @@ async function copyBounded(input, output, expectedBytes) {
   }
 }
 
-async function mounts() {
+export async function mounts() {
   return (await readFile("/proc/self/mountinfo", "utf8"))
     .split("\n")
     .map((line) =>
@@ -145,7 +145,7 @@ async function mounts() {
     .filter(Boolean);
 }
 
-async function tree(root, maximum, sealed = false, liveStorage = false) {
+export async function tree(root, maximum, sealed = false, liveStorage = false) {
   root = resolve(root);
   const base = await lstat(root),
     mounted = await mounts();

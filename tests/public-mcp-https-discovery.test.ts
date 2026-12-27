@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { HttpsJsonClient } from "../apps/public-mcp-gateway/src/https-json.js";
 import {
   discoverRendererHttps,
+  InvalidRendererAddress,
+  rendererAddress,
   validateRendererCallbackIssuer,
 } from "../apps/public-mcp-gateway/src/renderer-https-discovery.js";
 
@@ -21,6 +23,72 @@ const server = {
 };
 
 describe("the public gateway's Renderer HTTPS connection", () => {
+  it.each([
+    "renderer.example.com",
+    "renderer.example.com:443",
+    origin,
+    origin + "/",
+    "HTTPS://Renderer.Example.com:443/app/history/",
+    origin + "/app/history/?project=private#selection",
+    origin + "/app/https://other.example.com",
+    resource,
+  ])(
+    "uses only the selected origin of the browser address %s",
+    async (address) => {
+      const request = vi
+        .fn<HttpsJsonClient>()
+        .mockResolvedValueOnce(protection)
+        .mockResolvedValueOnce(server);
+      const connection = await discoverRendererHttps(
+        rendererAddress(address),
+        limits,
+        request,
+      );
+      expect(connection.resource).toBe(resource);
+      expect(request.mock.calls.map(([input]) => input.url.href)).toEqual([
+        origin + "/.well-known/oauth-protected-resource/mcp",
+        origin + "/.well-known/oauth-authorization-server",
+      ]);
+    },
+  );
+
+  it.each([
+    "",
+    "not a host",
+    "/app/history/",
+    "//renderer.example.com",
+    "http://renderer.example.com",
+    "http:renderer.example.com",
+    "ftp://renderer.example.com",
+    "https:///renderer.example.com",
+    "user:pass@renderer.example.com",
+    "https://@renderer.example.com",
+    "https://name%40home:pass@renderer.example.com/app/",
+    "renderer.example.com:80",
+    "https://renderer.example.com:8443/app/",
+    "https://renderer.example.com:8443@other.example.com",
+    "renderer.example.com\\@other.example.com",
+    "https://renderer.example.com\t/app/",
+    "localhost",
+    "printer.local",
+    "https://127.0.0.1/mcp",
+    "127.1",
+    "192.168.1.1",
+    "https://10.0.0.1/app/",
+    "https://[::1]/app/",
+    "https://[fd00::1]",
+    "0x7f000001",
+    "169.254.169.254",
+  ])("refuses browser address %s before sending requests", async (address) => {
+    const request = vi.fn<HttpsJsonClient>();
+    const connect = () =>
+      discoverRendererHttps(rendererAddress(address), limits, request);
+    await expect(Promise.resolve().then(connect)).rejects.toBeInstanceOf(
+      InvalidRendererAddress,
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("discovers the exact resource and OAuth endpoints from the selected origin", async () => {
     const request = vi
       .fn<HttpsJsonClient>()

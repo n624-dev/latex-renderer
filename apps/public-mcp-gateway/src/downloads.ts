@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { attachmentDisposition } from "@latex-renderer/shared";
+import {
+  attachmentDisposition,
+  lockdownResponse,
+} from "@latex-renderer/shared";
 import { HttpsResponseError } from "./https-json.js";
 import {
   rendererRelayDownloadChunkSchema,
@@ -20,7 +23,7 @@ import {
   isRecord,
   maxPublicReferenceLength,
 } from "./relay-references.js";
-import { DispatchFailure } from "./renderer-dispatch.js";
+import { DispatchFailure, type RendererDispatch } from "./renderer-dispatch.js";
 
 export const downloadLinkLifetimeMs = 10 * 60_000;
 export interface BrowserDownloadLink {
@@ -52,6 +55,7 @@ export function createDownloads(options: {
     request: Request,
     authorizationId: string,
   ) => ConnectionAuthorization | undefined;
+  dispatch?: RendererDispatch;
   lifetimeMs?: number;
   clock?: () => number;
   pull: (
@@ -125,6 +129,17 @@ export function createDownloads(options: {
     if (active >= options.capacity) return response(503);
     active++;
     let released = false;
+    const transfer = new AbortController();
+    const signal = AbortSignal.any([request.signal, transfer.signal]);
+    const stream: {
+      stopped: boolean;
+      output?: ReadableStreamDefaultController<Uint8Array>;
+    } = { stopped: false };
+    const watch = options.dispatch?.watch(auth, signal, () => {
+      stream.stopped = true;
+      release();
+      stream.output?.error(new Error("Renderer download stopped"));
+    });
     // The Renderer holds one Source lease for all chunks of this transfer.
     const transferId =
       target.kind === "one_off_source" ? randomUUID() : undefined;
@@ -132,6 +147,8 @@ export function createDownloads(options: {
     const release = () => {
       if (released) return;
       released = true;
+      transfer.abort();
+      watch?.close();
       if (transferStarted) void closeTransfer();
       active--;
       request.signal.removeEventListener("abort", release);
@@ -191,10 +208,18 @@ export function createDownloads(options: {
     }
 
     async function pull(offset: number, limit: number) {
+      // The agent's file channel also carries this transfer's periodic probe.
+      if (watch?.pending) await watch.pending;
       if (released || expires <= now())
         throw new DispatchFailure("connection_revoked");
       transferStarted = transferId !== undefined;
-      const result = await requestChunk(offset, limit, request.signal);
+      const result = await requestChunk(offset, limit, signal);
+      if (
+        isRecord(result) &&
+        result.relayStatus === 503 &&
+        result.relayCode === "LOCKDOWN"
+      )
+        throw new DispatchFailure("LOCKDOWN");
       if (isRecord(result) && typeof result.relayStatus === "number")
         throw new HttpsResponseError(result.relayStatus);
       const chunk = rendererRelayDownloadChunkSchema.parse(result);
@@ -209,7 +234,9 @@ export function createDownloads(options: {
     }
 
     try {
+      await watch?.check();
       const information = await pull(0, 0);
+      signal.throwIfAborted();
       const etag = `"sha256-${target.sha256}"`;
       const range = request.headers.get("Range"),
         ifRange = request.headers.get("If-Range");
@@ -260,6 +287,9 @@ export function createDownloads(options: {
       let offset = span.from;
       return new Response(
         new ReadableStream<Uint8Array>({
+          start(controller) {
+            stream.output = controller;
+          },
           async pull(controller) {
             try {
               const length = Math.min(chunkBytes, span.to - offset + 1);
@@ -271,6 +301,8 @@ export function createDownloads(options: {
                 bytes.toString("base64") !== chunk.data
               )
                 throw new Error("Incomplete renderer download");
+              if (offset + length > span.to) await watch?.check();
+              signal.throwIfAborted();
               controller.enqueue(bytes);
               offset += bytes.length;
               if (offset > span.to) {
@@ -293,6 +325,11 @@ export function createDownloads(options: {
       );
     } catch (error) {
       release();
+      if (
+        stream.stopped ||
+        (error instanceof DispatchFailure && error.code === "LOCKDOWN")
+      )
+        return lockdownResponse();
       if (
         target.kind === "one_off_source" &&
         error instanceof HttpsResponseError &&

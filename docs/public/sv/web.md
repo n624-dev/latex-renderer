@@ -4,13 +4,15 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3e573e8a7bd3"
-translatedFrom: "558ed87fc42a"
+revision: "c550c9e746be"
+translatedFrom: "a9517fa46538"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
+
+**Nödstopp** — Nya förfrågningar, visningar och nedladdningar blockeras. Överföringar avbryts. Pågående jobb återgår till kön tills en administratör häver stoppet. Även vid ett kort stopp återgår förhandsvisningar, PDF-kontroller och dokumenttester till kön.
 
 1. Öppna [webbappen](/app/) och logga in på det sätt som administratören har angett.
 2. Välj filerna eller dra dem till sidan.
@@ -22,16 +24,20 @@ translatedFrom: "558ed87fc42a"
    - Före uppladdningen kontrollerar webbläsaren om det saknas filer. Om en fil saknas ser du vilken fil och rad som hänvisar till den. Välj **Lägg till fil** för att lägga den på rätt sökväg eller konvertera ändå. Kontrollen kan missa namn som skapats med makron.
 4. Klicka på **Konvertera till PDF**. När konverteringen är klar visas PDF-filen och förhandsvisningar av sidorna på resultatsidan.
 
+Välj en mapp eller ZIP och tryck på **Ladda upp utan att konvertera** för att spara en tillfällig Source utan att skapa projekt eller jobb. Du kan filtrera historiken efter status.
+
 Jobb med okänd status räknas in i gränsen på tre. Om dokument väntar väljer du **Skicka igen** när anslutningen är tillbaka. Webbläsaren fortsätter att kontrollera de godkända jobben.
 
 Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF, SVG och SVG-positioner har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
+
+**[Extra teckensnitt](/app/fonts/)** — Ange version, licensnamn och hela licenstexten vid uppladdning. Välj teckensnitt i konverteringsalternativen eller när du sparar en version i redigeraren. Bara administratörer kan dela dem. Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB. Spara versionen för att använda teckensnitten i nästa förhandsvisning. Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar. Det går inte att ta bort en version som används av jobb eller sparade versioner.
 
 ## Redigera ett dokument i webbläsaren {#ブラウザーで文書を編集する}
 
 1. Öppna ett dokument i [Projekt](/app/projects/) och välj **Redigera TeX**. Ett nytt projekt börjar med en tom `main.tex`. Du kan även välja en mall.
 2. Ändringarna sparas automatiskt i utkastet. Lägg till bilder eller bibliografifiler med **Bifoga fil**.
 3. Aktivera **Kompilera automatiskt** för att uppdatera PDF-filen när du gör en paus i skrivandet. Klicka på **Kompilera** för att uppdatera direkt.
-4. Klicka på **Spara en version** för att spara underlaget i historiken. Välj **Redigera från denna revision** för att fortsätta från en sparad version. Finns det redan ett utkast får du bekräfta innan det ersätts.
+4. Klicka på **Spara en version** för att spara underlaget i historiken. Välj **Redigera från denna version** för att fortsätta från en sparad version. Finns det redan ett utkast får du bekräfta innan det ersätts.
 
 Lägg till filer via **⋯** i kodpanelen. I menyn **⋯** bredvid kompileringsknappen kan du spara en version och öppna inställningarna. Välj zoom och PNG i visningsmenyn för PDF.
 
@@ -52,11 +58,17 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 ## Öppna tidigare dokument och resultat {#以前の文書や結果を開く}
 
 - **[Historik](/app/history/)** visar förlopp och resultatfiler. Du kan återvända till samma resultatsida även efter att du stängt webbläsaren.
-- **[Projekt](/app/projects/)** visar sparade dokument och revisioner. För att konvertera ett tidigare underlag öppnar du revisionen och klickar på **Konvertera igen**.
-- Öppna [Lagring](/app/storage/) i kontomenyn. Välj stora resultat att radera. Spara först indata utan projekt.
+- **[Projekt](/app/projects/)** visar sparade dokument och versioner. För att konvertera ett tidigare underlag öppnar du versionen och klickar på **Konvertera igen**.
+- Öppna [Lagring](/app/storage/) i kontomenyn. De största resultaten visas först. Du kan också visa de nyaste eller äldsta först och sedan välja vilka du vill radera. Spara först indata utan projekt.
 - I **[Renderingsmiljö](/app/environment/)** kan du söka efter LaTeX-paket och typsnitt som finns på servern.
 
 Historiken uppdateras automatiskt. PDF, förhandsvisning och logg kan löpa ut separat. Utgångna konverteringar visas tills historikposten går ut. Raderade konverteringar försvinner. Läs originalmeddelandet vid fel. För sparade versioner öppnar länken med fil och rad redigeraren.
+
+Öppna en konvertering i historiken. Produktionsdetaljerna visar tiden per steg och markerar filer och teckensnitt som dokumentet angett. JSON-filen innehåller alla poster. Jämför två PDF-filer från samma projekt. Metadata, extraherad text och sidbilder kontrolleras separat. Okontrollerade delar räknas inte som lika. Öppna sidor med skillnader i båda förhandsvisningarna.
+
+Ägaren ser orsak och tidsgräns i konverteringen och projektet. Kontrollera i förhandsvisningen hur många resultat som upphör direkt innan du sparar ändringen.
+
+Öppna projektet för nya konverteringar eller detaljerna för ett enskilt oskyddat resultat. Ange ett heltal inom gränsen i **Lagringstid (timmar)** eller välj **Ärv lagringstid**. Resultatet ärver projektets lagringstid. På lagringssidan kan du inte ta bort slutversioner eller resultat som sparats separat.
 
 När resultatet har gått ut kan du försöka igen från historiken om ursprungliga indata och jobbet finns kvar och du fortfarande har behörighet att konvertera.
 
@@ -64,7 +76,7 @@ När resultatet har gått ut kan du försöka igen från historiken om ursprungl
 
 Logga in som underlagets ägare. Öppna underlagsdetaljerna i resultatet för ett fristående jobb eller gå till `/app/sources/<sourceId>/` om du känner till ID:t. Sidan visar om underlaget är tillgängligt. Där kan du hämta den ursprungliga ZIP-filen eller en enskild fil så länge underlaget är sparat och får hämtas.
 
-**Ladda ner källan och resultaten som ZIP** i resultatet för ett fristående jobb samlar den ursprungliga `source.zip` och de tillgängliga resultaten i en ZIP-fil. Käll-ZIP för en sparad revision hämtar du på projektsidan.
+**Ladda ner källan och resultaten som ZIP** i resultatet för ett fristående jobb samlar den ursprungliga `source.zip` och de tillgängliga resultaten i en ZIP-fil. Käll-ZIP för en sparad version hämtar du på projektsidan.
 
 ## Publik och privat information {#公開される情報}
 

@@ -4,10 +4,10 @@ category: Ylläpito ja kehitys
 title: Ylläpidon ja kehityksen viiteopas
 description: Tarkista asiakkaan tallennus ja palautus, MCP-tunnistautuminen sekä versioiden väliset siirtomenettelyt.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "92189e282d1d"
-translatedFrom: "e55c8399e38c"
+revision: "e260eaaf14db"
+translatedFrom: "229685a8abae"
 ---
 
 ## Tulosten tallennus ja palautus {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivit�
 
 > [!DETAILS] 履歴資料　Vanhan päivitysohjelman siirto ja purkuvirheiden ratkaiseminen
 >
-> ### Päivityksen valmistelu vanhemmissa versioissa · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Päivityksen valmistelu vanhemmissa versioissa (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Ohje ei kata versioiden v1.0.0–v1.1.6 / v1.3.0 päivitystä paikallaan. Säilytä vanha palvelin tietoineen ja [ota käyttöön erillinen palvelin](/fi/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Aseta tiedostossa `/etc/latex-renderer/update-manager.env` muuttujan `UPDATE_DEPLOY_USER` arvoksi olemassa oleva tavallinen käyttäjä, jolla on käyttöönoton tunnukset ja eri UID kuin käyttäjällä `latex-renderer-update`.
 >
 > Kun otat käyttöön versioita v1.3.3–v1.3.4, käyttöönottoon käytettävällä tunnuksella on voitava suorittaa `$HOME/.local/share/pnpm/bin/pnpm` (versio `11.24.0`).
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Asenna nämä paketit ennen ensimmäistä päivitystä. Versio v1.7.3 edellyttää ohjelmaa `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Asenna nämä paketit ennen ensimmäistä päivitystä. Versio v1.7.3 edellyttää ohjelmaa `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Luo ja tarkista varmuuskopio seuraavilla komennoilla hallintanäkymän sijaan.
+> **v1.2.x / v1.3.1–v1.6.9** — Luo ja tarkista varmuuskopio seuraavilla komennoilla hallintanäkymän sijaan.
 >
 > Kopioi tallennustilan sisältö ja asetukset erikseen ennen jokaista vaihetta. Tarkista uusi arkisto hakemistosta `BACKUP_DIRECTORY` luotetulla asennetulla versiolla. Odota ilmoitusta `restore_test.completed`. v1.2.x varmuuskopioi vain SQLite-tietokannan.
 >
@@ -131,11 +131,11 @@ Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivit�
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Päivitykset → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Päivitykset → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Verkkosovellukselle tai API:lle ei anneta sudo-oikeuksia tai GitHub-tunnisteita.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -210,7 +210,7 @@ Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivit�
 > - **Projektin poistaminen.** Kun poisto vahvistetaan, projekti katoaa näkyvistä. Samassa tapahtumassa poistetaan luonnos, muutoskuvaukset, PDF-tarkistusten muistiinpanot ja asiakirjan ehdot, joihin muutos tai tarkistus ei viittaa. Viitattujen ehtojen teksti sekä versio-, tarkistus- ja auditointitietueet säilyvät. Ennen migraatiota 034 poistetuille projekteille ajoitettu siivous tekee saman enintään 100 projektille ajokertaa kohden.
 > - **Syötetiedostot ja kiintiö.** Aktiivisten versioiden, luonnosten tai säilytettävien töiden käyttämät ZIP-tiedostot voivat säilyä määräaikansa jälkeen. Automaattinen siivous voi poistaa vanhentuneen ZIP-tiedoston aktiivisten viittausten ja varmuuskopioinnin suojauksen päätyttyä. Jos ylläpitäjä pyytää sallittua syötteen poistoa, siivous poistaa tiedoston. Projektin metatiedot eivät kuluta kiintiötä. Syötteen koko lasketaan kiintiöön tiedoston poistamiseen asti.
 > - **Syötteiden tietokantarivit.** Rivi voidaan oletusarvoisesti siivota 30 päivän kuluttua tiedoston poistosta (`SOURCE_HISTORY_RETENTION_DAYS`). Siivous poistaa enintään 1 000 riviä kerrallaan. Poistettujen projektien versioiden ja edelleen voimassa olevien pyyntöjen toistotietueiden viittaukset säilyttävät rivin. Poistetun tiedoston rivi ei kuluta kiintiötä.
-> - **Palautus.** Käyttäjä ei voi perua projektin poistoa. Ajoitetut varmuuskopiot sisältävät tietokannan ja aktiivisten versioiden, luonnosten sekä parhaillaan tehtävien esikatselujen tarvitsemat ZIP-tiedostot. Aiemmissa varmuuskopioissa voi olla kopiointihetken tietoja niiden koko säilytysajan.
+> - **Palautus.** Käyttäjä ei voi perua projektin poistoa. Aiemmissa varmuuskopioissa voi olla kopiointihetken tietoja niiden koko säilytysajan. [Varmuuskopioiden luominen, tarkistaminen ja palauttaminen](/fi/docs/backups/)
 
 ## Käyttöliittymän kieli {#表示言語}
 
@@ -225,6 +225,14 @@ Editori tallentaa asetuksen **Näyttökieli** käyttäjätilille. Jos asetusta e
 
 Editori tukee englantia, japania, yksinkertaistettua kiinaa, koreaa, espanjaa, portugalia, ranskaa, saksaa, italiaa, venäjää, turkkia, puolaa, tšekkiä, hollantia, ruotsia, norjan bokmålia, tanskaa ja suomea. TeXin ja ulkoisten pakettien lokit säilyvät alkuperäisinä vianmääritystä varten.
 
+## Tarkastusloki {#監査ログ}
+
+Hallinta näyttää kunkin toiminnon tekijän, kohteen ja tuloksen. Tiedoissa näkyvät molemmat ajat. Puuttuva tulos ei tarkoita virhettä.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Onnistui (`succeeded`), Epäonnistui (`failed`), Käynnissä (`in_progress`), Tulosta ei kirjattu (`no_result`)
+
 ## Tarkastuslokin palautus {#監査ログの復旧}
 
 Tietokannan palautuksen jälkeen viennin sijainti (`export_database_id`, rivin järjestysnumero `export_sequence` ja `export_token`) ei välttämättä enää vastaa tietokannan tilaa. Tällöin vienti ja siivous pysähtyvät tietojen suojaamiseksi.
@@ -235,3 +243,7 @@ Tietokannan palautuksen jälkeen viennin sijainti (`export_database_id`, rivin j
 4. Aja vienti käsin tuotantopalvelun tunnistetiedoilla. Varmista, että tuloksen salaus voidaan purkaa ja uusi muodon 3 tarkistuspiste on syntynyt ennen ajastimien käynnistämistä.
 
 Vain palautetussa tietokannassa olevat rivit viedään uudelleen. Vertaa päällekkäisiä rivejä yhdistämällä `export_database_id`, `export_sequence` ja `export_token`. Pelkkä päivämäärä ja kellonaika ei yksilöi riviä.
+
+## Lippujen allekirjoitusavaimet {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Käytä oletuskansiota ticket-keys ilman muuttujaa TICKET_SIGNING_KEY_FILE. Vaihda avain palvelimen asetuksissa. `sudo n624-latex server ticket-keys status --format text`

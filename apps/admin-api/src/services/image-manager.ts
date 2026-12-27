@@ -32,8 +32,25 @@ export class ImageManagerClient {
     this.endpoint = endpoint;
   }
 
-  state(): Promise<unknown> {
-    return this.request("GET", "/v1/state");
+  async state(): Promise<unknown> {
+    const value = await this.request("GET", "/v1/state");
+    if (
+      value &&
+      typeof value === "object" &&
+      !("auditOperations" in value) &&
+      "lastOperationId" in value &&
+      typeof value.lastOperationId === "string"
+    ) {
+      const history = await this.operations().catch(() => null);
+      if (
+        history &&
+        typeof history === "object" &&
+        "items" in history &&
+        Array.isArray(history.items)
+      )
+        return { ...value, auditOperations: history.items };
+    }
+    return value;
   }
   images(): Promise<unknown> {
     return this.request("GET", "/v1/images");
@@ -44,6 +61,9 @@ export class ImageManagerClient {
   inventory(kind: "packages" | "fonts", query?: string): Promise<unknown> {
     const suffix = query ? `?q=${encodeURIComponent(query)}` : "";
     return this.request("GET", `/v1/inventory/${kind}${suffix}`);
+  }
+  operations(): Promise<unknown> {
+    return this.request("GET", "/v1/operations");
   }
   operation(id: string): Promise<unknown> {
     if (!/^[A-Za-z0-9_-]+$/.test(id))

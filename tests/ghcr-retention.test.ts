@@ -688,6 +688,53 @@ describe("verified GHCR retention", () => {
       deletedVersions: 0,
     });
   });
+  it("keeps a revision for 14 days from its publication", async () => {
+    const f = fixture({
+      list: [
+        version(1, ["latest"]),
+        version(2, ["2026-05-01-r2"], "2026-09-16T12:00:00Z"),
+        version(3, ["2026-05-01-r3"], "2026-09-14T12:00:00Z"),
+        version(4, ["2026-05-01-r4", "monthly-2026-05"]),
+        version(5, ["2026-05-01-r1"]),
+      ],
+    });
+    expect(await runGhcrRetention(f.config)).toMatchObject({
+      deletedVersions: 1,
+    });
+    expect(f.list.map(({ id }) => id)).toEqual([1, 2, 4, 5]);
+  });
+  it("protects both native children while a monthly alias outlives its revision", async () => {
+    const f = fixture({
+      list: [
+        version(1, ["latest"]),
+        version(2, ["2026-01-01-r2", "monthly-2026-01"]),
+        version(3, []),
+        version(4, []),
+        version(5, []),
+      ],
+    });
+    f.readManifestImpl.mockImplementation((ref) =>
+      Promise.resolve(
+        ref === digest(2)
+          ? {
+              schemaVersion: 2,
+              mediaType: "application/vnd.oci.image.index.v1+json",
+              manifests: [{ digest: digest(3) }, { digest: digest(4) }],
+            }
+          : manifest,
+      ),
+    );
+    await runGhcrRetention({
+      ...f.config,
+      now: new Date("2026-12-31T23:59:59Z"),
+    });
+    expect(f.list.map((item) => item.id)).toEqual([1, 2, 3, 4]);
+    await runGhcrRetention({
+      ...f.config,
+      now: new Date("2027-01-01T00:00:00Z"),
+    });
+    expect(f.list.map((item) => item.id)).toEqual([1]);
+  });
   it("deletes expired untagged manifests after checking references", async () => {
     const f = fixture({ list: [version(1, ["latest"]), version(4, [])] });
     expect(await runGhcrRetention(f.config)).toMatchObject({

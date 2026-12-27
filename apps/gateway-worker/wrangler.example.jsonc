@@ -40,6 +40,14 @@
       "zone_name": "example.com",
     },
     {
+      "pattern": "latex.example.com/api/v1/fonts",
+      "zone_name": "example.com",
+    },
+    {
+      "pattern": "latex.example.com/api/v1/fonts/*",
+      "zone_name": "example.com",
+    },
+    {
       "pattern": "latex.example.com/api/v1/projects",
       "zone_name": "example.com",
     },

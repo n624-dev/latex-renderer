@@ -1,7 +1,7 @@
 import type { Browser, BrowserContextOptions, Route } from "playwright";
 import { expect } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
-import { newTestPage } from "./browser-engine.js";
+import { newTestPage, routeConnectionCheck } from "./browser-engine.js";
 
 export const origin = "https://renderer.invalid";
 const empty = new Uint8Array();
@@ -31,7 +31,8 @@ export async function openAdminPage(
     viewport: { width: 390, height: 844 },
     ...options,
   });
-  await page.route(origin + "/**", async (route) => {
+  const pageOrigin = options.baseURL ? new URL(options.baseURL).origin : origin;
+  await page.route(pageOrigin + "/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/auth/session")
@@ -55,5 +56,6 @@ export async function openAdminPage(
       body: Buffer.from(await response.arrayBuffer()),
     });
   });
+  await routeConnectionCheck(page, pageOrigin);
   return page;
 }

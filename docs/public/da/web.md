@@ -4,13 +4,15 @@ category: Webapp
 title: Konvertér dokumenter i browseren
 description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "da344f39cae1"
-translatedFrom: "558ed87fc42a"
+revision: "2620c61e9339"
+translatedFrom: "a9517fa46538"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
+
+**Nødstop** — Nye anmodninger, visninger og downloads blokeres. Overførsler afbrydes. Igangværende job går tilbage i køen, indtil en administrator ophæver stoppet. Selv ved et kort stop kommer forhåndsvisninger, PDF-kontroller og dokumenttest tilbage i køen.
 
 1. Åbn [webappen](/app/), og log ind med den metode, administratoren har angivet.
 2. Vælg filerne, eller træk dem ind på siden.
@@ -22,16 +24,20 @@ translatedFrom: "558ed87fc42a"
    - Før upload tjekker browseren, om der mangler filer. Hvis der mangler en fil, vises den fil og linje, der henviser til den. Vælg **Tilføj fil** for at placere den på den forventede sti, eller konvertér alligevel. Kontrollen kan overse filnavne dannet med makroer.
 4. Klik på **Konvertér til PDF**. Efter konverteringen vises PDF-filen og sidevisningerne på resultatsiden.
 
+Vælg en mappe eller ZIP, og tryk på **Upload uden konvertering** for at gemme en midlertidig Source uden at oprette et projekt eller job. Du kan filtrere historikken efter status.
+
 Job med ukendt status tæller med i grænsen på tre. Hvis dokumenter venter, skal du vælge **Send igen**, når forbindelsen er tilbage. Browseren genoptager kontrollen af accepterede job.
 
 Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination og outputindstillinger → Motor**. I [renderingsmiljøet](/app/environment/) kan du se de tilgængelige motorer, og om PDF, SVG og SVG-placering er verificeret. pLaTeX og upLaTeX kræver den japanske sprogsamling på serveren.
+
+**[Ekstra skrifttyper](/app/fonts/)** — Angiv version, licensnavn og hele licensteksten ved upload. Vælg skrifttyper under konvertering eller når du gemmer en version i editoren. Kun administratorer kan dele dem. Kræver LuaLaTeX eller XeLaTeX. Variable skrifttyper kræver LuaLaTeX. Højst 16 filer og 64 MiB i alt. Gem versionen for at bruge skrifttyperne i næste forhåndsvisning. Eksisterende job beholder versionen. Deaktivering blokerer nye konverteringer. Versioner i brug af job eller versioner kan ikke slettes.
 
 ## Rediger et dokument i browseren {#ブラウザーで文書を編集する}
 
 1. Åbn et dokument under [Projekter](/app/projects/), og vælg **Rediger TeX**. Et nyt projekt starter med en tom `main.tex`. Du kan også vælge en skabelon.
 2. Ændringerne gemmes automatisk i kladden. Tilføj billeder eller bibliografifiler med **Vedhæft fil**.
 3. Slå **Kompilér automatisk** til for at opdatere PDF-filen, når du holder op med at skrive. Klik på **Kompilér** for at opdatere med det samme.
-4. Klik på **Gem en version** for at bevare inputtet i historikken. Med **Rediger fra denne revision** kan du fortsætte fra en gemt version. Hvis der allerede findes en kladde, skal du bekræfte, før den erstattes.
+4. Klik på **Gem en version** for at bevare inputtet i historikken. Med **Rediger fra denne version** kan du fortsætte fra en gemt version. Hvis der allerede findes en kladde, skal du bekræfte, før den erstattes.
 
 Tilføj filer via **⋯** i kodepanelet. I menuen **⋯** ved siden af kompileringsknappen kan du gemme en version og åbne indstillingerne. Vælg zoom og PNG i PDF-visningsmenuen.
 
@@ -52,11 +58,17 @@ Først oprettes kun en PNG-forhåndsvisning af den første side. Øvrige sider o
 ## Åbn tidligere dokumenter og resultater {#以前の文書や結果を開く}
 
 - **[Historik](/app/history/)** viser status og resultatfiler. Du kan vende tilbage til samme resultatside efter at have lukket browseren.
-- **[Projekter](/app/projects/)** viser gemte dokumenter og revisioner. For at konvertere tidligere input åbner du revisionen og klikker på **Konverter igen**.
-- Åbn [Lagerplads](/app/storage/) i kontomenuen. Vælg store resultater til sletning. Gem først input uden projekt.
+- **[Projekter](/app/projects/)** viser gemte dokumenter og versioner. For at konvertere tidligere input åbner du versionen og klikker på **Konverter igen**.
+- Åbn [Lagerplads](/app/storage/) i kontomenuen. De største resultater vises først. Du kan også vise de nyeste eller ældste først, når du vælger, hvad du vil slette. Gem først input uden projekt.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søge efter LaTeX-pakker og skrifttyper på serveren.
 
 Historikken opdateres automatisk. PDF, forhåndsvisning og log kan udløbe hver for sig. Udløbne konverteringer vises, indtil posten udløber. Slettede konverteringer forsvinder. Læs den oprindelige meddelelse ved fejl. For gemte versioner åbner linket med fil og linje editoren.
+
+Åbn en konvertering i historikken. Produktionsdetaljerne viser tiden pr. trin og markerer filer og skrifttyper angivet af dokumentet. JSON-filen indeholder alle poster. Sammenlign to PDF-filer fra samme projekt. Metadata, udtrukket tekst og sidebilleder kontrolleres hver for sig. Ukontrollerede dele tæller ikke som ens. Åbn forskellige sider i begge forhåndsvisninger.
+
+Ejeren kan se årsag og udløb i konverteringen og projektet. Kontrollér i forhåndsvisningen, hvor mange resultater der straks udløber, før du gemmer ændringen.
+
+Åbn projektet for nye konverteringer eller oplysningerne om et enkelt ubeskyttet resultat. Angiv et helt tal inden for grænsen i **Opbevaringstid (timer)**, eller vælg **Arv opbevaringstid**. Resultatet arver projektets opbevaringstid. På lagersiden kan du ikke slette endelige versioner eller resultater, der gemmes særskilt.
 
 Når resultatet er udløbet, kan du prøve igen fra historikken, hvis det oprindelige input og jobbet stadig er tilgængelige, og du stadig har tilladelse til at konvertere.
 
@@ -64,7 +76,7 @@ Når resultatet er udløbet, kan du prøve igen fra historikken, hvis det oprind
 
 Log ind som ejer af inputtet. Åbn inputdetaljerne fra resultatet for et enkeltstående job, eller gå til `/app/sources/<sourceId>/`, hvis du kender id'et. Siden viser, om inputtet er tilgængeligt. Du kan hente den oprindelige ZIP-fil eller en enkelt fil, så længe inputtet er bevaret og kan hentes.
 
-**Download kilde og resultater som ZIP** i resultatet for et enkeltstående job samler den oprindelige `source.zip` og de tilgængelige resultater i én ZIP-fil. Hent kilde-ZIP for en gemt revision på projektsiden.
+**Download kilde og resultater som ZIP** i resultatet for et enkeltstående job samler den oprindelige `source.zip` og de tilgængelige resultater i én ZIP-fil. Hent kilde-ZIP for en gemt version på projektsiden.
 
 ## Offentlige og private oplysninger {#公開される情報}
 

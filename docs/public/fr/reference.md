@@ -4,10 +4,10 @@ category: Exploitation et développement
 title: Référence pour l’exploitation et le développement
 description: Consultez les détails du stockage et de la récupération côté client, de l’authentification MCP et des procédures de migration.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3bc63611460a"
-translatedFrom: "e55c8399e38c"
+revision: "4057c1c01113"
+translatedFrom: "229685a8abae"
 ---
 
 ## Enregistrement et récupération des sorties {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Si vous partez d’une version comprise entre v1.7.4 et v1.7.8, effectuez le con
 
 > [!DETAILS] 履歴資料　Migrer un ancien programme de mise à jour et résoudre les erreurs d’extraction
 >
-> ### Prérequis pour la mise à jour depuis une ancienne version · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Prérequis pour la mise à jour depuis une ancienne version (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Ce guide ne couvre pas la mise à niveau sur place depuis v1.0.0–v1.1.6 / v1.3.0. Conservez le serveur initial et ses données et [configurez un serveur distinct](/fr/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Dans `/etc/latex-renderer/update-manager.env`, affectez à `UPDATE_DEPLOY_USER` un compte non root existant disposant des identifiants de déploiement et d’un UID différent de celui de `latex-renderer-update`.
 >
 > Pour déployer v1.3.3–v1.3.4, le compte de déploiement doit pouvoir exécuter `$HOME/.local/share/pnpm/bin/pnpm` en version `11.24.0`.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Installez ces paquets avant la première mise à jour. La version v1.7.3 nécessite `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Installez ces paquets avant la première mise à jour. La version v1.7.3 nécessite `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Créez et vérifiez la sauvegarde avec les commandes ci-dessous plutôt que dans l’interface d’administration.
+> **v1.2.x / v1.3.1–v1.6.9** — Créez et vérifiez la sauvegarde avec les commandes ci-dessous plutôt que dans l’interface d’administration.
 >
 > Avant chaque étape, sauvegardez séparément le contenu du stockage et la configuration. Vérifiez la nouvelle archive de `BACKUP_DIRECTORY` avec la version de confiance installée. Attendez `restore_test.completed`. La v1.2.x ne sauvegarde que SQLite.
 >
@@ -131,11 +131,11 @@ Si vous partez d’une version comprise entre v1.7.4 et v1.7.8, effectuez le con
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Mises à jour → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Mises à jour → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Le web et l’API ne reçoivent ni privilèges sudo ni jeton GitHub.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -210,7 +210,7 @@ Si vous partez d’une version comprise entre v1.7.4 et v1.7.8, effectuez le con
 > - **Suppression d’un projet.** Dès que la suppression est validée, le projet disparaît. La même transaction supprime le brouillon, efface les descriptions de modifications et les notes de relecture PDF, et retire les conditions du document qu’aucune modification ni relecture ne référence. Le texte des conditions référencées et les enregistrements de révision, de relecture et d’audit sont conservés. Pour les projets supprimés avant la migration 034, le nettoyage planifié applique le même traitement à 100 projets au maximum par exécution.
 > - **Fichiers sources et quota.** Les ZIP utilisés par des révisions actives, des brouillons ou des tâches conservées peuvent être gardés après leur expiration. Après expiration, le nettoyage automatique peut retirer le ZIP quand les références actives et la protection liée à une sauvegarde prennent fin. Pour une suppression de source autorisée demandée par l’administration, le nettoyage supprime le fichier. Les métadonnées du projet sont hors quota. La taille de la source compte jusqu’à la suppression du fichier.
 > - **Lignes des sources en base.** Par défaut, une ligne peut être nettoyée 30 jours après la suppression du fichier (`SOURCE_HISTORY_RETENTION_DAYS`). Le nettoyage en supprime au plus 1 000 par exécution. Les références, notamment celles des révisions de projets supprimés et des enregistrements de réexécution encore valides, conservent la ligne. Les lignes dont le fichier est supprimé ne consomment pas de quota.
-> - **Récupération.** Les utilisateurs ne peuvent pas annuler la suppression d’un projet. Les sauvegardes planifiées contiennent la base et les ZIP nécessaires aux révisions actives, aux brouillons et aux aperçus en cours. Les anciennes sauvegardes peuvent contenir les données présentes à leur création tant qu’elles sont conservées.
+> - **Récupération.** Les utilisateurs ne peuvent pas annuler la suppression d’un projet. Les anciennes sauvegardes peuvent contenir les données présentes à leur création tant qu’elles sont conservées. [Créer, vérifier et restaurer des sauvegardes](/fr/docs/backups/)
 
 ## Langue de l’interface {#表示言語}
 
@@ -225,6 +225,14 @@ L’éditeur enregistre la **Langue d’affichage** dans le compte. Si elle n’
 
 L’éditeur prend en charge l’anglais, le japonais, le chinois simplifié, le coréen, l’espagnol, le portugais, le français, l’allemand, l’italien, le russe, le turc, le polonais, le tchèque, le néerlandais, le suédois, le norvégien bokmål, le danois et le finnois. Les journaux de TeX et des paquets externes gardent leur texte original pour faciliter le diagnostic.
 
+## Journal d’audit {#監査ログ}
+
+L’administration affiche l’auteur, la cible et le résultat par opération. Les détails indiquent les deux horaires. Une absence de résultat ne signifie pas un échec.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Réussite (`succeeded`), Échec (`failed`), En cours (`in_progress`), Aucun résultat enregistré (`no_result`)
+
 ## Récupérer les journaux d’audit {#監査ログの復旧}
 
 Après restauration de la base, la position d’exportation (`export_database_id`, numéro de séquence de ligne `export_sequence` et `export_token`) peut diverger de son état. L’exportation et le nettoyage s’arrêtent alors pour protéger les données.
@@ -235,3 +243,7 @@ Après restauration de la base, la position d’exportation (`export_database_id
 4. Exécutez une exportation manuelle avec les identifiants du service de production. Vérifiez que la sortie peut être déchiffrée et qu’un nouveau point de contrôle de format 3 a été produit avant de redémarrer les minuteurs.
 
 Seules les lignes présentes dans la base restaurée seront réexportées. Pour rapprocher des doublons, utilisez conjointement `export_database_id`, `export_sequence` et `export_token`. L’horodatage seul ne permet pas d’identifier une ligne.
+
+## Clés de signature des tickets {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Utilisez le dossier ticket-keys par défaut sans TICKET_SIGNING_KEY_FILE. Renouvelez la clé dans la configuration du serveur. `sudo n624-latex server ticket-keys status --format text`

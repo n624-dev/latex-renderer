@@ -1,0 +1,367 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { Browser, Page } from "playwright";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
+import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
+import { openAdminPage } from "../helpers/admin-page.js";
+import { launchTestBrowser } from "../helpers/browser-engine.js";
+
+const api = "/admin/api/v1/notifications";
+const path = "/admin/notifications/?locale=en";
+const opened = "2026-12-04T10:00:00.000Z";
+const seen = "2026-12-04T10:02:00.000Z";
+const closed = "2026-12-04T11:00:00.000Z";
+const labels = adminCatalog("en");
+const causes = [
+  ["update_failed", "critical", "/admin/updates/"],
+  ["update_withheld", "warning", "/admin/updates/"],
+  ["image_failed", "critical", "/admin/tex-environment/"],
+  ["image_withheld", "warning", "/admin/tex-environment/"],
+  ["security_fix_missing", "critical", "/admin/tex-environment/"],
+  ["security_check_failed", "warning", "/admin/tex-environment/"],
+  ["backup_failed", "critical", "/admin/backups/"],
+  ["backup_stale", "warning", "/admin/backups/"],
+  ["storage_low", "warning", "/admin/system/#storage"],
+  ["worker_unavailable", "critical", "/admin/system/"],
+  ["updater_unavailable", "critical", "/admin/updates/"],
+] as const;
+let browser: Browser | undefined;
+const pages: Page[] = [];
+beforeAll(async () => {
+  browser = await launchTestBrowser();
+});
+afterEach(async () => {
+  await Promise.all(pages.splice(0).map((page) => page.close()));
+});
+afterAll(async () => {
+  await browser?.close();
+});
+
+function refresh(page: Page) {
+  return page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+}
+
+async function fixture() {
+  const state = {
+    role: "owner",
+    writeEnabled: true,
+    expired: false,
+    failMark: false,
+    entries: causes.map(([cause, severity], i) => ({
+      id: "2ef2f219-3037-4250-b33e-" + String(i).padStart(12, "0"),
+      cause,
+      severity,
+      openedAt: opened,
+      seenAt: i === 1 ? seen : null,
+      closedAt: i === 2 ? closed : null,
+    })),
+  };
+  const reads: {
+    query: string;
+    tag: string | undefined;
+    background: string | undefined;
+  }[] = [];
+  const writes: string[] = [];
+  let version = 1;
+  // WebKit rejects intercepted 304 responses. Serve list reads over the
+  // page's own loopback origin so all engines exercise conditional HTTP.
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== api || request.method !== "GET") {
+      response.writeHead(404).end();
+      return;
+    }
+    const tag = request.headers["if-none-match"];
+    reads.push({
+      query: url.search,
+      tag,
+      background: request.headersDistinct["x-background-refresh"]?.[0],
+    });
+    if (state.expired) {
+      response.writeHead(401).end();
+      return;
+    }
+    const etag = `"v${version}"`;
+    response.setHeader("ETag", etag);
+    response.setHeader("Cache-Control", "private, no-store");
+    if (tag === etag) {
+      response.writeHead(304).end();
+      return;
+    }
+    const items = state.entries.filter(
+      (item) =>
+        (state.role === "owner" || !item.cause.startsWith("backup_")) &&
+        (url.searchParams.get("all") === "true" || !item.closedAt),
+    );
+    response
+      .writeHead(200, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ items }));
+  });
+  onTestFinished(async () => {
+    if (server.listening) {
+      server.close();
+      server.closeAllConnections();
+      await once(server, "close");
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Missing notification listener");
+  const page = await openAdminPage(
+    browser,
+    "en",
+    (route, endpoint) => {
+      const req = route.request();
+      if (endpoint === "/admin/api/v1/system/status")
+        return route.fulfill({
+          json: {
+            writeEnabled: state.writeEnabled,
+            worker: "running",
+            maintenance: "normal",
+            rendering: { admission: null },
+          },
+        });
+      if (endpoint === api) return route.continue();
+      const item = state.entries.find(
+        (entry) => endpoint === api + "/" + entry.id + "/seen",
+      );
+      if (item && req.method() === "POST") {
+        writes.push(item.cause);
+        if (state.failMark)
+          return route.fulfill({
+            status: 503,
+            json: { error: { message: "Service unavailable" } },
+          });
+        item.seenAt = seen;
+        version++;
+        return route.fulfill({ json: item });
+      }
+    },
+    {
+      baseURL: `http://127.0.0.1:${address.port}`,
+      viewport: { width: 1280, height: 850 },
+    },
+  );
+  pages.push(page);
+  page.setDefaultTimeout(6000);
+  await page.route("**/admin/api/v1/me", (route) =>
+    route.fulfill({
+      json: { role: state.role, userId: "user_owner", displayLocale: "en" },
+    }),
+  );
+  return { page, state, reads, writes, changed: () => version++ };
+}
+
+it("shows the open unseen count on other pages and reads history once on the notification page", async () => {
+  const { page, reads, writes } = await fixture();
+  await page.goto("/admin/docs/?locale=en");
+  const link = page.locator('.side-nav a[href="/admin/notifications/"]');
+  await expect.poll(() => link.locator("strong").textContent()).toBe("9");
+  expect(reads[0]?.query).toBe("");
+  await refresh(page);
+  await expect.poll(() => reads.at(-1)?.tag).toBe('"v1"');
+  const before = reads.length;
+  await link.click();
+  await page.locator("#content [data-seen]").first().waitFor();
+  expect(reads.slice(before).map((read) => read.query)).toEqual(["?all=true"]);
+  expect(await link.getAttribute("aria-current")).toBe("page");
+  expect(await page.locator("#content h2").allTextContents()).toEqual([
+    "Open (10)",
+    "Resolved (1)",
+  ]);
+  for (const [cause, severity, href] of causes) {
+    const row = page.locator("#content li").filter({ hasText: labels[cause] });
+    expect(await row.locator("a").getAttribute("href")).toBe(href);
+    expect(await row.locator(".state").textContent()).toBe(
+      severity === "critical"
+        ? labels.notificationCritical
+        : labels.notificationWarning,
+    );
+    expect(await row.locator("time").first().getAttribute("datetime")).toBe(
+      cause === "update_withheld" ? seen : opened,
+    );
+  }
+  const past = page.locator('[aria-labelledby="notificationPast"]');
+  expect(await past.locator("time").last().getAttribute("datetime")).toBe(
+    closed,
+  );
+  expect(await page.locator("[data-seen]").count()).toBe(10);
+  const details = past.getByRole("button", { name: labels.details });
+  await details.press("Enter");
+  await page.locator("dialog[open]").waitFor();
+  expect(await page.locator("dialog pre").textContent()).toContain(
+    "image_failed",
+  );
+  await page.keyboard.press("Escape");
+  await expect
+    .poll(() => details.evaluate((node) => node === document.activeElement))
+    .toBe(true);
+  expect(writes).toEqual([]);
+  for (const width of [360, 721, 1101, 1440]) {
+    await page.setViewportSize({ width, height: 850 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    if (width === 360) {
+      await page.locator(".top .menu > summary").click();
+      const phone = page.locator(".phone [data-notification-count] strong");
+      await phone.waitFor();
+      expect(await phone.textContent()).toBe("9");
+      await page.keyboard.press("Escape");
+    }
+  }
+});
+
+it("keeps the issue open on a shared seen mark and follows conditional changes through resolution", async () => {
+  const { page, state, reads, writes, changed } = await fixture();
+  const [entry] = state.entries;
+  if (!entry) throw new Error("Missing notification fixture");
+  state.entries = [entry];
+  await page.goto(path);
+  const button = page.getByRole("button", { name: labels.notificationMark });
+  await button.waitFor();
+  const count = page.locator(".side-nav [data-notification-count] strong");
+  expect(await count.textContent()).toBe("1");
+  state.failMark = true;
+  await button.click();
+  await page.locator("#error").getByText("Service unavailable").waitFor();
+  expect(await count.textContent()).toBe("1");
+  state.failMark = false;
+  await button.press("Enter");
+  await page.locator(`time[datetime="${seen}"]`).waitFor();
+  expect(writes).toEqual(["update_failed", "update_failed"]);
+  expect(await count.textContent()).toBe("0");
+  expect(await button.count()).toBe(0);
+  expect(await page.locator("#notificationOpen").textContent()).toBe(
+    "Open (1)",
+  );
+  await expect.poll(() => reads.some((read) => read.tag === '"v1"')).toBe(true);
+  expect(
+    reads.every(
+      (read) => read.query === "?all=true" && read.background === "1",
+    ),
+  ).toBe(true);
+  entry.closedAt = closed;
+  changed();
+  await refresh(page);
+  await page.locator(`time[datetime="${closed}"]`).waitFor();
+  expect(await page.locator("#notificationOpen").textContent()).toBe(
+    "Open (0)",
+  );
+  expect(await page.locator("#notificationPast").textContent()).toBe(
+    "Resolved (1)",
+  );
+  state.entries.unshift({
+    ...entry,
+    id: "ed30f875-b082-4422-9465-6635779e8b48",
+    closedAt: null,
+    seenAt: null,
+  });
+  changed();
+  await refresh(page);
+  await button.waitFor();
+  expect(await count.textContent()).toBe("1");
+});
+
+it("removes owner data after a role change and hides seen controls when writes are off", async () => {
+  const { page, state, reads, writes } = await fixture();
+  await page.goto(path);
+  const marks = page.getByRole("button", { name: labels.notificationMark });
+  await marks.first().waitFor();
+  expect(await page.locator('#content [href="/admin/backups/"]').count()).toBe(
+    2,
+  );
+  state.writeEnabled = false;
+  state.role = "admin";
+  await Promise.all([
+    page.waitForResponse("**/admin/api/v1/system/status"),
+    refresh(page),
+  ]);
+  await expect
+    .poll(() => page.locator("#notificationOpen").textContent())
+    .toBe("Open (8)");
+  expect(
+    await page
+      .locator(
+        '#content [href="/admin/backups/"], [data-seen], [data-owner-only]:visible',
+      )
+      .count(),
+  ).toBe(0);
+  expect(
+    await page
+      .locator(".side-nav [data-notification-count] strong")
+      .textContent(),
+  ).toBe("7");
+  state.writeEnabled = true;
+  const before = reads.length;
+  await refresh(page);
+  // WebKit can report an unchanged read as 200, so check it on the server.
+  await expect.poll(() => reads.slice(before).at(-1)?.tag).toBe('"v1"');
+  // Seven unseen open entries and one unseen resolved entry remain visible.
+  await expect.poll(() => marks.count()).toBe(8);
+  expect(await page.locator('#content [href="/admin/backups/"]').count()).toBe(
+    0,
+  );
+  expect(writes).toEqual([]);
+});
+
+it("clears private entries on expiry and uses the renewed session for the next mark", async () => {
+  const { page, state } = await fixture();
+  await page.goto(path);
+  await page.locator("[data-seen]").first().waitFor();
+  state.expired = true;
+  await refresh(page);
+  await page.locator('[data-connection="signed-out"] a').waitFor();
+  expect(await page.locator("#content li").count()).toBe(0);
+  expect(await page.locator("[data-notification-count]:visible").count()).toBe(
+    0,
+  );
+  state.expired = false;
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({ json: { csrfToken: "renewed" } }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const mark = page.locator("[data-seen]").first();
+  await mark.waitFor();
+  let csrf: string | undefined;
+  await page.route("**/notifications/*/seen", (route) => {
+    csrf = route.request().headers()["x-csrf-token"];
+    return route.fulfill({ json: { ...state.entries[0], seenAt: seen } });
+  });
+  await mark.click();
+  await expect.poll(() => csrf).toBe("renewed");
+});
+
+it("wraps long labels on a phone and opens the server storage section", async () => {
+  const { page, state } = await fixture();
+  state.role = "admin";
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto("/admin/notifications/?locale=de");
+  const de = adminCatalog("de");
+  await page
+    .getByRole("heading", { name: de.notifications, exact: true })
+    .waitFor();
+  const row = page.locator("#content li").filter({ hasText: de.storage_low });
+  await row.getByRole("button", { name: de.notificationMark }).waitFor();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await row.getByRole("link", { name: de.resourceFreeStorage }).click();
+  await page.locator("#storage h2").waitFor();
+  expect(new URL(page.url()).hash).toBe("#storage");
+});

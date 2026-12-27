@@ -82,7 +82,14 @@ function run(
 
 describe("real migration preflight", () => {
   it.each([
+    {
+      baseline: "before output retention",
+      version: 52,
+      environment: "",
+      hours: 24,
+    },
     { baseline: "schema 17", version: 17, environment: "", hours: 24 },
+    { baseline: "v1.8.2 (schema 49)", version: 49, environment: "", hours: 24 },
     {
       baseline: "v1.7.2 (schema 32)",
       version: 32,
@@ -134,6 +141,41 @@ describe("real migration preflight", () => {
       ).toEqual([]);
     },
   );
+
+  it("preserves a saved orphan default and rejects a missing retention trigger", () => {
+    const f = fixture(52);
+    const source = new DatabaseSync(f.path);
+    try {
+      source.exec(
+        "UPDATE system_settings SET updated_by='operator' WHERE key='source_orphan_retention_minutes'",
+      );
+      const result = run(f);
+      expect(result.status, result.stderr).toBe(0);
+    } finally {
+      source.close();
+    }
+    const broken = fixture(latestDatabaseMigration);
+    const db = new DatabaseSync(broken.path);
+    try {
+      db.exec("DROP TRIGGER record_kept_artifacts");
+    } finally {
+      db.close();
+    }
+    expect(run(broken).stderr).toContain("record_kept_artifacts is absent");
+  });
+
+  it("rejects incomplete preview fencing even with current migration markers", () => {
+    const f = fixture(latestDatabaseMigration);
+    const db = new DatabaseSync(f.path);
+    try {
+      db.exec(
+        "ALTER TABLE job_preview_variants DROP COLUMN lockdown_generation",
+      );
+    } finally {
+      db.close();
+    }
+    expect(run(f).stderr).toContain("lockdown_generation");
+  });
 
   it("includes a Job committed just before the snapshot in the baseline counts", () => {
     const f = fixture(32);

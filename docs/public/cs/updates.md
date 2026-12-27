@@ -4,17 +4,17 @@ category: Vlastní server
 title: Aktualizace serveru a návrat k předchozí verzi
 description: Použijte stabilní vydání, ověřte výsledek a zvolte postup obnovy při selhání.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "6bdf735bd33f"
-translatedFrom: "1295a972c17e"
+revision: "aedf5af966d5"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Před aktualizací {#更新する前に}
 
 | Co chcete změnit | Kde |
 | --- | --- |
-| Serverová aplikace | **Správa → Aktualizace** |
+| Serverová aplikace | **Správa → Aktualizace softwaru** |
 | Verze nebo jazyky TeX Live | **Správa → Prostředí TeX**. Viz [Změna prostředí TeX](/cs/docs/self-hosting/#tex環境の初期設定). |
 | Místní balíček APT `n624-latex` | [Aktualizace balíčku APT](/cs/docs/client/#apt-版の更新) |
 
@@ -36,7 +36,7 @@ Pokud spustitelný soubor Node.js a celý balíček Corepack odpovídají určen
 Po každém kroku ověřte aktivní verzi Updateru.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Uložit kopii · v1.7.2](/cs/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Uložit kopii, v1.7.2](/cs/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [postup výše](#update-preflight)
 
 ## Když se aktualizace zastaví {#更新が失敗した場合}

@@ -1,4 +1,5 @@
 import { displayLocales } from "@latex-renderer/shared/locale";
+import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { serverArchive } from "../deploy/scripts/release-build-policy.mjs";
 import { readFileSync } from "node:fs";
@@ -14,6 +15,31 @@ import {
 } from "../apps/admin-web/src/markdown-docs.js";
 
 describe("Markdown public documentation", () => {
+  it.each(displayLocales)(
+    "uses the screen label for revision cleanup and readable API disclosures in %s",
+    (locale) => {
+      const docs = getPublicDocs(locale);
+      const projects = docs.find((doc) => doc.slug === "projects")?.markdown;
+      expect(projects).toContain(
+        `[${appCatalog(locale).projectStorage}](/app/storage/)`,
+      );
+      const api = docs.find((doc) => doc.slug === "api")?.markdown;
+      expect(api).not.toMatch(/^> \[!DETAILS\].*`svg\/manifest\.json`/m);
+      expect(api).toContain("409 IDEMPOTENCY_CONFLICT");
+      expect(api).toContain("410 IDEMPOTENT_RESOURCE_GONE");
+      if (locale === "ja") {
+        expect(api).not.toMatch(
+          /参照してください最終版|必要です\. |確認、`POST/,
+        );
+        expect(api).toContain("キーを交換");
+        for (const doc of docs)
+          expect(doc.markdown).not.toMatch(
+            /保存版|ローテーション|鍵の切り替え/,
+          );
+      }
+    },
+  );
+
   it("bounds empty YAML merge sources in the actual frontmatter dependency", () => {
     const require = createRequire(
       new URL("../apps/admin-web/package.json", import.meta.url),
@@ -93,6 +119,58 @@ describe("Markdown public documentation", () => {
     tr: "Bu sürümde yalnızca uygulamayı geri alamazsınız",
     "zh-CN": "此版本不支持单独回滚应用",
   };
+
+  it.each(displayLocales)(
+    "distinguishes the two gateway setup tables from the personal server address in %s",
+    (locale) => {
+      const guide = getPublicDocs(locale).find(
+        ({ slug }) => slug === "ai-connections",
+      );
+      const step =
+        guide?.markdown
+          .split("\n")
+          .find((line) => line.includes("/oauth/relay")) ?? "";
+      const menu = adminCatalog(locale).aiIntegrations;
+      expect(step).toContain(menu);
+      expect(step.indexOf("/oauth/relay")).toBeGreaterThan(step.indexOf(menu));
+      const pages = getPublicDocs(locale);
+      const direct = pages.find(({ slug }) => slug === "mcp");
+      const index = pages.find(({ slug }) => slug === "index");
+      expect(direct?.title).not.toBe(guide?.title);
+      expect(direct?.markdown.trimStart().split("\n")[0]).toContain(
+        "/docs/ai-connections/",
+      );
+      expect(guide?.markdown.trimStart().split("\n")[0]).toContain(
+        "/docs/mcp/",
+      );
+      for (const target of ["mcp", "ai-connections"])
+        expect(index?.markdown).toContain("/docs/" + target + "/");
+      for (const page of pages) expect(page.markdown).not.toContain("·");
+      const markdown = guide?.markdown ?? "";
+      const tables = markdown
+        .split("\n\n")
+        .filter((block) => block.startsWith("| "));
+      expect(tables).toHaveLength(2);
+      expect(guide?.html.match(/<table\b/g)).toHaveLength(2);
+      for (const table of tables) {
+        expect(table).toContain("`https://latex-mcp.n624.jp/mcp`");
+        expect(table).toContain("| OAuth");
+        expect(table).not.toContain("`latex.example.com`");
+      }
+      expect(tables[1]).toContain("`Claude's OAuth client (CIMD)`");
+      expect(markdown.indexOf("`latex.example.com`")).toBeGreaterThan(
+        markdown.lastIndexOf("`https://latex-mcp.n624.jp/mcp`"),
+      );
+      expect(markdown).toMatch(/^> .*LuaLaTeX.*TikZ/m);
+      if (locale === "en") {
+        expect(tables[0]).toContain("Client ID and secret | Leave both empty");
+        expect(tables[1]).toContain("Extra headers | None");
+        expect(markdown).toContain(
+          "Can I use LuaLaTeX and TikZ on this server? Please check before compiling anything.",
+        );
+      }
+    },
+  );
 
   it.each(displayLocales)(
     "documents the guarded update and recovery in %s",

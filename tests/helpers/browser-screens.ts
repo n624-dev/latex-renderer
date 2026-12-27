@@ -2,9 +2,14 @@ import type { Browser, Page } from "playwright";
 import { beforeAll } from "vitest";
 import { startEditorBrowserFixture } from "../fixtures/editor-browser-server.mjs";
 import type { AccessibilityException } from "./accessibility.js";
-import { launchTestBrowser, newTestPage } from "./browser-engine.js";
+import {
+  launchTestBrowser,
+  newTestPage,
+  routeConnectionCheck,
+} from "./browser-engine.js";
 import {
   answers,
+  requestAnswers,
   editorJob,
   failedPreview,
   jobId,
@@ -12,6 +17,9 @@ import {
   selectedFinalVersion,
   sourceId,
 } from "../fixtures/accessibility-answers.js";
+export { openGatewayScreen } from "./gateway-screen.js";
+export { openClientSetupScreen } from "./client-screen.js";
+
 interface Screen {
   path: string;
   /** An element which exists only when the final content is shown. */
@@ -32,6 +40,21 @@ const openDialog = (name: string) => async (page: Page) => {
   await page.locator(`#${name}[open]`).waitFor();
 };
 
+const keyDialog = (
+  action: "issue" | "detail" | "rotate" | "revoke",
+): Screen => ({
+  path: "/admin/api-keys/",
+  ready: "#key-create",
+  prepare: async (page) => {
+    if (action === "issue") await page.locator("#key-create").click();
+    else {
+      const menu = page.locator("#content .row-options").first();
+      await menu.locator("summary").click();
+      await menu.locator(`[data-k-${action}]`).click();
+    }
+    await page.locator("dialog[open]").waitFor();
+  },
+});
 /**
  * To add a screen, add an entry here and its API answers to
  * `tests/fixtures/accessibility-answers.ts`. A request to an API path without
@@ -49,7 +72,71 @@ export const screens: Record<string, Screen> = {
     ready: "#login-expired:not([hidden])",
   },
   login: { path: "/login/", ready: "#password-login" },
+  "login: request": {
+    path: "/login/?request=1",
+    ready: "#external-login",
+    answers: requestAnswers,
+  },
+  "login: waiting": {
+    path: "/login/?request=1",
+    ready: '[data-request-state="waiting"]',
+    answers: { "/auth/request": { state: "waiting" } },
+  },
+  "login: full": {
+    path: "/login/?request=1",
+    ready: '[data-request-state="full"]',
+    answers: { "/auth/request": { state: "full" } },
+  },
+  "login: declined": {
+    path: "/login/?request=1",
+    ready: '[data-request-state="cooldown"]',
+    answers: {
+      "/auth/request": { state: "cooldown", retryAt: "2027-01-02T09:00:00Z" },
+    },
+  },
+  "admin: external registration": {
+    path: "/admin/users/",
+    ready: "#user-create",
+    answers: { "/auth/config": { backend: "cloudflare-access", methods: [] } },
+    prepare: async (page) => {
+      await page.locator("#user-create").click();
+      await page.locator("dialog[open] summary").click();
+      await page.locator('dialog [name="subject"]:enabled').waitFor();
+    },
+  },
+  "admin: link request": {
+    path: "/admin/users/",
+    ready: "[data-review]",
+    answers: requestAnswers,
+    prepare: async (page) => {
+      await page.locator("[data-review]").click();
+      await page.locator('dialog [name="existing"]').check();
+      await page
+        .locator('dialog select[name="userId"]')
+        .selectOption({ label: "Owner" });
+      await page.locator('dialog [name="confirmLink"]').waitFor();
+    },
+  },
+  "admin: approve": {
+    path: "/admin/users/",
+    ready: "[data-review]",
+    answers: requestAnswers,
+    prepare: async (page) => {
+      await page.locator("[data-review]").click();
+      await page.locator('dialog[open] [name="role"]').waitFor();
+    },
+  },
   "app: convert": { path: "/app/", ready: "#app-recent-jobs table" },
+  "app: account menu": {
+    path: "/app/",
+    ready: ".top .menu:has([data-account]:not([hidden])) > summary",
+    answers: { "/oauth/relay": true },
+    prepare: async (page) => {
+      await page.locator(".top .menu > summary").first().click();
+      await page.locator('.top a[href="/oauth/relay"]').waitFor();
+    },
+  },
+
   "app: convert several files": {
     path: "/app/",
     ready: "#app-recent-jobs table",
@@ -63,7 +150,7 @@ export const screens: Record<string, Screen> = {
         .locator("#app-files")
         .setInputFiles([file("report.tex"), file("slides.tex")]);
       await page.locator('#app-file-mode input[value="together"]').check();
-      await page.locator("#app-selection-files .files").waitFor();
+      await page.locator("#app-selection-files .files li").first().waitFor();
       await page.locator("#app-entrypoints input").first().waitFor();
     },
   },
@@ -111,6 +198,10 @@ export const screens: Record<string, Screen> = {
     },
   },
   "admin: API keys": { path: "/admin/api-keys/", ready: "#content table" },
+  "admin: issue API key": keyDialog("issue"),
+  "admin: API key details": keyDialog("detail"),
+  "admin: rotate API key": keyDialog("rotate"),
+  "admin: revoke API key": keyDialog("revoke"),
   "admin: jobs": { path: "/admin/jobs/", ready: "#content table" },
   "admin: job": {
     path: `/admin/jobs/?job=${jobId}`,
@@ -137,6 +228,10 @@ export const screens: Record<string, Screen> = {
   "admin: system": { path: "/admin/system/", ready: "[data-maint]" },
   "admin: settings": { path: "/admin/settings/", ready: "#content table" },
   "admin: backups": { path: "/admin/backups/", ready: "#retention-summary" },
+  "admin: notifications": {
+    path: "/admin/notifications/",
+    ready: "#content [data-seen]",
+  },
   "admin: audit log": {
     path: "/admin/audit-logs/",
     ready: "#audit-table table",
@@ -199,7 +294,7 @@ export const screens: Record<string, Screen> = {
   },
   "editor: search": {
     path: editorPath,
-    ready: "#editor-canvas",
+    ready: "#editor-source .cm-content",
     prepare: async (page) => {
       await page.locator("#editor-file-menu summary").click();
       await page.locator("#editor-search").click();
@@ -208,7 +303,7 @@ export const screens: Record<string, Screen> = {
   },
   "editor: conflict": {
     path: editorPath,
-    ready: "#editor-canvas",
+    ready: "#editor-source .cm-content",
     prepare: (page) =>
       page.locator("#editor-conflict-dialog").evaluate((dialog) => {
         for (const text of dialog.querySelectorAll("pre"))
@@ -244,8 +339,11 @@ export function useScreenFixture() {
     browser = await launchTestBrowser();
     return () => browser.close();
   });
-  return (extraAnswers?: Screen["answers"], locale?: string) =>
-    openPage(browser, fixture.origin, extraAnswers, locale);
+  return (
+    extraAnswers?: Screen["answers"],
+    locale?: string,
+    timezoneId?: string,
+  ) => openPage(browser, fixture.origin, extraAnswers, locale, timezoneId);
 }
 
 async function openPage(
@@ -253,8 +351,12 @@ async function openPage(
   origin: string,
   extraAnswers: Screen["answers"] = {},
   locale = "en-US",
+  timezoneId?: string,
 ) {
-  const page = await newTestPage(browser, { locale });
+  const page = await newTestPage(browser, {
+    locale,
+    ...(timezoneId && { timezoneId }),
+  });
   page.setDefaultTimeout(8_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -282,5 +384,35 @@ async function openPage(
       );
     },
   );
-  return { page, errors, origin };
+  const connectionChecks = await routeConnectionCheck(
+    page,
+    origin,
+    known["/oauth/relay"] === true,
+  );
+  return { page, errors, origin, connectionChecks };
+}
+
+export async function openScreen(
+  open: ReturnType<typeof useScreenFixture>,
+  name: string,
+  locale?: string,
+) {
+  const screen = screens[name];
+  if (!screen) throw new Error(`Unknown screen ${name}`);
+  const result = await open(screen.answers, locale);
+  try {
+    const url = new URL(screen.path, result.origin);
+    if (locale)
+      url.searchParams.set(
+        "locale",
+        locale === "zh-CN" ? locale : (locale.split("-")[0] ?? locale),
+      );
+    await result.page.goto(url.href);
+    await result.page.locator(screen.ready).first().waitFor();
+    await screen.prepare?.(result.page);
+    return result;
+  } catch (error) {
+    await result.page.close();
+    throw error;
+  }
 }

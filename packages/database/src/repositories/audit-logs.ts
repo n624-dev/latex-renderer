@@ -1,3 +1,9 @@
+import { auditVersionName } from "@latex-renderer/shared/audit";
+import {
+  auditResultJoin,
+  auditResultPrefix,
+  outcomeSql,
+} from "../audit-outcomes.js";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { userAuditSql } from "../user-visible.js";
 
@@ -21,15 +27,55 @@ export interface AuditLogQuery {
   actor?: string | undefined;
   target?: string | undefined;
   result?: string | undefined;
+  view?: "operations" | "entries" | undefined;
+  outcome?: "succeeded" | "failed" | "in_progress" | "no_result" | undefined;
   from?: string | undefined;
   to?: string | undefined;
 }
 export interface AuditLogPage {
-  items: AuditLogRow[];
+  items: (AuditLogRow & {
+    outcome: string;
+    actor_name: string | null;
+    target_name: string | null;
+    completion?: AuditLogRow;
+  })[];
   page: number;
   pageSize: number;
   total: number;
   totalPages: number;
+}
+
+// Materialize the page before the indexed display lookups. Names are never
+// copied into audit metadata or the export.
+const names = `
+ CASE p.actor_type
+ WHEN 'user' THEN u.display_name
+ WHEN 'oauth' THEN coalesce(u.display_name,c.client_name)
+ WHEN 'service_account' THEN s.name
+ WHEN 'admin_key' THEN k.name WHEN 'api_key' THEN k.name END AS actor_name,
+ CASE p.target_type
+ WHEN 'user' THEN (SELECT display_name FROM users WHERE id=p.target_id)
+ WHEN 'service_account' THEN (SELECT name FROM service_accounts WHERE id=p.target_id)
+ WHEN 'api_key' THEN (SELECT name FROM api_keys WHERE id=p.target_id)
+ WHEN 'oauth_client' THEN (SELECT client_name FROM remote_mcp_clients WHERE client_id=p.target_id)
+ WHEN 'project' THEN (SELECT display_name FROM projects WHERE id=p.target_id AND deleted_at IS NULL)
+ WHEN 'project_revision' THEN (SELECT display_name FROM project_revisions WHERE id=p.target_id)
+ WHEN 'font' THEN (SELECT filename FROM font_versions WHERE id=p.target_id AND state<>'deleting')
+ WHEN 'source' THEN (SELECT coalesce((SELECT display_name FROM project_revisions WHERE source_id=src.id LIMIT 1),
+  CASE WHEN json_valid(paths_json) THEN json_extract(paths_json,'$[0]') END,src.id)
+  FROM sources src WHERE src.id=p.target_id AND src.status<>'deleted')
+ WHEN 'job' THEN coalesce(r.display_name,j.entrypoint)
+ WHEN 'render' THEN coalesce(r.display_name,j.entrypoint)
+ ELSE p.target_id END AS target_name`;
+
+export interface AuditOperation {
+  id: string;
+  action: string;
+  target: string;
+  startedAt: string;
+  finishedAt?: string;
+  result?: "succeeded" | "failed";
+  metadata: Record<string, string>;
 }
 
 export class AuditLogsRepository {
@@ -43,14 +89,71 @@ export class AuditLogsRepository {
       .all(limit) as unknown as AuditLogRow[];
   }
 
-  search(query: AuditLogQuery): AuditLogPage {
-    const clauses: string[] = [userAuditSql],
+  // Readers can replay the same journal concurrently. Insert the synthetic
+  // request only for operations without a matching caller (scheduled work).
+  observe(operations: AuditOperation[]) {
+    if (!operations.length) return;
+    const values = JSON.stringify(operations);
+    const history = `WITH history AS (
+       SELECT value->>'id' AS operation_id,value->>'action' AS verb,value->>'target' AS kind,
+              value->>'startedAt' AS started,value->>'finishedAt' AS finished,
+              value->>'result' AS outcome,value->>'metadata' AS metadata
+       FROM json_each(?)
+    )`;
+    // systemd may not know the invocation yet when a backup is requested. Such
+    // a request belongs only to the first run that starts after it. Later runs
+    // get their own entries.
+    const match = `a.target_type=h.kind AND a.action=h.verb AND a.result='requested'
+      AND (a.target_id=h.operation_id OR (h.kind='system' AND a.id=(
+        SELECT b.id FROM audit_logs b WHERE b.target_type='system' AND b.target_id='backup'
+          AND b.action=h.verb AND b.result='requested'
+          AND b.created_at<=strftime('%Y-%m-%dT%H:%M:%fZ',h.started,'+5 seconds')
+          AND b.created_at>=strftime('%Y-%m-%dT%H:%M:%fZ',h.started,'-15 minutes')
+          AND NOT EXISTS(SELECT 1 FROM history e
+            WHERE e.kind=h.kind AND e.verb=h.verb AND e.started<h.started
+              AND e.started>=strftime('%Y-%m-%dT%H:%M:%fZ',b.created_at,'-5 seconds'))
+        ORDER BY b.created_at DESC LIMIT 1)))`;
+    // Another reader can see an operation before its caller has recorded the
+    // request. Manager requests end within 30 seconds, so wait longer than that.
+    const missing = `h.started<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-45 seconds')
+      AND NOT EXISTS(SELECT 1 FROM audit_logs a WHERE ${match})`;
+    const pending = `FROM history h CROSS JOIN audit_logs a ON ${match}
+        WHERE h.finished IS NOT NULL AND h.outcome IS NOT NULL AND NOT EXISTS(
+         SELECT 1 FROM audit_logs f WHERE f.id='${auditResultPrefix}'||a.id)`;
+    // Repeated status reads should not need a SQLite writer lock.
+    if (
+      this.db
+        .prepare(`${history} SELECT 1 FROM history h WHERE ${missing} LIMIT 1`)
+        .get(values)
+    ) {
+      this.db
+        .prepare(
+          `${history} INSERT INTO audit_logs(id,actor_type,actor_id,action,target_type,target_id,result,metadata_json,created_at)
+      SELECT 'audit_manager_'||operation_id,'system','manager',verb,kind,operation_id,'requested',metadata,started
+        FROM history h WHERE ${missing} ON CONFLICT(id) DO NOTHING`,
+        )
+        .run(values);
+    }
+    if (this.db.prepare(`${history} SELECT 1 ${pending} LIMIT 1`).get(values)) {
+      this.db
+        .prepare(
+          `${history} INSERT INTO audit_logs(id,actor_type,actor_id,action,target_type,target_id,result,metadata_json,created_at)
+      SELECT '${auditResultPrefix}'||a.id,a.actor_type,a.actor_id,a.action,a.target_type,a.target_id,h.outcome,
+       json_set(h.metadata,'$.requestId',a.id),h.finished ${pending} ON CONFLICT(id) DO NOTHING`,
+        )
+        .run(values);
+    }
+  }
+
+  search(query: AuditLogQuery, liveIds: string[] = []): AuditLogPage {
+    const grouped = query.view === "operations";
+    const clauses: string[] = [],
       values: SQLInputValue[] = [];
     const like = (value: string) =>
       `%${value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
     if (query.action) {
-      clauses.push("action LIKE ? ESCAPE '\\'");
-      values.push(like(query.action));
+      clauses.push(grouped ? "action = ?" : "action LIKE ? ESCAPE '\\'");
+      values.push(grouped ? query.action : like(query.action));
     }
     if (query.actor) {
       clauses.push(
@@ -67,8 +170,15 @@ export class AuditLogsRepository {
       values.push(value, value);
     }
     if (query.result) {
-      clauses.push("result = ?");
-      values.push(query.result);
+      if (grouped) {
+        clauses.push(
+          `(result=? OR (result='requested' AND EXISTS(SELECT 1 FROM audit_logs linked WHERE linked.id='${auditResultPrefix}'||audit_logs.id AND linked.result=?)))`,
+        );
+        values.push(query.result, query.result);
+      } else {
+        clauses.push("result = ?");
+        values.push(query.result);
+      }
     }
     if (query.from) {
       clauses.push("created_at >= ?");
@@ -78,19 +188,91 @@ export class AuditLogsRepository {
       clauses.push("created_at <= ?");
       values.push(query.to);
     }
-    const where = clauses.length === 0 ? "" : ` WHERE ${clauses.join(" AND ")}`;
-    const total = (
-      this.db
-        .prepare(`SELECT COUNT(*) AS count FROM audit_logs${where}`)
-        .get(...values) as { count: number }
-    ).count;
+    if (grouped)
+      clauses.push(
+        `(id NOT GLOB '${auditResultPrefix}*' OR NOT EXISTS(SELECT 1 FROM audit_logs req WHERE req.id=substr(audit_logs.id,${auditResultPrefix.length + 1})))`,
+      );
+    const where = ` WHERE ${userAuditSql} ${clauses.map((c) => " AND " + c).join("")}`;
+    const resolved = `SELECT a.*,${outcomeSql("?")} AS outcome,f.id AS completion_id
+      FROM (SELECT * FROM audit_logs${where}) a ${auditResultJoin}`;
+    const filtered = `FROM (${resolved})${query.outcome ? " WHERE outcome=?" : ""}`;
+    const params = [
+      JSON.stringify(liveIds),
+      ...values,
+      ...(query.outcome ? [query.outcome] : []),
+    ];
+    const total = Number(
+      (query.outcome
+        ? this.db.prepare("SELECT COUNT(*) AS count " + filtered).get(...params)
+        : this.db
+            .prepare("SELECT COUNT(*) AS count FROM audit_logs" + where)
+            .get(...values)
+      )?.count,
+    );
     const offset = (query.page - 1) * query.pageSize;
-    const items = this.db
+    const rows = this.db
       .prepare(
-        `SELECT id,actor_type,actor_id,action,target_type,target_id,result,ip_address,user_agent,metadata_json,created_at
-      FROM audit_logs${where} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`,
+        `WITH page AS MATERIALIZED
+      (SELECT * ${filtered} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?)
+      SELECT p.*, ${names},f.result AS final_result,f.created_at AS finished_at,f.metadata_json AS final_metadata
+      FROM page p
+      LEFT JOIN users u ON u.id=p.actor_id
+      LEFT JOIN remote_mcp_clients c ON c.client_id=p.actor_id
+      LEFT JOIN service_accounts s ON s.id=p.actor_id
+      LEFT JOIN api_keys k ON k.id=p.actor_id
+      LEFT JOIN jobs j ON j.id=p.target_id AND j.status<>'deleted'
+      LEFT JOIN project_revisions r ON r.id=j.project_revision_id
+      LEFT JOIN audit_logs f ON f.id=p.completion_id
+      ORDER BY p.created_at DESC,p.id DESC`,
       )
-      .all(...values, query.pageSize, offset) as unknown as AuditLogRow[];
+      .all(
+        ...params,
+        query.pageSize,
+        offset,
+      ) as unknown as (AuditLogPage["items"][number] & {
+      completion_id: string | null;
+      final_result: string;
+      finished_at: string;
+      final_metadata: string | null;
+    })[];
+    const items = rows.map(
+      ({
+        completion_id,
+        final_result,
+        finished_at,
+        final_metadata,
+        ...row
+      }) => {
+        if (
+          row.target_type === "application_update" ||
+          row.target_type === "tex_environment"
+        ) {
+          const version = auditVersionName({
+            ...row,
+            metadata_json: final_metadata ?? row.metadata_json,
+          });
+          if (version) row.target_name = version;
+        }
+        if (!completion_id) return row;
+        const { actor_type, actor_id, action, target_type, target_id } = row;
+        return {
+          ...row,
+          completion: {
+            id: completion_id,
+            actor_type,
+            actor_id,
+            action,
+            target_type,
+            target_id,
+            result: final_result,
+            created_at: finished_at,
+            metadata_json: final_metadata ?? "{}",
+            ip_address: null,
+            user_agent: null,
+          },
+        };
+      },
+    );
     return {
       items,
       page: query.page,

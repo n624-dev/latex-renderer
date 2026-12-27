@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  clearCsrfToken,
+  createProject,
   establishSession,
   type Fetcher,
   withRequestKey,
@@ -19,6 +21,40 @@ const failure = (code?: string) =>
   Object.assign(new Error("failure"), code === undefined ? {} : { code });
 
 describe("App request keys", () => {
+  it("keeps a lost Project reply recoverable until the form succeeds", async ({
+    onTestFinished,
+  }) => {
+    vi.stubGlobal("document", {
+      documentElement: { lang: "en" },
+      querySelector: () => null,
+    });
+    onTestFinished(clearCsrfToken);
+    await establishSession(() =>
+      Promise.resolve(Response.json({ csrfToken: "test" })),
+    );
+    const form = {},
+      keys: (string | null)[] = [];
+    const submit = () =>
+      createProject(
+        (_path, init) => {
+          keys.push(new Headers(init?.headers).get("Idempotency-Key"));
+          return keys.length === 1
+            ? Promise.reject(failure())
+            : Promise.resolve(
+                Response.json({ id: "project_" + "a".repeat(32) }),
+              );
+        },
+        form,
+        "Notes",
+      );
+    await expect(submit()).rejects.toThrow();
+    await submit();
+    await submit();
+    expect(keys[0]).toMatch(/^app-project-/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   it.each(["retry", "svg"] as const)(
     "reuses a %s key only while the outcome is uncertain, even on a restored page",
     async (kind) => {
@@ -136,6 +172,25 @@ describe("App request keys", () => {
   });
 });
 
+it.each(["PROJECT_HAS_KEPT_OUTPUTS", "OUTPUTS_PROTECTED"])(
+  "shows localized retention guidance for %s",
+  (code) => {
+    vi.stubGlobal("document", {
+      documentElement: { lang: "ja" },
+      createTextNode: (text: string) => text,
+      createElement: () => ({}),
+    });
+    const guide = {
+      href: "/ja/docs/cli/#project-output-retention",
+      textContent: appMessage("projectOutputRetentionGuide"),
+    };
+    expect(
+      errorNodes({ code, message: "保存指定を解除してください。" }),
+    ).toEqual(["保存指定を解除してください。 ", guide]);
+    expect(errorNodes({ code })).toEqual([guide]);
+  },
+);
+
 it.each(["ACCOUNT_QUEUE_LIMIT", "USER_QUEUE_LIMIT"])(
   "explains %s as a conversion limit",
   (code) => {
@@ -147,6 +202,31 @@ it.each(["ACCOUNT_QUEUE_LIMIT", "USER_QUEUE_LIMIT"])(
     expect(errorNodes(failure(code))[0]).toBe(
       appMessage("concurrentConversionLimitReachedWaitFor"),
     );
+  },
+);
+
+it.each([
+  ["PROJECT_HAS_KEPT_OUTPUTS", "project-output-retention"],
+  ["OUTPUTS_PROTECTED", "project-output-retention"],
+  ["PROJECT_HAS_FINAL_VERSION", "project-final-version"],
+  ["FINAL_VERSION_PROTECTED", "project-final-version"],
+])(
+  "links %s to the matching instructions in the current language",
+  (code, section) => {
+    vi.stubGlobal("document", {
+      documentElement: { lang: "ja" },
+      createTextNode: (text: string) => text,
+      createElement: () => ({}),
+    });
+    const nodes = errorNodes(failure(code));
+    expect(nodes.at(-1)).toMatchObject({
+      href: `/ja/docs/cli/#${section}`,
+      textContent: appMessage(
+        section === "project-output-retention"
+          ? "projectOutputRetentionGuide"
+          : "projectFinalVersionGuide",
+      ),
+    });
   },
 );
 

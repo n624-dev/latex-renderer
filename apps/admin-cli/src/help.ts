@@ -1,13 +1,22 @@
+import { humanText } from "./messages.js";
 import { Help, type Command } from "commander";
 
 // Examples use fixture IDs and never place credentials on the command line.
 // prettier-ignore
 const commands: Readonly<Record<string, readonly [string, string]>> = {
   "": ["Operate the renderer through the Admin API", "system status --json"],
+  notifications: [humanText("notifications"), "notifications list"],
+  "notifications list": [humanText("notificationList"), "notifications list --all"],
+  "notifications get": [humanText("notificationGet"), "notifications get <id>"],
+  "notifications seen": [humanText("notificationSeen"), "notifications seen <id> --yes"],
   auth: ["Manage the local Admin API credential", "auth login --help"],
   "auth login": ["Store an Admin API key from stdin", "auth login --api-key-stdin < ./private/admin-key"],
   "auth logout": ["Remove the stored Admin API key from this computer", "auth logout"],
   users: ["Manage renderer users", "users list"],
+  "users requests": [humanText("sign_in_pending"), "users requests list"],
+  "users requests list": [humanText("sign_in_pending"), "users requests list"],
+  "users requests approve": [humanText("approveRequest"), "users requests approve <id> --role user --yes"],
+  "users requests decline": [humanText("declineRequest"), "users requests decline <id> --yes"],
   "users list": ["List and search users", "users list --query example --page-size 20"],
   "users get": ["Read a user's account and identities", "users get <user-id>"],
   "users create": ["Create a user with Password or external authentication", "users create --display-name Example --role user --authentication external --subject <provider-subject>"],
@@ -49,7 +58,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "sources reference": ["Issue a short-lived Source reference", "sources reference <source-id> --api-key-id <key-id> --yes"],
   "sources delete": ["Delete an unreferenced Source", "sources delete <source-id> --yes"],
   maintenance: ["Control maintenance mode", "maintenance status"],
-  "maintenance status": ["Read maintenance mode and reason", "maintenance status"],
+  "maintenance status": ["Read maintenance mode", "maintenance status"],
   "maintenance enable": ["Enable reject-new-jobs, read-only, or lockdown mode", "maintenance enable --mode reject-new-jobs --reason Maintenance --yes"],
   "maintenance disable": ["Disable maintenance mode", "maintenance disable --yes"],
   "ticket-keys": ["Manage ticket signing key revocations", "ticket-keys list"],
@@ -83,6 +92,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "tex country clear": ["Clear the TeX country setting", "tex country clear"],
   "tex apply": ["Apply an image with exactly one language selection mode", "tex apply --image latest --clear-languages --auto-update off --reason Testing --yes"],
   "tex policy": ["Set the normal cadence and security update preference", "tex policy --normal weekly --security on --reason Maintenance --yes"],
+  "tex history": ["List the last 50 TeX operations with their reason and result", "tex history"],
   "tex operation": ["Read a TeX operation snapshot by ID", "tex operation <operation-id>"],
   "tex rollback": ["Roll back the TeX image and wait for its operation", "tex rollback --reason Recovery --yes"],
   "tex revalidate": ["Revalidate the TeX image and wait for its operation", "tex revalidate --reason Testing --yes"],
@@ -131,6 +141,8 @@ const optionDescriptions: Readonly<Record<string, string>> = {
 };
 
 const conditions: Readonly<Record<string, string>> = {
+  "users requests approve": humanText("providerEmail"),
+  "maintenance enable": humanText("emergencyStop"),
   "system status":
     "Use --json to inspect rendering.output for the configured and effective modes, limit enforcement, and the last output check.\nTmpfs is not recommended. Large documents can run out of memory because TeX and its output share host RAM.\nrendering.admission shows the last measurement for starting work: current values, limits, every unmet condition, waiting time, and findings about the settings. rendering.shortageLimit shows whether the automatic limit for new Jobs is set and active. fresh is false when the Worker is stopped or a render is running.\nhealth keeps the services, Docker, new Jobs and starting renders apart. idle is a normal stop, waiting ends when host resources recover, and unknown or unverified means there is no current evidence. health.metrics shows whether this host provides metrics.\nmanagementWork lists scheduled management tasks that wait, with the reasons and the end of the longest wait.",
   "system config set":

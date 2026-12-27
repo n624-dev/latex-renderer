@@ -56,8 +56,11 @@ it.each([320, 390, 768, 821, 960, 1100, 1200])(
         const article = document.querySelector(".docs-content");
         const metadata = document.querySelector(".docs-meta");
         if (!article || !metadata) throw new Error("Missing document content");
+        const link = article.querySelector('li a[href="/app/"]');
+        if (!link) throw new Error("Missing app link");
         return {
           overflow: document.documentElement.scrollWidth > innerWidth,
+          inlineLink: getComputedStyle(link).display,
           metadataAfterArticle:
             metadata.getBoundingClientRect().top >=
             article.getBoundingClientRect().bottom,
@@ -66,6 +69,7 @@ it.each([320, 390, 768, 821, 960, 1100, 1200])(
       });
       expect(layout).toEqual({
         overflow: false,
+        inlineLink: "inline",
         metadataAfterArticle: true,
         hasDecorativeHeading: false,
       });
@@ -183,7 +187,23 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
       if (!table || !code) throw new Error("Missing API content");
       return {
         pageFits: document.documentElement.scrollWidth <= innerWidth,
-        tableScrolls: table.scrollWidth > table.clientWidth,
+        tableFits: table.scrollWidth <= table.clientWidth,
+        pathLabel:
+          table
+            .querySelector("tbody td:nth-child(2)")
+            ?.getAttribute("data-label") ===
+          table.querySelector("thead th:nth-child(2)")?.textContent.trim(),
+        stacked:
+          getComputedStyle(table.querySelector("tbody tr") ?? table).display ===
+          "flex",
+        inline:
+          getComputedStyle(
+            document.querySelector(".docs-content p a.inline-link") ?? table,
+          ).display === "inline",
+        sharedBackground:
+          getComputedStyle(code).backgroundColor ===
+          getComputedStyle(code.previousElementSibling ?? table)
+            .backgroundColor,
         codeScrolls: code.scrollWidth > code.clientWidth,
         tableFocusable: table.tabIndex === 0,
         codeFocusable: code.tabIndex === 0,
@@ -191,7 +211,11 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
     });
     expect(dimensions).toEqual({
       pageFits: true,
-      tableScrolls: true,
+      tableFits: true,
+      pathLabel: true,
+      stacked: true,
+      inline: true,
+      sharedBackground: true,
       codeScrolls: true,
       tableFocusable: true,
       codeFocusable: true,

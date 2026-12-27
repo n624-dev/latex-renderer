@@ -28,6 +28,7 @@ export interface AdminRequestOptions extends RequestInit {
 
 export interface AdminIdentity {
   role: "admin" | "owner";
+  requestCount?: number;
   userId?: string;
   displayName?: string;
   displayLocale?: DisplayLocale | null;
@@ -85,7 +86,7 @@ export const shortId = (value: string) =>
   `<code title="${escape(value)}">${escape(value.length > 14 ? value.slice(0, 12) + "…" : value)}</code>`;
 
 export function rowMenu(t: Translate, name: string, actions: string) {
-  return `<details class="menu row-options"><summary class="btn quiet icon" data-icon="more" aria-label="${escape(t("actions") + " · " + name)}"></summary><div>${actions}</div></details>`;
+  return `<details class="menu row-options"><summary class="btn quiet icon" data-icon="more" aria-label="${escape(t("actions") + ": " + name)}"></summary><div>${actions}</div></details>`;
 }
 
 export function dailyHeader(out: HTMLElement, action = "", detail = false) {
@@ -112,14 +113,18 @@ export function searchForm(
 export function blockDialog(dialog: HTMLDialogElement, message: string) {
   if (dialog.dataset.blocked) return;
   dialog.dataset.blocked = "true";
-  const submit = dialog.querySelector<HTMLButtonElement>("button[type=submit]");
-  if (submit) submit.disabled = true;
+  for (const submit of dialog.querySelectorAll<HTMLButtonElement>(
+    "button[type=submit]",
+  ))
+    submit.disabled = true;
   const note = document.createElement("div");
   note.className = "notice warn";
   note.dataset.icon = "warning";
   note.setAttribute("role", "alert");
   note.textContent = message;
-  dialog.querySelector(".dialog-actions")?.before(note);
+  if (dialog.querySelector("[data-alternative]"))
+    dialog.querySelector(".dialog-heading")?.after(note);
+  else dialog.querySelector(".dialog-actions")?.before(note);
 }
 
 export function connectionNotice(
@@ -218,7 +223,9 @@ export function stopDaily() {
 export function watchDaily(
   out: HTMLElement,
   t: Translate,
-  options: Pick<RefreshOptions, "mode" | "sources" | "minimumDelay">,
+  options: Pick<RefreshOptions, "mode" | "sources" | "minimumDelay"> & {
+    immediate?: boolean;
+  },
   onEvent?: (event: RefreshEvent) => void,
 ) {
   if (!("ownerDocument" in out)) return;
@@ -228,7 +235,7 @@ export function watchDaily(
   main.querySelector("[data-pending]")?.remove();
   reading = startRefresh({
     ...options,
-    initialSuccess: Date.now(),
+    ...(options.immediate ? {} : { initialSuccess: Date.now() }),
     headers: { "Accept-Language": document.documentElement.lang || "en" },
     event(event) {
       connectionNotice(main, t, event);
@@ -282,8 +289,13 @@ export function dailyList<T extends { id: string }>(
   // fresh list instead of presenting a partial set as all the new rows.
   let pending: T[] | undefined = [];
   const row = (item: T) =>
-    `<tr role="row" data-row="${escape(item.id)}">${columns.map(([label, style, html]) => `<td role="cell" data-label="${escape(label)}" class="${style}">${html(item)}</td>`).join("")}</tr>`;
-  const html = `${options.dates === false ? "" : `<p class="tz">${escape(t("dailyZone", { zone: timeZoneLabel(options.locale || document.documentElement.lang || "en") }))}</p>`}<table role="table" class="list stack ${options.classes ?? ""}" data-daily ${items.length ? "" : "hidden"}><thead role="rowgroup"><tr role="row">${columns.map(([label, style]) => `<th scope="col" role="columnheader" class="${style.includes("jid") ? "jid" : style.includes(" r ") ? "r" : ""}">${style === "act" ? `<span class="sr">${escape(label)}</span>` : escape(label)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table><p class="empty" data-empty ${items.length ? "hidden" : ""}>${escape(options.empty ?? t("noData"))}</p>`;
+    `<tr role="row" data-row="${escape(item.id)}">${columns
+      .map(([label, style, html]) => {
+        const value = html(item);
+        return `<td role="cell" data-label="${escape(label)}" class="${style}${value === "—" ? " absent" : ""}">${value}</td>`;
+      })
+      .join("")}</tr>`;
+  const html = `${options.dates === false ? "" : `<p class="tz">${escape(t("dailyZone", { zone: timeZoneLabel(options.locale || document.documentElement.lang || "en") }))}</p>`}<table role="table" class="list stack ${options.classes ?? ""}" data-daily ${items.length ? "" : "hidden"}><thead role="rowgroup"><tr role="row">${columns.map(([label, style]) => `<th scope="col" role="columnheader" class="${style.includes("jid") ? "jid" : style.includes(" r ") ? "r" : ""}">${style === "act" || style === "pick" ? `<span class="sr">${escape(label)}</span>` : escape(label)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table><p class="empty" data-empty ${items.length ? "hidden" : ""}>${escape(options.empty ?? t("noData"))}</p>`;
   function update(incoming: T[], complete = options.complete) {
     const table = requireElement<HTMLTableElement>(
       document,
@@ -357,6 +369,7 @@ export function dailyList<T extends { id: string }>(
         }
         const fragment = document.createElement("template");
         fragment.innerHTML = value;
+        cell.classList.toggle("absent", value === "—");
         if (
           cell.childElementCount === 0 &&
           !fragment.content.childElementCount
@@ -420,21 +433,43 @@ export function dailyList<T extends { id: string }>(
   return { html, update };
 }
 
-export function copyText(button: HTMLElement, value: string, t: Translate) {
+export function copyText(
+  button: HTMLElement,
+  value: string,
+  t: Translate,
+  {
+    feedback,
+    source,
+  }: {
+    feedback?: { status: HTMLElement; input?: HTMLInputElement };
+    source?: HTMLElement;
+  } = {},
+) {
   const site = siteCopy();
   void (async () => {
     try {
       await navigator.clipboard.writeText(value);
-      requireElement<HTMLElement>(document, "#success").textContent = site(
-        "copied",
-        t("targetIdCopied"),
-      );
+      (
+        feedback?.status ?? requireElement<HTMLElement>(document, "#success")
+      ).textContent = site("copied", t("targetIdCopied"));
     } catch {
-      const result = document.createElement("code");
+      if (feedback) {
+        feedback.status.textContent = site(
+          "copyError",
+          t("copyFailedSelectTheTextIn"),
+        );
+        feedback.input?.focus();
+        feedback.input?.select();
+        return;
+      }
+      const result = source ?? document.createElement("code");
       result.tabIndex = -1;
-      result.textContent = value;
       const error = requireElement<HTMLElement>(document, "#error");
-      error.replaceChildren(t("copyFailedSelectTheTextIn"), " ", result);
+      error.textContent = t("copyFailedSelectTheTextIn");
+      if (!source) {
+        result.textContent = value;
+        error.append(" ", result);
+      }
       result.focus();
       document.getSelection()?.selectAllChildren(result);
     }
@@ -479,12 +514,22 @@ export function showReference(
   openDialog(dialog, { trigger });
 }
 
+export function showRequestCount(count: number) {
+  for (const badge of document.querySelectorAll<HTMLElement>(
+    "[data-request-count]",
+  )) {
+    badge.hidden = !count;
+    badge.textContent = String(count);
+  }
+}
+
 export function identityCheck(me: AdminIdentity) {
   const { userId, role } = me;
   return {
     url: "/admin/api/v1/me",
     change(value: unknown) {
       const next = value as Partial<AdminIdentity>;
+      showRequestCount(next.requestCount ?? 0);
       if (next.userId !== userId || next.role !== role) {
         stopDaily();
         document.querySelector("[data-primary]")?.remove();

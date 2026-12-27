@@ -1,3 +1,15 @@
+import { installAuditOutcomes } from "./audit-outcomes.js";
+export {
+  assertDistinctFontFaces,
+  pinnedFontIds,
+  revisionFontIds,
+} from "./font-selection.js";
+import { FontsRepository } from "./repositories/fonts.js";
+export type {
+  FontFace,
+  FontDeclaration,
+  FontVersion,
+} from "./repositories/fonts.js";
 export {
   PDF_INSPECTOR_VERSION,
   PDF_QUALITY_INSPECTOR_VERSION,
@@ -12,6 +24,7 @@ export {
 } from "./repositories/document-probes.js";
 import { DocumentProbesRepository } from "./repositories/document-probes.js";
 import { PdfInspectionsRepository } from "./repositories/pdf-inspections.js";
+export { ProjectOutputRetention } from "./project-output-retention.js";
 export { ProjectStorage } from "./project-storage.js";
 export {
   ProjectDocumentState,
@@ -22,7 +35,24 @@ export {
   jobTicketCredential,
 } from "./job-credentials.js";
 export * from "./runtime-settings.js";
-export { draftRetentionPolicyRevisionKey } from "./repositories/settings.js";
+export * from "./sign-in-requests.js";
+export {
+  lockdownGeneration,
+  requestGeneration,
+  maintenanceMode,
+  ordinaryRequest,
+  ordinaryUseAllowed,
+  requestSignal,
+  watchRequest,
+  assertRequestActive,
+} from "./maintenance.js";
+import { assertRequestActive } from "./maintenance.js";
+export {
+  draftRetentionPolicyRevisionKey,
+  pinningKey,
+  userRetentionKeys,
+  type UserRetentionKey,
+} from "./repositories/settings.js";
 export {
   assertMinimumFreeStorage,
   assertNewJobsAccepted,
@@ -35,6 +65,7 @@ export {
 } from "./render-admission.js";
 export {
   assertRenderEntrypoint,
+  hasReadyRetrySource,
   requireReadyRenderSource,
   registerReadyRender,
   registerReservedRender,
@@ -78,9 +109,11 @@ export {
   registerReservedSourceBatch,
 } from "./source-lifecycle.js";
 export {
+  jobHistoryRetention,
   artifactHoursForJob,
   artifactRetentionExpiresAt,
   jobIsFinalSql,
+  jobHasKeptOutputsSql,
   legacyArtifactRetentionHours,
 } from "./artifact-availability.js";
 export { previewResolutionOf } from "./repositories/previews.js";
@@ -129,6 +162,7 @@ export class RendererDatabase {
   public readonly apiKeys: ApiKeysRepository;
   public readonly jobs: JobsRepository;
   public readonly sources: SourcesRepository;
+  public readonly fonts: FontsRepository;
   public readonly settings: SettingsRepository;
   public readonly artifacts: ArtifactsRepository;
   public readonly auditLogs: AuditLogsRepository;
@@ -157,6 +191,7 @@ export class RendererDatabase {
     this.apiKeys = new ApiKeysRepository(this.raw);
     this.jobs = new JobsRepository(this.raw);
     this.sources = new SourcesRepository(this.raw);
+    this.fonts = new FontsRepository(this.raw);
     this.settings = new SettingsRepository(this.raw);
     this.artifacts = new ArtifactsRepository(this.raw);
     this.auditLogs = new AuditLogsRepository(this.raw);
@@ -181,6 +216,7 @@ export class RendererDatabase {
     assertSupportedDatabaseVersion(this.raw);
     this.raw.exec(schemaSql);
     applyDatabaseMigrations(this.raw);
+    installAuditOutcomes(this.raw);
   }
   close(): void {
     this.raw.close();
@@ -204,6 +240,15 @@ export class RendererDatabase {
   }
 
   transaction<T>(operation: () => T): T {
+    return this.cleanupTransaction(() => {
+      // BEGIN IMMEDIATE serializes this check with the operator's stop.
+      assertRequestActive();
+      return operation();
+    });
+  }
+
+  /** Rollback of partial transfers must still run after a stop. */
+  cleanupTransaction<T>(operation: () => T): T {
     this.raw.exec("BEGIN IMMEDIATE");
     this.inTransaction = true;
     let result: T;
@@ -234,6 +279,19 @@ export class RendererDatabase {
     },
     event?: { id: string; at: string },
   ): void {
+    // A status read can race the response that reports a new operation ID.
+    // Use the same key as journal replay for one request per invocation.
+    if (
+      !event &&
+      input.result === "requested" &&
+      ((input.targetType === "application_update" &&
+        /^updop_[a-z0-9_]+$/i.test(input.targetId)) ||
+        (input.targetType === "tex_environment" &&
+          /^imgop_[a-z0-9_]+$/i.test(input.targetId)) ||
+        (input.targetType === "system" &&
+          /^backup_(create|verify)_[0-9a-f]{32}$/.test(input.targetId)))
+    )
+      event = { id: "manager_" + input.targetId, at: nowIso() };
     this.raw
       .prepare(
         `INSERT INTO audit_logs
@@ -241,7 +299,14 @@ export class RendererDatabase {
       VALUES (?,?,?,?,?,?,?,?,?,?,?)${event ? " ON CONFLICT(id) DO NOTHING" : ""}`,
       )
       .run(
-        event ? `audit_${event.id}` : newId("audit"),
+        event
+          ? `audit_${event.id}`
+          : newId(
+              input.result === "requested" &&
+                ["job", "source"].includes(input.targetType)
+                ? "audit_work"
+                : "audit",
+            ),
         input.actorType,
         input.actorId,
         input.action,
@@ -420,4 +485,7 @@ export class RendererDatabase {
 }
 
 export * from "./repositories/index.js";
+export { latestDatabaseMigration } from "./migrations.js";
 export { schemaSql } from "./schema.js";
+
+export { openStorageDirectory, verifyStorageFile } from "./storage-file.js";

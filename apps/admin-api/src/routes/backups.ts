@@ -1,3 +1,4 @@
+import { observeStatus, publicStatus } from "../services/audit-operations.js";
 import { createConnection } from "node:net";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -6,6 +7,22 @@ import { AppError, nowIso } from "@latex-renderer/shared";
 import { requireOwnerActor } from "../auth/actor.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
+
+function backupOperationId(value: object, action: string) {
+  const info = z
+    .object({
+      backup: z.object({ invocationId: z.string().optional() }).optional(),
+      verification: z
+        .object({ invocationId: z.string().optional() })
+        .optional(),
+    })
+    .safeParse(value);
+  const id =
+    action === "create"
+      ? info.data?.backup?.invocationId
+      : info.data?.verification?.invocationId;
+  return id && /^[0-9a-f]{32}$/.test(id) ? `backup_${action}_${id}` : undefined;
+}
 
 const policyKey = "backup_retention_policy";
 const limits = z.strictObject({
@@ -133,7 +150,8 @@ function requestBackup(
     socket.on("data", (chunk: string) => {
       if (settled) return;
       text += chunk;
-      if (text.length > (retention ? 4 * 1024 * 1024 : 4096)) return failure();
+      if (text.length > (retention ? 4 * 1024 * 1024 : 64 * 1024))
+        return failure();
       if (!text.endsWith("\n")) return;
       try {
         const result: unknown = JSON.parse(text);
@@ -150,8 +168,7 @@ function requestBackup(
   return { response, closed };
 }
 
-export function createBackupsRouter(deps: AdminDependencies): Hono {
-  const router = new Hono();
+export function createBackupControls(minFreeStorageBytes: number) {
   // latex-renderer-backup-control.socket refuses a fifth connection. At most
   // three are used here. Reads have their own queue, so slow reads never delay
   // a change.
@@ -185,11 +202,27 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       reads.clear();
     }
   };
+  return {
+    change,
+    changeQueue,
+    status: () =>
+      read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
+    retention: (proposedPolicy?: z.infer<typeof limits>) =>
+      read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
+        requestRetention(timeoutMs, minFreeStorageBytes, proposedPolicy),
+      ),
+  };
+}
+
+export function createBackupsRouter(deps: AdminDependencies): Hono {
+  const router = new Hono();
+  const { change, changeQueue, status, retention } =
+    deps.backupControls ?? createBackupControls(deps.minFreeStorageBytes);
   router.get("/status", async (c) => {
     await requireOwnerActor(deps, c, "admin:system:read");
-    return c.json(
-      await read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
-    );
+    const value = await status();
+    observeStatus(deps, "backup", value);
+    return c.json(publicStatus(value));
   });
   for (const action of ["create", "verify"] as const) {
     router.post(`/${action}`, async (c) => {
@@ -202,10 +235,11 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
         actorId: actor.id,
         action: `backup.${action}_requested`,
         targetType: "system",
-        targetId: "backup",
+        targetId: backupOperationId(status, action) ?? "backup",
         result: "requested",
       });
-      return c.json(status, 202);
+      observeStatus(deps, "backup", status);
+      return c.json(publicStatus(status), 202);
     });
   }
   router.get("/retention", async (c) => {
@@ -218,11 +252,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       query.length === 0
         ? undefined
         : parse(proposal, Object.fromEntries(query));
-    return c.json(
-      await read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
-        requestRetention(timeoutMs, deps.minFreeStorageBytes, proposedPolicy),
-      ),
-    );
+    return c.json(await retention(proposedPolicy));
   });
   router.post("/retention", async (c) => {
     const actor = await requireOwnerActor(deps, c, "admin:system:write");

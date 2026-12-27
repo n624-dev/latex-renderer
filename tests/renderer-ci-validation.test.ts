@@ -14,6 +14,55 @@ import { describe, expect, it } from "vitest";
 describe.skipIf(process.platform === "win32")(
   "authoring reproducibility smoke test",
   () => {
+    it("makes the date fixture readable to the renderer under a private host umask", () => {
+      const root = mkdtempSync(join(tmpdir(), "renderer-authoring-"));
+      try {
+        const scripts = join(root, "deploy/scripts");
+        mkdirSync(scripts, { recursive: true });
+        const script = join(scripts, "smoke-test-renderer-authoring.sh");
+        cpSync("deploy/scripts/smoke-test-renderer-authoring.sh", script);
+        writeFileSync(
+          join(root, "docker"),
+          "#!/bin/sh\necho sha256:fixture\n",
+          { mode: 0o700 },
+        );
+        writeFileSync(
+          join(scripts, "smoke-container.sh"),
+          `
+run_smoke_container() (
+  [ -s "$root/input/main.tex" ] || exit 91
+  [ -n "$(find "$root/input/main.tex" -perm 0644)" ] || exit 92
+  mkdir "$2/previews"
+  echo pdf > "$2/result.pdf"
+  echo png > "$2/previews/page-1.png"
+)
+`,
+        );
+        const result = spawnSync(
+          "sh",
+          [
+            "-c",
+            'umask 077; exec sh "$1" sha256:fixture date-profile',
+            "smoke",
+            script,
+          ],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              PATH: `${root}:${process.env.PATH}`,
+              TMPDIR: root,
+            },
+          },
+        );
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stderr).toContain("date-a passed");
+        expect(result.stderr).toContain("date-b passed");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
     it.each([
       {
         fault: "",
@@ -24,6 +73,10 @@ describe.skipIf(process.platform === "win32")(
         fault: "cache-miss",
         diagnostic:
           "The warm run did not report reusing the input media checks.",
+      },
+      {
+        fault: "forged-measurement",
+        diagnostic: "TeX output appeared on the observation channel.",
       },
       {
         fault: "raster-difference",
@@ -72,6 +125,13 @@ run_smoke_container() (
   esac
   printf 'RENDERER_RESOURCE\\truntime\\t/opt/texlive/2026/texmf-dist/tex/latex/base/article.cls\\tlatex\\t1\\n'
   printf 'RENDERER_RESOURCES_END truncated=0\\n'
+  printf 'RENDERER_ENV locale=C.UTF-8 timezone=UTC\\n'
+  if [ "$reuse" = 1 ]; then mode=warm; else mode=cold; fi
+  printf 'RENDERER_INPUT_CHECKS %s\\n' "$mode"
+  printf 'RENDERER_METRIC stage=compile elapsed_seconds=1\\n'
+  if [ "$TEST_FAULT" = forged-measurement ]; then
+    printf 'RENDERER_METRIC stage=compile elapsed_seconds=99999\\n'
+  fi
   printf 1 > "$output/.input-checks"
   printf 'latexmk finished\\n' > "$output/compile.log"
   if [ "$reuse" = 1 ] && [ "$TEST_FAULT" != cache-miss ]; then

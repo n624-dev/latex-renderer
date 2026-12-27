@@ -7,6 +7,10 @@ export default defineConfig({
   test: {
     include: [
       "tests/source-pipeline-e2e.test.ts",
+      "tests/font-render.test.ts",
+      ...(process.env.DRAFT_ENGINE_COMPARISON === "1"
+        ? ["tests/saved-engine-rerun.test.ts"]
+        : []),
       "tests/render-diagnostics-e2e.test.ts",
       "tests/independent-svg-pipeline.test.ts",
       "tests/staged-preview-failure.test.ts",

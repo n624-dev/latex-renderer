@@ -172,6 +172,12 @@ const operations: McpOperations = {
         },
       },
     }),
+  listJobs: () =>
+    Promise.resolve({
+      success: true,
+      operation: "get_project_revision_jobs",
+      result: { page: { items: [], hasMore: false, nextCursor: null } },
+    }),
   getProjectRevisionJobs: () =>
     Promise.resolve({
       success: true,
@@ -456,43 +462,52 @@ describe("local MCP v2", () => {
       ],
     });
   });
-  it("requests expanded manifest evidence without adding query parameters", async () => {
-    const renderer = new RendererClient(
-      "https://renderer.example.test",
-      secret,
-    );
-    const manifest = {
-      schemaVersion: 1,
-      pdfFontResources: { status: "unknown" },
-    };
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation((request, init) => {
-        const url =
-          typeof request === "string"
-            ? request
-            : request instanceof URL
-              ? request.href
-              : request.url;
-        expect(url).toMatch(/\/manifest$/);
-        expect(new Headers(init?.headers).get("Prefer")).toBe(
-          "render-manifest-stage-dates",
-        );
-        return Promise.resolve(Response.json(manifest));
-      });
-    try {
-      await expect(
-        renderer.runAuthoringOperation("get_render_manifest", {
-          jobId: `job_${"1".repeat(32)}`,
-        }),
-      ).resolves.toEqual(manifest);
-      expect(fetch).toHaveBeenCalledTimes(1);
-    } finally {
-      fetch.mockRestore();
-    }
-  });
+  it.each([undefined, { offset: 1, limit: 2 }])(
+    "only sends a manifest window when requested (%j)",
+    async (page) => {
+      const renderer = new RendererClient(
+        "https://renderer.example.test",
+        secret,
+      );
+      const manifest = {
+        schemaVersion: 1,
+        production: { version: 1 },
+        pdfFontResources: { status: "unknown" },
+      };
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation((request, init) => {
+          const url =
+            typeof request === "string"
+              ? request
+              : request instanceof URL
+                ? request.href
+                : request.url;
+          const target = new URL(url);
+          expect(target.pathname).toMatch(/[/]manifest$/);
+          expect(Object.fromEntries(target.searchParams)).toEqual(
+            page ? { offset: "1", limit: "2" } : {},
+          );
+          expect(new Headers(init?.headers).get("Prefer")).toBe(
+            "render-production-v1",
+          );
+          return Promise.resolve(Response.json(manifest));
+        });
+      try {
+        await expect(
+          renderer.runAuthoringOperation("get_render_manifest", {
+            jobId: `job_${"1".repeat(32)}`,
+            ...page,
+          }),
+        ).resolves.toEqual(manifest);
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
 
-  it("recovers manifest resource evidence from a previous server with one GET retry", async () => {
+  it("recovers manifest resource evidence from a previous server", async () => {
     const renderer = new RendererClient(
       "https://renderer.example.test",
       secret,
@@ -544,6 +559,7 @@ describe("local MCP v2", () => {
         ),
       ).resolves.toEqual(expanded);
       expect(preferences).toEqual([
+        "render-production-v1",
         "render-manifest-stage-dates",
         "render-manifest-resources",
       ]);
@@ -902,6 +918,17 @@ describe("local MCP v2", () => {
     };
     const restricted = {
       operationAvailability: {
+        search_fonts: {
+          status: "missing_scope",
+          missingScopes: ["render:create"],
+          alternative: { surface: "api_key" },
+        },
+        "search_fonts.registered": { status: "available" },
+        "search_fonts.check": {
+          status: "missing_scope",
+          missingScopes: ["render:project:read"],
+          alternative: { surface: "api_key" },
+        },
         upload_source: {
           status: "missing_scope",
           missingScopes: ["render:create"],
@@ -980,6 +1007,25 @@ describe("local MCP v2", () => {
     ).toMatchObject({
       annotations: { readOnlyHint: true, destructiveHint: false },
     });
+    const manifestTool = asRecord(
+      listed.find(({ name }) => name === "get_render_manifest"),
+    );
+    expect(manifestTool.inputSchema).not.toHaveProperty("$schema");
+    expect(manifestTool.outputSchema).toMatchObject({
+      type: "object",
+      required: ["success", "operation"],
+      properties: {
+        result: {
+          properties: {
+            jobId: { type: "string" },
+            workerObservations: { type: "array" },
+          },
+        },
+      },
+    });
+    expect(
+      Buffer.byteLength(JSON.stringify(manifestTool.outputSchema)),
+    ).toBeLessThan(10 * 1024);
     const diffInput = {
       before: { revisionId },
       after: { revisionId: `revision_${"e".repeat(32)}` },
@@ -1163,6 +1209,55 @@ describe("local MCP v2", () => {
             projectId,
             removed: [revisionId],
             estimatedSourceBytes: 10,
+          },
+        },
+      },
+      {
+        name: "get_project_output_retention",
+        input: {},
+        method: "GET",
+        path: "/output-retention",
+        result: {
+          projectId,
+          mode: "final",
+          immediate: false,
+          keptJobs: [],
+          nextCursor: null,
+          plan: null,
+        },
+      },
+      {
+        name: "update_project_output_retention",
+        input: { change: "all", planHash },
+        method: "PATCH",
+        path: "/output-retention",
+        result: {
+          projectId,
+          mode: "all",
+          immediate: false,
+          keptJobs: [],
+          nextCursor: null,
+          plan: null,
+        },
+      },
+      {
+        name: "update_project_output_retention",
+        input: { change: "release-all" },
+        method: "PATCH",
+        path: "/output-retention",
+        result: {
+          projectId,
+          mode: "all",
+          immediate: false,
+          keptJobs: [],
+          nextCursor: null,
+          plan: {
+            change: "release-all",
+            immediate: false,
+            target: null,
+            planHash,
+            expiresOnRelease: false,
+            releaseAll: { count: 0, bytes: 0, expireNow: 0 },
           },
         },
       },
@@ -1948,6 +2043,16 @@ describe("local MCP v2", () => {
       "Local MCP",
     );
 
+    const account = asRecord(
+      await connection.request("tools/call", {
+        name: "get_project_revision_jobs",
+        arguments: { account: true, status: "failed" },
+      }),
+    );
+    expect(account.structuredContent).toMatchObject({
+      success: true,
+      result: { page: { items: [] } },
+    });
     const argumentsByTool: Record<McpToolName, Record<string, string>> = {
       upload_source: { path: "/tmp/project" },
       create_render_job: {

@@ -4,28 +4,32 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "8d1e9b8ded75"
-translatedFrom: "cfd924a080db"
+revision: "440c9187e00c"
+translatedFrom: "811486560638"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
 
+Zaplanowane kopie zapasowe zawierają oryginalne pliki PDF i SVG przechowywane długoterminowo. Po usunięciu plików roboczych pozostają one w istniejących kopiach do czasu ich wygaśnięcia.
+
 | Rodzaj | Zawartość | Zastosowanie |
 | --- | --- | --- |
-| **Kopia okresowa** | Baza SQLite i wejściowe archiwa ZIP wskazane przez aktywne rewizje, szkice i tworzone podglądy | Ochrona bazy danych, projektów i edytowanych dokumentów |
+| **Kopia okresowa** | Baza SQLite i wejściowe archiwa ZIP wskazane przez aktywne rewizje, szkice i tworzone podglądy, pliki PDF i SVG zachowane bezterminowo w projektach | Ochrona bazy danych, projektów i edytowanych dokumentów |
 | **Punkt odzyskiwania aktualizacji** | SQLite tuż przed aktualizacją, cały magazyn aplikacji i informacje o wcześniejszych wersjach | Badanie awarii i odtwarzanie poprzedniego stanu |
 | **Osobna kopia konfiguracji hosta** | Pliki takie jak `/etc/latex-renderer/`, klucze prywatne, certyfikaty TLS i stan Akebi | Odbudowa hosta po awarii |
 
+- W podglądzie przywracania `finalFiles` zlicza każdy plik tylko raz.
 - Po odtworzeniu kopii okresowej otwórz projekt w edytorze, aby ponownie wygenerować podgląd. Wyniki zadań tymczasowych oraz robocze pamięci podręczne nie wchodzą w skład kopii.
 - Zabezpiecz osobno konfigurację, certyfikaty i klucz deszyfrujący (tożsamość age). **Przechowuj zaszyfrowane kopie i klucz w różnych bezpiecznych miejscach, by jedno zdarzenie nie pozbawiło Cię obu.**
 
 ## Ręczne tworzenie kopii {#手動で作成する}
 
 1. Zaloguj się jako właściciel i otwórz **[Administracja → Kopie zapasowe](/admin/backups/)**.
-2. Wybierz **Utwórz kopię zapasową** i potwierdź. Wynik pojawi się automatycznie. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
-3. Kliknij **Zweryfikuj najnowszą kopię** i w sekcji **Ostatnia weryfikacja** sprawdź nazwę pliku oraz czas. Na serwerze musi być dostępny klucz deszyfrujący.
+2. Wybierz **Utwórz kopię zapasową** i potwierdź. W sekcji **Najnowsza kopia** sprawdź godzinę i rozmiar.
+3. Wybierz **Zweryfikuj najnowszą kopię**. Na serwerze musi być klucz deszyfrujący. W sekcji **Ostatnia udana weryfikacja** sprawdź godzinę i to, czy zweryfikowano najnowszą kopię.
+4. W sekcji **Następne czyszczenie** sprawdź daty kopii do usunięcia. Aby przywrócić kopię na serwerze, rozwiń **Nazwa pliku** w jej wierszu i skopiuj nazwę.
 
 ### Tworzenie i sprawdzanie kopii z wiersza poleceń {#コマンドで作成-検証する}
 
@@ -59,7 +63,9 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Komunikat `restore_test.completed` wskazuje na zakończenie weryfikacji. Test sprawdza spójność SQLite i wejściowych ZIP rozpakowanych w miejscu tymczasowym. W nowszych kopiach `application.version` i `application.commit` wskazują wersję, która utworzyła kopię. W przypadku starszych kopii z `application: null` sprawdź używaną wtedy wersję we własnych zapisach. Możesz też sprawdzić kopię zewnętrzną, pobierając ją z miejsca przechowywania.
 
-## v1.7.2 · Zapisz kopię {#save-172}
+- `projectFinalArtifactCount` — pliki PDF i SVG zachowane bezterminowo w projektach
+
+## v1.7.2 Zapisz kopię {#save-172}
 
 Po pierwszej aktualizacji do v1.7.3 skopiuj sprawdzony punkt przywracania v1.7.2 poza katalog objęty automatycznym czyszczeniem, zanim przejdziesz dalej. Domyślnie zachowywane są dwa punkty. Zastąp `POINT_ID` identyfikatorem dla `release.version = 1.7.2`.
 
@@ -87,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Sprawdzanie stanu w starszych wersjach
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Przed kontrolą wstępną)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Przed kontrolą wstępną)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -100,18 +106,45 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Przed kontrolą wstępną) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Przed kontrolą wstępną)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` kończy przegląd i wznawia usługi, gdy są spełnione warunki. Jeśli zamierzasz odtworzyć dane, pozostaw ochronę punktu i przejdź dalej.
 
 ## Odtwarzanie danych {#データを復旧する場合}
+
+**Przywróć kopię zapasową**
+
+`sudo n624-latex server setup --cui`
+
+Używaj tylko lokalnego archiwum z zaufanej lokalizacji. Odszyfrowanie za pomocą `age` i sprawdzenie integralności nie dowodzą, kto utworzył archiwum.
+
+Zastępuje bazę danych, konta, zadania i dane wejściowe. Późniejsze zmiany i pliki spoza kopii zostaną utracone. Na serwerze podaj nazwę lokalnej kopii z tej samej wersji. Sprawdź `lostOrChanged` i zastąp `ID` wartością `approval`. Po przerwaniu uruchom `recover`. Sprawdź dostęp przed zdjęciem blokady.
+
+`server restore` zastępuje `storage/fonts/` zweryfikowanymi zarejestrowanymi czcionkami z tej samej kopii co baza danych. Jeśli starsza kopia nie zawiera czcionek, podgląd pokazuje `restoreFonts: false`, a obecne czcionki pozostają bez zmian.
+
+`BACKUP_INPUT_UNAVAILABLE` — Anulowano zadanie, ponieważ w kopii zapasowej brakowało danych wejściowych.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Zmiany wprowadzone po wykonaniu kopii zostaną utracone. W tej wersji nie można cofnąć aktualizacji samej aplikacji. Przećwicz odtwarzanie na hoście testowym przed wykonaniem go w środowisku produkcyjnym.
 
 1. **Wybierz punkt docelowy i zabezpiecz stan bieżący.** Znajdź kopię i wersję aplikacji zgodną z jej schematem. Przed zmianami w środowisku produkcyjnym zachowaj oddzielnie bieżącą bazę, magazyn plików i konfigurację.
 2. **Zatrzymaj usługi.** Używając wspólnej blokady administracyjnej, zatrzymaj wszystkie usługi i czasomierze zapisujące do bazy lub magazynu, aby uniknąć konfliktu z aktualizacją lub czyszczeniem.
 3. **Rozpakuj i zweryfikuj.** Odszyfruj i rozpakuj archiwum do pustego prywatnego katalogu i sprawdź jego integralność. W przypadku punktu aktualizacji porównaj także zarządzany przez roota `summary.json` z manifestem wewnątrz archiwum.
-4. **Przywróć jeden stan z przeszłości.** SQLite oraz magazyn plików wejściowych i wyników muszą pochodzić z **tego samego punktu odzyskiwania**. W przypadku kopii okresowej umieść każdy ZIP w zweryfikowanym położeniu `storage_key` wskazanym przez odtworzoną bazę. Użyj odpowiednich wersji, plików konfiguracyjnych, właścicieli i uprawnień.
-5. **Uruchom i sprawdź.** Sprawdź logowanie, konwersję zapisanego projektu, pobieranie wyników i utworzenie kolejnej kopii. Jeśli eksport dziennika audytu zatrzyma się z powodu niezgodności pozycji, skorzystaj z [odzyskiwania dzienników audytu](/pl/docs/reference/#監査ログの復旧).
+4. **Przywróć jeden stan z przeszłości.** SQLite oraz magazyn plików wejściowych i wyników muszą pochodzić z **tego samego punktu odzyskiwania**. W przypadku kopii okresowej umieść każdy ZIP w zweryfikowanym położeniu `storage_key` wskazanym przez odtworzoną bazę. Użyj odpowiednich wersji, plików konfiguracyjnych, właścicieli i uprawnień. Przywróć każdy plik z `projectFinalArtifacts` pod zweryfikowaną ścieżką `storagePath` względem katalogu głównego magazynu.
+5. **Przywróć zarejestrowane czcionki.** Przywróć każdą czcionkę z `manifest.fonts` pod zweryfikowaną ścieżką `storagePath` względem katalogu głównego magazynu. Ustaw tego samego właściciela i takie same uprawnienia jak dla pozostałych plików w magazynie. W przypadku starszej kopii bez czcionek pozostaw `storage/fonts/` bez zmian.
+6. **Uruchom i sprawdź.** Sprawdź logowanie, konwersję zapisanego projektu, pobieranie wyników i utworzenie kolejnej kopii. Jeśli eksport dziennika audytu zatrzyma się z powodu niezgodności pozycji, skorzystaj z [odzyskiwania dzienników audytu](/pl/docs/reference/#監査ログの復旧).
 
 Zobacz [Format i weryfikacja kopii operacyjnych](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) oraz [Projekt punktów odzyskiwania aktualizacji](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Klucze podpisywania biletów {#ticket-keys}
+
+Przywracanie zachowuje klucze serwera docelowego i późniejszy termin końca blokady z obu baz danych.

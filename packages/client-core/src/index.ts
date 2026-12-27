@@ -66,6 +66,8 @@ import {
 } from "@latex-renderer/zip-validation";
 import ignore, { type Ignore } from "ignore";
 import { shouldExcludeProjectPath } from "./project-files.js";
+import { reviewArchive, type ReviewFiles } from "./preflight.js";
+export type { ReviewFiles, MissingReference } from "./preflight.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
 import { pollUntilTerminal, readStatusWithRetry, waitFor } from "./polling.js";
 import {
@@ -90,6 +92,11 @@ import {
   assertSafeOutputFile,
 } from "./output-safety.js";
 export { ensureSecureDirectory } from "./output-safety.js";
+export {
+  downloadDraftFile,
+  draftChanges,
+  readRequirements,
+} from "./authoring.js";
 export { planProjectRevisionCleanup } from "./project-storage.js";
 export {
   saveJobSource,
@@ -112,6 +119,8 @@ export {
 };
 
 export {
+  jobStatuses,
+  type JobStatus,
   previewResolutionModes,
   renderEngineSchema,
   renderIdempotencyKeyPattern,
@@ -154,7 +163,10 @@ export interface ClientTransport {
     idempotencyKey: string,
     outputs?: readonly RenderOutput[],
     engine?: RenderEngine,
-    options?: { signal?: AbortSignal | undefined },
+    options?: {
+      signal?: AbortSignal | undefined;
+      fontIds?: readonly string[] | undefined;
+    },
   ): Promise<SourceRenderResponse>;
   job(
     jobId: string,
@@ -225,6 +237,7 @@ export interface ClientCoreOptions {
   onEvent?: (event: ClientCoreEvent) => void;
   outputs?: readonly RenderOutput[];
   engine?: RenderEngine | undefined;
+  fontIds?: readonly string[] | undefined;
   pdfOnly?: boolean;
   /** Explicitly generate these pages; default downloads only existing PNGs. */
   previewPages?: readonly number[];
@@ -248,7 +261,29 @@ interface RenderSubmissionOptions extends ClientCoreOptions {
   sleep?: ((milliseconds: number) => Promise<void>) | undefined;
 }
 
+async function reviewedSource(
+  zip: string,
+  entrypoint: string,
+  source: { size: number; files: number; sha256: string },
+  limits: ResourceLimits | undefined,
+  options: RenderOptions,
+) {
+  if (!options.reviewFiles) return source;
+  assertArchiveSize(source.size, limits ?? DEFAULT_RESOURCE_LIMITS);
+  const update = await reviewArchive(
+    zip,
+    entrypoint,
+    limits,
+    options.reviewFiles,
+    options.signal,
+  );
+  return update
+    ? { ...update, sha256: await hashFile(zip, options.signal) }
+    : source;
+}
+
 export interface RenderOptions extends RenderSubmissionOptions {
+  reviewFiles?: ReviewFiles | undefined;
   entrypoint?: string;
   outputDirectory?: string;
   /** Fixed delay between status reads. By default the delay is 1 second, and
@@ -287,6 +322,13 @@ export async function renderProject(
       options.signal,
       limits,
     );
+    prepared.source = await reviewedSource(
+      zipPath,
+      entrypoint,
+      prepared.source,
+      limits,
+      options,
+    );
     options.onEvent?.({ type: "archive.created", ...prepared.source });
     const outputDirectory =
       requestedOutput ?? resolve(join(prepared.outputRoot, ".render"));
@@ -322,10 +364,12 @@ export async function compileProjectPdf(
   input: string,
   options: Pick<
     RenderOptions,
+    | "reviewFiles"
     | "pollIntervalMs"
     | "pollTimeoutMs"
     | "remainingMs"
     | "onEvent"
+    | "fontIds"
     | "engine"
     | "signal"
   > & {
@@ -365,7 +409,7 @@ export async function compileProjectPdf(
   let publishingPdf = false;
   try {
     const zip = join(work, "source.zip");
-    const archive = await createProjectArchive(
+    const initial = await createProjectArchive(
       root,
       zip,
       entrypoint,
@@ -373,12 +417,20 @@ export async function compileProjectPdf(
       options.signal,
       limits,
     );
+    const archive = await reviewedSource(
+      zip,
+      entrypoint,
+      initial,
+      limits,
+      options,
+    );
     options.onEvent?.({ type: "archive.created", ...archive });
     const engine =
       options.engine ?? (await resolveLocalTexEngine(root, zip, entrypoint));
     const source = await reserveAndUploadSource(client, zip, archive, options);
     const ticket = await startSourceJob(client, source.sourceId, entrypoint, {
       engine,
+      fontIds: options.fontIds,
       signal: options.signal,
     });
     jobId = ticket.jobId;
@@ -672,6 +724,32 @@ export function submitProjectRevisionRender(
   );
 }
 
+/** Change, save or render a Draft. A lost reply reports the key to replay with. */
+export function submitDraftOperation(
+  client: {
+    runAuthoringOperation(
+      operation:
+        "apply_project_changes" | "save_project_draft" | "render_project_draft",
+      input: Record<string, unknown>,
+      options: { signal?: AbortSignal | undefined },
+    ): Promise<unknown>;
+  },
+  operation: Parameters<typeof client.runAuthoringOperation>[0],
+  input: { projectId: string } & Record<string, unknown>,
+  { idempotencyKey = randomUUID(), signal }: RenderSubmissionOptions = {},
+) {
+  return submitRenderAdmission(
+    { idempotencyKey, projectId: input.projectId },
+    signal,
+    () =>
+      client.runAuthoringOperation(
+        operation,
+        { ...input, idempotencyKey },
+        { signal },
+      ),
+  );
+}
+
 function renderAbortReason(signal: AbortSignal | undefined) {
   const reason: unknown = signal?.reason;
   if (reason instanceof AppError) return reason;
@@ -726,12 +804,14 @@ export function renderFailureRecovery(
   return {
     ...accepted,
     ...(uncertain ? { admissionUncertain: true as const } : {}),
+    ...(details.projectCreation === true
+      ? { projectCreation: true as const }
+      : {}),
     idempotencyKey,
     ...(sourceId === undefined ? {} : { sourceId }),
     ...(retryOfJobId === undefined ? {} : { retryOfJobId }),
-    ...(projectId === undefined || revisionId === undefined
-      ? {}
-      : { projectId, revisionId }),
+    ...(projectId === undefined ? {} : { projectId }),
+    ...(revisionId === undefined ? {} : { revisionId }),
   };
 }
 
@@ -759,6 +839,10 @@ export function renderRecoveryMessage(
     jobId,
     lastStatus,
   } = recovery ?? {};
+  if (recovery?.projectCreation && idempotencyKey)
+    return cliCommand
+      ? `${cliCommand} projects create <name> --idempotency-key ${idempotencyKey}`
+      : `create_project · idempotencyKey=${idempotencyKey}`;
   let check: string | undefined;
   if (jobId) {
     const query = cliCommand
@@ -766,6 +850,8 @@ export function renderRecoveryMessage(
       : `Call get_render_status with jobId ${jobId}`;
     check = `${query} (last observed status: ${lastStatus ?? "unknown"}).`;
   }
+  if (idempotencyKey && admissionUncertain && projectId && !revisionId)
+    return `The result is unknown. Repeat the same Draft ${cliCommand ? "command with --idempotency-key" : "operation with idempotencyKey"} ${idempotencyKey} within 24 hours.`;
   if (idempotencyKey && (admissionUncertain || (projectId && revisionId))) {
     let instruction: string;
     if (cliCommand && projectId && revisionId) {
@@ -1214,6 +1300,7 @@ async function startSourceJob(
     idempotencyKey = randomUUID(),
     outputs = ["pdf"],
     engine,
+    fontIds,
     signal,
   }: RenderSubmissionOptions,
 ): Promise<SourceRenderResponse> {
@@ -1226,6 +1313,7 @@ async function startSourceJob(
       engine,
       {
         signal,
+        ...(fontIds && { fontIds }),
       },
     ),
   );
@@ -1245,7 +1333,7 @@ async function submitRenderAdmission<T>(
   recovery: { idempotencyKey: string } & (
     | { sourceId: string }
     | { retryOfJobId: string }
-    | { projectId: string; revisionId: string }
+    | { projectId: string; revisionId?: string }
   ),
   signal: AbortSignal | undefined,
   submit: () => Promise<T>,
@@ -1339,16 +1427,15 @@ export async function createProjectArchive(
       try {
         validateSourceFilePath(name);
       } catch (error) {
-        if (
-          error instanceof AppError &&
+        if (!(error instanceof AppError)) throw error;
+        throw new AppError(
+          error.code,
           error.code === "ZIP_EXTENSION_REJECTED"
-        )
-          throw new AppError(
-            error.code,
-            `Unsupported project file: ${name}`,
-            error.status,
-          );
-        throw error;
+            ? `Unsupported project file: ${name}`
+            : // A refused name can contain control characters. Print them escaped.
+              `${error.message}: ${JSON.stringify(name)}`,
+          error.status,
+        );
       }
       if (name === requiredEntrypoint) entrypointFound = true;
       if (extname(name).toLowerCase() === ".tex") texFound = true;

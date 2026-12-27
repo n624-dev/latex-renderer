@@ -7,7 +7,7 @@ import {
 import { formatBytes, formatDate, timeZoneLabel } from "../format.js";
 import { statusBadge } from "../status.js";
 import type { AdminMessage } from "../../admin-messages.js";
-import { formText, requireElement, type AdminView } from "./view.js";
+import { copyText, formText, requireElement, type AdminView } from "./view.js";
 
 interface BackupUnitState {
   active: string;
@@ -44,6 +44,7 @@ interface PruneResult {
 
 interface RetentionStatus {
   archives?: { name: string; bytes: number }[];
+  latestVerification?: BackupStatus["latestVerification"];
   schedule: string;
   freeBytes: number;
   latestBackup?: { archive: string; modifiedAt: string } | null;
@@ -95,10 +96,6 @@ export function createBackups(view: AdminView) {
   const label = (key: AdminMessage) => esc(adminMessage(key));
   const t = adminMessage;
   const count = (n: number) => esc(t("itemCount", { count: n }));
-  function archiveList(archives: string[]) {
-    return `<ul>${archives.map((archive) => `<li>${esc(archive)}</li>`).join("")}</ul>`;
-  }
-
   function warnings(codes: string[]) {
     return codes.length
       ? `<div class="notice warning"><strong>${label("errorsAndWarnings")}</strong>
@@ -113,82 +110,119 @@ export function createBackups(view: AdminView) {
       : "";
   }
 
-  function deletionList(plan: RetentionPlan) {
-    return `<p><strong>${label("retentionDeletionList")}</strong></p>
-      ${plan.delete.length ? archiveList(plan.delete) : `<p>${label("retentionNoDeletions")}</p>`}`;
+  function archiveDate(name: string, data: RetentionStatus, list = false) {
+    const date =
+      archiveTime(name) ??
+      (data.latestBackup?.archive === name
+        ? data.latestBackup.modifiedAt
+        : undefined);
+    if (!date) return "—";
+    const value = list
+      ? formatDate(date, document.documentElement.lang, "list")
+      : fmt(date);
+    return `<time datetime="${esc(date)}">${esc(value)}</time>`;
   }
 
-  function planSummary(plan: RetentionPlan) {
-    return `${deletionList(plan)}
-      <p>${label("retentionProtection")}</p>
-      ${plan.protected.length ? archiveList(plan.protected) : ""}
-      ${warnings(plan.warnings)}`;
+  function fileDetails(name: string, copy = false) {
+    return `<details><summary>${label("backupFileName")}</summary><code>${esc(name)}</code>${copy ? ` <button type="button" data-copy-backup>${label("copyCredential")}</button>` : ""}</details>`;
   }
 
-  function runDetails(run: PruneResult) {
-    const deleted = run.deleted?.length
-      ? `<p>${label("retentionDeletedArchives")}</p>${archiveList(run.deleted)}`
-      : `<p>${label("retentionNoDeletedArchives")}</p>`;
-    return `${run.at ? `<p>${esc(fmt(run.at))}</p>` : ""}
-      ${run.deleted ? deleted : ""}
-      ${warnings(run.warnings)}`;
-  }
-
-  function limitsSummary(limits: RetentionLimits) {
-    return esc(
-      t("backupLimits", {
-        days: limits.maxAgeDays,
-        generations: limits.maxGenerations,
-        size: formatBytes(limits.maxTotalBytes),
-      }),
+  function archiveList(
+    names: string[],
+    data: RetentionStatus,
+    confirm = false,
+  ) {
+    const sizes = new Map(
+      data.archives?.map(({ name, bytes }) => [name, bytes]),
     );
+    return `<ul class="attributes num">${names.map((name) => `<li><div>${archiveDate(name, data)}${confirm ? fileDetails(name) : ""}</div><span class="r">${formatBytes(sizes.get(name))}</span></li>`).join("")}</ul>`;
   }
 
-  function stateLabel({ active, result }: BackupUnitState) {
-    if (active === "activating" || active === "active")
-      return statusBadge("running", t("running"));
-    if (result !== "success" && result !== "unknown")
-      return statusBadge("failed", t("failed") + " (" + result + ")");
-    if (active === "failed") return statusBadge("failed", t("failed"));
-    return active === "inactive" && result === "success"
-      ? statusBadge("queued", t("backupIdle"))
-      : statusBadge("unconfirmed", t("unknown"));
+  function deletionList(
+    plan: RetentionPlan,
+    data: RetentionStatus,
+    confirm = false,
+  ) {
+    if (!plan.delete.length) return `<p>${label("retentionNoDeletions")}</p>`;
+    return `<p class="num"><strong>${esc(t("retentionDeletionList", { count: plan.delete.length, size: formatBytes(plan.deletedBytes) }))}</strong></p>
+      ${archiveList(plan.delete, data, confirm)}`;
   }
-  function retentionSummary(status: RetentionStatus) {
-    const schedule = Object.hasOwn(scheduleMessages, status.schedule)
-      ? label(
-          scheduleMessages[status.schedule as keyof typeof scheduleMessages],
+
+  function runDetails(run: PruneResult, data: RetentionStatus) {
+    const failed = run.status === "failed";
+    const result = run.at
+      ? esc(
+          t(failed ? "retentionRunFailed" : "retentionLastRun", {
+            time: fmt(run.at),
+          }),
         )
-      : esc(status.schedule);
-    const latest = status.latestBackup;
-    return `<dl class="kv">
-      <dt>${label("retentionSchedule")}</dt><dd>${schedule}</dd>
-      <dt>${label("retentionFreeBytes")}</dt><dd>${formatBytes(status.freeBytes)}</dd>
-      <dt>${label("retentionLatestLocalBackup")}</dt><dd>${latest ? `${esc(fmt(latest.modifiedAt))} ${esc(latest.archive)}` : label("noRecord")}</dd>
-      <dt>${label("retentionCurrentPolicy")}</dt><dd data-retention-policy>${status.policy ? limitsSummary(status.policy) : label("retentionUnconfirmed")}</dd>
-      <dt>${label("retentionSuggestedLimits")}</dt><dd>${status.candidates ? limitsSummary(status.candidates) : label("retentionFirstBackupRequired")}</dd>
-      </dl>
-      <div>${warnings(status.plan.warnings.filter((code) => code !== "RETENTION_CONFIRMATION_REQUIRED"))}</div><details${status.confirmationRequired ? " open data-confirmation-required" : status.plan.delete.length ? " open" : ""}><summary>${label("retentionCurrentPlan")}</summary>${planSummary({ ...status.plan, warnings: [] })}</details>
-      <h4>${label("retentionLastRun")}</h4>
-      ${status.lastRun ? `<p>${label(status.lastRun.status === "succeeded" ? "succeeded" : "failed")}</p>${runDetails(status.lastRun)}` : `<p>${label("noRecord")}</p>`}`;
+      : "";
+    const deleted = !run.deleted
+      ? ""
+      : run.deleted.length
+        ? esc(t("retentionDeletedArchives", { count: run.deleted.length }))
+        : label("retentionNoDeletedArchives");
+    return `${result || deleted ? `<p class="${failed ? "notice warning" : "small"}"><span>${result} ${deleted}</span></p>` : ""}${run.deleted?.length ? `<details><summary>${label("deletedBackups")}</summary><ul>${run.deleted.map((name) => `<li>${archiveDate(name, data)}</li>`).join("")}</ul></details>` : ""}${warnings(run.warnings)}`;
   }
 
-  function archives(status: RetentionStatus) {
-    if (!status.archives) return "";
-    const entries = status.archives;
-    const locale = document.documentElement.lang;
-    const rows = entries.map(({ name, bytes }) => {
-      const date = archiveTime(name);
-      return `<tr role="row"><td class="main num" role="cell">${date ? esc(formatDate(date, locale, "list")) : "—"}</td>
-      <td role="cell">${status.plan.protected.includes(name) ? label("protectedArchive") : ""}</td>
-      <td class="r1 num" role="cell">${formatBytes(bytes)}</td><td role="cell" class="sub mono">${esc(name)}</td></tr>`;
+  function limitsTable(
+    policy: RetentionLimits | null,
+    candidates: RetentionLimits | null,
+    preview = false,
+  ) {
+    const suggested =
+      candidates &&
+      limitFields.some(([name]) => candidates[name] !== policy?.[name]);
+    const rows = limitFields.map(([name, key]) => {
+      const value = (limits: RetentionLimits) =>
+        name === "maxTotalBytes" ? formatBytes(limits[name]) : limits[name];
+      return `<tr><th scope="row">${label(name === "maxTotalBytes" ? "backupTotalSize" : key)}</th>
+        <td data-retention-policy>${policy ? value(policy) : label("notSet")}</td>
+        ${suggested ? `<td>${policy?.[name] === candidates[name] ? "" : value(candidates)}</td>` : ""}</tr>`;
     });
-    const table = (body: string[]) =>
-      `<table class="list stack" role="table"><thead role="rowgroup"><tr role="row">${(["created", "status", "size", "file"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${body.join("")}</tbody></table>`;
-    return `<section class="sec"><div class="sec-head"><h2>${label("storedBackups")} · ${count(entries.length)} · ${formatBytes(entries.reduce((sum, item) => sum + item.bytes, 0))}</h2><span class="tz">${label("date")} · ${esc(timeZoneLabel(locale))}</span></div>${entries.length ? table(rows.slice(0, 5)) : label("noRecord")}
-    ${entries.length > 5 ? `<details><summary>${label("olderBackups")} · ${count(entries.length - 5)}</summary>${table(rows.slice(5))}</details>` : ""}
-    <p class="muted small">${label("retentionProtection")}</p></section>`;
+    return `<table class="backup-limits"><thead><tr><th scope="col">${label("backupLimit")}</th>
+      <th scope="col">${label(preview ? "newValue" : "retentionCurrentPolicy")}</th>${suggested ? `<th scope="col">${label("retentionSuggestedLimits")}</th>` : ""}</tr></thead>
+      <tbody>${rows.join("")}</tbody></table>`;
   }
+
+  function retentionSummary(data: RetentionStatus, busy: boolean) {
+    const { policy, candidates, plan, lastRun, confirmationRequired } = data;
+    return `<section><div class="sec-head"><h2>${label("retentionTitle")}</h2>
+      <div class="actions">${candidates ? `<button id="retention-edit" ${busy ? "disabled" : ""}>${label(confirmationRequired ? "retentionConfirm" : "changeLimits")}</button>` : ""}</div></div>
+      <div>${policy || candidates ? limitsTable(policy, candidates) : label("retentionFirstBackupRequired")}</div>
+      <div>${warnings(plan.warnings.filter((code) => !confirmationRequired || code !== "RETENTION_CONFIRMATION_REQUIRED"))}</div>
+      <h3>${label("backupNextCleanup")}</h3>
+      <div>${deletionList(plan, data)}</div>
+      ${policy && !confirmationRequired ? `<p class="small muted">${label("backupCleanupWhen")}</p>` : ""}
+      <div>${lastRun ? runDetails(lastRun, data) : ""}</div></section>`;
+  }
+
+  function archives(
+    data: RetentionStatus,
+    verified: string | undefined,
+    visible: number,
+  ) {
+    if (!data.archives?.length) return "";
+    const entries = data.archives;
+    const locale = document.documentElement.lang;
+    const rows = entries.slice(0, visible).map(({ name, bytes }) => {
+      const reasons: string[] = [];
+      if (data.plan.protected.includes(name)) {
+        const latest =
+          name === (data.latestBackup?.archive ?? entries[0]?.name);
+        if (latest) reasons.push(label("retentionLatestLocalBackup"));
+        // Only the last verified archive can be protected besides the newest.
+        if (name === verified || !latest)
+          reasons.push(label("backupKeepVerified"));
+      }
+      return `<tr role="row" id="backup-${esc(archiveTime(name) ?? name)}"><td class="main num" role="cell">${archiveDate(name, data, true)}</td>
+      <td class="r1 r num" role="cell">${formatBytes(bytes)}</td><td role="cell">${reasons.length ? `<span class="phone-only muted">${label("backupKeepReason")} </span>${reasons.join("<br>")}` : label(data.plan.delete.includes(name) ? "backupWillDelete" : "backupWillKeep")}</td><td role="cell">${fileDetails(name, true)}</td></tr>`;
+    });
+    return `<section class="sec" id="stored-backups"><div class="sec-head"><h2>${label("storedBackups")} <span class="small muted">${count(entries.length)} (${formatBytes(entries.reduce((sum, item) => sum + item.bytes, 0))})</span></h2><span class="tz">${esc(t("dailyZone", { zone: timeZoneLabel(locale) }))}</span></div>
+      <table class="list stack" role="table"><thead role="rowgroup"><tr role="row">${(["created", "size", "backupKeepReason", "details"] as const).map((key) => `<th role="columnheader" scope="col" class="${key === "size" ? "r" : ""}">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.join("")}</tbody></table>
+      <button type="button" class="after-block" id="backup-more" ${visible >= entries.length ? "hidden" : ""}>${label("backupShowMore")}</button></section>`;
+  }
+
   async function backups() {
     if (me.role !== "owner") {
       out.textContent = t("ownerBackups");
@@ -202,57 +236,99 @@ export function createBackups(view: AdminView) {
       request("/backups/status") as Promise<BackupStatus>
     ).catch(() => null);
     if (leftPage()) return;
+    let checkedAt = new Date().toISOString();
+    const pageSize = 20;
+    let visible = pageSize;
     let retention = await (
       request(retentionPath) as Promise<RetentionStatus>
     ).catch(() => null);
     if (leftPage()) return;
+    const newestFirst = (data: RetentionStatus) => {
+      data.archives?.sort((a, b) => b.name.localeCompare(a.name));
+    };
+    if (retention) newestFirst(retention);
     const live = managementRefresh(view, signal);
     const running = (unit?: BackupUnitState) =>
       unit?.active === "activating" || unit?.active === "active";
     const failed = (unit: BackupUnitState) =>
       unit.active === "failed" || !["success", "unknown"].includes(unit.result);
     const busy = () => running(status?.backup) || running(status?.verification);
-    const low = () => {
-      const bytes = retention?.archives?.find(
+    const latestSize = () =>
+      retention?.archives?.find(
         (item) => item.name === retention?.latestBackup?.archive,
       )?.bytes;
-      return retention && bytes !== undefined && retention.freeBytes < bytes;
-    };
+    const low = () => retention && retention.freeBytes < (latestSize() ?? 0);
     const warn = (key: AdminMessage) =>
       `<div class="notice warning" data-icon="warning"><span>${label(key)}</span></div>`;
-    function headline(data: BackupStatus) {
-      const verified =
-        data.latestVerification?.archive === retention?.latestBackup?.archive &&
-        Boolean(data.latestVerification);
-      const action =
-        running(data.verification) ||
-        (!busy() && failed(data.verification) && !failed(data.backup))
-          ? "verifyLatestBackup"
-          : "createBackup";
-      const lead = busy()
-        ? statusBadge("running", t(action) + " · " + t("processing"))
-        : failed(data.backup) || failed(data.verification)
-          ? statusBadge("failed", t(action) + " · " + t("failed"))
+
+    function operation(unit: BackupUnitState, verify: boolean) {
+      if (running(unit))
+        return statusBadge(
+          "running",
+          t(verify ? "backupChecking" : "backupCreating"),
+        );
+      if (!failed(unit)) return "";
+      if (unit.result === "timeout")
+        return statusBadge(
+          "failed",
+          t(verify ? "backupVerifyTimeout" : "backupCreateTimeout"),
+        );
+      const reason = ["success", "unknown"].includes(unit.result)
+        ? ""
+        : ` (${unit.result})`;
+      return statusBadge(
+        "failed",
+        t(verify ? "backupCheckFailed" : "backupCreateFailed") + reason,
+      );
+    }
+
+    function headline(data: BackupStatus, verified: boolean) {
+      const lead = !retention
+        ? warn("retentionUnavailable")
+        : !retention.latestBackup
+          ? statusBadge("info", t("backupEmpty"))
           : verified
             ? statusBadge("success", t("latestVerified"))
-            : retention && !retention.latestBackup
-              ? statusBadge("info", t("backupEmpty"))
-              : "";
-      return `<div class="head"><div>${lead}${busy() ? `<p class="continues">${label("progressContinues")}</p>` : ""}${low() ? warn("backupSpaceRisk") : ""}</div>
-      <div class="actions"><button data-backup="verify" ${busy() || (retention && !retention.latestBackup) ? "disabled" : ""}>${label("verifyLatestBackup")}</button><button class="primary" data-backup="create" ${busy() ? "disabled" : ""}>${label("createBackup")}</button></div></div>`;
+            : statusBadge("partial", t("backupNotVerified"));
+      const actions = [
+        operation(data.backup, false),
+        operation(data.verification, true),
+      ].filter(Boolean);
+      // The units have no start or finish time. Label the time of the status read.
+      return `<div class="head"><div><div class="counts" role="status">${lead}</div>
+        ${actions.length ? `<div class="small">${actions.join("<br>")}<p class="muted">${esc(t("backupStatusChecked", { time: fmt(checkedAt) }))}</p>${busy() ? `<p class="continues">${label("progressContinues")}</p>` : ""}</div>` : ""}</div>
+        <div class="actions"><button data-backup="verify" ${busy() || (retention && !retention.latestBackup) ? "disabled" : ""}>${label("verifyLatestBackup")}</button><button class="primary" data-backup="create" ${busy() ? "disabled" : ""}>${label("createBackup")}</button></div></div>`;
     }
-    // Keep both sets of optional warnings in stable slots. A refresh must
-    // update the open plan and the focused summary controls in place.
+
+    function overview(
+      data: RetentionStatus,
+      last: BackupStatus["latestVerification"],
+      verified: boolean,
+    ) {
+      const schedule = Object.hasOwn(scheduleMessages, data.schedule)
+        ? label(
+            scheduleMessages[data.schedule as keyof typeof scheduleMessages],
+          )
+        : esc(data.schedule);
+      const latest = data.latestBackup;
+      return `<section><h2>${label("overview")}</h2><dl class="kv num">
+        <dt>${label("retentionLatestLocalBackup")}</dt><dd>${latest ? `${archiveDate(latest.archive, data)} <strong>${formatBytes(latestSize())}</strong>` : label("noRecord")}</dd>
+        <dt>${label("backupLastCheck")}</dt><dd>${last ? `${esc(fmt(last.verifiedAt))}<p>${label(verified ? "retentionLatestLocalBackup" : "backupOther")}</p>` : label("noRecord")}</dd>
+        <dt>${label("retentionSchedule")}</dt><dd>${schedule}</dd>
+        <dt>${label("retentionFreeBytes")}</dt><dd>${formatBytes(data.freeBytes)}</dd>
+        </dl>${low() ? warn("backupSpaceRisk") : ""}</section>`;
+    }
+
     function html() {
-      const last = status?.latestVerification;
-      return `${status ? headline(status) : warn("backupStatusUnavailable")}
-      <div>${retention?.lastRun?.status === "failed" ? warn("retentionSavedPruneFailed") : ""}
-      ${retention?.confirmationRequired ? warn("retentionReview") : ""}</div>
-      <div class="pair" id="retention-summary"><section><h2>${label("status")}</h2>
-      ${status ? `<dl class="kv"><dt>${label("createBackup")}</dt><dd>${stateLabel(status.backup)}</dd><dt>${label("verifyLatestBackup")}</dt><dd>${stateLabel(status.verification)}</dd><dt>${label("lastVerification")}</dt><dd>${last ? esc(fmt(last.verifiedAt)) + " " + esc(last.archive) : label("noRecord")}</dd></dl>` : ""}
-      </section><section><h2>${label("retentionTitle")}</h2>${retention ? retentionSummary(retention) : warn("retentionUnavailable")}
-      ${retention?.candidates ? `<div class="actions after-block"><button id="retention-edit" ${busy() ? "disabled" : ""}>${label(retention.confirmationRequired ? "retentionConfirm" : "changeLimits")}…</button></div>` : ""}</section></div>
-      ${retention ? archives(retention) : ""}`;
+      const last = status
+        ? status.latestVerification
+        : (retention?.latestVerification ?? null);
+      const verified =
+        !!last && last.archive === retention?.latestBackup?.archive;
+      return `<div>${status ? headline(status, verified) : warn("backupStatusUnavailable")}</div>
+      <div>${retention?.confirmationRequired ? warn("retentionReview") : ""}</div>
+      <div class="pair" id="retention-summary">${retention ? overview(retention, last, verified) + retentionSummary(retention, busy()) : status ? "" : warn("retentionUnavailable")}</div>
+      ${retention ? archives(retention, retention.latestVerification === undefined ? last?.archive : retention.latestVerification?.archive, visible) : ""}`;
     }
     root.innerHTML = `<div id="retention-result" role="status"></div><div id="backup-state">${html()}</div>`;
     const panel = requireElement<HTMLElement>(root, "#backup-state");
@@ -277,6 +353,7 @@ export function createBackups(view: AdminView) {
             if (JSON.stringify(next) !== JSON.stringify(status))
               invalidateDialog(view);
             status = next;
+            checkedAt = new Date().toISOString();
             const applied = update();
             if (progress !== busy()) watch(true);
             return applied;
@@ -290,6 +367,7 @@ export function createBackups(view: AdminView) {
             )
               throw new Error(t("theServerReturnedAnInvalidResponse"));
             const next = value as RetentionStatus;
+            newestFirst(next);
             const target = (s: RetentionStatus | null) => [
               s?.policy,
               s?.confirmationRequired,
@@ -301,6 +379,17 @@ export function createBackups(view: AdminView) {
               JSON.stringify(target(retention)) !== JSON.stringify(target(next))
             )
               invalidateDialog(view);
+            // Keep an expanded or focused row in the visible set when newer
+            // backups arrive at the front of the list.
+            for (const code of panel.querySelectorAll(
+              "#stored-backups details:is([open],:focus-within) code",
+            )) {
+              const index =
+                next.archives?.findIndex(
+                  (item) => item.name === code.textContent,
+                ) ?? -1;
+              visible = Math.max(visible, index + 1);
+            }
             retention = next;
             return update();
           }),
@@ -338,9 +427,10 @@ export function createBackups(view: AdminView) {
           const query = new URLSearchParams();
           for (const [key] of limitFields) query.set(key, String(limits[key]));
           const snapshot = JSON.stringify([...fields]);
-          const { proposedPlan, previewToken } = (await request(
+          const preview = (await request(
             retentionPath + "?" + query.toString(),
           )) as RetentionStatus;
+          const { proposedPlan, previewToken } = preview;
           live.assertCurrent(dialog);
           if (!proposedPlan || (proposedPlan.delete.length && !previewToken))
             throw new Error(t("theServerReturnedAnInvalidResponse"));
@@ -354,19 +444,21 @@ export function createBackups(view: AdminView) {
           return {
             limits,
             plan: proposedPlan,
+            preview,
             previewToken: previewToken ?? undefined,
           };
         },
-        afterSuccess: ({ limits, plan, previewToken }) => {
+        afterSuccess: ({ limits, plan, previewToken, preview }) => {
           const deleting = plan.delete.length;
           const confirm = confirmDialog({
             title: deleting
               ? t("backupDelete", { count: deleting })
               : t("retentionConfirm"),
-            summary: `<div id="retention-preview"><p>${limitsSummary(limits)}</p>
-              ${plan.keep ? `<p>${label("storedBackups")} · ${count(plan.keep.length)} · ${formatBytes(plan.keptBytes)}</p>` : ""}
-              <p>${label("delete")} · ${count(deleting)} · ${formatBytes(plan.deletedBytes)}</p>
-              ${planSummary(plan)}${deleting ? warn("retentionImmediateDeletion") : warn("backupAutoPrune")}</div>`,
+            summary: `<div id="retention-preview">${limitsTable(limits, null, true)}
+              ${plan.keep ? `<p class="num">${label("storedBackups")} ${count(plan.keep.length)} (${formatBytes(plan.keptBytes)})</p>` : ""}
+              ${deletionList(plan, preview, true)}
+              ${plan.protected.length ? `<p>${label("retentionProtection")}</p>${archiveList(plan.protected, preview, true)}` : ""}
+              ${warnings(plan.warnings)}${deleting ? warn("retentionImmediateDeletion") : warn("backupAutoPrune")}</div>`,
             submitLabel: deleting
               ? t("backupDelete", { count: deleting })
               : t("retentionConfirm"),
@@ -387,7 +479,7 @@ export function createBackups(view: AdminView) {
                 root,
                 "#retention-result",
               );
-              result.innerHTML = `${prune.status === "failed" ? warn("retentionSavedPruneFailed") : statusBadge("success", t("retentionSavedPruneSucceeded"))}${runDetails(prune)}`;
+              result.innerHTML = `${prune.status === "failed" ? warn("retentionSavedPruneFailed") : statusBadge("success", t("retentionSavedPruneSucceeded"))}${runDetails(prune, preview)}`;
               if (retention) {
                 retention.policy = policy;
                 update();
@@ -404,7 +496,21 @@ export function createBackups(view: AdminView) {
     root.onclick = (event) => {
       const button =
         event.target instanceof Element ? event.target.closest("button") : null;
-      if (!button || busy()) return;
+      if (!button) return;
+      if (button.id === "backup-more") {
+        const first = visible;
+        visible += pageSize;
+        update();
+        const rows = panel.querySelectorAll<HTMLElement>("tbody summary");
+        rows[first]?.focus();
+        return;
+      }
+      if (button.hasAttribute("data-copy-backup")) {
+        const code = button.closest("details")?.querySelector("code");
+        if (code) copyText(button, code.textContent, t, { source: code });
+        return;
+      }
+      if (busy()) return;
       if (button.id === "retention-edit" && retention?.candidates) {
         edit(retention, retention.policy ?? retention.candidates);
         return;
@@ -412,13 +518,10 @@ export function createBackups(view: AdminView) {
       const action = button.dataset.backup;
       if (!status || (action !== "create" && action !== "verify")) return;
       const latest = retention?.latestBackup;
-      const size = retention?.archives?.find(
-        (item) => item.name === latest?.archive,
-      )?.bytes;
       confirmDialog({
         title: t(action === "create" ? "createBackup" : "verifyLatestBackup"),
         summary: `<dl class="kv">${action === "create" ? `<dt>${label("retentionFreeBytes")}</dt><dd>${formatBytes(retention?.freeBytes)}</dd>` : ""}
-        ${latest ? `<dt>${label("retentionLatestLocalBackup")}</dt><dd>${esc(latest.archive)}</dd><dt>${label("size")}</dt><dd>${formatBytes(size)}</dd>` : ""}</dl>${action === "create" && low() ? warn("backupSpaceRisk") : ""}`,
+        ${latest && retention ? `<dt>${label("retentionLatestLocalBackup")}</dt><dd>${archiveDate(latest.archive, retention)} (${formatBytes(latestSize())})${fileDetails(latest.archive)}</dd>` : ""}</dl>${action === "create" && low() ? warn("backupSpaceRisk") : ""}`,
         submitLabel: t(
           action === "create" ? "createBackup" : "verifyLatestBackup",
         ),

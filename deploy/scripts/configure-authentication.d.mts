@@ -11,7 +11,7 @@ export function createAuthenticationChangeHost(setupOperation?: boolean): {
 };
 export function authenticationFailureDiagnostic(phase: unknown): string;
 export function authenticationChangeStatus(): Promise<{
-  format: 1 | 2 | 3;
+  format: 1 | 2 | 3 | 4;
   phase: "pending" | "committed" | "restoring-activation";
 } | null>;
 export function requireServerSetupRecoveryOrdering(

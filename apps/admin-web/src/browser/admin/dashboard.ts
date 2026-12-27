@@ -1,3 +1,4 @@
+import { serviceStatus } from "./health-status.js";
 import type { AdminMessage } from "../../admin-messages.js";
 import { dailyHeader, watchDaily, requireElement, busyField } from "./view.js";
 import { jobTable, jobNames, isJobRow } from "./jobs.js";
@@ -45,6 +46,7 @@ function rows(value: unknown): Data[] {
 
 const maintenanceLabels: Readonly<Record<string, AdminMessage>> = {
   normal: "normalOperation",
+  "reject-new-jobs": "rejectNewJobs",
   "read-only": "readOnly",
   lockdown: "emergencyLockdown",
 };
@@ -109,20 +111,47 @@ export function createDashboard(view: DashboardView) {
       const count = (key: string) =>
         rows(status.jobs).find((row) => row.status === key)?.count ?? 0;
       const proxy = reverseProxyWarning(view, status.reverseProxyWarning);
-      const healthy =
-        status.writeEnabled === true &&
-        status.maintenance === "normal" &&
-        status.worker === "running" &&
-        rendering?.operational !== false &&
-        !(
-          httpServices?.managed === true &&
-          rows(httpServices.services).some((row) => row.state === "unavailable")
-        );
+      const issues: [string, string][] = [];
+      if (status.maintenance !== "normal")
+        issues.push([
+          t("maintenance"),
+          label(status.maintenance, maintenanceLabels),
+        ]);
+      if (status.writeEnabled !== true)
+        issues.push([t("writes"), t("disabled")]);
+      if (
+        status.worker !== "running" ||
+        rendering?.operational === false ||
+        workerState === "unavailable" ||
+        workerState === "starting"
+      )
+        issues.push([
+          t("worker"),
+          status.worker !== "running"
+            ? label(status.worker, workerLabels)
+            : rendering?.operational === false && workerState === "running"
+              ? t("unavailable")
+              : workerLabel,
+        ]);
+      if (httpServices?.managed === true)
+        for (const service of rows(httpServices.services)) {
+          if (
+            typeof service.service !== "string" ||
+            typeof service.state !== "string"
+          )
+            continue;
+          const { name, value, icon } = serviceStatus(
+            t,
+            service.service,
+            service.state,
+          );
+          if (icon === "warning") issues.push([name, value]);
+        }
+      const healthy = !issues.length;
       const ok = healthy && !proxy;
-      const maintenance = label(status.maintenance, maintenanceLabels);
       const alerts = healthy
         ? ""
-        : `<ul class="alerts"><li data-icon="warning"><div><strong>${esc(t("needsAttention"))}</strong><dl class="kv"><dt>${esc(t("maintenance"))}</dt><dd>${esc(maintenance)}</dd><dt>${esc(t("worker"))}</dt><dd>${esc(workerLabel)}</dd></dl></div><a class="btn" href="/admin/system/">${esc(t("viewStatusAndSettings"))}</a></li></ul>`;
+        : `<ul class="alerts"><li data-icon="warning"><div><strong>${esc(t("needsAttention"))}</strong><dl class="kv">${issues.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("")}</dl></div><a class="btn" href="/admin/system/">${esc(t("viewStatusAndSettings"))}</a></li></ul>`;
       return `${alerts}${proxy}<div class="counts">${ok ? `<span data-icon="${stale ? "info" : "success"}" class="state big"><span>${esc(stale ? t("dailyHealthyAt", { time: stale }) : t("dailyHealthy"))}</span></span>` : ""}<a href="/admin/jobs/?status=running">${esc(t("dailyRunning"))} ${esc(count("running"))}</a><a href="/admin/jobs/?status=queued">${esc(t("queued"))} ${esc(count("queued"))}</a><a class="less" href="/admin/jobs/">${esc(t("jobs"))} ${jobs.count}</a><a class="less" href="/admin/users/">${esc(t("users"))} ${users.count}</a><a class="last" href="/admin/system/">${esc(t("systemStatus"))}</a></div>`;
     }
     out.innerHTML = `<div id="dashboard-status">${health(lastStatus)}</div><section class="sec"><div class="sec-head"><h2>${esc(t("recentJobs"))}</h2><a class="small" href="/admin/jobs/">${esc(t("dailyAllJobs"))}</a></div>${recent.html}</section>`;

@@ -4,17 +4,17 @@ category: Selbsthosting
 title: Server aktualisieren oder zur vorherigen Version zurückkehren
 description: Installieren Sie eine stabile Version, prüfen Sie das Ergebnis und wählen Sie bei Fehlern einen Wiederherstellungsweg.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "818858b0b196"
-translatedFrom: "1295a972c17e"
+revision: "b14b74411a54"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Vor der Aktualisierung {#更新する前に}
 
 | Änderung | Zuständiger Bereich |
 | --- | --- |
-| Serveranwendung | **Verwaltung → Updates** |
+| Serveranwendung | **Verwaltung → Softwareupdates** |
 | TeX-Live-Version oder Sprachen | **Verwaltung → TeX-Umgebung**. Siehe [TeX-Umgebung ändern](/de/docs/self-hosting/#tex環境の初期設定). |
 | Lokales APT-Paket `n624-latex` | [APT-Paket aktualisieren](/de/docs/client/#apt-版の更新) |
 
@@ -36,7 +36,7 @@ Die Vorabprüfung registriert separat installierte Werkzeuge automatisch, wenn d
 Prüfen Sie nach jedem Schritt die aktive Updater-Version.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Kopie sichern · v1.7.2](/de/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Kopie sichern, v1.7.2](/de/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [Schritte oben](#update-preflight)
 
 ## Wenn das Update anhält {#更新が失敗した場合}

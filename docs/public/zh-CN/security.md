@@ -4,10 +4,10 @@ category: 故障排查与安全
 title: 账号与文档安全
 description: 了解如何保护凭据、上传的文件、渲染器和管理区域。
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "317b0600c9d3"
-translatedFrom: "be2bd4b5e558"
+revision: "b0fb39a4fe87"
+translatedFrom: "2ab665266fea"
 ---
 
 - API 密钥泄露时，请立即联系服务器管理员撤销该密钥并重新签发。
@@ -28,7 +28,7 @@ translatedFrom: "be2bd4b5e558"
 公开文档和下载、需要认证的 Web 页面（`/app/`、`/admin/`）以及 Renderer API 使用同一规范 HTTPS 源下的不同路径。
 
 - **网络边界。** Cloudflare 模式下，Tunnel 和 Workers 是唯一入口；standalone 模式下，唯一入口是 TLS 反向代理。所有应用服务仅绑定回环地址。Internal API、SQLite 和管理器套接字不对外开放。需要认证的区域也会从搜索引擎索引中排除。
-- **浏览器认证与会话保护。** 外部 IdP 身份仅在 `provider + issuer + subject` 完全一致时匹配，不根据邮箱或显示名称自动关联。服务器可立即撤销会话。更改状态的请求必须提供完全匹配的 `Origin` 和会话专用的 CSRF 令牌。密码由 `scrypt` 和 root 所有的独立秘密值（pepper）保护。公开部署还应在代理上限制连接数及请求速率，并使用托管服务商的 DDoS 防护。
+- **浏览器认证与会话保护。** 外部 IdP 身份仅在 `provider + issuer + subject` 完全一致时匹配，不根据邮箱或显示名称自动关联。服务器可立即撤销会话。更改状态的请求必须提供完全匹配的 `Origin` 和会话专用的 CSRF 令牌。密码由 `scrypt` 和 root 所有的独立秘密值（pepper）保护。公开部署还应在代理上限制连接数及请求速率，并使用托管服务商的 DDoS 防护。 批准仅关联已验证的身份。提交申请要求同源，不创建会话。
 - **Remote MCP。** `/mcp`、OAuth 令牌端点和发现元数据可公开访问。调用工具必须使用受 audience 和 scope 限制的短期 Bearer 令牌。授权页面与 `/app/` 使用相同的浏览器会话，明确关联到有效的已有用户。
   - 标准工具响应（`content`）仅包含继续工作所需的所有者范围内 ID、状态、游标和有限的诊断信息。来自用户的路径和诊断文本会去除控制字符并限制长度和数量，以不可信数据返回。
   - 标准 `content` 和诊断日志均不含 OAuth 令牌、API 密钥、票据、原始 base64、输入全文、完整日志、堆栈跟踪、Access subject 或服务器内部路径。只有重新检查所有者权限的资源读取才能返回完整 PDF 或日志。
@@ -40,3 +40,7 @@ translatedFrom: "be2bd4b5e558"
 - CLI 打开的 URL 片段（`#...`）包含一次性引导令牌。浏览器会立即将其从历史记录中移除，并换取短期会话。
 - 所有操作 API 都要求完全匹配的 `Origin`、Bearer 会话和单独的 CSRF 令牌。界面禁用 CORS，验证 Host 和回环来源，并启用严格的 CSP、`frame-ancestors 'none'` 和 `no-store`。
 - 输入的 API 密钥只传给保存操作，状态、诊断及示例转换的响应不会包含它。空闲 30 分钟或自启动满 2 小时后，界面将自动关闭。
+
+## 票据签名密钥 {#ticket-keys}
+
+在服务器设置中轮换密钥。 通常在 35 分钟后删除旧密钥。 如有泄露，所有者应立即在管理 → 系统中吊销旧密钥。该密钥签发的未过期票据将失效。 `n624-latex admin ticket-keys revoke --help`

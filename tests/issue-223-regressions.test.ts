@@ -90,7 +90,9 @@ describe.skipIf(realPipelineImage !== undefined)(
           );
           await expect(
             f.client.createSource(7, "a".repeat(64), randomUUID()),
-          ).rejects.toMatchObject({ code: "MAINTENANCE" });
+          ).rejects.toMatchObject({
+            code: mode === "read-only" ? "MAINTENANCE" : "LOCKDOWN",
+          });
           await expect(
             f.renders.createSource(identity, [
               { path: "main.tex", text: pipelineDocument() },

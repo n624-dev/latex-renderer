@@ -42,6 +42,18 @@ function environment(
       : []),
   ].join("\n");
 }
+it("round trips explicit per-provider request policy without changing legacy defaults", () => {
+  for (const [env, key, value] of [
+    [environment(), "OIDC_REQUESTS_ENABLED", "true"],
+    [accessEnvironment(), "CLOUDFLARE_ACCESS_REQUESTS_ENABLED", "false"],
+  ] as const) {
+    expect(environmentMap(importReview(env)).has(key)).toBe(false);
+    expect(
+      environmentMap(importReview(env + "\n" + key + "=" + value)).get(key),
+    ).toBe(value);
+    expect(() => importReview(env + "\n" + key + "=maybe")).toThrow();
+  }
+});
 function accessEnvironment() {
   return [
     "PUBLIC_ORIGIN=https://renderer.example.test",

@@ -1,3 +1,8 @@
+import {
+  discoverRendererHttps,
+  rendererAddress,
+} from "../apps/public-mcp-gateway/src/renderer-https-discovery.js";
+import { HttpsUnavailableError } from "../apps/public-mcp-gateway/src/https-json.js";
 import { expect, it, vi } from "vitest";
 import { pinPublicHttps } from "@latex-renderer/shared/public-https";
 import {
@@ -53,6 +58,24 @@ it.each([
   expect(
     await pinPublicHttps(url, url.origin, new AbortController().signal),
   ).toBeNull();
+});
+
+it("keeps DNS pinning for a pasted Renderer page on a private network", async () => {
+  lookup
+    .mockClear()
+    .mockResolvedValueOnce([{ address: "192.168.1.2", family: 4 }]);
+  await expect(
+    discoverRendererHttps(
+      rendererAddress("https://latex.example.com/app/history/"),
+      {
+        signal: AbortSignal.timeout(1000),
+        maxResponseBytes: 4096,
+      },
+    ),
+  ).rejects.toBeInstanceOf(HttpsUnavailableError);
+  expect(lookup).toHaveBeenCalledExactlyOnceWith("latex.example.com", {
+    all: true,
+  });
 });
 
 it("connects to the checked address and keeps the original TLS identity", async () => {

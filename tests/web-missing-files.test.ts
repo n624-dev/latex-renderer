@@ -66,9 +66,7 @@ describe("selected Source paths", () => {
     "a".repeat(201) + "/file.tex",
     "あ".repeat(86) + "/file.tex",
   ])("names the file rejected before packing %s", async (path) => {
-    await expect(pack(path)).rejects.toThrow(
-      "Invalid path for " + path.slice(path.lastIndexOf("/") + 1),
-    );
+    await expect(pack(path)).rejects.toThrow("Invalid path for " + path);
   });
   it("counts depth after removing the selected folder", async () => {
     const path = "a/".repeat(9) + "a".repeat(196) + ".tex";
@@ -383,11 +381,15 @@ describe("local file references", () => {
         ({ path, existing }) => [path, existing],
       );
     expect(
-      await found(tex`\input{Part}\bibliography{DB}`, {
+      await found(tex`\input{Part}\input{Notes/Chapter}\bibliography{DB}`, {
         "part.TEX": "",
+        "Notes/chapter.tex": "",
         "db.bib": "",
       }),
     ).toEqual([]);
+    expect(
+      await found(tex`\input{Notes/ÉTÉ}`, { "Notes/été.tex": "" }),
+    ).toEqual([["Notes/ÉTÉ.tex", "Notes/été.tex"]]);
     expect(
       await found(tex`\input{caf\u00e9}`.replace("\\u00e9", "\u00e9"), {
         "cafe\u0301.tex": "",

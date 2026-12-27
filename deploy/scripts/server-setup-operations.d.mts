@@ -89,3 +89,8 @@ export function createExistingSetupWizardHost(
     settings?: ServerSetupSessionHost["settings"];
   },
 ): ServerSetupSessionHost;
+
+export function setupLocalRecovery(
+  action: string,
+  input?: unknown,
+): Promise<unknown>;

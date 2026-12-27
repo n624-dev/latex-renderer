@@ -65,7 +65,13 @@ export function createAgent(
     });
     if (!response.ok) {
       await response.body?.cancel();
-      return { relayStatus: response.status };
+      return {
+        relayStatus: response.status,
+        ...(response.status === 503 &&
+        response.headers.get("X-Renderer-Error") === "LOCKDOWN"
+          ? { relayCode: "LOCKDOWN" }
+          : {}),
+      };
     }
     const reply: unknown = JSON.parse(
       await readBoundedBody(response, "application/json", options.maximumBytes),

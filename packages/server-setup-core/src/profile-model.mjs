@@ -32,6 +32,14 @@ function profileFromValues(values) {
   // Format 1 cannot represent two methods or a presentation label. Never
   // silently drop new configuration while importing into the old model.
   legacyBrowserAuthenticationMode(values);
+  if (
+    ["OIDC_REQUESTS_ENABLED", "CLOUDFLARE_ACCESS_REQUESTS_ENABLED"].some(
+      (key) => values.has(key),
+    )
+  )
+    throw new Error(
+      "Legacy profile cannot preserve access requests; use the format-2 authentication review",
+    );
   const summary = validateProfileValues(values);
   const deployment = {
     mode: summary.deploymentMode,

@@ -286,8 +286,14 @@ it("checks all Updater and backup service commands including privileged prefixes
       `ExecStopPost=${guard} updater-resume`,
     ],
     "backup-control@": [`ExecStart=${guard} backup request`],
-    "backup-verify": [`ExecStart=${guard} backup verify-latest`],
+    "backup-verify": [
+      "ExecStartPre=-!/usr/bin/touch /var/lib/latex-renderer-backup-verification/audit-verify-${INVOCATION_ID}-start",
+      "ExecStopPost=-!/usr/bin/touch /var/lib/latex-renderer-backup-verification/audit-verify-${INVOCATION_ID}-${SERVICE_RESULT}",
+      `ExecStart=${guard} backup verify-latest`,
+    ],
     backup: [
+      "ExecStartPre=-!/usr/bin/touch /var/lib/latex-renderer-backup-verification/audit-create-${INVOCATION_ID}-start",
+      "ExecStopPost=-!/usr/bin/touch /var/lib/latex-renderer-backup-verification/audit-create-${INVOCATION_ID}-${SERVICE_RESULT}",
       "ExecStart=/usr/local/bin/node deploy/scripts/backup.mjs --create-only",
       `ExecStartPost=!${guard} backup --retention-only`,
     ],

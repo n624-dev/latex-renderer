@@ -131,7 +131,9 @@ it("only reports combined success for an exact committed slot identity", async (
 it("renders application success separately until controller activation is confirmed", () => {
   const label = (operation: Parameters<typeof updateOperationLabel>[1]) =>
     updateOperationLabel(japaneseAdminMessage, operation);
-  expect(label({ status: "succeeded" })).toBe("アプリ更新済み・Updater要確認");
+  expect(label({ status: "succeeded" })).toBe(
+    japaneseAdminMessage("applicationUpdatedCheckUpdater"),
+  );
   expect(
     label({
       status: "succeeded",
@@ -141,7 +143,7 @@ it("renders application success separately until controller activation is confir
         complete: false,
       },
     }),
-  ).toBe("アプリ更新済み・Updater切替待ち");
+  ).toBe(japaneseAdminMessage("applicationUpdatedWaitingForUpdaterTo"));
   for (const updater of ["succeeded", "not-required"])
     expect(
       label({
@@ -156,7 +158,7 @@ it("renders application success separately until controller activation is confir
     { application: "failed", updater: "succeeded", complete: true },
   ])
     expect(label({ status: "succeeded", outcome })).toBe(
-      "アプリ更新済み・Updater要確認",
+      japaneseAdminMessage("applicationUpdatedCheckUpdater"),
     );
   expect(label({ status: "failed" })).toBe(japaneseAdminMessage("failed"));
   expect(
@@ -175,6 +177,8 @@ async function exerciseUpdateReconnect(
   vi.useFakeTimers();
   class ElementFixture {
     readonly dataset: Record<string, string> = {};
+    className = "";
+    open = false;
     innerHTML = "";
     textContent = "";
     children: ElementFixture[] = [];
@@ -191,7 +195,8 @@ async function exerciseUpdateReconnect(
     }
     querySelector(selector: string): ElementFixture | null {
       for (const child of this.children) {
-        if (child.tag === selector) return child;
+        if (child.tag === selector || "." + child.className === selector)
+          return child;
         const match = child.querySelector(selector);
         if (match) return match;
       }
@@ -348,12 +353,17 @@ async function exerciseUpdateReconnect(
     );
     await vi.advanceTimersByTimeAsync(10_000);
     expect(polls).toHaveLength(4);
+    if (interrupted) {
+      const details = target?.querySelector("details");
+      expect(details?.open).toBe(true);
+      expect(details?.querySelector(".operation-error")?.textContent).toBe(
+        interruption,
+      );
+    }
     expect(elements.get("#error")?.textContent).toBe(
-      interrupted
-        ? interruption
-        : result === "succeeded"
-          ? ""
-          : catalog.theApplicationHasBeenUpdatedUpdater,
+      interrupted || result === "succeeded"
+        ? ""
+        : catalog.theApplicationHasBeenUpdatedUpdater,
     );
   } finally {
     vi.unstubAllGlobals();

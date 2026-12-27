@@ -69,6 +69,28 @@ function withDeadline(
     });
   });
 }
+
+// Only an explicit stop replaces the app shell during a rolling update.
+export async function appAvailable(
+  config: Pick<WebConfig, "renderingHealthUrl" | "statusProbeTimeoutMs">,
+) {
+  try {
+    const response = await fetch(
+      new URL("/auth/config", config.renderingHealthUrl),
+      {
+        signal: AbortSignal.timeout(config.statusProbeTimeoutMs),
+        redirect: "error",
+      },
+    );
+    void response.body?.cancel().catch(() => {});
+    return !(
+      response.ok && response.headers.get("X-Renderer-Access") === "stopped"
+    );
+  } catch {
+    return true;
+  }
+}
+
 export function createStatusProbe(
   config: WebConfig,
   distribution: ClientDistribution,

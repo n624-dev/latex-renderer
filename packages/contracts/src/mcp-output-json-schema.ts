@@ -39,31 +39,112 @@ function mapSubschemas(
   return result;
 }
 
-function omitRedundantStringType(schema: JsonSchema): JsonSchema {
-  const result = mapSubschemas(schema, omitRedundantStringType);
-  // String literals and string-only enums already constrain the value's type.
+// The SDK advertises JSON Schema separately from its Standard Schema validator.
+// Keep the envelope strict. Inside result and error, describe the field tree,
+// collection items, literals and required scalar types. The full constraints
+// remain on the Zod schemas used for server validation.
+function outputShape(schema: JsonSchema): JsonSchema {
+  if (schema.not || schema.if || (schema.oneOf && schema.anyOf)) return schema;
+  const result = mapSubschemas(schema, outputShape);
+  if (result.properties) {
+    const required = new Set(result.required);
+    for (const [name, field] of Object.entries(result.properties)) {
+      if (typeof field === "boolean" || required.has(name)) continue;
+      // Leave annotations, literals and containers intact.
+      if (
+        field.type &&
+        Object.keys(field).length === 1 &&
+        !field.type.includes("object") &&
+        !field.type.includes("array")
+      )
+        result.properties[name] = {};
+    }
+    delete result.required;
+    if (result.additionalProperties === false)
+      delete result.additionalProperties;
+  }
+  // Relaxed variants may overlap even when their full schemas are disjoint.
+  if (result.oneOf) {
+    result.anyOf = result.oneOf;
+    delete result.oneOf;
+  }
+  if (result.type === "string") delete result.enum;
+  delete result.minimum;
+  delete result.exclusiveMinimum;
+  delete result.maximum;
+  delete result.exclusiveMaximum;
+  delete result.minItems;
+  delete result.maxItems;
+  delete result.minLength;
+  delete result.maxLength;
+  delete result.pattern;
+  delete result.format;
+  return simplify(foldNullable(result));
+}
+
+// Only fold the simple unions emitted by Zod. A constraint such as a sibling
+// enum or a nested composition could otherwise reject the null branch.
+function foldNullable(schema: JsonSchema): JsonSchema {
+  const [value, nil] = schema.anyOf ?? [];
   if (
-    result.type === "string" &&
-    (typeof result.const === "string" ||
+    schema.anyOf?.length !== 2 ||
+    !value ||
+    nil?.type !== "null" ||
+    Object.keys(nil).length !== 1 ||
+    !Object.keys(schema).every(
+      (key) => key === "anyOf" || key === "description",
+    )
+  )
+    return schema;
+
+  if (value.const !== undefined && Object.keys(value).length === 1) {
+    delete schema.anyOf;
+    return { ...schema, enum: [value.const, null] };
+  }
+  if (
+    typeof value.type === "string" &&
+    value.type !== "null" &&
+    Object.keys(value).every((key) =>
+      ["type", "items", "properties", "additionalProperties"].includes(key),
+    )
+  ) {
+    delete schema.anyOf;
+    return { ...schema, ...value, type: [value.type, "null"] };
+  }
+  return schema;
+}
+
+function simplify(result: JsonSchema): JsonSchema {
+  if (
+    (result.const != null && typeof result.const === result.type) ||
+    (result.type === "string" &&
       result.enum?.every((value) => typeof value === "string"))
   )
     delete result.type;
+  // Object keys are always strings.
+  if (
+    typeof result.propertyNames === "object" &&
+    result.propertyNames.type === "string" &&
+    Object.keys(result.propertyNames).length === 1
+  )
+    delete result.propertyNames;
   return result;
 }
 
-function omitSafeIntegerBounds(schema: JsonSchema): JsonSchema {
-  const result = mapSubschemas(schema, omitSafeIntegerBounds);
-  // Zod adds these bounds to every integer. The server checks results with Zod.
-  if (result.type === "integer") {
-    if (result.minimum === Number.MIN_SAFE_INTEGER) delete result.minimum;
-    if (result.maximum === Number.MAX_SAFE_INTEGER) delete result.maximum;
-  }
-  return result;
+function simplifySchema(schema: JsonSchema): JsonSchema {
+  return simplify(mapSubschemas(schema, simplifySchema));
 }
 
 // Each advertised schema is independently usable. Share identical
 // fragments through local references while keeping the root fields in place.
-function compactSchema(source: JsonSchema): JsonSchema {
+export function compactMcpSchema(source: JsonSchema): JsonSchema {
+  return compactSchema(source, simplifySchema);
+}
+
+function compactSchema(
+  source: JsonSchema,
+  transform: (schema: JsonSchema) => JsonSchema,
+): JsonSchema {
   // MCP uses JSON Schema 2020-12 when the dialect is omitted.
   const input = { ...source };
   if (input.$schema === "https://json-schema.org/draft/2020-12/schema")
@@ -76,7 +157,7 @@ function compactSchema(source: JsonSchema): JsonSchema {
   )
     return input;
 
-  const schema = mapSubschemas(input, omitRedundantStringType);
+  const schema = mapSubschemas(input, transform);
   const original = JSON.stringify(schema);
 
   const encodings = new WeakMap<JsonSchema, string>();
@@ -166,9 +247,8 @@ function compactMcpJsonSchema<T extends z.ZodType>(
       ...standard.jsonSchema,
       [io]: (options: Parameters<typeof standard.jsonSchema.input>[0]) =>
         compactSchema(
-          io === "output"
-            ? omitSafeIntegerBounds(standard.jsonSchema.output(options))
-            : standard.jsonSchema.input(options),
+          standard.jsonSchema[io](options),
+          io === "output" ? outputShape : simplifySchema,
         ),
     },
   };
@@ -180,8 +260,10 @@ export function compactMcpOutputJsonSchema<T extends z.ZodType>(schema: T): T {
 }
 
 const compactedInputs = new WeakSet<z.ZodType>();
-export function compactMcpInputJsonSchema(schema: z.ZodType): void {
-  if (compactedInputs.has(schema)) return;
-  compactMcpJsonSchema(schema, "input");
-  compactedInputs.add(schema);
+export function compactMcpInputJsonSchema<T extends z.ZodType>(schema: T): T {
+  if (!compactedInputs.has(schema)) {
+    compactMcpJsonSchema(schema, "input");
+    compactedInputs.add(schema);
+  }
+  return schema;
 }

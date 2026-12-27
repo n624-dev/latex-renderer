@@ -4,10 +4,10 @@ category: Administracja i programowanie
 title: Dokumentacja dla administratorów i programistów
 description: Zapis i odzyskiwanie wyników klienta, uwierzytelnianie MCP i procedury migracji.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "165fcafa59ba"
-translatedFrom: "e55c8399e38c"
+revision: "3ffb0909705e"
+translatedFrom: "229685a8abae"
 ---
 
 ## Zapis i odzyskiwanie wyników {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Przy aktualizacji z wersji od v1.7.4 do v1.7.8 najpierw wykonaj kontrolę wstęp
 
 > [!DETAILS] 履歴資料　Migracja starego aktualizatora i błędy rozpakowywania
 >
-> ### Przygotowanie do aktualizacji ze starszych wersji · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Przygotowanie do aktualizacji ze starszych wersji (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Ta instrukcja nie obejmuje aktualizacji v1.0.0–v1.1.6 / v1.3.0 na tym samym serwerze. Zachowaj stary serwer wraz z danymi i [skonfiguruj osobny serwer](/pl/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > W `/etc/latex-renderer/update-manager.env` ustaw `UPDATE_DEPLOY_USER` na istniejące konto bez uprawnień roota z danymi logowania do wdrożenia i UID innym niż UID konta `latex-renderer-update`.
 >
 > Wdrożenie wersji v1.3.3–v1.3.4 wymaga możliwości uruchomienia `$HOME/.local/share/pnpm/bin/pnpm` w wersji `11.24.0` z konta wdrożeniowego.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Przed pierwszą aktualizacją zainstaluj te pakiety. Wersja v1.7.3 wymaga programu `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Przed pierwszą aktualizacją zainstaluj te pakiety. Wersja v1.7.3 wymaga programu `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Utwórz i zweryfikuj kopię zapasową za pomocą poniższych poleceń zamiast panelu administracyjnego.
+> **v1.2.x / v1.3.1–v1.6.9** — Utwórz i zweryfikuj kopię zapasową za pomocą poniższych poleceń zamiast panelu administracyjnego.
 >
 > Przed każdym krokiem zapisz osobno zawartość magazynu i konfigurację. Sprawdź nowe archiwum z `BACKUP_DIRECTORY` za pomocą zaufanej zainstalowanej wersji. Poczekaj na `restore_test.completed`. Wersja v1.2.x tworzy kopię tylko bazy SQLite.
 >
@@ -131,11 +131,11 @@ Przy aktualizacji z wersji od v1.7.4 do v1.7.8 najpierw wykonaj kontrolę wstęp
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Aktualizacje → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Aktualizacje → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Strona i API nie otrzymują uprawnień sudo ani tokenów GitHub.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -210,7 +210,7 @@ Przy aktualizacji z wersji od v1.7.4 do v1.7.8 najpierw wykonaj kontrolę wstęp
 > - **Usuwanie projektu.** Po zatwierdzeniu usunięcia projekt znika. W tej samej transakcji usuwane są szkic, opisy zmian, uwagi z przeglądów PDF oraz warunki dokumentu, do których nie odwołuje się żadna zmiana ani żaden przegląd. Tekst warunków, do których istnieją odwołania, oraz zapisy rewizji, przeglądów i audytu pozostają. W przypadku projektów usuniętych przed migracją 034 zaplanowane czyszczenie wykonuje tę samą operację dla maksymalnie 100 projektów na uruchomienie.
 > - **Pliki wejściowe i limit.** Pliki ZIP używane przez aktywne rewizje, szkice lub przechowywane zadania mogą pozostać po upływie ich ważności. Po wygaśnięciu automatyczne czyszczenie może usunąć ZIP, gdy wygasną aktywne odwołania i ochrona na potrzeby kopii zapasowej. Jeśli administrator zleci dozwolone usunięcie wejścia, czyszczenie usuwa plik. Metadane projektu są poza limitem. Rozmiar wejścia wlicza się do limitu do czasu usunięcia pliku.
 > - **Wiersze wejść w bazie danych.** Domyślnie wiersz kwalifikuje się do usunięcia 30 dni po usunięciu pliku (`SOURCE_HISTORY_RETENTION_DAYS`). Czyszczenie usuwa do 1000 wierszy na uruchomienie. Odwołania z rewizji usuniętych projektów lub z ważnych wpisów służących do ponawiania żądań zachowują wiersz. Wiersze z usuniętymi plikami nie obciążają limitu.
-> - **Odzyskiwanie.** Użytkownicy nie mogą cofnąć usunięcia projektu. Zaplanowane kopie zapasowe obejmują bazę danych i pliki ZIP potrzebne aktywnym rewizjom, szkicom i trwającym podglądom. Starsze kopie mogą przez cały okres przechowywania zawierać dane obecne w chwili ich wykonania.
+> - **Odzyskiwanie.** Użytkownicy nie mogą cofnąć usunięcia projektu. Starsze kopie mogą przez cały okres przechowywania zawierać dane obecne w chwili ich wykonania. [Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych](/pl/docs/backups/)
 
 ## Język interfejsu {#表示言語}
 
@@ -225,6 +225,14 @@ Edytor zapisuje **Język interfejsu** na koncie. Gdy brak ustawienia, sprawdza j
 
 Edytor obsługuje angielski, japoński, chiński uproszczony, koreański, hiszpański, portugalski, francuski, niemiecki, włoski, rosyjski, turecki, polski, czeski, niderlandzki, szwedzki, norweski bokmål, duński i fiński. Dzienniki TeX i zewnętrznych pakietów zachowują oryginalną treść na potrzeby diagnostyki.
 
+## Dziennik audytu {#監査ログ}
+
+Panel administracyjny pokazuje wykonawcę, cel i wynik każdej operacji. Szczegóły zawierają obie godziny. Brak wyniku nie oznacza błędu.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Powodzenie (`succeeded`), Błąd (`failed`), W toku (`in_progress`), Brak zapisu wyniku (`no_result`)
+
 ## Odzyskiwanie dzienników audytu {#監査ログの復旧}
 
 Po odtworzeniu bazy pozycja eksportu (`export_database_id`, kolejność wierszy `export_sequence` i `export_token`) może przestać zgadzać się z jej stanem. Eksport i czyszczenie są wtedy wstrzymywane dla ochrony danych.
@@ -235,3 +243,7 @@ Po odtworzeniu bazy pozycja eksportu (`export_database_id`, kolejność wierszy 
 4. Uruchom ręczny eksport z danymi dostępowymi usługi produkcyjnej. Zanim włączysz czasomierze, sprawdź, czy wynik można odszyfrować i czy utworzono nowy punkt kontrolny w formacie 3.
 
 Ponownej operacji eksportu podlegają tylko wiersze obecne w odtworzonej bazie. Do identyfikacji powtórzeń używaj łącznie `export_database_id`, `export_sequence` i `export_token`. Sama data i godzina nie identyfikują wiersza.
+
+## Klucze podpisywania biletów {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Użyj domyślnego katalogu ticket-keys bez TICKET_SIGNING_KEY_FILE. Zmień klucz w konfiguracji serwera. `sudo n624-latex server ticket-keys status --format text`

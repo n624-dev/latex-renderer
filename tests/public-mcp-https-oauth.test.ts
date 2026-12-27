@@ -793,6 +793,32 @@ describe("downstream HTTPS OAuth", () => {
     ).rejects.toThrow("invalid permissions");
   });
 
+  it.each([null, 42, {}, " \u200b "])(
+    "ignores an unusable optional profile name %j",
+    async (displayName) => {
+      const request = vi
+        .fn<HttpsJsonClient>()
+        .mockImplementation(({ body }) => {
+          const rpc = JSON.parse(body?.text ?? "{}") as { id: string };
+          return Promise.resolve({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: {
+              structuredContent: {
+                id: "user-local",
+                displayName,
+                email: "private@example.com",
+              },
+            },
+          });
+        });
+      const oauth = new RendererHttpsOAuth(connection, 8192, request);
+      expect(
+        await oauth.getProfile("test-access", "2025-11-25", signal),
+      ).toEqual({ id: "user-local" });
+    },
+  );
+
   it("uses the renderer access token for get_profile and validates the matching reply", async () => {
     const request = vi.fn<HttpsJsonClient>().mockImplementation(({ body }) => {
       const rpc = JSON.parse(body?.text ?? "{}") as { id: string };

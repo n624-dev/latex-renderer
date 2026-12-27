@@ -8,10 +8,16 @@ import {
 } from "@latex-renderer/contracts";
 import { pageSize } from "@latex-renderer/shared";
 import { requireActor } from "../auth/actor.js";
+import { SignInRequests } from "@latex-renderer/database";
+import { decideRequest } from "../services/sign-in-requests.js";
 import { UsersService } from "../services/users.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
+export const approveRequestSchema = z.union([
+  z.object({ role: roleSchema }).strict(),
+  z.object({ userId: z.string().min(1).max(200) }).strict(),
+]);
 export const resetPasswordRequestSchema =
   adminMutationReasonRequestSchema.extend({
     loginName: z.string().regex(/^[a-z0-9][a-z0-9._-]{2,63}$/),
@@ -45,6 +51,26 @@ export function createUsersRouter(deps: AdminDependencies): Hono {
     );
   });
 
+  const queue = new SignInRequests(deps.database);
+  router.get("/requests", async (c) => {
+    await requireActor(deps, c, "admin:users:read");
+    return c.json(queue.list(new Date().toISOString()));
+  });
+  router.get("/requests/:id", async (c) => {
+    await requireActor(deps, c, "admin:users:read");
+    return c.json(queue.get(c.req.param("id"), new Date().toISOString()));
+  });
+  router.post("/requests/:id/approve", async (c) => {
+    const actor = await requireActor(deps, c, "admin:users:write");
+    const decision = parse(approveRequestSchema, await readJson(c));
+    return c.json(decideRequest(deps, actor, c.req.param("id"), decision));
+  });
+  router.post("/requests/:id/decline", async (c) => {
+    const actor = await requireActor(deps, c, "admin:users:write");
+    return c.json(
+      decideRequest(deps, actor, c.req.param("id"), { decline: true }),
+    );
+  });
   router.get("/:id", async (c) => {
     await requireActor(deps, c, "admin:users:read");
     return c.json(service.get(c.req.param("id")));

@@ -16,6 +16,10 @@ on:
         required: true
         default: true
         type: boolean
+      verify_cves:
+        description: "Optional Debian CVEs this emergency build must resolve on both platforms (comma-separated)"
+        type: string
+        default: ""
       purge_legacy_runtimes:
         description: "Remove unsupported legacy public runtime-v1 images"
         required: true
@@ -59,6 +63,9 @@ jobs:
       installer: ${{ steps.snapshot.outputs.installer_sha512 }}
       database: ${{ steps.snapshot.outputs.database_sha512 }}
       snapshot-id: ${{ steps.snapshot.outputs.snapshot_id }}
+      tag: ${{ steps.plan.outputs.tag }}
+      build-inputs: ${{ steps.plan.outputs.inputs }}
+      debian-image: ${{ steps.inputs.outputs.debian_image }}
       mode: ${{ steps.plan.outputs.mode }}
       digest: ${{ steps.plan.outputs.digest }}
       architectures: ${{ steps.plan.outputs.architectures }}
@@ -66,6 +73,11 @@ jobs:
       amd64-digest: ${{ steps.plan.outputs.amd64_digest }}
       arm64-digest: ${{ steps.plan.outputs.arm64_digest }}
     steps:
+      - name: Require main for publication
+        if: inputs.publish && !inputs.maintenance_only && github.ref != 'refs/heads/main'
+        run: |
+          echo 'Only main can publish. Select main, or set publish to false.' >&2
+          exit 64
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -90,15 +102,26 @@ jobs:
           REQUESTED_DATE: ${{ inputs.texlive_date || 'latest' }}
           TEXLIVE_CI_MIRROR_HOST: ${{ secrets.TEXLIVE_CI_MIRROR_HOST }}
         run: sh deploy/scripts/resolve-texlive-snapshot.sh "$REQUESTED_DATE"
+      - name: Verify both pinned Debian platforms against the APT snapshot
+        if: inputs.maintenance_only != true
+        run: node deploy/ci/debian-base-pair.mjs --validate-pinned
+      - name: Identify the Base build inputs
+        if: inputs.maintenance_only != true
+        id: inputs
+        run: node deploy/ci/base-build-inputs.mjs
       - name: Plan immutable Base publication without registry writes
         if: inputs.maintenance_only != true
         id: plan
         env:
           SNAPSHOT_DATE: ${{ steps.snapshot.outputs.date }}
+          BASE_INPUTS: ${{ steps.inputs.outputs.inputs }}
+          VERIFY_CVES: ${{ inputs.verify_cves }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLISH_REQUESTED: ${{ github.event_name == 'schedule' || inputs.publish == true }}
         run: node deploy/scripts/ghcr-base-publication.mjs plan "$SNAPSHOT_DATE"
 
   check-publish-access:
-    if: github.event_name == 'schedule' || (inputs.publish && !inputs.maintenance_only)
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (inputs.publish && !inputs.maintenance_only))
     needs: validate-source
     uses: ./.github/workflows/ghcr-publish-access.yml
     permissions:
@@ -121,6 +144,9 @@ jobs:
       IMAGE_REPOSITORY: ghcr.io/n624-dev/latex-renderer-texlive
       CI_ARCHITECTURE: ${{ matrix.architecture }}
       SNAPSHOT_DATE: ${{ needs.validate-source.outputs.date }}
+      BASE_TAG: ${{ needs.validate-source.outputs.tag }}
+      BASE_INPUTS: ${{ needs.validate-source.outputs.build-inputs }}
+      DEBIAN_IMAGE_DIGEST: ${{ needs.validate-source.outputs.debian-image }}
       TEXLIVE_REPOSITORY: ${{ needs.validate-source.outputs.repository }}
       TEXLIVE_INSTALLER_SHA512: ${{ needs.validate-source.outputs.installer }}
       TEXLIVE_DATABASE_SHA512: ${{ needs.validate-source.outputs.database }}
@@ -253,6 +279,9 @@ jobs:
               --build-arg "TEXLIVE_PROFILE_KIND=language-neutral-maximal" \
               --build-arg "TEXLIVE_DATABASE_SAVE_BATCH=$CI_DATABASE_SAVE_BATCH" \
               --build-arg "TEXLIVE_DISPOSABLE_CI=1" \
+              --build-arg "BASE_INPUTS_SHA256=$BASE_INPUTS" \
+              --build-arg "DEBIAN_IMAGE_DIGEST=$DEBIAN_IMAGE_DIGEST" \
+              --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
               --secret id=texlive_download_repository,env=TEXLIVE_DOWNLOAD_REPOSITORY \
               --tag "$base" \
               renderer
@@ -271,6 +300,31 @@ jobs:
 
           printf '%s\n' "$base" > "$RUNNER_TEMP/validated-base-image"
 
+      - name: Install checksum-pinned Trivy
+        run: bash deploy/ci/install-trivy.sh
+      - name: Record known vulnerabilities, including those without a fix
+        id: scan
+        env:
+          VERIFY_CVES: ${{ inputs.verify_cves }}
+        # Findings are reported. A failed scan or an outdated database stops
+        # the publication, because the result would be unknown.
+        run: |
+          set -euo pipefail
+          sh deploy/scripts/ci-renderer-disk.sh before-base-scan 12
+          node deploy/ci/scan-base-vulnerabilities.mjs image "$RUNNER_TEMP/base-scan.json" \
+            "latex-renderer:validated-base-$SNAPSHOT_DATE" "$BASE_TAG ($CI_ARCHITECTURE)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: renderer-base-scan-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/base-scan.json
+          overwrite: true
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Review Base findings
+        if: steps.scan.outputs.findings == 'true'
+        run: echo 'See the Base scan summary and report.'
       - name: Generate CycloneDX SBOM for the validated Base
         if: steps.validate.outcome == 'success'
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -293,6 +347,8 @@ jobs:
             transfer=("$RUNNER_TEMP/native-image")
           fi
           node deploy/scripts/ghcr-base-publication.mjs stage "$base" "$RUNNER_TEMP/native-receipt" "${transfer[@]}"
+
+          node deploy/ci/scan-base-vulnerabilities.mjs bind "$RUNNER_TEMP/base-scan.json" "$RUNNER_TEMP/native-receipt" latex-renderer-texlive-base.cdx.json
 
       - name: Transfer bounded validation receipt, not image layers or a cache
         if: needs.validate-source.outputs.mode != 'legacy'
@@ -349,7 +405,7 @@ jobs:
         run: sh deploy/scripts/ci-texlive-mirror-lease.sh release '${{ steps.mirror.outputs.token }}' '${{ steps.mirror.outputs.owner }}'
 
   upload-base:
-    if: needs.validate-source.outputs.mode == 'create' && (github.event_name == 'schedule' || inputs.publish == true)
+    if: github.ref == 'refs/heads/main' && needs.validate-source.outputs.mode == 'create' && (github.event_name == 'schedule' || inputs.publish == true)
     needs: [validate-source, build-base]
     strategy:
       fail-fast: false
@@ -386,6 +442,8 @@ jobs:
         env:
           CI_ARCHITECTURE: ${{ matrix.architecture }}
           SNAPSHOT_DATE: ${{ needs.validate-source.outputs.date }}
+          BASE_TAG: ${{ needs.validate-source.outputs.tag }}
+          BASE_INPUTS: ${{ needs.validate-source.outputs.build-inputs }}
           TEXLIVE_REPOSITORY: ${{ needs.validate-source.outputs.repository }}
           TEXLIVE_INSTALLER_SHA512: ${{ needs.validate-source.outputs.installer }}
           BASE_VALIDATION_ATTEMPT: ${{ needs.validate-source.outputs.validation-attempt }}
@@ -405,7 +463,8 @@ jobs:
       !cancelled() && needs.build-base.result == 'success' &&
       (needs.upload-base.result == 'success' ||
         (needs.validate-source.outputs.mode == 'reuse' && needs.upload-base.result == 'skipped')) &&
-      (github.event_name == 'schedule' || inputs.publish == true)
+      (github.event_name == 'schedule' || inputs.publish == true) &&
+      github.ref == 'refs/heads/main'
     needs: [validate-source, build-base, upload-base]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -415,6 +474,7 @@ jobs:
       actions: read
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
+      database: ${{ steps.scan.outputs.database }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -428,10 +488,15 @@ jobs:
           path: ${{ runner.temp }}/receipts
           merge-multiple: true
           digest-mismatch: error
+      - name: Recheck both scan receipts before publication
+        id: scan
+        run: node deploy/ci/scan-base-vulnerabilities.mjs check "$RUNNER_TEMP/receipts"
       - name: Publish immutable dated image only after both native validations
         id: publish
         env:
           SNAPSHOT_DATE: ${{ needs.validate-source.outputs.date }}
+          BASE_TAG: ${{ needs.validate-source.outputs.tag }}
+          BASE_INPUTS: ${{ needs.validate-source.outputs.build-inputs }}
           TEXLIVE_REPOSITORY: ${{ needs.validate-source.outputs.repository }}
           TEXLIVE_INSTALLER_SHA512: ${{ needs.validate-source.outputs.installer }}
           BASE_VALIDATION_ATTEMPT: ${{ needs.validate-source.outputs.validation-attempt }}
@@ -481,7 +546,8 @@ jobs:
     if: >-
       !cancelled() && needs.validate-source.result == 'success' &&
       needs.publish-index.result == 'success' && needs.verify-public.result == 'success' &&
-      (github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule')
+      (github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule') &&
+      github.ref == 'refs/heads/main'
     needs: [validate-source, publish-index, verify-public]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -495,10 +561,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26.13.0"
+      - name: Reject stale scan evidence on promotion retries
+        env:
+          DATABASE_UPDATED_AT: ${{ needs.publish-index.outputs.database }}
+        run: node deploy/ci/scan-base-vulnerabilities.mjs promote "$DATABASE_UPDATED_AT"
       - name: Advance latest and pin missing period tags after both native anonymous pulls
         env:
           IMAGE_DIGEST: ${{ needs.publish-index.outputs.digest }}
           SNAPSHOT_DATE: ${{ needs.validate-source.outputs.date }}
+          BASE_TAG: ${{ needs.validate-source.outputs.tag }}
           GHCR_TOKEN: ${{ github.token }}
           GHCR_ACTOR: ${{ github.actor }}
         run: node deploy/scripts/ghcr-base-publication.mjs promote "$IMAGE_DIGEST"

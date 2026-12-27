@@ -1,3 +1,4 @@
+import { activeRuntimeBuilder } from "./runtime-builder-image.mjs";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -203,6 +204,8 @@ const aliases = {
   AUTH_OIDC_ENABLED: "authentication.oidcEnabled",
   OIDC_ISSUER: "authentication.oidc.issuer",
   OIDC_CLIENT_ID: "authentication.oidc.clientId",
+  OIDC_REQUESTS_ENABLED: "authentication.oidc.requestsEnabled",
+  CLOUDFLARE_ACCESS_REQUESTS_ENABLED: "authentication.accessRequestsEnabled",
   OIDC_DISPLAY_NAME: "authentication.oidc.displayName",
   OIDC_ALLOWED_ALGORITHMS: "authentication.oidc.allowedAlgorithms",
   CLOUDFLARE_ACCESS_ISSUER: "authentication.issuer",
@@ -318,6 +321,15 @@ function imageUpdateInventory(main, state, initial) {
   const setupSource = initial ? "initial setup" : renderer;
   const sharedSource = unreadable ? "unavailable" : setup ? setupSource : null;
   return [
+    inventoryRow(
+      "activeRuntimeBuilder",
+      imageState,
+      null,
+      activeRuntimeBuilder(state?.current),
+      unreadable ? "unavailable" : imageState,
+      [],
+      "Builder of the active Runtime.",
+    ),
     inventoryRow(
       "normalAutoUpdateMode",
       imageState,

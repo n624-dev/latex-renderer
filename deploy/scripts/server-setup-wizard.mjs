@@ -21,6 +21,38 @@ import { setupResourceFindings } from "./setup-resource-review.mjs";
 import { readSetupDatabase, setupDatabasePath } from "./server-setup-state.mjs";
 
 const definitions = {
+  "operator.sourceTreeMaxBytes": ["sourceCache"],
+  "operator.sourceTreeUserMaxBytes": ["userCache"],
+  "operator.sourceTreeTtlSeconds": ["cacheLifetime"],
+  "operator.draftWorkCacheBytes": ["draftCache"],
+  "operator.draftPreviewSupersedeAfterSeconds": ["previewDelay"],
+  "operator.artifactRetentionHours": ["sharedRetention"],
+  "operator.sourceOrphanRetentionMinutes": ["unusedRetention"],
+  "operator.sourceHistoryRetentionDays": ["inputHistory"],
+  "operator.auditLogRetentionDays": ["auditRetention"],
+  "operator.cleanupMaxRunSeconds": ["cleanupDuration"],
+  "operator.auditPruneBatchSize": ["auditBatch"],
+  "operator.relayClockSkewMs": ["clockTolerance"],
+  "operator.trustLoopbackProxy": ["trustProxy", "trustProxyHelp"],
+  "operator.renderArtifactRetentionHours": ["web_ARTIFACT_RETENTION_HOURS"],
+  "operator.sourceRetentionHours": ["web_SOURCE_RETENTION_HOURS"],
+  "operator.projectArtifactRetentionHours": [
+    "web_PROJECT_ARTIFACT_RETENTION_HOURS",
+  ],
+  "operator.previewRetentionHours": ["web_PREVIEW_RETENTION_HOURS"],
+  "operator.logRetentionHours": ["web_LOG_RETENTION_HOURS"],
+  "operator.draftPreviewRetentionHours": ["web_DRAFT_PREVIEW_RETENTION_HOURS"],
+  "operator.draftPreviewMaxRetainedBytesPerProject": [
+    "web_DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT",
+    "disableLimit",
+  ],
+  "operator.jobHistoryRetentionDays": ["web_JOB_HISTORY_RETENTION_DAYS"],
+  "operator.draftPreviewKeepGenerations": [
+    "web_DRAFT_PREVIEW_KEEP_GENERATIONS",
+    "disableLimit",
+  ],
+  "operator.adminApiWriteEnabled": ["web_ADMIN_API_WRITE_ENABLED"],
+
   backupSchedule: ["backupSchedule", "backupScheduleHelp"],
   "backupPreflight.temporaryReserveBytes": [
     "backupTemporaryReserve",
@@ -42,6 +74,8 @@ const definitions = {
   "authentication.oidcEnabled": ["oidcAuthentication", "authenticationHelp"],
   "authentication.oidc.issuer": ["issuerUrl", "oidcIssuerHelp"],
   "authentication.oidc.clientId": ["oidcClientId", "oidcClientHelp"],
+  "authentication.accessRequestsEnabled": ["requestLabel", "requestHelp"],
+  "authentication.oidc.requestsEnabled": ["requestLabel", "requestHelp"],
   "authentication.oidc.displayName": ["displayName", "oidcLabelHelp"],
   "authentication.oidc.allowedAlgorithms": [
     "signingMode",
@@ -59,7 +93,10 @@ const definitions = {
     "acceptTheSelectedCertificateAuthorityS",
     "authorityTermsHelp",
   ],
-  "ingress.lanHttps.provider.provider": ["httpsMethod", "httpsMethodHelp"],
+  "ingress.lanHttps.provider.provider": [
+    "certificateMethod",
+    "certificateMethodHelp",
+  ],
   "ingress.lanHttps.provider.serverOrigin": [
     "managementApiHttpsOrigin",
     "authorityOriginHelp",
@@ -99,6 +136,7 @@ const definitions = {
   "runtime.admissionWaitSeconds": ["longWait", "admissionWaitHelp"],
   "operator.memoryPsiLimitPercent": ["memoryPsiLimit", "psiLimitHelp"],
   "operator.ioPsiLimitPercent": ["ioPsiLimit", "psiLimitHelp"],
+  "operator.managerBuilder": ["managerBuilder", "managerBuilderHelp"],
   "operator.metricsEnabled": ["metricsOutput", "metricsOutputHelp"],
   "operator.resourceShortageLimitMinutes": [
     "shortageLimit",
@@ -148,6 +186,7 @@ function conditions(name) {
     ];
   if (
     [
+      "authentication.accessRequestsEnabled",
       "authentication.issuer",
       "authentication.adminAudience",
       "authentication.remoteMcpAudience",
@@ -185,15 +224,20 @@ export function wizardSettings(state) {
     settings?.configuredEnvironment,
   ).map((item) => {
     const { name } = item;
-    const [label, description] = definitions[name] ?? [
-      item.environment ?? name,
-      item.description ?? "",
-    ];
+    const [label, description = ""] = definitions[name];
     const group = /^(backup|operator\.)/.test(name)
       ? "runtime"
       : name.split(".")[0];
     return {
       ...item,
+      ...(name === "operator.managerBuilder"
+        ? {
+            activeBuilder:
+              settings?.inventory?.find(
+                (row) => row.environment === "activeRuntimeBuilder",
+              )?.effective ?? "unknown",
+          }
+        : {}),
       ...(name === "ingress.lanHttps.provider.keylessFallback" &&
       review.deployment.ingress?.lanHttps?.provider.provider === "akebi-keyless"
         ? { draft: item.default }
@@ -255,12 +299,12 @@ export function wizardConfirmation(state, checked) {
     confirmation,
     outputStorage,
     ...(outputStorage.backend === "tmpfs" && {
+      tmpfsOutputWarning,
       outputMemoryWarning: tmpfsOutputPreflight(
         environment,
         Math.min(totalmem(), process.constrainedMemory() || Infinity),
       ),
     }),
-    tmpfsOutputWarning,
     resourceFindings: setupResourceFindings(review, overrides),
     diff,
     unchanged: wizard?.unchanged ?? diff.length === 0,

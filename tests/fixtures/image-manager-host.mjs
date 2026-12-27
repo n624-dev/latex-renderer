@@ -2,7 +2,7 @@ import "./host-readings.mjs";
 import { Buffer } from "node:buffer";
 import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 import {
   appendFileSync,
   existsSync,
@@ -14,7 +14,6 @@ import filePromises from "node:fs/promises";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import process from "node:process";
-import { setTimeout as delay } from "node:timers/promises";
 import { PassThrough } from "node:stream";
 import { URL } from "node:url";
 import { runtimeIdentity } from "../../deploy/scripts/runtime-image-identity.mjs";
@@ -42,6 +41,18 @@ process.setgid = () => {};
 registerHooks({
   load(url, context, next) {
     const loaded = next(url, context);
+    if (
+      url.endsWith("/deploy/scripts/runtime-builder.mjs") &&
+      fixture.runtimeConfig
+    ) {
+      return {
+        ...loaded,
+        source: String(loaded.source).replace(
+          "export async function preflightBuilder(",
+          'export async function preflightBuilder(){return {DOCKER_HOST:"unix:///run/user/9901/docker.sock"}}; async function unusedPreflight(',
+        ),
+      };
+    }
     if (!url.endsWith("/deploy/scripts/github-cli.mjs")) return loaded;
     const source = String(loaded.source).replace(
       "openCandidate = openGitHubCli",
@@ -296,6 +307,11 @@ function execute(command, args, options) {
     });
   }
   if (command === "/bin/sh" && args[0].endsWith("build-language-runtime.sh")) {
+    if (
+      fixture.runtimeConfig &&
+      options.env.DOCKER_HOST !== "unix:///run/user/9901/docker.sock"
+    )
+      throw new Error("Worker daemon used for manager build");
     recordPrivilegedDocker("build", options.env);
     const requiredProxy = join(root, "required-build-proxy");
     if (existsSync(requiredProxy)) {
@@ -365,9 +381,9 @@ function execute(command, args, options) {
         "containerimage.digest": fixture.containerd
           ? runtime.Id
           : "sha256:" + "f".repeat(64),
-        "containerimage.config.digest": fixture.containerd
-          ? "sha256:" + "f".repeat(64)
-          : runtime.Id,
+        "containerimage.config.digest":
+          fixture.runtimeConfig ??
+          (fixture.containerd ? "sha256:" + "f".repeat(64) : runtime.Id),
       }),
     );
     return "";
@@ -420,6 +436,7 @@ function execute(command, args, options) {
       return "";
     }
     if (docker[0] === "run") {
+      if (docker.includes("tlmgr")) return fixture.languages.join("\n");
       const script = docker.at(-1);
       if (script.includes("collection-lang"))
         return fixture.languages.join("\n");
@@ -496,6 +513,38 @@ childProcess.spawn = (command, args, options) => {
       options,
     );
   if (
+    fixture.runtimeConfig &&
+    command === "/usr/sbin/runuser" &&
+    args.at(-1) === "load"
+  ) {
+    return realSpawn(
+      "/bin/sh",
+      [
+        "-c",
+        'cat > "$1" && test ! -f "$2"',
+        "fixture",
+        join(root, "received.tar"),
+        join(root, "fail-load"),
+      ],
+      options,
+    );
+  }
+  if (
+    fixture.runtimeConfig &&
+    command === "/usr/bin/docker" &&
+    args[1] === "save" &&
+    args[3] === fixture.runtimes[0].Id
+  ) {
+    const builder =
+      options.env.DOCKER_HOST === "unix:///run/user/9901/docker.sock";
+    const archive = builder
+      ? "runtime.tar"
+      : existsSync(join(root, "false-inspect"))
+        ? "base.tar"
+        : "received.tar";
+    return realSpawn("/usr/bin/cat", ["--", join(root, archive)], options);
+  }
+  if (
     command === "/usr/bin/docker" &&
     args[0] === "image" &&
     args[1] === "save"
@@ -547,6 +596,7 @@ syncBuiltinESMExports();
 const gitHash = (type, bytes) =>
   createHash("sha1").update(`${type} ${bytes.length}\0`).update(bytes).digest();
 const realFetch = globalThis.fetch;
+let checkpointResumed = false;
 globalThis.fetch = async (url, options) => {
   const { hostname, pathname } = new URL(url);
   if (hostname === "127.0.0.1") return realFetch(url, options);
@@ -584,8 +634,14 @@ globalThis.fetch = async (url, options) => {
         name: "renderer-security-advisories",
         commit: { sha: commit, commit: { tree: { sha: tree } } },
       });
-    if (pause)
-      while (!existsSync(join(root, "resume-checkpoint"))) await delay(20);
+    if (pause && !checkpointResumed) {
+      const resumed = once(process, "message");
+      process.send("checkpoint-requested");
+      const [message] = await resumed;
+      if (message !== "resume-checkpoint")
+        throw new Error("Unexpected fixture command");
+      checkpointResumed = true;
+    }
     return unavailable
       ? new globalThis.Response(null, { status: 503 })
       : new globalThis.Response(bytes);

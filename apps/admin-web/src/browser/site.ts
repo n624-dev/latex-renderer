@@ -1,3 +1,4 @@
+import { browserFetch } from "./request-error.js";
 import { installSessionHistory, finishSignOut } from "./login-link.js";
 import { installPublicStatus } from "./public-status.js";
 import { installMenus } from "./menus.js";
@@ -140,7 +141,7 @@ function installLogout(text: SiteCopy): void {
       if (button.disabled) return;
       button.disabled = true;
       void (async () => {
-        const session = await fetch("/auth/session", defaults);
+        const session = await browserFetch("/auth/session", defaults);
         if (session.status === 401) {
           finishSignOut();
           return;
@@ -152,7 +153,7 @@ function installLogout(text: SiteCopy): void {
           throw new Error(
             text("sessionReload", "セッションを再読み込みしてください。"),
           );
-        const response = await fetch("/auth/logout", {
+        const response = await browserFetch("/auth/logout", {
           ...defaults,
           method: "POST",
           headers: { "X-CSRF-Token": value.csrfToken },
@@ -175,9 +176,34 @@ function installLogout(text: SiteCopy): void {
 }
 
 function installCodeCopy(text: SiteCopy): void {
+  for (const link of document.querySelectorAll(
+    "main :is(p,li,dd,td) > a:not([class])",
+  )) {
+    if (
+      [...(link.parentElement?.childNodes ?? [])].some(
+        (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+      )
+    )
+      link.classList.add("inline-link");
+  }
   for (const table of document.querySelectorAll<HTMLElement>(
     ".docs-content .table-wrap",
   )) {
+    const grid = table.querySelector("table");
+    const headings = grid?.tHead?.rows[0]?.cells;
+    if (
+      grid &&
+      headings &&
+      headings.length >= 3 &&
+      !grid.classList.contains("responsive-table")
+    ) {
+      grid.classList.add("responsive-table");
+      for (const body of grid.tBodies)
+        for (const row of body.rows)
+          for (const cell of row.cells)
+            cell.dataset.label =
+              headings[cell.cellIndex]?.textContent.trim() ?? "";
+    }
     table.tabIndex = 0;
     table.setAttribute("role", "region");
     table.setAttribute("aria-label", text("table", "表"));
@@ -195,6 +221,7 @@ function installCodeCopy(text: SiteCopy): void {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "code-copy";
+    button.setAttribute("aria-live", "polite");
     const copy = text("copy", "コピー");
     button.textContent = copy;
     let restore: number | undefined;
@@ -220,6 +247,61 @@ function installCodeCopy(text: SiteCopy): void {
   }
 }
 
+const normalize = (value: string) =>
+  value
+    .normalize("NFKC")
+    .trim()
+    .toLocaleLowerCase(document.documentElement.lang || "en");
+
+function installOperationSearch() {
+  const section = document.getElementById("api-operations");
+  const field = section?.querySelector<HTMLInputElement>("input");
+  const count = section?.querySelector("output");
+  if (!section || !field || !count) return;
+  const groups = Array.from(section.querySelectorAll("details"));
+  const index = groups.map((group) => {
+    const name = group.querySelector("summary")?.textContent ?? "";
+    const rows = Array.from(
+      group.querySelectorAll<HTMLTableRowElement>("tbody tr"),
+      (row) => ({
+        row,
+        content: normalize(
+          [name, ...Array.from(row.cells, (cell) => cell.textContent)].join(
+            " ",
+          ),
+        ),
+      }),
+    );
+    return { group, rows };
+  });
+  const filter = () => {
+    const query = normalize(field.value);
+    let total = 0;
+    for (const { group, rows } of index) {
+      let matches = 0;
+      for (const { row, content } of rows) {
+        row.hidden = !content.includes(query);
+        if (!row.hidden) matches++;
+      }
+      group.hidden = !matches;
+      group.open = !!query && !!matches;
+      total += matches;
+    }
+    count.value = query ? `${count.dataset.label ?? ""} ${total}` : "";
+  };
+  field.addEventListener("input", filter);
+  section.querySelector(".filter")?.removeAttribute("hidden");
+  if (field.value) filter();
+  let closed: HTMLDetailsElement[] = [];
+  window.addEventListener("beforeprint", () => {
+    closed = groups.filter((group) => !group.open);
+    for (const group of closed) group.open = true;
+  });
+  window.addEventListener("afterprint", () => {
+    for (const group of closed) group.open = false;
+  });
+}
+
 interface SearchArticle {
   title: string;
   description: string;
@@ -234,11 +316,6 @@ function installDocsSearch(text: SiteCopy): void {
   const results = document.querySelector("#docs-search-results");
   const status = document.querySelector("#docs-search-status");
   if (!search || !results || !status) return;
-  const normalize = (value: string) =>
-    value
-      .normalize("NFKC")
-      .trim()
-      .toLocaleLowerCase(document.documentElement.lang || "en");
   // Searches run while typing, so each article is normalized only once.
   const prepare = (item: SearchArticle) => {
     const title = normalize(item.title);
@@ -254,7 +331,7 @@ function installDocsSearch(text: SiteCopy): void {
   let searchGeneration = 0;
   let timer: number | undefined;
   const loadIndex = () =>
-    (indexPromise ??= fetch(
+    (indexPromise ??= browserFetch(
       search.dataset.indexUrl || "/assets/docs-search.json",
     )
       .then(async (response) => {
@@ -393,5 +470,6 @@ if (!navigateToPreferredLocale()) {
     installLogout(text);
     installCodeCopy(text);
     installDocsSearch(text);
+    installOperationSearch();
   });
 }

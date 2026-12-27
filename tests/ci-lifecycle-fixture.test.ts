@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runDockerFixture } from "../deploy/ci/lifecycle-docker-fixture.mjs";
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 
 let root: string | undefined;
 afterEach(async () => {
@@ -22,6 +23,20 @@ const adapter = () => ({
     Promise.resolve(),
   ),
 });
+
+function waitForLockFixture(
+  phase: "readiness" | "close",
+  ...events: Promise<unknown[]>[]
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Lock fixture timed out waiting for ${phase}`)),
+      phase === "readiness" ? fixtureCommandTimeout : 5_000,
+    );
+  });
+  return Promise.race([...events, timeout]).finally(() => clearTimeout(timer));
+}
 
 describe("fixed CI lifecycle fixtures", () => {
   it("passes metacharacters only as Docker argv data", async () => {
@@ -97,6 +112,28 @@ describe("fixed CI lifecycle fixtures", () => {
     expect(docker.dockerStopVerified).not.toHaveBeenCalled();
   });
 
+  it("bounds silent startup and clears the deadline on readiness", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const owner = new EventEmitter();
+      const closed = once(owner, "close");
+      const wait = () =>
+        waitForLockFixture("readiness", once(owner, "message"), closed);
+      const ready = wait();
+      owner.emit("message", "ready");
+      await expect(ready).resolves.toEqual(["ready"]);
+      expect(vi.getTimerCount()).toBe(0);
+
+      const stalled = expect(wait()).rejects.toThrow(
+        "timed out waiting for readiness",
+      );
+      await vi.advanceTimersByTimeAsync(fixtureCommandTimeout);
+      await stalled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.skipIf(process.platform !== "linux")(
     "runs the checked-in lock fixture and keeps protection after parent death",
     async () => {
@@ -107,9 +144,10 @@ describe("fixed CI lifecycle fixtures", () => {
           new URL("../deploy/ci/lifecycle-lock-fixture.mjs", import.meta.url),
         ),
         owner = spawn(process.execPath, [program, "hold", path, ready], {
-          stdio: ["ignore", "pipe", "pipe"],
+          detached: true,
+          stdio: ["ignore", "pipe", "pipe", "ipc"],
         });
-      let descendant: number | undefined;
+      const closed = once(owner, "close");
       const terminate = (pid: number) => {
         try {
           process.kill(pid, "SIGKILL");
@@ -118,15 +156,13 @@ describe("fixed CI lifecycle fixtures", () => {
         }
       };
       try {
-        let started = false;
-        for (let n = 0; n < 200; n++) {
-          if ((await readdir(root)).includes("ready")) {
-            started = true;
-            break;
-          }
-          await delay(10);
-        }
-        expect(started).toBe(true);
+        const event = await waitForLockFixture(
+          "readiness",
+          once(owner, "message"),
+          closed,
+        );
+        expect(event[0]).toBe("ready");
+        expect(await readFile(ready, "utf8")).toBe("ready");
         const children = (
           await readFile(
             `/proc/${owner.pid}/task/${owner.pid}/children`,
@@ -136,7 +172,7 @@ describe("fixed CI lifecycle fixtures", () => {
           .trim()
           .split(/\s+/);
         expect(children).toHaveLength(1);
-        descendant = Number(children[0]);
+        const descendant = Number(children[0]);
         expect(descendant).toBeGreaterThan(0);
         const exited = once(owner, "exit");
         owner.kill("SIGKILL");
@@ -160,9 +196,9 @@ describe("fixed CI lifecycle fixtures", () => {
         }
         expect(free).toBe(true);
       } finally {
-        if (owner.exitCode === null && owner.signalCode === null && owner.pid)
-          terminate(owner.pid);
-        if (descendant) terminate(descendant);
+        // A failed readiness assertion may precede discovery of the child PID.
+        if (owner.pid) terminate(-owner.pid);
+        await waitForLockFixture("close", closed);
       }
     },
   );

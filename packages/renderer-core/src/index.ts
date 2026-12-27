@@ -1,3 +1,12 @@
+export { checkFonts } from "./font-check.js";
+export {
+  checkFontSelection,
+  fontStoreForRequest,
+  requireFontId,
+  RendererFontStore,
+  type FontVersion,
+  type FontDeclaration,
+} from "./font-store.js";
 export * from "./environment.js";
 export { RendererDrafts, type DraftChangeBatch } from "./drafts.js";
 export { RendererSourceStore, SOURCE_UPLOAD_MS } from "./source-store.js";
@@ -39,6 +48,7 @@ export {
 } from "./job-archive.js";
 export {
   compareJobPdfInspections,
+  compareOwnedJobPdfs,
   compareRenderedPdfFonts,
   jobQualityReport,
   inspectJobPdf,

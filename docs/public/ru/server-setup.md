@@ -4,10 +4,10 @@ category: Самостоятельное размещение
 title: Мастер настройки сервера
 description: Настройте аутентификацию, HTTPS и ограничения выполнения на подготовленном сервере с помощью браузера или терминала.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "89384fde507d"
-translatedFrom: "d3e81591d49c"
+revision: "eb7f837f6465"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Выбор способа настройки {#どの手順を使うか}
@@ -46,6 +46,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Если в новой установке включаются и пароли, и OIDC, сначала зарегистрируйте владельца с паролем и добавьте к той же записи значения OIDC `issuer` и `subject`. В ограничениях выполнения порог запуска задаёт объём свободной оперативной памяти перед началом задания, а рабочий лимит — объём памяти, доступный контейнеру.
 
+По умолчанию включено для Access и отключено для OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). После одобрения привязывается только проверенная личность. Заявка требует того же источника и не создаёт сеанс.
+
 Если мастер предупреждает, что не удалось записать событие в журнал аудита, проверьте результат операции. Ошибка записи не отменяет уже применённые изменения.
 
 ## Проверка прерванного изменения {#中断した変更を確認する}
@@ -62,17 +64,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Откройте категорию и выберите параметры для изменения. Нажмите Enter, чтобы сохранить текущее значение. Вернитесь в меню, чтобы проверить изменения. Автоматический HTTPS для локальной сети настраивается в категории сети и HTTPS.
 
+При первой настройке видны требования и свободное место. Агент можно зарегистрировать или пропустить этот шаг. На настроенном сервере проверьте готовность и восстановление после обновления, настройте агент или выберите локальное восстановление. Перед вводом `APPLY` проверьте цель. Отзыв всех внешних ключей отключает и ключи рендеринга. Чтобы узнать причины и результаты, выберите `tex` → `history` в `n624-latex admin`.
+
 ### Неинтерактивная настройка {#non-interactive-server-settings}
 
 Используйте эти команды при первой установке с собственным HTTPS или Cloudflare, а также для изменения входа, доступности, ограничений и режима простоя. Проверьте схему, изменения и их последствия. Сохраните выданный идентификатор в `approval` и повторите то же изменение.
 
+При [первоначальной настройке](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`) опустите `--reason`. В этом примере меняется ограничение длины очереди на уже настроенном сервере.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-Результат выдаётся в JSON. Коды завершения — 0 при успехе, 2 при неверном вводе или подтверждении, 3 при ошибке аутентификации или доступа, 4 при сбое и 5 при необходимости восстановления. После прерывания проверьте `server config status` и при необходимости запустите `server config recover`. Перед сменой способа входа подготовьте владельца командой `server auth prepare-owner`. Секреты передавайте через стандартный ввод или закрытые файлы. [Первая установка, закрытый ввод и формат JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+По умолчанию используется JSON. Для таблиц укажите `--format text`. Коды завершения — 0 при успехе, 2 при неверном вводе или подтверждении, 3 при ошибке аутентификации или доступа, 4 при сбое и 5 при необходимости восстановления. После прерывания проверьте `server config status` и при необходимости запустите `server config recover`. Перед сменой способа входа подготовьте владельца командой `server auth prepare-owner`. Секреты передавайте через стандартный ввод или закрытые файлы. [Первая установка, закрытый ввод и формат JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Изменение предела очереди на работающем сервере {#稼働中のキュー上限を変更する}
 
@@ -89,7 +95,7 @@ n624-latex admin system config set max_queue_length 50 --reason "Queue capacity 
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-Действующее значение, источник и значение хоста по умолчанию показаны и на странице системы в веб-администрировании. Чтобы снять переопределение, выберите **Восстановить значение хоста по умолчанию**, укажите причину и подтвердите. Для установки и снятия нужен доступ на запись к Admin API. Увеличить предел может только владелец.
+[Настройки](/admin/settings/) → **Максимальная длина очереди** → **Изменить**. Чтобы снять переопределение, выберите **Восстановить значение хоста по умолчанию**, укажите причину и подтвердите. Для установки и снятия нужен доступ на запись к Admin API. Увеличить предел может только владелец.
 
 ### Условия запуска рендеринга {#start-conditions}
 
@@ -124,6 +130,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Значение каждого показателя, пример для Prometheus node exporter и ограничения описаны на странице [состояние работы и метрики (на английском)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md).
 
+### Собирать в Image Manager {#runtime-builder}
+
+По умолчанию отключено. Перед включением подготовьте среду сборки. Текущий Runtime продолжит работу. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Ограничение новых заданий при длительной нехватке ресурсов {#shortage-limit}
 
 По умолчанию сервер принимает задания и при нехватке ресурсов, а они ждут в очереди. Можно также настроить, чтобы он переставал принимать новые задания, если заданное число минут подряд ни одно задание не могло запуститься. Укажите от 5 до 1440 минут. Значение по умолчанию `0` отключает ограничение.
@@ -138,6 +155,13 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 [Страница «Система»](/admin/system/) показывает, действует ли ограничение. Увеличить время или отключить ограничение может только владелец. Указанные выше 30 минут — это пример, а не рекомендация по результатам измерений. Наблюдайте за строкой **Время ожидания** на этой странице и выберите время больше обычной продолжительности нехватки ресурсов на вашем хосте.
 
 ### Хранение результатов и исходников {#render-retention-controls}
+
+Задайте лимит пользователя через `--user` в пределах лимита сервера. Значение 0 для `allow_project_artifact_pinning` запрещает новое долгосрочное хранение. Сохранённые файлы остаются. Снять запрет может только владелец.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
 
 В [разделе «Настройки» панели администратора](/admin/settings/) можно проверить настройки и оценить последствия изменений. В терминале используйте `n624-latex admin system config preview <key> [value]`. Сроки для разовых результатов, результатов проекта и разовых исходников задаются отдельно. Значения сохраняются при приёме задачи. Для предпросмотров черновиков настройки также сохраняются при приёме запроса. Применяется к новым принятым заданиям. При очистке старых записей без сохранённого значения используется значение по умолчанию на сервере. [хранение и защиту текущих скачиваний](/ru/docs/api/#render-retention).
 
@@ -163,3 +187,17 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 >   ```
 
 См. [Спецификация входных параметров и восстановления мастера](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Ключи подписи билетов {#ticket-keys}
+
+Смените ключ в настройках сервера. `server setup --web` / `server setup --cui`. Перезапуск API займёт несколько минут. Текущие задания продолжат выполняться. Обычно старый ключ удаляют через 35 минут. При утечке владелец должен сразу отозвать ключ в разделе «Администрирование → Система». Открытые билеты с этой подписью перестанут действовать.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Ожидается восстановление — `sudo n624-latex server config recover`

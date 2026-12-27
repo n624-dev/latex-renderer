@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser } from "playwright";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  triggerRefreshAndWaitForBody,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 
 const origin = "http://127.0.0.1:43171";
 let app: ReturnType<
@@ -9,7 +13,6 @@ let app: ReturnType<
 >;
 
 let browser: Browser | undefined;
-let savedLanguage: string | null;
 
 beforeAll(async () => {
   const appPath = new URL("../../apps/admin-web/dist/app.js", import.meta.url)
@@ -29,7 +32,10 @@ afterAll(async () => {
   await browser?.close();
 });
 
-async function openPage(locale: string) {
+async function openPage(
+  locale: string,
+  account: { language: string | null } = { language: null },
+) {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser, {
     locale,
@@ -57,15 +63,17 @@ async function openPage(locale: string) {
         return route.fulfill({
           json: {
             isAdmin: false,
-            displayLocale: savedLanguage,
-            resolvedDisplayLocale: savedLanguage ?? "en",
+            displayLocale: account.language,
+            resolvedDisplayLocale: account.language ?? "en",
           },
         });
       case "/app/api/v1/me/locale":
         expect(request.method()).toBe("PATCH");
         expect(request.headers()["x-csrf-token"]).toBe("test-csrf");
-        savedLanguage = (request.postDataJSON() as { locale: string }).locale;
-        return route.fulfill({ json: { displayLocale: savedLanguage } });
+        account.language = (
+          request.postDataJSON() as { locale: string }
+        ).locale;
+        return route.fulfill({ json: { displayLocale: account.language } });
       case "/app/api/v1/projects":
         return route.fulfill({ json: { items: [], hasMore: false } });
     }
@@ -139,8 +147,8 @@ describe("Display language in the browser", () => {
   });
 
   it("falls back to English and applies an account language in a second browser", async () => {
-    savedLanguage = null;
-    const first = await openPage("ar");
+    const account: { language: string | null } = { language: null };
+    const first = await openPage("ar", account);
     try {
       await first.goto(origin + "/");
       expect(await first.locator("html").getAttribute("lang")).toBe("en");
@@ -155,12 +163,12 @@ describe("Display language in the browser", () => {
         { timeout: 7_000 },
       );
       await first.waitForURL(origin + "/app/projects/", { timeout: 7_000 });
-      expect(savedLanguage).toBe("de");
+      expect(account.language).toBe("de");
       expect(await first.locator("html").getAttribute("lang")).toBe("de");
     } finally {
       await first.close();
     }
-    const second = await openPage("ja");
+    const second = await openPage("ja", account);
     try {
       await second.addInitScript(() => {
         Object.defineProperty(document, "cookie", {
@@ -178,7 +186,7 @@ describe("Display language in the browser", () => {
       await second.goto(origin + "/app/projects/?locale=fr");
       await second.waitForURL(origin + "/app/projects/", { timeout: 7_000 });
       expect(await second.locator("html").getAttribute("lang")).toBe("fr");
-      expect(savedLanguage).toBe("de");
+      expect(account.language).toBe("de");
     } finally {
       await second.close();
     }
@@ -248,9 +256,12 @@ it("retains selected service text and menu focus across changes, loss and recove
     await expect
       .poll(() => title.textContent())
       .toBe("All services operational");
+    await page
+      .locator("[data-status-labels] time[datetime='2099-12-25T05:42:05Z']")
+      .waitFor({ state: "attached" });
     await title.evaluate((el) => getSelection()?.selectAllChildren(el));
     rendering = false;
-    await refresh();
+    await triggerRefreshAndWaitForBody(page, "/status/", "visibilitychange");
     expect(await page.evaluate(() => getSelection()?.toString())).toBe(
       "All services operational",
     );

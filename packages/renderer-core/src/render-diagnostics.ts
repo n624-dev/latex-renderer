@@ -28,6 +28,7 @@ export interface RemoteRenderDiagnostics {
   status: JobRow["status"];
   engine: RenderEngine;
   diagnostics: RemoteRenderDiagnostic[];
+  missingFonts?: string[];
   logExcerpt: string;
   logSha256?: string;
   rawLogResourceUri: string | null;
@@ -106,7 +107,24 @@ export async function renderDiagnostics({
     limit === undefined ? entries : entries.slice(start, start + limit);
   const log = (await readLog?.().catch(() => null)) ?? null;
   const excerpt = log === null ? null : diagnosticLogExcerpt(log.text, entries);
+  const missingFonts = new Set<string>();
+  if (row.status === "failed") {
+    const messages = [
+      ...parsed.errors.map((item) => item.message),
+      log?.text ?? "",
+    ];
+    for (const message of messages) {
+      const text = message.replace(/\r?\n\(fontspec\)[ \t]*/g, " ");
+      for (const match of text.matchAll(
+        /The font "([^"\r\n]{1,200})"\s+cannot be found|Font [^\r\n=]{0,120}=([^\s]{1,200})[^\r\n]{0,120}not loadable: Metric \(TFM\) file not found/gi,
+      )) {
+        const name = match[1] ?? match[2];
+        if (name && missingFonts.size < 16) missingFonts.add(name);
+      }
+    }
+  }
   return {
+    ...(missingFonts.size && { missingFonts: [...missingFonts] }),
     jobId: row.id,
     status: row.status,
     engine: row.engine,

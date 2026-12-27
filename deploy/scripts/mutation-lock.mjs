@@ -314,9 +314,63 @@ export async function acquireMutationLockOnHandle(handle, { shared, waitSeconds 
   }
 }
 
-export async function acquireMutationLock({ waitSeconds } = {}) {
-  return acquireMutationLockOnHandle(
+export const RESTORE_STATE = "/var/lib/latex-renderer-restore";
+
+// Check under the mutation lock, after any wait. The unprivileged controller
+// cannot traverse the journal directory. The sibling workspace stays present
+// from before the first journal write through publication of the receipt.
+export async function restoreInProgress(state, privileged) {
+  const paths = privileged
+    ? [join(state, "pending.json"), join(state, "resume.json")]
+    : [state + ".stage"];
+  for (const path of paths) {
+    try {
+      await lstat(path);
+      return true;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  return false;
+}
+
+export async function guardHostMutation(
+  lock,
+  state = RESTORE_STATE,
+  privileged = process.geteuid?.() === 0,
+) {
+  try {
+    if (await restoreInProgress(state, privileged)) {
+      const message =
+        "Finish backup restore with sudo n624-latex server restore recover";
+      throw Object.assign(new Error(message), {
+        code: "MUTATION_LOCK_BUSY",
+        publicMessage: message,
+      });
+    }
+    return lock;
+  } catch (error) {
+    await lock.release();
+    throw error;
+  }
+}
+
+export async function withHostMutationLock(operation) {
+  const lock = await acquireMutationLock();
+  try {
+    return await operation();
+  } finally {
+    await lock.release();
+  }
+}
+
+export async function acquireMutationLock({
+  waitSeconds,
+  restore = false,
+} = {}) {
+  const lock = await acquireMutationLockOnHandle(
     await openHostMutationLockForPath(HOST_MUTATION_DIRECTORY, 0),
     { waitSeconds },
   );
+  return restore ? lock : guardHostMutation(lock);
 }

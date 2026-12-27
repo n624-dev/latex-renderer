@@ -524,18 +524,22 @@ describe("Web render ZIP preflight", () => {
 
   it("runs at most three browser batch items concurrently", async () => {
     let active = 0,
-      maximum = 0;
+      maximum = 0,
+      completed = 0;
     await runBoundedBatch(
       Array.from({ length: 12 }, (_, index) => index),
       3,
       async () => {
         active += 1;
         maximum = Math.max(maximum, active);
-        await new Promise((resolve) => setTimeout(resolve, 2));
+        // All workers can enter before the first continuation runs.
+        await Promise.resolve();
         active -= 1;
+        completed += 1;
       },
     );
     expect(maximum).toBe(3);
+    expect(completed).toBe(12);
   });
 
   it("keeps other slots working while interrupted Jobs hold theirs", async () => {

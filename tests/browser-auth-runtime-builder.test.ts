@@ -45,6 +45,34 @@ const dual = {
   oidcDisplayName: "School Account",
 } as const;
 describe("internal selection-aware runtime construction", () => {
+  it("keeps Access and OIDC request settings independent across provider changes", () => {
+    const { database, environment } = fixture();
+    const build = (extra: NodeJS.ProcessEnv) =>
+      createBrowserAuthenticationFromEnvironment(
+        database,
+        "CLOUDFLARE_ADMIN_AUDIENCE",
+        { ...environment, ...extra },
+      ).browserAuth.requestsEnabled;
+    const access = {
+      DEPLOYMENT_MODE: "cloudflare",
+      AUTH_MODE: "cloudflare-access",
+      CLOUDFLARE_ACCESS_ISSUER: "https://team.example.test",
+      CLOUDFLARE_ADMIN_AUDIENCE: "test",
+    };
+    expect(build(access)).toBe(true);
+    expect(
+      build({ ...access, CLOUDFLARE_ACCESS_REQUESTS_ENABLED: "false" }),
+    ).toBe(false);
+    expect(
+      build({ AUTH_MODE: "oidc", CLOUDFLARE_ACCESS_REQUESTS_ENABLED: "true" }),
+    ).toBe(false);
+    expect(build({ AUTH_MODE: "oidc", OIDC_REQUESTS_ENABLED: "true" })).toBe(
+      true,
+    );
+    expect(() =>
+      build({ AUTH_MODE: "oidc", OIDC_REQUESTS_ENABLED: "maybe" }),
+    ).toThrow();
+  });
   it.each(["CLOUDFLARE_ADMIN_AUDIENCE", "CLOUDFLARE_REMOTE_MCP_AUDIENCE"])(
     "accepts every native method selection through the public %s factory",
     (audience) => {

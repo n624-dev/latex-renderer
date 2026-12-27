@@ -95,6 +95,7 @@ it.each([
     };
     let submitted = 0,
       applied = 0;
+    const startup = vi.fn();
     get("setup-messages").textContent = setupMessages;
     runInNewContext(setupScript, {
       document: {
@@ -118,7 +119,12 @@ it.each([
       location: { hash: "#fixture" },
       history: { replaceState: () => {} },
       structuredClone,
-      fetch: (path: string) => {
+      fetch: (
+        path: string,
+        { method, mode, referrerPolicy, redirect }: RequestInit,
+      ) => {
+        if (path === "/api/session")
+          startup({ method, mode, referrerPolicy, redirect });
         if (path === "/api/apply") {
           submitted++;
           // The setup server checks the submitted inputs before it applies.
@@ -175,6 +181,12 @@ it.each([
     await vi.waitFor(() =>
       expect(get("title").textContent).toBe(setupTexts("ja").install),
     );
+    expect(startup).toHaveBeenCalledExactlyOnceWith({
+      method: "POST",
+      mode: "same-origin",
+      referrerPolicy: "same-origin",
+      redirect: "error",
+    });
     get("owner-password").value = "fixture-password";
     get("owner-confirm").value =
       scenario === "mismatch" ? "different" : "fixture-password";

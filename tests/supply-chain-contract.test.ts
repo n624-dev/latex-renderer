@@ -68,7 +68,8 @@ describe("public supply-chain controls", () => {
     expect(promotion?.if).toBe(
       verifiedIndex +
         " && needs.verify-public.result == 'success' && " +
-        "(github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule')",
+        "(github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule')" +
+        " && github.ref == 'refs/heads/main'",
     );
   });
 
@@ -207,6 +208,7 @@ describe("public supply-chain controls", () => {
     const permittedWrites = {
       "actions-cache-cleanup.yml:cleanup": ["actions"],
       "ghcr-publish-access.yml:verify": ["packages"],
+      "renderer-image-notice.yml:notify": ["issues"],
       "renderer-image-daily.yml:check-publish-access": ["packages"],
       "renderer-image-daily.yml:promote-latest": ["contents", "packages"],
       "renderer-image-daily.yml:publish-index": ["contents", "packages"],

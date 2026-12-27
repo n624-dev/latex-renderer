@@ -3,6 +3,14 @@ import type { PsiLimit } from "./psi-limit.mjs";
 export const defaultMaxUserActiveJobs: 20;
 export const defaultMaxServiceAccountActiveJobs: 5;
 export const defaultSourceOrphanRetentionMinutes: 60;
+export function isLegacyOrphanDefault(row: {
+  key: string;
+  value_json: string;
+  updated_by?: string;
+}): boolean;
+export function sourceOrphanRetentionMinutes(
+  environment?: NodeJS.ProcessEnv,
+): number;
 export const retentionSettingKeys: readonly [
   "artifact_retention_hours",
   "source_retention_hours",

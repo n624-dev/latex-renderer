@@ -1,3 +1,4 @@
+import { jobFailure } from "../job-failure.js";
 import { required } from "../admin/view.js";
 import { texErrorHtml } from "../errors.js";
 import { sha256Hex } from "../render/bytes.js";
@@ -48,7 +49,7 @@ export function issueHtml(
   lead: boolean,
 ) {
   const { file, line, message, logLine } = error;
-  const match = explanations.get(message);
+  const match = explanations.get(message.trim().replace(/\.?$/, "."));
   const stop =
     logLine && Number.isSafeInteger(logLine) ? texErrorHtml(log, logLine) : "";
   const place =
@@ -169,8 +170,10 @@ export async function showDiagnostics(
       errors
         .map((error, index) => issueHtml(row, error, log, index === 0))
         .join("");
-  } else if (failed && job.errorMessage)
-    issues.innerHTML = `<div class="issue lead"><h2 data-icon="failure"><span>${escape(job.errorMessage)}</span></h2></div>`;
+  } else if (failed) {
+    const title = jobFailure(job.errorCode, job.status);
+    issues.innerHTML = `<div class="issue lead"><h2 data-icon="failure"><span>${m(title)}</span></h2>${title === "conversionFailed" ? `<p>${m("renderFailureHelp")}</p>` : ""}</div>`;
+  }
   if (warnings.length) {
     logs.insertAdjacentHTML(
       "beforeend",

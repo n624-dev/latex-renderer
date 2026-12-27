@@ -341,11 +341,22 @@ describe.skipIf(realPipelineImage !== undefined)(
           const state = f.renders.job(identity, job.id);
           expect(state.stages?.pdf.status).toBe("succeeded");
           expect(state.artifacts.some((a) => a.type === "svg")).toBe(false);
-          if (!loseLease)
+          if (!loseLease) {
             expect(state).toMatchObject({
               status: "canceled",
               stages: { svg: { status: "canceled" } },
             });
+            const manifest = await f.renders.renderManifest(identity, job.id);
+            expect(manifest).toMatchObject({
+              status: "canceled",
+              canonicalPdf: { sha256: digest(pdf.bytes), downloadable: true },
+              svgAssociation: null,
+              production: {
+                missingStages: ["svg"],
+                regeneration: "not_checked",
+              },
+            });
+          }
         } finally {
           await f.close();
         }

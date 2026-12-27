@@ -1,3 +1,4 @@
+import { checkScreenSpacing } from "../helpers/browser-layout.js";
 import type { Browser, Page } from "playwright";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import {
@@ -45,6 +46,19 @@ afterEach(async () => {
 afterAll(async () => {
   await browser.close();
 });
+
+async function openSetup(
+  page: Page,
+  web: Awaited<ReturnType<typeof startServerSetupWeb>>,
+) {
+  const [response] = await Promise.all([
+    page.waitForResponse(web.origin + "/api/session"),
+    page.goto(web.bootstrapUrl),
+  ]);
+  // Report bootstrap rejection before waiting for controls that stay hidden.
+  expect(response.status(), "Setup session exchange").toBe(200);
+}
+
 const model = () =>
   importServerSetupReview(
     [
@@ -81,7 +95,7 @@ async function fixture(
   fixtures.push({ page, web });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(web.bootstrapUrl);
+  await openSetup(page, web);
   if (
     supplied?.scope === "initial-prepared-host" ||
     supplied?.scope === "ingress-prepared-host"
@@ -104,6 +118,83 @@ async function changeLanguage(page: Page, locale: "en" | "ja") {
 }
 
 describe("real server-settings Web flow", () => {
+  it.each([320, 1200])(
+    "masks multiline keys and credentials across setup steps at %ipx",
+    async (width) => {
+      const { page, errors } = await fixture(false, {
+        scope: "initial-prepared-host",
+        current: model,
+        preview: (review) => ({ review }),
+        apply: () => {},
+      });
+      await page.setViewportSize({ width, height: 850 });
+      const toggle = (id: string) =>
+        page.locator('button[aria-controls="' + id + '"]');
+      expect(
+        await page
+          .locator("#network-fields label")
+          .filter({ has: page.locator("#lan-provider") })
+          .textContent(),
+      ).toContain(setupText("ja")("certificateMethod"));
+      const key = page.locator("#tls-key");
+      expect(
+        await key.evaluate((node) => node.classList.contains("masked-key")),
+      ).toBe(true);
+      await key.fill("first line\nsecond line");
+      await toggle("tls-key").click();
+      expect(
+        await key.evaluate((node) => node.classList.contains("masked-key")),
+      ).toBe(false);
+      expect(await key.inputValue()).toBe("first line\nsecond line");
+      await page.locator("#review").click();
+      expect(
+        await key.evaluate((node) => node.classList.contains("masked-key")),
+      ).toBe(true);
+      await page.locator("#setup-auth").selectOption("both");
+      await changeLanguage(page, "en");
+      for (const id of ["owner-password", "owner-confirm", "oidc-secret"]) {
+        const input = page.locator("#" + id);
+        const button = toggle(id);
+        expect(await input.getAttribute("type")).toBe("password");
+        expect(await button.getAttribute("aria-label")).toBe(
+          id === "oidc-secret" ? "Show client secret" : "Show password",
+        );
+        await input.fill("fixture-value-1234");
+        await button.click();
+        expect(await input.inputValue()).toBe("fixture-value-1234");
+        expect(await input.getAttribute("type")).toBe("text");
+        expect(await button.locator("svg.lucide-eye-off").count()).toBe(1);
+        expect(
+          await button.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            return (
+              box.height >= 44 && box.width >= 44 && box.right <= innerWidth
+            );
+          }),
+        ).toBe(true);
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await page.locator("#setup-auth").selectOption("password");
+      expect(await page.locator("#oidc-secret").getAttribute("type")).toBe(
+        "password",
+      );
+      await page.locator("#review").click();
+      expect(await page.locator("#owner-password").getAttribute("type")).toBe(
+        "password",
+      );
+      expect(await page.locator("#owner-confirm").getAttribute("type")).toBe(
+        "password",
+      );
+      expect(
+        await page.evaluate(() => localStorage.length + sessionStorage.length),
+      ).toBe(0);
+      expect(errors).toEqual([]);
+    },
+  );
   it("translates the existing review and a pending apply without submitting either again", async () => {
     let release = () => {};
     const pending = new Promise<void>((resolve) => {
@@ -116,12 +207,27 @@ describe("real server-settings Web flow", () => {
       preview,
       apply,
     });
+    expect(
+      await page
+        .locator("#home")
+        .evaluate((button) => getComputedStyle(button).paddingInlineStart),
+    ).not.toBe("0px");
     const queue = page.locator('[id="setting-runtime.maxQueueLength"]');
     await queue.fill("42");
     await page.locator("#review").click();
     await page.locator("#confirmation").waitFor();
     const english = setupText("en");
     await changeLanguage(page, "en");
+    const reviewText = await page.locator("#summary").textContent();
+    for (const key of [
+      "outputEffective",
+      "outputFilesystem",
+      "outputVerification",
+      "outputAutomaticWarning",
+      "outputMonitoringWarning",
+      "outputTmpfsWarning",
+    ])
+      expect(reviewText).not.toContain(english(key));
     expect(await page.locator("#summary").textContent()).toContain(
       english("queuedJobs"),
     );
@@ -138,6 +244,9 @@ describe("real server-settings Web flow", () => {
         setupTexts("ja").applying,
       );
       expect(await page.locator("#close").isDisabled()).toBe(true);
+      expect(await page.locator("#elapsed").innerText()).toMatch(
+        /^経過 \d+秒$/,
+      );
     } finally {
       release();
     }
@@ -172,27 +281,93 @@ describe("real server-settings Web flow", () => {
     expect(apply).toHaveBeenCalledOnce();
   });
 
-  it("reviews an explicit unavailable output mode in Japanese (mocked host)", async () => {
-    const f = await fixture();
-    await f.page
-      .locator('[data-group="outputGroup"]')
-      .evaluate((d: HTMLDetailsElement) => {
-        d.open = true;
-      });
-    const mode = f.page.getByRole("combobox", { name: "出力方式" });
-    expect(await mode.inputValue()).toBe("auto");
-    await mode.selectOption("zfs-quota");
-    await f.page
-      .getByRole("button", { name: "変更内容を確認", exact: true })
-      .click();
-    await f.page.locator("#confirmation").waitFor({ state: "visible" });
-    const summary = await f.page.locator("#summary").textContent();
-    expect(summary).toContain("ZFS クォータ");
-    expect(summary).toContain("/var/lib/latex-renderer/output-storage");
-    expect(summary).toContain("最終検証");
-    expect(f.preview.mock.calls[0]?.[0].runtime.outputMode).toBe("zfs-quota");
-    expect(f.errors).toEqual([]);
+  it.each(["zfs-quota", "tmpfs"])(
+    "reviews the explicit %s output mode in Japanese (mocked host)",
+    async (backend) => {
+      const f = await fixture();
+      await f.page
+        .locator('[data-group="outputGroup"]')
+        .evaluate((d: HTMLDetailsElement) => {
+          d.open = true;
+        });
+      const mode = f.page.getByRole("combobox", { name: "出力方式" });
+      expect(await mode.inputValue()).toBe("auto");
+      await mode.selectOption(backend);
+      await f.page
+        .getByRole("button", { name: "変更内容を確認", exact: true })
+        .click();
+      await f.page.locator("#confirmation").waitFor({ state: "visible" });
+      const summary = await f.page.locator("#summary").textContent();
+      const warning = setupText("ja")("outputTmpfsWarning");
+      if (backend === "tmpfs") expect(summary).toContain(warning);
+      else {
+        expect(summary).not.toContain(warning);
+        expect(summary).toContain("ZFS クォータ");
+        expect(summary).toContain(setupText("ja")("outputUnavailable"));
+      }
+      expect(summary).not.toContain("Prepare /var/");
+      expect(summary).toContain("最終検証");
+      expect(f.preview.mock.calls[0]?.[0].runtime.outputMode).toBe(backend);
+      expect(f.errors).toEqual([]);
+    },
+  );
+
+  it("keeps a storage refusal without the status table when only the queue changes", async () => {
+    const current = patchServerSetupReview(
+      model(),
+      { "runtime.outputMode": "zfs-quota" },
+      "existing",
+    );
+    const { page } = await fixture(false, {
+      current: () => current,
+      preview: (review) => ({ review }),
+      apply: vi.fn(),
+    });
+    await page.locator('[id="setting-runtime.maxQueueLength"]').fill("42");
+    await page.locator("#review").click();
+    await page.locator("#confirmation").waitFor();
+    const summary = await page.locator("#summary").innerText();
+    const t = setupText("ja");
+    expect(summary).toContain(t("outputUnavailable"));
+    expect(summary).not.toContain(t("outputEffective"));
+    expect(summary).not.toContain(t("outputVerification"));
   });
+
+  it.each([
+    ["maximumMemoryBytes", String(1024 ** 2), true],
+    ["minimumAvailableMemoryBytes", String(1024 ** 2), true],
+    ["jobTimeoutSeconds", "300", false],
+  ])(
+    "reviews a changed %s with tmpfs output (low memory notice: %s)",
+    async (name, value, shown) => {
+      // One TiB for TeX does not fit on any test host.
+      const current = patchServerSetupReview(
+        model(),
+        {
+          "runtime.outputMode": "tmpfs",
+          ...(!shown && { "runtime.maximumMemoryBytes": 1024 ** 4 }),
+        },
+        "existing",
+      );
+      const { page, errors } = await fixture(false, {
+        current: () => current,
+        preview: (review) => ({ review }),
+        apply: vi.fn(),
+      });
+      const input = page.locator(`[id="setting-runtime.${name}"]`);
+      await input
+        .locator("xpath=ancestor::details")
+        .evaluate((d: HTMLDetailsElement) => {
+          d.open = true;
+        });
+      await input.fill(value);
+      await page.locator("#review").click();
+      await page.locator("#confirmation").waitFor();
+      const summary = await page.locator("#summary").innerText();
+      expect(summary.includes(setupText("ja")("outputLowMemory"))).toBe(shown);
+      expect(errors).toEqual([]);
+    },
+  );
 
   it("submits an explicit reset when the Source retention override is cleared", async () => {
     const current = patchServerSetupReview(
@@ -242,7 +417,11 @@ describe("real server-settings Web flow", () => {
       "12 時間ごと",
       "毎週",
     ]);
+    const current = schedule.locator("../..").locator(".current-value");
+    expect(await current.isHidden()).toBe(true);
     await schedule.selectOption({ label: "毎週" });
+    expect(await current.innerText()).toBe("現在値 毎日");
+    expect(await schedule.locator("../..").innerText()).not.toContain("許容値");
     const reserve = f.page.locator(
       "[id='setting-backupPreflight.destinationReserveBytes']",
     );
@@ -267,7 +446,7 @@ describe("real server-settings Web flow", () => {
       .fill("2048");
     await f.page
       .getByRole("spinbutton", {
-        name: "追加のスワップの上限（MiB）",
+        name: "追加スワップの上限（MiB、0で無効）",
         exact: true,
       })
       .fill("1024");
@@ -519,8 +698,24 @@ describe("real server-settings Web flow", () => {
         .getByRole("button", { name: "変更内容を確認", exact: true })
         .click();
       await f.page.locator("#summary").waitFor({ state: "visible" });
+      const summary = await f.page.locator("#summary").innerText();
+      const text = setupText("ja");
+      expect(summary).toContain(text("outputMode"));
+      for (const key of [
+        "outputEffective",
+        "outputFilesystem",
+        "outputProtection",
+        "outputVerification",
+        "outputTmpfsWarning",
+      ])
+        expect(summary).not.toContain(text(key));
+      const defaults = f.page.locator("#summary details").first();
+      expect(await defaults.getAttribute("open")).toBeNull();
+      expect(await defaults.innerText()).toContain(
+        setupText("ja")("unchangedDefaults"),
+      );
       expect(await f.page.locator("#summary").textContent()).not.toMatch(
-        /private-fixture|PRIVATE KEY/,
+        /private-fixture|PRIVATE KEY|SOURCE_TREE_|Automatic mode uses|1073741824 B/,
       );
       expect(
         await f.page.evaluate(
@@ -716,6 +911,7 @@ it("retries failed terms on request and enables acceptance only for a valid link
   const checkbox = page.locator("#lan-terms");
   const retry = page.locator(".terms button");
   await retry.waitFor();
+  await checkScreenSpacing(page);
   expect(await retry.textContent()).toBe(setupText("ja")("retry"));
   expect(await checkbox.isDisabled()).toBe(true);
   await page.locator("#lan-interface").dispatchEvent("change");
@@ -731,6 +927,7 @@ it("retries failed terms on request and enables acceptance only for a valid link
   await retry.press("Enter");
   const link = page.locator(".terms a");
   await link.waitFor();
+  await checkScreenSpacing(page);
   expect(await link.getAttribute("href")).toBe("https://ca.example.test/terms");
   expect(await link.evaluate((node) => node === document.activeElement)).toBe(
     true,
@@ -776,8 +973,15 @@ it("reviews a mobile LAN interface and custom local-ACME provider without PEM or
   });
   await f.page.locator("#edit").click();
   await f.page.locator("#lan-invitation").fill("A".repeat(43));
+  await f.page.locator('button[aria-controls="lan-invitation"]').click();
+  expect(await f.page.locator("#lan-invitation").getAttribute("type")).toBe(
+    "text",
+  );
   await f.page.locator("#lan-server").fill("https://other.example.test");
   expect(await f.page.locator("#lan-invitation").inputValue()).toBe("");
+  expect(await f.page.locator("#lan-invitation").getAttribute("type")).toBe(
+    "password",
+  );
   expect(f.errors).toEqual([]);
   expect(
     await f.page.evaluate(
@@ -891,12 +1095,27 @@ it.each(["success", "before preparation", "after preparation"] as const)(
     });
     await reviewButton.click();
     await page.locator("#prepare-owner").waitFor();
+    expect(
+      await page
+        .getByText(setupText("ja")("ownerRequired"), { exact: true })
+        .count(),
+    ).toBe(1);
+    expect(
+      await page.locator("#prepare-method option:checked").textContent(),
+    ).toBe(setupTexts("ja").password);
+    expect(await page.locator("#prepare-login").locator("..").innerText()).toBe(
+      "所有者のログイン名",
+    );
     expect(await page.locator("#confirmation").isVisible()).toBe(false);
     expect(await page.locator("#prepare-subject").isVisible()).toBe(false);
     await page.locator("#prepare-id").fill(ownerId);
     await page.locator("#prepare-login").fill("owner");
     await page.locator("#prepare-password").fill(password);
     await page.locator("#prepare-confirm").fill(password);
+    await page.locator('button[aria-controls="prepare-password"]').click();
+    expect(await page.locator("#prepare-password").getAttribute("type")).toBe(
+      "text",
+    );
     const response = page.waitForResponse((response) =>
       response.url().endsWith("/api/preview"),
     );
@@ -908,6 +1127,9 @@ it.each(["success", "before preparation", "after preparation"] as const)(
     );
     expect(await page.locator("#summary").textContent()).toContain("Access");
     expect(await page.locator("#prepare-password").inputValue()).toBe("");
+    expect(await page.locator("#prepare-password").getAttribute("type")).toBe(
+      "password",
+    );
     expect(web.prepare.mock.calls[0]?.[1]).toMatchObject({
       ownerId,
       method: "password",
@@ -982,15 +1204,42 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
     exact: true,
   });
   const item = queue.locator("../..");
-  expect(await item.textContent()).toContain("35");
-  expect(await item.textContent()).toContain(
+  const current = item.locator(".current-value");
+  expect(await current.innerText()).toBe("現在値 35");
+  expect(await item.locator("dl").count()).toBe(0);
+  expect(await item.innerText()).not.toContain("admin system config reset");
+  expect(await item.locator('[id^="range-"]').count()).toBe(0);
+  expect(
+    await f.page
+      .locator('[id="range-runtime.jobTimeoutSeconds"]')
+      .textContent(),
+  ).toMatch(/1–840/);
+  await queue.fill("35");
+  expect(await current.isHidden()).toBe(true);
+  await queue.fill("42");
+  expect(await current.isVisible()).toBe(true);
+  expect(await f.page.locator("#inventory").textContent()).toContain(
     "admin system config reset max_queue_length",
   );
-  await queue.fill("42");
   const inventory = f.page.getByText("設定の実効値の一覧", { exact: true });
   await inventory.click();
-  expect(await inventory.locator("..").textContent()).toContain(
-    "MAX_QUEUE_LENGTH (renderer.env) · 35 · SQLite",
+  expect(
+    await inventory
+      .locator("..")
+      .getByRole("listitem")
+      .filter({ hasText: "MAX_QUEUE_LENGTH (renderer.env)" })
+      .locator(":scope > span:first-child, :scope > span > span")
+      .allTextContents(),
+  ).toEqual(["MAX_QUEUE_LENGTH (renderer.env)", "35", "SQLite"]);
+  await f.page.setViewportSize({ width: 390, height: 850 });
+  const inventoryItem = f.page
+    .locator("#inventory li")
+    .filter({ hasText: "MAX_QUEUE_LENGTH (renderer.env)" });
+  expect(await inventoryItem.innerText()).toContain(
+    setupText("ja")("effectiveValue"),
+  );
+  expect(await inventoryItem.innerText()).toContain(
+    setupText("ja")("settingSource"),
   );
   const history = f.page.locator(
     "[id='setting-operator.jobHistoryRetentionDays']",
@@ -1006,9 +1255,9 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
     .click();
   await f.page.locator("#confirmation").waitFor();
   const summary = await f.page.locator("#summary").textContent();
-  expect(summary).toContain("100 count → 42 count");
-  expect(summary).toContain("35 count");
-  expect(summary).toContain("30 days → 25 days");
+  expect(summary).toContain("100 → 42");
+  expect(summary).toContain(setupText("ja")("effectiveValue") + "35");
+  expect(summary).toMatch(/30\s*日 → 25\s*日/);
   expect(summary).toContain("既存のデータ");
   expect(preview.mock.calls[0]?.[0].operator?.jobHistoryRetentionDays).toBe(25);
   expect(summary).not.toContain("2048 MiB");
@@ -1033,12 +1282,20 @@ it("shows the fresh image policy in the Web and CUI settings inventories", async
   const inventory = page.getByText("設定の実効値の一覧", { exact: true });
   await inventory.click();
   const rows = inventory.locator("..").getByRole("listitem");
-  expect(
-    await rows.filter({ hasText: "normalAutoUpdateMode" }).textContent(),
-  ).toContain("image-manager/state.json) · weekly · initial setup");
-  expect(
-    await rows.filter({ hasText: "securityAutoUpdateEnabled" }).textContent(),
-  ).toContain(` · ${setupTexts("ja").enabled} · initial setup`);
+  for (const [key, value] of [
+    ["normalAutoUpdateMode", "weekly"],
+    ["securityAutoUpdateEnabled", setupTexts("ja").enabled],
+  ] as const) {
+    const row = rows.filter({ hasText: key });
+    expect(
+      await row
+        .locator(":scope > span:first-child, :scope > span > span")
+        .allTextContents(),
+    ).toEqual([`${key} (image-manager/state.json)`, value, "initial setup"]);
+    expect(await row.locator("dl dt").first().textContent()).toBe(
+      setupTexts("ja").defaultValue,
+    );
+  }
 
   const lines: string[] = [];
   await expect(
@@ -1373,6 +1630,11 @@ it("carries the managed image through setup and reviews retention after Web appl
   expect(backupRetention).not.toHaveBeenCalled();
   await page.locator("#apply").click();
   await page.locator("#backup-limits").waitFor();
+  expect(
+    await page
+      .locator("#backup-preview")
+      .evaluate((node) => parseFloat(getComputedStyle(node).marginTop)),
+  ).toBeGreaterThanOrEqual(8);
   expect(await page.locator("#maxAgeDays").inputValue()).toBe("7");
   await page.locator("#backup-preview").click();
   await page.locator("#backup-confirm").waitFor();
@@ -1401,7 +1663,7 @@ it("carries the managed image through setup and reviews retention after Web appl
     confirmation: previewToken,
   });
   await page.locator("#close").click();
-  await page.locator("#confirm").click();
+  expect(await page.locator("#decision").isHidden()).toBe(true);
   await web.closed;
 
   const lines: string[] = [];
@@ -1458,7 +1720,7 @@ it("offers retention after Web recovery completes initial installation", async (
     .waitFor();
   expect(backupRetention).toHaveBeenCalledExactlyOnceWith({});
   await page.locator("#close").click();
-  await page.locator("#confirm").click();
+  expect(await page.locator("#decision").isHidden()).toBe(true);
   await web.closed;
 });
 
@@ -1535,9 +1797,17 @@ it.each([
         .getByRole("spinbutton", { name: "最大キュー長", exact: true })
         .fill("42");
     if (trustLoopback) {
-      // The heading is visible only after the requested settings have replaced the overview.
-      await page.locator('[data-group="serviceGroup"] > summary').click();
-      await page.locator('[id="setting-operator.trustLoopbackProxy"]').check();
+      // Opening Runtime replaces the hidden controls from the overview.
+      const runtimeSettings = page.locator("#runtime-settings");
+      await runtimeSettings.waitFor({ state: "visible" });
+      const services = runtimeSettings.locator('[data-group="serviceGroup"]');
+      if ((await services.getAttribute("open")) === null)
+        await services.locator("summary").click();
+      const trust = services.locator(
+        '[id="setting-operator.trustLoopbackProxy"]',
+      );
+      await trust.check();
+      expect(await trust.isChecked()).toBe(true);
     }
     if (scenario === "automatic default") {
       await page
@@ -1576,7 +1846,7 @@ it.each([
       changes.length > 0,
     );
     expect(summary?.includes(japanese("nginx"))).toBe(generated.length > 0);
-    expect(summary).toContain("STANDALONE_TRUST_LOOPBACK_PROXY");
+    expect(summary).toContain(japanese("trustProxy"));
     if (unchanged) expect(await page.locator("#apply").isHidden()).toBe(true);
     else {
       const applied = page.waitForResponse((r) =>
@@ -1585,9 +1855,9 @@ it.each([
       await page.locator("#apply").click();
       expect((await applied).ok()).toBe(!stale);
       if (stale)
-        expect(await page.locator("#status").textContent()).toBe(
-          japanese("SETTINGS_CHANGED"),
-        );
+        await expect
+          .poll(() => page.locator("#status").textContent())
+          .toBe(japanese("SETTINGS_CHANGED"));
     }
     expect(errors).toEqual([]);
 
@@ -1600,12 +1870,7 @@ it.each([
         ? [item(text("runtime")), item(text("queuedJobs")), "42", ""]
         : []),
       ...(trustLoopback
-        ? [
-            item(text("runtime")),
-            item("STANDALONE_TRUST_LOOPBACK_PROXY"),
-            "true",
-            "",
-          ]
+        ? [item(text("runtime")), item(text("trustProxy")), "true", ""]
         : []),
       ...(scenario === "automatic default"
         ? [
@@ -1620,7 +1885,7 @@ it.each([
       ...(scenario === "explicit Keyless"
         ? [
             item(text("network")),
-            item(`${text("httpsMethod")} [akebi-local-acme]`),
+            item(`${text("certificateMethod")} [akebi-local-acme]`),
             "akebi-keyless",
             "",
           ]
@@ -1649,7 +1914,7 @@ it.each([
     expect(
       lines.some(
         (line) =>
-          line.startsWith("STANDALONE_TRUST_LOOPBACK_PROXY ·") &&
+          line.startsWith(text("trustProxy")) &&
           line.endsWith(text(trustLoopback ? "enabled" : "disabled")),
       ),
     ).toBe(true);
@@ -1737,10 +2002,12 @@ it("keeps the open status details and entered limits on background reads", async
     setupAction: async () => {},
     setupPoints: () => Promise.resolve({}),
   };
-  const { page, errors } = await fixture(false, undefined, {
-    dashboard,
-    idleMs: 90_000,
-  });
+  let current = model();
+  const { page, errors } = await fixture(
+    false,
+    { current: () => current, preview: vi.fn(), apply: vi.fn() },
+    { dashboard, idleMs: 90_000 },
+  );
   await page.locator("#expiry").waitFor();
   const queue = page.getByRole("spinbutton", {
     name: "最大キュー長",
@@ -1756,11 +2023,19 @@ it("keeps the open status details and entered limits on background reads", async
   await page.locator("header select").selectOption("ja");
   await page.locator("html[lang=ja]").waitFor();
   await page.locator("header summary").click();
-  const check = page.waitForResponse((r) => r.url().endsWith("/api/overview"));
+  // An unchanged overview can return 304. Change the saved limit and wait
+  // for the page to compare it with the settings it opened.
+  current = patchServerSetupReview(
+    current,
+    { "runtime.maxQueueLength": 71 },
+    "existing",
+  );
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
   );
-  await check;
+  await expect
+    .poll(() => page.locator("#status").textContent())
+    .toBe(setupTexts("ja").SETTINGS_CHANGED);
   expect(await queue.inputValue()).toBe("47");
   await page.locator("#home").click();
   await page.locator("#overview summary").click();
@@ -1769,6 +2044,7 @@ it("keeps the open status details and entered limits on background reads", async
     .locator("#checks")
     .getByText(/worker.service/)
     .waitFor();
+  await checkScreenSpacing(page);
   active = false;
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
@@ -1783,6 +2059,46 @@ it("keeps the open status details and entered limits on background reads", async
   await page.locator("#decision [value=cancel]").click();
   expect(await page.locator("#overview").isVisible()).toBe(true);
   expect(errors).toEqual([]);
+});
+
+it("offers scheduled backup restore only in the host terminal", async () => {
+  const host = { current: model, preview: vi.fn(), apply: vi.fn() };
+  const { page, errors } = await fixture(false, host);
+  await page.locator("#home").click();
+  await page.locator("#overview").waitFor();
+  expect(
+    await page
+      .getByText(setupText("ja")("restoreMenu"), { exact: true })
+      .count(),
+  ).toBe(0);
+  expect(
+    await page.evaluate(
+      async () => (await fetch("/api/restore", { method: "POST" })).status,
+    ),
+  ).toBe(404);
+  expect(errors).toEqual([]);
+
+  const lines: string[] = [];
+  const prompts: string[] = [];
+  await expect(
+    runServerSetupCui(host, {
+      ask(prompt) {
+        prompts.push(prompt.trim());
+        return Promise.resolve(
+          prompts.length === 1
+            ? menu(lines, terminalSetupText("restoreMenu"))
+            : "",
+        );
+      },
+      print: (line) => lines.push(line),
+    }),
+  ).resolves.toEqual({ applied: false });
+  expect(prompts).toEqual([
+    terminalSetupText("selectCategory"),
+    terminalSetupText("restorePrompt"),
+  ]);
+  expect(host.preview).not.toHaveBeenCalled();
+  expect(host.apply).not.toHaveBeenCalled();
 });
 
 async function agentTools(origin: string | null, failed = false) {
@@ -1841,7 +2157,14 @@ it.each(["stopped", "failed"])(
     expect(await tools.textContent()).toContain(
       english(state === "failed" ? "operationFailed" : "healthStopped"),
     );
-    await tools.getByRole("button", { name: english("retire") }).click();
+    const retire = tools.getByRole("button", { name: english("retire") });
+    expect(await retire.getAttribute("class")).toContain("danger");
+    expect(
+      await tools
+        .locator(".actions")
+        .evaluate((node) => parseFloat(getComputedStyle(node).gap)),
+    ).toBeGreaterThanOrEqual(8);
+    await retire.click();
     expect(await page.locator("#impact").textContent()).toContain(
       origin + " " + english("retireHelp"),
     );
@@ -1849,6 +2172,90 @@ it.each(["stopped", "failed"])(
     await page.locator("#confirm").click();
     await expect.poll(() => setupAction.mock.calls.length).toBe(1);
     expect(setupAction).toHaveBeenCalledWith("retire", origin);
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["rotate", "remove"])(
+  "previews and confirms ticket key %s",
+  async (action) => {
+    const setupTickets = vi.fn((input: Record<string, string>) =>
+      Promise.resolve(
+        input.action === "status"
+          ? {
+              activeKid: "current",
+              verification: [{ kid: "old", removable: true }],
+            }
+          : {
+              activeKid: "current",
+              kid: input.kid || "new",
+              approval: input.approval ? "" : "approved",
+              units: ["signer.service"],
+            },
+      ),
+    );
+    const { page, errors } = await fixture(false, undefined, {
+      dashboard: {
+        setupTickets,
+        setupAction: vi.fn(),
+        setupTerms: () => Promise.resolve(""),
+        setupOwners: () => [],
+        setupOverview: () => Promise.resolve({ pending: false }),
+        setupPoints: () => Promise.resolve({}),
+      },
+    });
+    await page.locator("#home").click();
+    await page.locator("#open-ticketKeys").click();
+    if (action === "remove")
+      await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("#tools input").fill("routine");
+    const row = page.locator("#tools .ticket-key");
+    expect(await row.locator("span").innerText()).toBe("old");
+    expect(await row.locator("button").innerText()).toBe("削除");
+    const nameBox = await row.locator("span").boundingBox();
+    const buttonBox = await row.locator("button").boundingBox();
+    if (!nameBox || !buttonBox) throw new Error("Missing key controls");
+    expect(buttonBox.x - nameBox.x - nameBox.width).toBeGreaterThanOrEqual(
+      11.5,
+    );
+    expect(
+      Math.abs(
+        buttonBox.y + buttonBox.height / 2 - nameBox.y - nameBox.height / 2,
+      ),
+    ).toBeLessThan(2);
+    await checkScreenSpacing(page);
+    await page
+      .locator("#tools button")
+      .nth(action === "rotate" ? 0 : 1)
+      .click();
+    await page.locator("#decision[open]").waitFor();
+    const t = setupText("ja");
+    expect(await page.locator("#impact dt").allTextContents()).toEqual([
+      t("currentSigningKey"),
+      t("affectedKey"),
+      t("ticketReason"),
+      t("ticketServices"),
+    ]);
+    await page.locator("#impact dl + p").waitFor();
+    await checkScreenSpacing(page);
+    expect(await page.locator("#impact dd").allTextContents()).toEqual([
+      "current",
+      action === "rotate" ? "new" : "old",
+      "routine",
+      "signer.service",
+    ]);
+    expect(setupTickets).toHaveBeenCalledTimes(2);
+    await page.locator("#confirm").click();
+    await expect.poll(() => setupTickets.mock.calls.length).toBe(4);
+    await expect
+      .poll(() => page.locator("#status").textContent())
+      .toBe(t(action === "rotate" ? "ticketRotated" : "ticketRemoved"));
+    expect(setupTickets).toHaveBeenNthCalledWith(3, {
+      action,
+      reason: "routine",
+      kid: action === "rotate" ? "" : "old",
+      approval: "approved",
+    });
     expect(errors).toEqual([]);
   },
 );
@@ -1878,6 +2285,19 @@ it("requires confirmation for a pending recovery point and invalidates an outdat
   expect(await page.locator("#tools").textContent()).toContain(
     setupTexts("en").pointWarning,
   );
+  await page.setViewportSize({ width: 320, height: 800 });
+  const labels = setupTexts("en");
+  expect(await page.locator("#tools dt").allTextContents()).toEqual([
+    labels.pointCreated,
+    labels.status,
+    labels.pointSize,
+    "ID",
+    labels.pointTotal,
+  ]);
+  expect(await page.locator("#tools dd").first().innerText()).toMatch(
+    /UTC|GMT|JST/,
+  );
+  expect(await page.locator("#tools dd").last().innerText()).toBe("1000 B");
   await page.locator("#tools button").click();
   expect(await page.locator("#impact").textContent()).toContain(id);
   pending = false;
@@ -1903,7 +2323,7 @@ it("warns at the absolute deadline even after interaction and erases entered sec
   const page = await newTestPage(browser, { locale: "ja-JP" });
   fixtures.push({ page, web });
   await page.clock.install();
-  await page.goto(web.bootstrapUrl);
+  await openSetup(page, web);
   await page.locator("#expiry").waitFor();
   expect(await page.locator("#continue").isHidden()).toBe(true);
   await page.locator("#review").click();

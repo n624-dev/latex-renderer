@@ -35,6 +35,6 @@ n624-latex admin users create --display-name "Example" --role user \
 ログイン名だけで外部subjectを代用せず、認証トークンをsubjectへ渡さないでください。
 
 HTTPS設定だけを適用する場合は、既存の保持期限、イメージ整理、秘密ファイルの参照、
-ローテーション済み鍵ID、実行UID/GID、Docker接続先などを保持します。
+交換済みの鍵ID、実行UID/GID、Docker接続先などを保持します。
 新規導入の初期値を既存ホストへ再適用する処理とは分離しています。
 公開用の設定レビューには、引き続き非公開の環境変数を含めません。

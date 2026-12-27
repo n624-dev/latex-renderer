@@ -1,8 +1,9 @@
+import { assertRenderActive } from "./queue.js";
 import type { RendererDatabase, WorkerJobRow } from "@latex-renderer/database";
 import type { RendererStageTelemetry } from "@latex-renderer/contracts";
 import { rendererStageOutputConfig } from "./renderer-output.js";
 import type { ContainerObservation } from "./container-memory.js";
-import type { WorkerConfig } from "./config.js";
+import { rendererRuntimeDigest, type WorkerConfig } from "./config.js";
 import { observeRendererTelemetry } from "./metadata.js";
 import { containerOomKills } from "./metrics.js";
 import {
@@ -28,9 +29,9 @@ export async function runRendererStage(
     Partial<Pick<WorkerJobRow, "engine">>,
   input: string,
   staging: string,
-  options: RendererStageOptions,
+  options: RendererStageOptions & { sourceTreeReused?: boolean },
   timeoutMs: number,
-  lifecycle?: { owns: () => boolean },
+  lifecycle?: { owns: () => boolean; generation?: string },
 ): Promise<{
   exitCode: number;
   timedOut: boolean;
@@ -40,9 +41,9 @@ export async function runRendererStage(
 }> {
   config = rendererStageOutputConfig(config);
   const compilesTex = options.mode === "pdf" || options.mode === "svg";
-  const appliedReproducibility = compilesTex
-    ? resolveRenderDate(database, job)
-    : undefined;
+  const date = compilesTex ? resolveRenderDate(database, job) : undefined;
+  const appliedReproducibility = date?.appliedReproducibility;
+  assertRenderActive(database, job.id, lifecycle?.generation);
   const renderer = spawnRenderer(
     appliedReproducibility
       ? { ...config, reproducibilityEpoch: appliedReproducibility.epochSeconds }
@@ -73,7 +74,16 @@ export async function runRendererStage(
       if (!state.closed) renderer.process.kill("SIGKILL");
     }));
   const readTelemetry = compilesTex
-    ? observeRendererTelemetry(renderer.telemetry ?? renderer.process.stdout)
+    ? observeRendererTelemetry(
+        renderer.telemetry ?? renderer.process.stdout,
+        options.sourceTreeReused === undefined
+          ? undefined
+          : {
+              runtimeDigest: rendererRuntimeDigest(config.image),
+              sourceTreeReused: options.sourceTreeReused,
+              datePolicyVersion: date?.datePolicyVersion ?? null,
+            },
+      )
     : undefined;
   if (!renderer.output && !readTelemetry) renderer.process.stdout.resume();
   renderer.process.stderr.setEncoding("utf8");
@@ -91,6 +101,7 @@ export async function runRendererStage(
   const monitor = setInterval(() => {
     if (monitoring) return;
     monitoring = (async () => {
+      assertRenderActive(database, job.id, lifecycle?.generation);
       if (!state.closed) renderer.verifyOutput?.();
       if (config.outputMonitored) await inspectOutputTree(config, staging);
       if (renderer.monitoredDirectory)
@@ -176,6 +187,7 @@ export async function runRendererStage(
     if (!state.closed) renderer.process.kill("SIGKILL");
   }
   if (cleanupFailure !== undefined) throw cleanupFailure;
+  assertRenderActive(database, job.id, lifecycle?.generation);
   if (failure !== undefined) throw failure;
   if (!state.timedOut && !stopRequested)
     assertRendererOutput(rendererOutput, exitCode, config);

@@ -1,0 +1,992 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { uploadProjectSource } from "../packages/client-core/src/index.js";
+import { clientConnections } from "@latex-renderer/setup-core";
+import { AppError } from "@latex-renderer/shared";
+import { clientMenu } from "../apps/cli/src/menu.js";
+import {
+  pipelineDocument,
+  sourcePipelineFixture,
+} from "./helpers/source-pipeline.js";
+
+const createdAt = "2026-12-26T10:30:00Z";
+const project = { id: "p", displayName: "Notes", updatedAt: createdAt };
+const revision = {
+  id: "r",
+  revisionNumber: 2,
+  displayName: "Chapter",
+  createdAt,
+};
+const job = {
+  id: "j",
+  status: "succeeded",
+  createdAt,
+  artifacts: [],
+  previews: [],
+};
+const source = {
+  id: "s",
+  size: 123,
+  createdAt,
+  availability: "ready",
+  paths: ["main.tex"],
+};
+const page = (items: unknown[], nextCursor: string | null = null) => ({
+  items,
+  nextCursor,
+});
+const detail = {
+  ...project,
+  revisions: [revision],
+  revisionCount: 1,
+  revisionsNextCursor: null,
+};
+const replies: Record<string, unknown> = {
+  "projects list": page([project]),
+  "projects get": detail,
+  "projects jobs": page([job]),
+  "projects create": { id: "new" },
+  "projects render": { jobId: "j" },
+  "source list": page([source]),
+  "source get": source,
+  "source upload": { sourceId: "upload", size: 456, files: 2 },
+  "jobs get": { job },
+  "jobs download": { job },
+  "requirements show": { conditions: null },
+  "requirements check": { engine: "lualatex", items: [] },
+  "renderer fonts check": {
+    fonts: [{ name: "Latin Modern", available: true }],
+  },
+};
+
+async function drive(
+  answers: (string | undefined | null)[],
+  respond: (command: string, args: string[], options: string[]) => unknown = (
+    name,
+  ) => replies[name],
+  manager?: Parameters<typeof clientMenu>[5],
+) {
+  const write = vi.fn<(line: string) => void>();
+  const run = vi.fn<Parameters<typeof clientMenu>[1]>(
+    (command, args = [], options = []) =>
+      Promise.resolve(respond(command, args, options)),
+  );
+  const profile = vi.fn();
+  const ask = vi.fn(() =>
+    Promise.resolve(answers.length ? answers.shift() : null),
+  );
+  const count = answers.length;
+  await clientMenu({ write, ask }, run, undefined, profile, undefined, manager);
+  expect(ask).toHaveBeenCalledTimes(count);
+  expect(answers).toEqual([]);
+  const output = write.mock.calls.flat().join("\n");
+  expect(output).not.toMatch(
+    /TypeError|undefined|Cannot read|is not a function/,
+  );
+  return { run, output, profile };
+}
+
+it("backs out of root, submenus, pickers, manual input and confirmation", async () => {
+  for (const answers of [
+    [undefined],
+    ["3", undefined, undefined],
+    ["6", "4", "2", "job", undefined, undefined, undefined],
+    ["3", "5", undefined, undefined, undefined],
+    ["3", "5", "2", undefined, undefined, undefined],
+    ["3", "5", "1", undefined, undefined, undefined],
+    ["3", "5", "1", null],
+  ]) {
+    const { run } = await drive(answers);
+    expect(run.mock.calls.every(([name]) => name === "projects list")).toBe(
+      true,
+    );
+  }
+});
+
+it("reuses a Project key after an uncertain menu submission", async () => {
+  const key = "project-menu-request-1";
+  const { run } = await drive(
+    ["3", "3", "Example", "y", "0", "0"],
+    (name, _args, options) => {
+      if (!options.length)
+        throw new AppError(
+          "RENDERER_CONNECTION_FAILED",
+          "Connection lost",
+          503,
+          {
+            projectCreation: true,
+            admissionUncertain: true,
+            idempotencyKey: key,
+          },
+        );
+      return replies[name];
+    },
+  );
+  expect(run.mock.calls.at(-1)).toEqual([
+    "projects create",
+    ["Example"],
+    ["--idempotency-key=" + key],
+  ]);
+});
+
+it("requires an explicit yes and keeps names literal", async () => {
+  const { run } = await drive([
+    "3",
+    "5",
+    "1",
+    "",
+    "5",
+    "2",
+    "delete",
+    "y",
+    "3",
+    "--help",
+    "0",
+    "0",
+  ]);
+  expect(run.mock.calls).toEqual([
+    ["projects list", [], []],
+    ["projects list", [], []],
+    ["projects delete", ["delete"], ["--yes"]],
+    ["projects create", ["--help"]],
+  ]);
+});
+
+it("asks before replacing outputs, conditions or managed settings", async () => {
+  const { run, output } = await drive(
+    [
+      ["1", "2", "folder", "", "", "", "", "0"],
+      ["6", "4", "2", "job", "3", "2 5", "y", "out", "", "0"],
+      ["8", "2", "1", "entries.json", "", "0"],
+      ["10", "3", "", "0", "0"],
+    ].flat(),
+  );
+  expect(run.mock.calls.map(([name]) => name)).toEqual([
+    "projects list",
+    "requirements show",
+  ]);
+  expect(output).toContain("Version 0");
+});
+
+it("collects options and downloads the new render without entering a Job ID", async () => {
+  const { run, output } = await drive(
+    [
+      ["1", "3", "1", "input.tex", "y", "out", "y", "0", "0"],
+      ["2", "1", "folder", "0"],
+      ["4", "2", "1", "1", "", "1", "3", "2 5", "y", "out", "y", "0"],
+      ["8", "3", "check.json", "0"],
+      ["9", "5", "Latin Modern", "0", "0"],
+    ].flat(),
+    (name) =>
+      name === "render" ? { job, source: { sourceId: "s" } } : replies[name],
+  );
+  expect(run.mock.calls).toContainEqual([
+    "render",
+    [],
+    ["--entrypoint=input.tex", "--svg", "--output=out", "--source=s"],
+  ]);
+  expect(run.mock.calls).toContainEqual(["source upload", ["folder"]]);
+  expect(run.mock.calls).toContainEqual(["projects render", ["p", "r"], []]);
+  expect(run.mock.calls).toContainEqual([
+    "jobs download",
+    ["j"],
+    ["--preview-page", "2", "5", "--include-source", "--output=out"],
+  ]);
+  expect(run.mock.calls).toContainEqual(["requirements check", ["check.json"]]);
+  expect(run.mock.calls).toContainEqual([
+    "renderer fonts check",
+    ["Latin Modern"],
+  ]);
+  expect(output).toContain("main.tex");
+  expect(output).toContain("succeeded");
+});
+
+it("uses the displayed selection revision for final version changes", async () => {
+  const { run, output } = await drive(
+    [
+      ["3", "7", "1", "1", "1", ""],
+      ["7", "1", "1", "1", "y"],
+      ["8", "1", "y", "0", "0"],
+    ].flat(),
+    (name) =>
+      replies[name] ?? {
+        selectionRevision: "token",
+        finalVersion: {
+          revisionId: "before",
+          jobId: "old",
+          markedAt: createdAt,
+        },
+      },
+  );
+  expect(output).toContain("before\nold\ntoken");
+  expect(run.mock.calls.filter(([name]) => name.includes("final"))).toEqual([
+    ["projects final", ["p"]],
+    ["projects final", ["p"]],
+    [
+      "projects mark-final",
+      ["p", "r", "j"],
+      ["--expected-selection-revision=token"],
+    ],
+    ["projects final", ["p"]],
+    ["projects unmark-final", ["p", "token"]],
+  ]);
+});
+
+it("picks a Job from account history and keeps its filter on later pages", async () => {
+  const { run } = await drive(
+    ["6", "1", "3", "4", "2", "1", "0", "0"],
+    (name, _args, options) =>
+      name === "jobs list"
+        ? page([job], options.length === 1 ? "token" : null)
+        : replies[name],
+  );
+  expect(run.mock.calls).toEqual([
+    ["jobs list", [], ["--status=queued"]],
+    ["jobs list", [], ["--status=queued", "--cursor=token"]],
+    ["jobs get", ["j"]],
+  ]);
+});
+
+it("fetches one page at a time with opaque cursors, including revision and Source pages", async () => {
+  const { run, output } = await drive(
+    [
+      ["6", "1", "1", "2", "1", "2", "1", "2", "1", "0"],
+      ["2", "3", "2", "1", "0", "0"],
+    ].flat(),
+    (name, _args, options) => {
+      if (options.length) return replies[name];
+      switch (name) {
+        case "projects list":
+          return page(
+            [{ ...project, displayName: "A\u001b[31mB\u202eC" }],
+            "--project",
+          );
+        case "projects get":
+          return { ...detail, revisionsNextCursor: "revision-token" };
+        case "projects jobs":
+          return page([job], "job-token");
+        case "source list":
+          return page([source], "source-token");
+        default:
+          return replies[name];
+      }
+    },
+  );
+  expect(run.mock.calls).toEqual([
+    ["projects list", [], []],
+    ["projects list", [], ["--cursor=--project"]],
+    ["projects get", ["p"], []],
+    ["projects get", ["p"], ["--cursor=revision-token"]],
+    ["projects jobs", ["p", "r"], []],
+    ["projects jobs", ["p", "r"], ["--cursor=job-token"]],
+    ["jobs get", ["j"]],
+    ["source list", [], []],
+    ["source list", [], ["--cursor=source-token"]],
+    ["source get", ["s"]],
+  ]);
+  for (const label of [
+    "AB C",
+    "2026-12-26",
+    "Notes",
+    "#2",
+    "Chapter",
+    "succeeded",
+    "123 B",
+    "Files × 1",
+    "main.tex",
+    "More",
+    "Enter an ID",
+  ])
+    expect(output).toContain(label);
+  for (const text of ["nextCursor", "\u001b", "\u202e"])
+    expect(output).not.toContain(text);
+});
+
+it("offers created objects first and clears all shortcuts on switching connections", async () => {
+  const { run, profile, output } = await drive(
+    [
+      ["3", "3", "Notebook", "0"],
+      ["4", "1", "1", "folder", "Saved", "", "", "2", "1", "1", "", "0", "0"],
+      ["6", "1", "1", "0"],
+      ["2", "1", "file", "3", "1", "0"],
+      ["11", "2"],
+      ["6", "1", "1", "1", "1", "1", "0"],
+      ["2", "3", "1", "0", "0"],
+    ].flat(),
+    (name) => {
+      if (name === "projects save")
+        return {
+          source: { sourceId: "src" },
+          revision: { id: "new-r", projectId: "new", revisionNumber: 8 },
+        };
+      if (name === "projects render") return { jobId: "new-j" };
+      if (name === "connection list")
+        return {
+          connections: [{ name: "work", origin: "https://example.org" }],
+        };
+      return replies[name];
+    },
+  );
+  expect(run.mock.calls).toContainEqual([
+    "projects render",
+    ["new", "new-r"],
+    [],
+  ]);
+  expect(
+    run.mock.calls
+      .filter(([name]) => name === "jobs get")
+      .map(([, args]) => args),
+  ).toEqual([["new-j"], ["new-j"], ["j"]]);
+  expect(
+    run.mock.calls
+      .filter(([name]) => name === "source get")
+      .map(([, args]) => args),
+  ).toEqual([["upload"], ["s"]]);
+  expect(output).toContain("Last · #8 Saved");
+  expect(output.split("--profile work").slice(1).join("")).not.toContain(
+    "Last ·",
+  );
+  expect(profile).toHaveBeenCalledWith("work");
+});
+
+it("can enter an ID without a Project or read access to a list", async () => {
+  const { run } = await drive(
+    ["6", "1", "2", "other", "0", "3", "5", "1", "p", "y", "0", "0"],
+    (name) => {
+      if (name === "projects list") throw Error("denied");
+      return replies[name];
+    },
+  );
+  expect(run.mock.calls).toEqual([
+    ["jobs get", ["other"]],
+    ["projects list", [], []],
+    ["projects delete", ["p"], ["--yes"]],
+  ]);
+});
+
+it("refreshes a trial render, shows the error and remembers its Job", async () => {
+  let reads = 0;
+  const { run, output } = await drive(
+    ["5", "6", "1", "y", "1", "1", "0", "6", "1", "1", "0", "0"],
+    (name) => {
+      if (name === "draft show") return { draft: { version: 7 } };
+      if (name === "draft render") return { jobId: "trial" };
+      if (name === "jobs get")
+        return {
+          job: {
+            ...job,
+            id: "trial",
+            status: reads++ ? "failed" : "queued",
+            errorMessage: "Bad\u001b[31m input",
+          },
+        };
+      return replies[name];
+    },
+  );
+  expect(run.mock.calls).toContainEqual(["draft render", ["p", "7"]]);
+  expect(run.mock.calls.filter(([name]) => name === "jobs get")).toEqual(
+    Array(3).fill(["jobs get", ["trial"]]),
+  );
+  expect(output).toContain("Version 7");
+  expect(output).toContain("queued");
+  expect(output).toContain("Show error");
+  expect(output).toContain("Bad input");
+});
+
+it("reads the exact conditions version once, including when unset", async () => {
+  for (const version of [0, 5]) {
+    const conditions = { version, entries: [] };
+    const { run, output } = await drive(
+      ["8", "2", "1", "entries.json", "y", "0", "0"],
+      (name) => {
+        if (name === "requirements show")
+          return { conditions: version ? conditions : null };
+        if (name === "requirements edit") throw Error("compare both copies");
+        return replies[name];
+      },
+    );
+    expect(run.mock.calls).toEqual([
+      ["projects list", [], []],
+      ["requirements show", ["p"]],
+      ["requirements edit", ["p", String(version), "entries.json"], ["--yes"]],
+    ]);
+    expect(output).toContain(`Version ${version}`);
+    expect(output).toContain("compare both copies");
+  }
+});
+
+it("explains a mixed cleanup selection and does not apply a partial plan", async () => {
+  const { run, output } = await drive(
+    ["7", "4", "1", "1", "y", "1", "", "0", "0"],
+    (name) => {
+      if (name === "projects get")
+        return {
+          ...detail,
+          revisions: [revision, { ...revision, id: "old", revisionNumber: 1 }],
+        };
+      if (name === "projects plan-cleanup")
+        return {
+          entries: [
+            { revisionId: "r", reasons: ["latest", "protected"] },
+            { revisionId: "old", reasons: [] },
+          ],
+          planHash: "hash",
+        };
+      return replies[name];
+    },
+  );
+  expect(run.mock.calls.at(-1)).toEqual([
+    "projects plan-cleanup",
+    ["p", "r", "old"],
+  ]);
+  expect(output).toContain("Keep · Latest · Protected");
+  expect(output).toContain("Can be removed");
+  expect(output).toContain("Nothing removed");
+});
+
+it("fits a 40-column terminal and keeps the full confirmation target", async () => {
+  const answers = ["3", "5", "1", "", "0", "0"];
+  const lines: string[] = [];
+  const id = "project_" + "a".repeat(32);
+  await clientMenu(
+    {
+      columns: 40,
+      write: (line) => lines.push(line),
+      ask: () => Promise.resolve(answers.shift() ?? null),
+    },
+    () =>
+      Promise.resolve(
+        page([
+          { ...project, id, displayName: "文".repeat(44) + "\u001b[31mend" },
+        ]),
+      ),
+    undefined,
+    () => {},
+  );
+  for (const line of lines)
+    expect(line.replaceAll("文", "xx").length).toBeLessThanOrEqual(40);
+  expect(lines.join("")).toContain("文".repeat(44) + "end");
+  expect(lines).toContain(id);
+});
+
+it("shows readable storage, Draft and list results and stops paging on Back", async () => {
+  const { run, output } = await drive(
+    [
+      ["7", "1", "1", "0"],
+      ["5", "1", "1", "5", "1", "Notes", "0"],
+      ["4", "3", "1", "1", "0", "0"],
+      ["9", "2", "ams", "1", "0", "0"],
+    ].flat(),
+    (name, _args, options) => {
+      switch (name) {
+        case "projects storage":
+          return {
+            measuredAt: createdAt,
+            project: {
+              sourceBytes: 6,
+              outputBytes: 8,
+              reservedOutputBytes: 9,
+              sourceAttribution: [
+                {
+                  sourceId: "src",
+                  archiveBytes: 6,
+                  revisions: [],
+                  draftProjectIds: ["p"],
+                  jobs: [{ jobId: "linked-job" }],
+                },
+              ],
+            },
+            user: {
+              quotaBytes: 100,
+              quotaUsedBytes: 25,
+              totalBytes: 23,
+              draftCacheBytes: 1,
+            },
+          };
+        case "draft show":
+          return {
+            draft: {
+              version: 4,
+              entrypoint: "main.tex",
+              engine: "lualatex",
+              files: [{ path: "chapter.tex" }],
+            },
+          };
+        case "draft save":
+          return {
+            revision: {
+              id: "draft-rev",
+              revisionNumber: 3,
+              projectId: "p",
+              sourceId: "src",
+            },
+          };
+        case "projects jobs":
+          return page([job], "no-fetch");
+        case "renderer packages search":
+          return {
+            search: options.length
+              ? { matches: ["amsmath"], nextCursor: null }
+              : { matches: ["amsfonts"], nextCursor: "5" },
+          };
+        default:
+          return replies[name];
+      }
+    },
+  );
+  expect(run.mock.calls).toContainEqual(["draft save", ["p", "4", "Notes"]]);
+  expect(run.mock.calls.filter(([name]) => name === "projects jobs")).toEqual([
+    ["projects jobs", ["p", "draft-rev"], []],
+  ]);
+  expect(run.mock.calls.at(-1)).toEqual([
+    "renderer packages search",
+    ["ams"],
+    ["--cursor=5"],
+  ]);
+  for (const text of [
+    "Account · 25 / 100 B",
+    "Reserved · 9 B",
+    "linked-job",
+    "chapter.tex",
+    "amsfonts",
+    "amsmath",
+  ])
+    expect(output).toContain(text);
+  expect(output).not.toMatch(/[{}]|no-fetch/);
+});
+
+it("does not write a missing Draft or infer a newer version", async () => {
+  const { run, output } = await drive(["5", "4", "1", "0", "0"], (name) =>
+    name === "draft show" ? { draft: null } : replies[name],
+  );
+  expect(output).toContain("draft open");
+  expect(run.mock.calls.at(-1)).toEqual(["draft show", ["p"]]);
+});
+
+// Inject answers in the source entry point, including the real Commander actions.
+// A prompt when no answer is expected is a failure, even if stdin is closed.
+function start(
+  args: string[],
+  tty: [boolean, boolean],
+  answers: string[] = [],
+  env: NodeJS.ProcessEnv = {},
+) {
+  const script = [
+    'import { menuTerminal } from "./apps/cli/src/menu-terminal.ts";',
+    "const [args, tty, answers] = JSON.parse(process.env.MENU_SCRIPT);",
+    'process.argv = [process.execPath, "latex-render", ...args];',
+    "if (process.env.MENU_DIRECTORY) process.chdir(process.env.MENU_DIRECTORY);",
+    "process.stdin.isTTY = tty[0]; process.stdout.isTTY = tty[1];",
+    "menuTerminal.ask = async () => {",
+    "  if (!answers.length) process.exit(77);",
+    "  const answer = answers.shift();",
+    "  if (answer === process.env.MENU_CONFLICT_FILE) {",
+    '    const { RendererClient } = await import("./packages/api-client/src/index.ts");',
+    "    const client = new RendererClient(process.env.LATEX_RENDER_BASE_URL, process.env.LATEX_RENDER_API_KEY);",
+    '    await client.runAuthoringOperation("apply_project_changes", {',
+    '      projectId: process.env.MENU_PROJECT, version: 1, idempotencyKey: "concurrent-change-001",',
+    '      files: [{path:"main.tex",base64:Buffer.from("Remote").toString("base64")}]',
+    "    });",
+    "  }",
+    "  return answer;",
+    "};",
+    'process.on("beforeExit", () => { if (answers.length) process.exitCode = 78; });',
+    'await import("./apps/cli/src/index.ts");',
+  ].join("\n");
+  return promisify(execFile)(
+    process.execPath,
+    ["--import", "tsx", "--input-type=module", "--eval", script],
+    {
+      cwd: new URL("..", import.meta.url),
+      timeout: 30000,
+      env: {
+        ...process.env,
+        LC_ALL: "C",
+        NO_COLOR: "1",
+        TERM: "dumb",
+        MENU_SCRIPT: JSON.stringify([args, tty, answers]),
+        ...env,
+      },
+    },
+  );
+}
+
+it("uses the terminal language for document menu headings and the Job picker", async () => {
+  const { stdout } = await start(
+    ["menu"],
+    [true, true],
+    ["6", "1", "0", "0", "0"],
+    {
+      LC_ALL: "de_DE.UTF-8",
+      LANGUAGE: "de",
+    },
+  );
+  expect(stdout).toContain("2. Quelle");
+  expect(stdout).toContain("3. Projekte");
+  expect(stdout).toContain("6. Aufträge");
+  expect(stdout).toContain("Projekt → Gespeicherte Revision");
+  expect(stdout).not.toMatch(/\b(?:Projects?|Source|Jobs?)\b/);
+}, 35000);
+
+it("lists account Jobs as JSON under both CLI names", async () => {
+  const f = await sourcePipelineFixture({}, { sameOriginUploads: true });
+  onTestFinished(f.close);
+  for (const publicName of ["0", "1"]) {
+    const { stdout } = await start(
+      ["jobs", "list", "--status", "queued", "--page-size", "1", "--json"],
+      [false, false],
+      [],
+      {
+        N624_LATEX_COMMAND: publicName,
+        LATEX_RENDER_PROFILE: undefined,
+        LATEX_RENDER_BASE_URL: f.origin,
+        LATEX_RENDER_API_KEY: f.token,
+      },
+    );
+    expect(JSON.parse(stdout)).toEqual({
+      success: true,
+      command: "jobs.list",
+      result: { items: [], hasMore: false, nextCursor: null },
+    });
+  }
+}, 65000);
+
+it("does not prompt with redirected input, redirected output or JSON", async () => {
+  for (const tty of [
+    [true, false],
+    [false, true],
+  ] as const)
+    await expect(start([], [...tty])).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining("Usage:") as unknown,
+    });
+  await expect(start(["--json"], [true, true])).rejects.toMatchObject({
+    code: 1,
+    stdout: expect.stringContaining("CLI_USAGE_ERROR") as unknown,
+  });
+  await expect(start(["menu", "--json"], [true, true])).rejects.toMatchObject({
+    code: 1,
+    stdout: expect.stringContaining("TERMINAL_REQUIRED") as unknown,
+  });
+  await expect(start(["menu"], [true, true], ["0"])).resolves.toMatchObject({
+    stdout: expect.stringContaining("1. Render") as unknown,
+  });
+}, 110000);
+
+it.skipIf(process.platform === "win32")(
+  "changes the effective profile for this session only",
+  async () => {
+    const home = await mkdtemp(join(tmpdir(), "menu-profile-"));
+    onTestFinished(() => rm(home, { recursive: true, force: true }));
+    const env = {
+      HOME: home,
+      XDG_CONFIG_HOME: home,
+      LATEX_RENDER_API_KEY: undefined,
+      LATEX_RENDER_PROFILE: undefined,
+      LATEX_RENDER_INSTALL_DIRECTORY: join(home, "missing"),
+      LATEX_RENDER_BIN_DIRECTORY: join(home, "bin"),
+    };
+    const store = clientConnections({ home, env });
+    const key = "lrk_" + "a".repeat(32) + "_" + "B".repeat(43);
+    await store.save("standard", "https://standard.example", key);
+    await store.save("work", "https://work.example", key);
+    const before = await store.list();
+    const { stdout } = await start(
+      ["--profile", "standard", "menu"],
+      [true, true],
+      ["11", "3", "10", "1", "0", "11", "1", "10", "1", "0", "0"],
+      env,
+    );
+    expect(stdout).toContain(
+      "Renderer connection: work · https://work.example",
+    );
+    expect(stdout).toContain(
+      "Renderer connection: standard · https://standard.example",
+    );
+    expect(stdout).not.toContain(key);
+    expect(await store.list()).toEqual(before);
+  },
+  40000,
+);
+
+it("renders a selected TeX file only after confirmation", async () => {
+  const f = await sourcePipelineFixture({}, { sameOriginUploads: true });
+  onTestFinished(f.close);
+  const directory = join(f.root, "document");
+  await mkdir(directory, { mode: 0o700 });
+  const external = join(f.root, "part.tex");
+  await writeFile(external, "Included text");
+  await writeFile(
+    join(directory, "report.tex"),
+    pipelineDocument(1, "\\input{part}"),
+  );
+  const env = {
+    MENU_DIRECTORY: directory,
+    LATEX_RENDER_PROFILE: undefined,
+    LATEX_RENDER_BASE_URL: f.origin,
+    LATEX_RENDER_API_KEY: f.token,
+  };
+  const pdf = join(directory, "report.pdf");
+  await writeFile(pdf, "original", { mode: 0o600 });
+  const rendering = start(
+    ["menu"],
+    [true, true],
+    [
+      "1",
+      "1",
+      "2",
+      "2",
+      "",
+      "",
+      "1",
+      "2",
+      "2",
+      "",
+      "y",
+      external,
+      "0",
+      "0",
+      "0",
+    ],
+    env,
+  );
+  const queued = f.database.raw.prepare(
+    "SELECT id FROM jobs WHERE status='queued'",
+  );
+  await Promise.race([
+    vi.waitFor(() => expect(queued.get()).toBeDefined(), { timeout: 15000 }),
+    rendering.then(({ stdout, stderr }) => {
+      throw new Error(stdout + stderr);
+    }),
+  ]);
+  expect(await readFile(pdf, "utf8")).toBe("original");
+  await f.runNext();
+  const { stdout, stderr } = await rendering;
+  expect(stderr).toBe("");
+  expect(stdout).toContain("part.tex (report.tex:4)");
+  expect(stdout).toContain(pdf);
+  expect((await readFile(pdf)).subarray(0, 4).toString()).toBe("%PDF");
+  expect(queued.get()).toBeUndefined();
+}, 40000);
+
+it("uses the displayed cleanup plan, preserves both Draft versions and returns after failure", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    {
+      authoringScopes: [
+        "render:project:read",
+        "render:project:delete",
+        "render:draft:read",
+        "render:draft:write",
+      ],
+      sameOriginUploads: true,
+    },
+  );
+  onTestFinished(f.close);
+  const id = (await f.client.createProject("Notes")).id;
+  const keep = (await f.client.createProject("keep")).id;
+  const remove = (await f.client.createProject("remove")).id;
+  const folder = join(f.root, "notes");
+  await mkdir(folder);
+  async function add(text: string) {
+    await writeFile(join(folder, "main.tex"), pipelineDocument(1, text));
+    const { sourceId } = await uploadProjectSource(f.client, folder);
+    return (
+      await f.client.attachProjectRevision({
+        projectId: id,
+        sourceId,
+        entrypoint: "main.tex",
+        displayName: text,
+        originalFilename: "main.zip",
+      })
+    ).id;
+  }
+  await add("old");
+  const latest = await add("latest");
+  const local = join(f.root, "local.tex");
+  const fresh = join(f.root, "fresh.tex");
+  await writeFile(local, "Local");
+  const { stdout, stderr } = await start(
+    [],
+    [true, true],
+    [
+      ["3", "4", "4", id, "a\u001b[31mb\u001b[0m\u0007c\u202ed", "y"],
+      ["5", "4", keep, "", "5", "4", remove, "y"],
+      ["3", "--help", "0"],
+      ["7", "4", "4", id, "2", "", "", "4", "1", "1", "", "y", "0"],
+      ["5", "2", "1"],
+      ["4", "1", "main.tex", local, "", "y"],
+      ["3", "1", "main.tex", fresh, "0", "0"],
+    ].flat(),
+    {
+      MENU_CONFLICT_FILE: local,
+      MENU_PROJECT: id,
+      LATEX_RENDER_PROFILE: undefined,
+      LATEX_RENDER_BASE_URL: f.origin,
+      LATEX_RENDER_API_KEY: f.token,
+    },
+  );
+  expect(stderr).toBe("");
+  for (const char of ["\u001b", "\u0007", "\u202e"])
+    expect(stdout).not.toContain(char);
+  expect(stdout).toContain("ab c d");
+  expect(stdout).toContain("planHash");
+  expect(stdout).toContain("May free later");
+  expect(stdout).toContain("Shared Sources kept");
+  expect(stdout).not.toContain('"revisionsNextCursor"');
+  expect(stdout).toContain("Version 2");
+  expect(stdout).toContain("draft show");
+  expect(await readFile(local, "utf8")).toBe("Local");
+  expect(await readFile(fresh, "utf8")).toBe("Remote");
+  expect((await f.client.getProject(id)).revisions.map((r) => r.id)).toEqual([
+    latest,
+  ]);
+  const cli = await start(["projects", "get", id], [false, false], [], {
+    LATEX_RENDER_PROFILE: undefined,
+    LATEX_RENDER_BASE_URL: f.origin,
+    LATEX_RENDER_API_KEY: f.token,
+  });
+  expect(cli.stdout).toBe(
+    JSON.stringify(await f.client.getProject(id), null, 2) + "\n",
+  );
+  const { items } = await f.client.listProjects();
+  expect(items.some((item) => item.id === keep)).toBe(true);
+  expect(items.some((item) => item.id === remove)).toBe(false);
+  expect(items.some((item) => item.displayName === "--help")).toBe(true);
+}, 40000);
+
+it("keeps the recovery steps of a failed action", async () => {
+  const answers = ["3", "1", "0", "0"];
+  const lines: string[] = [];
+  const failure = new Error("fetch failed");
+  await clientMenu(
+    {
+      write: (line) => lines.push(line),
+      ask: () => Promise.resolve(answers.shift() ?? null),
+    },
+    () => Promise.reject(failure),
+    undefined,
+    () => {},
+    (error) => [
+      error === failure ? "The result is unknown" : "unexpected",
+      "Repeat with --idempotency-key k1",
+    ],
+  );
+  const shown = lines.indexOf("The result is unknown");
+  expect(shown).toBeGreaterThan(-1);
+  expect(lines[shown + 1]).toBe("Repeat with --idempotency-key k1");
+});
+
+it("uses the Job selected in history for production details and comparison", async () => {
+  const { run, output } = await drive(
+    [
+      "6",
+      "7",
+      "7",
+      "2",
+      "1", // Jobs, history, succeeded, next page, first Job
+      "8",
+      "1", // Production details for the recent Job
+      "9",
+      "1",
+      "3",
+      "second",
+      "",
+      "next-hash", // Automatic and explicit SHA-256
+      "0",
+      "0",
+    ],
+    (command, args, options) => {
+      if (command === "jobs list")
+        return options.length === 1
+          ? page(
+              [{ ...job, id: "other", detailAccess: "different_connection" }],
+              "more",
+            )
+          : page([{ ...job, documentName: "report.tex" }]);
+      if (command === "jobs manifest")
+        return {
+          ...job,
+          jobId: args[0],
+          entrypoint: "report.tex",
+          engine: "xelatex",
+          outputs: ["pdf"],
+          inputSha256: "input",
+          pdfSha256: "pdf-hash",
+        };
+      if (command === "jobs compare")
+        return {
+          before: { jobId: args[0], pdfSha256: args[1] },
+          after: { jobId: args[2], pdfSha256: args[3] },
+          samePdfBytes: false,
+          visual: "not_checked",
+          visualCoverage: { comparedPages: 0, changedPreviewPages: [] },
+        };
+      return replies[command];
+    },
+  );
+  expect(run.mock.calls).toContainEqual([
+    "jobs list",
+    [],
+    ["--status=succeeded", "--cursor=more"],
+  ]);
+  expect(run.mock.calls.slice(2)).toEqual([
+    ["jobs manifest", ["j"]],
+    ["jobs manifest", ["j"]],
+    ["jobs compare", ["j", "pdf-hash", "second", "next-hash"]],
+  ]);
+  expect(output).toContain("Other connection");
+  expect(output).toContain("report.tex");
+  expect(output).toContain("PDF SHA-256 · pdf-hash");
+  expect(output).toContain("Preview · Not checked");
+});
+
+it("previews integration choices and client removal and preserves keys and skills by default", async () => {
+  const respond = (command: string) =>
+    command === "setup status"
+      ? {
+          paths: {
+            installDirectory: "/client",
+            binDirectory: "/bin",
+            credentialPath: "/config/keys",
+          },
+          state: { binDirectory: "/bin", managedMcpClients: [] },
+        }
+      : { removed: true };
+  const canceled = await drive(
+    ["10", "4", "4", "1", "", "5", "y", "y", "", "0", "0"],
+    respond,
+  );
+  expect(canceled.run.mock.calls.map(([name]) => name)).toEqual([
+    "setup status",
+    "setup status",
+  ]);
+  expect(canceled.output).toContain("/client");
+  expect(canceled.output).toContain("Delete · All saved connections and keys");
+  const removed = await drive(["10", "5", "", "", "y"], respond);
+  expect(removed.run.mock.calls.at(-1)).toEqual([
+    "setup remove",
+    [],
+    ["--keep-credential", "--keep-skills", "--yes"],
+  ]);
+  for (const manager of ["winget", "homebrew", undefined] as const) {
+    const result = await drive(
+      ["10", "4", "4", "1", "y", "0", "0"],
+      respond,
+      manager,
+    );
+    expect(result.run.mock.calls.at(-1)).toEqual([
+      manager ? "setup integrations" : "setup repair",
+      [],
+      ["--mcp-target=both", "--skill-target=none"],
+    ]);
+  }
+  const blocked = await drive(["10", "4", "5", "0", "0"], respond, "apt");
+  expect(
+    blocked.run.mock.calls.every(([name]) => name === "setup status"),
+  ).toBe(true);
+});

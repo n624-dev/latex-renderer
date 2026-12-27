@@ -14,6 +14,7 @@ import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-creden
 import { browserMessages } from "../apps/public-mcp-gateway/src/browser-messages.js";
 import {
   HttpsResponseError,
+  HttpsUnavailableError,
   type HttpsJsonClient,
 } from "../apps/public-mcp-gateway/src/https-json.js";
 import { GatewayOAuthTokens } from "../apps/public-mcp-gateway/src/oauth-tokens.js";
@@ -24,7 +25,10 @@ import {
   RendererDispatch,
   type DispatchTransport,
 } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
-import { publicGatewayTokenPair } from "./helpers/public-mcp.js";
+import {
+  connectionCode,
+  publicGatewayTokenPair,
+} from "./helpers/public-mcp.js";
 
 const gateway = "https://gateway.example.com";
 const renderer = "https://renderer.example.com";
@@ -35,7 +39,7 @@ const key = Buffer.alloc(32, 3);
 const scopes = ["mcp:read", "mcp:render"] as const;
 const startTime = 1_000_000;
 
-function fixture(renew = true) {
+function fixture(renew = true, lifetimeMs = 120_000) {
   let now = startTime;
   const clock = () => now;
   const store = new SqliteConnectionStore(":memory:");
@@ -56,6 +60,7 @@ function fixture(renew = true) {
     legacy: false,
     identityConfigured: true,
     mcpAccount: null as string | null,
+    displayName: undefined as string | undefined,
   };
   const instance = {
     id: `instance_${"a".repeat(32)}`,
@@ -183,6 +188,9 @@ function fixture(renew = true) {
           result: {
             structuredContent: {
               id: localKeys.mcpAccount ?? localKeys.account,
+              ...(localKeys.displayName
+                ? { displayName: localKeys.displayName }
+                : {}),
             },
           },
         };
@@ -203,7 +211,7 @@ function fixture(renew = true) {
       total: 5,
     },
     clock,
-    120_000,
+    lifetimeMs,
   );
   const https = createHttpsDispatch({
     store,
@@ -306,6 +314,178 @@ function fixture(renew = true) {
   };
 }
 
+async function openConsent(f: ReturnType<typeof fixture>, locale = "en") {
+  const url = `${gateway}/oauth/authorize`;
+  const consent = await f.browser.showConsent(
+    new Request(url, { headers: { "Accept-Language": locale } }),
+    {
+      clientId: "https://client.example.com/client.json",
+      redirectUri: "https://client.example.com/callback",
+      resource: `${gateway}/mcp`,
+      codeChallenge: "a".repeat(43),
+      state: null,
+      scopes,
+    },
+    { clientIdHost: "client.example.com", declaredName: null },
+  );
+  const cookie = consent.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+  const flow = /^relay_consent_(.+)=/.exec(cookie)?.[1] ?? "";
+  const submit = (action: string, address = "") =>
+    f.browser.submitConsent(
+      new Request(url, {
+        method: "POST",
+        headers: { Cookie: cookie, Origin: gateway, "Accept-Language": locale },
+      }),
+      new URLSearchParams({ flow, action, renderer: address }),
+    );
+  return { consent, submit };
+}
+
+describe("starting a connection in the browser", () => {
+  it.each(displayLocales)(
+    "keeps consent, address errors and code expiry in %s",
+    async (locale) => {
+      using f = fixture();
+      const { consent, submit } = await openConsent(f, locale);
+      const t = browserMessages[locale];
+      const first = await consent.text();
+      for (const label of [
+        t.httpsUrl,
+        t.addressHint,
+        t.continue,
+        t.privateServer,
+        t.agentHint,
+        t.useCode,
+      ])
+        expect(first).toContain(label);
+      expect(first).toContain(
+        t.sameHost.replace("{host}", "<strong>client.example.com</strong>"),
+      );
+      expect(first).not.toContain("{host}");
+      expect(first).not.toContain("<script");
+      const bad = await submit("https", 'http://bad.example/"<x>');
+      expect(bad.status).toBe(400);
+      const html = await bad.text();
+      expect(html).toContain(t.enterUrl);
+      expect(html).toContain('value="http://bad.example/&quot;&lt;x&gt;"');
+      expect(html).toContain(
+        'aria-describedby="address-hint address-error" aria-invalid="true"',
+      );
+      expect(html).toContain('id="address-error"');
+      expect(f.request).not.toHaveBeenCalled();
+      f.advance(59_999);
+      const pairing = await (await submit("pair")).text();
+      expect(connectionCode(pairing)).toHaveLength(8);
+      expect(pairing).toContain(t.enterCode);
+      expect(pairing).toContain(t.checkApproval);
+      const deadline = new Date(startTime + 120_000).toISOString();
+      const minutes = new Intl.NumberFormat(locale, {
+        style: "unit",
+        unit: "minute",
+        unitDisplay: "long",
+      });
+      const expected = (count: number) =>
+        t.validUntil.replace(
+          "{time}",
+          `<time datetime="${deadline}">${locale === "ja" ? `${count}分` : minutes.format(count)}</time>`,
+        );
+      expect(pairing).toContain(expected(2));
+      f.advance(1);
+      expect(await (await submit("status")).text()).toContain(expected(1));
+      f.advance(60_000);
+      const expired = await submit("status");
+      expect(expired.status).toBe(400);
+      const message = await expired.text();
+      expect(message).toContain(t.codeExpired);
+      expect(message).toContain(t.newCode);
+      expect(message).not.toContain('class="code"');
+      expect((await submit("pair")).status).toBe(400);
+    },
+  );
+
+  it.each([
+    ["en", "Approve within 5 minutes."],
+    ["ja", "あと5分以内に承認してください。"],
+  ])("shows the remaining five minutes in %s", async (locale, expected) => {
+    using f = fixture(false, 300_000);
+    const { submit } = await openConsent(f, locale);
+    const html = await (await submit("pair")).text();
+    expect(
+      [...html.matchAll(/>([^<]*)/g)].map(([, text]) => text).join(""),
+    ).toContain(expected);
+    expect(html).not.toContain("UTC");
+  });
+
+  it("shows a safe profile name and stores it only on confirmation", async () => {
+    using f = fixture(false);
+    f.localKeys.displayName = "  Ana\u202e <A> & B  ";
+    const { consent, submit } = await openConsent(f);
+    const callback = f.callbackFor(await submit("https", renderer), consent);
+    const review = await (
+      await f.readCallback(callback.url, callback.cookie)
+    )?.text();
+    const label = "<dt>Account</dt><dd><bdi>Ana &lt;A&gt; &amp; B</bdi></dd>";
+    expect(review).toContain(label);
+    expect(f.store.profile(f.profile.id)?.displayName).toBeNull();
+    const approved = await submit("approve");
+    expect(approved.status).toBe(303);
+    const cookie = approved.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+    const list = await f.browser.handle(
+      new Request(manage, { headers: { Cookie: cookie } }),
+    );
+    expect(await list?.text()).toContain(label);
+    expect(f.store.profile(f.profile.id)).toEqual({
+      ...f.profile,
+      displayName: "Ana <A> & B",
+    });
+  });
+
+  it("keeps the address on transport, relay and version errors and permits a corrected retry", async () => {
+    using f = fixture();
+    const { consent, submit } = await openConsent(f);
+    const address = renderer + "/app/history/";
+    for (const [error, message] of [
+      [new HttpsUnavailableError(), browserMessages.en.unreachableHint],
+      [new HttpsResponseError(404), browserMessages.en.relayHint],
+      [new HttpsResponseError(426), browserMessages.en.updateHint],
+    ] as const) {
+      f.request.mockRejectedValueOnce(error);
+      const failure = await submit("https", address);
+      expect(failure.status).toBe(400);
+      expect(failure.headers.get("Cache-Control")).toBe("no-store");
+      const html = await failure.text();
+      expect(html).toContain(message);
+      expect(html).toContain(`value="${address}"`);
+    }
+    f.localKeys.legacy = true;
+    const { url, cookie } = f.callbackFor(
+      await submit("https", address),
+      consent,
+    );
+    const legacy = await (await f.readCallback(url, cookie))?.text();
+    expect(legacy).toContain(browserMessages.en.updateHint);
+    expect(legacy).toContain(`value="${address}"`);
+    expect((await f.readCallback(url, cookie))?.status).toBe(400);
+    f.localKeys.legacy = false;
+    const retry = f.callbackFor(
+      await submit("https", "renderer.example.com"),
+      consent,
+    );
+    expect(retry.url.searchParams.get("state")).not.toBe(
+      url.searchParams.get("state"),
+    );
+    const review = await (
+      await f.readCallback(retry.url, retry.cookie)
+    )?.text();
+    expect(review).toContain("<dt>Server</dt><dd>renderer.example.com</dd>");
+    expect(review).toContain(
+      "<dt>Account</dt><dd>Signed-in account <small><bdi>local-user</bdi></small></dd>",
+    );
+    expect(review).toContain("<li>Read documents</li>");
+    expect(review).not.toMatch(/ · |<br>/);
+  });
+});
+
 describe("renewing an HTTPS connection", () => {
   it.each(displayLocales)(
     "renders consent and managed status in %s",
@@ -339,10 +519,18 @@ describe("renewing an HTTPS connection", () => {
           // The client hosts, the declared name and the local-app notice are all present.
           expect(html).toContain("<strong>client.example.com</strong>");
           expect(html).toContain("<strong>127.0.0.1:4000</strong>");
-          expect(html).toMatch(/<dt>[^<]+<\/dt><dd>Fixture<\/dd>/);
+          expect(html).toMatch(/<small>[^<]+<bdi>Fixture<\/bdi><\/small>/);
           expect(html).toMatch(
-            /<\/dl><p><strong>[^<]{20,}<\/strong><\/p><form/,
+            /<\/small><\/p><p><strong>[^<]{20,}<\/strong><\/p><form/,
           );
+        } else {
+          expect(html).toContain(browserMessages[locale].signedInAccount);
+          expect(html).toContain("<small><bdi>local-user</bdi></small>");
+          const contact = new Date(f.clock()).toISOString();
+          expect(html).toContain(
+            `<time datetime="${contact}" title="${contact}">`,
+          );
+          expect(html).toContain(" UTC</time>");
         }
         if (locale !== "en") {
           expect(html).not.toMatch(
@@ -398,12 +586,12 @@ describe("renewing an HTTPS connection", () => {
       );
     f.store.recordHttpsContact(f.authorization.transportId, f.clock(), true);
     expect(await (await index())?.text()).toContain(
-      "再ログイン · メンテナンス中 · HTTPS",
+      "<p>再ログイン</p><p>メンテナンス中</p></dd><dt>接続方式</dt><dd>HTTPS",
     );
     f.advance(1000);
     f.store.recordHttpsContact(f.authorization.transportId, f.clock(), false);
     const normal = await (await index())?.text();
-    expect(normal).toContain("再ログイン · HTTPS");
+    expect(normal).toContain("再ログイン</dd><dt>接続方式</dt><dd>HTTPS");
     expect(normal).not.toContain("メンテナンス中");
     const invalidCallback = await f.browser.handle(
       new Request(callback, {
@@ -416,6 +604,18 @@ describe("renewing an HTTPS connection", () => {
     );
   });
 
+  it("keeps a previously confirmed name when an older server returns only the ID", async () => {
+    using f = fixture();
+    f.store.profileFor(f.instance.id, f.profile.localProfileId, "Mika");
+    const { url, cookie, flow } = await f.start();
+    const review = await f.readCallback(url, cookie);
+    expect(await review?.text()).toContain("<bdi>Mika</bdi>");
+    expect(
+      (await f.post("confirm-reauthentication", cookie, flow))?.status,
+    ).toBe(303);
+    expect(f.store.profile(f.profile.id)?.displayName).toBe("Mika");
+  });
+
   it("requires both browser proofs and preserves the original grant, profile and expiry", async () => {
     using f = fixture();
     const index = await f.browser.handle(
@@ -423,7 +623,7 @@ describe("renewing an HTTPS connection", () => {
     );
     const html = await index?.text();
     expect(html).toContain('value="reauthenticate"');
-    expect(html).toContain("Last successful contact unavailable");
+    expect(html).toContain("Last successful contact</dt><dd>unavailable");
     const unverified = await f.browser.handle(new Request(manage));
     expect(await unverified?.text()).not.toContain("Last successful contact");
     expect(f.tokens.authenticate(f.token)).toBeUndefined();
@@ -440,12 +640,16 @@ describe("renewing an HTTPS connection", () => {
     ).toBe(403);
     expect(f.request).not.toHaveBeenCalled();
 
+    f.localKeys.displayName = "Renée";
     const { url, cookie, flow, flowCookie } = await f.start();
     expect((await f.readCallback(url, f.manageCookie))?.status).toBe(400);
     expect((await f.readCallback(url, flowCookie))?.status).toBe(400);
     expect(f.request).toHaveBeenCalledTimes(3);
     const review = await f.readCallback(url, cookie);
-    expect(await review?.text()).toContain("Confirm Renderer sign-in");
+    const reviewHtml = await review?.text();
+    expect(reviewHtml).toContain("Confirm Renderer sign-in");
+    expect(reviewHtml).toContain("<bdi>Renée</bdi>");
+    expect(f.store.profile(f.profile.id)?.displayName).toBeNull();
     expect((await f.readCallback(url, cookie))?.status).toBe(400);
     expect(
       (await f.post("confirm-reauthentication", f.manageCookie, flow))?.status,
@@ -455,11 +659,12 @@ describe("renewing an HTTPS connection", () => {
     f.advance(3_000);
     const complete = await f.post("confirm-reauthentication", cookie, flow);
     expect(complete?.headers.get("Location")).toBe(manage);
+    expect(f.store.profile(f.profile.id)?.displayName).toBe("Renée");
     const updated = await f.browser.handle(
       new Request(manage, { headers: { Cookie: f.manageCookie } }),
     );
     expect(await updated?.text()).toContain(
-      `Last successful contact <time datetime="${contact}"`,
+      `Last successful contact</dt><dd><time datetime="${contact}"`,
     );
     expect(
       (await f.post("confirm-reauthentication", cookie, flow))?.status,
@@ -493,6 +698,7 @@ describe("renewing an HTTPS connection", () => {
     async (changed) => {
       using f = fixture();
       const { url, cookie, flow } = await f.start();
+      f.localKeys.displayName = "local-user";
       if (changed === "account") f.localKeys.account = "another-user";
       if (changed === "key") f.localKeys.key = generateKeyPairSync("ed25519");
       if (changed === "profile") f.localKeys.mcpAccount = "another-user";
@@ -512,6 +718,7 @@ describe("renewing an HTTPS connection", () => {
           (await f.post("confirm-reauthentication", cookie, flow))?.status,
         ).toBe(changed === "expired" ? 400 : 409);
       }
+      expect(f.store.profile(f.profile.id)?.displayName).toBeNull();
       expect(f.store.authorization(f.authorization.id)).toMatchObject({
         reauthRequired: true,
         localGrantId: "original-grant",
@@ -553,7 +760,7 @@ function switchFixture() {
     approved: readonly RendererMcpScope[] = scopes,
   ) {
     const session = await begin();
-    const code = /class="code">([0-9]{8})/.exec(session.html ?? "")?.[1] ?? "";
+    const code = connectionCode(session.html ?? "");
     const claim = f.pairing.claim(channel, localProfileId, code);
     if (!claim) throw new Error("Missing pairing claim");
     expect(claim.callbackHost).toBe("client.example.com");
@@ -821,17 +1028,22 @@ describe("changing the connection method", () => {
     using f = switchFixture();
     const original = await f.toAgent();
     const s = await f.toHttps();
+    f.localKeys.displayName = "Alex";
     f.localKeys.scope = "mcp:read";
     expect((await f.readCallback(s.url, s.flowCookie))?.status).toBe(400);
     expect((await f.readCallback(s.url, f.manageCookie))?.status).toBe(400);
     const review = await f.readCallback(s.url, s.cookie);
-    expect(await review?.text()).toContain("Agent → HTTPS");
+    const reviewHtml = await review?.text();
+    expect(reviewHtml).toContain("Agent → HTTPS");
+    expect(reviewHtml).toContain("<bdi>Alex</bdi>");
+    expect(f.store.profile(f.profile.id)?.displayName).toBeNull();
     expect((await f.readCallback(s.url, s.cookie))?.status).toBe(400);
     expect(f.tokens.authenticate(f.token)).toEqual(original);
     expect(
       f.store.httpsCredentials(f.authorization.id, f.clock()),
     ).toBeUndefined();
     expect((await s.send("confirm"))?.status).toBe(303);
+    expect(f.store.profile(f.profile.id)?.displayName).toBe("Alex");
     expect(
       f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
     ).toEqual(["agent-grant"]);
@@ -986,7 +1198,7 @@ describe("changing the connection method", () => {
       using f = switchFixture();
       const approved = step === "approval" || step === "review";
       const s = approved ? await f.approve() : await f.begin();
-      const code = /class="code">([0-9]{8})/.exec(s.html ?? "")?.[1] ?? "";
+      const code = connectionCode(s.html ?? "");
       if (step === "claim")
         expect(f.pairing.claim(f.agent, "local-user", code)).toBeDefined();
       if (step === "review") expect((await s.send("status"))?.status).toBe(200);

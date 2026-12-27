@@ -251,15 +251,12 @@ describe("migration 042 timestamp cutoff", () => {
           displayName: "Project",
           timestamp,
         });
-        restored.projects.insertRevision({
-          id: "revision",
-          projectId: "project",
-          sourceId: id,
-          displayName: "Revision",
-          originalFilename: "source.zip",
-          entrypoint: "main.tex",
-          timestamp,
-        });
+        restored.raw
+          .prepare(
+            `INSERT INTO project_revisions(id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,created_at)
+         VALUES ('revision','project',?,1,'Revision','source.zip','main.tex',?)`,
+          )
+          .run(id, timestamp);
         restored.migrate();
         expectReuseBoundary(restored, 1);
       } finally {
@@ -1688,6 +1685,133 @@ describe("numbered SQL application lifecycle", () => {
       }
       database.migrate();
       expect(markers.all()).toEqual(applied);
+    } finally {
+      database.close();
+    }
+  });
+
+  it.each(["seed", "absent", "explicit"] as const)(
+    "preserves existing table counts at each step after v1.8.2 with the orphan setting %s",
+    (kind) => {
+      const database = new RendererDatabase(":memory:");
+      const db = database.raw;
+      try {
+        seedPreRetentionJob(db);
+        // v1.8.2 accepts up to schema 49. Its installed preflight counts
+        // every existing application table except the migration ledger.
+        const previous = 49;
+        for (const sql of numberedSql.slice(40, previous)) db.exec(sql);
+        const key = "source_orphan_retention_minutes";
+        if (kind === "absent") database.settings.delete(key);
+        if (kind === "explicit")
+          database.settings.upsert(key, 60, "user_owner", "saved");
+        const settings = () =>
+          db.prepare("SELECT * FROM system_settings ORDER BY key").all();
+        const original = settings();
+        if (kind === "seed")
+          expect(original).toContainEqual(
+            expect.objectContaining({
+              key,
+              value_json: "60",
+              updated_by: "migration",
+            }),
+          );
+        const count = (name: string) => {
+          if (!/^[a-z_]+$/.test(name))
+            throw new Error("Unexpected SQLite table name");
+          return db.prepare(`SELECT COUNT(*) AS n FROM "${name}"`).get()?.n;
+        };
+        for (const sql of numberedSql.slice(previous)) {
+          const tables = db
+            .prepare(
+              `SELECT name FROM sqlite_schema WHERE type='table'
+            AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations'`,
+            )
+            .all();
+          const before = tables.map(
+            ({ name }) => [String(name), count(String(name))] as const,
+          );
+          db.exec(sql);
+          for (const [name, expected] of before)
+            expect(count(name), name).toBe(expected);
+          expect(settings()).toEqual(original);
+        }
+        database.migrate();
+        expect(settings()).toEqual(original);
+        expect(database.settings.value(key, 75)).toBe(
+          kind === "explicit" ? 60 : 75,
+        );
+        expect(
+          database.settings.listMutable().some((row) => row.key === key),
+        ).toBe(kind === "explicit");
+      } finally {
+        database.close();
+      }
+    },
+  );
+
+  it("retries interrupted Project output policy installation without changing old deadlines", () => {
+    const database = new RendererDatabase(":memory:");
+    try {
+      const db = database.raw;
+      seedPreRetentionJob(db);
+      const position = numberedSql.findIndex((sql) =>
+        sql.includes("CREATE TABLE project_output_policies"),
+      );
+      expect(position).toBeGreaterThan(40);
+      for (const sql of numberedSql.slice(40, position)) db.exec(sql);
+      db.exec("UPDATE jobs SET artifact_retention_hours=912");
+      database.settings.upsert(
+        "project_artifact_retention_hours",
+        917,
+        "user_owner",
+        new Date().toISOString(),
+      );
+      db.exec("CREATE TABLE project_kept_jobs(id TEXT)");
+      expect(() => database.migrate()).toThrow("already exists");
+      expect(db.isTransaction).toBe(false);
+      expect(
+        db
+          .prepare(
+            "SELECT 1 FROM sqlite_schema WHERE name='project_output_policies'",
+          )
+          .get(),
+      ).toBeUndefined();
+      expect(
+        db
+          .prepare(
+            "SELECT value_json,updated_by FROM system_settings WHERE key='source_orphan_retention_minutes'",
+          )
+          .get(),
+      ).toEqual({ value_json: "60", updated_by: "migration" });
+      database.settings.upsert(
+        "source_orphan_retention_minutes",
+        60,
+        "user_owner",
+        new Date().toISOString(),
+      );
+      db.exec("DROP TABLE project_kept_jobs");
+      database.migrate();
+      database.migrate();
+      expect(
+        database.settings.get("source_orphan_retention_minutes")?.updated_by,
+      ).toBe("user_owner");
+      expect(database.jobs.get("job_legacy")?.artifact_retention_hours).toBe(
+        912,
+      );
+      expect(
+        database.settings.value("project_artifact_retention_hours", 0),
+      ).toBe(917);
+      expect(database.jobs.getVisible("job_legacy")).toMatchObject({
+        outputs_expired: 0,
+        retention_revision: null,
+        retention_overridden: 0,
+      });
+      expect(db.prepare("SELECT * FROM user_retention_settings").all()).toEqual(
+        [],
+      );
+      expect(db.prepare("SELECT * FROM project_kept_jobs").all()).toEqual([]);
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
       database.close();
     }

@@ -1,45 +1,71 @@
 ---
 slug: ai-connections
 category: Yapay zekâ ve MCP
-title: Yapay zekâ bağlantıları
+title: Yapay zekâ bağlantıları (Kendi sunucunuz)
 description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve erişimi yönetin.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "3bbd9945784c"
-translatedFrom: "893d60f9aa8c"
+revision: "5fb23043ba4f"
+translatedFrom: "b603d0658bd2"
 ---
+
+Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
 
 Ortak ağ geçidi istekleri iletir. Belgeleri işlemek için kendi barındırdığınız LaTeX Renderer sunucusunda bir hesabınız olmalı ve yapay zekâ bağlantıları etkinleştirilmelidir. Belgeler, işler ve çıktı dosyaları bağlı Renderer sunucusunda saklanır.
 
 ## Uygulamayı ekleme {#アプリを追加する}
 
-- **ChatGPT** · Web sürümündeki uygulama ayarlarında gerekirse geliştirici modunu açın ve özel bir uygulama oluşturun.
-- **Claude** · Bağlayıcı ayarlarında özel bir bağlayıcı ekleyin.
+Yöneticinin HTTPS aktarım hizmetini veya aracıyı bir kez etkinleştirmesi gerekir. Her iki tablodaki URL **genel ağ geçidine** aittir.
 
-Entegrasyon henüz iki dizinde de listelenmiyor. Planınızı ve çalışma alanı ayarlarını kontrol edin. MCP sunucusu olarak `https://latex-mcp.n624.jp/mcp` adresini girin ve OAuth ile bağlantıyı başlatın.
+**ChatGPT** — Web sürümünde uygulama ayarlarından geliştirici modunu açın ve bir uygulama oluşturun.
 
-**Onaydan sonra dönülecek adres** alanındaki etki alanını ve varsa **İsteyen** bilgisini kontrol edin. Yalnızca **Uygulamanın bildirdiği ad (doğrulanmadı)** bilgisine güvenmeyin. İsteği veya yerel bir uygulamaya dönüşü beklemiyorsanız **İptal** seçeneğini kullanın.
+| Alan | Değer |
+| --- | --- |
+| Ad | Daha önce kullanmadığınız bir ad |
+| MCP sunucusunun URL’si | `https://latex-mcp.n624.jp/mcp` |
+| Kimlik doğrulama | OAuth |
+| İstemci kimliği ve gizli anahtarı | İkisini de boş bırakın |
+
+**Claude** — Eklentiler bölümünde ekleme menüsünü açın ve özel bir bağlayıcı seçin.
+
+| Alan | Değer |
+| --- | --- |
+| Sunucu URL’si | `https://latex-mcp.n624.jp/mcp` |
+| Ad | İstediğiniz bir ad |
+| Oturum açma yöntemi | OAuth (otomatik algılanır) |
+| OAuth istemcisi | `Claude's OAuth client (CIMD)` |
+| Ek başlıklar | Yok |
+
+Entegrasyon henüz iki dizinde de listelenmiyor. Planınızı ve çalışma alanı ayarlarını kontrol edin.
+
+Her iki uygulamada da ağ geçidi sayfasına **kendi LaTeX Renderer adresinizi** girin, örneğin `latex.example.com`. LaTeX Renderer hesabınızla oturum açın. Özel bir sunucu için bağlantı kodu kullanın.
+
+Kimin erişim istediğini ve tarayıcının hangi siteye döneceğini kontrol edin. Alan adları aynıysa yalnızca bir kez gösterilir. Yalnızca **Uygulamanın bildirdiği ad (doğrulanmadı)** bilgisine güvenmeyin. İsteği veya yerel bir uygulamaya dönüşü beklemiyorsanız **İptal** seçeneğini kullanın.
 
 ## Bağlantı yöntemini seçme {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Yönetici ağ geçidi için 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini yapılandırdıysa **Renderer HTTPS adresi** alanına sonu `/mcp` ile biten sunucu adresini girin (örneğin `https://renderer.example.com/mcp`). **HTTPS ile bağlan** seçeneğiyle Renderer oturumunu açın ve erişimi onaylayın.
+Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini yapılandırdıysa **LaTeX Renderer adresiniz** alanına `latex.example.com` gibi bir ad girin veya tarayıcıdaki sayfa adresini yapıştırın. **Devam et** seçeneğiyle Renderer oturumunu açın ve erişimi onaylayın.
 
 ### Aracı {#エージェント}
 
 Örneğin yerel ağ veya VPN üzerinden Renderer’a erişebildiğinizi doğrulayın.
 
-1. Özel sunucuda yöneticinin ağ geçidine bağlanan bir aracı kaydetmesi ve başlatması gerekir. **Bağlantı kodu kullan** seçeneğini kullanın.
-2. Renderer oturumunu açın. `/oauth/relay` adresinde **Yapay zekâ bağlantıları** bölümünü açın. **Bağlantı kodu** alanına sekiz rakamı girin ve **Devam et** seçeneğini kullanın. Varsayılan olarak onay sayfasını açtığınız andan itibaren erişimi onaylamak için beş dakikanız vardır. Süre dolduğunda kod da geçerliliğini yitirir.
+1. Özel sunucuda yöneticinin ağ geçidine bağlanan bir aracı kaydetmesi ve başlatması gerekir. **Sunucuma internetten erişilemiyor** → **Bağlantı kodu al** seçeneğini kullanın.
+2. Renderer oturumunu açın ve hesap menüsünden **Yapay zekâ bağlantıları** bölümünü açın. Menüde yoksa sunucu adresinin sonuna `/oauth/relay` ekleyip bu adresi açın. **Bağlantı kodu** alanına sekiz rakamı girin ve **Devam et** seçeneğini kullanın. Varsayılan olarak onay sayfasını açtığınız andan itibaren erişimi onaylamak için beş dakikanız vardır. Süre dolduğunda kod da geçerliliğini yitirir.
 3. Uygulamayı ve izinleri kontrol edin. **Erişime izin ver** seçeneğini, ardından ilk tarayıcıda **Onayı kontrol et** seçeneğini kullanın.
 
 ### İzinler {#権限}
 
 Varsayılan izinler **Belgeleri oku** ve **Belgeleri oluştur, düzenle ve işle** seçenekleridir. Sunuluyorsa gerektiğinde **İşleme görevlerini iptal etmeye izin ver** kutusunu işaretleyin. **Kaydedilmiş içeriği sil** için okuma veya oluşturma izninden sonra ayrı onay gerekir.
 
-Ağ geçidinde **Kurulum**, **Hesap** ve **İzinler** bilgilerini kontrol edip **Bağlantıyı onayla** seçeneğini kullanın.
+Ağ geçidinde **Sunucu**, **Hesap** ve **İzinler** bilgilerini kontrol edip **Bağlantıyı onayla** seçeneğini kullanın.
+
+**Bağlantıyı kontrol etmek için ilk mesaj**
+
+> Bu sunucuda LuaLaTeX ve TikZ kullanabilir miyim? Lütfen herhangi bir şey derlemeden önce kontrol et.
 
 ## Ekler ve indirmeler {#添付とダウンロード}
 
@@ -57,17 +83,17 @@ Claude’un yerleşik dosya aktarımı için dizin kaydı, sunucu onayı ve uygu
 
 Onay verdiğiniz tarayıcıda [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) sayfasını açın. Süre dolunca (en fazla 30 gün) uygulamadan yeniden bağlanın.
 
-- **Bağlantıyı kes** · Belgeleri koruyarak bu erişimi sonlandırır. Ardından **Bağlantıyı unut** ile kaydı kaldırın.
-- **Bağlantı yöntemini değiştir** · Aynı kurulum ve hesapta diğer yöntemi onaylayın. İzinleri genişletemez veya süreyi uzatamazsınız.
-- **Yeniden oturum aç** · HTTPS için istendiğinde ilk hesapla mevcut izinleri onaylayıp **Oturumu onayla** seçeneğini kullanın.
+- **Bağlantıyı kes** — Belgeleri koruyarak bu erişimi sonlandırır. Ardından **Bağlantıyı unut** ile kaydı kaldırın.
+- **Bağlantı yöntemini değiştir** — Aynı kurulum ve hesapta diğer yöntemi onaylayın. İzinleri genişletemez veya süreyi uzatamazsınız.
+- **Yeniden oturum aç** — HTTPS için istendiğinde ilk hesapla mevcut izinleri onaylayıp **Oturumu onayla** seçeneğini kullanın.
 
-Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, yetkileri ve şifreli HTTPS kimlik bilgilerini saklar. Aracının özel anahtarı sunucunuzda kalır. Ağ geçidi kaynakları, ekleri ve sonuçları kalıcı olarak kaydetmeden iletir. Yapay zekâ hizmetinin gizlilik politikasını da inceleyin.
+Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, Renderer sağlarsa görünen adları, yetkileri ve şifreli HTTPS kimlik bilgilerini saklar. Aracının özel anahtarı sunucunuzda kalır. Ağ geçidi kaynakları, ekleri ve sonuçları kalıcı olarak kaydetmeden iletir. Yapay zekâ hizmetinin gizlilik politikasını da inceleyin.
 
 ## Sorun giderme {#接続できないとき}
 
-- **Renderer bağlantısı doğrulanamadı** · Herkese açık HTTPS adresini, Renderer sürümünü ve aktarma ayarlarını kontrol edip yeniden deneyin.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Yöneticiden aracıyı ve Renderer’ı güncellemesini isteyin.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Yöneticiden içe aktarma ayarlarını kontrol etmesini isteyin. Bağlantı süresi dolarsa aynı dosyaları yeniden eklemeden önce içe aktarmanın tamamlanıp tamamlanmadığını kontrol edin.
+- **Renderer bağlantısı doğrulanamadı** — Herkese açık HTTPS adresini, Renderer sürümünü ve aktarma ayarlarını kontrol edip yeniden deneyin.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Yöneticiden aracıyı ve Renderer’ı güncellemesini isteyin.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Yöneticiden içe aktarma ayarlarını kontrol etmesini isteyin. Bağlantı süresi dolarsa aynı dosyaları yeniden eklemeden önce içe aktarmanın tamamlanıp tamamlanmadığını kontrol edin.
 - `invalid_client` hatasında adresi kontrol edip uygulamayı yeniden kaydedin.
 - Kod geçersizse baştan başlayın. **Çevrimdışı** durumunda yöneticiden aracıyı kontrol etmesini isteyin.
 - **Bakımda** veya `429` durumunda bekleyin. Kesintiden sonra yeniden göndermeden önce işi kontrol edin.
@@ -76,4 +102,4 @@ Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, yetkileri ve şifreli HT
 
 `server ai` için eski `server chatgpt` adı da geçerlidir. `--skip` ile kurulumu erteleyin. Aracıyı `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` ile kaydedin. Hizmeti ayrıca yapılandırıp başlatın ve `sudo n624-latex server ai --status` ile kontrol edin.
 
-`--stop` hizmeti durdurur ve devre dışı bırakır. `--retire-key` önce anahtarı iptal eder, ardından hizmeti durdurur ve devre dışı bırakır. Anahtarı değiştirmek için kayıt komutuna `--rotate-agent-key` ekleyin. Anahtar başarıyla değiştirildikten sonra aracı hizmetini yeniden başlatın. `--retire-key` sonrasında yeniden kaydolursanız bunun yerine `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` komutunu çalıştırın.
+`--stop` hizmeti durdurur ve devre dışı bırakır. `--retire-key` önce anahtarı iptal eder, ardından hizmeti durdurur ve devre dışı bırakır. Anahtarı yenilemek için kayıt komutuna `--rotate-agent-key` ekleyin. Anahtar başarıyla yenilendikten sonra aracı hizmetini yeniden başlatın. `--retire-key` sonrasında yeniden kaydolursanız bunun yerine `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` komutunu çalıştırın.

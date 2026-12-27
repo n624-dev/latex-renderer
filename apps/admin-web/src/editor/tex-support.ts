@@ -60,11 +60,11 @@ const syntaxColors: Readonly<Record<string, string>> = {
   "#f00": "var(--danger)",
 };
 const texHighlightStyle = HighlightStyle.define(
-  defaultHighlightStyle.specs.map((spec) =>
-    typeof spec.color === "string"
-      ? { ...spec, color: syntaxColors[spec.color] ?? "var(--text)" }
-      : spec,
-  ),
+  defaultHighlightStyle.specs.map((spec) => {
+    if (typeof spec.color === "string")
+      return { ...spec, color: syntaxColors[spec.color] ?? "var(--text)" };
+    return spec.fontWeight === "bold" ? { ...spec, fontWeight: "500" } : spec;
+  }),
 );
 
 const texEditing: Extension = [

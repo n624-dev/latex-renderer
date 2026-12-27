@@ -4,10 +4,10 @@ category: Felsökning och säkerhet
 title: Säkerhet för konton och dokument
 description: Skydda inloggningsuppgifter och inskickade filer och förstå åtkomstgränserna för renderaren och administrationen.
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "08b8d5263eaf"
-translatedFrom: "be2bd4b5e558"
+revision: "69b644ac2916"
+translatedFrom: "2ab665266fea"
 ---
 
 - Om en API-nyckel läcker, be genast administratören att återkalla den och utfärda en ny.
@@ -28,7 +28,7 @@ Alla LaTeX-källor och bilagor behandlas som otillförlitliga indata. Symboliska
 Publika guider och nedladdningar, inloggningsskyddade sidor (`/app/` och `/admin/`) och renderings-API:t har separata sökvägar under ett och samma kanoniska HTTPS-ursprung.
 
 - **Nätverksgräns.** I Cloudflare-profilen är Tunnel/Workers den enda ingången. I standalone-profilen är det en omvänd TLS-proxy. Alla applikationstjänster lyssnar på loopbackgränssnittet. Internt API, SQLite och administrationssocklar hålls privata. Inloggningsskyddade områden ingår inte i sökmotorernas index.
-- **Autentisering och webbläsarsessioner.** Inloggning via extern identitetsleverantör kräver exakt matchning av `provider + issuer + subject`. E-post och visningsnamn kopplar inte automatiskt ihop konton. Servern kan återkalla en session omedelbart. Förfrågningar som ändrar tillstånd kräver exakt matchning av `Origin` och en sessionsbunden CSRF-token. Lösenord skyddas med `scrypt` och en extra hemlighet (pepper) som ägs av root. För publik drift behövs också begränsning av anslutningar och anropsfrekvens på proxyn samt DDoS-skydd hos leverantören.
+- **Autentisering och webbläsarsessioner.** Inloggning via extern identitetsleverantör kräver exakt matchning av `provider + issuer + subject`. E-post och visningsnamn kopplar inte automatiskt ihop konton. Servern kan återkalla en session omedelbart. Förfrågningar som ändrar tillstånd kräver exakt matchning av `Origin` och en sessionsbunden CSRF-token. Lösenord skyddas med `scrypt` och en extra hemlighet (pepper) som ägs av root. För publik drift behövs också begränsning av anslutningar och anropsfrekvens på proxyn samt DDoS-skydd hos leverantören. Endast verifierad identitet länkas vid godkännande. Begäran kräver samma ursprung och skapar ingen session.
 - **Remote MCP.** `/mcp`, OAuth:s tokenändpunkt och metadata för tjänsteidentifiering är publikt tillgängliga. Verktygsanrop kräver en kortlivad Bearer-token med begränsad målgrupp och behörighet. Auktoriseringen använder webbläsarsessionen från `/app/` och knyter uttryckligen åtkomsten till en befintlig aktiv användare.
   - Standardsvaret (`content`) innehåller endast ägaravgränsade ID:n, status, markörer och begränsad diagnostik som krävs för nästa steg. Sökvägar och diagnostik med ursprung hos användaren returneras som otillförlitliga data, med styrtecken borttagna och gränser för längd och antal.
   - Standardinnehållet `content` och diagnostikloggarna utelämnar OAuth-token, API-nycklar, biljetter, rå base64, fullständiga källfiler och loggar, stackspår, Access-subjekt och interna serversökvägar. Fullständiga PDF-filer och loggar kan bara läsas som resurser efter förnyad ägarkontroll.
@@ -40,3 +40,7 @@ Publika guider och nedladdningar, inloggningsskyddade sidor (`/app/` och `/admin
 - Fragmentet (`#...`) i adressen som CLI öppnar innehåller en starttoken för engångsbruk. Webbläsaren tar genast bort den ur historiken och byter den mot en kortlivad session.
 - Alla API-anrop kräver exakt matchning av `Origin`, en Bearer-session och en separat CSRF-token. CORS är avstängt, Host och klientens loopbackadress kontrolleras och gränssnittet tillämpar strikt CSP, `frame-ancestors 'none'` och `no-store`.
 - Den angivna nyckeln lämnas bara till sparåtgärden och ingår inte i svar om status, diagnostik eller testkonvertering. Gränssnittet stängs efter 30 minuters inaktivitet eller 2 timmar från start.
+
+## Signeringsnycklar för biljetter {#ticket-keys}
+
+Rotera nyckeln i serverinställningarna. Ta normalt bort den gamla nyckeln efter 35 minuter. Vid en läcka ska ägaren genast återkalla den under Administration → System. Dess öppna biljetter slutar gälla. `n624-latex admin ticket-keys revoke --help`

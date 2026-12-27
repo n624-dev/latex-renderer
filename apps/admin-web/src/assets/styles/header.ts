@@ -4,10 +4,10 @@ export const header = `
 .brand { display: inline-flex; align-items: center; min-block-size: var(--control); gap: 0.5rem; color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .brand:hover { color: var(--text); }
 .brand small { color: var(--text-muted); font-size: var(--font-sm); font-weight: 400; }
-.tabs { display: flex; align-self: stretch; gap: 0.25rem; min-inline-size: 0; }
-.tabs a { display: flex; align-items: center; padding-inline: 0.625rem; border-block: 2px solid transparent; color: var(--accent); font-size: var(--font-sm); font-weight: 400; text-decoration: none; white-space: nowrap; }
-.tabs a:hover { color: var(--accent-hover); border-block-end-color: var(--line-control); }
-.tabs a[aria-current] { color: var(--text); font-weight: 600; border-block-end-color: var(--accent); }
+.tabs { display: flex; align-items: center; gap: 0.25rem; min-inline-size: 0; }
+.tabs a { display: flex; align-items: center; min-block-size: var(--control); padding-inline: 0.625rem; border-radius: var(--radius); font-size: var(--font-sm); text-decoration: none; white-space: nowrap; }
+.tabs a:hover, .group a:hover { background: var(--bg-strong); }
+.tabs a[aria-current], .group a[aria-current] { background: var(--selected); color: var(--text); font-weight: 500; }
 .top-end { display: flex; align-items: center; gap: 0.25rem; margin-inline-start: auto; }
 .top.full { padding-inline: 1.25rem max(1.25rem, 100% - 14.5rem - var(--wide) + 1.25rem); }
 .top.solo-top { padding-inline: 1.25rem; }
@@ -23,12 +23,10 @@ export const header = `
 /* A heading is a small label. A link is larger, starts with its icon and is set in from the heading. */
 .group + .group { margin-block-start: 1.25rem; }
 .group h2 { padding: 0 0.625rem 0.25rem; color: var(--text-muted); font-size: var(--font-xs); font-weight: 600; line-height: 1.35; }
-.group a { display: flex; align-items: center; gap: 0.625rem; min-block-size: 2.25rem; padding: 0.1875rem 0.625rem; border-radius: var(--radius); color: var(--text); font-size: var(--font-sm); line-height: 1.35; text-decoration: none; }
+.group a { display: flex; align-items: center; gap: 0.625rem; min-block-size: var(--control); padding: 0.1875rem 0.625rem; border-radius: var(--radius); color: var(--text); font-size: var(--font-sm); line-height: 1.35; text-decoration: none; }
 .group a svg { color: var(--text-muted); }
-.group a:hover { background: var(--bg-strong); }
 .group a:hover svg { color: var(--text); }
 .group a[aria-current] svg { color: inherit; }
-.group a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .admin .page { max-inline-size: var(--wide); margin-inline: 0; padding: 1.75rem 2rem 4rem; }
 @media (max-width: 900px) {
   .top, .top.full { gap: 0.75rem; padding-inline: var(--gutter) 0.5rem; }

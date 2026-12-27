@@ -586,7 +586,9 @@ describe("CUI adapter", () => {
         () => "2",
         () => {
           const setting = printed.findLast((line) =>
-            /^\d+\. SOURCE_RETENTION_HOURS /.test(line),
+            line.includes(
+              terminalSetupText("web_SOURCE_RETENTION_HOURS") + " [",
+            ),
           );
           if (!setting) throw new Error("Source retention menu item missing");
           return setting.split(".")[0];
@@ -674,6 +676,7 @@ describe("CUI adapter", () => {
         internal: "private-adapter-data",
         wizard: { units: ["latex-renderer-worker.service"] },
       }));
+      const finish = vi.fn(() => Promise.resolve());
       const result = await runServerSetupCui(
         {
           ...f.host,
@@ -683,7 +686,10 @@ describe("CUI adapter", () => {
           ask: () => Promise.resolve(answers.shift() ?? ""),
           print: (line) => lines.push(line),
         },
+        undefined,
+        finish,
       );
+      expect(finish).toHaveBeenCalledTimes(answer === "APPLY" ? 1 : 0);
       const candidate = f.preview.mock.calls[0]?.[0];
       expect(candidate?.runtime.limits).toEqual({
         ...model().runtime.limits,
@@ -691,7 +697,7 @@ describe("CUI adapter", () => {
       });
       expect(result.applied).toBe(answer === "APPLY");
       expect(f.apply).toHaveBeenCalledTimes(answer === "APPLY" ? 1 : 0);
-      expect(lines.join("\n")).toContain("100 count → 42 count");
+      expect(lines.join("\n")).toContain("100 → 42");
       expect(lines.join("\n")).toContain("latex-renderer-worker.service");
       expect(lines.join("\n")).toContain(
         "admin system config reset max_queue_length",
@@ -797,8 +803,29 @@ describe("CUI adapter", () => {
       );
       expect(lines.join("\n")).not.toContain(secret);
       expect(lines.join("\n")).toContain(
-        "Sessions for these sign-in methods will be invalidated · Access",
+        "Sessions for these sign-in methods will be invalidated  Access",
       );
+    },
+  );
+  it.each([true, false])(
+    "finishes existing setup only after committed recovery (%s)",
+    async (committed) => {
+      const f = fixture();
+      const answers = ["5", "RECOVER", ""];
+      const recover = vi.fn(() => ({ committed }));
+      const finish = vi.fn(() => Promise.resolve());
+      const result = await runServerSetupCui(
+        { ...f.host, recover },
+        {
+          ask: () => Promise.resolve(answers.shift() ?? ""),
+          print: () => {},
+        },
+        undefined,
+        finish,
+      );
+      expect(recover).toHaveBeenCalledOnce();
+      expect(result.applied).toBe(committed);
+      expect(finish).toHaveBeenCalledTimes(committed ? 1 : 0);
     },
   );
   it.each([true, false])(
@@ -1146,6 +1173,7 @@ describe("short-lived loopback Web adapter", () => {
     const f = await webFixture();
     const response = await fetch(f.web.origin);
     expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(response.headers.get("content-security-policy")).toContain(
       "frame-ancestors 'none'",
     );
@@ -1189,6 +1217,7 @@ describe("short-lived loopback Web adapter", () => {
   });
   it.each([
     { Origin: "https://attacker.example.test" },
+    { Origin: "null" },
     { Origin: "" },
     { "X-CSRF-Token": "wrong" },
     { Authorization: "wrong" },
@@ -1299,6 +1328,25 @@ describe("short-lived loopback Web adapter", () => {
   });
 });
 
+it("binds ticket approval to the foreground setup session", async () => {
+  const setupTickets = vi.fn(() => Promise.resolve({ approval: "plan" }));
+  const f = await webFixture({ dashboard: { setupTickets } });
+  const path = "/api/ticket-keys",
+    input = { action: "rotate", reason: "test", kid: "", approval: "" };
+  for (const headers of [
+    { ...f.headers, "X-CSRF-Token": "" },
+    { ...f.headers, "X-Background-Refresh": "1" },
+  ])
+    expect((await f.post(path, input, headers)).status).toBe(403);
+  expect(
+    (await f.post(path, { ...input, approval: "plan" }, f.headers)).ok,
+  ).toBe(false);
+  expect(setupTickets).not.toHaveBeenCalled();
+  expect((await f.post(path, input, f.headers)).ok).toBe(true);
+  expect(
+    (await f.post(path, { ...input, approval: "plan" }, f.headers)).ok,
+  ).toBe(true);
+});
 it("keeps owner identities out of refreshes and confines them to sign-in settings", async () => {
   const users = [{ id: "user_123", name: "Operator", login: "local-owner" }];
   const setupOwners = vi.fn(() => users);

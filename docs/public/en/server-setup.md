@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "41452c5dfdda"
-translatedFrom: "d3e81591d49c"
+revision: "49b75111c981"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -46,6 +46,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 To enable both password and OIDC sign-in on a new installation, first register the owner with a password, then add the OIDC `issuer` and `subject` to that owner. In the execution limits, the memory startup threshold is the free RAM required before a job starts. The running memory limit is the RAM the container may use.
 
+On by default for Access, off for OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). Approval links only the verified identity. Sending a request requires the exact origin and creates no session.
+
 If the wizard warns that it could not write to the audit log, check the operation result. A missing log entry does not undo an applied change.
 
 ## Review an interrupted change {#中断した変更を確認する}
@@ -62,17 +64,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Open a category and select the items you want to change. Press Enter to keep a value. Return to the menu to review your changes. To use automatic LAN HTTPS, select it in Network and HTTPS.
 
+First setup shows requirements and free space. You can register the agent or skip it. On an installed server, check readiness and update recovery, manage the agent or choose local recovery. Review the target before typing `APPLY`. Revoking all external keys also disables render keys. In `n624-latex admin`, choose `tex` → `history` for reasons and results.
+
 ### Non-interactive setup {#non-interactive-server-settings}
 
 Use the non-interactive commands for initial custom HTTPS or Cloudflare setup and to change authentication, publication, Runtime limits or idle policy. Check the schema, review the diff and impact, then set `approval` to the returned ID and repeat the same change.
 
+For [initial setup](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`), omit `--reason`. This example changes the queue limit on an existing server.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-Output is JSON. Exit codes are 0 for success, 2 for invalid input or approval, 3 for authentication or permission, 4 for operation failure and 5 when recovery is required. After an interruption, check `server config status` and use `server config recover` if needed. Use `server auth prepare-owner` to prepare the Owner before switching methods. Supply secrets through stdin or private files. [Initial setup, private input and JSON reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+JSON is the default. Use `--format text` for tables. Exit codes are 0 for success, 2 for invalid input or approval, 3 for authentication or permission, 4 for operation failure and 5 when recovery is required. After an interruption, check `server config status` and use `server config recover` if needed. Use `server auth prepare-owner` to prepare the Owner before switching methods. Supply secrets through stdin or private files. [Initial setup, private input and JSON reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Change the queue limit on a running server {#稼働中のキュー上限を変更する}
 
@@ -89,7 +95,7 @@ To clear the override and restore the host default, run this command.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-The admin web System page also shows the effective value, source, and host default. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
+[Settings](/admin/settings/) → **Maximum queue length** → **Edit**. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
 
 ### Conditions for starting a render {#start-conditions}
 
@@ -124,6 +130,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 See [operating states and metrics](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for the meaning of each value, an example for the Prometheus node exporter and the limits.
 
+### Build with Image Manager {#runtime-builder}
+
+Off by default. Prepare the builder before enabling it. The active Runtime stays in use. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Limit new jobs during a long shortage {#shortage-limit}
 
 By default, the server keeps accepting jobs during a resource shortage and lets them wait. You can also have it stop accepting new jobs once no job could start for a set number of minutes in a row. Enter 5 to 1440 minutes. The default `0` turns this off.
@@ -138,6 +155,13 @@ While the limit is active, new jobs, new draft previews and retries return `503 
 The [System page](/admin/system/) shows whether the limit is active. Only an owner can set a longer time or turn the limit off. The 30 minutes above are an example, not a measured recommendation. Observe **Waiting time** on that page and choose a time longer than the usual shortages on your host.
 
 ### Render and Source retention {#render-retention-controls}
+
+Use `--user` for a user limit within the server limit. Set `allow_project_artifact_pinning` to 0 to block new holds. Existing holds remain. Only an owner can lift the ban.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
 
 Open [Settings in Admin](/admin/settings/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. Applies to newly accepted jobs. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
 
@@ -163,3 +187,17 @@ Open [Settings in Admin](/admin/settings/) to review the active settings and pre
 >   ```
 
 For implementation details, see the [wizard input and recovery specification](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Ticket signing keys {#ticket-keys}
+
+Rotate keys in server setup. `server setup --web` / `server setup --cui`. Allow a few minutes for API restarts. Running renders continue. Normally, remove the old key after 35 minutes. If it leaked, an owner should revoke it now under Administration → System. This ends its open tickets.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Recovery pending — `sudo n624-latex server config recover`

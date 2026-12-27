@@ -4,22 +4,37 @@ category: CLI
 title: CLI で変換と結果取得
 description: ターミナルでTeXを変換し、PDF、ログ、プレビューを取得する方法です。
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a37bc94d3141"
+revision: "c2338acf1948"
 ---
 
-`main.tex` のあるフォルダで `n624-latex main.tex` を実行すると、同じフォルダに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
+`main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
+
+端末で `n624-latex` を引数なしで実行するか、`n624-latex menu` (`latex-render menu`) を実行するとメニューが開きます。番号を入力し、Esc または Ctrl+C で戻ります。接続先の変更は今回だけ有効です。削除や置き換えの確認では、Enter で中止します。標準入力か標準出力が端末でない場合や `--json` を付けた場合は開きません。
+
+Project、改訂、ジョブ、Source は一覧から選べます。「続きを見る」で次のページに進みます。単発を含むアカウントのジョブを状態で絞り込めます。下書きのプレビューは除きます。Source を選ぶとファイルを確認できます。最後に選んだものや新しく作ったものが先頭に出ます。接続先を切り替えると選択は消えます。
+
+メニューでは変換前に不足ファイルを追加するか、そのまま続けられます。`--check-files` は不足を検出すると送信前に停止します。`--add-file` は表示されたパスごとに指定できます。変更するのは送信用のコピーだけです。
+
+インストールのメニューでは、削除や連携設定の前に対象を確認します。接続先、キー、スキルは既定で残ります。
+
+下書きや文書条件を変更するときは、メニューに表示された現在の版を使います。競合時は両方を比較して統合してから再実行してください。描画や試し描画の後は状態を確認し、結果を取得するかエラーを表示できます。整理では改訂を選び、何を削除し何を残すかを確認します。
+
+```sh
+n624-latex main.tex --check-files
+n624-latex render . --check-files --add-file chapters/one.tex=../one.tex
+```
 
 ## 認証
 
-通常はブラウザの設定画面を開いて API キーを保存します。
+通常はブラウザーの設定画面を開いて API キーを保存します。
 
 ```sh
 n624-latex setup --gui
 ```
 
-SSH 接続先などブラウザを開けない環境では、コマンドライン引数に残さないよう**標準入力**から登録します（Bash / Zsh の例。1 行実行後にキーを貼り付けて Enter を押します）。
+SSH 接続先などブラウザーを開けない環境では、コマンドライン引数に残さないよう**標準入力**から登録します（Bash / Zsh の例。1 行実行後にキーを貼り付けて Enter を押します）。
 
 ```sh
 read -rs render_key
@@ -85,14 +100,14 @@ n624-latex doctor
 
 ### TeX ファイルを直接変換する
 
-プロジェクトフォルダ内で `.tex` ファイルを直接指定して PDF を作れます。画像、参考文献、ローカルの `.sty` などもフォルダ内の相対パスで参照できます。
+プロジェクトフォルダー内で `.tex` ファイルを直接指定して PDF を作れます。画像、参考文献、ローカルの `.sty` などもフォルダー内の相対パスで参照できます。
 
 ```sh
 n624-latex main.tex
 n624-latex chapters/report.tex -o build/report.pdf
 ```
 
-- `-o` を省略すると、実行したフォルダに入力ファイルと同名の PDF（例：`main.pdf`）が出力されます。
+- `-o` を省略すると、実行したフォルダーに入力ファイルと同名の PDF（例：`main.pdf`）が出力されます。
 - LaTeX エラーが発生した場合は、特定できたファイル名・行番号・ジョブ ID が表示されます。変換や取得に失敗した場合でも、前回正常に保存された PDF は消えずに保持されます。
 
 #### LaTeX のエンジンを選ぶ
@@ -128,26 +143,28 @@ Runtime に日本語コレクションがある場合に使えます。
 
 ログ・プレビュー・SVG を含む成果物一式を取得する場合や、ZIP ファイルを指定する場合は `render` サブコマンドを使います。
 
+`render`と`projects save`では`--engine xelatex`のように指定します。省略時は LuaLaTeX です。`projects render`は保存したエンジンを現在の Runtime で使います。`jobs get`で`runtimeDigest`を確認できます。前の実行と異なる場合は`previousRuntimeDigest`も表示されます。
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **実行例**：
 
 ```sh
-# 現在のフォルダの main.tex を変換し、完了後に PDF を開く
+# 現在のフォルダーの main.tex を変換し、完了後に PDF を開く
 n624-latex render . --open
 
 # ZIP 内の特定の本文を指定し、PDF と SVG の両方を出力する
 n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/report --svg
 ```
 
-- パスを省略すると現在のフォルダ、`--entrypoint` を省略すると `main.tex` が選ばれ、最大 500 ファイルを含む Source を準備して完了まで待機します（任意の相対 `.tex` パスを指定でき、サーバー側でも存在と安全性を検証します）。
+- パスを省略すると現在のフォルダー、`--entrypoint` を省略すると `main.tex` が選ばれ、最大 500 ファイルを含む Source を準備して完了まで待機します（任意の相対 `.tex` パスを指定でき、サーバー側でも存在と安全性を検証します）。
 - `--svg` を付けると、PDF に加えて外側の数式と最上位の TikZ 図を自己完結 SVG として抽出します。
 
 ### 同じ入力から複数の文書を作る（Source の再利用）
 
-1 つのフォルダや ZIP から複数の本文を変換する場合は、先に `source upload` で 1 回だけアップロードして Source ID を使い回すと高速です。出力先（`--output`）はジョブごとに重ならないよう分けてください。
+1 つのフォルダーや ZIP から複数の本文を変換する場合は、先に `source upload` で 1 回だけアップロードして Source ID を使い回すと高速です。出力先（`--output`）はジョブごとに重ならないよう分けてください。
 
 ```sh
 n624-latex source upload ./project.zip --json
@@ -158,7 +175,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 アップロード済みの Source は、保存期限とファイル一覧を確認し、元の ZIP または 1 ファイルを保存できます。同名のファイルがある場合は上書きせずに終了します。保存プロジェクトの改訂の Source は `projects source` で保存します。
 
 ```sh
-n624-latex source list
+n624-latex source list [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -169,17 +186,17 @@ n624-latex source download <sourceId> --file main.tex --output .render/source
 > - 出力専用のディレクトリを使ってください。クライアントはアップロードまたはジョブ送信の前と保存時に出力先を確認します。他のファイルの内容をコピーしてディレクトリ全体を置き換えます。inode が変わるため、ファイル監視は再開してください。複数のハードリンクを持つファイルは扱えません。POSIX では、置き換え後のディレクトリの権限は 0700 です。ファイルシステムによっては、ファイルの時刻を復元できない場合や、精度が下がる場合があります。
 > - **前回の生成物の整理**：同じジョブの結果を再取得しても、サーバーの一覧から消えたファイルは手元に残ります。成功したジョブの結果がすべて保存期限切れの場合は、ファイルを変更せずに終了コード `1` を返します。別のジョブでは、前回の `job.json` に記録された生成物のうち、新しい結果に含まれないものだけを削除します。
 > - **保存先の安全性検査**：シンボリックリンクを含む保存先は拒否します。POSIX 環境では所有者と group / other の書き込み権限も検査します（Windows には POSIX mode ビット判定を適用しません）。
-> - **出力先の自動除外**：`--output` にプロジェクト内のサブフォルダを指定した場合、そのフォルダだけを次回の入力 ZIP から除外します（似た名前の別フォルダは除外しません。また、プロジェクトルートそのものは出力先に指定できません）。
+> - **出力先の自動除外**：`--output` にプロジェクト内のサブフォルダーを指定した場合、そのフォルダーだけを次回の入力 ZIP から除外します（似た名前の別フォルダーは除外しません。また、プロジェクトルートそのものは出力先に指定できません）。
 > - **重複送信の省略**：同じ所有者・同じ SHA-256 の有効な ZIP がサーバーにある場合、`uploadRequired: false` となり再送信は行われません。返された Source ID は同じ所有者内でのみ後続ジョブに利用できます。
 
-## 保存Projectと改訂
+## プロジェクトと改訂 {#保存projectと改訂}
 
-サーバー上の保存プロジェクトと改訂（リビジョン）を CLI から管理・再変換できます。同じユーザーの Web・API・MCP・別の API キーと共有されます（一時的な `render` や `source upload` では保存プロジェクトの作成は不要です）。
+サーバー上の保存プロジェクトと改訂を CLI から管理・再変換できます。同じユーザーの Web・API・MCP・別の API キーと共有されます（一時的な `render` や `source upload` では保存プロジェクトの作成は不要です）。
 
 ```sh
 n624-latex projects list
 n624-latex projects create <name> [--idempotency-key <key>]
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
 n624-latex projects source <projectId> <revisionId> --output .render
@@ -189,10 +206,70 @@ n624-latex projects delete <projectId> --yes
 ```
 
 - **`create`** 応答が届かない場合は、24時間以内に同じ名前と `--idempotency-key` で `projects create` を再送します。キーを省略すると CLI が生成し、通信エラー時に表示します。
-- **`save`**：ローカルのフォルダまたは ZIP を Source として準備し、指定プロジェクトに不変の改訂として保存します。`--svg` を付けると、その改訂の初回出力設定が PDF＋SVG になります。
-- **`render`**：保存済みの改訂からジョブを作成します（`--svg` を付けた場合のみ出力設定を上書きします）。受付応答が届かなかった場合は、送信から24時間以内に、エラーに表示された `--idempotency-key` と同じオプションで再送します。新しいジョブを作るときは新しいキーを使います。
+- **`save`**：ローカルのフォルダーまたは ZIP を Source として準備し、指定プロジェクトに不変の改訂として保存します。`--svg` を付けると、その改訂の初回出力設定が PDF＋SVG になります。
+- **`render`**：改訂からジョブを作成します（`--svg` を付けた場合のみ出力設定を上書きします）。受付応答が届かなかった場合は、送信から24時間以内に、エラーに表示された `--idempotency-key` と同じオプションで再送します。新しいジョブを作るときは新しいキーを使います。
 - **`list` / `get` / `jobs`**：`--cursor` で続きのページを取得できます。
 - **`delete`**：プロジェクト一覧の記録を非表示にする操作であり、既存のジョブを直ちに完全削除するものではありません。
+
+### 共有下書き {#cli-draft}
+
+`show` の版を使います。UTF-8の本文を新しいファイルに取得し、手元で編集して下書きのパスとローカルファイルの組で送ります。返された版を試し描画または保存します。競合時は別のファイルに取得して統合してください。
+
+`draft put`：1 回に 100 ファイルまで、各 1 MiB、合計 4 MiB が上限です。
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
+n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
+n624-latex draft save <project-id> <new-version> <name> [--idempotency-key <key>]
+```
+
+### 文書条件 {#cli-requirements}
+
+`edit` には `conditions.entries` 配列全体と版（未設定なら0）、`check` には実行環境への確認内容を渡します。
+
+- `entries.json`：`[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json`：`{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### 描画環境の能力・パッケージ・フォント {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query> [--cursor <nextCursor>]
+n624-latex renderer packages check <name...>
+n624-latex renderer fonts search <query> [--cursor <nextCursor>]
+n624-latex renderer fonts check <name...>
+```
+
+### 成果物の保持設定を変更 {#project-output-retention}
+
+`hours` で新規ジョブの保持時間を設定し、`inherit` で現在の既定値に戻します。`target` で1件を変更する前に `plan.job` を確認してください。短縮するとすぐに失効する場合があります。
+
+[プロジェクトの成果物の保持設定を表示](/docs/projects/#project-output-retention)。先に影響を確認し、了承を得てから `--plan-hash` を付けて再送します。解除するとすぐに期限切れになる場合があります。`release-all` で保存指定を一括解除します。最終版は保護されます。`pin` の前に `individual` を確定します。`release` はどの方式でも使えます。
+
+```sh
+n624-latex projects retention <project-id> [nextCursor]
+n624-latex projects set-retention <project-id> <timed|final|all>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> individual
+n624-latex projects set-retention <project-id> individual --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### Project の最終版 {#project-final-version}
 
@@ -224,17 +301,29 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 ## ジョブ操作
 
+Jobs メニューでは制作情報を表示できます。PDF の比較で SHA-256 を空欄にすると、制作情報から取得します。コマンドでは両方の値が必要です。
+
+`jobs list`には`render:read:own`が必要です。次のページは`--cursor <nextCursor>`で取得します。`--page-size`は1～100で、既定値は50です。
+
+成果物の自動削除後も履歴は保存期間中残ります。`status` と `detailAccess` が `expired` の場合、詳細は開けません。
+
 ```sh
+n624-latex jobs list --status failed --page-size 20 [--cursor <nextCursor>] --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
-n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
+
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：入力・条件・工程の計測値を確認します。`--limit` で件数を指定し、次のページでは `page.nextOffset` を `--offset` に渡します。
+- `jobs compare` (`render:pdf:inspect`)：先に両方の PDF の検査を依頼し、両方のレポートができるまで待ちます。ジョブIDとPDFのSHA-256で両方の検査結果を指定し、メタデータ・本文・ページ画像を別々に比較します。 ダイジェストだけでは再現を保証できません。PDFとSVGは異なる場合があります。
 
 - **ダウンロードと待機**：ジョブ操作時は API キーで短時間トークンを更新します。`jobs download` は完了まで待ってから成果物を切り替えます（待機中に中断・失敗した場合、既存の保存済み一式は変更されません）。`delete` は終了済みジョブのみ対象です。
 - **Source も一緒に保存**：`jobs download --include-source` は、成果物に加えて元の Source ZIP を `<sourceId>.zip` として保存します。Source を取得できない場合は、何も保存せずに理由を表示します。
@@ -273,3 +362,43 @@ n624-latex doctor --json
 ```
 
 成功・失敗時のスキーマと終了コードは[CLIのJSON形式](/docs/reference/#cliのjson形式)を参照してください。
+
+## 追加フォント
+
+登録直後は本人用です。管理者だけが自分のフォントを共有できます。他の利用者が TeX から原本を読めるため、再配布できるものだけを共有してください。
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>`：ID でフォントを指定します。複数指定できます。 追加フォントにはLuaLaTeXまたはXeLaTeXが必要です。フォントは合計64 MiB、16件まで選べます。
+
+同じファミリーの Regular と Bold を別ファイルで使えます。ファイル名とスタイル名を分け、太さ・傾き・幅のいずれかが異なるものを選んでください。可変フォントは同じファミリーの他の書体と併用できません。
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
+
+- `render:fonts:read`：フォントの一覧と詳細を見る
+- `render:fonts:write`：フォントを登録・無効化・削除する
+- `render:fonts:share`：全員と共有（管理者のみ）
+
+- 必要なフォントを確認 (`render:fonts:read` + `render:project:read`)：`fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- 管理者のみ (`render:fonts:write` + `render:fonts:share`)
+  - フォントパックを書き出す：`fonts export pack.bin <id> [ids...]`
+  - フォントパックを取り込む：`fonts import pack.bin`
+  - フォントの保存状態を確認：`fonts diagnose` → `plan`
+  - 期限切れの登録を整理：`fonts diagnose --repair <plan>`
+
+サーバー利用、埋め込み、共有の許諾を確認し、圧縮せずに1ファイルずつ登録します。
+
+可変フォントには LuaLaTeX を使います。カラーフォントは未対応です。 `fonts show <id>` → `engines`.
+
+## 監査ログ
+
+`n624-latex admin audit list --format text --outcome failed` で受付拒否や時間切れを含む失敗を検索できます。JSON では各記録の `outcome` に操作の結果が入ります。

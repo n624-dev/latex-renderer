@@ -8,6 +8,12 @@ stdout are terminals. With redirected streams, specify a subcommand.
 
 ## Output and errors
 
+`notifications list` shows open entries, including those marked seen. Use
+`--all` for retained history, `notifications get <id>` for one entry and
+`notifications seen <id> --yes` for a shared acknowledgement. The default
+text includes a localized message. Use `--json` for stable cause codes and
+timestamps. See [notification access and recovery](notifications.md).
+
 Most commands write one JSON value to stdout by default. Use `--json` for
 automation. It also selects JSON for `auth login` (`{"stored":true}`) and
 `system config` (effective limits with host defaults and Admin overrides).
@@ -55,6 +61,11 @@ if pruning failed. Always check the exit code before using stdout.
   sends no request and succeeds when no key is stored. With `--json` it returns
   `removed` and `environmentKey`. A key in `LATEX_RENDER_ADMIN_API_KEY` stays in
   use until you unset it. Use `api-keys revoke` to make a key invalid.
+- `users requests list` returns `count` and `items` without subjects.
+  Check the identity independently even if `emailConflict` is false.
+  Approve with `users requests approve <id> --role user --yes` or, as an
+  owner, use `--user <user-id>` instead of `--role` to link an account.
+  `users requests decline <id> --yes` removes the request for review.
 - `users`, `service-accounts`, `api-keys`, `jobs` and `sources` lists
   accept `--page-size` and an opaque `--cursor` from the previous response’s
   `nextCursor`. Keep filters the same when paging. `audit list` uses `--page`
@@ -81,6 +92,11 @@ if pruning failed. Always check the exit code before using stdout.
   A fresh render with an unavailable engine returns `RENDER_ENGINE_UNAVAILABLE`
   before a Source is reserved or a Job is queued. Keep the engine and other
   render options the same to replay an accepted request after a Runtime change.
+- Use `tex images` to find a build. For `tex apply --image`, choose `latest`,
+  a date (`YYYY-MM-DD`), a rebuild of that date (`YYYY-MM-DD-r2` through
+  `-r99`), `weekly:YYYY-Www`, `monthly:YYYY-MM` or `sha256:<digest>`.
+  Check the Debian snapshot in `tex status`. Use `tex history` for the last
+  50 retained operations, newest first, and `tex operation <id>` for the log.
 - `tex apply/rollback/revalidate/cleanup/refresh` and
   `update apply/rollback` submit once and poll the returned ID for up to
   90 minutes. Capture the ID from stderr and run `tex operation <id>` or

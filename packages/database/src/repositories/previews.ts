@@ -1,3 +1,4 @@
+import { claimGenerationSql } from "../maintenance.js";
 import type { DatabaseSync } from "node:sqlite";
 import {
   previewRelativePath,
@@ -40,6 +41,7 @@ export interface PreviewRequest {
   status: "queued" | "running" | "succeeded" | "failed";
   attempt: number;
   reserved_bytes: number;
+  lockdown_generation: string;
   lease_owner: string | null;
   lease_expires_at: string | null;
   error_code: string | null;
@@ -489,7 +491,7 @@ export class PreviewsRepository {
     if (!next) return undefined;
     const changed = this.db
       .prepare(
-        `UPDATE ${queueTable(next)} SET status='running',attempt=attempt+1,lease_owner=?,lease_expires_at=?,updated_at=?
+        `UPDATE ${queueTable(next)} SET status='running',lockdown_generation=${claimGenerationSql},attempt=attempt+1,lease_owner=?,lease_expires_at=?,updated_at=?
       WHERE sequence=? AND status='queued' AND attempt<3`,
       )
       .run(

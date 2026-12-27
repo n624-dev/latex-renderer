@@ -31,10 +31,19 @@ const browserKeys = [
   "searchCount",
   "searchError",
   "invalidResponse",
+  "requestAccess",
+  "requestIntro",
+  "requestWaiting",
+  "requestDeclined",
+  "requestRetryAt",
+  "requestFull",
+  "requestOtherAccount",
   "signInError",
   "cloudflareLogin",
   "loginName",
   "password",
+  "showPassword",
+  "hidePassword",
   "signIn",
   "or",
   "providerLogin",
@@ -86,7 +95,7 @@ export function preferences(
     ? `<hr><button type="button" class="item" ${logout === "session" ? "data-session-logout" : `id="${logout}"`}>${icon("logout")}<span>${escapeHtml(a("signOut"))}</span></button>`
     : "";
   return `<details class="menu"><summary class="btn quiet"><span class="only-phone">${icon("menu")}${escapeHtml(t("menu"))}</span><span class="not-phone">${title}${icon("expand")}</span></summary>
- <div>${phone ? `<div class="only-phone">${phone}<hr></div>` : ""}${identity}${accountLinks}
+ <div>${phone ? `<div class="only-phone">${phone}<hr></div>` : ""}${identity}${accountLinks}${logout ? `<a class="item" data-ai-connection hidden>${icon("keys")}<span>${escapeHtml(t("aiIntegrations"))}</span></a>` : ""}
  <p class="label">${escapeHtml(t("appearance"))}</p><div class="seg" role="group" aria-label="${escapeHtml(t("appearance"))}">${(["system", "light", "dark"] as const).map((value) => `<button type="button" data-theme-set="${value}" aria-pressed="${value === "system"}">${escapeHtml(t(value === "system" ? "themeSystem" : value === "dark" ? "themeDark" : "themeLight"))}</button>`).join("")}</div>
  ${siteLanguagePicker(locale, languageUrl, languages)}${signOut}</div></details>`;
 }

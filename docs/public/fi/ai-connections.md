@@ -1,45 +1,71 @@
 ---
 slug: ai-connections
 category: Tekoäly ja MCP
-title: Tekoäly-yhteydet
+title: Tekoäly-yhteydet (Oma palvelin)
 description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "cc5958fdfb9f"
-translatedFrom: "893d60f9aa8c"
+revision: "fba96573138b"
+translatedFrom: "b603d0658bd2"
 ---
+
+Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
 
 Yhteinen yhdyskäytävä välittää pyynnöt. Asiakirjojen käsittelyyn tarvitset tilin omalla LaTeX Renderer -palvelimella, jolla tekoäly-yhteydet ovat käytössä. Asiakirjat, työt ja tulokset tallentuvat omaan Rendereriin.
 
 ## Lisää sovellus {#アプリを追加する}
 
-- **ChatGPT** · Luo oma sovellus verkkoversion sovellusasetuksissa. Ota tarvittaessa kehittäjätila käyttöön.
-- **Claude** · Lisää mukautettu yhdistin yhdistimien asetuksissa.
+Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerran. Molempien taulukoiden osoite kuuluu **julkiselle yhdyskäytävälle**.
 
-Integraatiota ei vielä ole kummassakaan hakemistossa. Tarkista tilauksesi ja työtilan asetukset. Anna MCP-palvelimen osoitteeksi `https://latex-mcp.n624.jp/mcp` ja aloita yhteyden muodostus OAuthilla.
+**ChatGPT** — Ota kehittäjätila käyttöön verkkoversion sovellusasetuksissa ja luo sovellus.
 
-Tarkista verkkotunnus kohdasta **Hyväksynnän jälkeen palataan osoitteeseen** ja mahdollinen **Pyytäjä**. Älä luota pelkkään nimeen (**Sovelluksen ilmoittama nimi (ei vahvistettu)**). Valitse **Peruuta**, jos pyyntö tai paluu paikalliseen sovellukseen on odottamaton.
+| Kenttä | Arvo |
+| --- | --- |
+| Nimi | Nimi, jota et ole aiemmin käyttänyt |
+| MCP-palvelimen URL-osoite | `https://latex-mcp.n624.jp/mcp` |
+| Todennus | OAuth |
+| Asiakastunnus ja asiakkaan salaisuus | Jätä molemmat kentät tyhjiksi |
+
+**Claude** — Avaa lisäosien lisäysvalikko ja valitse mukautettu yhdistin.
+
+| Kenttä | Arvo |
+| --- | --- |
+| Palvelimen URL-osoite | `https://latex-mcp.n624.jp/mcp` |
+| Nimi | Vapaavalintainen nimi |
+| Kirjautumistapa | OAuth (tunnistetaan automaattisesti) |
+| OAuth-asiakas | `Claude's OAuth client (CIMD)` |
+| Lisäotsakkeet | Ei mitään |
+
+Integraatiota ei vielä ole kummassakaan hakemistossa. Tarkista tilauksesi ja työtilan asetukset.
+
+Kummassakin sovelluksessa yhdyskäytävä kysyy seuraavaksi **oman LaTeX Rendererisi osoitetta**, esimerkiksi `latex.example.com`. Kirjaudu LaTeX Renderer -tililläsi. Käytä yksityiselle palvelimelle yhteyskoodia.
+
+Tarkista, kuka pyytää käyttöoikeutta ja minne selain palaa. Jos verkkotunnus on sama, se näkyy vain kerran. Älä luota pelkkään nimeen (**Sovelluksen ilmoittama nimi (ei vahvistettu)**). Valitse **Peruuta**, jos pyyntö tai paluu paikalliseen sovellukseen on odottamaton.
 
 ## Valitse yhteystapa {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Jos ylläpitäjä on määrittänyt julkisen HTTPS-yhteyden yhdyskäytävälle porttiin 443, anna palvelimen osoite, jonka lopussa on `/mcp`, kohtaan **Rendererin HTTPS-osoite**, esimerkiksi `https://renderer.example.com/mcp`. Valitse **Yhdistä HTTPS:llä**, kirjaudu Rendereriin ja hyväksy käyttöoikeudet.
+Jos ylläpitäjä on määrittänyt julkisen HTTPS-yhteyden porttiin 443, kirjoita kenttään **LaTeX Rendererisi osoite** palvelimen nimi, esimerkiksi `latex.example.com`, tai liitä sivun osoite selaimesta. Valitse **Jatka**, kirjaudu Rendereriin ja hyväksy käyttöoikeudet.
 
 ### Agentti {#エージェント}
 
 Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
 
-1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Käytä yhteyskoodia**.
-2. Kirjaudu Rendereriin ja avaa **Tekoäly-yhteydet** osoitteessa `/oauth/relay`. Syötä kahdeksan numeroa kohtaan **Yhteyskoodi** ja valitse **Jatka**. Hyväksymisaika on oletuksena viisi minuuttia hyväksymissivun avaamisesta. Sen jälkeen koodi vanhenee.
+1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Palvelimeeni ei saa yhteyttä internetistä** → **Hae yhteyskoodi**.
+2. Kirjaudu Rendereriin ja avaa tilivalikosta **Tekoäly-yhteydet**. Jos valinta puuttuu, lisää palvelimen osoitteen loppuun `/oauth/relay` ja avaa osoite. Syötä kahdeksan numeroa kohtaan **Yhteyskoodi** ja valitse **Jatka**. Hyväksymisaika on oletuksena viisi minuuttia hyväksymissivun avaamisesta. Sen jälkeen koodi vanhenee.
 3. Tarkista sovellus ja oikeudet. Valitse **Salli käyttö** ja alkuperäisessä selaimessa **Tarkista hyväksyntä**.
 
 ### Käyttöoikeudet {#権限}
 
 Oletukset ovat **Asiakirjojen lukeminen** ja **Asiakirjojen luominen, muokkaaminen ja renderöinti**. Valitse **Salli renderöintitöiden peruuttaminen** tarvittaessa, jos se on tarjolla. **Tallennetun sisällön poistaminen** vaatii erillisen hyväksynnän luku- tai renderöintioikeuden myöntämisen jälkeen.
 
-Tarkista yhdyskäytävässä **Asennus**, **Tili** ja **Käyttöoikeudet**. Valitse **Vahvista yhteys**.
+Tarkista yhdyskäytävässä **Palvelin**, **Tili** ja **Käyttöoikeudet**. Valitse **Vahvista yhteys**.
+
+**Ensimmäinen viesti yhteyden tarkistamiseen**
+
+> Voinko käyttää tällä palvelimella LuaLaTeXiä ja TikZiä? Tarkista asia ennen kuin käännät mitään.
 
 ## Liitteet ja lataukset {#添付とダウンロード}
 
@@ -57,17 +83,17 @@ Esimerkkiasetuksilla agentin kautta voi tuoda kerralla yhteensä 20 MiB ja ladat
 
 Avaa [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) selaimessa, jossa hyväksyit yhteyden. Muodosta yhteys sovelluksesta uudelleen luvan vanhennuttua (enintään 30 päivää).
 
-- **Katkaise yhteys** · Katkaisee yhteyden ja säilyttää asiakirjat. Poista sitten merkintä valitsemalla **Unohda yhteys**.
-- **Vaihda yhteystapaa** · Vahvista toinen tapa samassa asennuksessa samalla tilillä. Oikeuksia ei voi laajentaa eikä voimassaoloa jatkaa.
-- **Kirjaudu uudelleen** · Hyväksy pyydettäessä samat HTTPS-oikeudet alkuperäisellä tilillä ja valitse **Vahvista kirjautuminen**.
+- **Katkaise yhteys** — Katkaisee yhteyden ja säilyttää asiakirjat. Poista sitten merkintä valitsemalla **Unohda yhteys**.
+- **Vaihda yhteystapaa** — Vahvista toinen tapa samassa asennuksessa samalla tilillä. Oikeuksia ei voi laajentaa eikä voimassaoloa jatkaa.
+- **Kirjaudu uudelleen** — Hyväksy pyydettäessä samat HTTPS-oikeudet alkuperäisellä tilillä ja valitse **Vahvista kirjautuminen**.
 
-Yhdyskäytävä tallentaa yhteystiedot, tilien tunnisteet, valtuutukset ja salatut HTTPS-tunnukset. Agentin yksityinen avain pysyy palvelimellasi. Yhdyskäytävä välittää lähdetiedostot, liitteet ja tulokset tallentamatta niitä pysyvästi. Tarkista myös tekoälypalvelun tietosuojakäytäntö.
+Yhdyskäytävä tallentaa yhteystiedot, tilien tunnisteet, mahdolliset Rendererin ilmoittamat näyttönimet, valtuutukset ja salatut HTTPS-tunnukset. Agentin yksityinen avain pysyy palvelimellasi. Yhdyskäytävä välittää lähdetiedostot, liitteet ja tulokset tallentamatta niitä pysyvästi. Tarkista myös tekoälypalvelun tietosuojakäytäntö.
 
 ## Vianmääritys {#接続できないとき}
 
-- **Yhteyttä Rendereriin ei voitu vahvistaa** · Tarkista julkinen HTTPS-osoite, Renderer-versio ja välitysasetukset ja yritä uudelleen.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Pyydä ylläpitäjää päivittämään agentti ja Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Pyydä ylläpitäjää tarkistamaan tuontiasetukset. Jos linkki on vanhentunut, tarkista tuonnin onnistuminen ennen kuin liität samat tiedostot uudelleen.
+- **Yhteyttä Rendereriin ei voitu vahvistaa** — Tarkista julkinen HTTPS-osoite, Renderer-versio ja välitysasetukset ja yritä uudelleen.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Pyydä ylläpitäjää päivittämään agentti ja Renderer.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Pyydä ylläpitäjää tarkistamaan tuontiasetukset. Jos linkki on vanhentunut, tarkista tuonnin onnistuminen ennen kuin liität samat tiedostot uudelleen.
 - Jos saat virheen `invalid_client`, tarkista osoite ja rekisteröi sovellus uudelleen.
 - Jos koodi ei kelpaa, aloita alusta. Jos näet tilan **Ei verkkoyhteyttä**, pyydä ylläpitäjää tarkistamaan agentti.
 - Odota, jos näet ilmoituksen **Huolto käynnissä** tai `429`. Tarkista työn tila katkoksen jälkeen ennen uutta lähetystä.

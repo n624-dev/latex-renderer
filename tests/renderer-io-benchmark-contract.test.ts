@@ -3,6 +3,29 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
 describe("disposable renderer I/O benchmark", () => {
+  it("keeps the Draft matrix behind the manual benchmark and disposable-host guard", () => {
+    const script = readFileSync(
+      "deploy/scripts/ci-validate-texlive-base.sh",
+      "utf8",
+    );
+    const stage = script.indexOf("run_stage draft-engine-comparison");
+    expect(stage).toBeGreaterThan(
+      script.indexOf("CI_RENDERER_IO_BENCHMARK:-0"),
+    );
+    expect(stage).toBeLessThan(script.lastIndexOf("\ncleanup\n"));
+    const run = spawnSync(
+      "sh",
+      ["deploy/scripts/benchmark-draft-engines.sh", "unused"],
+      {
+        env: {
+          ...process.env,
+          GITHUB_ACTIONS: "false",
+          RENDERER_DISPOSABLE_BENCHMARK: "0",
+        },
+      },
+    );
+    expect(run.status).toBe(77);
+  });
   it("refuses to run large comparisons on an ordinary host", () => {
     const run = spawnSync(
       "sh",

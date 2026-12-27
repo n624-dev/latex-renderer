@@ -4,10 +4,10 @@ category: Aloitus
 title: LaTeX Rendererin käyttöopas
 description: Muunna LaTeX-asiakirjoja PDF-muotoon selaimessa, päätteessä tai tekoälyavustajan avulla.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9aca97ca2456"
-translatedFrom: "76ae4ece5608"
+revision: "f52eb3166ba1"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Luo ensimmäinen PDF-tiedosto {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Jos haluat käyttää päätettä, [asenna käyttöjärjestelmäsi komentorivity
 | --- | --- | --- |
 | **Muuntaa asiakirjan selaimessa** | Verkkosovellus | [Muuntaminen selaimessa](/fi/docs/web/) |
 | **Muuntaa asiakirjan päätteessä ja tallentaa tulokset omalle koneelle** | CLI Windowsille, macOS:lle tai Linuxille | [Komentorivityökalun asennus](/fi/docs/client/) |
-| **Muuntaa asiakirjan ChatGPT:llä tai Claudella** | Remote MCP ja OAuth | [ChatGPT:n tai Clauden yhdistäminen](/fi/docs/mcp/) |
+| **Muuntaa asiakirjan ChatGPT:llä tai Claudella** | Remote MCP ja OAuth | [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/) / [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/) |
 | **Käsitellä paikallisia asiakirjoja Codexissa tai Claude Codessa** | CLI, Local MCP ja taito | [Codexin tai Claude Coden käyttö](/fi/docs/integrations/) |
 | **Automatisoida muunnokset omassa sovelluksessa** | HTTP-rajapinta | [Julkinen rajapinta](/fi/docs/api/) |
 | **Ylläpitää palvelua omalla Linux-palvelimella** | Oma palvelin | [Oman palvelimen ylläpito](/fi/docs/self-hosting/) |

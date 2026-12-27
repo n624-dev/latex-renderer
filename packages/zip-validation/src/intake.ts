@@ -89,6 +89,31 @@ function busy(): AppError {
   );
 }
 
+// The filesystem slots cover all processes sharing one store. Also cap
+// operations that need a random-access buffer across stores in this process.
+const buffered = new Set<IntakeOwner>();
+
+export async function withBufferedIntake<T>(
+  storageRoot: string,
+  userId: string,
+  footprint: IntakeFootprint,
+  operation: (workspace: string) => Promise<T>,
+): Promise<T> {
+  if (
+    buffered.size >= maxConcurrent ||
+    [...buffered].filter((entry) => entry.userId === userId).length >=
+      maxConcurrentPerUser
+  )
+    throw busy();
+  const owner = { userId };
+  buffered.add(owner);
+  try {
+    return await withZipIntake(storageRoot, userId, footprint, operation);
+  } finally {
+    buffered.delete(owner);
+  }
+}
+
 export async function withZipIntake<T>(
   storageRoot: string,
   userId: string,

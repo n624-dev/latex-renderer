@@ -205,6 +205,108 @@ describe("normal-user CLI whole-Job retry", () => {
     ).toEqual([]);
   }, 30_000);
 
+  it("reuses only the owned one-off recipe after automatic output cleanup", async () => {
+    const f = await sourcePipelineFixture({}, { authoringScopes: [] });
+    onTestFinished(f.close);
+    const { database, renders, client } = f;
+    const owner = { userId: "pipeline_user", scopes: ["mcp:render"] } as const;
+    const now = new Date().toISOString();
+    database.settings.upsert("source_retention_hours", 336, "admin", now);
+    const { jobId, sourceId } = await createOriginal(f);
+    await f.runNext();
+    const remote = await renders.createRender(owner, { sourceId, entrypoint });
+    await f.runNext();
+    const deleted = await client.createSourceJob(
+      sourceId,
+      entrypoint,
+      "explicitly-deleted-job",
+    );
+    await f.runNext();
+    expect(database.jobs.markDeleting(deleted.jobId, now)).toBe(1);
+    const old = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    database.raw.prepare("UPDATE jobs SET completed_at=?").run(old);
+    database.raw
+      .prepare("UPDATE job_output_stages SET pdf_completed_at=?")
+      .run(old);
+    expect(database.artifacts.listDownloadable(jobId)).toEqual([]);
+    const held = database.sources.get(sourceId)?.render_retained_until;
+    assert.ok(held);
+    await exec(process.execPath, ["deploy/scripts/cleanup.mjs"], {
+      timeout: 15_000,
+      env: {
+        ...process.env,
+        DATABASE_PATH: f.config.databasePath,
+        STORAGE_ROOT: f.storage,
+        BACKUP_SOURCE_COORDINATION_DIR: undefined,
+      },
+    });
+    expect(database.jobs.get(jobId)?.status).toBe("deleted");
+    expect(database.jobs.getVisible(jobId)).toMatchObject({
+      history_expired_at: expect.any(String) as unknown,
+      outputs_expired: 1,
+    });
+    expect(database.jobs.getVisible(deleted.jobId)).toMatchObject({
+      history_expired_at: null,
+      outputs_expired: 0,
+    });
+    expect(database.jobs.findRetrySource(deleted.jobId)).toBeUndefined();
+    expect(database.artifacts.listDownloadable(jobId)).toEqual([]);
+    expect(await client.getSource(sourceId)).toMatchObject({
+      availability: "ready",
+      expiresAt: held,
+      paths: [entrypoint],
+    });
+    const key = "retry-after-cleanup";
+    for (const denied of [f.sibling, f.outsider])
+      await expect(denied.retryJob(jobId, key)).rejects.toMatchObject({
+        status: 404,
+      });
+    await expect(client.retryJob(deleted.jobId, key)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(() => renders.retryRender(owner, jobId, key)).toThrow(
+      expect.objectContaining({ code: "JOB_NOT_FOUND" }),
+    );
+    database.settings.upsert("source_retention_hours", 1, "admin", now);
+    const result = await client.retryJob(jobId, key);
+    expect(await client.retryJob(jobId, key)).toEqual(result);
+    expect(database.jobs.getVisible(result.jobId)).toMatchObject({
+      source_id: sourceId,
+      engine: "xelatex",
+      entrypoint,
+      retry_of_job_id: jobId,
+      outputs_json: '["pdf","svg"]',
+      source_retention_hours: 1,
+    });
+    expect(renders.retryRender(owner, remote.id, key)).toMatchObject({
+      retryOf: remote.id,
+      status: "queued",
+      sourceId,
+    });
+    expect(database.sources.get(sourceId)?.render_retained_until).toBe(held);
+    await f.runNext();
+    expect(database.jobs.get(result.jobId)?.status).toBe("succeeded");
+    database.raw
+      .prepare("UPDATE jobs SET source_size=source_size+1 WHERE id=?")
+      .run(remote.id);
+    expect(() =>
+      renders.retryRender(owner, remote.id, "retry-changed-source"),
+    ).toThrow(expect.objectContaining({ code: "SOURCE_NOT_READY" }));
+    database.raw
+      .prepare(
+        "UPDATE sources SET expires_at=?,render_retained_until=? WHERE id=?",
+      )
+      .run(old, old, sourceId);
+    await expect(
+      client.retryJob(jobId, "expired-input-retry"),
+    ).rejects.toMatchObject({
+      code: "SOURCE_NOT_READY",
+    });
+    expect(
+      database.artifacts.listDownloadable(result.jobId).length,
+    ).toBeGreaterThan(0);
+  }, 30_000);
+
   it("reports a long resource shortage while existing results stay available", async () => {
     const f = await sourcePipelineFixture();
     onTestFinished(f.close);

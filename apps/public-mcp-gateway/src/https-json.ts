@@ -1,3 +1,4 @@
+import { DispatchFailure } from "./renderer-dispatch.js";
 import { request as httpsRequest } from "node:https";
 import {
   rendererRelayAcceptBeforeHeader,
@@ -22,6 +23,9 @@ export interface HttpsJsonRequest {
 }
 
 export type HttpsJsonClient = (options: HttpsJsonRequest) => Promise<unknown>;
+
+export class HttpsUnavailableError extends Error {}
+class InvalidJsonResponse extends Error {}
 
 export class HttpsResponseError extends Error {
   constructor(
@@ -116,6 +120,14 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
           const readOAuthError =
             options.readOAuthError && (status === 400 || status === 401);
           // Redirects must never carry credentials to a different endpoint.
+          if (
+            status === 503 &&
+            response.headers["x-renderer-error"] === "LOCKDOWN"
+          ) {
+            response.destroy();
+            reject(new DispatchFailure("LOCKDOWN"));
+            return;
+          }
           if (failure && !readOAuthError) {
             const relayAcceptanceExpired =
               status === 412 &&
@@ -136,7 +148,10 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             Number(response.headers["content-length"] ?? 0) > maxResponseBytes
           ) {
             response.destroy();
-            reject(failure ?? new Error("Invalid upstream JSON response"));
+            reject(
+              failure ??
+                new InvalidJsonResponse("Invalid upstream JSON response"),
+            );
             return;
           }
           const chunks: Buffer[] = [];
@@ -146,7 +161,9 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             if (size > maxResponseBytes) {
               reject(
                 failure ??
-                  new Error("Upstream JSON response exceeded its limit"),
+                  new InvalidJsonResponse(
+                    "Upstream JSON response exceeded its limit",
+                  ),
               );
               response.destroy();
               return;
@@ -175,7 +192,10 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
                 options.onMaintenance?.(maintenance === "active");
               resolve(payload);
             } catch {
-              reject(failure ?? new Error("Malformed upstream JSON response"));
+              reject(
+                failure ??
+                  new InvalidJsonResponse("Malformed upstream JSON response"),
+              );
             }
           });
         },
@@ -185,13 +205,16 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
     });
   } catch (error) {
     if (
+      error instanceof DispatchFailure ||
       error instanceof HttpsResponseError ||
+      error instanceof InvalidJsonResponse ||
       error instanceof HttpsAcceptanceExpired
     )
       throw error;
     // Node errors can contain headers or a signed URL. Expose a fixed error.
-    // eslint-disable-next-line preserve-caught-error
-    throw new Error("Could not read the upstream HTTPS endpoint");
+    throw new HttpsUnavailableError(
+      "Could not read the upstream HTTPS endpoint",
+    );
   }
 };
 

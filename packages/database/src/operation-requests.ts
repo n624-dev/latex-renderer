@@ -94,6 +94,7 @@ export function findOperationRequestRecord(
   matchesLegacyRequest?: (
     resourceId: string,
     responseJson: string | null,
+    requestHash: string,
   ) => boolean,
 ) {
   if (!request) return undefined;
@@ -109,7 +110,11 @@ export function findOperationRequestRecord(
     record.request_hash !== request.requestHash &&
     !(
       record.resource_id &&
-      matchesLegacyRequest?.(record.resource_id, record.response_json)
+      matchesLegacyRequest?.(
+        record.resource_id,
+        record.response_json,
+        record.request_hash,
+      )
     )
   )
     throw new AppError(

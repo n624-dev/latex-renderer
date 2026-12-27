@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "5ecd7ef2d0a9"
-translatedFrom: "d3e81591d49c"
+revision: "d180844cd3de"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -46,6 +46,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Schakel je bij een nieuwe installatie wachtwoorden en OIDC in, registreer de eigenaar dan eerst met een wachtwoord en voeg `issuer` en `subject` van OIDC toe aan dat account. Bij uitvoeringslimieten geeft de startdrempel aan hoeveel RAM vrij moet zijn voor de taak start. De limiet tijdens uitvoering bepaalt hoeveel RAM de container mag gebruiken.
 
+Standaard aan voor Access en uit voor OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). Goedkeuring koppelt alleen de gecontroleerde identiteit. Het verzoek vereist dezelfde oorsprong en maakt geen sessie aan.
+
 Als de wizard meldt dat schrijven naar het auditlogboek is mislukt, controleer dan het resultaat van de bewerking. Een schrijffout maakt een toegepaste wijziging niet ongedaan.
 
 ## Een onderbroken wijziging controleren {#中断した変更を確認する}
@@ -62,17 +64,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Open een categorie en selecteer de instellingen die je wilt wijzigen. Druk op Enter om een waarde te behouden. Ga terug naar het menu om de wijzigingen te controleren. Automatische HTTPS op het LAN stel je in bij netwerk en HTTPS.
 
+Bij de eerste installatie ziet u de vereisten en vrije ruimte. U kunt de agent registreren of overslaan. Controleer op een geïnstalleerde server de status en het herstel na updates, beheer de agent of kies lokaal herstel. Controleer het doel voordat u `APPLY` typt. Alle externe sleutels intrekken schakelt ook rendersleutels uit. Kies in `n624-latex admin` de optie `tex` → `history` voor redenen en resultaten.
+
 ### Niet-interactieve installatie {#non-interactive-server-settings}
 
 Gebruik deze opdrachten voor de eerste installatie met eigen HTTPS of Cloudflare en om aanmelding, publicatie, limieten of inactiviteit te wijzigen. Bekijk het schema en controleer wijzigingen en gevolgen. Zet `approval` op de ontvangen ID en herhaal dezelfde wijziging.
 
+Laat `--reason` weg bij de [eerste configuratie](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`). Dit voorbeeld wijzigt de wachtrijlimiet op een bestaande server.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-De uitvoer is JSON. Afsluitcodes zijn 0 bij succes, 2 voor ongeldige invoer of goedkeuring, 3 voor authenticatie of rechten, 4 bij een fout en 5 als herstel nodig is. Controleer na een onderbreking `server config status` en gebruik zo nodig `server config recover`. Bereid de eigenaar voor met `server auth prepare-owner` voordat je van aanmeldmethode wisselt. Geef geheimen door via de standaardinvoer of privébestanden. [Eerste installatie, privé-invoer en JSON-specificatie](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+De standaarduitvoer is JSON. Gebruik `--format text` voor tabellen. Afsluitcodes zijn 0 bij succes, 2 voor ongeldige invoer of goedkeuring, 3 voor authenticatie of rechten, 4 bij een fout en 5 als herstel nodig is. Controleer na een onderbreking `server config status` en gebruik zo nodig `server config recover`. Bereid de eigenaar voor met `server auth prepare-owner` voordat je van aanmeldmethode wisselt. Geef geheimen door via de standaardinvoer of privébestanden. [Eerste installatie, privé-invoer en JSON-specificatie](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### De wachtrijlimiet op een draaiende server wijzigen {#稼働中のキュー上限を変更する}
 
@@ -89,7 +95,7 @@ Met deze opdracht hef je de aanpassing op en herstel je de hoststandaard.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-Ook de systeempagina van het webbeheer toont de actieve waarde, de bron en de hoststandaard. Kies **Standaardwaarde van de host herstellen**, geef een reden op en bevestig om de aanpassing op te heffen. Instellen en opheffen vereist schrijftoegang tot de Admin API. Alleen een eigenaar kan een limiet verhogen.
+[Instellingen](/admin/settings/) → **Maximale wachtrijlengte** → **Bewerken**. Kies **Standaardwaarde van de host herstellen**, geef een reden op en bevestig om de aanpassing op te heffen. Instellen en opheffen vereist schrijftoegang tot de Admin API. Alleen een eigenaar kan een limiet verhogen.
 
 ### Voorwaarden om een rendering te starten {#start-conditions}
 
@@ -124,6 +130,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Zie [bedrijfsstatus en meetwaarden (Engels)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) voor de betekenis van elke waarde, een voorbeeld voor de Prometheus node exporter en de beperkingen.
 
+### Bouwen met Image Manager {#runtime-builder}
+
+Standaard uit. Bereid de builder voor voordat u deze inschakelt. De actieve Runtime blijft in gebruik. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Nieuwe taken beperken bij een langdurig tekort aan bronnen {#shortage-limit}
 
 Standaard blijft de server bij een tekort aan bronnen taken aannemen en laat hij ze wachten. Je kunt ook instellen dat hij geen nieuwe taken meer aanneemt zodra er een bepaald aantal minuten achter elkaar geen taak kon starten. Geef 5 tot en met 1440 minuten op. De standaardwaarde `0` zet dit uit.
@@ -138,6 +155,13 @@ Zolang de limiet actief is, geven nieuwe taken, nieuwe conceptvoorbeelden en nie
 De [pagina Systeem](/admin/system/) laat zien of de limiet actief is. Alleen een eigenaar kan een langere tijd instellen of de limiet uitzetten. De 30 minuten hierboven zijn een voorbeeld en geen gemeten aanbeveling. Bekijk de **Wachttijd** op die pagina en kies een tijd die langer is dan de gebruikelijke tekorten op je host.
 
 ### Bewaartermijnen voor resultaten en bronnen {#render-retention-controls}
+
+Gebruik `--user` voor een gebruikerslimiet binnen de serverlimiet. Met `allow_project_artifact_pinning` op 0 blokkeer je nieuwe langdurige opslag. Bestaande opslag blijft behouden. Alleen een eigenaar kan dit opheffen.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
 
 Via [Instellingen in het beheergedeelte](/admin/settings/) kun je de huidige instellingen en het effect van wijzigingen bekijken. Via de CLI kan dat met `n624-latex admin system config preview <key> [value]`. Stel de bewaartermijn apart in voor losse resultaten, projectresultaten en losse bronnen. Bij acceptatie worden de geldende bewaartermijnen vastgelegd voor nieuwe opdrachten en voorvertoningen van concepten. Geldt voor nieuw geaccepteerde taken. Bij het opruimen van oudere items zonder vastgelegde waarde geldt de standaardwaarde van de host. Zie [bewaartermijnen en bescherming van downloads](/nl/docs/api/#render-retention).
 
@@ -163,3 +187,17 @@ Via [Instellingen in het beheergedeelte](/admin/settings/) kun je de huidige ins
 >   ```
 
 Zie de [specificatie voor invoer en herstel van de wizard](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Ondertekeningssleutels voor tickets {#ticket-keys}
+
+Roteer de sleutel in de serverconfiguratie. `server setup --web` / `server setup --cui`. Reken op enkele minuten voor de herstart van de API’s. Lopende rendertaken gaan door. Verwijder de oude sleutel normaal gesproken na 35 minuten. Bij een lek moet de eigenaar de sleutel direct intrekken via Beheer → Systeem. Openstaande tickets met die sleutel vervallen.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Herstel in afwachting — `sudo n624-latex server config recover`

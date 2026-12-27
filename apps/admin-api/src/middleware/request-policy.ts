@@ -1,3 +1,4 @@
+import { ordinaryRequest, ordinaryUseAllowed } from "@latex-renderer/database";
 import { conditionalRead } from "./conditional-read.js";
 import type { Hono } from "hono";
 import { AppError } from "@latex-renderer/shared";
@@ -56,6 +57,20 @@ export function installRequestPolicy(app: Hono, deps: AdminDependencies): void {
     }
   });
   app.use("*", conditionalRead(deps.writeEnabled));
+  app.use("*", async (c, next) => {
+    const path = c.req.path;
+    if (path === "/auth/config")
+      c.header(
+        "X-Renderer-Access",
+        ordinaryUseAllowed(deps.database) ? "open" : "stopped",
+      );
+    // Administrative listings and controls remain available. The same
+    // transfer and ticket restrictions apply on both administrative aliases.
+    const adminWork =
+      /^\/admin\/(?:api\/)?v1\/(?:jobs\/(?:render-targets|render-capabilities|render-tickets|source-tickets|source-refs|[^/]+\/(?:access-ticket|archive|artifacts|previews|retry|retry-svg))|sources\/[^/]+\/(?:render|source-ref))(?:\/|$)/;
+    if (!path.startsWith("/app/") && !adminWork.test(path)) return next();
+    await ordinaryRequest(deps.database, c, c.get("requestId"), next);
+  });
 }
 
 export function isMutation(method: string): boolean {

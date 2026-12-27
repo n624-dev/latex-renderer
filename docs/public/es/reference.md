@@ -4,10 +4,10 @@ category: Operaciones y desarrollo
 title: Referencia de operaciones y desarrollo
 description: Consulta el almacenamiento y la recuperación del cliente, la autenticación MCP y los procedimientos de migración.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e9d649d64a8d"
-translatedFrom: "e55c8399e38c"
+revision: "4304bc2c57a8"
+translatedFrom: "229685a8abae"
 ---
 
 ## Almacenar y recuperar resultados {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Si partes de una versión entre v1.7.4 y v1.7.8, haz la comprobación previa y a
 
 > [!DETAILS] 履歴資料　Migrar un actualizador antiguo y solucionar errores de extracción
 >
-> ### Requisitos para actualizar desde versiones anteriores · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Requisitos para actualizar desde versiones anteriores (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Esta guía no cubre la actualización directa desde v1.0.0–v1.1.6 / v1.3.0. Conserve el servidor original y sus datos y [configure otro servidor](/es/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > En `/etc/latex-renderer/update-manager.env`, asigne a `UPDATE_DEPLOY_USER` una cuenta existente sin privilegios de root, con credenciales de despliegue y un UID distinto al de `latex-renderer-update`.
 >
 > Para desplegar v1.3.3–v1.3.4, la cuenta de despliegue debe poder ejecutar `$HOME/.local/share/pnpm/bin/pnpm` en la versión `11.24.0`.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Instale estos paquetes antes de la primera actualización. La versión v1.7.3 requiere `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Instale estos paquetes antes de la primera actualización. La versión v1.7.3 requiere `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Cree y verifique la copia de seguridad con los siguientes comandos en lugar de usar el panel de administración.
+> **v1.2.x / v1.3.1–v1.6.9** — Cree y verifique la copia de seguridad con los siguientes comandos en lugar de usar el panel de administración.
 >
 > Antes de cada paso, guarde aparte el contenido del almacenamiento y la configuración. Verifique el nuevo archivo de `BACKUP_DIRECTORY` con la versión de confianza instalada. Espere a que aparezca `restore_test.completed`. v1.2.x solo guarda SQLite.
 >
@@ -131,11 +131,11 @@ Si partes de una versión entre v1.7.4 y v1.7.8, haz la comprobación previa y a
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Actualizaciones → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Actualizaciones → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > La web y la API no reciben privilegios sudo ni tokens de GitHub.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -210,7 +210,7 @@ Si partes de una versión entre v1.7.4 y v1.7.8, haz la comprobación previa y a
 > - **Eliminación del proyecto.** Al confirmarse la eliminación, desaparece el proyecto. En la misma transacción se eliminan el borrador, las descripciones de cambios, las notas de revisión de PDF y las condiciones del documento a las que ningún cambio ni revisión hace referencia. Se conservan el texto de las condiciones referenciadas y los registros de versiones, revisiones y auditoría. La limpieza programada aplica el mismo proceso a un máximo de 100 proyectos por ejecución para los eliminados antes de la migración 034.
 > - **Archivos de entrada y cuota.** Los ZIP que usan versiones activas, borradores o trabajos conservados pueden mantenerse después de caducar. Tras la caducidad, la limpieza automática puede eliminarlos cuando terminen las referencias activas y la protección de la copia de seguridad. Si un administrador solicita una eliminación permitida de una entrada, la limpieza elimina el archivo. Los metadatos del proyecto quedan fuera de la cuota. El tamaño de la entrada cuenta hasta que se elimina el archivo.
 > - **Filas de entradas en la base de datos.** De forma predeterminada pueden eliminarse 30 días después de eliminar el archivo (`SOURCE_HISTORY_RETENTION_DAYS`). La limpieza elimina hasta 1.000 filas por ejecución. Se conserva la fila mientras existan referencias, incluidas las de versiones de proyectos eliminados y los registros vigentes para repetir solicitudes. Las filas cuyos archivos se han eliminado no ocupan cuota.
-> - **Recuperación.** Los usuarios no pueden deshacer la eliminación de un proyecto. Las copias programadas incluyen la base de datos y los ZIP que necesitan las versiones activas, los borradores y las vistas previas en curso. Las copias anteriores pueden contener los datos existentes cuando se crearon durante todo su período de conservación.
+> - **Recuperación.** Los usuarios no pueden deshacer la eliminación de un proyecto. Las copias anteriores pueden contener los datos existentes cuando se crearon durante todo su período de conservación. [Crear, verificar y restaurar copias de seguridad](/es/docs/backups/)
 
 ## Idioma de la interfaz {#表示言語}
 
@@ -225,6 +225,14 @@ El editor guarda **Idioma de la interfaz** en la cuenta. Si no está definido, r
 
 El editor admite inglés, japonés, chino simplificado, coreano, español, portugués, francés, alemán, italiano, ruso, turco, polaco, checo, neerlandés, sueco, noruego bokmål, danés y finés. Los registros de TeX y de paquetes externos mantienen el texto original para facilitar el diagnóstico.
 
+## Registro de auditoría {#監査ログ}
+
+Administración muestra el responsable, destino y resultado de cada operación. Los detalles incluyen ambas horas. La ausencia de resultado no indica un fallo.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Correcto (`succeeded`), Falló (`failed`), En curso (`in_progress`), Sin resultado registrado (`no_result`)
+
 ## Recuperar los registros de auditoría {#監査ログの復旧}
 
 Tras restaurar la base de datos, la posición de exportación (`export_database_id`, secuencia de fila `export_sequence` y `export_token`) puede dejar de coincidir con su estado. En ese caso se detienen la exportación y la limpieza para proteger los datos.
@@ -235,3 +243,7 @@ Tras restaurar la base de datos, la posición de exportación (`export_database_
 4. Ejecuta una exportación manual con las credenciales del servicio de producción. Comprueba que se puede descifrar la salida y que se ha generado un punto de control nuevo de formato 3 antes de reiniciar los temporizadores.
 
 Solo se volverán a exportar las filas presentes en la base de datos restaurada. Para cotejar duplicados utiliza conjuntamente `export_database_id`, `export_sequence` y `export_token`. La fecha y hora por sí solas no identifican una fila.
+
+## Claves de firma de tickets {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Use el directorio predeterminado ticket-keys sin TICKET_SIGNING_KEY_FILE. Rote la clave en la configuración del servidor. `sudo n624-latex server ticket-keys status --format text`

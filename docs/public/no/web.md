@@ -4,13 +4,15 @@ category: Nettapp
 title: Konverter dokumenter i nettleseren
 description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c291f9f027bf"
-translatedFrom: "558ed87fc42a"
+revision: "f4aed576a62b"
+translatedFrom: "a9517fa46538"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
+
+**Nødstopp** — Nye forespørsler, visninger og nedlastinger blokkeres. Overføringer avbrytes. Pågående jobber går tilbake til køen til en administrator opphever stoppen. Selv ved en kort stopp går forhåndsvisninger, PDF-kontroller og dokumenttester tilbake i køen.
 
 1. Åpne [nettappen](/app/) og logg inn med metoden administratoren har oppgitt.
 2. Velg filer eller dra dem inn på siden.
@@ -22,16 +24,20 @@ translatedFrom: "558ed87fc42a"
    - Før opplasting sjekker nettleseren om det mangler filer. Hvis en fil mangler, ser du hvilken fil og linje som viser til den. Velg **Legg til fil** for å legge den på forventet sti, eller konverter likevel. Kontrollen kan overse navn som er laget med makroer.
 4. Klikk på **Konverter til PDF**. Når konverteringen er ferdig, viser resultatsiden PDF-filen og forhåndsvisningene.
 
+Velg en mappe eller ZIP og trykk på **Last opp uten å konvertere** for å lagre en midlertidig Source uten å opprette prosjekt eller jobb. Du kan filtrere historikken etter status.
+
 Jobber med ukjent status teller med i grensen på tre. Hvis dokumenter venter, velger du **Send på nytt** når forbindelsen er tilbake. Nettleseren fortsetter å sjekke statusen til godkjente jobber.
 
 Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utdatavalg → Motor**. I [renderingsmiljøet](/app/environment/) ser du hvilke motorer som finnes, og om PDF, SVG og SVG-plassering er verifisert. pLaTeX og upLaTeX krever den japanske språksamlingen på serveren.
+
+**[Ekstra skrifter](/app/fonts/)** — Oppgi versjon, lisensnavn og hele lisensen når du laster opp. Velg skrifter i konverteringsvalgene eller når du lagrer en versjon i redigeringsverktøyet. Bare administratorer kan dele skrifter. Krever LuaLaTeX eller XeLaTeX. Variable skrifter krever LuaLaTeX. Maks 16 filer og 64 MiB totalt. Lagre versjonen for å bruke skriftene i neste forhåndsvisning. Eksisterende jobber beholder versjonen. Deaktivering hindrer nye konverteringer. Versjoner som brukes av jobber eller versjoner kan ikke slettes.
 
 ## Rediger et dokument i nettleseren {#ブラウザーで文書を編集する}
 
 1. Åpne et dokument i [Prosjekter](/app/projects/) og velg **Rediger TeX**. Et nytt prosjekt starter med en tom `main.tex`. Du kan også velge en mal.
 2. Endringene lagres automatisk i utkastet. Legg til bilder eller bibliografifiler med **Legg ved fil**.
 3. Slå på **Kompiler automatisk** for å oppdatere PDF-filen når du tar en pause i skrivingen. Klikk på **Kompiler** for å oppdatere med en gang.
-4. Klikk på **Lagre en versjon** for å beholde inndataene i historikken. Med **Rediger fra denne revisjonen** kan du fortsette fra en lagret versjon. Hvis det finnes et utkast fra før, blir du bedt om å bekrefte før det erstattes.
+4. Klikk på **Lagre en versjon** for å beholde inndataene i historikken. Med **Rediger fra denne versjonen** kan du fortsette fra en lagret versjon. Hvis det finnes et utkast fra før, blir du bedt om å bekrefte før det erstattes.
 
 Legg til filer via **⋯** i kodepanelet. I menyen **⋯** ved siden av kompileringsknappen kan du lagre en versjon og åpne innstillingene. Velg zoom og PNG i visningsmenyen for PDF.
 
@@ -52,11 +58,17 @@ Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvri
 ## Åpne tidligere dokumenter og resultater {#以前の文書や結果を開く}
 
 - **[Historikk](/app/history/)** viser fremdrift og resultatfiler. Du kan gå tilbake til den samme resultatsiden etter at du har lukket nettleseren.
-- **[Prosjekter](/app/projects/)** viser lagrede dokumenter og revisjoner. For å bruke tidligere inndata åpner du revisjonen og klikker på **Konverter på nytt**.
-- Åpne [Lagringsplass](/app/storage/) i kontomenyen. Velg store resultater som skal slettes. Lagre inndata uten prosjekt først.
+- **[Prosjekter](/app/projects/)** viser lagrede dokumenter og versjoner. For å bruke tidligere inndata åpner du versjonen og klikker på **Konverter på nytt**.
+- Åpne [Lagringsplass](/app/storage/) i kontomenyen. De største resultatene vises først. Du kan også vise de nyeste eller eldste først og deretter velge hva du vil slette. Lagre inndata uten prosjekt først.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søke etter LaTeX-pakker og skrifter som finnes på serveren.
 
 Historikken oppdateres automatisk. PDF, forhåndsvisning og logg kan utløpe hver for seg. Utløpte konverteringer vises til oppføringen utløper. Slettede konverteringer forsvinner. Les den opprinnelige meldingen ved feil. For lagrede versjoner åpner lenken med fil og linje redigeringsverktøyet.
+
+Åpne en konvertering i historikken. Produksjonsdetaljene viser tiden per trinn og merker filer og skrifter som dokumentet oppgir. JSON-filen inneholder alle oppføringene. Sammenlign to PDF-er fra samme prosjekt. Metadata, uthentet tekst og sidebilder sjekkes hver for seg. Ukontrollerte deler regnes ikke som like. Åpne sider med forskjeller i begge forhåndsvisningene.
+
+Eieren kan se årsak og utløpsdato i konverteringen og prosjektet. Sjekk i forhåndsvisningen hvor mange resultater som utløper med én gang, før du lagrer endringen.
+
+Åpne prosjektet for nye konverteringer eller detaljene for ett ubeskyttet resultat. Skriv inn et heltall innenfor grensen i **Lagringstid (timer)** eller velg **Arv lagringstid**. Resultatet arver lagringstiden fra prosjektet. På lagringssiden kan du ikke slette endelige versjoner eller resultater som er lagret separat.
 
 Når resultatet er utløpt, kan du prøve på nytt fra historikken hvis de opprinnelige inndataene og jobben fortsatt er tilgjengelige og du fortsatt har tillatelse til å konvertere.
 
@@ -64,7 +76,7 @@ Når resultatet er utløpt, kan du prøve på nytt fra historikken hvis de oppri
 
 Logg inn som eier av inndataene. Åpne inndatadetaljene fra resultatet for en enkeltstående jobb, eller gå til `/app/sources/<sourceId>/` hvis du kjenner ID-en. Siden viser om inndataene er tilgjengelige. Der kan du laste ned den opprinnelige ZIP-filen eller en enkeltfil mens inndataene beholdes og kan lastes ned.
 
-**Last ned kilde og resultater som ZIP** i resultatet for en enkeltstående jobb samler den opprinnelige `source.zip` og de tilgjengelige resultatene i én ZIP-fil. Last ned kilde-ZIP for en lagret revisjon fra prosjektsiden.
+**Last ned kilde og resultater som ZIP** i resultatet for en enkeltstående jobb samler den opprinnelige `source.zip` og de tilgjengelige resultatene i én ZIP-fil. Last ned kilde-ZIP for en lagret versjon fra prosjektsiden.
 
 ## Offentlig og privat informasjon {#公開される情報}
 

@@ -100,3 +100,14 @@ export function preferredDisplayLanguages(
     .sort((a, b) => b.weight - a.weight || a.index - b.index)
     .map(({ language }) => language);
 }
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+  let index = 0;
+  while (bytes >= 1024 && index < units.length - 1) {
+    bytes /= 1024;
+    index++;
+  }
+  return `${Number(bytes.toFixed(index === 0 || bytes >= 100 ? 0 : 1))} ${units[index]}`;
+}

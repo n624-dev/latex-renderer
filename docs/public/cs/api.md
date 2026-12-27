@@ -4,10 +4,10 @@ category: API
 title: Veřejné API
 description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "17b557f4b5ac"
-translatedFrom: "8db217d2ad48"
+revision: "55f2696dd195"
+translatedFrom: "33c1ed78b0cb"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -35,14 +35,14 @@ Všechny přihlašovací údaje předávejte v hlavičce HTTP `Authorization: Be
   - `render:draft:read` — čtení metadat a souborů sdíleného konceptu.
   - `render:draft:write` — otevírání, úpravy a ukládání sdílených konceptů.
   - `render:pdf:inspect` — vyžádání a čtení kontrol PDF pro úlohy, které patří danému klíči.
-- **Krátkodobé tokeny (`uploadTicket` a `jobTicket`).** Slouží k nahrání ZIP, čtení stavu, zrušení, stažení souborů nebo odstranění úlohy.
+- **Krátkodobé tokeny (`uploadTicket` a `jobTicket`).** Slouží k nahrání ZIP, čtení stavu, zrušení, stažení souborů nebo odstranění úlohy. Ke zrušení nebo odstranění úlohy s obnoveným lístkem potřebuje klíč také `render:create`.
 
 Oprávnění ke čtení nebo změně stavu dokumentu a k provedení čištění revizí vyberte při vydání klíče výslovně.
 
 > [!WARNING]
 > Klíč API, `uploadTicket` ani `jobTicket` nevkládejte do protokolů, řetězců dotazů URL ani vstupních ZIP.
 
-Při rotaci klíče API ve správě může nový klíč u stávajících úloh obnovovat tokeny, znovu získat odpověď na vytvoření se stejnou `Idempotency-Key` a opakovat extrakci SVG. Starý klíč a jeho tokeny okamžitě přestanou platit. Úlohy ve frontě mohou pokračovat, pokud má nový klíč oprávnění k vykreslování. Platí to pro rotace provedené po aktualizaci.
+Při obměně klíče API ve správě může nový klíč u stávajících úloh obnovovat tokeny, znovu získat odpověď na vytvoření se stejnou `Idempotency-Key` a opakovat extrakci SVG. Starý klíč a jeho tokeny okamžitě přestanou platit. Úlohy ve frontě mohou pokračovat, pokud má nový klíč oprávnění k vykreslování. Platí to pro obměny provedené po aktualizaci.
 
 Samostatně vydané klíče dostanou u těchto operací `404`, i když patří ke stejnému servisnímu účtu. Kompromitovaný klíč zneplatněte. Uživatel sdílí vstupy a uložené projekty mezi svými klíči a ze sdíleného vstupu může vytvořit novou úlohu. Pokud má položka historie `detailAccess: "different_connection"`, otevřete podrobnosti připojením, kterému úloha patří.
 
@@ -50,6 +50,7 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 
 | Metoda | Cesta | Účel |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Historie úloh (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Kontrola, zda brána odpovídá. Bez ověření. HEAD nevrací tělo. |
 | `GET` | `/api/v1/source-tickets` | Zjištění aktuálních limitů ZIP pomocí klíče API pro vykreslování |
 | `POST` | `/api/v1/source-tickets` | Rezervace vstupu nebo opětovné použití ZIP stejného uživatele |
@@ -65,7 +66,7 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 | `GET` | `/api/v1/jobs/{jobId}` | Získání stavu a chyb úlohy |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Zrušení čekající či probíhající úlohy |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Získání PDF, protokolů, strukturovaných chyb nebo SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Získání náhledu `page-N.png` (`?dpi=300`) |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Získání náhledu `page-N.png` (`page-2.png?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Označení dokončené úlohy k odstranění |
 | `GET` / `POST` | `/api/v1/projects` | Výpis nebo vytvoření uložených projektů |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Čtení podrobností a revizí, přejmenování nebo odstranění projektu (skrytí záznamu) |
@@ -75,10 +76,25 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | Použití sady změn na přesně určenou verzi konceptu |
 | `POST` | `/api/v1/projects/{projectId}/draft/preview` | Vytvoření nebo opětovné použití náhledu PDF zadané verze |
 | `POST` | `/api/v1/projects/{projectId}/draft/save` | Uložení konceptu jako neměnné revize |
+
+### Prostředí, písma a diagnostika {#api-environment}
+
+| Metoda | Cesta | Účel |
+| --- | --- | --- |
 | `GET` | `/api/v1/environment` | Zjištění prostředí pro vykreslování a limitů |
 | `GET` | `/api/v1/environment/profiles` | Čtení profilů pro tvorbu dokumentů a stavu jejich ověření |
 | `POST` | `/api/v1/environment/packages/check` | Kontrola, zda jsou zadané balíčky nainstalované |
 | `GET` | `/api/v1/environment/packages/search` | Vyhledávání názvů balíčků |
+| `GET` | `/api/v1/fonts` | Vypsat písma (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Zkontrolovat potřebná písma (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Importovat balíček písem (Pouze správci, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Exportovat balíček písem (Pouze správci, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Zkontrolovat úložiště písem (Pouze správci, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Nahrát písmo (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Zobrazit podrobnosti písma (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Sdílet se všemi (jen správci) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Zakázat písmo (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Smazat písmo (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Kontrola, zda jsou zadaná písma nainstalovaná |
 | `GET` | `/api/v1/environment/fonts/search` | Vyhledávání názvů písem |
 | `POST` | `/api/v1/environment/requirements/check` | Porovnání požadavků dokumentu s Runtime |
@@ -89,6 +105,16 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Čtení identifikátorů vstupů, Runtime a výstupů úlohy |
 | `POST` | `/api/v1/pdf-inspections/compare` | Porovnání výsledků kontroly dvou PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Čtení nebo vyžádání kontroly zadaného PDF |
+
+Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v1` v obou požadavcích.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `limit` a pro další stránku předejte `page.nextOffset` jako `offset`.
+- `POST /api/v1/pdf-inspections/compare` — Nejprve požádejte o kontrolu obou souborů PDF a počkejte na obě zprávy. Porovnejte obě zprávy podle ID úloh a SHA-256 souborů PDF. Zvlášť zkontrolujte metadata, text a obrazy stránek. Samotný otisk nezaručuje opakovatelnost. PDF a SVG se mohou lišit.
+
+### Revize a úložiště {#api-revisions}
+
+| Metoda | Cesta | Účel |
+| --- | --- | --- |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Uložení připraveného vstupu jako neměnné revize |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Získání historie úloh revize |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Seznam souborů uložené revize nebo čtení textu pomocí `path` |
@@ -97,8 +123,10 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Čtení podmínek, přijetí a volitelně historie změn revizí |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Nahrazení podmínek v očekávané verzi |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Nastavení nebo zrušení přijaté revize |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | Čtení finální verze vlastního projektu a uchovaných výstupů |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Nastavení, nahrazení nebo zrušení přesně určené finální úlohy. Zrušení obnoví její původní platnost. |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Zobrazit uchování výstupů projektu](/cs/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Seznam nebo zápis kontrol PDF projektu |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Zjištění místa využitého projektem, odkazů na Source viditelných vlastníkovi a kvóty účtu |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Nastavení nebo zrušení výslovné ochrany uložené revize |
@@ -110,11 +138,17 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 > [!DETAILS] Uložené projekty a režimy údržby
 >
 > - **Náhled sdíleného konceptu.** S klíčem API, který má `render:create` a `render:draft:write`, odešlete `version`. Po získání tokenu pro vrácené `jobId` může stejný uživatel číst stav a výstupy náhledu. Tokeny sdílených náhledů nemají oprávnění ke zrušení ani smazání.
-> - **`POST /api/v1/projects`** Hlavička `Idempotency-Key` je volitelná. Pro získání ID projektu odešlete stejný název a klíč znovu do 24 hodin.
-> - **Parametry projektu.** Seznamy, podrobnosti a historii úloh stránkujte pomocí `cursor` a `pageSize`. Pro uložení revize (`POST .../revisions`) odešlete `sourceId`, `entrypoint` (relativní cesta k `.tex`), `displayName`, `originalFilename` a `outputs`. Při shodě projektu, vstupu a hlavního souboru se použije existující revize. Vykreslení revize (`POST .../render`) vyžaduje `Idempotency-Key` o délce 16 až 200 znaků. Pokud vynecháte `outputs`, použijí se počáteční nastavení.
+> - K stránkování slouží `cursor` a `pageSize`. Pro uložení revize odešlete v `POST .../revisions` pole `sourceId`, `entrypoint`, `displayName` a `originalFilename`. Tato operace znovu použije revizi téhož projektu bez autorského profilu, pokud se shodují `sourceId`, `entrypoint`, `engine`, `outputs` a `fontIds`. Vykreslení revize (`POST .../render`) vyžaduje `Idempotency-Key` o délce 16 až 200 znaků. Pokud vynecháte `outputs`, použijí se počáteční nastavení.
 > - **Omezení během údržby**
 >   - `reject-new-jobs` povoluje čtení, přejmenování a odstranění projektů, ukládání revizí a přípravu vstupů. Nové úlohy se odmítají.
->   - `read-only` a `lockdown` odmítají změny projektů a rezervace, nahrávání, revize i odkazy na vstupy. U již rezervovaných vstupů se režim znovu ověřuje před zveřejněním. Nahrávání se nedokončí, pokud mezitím začal platit zakazující režim.
+>   - `read-only` — Čtení je povoleno. Změny projektů a zápis zdrojů jsou blokovány včetně dříve rezervovaných nahrávání.
+>   - `lockdown` (`503 LOCKDOWN`) — Nové požadavky, prohlížení a stahování jsou zablokovány. Přenosy se přeruší. Rozpracované úlohy se vrátí do fronty a počkají, až správce obnoví provoz. I při krátkém zastavení se náhledy, kontroly PDF a testy dokumentů vrátí do fronty.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. Další stránka — `status=failed&cursor=<nextCursor>`.
+
+Po automatickém úklidu zůstávají úlohy v historii až do vypršení platnosti záznamu. Když mají `status` a `detailAccess` hodnotu `expired`, podrobnosti nejsou dostupné.
+
+**`POST /api/v1/projects`** Hlavička `Idempotency-Key` je volitelná. Pro získání ID projektu odešlete stejný název a klíč znovu do 24 hodin. Změna `displayName` vrátí `409 IDEMPOTENCY_CONFLICT`. Pokud byl projekt odstraněn, server vrátí `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Stažení vstupu pro jednorázové vykreslení {#単発sourceのダウンロード}
 
@@ -210,7 +244,7 @@ Postup pro web a CLI popisuje [Získání PDF, PNG a SVG](/cs/docs/outputs/).
 - **Dřívější přístup a `stages`.** U úlohy s PDF a SVG jsou ověřené PDF a náhledy dostupné před dokončením SVG. Celkové `status` označuje výsledek sady. `stages.pdf` (s `sha256`) a `stages.svg` (s `attempt`) uvádějí stav, čas dokončení a chyby každé fáze. U starších úloh se pole zpětně neodvozují.
 - **Opakování pouze SVG.** Použijte `POST /api/v1/render-tickets` s ověřením klíčem API (`jobTicket` se nepřijímá), tělem `{"retrySvgJobId":"job_..."}` a `Idempotency-Key`. Vrátí se původní `jobTicket` a zopakuje se extrakce bez nového překladu PDF či prodloužení uchování. Pokud vstup, PDF a prostředí odpovídají, je povoleno nejvýše 8 pokusů včetně prvního. Diagnostiku SVG obsahují `svg/compile.log`, `svg/errors.json` a `svg/dependencies.json`.
 
-> [!DETAILS] Souřadnice a schéma `svg/manifest.json` (schemaVersion 2)
+> [!DETAILS] Souřadnice a schéma svg/manifest.json (schemaVersion 2)
 >
 > SVG se ukládají jako `svg/objects/math-NNNNNN.svg` nebo `tikz-NNNNNN.svg` spolu s `Content-Type: image/svg+xml` a `Content-Disposition: attachment`. Neshoda počtu objektů nebo aktivní obsah (externí odkazy, skripty či atributy událostí) způsobí selhání celé úlohy. `svg/manifest.json` popisuje přiřazení. Nové výstupy vždy používají `schemaVersion: 2`, ale čtení verze `1` je nadále podporováno.
 >
@@ -260,9 +294,11 @@ Content-Length: <ZIP size in bytes>
 
 ### Uchování a ochrana probíhajícího stahování {#render-retention}
 
+Po automatickém odstranění jednorázových výstupů lze úlohu opakovat, dokud jsou dostupné Source a historie úlohy.
+
 Výsledky nových úloh standardně vyprší po 7 dnech u jednorázového vykreslení a po 30 dnech u vykreslení revize projektu. Lhůta začíná zveřejněním PDF, případně dokončením či poslední aktualizací úlohy. Po vypršení lhůty nelze začít stahovat, i když soubory ještě čekají na vyčištění. Platí to pro web, API, vykreslovací službu i Remote MCP. Včas zahájená stažení, načítání ZIP a čtení MCP obnovují ochranu proti smazání pouze během přenosu dat. Při dokončení nebo odpojení se ochrana uvolní. Při nestandardním přerušení přenosu vyprší 5 minut po posledním obnovení. Selhání obnovení zastaví přenos bez opětovného zpřístupnění vypršených souborů.
 
-Každá nová úloha si při přijetí uloží nastavení uchování. Změny platí pro nové úlohy. [Finální verze projektu](/cs/docs/projects/#project-final-version) uchovává vybrané PDF a zveřejněné výstupy SVG bez časového omezení. Zrušení nebo nahrazení výběru obnoví původní lhůtu předchozí úlohy, která už mohla uplynout. Viz [nastavení uchování ve správě](/cs/docs/server-setup/#render-retention-controls).
+Každá nová úloha si při přijetí uloží nastavení uchování. Změny platí pro nové úlohy. [Finální verze projektu](/cs/docs/projects/#project-final-version) uchovává vybrané PDF a zveřejněné výstupy SVG bez časového omezení. Viz [nastavení uchování ve správě](/cs/docs/server-setup/#render-retention-controls). Samostatná ochrana zůstává i po změně finální verze. Před smazáním úlohy či projektu nebo opakováním tvorby SVG zrušte obě ochrany.
 
 ## Časté chyby {#共通エラー}
 
@@ -279,6 +315,7 @@ Rozhraní HTTP API vracejí tuto hlavičku při úspěchu i při chybě. Přijí
 | `400` | Neplatný vstup, hlavičky nebo obsah ZIP | Opravit data před odesláním |
 | `401` / `403` | Neplatný token, vypršení nebo chybějící oprávnění | Ověřit údaje a oprávnění |
 | `404` / `410` | Chybějící úloha či soubor, jiný klíč vlastníka nebo vypršelý vstup | V případě potřeby vytvořit úlohu |
+| `408` | `UPLOAD_TIMEOUT` | Opakujte nahrávání |
 | `409` | Nekompatibilní stav nebo konflikt `Idempotency-Key` | Zkontrolovat aktuální stav |
 | `429` / `503` | Omezení četnosti, nedostatek kapacity, plná fronta nebo údržba | Před dalším pokusem vyčkat |
 
@@ -424,3 +461,36 @@ Pokud po 60 dotazech úloha ještě neskončila, zkontrolujte ji později pomoc�
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Další písma {#追加フォント}
+
+Nahraná písma jsou soukromá. Jen správci mohou sdílet svá písma. Ostatní mohou číst originál přes TeX. Sdílejte jen písma s povoleným dalším šířením.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+Na `POST /api/v1/fonts` odešlete soubor TTF/OTF/TTC/OTC do 32 MiB jako `application/octet-stream`. Limit pro `licenseText` je 64 KiB.
+
+Název souboru v ASCII může mít nejvýše 128 bajtů včetně přípony.
+Odešlete jeden řádek JSON v UTF-8, LF a bajty písma. Do Content-Length zadejte celkovou velikost.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Při vykreslení Source a uložení revize použijte `fontIds`. Úpravy a náhled konceptu přebírají výběr. MCP neumožňuje nahrát písma. Další písma vyžadují LuaLaTeX nebo XeLaTeX. Vyberte nejvýše 16 písem (64 MiB). `"fontIds": ["font_…"]`
+
+Při opakování požadavku na uložení konceptu nezáleží na pořadí `fontIds`. Vynecháním pole převezmete písma ze základní verze, odesláním `[]` výběr zrušíte.
+
+V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy souborů a stylů musí být různé. Musí se lišit tloušťka, sklon nebo šířka. Variabilní písmo vyberte jako jediné z dané rodiny.
+
+Pro kontrolu písem odešlete `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` nebo `{"projectId":"project_…","revisionId":"revision_…"}` na `POST /api/v1/fonts/check`. Odpověď obsahuje `items`, `candidates`, `unavailable`, `truncated`.
+
+K požadavku `GET /api/v1/job-tickets/{jobId}/diagnostics` přidejte `Prefer: diagnostics-fonts` a získáte `diagnostics.missingFonts`.
+
+Správci mohou na `/fonts/export` odeslat `{"fontIds":["font_…"]}` a výsledný soubor `application/octet-stream` předat na `/fonts/import` (≤ 16 písem, 32 MiB). Pro odstranění starých nahrávek odešlete `{}` na `/fonts/diagnose` a vrácený `plan` použijte v `{"repair":"…"}`.
+
+Při uložení se kontroluje i kompatibilita zděděných písem s vybraným enginem. Každý proces může exportovat dva balíčky současně. `503 FONT_EXPORT_BUSY` znamená, že před dalším pokusem máte počkat počet sekund uvedený v `Retry-After`.
+
+Ověřte, zda licence dovoluje použití na serveru, vložení a sdílení. Nahrávejte soubory jednotlivě bez archivu.
+
+Pro variabilní písma použijte LuaLaTeX. Barevná písma nejsou podporována. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

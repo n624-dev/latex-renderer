@@ -10,3 +10,12 @@ export function withBackupSourceProtection<T>(
   directory: string | undefined,
   use: (protectedSourceIds: ReadonlySet<string> | null) => T,
 ): Promise<T>;
+export function withBackupFontProtection<T>(
+  directory: string | undefined,
+  use: (ids: ReadonlySet<string>) => T,
+): Promise<T | undefined>;
+export function protectBackupFiles<T>(
+  directory: string | undefined,
+  snapshot: () => T | Promise<T>,
+  fileIds: (files: T) => string[],
+): Promise<{ files: T; release(): Promise<void> }>;

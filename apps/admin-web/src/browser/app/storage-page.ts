@@ -70,6 +70,7 @@ interface Result {
   projectName: string | null;
   projectId: string | null;
   isFinal: boolean;
+  keptReason?: "latest" | "all" | "individual";
   sourceExpiresAt: string | null;
 }
 interface Choice {
@@ -79,6 +80,7 @@ interface Choice {
   size: number;
   reasons: string[];
   project?: string;
+  expires?: string;
   oneOff?: boolean;
 }
 
@@ -90,6 +92,7 @@ const labels: Record<string, AppMessage> = {
   reviewed: "keepReview",
   adopted: "keepAdopted",
   final: "finalVersion",
+  kept: "keptOutput",
   revision_reference: "storageShared",
   draft_reference: "keepDraft",
   job_reference: "keepHistory",
@@ -106,7 +109,7 @@ const labels: Record<string, AppMessage> = {
   selection_protected: "keepProtected",
 };
 const reasons = (names: string[]) =>
-  names.map((name) => msg(labels[name] ?? "cleanupChanged")).join(" · ");
+  names.map((name) => msg(labels[name] ?? "cleanupChanged")).join("\n");
 const explanations: Record<string, AppMessage> = {
   latest: "whyLatest",
   draft_origin: "whyDraft",
@@ -122,10 +125,10 @@ const estimate = (size: number) =>
   `<dt>${t("storageEstimate")}</dt><dd>${bytes(size)}</dd>`;
 const crumb = (url: string, title: string) =>
   `<a class="crumb" data-icon="back" href="${escape(url)}">${escape(title)}</a>`;
-const summary = () =>
-  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><p class="total"></p><dl class="kv"><dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="input"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
-const heading = (id: string, n: number, label: AppMessage) =>
-  `<div class="sec-head"><h2 id="${id}">${n}. ${t(label)} <span class="small muted"></span></h2></div>`;
+const summary = (project = false) =>
+  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><dl class="kv">${project ? `<dt>${t("project")}</dt><dd class="total"></dd>` : ""}<dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="source-size"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
+const heading = (id: string, label: AppMessage) =>
+  `<div class="sec-head"><h2 id="${id}">${t(label)} <span class="small muted"></span></h2></div>`;
 
 function showUsage(
   root: HTMLElement,
@@ -175,27 +178,30 @@ function showUsage(
       usage?.measuredAt ?? new Date().toISOString(),
       appLanguage(),
     ),
-    ".total": project
-      ? msg("project") +
-        " · " +
-        bytes(total) +
-        " (" +
-        String(used ? Math.round((100 * total) / used) : 0) +
-        "%)"
-      : "",
+    ...(project
+      ? {
+          ".total":
+            bytes(total) +
+            " (" +
+            String(used ? Math.round((100 * total) / used) : 0) +
+            "%)",
+        }
+      : {}),
     ".output": bytes(data.outputBytes),
     ".inputs":
       msg("storageInputs") +
-      (project ? ` (${project.revisionCount} ${msg("projectRevisions")})` : ""),
-    ".input": bytes(data.sourceBytes),
+      (project
+        ? ` (${msg("projectRevisionCount", { count: project.revisionCount })})`
+        : ""),
+    ".source-size": bytes(data.sourceBytes),
     ".reserved": msg("storageReserved", {
       count: project ? reservations : account.reservationCount,
     }),
     ".reserve": bytes(data.reservedOutputBytes),
     "dd.other": bytes(extra),
     ".wait-note": level === "full" && !project ? msg("storageWait") : "",
-    "#results-title span": "· " + bytes(data.outputBytes),
-    "#cleanup-title span": "· " + bytes(data.sourceBytes),
+    "#results-title span": bytes(data.outputBytes),
+    "#cleanup-title span": bytes(data.sourceBytes),
   };
   return Object.entries(values)
     .map(([key, value]) => readout(root, key, value))
@@ -214,7 +220,7 @@ function choiceTable(project: boolean) {
   ];
   return (
     zone() +
-    table("sel stack", headers, "storage-rows") +
+    table("sel stack", headers, "storage-rows", project ? 4 : 5) +
     `<p id="storage-empty" hidden>${t(project ? "noRevisionsYet" : "noConversionHistory")}</p><div class="sum"><span role="status"></span><button class="btn primary" disabled>${t("storageReview")}</button></div><div class="pager"><span class="muted small" id="result-status" role="status"></span><a id="storage-next" class="btn" hidden>${t("nextPage")}</a></div>`
   );
 }
@@ -229,16 +235,19 @@ function choices(root: HTMLElement, project: string | undefined) {
   );
   let dialog: HTMLDialogElement | null = null,
     submitting = false;
+  const projectCell = (item: Choice) =>
+    escape(item.project) +
+    (item.expires ? `<p class="small">${escape(item.expires)}</p>` : "");
   const render = (item: Choice) => {
     const id = escape(item.id),
       reason = escape(reasons(item.reasons));
     const actions = project
       ? menu(
-          item.name + " · " + msg("actions"),
+          msg("actions") + ": " + item.name + " (" + item.id.slice(-8) + ")",
           `<button class="item" data-protect>${t(item.reasons.includes("protected") ? "storageUnprotect" : "storageProtect")}</button><a class="item" href="/app/projects/${project}/edit/?revision=${encodeURIComponent(item.id)}">${t("editFromThisRevision")}</a>`,
         )
       : "";
-    return `<td class="ck"><input type="checkbox" id="pick-${id}" ${reason ? "disabled" : ""} aria-describedby="why-${id}"></td><td class="main"><label for="pick-${id}">${escape(item.name)}</label></td>${project ? "" : `<td class="sub">${escape(item.project)}</td>`}<td class="sub why" id="why-${id}">${reason ? `<span class="phone-only">${t("storageWhy")} · </span>${reason}` : ""}</td><td class="sub">${escape(date(item.createdAt))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>${project ? `<td class="act">${actions}</td>` : ""}`;
+    return `<td class="ck"><label class="check"><input type="checkbox" id="pick-${id}" ${reason ? "disabled" : ""} aria-describedby="why-${id}"></label></td><td class="main"><label for="pick-${id}">${escape(item.name)}</label></td>${project ? "" : `<td class="sub">${projectCell(item)}</td>`}<td class="sub why" id="why-${id}">${reason ? `<span class="phone-only">${t("storageWhy")}<br></span>${reason}` : ""}</td><td class="sub">${escape(date(item.createdAt))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>${project ? `<td class="act">${actions}</td>` : ""}`;
   };
   const entries = rows<Choice>(body, render, (row, item) => {
     const box = required(row.querySelector("input"), "input");
@@ -255,7 +264,7 @@ function choices(root: HTMLElement, project: string | undefined) {
     box.disabled = !box.checked && !!item.reasons.length;
     const why = required(row.querySelector(".why"), ".why");
     why.innerHTML = item.reasons.length
-      ? `<span class="phone-only">${t("storageWhy")} · </span>${escape(reasons(item.reasons))}`
+      ? `<span class="phone-only">${t("storageWhy")}<br></span>${escape(reasons(item.reasons))}`
       : "";
     const protect = row.querySelector("[data-protect]");
     if (protect)
@@ -265,7 +274,7 @@ function choices(root: HTMLElement, project: string | undefined) {
           : "storageProtect",
       );
     if (!project)
-      required(row.cells[2], "row.cells").textContent = item.project ?? "";
+      required(row.cells[2], "row.cells").innerHTML = projectCell(item);
     required(row.querySelector(".r1"), ".r1").textContent = bytes(item.size);
     return true;
   });
@@ -298,13 +307,15 @@ function choices(root: HTMLElement, project: string | undefined) {
   }
   body.onchange = (e) => {
     const box = e.target as HTMLInputElement;
-    if (
-      !box.checked &&
-      entries.current.get(
-        required(required(box.closest("tr"), "tr").dataset.id, "id"),
-      )?.reasons.length
-    )
-      box.disabled = true;
+    if (!box.checked) {
+      const row = required(box.closest("tr"), "tr");
+      const id = required(row.dataset.id, "id");
+      if (row.dataset.offPage) {
+        entries.current.delete(id);
+        row.remove();
+        root.querySelector<HTMLSelectElement>("#storage-sort")?.focus();
+      } else if (entries.current.get(id)?.reasons.length) box.disabled = true;
+    }
     update();
   };
   update();
@@ -320,23 +331,38 @@ function choices(root: HTMLElement, project: string | undefined) {
       submitting = value;
       update();
     },
-    show(items: Choice[], complete: boolean) {
+    show(items: Choice[], complete: boolean, reorder = false) {
       const chosen = selected();
+      if (reorder && entries.current.size) {
+        // Keep checked rows visible even if they fall outside the new page.
+        for (const row of [...body.rows]) {
+          if (row.querySelector("input:checked")) continue;
+          entries.current.delete(required(row.dataset.id, "id"));
+          row.remove();
+        }
+        entries.insert(items);
+        const nodes = new Map(
+          [...body.rows].map((row) => [row.dataset.id, row]),
+        );
+        body.prepend(...items.map(({ id }) => required(nodes.get(id), "row")));
+      }
       for (const item of chosen) {
         const changed = items.find((next) => next.id === item.id);
+        const row = document.getElementById("pick-" + item.id)?.closest("tr");
+        if (row && changed) delete row.dataset.offPage;
+        else if (row && reorder && !complete) row.dataset.offPage = "true";
         if (
           changed ? JSON.stringify(item) !== JSON.stringify(changed) : complete
         )
           invalidate(dialog);
         if (!changed && complete) {
           item.reasons = ["plan_changed"];
-          const row = document.getElementById("pick-" + item.id)?.closest("tr");
           if (row && document.getSelection()?.isCollapsed)
             required(row.querySelector(".why"), "why").textContent =
               msg("deleted");
         }
       }
-      const applied = entries.apply(items, complete);
+      const applied = entries.apply(items, complete, !project);
       required(
         root.querySelector<HTMLElement>("#storage-empty"),
         "#storage-empty",
@@ -372,7 +398,7 @@ function installInputs(
   query: URLSearchParams,
 ) {
   const cursor = query.get("cursor") ?? "";
-  root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div><p>${t("storageUnassigned")}</p>${zone()}${table("stack", [t("date"), t("storageInputs"), t("storageSize")], "inputs")}<p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
+  root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div><p>${t("storageUnassigned")}</p>${zone()}${table("stack", [t("date"), "ID", t("storageInputs"), t("storageSize")], "inputs", 3)}<p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
   const availability = (item: SourceDownloadPage["items"][number]) =>
     item.availability === "ready"
       ? item.expiresAt
@@ -384,7 +410,7 @@ function installInputs(
   const files = rows<SourceDownloadPage["items"][number]>(
     required(root.querySelector("#inputs"), "inputs"),
     (item) =>
-      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${escape(date(item.createdAt))} · ${escape(item.id.slice(-8))}</a></td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
+      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${escape(date(item.createdAt))}<span class="sr"> (${escape(item.id.slice(-8))})</span></a></td><td>${escape(item.id.slice(-8))}</td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
     (row, item) =>
       readout(row, ".sub", availability(item)) &&
       readout(row, ".r1", bytes(item.size)),
@@ -432,83 +458,120 @@ function installAccount(
   query: URLSearchParams,
 ) {
   root.innerHTML = `<div class="head"><h1>${t("storageTitle")}</h1></div>${summary()}
- <section class="sec" aria-labelledby="results-title">${heading("results-title", 1, "storageResults")}<p>${t("storageOrder")}</p>${choiceTable(false)}</section>
- <section class="sec" aria-labelledby="cleanup-title">${heading("cleanup-title", 2, "storageRevisions")}<p>${t("storageChooseProject")}</p>${table("stack after-block", [t("project"), t("projectRevisions"), t("storageInputs")], "storage-projects")}<div class="pager"><a class="btn" id="projects-next" hidden>${t("nextPage")}</a></div></section>
+ <section class="sec" aria-labelledby="results-title">${heading("results-title", "storageResults")}<p>${t("storageOrder")}</p>
+ <label class="field after-block"><span>${t("storageSort")}</span><select id="storage-sort" autocomplete="off">
+ <option value="size">${t("storageLargest")}</option><option value="newest">${t("storageNewest")}</option><option value="oldest">${t("storageOldest")}</option>
+ </select></label>${choiceTable(false)}</section>
+ <section class="sec" aria-labelledby="cleanup-title">${heading("cleanup-title", "storageRevisions")}<p>${t("storageChooseProject")}</p>${table("stack after-block", [t("project"), t("projectRevisions"), t("storageInputs")], "storage-projects", 2)}<div class="pager"><a class="btn" id="projects-next" hidden>${t("nextPage")}</a></div></section>
  <section class="sec"><h2>${t("storageUnassigned")}</h2><p id="unassigned"></p><a class="btn" href="?inputs=true">${t("storageInputs")}</a></section>`;
   const selection = choices(root, undefined);
   const projects = rows<Account["items"][number]>(
     required(root.querySelector("#storage-projects"), "#storage-projects"),
     (item) =>
-      `<td class="main"><a href="/app/projects/${encodeURIComponent(item.id)}/storage/">${escape(item.displayName)}</a></td><td class="sub num">${item.revisionCount}</td><td class="r1 r num nowrap">${bytes(item.sourceBytes)}</td>`,
+      `<td class="main"><a href="/app/projects/${encodeURIComponent(item.id)}/storage/">${escape(item.displayName)}</a></td><td class="sub num"><span class="phone-only">${escape(msg("projectRevisionCount", { count: item.revisionCount }))}</span><span class="wide-count">${item.revisionCount}</span></td><td class="r1 r num nowrap">${bytes(item.sourceBytes)}</td>`,
     (row, item) =>
       readout(row, "a", item.displayName) &&
-      readout(row, ".sub", String(item.revisionCount)) &&
+      readout(
+        row,
+        ".phone-only",
+        msg("projectRevisionCount", { count: item.revisionCount }),
+      ) &&
+      readout(row, ".wide-count", String(item.revisionCount)) &&
       readout(row, ".r1", bytes(item.sourceBytes)),
   );
-  const accountCursor = query.get("projects") ?? "",
-    jobCursor = query.get("results") ?? "";
-  const controller = watchProjects(
-    root,
-    [
-      {
-        url:
-          api +
-          "/storage-usage?pageSize=50&cursor=" +
-          encodeURIComponent(accountCursor),
-        change(raw) {
-          const data = raw as Account;
-          nextPage(root, "projects-next", "projects", data.nextCursor);
-          const applied = projects.apply(
-            data.items,
-            !data.nextCursor && !accountCursor,
-          );
-          return (
-            showUsage(root, data) &&
-            readout(
-              root,
-              "#unassigned",
-              msg("storageExpires", {
-                count: data.unassigned.count,
-                size: bytes(data.unassigned.bytes),
-              }),
-            ) &&
-            applied
-          );
-        },
-      },
-      {
-        url:
-          api +
-          "/jobs?sort=size&pageSize=50&cursor=" +
-          encodeURIComponent(jobCursor),
-        change(raw) {
-          const page = raw as { items: Result[]; nextCursor: string | null };
-          nextPage(root, "storage-next", "results", page.nextCursor);
-          return selection.show(
-            page.items.map((job) => ({
-              id: job.id,
-              name: job.entrypoint || job.id,
-              createdAt: job.createdAt,
-              size: job.outputBytes,
-              oneOff: !job.projectId,
-              project:
-                job.projectName ??
-                msg("storageNoProject") +
-                  (job.sourceExpiresAt
-                    ? " · " +
-                      msg("sourceDownloadExpiresAt", {
-                        date: date(job.sourceExpiresAt),
-                      })
-                    : ""),
-              reasons: job.isFinal ? ["final"] : [],
-            })),
-            !page.nextCursor && !jobCursor,
-          );
-        },
-      },
-    ],
-    fetcher,
+  const accountCursor = query.get("projects") ?? "";
+  const sort = required(
+    root.querySelector<HTMLSelectElement>("#storage-sort"),
+    "sort",
   );
+  let nextProjects: string | null = null;
+  const account: RefreshSource = {
+    url:
+      api +
+      "/storage-usage?pageSize=50&cursor=" +
+      encodeURIComponent(accountCursor),
+    change(raw) {
+      const data = raw as Account;
+      nextProjects = data.nextCursor;
+      nextPage(root, "projects-next", "projects", nextProjects);
+      const applied = projects.apply(
+        data.items,
+        !data.nextCursor && !accountCursor,
+      );
+      return (
+        showUsage(root, data) &&
+        readout(
+          root,
+          "#unassigned",
+          msg("storageExpires", {
+            count: data.unassigned.count,
+            size: bytes(data.unassigned.bytes),
+          }),
+        ) &&
+        applied
+      );
+    },
+  };
+  function results(params: URLSearchParams): RefreshSource {
+    const jobCursor = params.get("results") ?? "";
+    const order = params.get("sort");
+    sort.value = order === "newest" || order === "oldest" ? order : "size";
+    let first = true;
+    return {
+      url:
+        api +
+        "/jobs?sort=" +
+        sort.value +
+        "&pageSize=50&cursor=" +
+        encodeURIComponent(jobCursor),
+      change(raw) {
+        const page = raw as { items: Result[]; nextCursor: string | null };
+        nextPage(root, "storage-next", "results", page.nextCursor);
+        const reorder = first;
+        first = false;
+        return selection.show(
+          page.items.map((job) => ({
+            id: job.id,
+            name: job.entrypoint || job.id,
+            createdAt: job.createdAt,
+            size: job.outputBytes,
+            oneOff: !job.projectId,
+            project: job.projectName ?? msg("storageNoProject"),
+            expires:
+              job.projectName == null && job.sourceExpiresAt
+                ? msg("sourceDownloadExpiresAt", {
+                    date: date(job.sourceExpiresAt),
+                  })
+                : "",
+            reasons: [
+              ...(job.isFinal ? ["final"] : []),
+              ...(job.keptReason ? ["kept"] : []),
+            ],
+          })),
+          !page.nextCursor && !jobCursor,
+          reorder,
+        );
+      },
+    };
+  }
+  const sources = [account, results(query)];
+  const controller = watchProjects(root, sources, fetcher);
+  function changeOrder() {
+    // A new source starts with no cached response or ETag for the previous URL.
+    sources[1] = results(new URLSearchParams(location.search));
+    nextPage(root, "storage-next", "results", null);
+    nextPage(root, "projects-next", "projects", nextProjects);
+    controller.refresh();
+  }
+  sort.onchange = () => {
+    const url = new URL(location.href);
+    url.searchParams.set("sort", sort.value);
+    url.searchParams.delete("results");
+    history.pushState(null, "", url);
+    changeOrder();
+    sort.focus();
+  };
+  window.addEventListener("popstate", changeOrder);
   selection.review.onclick = () => {
     const items = selection.selected(),
       oneOff = items.filter((item) => item.oneOff);
@@ -561,9 +624,9 @@ function installCleanup(
   const path = api + "/projects/" + id,
     projectUrl = "/app/projects/" + id + "/",
     cleanup = path + "/revision-cleanup";
-  root.innerHTML = `<div class="head"><div>${crumb(projectUrl, msg("project"))}<h1>${t("projectStorage")}</h1></div></div>${summary()}
- <section class="sec" aria-labelledby="results-title">${heading("results-title", 1, "storageResults")}<p>${t("storageKeepTex")}</p><div class="actions after-block"><a class="btn" href="/app/storage/">${t("storagePickResults")}</a></div></section>
- <section class="sec" aria-labelledby="cleanup-title">${heading("cleanup-title", 2, "storageRevisions")}<p>${t("storageDelay")}</p>
+  root.innerHTML = `<div class="head"><div>${crumb(projectUrl, msg("project"))}<h1>${t("projectStorage")}</h1></div></div>${summary(true)}
+ <section class="sec" aria-labelledby="results-title">${heading("results-title", "storageResults")}<p>${t("storageKeepTex")}</p><div class="actions after-block"><a class="btn" href="/app/storage/">${t("storagePickResults")}</a></div></section>
+ <section class="sec" aria-labelledby="cleanup-title">${heading("cleanup-title", "storageRevisions")}<p>${t("storageDelay")}</p>
  <details class="more reasons"><summary data-icon="disclose">${t("storageWhy")}</summary><div><dl class="kv">${Object.entries(
    explanations,
  )
@@ -708,12 +771,12 @@ function installCleanup(
       .filter((entry) => entry.reasons.length)
       .map(
         (entry) =>
-          name(items, entry.revisionId) + " · " + reasons(entry.reasons),
+          `<dt>${escape(name(items, entry.revisionId))}</dt><dd>${escape(reasons(entry.reasons))}</dd>`,
       );
     report(
       msg("cleanupChanged"),
       "warning",
-      messages.map((message) => `<p>${escape(message)}</p>`).join(""),
+      `<dl class="kv">${messages.join("")}</dl>`,
     );
     controller.refresh();
   }

@@ -8,10 +8,13 @@ export function resolveRenderDate(
   const profile = database.jobs.reproducibility(job.id);
   if (profile === undefined) return undefined;
   return {
-    mode: profile.mode,
-    epochSeconds:
-      profile.mode === "latest" && profile.policyVersion === 2
-        ? Math.floor(Date.now() / 1000)
-        : profile.epochSeconds,
+    datePolicyVersion: profile.policyVersion,
+    appliedReproducibility: {
+      mode: profile.mode,
+      epochSeconds:
+        profile.mode === "latest" && profile.policyVersion === 2
+          ? Math.floor(Date.now() / 1000)
+          : profile.epochSeconds,
+    },
   };
 }

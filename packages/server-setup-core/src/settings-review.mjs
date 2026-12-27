@@ -54,6 +54,12 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
     values: ["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"],
   }),
   "authentication.oidc.displayName": text(authentication, { default: "OIDC" }),
+  "authentication.accessRequestsEnabled": field("boolean", authentication, {
+    default: true,
+  }),
+  "authentication.oidc.requestsEnabled": field("boolean", authentication, {
+    default: false,
+  }),
   "authentication.issuer": text(authentication),
   "authentication.adminAudience": text(authentication),
   "authentication.remoteMcpAudience": text(authentication),
@@ -284,7 +290,12 @@ export function patchServerSetupReview(
       delete auth[key];
     }
   } else {
-    for (const key of ["issuer", "adminAudience", "remoteMcpAudience"]) {
+    for (const key of [
+      "issuer",
+      "adminAudience",
+      "remoteMcpAudience",
+      "accessRequestsEnabled",
+    ]) {
       reject("authentication." + key);
       delete auth[key];
     }
@@ -430,10 +441,16 @@ export function setupSettingsView(
     const host = values[name];
     const override = overrides[schema.environment] ?? null;
     const fallback =
-      name === "authentication.oidc.displayName" &&
-      review.deployment.authentication.authentication.oidc
+      (name === "authentication.accessRequestsEnabled" &&
+        review.deployment.authentication.authentication.backend ===
+          "cloudflare-access") ||
+      (name === "authentication.oidc.requestsEnabled" &&
+        review.deployment.authentication.authentication.oidc)
         ? schema.default
-        : null;
+        : name === "authentication.oidc.displayName" &&
+            review.deployment.authentication.authentication.oidc
+          ? schema.default
+          : null;
     return {
       name,
       ...schema,

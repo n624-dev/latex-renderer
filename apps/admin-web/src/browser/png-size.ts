@@ -181,7 +181,7 @@ export function pngSizeControl({
       cancel = document.createElement("button");
     trigger.type = cancel.type = "button";
     trigger.className = "btn quiet";
-    trigger.textContent = message("pngSizeSave") + "…";
+    trigger.textContent = message("pngSizeSave");
     trigger.setAttribute("aria-haspopup", "dialog");
     heading.textContent = message("pngSizeTitle");
     heading.id = list.id + "-heading";
@@ -268,7 +268,10 @@ export function pngSizeControl({
         headers: { "Accept-Language": document.documentElement.lang || "en" },
       });
       if (!active()) return;
-      if (response.status === 503) {
+      if (
+        response.status === 503 &&
+        response.headers.get("X-Renderer-Error") !== "LOCKDOWN"
+      ) {
         await response.body?.cancel();
         if (!active()) return;
         status.textContent = message("waitingForPreviewGeneration");

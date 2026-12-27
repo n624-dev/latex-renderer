@@ -25,6 +25,8 @@ export const gatewayIngressPaths = [
   "/api/v1/environment",
   "/api/v1/environment/*",
   "/api/v1/pdf-inspections/compare",
+  "/api/v1/fonts",
+  "/api/v1/fonts/*",
   "/api/v1/projects",
   "/api/v1/projects/*",
 ];

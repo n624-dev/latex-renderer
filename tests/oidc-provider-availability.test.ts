@@ -218,6 +218,21 @@ async function errorOf(response: Response) {
 }
 
 describe("OIDC provider availability", () => {
+  it("only forwards the explicit account chooser prompt", async () => {
+    const { app } = await fixture();
+    for (const prompt of ["", "select_account", "none", "login"]) {
+      const response = await app.request(
+        "/auth/oidc/start" + (prompt ? "?prompt=" + prompt : ""),
+      );
+      expect(response.status).toBe(302);
+      const authorization = new URL(response.headers.get("Location") ?? "");
+      expect(authorization.searchParams.get("prompt")).toBe(
+        prompt === "select_account" ? prompt : null,
+      );
+      expect(authorization.searchParams.get("state")).toBeTruthy();
+    }
+  });
+
   it.each([
     ["an unreachable provider", unreachable, "transport"],
     ["a timeout", timedOut, "timeout"],

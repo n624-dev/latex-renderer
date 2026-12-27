@@ -14,6 +14,7 @@ import {
   previewResolutionLimits,
 } from "@latex-renderer/contracts";
 import {
+  lockdownGeneration,
   artifactStoragePath,
   previewResolutionOf,
   protectArtifactDownloadLeases,
@@ -163,12 +164,14 @@ export async function recoverPreviewRequests(
       );
       await cleanup(db, config, request, owns);
       db.transaction(() =>
-        db.previews.finish(
-          request,
-          recoveryOwner,
-          nowIso(),
-          "PREVIEW_INTERRUPTED",
-        ),
+        lockdownGeneration(db) !== request.lockdown_generation
+          ? db.previews.requeue(request, recoveryOwner, nowIso())
+          : db.previews.finish(
+              request,
+              recoveryOwner,
+              nowIso(),
+              "PREVIEW_INTERRUPTED",
+            ),
       );
     } catch {
       // Retain the reservation and running state. Another attempt may not run
@@ -273,6 +276,7 @@ export async function processPreview(
       staging = join(p.work, "staging"),
       candidate = join(p.work, "candidate");
     const lifecycle = {
+      generation: request.lockdown_generation,
       owns: () =>
         owns() &&
         !lost &&
@@ -365,6 +369,7 @@ export async function processPreview(
       artifact = await convert(selection.image);
     } catch (error) {
       if (
+        lockdownGeneration(db) !== request.lockdown_generation ||
         !selection.usePinned ||
         !lifecycle.owns() ||
         (resolution !== undefined && isFinalVariantFailure(error)) ||
@@ -387,6 +392,7 @@ export async function processPreview(
     await cleanup(db, config, request, lifecycle.owns, true);
     db.transaction(() => {
       if (
+        lockdownGeneration(db) !== request.lockdown_generation ||
         !lifecycle.owns() ||
         !db.previews.finish(request, config.workerId, nowIso())
       )
@@ -419,7 +425,8 @@ export async function processPreview(
       });
     });
   } catch (error) {
-    requeue = error instanceof RendererOutputUnavailable;
+    requeue =
+      error instanceof RendererOutputUnavailable || code(error) === "LOCKDOWN";
     if (!requeue && error instanceof RendererCleanupDeferred) {
       deferred = true;
       throw error;
@@ -452,6 +459,8 @@ export async function processPreview(
         db.previews.requeue(request, config.workerId, nowIso());
       else if (failure && !deferred)
         db.transaction(() => {
+          if (lockdownGeneration(db) !== request.lockdown_generation)
+            return db.previews.requeue(request, config.workerId, nowIso());
           if (db.previews.finish(request, config.workerId, nowIso(), failure))
             db.audit({
               actorType: "system",

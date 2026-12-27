@@ -211,7 +211,7 @@ describe("administrator external identity lifecycle", () => {
     expect(adminScript).toContain("秘密値は入力しないでください");
     expect(adminScript).toContain("/identities/");
     expect(adminScript).toContain("/unlink");
-    expect(adminScript).toContain('fetch("/auth/logout"');
+    expect(adminScript).toContain('browserFetch("/auth/logout"');
     expect(adminScript).not.toContain("/session/claim-subject");
   });
 });

@@ -4,10 +4,10 @@ category: Drift og utvikling
 title: Referanse for drift og utvikling
 description: Lagring og gjenoppretting av klientutdata, MCP-autentisering og migrering av eldre installasjoner.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "fe5e5d8b0326"
-translatedFrom: "e55c8399e38c"
+revision: "7de92e49c9ac"
+translatedFrom: "229685a8abae"
 ---
 
 ## Lagre og gjenopprett resultater {#成果物の保存-復旧の仕様}
@@ -85,7 +85,7 @@ translatedFrom: "e55c8399e38c"
 >     }
 >   }
 >   ```
->   Når det er usikkert om jobben ble godtatt, inneholder renderingsfeil `admissionUncertain` og `idempotencyKey`, samt ID-en til de aktuelle inndataene, den lagrede revisjonen eller jobben som gjentas. Når en jobb-ID er kjent, kan du fortsette å følge jobben med `jobId` og `lastStatus`. Hvis `lastStatus` er null, har klienten ennå ikke lest statusen.
+>   Når det er usikkert om jobben ble godtatt, inneholder renderingsfeil `admissionUncertain` og `idempotencyKey`, samt ID-en til de aktuelle inndataene, den lagrede versjonen eller jobben som gjentas. Når en jobb-ID er kjent, kan du fortsette å følge jobben med `jobId` og `lastStatus`. Hvis `lastStatus` er null, har klienten ennå ikke lest statusen.
 > - **Jobben ble avsluttet med feil, for eksempel en LaTeX-feil (avslutningskode `2`).** `result` inneholder jobbdata og lagrede stier. Svaret inneholder `success: false`.
 
 ## Migrering og gjenoppretting av eldre versjoner {#旧版からの移行と特殊復旧}
@@ -94,23 +94,23 @@ Ved oppgradering fra v1.7.4 til og med v1.7.8 må du først kjøre forhåndskont
 
 > [!DETAILS] 履歴資料　Migrer eldre oppdateringsverktøy og løs utpakkingsfeil
 >
-> ### Forberedelser til oppdatering fra eldre versjoner · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Forberedelser til oppdatering fra eldre versjoner (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Denne veiledningen dekker ikke oppgradering på samme vert fra v1.0.0–v1.1.6 / v1.3.0. Behold den gamle serveren og dataene, og [sett opp en egen server](/no/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > I `/etc/latex-renderer/update-manager.env` setter du `UPDATE_DEPLOY_USER` til en eksisterende konto uten root-rettigheter med påloggingsinformasjon for utrulling og en annen UID enn `latex-renderer-update`.
 >
 > Ved installasjon av v1.3.3–v1.3.4 må utrullingskontoen kunne kjøre `$HOME/.local/share/pnpm/bin/pnpm` i versjon `11.24.0`.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Installer disse pakkene før den første oppdateringen. v1.7.3 krever `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Installer disse pakkene før den første oppdateringen. v1.7.3 krever `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Bruk kommandoene nedenfor til å opprette og kontrollere sikkerhetskopien i stedet for å bruke administrasjonssiden.
+> **v1.2.x / v1.3.1–v1.6.9** — Bruk kommandoene nedenfor til å opprette og kontrollere sikkerhetskopien i stedet for å bruke administrasjonssiden.
 >
 > Lagre innholdet i lagringsområdet og konfigurasjonen separat før hvert trinn. Kontroller det nye arkivet fra `BACKUP_DIRECTORY` med den installerte versjonen du stoler på. Vent på `restore_test.completed`. v1.2.x sikkerhetskopierer bare SQLite.
 >
@@ -131,11 +131,11 @@ Ved oppgradering fra v1.7.4 til og med v1.7.8 må du først kjøre forhåndskont
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Oppdateringer → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Oppdateringer → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Nettappen og API-et får ikke sudo-rettigheter eller GitHub-token.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -205,12 +205,12 @@ Ved oppgradering fra v1.7.4 til og med v1.7.8 må du først kjøre forhåndskont
 
 > [!DETAILS] Regler for deling og lagring
 >
-> - Nettappen (`/app/`), CLI, det offentlige API-et, Local MCP og Remote MCP deler prosjekter og historikken med uforanderlige revisjoner per bruker. Flere API-nøkler eller tjenestekontoer for samme bruker kan lese og oppdatere dem. Du kan også bruke midlertidige inndata og jobber uten å lagre dem i et prosjekt.
-> - Kombinasjonen av inndata, hoveddokument, motor og utdataformater identifiserer revisjonen. Revisjoner med ulike utdata kan dele inndata. Formatene som velges under **Konverter på nytt**, gjelder bare denne kjøringen. Velg opprinnelige innstillinger for å bruke utdataene som er lagret på revisjonen.
-> - **Sletting av prosjekt.** Når slettingen er fullført, forsvinner prosjektet. Samme transaksjon sletter utkastet, endringsbeskrivelser, notater fra PDF-gjennomgang og dokumentvilkår som ingen endring eller gjennomgang viser til. Teksten i vilkår med referanser og revisjons-, gjennomgangs- og auditposter beholdes. For prosjekter slettet før migrering 034 gjør planlagt opprydding det samme for opptil 100 prosjekter per kjøring.
-> - **Inndatafiler og kvote.** ZIP-filer som aktive revisjoner, utkast eller beholdte jobber bruker, kan beholdes etter utløp. Etter utløp kan automatisk opprydding fjerne ZIP-filen når aktive referanser og beskyttelse for sikkerhetskopiering opphører. Hvis en administrator ber om en tillatt sletting av inndata, fjerner oppryddingen filen. Prosjektmetadata er utenfor kvoten. Størrelsen på inndata teller frem til filen er slettet.
-> - **Databaserader for inndata.** En rad kan som standard ryddes 30 dager etter at filen er slettet (`SOURCE_HISTORY_RETENTION_DAYS`). Opprydding fjerner opptil 1 000 rader per kjøring. Referanser fra revisjoner av slettede prosjekter eller gyldige poster for gjentatte forespørsler gjør at raden beholdes. Rader med slettede filer bruker ingen kvote.
-> - **Gjenoppretting.** Brukere kan ikke angre sletting av et prosjekt. Planlagte sikkerhetskopier inneholder databasen og ZIP-filene som aktive revisjoner, utkast og pågående forhåndsvisninger trenger. Tidligere sikkerhetskopier kan inneholde dataene som fantes da de ble tatt, så lenge kopiene beholdes.
+> - Nettappen (`/app/`), CLI, det offentlige API-et, Local MCP og Remote MCP deler prosjekter og historikken med uforanderlige versjoner per bruker. Flere API-nøkler eller tjenestekontoer for samme bruker kan lese og oppdatere dem. Du kan også bruke midlertidige inndata og jobber uten å lagre dem i et prosjekt.
+> - Kombinasjonen av inndata, hoveddokument, motor og utdataformater identifiserer versjonen. Versjoner med ulike utdata kan dele inndata. Formatene som velges under **Konverter på nytt**, gjelder bare denne kjøringen. Velg opprinnelige innstillinger for å bruke utdataene som er lagret på versjonen.
+> - **Sletting av prosjekt.** Når slettingen er fullført, forsvinner prosjektet. Samme transaksjon sletter utkastet, endringsbeskrivelser, notater fra PDF-gjennomgang og dokumentvilkår som ingen endring eller gjennomgang viser til. Teksten i vilkår med referanser og versjons-, gjennomgangs- og auditposter beholdes. For prosjekter slettet før migrering 034 gjør planlagt opprydding det samme for opptil 100 prosjekter per kjøring.
+> - **Inndatafiler og kvote.** ZIP-filer som aktive versjoner, utkast eller beholdte jobber bruker, kan beholdes etter utløp. Etter utløp kan automatisk opprydding fjerne ZIP-filen når aktive referanser og beskyttelse for sikkerhetskopiering opphører. Hvis en administrator ber om en tillatt sletting av inndata, fjerner oppryddingen filen. Prosjektmetadata er utenfor kvoten. Størrelsen på inndata teller frem til filen er slettet.
+> - **Databaserader for inndata.** En rad kan som standard ryddes 30 dager etter at filen er slettet (`SOURCE_HISTORY_RETENTION_DAYS`). Opprydding fjerner opptil 1 000 rader per kjøring. Referanser fra versjoner av slettede prosjekter eller gyldige poster for gjentatte forespørsler gjør at raden beholdes. Rader med slettede filer bruker ingen kvote.
+> - **Gjenoppretting.** Brukere kan ikke angre sletting av et prosjekt. Tidligere sikkerhetskopier kan inneholde dataene som fantes da de ble tatt, så lenge kopiene beholdes. [Opprett, kontroller og gjenopprett sikkerhetskopier](/no/docs/backups/)
 
 ## Grensesnittspråk {#表示言語}
 
@@ -225,13 +225,25 @@ Redigeringsverktøyet lagrer **Visningsspråk** på kontoen. Mangler innstilling
 
 Redigeringsverktøyet støtter engelsk, japansk, forenklet kinesisk, koreansk, spansk, portugisisk, fransk, tysk, italiensk, russisk, tyrkisk, polsk, tsjekkisk, nederlandsk, svensk, norsk bokmål, dansk og finsk. Logger fra TeX og eksterne pakker beholder originalteksten av hensyn til feilsøkingen.
 
+## Revisjonslogg {#監査ログ}
+
+Administrasjonen viser aktør, mål og resultat per handling. Detaljene viser begge tidspunktene. Manglende resultat betyr ikke feil.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Vellykket (`succeeded`), Mislyktes (`failed`), Pågår (`in_progress`), Ingen resultatregistrering (`no_result`)
+
 ## Gjenopprett revisjonslogger {#監査ログの復旧}
 
 Etter gjenoppretting av databasen kan eksportposisjonen (`export_database_id`, radsekvensen `export_sequence` og `export_token`) avvike fra databasens tilstand. Da stoppes eksport og opprydding for å beskytte dataene.
 
 1. Stopp eksport- og oppryddingstjenester og tilhørende tidsur under undersøkelse og gjenoppretting.
 2. Bevar den gjenopprettede databasen, eksisterende krypterte eksporter og alle nåværende og eldre kontrollpunktfiler separat. Verifiser integritet, fremmednøkler og migreringstilstand i den gjenopprettede databasen.
-3. Hvis det ikke finnes et kompatibelt kontrollpunkt og du velger å eksportere de tilgjengelige radene på nytt, flytt kontrollpunktfilene utenfor aktive stier. Kontroller også stien for `AUDIT_EXPORT_CHECKPOINT` hvis den er satt. Behold revisjonsradene, SQLite-sekvenser og `export.lock`.
+3. Hvis det ikke finnes et kompatibelt kontrollpunkt og du velger å eksportere de tilgjengelige radene på nytt, flytt kontrollpunktfilene utenfor aktive stier. Kontroller også stien for `AUDIT_EXPORT_CHECKPOINT` hvis den er satt. Behold versjonsradene, SQLite-sekvenser og `export.lock`.
 4. Kjør en manuell eksport med påloggingsopplysningene for produksjonstjenesten. Kontroller at utdataene kan dekrypteres og at det er opprettet et nytt kontrollpunkt i format 3, før du starter tidsurene på nytt.
 
 Bare radene som faktisk finnes i den gjenopprettede databasen, eksporteres på nytt. Bruk `export_database_id`, `export_sequence` og `export_token` sammen for å finne duplikater. Dato og klokkeslett alene identifiserer ikke en rad.
+
+## Signeringsnøkler for billetter {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Bruk standardmappen ticket-keys uten TICKET_SIGNING_KEY_FILE. Roter nøkkelen i serveroppsettet. `sudo n624-latex server ticket-keys status --format text`

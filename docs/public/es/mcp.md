@@ -1,18 +1,18 @@
 ---
 slug: mcp
 category: IA y MCP
-title: Conectar ChatGPT o Claude
+title: Conexiones con IA (Este sitio)
 description: Conecta Remote MCP mediante OAuth o usa Local MCP para trabajar directamente con archivos locales.
 navOrder: 45
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "133ed9ce24e9"
-translatedFrom: "fcd9bd6df4fd"
+revision: "3db4c0e0b560"
+translatedFrom: "7208b0ee3c3b"
 ---
 
-## Conectar mediante Remote MCP {#通常はremote-mcpを使う}
+Sigue estos pasos si tienes una cuenta en este sitio. [Conexiones con IA (Tu propio servidor)](/es/docs/ai-connections/)
 
-Para conectar tu servidor mediante la pasarela pública, consulta [Conexiones con IA](/es/docs/ai-connections/).
+## Conectar mediante Remote MCP {#通常はremote-mcpを使う}
 
 Usa **Remote MCP** para conectar ChatGPT o Claude (web o escritorio) con el servidor. Necesitas una cuenta con acceso a la aplicación web, sin clave de API. Para leer o escribir en una carpeta local, consulta [Trabajar con archivos locales](#ローカルファイルを直接扱う).
 
@@ -29,7 +29,7 @@ Usa **Remote MCP** para conectar ChatGPT o Claude (web o escritorio) con el serv
 
 ### Seguir editando TeX guardado {#保存したtexを続けて編集する}
 
-Consulta `get_authoring_guide` · `remote`. Elige la revisión con `get_project` y lee los archivos necesarios con `list_project_revision_files` y `get_project_revision_file` hasta el final mediante `nextOffset`.
+Consulta `get_authoring_guide`, `remote`. Elige la revisión con `get_project` y lee los archivos necesarios con `list_project_revision_files` y `get_project_revision_file` hasta el final mediante `nextOffset`.
 
 Pasa `conditions.version` de `get_project_document_state` como `conditionsVersion` a `update_project_file` o `save_project_draft`. Si recibes `conditions: null`, envía `conditionsVersion: null`.
 
@@ -79,7 +79,7 @@ Envía el texto al asistente para generar PDF y SVG, diagnosticar errores, ver p
 > | Revisiones | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | Borradores | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | Requisitos y revisiones de PDF | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | Conservación | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
+> | Conservación | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_output_retention`, `update_project_output_retention` (`mcp:delete`), `get_project_final_version`, `update_project_final_version` (`mcp:delete`) |
 > | Cargas y adjuntos habilitados | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | Verificación directa (solo cuentas de prueba) | `verify_attachment_delivery_origin` |
 > | Inspección          | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -90,7 +90,7 @@ Envía el texto al asistente para generar PDF y SVG, diagnosticar errores, ver p
 > - **Identidad y permisos.** `get_profile` devuelve únicamente un ID opaco y estable del usuario autenticado. Se mantiene al renovar tokens o reconectar y omite el correo y el nombre visible. Cada herramienta declara sus alcances OAuth en la lista y los comprueba al ejecutarse.
 > - **Crear entradas y límites**
 >   - Para entradas pequeñas de varios archivos, llama a `create_source` con texto o base64. El máximo es 4 MiB en total, 1 MiB por archivo y 100 archivos. Prevalecen los límites del servidor si son menores. También se comprueba el ZIP final.
->   - `import_source_attachment` · `archiveReceipt` indica nombre del ZIP (`null` si falta) y SHA-256, y `source.paths` las rutas. `receipts` da nombre, ruta y SHA-256 por archivo suelto. `nonUtf8Paths` enumera textos con UTF-8 no válido. Si falta el campo, no consta la comprobación. Se conservan los bytes.
+>   - `import_source_attachment` — `archiveReceipt` indica nombre del ZIP (`null` si falta) y SHA-256, y `source.paths` las rutas. `receipts` da nombre, ruta y SHA-256 por archivo suelto. `nonUtf8Paths` enumera textos con UTF-8 no válido. Si falta el campo, no consta la comprobación. Se conservan los bytes.
 >   - Reserva un ZIP mayor con `begin_source_upload`, envía fragmentos base64 de hasta 512 KiB con `upload_source_chunk` en orden de desplazamiento y finaliza con `finalize_source_upload`. Los límites predeterminados son 20 MiB por ZIP, 100 MiB descomprimidos, 500 archivos y 20 MiB por archivo. Las cargas incompletas caducan a los 10 minutos. Consulta `get_renderer_capabilities` para los límites directos `directBytes`, `directFiles`, `directFileBytes` y los de ZIP `uploadBytes`, `files`, `fileBytes`.
 >   - Si un archivo supera el límite al actualizar una revisión, el error indica el límite en bytes y remite a la carga por fragmentos. Si `finalize_source_upload` rechaza un ZIP por superar un límite, la reserva y los fragmentos se eliminan de inmediato.
 >   - `update_source_file` y `delete_source_file` conservan la entrada anterior y devuelven una revisión inmutable nueva. Puedes renderizar directamente las entradas creadas en Remote MCP mediante `sourceId`. Usa `create_source_ref` para crear un `sourceRef` solo si necesitas transferir el acceso a otra interfaz durante 15 minutos dentro del mismo propietario.
@@ -102,7 +102,14 @@ Envía el texto al asistente para generar PDF y SVG, diagnosticar errores, ver p
 > - `check_document_requirements` con `inspectEntrypoint` indica candidatos estáticos y casos `unknown` con su línea. Repite `probe_document_requirements` sin cambios. Los resultados (`incompatible_engine`, `missing_import`, `not_checked`) dependen del entorno, motor, entradas y `checkerVersion`. Con `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` reintenta después. No se comprueban secuencias combinadas. Local MCP usa `Prefer: document-requirements-evidence` y acepta respuestas anteriores.
 > - `externalProcessing` indica, según la documentación del paquete, si el uso normal necesita shell escape u otro programa que este servicio no ejecuta (`depends_on_use`). Depende de las opciones y los comandos utilizados, no de la instalación. Los paquetes sin comprobar tienen `not_checked`. Cuando termina el informe de calidad, `renderedPdf` (`jobId`, `pdfSha256`) compara las fuentes necesarias con los nombres del PDF final en `renderedPdfFonts`. Con `postScriptName`, una fuente ausente puede indicarse como `not_listed`. Comprueba la calidad final en las páginas. En Local MCP, la comparación también requiere el permiso `render:pdf:inspect`.
 > - `get_render_preview_sheet` reúne hasta cuatro páginas. `locate_render_source` usa puntos desde la esquina superior izquierda antes de girar o recortar. `compare_render_quality` compara hasta doce páginas. En LuaLaTeX, `reproducibility` usa la hora de cada ejecución (`latest`) o una fecha UTC fija (`fixed`). Los trabajos creados antes de esta opción usan la hora en que se aceptaron, incluso al reintentar solo el SVG. Consulta `workerObservations[].appliedReproducibility` en el manifiesto.
+> - `get_render_manifest` — Consulta las entradas, las condiciones y las mediciones por etapa. Usa `limit` y pasa `page.nextOffset` como `offset` para la página siguiente. El hash por sí solo no garantiza la reproducción. El PDF y el SVG pueden diferir.
 > - **Límites y errores.** Al superar el máximo por minuto de una herramienta se devuelve `REMOTE_MCP_RATE_LIMIT` (estado `429`), junto con los segundos de espera, tanto en `structuredContent` como en el `content` estándar. Los trabajos y entradas de otra persona se tratan como inexistentes.
+
+Llama a `get_project_revision_jobs` con `{"account":true,"status":"failed","pageSize":20}`. Filtra por estado los trabajos de la cuenta, incluidos los puntuales. Se excluyen las vistas previas de borradores. Elige un valor de `pageSize` entre 1 y 50 y pasa `nextCursor` como `cursor` para la página siguiente.
+
+Tras la limpieza automática, los trabajos siguen en el historial hasta que caduca el registro. Si `status` y `detailAccess` valen `expired`, los detalles ya no están disponibles.
+
+Pasa `idempotencyKey` a `create_project`. Si no recibes respuesta, repite la solicitud en 24 horas con el mismo nombre y la misma clave.
 
 ### Permisos por conexión {#接続方式ごとの操作と権限}
 
@@ -141,7 +148,7 @@ Para reparar registros sin modificar creados por el instalador descargable, usa 
 
 ## Herramientas de Local MCP {#local-mcpのツール}
 
-Consulta `get_authoring_guide` · `local`. Revisa diagnósticos y todas las páginas (`get_render_status` → `previewPageCount`). Para descargar más, pasa `jobId`, `previewPages` y el valor `structuredContent.result.outputDirectory` como `outputDirectory` a `download_render_artifacts`. Si desconoces el destino o lo ocupa otro trabajo, usa una carpeta exclusiva. Ejemplo de CLI · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+Consulta `get_authoring_guide`, `local`. Revisa diagnósticos y todas las páginas (`get_render_status` → `previewPageCount`). Para descargar más, pasa `jobId`, `previewPages` y el valor `structuredContent.result.outputDirectory` como `outputDirectory` a `download_render_artifacts`. Si desconoces el destino o lo ocupa otro trabajo, usa una carpeta exclusiva. Ejemplo de CLI, `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
 
 | Herramienta                                                                                                | Operación                                                                                                       |
 | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -159,8 +166,10 @@ Consulta `get_authoring_guide` · `local`. Revisa diagnósticos y todas las pág
 | `protect_project_revision` | Cambiar protección (`render:create`) |
 | `apply_project_revision_cleanup` | Quitar referencias confirmadas y registrar la acción. Revisar motivos de conservación. Repetir selección y `planHash` en 24 h (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consultar retiradas con `projectId` y `planHash` en 24 h (`render:project:read`) |
+| `get_project_output_retention` | [Ver la conservación de resultados del proyecto](/es/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `update_project_output_retention` | `hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato. Revisa y explica el efecto. Repite con `planHash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida. (`render:project:state:write`) |
 | `get_project_final_version` | Consultar la versión final y `selectionRevision` (`render:project:state:read`) |
-| `update_project_final_version` | Marcar, sustituir o quitar la versión final con la confirmación del usuario. Los archivos anteriores recuperan su plazo original y pueden eliminarse (`render:project:state:write`) |
+| `update_project_final_version` | [Versión final de un proyecto](/es/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Leer borrador compartido (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Abrir, editar y guardar borradores (`render:draft:write`) |
 | `render_project_draft` | Previsualizar el borrador compartido (`render:create` + `render:draft:write`) |
@@ -177,15 +186,15 @@ Consulta `get_authoring_guide` · `local`. Revisa diagnósticos y todas las pág
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Recortar o agrupar vistas previas de PDF, usar SyncTeX o comparar informes de inspección (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Descargar PDF, SVG, registros y errores estructurados (`render:read:own`) |
 | `download_source` | Guarda una fuente puntual como `<sourceId>.zip` o guarda un solo archivo indicado mediante `path`, conservando los directorios relativos dentro de `outputDirectory` (por defecto, `.render`). Comprueba el tamaño y el SHA-256 y devuelve `OUTPUT_CONFLICT` si el destino ya existe. Requiere `render:read:own` y un Renderer que admita la descarga de fuentes. |
-| `cancel_render`                                                                                            | Cancelar un trabajo activo                                                                                      |
-| `delete_render`                                                                                            | Eliminar un trabajo finalizado                                                                                  |
+| `cancel_render`                                                                                            | Cancelar un trabajo activo, `render:read:own` + `render:create` |
+| `delete_render`                                                                                            | Eliminar un trabajo finalizado, `render:read:own` + `render:create` |
 
 > [!DETAILS] Convenciones de las herramientas de Local MCP
 >
 > - **Uno o varios documentos.** Para uno solo, `render_project` realiza todo el proceso. `entrypoint` toma por defecto `main.tex` y `outputs` toma `["pdf"]`. Para obtener también SVG, usa `["pdf","svg"]`. Si el usuario indica varios documentos principales, llama una vez a `upload_source` y reutiliza el `sourceId` devuelto para llamar a `create_render_job` por documento. No compiles por iniciativa propia todos los `.tex` de la carpeta.
 > - **Proyectos guardados.** Tras `upload_source` usa `attach_project_revision` para guardar una revisión. Puedes combinarlo con operaciones temporales `render_project` sin guardar un proyecto.
 > - **Vistas previas.** `download_render_artifacts` guarda normalmente solo PNG ya generados. Para páginas adicionales, indica por ejemplo `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`. No genera implícitamente todas las páginas. Si falla la espera, conserva los archivos locales ya guardados.
-> - **Respuesta.** Cada herramienta publica un `outputSchema` con un objeto en la raíz. Devuelve `structuredContent` procesable (estado, ID de entrada y trabajo, rutas y errores estructurados, entre otros) y un TextContent breve para clientes antiguos.
+> - **Respuesta.** Cada herramienta publica un `outputSchema` con un objeto en la raíz. Devuelve `structuredContent` procesable (estado, ID de entrada y trabajo, rutas y errores estructurados, entre otros) y un TextContent breve para clientes antiguos. Para reducir la lista, el esquema solo muestra algunas restricciones de los campos anidados. El servidor las comprueba todas.
 > - **Operaciones destructivas.** Llama a `cancel_render` y `delete_render` solo por petición explícita del usuario.
 
 ## Credenciales de Local MCP {#local-mcpの資格情報}
@@ -200,3 +209,30 @@ Consulta `get_authoring_guide` · `local`. Revisa diagnósticos y todas las pág
 - Confirma cada operación destructiva y desactiva en el cliente las herramientas innecesarias, por ejemplo en Search and tools de Claude.
 - Para desconectar, usa los ajustes del conector del cliente. Si se detecta reutilización de un token de renovación, se revoca toda la autorización.
 - Al solicitar ayuda, facilita solo el ID de trabajo y el código de error. No compartas fuentes, PDF, tokens ni registros sin editar.
+
+## Fuentes adicionales {#追加フォント}
+
+En Local MCP, `operationAvailability` indica si puedes buscar en el entorno (`search_fonts`), consultar la lista y los detalles de fuentes registradas (`search_fonts.registered`) o comprobar dependencias (`search_fonts.check`). Llama a `search_fonts` en los tres casos.
+
+Usa collection=registered sin query para ver los ID para fontIds. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). En la pasarela pública, usa en `fontIds` las referencias devueltas por la misma conexión.
+
+Usa `fontIds` al renderizar un Source o guardar una revisión. Las ediciones y la vista previa del borrador heredan la selección. MCP no permite subir fuentes. Las fuentes adicionales requieren LuaLaTeX o XeLaTeX. Selecciona hasta 16 fuentes (64 MiB).
+
+Al reintentar guardar un borrador, el orden de `fontIds` es indiferente. Omite el campo para heredar las fuentes o envía `[]` para quitar la selección.
+
+Puedes usar archivos Regular y Bold de la misma familia. Usa nombres de archivo y de estilo distintos. Debe variar el grosor, la inclinación o el ancho. Usa una fuente variable sin otras de su familia.
+
+- Local — `create_render_job`, `render_project`
+- Remote — `create_render`
+- Local / Remote — `attach_project_revision`, `save_project_draft`
+
+Para comprobar las fuentes, llama a `search_fonts` con `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` o `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` y consulta `report`.
+
+- Local MCP (`render:fonts:read` + `render:project:read`)
+- Remote MCP (`mcp:read`)
+
+`get_render_diagnostics` → `diagnostics.missingFonts`.
+
+Para ver detalles, usa en `fontId` el ID de la misma conexión. `search_fonts` → `{"collection":"registered","fontId":"…"}`
+
+Usa LuaLaTeX para fuentes variables. No se admiten fuentes de color.

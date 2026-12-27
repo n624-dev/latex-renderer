@@ -1,3 +1,4 @@
+import { fontChoice } from "../font-choice.js";
 import { required } from "../admin/view.js";
 import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import {
@@ -13,6 +14,7 @@ import { errorNodes, showError } from "./errors.js";
 import { retryRefused } from "./job-actions.js";
 import { loadJobs } from "./job-list.js";
 import { followJob } from "./job-result.js";
+import { escape, messageHtml as m } from "./html.js";
 import { appMessage } from "./messages.js";
 import { missingFileNotice } from "./missing-file-notice.js";
 import { loadSourceDownloads } from "./source-downloads.js";
@@ -60,6 +62,8 @@ export function installRender(
     engineNotice = document.querySelector<HTMLElement>(
       "#app-render-engine-notice",
     ),
+    uploadOnly =
+      document.querySelector<HTMLButtonElement>("#app-upload-source"),
     start = document.querySelector<HTMLButtonElement>("#app-render-start"),
     projectName = document.querySelector<HTMLInputElement>("#app-project-name"),
     projectSelect = document.querySelector<HTMLSelectElement>(
@@ -96,6 +100,16 @@ export function installRender(
     !recent
   )
     return;
+  const picker = form.querySelector<HTMLDetailsElement>("#app-render-fonts");
+  const fonts =
+    picker && engineSelect
+      ? fontChoice(
+          picker,
+          engineSelect,
+          (url) => json(fetcher, url),
+          appMessage,
+        )
+      : undefined;
   type Project = { id: string; displayName: string };
   type Submission = {
     bytes: Uint8Array<ArrayBuffer>;
@@ -129,24 +143,17 @@ export function installRender(
     const name = projectSelect.value
       ? (projectSelect.selectedOptions[0]?.text ?? "")
       : appMessage("newProject") + " " + projectName.value.trim();
-    summary.textContent =
-      appMessage("destination") +
-      " · " +
-      name +
-      "\n" +
-      formatEngine(engineSelect?.value ?? "lualatex") +
-      " · " +
-      (svgOutput.checked && !svgOutput.disabled ? "PDF + SVG" : "PDF");
+    summary.innerHTML = `<dt>${m("destination")}</dt><dd>${escape(name)}</dd>
+      <dt>${m("engine")}</dt><dd>${escape(formatEngine(engineSelect?.value ?? "lualatex"))}</dd>
+      <dt>${m("outputFormat")}</dt><dd>${svgOutput.checked && !svgOutput.disabled ? "PDF + SVG" : "PDF"}</dd>`;
   }
   projectName.oninput = svgOutput.onchange = describe;
   let addedBytes = 0;
   const describeSize = () => {
     if (size)
-      size.textContent =
-        " · " +
-        formatBytes(
-          selection.files.reduce((n, f) => n + f.file.size, addedBytes),
-        );
+      size.textContent = formatBytes(
+        selection.files.reduce((n, f) => n + f.file.size, addedBytes),
+      );
   };
   const showSelection = (active: boolean) => {
     if (drop) drop.hidden = active;
@@ -196,17 +203,32 @@ export function installRender(
   const availableSlots = () =>
     3 -
     tasks.filter((task) => !task.selected && holdsSlot(task.submission)).length;
+  const singleArchive = () =>
+    tasks.every((task) => task.bytes === tasks[0]?.bytes)
+      ? tasks[0]?.bytes
+      : undefined;
+  const hint = document.createElement("p");
+  hint.id = "app-start-hint";
+  hint.className = "small muted";
+  hint.setAttribute("role", "status");
+  hint.hidden = true;
+  start.after(hint);
+  start.setAttribute("aria-describedby", hint.id);
   const updateStart = () => {
-    start.disabled =
-      !!form.closest("[data-readonly]") ||
-      busy ||
-      adding !== undefined ||
-      !tasks.some((task) => task.selected) ||
-      availableSlots() <= 0;
+    const blocked =
+      !!form.closest("[data-readonly]") || busy || adding !== undefined;
+    const selected = tasks.some((task) => task.selected);
+    start.disabled = blocked || !selected || availableSlots() <= 0;
+    hint.hidden = blocked || selected || tasks.length < 2;
+    hint.textContent = hint.hidden ? "" : appMessage("selectDocument");
     const resume = items.querySelector<HTMLButtonElement>(
       "[data-resume-batch]",
     );
     if (resume) resume.disabled = start.disabled;
+    if (uploadOnly) {
+      uploadOnly.hidden = !singleArchive();
+      uploadOnly.disabled = blocked || uploadOnly.hidden;
+    }
     // Another choice would discard the file being added.
     for (const control of [...modes, ...choices.querySelectorAll("input")])
       control.disabled = adding !== undefined;
@@ -216,11 +238,10 @@ export function installRender(
   // Converting now would send the archive from before the addition.
   let adding: symbol | undefined;
   const additions = new Map<Task, HTMLDetailsElement>();
-  const filesSummary = (count: number) =>
-    appMessage("filesToSend", { count }) +
-    (tasks.length > 1
-      ? ` · ${upload.text("candidatesReady", { count: tasks.length })}`
-      : "");
+  const filesSummary = (count: number) => {
+    if (!selectionStatus) return;
+    selectionStatus.textContent = appMessage("filesToSend", { count });
+  };
   const warnings = missingFileNotice(
     limits,
     upload,
@@ -258,8 +279,7 @@ export function installRender(
         if (selectionFiles?.firstElementChild)
           selectionFiles.firstElementChild.replaceWith(list);
         else selectionFiles?.append(list);
-        if (selectionStatus)
-          selectionStatus.textContent = filesSummary(names.length);
+        filesSummary(names.length);
       } else {
         looseBytes += selected.file.size;
         selectionFiles?.replaceChildren(...additions.values());
@@ -267,7 +287,7 @@ export function installRender(
       }
       addedBytes += selected.file.size;
       describeSize();
-      const status = document.querySelector("#app-status");
+      const status = document.querySelector("#app-file-added");
       if (status)
         status.textContent = appMessage("fileAdded", { file: selected.path });
       start.focus();
@@ -279,7 +299,7 @@ export function installRender(
   };
   const beginSelection = () => {
     warnings.clear();
-    const status = document.querySelector("#app-status");
+    const status = document.querySelector("#app-file-added");
     if (status) status.textContent = "";
     addedBytes = 0;
     if (!selection.files.length) showSelection(false);
@@ -442,14 +462,26 @@ export function installRender(
         });
       }
       if (!lists.length) lists.push(listFiles(files.map((f) => f.path)));
+      // Keep the complete upload manifest available even for unchecked documents.
+      if (
+        tasks.length > 1 &&
+        lists.length === 1 &&
+        (lists[0]?.querySelectorAll("li").length ?? 0) > 4
+      ) {
+        const manifest = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = appMessage("showFileNames");
+        manifest.append(title, ...lists);
+        lists.splice(0, lists.length, manifest);
+      }
       if (omitted.size) lists.push(omissions());
       selectionFiles?.replaceChildren(...lists);
       describeSize();
       showSelection(tasks.length > 0);
-      if (selectionStatus)
-        selectionStatus.textContent = packedCount
-          ? filesSummary(packedCount)
-          : first && isZip(first.path)
+      if (packedCount) filesSummary(packedCount);
+      else if (selectionStatus)
+        selectionStatus.textContent =
+          first && isZip(first.path)
             ? first.path
             : appMessage("filesToSend", { count: files.length });
       updateStart();
@@ -635,12 +667,63 @@ export function installRender(
         });
     };
   }
+  if (uploadOnly)
+    uploadOnly.onclick = async () => {
+      const bytes = singleArchive();
+      if (!bytes || busy || adding || form.closest("[data-readonly]")) return;
+      busy = true;
+      updateStart();
+      document.querySelector("#app-error")?.replaceChildren();
+      const card = document.createElement("div");
+      card.className = "render-result-card";
+      const message = document.createElement("p");
+      message.setAttribute("role", "status");
+      message.innerHTML = `${m("uploading")} <span class="small muted">${formatBytes(bytes.length)}</span>`;
+      card.append(message);
+      results.querySelector("#app-render-status")?.replaceChildren();
+      items.replaceChildren(card);
+      results.hidden = false;
+      try {
+        const id = await createSource(fetcher, bytes);
+        message.textContent = id;
+        const downloads = document.createElement("section");
+        downloads.dataset.source = "";
+        card.append(downloads);
+        loadSourceDownloads(fetcher, downloads, id, true);
+      } catch (error) {
+        results.hidden = true;
+        showError(error);
+      } finally {
+        busy = false;
+        updateStart();
+      }
+    };
   form.onsubmit = (event) => {
     event.preventDefault();
     if (busy || adding || form.closest("[data-readonly]")) return;
     const selected = tasks.filter((task) => task.selected);
     const slots = availableSlots();
     if (selected.length === 0 || slots <= 0) return;
+    // A completed batch can be converted again. An interrupted batch keeps
+    // its original requests even when the user selects only some cards.
+    const continuing = tasks.some(
+      ({ submission }) => submission && submission.state.kind !== "finished",
+    );
+    const previous = (task: Task) =>
+      continuing && task.submission?.bytes === task.bytes
+        ? task.submission
+        : undefined;
+    // Replaying a saved body or following an accepted Job needs no new fonts.
+    const selection = selected.some(
+      (task) => (previous(task)?.state.kind ?? "pending") === "pending",
+    )
+      ? fonts?.selection()
+      : undefined;
+    if (selection === null) {
+      if (options) options.open = true;
+      picker?.querySelector<HTMLElement>("[role=status]")?.focus();
+      return;
+    }
     const projectId = projectSelect.value,
       name = projectName.value.trim(),
       engine = engineSelect?.value ?? "lualatex",
@@ -651,28 +734,21 @@ export function installRender(
     document.querySelector("#app-error")?.replaceChildren();
     updateStart();
     results.hidden = false;
-    // A completed batch can be converted again. An interrupted batch keeps
-    // its original requests even when the user selects only some cards.
-    const continuing = tasks.some(
-      ({ submission }) => submission && submission.state.kind !== "finished",
-    );
+    results.querySelector("#app-render-status")?.replaceChildren();
     items.replaceChildren();
     const cards = selected.flatMap((task) => {
-      if (
-        !continuing ||
-        !task.submission ||
-        task.submission.bytes !== task.bytes
-      ) {
+      let submission = previous(task);
+      if (!submission) {
         const card = document.createElement("div");
         card.className = "render-result-card";
-        task.submission = {
+        submission = {
           bytes: task.bytes,
           card,
           multiple: selected.length > 1,
           state: { kind: "pending" },
         };
+        task.submission = submission;
       }
-      const submission = task.submission;
       const { state } = submission;
       items.append(submission.card);
       if (state.kind === "finished") return [];
@@ -695,8 +771,8 @@ export function installRender(
         '<p class="clock"><span class="state big" data-icon="processing"></span></p><p></p><p class="small muted"></p>';
       required(container.querySelector(".state"), ".state").textContent =
         appMessage("uploading");
-      required(container.children[1], "container.children[1]").textContent =
-        task.label + " · " + formatBytes(bytes.length);
+      required(container.children[1], "container.children[1]").innerHTML =
+        `${escape(task.label)} <span class="small muted">${formatBytes(bytes.length)}</span>`;
       required(container.children[2], "container.children[2]").textContent =
         appMessage("keepOpen");
 
@@ -726,6 +802,7 @@ export function installRender(
         projectId: projectId || submission.project?.id,
         displayName: task.label,
         originalFilename: task.original,
+        ...selection,
         ...(engine !== "lualatex" ? { engine } : {}),
         outputs,
       });
@@ -735,13 +812,19 @@ export function installRender(
       const { task, submission, state, container } = card;
       if (state.kind === "accepted")
         return { jobId: state.jobId, ticket: undefined };
-      const body =
+      // Tie the key to the uncertain attempt. A refusal retires it even
+      // when the next submission has exactly the same body.
+      submission.state =
         state.kind === "unknown"
-          ? state.body
-          : await renderRequest(card, source);
-      submission.state = { kind: "unknown", source, body };
+          ? state
+          : {
+              kind: "unknown",
+              source,
+              body: await renderRequest(card, source),
+            };
+      const { body } = submission.state;
       const ticket = await withRequestKey(
-        submission,
+        submission.state,
         "app-job",
         body,
         async (key, forget) => {
@@ -804,22 +887,26 @@ export function installRender(
         const { jobId, ticket } = await admit(card, source);
         container.className = "";
         const detailPath = `/app/jobs/${encodeURIComponent(jobId)}/`;
-        const actions = document.createElement("div");
-        actions.className = "actions";
+        const completion = followJob(
+          fetcher,
+          jobId,
+          container,
+          task.label,
+          ticket,
+        );
         const detail = document.createElement("a");
-        detail.className = "btn quiet";
         detail.href = detailPath;
         detail.textContent = appMessage("resultLink");
         detail.title = jobDetails;
-        actions.append(detail);
-        container.after(actions);
+        required(container.querySelector(".head .meta"), ".head .meta").prepend(
+          detail,
+        );
         refreshDownloads?.();
         // A reload must not lose the other documents of a batch.
         if (!submission.multiple && selected.length === 1)
           history.replaceState(null, "", detailPath);
 
-        if (await followJob(fetcher, jobId, container, task.label, ticket))
-          submission.state = { kind: "finished" };
+        if (await completion) submission.state = { kind: "finished" };
         else {
           const notice = document.createElement("p");
           notice.textContent = appMessage("taskTheStatusCheckWasInterrupted", {
@@ -845,6 +932,7 @@ export function installRender(
             task: task.label,
           },
         );
+        container.className = "";
         container.replaceChildren(failed);
         showError(error);
         if (

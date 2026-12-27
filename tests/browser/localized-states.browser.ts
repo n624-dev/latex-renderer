@@ -74,11 +74,22 @@ describe("Localized error and recovery states", () => {
         expect(await page.locator("html").getAttribute("lang")).toBe(locale);
         await page.locator("[name=loginName]").fill("fixture-user");
         await page.locator("[name=password]").fill("fixture-password");
-        await page.locator("#password-login button").click();
+        const toggle = page.locator("#password-login .secret-field button");
+        expect(await toggle.getAttribute("aria-label")).toBe(
+          siteCatalog(locale).showPassword,
+        );
+        await toggle.click();
+        expect(await toggle.getAttribute("aria-label")).toBe(
+          siteCatalog(locale).hidePassword,
+        );
+        await page.locator("#password-login button[type=submit]").click();
         await expect
           .poll(() => page.locator("#login-message").textContent())
           .toBe(siteCatalog(locale).signInError);
-        await assertFitsAt200Percent(page, "#password-login button");
+        await assertFitsAt200Percent(
+          page,
+          "#password-login button[type=submit]",
+        );
 
         await page.setViewportSize({ width: 375, height: 800 });
         await page.goto(fixture.origin + fixture.editorPath);

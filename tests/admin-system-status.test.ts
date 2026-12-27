@@ -122,13 +122,26 @@ it("passes the separate states through and shows a fault apart from a normal sta
       ["Renderer API", "Standby (starts on request)"],
       ["Admin API", "Failed"],
       ["Docker", "Not checked"],
-      [
-        "New Jobs",
-        "Not accepted · Free storage is below the configured minimum.",
-      ],
+      ["New Jobs", "Not accepted"],
       ["Metrics output", "Disabled"],
     ])
       expect(html.split(/<[^>]*>/).join("")).toContain(`${name}${value}`);
+    // An idle Worker stops Docker too. Only a real failure is a warning.
+    const docker = (worker: string, state: string) =>
+      /Docker<\/td>(.*?)<\/tr>/s.exec(
+        healthStatus(view, {
+          ...health,
+          worker: { state: worker },
+          docker: { state },
+        }),
+      )?.[1] ?? "";
+    expect(docker("idle", "unverified")).toContain("Standby");
+    expect(docker("idle", "unverified")).toContain('data-icon="info"');
+    expect(docker("running", "unverified")).toContain('data-icon="warning"');
+    expect(docker("idle", "failed")).toContain("Failed");
+    expect(html).toContain(
+      '<p class="muted small">Free storage is below the configured minimum.</p>',
+    );
     expect(html).not.toContain("Gateway");
     const enabled = healthStatus(view, {
       ...health,
@@ -240,7 +253,7 @@ it.each([
 
 describe("admin system status and dashboard contract", () => {
   it.each([
-    [undefined, undefined, true, "正常", "通常運転", "稼働中", undefined],
+    [undefined, undefined, true, "要確認", "緊急停止", "稼働中", undefined],
     ["normal", undefined, true, "正常", "通常運転", "稼働中", undefined],
     ["normal", "running", true, "正常", "通常運転", "稼働中", undefined],
     [
@@ -335,7 +348,7 @@ describe("admin system status and dashboard contract", () => {
         const status = JSON.parse(
           JSON.stringify(await service.status()),
         ) as Awaited<ReturnType<AdminSystemService["status"]>>;
-        expect(status.maintenance).toBe(maintenance ?? "normal");
+        expect(status.maintenance).toBe(maintenance ?? "lockdown");
         expect(status.worker).toBe(worker ?? "running");
         expect(status.worker).toBe(status.rendering.mode);
         expect(JSON.stringify(status)).not.toMatch(/value_json|updated_by/);
@@ -361,8 +374,16 @@ describe("admin system status and dashboard contract", () => {
           expect(out.innerHTML).toContain(">正常に稼働中</span>");
         else {
           expect(out.innerHTML).toContain(`>${expected}</strong>`);
-          expect(out.innerHTML).toContain(`<dd>${maintenanceLabel}</dd>`);
-          expect(out.innerHTML).toContain(`<dd>${workerLabel}</dd>`);
+          expect(out.innerHTML.includes(`<dd>${maintenanceLabel}</dd>`)).toBe(
+            maintenance !== "normal",
+          );
+          expect(out.innerHTML.includes(`<dd>${workerLabel}</dd>`)).toBe(
+            status.worker !== "running" || workerState === "unavailable",
+          );
+          if (!writeEnabled)
+            expect(out.innerHTML).toContain(
+              `<dt>${japaneseAdminMessage("writes")}</dt><dd>${japaneseAdminMessage("disabled")}</dd>`,
+            );
         }
         expect(out.innerHTML).not.toContain("[object Object]");
         // Reading status must not populate missing settings or change configured modes.

@@ -145,6 +145,8 @@ it.each([
         ...(answers[retention] as object),
         archives: [],
         latestBackup: null,
+        latestVerification: null,
+        candidates: null,
         lastRun: null,
         plan: {
           configured: true,
@@ -190,8 +192,15 @@ it.each([
     try {
       await page.goto(origin + path);
       await page.locator(control + ":disabled").waitFor({ state: "attached" });
-      if (path === "/admin/backups/")
+      if (path === "/admin/backups/") {
         await page.getByText(admin.backupEmpty, { exact: true }).waitFor();
+        expect(await page.locator("#backups-content").innerText()).not.toMatch(
+          /Idle|Waiting|\.tar\.age/,
+        );
+        expect(await page.locator("[data-backup=create]").isEnabled()).toBe(
+          true,
+        );
+      }
       if (path === "/admin/updates/")
         await page
           .getByText(admin.noPreviousWorkingVersion, { exact: true })

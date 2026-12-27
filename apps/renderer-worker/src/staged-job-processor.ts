@@ -1,3 +1,5 @@
+import { assertRenderActive } from "./queue.js";
+import { renderFonts } from "./render-fonts.js";
 import type { ContainerObservation } from "./container-memory.js";
 import { createHash } from "node:crypto";
 import { createReadStream, constants } from "node:fs";
@@ -125,9 +127,13 @@ export async function processStagedJob(
     // apart from directories the build creates.
     const renderConfig: WorkerConfig = {
       ...config,
+      ...(job.hasFonts
+        ? { renderFonts: await renderFonts(db, config.storageRoot, job.id) }
+        : {}),
       outputSourceDirectories: await listSourceDirectories(rendererInput),
     };
     assertSourceDirectoriesFitOutput(renderConfig, job.entrypoint, job.engine);
+    assertRenderActive(db, job.id);
     let checkpoint = db.outputStages.checkpoint(job.id);
     if (
       db.worker.transitionOwned(
@@ -171,11 +177,12 @@ export async function processStagedJob(
         job,
         rendererInput,
         staging,
-        { mode: "pdf" },
+        { mode: "pdf", sourceTreeReused: prepared.hit },
         deadline - Date.now(),
       );
       const validationBegan = performance.now();
       const rendererMs = Math.round(validationBegan - renderBegan);
+      assertRenderActive(db, job.id);
       if (!owns()) return;
       if (db.worker.runtimeState(job.id)?.cancel_requested_at !== null) {
         db.worker.markCanceled(
@@ -219,6 +226,7 @@ export async function processStagedJob(
         await syncPublishedAncestors(output, config.storageRoot);
         const timestamp = nowIso(),
           committed = db.transaction(() => {
+            assertRenderActive(db, job.id);
             if (!owns() || canceled()) return false;
             insertArtifacts(artifacts, generation, timestamp);
             db.jobs.recordStageObservation({
@@ -315,6 +323,7 @@ export async function processStagedJob(
       await syncPublishedAncestors(output, config.storageRoot);
       const timestamp = nowIso();
       const committed = db.transaction(() => {
+        assertRenderActive(db, job.id);
         if (
           !db.outputStages.completePdf(
             job.id,
@@ -421,6 +430,7 @@ export async function processStagedJob(
           "The immutable PDF checkpoint has changed",
         );
     };
+    assertRenderActive(db, job.id);
     await verifyPdf();
     if (
       !db.outputStages.start(
@@ -448,7 +458,7 @@ export async function processStagedJob(
         job,
         rendererInput,
         staging,
-        { mode: "svg", pdfDirectory },
+        { mode: "svg", pdfDirectory, sourceTreeReused: prepared.hit },
         deadline - Date.now(),
       );
       rendererMs = Math.round(performance.now() - renderBegan);
@@ -525,6 +535,7 @@ export async function processStagedJob(
       }
     } catch (error) {
       if (error instanceof RendererCleanupDeferred) throw error;
+      assertRenderActive(db, job.id);
       const code =
         error instanceof AppError ? error.code : "SVG_GENERATION_FAILED";
       const message =
@@ -612,6 +623,7 @@ export async function processStagedJob(
     releaseInput = () => {};
     const timestamp = nowIso();
     const committed = db.transaction(() => {
+      assertRenderActive(db, job.id);
       if (
         !db.outputStages.completeSvg(
           job.id,
@@ -687,15 +699,23 @@ export async function processStagedJob(
   } finally {
     clearInterval(heartbeat);
     if (!preserveAttempt) {
-      for (const path of published)
-        await rm(path, { recursive: true, force: true });
-      await rm(attempt, { recursive: true, force: true });
-      releaseInput();
+      await cleanupAttempt();
       // Cancellation can win during ZIP validation, before a container exists.
       // Release only our fenced lease, after all daemon work/cleanup is proven.
       canceled();
     }
   }
+  async function cleanupAttempt() {
+    try {
+      for (const path of published)
+        await rm(path, { recursive: true, force: true });
+      await rm(attempt, { recursive: true, force: true });
+      releaseInput();
+    } catch (cause) {
+      throw new RendererCleanupDeferred("Stage cleanup deferred", { cause });
+    }
+  }
+
   function insertArtifacts(
     artifacts: ValidatedArtifact[],
     generation: number,

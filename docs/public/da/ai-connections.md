@@ -1,45 +1,71 @@
 ---
 slug: ai-connections
 category: AI og MCP
-title: AI-forbindelser
+title: AI-forbindelser (Egen server)
 description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adgang.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "ce83b9e5d509"
-translatedFrom: "893d60f9aa8c"
+revision: "8c1f0b667ae4"
+translatedFrom: "b603d0658bd2"
 ---
+
+Brug denne vejledning til at oprette forbindelse til din egen server via den offentlige gateway. [AI-forbindelser (Dette websted)](/da/docs/mcp/)
 
 Den centrale gateway videresender forespørgsler. Dokumenterne behandles på din egen LaTeX Renderer. Du skal have en konto der, og AI-forbindelser skal være aktiveret. Din Renderer gemmer dokumenter, job og resultater.
 
 ## Tilføj appen {#アプリを追加する}
 
-- **ChatGPT** · Opret en brugerdefineret app i appindstillingerne på nettet. Aktivér om nødvendigt udviklertilstand.
-- **Claude** · Tilføj en brugerdefineret forbindelse i indstillingerne for forbindelser.
+Administratoren skal kun aktivere HTTPS-relæet eller agenten én gang. Adressen i begge tabeller tilhører **den offentlige gateway**.
 
-Integrationen står endnu ikke i nogen af katalogerne. Tjek abonnementet og arbejdsområdets indstillinger. Angiv `https://latex-mcp.n624.jp/mcp` som MCP-server, og opret forbindelse med OAuth.
+**ChatGPT** — Slå udviklertilstand til i appindstillingerne på nettet, og opret en app.
 
-Kontrollér domænet ved **Efter godkendelse tilbage til** og eventuelt **Anmodet af**. Stol ikke alene på **Navn oplyst af appen (ikke verificeret)**. Vælg **Annuller** ved en uventet anmodning eller en uventet omdirigering til en lokal app.
+| Felt | Værdi |
+| --- | --- |
+| Navn | Et navn, du ikke har brugt før |
+| MCP-serverens URL | `https://latex-mcp.n624.jp/mcp` |
+| Godkendelse | OAuth |
+| Klient-id og klienthemmelighed | Lad begge felter stå tomme |
+
+**Claude** — Åbn menuen for at tilføje en udvidelse, og vælg en brugerdefineret forbindelse.
+
+| Felt | Værdi |
+| --- | --- |
+| Serverens URL | `https://latex-mcp.n624.jp/mcp` |
+| Navn | Valgfrit navn |
+| Loginmetode | OAuth (registreres automatisk) |
+| OAuth-klient | `Claude's OAuth client (CIMD)` |
+| Ekstra HTTP-headere | Ingen |
+
+Integrationen står endnu ikke i nogen af katalogerne. Tjek abonnementet og arbejdsområdets indstillinger.
+
+For begge apps skal du derefter angive **adressen på din egen LaTeX Renderer** på gatewayens side, f.eks. `latex.example.com`. Log ind med din LaTeX Renderer-konto. Brug en forbindelseskode til en privat server.
+
+Kontrollér, hvem der beder om adgang, og hvor browseren vender tilbage til. Hvis domænerne er ens, vises domænet kun én gang. Stol ikke alene på **Navn oplyst af appen (ikke verificeret)**. Vælg **Annuller** ved en uventet anmodning eller en uventet omdirigering til en lokal app.
 
 ## Vælg forbindelsesmetode {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Hvis administratoren har konfigureret offentlig HTTPS på port 443 til gatewayen, skal du angive serveradressen med `/mcp` til sidst under **HTTPS-adresse til Renderer**, f.eks. `https://renderer.example.com/mcp`. Vælg **Opret forbindelse via HTTPS**, log ind på Renderer, og godkend adgangen.
+Hvis administratoren har konfigureret offentlig HTTPS på port 443, skal du angive et værtsnavn som `latex.example.com` under **Din adresse til LaTeX Renderer** eller indsætte sidens adresse fra browseren. Vælg **Fortsæt**, log ind på Renderer, og godkend adgangen.
 
 ### Agent {#エージェント}
 
 Tjek, at du kan åbne Renderer, f.eks. via lokalnettet eller VPN.
 
-1. Til en privat server skal administratoren registrere og starte en agent, som opretter forbindelse til gatewayen. Vælg **Brug en forbindelseskode**.
-2. Log ind på Renderer, og åbn **AI-forbindelser** på `/oauth/relay`. Angiv de otte cifre under **Forbindelseskode**, og vælg **Fortsæt**. Som standard har du fem minutter til at godkende, fra du åbner godkendelsessiden. Derefter udløber koden.
+1. Til en privat server skal administratoren registrere og starte en agent, som opretter forbindelse til gatewayen. Vælg **Min server kan ikke nås fra internettet** → **Hent en forbindelseskode**.
+2. Log ind på Renderer, og åbn **AI-forbindelser** i kontomenuen. Hvis punktet mangler, skal du tilføje `/oauth/relay` sidst i serveradressen og åbne den. Angiv de otte cifre under **Forbindelseskode**, og vælg **Fortsæt**. Som standard har du fem minutter til at godkende, fra du åbner godkendelsessiden. Derefter udløber koden.
 3. Kontrollér app og tilladelser. Vælg **Tillad adgang** og derefter **Tjek godkendelsen** i den oprindelige browser.
 
 ### Tilladelser {#権限}
 
 Standardvalgene er **Læse dokumenter** og **Oprette, redigere og rendere dokumenter**. Markér **Tillad annullering af renderingsjob**, hvis muligheden findes og er nødvendig. **Slette gemt indhold** kræver særskilt godkendelse efter tilladelse til læsning eller gengivelse.
 
-Kontrollér **Installation**, **Konto** og **Tilladelser** på gatewayen. Vælg **Bekræft forbindelsen**.
+Kontrollér **Server**, **Konto** og **Tilladelser** på gatewayen. Vælg **Bekræft forbindelsen**.
+
+**Første besked til at kontrollere forbindelsen**
+
+> Kan jeg bruge LuaLaTeX og TikZ på denne server? Tjek det, før du kompilerer noget.
 
 ## Vedhæftede filer og downloads {#添付とダウンロード}
 
@@ -57,17 +83,17 @@ Eksempelopsætningen tillader i alt 20 MiB pr. import via agenten og 200 MiB pr.
 
 Åbn [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) i den browser, du brugte til godkendelse. Opret forbindelse igen fra appen, når adgangen udløber (senest efter 30 dage).
 
-- **Afbryd forbindelsen** · Afbryder denne adgang og bevarer dokumenterne. Fjern derefter posten med **Glem forbindelsen**.
-- **Skift forbindelsesmetode** · Bekræft den anden metode med samme konto på samme installation. Du kan ikke udvide rettighederne eller forlænge adgangen.
-- **Log ind igen** · Godkend de samme tilladelser med den oprindelige konto, når HTTPS kræver det. Vælg **Bekræft login**.
+- **Afbryd forbindelsen** — Afbryder denne adgang og bevarer dokumenterne. Fjern derefter posten med **Glem forbindelsen**.
+- **Skift forbindelsesmetode** — Bekræft den anden metode med samme konto på samme installation. Du kan ikke udvide rettighederne eller forlænge adgangen.
+- **Log ind igen** — Godkend de samme tilladelser med den oprindelige konto, når HTTPS kræver det. Vælg **Bekræft login**.
 
-Gatewayen gemmer forbindelsesdata, konto-id’er, godkendelser og krypterede HTTPS-legitimationsoplysninger. Agentens private nøgle bliver på din server. Gatewayen videresender kilder, bilag og resultater uden at gemme dem permanent. Læs også AI-tjenestens privatlivspolitik.
+Gatewayen gemmer forbindelsesdata, konto-id’er, eventuelle visningsnavne fra Renderer, godkendelser og krypterede HTTPS-legitimationsoplysninger. Agentens private nøgle bliver på din server. Gatewayen videresender kilder, bilag og resultater uden at gemme dem permanent. Læs også AI-tjenestens privatlivspolitik.
 
 ## Fejlfinding {#接続できないとき}
 
-- **Forbindelsen til Renderer kunne ikke verificeres** · Kontrollér den offentlige HTTPS-adresse, Renderer-versionen og indstillingerne for videresendelse, og prøv igen.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Bed administratoren opdatere agenten og Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Bed administratoren tjekke importindstillingerne. Hvis et link er udløbet, så tjek, om importen lykkedes, før du vedhæfter de samme filer igen.
+- **Forbindelsen til Renderer kunne ikke verificeres** — Kontrollér den offentlige HTTPS-adresse, Renderer-versionen og indstillingerne for videresendelse, og prøv igen.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Bed administratoren opdatere agenten og Renderer.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Bed administratoren tjekke importindstillingerne. Hvis et link er udløbet, så tjek, om importen lykkedes, før du vedhæfter de samme filer igen.
 - Ved `invalid_client` skal du tjekke adressen og registrere appen igen.
 - Start forfra ved ugyldig kode. Bed administratoren kontrollere agenten ved **Offline**.
 - Vent ved **Under vedligeholdelse** eller `429`. Tjek jobbet efter en afbrydelse, inden du sender det igen.
@@ -76,4 +102,4 @@ Gatewayen gemmer forbindelsesdata, konto-id’er, godkendelser og krypterede HTT
 
 `server ai` accepterer også det gamle navn `server chatgpt`. Udskyd opsætningen med `--skip`. Registrer agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, konfigurer og start tjenesten separat. Tjek status med `sudo n624-latex server ai --status`.
 
-`--stop` stopper og deaktiverer tjenesten. `--retire-key` tilbagekalder først nøglen og stopper og deaktiverer derefter tjenesten. Føj `--rotate-agent-key` til registreringskommandoen for at skifte nøgle. Genstart agenttjenesten, når nøglen er udskiftet. Hvis du registrerer igen efter `--retire-key`, skal du i stedet køre `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+`--stop` stopper og deaktiverer tjenesten. `--retire-key` tilbagekalder først nøglen og stopper og deaktiverer derefter tjenesten. Føj `--rotate-agent-key` til registreringskommandoen for at rotere nøglen. Genstart agenttjenesten, når nøglen er roteret. Hvis du registrerer igen efter `--retire-key`, skal du i stedet køre `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

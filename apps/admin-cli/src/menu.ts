@@ -1,5 +1,7 @@
+import { auditMenuOptions } from "./audit.js";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
+import { humanText } from "./messages.js";
 import type { Command } from "commander";
 import { AppError } from "@latex-renderer/shared";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
@@ -148,7 +150,10 @@ export async function chooseAdminInvocation(
         `\n${path.length === 0 ? message.title : path.join(" ")}\n`,
       );
       for (const [index, child] of command.commands.entries()) {
-        const description = child.description();
+        const description =
+          path.length === 1 && path[0] === "tex" && child.name() === "history"
+            ? humanText("texHistory")
+            : child.description();
         terminal.write(
           `  ${index + 1}. ${child.name()}${description ? `  ${description}` : ""}\n`,
         );
@@ -235,15 +240,27 @@ export async function chooseAdminInvocation(
     chain.map((command) => [command, []]),
   );
   let secretPrompt: string | undefined;
+  const approval = path.join(" ") === "users requests approve";
+  if (approval) terminal.write(humanText("providerEmail") + "\n");
+  const approvalOption =
+    approval && (await confirm(humanText("linkExisting") + "? [y/N] "))
+      ? "--user"
+      : "--role";
   const options = chain.flatMap((command) =>
     command.options
-      .filter((option) => !option.hidden && option.long !== "--yes")
+      .filter(
+        (option) =>
+          !option.hidden &&
+          option.long !== "--yes" &&
+          (!approval || option.long === approvalOption),
+      )
       .map((option) => ({ command, option })),
   );
   type MenuOption = (typeof options)[number]["option"];
   const alwaysAsked = (command: Command, option: MenuOption) =>
-    option.mandatory || command !== selected;
+    approval || option.mandatory || command !== selected;
   const valueRequired = (command: Command, option: MenuOption) =>
+    approval ||
     option.mandatory ||
     (command !== selected && option.defaultValue === undefined);
   const optional = options.filter(
@@ -269,13 +286,33 @@ export async function chooseAdminInvocation(
       !flags.includes("--render")
     )
       continue;
+    if (path[0] === "audit") {
+      if (flag === "--result" || flag === "--view") continue;
+      const options = auditMenuOptions(flag);
+      if (options.length) {
+        terminal.write(
+          options
+            .map(([, label], index) => `  ${index + 1}. ${label}\n`)
+            .join(""),
+        );
+        const [number] = await field(
+          flag,
+          false,
+          false,
+          options.map((_, index) => String(index + 1)),
+        );
+        const selectedValue = options[Number(number) - 1]?.[0];
+        if (selectedValue) push(command, flag + "=" + selectedValue);
+        continue;
+      }
+    }
     const choices =
       flag === "--engine" && loadRenderEngines
         ? await loadRenderEngines()
         : option.argChoices;
     const details = [option.description, choices?.join(", ")]
       .filter(Boolean)
-      .join(" · ");
+      .join(", ");
     const label = details ? `${option.flags} (${details})` : option.flags;
     if (!option.required && !option.optional) {
       if (!option.mandatory && !(await confirm(`${label}? [y/N] `))) continue;

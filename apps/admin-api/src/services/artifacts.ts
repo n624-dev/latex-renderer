@@ -113,7 +113,7 @@ export function adminArtifactsArchiveResponse(
       job === undefined ||
       job.deletion_status !== "retained" ||
       ["deleting", "deleted", "expired"].includes(job.status) ||
-      (!deps.database.artifacts.isFinalJob(jobId) &&
+      (!deps.database.artifacts.hasKeptOutputs(jobId) &&
         isPastRetention(
           deps,
           job,
@@ -209,10 +209,11 @@ export async function projectBundleResponse(
     return { source, job, pdf };
   };
   const { source, job, pdf } = readTarget();
-  const manifestInventory = await new DocumentRequirementInventory(
+  const inventory = new DocumentRequirementInventory(
     deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
     deps.rendererVersion,
-  ).reference(job.runtime_digest);
+  );
+  const manifestInventory = await inventory.reference(job.runtime_digest);
   const pdfUnavailable = () =>
     new AppError("PDF_UNAVAILABLE", "The canonical PDF is not available", 410);
   const sourceFile = await openVerifiedProjectSource(
@@ -239,7 +240,11 @@ export async function projectBundleResponse(
         retentionHours,
         deps.publicOrigin,
         // The export bundle is for reproduction, so it carries full evidence.
-        { inventory: manifestInventory, extendedEvidence: true },
+        {
+          inventory: manifestInventory,
+          configuredDigest: inventory.configuredDigest,
+          extendedEvidence: true,
+        },
       );
       const manifest = Buffer.from(JSON.stringify(evidence));
       const inspection = jobQualityReport(database, pdf);
@@ -324,7 +329,7 @@ export function adminArtifactResponse(
         preview ? "preview" : name.endsWith("compile.log") ? "log" : undefined,
       ) &&
         !deps.database.artifacts
-          .finalVersionArtifactPaths(jobId)
+          .keptArtifactPaths(jobId)
           .includes(relativePath))
     )
       throw new AppError(

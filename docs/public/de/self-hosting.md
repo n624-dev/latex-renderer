@@ -4,10 +4,10 @@ category: Selbsthosting
 title: LaTeX Renderer auf dem eigenen Server betreiben
 description: Wählen Sie eine unterstützte Konfiguration, bereiten Sie den Host vor und richten Sie den Dienst mit Updates und Backups ein.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "516c852d571f"
-translatedFrom: "1dc566373d49"
+revision: "f44ad8e4177c"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Installationsmöglichkeiten {#現在の提供状況}
@@ -79,6 +79,8 @@ Halten Sie 4 GiB für den Updater frei. Für Backup-Uploads muss `BACKUP_UPLOAD_
 
 Sobald Sie sich unter `/admin/` als Eigentümer anmelden können, registrieren Sie die Benutzer.
 
+- Geben Sie für die Anmeldung mit Passwort mindestens 12 Zeichen ein oder wählen Sie **Passwort generieren**. Wählen Sie **Kopieren** und sichern Sie das generierte Passwort, bevor Sie das Konto anlegen. Danach können Sie es nicht mehr anzeigen.
+- **Cloudflare Access / OIDC** — Zuerst die App-URL senden. Nach der Anmeldung **Zugriff anfordern** wählen. Unter **Verwaltung → Benutzer** die Identität prüfen, eine Rolle wählen und genehmigen oder ablehnen. Nur Eigentümer können ein bestehendes Konto nach Name oder E-Mail auswählen. Die Verknüpfung gewährt alle Rechte des Kontos. Nach Genehmigung erneut anmelden. Anfragen verfallen nach 14 Tagen. Nach Ablehnung 7 Tage warten. Sind Anfragen deaktiviert, wählen Sie beim Anlegen des Kontos **Mit Kennung hinzufügen**.
 - **Web und Remote MCP.** Legen Sie den Benutzer unter **Benutzer** an, hinterlegen Sie seine Identität für das gewählte Verfahren und teilen Sie ihm die URL der Webanwendung mit.
 - **CLI, Local MCP und HTTP-API.** Erstellen Sie ein mit dem Benutzer verknüpftes Dienstkonto. Stellen Sie unter **API-Schlüssel → API-Schlüssel ausstellen** einen Render-Schlüssel mit `render:create` und `render:read:own` (Präfix `lrk_...`) aus und übermitteln Sie ihn über einen sicheren Kanal.
 
@@ -200,10 +202,17 @@ Die Ersteinrichtung bereitet die Kompilierungsumgebung vor. Zum Hinzufügen von 
 
 | Einstellung | Empfohlener Wert |
 | --- | --- |
-| Image | `latest` (bei Tags mit festem Datum eine zur Architektur passende Version wählen) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (standardmäßig deaktiviert) |
+| Auswahlmethode | `latest` (bei Tags mit festem Datum eine zur Architektur passende Version wählen) |
+| Sprache | `collection-langenglish`, `collection-langjapanese` |
+| Reguläre automatische Updates | `weekly` |
+
+Wählen Sie **Auswahlmethode → Datum** und geben Sie `2026-12-03-r2` (`-r2`–`-r99`) unter **Version** ein. Normale Updates werden auf manuell gestellt. Nur bei einem reinen Datum kann ein fehlendes Image lokal erstellt werden. Die Option ist standardmäßig aktiv. Bei `operator.managerBuilder=true` ist ein veröffentlichtes Basis-Image erforderlich.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- Prüfen Sie `current.debianSnapshot` in der Ausgabe von `n624-latex admin tex status`.
+- Ermitteln Sie die ID mit `n624-latex admin tex history` und rufen Sie die Details mit `n624-latex admin tex operation <id>` auf.
+
+Wählen Sie `daily`, `weekly`, `monthly` oder `manual` für reguläre Updates. Wochen- und Monatstags bleiben fest. Separat aktivierte Sicherheitsupdates erlauben signierte Korrekturen auch im manuellen Modus oder bei festgelegtem Image. `n624-latex admin tex status` zeigt Schweregrad und Korrekturvorschläge, `n624-latex admin tex history` den Verlauf.
 
 - Aus dem öffentlichen GHCR-Paket wird nur das sprachneutrale **Basisimage** geladen und per Digest festgelegt. Der Server baut mit den gewählten Sprachen und dem aktuellen Renderer-Code ein **Laufzeitimage**. Ein lokales Image mit derselben Konfiguration wird wiederverwendet. Laufzeitimages werden nicht extern veröffentlicht.
 - Der Build läuft nach dem Schließen des Browsers weiter. Prüfen Sie danach die aktive Umgebung und die Sprachen in der Verwaltung. Scheitert der Download, prüfen Sie HTTPS-Zugriff auf `ghcr.io` und Architekturkompatibilität.
@@ -245,7 +254,8 @@ Hostspezifische Einstellungen und Geheimnisse werden außerhalb der Anwendung un
 | `/etc/latex-renderer/update-manager.env` | Unprivilegiertes Bereitstellungskonto | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Bindings und Routen des Produktions-Workers | `0600` |
 | `/etc/cloudflared/config.yml` | Eingangsregeln von Cloudflare Tunnel | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, Ticketschlüssel und Zugangsdaten der Manager | Je nach Datei |
+| `/etc/latex-renderer/secrets/` | Pepper und Zugangsdaten der Manager | Je nach Datei |
+| `/etc/latex-renderer/ticket-keys/` | Signaturschlüssel für Tickets (`TICKET_SIGNING_KEY_DIR`) | Ordner `0750`, Schlüsseldateien `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Clientgeheimnis des OIDC-Profils | `0440` |
 
 > [!WARNING]

@@ -31,6 +31,7 @@ import {
   assertRenderAdmission,
   ProjectDocumentState,
   ProjectOperations,
+  ProjectOutputRetention,
   RendererDatabase,
 } from "@latex-renderer/database";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
@@ -728,6 +729,120 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       }, 20_000);
     });
 
+    it("protects individual outputs during backup and download after release, then restores their bytes", async () => {
+      const fixture = backupFixture();
+      const { projectId, revisionId, storageRoot } = fixture;
+      const coordination = join(fixture.root, "coordination");
+      mkdirSync(coordination);
+      const db = new RendererDatabase(fixture.databasePath);
+      try {
+        const retention = new ProjectOutputRetention(db);
+        const draftId = addBackupJob(
+          fixture,
+          db,
+          [],
+          undefined,
+          "job_" + "c".repeat(32),
+        );
+        db.raw
+          .prepare(
+            "INSERT INTO job_draft_inputs(job_id,project_id,draft_version) VALUES (?,?,1)",
+          )
+          .run(draftId, projectId);
+        db.raw
+          .prepare("INSERT INTO draft_work_cache VALUES (?,1,?,?,?,128)")
+          .run(draftId, projectId, backupActor.userId, "a".repeat(64));
+        const jobId = addBackupJob(fixture, db, [
+          ["pdf", "result.pdf", "retained"],
+        ]);
+        const target = { jobId, revisionId };
+        const apply = async (change: "individual" | "pin" | "release") => {
+          const input = {
+            change,
+            ...(change === "individual" ? {} : { target }),
+          };
+          const { plan } = await retention.update(
+            backupActor,
+            projectId,
+            input,
+            storageRoot,
+          );
+          if (!plan) throw new Error("Expected a review");
+          return retention.update(
+            backupActor,
+            projectId,
+            { ...input, planHash: plan.planHash },
+            storageRoot,
+          );
+        };
+        await apply("individual");
+        await apply("pin");
+        db.raw
+          .prepare("UPDATE jobs SET completed_at=?,output_size=8 WHERE id=?")
+          .run(new Date(Date.now() - 31 * 86400000).toISOString(), jobId);
+        const pdf = db.artifacts.getDownloadable(jobId, "result.pdf");
+        if (!pdf) throw new Error("Expected a retained PDF");
+        const paused = startPausedBackup(fixture, coordination);
+        try {
+          await paused.waitUntilCopying();
+          db.artifacts.createLease({
+            id: "download",
+            jobId,
+            artifactId: pdf.id,
+            createdAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 3600000).toISOString(),
+          });
+          await apply("release");
+          expect(
+            db.artifacts.getDownloadable(jobId, "result.pdf"),
+          ).toBeUndefined();
+          runCleanup(fixture, coordination);
+          expect(db.jobs.get(jobId)?.status).toBe("succeeded");
+          await paused.finish();
+        } finally {
+          await paused.stop();
+        }
+        runCleanup(fixture, coordination);
+        expect(db.jobs.get(jobId)?.status).toBe("succeeded");
+        db.raw.exec("DELETE FROM artifact_download_leases WHERE id='download'");
+        runCleanup(fixture, coordination);
+        expect(db.jobs.get(jobId)?.status).toBe("deleted");
+        const restored = runRestore(fixture, backupArchive(fixture));
+        expect(restored.status, restored.stderr).toBe(0);
+        const work = decryptBackup(fixture);
+        const copy = new RendererDatabase(join(work, "renderer.sqlite3"));
+        try {
+          expect(
+            new ProjectOutputRetention(copy).get(backupActor, projectId),
+          ).toMatchObject({
+            mode: "individual",
+            keptJobs: [{ ...target, bytes: 8, reason: "individual" }],
+          });
+          expect(
+            copy.raw.prepare("SELECT * FROM draft_work_cache").get(),
+          ).toBeUndefined();
+          expect(
+            copy.raw
+              .prepare(
+                "SELECT draft_version FROM job_draft_inputs WHERE job_id=?",
+              )
+              .get(draftId),
+          ).toEqual({ draft_version: 1 });
+          expect(copy.jobs.get(jobId)?.output_size).toBe(8);
+          expect(
+            readFileSync(
+              join(work, "jobs", jobId, "outputs/1/result.pdf"),
+              "utf8",
+            ),
+          ).toBe("retained");
+        } finally {
+          copy.close();
+        }
+      } finally {
+        db.close();
+      }
+    }, 30000);
+
     it("copies exact final output generations and protects them from cleanup after a live unmark", async () => {
       const fixture = backupFixture();
       const { projectId, revisionId, sourceId, storageRoot } = fixture;
@@ -939,7 +1054,12 @@ syncBuiltinESMExports();
       expect(readdirSync(fixture.backupDirectory)).toEqual([]);
     });
 
-    it.each(["missing PDF", "missing SVG", "changed SVG identity"])(
+    it.each([
+      "missing PDF",
+      "missing SVG",
+      "changed SVG identity",
+      "changed Job input",
+    ])(
       "rejects a backup and restore with a %s in the recorded final selection",
       async (kind) => {
         const fixture = backupFixture();
@@ -970,7 +1090,12 @@ syncBuiltinESMExports();
           expect(backup.status, backup.stderr).toBe(0);
           const work = decryptBackup(fixture);
           const corrupt = (db: DatabaseSync) => {
-            if (kind === "changed SVG identity")
+            if (kind === "changed Job input")
+              db.prepare("UPDATE jobs SET source_sha256=? WHERE id=?").run(
+                "0".repeat(64),
+                jobId,
+              );
+            else if (kind === "changed SVG identity")
               db.prepare(
                 "UPDATE artifacts SET id='different_artifact' WHERE job_id=? AND type='svg'",
               ).run(jobId);
@@ -1013,7 +1138,7 @@ syncBuiltinESMExports();
             kind === "missing PDF"
               ? "result.pdf"
               : "svg/objects/math-000001.svg";
-          if (kind !== "changed SVG identity") {
+          if (kind === "missing PDF" || kind === "missing SVG") {
             const artifact = manifest.projectFinalArtifacts.find(
               ({ relativePath }) => relativePath === removed,
             );
@@ -1079,6 +1204,13 @@ syncBuiltinESMExports();
           created_at: now,
         });
         database.previews.request(jobId, 2, now);
+        database.previews.request(
+          jobId,
+          2,
+          now,
+          {},
+          { mode: "dpi", value: 300 },
+        );
         const request = database.previews.claim("original-worker", now);
         if (!request) throw new Error("Missing original preview request");
         expect(database.previews.finish(request, "original-worker", now)).toBe(
@@ -1100,6 +1232,24 @@ syncBuiltinESMExports();
             target: { revisionId: fixture.revisionId, jobId },
           },
           fixture.storageRoot,
+        );
+        database.settings.upsert(
+          "lockdown_generation",
+          "backup-stop",
+          "system",
+          now,
+        );
+        database.settings.upsert(
+          "admin_notification_sequence",
+          17,
+          "system",
+          now,
+        );
+        database.settings.upsert(
+          "admin_notifications",
+          { versions: { storage_low: 17 }, entries: [] },
+          "system",
+          now,
         );
         const backup = runBackup(fixture);
         expect(backup.status, backup.stderr).toBe(0);
@@ -1131,6 +1281,19 @@ syncBuiltinESMExports();
         vi.stubEnv("RENDERER_IMAGE", image);
         vi.stubEnv("RENDERER_SECCOMP_PROFILE", "preview-test");
         const config = { ...loadWorkerConfig(), minFreeStorageBytes: 0 };
+        expect(restored.settings.value("lockdown_generation", "")).toBe(
+          "backup-stop",
+        );
+        expect(restored.settings.value("admin_notification_sequence", 0)).toBe(
+          17,
+        );
+        expect(restored.settings.value("admin_notifications", null)).toEqual({
+          versions: { storage_low: 17 },
+          entries: [],
+        });
+        expect(
+          restored.previews.get(jobId, 2, { mode: "dpi", value: 300 }),
+        ).toBeUndefined();
         expect(restored.previews.resultMetadata(jobId, {})).toMatchObject({
           document: { page_count: 2 },
           recovery: { page: 1, state: "missing" },
