@@ -669,7 +669,7 @@ export async function runDeliveryCui(run, io) {
           io,
           channels.map(
             (name) =>
-              name + " · " + t(review[name].length ? "enabled" : "disabled"),
+              name + ": " + t(review[name].length ? "enabled" : "disabled"),
           ),
           t("delivery"),
         )
