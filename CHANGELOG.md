@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.11.0-rc.4 - 2026-12-28
+
+- Package and class checks work again with older TeX images whose font list contains names that span lines. 1.11.0-rc.3 reported their packages as not checked.
+
 ## 1.11.0-rc.3 - 2026-12-27
 
 - New public MCP references are specific to an app on a Renderer profile. The gateway uses the OAuth client ID in place of the individual authorization proposed in #434 so you can continue a conversation after reconnecting the same app. Current permissions still apply.

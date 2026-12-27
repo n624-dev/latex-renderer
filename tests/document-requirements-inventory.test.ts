@@ -731,7 +731,7 @@ describe.skipIf(process.platform !== "linux")(
           JSON.stringify(
             storedInventory(
               version,
-              "font\t\t\t\nfont\tSymbols\tRegular\t\n" + rawEntries,
+              rawEntries + "font\t\t\t\nfont\tSymbols\tRegular\t\n",
             ),
           ),
         );
@@ -745,6 +745,62 @@ describe.skipIf(process.platform !== "linux")(
         });
       },
     );
+
+    it.each([1, 2])(
+      "joins multiline font names in version %i without mixing them with TeX evidence",
+      async (version) => {
+        const data = rawEntries.replace(
+          listedFonts,
+          "font\tSplit\tBold\nItalic\t41\n" +
+            "font\tBlank\t\n\t41\n" +
+            "font\tOuter\nfont\tForged\tRegular\t41\n" +
+            "font\tTwo\npackage\tphantom\nclass\tghost\n" +
+            "distribution\tother\nmetric\tfake.tfm\nnfss\tfake.fd\nContinued\tRegular\t41\n" +
+            listedFonts,
+        );
+        await writeFile(
+          join(root, "document-requirements.json"),
+          JSON.stringify(storedInventory(version, data)),
+        );
+        const reader = new DocumentRequirementInventory(root, runtime);
+        expect(await reader.searchPackages("")).toEqual([
+          "ltjsarticle",
+          "luatexja-fontspec",
+        ]);
+        expect(await reader.texFontFiles()).toEqual({
+          metrics: new Set(["cmr10.tfm"]),
+          definitions: new Set(["ot1cmr.fd"]),
+        });
+        expect(
+          await reader.check([
+            { kind: "package", name: "luatexja-fontspec" },
+            { kind: "package", name: "phantom" },
+            { kind: "distribution", name: "other" },
+            { kind: "font", name: "Example Sans", style: "Bold" },
+            { kind: "font", name: "Split", style: "Bold Italic" },
+            { kind: "font", name: "Blank" },
+            { kind: "font", name: "Forged" },
+          ]),
+        ).toMatchObject({
+          inventoryVersion: version,
+          items: [
+            { state: "installed" },
+            { state: "not_found" },
+            { state: "not_found" },
+            { state: "installed" },
+            { state: "installed" },
+            { state: "installed" },
+            { state: "not_found" },
+          ],
+        });
+      },
+    );
+
+    it("rejects multiline font rows in version 3", async () => {
+      await expectRejected(
+        storedInventory(3, rawEntries + "font\tSplit\tBold\nItalic\t41\n"),
+      );
+    });
 
     it("rejects corrupt encodings, trailing bytes and a mismatched checksum", async () => {
       const valid = storedInventory(3, rawEntries);
@@ -769,6 +825,9 @@ describe.skipIf(process.platform !== "linux")(
       ).rejects.toThrow(/Too many inventory rows/);
       await expectRejected(inventory);
       await expectRejected(storedInventory(3, rows));
+      await expectRejected(
+        storedInventory(2, "font\tSplit\tBold\n" + "x\n".repeat(500_000)),
+      );
     });
 
     it("reports the transfer limit when the compressed scan exceeds it", async () => {

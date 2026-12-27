@@ -117,7 +117,7 @@ it("checks owned includes, versions and saved pins over HTTP and MCP", async () 
       version: 1,
       runtime: "pipeline-test",
       entries:
-        "font\tRuntime\tRegular\t20-7f\nmetric\tcmtt10.tfm\nnfss\tot1cmr.fd\n",
+        "metric\tcmtt10.tfm\nnfss\tot1cmr.fd\nfont\tRuntime\tRegular\t20-7f\n",
     }),
   );
   const metrics = await renders.createSource(actor, [
