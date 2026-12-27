@@ -1,6 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
-import { lockdownResponse, waitForJobStatus } from "@latex-renderer/shared";
+import {
+  lockdownResponse,
+  sleep,
+  waitForJobStatus,
+} from "@latex-renderer/shared";
 import {
   JobStatusSchema,
   rendererMcpToolPolicies,
@@ -81,6 +85,31 @@ export class RendererDispatch {
   #active = 0;
   #activeCancellation = 0;
   #activeStatusWaits = 0;
+  readonly #statusBudgetFullAt = new Map<string, number>();
+
+  // A profile can burst five follow-ups and regain one every three seconds.
+  // Store only when the bucket will be full again, across all authorizations.
+  #takeStatusFollowUp(profileId: string) {
+    const now = this.clock();
+    const refillMs = 3000;
+    const maxProfiles = 4096;
+    const fullAt = Math.max(
+      now,
+      this.#statusBudgetFullAt.get(profileId) ?? now,
+    );
+    if (fullAt + refillMs > now + 5 * refillMs) return false;
+    // Never evict a live budget to admit a new profile.
+    if (
+      !this.#statusBudgetFullAt.has(profileId) &&
+      this.#statusBudgetFullAt.size >= maxProfiles
+    ) {
+      for (const [id, time] of this.#statusBudgetFullAt)
+        if (time <= now) this.#statusBudgetFullAt.delete(id);
+      if (this.#statusBudgetFullAt.size >= maxProfiles) return false;
+    }
+    this.#statusBudgetFullAt.set(profileId, fullAt + refillMs);
+    return true;
+  }
 
   constructor(
     private readonly store: Pick<
@@ -239,6 +268,7 @@ export class RendererDispatch {
           throw new DispatchFailure("gateway_busy");
         if (waiting) this.#activeStatusWaits++;
         try {
+          let delayMs = waitSeconds === 1 ? 500 : 1000;
           return await waitForJobStatus(
             (readSignal) =>
               this.call(token, { ...operation, arguments: args }, readSignal),
@@ -247,6 +277,11 @@ export class RendererDispatch {
                 .job.status,
             waitSeconds,
             AbortSignal.any([signal, this.#shutdown.signal]),
+            async (waitSignal) => {
+              await sleep(delayMs, waitSignal);
+              delayMs *= 2;
+              return this.#takeStatusFollowUp(token.profileId);
+            },
           );
         } finally {
           if (waiting) this.#activeStatusWaits--;

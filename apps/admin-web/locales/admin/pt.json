@@ -583,6 +583,7 @@
   "retentionReasonRequired": "Indique o motivo da alteração dos limites de retenção.",
   "retentionReview": "Confira os backups a excluir e confirme os limites para iniciar a limpeza.",
   "retentionSavedPruneFailed": "Os limites de retenção foram guardados. A limpeza imediata falhou.",
+  "backupControlUnavailable": "As operações de cópia de segurança estavam indisponíveis. Verifique o serviço de cópias de segurança do servidor.",
   "retentionSavedPruneSucceeded": "Os limites de retenção foram guardados e a limpeza foi concluída.",
   "retentionSchedule": "Backups automáticos",
   "retentionSuggestedLimits": "Sugerido",

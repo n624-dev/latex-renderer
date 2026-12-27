@@ -1,4 +1,5 @@
 import {
+  looksLikeRelayReference,
   minRelayReferenceBytes,
   relayReferencePrefix,
 } from "@latex-renderer/contracts/request-id";
@@ -210,7 +211,7 @@ export class RelayReferences {
         key === "project" &&
         input.sources === true &&
         typeof value === "string" &&
-        (encodedReference.test(value) || entityIds.project.test(value))
+        (looksLikeRelayReference(value) || entityIds.project.test(value))
           ? relayReferenceField("projectId")
           : relayReferenceField(key);
       if (field === undefined || typeof value !== "string") return value;

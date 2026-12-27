@@ -583,6 +583,7 @@
   "retentionReasonRequired": "Podaj powód zmiany limitów przechowywania.",
   "retentionReview": "Przejrzyj kopie do usunięcia i zatwierdź limity, aby rozpocząć czyszczenie.",
   "retentionSavedPruneFailed": "Zapisano limity przechowywania. Natychmiastowe czyszczenie nie powiodło się.",
+  "backupControlUnavailable": "Operacje na kopiach zapasowych były niedostępne. Sprawdź usługę tworzenia kopii zapasowych na serwerze.",
   "retentionSavedPruneSucceeded": "Zapisano limity przechowywania i zakończono czyszczenie.",
   "retentionSchedule": "Automatyczne kopie zapasowe",
   "retentionSuggestedLimits": "Zalecany",

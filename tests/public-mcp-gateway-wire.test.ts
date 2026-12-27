@@ -964,6 +964,136 @@ describe("public gateway wire", () => {
     },
   );
 
+  it.each(["https", "agent"] as const)(
+    "bounds automatic %s status reads across grants for a minute and refills per profile",
+    async (kind) => {
+      const store = new SqliteConnectionStore(":memory:");
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      try {
+        const { auth } = authorization(store, kind);
+        const grant = (localGrantId: string, profileId = auth.profileId) =>
+          store.createAuthorization(
+            { ...auth, localGrantId, profileId },
+            Date.now(),
+            kind === "https" ? () => "credentials" : undefined,
+          );
+        const callers = [
+          auth,
+          grant("second"),
+          grant("third"),
+          grant("fourth"),
+        ];
+        const immediate = grant("immediate");
+        const other = grant(
+          "other",
+          store.profileFor(auth.instanceId, "other-user").id,
+        );
+        const latest = new Map<string, unknown>();
+        let reads = 0;
+        let otherReads = 0;
+        const transport = vi.fn<DispatchTransport>(
+          ({ authorization, operation }) => {
+            expect(operation).toEqual({
+              method: "tools/call",
+              name: "get_render_status",
+              arguments: { jobId },
+            });
+            const observation =
+              authorization.profileId === auth.profileId
+                ? ++reads
+                : ++otherReads;
+            const reply = {
+              result: {
+                structuredContent: {
+                  success: true,
+                  result: { job: { status: "running", observation } },
+                },
+              },
+            };
+            latest.set(authorization.id, reply);
+            return Promise.resolve(reply);
+          },
+        );
+        const dispatch = new RendererDispatch(
+          store,
+          { https: transport, agent: transport },
+          4,
+        );
+        const signal = new AbortController().signal;
+        const request = (token: typeof auth, waitSeconds?: number) =>
+          dispatch.call(
+            token,
+            {
+              method: "tools/call",
+              name: "get_render_status",
+              arguments:
+                waitSeconds === undefined ? { jobId } : { jobId, waitSeconds },
+            },
+            signal,
+          );
+
+        for (let round = 0; round < 6; round++) {
+          const before = reads;
+          let finished = 0;
+          const waits = callers.map((token) =>
+            request(token, 10).finally(() => {
+              finished++;
+            }),
+          );
+          await vi.advanceTimersByTimeAsync(0);
+          expect(reads).toBe(before + 4);
+          await vi.advanceTimersByTimeAsync(2000);
+          if (!round) expect(reads).toBe(8);
+          await vi.advanceTimersByTimeAsync(1000);
+          // Four follow-ups at 1s, only one more at 3s across all grants.
+          if (!round) {
+            expect(reads).toBe(9);
+            expect(finished).toBe(3);
+          }
+          const count = reads;
+          await request(immediate, round % 2 ? undefined : 0);
+          expect(reads).toBe(count + 1);
+          if (!round) {
+            const independent = request(other, 1);
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(await independent).toBe(latest.get(other.id));
+            expect(otherReads).toBe(2);
+          }
+          await vi.advanceTimersByTimeAsync(round ? 7000 : 6000);
+          const replies = await Promise.all(waits);
+          expect(reads).toBeGreaterThan(before + 5);
+          callers.forEach((token, i) =>
+            expect(replies[i]).toBe(latest.get(token.id)),
+          );
+        }
+        // 24 initial reads, six ordinary requests, at most 24 automatic reads.
+        expect(reads).toBeLessThanOrEqual(54);
+        await vi.advanceTimersByTimeAsync(15_000);
+        const baseline = reads;
+        const recovered = request(auth, 10);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(reads).toBe(baseline + 2);
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(reads).toBe(baseline + 3);
+        const limited = {
+          result: {
+            isError: true,
+            structuredContent: {
+              success: false,
+              error: { code: "REMOTE_MCP_RATE_LIMIT", retryAfterSeconds: 60 },
+            },
+          },
+        };
+        transport.mockResolvedValueOnce(limited);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await recovered).toBe(limited);
+      } finally {
+        vi.useRealTimers();
+        store.close();
+      }
+    },
+  );
+
   it("explains bad arguments without forwarding or reflecting values", async () => {
     const store = new SqliteConnectionStore(":memory:");
     try {
@@ -2596,6 +2726,25 @@ describe("public gateway wire", () => {
     const named = await browse({ sources: true, project: "Paper" });
     expect(named.result.structuredContent.result).toMatchObject({
       sources: { items: [{ id: sourceId }] },
+    });
+    for (const project of ["lrref_test", `lrref_${"a".repeat(38)}`]) {
+      database.projects.rename(
+        projectId,
+        userId,
+        project,
+        new Date().toISOString(),
+      );
+      const literal = await browse({ sources: true, project });
+      expect(literal.result.structuredContent.result).toMatchObject({
+        sources: { items: [{ id: sourceId }] },
+      });
+    }
+    const invalid = await browse({
+      sources: true,
+      project: `lrref_${"a".repeat(39)}`,
+    });
+    expect(invalid.result.structuredContent.error).toMatchObject({
+      code: "invalid_reference",
     });
     const raw = await browse({ sources: true, project: projectId });
     expect(raw.result.structuredContent.error).toMatchObject({

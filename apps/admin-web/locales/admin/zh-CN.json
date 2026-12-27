@@ -583,6 +583,7 @@
   "retentionReasonRequired": "请输入更改保留上限的原因。",
   "retentionReview": "请查看待删除的备份并确认上限，以开始清理。",
   "retentionSavedPruneFailed": "已保存保留上限。立即清理失败。",
+  "backupControlUnavailable": "当时无法执行备份操作。请检查服务器上的备份服务。",
   "retentionSavedPruneSucceeded": "已保存保留上限并完成清理。",
   "retentionSchedule": "自动备份",
   "retentionSuggestedLimits": "建议值",

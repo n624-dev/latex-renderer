@@ -15,6 +15,7 @@
 - Download the original ZIP and results together with a list of files, checksums and omissions. Upload again if a stored ZIP is missing.
 - Compare the fonts of two PDFs and see which document has which. Request larger page overviews for review.
 - PDF checks work on Ubuntu 26.04 and explain failures. Reports distinguish a failed check from one that could not run.
+- If you use the optional AppArmor profile for rootful development, reload the updated profile and rebuild the Runtime together for PDF checks, previews and SyncTeX lookups.
 - Resumed jobs keep their first start time after the PDF is ready. A brief container or quota lookup failure no longer discards a finished SVG.
 - The public MCP gateway can sign you in when an app's metadata is reachable only over IPv4 or only over IPv6.
 - Font commands and API requests now work after an update that keeps older Standalone reverse proxy rules.
@@ -23,7 +24,7 @@
 - Dialogs ask before discarding changes and close at once when nothing changed.
 - The web app warns when releasing saved results could make them expire immediately. Before deletion, it lists one-off results and project results separately.
 - Administration limits how many reverse proxy routes it checks at once and gives each request its own timeout.
-- Worker logs identify why a renderer container could not start. Private startup details stay out of job results.
+- Worker logs identify why a renderer container could not start. Private startup details stay out of job results. For older jobs, status replies show the exit code in place of raw worker output.
 
 ## 1.11.0-rc.2 - 2026-12-27
 

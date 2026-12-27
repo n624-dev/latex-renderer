@@ -2613,6 +2613,67 @@ describe("local MCP v2", () => {
     });
   });
 
+  it("rejects bundle and preview combinations before dispatching a local download", async () => {
+    const download = vi.fn(operations.downloadRenderArtifacts.bind(operations));
+    const connection = await connectLocalized("ja_JP.UTF-8", {
+      ...operations,
+      downloadRenderArtifacts: download,
+    });
+    const name = "download_render_artifacts";
+    const listed = asRecordArray(
+      asRecord(await connection.request("tools/list", {})).tools,
+    );
+    const tool = listed.find((item) => item.name === name);
+    expect(tool).toHaveProperty(
+      "inputSchema.allOf.0.anyOf.0.properties.bundle",
+    );
+    const call = (options: Record<string, unknown>) =>
+      connection.request("tools/call", {
+        name,
+        arguments: { jobId, ...options },
+      });
+    for (const preview of [
+      { previewPages: [] },
+      { previewPages: [2], dpi: 150 },
+      { dpi: 150 },
+      { longEdgePx: 720 },
+      { widthPx: 640 },
+      { heightPx: 480 },
+    ]) {
+      for (const field of Object.keys(preview))
+        expect(tool).toHaveProperty(
+          "inputSchema.allOf.0.anyOf.1.properties." + field,
+        );
+      const reply = asRecord(await call({ bundle: true, ...preview }));
+      expect(reply.isError).toBe(true);
+      const message = asRecordArray(reply.content)[0]?.text;
+      expect(message).toContain("bundle=true");
+      expect(message).toContain("どれか1つだけを指定してください。");
+    }
+    expect(download).not.toHaveBeenCalled();
+    await call({ bundle: true });
+    await call({ previewPages: [2], widthPx: 640 });
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(download).toHaveBeenNthCalledWith(
+      1,
+      jobId,
+      ".render",
+      undefined,
+      expect.anything(),
+      {},
+      true,
+    );
+    expect(download).toHaveBeenNthCalledWith(
+      2,
+      jobId,
+      ".render",
+      [2],
+      expect.anything(),
+      { widthPx: 640 },
+      undefined,
+    );
+  });
+
   it("advertises object output schemas and returns structured results for all tools", async () => {
     const connection = await connect(operations);
     const listed = await connection.request("tools/list", {});

@@ -59,6 +59,7 @@ import { clientConnections } from "@latex-renderer/setup-core";
 import {
   compactJob,
   compactJobSchema,
+  constrainInput,
   type RendererApiAuthoringTool,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
@@ -126,8 +127,9 @@ export const createRenderJobInputSchema = z
   })
   .strict();
 export const jobInputSchema = z.object({ jobId: mcpJobIdSchema }).strict();
-export const downloadArtifactsInputSchema = z
-  .object({
+const omitted = z.never().optional();
+export const downloadArtifactsInputSchema = constrainInput(
+  z.strictObject({
     jobId: mcpJobIdSchema,
     outputDirectory: z.string().min(1).default(".render"),
     bundle: z.literal(true).optional(),
@@ -136,8 +138,19 @@ export const downloadArtifactsInputSchema = z
       .max(maxLocalPreviewDownloadPages)
       .optional(),
     ...previewResolutionFields,
-  })
-  .strict();
+  }),
+  z.union([
+    z.object({ bundle: omitted }),
+    z.object({
+      previewPages: omitted,
+      dpi: omitted,
+      longEdgePx: omitted,
+      widthPx: omitted,
+      heightPx: omitted,
+    }),
+  ]),
+  "Use bundle=true without previewPages, dpi, longEdgePx, widthPx or heightPx",
+);
 export const downloadRevisionSourceInputSchema = z.strictObject({
   projectId: projectIdSchema,
   revisionId: projectRevisionIdSchema,

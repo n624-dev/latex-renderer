@@ -27,6 +27,11 @@ export const header = `
 .group a svg { color: var(--text-muted); }
 .group a:hover svg { color: var(--text); }
 .group a[aria-current] svg { color: inherit; }
+.notification-link [data-notification-count] { flex: none; white-space: nowrap; }
+.side-nav .notification-link:lang(de) { container: notification / inline-size; gap: var(--space-1); padding-inline-end: var(--space-1); }
+.side-nav .notification-link:lang(de) [data-notification-count] { font-size: var(--font-xs); }
+/* A non-overlay sidebar scrollbar can take another digit or two of space. */
+@container notification (max-width: 12rem) { .notification-link > span { font-size: var(--font-xs); } }
 .admin .page { max-inline-size: var(--wide); margin-inline: 0; padding: 1.75rem 2rem 4rem; }
 @media (max-width: 900px) {
   .top, .top.full { gap: 0.75rem; padding-inline: var(--gutter) 0.5rem; }

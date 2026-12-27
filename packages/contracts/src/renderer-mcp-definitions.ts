@@ -315,7 +315,7 @@ const sourceUploadSchema = z
 const specified = z.unknown().nonoptional();
 const omitted = z.never().optional();
 
-function constrainInput<T extends z.ZodObject>(
+export function constrainInput<T extends z.ZodObject>(
   schema: T,
   constraint: z.ZodType,
   message: string,

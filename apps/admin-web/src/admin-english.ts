@@ -704,6 +704,8 @@ export const english = {
   retentionReasonRequired: "Enter a reason for changing retention limits.",
   retentionReview: "Review the deletions and confirm the limits to start cleanup.",
   retentionSavedPruneFailed: "Limits saved. Cleanup failed.",
+  backupControlUnavailable:
+    "Backup operations were unavailable. Check the backup service on the server.",
   retentionSavedPruneSucceeded: "Limits saved and cleanup completed.",
   retentionSchedule: "Automatic backups",
   retentionSuggestedLimits: "Suggested",

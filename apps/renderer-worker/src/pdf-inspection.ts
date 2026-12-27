@@ -100,6 +100,15 @@ timeout -k 1 2 qpdf --version >> versions 2>/dev/null || :
 pdftoppm -v >> versions 2>&1
 pdfinfo -v >> versions 2>&1
 captureBytes=${observationCaptureBytes}
+# Only discard the failed tool's output. A failed redirection may leave no file.
+discard() {
+  /usr/bin/perl -e '
+    unless (unlink($ARGV[0]) || $!{ENOENT}) {
+      warn "Cannot remove $ARGV[0]: $!\n";
+      exit 1;
+    }
+  ' -- "$1"
+}
 observe() {
   name=$1
   shift
@@ -108,10 +117,10 @@ observe() {
     (timeout -k 2 8 "$@" && touch "/tmp/$name.ok") |
       head -c "$((cap + 1))" > "$name"
     if [ ! -f "/tmp/$name.ok" ] && [ "$(wc -c < "$name")" -le "$cap" ]; then
-      rm -f "$name"
+      discard "$name"
     fi
   else
-    timeout -k 2 8 "$@" > "$name" || rm -f "$name"
+    timeout -k 2 8 "$@" > "$name" || discard "$name"
   fi
 }
 paged=$1
@@ -123,7 +132,7 @@ observe page-info pdfinfo -f 1 -l "$last" -box "$pdf"
 observe font-info pdffonts -f 1 -l "$last" "$pdf"
 observe extracted-text pdftotext -f 1 -l "$last" -enc UTF-8 "$pdf" -
 if ! grep -q '^not_checked' structure; then
-  timeout -k 2 8 qpdf --json --json-key=outlines --json-key=pages "$pdf" > navigation || rm -f navigation
+  timeout -k 2 8 qpdf --json --json-key=outlines --json-key=pages "$pdf" > navigation || discard navigation
 fi
 # Fixed-size samples are comparable only with the same rasterizer version.
 # Render at most 12 physical pages on explicit request. Never mark later

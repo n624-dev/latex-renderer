@@ -583,6 +583,7 @@
   "retentionReasonRequired": "Saklama sınırlarını değiştirme nedenini girin.",
   "retentionReview": "Silinecek yedekleri gözden geçirin ve temizliği başlatmak için sınırları onaylayın.",
   "retentionSavedPruneFailed": "Saklama sınırları kaydedildi. Anında temizleme başarısız oldu.",
+  "backupControlUnavailable": "Yedekleme işlemleri kullanılamıyordu. Sunucudaki yedekleme hizmetini kontrol edin.",
   "retentionSavedPruneSucceeded": "Saklama sınırları kaydedildi ve temizleme tamamlandı.",
   "retentionSchedule": "Otomatik yedekleme",
   "retentionSuggestedLimits": "Önerilen",

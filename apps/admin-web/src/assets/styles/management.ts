@@ -49,7 +49,7 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 .admin .list .act,.admin .list .act button {white-space:normal; word-break:keep-all;overflow-wrap:break-word}
 .admin .after-block, #retention-summary section .notice, #render-start :is(p + .btn, p + button) {margin-block-start:.75rem}
 #retention-result:not(:empty), #backup-state > div:first-child > .notice { margin-block-end:.75rem; }
-#retention-result .notice + .notice { margin-block-start:.75rem; }
+#retention-result .notice + .notice, #retention-result-warnings > .notice { margin-block-start:.75rem; }
 .backup-limits { max-inline-size:32rem; }
 .backup-limits :is(th,td) { padding-block:.25rem; border:0; }
 .backup-limits :is(th,td):not(:last-child) { padding-inline-end:.5rem; }
@@ -58,6 +58,7 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 :is(#retention-summary,#retention-preview) .attributes li { grid-template-columns:subgrid; }
 #stored-backups details { max-inline-size:24rem; }
 @media(max-width:720px) {
+  [data-page="settings"] .admin-dialog:lang(ja) :is(.dialog-heading h2, .kv dt) { text-wrap:balance; }
   #stored-backups td:has(details) { flex-basis:100%; min-inline-size:0; }
   #retention-summary .kv { grid-template-columns:minmax(0,1fr); row-gap:0; }
   #retention-summary dd { margin-block-end:.625rem; }

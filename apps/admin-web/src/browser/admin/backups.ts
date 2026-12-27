@@ -42,6 +42,19 @@ interface PruneResult {
   warnings: string[];
 }
 
+function sameRun(a: PruneResult, b: PruneResult) {
+  return (
+    !!a.at &&
+    a.at === b.at &&
+    Number.isFinite(Date.parse(a.at)) &&
+    a.status === b.status &&
+    !!a.deleted &&
+    !!b.deleted &&
+    a.deleted.length === b.deleted.length &&
+    a.deleted.every((name, index) => name === b.deleted?.[index])
+  );
+}
+
 interface RetentionStatus {
   archives?: { name: string; bytes: number }[];
   latestVerification?: BackupStatus["latestVerification"];
@@ -103,6 +116,8 @@ export function createBackups(view: AdminView) {
       ? `<div class="notice warning"><strong>${label("errorsAndWarnings")}</strong>
           <ul>${codes
             .map((code) => {
+              if (code === "BACKUP_CONTROL_UNAVAILABLE")
+                return `<li>${label("backupControlUnavailable")}<details><summary>${label("technicalInformation")}</summary><code>${esc(code)}</code></details></li>`;
               const key = Object.hasOwn(warningMessages, code)
                 ? warningMessages[code]
                 : undefined;
@@ -164,7 +179,7 @@ export function createBackups(view: AdminView) {
       : run.deleted.length
         ? esc(t("retentionDeletedArchives", { count: run.deleted.length }))
         : label("retentionNoDeletedArchives");
-    return `${result || deleted ? `<p class="${failed ? "notice warning" : "small"}"><span>${result} ${deleted}</span></p>` : ""}${run.deleted?.length ? `<details><summary>${label("deletedBackups")}</summary><ul>${run.deleted.map((name) => `<li>${archiveDate(name, data)}</li>`).join("")}</ul></details>` : ""}${warnings(run.warnings)}`;
+    return `${result || deleted ? `<p class="${failed ? "notice warning" : "small"}"><span>${result} ${deleted}</span></p>` : ""}${run.deleted?.length ? `<details><summary>${label("deletedBackups")}</summary><ul>${run.deleted.map((name) => `<li>${archiveDate(name, data)}</li>`).join("")}</ul></details>` : ""}`;
   }
 
   function limitsTable(
@@ -187,7 +202,18 @@ export function createBackups(view: AdminView) {
       <tbody>${rows.join("")}</tbody></table>`;
   }
 
-  function retentionSummary(data: RetentionStatus, busy: boolean) {
+  function runWarnings(codes: string[], data?: RetentionStatus) {
+    const current = new Set(data?.plan.warnings);
+    if (data?.confirmationRequired)
+      current.add("RETENTION_CONFIRMATION_REQUIRED");
+    return warnings([...new Set(codes)].filter((code) => !current.has(code)));
+  }
+
+  function retentionSummary(
+    data: RetentionStatus,
+    busy: boolean,
+    matched: boolean,
+  ) {
     const { policy, candidates, plan, lastRun, confirmationRequired } = data;
     return `<section><div class="sec-head"><h2>${label("retentionTitle")}</h2>
       <div class="actions">${candidates ? `<button id="retention-edit" ${busy ? "disabled" : ""}>${label(confirmationRequired ? "retentionConfirm" : "changeLimits")}</button>` : ""}</div></div>
@@ -196,7 +222,7 @@ export function createBackups(view: AdminView) {
       <h3>${label("backupNextCleanup")}</h3>
       <div>${deletionList(plan, data)}</div>
       ${policy && !confirmationRequired ? `<p class="small muted">${label("backupCleanupWhen")}</p>` : ""}
-      <div>${lastRun ? runDetails(lastRun, data) : ""}</div></section>`;
+      <div>${lastRun && !matched ? runDetails(lastRun, data) + runWarnings(lastRun.warnings, data) : ""}</div></section>`;
   }
 
   function archives(
@@ -319,19 +345,42 @@ export function createBackups(view: AdminView) {
         </dl>${low() ? warn("backupSpaceRisk") : ""}</section>`;
     }
 
-    function html() {
+    let saved: PruneResult | undefined;
+    let refreshed = false;
+    function html(matched = false) {
       const last = status
         ? status.latestVerification
         : (retention?.latestVerification ?? null);
       const verified =
         !!last && last.archive === retention?.latestBackup?.archive;
       return `<div>${status ? headline(status, verified) : warn("backupStatusUnavailable")}</div>
-      <div class="pair" id="retention-summary">${retention ? overview(retention, last, verified) + retentionSummary(retention, busy()) : status ? "" : warn("retentionUnavailable")}</div>
+      <div class="pair" id="retention-summary">${retention ? overview(retention, last, verified) + retentionSummary(retention, busy(), matched) : status ? "" : warn("retentionUnavailable")}</div>
       ${retention ? archives(retention, retention.latestVerification === undefined ? last?.archive : retention.latestVerification?.archive, visible) : ""}`;
     }
     root.innerHTML = `<div id="retention-result" role="status"></div><div id="backup-state">${html()}</div>`;
     const panel = requireElement<HTMLElement>(root, "#backup-state");
-    const update = () => updatePanel(panel, html());
+    const update = () => {
+      const latest = retention?.lastRun;
+      const matched = saved && latest && sameRun(saved, latest) ? latest : null;
+      const applied = updatePanel(panel, html(!!matched));
+      if (!saved) return applied;
+      // A partial patch can leave the previous plan on screen. Keep the
+      // receipt self-contained until the new reasons have been displayed.
+      const codes = [...saved.warnings, ...(matched?.warnings ?? [])];
+      const notices = requireElement<HTMLElement>(
+        root,
+        "#retention-result-warnings",
+      );
+      return (
+        updatePanel(
+          notices,
+          runWarnings(
+            codes,
+            applied && refreshed && retention ? retention : undefined,
+          ),
+        ) && applied
+      );
+    };
     let progress = busy();
     const watch = (immediate = false) => {
       progress = busy();
@@ -390,6 +439,7 @@ export function createBackups(view: AdminView) {
               visible = Math.max(visible, index + 1);
             }
             retention = next;
+            refreshed = true;
             return update();
           }),
         ],
@@ -478,11 +528,11 @@ export function createBackups(view: AdminView) {
                 root,
                 "#retention-result",
               );
-              result.innerHTML = `${prune.status === "failed" ? warn("retentionSavedPruneFailed") : statusBadge("success", t("retentionSavedPruneSucceeded"))}${runDetails(prune, preview)}`;
-              if (retention) {
-                retention.policy = policy;
-                update();
-              }
+              saved = prune;
+              refreshed = false;
+              result.innerHTML = `${prune.status === "failed" ? warn("retentionSavedPruneFailed") : statusBadge("success", t("retentionSavedPruneSucceeded"))}${runDetails(prune, preview)}<div id="retention-result-warnings"></div>`;
+              if (retention) retention.policy = policy;
+              update();
               live.refresh();
             },
           });

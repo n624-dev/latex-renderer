@@ -583,6 +583,7 @@
   "retentionReasonRequired": "Zadejte důvod změny limitů uchovávání.",
   "retentionReview": "Zkontrolujte zálohy ke smazání a potvrzením limitů spusťte úklid.",
   "retentionSavedPruneFailed": "Limity uchovávání byly uloženy. Okamžité čištění se nezdařilo.",
+  "backupControlUnavailable": "Operace se zálohami nebyly dostupné. Zkontrolujte zálohovací službu na serveru.",
   "retentionSavedPruneSucceeded": "Limity uchovávání byly uloženy a čištění bylo dokončeno.",
   "retentionSchedule": "Automatické zálohy",
   "retentionSuggestedLimits": "Doporučení",

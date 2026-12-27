@@ -583,6 +583,7 @@
   "retentionReasonRequired": "Indiquez la raison de la modification des limites de conservation.",
   "retentionReview": "Vérifiez les suppressions et confirmez les limites pour lancer le nettoyage.",
   "retentionSavedPruneFailed": "Les limites de conservation ont été enregistrées. Le nettoyage immédiat a échoué.",
+  "backupControlUnavailable": "Les opérations de sauvegarde étaient indisponibles. Vérifiez le service de sauvegarde du serveur.",
   "retentionSavedPruneSucceeded": "Les limites de conservation ont été enregistrées et le nettoyage est terminé.",
   "retentionSchedule": "Sauvegardes automatiques",
   "retentionSuggestedLimits": "Suggérée",

@@ -583,6 +583,7 @@
   "retentionReasonRequired": "Ange varför lagringsgränserna ändras.",
   "retentionReview": "Granska vilka kopior som ska tas bort och bekräfta gränserna för att starta rensningen.",
   "retentionSavedPruneFailed": "Lagringsgränserna sparades. Den omedelbara rensningen misslyckades.",
+  "backupControlUnavailable": "Det gick inte att arbeta med säkerhetskopior. Kontrollera tjänsten för säkerhetskopiering på servern.",
   "retentionSavedPruneSucceeded": "Lagringsgränserna sparades och rensningen slutfördes.",
   "retentionSchedule": "Automatiska säkerhetskopior",
   "retentionSuggestedLimits": "Förslag",

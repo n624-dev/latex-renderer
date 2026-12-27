@@ -582,6 +582,7 @@
   "retentionReasonRequired": "Anna syy säilytysrajojen muuttamiseen.",
   "retentionReview": "Tarkista poistettavat kopiot ja aloita siivous vahvistamalla rajat.",
   "retentionSavedPruneFailed": "Säilytysrajat tallennettiin. Välitön siivous epäonnistui.",
+  "backupControlUnavailable": "Varmuuskopiointitoiminnot eivät olleet käytettävissä. Tarkista palvelimen varmuuskopiointipalvelu.",
   "retentionSavedPruneSucceeded": "Säilytysrajat tallennettiin ja siivous valmistui.",
   "retentionSchedule": "Automaattiset varmuuskopiot",
   "retentionSuggestedLimits": "Suositus",

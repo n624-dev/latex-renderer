@@ -583,6 +583,7 @@
   "retentionReasonRequired": "보존 한도를 변경하는 이유를 입력하세요.",
   "retentionReview": "삭제할 백업을 검토하고 한도를 확정하면 정리가 시작됩니다.",
   "retentionSavedPruneFailed": "보존 한도를 저장했습니다. 즉시 정리에 실패했습니다.",
+  "backupControlUnavailable": "백업 작업을 수행할 수 없었습니다. 서버의 백업 서비스를 확인하세요.",
   "retentionSavedPruneSucceeded": "보존 한도를 저장하고 정리를 완료했습니다.",
   "retentionSchedule": "자동 백업",
   "retentionSuggestedLimits": "권장",

@@ -583,6 +583,7 @@
   "retentionReasonRequired": "Oppgi grunnen til å endre oppbevaringsgrensene.",
   "retentionReview": "Se gjennom kopiene som skal slettes, og bekreft grensene for å starte oppryddingen.",
   "retentionSavedPruneFailed": "Oppbevaringsgrensene ble lagret. Den umiddelbare oppryddingen mislyktes.",
+  "backupControlUnavailable": "Det var ikke mulig å arbeide med sikkerhetskopier. Kontroller tjenesten for sikkerhetskopiering på serveren.",
   "retentionSavedPruneSucceeded": "Oppbevaringsgrensene ble lagret og oppryddingen ble fullført.",
   "retentionSchedule": "Automatiske sikkerhetskopier",
   "retentionSuggestedLimits": "Forslag",

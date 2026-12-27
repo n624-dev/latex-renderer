@@ -172,7 +172,7 @@ CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`req
 | `get_project_final_version` | 期限なしで保存する最終版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:state:read` |
 | `update_project_final_version` | 最終版を設定、差し替え、解除 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。差し替えと解除では以前のファイルが元の期限に戻る |
 
-Local、Remote、Public MCP の `get_render_status` は `waitSeconds`（0〜10の整数、省略時は0）まで待ち、ジョブが終了したら早めに返します。未完了なら `result.nextCheckSeconds` 秒後に再確認します。接続を切ってもジョブは続きます。Public は待機中に中継枠を占有せず、個々の読み取りに通常の回数制限が適用されます。ゲートウェイまたはエージェントが混雑している場合は `gateway_busy` の `error.retryAfterSeconds` を目安にします。結果が不明な場合は先に状態を確認します。
+Local、Remote、Public MCP の `get_render_status` は `waitSeconds`（0〜10の整数、省略時は0）まで待ち、ジョブが終了したら早めに返します。未完了なら `result.nextCheckSeconds` 秒後に再確認します。接続を切ってもジョブは続きます。Public では待機中に中継枠を解放し、再確認の間隔を徐々に延ばします。個々の読み取りには通常の回数制限が適用されます。同じプロフィールの接続で共有する自動再確認の枠を使い切ると、そのリクエストで最後に確認した状態を早めに返します。ゲートウェイまたはエージェントが混雑している場合は `gateway_busy` の `error.retryAfterSeconds` を目安にします。結果が不明な場合は先に状態を確認します。
 
 `job.observedAt` は状態の取得時刻です。3接続とも診断は成功時にログを省き、失敗時は最初のエラーの前後を返します。詳しくは `read_render_log` を使います。前の TeX 処理の警告はページ分割前に除外し、件数を `earlierWarningsOmitted` に返します。`includeEarlierPasses: true` で表示できます。処理回数が不明な警告は残ります。Local の詳細は `Prefer: diagnostics-v2` で取得できます。旧形式も読み取れます。
 

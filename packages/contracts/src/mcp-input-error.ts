@@ -165,6 +165,10 @@ function constraint(hint: string, t: Translate) {
       return one("inlineSource | sourceId | sourceRef");
     case "Use either startByte or startLine":
       return one("startByte | startLine");
+    case "Use bundle=true without previewPages, dpi, longEdgePx, widthPx or heightPx":
+      return one(
+        "bundle=true | previewPages [dpi | longEdgePx | widthPx | heightPx]",
+      );
     case "Supply requirements or set revision.inspectEntrypoint to true":
       return "requirements | revision.inspectEntrypoint=true";
     case "Supply revisionId when using replaceVersion":

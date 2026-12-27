@@ -18,6 +18,12 @@ const secret = `${token}{${encodedLength(cookieSecretBytes)}}`;
 const relayReference = new RegExp(
   `^${relayReferencePrefix}${token}{${encodedLength(minRelayReferenceBytes)},}$`,
 );
+
+/** Checks the shape and minimum length only. The gateway still verifies the reference. */
+export function looksLikeRelayReference(value: string): boolean {
+  return relayReference.test(value);
+}
+
 const cookies = [
   `__Host-latex_renderer_(?:session|csrf)=${secret}`,
   `__Host-latex_renderer_oidc_state(?:_${secret})?=${secret}`,
@@ -36,7 +42,7 @@ export const requestIdOptions = {
     return value &&
       /^[A-Za-z0-9_=-]{1,128}$/.test(value) &&
       !credential.test(value) &&
-      !relayReference.test(value) &&
+      !looksLikeRelayReference(value) &&
       !cookie.test(value)
       ? value
       : crypto.randomUUID();

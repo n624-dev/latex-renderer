@@ -3,9 +3,13 @@ import type { Page } from "playwright";
 /**
  * Hold the page's timers of one second or more instead of running them, so that
  * a test reads the requested delays and decides when one of them ends.
- * Pass a specific delay to leave unrelated deadlines running normally.
+ * Select a specific delay or an exclusive upper bound to leave unrelated
+ * deadlines and background polls running normally.
  */
-export async function holdLongTimers(page: Page, onlyMs?: number) {
+export async function holdLongTimers(
+  page: Page,
+  onlyMs?: number | { below: number },
+) {
   await page.evaluate((onlyMs) => {
     const original = window.setTimeout.bind(window);
     const held: { delay: number; run: () => void }[] = [];
@@ -15,7 +19,12 @@ export async function holdLongTimers(page: Page, onlyMs?: number) {
       delay = 0,
       ...values: unknown[]
     ) => {
-      if (delay < 1000 || (onlyMs !== undefined && delay !== onlyMs))
+      if (
+        delay < 1000 ||
+        (typeof onlyMs === "number"
+          ? delay !== onlyMs
+          : onlyMs !== undefined && delay >= onlyMs.below)
+      )
         return original(handler, delay, ...values);
       held.push({ delay, run: () => handler(...values) });
       return 0;
