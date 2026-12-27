@@ -6,8 +6,8 @@ description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "67ba73fa43a6"
-translatedFrom: "a6404cd87a02"
+revision: "92721d642a88"
+translatedFrom: "29265f569c35"
 ---
 
 ## Workflow {#利用の流れ}
@@ -108,7 +108,7 @@ Results marked `not_checked` are unverified. Package searches may also match dis
 | `POST` | `/api/v1/pdf-inspections/compare` | Compare the inspection results of two PDFs |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Read or request an inspection for the specified PDF |
 
-To include execution details in either response, send the header `Prefer: render-production-v2`.
+Use `Prefer: render-production-v1` for execution details or `Prefer: render-production-v2` to include font information as well. Older servers can ignore an unsupported preference and return HTTP 200. If a v2 manifest lacks `production` or a v2 PDF comparison lacks `executionComparison`, repeat that request with v1.
 
 `fontEvidence` / `fontDiff` — Compare PDF font names, embedding and subsets separately from the registered versions pinned to each Job. No new inspection starts. Missing or partial records are skipped.
 

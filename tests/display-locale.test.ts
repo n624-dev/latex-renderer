@@ -6,6 +6,7 @@ import { cliCatalog } from "../apps/cli/src/messages.js";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { AppError } from "@latex-renderer/shared";
+import { retentionLabel } from "../packages/shared/src/retention-labels.js";
 import {
   localizedDiagnostic,
   localizedStorageQuotaDetails,
@@ -100,6 +101,66 @@ function keyedBySource(messages: Catalog): Record<string, string> {
 
 describe("display locale", () => {
   it.each(displayLocales)(
+    "distinguishes page actions and cleanup outcomes in %s",
+    (locale) => {
+      const app = appCatalog(locale);
+      const actions = [
+        app.cleanupSkipPage,
+        app.cleanupDeletePage,
+        app.cleanupReviewRemaining,
+      ];
+      const outcomes = [app.cleanupPageMore, app.cleanupPageLast];
+      const messages = [...actions, ...outcomes];
+      expect(new Set(messages).size).toBe(messages.length);
+      for (const old of [
+        app.more,
+        app.cleanupOutputs,
+        app.storageDeleteResults,
+        app.retentionSaved,
+      ])
+        expect(messages).not.toContain(old);
+      for (const label of [app.cleanupDeletePage, ...outcomes])
+        expect(parameters(label)).toEqual(["{count}"]);
+      for (const label of [app.cleanupSkipPage, app.cleanupReviewRemaining])
+        expect(parameters(label)).toEqual([]);
+    },
+  );
+
+  it.each(displayLocales)(
+    "distinguishes admin deadline actions in %s",
+    (locale) => {
+      const admin = adminCatalog(locale);
+      const actions = [
+        admin.cleanupSkipPage,
+        admin.cleanupReviewCurrent,
+        admin.cleanupApplyPage,
+      ];
+      expect(new Set(actions).size).toBe(actions.length);
+      expect(actions).not.toContain(admin.nextPage);
+      expect(actions).not.toContain(admin.applyChanges);
+      expect(parameters(admin.cleanupApplyPage)).toEqual(["{count}"]);
+      expect(parameters(admin.cleanupSkipPage)).toEqual([]);
+      expect(parameters(admin.cleanupReviewCurrent)).toEqual([]);
+    },
+  );
+
+  it("uses Japanese wording and punctuation for retention reasons, including regional tags", () => {
+    const value = {
+      state: "none",
+      reasons: ["user", "job", "download"],
+    } as const;
+    expect(retentionLabel(value, "ja-JP")).toBe(
+      "期限なし、利用者の設定、変換で使用中、ダウンロード中",
+    );
+    expect(retentionLabel(value, "ja", false)).toBe(
+      "利用者の設定、変換で使用中、ダウンロード中",
+    );
+    expect(retentionLabel(value, "en", false)).toBe(
+      "User setting, Used by a job, Download in progress",
+    );
+  });
+
+  it.each(displayLocales)(
     "distinguishes review and file deadlines in %s",
     (locale) => {
       const app = appCatalog(locale),
@@ -116,6 +177,9 @@ describe("display locale", () => {
 
   it.each(displayLocales)("uses the Project mode names in %s", (locale) => {
     const project = appCatalog(locale);
+    const help = adminCatalog(locale).projectPinningHelp;
+    expect(help.trim()).not.toBe("");
+    expect(setupTexts(locale).projectPinningHelp).toBe(help);
     for (const catalog of [
       adminCatalog(locale),
       adminCliCatalog(locale),
@@ -129,6 +193,7 @@ describe("display locale", () => {
         "allSuccesses",
       ] as const)
         expect(catalog[key]).toBe(project[key]);
+      expect(catalog.pinningSetting).toBe(adminCatalog(locale).pinningSetting);
       expect(catalog.pinningSetting).not.toMatch(/[0-9]/);
       expect(catalog.projectOutputMode).not.toMatch(/[0-9]/);
     }
@@ -286,6 +351,9 @@ describe("display locale", () => {
         app.countRevisionsDate,
         app.projectRevisionCount,
         app.storageLoseTex,
+        app.cleanupDeletePage,
+        app.cleanupPageMore,
+        app.cleanupPageLast,
         admin.retryJobsCreated,
         admin.retentionDeletionList,
         admin.retentionDeletedArchives,

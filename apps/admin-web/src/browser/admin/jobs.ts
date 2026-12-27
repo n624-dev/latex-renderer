@@ -19,6 +19,7 @@ import {
   splitWarnings,
   publicRenderMessage,
 } from "@latex-renderer/contracts/render-messages";
+import { reviewedDownload } from "./reviewed-download.js";
 import { browserFetch } from "../request-error.js";
 import { jobFailure } from "../job-failure.js";
 import { formatDate, formatEngine, formatBytes } from "../format.js";
@@ -642,27 +643,31 @@ export function createJobs({
     name: string,
     selection: Record<string, unknown>,
   ) {
+    const filename = name.split("/").at(-1) ?? name;
     confirmDialog({
       title: adminMessage("download"),
       summary: `<p><code>${esc(id)}</code></p><p>${esc(name)}</p>`,
       reason: true,
       reload: false,
       submitLabel: adminMessage("download"),
-      onSubmit: async (form) => {
-        const response = await request(
-          "/" + resource + "/" + encodeURIComponent(id) + "/download",
-          {
-            method: "POST",
-            download: true,
-            redirect: "error",
-            ...jsonBody({ ...selection, reason: formText(form, "reason") }),
-          },
-        );
-        if (!(response instanceof Response))
-          throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
-        return response.blob();
+      onSubmit: (form) =>
+        reviewedDownload(
+          filename,
+          () =>
+            request(
+              "/" + resource + "/" + encodeURIComponent(id) + "/download",
+              {
+                method: "POST",
+                download: true,
+                redirect: "error",
+                ...jsonBody({ ...selection, reason: formText(form, "reason") }),
+              },
+            ),
+          adminMessage,
+        ),
+      afterSuccess: (blob) => {
+        if (blob) saveBlob(blob, filename);
       },
-      afterSuccess: (blob) => saveBlob(blob, name.split("/").at(-1) ?? name),
     });
   }
   async function downloadArtifact(a: AdminArtifact) {

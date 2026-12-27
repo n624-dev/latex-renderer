@@ -85,7 +85,6 @@ async function readForwardedJson(
 function fontBody(request: Request, headers: Headers) {
   // Bodyless route probes must reach Gateway authentication too.
   const length = request.headers.get("Content-Length");
-  if (length === "0") return undefined;
   if (
     length === null &&
     !request.headers.has("Content-Type") &&
@@ -96,6 +95,7 @@ function fontBody(request: Request, headers: Headers) {
     throw new AppError("LENGTH_REQUIRED", "Content-Length is required", 411);
   if (!/^\d{1,10}$/.test(length) || Number(length) > maxFontUploadBytes)
     return "too-large";
+  if (Number(length) === 0) return undefined;
   if (!request.body)
     throw new AppError(
       "CONTENT_LENGTH_MISMATCH",

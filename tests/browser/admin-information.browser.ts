@@ -131,6 +131,9 @@ async function fixture(
   {
     query = "",
     storageQuota = 524288001,
+    zeroUsage = false,
+    retentionCursor = "",
+    retentionConflict = "",
     pagedOwners = false,
     adminKey = false,
     contentAccess = false,
@@ -240,7 +243,7 @@ async function fixture(
   const retentionStatus: {
     policy: unknown;
     plan: typeof initialPlan | typeof proposedPlan;
-    lastRun: BackupRetentionRun;
+    lastRun: Omit<BackupRetentionRun, "at"> & { at?: string };
   } = {
     policy: { maxAgeDays: 30, maxGenerations: 30, maxTotalBytes: 60000 },
     plan: initialPlan,
@@ -268,6 +271,15 @@ async function fixture(
       maxUserStorageBytes: storageQuota,
     },
     undefined,
+  );
+  const projectSettings = (
+    ["project_output_mode", "allow_project_artifact_pinning"] as const
+  ).map((key) =>
+    resolveRuntimeSetting(
+      key,
+      { maxQueueLength: 32, maxUserStorageBytes: storageQuota },
+      { value_json: key === "project_output_mode" ? "2" : "1" },
+    ),
   );
   const sourceSetting = {
     key: "source_retention_hours",
@@ -303,6 +315,11 @@ async function fixture(
       });
       if (url.pathname === "/admin/api/v1/system/retention") {
         const input = request.postDataJSON() as { planHash?: string };
+        if (input.planHash && retentionConflict)
+          return route.fulfill({
+            status: 409,
+            json: { error: { code: retentionConflict, message: "Conflict" } },
+          });
         return route.fulfill({
           json: {
             planHash: "a".repeat(64),
@@ -311,6 +328,7 @@ async function fixture(
             expiresNow: 1,
             estimatedReleaseBytes: 1024,
             applied: !!input.planHash,
+            nextCursor: retentionCursor || null,
             entries: [
               {
                 id: jobId,
@@ -370,7 +388,8 @@ async function fixture(
       if (url.pathname === "/admin/api/v1/system/config/reset") {
         const { key } = request.postDataJSON() as { key: string };
         const setting =
-          key === sourceSetting.key ? sourceSetting : queueSetting;
+          projectSettings.find((entry) => entry.key === key) ??
+          (key === sourceSetting.key ? sourceSetting : queueSetting);
         setting.source = key === sourceSetting.key ? "default" : "host";
         setting.value = setting.fallback;
         await route.fulfill({ json: setting });
@@ -385,7 +404,8 @@ async function fixture(
           value: number;
         };
         const setting =
-          key === sourceSetting.key ? sourceSetting : storageSetting;
+          projectSettings.find((entry) => entry.key === key) ??
+          (key === sourceSetting.key ? sourceSetting : storageSetting);
         setting.value = value;
         setting.source = "database";
         await route.fulfill({ json: { key, value } });
@@ -679,7 +699,7 @@ async function fixture(
             ...storageSetting,
             source: "host",
             override: null,
-            used: 1024,
+            used: zeroUsage ? 0 : 1024,
             hostValue: storageSetting.fallback,
           },
           {
@@ -690,7 +710,7 @@ async function fixture(
             minimum: 1,
             maximum: 1000,
             source: "user",
-            used: 4,
+            used: zeroUsage ? 0 : 4,
           },
         ],
       },
@@ -797,6 +817,7 @@ async function fixture(
           storageSetting,
           sourceSetting,
           logSetting,
+          ...projectSettings,
           resolveRuntimeSetting(
             "preview_max_pixels",
             { maxQueueLength: 32, maxUserStorageBytes: storageQuota },
@@ -888,6 +909,7 @@ async function fixture(
     keyRequests,
     laterKeys,
     retention,
+    retentionStatus,
   };
 }
 
@@ -928,7 +950,10 @@ it.each([false, true])(
       messages("retentionNoDeletions"),
     );
     expect(await summary.locator("thead th").count()).toBe(2);
-    expect(await backups.innerText()).toContain(messages("retentionReview"));
+    const review = summary
+      .locator("section:has(.backup-limits)")
+      .getByText(messages("retentionReview"), { exact: true });
+    expect(await review.isVisible()).toBe(true);
     const rows = backups.locator("#stored-backups tbody tr");
     expect(await rows.first().innerText()).toContain(
       messages("retentionLatestLocalBackup"),
@@ -1030,17 +1055,91 @@ it.each([false, true])(
       expect(await result.textContent()).toContain(
         "BACKUP_CONTROL_UNAVAILABLE",
       );
+      const visible = await result.innerText();
+      expect(visible).toContain(messages("retentionSavedPruneFailed"));
+      expect(visible).toContain(messages("backupControlUnavailable"));
+      expect(visible).not.toContain("BACKUP_CONTROL_UNAVAILABLE");
+      const details = result.locator(".warning li details");
+      expect(await details.locator("summary").innerText()).toBe(
+        messages("technicalInformation"),
+      );
+      expect(await details.getAttribute("open")).toBeNull();
+      expect(await details.locator("code").textContent()).toBe(
+        "BACKUP_CONTROL_UNAVAILABLE",
+      );
+      const state = await page.locator("#backup-state").innerText();
+      expect(state).toContain(messages("backupNotVerified"));
+      expect(state).toContain(messages("backupVerifyTimeout"));
     } else {
+      expect(await result.textContent()).not.toContain(
+        messages("backupControlUnavailable"),
+      );
       expect(await result.textContent()).toContain(
         "1件のバックアップを削除しました。",
       );
     }
     expect(await result.textContent()).not.toContain(".tar.age");
-    // The refreshed plan has warnings. Only successful pruning replaces
-    // the previous run, which then shows its own copy of the warnings.
+    const limits = summary.locator("section:has(.backup-limits)");
+    const reasons = [
+      messages("retentionProtectedOverGenerations"),
+      messages("retentionProtectedOverBytes"),
+      messages("retentionProtectedOverAge"),
+    ];
     await expect
-      .poll(() => summary.locator(".warning").count())
-      .toBe(failPrune ? 1 : 2);
+      .poll(() =>
+        limits
+          .locator("div:has(> .backup-limits) + div .warning li")
+          .allTextContents(),
+      )
+      .toEqual(reasons);
+    const resultBottom = await result.evaluate(
+      (el) => el.getBoundingClientRect().bottom,
+    );
+    const statusTop = await page
+      .locator("#backup-state")
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(statusTop).toBeGreaterThan(resultBottom);
+    expect(await summary.locator(".warning ul").count()).toBe(1);
+    expect(await summary.locator(".warning").count()).toBe(failPrune ? 2 : 1);
+    expect(await summary.locator(".warning li").allTextContents()).toEqual(
+      reasons,
+    );
+    expect(await result.locator(".warning li").count()).toBe(failPrune ? 1 : 0);
+    const record = failPrune ? limits : result;
+    expect(await record.locator("p.small span").innerText()).toMatch(
+      /^前回の整理：.+\d+:\d+.+に完了。 1件のバックアップを削除しました。$/,
+    );
+    expect(
+      (await backups.innerText()).match(/1件のバックアップを削除しました。/g),
+    ).toHaveLength(1);
+    expect((await backups.innerText()).match(/前回の整理：/g)).toHaveLength(1);
+    expect(
+      await backups
+        .getByText(messages("deletedBackups"), { exact: true })
+        .count(),
+    ).toBe(1);
+    const deleted = record
+      .locator("details")
+      .filter({ hasText: messages("deletedBackups") });
+    expect(await deleted.getAttribute("open")).toBeNull();
+    expect(await deleted.locator("li time").getAttribute("datetime")).toBe(
+      failPrune ? "2026-11-25T02:15:00.000Z" : "2026-11-26T02:15:00.000Z",
+    );
+    expect(await review.isVisible()).toBe(failPrune);
+    if (failPrune) {
+      for (const alerts of [
+        result.locator(".notice"),
+        summary.locator(".warning"),
+      ]) {
+        const bottom = await alerts
+          .first()
+          .evaluate((el) => el.getBoundingClientRect().bottom);
+        const top = await alerts
+          .last()
+          .evaluate((el) => el.getBoundingClientRect().top);
+        expect(top).toBeGreaterThan(bottom);
+      }
+    }
     expect(await summary.count()).toBe(1);
     expect(
       await summary.locator("[data-retention-policy]").allTextContents(),
@@ -1068,6 +1167,169 @@ it.each([false, true])(
     expect(errors).toEqual([]);
   },
 );
+
+async function saveBackupLimits(page: Page, failed = false) {
+  await page.locator("#retention-edit").click();
+  const form = page.locator("#retention-form");
+  await form.locator('[name="maxAgeDays"]').fill("2");
+  await form.locator('[name="maxGenerations"]').fill("1");
+  await form.locator('[name="maxTotalBytes"]').fill("0");
+  await form.locator('button[type="submit"]').click();
+  await page.locator('dialog[open] [name="reason"]').fill("容量制限のため");
+  await page.locator("#retention-confirm").click();
+  await page
+    .locator("#retention-result")
+    .getByText(
+      messages(
+        failed ? "retentionSavedPruneFailed" : "retentionSavedPruneSucceeded",
+      ),
+    )
+    .waitFor();
+}
+
+async function returnToBackups(page: Page) {
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+}
+
+it("keeps the saved cleanup through a delayed, failed and then deferred retention read", async () => {
+  const { page, retentionStatus, errors } = await fixture("backups");
+  const read = holdResponse();
+  await page.route(origin + retentionPath, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await read.pending;
+    await route.fulfill({ status: 503, json: {} });
+  });
+  const result = page.locator("#retention-result");
+  const summary = page.locator("#retention-summary");
+  const savedWarnings = result.locator(".warning li");
+  const planWarnings = summary.locator(".warning li");
+  const generations = messages("retentionProtectedOverGenerations");
+  const bytes = messages("retentionProtectedOverBytes");
+  const age = messages("retentionProtectedOverAge");
+  await saveBackupLimits(page);
+  expect(await savedWarnings.allTextContents()).toEqual([
+    generations,
+    bytes,
+    age,
+  ]);
+  read.release();
+  await page.locator(".livebar.stale").waitFor({ state: "attached" });
+  expect(await savedWarnings.allTextContents()).toEqual([
+    generations,
+    bytes,
+    age,
+  ]);
+  expect(await result.locator("details time").getAttribute("datetime")).toBe(
+    "2026-11-26T02:15:00.000Z",
+  );
+  await page.unroute(origin + retentionPath);
+  await returnToBackups(page);
+  await expect.poll(() => savedWarnings.count()).toBe(0);
+  expect(await planWarnings.allTextContents()).toEqual([
+    generations,
+    bytes,
+    age,
+  ]);
+
+  // The selected first reason cannot be patched until selection leaves it.
+  await planWarnings
+    .first()
+    .evaluate((el) => document.getSelection()?.selectAllChildren(el));
+  const unknown = "<i>RUN_ONLY</i>";
+  retentionStatus.lastRun = {
+    ...retentionStatus.lastRun,
+    warnings: [unknown, "PROTECTED_OVER_BYTES"],
+  };
+  retentionStatus.plan = {
+    ...retentionStatus.plan,
+    warnings: ["PROTECTED_OVER_BYTES", "PLAN_ONLY"],
+  };
+  await returnToBackups(page);
+  await expect
+    .poll(() => savedWarnings.allTextContents())
+    .toEqual([generations, bytes, age, unknown]);
+  expect(await planWarnings.allTextContents()).toEqual([
+    generations,
+    "PLAN_ONLY",
+  ]);
+  expect(await result.locator("i").count()).toBe(0);
+  await page.evaluate(() => document.getSelection()?.removeAllRanges());
+  await returnToBackups(page);
+  await expect
+    .poll(() => savedWarnings.allTextContents())
+    .toEqual([generations, age, unknown]);
+  expect(await planWarnings.allTextContents()).toEqual([bytes, "PLAN_ONLY"]);
+  expect(await summary.getByText(messages("deletedBackups")).count()).toBe(0);
+
+  retentionStatus.plan = { ...retentionStatus.plan, warnings: [] };
+  retentionStatus.lastRun.warnings = [];
+  await returnToBackups(page);
+  await expect
+    .poll(() => savedWarnings.allTextContents())
+    .toEqual([generations, bytes, age]);
+  expect(await planWarnings.count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+it("keeps separate cleanup records when deletion evidence or timestamps differ or are missing", async () => {
+  const { page, retentionStatus, errors } = await fixture("backups");
+  await saveBackupLimits(page);
+  const result = page.locator("#retention-result");
+  const summary = page.locator("#retention-summary");
+  await expect.poll(() => result.locator(".warning li").count()).toBe(0);
+  const saved = retentionStatus.lastRun;
+  for (const run of [
+    {
+      ...saved,
+      deleted: [previouslyDeletedBackup],
+      warnings: ["OTHER_ARCHIVE"],
+    },
+    { ...saved, at: "2026-11-29T09:00:00.000Z", warnings: ["OTHER_TIME"] },
+    {
+      status: saved.status,
+      deleted: saved.deleted,
+      warnings: ["MISSING_TIME"],
+    },
+  ]) {
+    retentionStatus.lastRun = run;
+    await returnToBackups(page);
+    await summary.getByText(run.warnings.join(), { exact: true }).waitFor();
+    expect(await summary.locator("details time").getAttribute("datetime")).toBe(
+      run.deleted[0] === olderBackup
+        ? "2026-11-26T02:15:00.000Z"
+        : "2026-11-25T02:15:00.000Z",
+    );
+    expect(await result.locator("details time").getAttribute("datetime")).toBe(
+      "2026-11-26T02:15:00.000Z",
+    );
+    expect(
+      await page.getByText(messages("deletedBackups"), { exact: true }).count(),
+    ).toBe(2);
+  }
+  expect(errors).toEqual([]);
+});
+
+it("does not merge two failed cleanups without timestamps", async () => {
+  const { page, retention, retentionStatus, errors } = await fixture("backups");
+  retention.failPrune = true;
+  retentionStatus.lastRun = {
+    status: "failed",
+    deleted: [],
+    warnings: ["EARLIER_FAILURE"],
+  };
+  await saveBackupLimits(page, true);
+  const summary = page.locator("#retention-summary");
+  await summary.getByText("EARLIER_FAILURE", { exact: true }).waitFor();
+  expect(await summary.innerText()).toContain(
+    messages("retentionNoDeletedArchives"),
+  );
+  expect(await page.locator("#retention-result").innerText()).toContain(
+    messages("backupControlUnavailable"),
+  );
+  expect(errors).toEqual([]);
+});
 
 it.each([false, true])(
   "selects an owner beyond the first page without silently changing it after search: disabled=%s",
@@ -1179,6 +1441,25 @@ it.each([
       expect(await page.locator(".top summary > .only-phone").isVisible()).toBe(
         width <= 1100,
       );
+    }
+    if (kind === "settings") {
+      const headings = await page
+        .locator(".list.set th:nth-child(4)")
+        .evaluateAll((cells) =>
+          cells.map((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return {
+              left: Math.round(cell.getBoundingClientRect().left),
+              lines: new Set(
+                Array.from(range.getClientRects(), (rect) => rect.top),
+              ).size,
+            };
+          }),
+        );
+      expect(headings.length).toBeGreaterThan(1);
+      expect(new Set(headings.map(({ left }) => left)).size).toBe(1);
+      expect(headings.every(({ lines }) => lines === 1)).toBe(true);
     }
     if (kind === "backups") {
       const edges = await page
@@ -1431,6 +1712,110 @@ it.each([401, 403])(
       );
     }
     expect(mutations).toEqual([]);
+  },
+);
+
+it.each([
+  ["allow_project_artifact_pinning", "allow", "deny", 0],
+  ["project_output_mode", "final", "individual", 3],
+] as const)(
+  "explains %s on mobile and saves its numeric value",
+  async (key, current, choice, value) => {
+    const { page, errors, mutations } = await fixture("settings", {
+      locale: "en",
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page
+      .getByText("Allow users to keep conversion results without expiry", {
+        exact: true,
+      })
+      .waitFor();
+    await page.locator(`[data-config="${key}"]`).click();
+    const dialog = page.getByRole("dialog");
+    expect(await dialog.innerText()).toContain(
+      "If server or user settings block indefinite storage, new projects start with timed results regardless of the default. Existing holds remain.",
+    );
+    const select = dialog.locator("select[name=value]");
+    expect(await select.getAttribute("aria-describedby")).toBe(
+      "project-pinning-help",
+    );
+    expect(await select.inputValue()).toBe(current);
+    await select.selectOption(choice);
+    expect(
+      await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await dialog.locator("[name=reason]").fill("Policy");
+    await dialog.locator("[type=submit]").click();
+    await expect.poll(() => mutations.length).toBe(1);
+    expect(JSON.parse(mutations[0]?.body ?? "{}")).toEqual({
+      key,
+      value,
+      reason: "Policy",
+    });
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["settings", "users"])(
+  "keeps German pinning words intact in the %s dialog at 320px",
+  async (kind) => {
+    const { page, errors } = await fixture(kind, { locale: "de" });
+    await page.setViewportSize({ width: 320, height: 844 });
+    const key = "allow_project_artifact_pinning";
+    if (kind === "users") {
+      await page.locator(`[data-row="${userId}"] summary`).click();
+      await page.locator("[data-u-limits]").click();
+      await page.locator(`[data-limit-edit="${key}"]`).click();
+    } else {
+      await page.locator(`[data-config="${key}"]`).click();
+    }
+    const heading = page.getByRole("dialog").locator(".dialog-heading h2");
+    expect(await heading.textContent()).toBe(
+      adminLabels("de")("pinningSetting"),
+    );
+    expect(
+      await heading.evaluate(async (el) => {
+        await document.fonts.ready;
+        const text = el.firstChild;
+        if (!(text instanceof Text)) throw new Error("Missing heading");
+        return Array.from(text.data.matchAll(/\S+/gu), (word) => {
+          const range = document.createRange();
+          range.setStart(text, word.index);
+          range.setEnd(text, word.index + word[0].length);
+          return range.getClientRects().length === 1 ? "" : word[0];
+        }).filter(Boolean);
+      }),
+    ).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["settings", "users"])(
+  "keeps the permission explanation on %s reset",
+  async (kind) => {
+    const { page, errors, mutations } = await fixture(kind);
+    await page.setViewportSize({ width: 320, height: 800 });
+    const key = "allow_project_artifact_pinning";
+    if (kind === "users") {
+      await page.locator(`[data-row="${userId}"] summary`).click();
+      await page.locator("[data-u-limits]").click();
+      await page.locator(`[data-limit-reset="${key}"]`).click();
+    } else {
+      await page.locator(`[data-config="${key}"]`).click();
+      await page.locator("[data-config-reset]").click();
+    }
+    const dialog = page.getByRole("dialog");
+    await dialog
+      .getByText(messages("projectPinningHelp"), { exact: true })
+      .waitFor();
+    expect(await dialog.innerText()).toContain(
+      "変換結果を期限なしで保存することを許可",
+    );
+    expect(
+      await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
   },
 );
 
@@ -1750,10 +2135,25 @@ it("reviews one user's existing deadlines before submitting the key and reason",
   const { page, errors, mutations } = await fixture("settings");
   const dialog = page.getByRole("dialog");
   await page.locator("[data-retention]").click();
-  await dialog.locator('[name="scope"]').selectOption("user");
+  expect(
+    await dialog
+      .getByRole("combobox", { name: "変更するデータ", exact: true })
+      .locator("option")
+      .allTextContents(),
+  ).toEqual(["変換結果", "入力ファイル"]);
+  const scope = dialog.getByRole("combobox", { name: "適用範囲", exact: true });
+  expect(await scope.locator("option").allTextContents()).toEqual([
+    "",
+    "1人の利用者",
+    "全員",
+  ]);
+  await scope.selectOption("user");
   await dialog.locator('[name="userId"]').fill(userId);
   await dialog.locator('[type="submit"]').click();
   await dialog.getByText(jobId).waitFor();
+  expect(await dialog.locator(".dialog-description").innerText()).toBe(
+    `変換結果 — 1人の利用者 (${userId})`,
+  );
   await dialog
     .getByText("この確認内容は2028/12/21 09:15:00 UTCまで適用できます。")
     .waitFor();
@@ -1764,7 +2164,7 @@ it("reviews one user's existing deadlines before submitting the key and reason",
     "2030/01/01 00:00:00 UTC (サーバー設定)",
   );
   expect(await dialog.innerText()).toContain(
-    "2026/01/01 00:00:00 UTC (利用者設定)",
+    "2026/01/01 00:00:00 UTC (利用者の設定)",
   );
   expect(mutations).toHaveLength(1);
   await dialog.locator('[name="reason"]').fill("Space");
@@ -1774,6 +2174,386 @@ it("reviews one user's existing deadlines before submitting the key and reason",
     [
       { kind: "outputs", userId },
       { kind: "outputs", userId, planHash: "a".repeat(64), reason: "Space" },
+    ],
+  );
+  expect(errors).toEqual([]);
+});
+
+it.each([
+  ["RETENTION_CHANGED", messages("dailyChanged")],
+  ["IDEMPOTENCY_CONFLICT", "[IDEMPOTENCY_CONFLICT] Conflict"],
+])(
+  "keeps the Japanese retention review open after %s",
+  async (code, expected) => {
+    const { page, errors, mutations } = await fixture("settings", {
+      locale: "ja",
+      retentionCursor: "page-2",
+      retentionConflict: code,
+    });
+    const dialog = page.getByRole("dialog");
+    await page.locator("[data-retention]").click();
+    await dialog.locator('[name="scope"]').selectOption("server");
+    await dialog.locator('[type="submit"]').click();
+    await dialog.locator('[name="reason"]').fill("容量制限のため");
+    await dialog.locator('[type="submit"]').click();
+
+    const stale = code === "RETENTION_CHANGED";
+    const error = dialog.locator(
+      stale ? ".notice[role=alert]" : ".dialog-error",
+    );
+    await expect.poll(() => error.textContent()).toBe(expected);
+    expect(await error.isVisible()).toBe(true);
+    expect(await dialog.locator("[type=submit]").isDisabled()).toBe(stale);
+    expect(
+      await dialog.getByRole("button", { name: "最新の内容を確認" }).count(),
+    ).toBe(stale ? 1 : 0);
+    expect(
+      await dialog
+        .getByRole("button", { name: "変更せず次のページへ" })
+        .count(),
+    ).toBe(stale ? 0 : 1);
+    expect(await dialog.getByText(jobId).isVisible()).toBe(true);
+    expect(await dialog.locator('[name="reason"]').inputValue()).toBe(
+      "容量制限のため",
+    );
+    expect(await page.locator("#success").textContent()).toBe("");
+    expect(
+      mutations.map((m) => JSON.parse(m.body ?? "null") as unknown),
+    ).toEqual([
+      { kind: "outputs" },
+      { kind: "outputs", planHash: "a".repeat(64), reason: "容量制限のため" },
+    ]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it("brings the new deadline review action and warning into view on a phone", async () => {
+  const { page, errors } = await fixture("settings", {
+    locale: "ja",
+    retentionCursor: "page-2",
+    retentionConflict: "RETENTION_CHANGED",
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  const dialog = page.getByRole("dialog");
+  await page.locator("[data-retention]").click();
+  await dialog.locator('[name="scope"]').selectOption("user");
+  await dialog.locator('[name="userId"]').fill(userId);
+  await dialog.locator('[type="submit"]').click();
+  await dialog.locator('[name="reason"]').fill("容量制限のため");
+  await dialog.locator('[type="submit"]').click();
+  const refresh = dialog.getByRole("button", { name: "最新の内容を確認" });
+  await expect
+    .poll(() => refresh.evaluate((el) => el === document.activeElement))
+    .toBe(true);
+  for (const item of [refresh, dialog.locator(".notice[role=alert]")]) {
+    expect(
+      await item.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const bounds = el.closest("dialog")?.getBoundingClientRect();
+        if (!bounds) return false;
+        return (
+          rect.top >= Math.max(0, bounds.top) &&
+          rect.bottom <= Math.min(innerHeight, bounds.bottom)
+        );
+      }),
+    ).toBe(true);
+  }
+  expect(errors).toEqual([]);
+});
+
+it.each(["server", "user"])(
+  "requires a fresh deadline review and confirmation after a %s conflict",
+  async (scope) => {
+    const { page, errors } = await fixture("settings");
+    const individual = scope === "user";
+    const target = individual
+      ? { kind: "sources", userId }
+      : { kind: "outputs" };
+    const current = individual ? { ...target, cursor: "second" } : target;
+    const oldHash = "b".repeat(64);
+    const freshHash = "c".repeat(64);
+    const reason = "容量を確保 <確認>";
+    const entry = {
+      id: individual ? "source_" + "1".repeat(32) : jobId,
+      userId,
+      bytes: 1024,
+      currentExpiresAt: "2030-01-01T00:00:00Z",
+      proposedExpiresAt: "2028-01-01T00:00:00Z",
+      reasons: [],
+    };
+    const protectedEntry = {
+      ...entry,
+      id: entry.id.replace(/.$/, "2"),
+      proposedExpiresAt: entry.currentExpiresAt,
+      reasons: ["backup_protection"],
+    };
+    const old = {
+      applied: false,
+      planHash: oldHash,
+      expiresAt: "2028-12-21T09:15:00Z",
+      changed: 1,
+      expiresNow: 0,
+      estimatedReleaseBytes: 0,
+      nextCursor: "obsolete",
+      entries: [entry, protectedEntry],
+    };
+    const fresh = {
+      ...old,
+      planHash: freshHash,
+      changed: 2,
+      nextCursor: "continue",
+      entries: [
+        { ...entry, proposedExpiresAt: "2029-01-01T00:00:00Z" },
+        protectedEntry,
+        { ...entry, id: entry.id.replace(/.$/, "3") },
+      ],
+    };
+    const responses = [
+      ...(individual
+        ? [{ json: { ...old, planHash: "a".repeat(64), nextCursor: "second" } }]
+        : []),
+      { json: old },
+      {
+        status: 409,
+        json: { error: { code: "RETENTION_CHANGED", message: "Conflict" } },
+      },
+      { json: old },
+      { json: { ...fresh, applied: true } },
+      { json: fresh },
+      { json: { ...fresh, applied: true, planHash: oldHash } },
+      { json: { ...fresh, applied: true } },
+      {
+        json: {
+          ...fresh,
+          planHash: "d".repeat(64),
+          changed: 0,
+          entries: [protectedEntry],
+          nextCursor: "last",
+        },
+      },
+      {
+        json: {
+          ...fresh,
+          planHash: "e".repeat(64),
+          changed: 0,
+          entries: [],
+          nextCursor: null,
+        },
+      },
+    ];
+    const requests: unknown[] = [];
+    await page.route("**/admin/api/v1/system/retention", async (route) => {
+      const request = route.request();
+      if (
+        request.method() !== "POST" ||
+        request.headers()["x-csrf-token"] !== "fixture-csrf"
+      )
+        errors.push("Invalid retention request");
+      requests.push(request.postDataJSON());
+      const response = responses.shift();
+      if (!response) errors.push("Unexpected retention request");
+      await route.fulfill(response ?? { status: 500 });
+    });
+    const dialog = page.getByRole("dialog");
+    const button = (name: string) =>
+      dialog.getByRole("button", { name, exact: true });
+    const skip = button("変更せず次のページへ");
+    const refresh = button("最新の内容を確認");
+    const apply = (count: number) =>
+      button(`このページの${count}件の期限を変更`);
+    const preview = button(messages("preview"));
+    const input = dialog.locator('[name="reason"]');
+    const resubmit = () =>
+      dialog
+        .locator("form")
+        .evaluate((form: HTMLFormElement) => form.requestSubmit());
+    const success = page.locator("#success");
+    const invalid = dialog.getByText(
+      messages("theServerReturnedAnInvalidResponse"),
+      { exact: true },
+    );
+    await page.locator("[data-retention]").click();
+    await dialog.locator('[name="kind"]').selectOption(target.kind);
+    await dialog.locator('[name="scope"]').selectOption(scope);
+    if (individual) await dialog.locator('[name="userId"]').fill(userId);
+    await preview.click();
+    if (individual) {
+      await apply(1).waitFor();
+      await skip.click();
+      await preview.click();
+    }
+    await input.fill(reason);
+    await apply(1).click();
+    await refresh.waitFor();
+    const expected: unknown[] = [
+      ...(individual ? [target] : []),
+      current,
+      { ...current, planHash: oldHash, reason },
+    ];
+    expect(requests).toEqual(expected);
+    expect(await skip.count()).toBe(0);
+    expect(await apply(1).isDisabled()).toBe(true);
+    expect(await input.inputValue()).toBe(reason);
+    await resubmit();
+    if (individual) {
+      await page.route("**/admin/api/v1/system/config", (route) =>
+        route.fulfill({
+          json: {
+            items: [],
+            effective: [
+              {
+                key: "source_retention_hours",
+                value: 24,
+                fallback: 168,
+                minimum: 1,
+                maximum: 876000,
+                unit: "hours",
+                source: "database",
+                appliesToNewJobs: true,
+              },
+            ],
+          },
+        }),
+      );
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      await dialog
+        .getByText(messages("managementChanged"), { exact: true })
+        .waitFor();
+      expect(await apply(1).isDisabled()).toBe(true);
+    }
+    for (let i = 0; i < 2; i++) {
+      await refresh.click();
+      await invalid.waitFor();
+      expected.push(current);
+      expect(requests).toEqual(expected);
+      expect(await apply(1).isDisabled()).toBe(true);
+      expect(await success.textContent()).toBe("");
+      await resubmit();
+    }
+    await refresh.click();
+    await apply(2).waitFor();
+    expected.push(current);
+    expect(requests).toEqual(expected);
+    expect(await dialog.locator(".dialog-description").innerText()).toBe(
+      individual ? `入力ファイル — 1人の利用者 (${userId})` : "変換結果 — 全員",
+    );
+    expect(await dialog.innerText()).toContain("2029/01/01 00:00:00 UTC");
+    expect(await dialog.innerText()).toContain("2件の期限を短縮");
+    expect(await dialog.locator(".retention-review li").count()).toBe(3);
+    expect(await dialog.getByText(messages("cleanupBackup")).isVisible()).toBe(
+      true,
+    );
+    expect(await input.inputValue()).toBe(reason);
+    expect(await input.evaluate((el) => el.matches(":required"))).toBe(true);
+    expect(await success.textContent()).toBe("");
+    const confirmation = { ...current, planHash: freshHash, reason };
+    await apply(2).click();
+    await invalid.waitFor();
+    expect(await success.textContent()).toBe("");
+    await apply(2).click();
+    await preview.waitFor();
+    expected.push(confirmation, confirmation);
+    expect(requests).toEqual(expected);
+    expect(await success.textContent()).toBe(messages("completedSuccessfully"));
+    await preview.click();
+    await apply(0).waitFor();
+    expect(await apply(0).isDisabled()).toBe(true);
+    await resubmit();
+    await skip.click();
+    await preview.click();
+    await apply(0).waitFor();
+    expect(await apply(0).isDisabled()).toBe(true);
+    expect(await skip.count()).toBe(0);
+    expect(requests).toEqual([
+      ...expected,
+      { ...target, cursor: "continue" },
+      { ...target, cursor: "last" },
+    ]);
+    expect(responses).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it("shows the full German retention selection on mobile and resumes only the same scope", async () => {
+  const { page, errors, mutations } = await fixture("settings", {
+    locale: "de",
+    retentionCursor: "page-2",
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.locator("[data-retention]").click();
+  const dialog = page.getByRole("dialog");
+  const data = dialog.getByRole("combobox", {
+    name: "Zu ändernde Daten",
+    exact: true,
+  });
+  const scope = dialog.getByRole("combobox", { name: "Gilt für", exact: true });
+  const owner = dialog.locator('[name="userId"]');
+  const submit = dialog.locator('[type="submit"]');
+  const selections = dialog.locator("[data-selected]:visible");
+  expect(await scope.inputValue()).toBe("");
+  expect(await owner.isDisabled()).toBe(true);
+  await submit.click();
+  expect(mutations).toHaveLength(0);
+  await scope.selectOption("user");
+  expect(await owner.evaluate((el) => el.matches(":required:enabled"))).toBe(
+    true,
+  );
+  await submit.click();
+  expect(mutations).toHaveLength(0);
+  expect(await selections.allInnerTexts()).toEqual([
+    "Umwandlungsergebnisse",
+    "Einen Benutzer",
+  ]);
+  for (const selection of await selections.all()) {
+    expect(
+      await selection.evaluate(
+        (el) =>
+          el.clientWidth > 0 &&
+          el.scrollWidth <= el.clientWidth &&
+          el.scrollHeight <= el.clientHeight,
+      ),
+    ).toBe(true);
+  }
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await owner.fill(userId);
+  await data.selectOption("sources");
+  await scope.selectOption("server");
+  expect(await owner.isDisabled()).toBe(true);
+  expect(await selections.allInnerTexts()).toEqual([
+    "Eingabedateien",
+    "Alle Benutzer",
+  ]);
+  await submit.click();
+  const description = dialog.locator(".dialog-description");
+  expect(await description.innerText()).toBe("Eingabedateien — Alle Benutzer");
+  const next = dialog.getByRole("button", {
+    name: "Ohne Änderungen zur nächsten Seite",
+    exact: true,
+  });
+  await next.click();
+  expect(await data.inputValue()).toBe("sources");
+  expect(await scope.inputValue()).toBe("server");
+  expect(await selections.allInnerTexts()).toEqual([
+    "Eingabedateien",
+    "Alle Benutzer",
+  ]);
+  await submit.click();
+  await next.click();
+  await scope.selectOption("user");
+  await owner.fill(userId);
+  await submit.click();
+  expect(await description.innerText()).toBe(
+    `Eingabedateien — Einen Benutzer (${userId})`,
+  );
+  expect(mutations.map((m) => JSON.parse(m.body ?? "null") as unknown)).toEqual(
+    [
+      { kind: "sources" },
+      { kind: "sources", cursor: "page-2" },
+      { kind: "sources", userId },
     ],
   );
   expect(errors).toEqual([]);
@@ -2297,6 +3077,51 @@ it("discards an in-flight issuance response after the administrator changes", as
   }
 });
 
+async function expectPermissionReview(
+  page: Page,
+  locale: "ja" | "tr",
+  action: "grant" | "user" | "admin_key",
+) {
+  const t = adminLabels(locale);
+  const summary = page.getByRole("dialog").locator(".dialog-summary");
+  const rules = summary.getByText(t("contentReview"), { exact: true });
+  const details = summary.locator("details");
+  const paragraphs = summary.locator(":scope > p:not(:first-child)");
+  if (action === "grant") {
+    expect(await paragraphs.allTextContents()).toEqual([
+      t("downloadNotGranted"),
+      t("contentReview"),
+    ]);
+    expect(await details.count()).toBe(0);
+    expect(await rules.isVisible()).toBe(true);
+    return;
+  }
+  const effect =
+    locale === "ja"
+      ? action === "user"
+        ? "この利用者は管理画面から他の利用者の入力ファイルを取得できなくなります。"
+        : "このAPIキーでは他の利用者の入力ファイルを取得できなくなります。"
+      : action === "user"
+        ? "Bu kullanıcı artık yönetim panelinden diğer kullanıcıların girdi dosyalarını indiremez."
+        : "Bu API anahtarıyla artık diğer kullanıcıların girdi dosyaları indirilemez.";
+  expect(await paragraphs.allTextContents()).toEqual([
+    t("downloadGranted"),
+    effect,
+    ...(action === "admin_key" ? [t("downloadKeyUnchanged")] : []),
+  ]);
+  expect(await summary.getByText(effect, { exact: true }).isVisible()).toBe(
+    true,
+  );
+  expect(await details.locator("summary").innerText()).toBe(
+    t("downloadPermissionRules"),
+  );
+  expect(await details.getAttribute("open")).toBeNull();
+  expect(await rules.isVisible()).toBe(false);
+  await details.locator("summary").click();
+  expect(await rules.isVisible()).toBe(true);
+  await details.locator("summary").click();
+}
+
 it("uses owner eligibility across key pages and refresh, keeping a revoked key's grant removable", async () => {
   const { page, errors, mutations, keyRequests, accountState, laterKeys } =
     await fixture("keys", {
@@ -2359,6 +3184,7 @@ it("uses owner eligibility across key pages and refresh, keeping a revoked key's
   );
   expect(await dialog.locator("strong").textContent()).toBe("失効したキー");
   expect(await dialog.locator("code").textContent()).toBe("key-revoked");
+  await expectPermissionReview(page, "ja", "admin_key");
   await dialog
     .getByText("現在、取得を許可しています。", { exact: true })
     .waitFor();
@@ -2417,11 +3243,13 @@ it.each(["keys", "users"])(
 );
 
 it.each([
-  ["users", "user", userId],
-  ["keys", "admin_key", "key-fixture"],
+  ["users", "user", userId, false],
+  ["keys", "admin_key", "key-fixture", false],
+  ["users", "user", userId, true],
+  ["keys", "admin_key", "key-fixture", true],
 ] as const)(
-  "requires another review after a grant conflict on %s",
-  async (kind, type, id) => {
+  "requires another review after a grant conflict on %s (%s %s, now granted: %s)",
+  async (kind, type, id, nowGranted) => {
     const { page, errors } = await fixture(kind, { adminKey: true });
     const requests: unknown[] = [];
     const first = "a".repeat(64);
@@ -2437,7 +3265,10 @@ it.each([
         });
       return route.fulfill({
         json: {
-          enabled: requests.length === 4,
+          enabled:
+            requests.length === 3
+              ? nowGranted
+              : requests.length === 4 && !nowGranted,
           canEnable: true,
           version:
             requests.length === 1
@@ -2450,37 +3281,47 @@ it.each([
     });
     const dialog = page.getByRole("dialog");
     const submit = dialog.locator('button[type="submit"]');
-    const review = async () => {
+    const review = async (withdraw: boolean) => {
       const action = page.locator("[data-content-access]");
       if (!(await action.isVisible()))
         await page.locator(".row-options summary").first().click();
       expect(await action.textContent()).toBe("入力ファイルの取得権限");
       await action.click();
       expect(await dialog.locator("h2").textContent()).toBe(
-        "他の利用者の入力ファイルの取得を許可しますか？",
+        withdraw
+          ? "他の利用者の入力ファイルの取得許可を取り消しますか？"
+          : "他の利用者の入力ファイルの取得を許可しますか？",
       );
       expect(await dialog.locator("strong").textContent()).toBe(
         type === "user" ? user.display_name : "検証キー",
       );
       expect(await dialog.locator("code").textContent()).toBe(id);
       await dialog
-        .getByText("現在、取得を許可していません。", { exact: true })
+        .getByText(
+          withdraw
+            ? "現在、取得を許可しています。"
+            : "現在、取得を許可していません。",
+          { exact: true },
+        )
         .waitFor();
-      expect(await submit.textContent()).toBe("取得を許可");
+      await expectPermissionReview(page, "ja", withdraw ? type : "grant");
+      expect(await submit.textContent()).toBe(
+        withdraw ? "取得許可を取り消す" : "取得を許可",
+      );
       await submit.click();
     };
-    await review();
+    await review(false);
     await dialog.getByText(messages("contentAccessChanged")).waitFor();
     expect(await submit.isDisabled()).toBe(true);
     expect(requests).toHaveLength(2);
     await dialog.locator("[data-dialog-cancel]").click();
-    await review();
+    await review(nowGranted);
     await dialog.waitFor({ state: "hidden" });
     expect(requests).toEqual([
       { type, id },
       { type, id, enabled: true, expectedVersion: first },
       { type, id },
-      { type, id, enabled: true, expectedVersion: fresh },
+      { type, id, enabled: !nowGranted, expectedVersion: fresh },
     ]);
     expect(errors).toEqual([]);
   },
@@ -2555,6 +3396,7 @@ it.each([
     );
     expect(await dialog.locator("strong").textContent()).toBe(name);
     expect(await dialog.locator("code").textContent()).toBe(id);
+    await expectPermissionReview(page, "tr", type);
     await dialog
       .getByText("Şu anda indirme izni var.", { exact: true })
       .waitFor();
@@ -2566,13 +3408,20 @@ it.each([
         .count(),
     ).toBe(type === "admin_key" ? 1 : 0);
     expect(await cancel.textContent()).toBe(adminLabels("tr")("cancel"));
+    expect(await cancel.textContent()).toBe("Vazgeç");
     expect(await submit.textContent()).toBe("İndirme iznini kaldır");
+    expect(
+      await dialog
+        .getByRole("button", { name: "API anahtarını iptal et", exact: true })
+        .count(),
+    ).toBe(0);
     expect(await cancel.textContent()).not.toBe(await submit.textContent());
     await cancel.click();
     await dialog.waitFor({ state: "hidden" });
     const target = { type, id };
     expect(requests).toEqual([target]);
     await open();
+    await expectPermissionReview(page, "tr", type);
     await submit.click();
     await dialog.getByText(adminLabels("tr")("contentAccessChanged")).waitFor();
     expect(await submit.isDisabled()).toBe(true);
@@ -2585,6 +3434,9 @@ it.each([
     await dialog
       .getByText("Şu anda indirme izni yok.", { exact: true })
       .waitFor();
+    expect(await dialog.locator("strong").textContent()).toBe(name);
+    expect(await dialog.locator("code").textContent()).toBe(id);
+    await expectPermissionReview(page, "tr", "grant");
     expect(await submit.textContent()).toBe("İndirmeye izin ver");
     expect(requests).toEqual([
       target,
@@ -4110,6 +4962,161 @@ it("shows an owner outside the first user page and every key in the account deta
   expect(errors).toEqual([]);
 });
 
+async function measureLimitTable(grid: Element, desktop: boolean) {
+  await document.fonts.ready;
+  const broken: string[] = [];
+  // Measure words separately so a space or hyphen can still end a line.
+  const check = (cell: Element, pattern: RegExp) => {
+    const text = cell.firstChild;
+    if (!(text instanceof Text)) throw new Error("Missing cell text");
+    const bounds = cell.getBoundingClientRect();
+    for (const match of text.data.matchAll(pattern)) {
+      const range = document.createRange();
+      range.setStart(text, match.index);
+      range.setEnd(text, match.index + match[0].length);
+      const rect = range.getBoundingClientRect();
+      // Fallback fonts on the same line can have different ascenders.
+      const fragments = Array.from(range.getClientRects());
+      if (
+        !fragments.length ||
+        Math.max(...fragments.map((r) => r.top)) >=
+          Math.min(...fragments.map((r) => r.bottom)) ||
+        rect.left < bounds.left - 1 ||
+        rect.right > bounds.right + 1
+      )
+        broken.push(match[0]);
+    }
+  };
+  if (desktop) {
+    const headings = grid.querySelectorAll("th");
+    if (headings.length !== 6) throw new Error("Missing limit headings");
+    headings.forEach((cell, index) => {
+      check(cell, /[^\s-]+/gu);
+      const left = cell.getBoundingClientRect().left;
+      grid.querySelectorAll("tbody tr").forEach((row) => {
+        if (row.children[index]?.getBoundingClientRect().left !== left)
+          broken.push("column " + String(index));
+      });
+    });
+  }
+  grid
+    .querySelectorAll(
+      "td:nth-child(2):not(:empty), td:nth-child(3), td:nth-child(5)",
+    )
+    .forEach((cell) => check(cell, /.+/gu));
+  const dialog = grid.closest("dialog");
+  const wrap = grid.parentElement;
+  const row = grid.querySelector("tbody tr");
+  if (!dialog || !wrap || !row) throw new Error("Missing limits table");
+  return {
+    broken,
+    fits:
+      dialog.getBoundingClientRect().width <= innerWidth &&
+      [dialog, wrap, ...grid.querySelectorAll("tbody td, button")].every(
+        (el) => el.scrollWidth <= el.clientWidth + 1,
+      ),
+    rows: getComputedStyle(row).display,
+  };
+}
+
+it.each(["de", "ja", "en"] as const)(
+  "keeps %s limit headings, quantities and actions readable as the dialog narrows",
+  async (locale) => {
+    const zeroUsage = locale === "en";
+    const { page, errors } = await fixture("users", { locale, zeroUsage });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator(".row-options summary").click();
+    await page.locator("[data-u-limits]").click();
+    const table = page.getByRole("dialog").getByRole("table");
+    await table.waitFor();
+    const usage = table.locator("tbody td:nth-child(2)");
+    expect(await usage.allTextContents()).toEqual([
+      ...(zeroUsage ? ["0 B", "0"] : ["1 KiB", "4"]),
+      "",
+      "",
+    ]);
+    const hours = "168 " + adminLabels(locale)("hourUnit");
+    expect(await table.getByText(hours, { exact: true }).count()).toBe(2);
+    const edit = table.locator('[data-limit-edit="max_user_active_jobs"]');
+    const reset = table.locator('[data-limit-reset="max_user_active_jobs"]');
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of [1440, 900, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        const desktop = width === 1440;
+        const layout = await table.evaluate(measureLimitTable, desktop);
+        expect(layout, colorScheme + " " + String(width)).toEqual({
+          broken: [],
+          fits: true,
+          rows: desktop ? "table-row" : "flex",
+        });
+        expect(
+          await table.locator("tbody td:nth-child(2):visible").count(),
+        ).toBe(desktop ? 4 : 2);
+        expect(await table.locator("[data-limit-edit]:visible").count()).toBe(
+          4,
+        );
+        expect(await table.locator("[data-limit-reset]:visible").count()).toBe(
+          2,
+        );
+        if (desktop) {
+          const cell = table.locator("td.actions-cell").first();
+          expect(await cell.evaluate((el) => el.clientWidth)).toBeLessThan(
+            0.22 * (await table.evaluate((el) => el.clientWidth)),
+          );
+          expect(
+            await reset.evaluate((el) => el.getBoundingClientRect().top),
+          ).toBeGreaterThanOrEqual(
+            await edit.evaluate((el) => el.getBoundingClientRect().bottom),
+          );
+        }
+        await edit.focus();
+        await page.keyboard.press("Tab");
+        expect(
+          await reset.evaluate((el) => el === document.activeElement),
+        ).toBe(true);
+      }
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
+it("keeps zero usage aligned on desktop and omits unused fields on German mobile", async () => {
+  const { page, errors } = await fixture("users", {
+    locale: "de",
+    zeroUsage: true,
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator(`[data-row="${userId}"] summary`).click();
+  await page.locator("[data-u-limits]").click();
+  const table = page.getByRole("dialog").getByRole("table");
+  await table.waitFor();
+  const usage = table.locator('td[data-label="Belegt"]');
+  expect(await usage.allTextContents()).toEqual(["0 B", "0", "", ""]);
+  const positions = await table
+    .locator("tr")
+    .evaluateAll((rows) =>
+      rows.map((row) =>
+        Array.from(row.children, (cell) => cell.getBoundingClientRect().left),
+      ),
+    );
+  expect(positions).toHaveLength(5);
+  expect(positions[0]).toHaveLength(6);
+  for (const row of positions.slice(1)) expect(row).toEqual(positions[0]);
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await table.locator('td[data-label="Belegt"]:visible').allInnerTexts(),
+  ).toEqual(["0 B", "0"]);
+  expect(
+    await usage.evaluateAll((cells) =>
+      cells.map((cell) => getComputedStyle(cell).display),
+    ),
+  ).toEqual(["block", "block", "none", "none"]);
+  expect(await table.locator("tbody td:nth-child(3):visible").count()).toBe(4);
+  expect(await table.locator("[data-limit-edit]:visible").count()).toBe(4);
+  expect(errors).toEqual([]);
+});
+
 it.each(["edit", "reset"])(
   "shows current account usage and scopes a limit %s to the selected user",
   async (action) => {
@@ -4156,6 +5163,16 @@ it.each(["source_retention_hours", "allow_project_artifact_pinning"])(
     const dialog = page.getByRole("dialog");
     const value = key === "source_retention_hours" ? 12 : 1;
     if (key === "allow_project_artifact_pinning") {
+      await page.setViewportSize({ width: 320, height: 800 });
+      expect(await dialog.innerText()).toContain(
+        "Allow users to keep conversion results without expiry",
+      );
+      expect(await dialog.innerText()).toContain(
+        adminLabels("en")("projectPinningHelp"),
+      );
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
       const select = dialog.locator('select[name="value"]');
       expect(await select.inputValue()).toBe("deny");
       await select.selectOption({ label: "Yes" });
@@ -4435,6 +5452,13 @@ it.each(["jobs", "sources"])(
       query: isJob ? "?job=" + id : "?source=" + id,
       contentAccess: true,
     });
+    // Exercise the normal browser download even on hosts with a native picker.
+    await page.evaluate(() => {
+      Object.defineProperty(window, "showSaveFilePicker", {
+        value: undefined,
+        configurable: true,
+      });
+    });
     const path = "/admin/api/v1/" + resource + "/" + id + "/download";
     const requests: unknown[] = [];
     await page.route("**" + path, async (route) => {
@@ -4493,6 +5517,136 @@ it.each(["jobs", "sources"])(
         },
       },
     ]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it("picks the Source ZIP before posting and cancels without a request", async () => {
+  const { page, errors } = await fixture("sources", {
+    query: "?source=" + sourceId,
+    contentAccess: true,
+  });
+  const requests: unknown[] = [];
+  await page.route(
+    "**/admin/api/v1/sources/" + sourceId + "/download",
+    (route) => {
+      requests.push({
+        method: route.request().method(),
+        csrf: route.request().headers()["x-csrf-token"],
+        body: route.request().postDataJSON() as unknown,
+      });
+      return route.fulfill({
+        body: Buffer.from([0, 255, 2]),
+        headers: { "Content-Disposition": "attachment" },
+      });
+    },
+  );
+  await page.evaluate(() => {
+    const state = {
+      names: [] as string[],
+      bytes: [] as number[],
+      closed: 0,
+      aborted: 0,
+    };
+    Object.assign(window, {
+      savedZip: state,
+      showSaveFilePicker({ suggestedName }: { suggestedName: string }) {
+        state.names.push(suggestedName);
+        if (state.names.length === 1) throw new DOMException("", "AbortError");
+        return Promise.resolve({
+          createWritable: () =>
+            Promise.resolve({
+              write(bytes: Uint8Array) {
+                state.bytes.push(...bytes);
+                return Promise.resolve();
+              },
+              close() {
+                state.closed++;
+                return Promise.resolve();
+              },
+              abort() {
+                state.aborted++;
+                return Promise.resolve();
+              },
+            }),
+        });
+      },
+    });
+  });
+  for (const attempt of [1, 2]) {
+    await page.locator("#source-zip").click();
+    await page.locator("dialog textarea[name=reason]").fill("Case 42");
+    await page.locator('dialog button[type="submit"]').click();
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
+    if (attempt === 1) expect(requests).toEqual([]);
+  }
+  expect(requests).toEqual([
+    {
+      method: "POST",
+      csrf: "fixture-csrf",
+      body: { reason: "Case 42", sha256: "e".repeat(64) },
+    },
+  ]);
+  expect(
+    await page.evaluate(() => Reflect.get(window, "savedZip") as unknown),
+  ).toEqual({
+    names: [sourceId + ".zip", sourceId + ".zip"],
+    bytes: [0, 255, 2],
+    closed: 1,
+    aborted: 0,
+  });
+  expect(errors).toEqual([]);
+});
+
+it.each([200, 206])(
+  "rejects an oversized or partial reviewed HTTP %s response before saving",
+  async (status) => {
+    const { page, errors } = await fixture("sources", {
+      query: "?source=" + sourceId,
+      contentAccess: true,
+    });
+    await page.evaluate(
+      ({ status, path }) => {
+        Object.defineProperty(window, "showSaveFilePicker", {
+          value: undefined,
+          configurable: true,
+        });
+        const original = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          if (input !== path) return original(input, init);
+          const body = new ReadableStream<Uint8Array>({
+            cancel() {
+              document.body.dataset.cancelled = "yes";
+            },
+          });
+          return Promise.resolve(
+            new Response(body, {
+              status,
+              headers: {
+                "Content-Disposition": "attachment",
+                "Content-Length": String(32 * 1024 * 1024 + 1),
+              },
+            }),
+          );
+        };
+      },
+      { status, path: "/admin/api/v1/sources/" + sourceId + "/download" },
+    );
+    await page.locator("#source-zip").click();
+    await page.locator("dialog textarea[name=reason]").fill("Case 42");
+    await page.locator('dialog button[type="submit"]').click();
+    await expect
+      .poll(() => page.locator(".dialog-error").textContent())
+      .toBe(
+        messages(
+          status === 200
+            ? "reviewedDownloadLimit"
+            : "theServerReturnedAnInvalidResponse",
+        ),
+      );
+    expect(await page.locator("body").getAttribute("data-cancelled")).toBe(
+      "yes",
+    );
     expect(errors).toEqual([]);
   },
 );

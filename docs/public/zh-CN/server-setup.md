@@ -6,8 +6,8 @@ description: 从浏览器或终端为已准备好的服务器配置身份验证�
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "d3327988a54b"
-translatedFrom: "d1b09b1be4d3"
+revision: "4f5d74bbeab1"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -164,7 +164,12 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 渲染结果和源文件保留 {#render-retention-controls}
 
-**将保留设置应用于现有数据** — `POST /system/retention`、`admin:jobs:write`、`outputs` / `sources`、`--user <user-id>` / 所有用户
+**将保留设置应用于现有数据** — `POST /system/retention`、`admin:jobs:write`
+
+- **要更改的数据** — 转换结果 (`outputs`) / 输入文件 (`sources`)
+- **适用范围** — 一位用户 (`--user <user-id>`) / 所有用户
+
+在管理界面中跳过某一页，该页的数据将保持不变。应用更改时，只会缩短本页计入更改数量的项目的期限。如果数据发生变化，请重新查看同一页并确认新方案。
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <pl
 
 - 下次清理 — 输入历史保留期 (`source_history_retention_days`), 审计日志保留期 (`audit_log_retention_days`).
 - 新项目 (`project_output_mode`) — 限时保留 `timed`, 仅最终版 `final`, 选定的转换 `individual`, 最近一次成功转换 `latest`, 所有成功转换 `all`
-- 长期保存 (`allow_project_artifact_pinning`) — 是 `allow`, 否 `deny`
+- 允许无限期保留转换结果 (`allow_project_artifact_pinning`) — 是 `allow`, 否 `deny`
+
+如果服务器或用户设置不允许无限期保留，无论默认设置如何，新项目的转换结果都会到期。已设为无限期保留的结果不受影响。
 
 用 `--user` 在服务器上限内设置用户限制。将 `allow_project_artifact_pinning` 设为 `deny` 可禁止新增长期保留。现有保留不变。只有所有者能解除禁令。
 
@@ -234,6 +241,8 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 选择事件。所有地址字段留空可保留当前目标。更换或停用目标会清除待发消息。保留目标时，仅删除已取消选择的事件所对应的待发消息。
 
 测试通知会发往已保存的目标。请先应用此渠道的更改，确认前请核对 ID。替换目标时 ID 会改变，ID 不包含地址。
+
+已排队表示服务器已接受测试请求。请在目标端确认是否收到。如果无法确认请求是否已被接受，请先在管理网页的通知页面查看发送状态，再重试。
 
 如果在核对期间此渠道已保存的目标或所选事件发生变化，设置向导会取消保存、停用或测试操作。请重新打开通知发送设置，核对当前配置。
 

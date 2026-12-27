@@ -6,8 +6,8 @@ description: Kimlik bilgilerini ve yüklenen dosyaları koruyun, işleyici ile y
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "50b4917efa47"
-translatedFrom: "15c13832f700"
+revision: "4108c52d712f"
+translatedFrom: "d858daacb038"
 ---
 
 - API anahtarı açığa çıkarsa yöneticiden anahtarı derhal iptal etmesini ve yenisini vermesini isteyin.
@@ -26,6 +26,8 @@ Tüm LaTeX kaynakları ve ekler güvenilmeyen girdi olarak değerlendirilir. Sem
 ## Herkese açık alanlar ve yönetim {#公開領域と管理領域}
 
 **Girdi dosyalarını indirme izni** — Diğer kullanıcıların girdi dosyalarını indirmeye izin vermeden önce görünen adı veya anahtar adını, kimliği ve mevcut izin durumunu kontrol edin. Yalnızca sahipler yöneticilere ve yönetim API anahtarlarına ayrı ayrı izin verebilir. Erişim `admin:*` için bile varsayılan olarak kapalıdır. Her indirmenin nedeni ve sonucu kaydedilir. Onaylamadan önce erişim değişirse pencereyi yeniden açıp geçerli ayarı kontrol edin. İzni kaldırmak API anahtarını iptal etmez.
+
+Doğrudan diske kaydetmeden en fazla 32 MiB indirebilirsiniz. Daha büyük dosyalar için doğrudan kaydeden bir tarayıcı veya akışla kaydeden yönetici CLI’sini ayrı olarak yetkilendirilmiş bir anahtarla kullanın.
 
 Yönetici rolündeki bir kullanıcı, indirme izni olsa bile Sahip rolündeki bir hesabın girdi dosyalarını indiremez. Bu dosyaları yönetim araçlarıyla indirmek için tarayıcıda dosyaları inceleyen kullanıcının veya yönetim API anahtarına bağlı hesabın da Sahip rolünde olması gerekir. Ayrıca tarayıcıda oturum açan kullanıcıya veya kullanılan anahtara ayrı indirme izni verilmiş olmalıdır.
 

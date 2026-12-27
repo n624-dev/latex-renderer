@@ -6,8 +6,8 @@ description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulay�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3abe289030b9"
-translatedFrom: "a6404cd87a02"
+revision: "f39f061294be"
+translatedFrom: "29265f569c35"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -108,7 +108,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `POST` | `/api/v1/pdf-inspections/compare` | İki PDF’nin denetim sonuçlarını karşılaştırma |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Belirtilen PDF’nin denetimini okuma veya isteme |
 
-Çalıştırma ayrıntıları için her iki istekte de `Prefer: render-production-v2` başlığını gönderin.
+Yürütme ayrıntıları için `Prefer: render-production-v1`, yazı tipi bilgilerini de almak için `Prefer: render-production-v2` kullanın. Eski sunucular desteklemedikleri bir tercihi yok sayıp HTTP 200 döndürebilir. v2 ile aldığınız yanıtta bildirim dosyasında `production` veya PDF karşılaştırmasında `executionComparison` yoksa ilgili isteği v1 ile yineleyin.
 
 `fontEvidence` / `fontDiff` — PDF yazı tipi adları, gömülme durumu ve alt kümeler, her iş için sabitlenen kayıtlı sürümlerden ayrı karşılaştırılır. Yeni inceleme başlatılmaz. Eksik kayıtlar atlanır.
 

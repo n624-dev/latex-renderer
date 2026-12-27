@@ -2005,7 +2005,9 @@ function hash(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function reviewedFixture() {
+async function reviewedFixture(
+  extraFiles: { path: string; bytes: Buffer }[] = [],
+) {
   const fixture = await setup();
   const { database, root, app, headers } = fixture;
   const timestamp = new Date().toISOString();
@@ -2051,22 +2053,26 @@ async function reviewedFixture() {
   const source = "source_" + "e".repeat(32);
   const job = "job_" + "c".repeat(32);
   const bytes = randomBytes(256 * 1024);
-  const zip = await zipFiles(
-    [
-      { path: "main.tex", bytes: Buffer.from("test") },
-      { path: "画像/data.png", bytes },
-    ],
-    {
-      maxArchiveBytes: 1_000_000,
-      maxFileBytes: 1_000_000,
-      maxExtractedBytes: 1_000_000,
-      maxEntries: 10,
-      maxFiles: 10,
-      maxDepth: 10,
-      maxNameLength: 200,
-    },
+  const files = [
+    { path: "main.tex", bytes: Buffer.from("test") },
+    { path: "画像/data.png", bytes },
+    ...extraFiles,
+  ];
+  const zip = await zipFiles(files, {
+    maxArchiveBytes: 1_000_000,
+    maxFileBytes: 1_000_000,
+    maxExtractedBytes: 1_000_000,
+    maxEntries: 10,
+    maxFiles: 10,
+    maxDepth: 10,
+    maxNameLength: 200,
+  });
+  seedSource(
+    database,
+    source,
+    timestamp,
+    files.map(({ path }) => path),
   );
-  seedSource(database, source, timestamp, ["main.tex", "画像/data.png"]);
   database.raw
     .prepare(
       "UPDATE sources SET size=?,sha256=?,owner_user_id='user' WHERE id=?",
@@ -2538,6 +2544,37 @@ describe("separately authorized administration downloads", () => {
     f.database.raw.exec("UPDATE users SET role='owner' WHERE id='user'");
     expect(Buffer.from(await (await get()).arrayBuffer())).toEqual(f.zip);
     expect((await f.download()).status).toBe(403);
+  });
+
+  it("selects individual Source files by their full path beyond 512 characters", async () => {
+    const prefix = ("d".repeat(180) + "/").repeat(3);
+    expect(prefix.length).toBeGreaterThan(512);
+    const files = [
+      { path: prefix + "one/data.png", bytes: Buffer.from([0, 255, 1]) },
+      { path: prefix + "two/data.png", bytes: Buffer.from([2, 0, 128]) },
+    ];
+    const f = await reviewedFixture(files);
+    await f.grant();
+    for (const { path, bytes } of files) {
+      const response = await f.download({ file: path, sha256: hash(f.zip) });
+      expect(response.headers.get("Content-Type")).toBe(
+        "application/octet-stream",
+      );
+      expect(
+        await adminResponse("POST /sources/{id}/download", response, 200),
+      ).toEqual(bytes);
+    }
+    for (const [file, status, code] of [
+      [prefix + "One/data.png", 404, "SOURCE_FILE_NOT_FOUND"],
+      [prefix + "../main.tex", 422, "ZIP_DOT_PATH"],
+      [prefix + "one\\data.png", 422, "INVALID_SOURCE_PATH"],
+      ["", 400, "INVALID_REQUEST"],
+      ["a".repeat(2_561), 400, "INVALID_REQUEST"],
+    ] as const) {
+      const response = await f.download({ file });
+      expect(response.status).toBe(status);
+      await expect(response.json()).resolves.toMatchObject({ error: { code } });
+    }
   });
 
   it("delivers exact files and a matching bundle and records access before delivery", async () => {

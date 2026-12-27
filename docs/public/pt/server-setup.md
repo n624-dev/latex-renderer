@@ -6,8 +6,8 @@ description: Configure autenticação, HTTPS e limites de execução em um servi
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "dd3083dd84c4"
-translatedFrom: "d1b09b1be4d3"
+revision: "e9b483163768"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -164,7 +164,12 @@ A [página Sistema](/admin/system/) mostra se o limite está ativo. Só um propr
 
 ### Retenção de resultados e fontes {#render-retention-controls}
 
-**Aplicar a retenção aos dados existentes** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Todos os usuários
+**Aplicar a retenção aos dados existentes** — `POST /system/retention`, `admin:jobs:write`
+
+- **Dados a alterar** — Resultados (`outputs`) / Ficheiros de entrada (`sources`)
+- **Aplica-se a** — Um usuário (`--user <user-id>`) / Todos os usuários
+
+Na administração, você pode pular uma página sem alterá-la. Apenas os prazos incluídos na contagem desta página serão encurtados. Se os dados mudarem, revise a mesma página e confirme o novo plano.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Ajuste as horas e a permissão para guardar por longo prazo nos limites do usuá
 
 - Próxima limpeza — Conservação do histórico de entradas (`source_history_retention_days`), Conservação do registo de auditoria (`audit_log_retention_days`).
 - Novos projetos (`project_output_mode`) — Temporária `timed`, Apenas versão final `final`, Conversões escolhidas `individual`, Última conversão bem-sucedida `latest`, Todas as conversões bem-sucedidas `all`
-- Retenção prolongada (`allow_project_artifact_pinning`) — Sim `allow`, Não `deny`
+- Permitir guardar resultados de conversão sem prazo (`allow_project_artifact_pinning`) — Sim `allow`, Não `deny`
+
+Se o servidor ou a conta não permitir guardar sem prazo, os resultados de novos projetos expiram independentemente da opção predefinida.
 
 Use `--user` para definir um limite por usuário dentro do limite do servidor. Com `allow_project_artifact_pinning` em `deny`, novas retenções de longo prazo são bloqueadas. As atuais permanecem. Só um proprietário pode retirar o bloqueio.
 
@@ -234,6 +241,8 @@ O envio vem desativado. Após a instalação, o proprietário do servidor pode e
 Escolha os eventos. Deixe todos os campos do destino em branco para mantê-lo. Alterar ou desativar o destino apaga as mensagens pendentes. Se você mantiver o destino, só serão excluídas as mensagens pendentes dos eventos desmarcados.
 
 Os testes usam o destino salvo. Aplique primeiro as alterações deste canal. Confira o ID antes de confirmar. Ele muda quando você substitui o destino e não revela o endereço.
+
+Se o teste está na fila, o servidor o aceitou. Confirme o recebimento no destino. Em caso de dúvida sobre a aceitação, confira o estado da entrega nas notificações do Admin Web antes de tentar novamente.
 
 Se o destino salvo ou os eventos deste canal mudarem durante a revisão, o assistente cancela o salvamento, a desativação ou o teste. Reabra as configurações de envio de notificações e confira os valores atuais.
 

@@ -1,5 +1,7 @@
 import { previewResolutionLimits } from "../packages/contracts/src/preview-resolution-limits.js";
 import { expect, it } from "vitest";
+import { displayLocales } from "../packages/shared/src/locale.js";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import {
   isTexState,
   isTexImages,
@@ -205,3 +207,27 @@ it("checks related jobs, file paths, artifacts and render targets", () => {
   expect(isRenderTarget(target)).toBe(true);
   expect(isRenderTarget({ ...target, userId: null })).toBe(false);
 });
+
+it.each(displayLocales)(
+  "names the affected read and the available recovery action in %s",
+  (locale) => {
+    const catalog = adminCatalog(locale);
+    const feedback = [
+      catalog.backupStatusInvalid,
+      catalog.retentionInvalid,
+      catalog.systemStatusInvalid,
+      catalog.ticketKeysInvalid,
+    ];
+    expect(
+      new Set([
+        ...feedback,
+        catalog.backupStatusUnavailable,
+        catalog.retentionUnavailable,
+        catalog.theServerReturnedAnInvalidResponse,
+      ]).size,
+    ).toBe(7);
+    for (const message of feedback) expect(message).toMatch(/\S/);
+    expect(catalog.systemStatusInvalid).toContain(catalog.refresh);
+    expect(catalog.ticketKeysInvalid).toContain(catalog.refresh);
+  },
+);

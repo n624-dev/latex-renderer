@@ -6,8 +6,8 @@ description: Kies de bestanden die je verstuurt, controleer de limieten en stel 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "fc355f2b061a"
-translatedFrom: "ebdc8d8e2e27"
+revision: "d923a9ef396c"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Projectstructuur {#構成}
@@ -77,7 +77,9 @@ Kies zo nodig een project en verwijder oude revisies. Revisies verdwijnen direct
 
 ### Bewaarinstellingen wijzigen {#project-output-retention}
 
-**Onbeschermde resultaten verwijderen** — Bevestig elke pagina binnen 15 minuten. Beschermde resultaten blijven behouden. De overige zijn direct niet meer beschikbaar. Er komt later ruimte vrij bij het opschonen. Elke pagina vermeldt tot wanneer je de wijzigingen kunt toepassen. De bewaartermijn van elk resultaat wordt apart vermeld.
+**Onbeschermde resultaten verwijderen** — Bevestig binnen 15 minuten. Alleen resultaten die op deze pagina voor verwijdering zijn gemarkeerd, zijn direct niet meer beschikbaar. Bij het opschonen kan later ruimte vrijkomen. Elke pagina vermeldt tot wanneer je de wijzigingen kunt toepassen. De bewaartermijn van elk resultaat wordt apart vermeld.
+
+Met **Volgende pagina zonder verwijderen** laat je deze pagina ongewijzigd. De verwijderknop toont alleen hoeveel resultaten je van deze pagina verwijdert. Na bevestiging zie je hoeveel er zijn verwijderd. Kies **Overige kandidaten bekijken** als er nog een pagina is.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
@@ -96,6 +98,8 @@ De modus geldt voor nieuwe taken. Eerdere bescherming blijft tot vrijgave. De de
 - `individual` — Activeer `individual` vóór `pin`. Je kunt `release` in elke modus gebruiken.
 
 Als de beheerder het langdurig bewaren van nieuwe resultaten blokkeert, blijft de huidige modus zichtbaar. Je kunt overschakelen naar `timed` of `final` en bestaande bewaarbeperkingen opheffen.
+
+Als de server of het account onbeperkte opslag verbiedt, verlopen de resultaten van nieuwe projecten ongeacht de standaardinstelling. Eerder opgeslagen resultaten zonder vervaldatum blijven bewaard.
 
 Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd.
 

@@ -6,6 +6,7 @@ import {
   adminMutationReasonRequestSchema,
   renderEngineSchema,
   renderOutputsSchema,
+  sourceDownloadPathSchema,
 } from "@latex-renderer/contracts";
 import { AppError, pageSize } from "@latex-renderer/shared";
 import { requireActor } from "../auth/actor.js";
@@ -14,7 +15,7 @@ import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
 export const sourceDownloadSchema = adminMutationReasonRequestSchema.extend({
-  file: z.string().min(1).max(512).optional(),
+  file: sourceDownloadPathSchema.optional(),
   sha256: z
     .string()
     .regex(/^[a-f0-9]{64}$/)

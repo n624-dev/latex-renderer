@@ -552,6 +552,14 @@ it.each(["webhook", "smtp"] as const)(
       expectedId,
       expectedVersion: review.versions[channel],
     });
+    const values = { channel: channel === "smtp" ? "SMTP" : "Webhook" };
+    expect(print).toHaveBeenLastCalledWith(t("deliveryQueued", values));
+    answers.push(choice, "3", "APPLY");
+    run
+      .mockResolvedValueOnce(review)
+      .mockRejectedValueOnce(new Error("private-token"));
+    await runDeliveryCui(run, io);
+    expect(print).toHaveBeenLastCalledWith(t("deliveryTestUnknown", values));
     answers.push(choice, "4", "");
     await runDeliveryCui(run, io);
     expect(print).toHaveBeenCalledWith(t("deliveryClear"));

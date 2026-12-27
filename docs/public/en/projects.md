@@ -6,8 +6,8 @@ description: Choose files to upload, check limits, and set up templates and bibl
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4d8a3e9d9e5a"
-translatedFrom: "ebdc8d8e2e27"
+revision: "548d984f1811"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Project layout {#構成}
@@ -77,7 +77,9 @@ Still short of space? Choose a project to remove old revisions. Revisions disapp
 
 ### Change Project output retention {#project-output-retention}
 
-**Delete unprotected results** — Review each page within 15 minutes. Protected results stay. Other results become unavailable immediately. Cleanup frees space later. Each page shows the deadline for applying the changes separately from the retention deadlines for individual results.
+**Delete unprotected results** — Confirm within 15 minutes. Only results marked for deletion on this page become unavailable immediately. Cleanup may free space later. Each page shows the deadline for applying the changes separately from the retention deadlines for individual results.
+
+**Next page without deleting** leaves this page unchanged. The delete button shows how many results it will remove from this page only. After confirmation, check the number deleted. If another page is available, choose **Review remaining candidates**.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
@@ -96,6 +98,8 @@ New Jobs use the selected mode. Existing holds stay until released. Final versio
 - `individual` — Apply `individual` before using `pin`. You can `release` a hold in any mode.
 
 If an administrator blocks new long-term holds, the current mode stays visible. You can switch to `timed` or `final` and release existing holds.
+
+If server or user settings block indefinite storage, new projects start with timed results regardless of the default. Existing holds remain.
 
 Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected.
 

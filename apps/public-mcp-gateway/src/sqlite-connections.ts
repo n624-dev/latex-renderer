@@ -538,7 +538,7 @@ export class SqliteConnectionStore
       id,
       instanceId: profile.instanceId,
       scopes,
-      oauthClientId: null,
+      clientId: null,
       reauthRequired: false,
       revokedAt: null,
     };
@@ -593,7 +593,7 @@ export class SqliteConnectionStore
       localGrantId: row.local_grant_id,
       scopes: decodeStoredScopes(row.scopes),
       expiresAt: row.expires_at,
-      oauthClientId: row.oauth_client_id,
+      clientId: row.oauth_client_id,
       reauthRequired: row.reauth_required === 1,
       revokedAt: row.revoked_at,
     };

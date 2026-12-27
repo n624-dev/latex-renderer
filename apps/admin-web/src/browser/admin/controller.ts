@@ -177,8 +177,16 @@ export function installAdmin(
       ? pending.catch(() => null)
       : pending);
     if (response === null) return null;
-    if (download && response.ok && response.headers.has("Content-Disposition"))
-      return response;
+    if (download && response.ok) {
+      if (
+        response.status === 200 &&
+        response.headers.has("Content-Disposition")
+      )
+        return response;
+      // Never parse a malformed or partial attachment as an unbounded JSON body.
+      void response.body?.cancel().catch(() => undefined);
+      throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+    }
     if (allowUnconfirmedOperationReceipt && response.ok)
       return readResponse(response).catch(() => null);
     return readResponse(response);

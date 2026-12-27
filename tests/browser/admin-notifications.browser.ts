@@ -50,6 +50,10 @@ function refresh(page: Page) {
   );
 }
 
+function entryId(i: number) {
+  return "2ef2f219-3037-4250-b33e-" + String(i).padStart(12, "0");
+}
+
 async function fixture() {
   const state = {
     role: "owner",
@@ -57,7 +61,7 @@ async function fixture() {
     expired: false,
     failMark: false,
     entries: causes.map(([cause, severity], i) => ({
-      id: "2ef2f219-3037-4250-b33e-" + String(i).padStart(12, "0"),
+      id: entryId(i),
       cause,
       severity,
       openedAt: opened,
@@ -244,6 +248,75 @@ it("shows the open unseen count on other pages and reads history once on the not
     }
   }
 });
+
+it.each([0, 1, 11, 100])(
+  "fits the German navigation label and %i unseen notifications on one line",
+  async (count) => {
+    const { page, state } = await fixture();
+    const [entry] = state.entries;
+    if (!entry) throw new Error("Missing notification fixture");
+    state.entries = Array.from({ length: count }, (_, i) => ({
+      ...entry,
+      id: entryId(i),
+    }));
+    const de = adminCatalog("de");
+    const link = page.locator('.side-nav a[href="/admin/notifications/"]');
+    for (const view of ["docs", "notifications"]) {
+      await page.goto(`/admin/${view}/?locale=de`);
+      await expect
+        .poll(() => link.locator("strong").textContent())
+        .toBe(String(count));
+      expect(await link.getAttribute("aria-current")).toBe(
+        view === "notifications" ? "page" : null,
+      );
+      expect(await link.locator(".sr").textContent()).toBe(
+        de.notificationUnseen,
+      );
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      for (const width of [1101, 1440]) {
+        await page.setViewportSize({ width, height: 850 });
+        const layout = await link.evaluate((row) => {
+          const nav = row.closest("nav");
+          const label = row.querySelector("span");
+          const number = row.querySelector("strong");
+          if (!nav || !label || !number)
+            throw new Error("Missing notification navigation");
+          const range = document.createRange();
+          const line = (element: Element) => {
+            range.selectNodeContents(element);
+            const rects = range.getClientRects();
+            if (rects.length !== 1)
+              throw new Error(
+                `Expected one visible line for ${element.textContent}`,
+              );
+            return range.getBoundingClientRect();
+          };
+          const text = line(label);
+          const digits = line(number);
+          return {
+            label: label.textContent,
+            beside:
+              text.right < digits.left &&
+              text.top < digits.bottom &&
+              digits.top < text.bottom,
+            inside: digits.right <= row.getBoundingClientRect().right,
+            fits:
+              row.scrollWidth <= row.clientWidth &&
+              nav.scrollWidth <= nav.clientWidth,
+          };
+        });
+        expect(layout).toEqual({
+          label: de.notifications,
+          beside: true,
+          inside: true,
+          fits: true,
+        });
+      }
+    }
+  },
+);
 
 it("keeps the issue open on a shared seen mark and follows conditional changes through resolution", async () => {
   const { page, state, reads, writes, changed } = await fixture();

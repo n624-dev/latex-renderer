@@ -6,8 +6,8 @@ description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scari
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d556454b51ae"
-translatedFrom: "a6404cd87a02"
+revision: "0f3de8fad0fa"
+translatedFrom: "29265f569c35"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -108,7 +108,7 @@ I risultati con `not_checked` non sono verificati. La ricerca dei pacchetti può
 | `POST` | `/api/v1/pdf-inspections/compare` | Confrontare i risultati dell’ispezione di due PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Leggere o richiedere l’ispezione del PDF indicato |
 
-Per includere i dettagli di esecuzione, invia l’intestazione `Prefer: render-production-v2` in ciascuna richiesta.
+Usa `Prefer: render-production-v1` per i dettagli di esecuzione o `Prefer: render-production-v2` per includere anche le informazioni sui caratteri. I server meno recenti possono ignorare una preferenza non supportata e restituire HTTP 200. Se con v2 manca `production` nel manifest o `executionComparison` nel confronto dei PDF, ripeti la richiesta corrispondente con v1.
 
 `fontEvidence` / `fontDiff` — I nomi, l’incorporamento e i sottoinsiemi dei font del PDF vengono confrontati separatamente dalle versioni registrate fissate per ogni processo. Non si avvia una nuova verifica. I dati mancanti o parziali vengono ignorati.
 

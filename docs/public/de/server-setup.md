@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "ebf27ce1558b"
-translatedFrom: "d1b09b1be4d3"
+revision: "02640e1e5005"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -164,7 +164,12 @@ Die [Seite „System“](/admin/system/) zeigt, ob die Begrenzung aktiv ist. Nur
 
 ### Aufbewahrung von Render-Ergebnissen und Quellen {#render-retention-controls}
 
-**Aufbewahrung auf vorhandene Daten anwenden** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Alle Benutzer
+**Aufbewahrung auf vorhandene Daten anwenden** — `POST /system/retention`, `admin:jobs:write`
+
+- **Zu ändernde Daten** — Umwandlungsergebnisse (`outputs`) / Eingabedateien (`sources`)
+- **Gilt für** — Einen Benutzer (`--user <user-id>`) / Alle Benutzer
+
+In der Verwaltung können Sie eine Seite unverändert überspringen. Nur die gezählten Fristen auf dieser Seite werden verkürzt. Wenn sich die Daten ändern, prüfen Sie dieselbe Seite erneut und bestätigen Sie den neuen Plan.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Legen Sie Stunden und Langzeitspeicherung in den Benutzerlimits fest. Nur der Ei
 
 - Nächste Bereinigung — Aufbewahrung des Eingabeverlaufs (`source_history_retention_days`), Aufbewahrung des Prüfprotokolls (`audit_log_retention_days`).
 - Neue Projekte (`project_output_mode`) — Befristet `timed`, Nur Endfassung `final`, Ausgewählte Konvertierungen `individual`, Letzte erfolgreiche Konvertierung `latest`, Alle erfolgreichen Konvertierungen `all`
-- Langzeitspeicherung (`allow_project_artifact_pinning`) — Ja `allow`, Nein `deny`
+- Unbefristetes Speichern von Ergebnissen erlauben (`allow_project_artifact_pinning`) — Ja `allow`, Nein `deny`
+
+Ist unbefristetes Speichern für den Server oder das Konto gesperrt, laufen Ergebnisse neuer Projekte unabhängig von der Voreinstellung ab.
 
 Mit `--user` legen Sie ein Benutzerlimit innerhalb des Serverlimits fest. Der Wert `deny` für `allow_project_artifact_pinning` sperrt neue Langzeitspeicherungen. Bestehende bleiben erhalten. Nur ein Eigentümer kann die Sperre aufheben.
 
@@ -234,6 +241,8 @@ Der Versand ist standardmäßig deaktiviert. Nach der Installation kann der Serv
 Ereignisse auswählen. Alle Zielfelder leer lassen, um das Ziel zu behalten. Ändern oder Deaktivieren löscht wartende Nachrichten. Bleibt das Ziel gleich, werden nur wartende Nachrichten zu abgewählten Ereignissen gelöscht.
 
 Tests gehen an das gespeicherte Ziel. Übernehmen Sie zuerst die Änderungen für diesen Kanal. Prüfen Sie vor der Bestätigung die ID. Sie ändert sich beim Ersetzen des Ziels und verrät keine Adresse.
+
+Ein Test in der Warteschlange wurde vom Server angenommen. Prüfen Sie den Eingang am Ziel. Ist die Annahme unklar, prüfen Sie vor einem neuen Versuch den Zustellstatus unter Benachrichtigungen in Admin Web.
 
 Ändern sich während der Prüfung das gespeicherte Ziel oder die Ereignisse dieses Kanals, bricht der Assistent das Speichern, Deaktivieren oder Testen ab. Öffnen Sie den Benachrichtigungsversand erneut und prüfen Sie die aktuellen Einstellungen.
 

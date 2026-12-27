@@ -6,8 +6,8 @@ description: Velg filene som skal sendes, kontroller grensene og sett opp maler 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "054518eb5c5f"
-translatedFrom: "ebdc8d8e2e27"
+revision: "0d01d896bfd4"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -77,7 +77,9 @@ Velg om nødvendig et prosjekt og slett gamle versjoner. Versjoner slettes strak
 
 ### Endre hvordan resultater lagres {#project-output-retention}
 
-**Slett ubeskyttede resultater** — Bekreft hver side innen 15 minutter. Beskyttede resultater beholdes. De andre blir utilgjengelige med en gang. Plass frigjøres ved opprydding. Hver side viser fristen for å bruke endringene. Lagringsfristen for hvert resultat vises separat.
+**Slett ubeskyttede resultater** — Bekreft innen 15 minutter. Bare resultater som er merket for sletting på denne siden, blir utilgjengelige med en gang. Opprydding kan frigjøre plass senere. Hver side viser fristen for å bruke endringene. Lagringsfristen for hvert resultat vises separat.
+
+**Neste side uten å slette** lar denne siden være uendret. Sletteknappen viser hvor mange resultater som slettes bare fra denne siden. Etter bekreftelsen ser du hvor mange som ble slettet. Velg **Se gjennom resten av kandidatene** hvis det finnes en side til.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
@@ -96,6 +98,8 @@ Modusen gjelder nye jobber. Beskyttelsen varer til du fjerner den. Sluttversjone
 - `individual` — Aktiver `individual` før `pin`. Du kan bruke `release` i alle moduser.
 
 Hvis administratoren blokkerer ny langtidslagring, vises fortsatt gjeldende modus. Du kan bytte til `timed` eller `final` og avslutte eksisterende langtidslagring.
+
+Hvis serveren eller kontoen ikke tillater lagring uten tidsgrense, får resultatene i nye prosjekter en tidsgrense uansett standardvalg. Resultater som allerede er lagret uten tidsgrense, beholdes.
 
 Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet.
 

@@ -18,12 +18,33 @@ export function terminalText(value) {
 
 const wide =
   /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|\p{Script=Han}|\p{Emoji_Presentation}/gu;
+const emoji = /\p{RGI_Emoji}/gv;
 export function terminalWidth(text) {
-  const visible = stripVTControlCharacters(text).replace(
-    /[\p{Mark}\p{Cf}]/gu,
-    "",
-  );
+  // Count each emoji sequence as two cells before removing its joiners.
+  const visible = stripVTControlCharacters(text)
+    .replace(emoji, "  ")
+    .replace(/[\p{Mark}\p{Cf}]/gu, "");
   return [...visible].length + (visible.match(wide)?.length ?? 0);
+}
+
+let graphemes;
+function* wrapParts(token) {
+  if (token.search(wide) === -1 && token.search(emoji) === -1) {
+    yield token;
+    return;
+  }
+  graphemes ??= new Intl.Segmenter("und", { granularity: "grapheme" });
+  let ascii = "";
+  for (const { segment } of graphemes.segment(token)) {
+    if (/^[\x21-\x7e]$/u.test(segment)) {
+      ascii += segment;
+      continue;
+    }
+    if (ascii) yield ascii;
+    ascii = "";
+    yield segment;
+  }
+  if (ascii) yield ascii;
 }
 
 // Keep explicit line breaks and indentation. Break long CJK runs between characters, never in the middle of a flag or an identifier.
@@ -44,10 +65,7 @@ export function wrapTerminal(text, columns) {
         }
         // Break mixed runs such as a Japanese suffix attached to an option
         // without splitting the ASCII option itself.
-        const parts = token.match(wide)
-          ? token.match(/[\x21-\x7e]+|\P{Mark}\p{Mark}*/gu)
-          : [token];
-        for (const segment of parts) {
+        for (const segment of wrapParts(token)) {
           if (
             current !== indent &&
             terminalWidth(current + segment) > columns

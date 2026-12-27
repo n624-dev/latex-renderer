@@ -239,7 +239,7 @@ async function fixture(
       return;
     }
     if (path === "/app/api/v1/jobs") {
-      await json({ items: [], hasMore: false });
+      await json({ items: [], hasMore: false, nextCursor: null });
       return;
     }
     if (/^\/app\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(path)) {
@@ -962,6 +962,37 @@ it.each([true, false])(
   },
 );
 
+it("lists Japanese retention reasons together on the source page", async () => {
+  const { page, errors } = await fixture();
+  const id = "source_" + "e".repeat(32);
+  await page.route("**/app/api/v1/sources/" + id, (route) =>
+    route.fulfill({
+      json: {
+        availability: "ready",
+        paths: ["main.tex"],
+        expiresAt,
+        retention: {
+          deadline: expiresAt,
+          state: "timed",
+          origin: "user",
+          reasons: ["user", "job", "download"],
+        },
+      },
+    }),
+  );
+  await page.goto(new URL("/app/sources/" + id + "/", page.url()).href);
+  const status = page.locator('#app-source-detail [role="status"]');
+  await status.filter({ hasText: "まで保存" }).waitFor();
+  await page
+    .locator("#app-source-jobs")
+    .getByText("変換履歴はありません。", { exact: true })
+    .waitFor();
+  expect(await status.textContent()).toBe(
+    "2099/01/01 00:00:00 UTCまで保存 (利用者の設定、変換で使用中、ダウンロード中)",
+  );
+  expect(errors).toEqual([]);
+});
+
 it.each(["user", "unknown"] as const)(
   "separates matching expiry times with a different log policy (%s)",
   async (origin) => {
@@ -995,7 +1026,7 @@ it.each(["user", "unknown"] as const)(
     );
     expect(await page.locator(".log-expiry").textContent()).toBe(
       "ログの保存期限は2026/01/01 00:00:00 UTCに切れました。" +
-        (origin === "user" ? "\n利用者設定" : ""),
+        (origin === "user" ? "\n利用者の設定" : ""),
     );
     expect(errors).toEqual([]);
   },

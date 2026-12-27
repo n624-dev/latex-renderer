@@ -48,6 +48,7 @@ import {
   required,
   requireElement,
   type AdminView,
+  projectPinningHelp,
   retentionSelect,
   retentionSettingLabel,
   selectOptions,
@@ -487,7 +488,10 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
                 max: config.max,
                 unit: config.unit,
               });
-        const title = t("editSetting", { setting: config.label });
+        const title =
+          config.key === "allow_project_artifact_pinning"
+            ? config.label
+            : t("editSetting", { setting: config.label });
         const choice = retentionSelect(
           config.key,
           config.value,
@@ -496,6 +500,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
             : Math.min(config.max, Number(config.value)),
           t,
         );
+        const help = projectPinningHelp(config.key, t);
         const field = `<dl class="kv wide"><dt>${label("currentValue")}</dt><dd>${esc(config.display)}</dd><dt>${label("configurationSource")}</dt><dd>${esc(sourceLabels[config.source])}</dd><dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd></dl>
       <label class="wide">${label("newValue")} ${config.unit ? "(" + esc(config.unit) + ")" : ""}
       ${
@@ -503,6 +508,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         `<input name="value" ${config.allowOff ? 'pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off"' : `type="number" min="${config.min}" max="${config.max}"`} value="${esc(config.value)}" required autofocus>
       <small>${config.allowOff ? label("psiLimitHelp") + " " + esc(range) : esc(range)}</small>`
       }</label>
+      ${help}
       ${config.allowOff ? `<p class="wide warnline" data-icon="warning">${label("psiLimitRisk")}</p>` : ""}
       ${config.appliesToNewJobs ? "" : `<label class="wide">${label("reasonForThisActionSavedIn")}<input name="reason" required maxlength="500"><small>${label("doNotEnterSecretsOrApi")}</small></label>`}
       ${config.source === "database" ? `<button class="quiet wide" data-config-reset="${esc(config.key)}" type="button">${label("returnToHostDefault")}</button>` : ""}`;
@@ -560,7 +566,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
               summary: `<dl class="details">
           <dt>${label("effectiveValue")}</dt><dd>${esc(config.display)}</dd>
           <dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd>
-        </dl>`,
+        </dl>${help}`,
               reason: true,
               submitLabel: title,
               reload: false,
@@ -576,20 +582,44 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
   async function system() {
     const signal = view.beginManagerWatch();
     const initial = { signal, retryInitialRead: true };
-    const rawStatus = await request("/system/status", initial);
-    const aborted = () => signal.aborted;
-    if (aborted()) return;
     const invalid = t("theServerReturnedAnInvalidResponse");
-    let status = readResponseField(rawStatus, isSystemStatus, invalid);
+    const refresh =
+      out.parentElement?.querySelector<HTMLButtonElement>("#refresh");
+    const aborted = () => signal.aborted;
+    const failedRead = (error: unknown) => {
+      if (error instanceof Error && error.message === invalid) return null;
+      throw error;
+    };
+    function unreadable(message: AdminMessage): never {
+      // The automatic watcher cannot start until the initial reads validate.
+      out.replaceChildren();
+      if (refresh) {
+        refresh.hidden = false;
+        refresh.setAttribute("aria-describedby", "error");
+      }
+      throw new Error(t(message));
+    }
+    const rawStatus = await request("/system/status", initial).catch(
+      failedRead,
+    );
+    if (aborted()) return;
+    if (!isSystemStatus(rawStatus)) unreadable("systemStatusInvalid");
+    let status = rawStatus;
     const rawKeys =
       me.role === "owner"
-        ? await request("/system/ticket-keys", initial)
+        ? await request("/system/ticket-keys", initial).catch(failedRead)
         : null;
     if (signal.aborted) return;
     let keys =
       me.role === "owner"
-        ? readResponseField(rawKeys, isTicketKeys, invalid)
+        ? isTicketKeys(rawKeys)
+          ? rawKeys
+          : unreadable("ticketKeysInvalid")
         : null;
+    if (refresh) {
+      refresh.hidden = true;
+      refresh.removeAttribute("aria-describedby");
+    }
     const live = managementRefresh(view, signal);
     const sources = [
       adminSource("/system/status", (value) => {

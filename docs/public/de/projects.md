@@ -6,8 +6,8 @@ description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und r
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "94e497c276f1"
-translatedFrom: "ebdc8d8e2e27"
+revision: "60b72a30ab39"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Projektstruktur {#構成}
@@ -77,7 +77,9 @@ Bei Bedarf ein Projekt wählen und alte Revisionen löschen. Revisionen verschwi
 
 ### Aufbewahrung der Ergebnisse ändern {#project-output-retention}
 
-**Ungeschützte Ergebnisse löschen** — Bestätigen Sie jede Seite innerhalb von 15 Minuten. Geschützte Ergebnisse bleiben erhalten. Die übrigen sind sofort nicht mehr verfügbar. Speicherplatz wird bei der Bereinigung frei. Jede Seite zeigt, bis wann Sie die Änderungen anwenden können. Die Aufbewahrungsfrist jedes Ergebnisses wird separat angezeigt.
+**Ungeschützte Ergebnisse löschen** — Bestätigen Sie innerhalb von 15 Minuten. Nur die auf dieser Seite zum Löschen markierten Ergebnisse sind sofort nicht mehr verfügbar. Die Bereinigung kann später Speicherplatz freigeben. Jede Seite zeigt, bis wann Sie die Änderungen anwenden können. Die Aufbewahrungsfrist jedes Ergebnisses wird separat angezeigt.
+
+Mit **Nächste Seite ohne Löschen** bleibt diese Seite unverändert. Die Schaltfläche zum Löschen zeigt nur die Anzahl der zu löschenden Ergebnisse auf dieser Seite. Nach der Bestätigung sehen Sie, wie viele gelöscht wurden. Gibt es eine weitere Seite, wählen Sie **Übrige Löschkandidaten prüfen**.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
@@ -96,6 +98,8 @@ Der Modus gilt für neue Aufträge. Bestehender Schutz bleibt bis zur Freigabe e
 - `individual` — Aktivieren Sie vor `pin` den Modus `individual`. `release` funktioniert in jedem Modus.
 
 Wenn die Administration die langfristige Aufbewahrung neuer Ergebnisse sperrt, bleibt der aktuelle Modus sichtbar. Sie können zu `timed` oder `final` wechseln und bestehende Aufbewahrungen aufheben.
+
+Ist unbefristetes Speichern für den Server oder das Konto gesperrt, laufen Ergebnisse neuer Projekte unabhängig von der Voreinstellung ab. Bereits unbefristet gespeicherte Ergebnisse bleiben erhalten.
 
 Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt.
 

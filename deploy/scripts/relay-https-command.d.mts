@@ -1,4 +1,5 @@
 import type { RelayInput, RelayResult } from "./relay-https-change.mjs";
+import type { choose as hostChoose } from "./server-host-cui.mjs";
 type Run = (input: RelayInput) => Promise<RelayResult>;
 export const setupRelay: Run;
 export function relayCommand(
@@ -7,7 +8,7 @@ export function relayCommand(
   run?: Run,
 ): Promise<number>;
 export function relayMenu(
-  io: { ask(prompt: string): Promise<string>; print(text: string): void },
-  choose: () => Promise<number>,
+  io: Parameters<typeof hostChoose>[0],
+  choose: typeof hostChoose,
   run?: Run,
 ): Promise<void>;

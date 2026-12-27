@@ -6,8 +6,8 @@ description: Configura la autenticación, HTTPS y los límites de ejecución en 
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "8c9d7be63025"
-translatedFrom: "d1b09b1be4d3"
+revision: "dc4fc3f8bffd"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -164,7 +164,12 @@ La [página Sistema](/admin/system/) muestra si el límite está activo. Solo un
 
 ### Retención de resultados y fuentes {#render-retention-controls}
 
-**Aplicar la retención a datos existentes** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Todos los usuarios
+**Aplicar la retención a datos existentes** — `POST /system/retention`, `admin:jobs:write`
+
+- **Datos que se cambiarán** — Resultados (`outputs`) / Archivos de entrada (`sources`)
+- **Se aplica a** — Un usuario (`--user <user-id>`) / Todos los usuarios
+
+En la administración puede saltar una página sin modificarla. Solo se acortan los plazos incluidos en el recuento de esta página. Si cambian los datos, revise la misma página y confirme el nuevo plan.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Ajuste las horas y el almacenamiento prolongado en los límites de usuario. Solo
 
 - Próxima limpieza — Conservación del historial de entradas (`source_history_retention_days`), Conservación del registro de auditoría (`audit_log_retention_days`).
 - Proyectos nuevos (`project_output_mode`) — Temporal `timed`, Solo la versión final `final`, Conversiones elegidas `individual`, Última conversión correcta `latest`, Todas las conversiones correctas `all`
-- Conservación a largo plazo (`allow_project_artifact_pinning`) — Sí `allow`, No `deny`
+- Permitir guardar resultados de conversión sin caducidad (`allow_project_artifact_pinning`) — Sí `allow`, No `deny`
+
+Si el servidor o la cuenta prohíben guardar sin caducidad, los resultados de los proyectos nuevos caducan sea cual sea el valor predeterminado.
 
 Usa `--user` para fijar un límite de usuario dentro del límite del servidor. Con `allow_project_artifact_pinning` en `deny` se impiden nuevas conservaciones a largo plazo. Las actuales se mantienen. Solo un propietario puede retirar la restricción.
 
@@ -234,6 +241,8 @@ El envío está desactivado de forma predeterminada. Tras la instalación, el pr
 Elige eventos. Deja todos los campos del destino en blanco para conservarlo. Cambiarlo o desactivarlo borra los mensajes pendientes. Si conservas el destino, solo se eliminan los mensajes pendientes de los eventos que desmarques.
 
 Las pruebas se envían al destino guardado. Aplica primero los cambios del canal. Revisa el ID antes de confirmar. Cambia al reemplazar el destino y no revela la dirección.
+
+Si la prueba está en cola, el servidor la ha aceptado. Comprueba la recepción en el destino. Si no sabes si se aceptó, revisa el estado de entrega en las notificaciones de Admin Web antes de volver a intentarlo.
 
 Si el destino guardado o los eventos del canal cambian durante la revisión, el asistente cancela el guardado, la desactivación o la prueba. Vuelve a abrir el envío de notificaciones y revisa la configuración actual.
 

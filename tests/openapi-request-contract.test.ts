@@ -82,6 +82,7 @@ import {
   localMcpPreviewLimitsPreference,
 } from "../packages/contracts/src/renderer-mcp.js";
 import { gatewayRoute } from "../packages/gateway-core/src/index.js";
+import { previewSettingDefinitions } from "../packages/server-setup-core/src/runtime-settings.mjs";
 import {
   openApiOperations,
   readOpenApi,
@@ -891,8 +892,21 @@ const adminBodies: readonly ContractCase[] = [
   [
     "POST /sources/{id}/download",
     sourceDownloadSchema,
-    [reason, { ...reason, file: "main.tex", sha256 }],
-    [{}, { ...reason, file: "" }],
+    [
+      reason,
+      { ...reason, file: "main.tex", sha256 },
+      { ...reason, file: "a" },
+      { ...reason, file: "a".repeat(512) },
+      { ...reason, file: ("d".repeat(168) + "/").repeat(3) + "ab.tex" },
+      { ...reason, file: "a".repeat(2_560), sha256 },
+    ],
+    [
+      {},
+      { ...reason, file: "" },
+      { ...reason, file: "a".repeat(2_561) },
+      { ...reason, file: "main.tex", sha256: "invalid" },
+      { file: "main.tex" },
+    ],
   ],
   [
     "POST /users/requests/{id}/approve",
@@ -1177,6 +1191,29 @@ const adminBodies: readonly ContractCase[] = [
 describe("Admin OpenAPI request contracts", () => {
   const api = openApi(adminFile);
   compareRequests(api, adminBodies, "body");
+
+  it("PATCH /system/config enforces the runtime PNG limits in OpenAPI", () => {
+    // The service checks bounds after the route validates the request shape.
+    const validate = api.compile(
+      api.get("/system/config", "PATCH").requestBody?.content[
+        "application/json"
+      ]?.schema,
+    );
+    for (const [key, { minimum, maximum }] of Object.entries(
+      previewSettingDefinitions,
+    )) {
+      for (const value of [minimum, maximum]) {
+        expect(validate({ ...config, key, value }), `${key} = ${value}`).toBe(
+          true,
+        );
+      }
+      for (const value of [minimum - 1, maximum + 1, minimum + 0.5, "off"]) {
+        expect(validate({ ...config, key, value }), `${key} = ${value}`).toBe(
+          false,
+        );
+      }
+    }
+  });
 
   it("accounts for every JSON body outside the existing Admin Jobs and Sources fixtures", () => {
     const earlierSlice = [

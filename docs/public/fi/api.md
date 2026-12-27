@@ -6,8 +6,8 @@ description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d13b9156a853"
-translatedFrom: "a6404cd87a02"
+revision: "b03431ac6a60"
+translatedFrom: "29265f569c35"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -108,7 +108,7 @@ Merkintä `not_checked` tarkoittaa, ettei tulosta ole tarkistettu. Pakettihaku v
 | `POST` | `/api/v1/pdf-inspections/compare` | Vertaa kahden PDF:n tarkistustuloksia |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lue tai pyydä annetun PDF:n tarkistus |
 
-Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: render-production-v2`.
+Saat suoritustiedot otsakkeella `Prefer: render-production-v1`. Jos tarvitset myös fonttitiedot, käytä otsaketta `Prefer: render-production-v2`. Vanha palvelin voi ohittaa tuntemattoman asetuksen ja palauttaa HTTP 200 -vastauksen. Jos v2-vastauksen manifestista puuttuu `production` tai PDF-vertailusta `executionComparison`, lähetä kyseinen pyyntö uudelleen versiolla v1.
 
 `fontEvidence` / `fontDiff` — PDF:n fonttien nimiä, upotusta ja osajoukkoja verrataan erillään kuhunkin työhön kiinnitetyistä rekisteröidyistä versioista. Uutta tarkistusta ei aloiteta. Puuttuvat tai vajaat tiedot ohitetaan.
 

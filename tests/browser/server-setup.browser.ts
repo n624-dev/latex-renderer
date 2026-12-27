@@ -374,6 +374,96 @@ describe("real server-settings Web flow", () => {
     },
   );
 
+  it("updates byte equivalents without rounding the quota input or changing validation", async () => {
+    const { page, preview, errors } = await fixture(true);
+    const quota = page.locator('[id="setting-runtime.maxUserStorageBytes"]');
+    const hint = page.locator('[id="bytes-runtime.maxUserStorageBytes"]');
+    const row = quota.locator("../..");
+    expect(await row.innerText()).toContain(setupText("ja")("quotaHelp"));
+    expect(await quota.inputValue()).toBe("1073741824");
+    expect(await hint.innerText()).toBe("1 GiB");
+    expect(
+      await page
+        .locator('[id="bytes-runtime.minFreeStorageBytes"]')
+        .innerText(),
+    ).toBe("5 GiB");
+    expect(
+      await page.locator('[id="bytes-runtime.maximumMemoryBytes"]').count(),
+    ).toBe(0);
+    await quota.fill("");
+    expect(await hint.isHidden()).toBe(true);
+    await quota.fill("1073741824.5");
+    expect(
+      await quota.evaluate(
+        (input: HTMLInputElement) => input.validity.stepMismatch,
+      ),
+    ).toBe(true);
+    expect(await hint.isHidden()).toBe(true);
+    await quota.fill("1610612737");
+    expect(await hint.innerText()).toBe("1.5 GiB");
+    expect(await row.locator(".current-value").innerText()).toContain("1 GiB");
+    await changeLanguage(page, "en");
+    expect(await row.innerText()).toContain(
+      "Input files, conversion results and reserved space",
+    );
+    const source = page.locator(
+      '#limits [data-group="serviceGroup"] > summary small',
+    );
+    expect(await source.innerText()).toBe("Default");
+    expect(
+      await source.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      }),
+    ).toBe(1);
+    expect(await quota.inputValue()).toBe("1610612737");
+    await page.locator("#review").click();
+    await page.locator("#confirmation").waitFor();
+    expect(preview.mock.calls[0]?.[0].runtime.limits.maxUserStorageBytes).toBe(
+      1610612737,
+    );
+    expect(await page.locator("#summary").innerText()).toContain(
+      "1 GiB → 1.5 GiB",
+    );
+    expect(errors).toEqual([]);
+  });
+
+  it("gives narrow setup headings room above the setting source", async () => {
+    const { page } = await fixture(true, {
+      current: () =>
+        patchServerSetupReview(
+          model(),
+          { "operator.sourceRetentionHours": 336 },
+          "existing",
+        ),
+      preview: (review) => ({ review }),
+      apply: vi.fn(),
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await changeLanguage(page, "de");
+    const summary = page.locator(
+      '#limits [data-group="retentionGroup"] > summary',
+    );
+    const heading = summary.locator("span");
+    expect(await heading.innerText()).toBe("Aufbewahrung");
+    const source = summary.locator("small");
+    expect(await source.innerText()).toBe("Host-Konfiguration");
+    const { lines, bottom } = await heading.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return {
+        lines: range.getClientRects().length,
+        bottom: el.getBoundingClientRect().bottom,
+      };
+    });
+    expect(lines).toBe(1);
+    const sourceTop = await source.evaluate(
+      (el) => el.getBoundingClientRect().top,
+    );
+    expect(sourceTop).toBeGreaterThanOrEqual(bottom);
+  });
+
   it("submits an explicit reset when the Source retention override is cleared", async () => {
     const current = patchServerSetupReview(
       model(),
@@ -404,38 +494,99 @@ describe("real server-settings Web flow", () => {
     expect(
       preview.mock.calls[0]?.[0].operator?.sourceRetentionHours,
     ).toBeNull();
+    const labels = await page.locator("#summary dt").allTextContents();
+    expect(labels).toContain(setupText("ja")("web_SOURCE_RETENTION_HOURS"));
+    expect(labels).not.toContain(setupText("ja")("trustProxy"));
     expect(errors).toEqual([]);
   });
 
-  it("uses named retention choices and reviews their labels", async () => {
-    const { page, preview } = await fixture();
-    await page
-      .locator('[data-group="retentionGroup"]')
-      .evaluate((el: HTMLDetailsElement) => {
-        el.open = true;
+  it.each([320, 1200])(
+    "uses named retention choices and reviews their labels at %ipx",
+    async (width) => {
+      const { page, preview } = await fixture();
+      await page.setViewportSize({ width, height: 800 });
+      await page
+        .locator('[data-group="retentionGroup"]')
+        .evaluate((el: HTMLDetailsElement) => {
+          el.open = true;
+        });
+      const mode = page.locator('[id="setting-operator.projectOutputMode"]');
+      expect(await mode.locator("option").allTextContents()).toEqual([
+        "期限付き",
+        "最終版のみ",
+        "選んだ変換",
+        "成功した最新の変換",
+        "成功した変換すべて",
+      ]);
+      await mode.selectOption({ label: "選んだ変換" });
+      const permission = page.getByRole("checkbox", {
+        name: "変換結果を期限なしで保存することを許可",
+        exact: true,
       });
-    const mode = page.locator('[id="setting-operator.projectOutputMode"]');
-    expect(await mode.locator("option").allTextContents()).toEqual([
-      "期限付き",
-      "最終版のみ",
-      "選んだ変換",
-      "成功した最新の変換",
-      "成功した変換すべて",
-    ]);
-    await mode.selectOption({ label: "選んだ変換" });
-    await page
-      .getByRole("checkbox", { name: "長期保存", exact: true })
-      .uncheck();
-    await page.locator("#review").click();
-    await page.locator("#confirmation").waitFor();
-    expect(preview.mock.calls[0]?.[0].operator).toMatchObject({
-      allowProjectArtifactPinning: 0,
-      projectOutputMode: 3,
-    });
-    const summary = await page.locator("#summary").innerText();
-    expect(summary).toContain("最終版のみ → 選んだ変換");
-    expect(summary).toContain("はい → いいえ");
-  });
+      const help = setupTexts("ja").projectPinningHelp;
+      if (!help) throw new Error("Missing Japanese project permission help");
+      expect(await page.locator("#project-pinning-help").innerText()).toBe(
+        help,
+      );
+      for (const control of [mode, permission])
+        expect(await control.getAttribute("aria-describedby")).toContain(
+          "project-pinning-help",
+        );
+      await permission.uncheck();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await page.locator("#review").click();
+      await page.locator("#confirmation").waitFor();
+      expect(preview.mock.calls[0]?.[0].operator).toMatchObject({
+        allowProjectArtifactPinning: 0,
+        projectOutputMode: 3,
+      });
+      const summary = await page.locator("#summary").innerText();
+      expect(summary).toContain("最終版のみ → 選んだ変換");
+      expect(summary).toContain("はい → いいえ");
+      expect(summary).toContain("変換結果を期限なしで保存することを許可");
+      expect(summary).toContain(
+        "既定の設定にかかわらず新規プロジェクトの結果は期限付きになります。すでに期限なしで保存した結果に期限は付きません。",
+      );
+      expect(summary.split(help)).toHaveLength(2);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it.each(["projectOutputMode", "allowProjectArtifactPinning"])(
+    "explains a single %s change on review",
+    async (key) => {
+      const { page, apply } = await fixture();
+      await changeLanguage(page, "en");
+      await page
+        .locator('[data-group="retentionGroup"]')
+        .evaluate((el: HTMLDetailsElement) => {
+          el.open = true;
+        });
+      const field = page.locator(`[id="setting-operator.${key}"]`);
+      if (key === "projectOutputMode") await field.selectOption("latest");
+      else await field.uncheck();
+      await page.locator("#review").click();
+      await page.locator("#confirmation").waitFor();
+      const summary = await page.locator("#summary").innerText();
+      expect(summary).toContain(
+        "new projects start with timed results regardless of the default. Existing holds remain.",
+      );
+      expect(summary).toContain(
+        key === "projectOutputMode"
+          ? "Final version only → Latest successful conversion"
+          : "Yes → No",
+      );
+      expect(apply).not.toHaveBeenCalled();
+    },
+  );
 
   it("reviews distinct MiB memory limits, a backup preset and destination reserve", async () => {
     const f = await fixture();
@@ -736,6 +887,11 @@ describe("real server-settings Web flow", () => {
       const summary = await f.page.locator("#summary").innerText();
       const text = setupText("ja");
       expect(summary).toContain(text("outputMode"));
+      expect(
+        (await f.page.locator("#summary dt").allTextContents()).filter(
+          (label) => label === text("trustProxy"),
+        ),
+      ).toHaveLength(1);
       for (const key of [
         "outputEffective",
         "outputFilesystem",
@@ -1881,7 +2037,14 @@ it.each([
       changes.length > 0,
     );
     expect(summary?.includes(japanese("nginx"))).toBe(generated.length > 0);
-    expect(summary).toContain(japanese("trustProxy"));
+    const proxy = page
+      .locator("#summary dt")
+      .filter({ hasText: japanese("trustProxy") });
+    expect(await proxy.count()).toBe(1);
+    if (trustLoopback)
+      expect(
+        await proxy.locator("xpath=following-sibling::dd[1]").innerText(),
+      ).toBe(`${japanese("disabled")} → ${japanese("enabled")}`);
     if (unchanged) expect(await page.locator("#apply").isHidden()).toBe(true);
     else {
       const applied = page.waitForResponse((r) =>
@@ -1946,13 +2109,11 @@ it.each([
     );
     expect(lines.includes(`  ${text("nginx")}`)).toBe(generated.length > 0);
     expect(lines.includes(`  ${units[0]}`)).toBe(units.length > 0);
-    expect(
-      lines.some(
-        (line) =>
-          line.startsWith(text("trustProxy")) &&
-          line.endsWith(text(trustLoopback ? "enabled" : "disabled")),
-      ),
-    ).toBe(true);
+    expect(lines.filter((line) => line.startsWith(text("trustProxy")))).toEqual(
+      [
+        `${text("trustProxy")}  ${trustLoopback ? `${text("disabled")} → ${text("enabled")}` : text("disabled")}`,
+      ],
+    );
     if (stale) expect(lines).toContain(text("SETTINGS_CHANGED"));
     expect(lines.join("\n")).not.toContain(invitation);
     const expectedCredentials = changes.length
@@ -2426,6 +2587,9 @@ it.each(["set", "test", "disable"])(
     await expect
       .poll(() => page.locator("#status").textContent())
       .toBe(setupTexts("ja").SETTINGS_CHANGED);
+    expect(await page.locator("#feedback-webhook").innerText()).toBe(
+      setupTexts("ja").SETTINGS_CHANGED,
+    );
     expect(setupNotifications.mock.calls.at(-1)?.[0]).toMatchObject({
       action,
       channel: "webhook",
@@ -2434,6 +2598,165 @@ it.each(["set", "test", "disable"])(
     expect(settings().webhook?.kinds).toEqual(["backup_failed"]);
     expect(settings().webhook?.test).toBeUndefined();
     expect(await draft.inputValue()).toBe("draft.example.test");
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["webhook", "smtp"] as const)(
+  "distinguishes rejected, uncertain and queued %s tests and clears obsolete results",
+  async (channel) => {
+    const smtp = channel === "smtp";
+    const name = smtp ? "SMTP" : "Webhook";
+    const other = smtp ? "webhook" : "smtp";
+    const initial = changeDelivery(
+      {},
+      {
+        action: "set",
+        channel,
+        kinds: ["storage_low"],
+        destination: smtp
+          ? {
+              host: "mail.example.test",
+              connection: "tls",
+              port: 465,
+              from: "from@example.test",
+              to: "to@example.test",
+            }
+          : { url: "https://hooks.example.test/", key: "x".repeat(40) },
+      },
+    );
+    const { page, errors, settings, setupNotifications } =
+      await deliveryFixture(initial);
+    const draft = page.locator(smtp ? "#notify-key" : "#notify-password");
+    await draft.fill("private-draft");
+    const status = page.locator('#status[role="status"][aria-live="polite"]');
+    const feedback = page.locator("#feedback-" + channel);
+    const sibling = page.locator("#feedback-" + other);
+    const test = page.locator("#actions-" + channel + " button").nth(1);
+    const submit = async () => {
+      await test.click();
+      await page.locator("#confirm").click();
+    };
+    const result = async (message: string) => {
+      await expect.poll(() => status.textContent()).toBe(message);
+      expect(await feedback.isVisible()).toBe(true);
+      expect(await feedback.innerText()).toBe(message);
+      expect(await sibling.isHidden()).toBe(true);
+      expect(await sibling.textContent()).toBe("");
+      expect(await draft.inputValue()).toBe("private-draft");
+      expect(await test.isEnabled()).toBe(true);
+    };
+    const path = "**/api/notifications";
+    await page.route(
+      path,
+      (route) =>
+        route.fulfill({
+          status: 400,
+          json: { code: "INVALID_REQUEST", detail: "private-detail" },
+        }),
+      { times: 1 },
+    );
+    await submit();
+    await result(`サーバーが${name}のテスト送信を受け付けませんでした。`);
+    expect(settings()[channel]?.test).toBeUndefined();
+    await changeLanguage(page, "en");
+    await result(`The server rejected the ${name} test request.`);
+
+    const unknown = `Could not confirm whether the ${name} test was queued. Check delivery status before retrying.`;
+    setupNotifications.mockRejectedValueOnce(new Error("private-error"));
+    await submit();
+    await result(unknown);
+    expect(settings()[channel]?.test).toBeUndefined();
+
+    // Lose the response after the fixture has recorded the test.
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      path,
+      async (route) => {
+        await route.fetch();
+        await pending;
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    try {
+      await submit();
+      await expect.poll(() => settings()[channel]?.test).toBeTruthy();
+      expect(await status.textContent()).toBe("");
+      expect(await feedback.isHidden()).toBe(true);
+      expect(await feedback.textContent()).toBe("");
+    } finally {
+      release();
+    }
+    await result(unknown);
+    const first = settings()[channel]?.test;
+    await submit();
+    const queued = `${name} test queued. Delivery is unconfirmed.`;
+    await result(queued);
+    expect(settings()[channel]?.test).not.toBe(first);
+    expect(setupNotifications).toHaveBeenCalledTimes(4);
+    await page.route(
+      path,
+      (route) =>
+        route.fulfill({
+          json: { ...deliveryReview(initial), saved: undefined },
+        }),
+      { times: 1 },
+    );
+    await submit();
+    await result(unknown);
+    await submit();
+    await result(queued);
+    await draft.fill("updated");
+    expect(await status.textContent()).toBe(queued);
+    await page.route(
+      path,
+      (route) =>
+        route.fulfill({
+          json: { saved: { [channel]: "private-detail" } },
+        }),
+      { times: 1 },
+    );
+    await draft.fill("private-draft");
+    await submit();
+    await result(unknown);
+    const event = page.locator(
+      "#kinds-" + channel + " input[value=update_failed]",
+    );
+    await event.check();
+    expect(await test.isDisabled()).toBe(true);
+    expect(await feedback.isHidden()).toBe(true);
+    expect(await feedback.textContent()).toBe("");
+    expect(await status.textContent()).toBe("");
+    await event.uncheck();
+    await submit();
+    await result(queued);
+    await page.locator("#home").click();
+    await page.locator("#open-delivery").click();
+    await page.locator("#delivery").waitFor();
+    expect(await feedback.isHidden()).toBe(true);
+    expect(await feedback.textContent()).toBe("");
+    expect(await status.textContent()).toBe("");
+    await draft.fill("private-draft");
+    await page.route(
+      path,
+      (route) =>
+        route.fulfill({
+          status: 403,
+          json: { code: "FORBIDDEN" },
+        }),
+      { times: 1 },
+    );
+    await submit();
+    await expect
+      .poll(() => status.textContent())
+      .toBe(setupTexts("en").SESSION_CLOSED);
+    expect(await draft.inputValue()).toBe("");
+    expect(await page.locator("#delivery").isHidden()).toBe(true);
+    expect(await feedback.textContent()).toBe("");
     expect(errors).toEqual([]);
   },
 );
@@ -2572,6 +2895,15 @@ it.each(["webhook", "smtp"] as const)(
     expect(disable).not.toMatch(/example.test|private-|x{40}/);
     await confirm.click();
     await expect.poll(() => settings()[channel]).toBeUndefined();
+    const disabled = [
+      channel === "smtp" ? "SMTP" : "Webhook",
+      labels.deliveryDisable,
+      labels.hostDone,
+    ].join(" — ");
+    await expect
+      .poll(() => page.locator("#feedback-" + channel).textContent())
+      .toBe(disabled);
+    expect(await page.locator("#status").textContent()).toBe(disabled);
     expect(errors).toEqual([]);
   },
 );

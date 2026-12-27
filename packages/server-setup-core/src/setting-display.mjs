@@ -26,6 +26,14 @@ export function settingOptionLabel(name, value, t) {
   );
 }
 
+export function showProxyContext(diff, fields, initialOrIngress) {
+  return (
+    !diff.some(({ name }) => name === "operator.trustLoopbackProxy") &&
+    (initialOrIngress ||
+      diff.some(({ name }) => fields.get(name)?.category === "network"))
+  );
+}
+
 export function settingValue(item, value, t, language, formatBytes) {
   if (value == null) return t("notSet");
   const word = retentionWord(item?.name, value, t);

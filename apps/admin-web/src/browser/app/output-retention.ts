@@ -27,6 +27,22 @@ const actions = {
 type Action = keyof typeof actions;
 type Plan = NonNullable<ProjectRetention["plan"]>;
 
+function validCleanupPage(
+  page: NonNullable<Plan["cleanup"]>,
+  planHash: string,
+  applied: boolean,
+) {
+  return (
+    page.applied === applied &&
+    page.planHash === planHash &&
+    Number.isSafeInteger(page.changed) &&
+    page.changed >= 0 &&
+    (page.nextCursor === null ||
+      (typeof page.nextCursor === "string" &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(page.nextCursor)))
+  );
+}
+
 function durationMatches(
   input: ProjectRetentionUpdate,
   plan: Plan,
@@ -75,12 +91,12 @@ export function outputState(job: Conversion) {
 
 function retentionRows(
   id: string,
-  bytes: number,
+  bytes: number | null,
   deadline: string | null,
   retention?: Conversion["retention"],
 ) {
   return `<dt>ID</dt><dd><code>${escape(id)}</code></dd>
-    <dt>${m("storageSize")}</dt><dd>${formatBytes(bytes)}</dd>
+    ${bytes === null ? "" : `<dt>${m("storageSize")}</dt><dd>${formatBytes(bytes)}</dd>`}
     <dt>${m("originalDeadline")}</dt><dd>${escape([formatDate(deadline, appLanguage()), retentionLabel(retention, appLanguage())].filter(Boolean).join(": "))}</dd>`;
 }
 
@@ -111,6 +127,28 @@ function currentSettings(value: ProjectRetention, current?: Conversion) {
     ${value.pinningAllowed === false ? `<p class="small">${m("pinningDisabled")}</p>` : ""}`;
 }
 
+function releaseImpact(plan: Plan) {
+  if (plan.change === "release-all") return plan.releaseAll;
+  if (plan.change === "release" && plan.target)
+    return {
+      count: 1,
+      bytes: plan.target.bytes,
+      expireNow: plan.expiresOnRelease ? 1 : 0,
+    };
+}
+
+function confirmAction(plan: Plan) {
+  if (plan.change === "release" || plan.change === "release-all")
+    return msg(actions[plan.change]);
+  if (plan.job && (plan.change === "hours" || plan.change === "inherit"))
+    return msg(plan.job.expiresNow ? "expireResultNow" : "changeDeadline");
+  return msg("saveFile");
+}
+
+function expiryCount(count: number) {
+  return `<p${count ? ' class="notice" data-icon="warning"' : ""}>${m("expireNow", { count })}</p>`;
+}
+
 function impact(plan: Plan) {
   if (plan.cleanup) {
     const review = plan.cleanup;
@@ -127,21 +165,23 @@ function impact(plan: Plan) {
           ? `<p>${m("keptUntil", { date: [formatDate(job.proposedExpiresAt, appLanguage()), retentionLabel(job.proposedRetention, appLanguage())].filter(Boolean).join(": ") })}</p>`
           : `<p>${m("futureOutputs")}</p>`
       }
-      <p${job?.expiresNow ? ' class="notice" data-icon="warning"' : ""}>${m("expireNow", { count: job?.expiresNow ? 1 : 0 })}</p>`;
+      ${expiryCount(job?.expiresNow ? 1 : 0)}`;
   }
   const target = plan.target,
-    bulk = plan.releaseAll;
+    release = releaseImpact(plan);
+  const action = `<p><strong>${m(actions[plan.change])}</strong></p>`;
   const effect = target
-    ? `<dl class="kv">${retentionRows(target.jobId, target.bytes, target.originalExpiresAt, target.originalRetention)}</dl>
+    ? `<dl class="kv">${retentionRows(target.jobId, release ? null : target.bytes, target.originalExpiresAt, target.originalRetention)}</dl>
     ${target.final && plan.change === "pin" ? `<p>${m("finalProtected")}</p>` : ""}`
-    : bulk
-      ? `<p>${m("storageSelected", { count: bulk.count, size: formatBytes(bulk.bytes) })}</p>`
-      : "";
+    : "";
+  if (release)
+    return `${action}<p>${m("holdsToRelease", { count: release.count, size: formatBytes(release.bytes) })}</p>${effect}
+      ${expiryCount(release.expireNow)}
+      <p>${m("remainingDeadlines")} ${m("finalProtected")}</p>`;
   const hint = actionHint(plan.change);
-  return `<p><strong>${m(actions[plan.change])}</strong></p>${effect}
+  return `${action}${effect}
     ${hint ? `<p>${escape(hint)}</p>` : ""}
-    ${plan.immediate ? `<p class="notice" data-icon="warning">${m("replaceImmediately")}</p>` : ""}
-    ${plan.expiresOnRelease || bulk ? `<p class="notice" data-icon="warning">${m("expireNow", { count: bulk?.expireNow ?? 1 })}</p>` : ""}`;
+    ${plan.immediate ? `<p class="notice" data-icon="warning">${m("replaceImmediately")}</p>` : ""}`;
 }
 
 export function installRetention(
@@ -203,6 +243,7 @@ export function installRetention(
     button: HTMLButtonElement,
   ) {
     if (saving || blocked() || dialog?.open) return;
+    status.textContent = "";
     const controls = policy.querySelectorAll<
       HTMLInputElement | HTMLSelectElement
     >("select, input");
@@ -227,8 +268,7 @@ export function installRetention(
         (input.change === "release-all" && !plan.releaseAll) ||
         (input.change === "cleanup" &&
           (!plan.cleanup ||
-            plan.cleanup.applied ||
-            plan.cleanup.planHash !== plan.planHash)) ||
+            !validCleanupPage(plan.cleanup, plan.planHash, false))) ||
         blocked() ||
         !details.open ||
         !button.isConnected ||
@@ -242,27 +282,36 @@ export function installRetention(
           `<h3>${m("proposedChange")}</h3>` +
           impact(plan),
         plan.cleanup
-          ? msg("storageDeleteResults", { count: plan.cleanup.changed })
-          : plan.change.startsWith("release")
-            ? msg(actions[plan.change])
-            : msg("saveFile"),
+          ? msg("cleanupDeletePage", { count: plan.cleanup.changed })
+          : confirmAction(plan),
         async () => {
           if (dialog?.dataset.changed || blocked()) throw outdated();
           saving = true;
           try {
             const result = await patch({ ...input, planHash: plan.planHash });
             if (result.plan) throw outdated();
+            let cleanupStatus: string | undefined;
             if (plan.cleanup) {
-              if (
-                !result.cleanup?.applied ||
-                result.cleanup.planHash !== plan.planHash
-              )
+              const receipt = result.cleanup;
+              if (!receipt || !validCleanupPage(receipt, plan.planHash, true))
                 throw outdated();
-              cleanupCursor = result.cleanup.nextCursor ?? undefined;
+              cleanupCursor = receipt.nextCursor ?? undefined;
+              cleanupStatus = msg(
+                cleanupCursor ? "cleanupPageMore" : "cleanupPageLast",
+                { count: receipt.changed },
+              );
               delete result.cleanup;
             }
             render(result);
-            status.textContent = msg("retentionSaved");
+            // Confirmation rechecks the hash covering these totals and returns no plan.
+            const release = releaseImpact(plan);
+            status.textContent = release
+              ? msg("holdsReleased", {
+                  count: release.count,
+                  size: formatBytes(release.bytes),
+                  expired: release.expireNow,
+                })
+              : (cleanupStatus ?? msg("retentionSaved"));
           } finally {
             saving = false;
             page.refresh();
@@ -290,7 +339,7 @@ export function installRetention(
           const more = document.createElement("button");
           more.type = "button";
           more.className = "btn";
-          more.textContent = msg("more");
+          more.textContent = msg("cleanupSkipPage");
           more.onclick = () => {
             if (saving || dialog?.dataset.changed) return;
             dialog?.close();
@@ -366,7 +415,7 @@ export function installRetention(
       <button class="btn" data-mutation="retention">${m("preview")}</button></div>
       <p class="small muted" data-hint></p>
       <div data-duration hidden>${current ? `<dl class="kv"><dt>${m("conversionResult")}</dt><dd>${escape(current.id)}</dd></dl>` : m("futureOutputs")}</div>
-      ${cleanupCursor ? `<button type="button" class="btn" data-mutation="retention" data-continue>${m("cleanupOutputs")} (${m("more")})</button>` : ""}
+      ${cleanupCursor ? `<button type="button" class="btn" data-mutation="retention" data-continue>${m("cleanupReviewRemaining")}</button>` : ""}
       <label class="check"><input type="checkbox"><span>${m("replaceImmediately")}</span></label>`;
     const select = required(policy.querySelector("select"), "select"),
       immediate = required(
@@ -438,7 +487,6 @@ export function installRetention(
     };
     list.replaceChildren();
     append(value);
-    status.textContent = "";
   }
   more.onclick = () => {
     if (!cursor || more.disabled) return;
@@ -467,6 +515,7 @@ export function installRetention(
       if (JSON.stringify(state) === JSON.stringify(value)) return true;
       invalidate(dialog, msg("retentionPreviewChanged"));
       if (busy(policy) || busy(list) || more.disabled) return false;
+      status.textContent = "";
       render(value);
     },
   });

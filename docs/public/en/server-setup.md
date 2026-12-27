@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "6922dbcceb2b"
-translatedFrom: "d1b09b1be4d3"
+revision: "63125dec61f3"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -164,7 +164,12 @@ The [System page](/admin/system/) shows whether the limit is active. Only an own
 
 ### Render and Source retention {#render-retention-controls}
 
-**Apply retention to existing data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / All users
+**Apply retention to existing data** — `POST /system/retention`, `admin:jobs:write`
+
+- **Data to change** — Outputs (`outputs`) / Input files (`sources`)
+- **Applies to** — One user (`--user <user-id>`) / All users
+
+In Administration, you can skip a page without changing any deadlines. If you confirm, only the deadlines counted on that page change. If the data changes before you confirm, review the same page again and confirm the new plan.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Change hours and long-term storage under user limits. Only an owner can extend h
 
 - Next cleanup — Input history retention (`source_history_retention_days`), Audit log retention (`audit_log_retention_days`).
 - New projects (`project_output_mode`) — Timed `timed`, Final version only `final`, Selected conversions `individual`, Latest successful conversion `latest`, All successful conversions `all`
-- Long-term storage (`allow_project_artifact_pinning`) — Yes `allow`, No `deny`
+- Allow users to keep conversion results without expiry (`allow_project_artifact_pinning`) — Yes `allow`, No `deny`
+
+If server or user settings block indefinite storage, new projects start with timed results regardless of the default.
 
 Use `--user` for a user limit within the server limit. Set `allow_project_artifact_pinning` to `deny` to block new holds. Existing holds remain. Only an owner can lift the ban.
 
@@ -234,6 +241,8 @@ Delivery is off by default. After installation, the host owner can select events
 Select events. Leave all destination fields blank to keep the saved destination. Replacing or disabling it clears pending messages. If you keep the destination, only pending messages for deselected events are deleted.
 
 Tests use the saved destination. Apply changes to that channel first. Check the ID before confirming. It changes when you replace the destination and reveals no address.
+
+Queued means the server accepted the test. Check the destination for receipt. If acceptance is uncertain, check delivery status in Admin Web under Notifications before retrying.
 
 If the saved destination or events for this channel change during review, setup cancels the save, disable or test request. Reopen notification delivery and check the current settings.
 

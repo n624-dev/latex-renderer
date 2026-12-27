@@ -6,6 +6,61 @@ import { controlled } from "./server-setup-preflight.mjs";
 
 const metadataPath = "/.well-known/oauth-protected-resource/mcp";
 
+function hasBearerMetadata(header, expected) {
+  if (
+    typeof header !== "string" ||
+    header.length > 16384 ||
+    /[^\t -~\x80-\xff]/.test(header)
+  )
+    return false;
+  let position = 0;
+  function take(pattern) {
+    pattern.lastIndex = position;
+    const match = pattern.exec(header);
+    if (!match) return null;
+    position = pattern.lastIndex;
+    return match[0];
+  }
+
+  const token = /[!#$%&'*+.^_`|~0-9A-Za-z-]+/y;
+  const quoted = /"(?:[^"\\]|\\.)*"/y;
+  const whitespace = /[ \t]*/y;
+  let scheme = null;
+  let found = false;
+  do {
+    take(whitespace);
+    let name = take(token);
+    if (!name) return false;
+    const space = take(whitespace);
+    // After a comma, only a name followed by '=' continues the current challenge.
+    if (header[position] !== "=") {
+      scheme = null;
+      if (position === header.length || header[position] === ",") continue;
+      if (!space) return false;
+      // A token68 credential cannot have trailing parameters.
+      const credential = take(/[A-Za-z0-9._~+/-]+=*(?=[ \t]*(?:,|$))/y);
+      if (credential) {
+        if (/^resource_metadata=/i.test(credential)) return false;
+        take(whitespace);
+        continue;
+      }
+      scheme = name.toLowerCase();
+      name = take(token);
+      take(whitespace);
+    }
+    if (!scheme || !name || !take(/=/y)) return false;
+    take(whitespace);
+    const value = take(quoted) ?? take(token);
+    if (!value) return false;
+    if (scheme === "bearer" && name.toLowerCase() === "resource_metadata") {
+      if (found || value !== '"' + expected + '"') return false;
+      found = true;
+    }
+    take(whitespace);
+  } while (take(/,/y));
+  return found && position === header.length;
+}
+
 // Use the gateway's public-address and certificate checks. A single request
 // never follows a redirect or uses a URL supplied by a response.
 async function get(url, signal) {
@@ -78,11 +133,10 @@ export async function probeRelayHttps(value, read = get) {
   else if (
     mcp.status === "rejected" ||
     mcp.value.status !== 401 ||
-    // Other challenge parameters, such as scope, are valid as well.
-    /^Bearer (?:.*, *)?resource_metadata="([^"]*)" *(?:,|$)/i.exec(
-      mcp.value.headers["www-authenticate"] ?? "",
-    )?.[1] !==
-      origin + metadataPath
+    !hasBearerMetadata(
+      mcp.value.headers["www-authenticate"],
+      origin + metadataPath,
+    )
   )
     issue = "relayMcp";
   else {

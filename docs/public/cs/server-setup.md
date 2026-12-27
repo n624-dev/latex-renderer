@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "0f1b7fecb8c6"
-translatedFrom: "d1b09b1be4d3"
+revision: "cde4e5cfb7c5"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -164,7 +164,12 @@ Zda je omezení aktivní, ukazuje [stránka Systém](/admin/system/). Prodlouži
 
 ### Uchovávání výstupů a vstupů {#render-retention-controls}
 
-**Použít dobu uchování na stávající data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Všichni uživatelé
+**Použít dobu uchování na stávající data** — `POST /system/retention`, `admin:jobs:write`
+
+- **Měněná data** — Výsledky převodu (`outputs`) / Vstupní soubory (`sources`)
+- **Rozsah** — Jeden uživatel (`--user <user-id>`) / Všichni uživatelé
+
+Ve správě můžete stránku přeskočit beze změn. Zkrátí se jen lhůty započítané na této stránce. Pokud se údaje změní, znovu zkontrolujte stejnou stránku a potvrďte nový plán.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Hodiny a dlouhodobé uložení nastavte v limitech uživatele. Dobu uchování h
 
 - Příští čištění — Uchování historie vstupů (`source_history_retention_days`), Uchování protokolu auditu (`audit_log_retention_days`).
 - Nové projekty (`project_output_mode`) — Časově omezené `timed`, Jen finální verze `final`, Vybrané převody `individual`, Poslední úspěšný převod `latest`, Všechny úspěšné převody `all`
-- Dlouhodobé uložení (`allow_project_artifact_pinning`) — Ano `allow`, Ne `deny`
+- Povolit uchování výsledků převodu bez časového omezení (`allow_project_artifact_pinning`) — Ano `allow`, Ne `deny`
+
+Pokud server nebo účet nepovoluje časově neomezené uchování, výsledky nových projektů mají omezenou platnost bez ohledu na výchozí režim.
 
 Pomocí `--user` nastavte limit uživatele v rámci limitu serveru. Hodnota `deny` pro `allow_project_artifact_pinning` zablokuje nové dlouhodobé ukládání. Stávající soubory zůstanou zachovány. Zákaz může zrušit jen vlastník.
 
@@ -234,6 +241,8 @@ Odesílání je ve výchozím nastavení vypnuté. Po instalaci může vlastník
 Vyberte události. Chcete-li zachovat cíl, nechte všechna jeho pole prázdná. Změna nebo vypnutí cíle smaže čekající zprávy. Pokud cíl ponecháte, odstraní se pouze čekající zprávy pro události, jejichž výběr zrušíte.
 
 Test se odešle na uložený cíl. Nejprve použijte změny kanálu. Před potvrzením zkontrolujte ID. Při nahrazení cíle se změní a neobsahuje adresu.
+
+Zařazení do fronty znamená, že server test přijal. Doručení ověřte v cíli. Pokud přijetí není jisté, před dalším pokusem zkontrolujte stav doručení v oznámeních ve webové správě.
 
 Pokud se během kontroly změní uložený cíl nebo události tohoto kanálu, průvodce zruší ukládání, vypnutí nebo test. Znovu otevřete nastavení odesílání oznámení a zkontrolujte aktuální hodnoty.
 

@@ -6,8 +6,8 @@ description: Protect credentials and uploaded documents and understand the rende
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9c374800762c"
-translatedFrom: "15c13832f700"
+revision: "8956d71b9126"
+translatedFrom: "d858daacb038"
 ---
 
 - If an API key is exposed, immediately ask your server administrator to revoke it and issue a replacement.
@@ -26,6 +26,8 @@ The renderer treats all uploaded LaTeX source and attachments as untrusted input
 ## Public and administrative areas {#公開領域と管理領域}
 
 **Input file download permission** — Before allowing downloads of other users’ input files, check the display name or key name, ID and current permission. Only owners can grant access separately to administrators and admin API keys. It is off by default, even for `admin:*`. Each download records the reason and outcome. If access changes before you confirm, reopen the dialog and check the current setting. Withdrawing permission does not revoke the API key.
+
+This browser can download up to 32 MiB without direct file saving. For larger files, use a browser that saves directly to disk or the streaming admin CLI with a separately authorized key.
 
 An Administrator cannot download input files from an account with the Owner role, even with download permission. To download these files through the admin interface, the reviewer must also have the Owner role and separate download permission for their user account. For an admin API key, the account behind the key must have the Owner role and the key must have its own download permission.
 

@@ -52,6 +52,12 @@ export function retentionSettingLabel(
     : t("pinningSetting");
 }
 
+export function projectPinningHelp(key: string, t: AdminInput["adminMessage"]) {
+  return retentionOptions(key)
+    ? `<p id="project-pinning-help" class="wide small muted">${escape(t("projectPinningHelp"))}</p>`
+    : "";
+}
+
 export function retentionSelect(
   key: string,
   value: number | "off",
@@ -68,7 +74,7 @@ export function retentionSelect(
         Number(retentionCode(key, word)) > maximum,
       ] as const,
   );
-  return `<select name="value" required autofocus>${selectOptions(choices, retentionWord(key, value))}</select>`;
+  return `<select name="value" required autofocus aria-describedby="project-pinning-help">${selectOptions(choices, retentionWord(key, value))}</select>`;
 }
 
 export interface AdminRequestOptions extends RequestInit {
@@ -271,12 +277,17 @@ export function stopDaily() {
   reading?.stop();
   reading = undefined;
 }
+export interface AdminRefreshSource extends RefreshSource {
+  /** Return true when an unavailable panel already explains this failure. */
+  showInvalid?: () => boolean;
+}
+
 // Refresh errors normally become connection notices. Keep a malformed
 // answer visible until this reader receives a valid snapshot again.
 export function reportInvalidReads(
   out: HTMLElement,
   t: Translate,
-  sources: readonly RefreshSource[],
+  sources: readonly AdminRefreshSource[],
 ) {
   const invalid = t("theServerReturnedAnInvalidResponse");
   const failures = new Set<RefreshSource>();
@@ -292,6 +303,7 @@ export function reportInvalidReads(
         error instanceof SyntaxError ||
         (error instanceof Error && error.message === invalid)
       ) {
+        if (source.showInvalid?.()) return;
         failures.add(source);
         out.querySelector("[data-admin-loading]")?.remove();
         const alert = out.ownerDocument.getElementById("error");

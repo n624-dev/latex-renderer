@@ -6,8 +6,8 @@ description: Selecione os arquivos para envio, confira os limites e configure mo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b3076aef82d2"
-translatedFrom: "ebdc8d8e2e27"
+revision: "4fbcf2a10abb"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -77,7 +77,9 @@ Se faltar espaço, escolha um projeto e remova revisões antigas. As revisões s
 
 ### Alterar a retenção de resultados {#project-output-retention}
 
-**Excluir resultados sem proteção** — Confirme cada página em até 15 minutos. Os resultados protegidos ficam guardados. Os demais ficam indisponíveis imediatamente. O espaço será liberado na limpeza. Cada página mostra até quando você pode aplicar as alterações. O prazo de retenção de cada resultado aparece separadamente.
+**Excluir resultados sem proteção** — Confirme em até 15 minutos. Apenas os resultados marcados para exclusão nesta página ficam indisponíveis imediatamente. A limpeza pode liberar espaço mais tarde. Cada página mostra até quando você pode aplicar as alterações. O prazo de retenção de cada resultado aparece separadamente.
+
+**Próxima página sem excluir** mantém esta página sem alterações. O botão de exclusão mostra quantos resultados serão excluídos apenas desta página. Após confirmar, confira a quantidade excluída. Se houver outra página, escolha **Revisar os candidatos restantes**.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
@@ -96,6 +98,8 @@ O modo aplica-se a novos trabalhos. Os resultados guardados ficam até serem lib
 - `individual` — Ative `individual` antes de usar `pin`. Use `release` em qualquer modo.
 
 Se o administrador bloquear novas retenções de longo prazo, o modo atual continuará visível. Você pode mudar para `timed` ou `final` e remover as retenções existentes.
+
+Se o servidor ou a conta não permitir guardar sem prazo, os resultados de novos projetos expiram independentemente da opção predefinida. Os já guardados sem prazo mantêm-se.
 
 Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida.
 

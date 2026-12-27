@@ -6,8 +6,8 @@ description: Ställ in autentisering, HTTPS och körningsgränser på en förber
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "f7438526172b"
-translatedFrom: "d1b09b1be4d3"
+revision: "685db1bcb94b"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -164,7 +164,12 @@ Medan begränsningen är aktiv returnerar nya jobb, nya förhandsvisningar av ut
 
 ### Lagring av resultat och underlag {#render-retention-controls}
 
-**Tillämpa lagringstiden på befintliga data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Alla användare
+**Tillämpa lagringstiden på befintliga data** — `POST /system/retention`, `admin:jobs:write`
+
+- **Data att ändra** — Resultat (`outputs`) / Indatafiler (`sources`)
+- **Gäller för** — En användare (`--user <user-id>`) / Alla användare
+
+I administrationen kan du hoppa över en sida utan att ändra den. Bara de tidsfrister som räknats med på den här sidan förkortas. Om uppgifterna ändras ska du granska samma sida igen och bekräfta den nya planen.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Ange timmar och långtidslagring under användargränser. Bara ägaren får för
 
 - Nästa rensning — Lagring av indatahistorik (`source_history_retention_days`), Lagring av granskningslogg (`audit_log_retention_days`).
 - Nya projekt (`project_output_mode`) — Tidsbegränsad `timed`, Endast slutversion `final`, Valda konverteringar `individual`, Senaste lyckade konverteringen `latest`, Alla lyckade konverteringar `all`
-- Långtidslagring (`allow_project_artifact_pinning`) — Ja `allow`, Nej `deny`
+- Tillåt att konverteringsresultat sparas utan tidsgräns (`allow_project_artifact_pinning`) — Ja `allow`, Nej `deny`
+
+Om servern eller kontot inte tillåter lagring utan tidsgräns får resultaten i nya projekt en tidsgräns oavsett standardval.
 
 Ange en användargräns inom serverns gräns med `--user`. Sätt `allow_project_artifact_pinning` till `deny` för att stoppa ny långtidslagring. Befintlig lagring påverkas inte. Endast en ägare kan häva spärren.
 
@@ -234,6 +241,8 @@ Utskick är avstängda som standard. Efter installationen kan serverägaren väl
 Välj händelser. Lämna alla målfält tomma för att behålla målet. Om du ändrar eller stänger av målet raderas väntande meddelanden. Om du behåller målet tas bara väntande meddelanden för bortvalda händelser bort.
 
 Testet skickas till det sparade målet. Tillämpa först ändringarna för kanalen. Kontrollera ID:t innan du bekräftar. Det ändras när du ersätter målet och visar ingen adress.
+
+När testet ligger i kö har servern accepterat det. Kontrollera att det har kommit fram hos mottagaren. Om det är oklart om testet accepterades, kontrollera leveransstatus under aviseringar i Admin Web innan du försöker igen.
 
 Om det sparade målet eller de valda händelserna för kanalen ändras under granskningen avbryts sparandet, inaktiveringen eller testet. Öppna inställningarna för att skicka aviseringar igen och kontrollera de aktuella värdena.
 

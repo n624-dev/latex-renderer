@@ -1016,7 +1016,11 @@ for (const action of ["plan", "apply"] as const) {
   );
 }
 function printSetting(key: string, value: unknown) {
-  if (!jsonOutput() && retentionOptions(key)) {
+  if (
+    !jsonOutput() &&
+    (inMenu || program.opts<{ format?: string }>().format === "text") &&
+    retentionOptions(key)
+  ) {
     process.stdout.write(
       textView(readableRetentionRow(asRecord(value), undefined, key)),
     );

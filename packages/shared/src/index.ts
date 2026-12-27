@@ -332,12 +332,14 @@ export function nextStatusCheck(status: string) {
 }
 
 /** A status read may wait for completion, but expiry returns the last observation.
- * Each read owns its resources only until it resolves. */
+ * Each read owns its resources only until it resolves. A custom wait may
+ * decline the next read by returning false. */
 export async function waitForJobStatus<T>(
   read: (signal: AbortSignal) => Promise<T>,
   status: (value: T) => string | undefined,
   seconds: number | undefined,
   signal: AbortSignal,
+  waitForNext?: (signal: AbortSignal) => Promise<boolean>,
 ): Promise<T> {
   signal.throwIfAborted();
   if (!seconds) return read(signal);
@@ -352,7 +354,12 @@ export async function waitForJobStatus<T>(
       latest = await abortable(reading, () => read(reading));
       const state = status(latest);
       if (!state || terminalJobStatuses.has(state)) return latest;
-      await sleep(seconds === 1 ? 500 : 1000, combined);
+      if (waitForNext) {
+        if (!(await waitForNext(combined))) {
+          signal.throwIfAborted();
+          return latest;
+        }
+      } else await sleep(seconds === 1 ? 500 : 1000, combined);
     }
   } catch (error) {
     signal.throwIfAborted();

@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "8c0698b65e37"
-translatedFrom: "d1b09b1be4d3"
+revision: "d744b093abb2"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -164,7 +164,12 @@ Kun rajoitus on käynnissä, uudet työt, uudet luonnosten esikatselut ja uudell
 
 ### Tulosteiden ja syötteiden säilytys {#render-retention-controls}
 
-**Käytä säilytysaikaa nykyisiin tietoihin** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Kaikki käyttäjät
+**Käytä säilytysaikaa nykyisiin tietoihin** — `POST /system/retention`, `admin:jobs:write`
+
+- **Muutettavat tiedot** — Tulokset (`outputs`) / Syötetiedostot (`sources`)
+- **Kohde** — Yksi käyttäjä (`--user <user-id>`) / Kaikki käyttäjät
+
+Hallinnassa voit ohittaa sivun tekemättä muutoksia. Vain tämän sivun lukumäärään sisältyviä määräaikoja lyhennetään. Jos tiedot muuttuvat, tarkista sama sivu uudelleen ja vahvista uusi suunnitelma.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Aseta tunnit ja pitkäaikaissäilytys käyttäjärajoissa. Vain omistaja voi pid
 
 - Seuraava siivous — Syötehistorian säilytysaika (`source_history_retention_days`), Tarkastuslokin säilytysaika (`audit_log_retention_days`).
 - Uudet projektit (`project_output_mode`) — Määräaikainen `timed`, Vain lopullinen versio `final`, Valitut muunnokset `individual`, Uusin onnistunut muunnos `latest`, Kaikki onnistuneet muunnokset `all`
-- Pitkäaikaissäilytys (`allow_project_artifact_pinning`) — Kyllä `allow`, Ei `deny`
+- Salli muunnostulosten säilytys ilman aikarajaa (`allow_project_artifact_pinning`) — Kyllä `allow`, Ei `deny`
+
+Jos palvelimen tai käyttäjän asetukset estävät pysyvän säilytyksen, uusien projektien tulokset vanhenevat oletusasetuksesta riippumatta.
 
 Aseta käyttäjäkohtainen raja palvelimen rajan puitteissa valinnalla `--user`. Arvo `deny` asetukselle `allow_project_artifact_pinning` estää uuden pitkäaikaissäilytyksen. Aiemmat tallenteet säilyvät. Vain omistaja voi poistaa eston.
 
@@ -234,6 +241,8 @@ Lähetys on oletuksena pois käytöstä. Asennuksen jälkeen palvelimen omistaja
 Valitse tapahtumat. Säilytä kohde jättämällä kaikki kohdekentät tyhjiksi. Kohteen vaihtaminen tai poistaminen käytöstä tyhjentää jonon. Jos säilytät kohteen, jonosta poistetaan vain niiden tapahtumien viestit, joiden valinnan poistat.
 
 Testi lähetetään tallennettuun kohteeseen. Ota ensin kanavan muutokset käyttöön. Tarkista tunnus ennen vahvistamista. Tunnus vaihtuu, kun korvaat kohteen, eikä se paljasta osoitetta.
+
+Jonossa oleva testi on hyväksytty palvelimella. Tarkista perillemeno kohteesta. Jos hyväksyntä on epäselvä, tarkista toimituksen tila hallintasivun ilmoituksista ennen uutta yritystä.
 
 Jos kanavan tallennettu kohde tai valitut tapahtumat muuttuvat tarkistuksen aikana, tallennus, käytöstä poisto tai testi peruuntuu. Avaa ilmoitusten lähetysasetukset uudelleen ja tarkista nykyiset asetukset.
 

@@ -6,8 +6,8 @@ description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort 
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "49f775ad5a15"
-translatedFrom: "d1b09b1be4d3"
+revision: "91f27e2f0ec5"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -164,7 +164,12 @@ Mens begrænsningen er aktiv, returnerer nye job, nye kladdeforhåndsvisninger o
 
 ### Opbevaring af resultater og input {#render-retention-controls}
 
-**Brug opbevaringstiden på eksisterende data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Alle brugere
+**Brug opbevaringstiden på eksisterende data** — `POST /system/retention`, `admin:jobs:write`
+
+- **Data, der skal ændres** — Resultater (`outputs`) / Inputfiler (`sources`)
+- **Gælder for** — Én bruger (`--user <user-id>`) / Alle brugere
+
+I administrationen kan du springe en side over uden ændringer. Kun de talte frister på denne side forkortes. Hvis data ændres, skal du gennemgå samme side igen og bekræfte den nye plan.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Angiv timer og langtidslagring under brugergrænser. Kun ejeren kan forlænge op
 
 - Næste oprydning — Opbevaring af inputhistorik (`source_history_retention_days`), Opbevaring af revisionslog (`audit_log_retention_days`).
 - Nye projekter (`project_output_mode`) — Tidsbegrænset `timed`, Kun endelig version `final`, Valgte konverteringer `individual`, Seneste vellykkede konvertering `latest`, Alle vellykkede konverteringer `all`
-- Langtidslagring (`allow_project_artifact_pinning`) — Ja `allow`, Nej `deny`
+- Tillad lagring af konverteringsresultater uden tidsbegrænsning (`allow_project_artifact_pinning`) — Ja `allow`, Nej `deny`
+
+Hvis serveren eller kontoen ikke tillader lagring uden tidsbegrænsning, udløber resultaterne i nye projekter uanset standardvalget.
 
 Brug `--user` til at angive en brugergrænse inden for servergrænsen. Sæt `allow_project_artifact_pinning` til `deny` for at blokere ny langtidsopbevaring. Eksisterende opbevaring bevares. Kun en ejer kan ophæve blokeringen.
 
@@ -234,6 +241,8 @@ Afsendelse er som standard slået fra. Efter installationen kan serverejeren væ
 Vælg hændelser. Lad alle destinationsfelter stå tomme for at bevare destinationen. Ændring eller deaktivering sletter ventende beskeder. Hvis du beholder destinationen, slettes kun ventende beskeder for fravalgte hændelser.
 
 Testen sendes til den gemte destination. Anvend først ændringerne for kanalen. Kontrollér ID’et, før du bekræfter. Det ændres, når du erstatter destinationen, og viser ingen adresse.
+
+Når testen er i kø, har serveren accepteret den. Tjek hos modtageren, om den er nået frem. Er du i tvivl om, hvorvidt testen blev accepteret, så tjek leveringsstatus under meddelelser i Admin Web, før du prøver igen.
 
 Hvis den gemte destination eller kanalens valgte hændelser ændres under gennemgangen, annulleres lagringen, deaktiveringen eller testen. Åbn indstillingerne for afsendelse af notifikationer igen, og kontrollér dem.
 

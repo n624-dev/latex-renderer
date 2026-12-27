@@ -6,8 +6,8 @@ description: Configura autenticazione, HTTPS e limiti di esecuzione su un server
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "b03fcd84fc6f"
-translatedFrom: "d1b09b1be4d3"
+revision: "bb118611eac3"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -164,7 +164,12 @@ La [pagina Sistema](/admin/system/) mostra se il limite è attivo. Solo un propr
 
 ### Conservazione di risultati e sorgenti {#render-retention-controls}
 
-**Applica la conservazione ai dati esistenti** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Tutti gli utenti
+**Applica la conservazione ai dati esistenti** — `POST /system/retention`, `admin:jobs:write`
+
+- **Dati da modificare** — Risultati (`outputs`) / File di input (`sources`)
+- **Si applica a** — Un utente (`--user <user-id>`) / Tutti gli utenti
+
+Nella sezione di amministrazione puoi saltare una pagina senza modificarla. Vengono anticipate solo le scadenze conteggiate in questa pagina. Se i dati cambiano, verifica di nuovo la stessa pagina e conferma il nuovo piano.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Imposta ore e conservazione a lungo termine nei limiti utente. Solo il proprieta
 
 - Prossima pulizia — Conservazione della cronologia degli input (`source_history_retention_days`), Conservazione del registro di controllo (`audit_log_retention_days`).
 - Nuovi progetti (`project_output_mode`) — A tempo `timed`, Solo versione finale `final`, Conversioni selezionate `individual`, Ultima conversione riuscita `latest`, Tutte le conversioni riuscite `all`
-- Conservazione a lungo termine (`allow_project_artifact_pinning`) — Sì `allow`, No `deny`
+- Consenti di conservare i risultati delle conversioni senza scadenza (`allow_project_artifact_pinning`) — Sì `allow`, No `deny`
+
+Se il server o l’account vieta la conservazione senza scadenza, i risultati dei nuovi progetti scadono indipendentemente dall’opzione predefinita.
 
 Usa `--user` per fissare un limite per utente entro quello del server. Imposta `allow_project_artifact_pinning` a `deny` per impedire nuove conservazioni a lungo termine. Quelle esistenti restano valide. Solo un proprietario può revocare il blocco.
 
@@ -234,6 +241,8 @@ L’invio è disattivato per impostazione predefinita. Dopo l’installazione il
 Scegli gli eventi. Lascia vuoti tutti i campi della destinazione per mantenerla. Modificarla o disattivarla elimina i messaggi in attesa. Se mantieni la destinazione, vengono eliminati solo i messaggi in attesa per gli eventi deselezionati.
 
 La prova usa la destinazione salvata. Applica prima le modifiche al canale. Controlla l’ID prima di confermare. Cambia quando sostituisci la destinazione e non rivela l’indirizzo.
+
+Se il test è in coda, il server lo ha accettato. Verifica la ricezione a destinazione. Se hai dubbi sull’accettazione, controlla lo stato della consegna nelle notifiche di Admin Web prima di riprovare.
 
 Se la destinazione salvata o gli eventi del canale cambiano durante la verifica, la procedura guidata annulla il salvataggio, la disattivazione o la prova. Riapri le impostazioni di invio delle notifiche e controlla i valori attuali.
 

@@ -21,6 +21,7 @@ async function executable(path: string, body: string): Promise<void> {
 
 describe("renderer stage timeout exit codes", () => {
   it.each([
+    ["preflight-cleanup", "pdf", 1, "Cannot remove"],
     ["compile", "pdf", 81, "LaTeX compile timed out"],
     ["pdfinfo", "pdf", 82, "PDF preview inspection timed out"],
     ["preview", "pdf", 82, "PDF preview timed out"],
@@ -48,6 +49,11 @@ describe("renderer stage timeout exit codes", () => {
         await writeFile(join(cgroup, "memory.peak"), "1048576\n");
         await mkdir(join(work, "input"), { recursive: true });
         await mkdir(scratch);
+        if (stage === "preflight-cleanup") {
+          // A directory must fail file cleanup, even without an input PDF.
+          await mkdir(join(scratch, "pdf-info"));
+          await writeFile(join(scratch, "pdf-xref"), "stale");
+        }
         await mkdir(
           join(opt, "texlive/2026/texmf-var/luatex-cache/generic/names"),
           {
@@ -171,6 +177,11 @@ else writeFileSync(target+'.png', png);`,
               : [],
           );
         } else await expect(render).rejects.toMatchObject({ code });
+        if (stage === "preflight-cleanup") {
+          const remaining = await readdir(scratch);
+          expect(remaining).toContain("pdf-info");
+          expect(remaining).not.toContain("pdf-xref");
+        }
         expect(
           await readFile(join(work, "output/compile.log"), "utf8"),
         ).toContain(message);

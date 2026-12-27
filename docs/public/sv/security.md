@@ -6,8 +6,8 @@ description: Skydda inloggningsuppgifter och inskickade filer och förstå åtko
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "83bb2f6fd636"
-translatedFrom: "15c13832f700"
+revision: "238819f01407"
+translatedFrom: "d858daacb038"
 ---
 
 - Om en API-nyckel läcker, be genast administratören att återkalla den och utfärda en ny.
@@ -26,6 +26,8 @@ Alla LaTeX-källor och bilagor behandlas som otillförlitliga indata. Symboliska
 ## Publika ytor och administration {#公開領域と管理領域}
 
 **Behörighet att hämta indatafiler** — Kontrollera visningsnamnet eller nyckelns namn, ID och aktuell behörighet innan du tillåter hämtning av andra användares indatafiler. Endast ägare kan ge administratörer och API-nycklar för administration åtkomst var för sig. Åtkomst är avstängd som standard även för `admin:*`. Orsak och resultat loggas för varje hämtning. Om åtkomsten ändras innan du bekräftar öppnar du fönstret igen och kontrollerar den aktuella inställningen. API-nyckeln återkallas inte när behörigheten tas bort.
+
+Utan direkt lagring på disk kan du hämta högst 32 MiB. För större filer använder du en webbläsare med direkt lagring eller administratörens CLI med strömning och en separat godkänd nyckel.
 
 En användare med rollen Administratör kan inte hämta indatafiler från ett konto med rollen Ägare, även om användaren har behörighet att hämta filer. Vid hämtning via administrationen måste även användaren som granskar filerna i webbläsaren eller kontot bakom API-nyckeln för administration ha rollen Ägare. Användaren i webbläsaren eller nyckeln som används måste ha fått separat behörighet att hämta filer.
 

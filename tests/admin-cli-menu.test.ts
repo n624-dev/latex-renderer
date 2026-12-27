@@ -691,10 +691,75 @@ it("confirms an existing retention page with its user, cursor and review key", a
     "outputs",
   ]);
 });
-it.each([
+
+function mockSettingRequest(response: unknown) {
+  const origin = "https://menu.example.test";
+  vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+  vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+  vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", "fixture-key");
+  vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+  vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+  const fetch = vi.fn<typeof globalThis.fetch>(() =>
+    Promise.resolve(Response.json(response)),
+  );
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+const namedSettings = [
   ["project_output_mode", "latest", 4],
   ["allow_project_artifact_pinning", "deny", 0],
-] as const)(
+] as const;
+
+it.each(namedSettings)(
+  "preserves numeric JSON and displays names with --format text for %s",
+  async (key, word, value) => {
+    const fetch = mockSettingRequest({});
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const confirm = ["--reason", "Review", "--yes"];
+    const setting = {
+      key,
+      value,
+      minimum: key === "project_output_mode" ? 1 : 0,
+    };
+    const preview = { key, currentValue: 1, proposedValue: value };
+    try {
+      for (const [args, response, field] of [
+        [["set", key, word, ...confirm], setting, "value"],
+        [["reset", key, ...confirm], setting, "value"],
+        [["preview", key, word], preview, "proposedValue"],
+        [["preview", key], preview, "proposedValue"],
+      ] as const) {
+        for (const flags of [
+          [],
+          ["--json"],
+          ["--format", "json"],
+          ["--format", "text"],
+        ]) {
+          stdout.mockClear();
+          fetch.mockResolvedValueOnce(Response.json(response));
+          const argv = ["node", "admin", "system", "config", ...args, ...flags];
+          expect(await runAdminCli(argv, Readable.from([]))).toBe(0);
+          const output = stdout.mock.calls
+            .map(([chunk]) => String(chunk))
+            .join("");
+          if (flags.includes("text")) {
+            expect(output).toContain(field + ": " + word);
+          } else {
+            expect(JSON.parse(output)).toEqual(response);
+          }
+        }
+      }
+      expect(fetch).toHaveBeenCalledTimes(16);
+    } finally {
+      stdout.mockRestore();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it.each(namedSettings)(
   "selects %s by word and sends its stored value",
   async (key, word, value) => {
     const choices: string[] = [];
@@ -716,21 +781,19 @@ it.each([
     const invocation = defined(await chooseAdminInvocation(program, io, false));
     expect(invocation.args.slice(-2)).toEqual([key, word]);
     expect(io.write).toHaveBeenCalledWith(expect.stringContaining(" " + word));
-    const origin = "https://menu.example.test";
-    vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
-    vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
-    vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", "fixture-key");
-    vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
-    vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
-    const fetch = vi.fn<typeof globalThis.fetch>(() =>
-      Promise.resolve(Response.json({ key, value })),
-    );
-    vi.stubGlobal("fetch", fetch);
+    const fetch = mockSettingRequest({ key, value });
     const stdout = vi
       .spyOn(process.stdout, "write")
       .mockImplementation(() => true);
+    const original = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+    const open = vi.spyOn(menu, "openAdminMenu").mockResolvedValue(invocation);
     try {
-      await program.parseAsync(invocation.args, { from: "user" });
+      Object.defineProperty(process.stdout, "isTTY", {
+        value: true,
+        configurable: true,
+      });
+      const input = Object.assign(Readable.from([]), { isTTY: true });
+      expect(await runAdminCli(["node", "admin"], input)).toBe(0);
       expect(
         JSON.parse(fetch.mock.calls[0]?.[1]?.body as string),
       ).toMatchObject({
@@ -748,6 +811,9 @@ it.each([
         `value=${value}`,
       );
     } finally {
+      if (original) Object.defineProperty(process.stdout, "isTTY", original);
+      else Reflect.deleteProperty(process.stdout, "isTTY");
+      open.mockRestore();
       stdout.mockRestore();
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

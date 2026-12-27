@@ -6,8 +6,8 @@ description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS �
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "ee4a13525196"
-translatedFrom: "d1b09b1be4d3"
+revision: "41e5d10203a1"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -164,7 +164,12 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 결과물과 소스 보관 {#render-retention-controls}
 
-**기존 데이터에 보존 설정 적용** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / 모든 사용자
+**기존 데이터에 보존 설정 적용** — `POST /system/retention`, `admin:jobs:write`
+
+- **변경할 데이터** — 변환 결과 (`outputs`) / 입력 파일 (`sources`)
+- **적용 범위** — 사용자 한 명 (`--user <user-id>`) / 모든 사용자
+
+관리 화면에서 페이지를 건너뛰면 해당 페이지는 변경되지 않습니다. 적용하면 이 페이지에 표시된 변경 건수만큼만 기한이 단축됩니다. 데이터가 바뀌면 같은 페이지를 다시 검토하고 새 계획을 확인하세요.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <pl
 
 - 다음 정리 — 입력 기록 보관 기간 (`source_history_retention_days`), 감사 로그 보관 기간 (`audit_log_retention_days`).
 - 새 프로젝트 (`project_output_mode`) — 기간 지정 `timed`, 최종본만 `final`, 선택한 변환 `individual`, 최근 성공한 변환 `latest`, 성공한 모든 변환 `all`
-- 장기 보관 (`allow_project_artifact_pinning`) — 예 `allow`, 아니요 `deny`
+- 변환 결과 무기한 보관 허용 (`allow_project_artifact_pinning`) — 예 `allow`, 아니요 `deny`
+
+서버나 사용자 설정에서 무기한 보관을 금지하면 기본 설정과 관계없이 새 프로젝트의 변환 결과에 만료일이 적용됩니다.
 
 `--user`로 서버 한도 안에서 사용자 한도를 설정합니다. `allow_project_artifact_pinning`을 `deny`으로 설정하면 새 장기 보관을 막습니다. 기존 보관은 유지되며 소유자만 제한을 해제할 수 있습니다.
 
@@ -234,6 +241,8 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 이벤트를 선택하세요. 전송 대상 입력란을 모두 비워 두면 기존 대상을 유지합니다. 변경하거나 끄면 대기 중인 메시지를 삭제합니다. 대상을 유지하면 선택을 해제한 이벤트의 대기 메시지만 삭제합니다.
 
 테스트 알림은 저장한 대상으로 보냅니다. 먼저 해당 채널의 변경 사항을 적용하세요. 확정하기 전에 ID를 확인하세요. ID는 대상을 교체할 때 바뀌며 주소를 포함하지 않습니다.
+
+전송 대기 중이면 서버가 테스트 요청을 접수한 것입니다. 수신 여부는 대상에서 확인하세요. 접수 여부가 불분명하면 다시 시도하기 전에 관리 웹의 알림에서 전송 상태를 확인하세요.
 
 검토 중에 이 채널의 저장된 대상이나 선택한 이벤트가 바뀌면 저장, 비활성화 또는 테스트가 취소됩니다. 알림 전송 설정을 다시 열어 현재 설정을 확인하세요.
 

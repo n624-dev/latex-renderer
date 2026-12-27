@@ -1,3 +1,4 @@
+import { browserFetch } from "../request-error.js";
 import {
   record,
   isString,
@@ -55,6 +56,19 @@ interface PruneResult {
   deleted?: string[];
   status: "succeeded" | "failed";
   warnings: string[];
+}
+
+function sameRun(a: PruneResult, b: PruneResult) {
+  return (
+    !!a.at &&
+    a.at === b.at &&
+    Number.isFinite(Date.parse(a.at)) &&
+    a.status === b.status &&
+    !!a.deleted &&
+    !!b.deleted &&
+    a.deleted.length === b.deleted.length &&
+    a.deleted.every((name, index) => name === b.deleted?.[index])
+  );
 }
 
 interface RetentionStatus {
@@ -166,12 +180,16 @@ export function createBackups(view: AdminView) {
   } = view;
   const label = (key: AdminMessage) => esc(adminMessage(key));
   const t = adminMessage;
+  const warn = (key: AdminMessage) =>
+    `<div class="notice warning" data-icon="warning"><span>${label(key)}</span></div>`;
   const count = (n: number) => esc(t("itemCount", { count: n }));
   function warnings(codes: string[]) {
     return codes.length
       ? `<div class="notice warning"><strong>${label("errorsAndWarnings")}</strong>
           <ul>${codes
             .map((code) => {
+              if (code === "BACKUP_CONTROL_UNAVAILABLE")
+                return `<li>${label("backupControlUnavailable")}<details><summary>${label("technicalInformation")}</summary><code>${esc(code)}</code></details></li>`;
               const key = Object.hasOwn(warningMessages, code)
                 ? warningMessages[code]
                 : undefined;
@@ -236,7 +254,7 @@ export function createBackups(view: AdminView) {
       : run.deleted.length
         ? esc(t("retentionDeletedArchives", { count: run.deleted.length }))
         : label("retentionNoDeletedArchives");
-    return `${result || deleted ? `<p class="${failed ? "notice warning" : "small"}"><span>${result} ${deleted}</span></p>` : ""}${run.deleted?.length ? `<details><summary>${label("deletedBackups")}</summary><ul>${run.deleted.map((name) => `<li>${archiveDate(name, data)}</li>`).join("")}</ul></details>` : ""}${warnings(run.warnings)}`;
+    return `${result || deleted ? `<p class="${failed ? "notice warning" : "small"}"><span>${result} ${deleted}</span></p>` : ""}${run.deleted?.length ? `<details><summary>${label("deletedBackups")}</summary><ul>${run.deleted.map((name) => `<li>${archiveDate(name, data)}</li>`).join("")}</ul></details>` : ""}`;
   }
 
   function limitsTable(
@@ -259,16 +277,27 @@ export function createBackups(view: AdminView) {
       <tbody>${rows.join("")}</tbody></table>`;
   }
 
-  function retentionSummary(data: RetentionStatus, busy: boolean) {
+  function runWarnings(codes: string[], data?: RetentionStatus) {
+    const current = new Set(data?.plan.warnings);
+    if (data?.confirmationRequired)
+      current.add("RETENTION_CONFIRMATION_REQUIRED");
+    return warnings([...new Set(codes)].filter((code) => !current.has(code)));
+  }
+
+  function retentionSummary(
+    data: RetentionStatus,
+    busy: boolean,
+    matched: boolean,
+  ) {
     const { policy, candidates, plan, lastRun, confirmationRequired } = data;
     return `<section><div class="sec-head"><h2>${label("retentionTitle")}</h2>
       <div class="actions">${candidates ? `<button id="retention-edit" ${busy ? "disabled" : ""}>${label(confirmationRequired ? "retentionConfirm" : "changeLimits")}</button>` : ""}</div></div>
       <div>${policy || candidates ? limitsTable(policy, candidates) : label("retentionFirstBackupRequired")}</div>
-      <div>${warnings(plan.warnings.filter((code) => !confirmationRequired || code !== "RETENTION_CONFIRMATION_REQUIRED"))}</div>
+      <div>${confirmationRequired ? warn("retentionReview") : ""}${warnings(plan.warnings.filter((code) => !confirmationRequired || code !== "RETENTION_CONFIRMATION_REQUIRED"))}</div>
       <h3>${label("backupNextCleanup")}</h3>
       <div>${deletionList(plan, data)}</div>
       ${policy && !confirmationRequired ? `<p class="small muted">${label("backupCleanupWhen")}</p>` : ""}
-      <div>${lastRun ? runDetails(lastRun, data) : ""}</div></section>`;
+      <div>${lastRun && !matched ? runDetails(lastRun, data) + runWarnings(lastRun.warnings, data) : ""}</div></section>`;
   }
 
   function archives(
@@ -337,8 +366,6 @@ export function createBackups(view: AdminView) {
         (item) => item.name === retention?.latestBackup?.archive,
       )?.bytes;
     const low = () => retention && retention.freeBytes < (latestSize() ?? 0);
-    const warn = (key: AdminMessage) =>
-      `<div class="notice warning" data-icon="warning"><span>${label(key)}</span></div>`;
 
     function operation(unit: BackupUnitState, verify: boolean) {
       if (running(unit))
@@ -361,9 +388,17 @@ export function createBackups(view: AdminView) {
       );
     }
 
+    function readWarnings() {
+      if (status && retention) return "";
+      return `<div class="head">
+        <div class="stack" id="backup-read-warnings" role="status">${status ? "" : warn(invalidStatus ? "backupStatusInvalid" : "backupStatusUnavailable")}${retention ? "" : warn(invalidRetention ? "retentionInvalid" : "retentionUnavailable")}</div>
+        <div class="actions"><button type="button" id="backup-refresh" aria-describedby="backup-read-warnings">${label("refresh")}</button></div>
+      </div>`;
+    }
+
     function headline(data: BackupStatus, verified: boolean) {
       const lead = !retention
-        ? warn("retentionUnavailable")
+        ? ""
         : !retention.latestBackup
           ? statusBadge("info", t("backupEmpty"))
           : verified
@@ -421,71 +456,143 @@ export function createBackups(view: AdminView) {
         </dl>${low() ? warn("backupSpaceRisk") : ""}</section>`;
     }
 
-    function html() {
+    let saved: PruneResult | undefined;
+    let refreshed = false;
+    function html(matched = false) {
       const last = status
         ? status.latestVerification
         : (retention?.latestVerification ?? null);
       const verified =
         !!last && last.archive === retention?.latestBackup?.archive;
-      return `${invalidStatus || invalidRetention ? warn("theServerReturnedAnInvalidResponse") : ""}<div>${status ? headline(status, verified) + nextRuns(status.nextRuns) : warn("backupStatusUnavailable")}</div>
-      <div>${retention?.confirmationRequired ? warn("retentionReview") : ""}</div>
-      <div class="pair" id="retention-summary">${retention ? overview(retention, last, verified) + retentionSummary(retention, busy()) : status ? "" : warn("retentionUnavailable")}</div>
+      return `<div>${readWarnings()}</div>
+      <div>${status ? headline(status, verified) + nextRuns(status.nextRuns) : ""}</div>
+      <div class="pair" id="retention-summary">${retention ? overview(retention, last, verified) + retentionSummary(retention, busy(), matched) : ""}</div>
       ${retention ? archives(retention, retention.latestVerification === undefined ? last?.archive : retention.latestVerification?.archive, visible) : ""}`;
     }
-    root.innerHTML = `<div id="retention-result" role="status"></div><div id="backup-state">${html()}</div>`;
+    root.innerHTML = `<div id="retention-result" role="status"></div><div id="backup-state" tabindex="-1" role="region" aria-label="${label("backups")}">${html()}</div>`;
     const panel = requireElement<HTMLElement>(root, "#backup-state");
-    const update = () => updatePanel(panel, html());
+    const update = () => {
+      // Release the focused retry before updatePanel removes its warning group.
+      if (status && retention && panel.querySelector("#backup-refresh:focus"))
+        panel.focus({ preventScroll: true });
+      const latest = retention?.lastRun;
+      const matched = saved && latest && sameRun(saved, latest) ? latest : null;
+      const applied = updatePanel(panel, html(!!matched));
+      if (!saved) return applied;
+      // A partial patch can leave the previous plan on screen. Keep the
+      // receipt self-contained until the new reasons have been displayed.
+      const codes = [...saved.warnings, ...(matched?.warnings ?? [])];
+      const notices = requireElement<HTMLElement>(
+        root,
+        "#retention-result-warnings",
+      );
+      return (
+        updatePanel(
+          notices,
+          runWarnings(
+            codes,
+            applied && refreshed && retention ? retention : undefined,
+          ),
+        ) && applied
+      );
+    };
     let progress = busy();
     const watch = (immediate = false) => {
       progress = busy();
       live.watch(
         progress ? "progress" : "system",
         [
-          adminSource("/backups/status", (value) => {
-            const next = readResponseField(value, isBackupStatus, invalid);
-            invalidStatus = false;
-            const target = (s: BackupStatus | null) => [
-              s?.backup,
-              s?.verification,
-              s?.latestVerification,
-            ];
-            if (JSON.stringify(target(next)) !== JSON.stringify(target(status)))
-              invalidateDialog(view);
-            status = next;
-            checkedAt = new Date().toISOString();
-            const applied = update();
-            if (progress !== busy()) watch(true);
-            return applied;
-          }),
-          adminSource(retentionPath, (value) => {
-            const next = readResponseField(value, isRetentionStatus, invalid);
-            invalidRetention = false;
-            newestFirst(next);
-            const target = (s: RetentionStatus | null) => [
-              s?.policy,
-              s?.confirmationRequired,
-              s?.archives,
-              s?.plan,
-              s?.latestBackup,
-            ];
-            if (
-              JSON.stringify(target(retention)) !== JSON.stringify(target(next))
-            )
-              invalidateDialog(view);
-            // Keep an expanded or focused row in the visible set when newer
-            // backups arrive at the front of the list.
-            for (const code of panel.querySelectorAll(
-              "#stored-backups details:is([open],:focus-within) code",
-            )) {
-              const index =
-                next.archives?.findIndex(
-                  (item) => item.name === code.textContent,
-                ) ?? -1;
-              visible = Math.max(visible, index + 1);
-            }
-            retention = next;
-            return update();
-          }),
+          {
+            ...adminSource(
+              "/backups/status",
+              (value) => {
+                const next = readResponseField(value, isBackupStatus, invalid);
+                invalidStatus = false;
+                const target = (s: BackupStatus | null) => [
+                  s?.backup,
+                  s?.verification,
+                  s?.latestVerification,
+                ];
+                if (
+                  JSON.stringify(target(next)) !==
+                  JSON.stringify(target(status))
+                )
+                  invalidateDialog(view);
+                status = next;
+                checkedAt = new Date().toISOString();
+                const applied = update();
+                if (progress !== busy()) watch(true);
+                return applied;
+              },
+              () => {
+                if (status) return false;
+                invalidStatus = true;
+                update();
+                return true;
+              },
+            ),
+            async read(path, init) {
+              const response = await browserFetch(path, init);
+              // The status control can be unavailable while retention still
+              // works. Leave sign-in and explicit backoff to the controller.
+              if (
+                !status &&
+                response.status === 503 &&
+                !response.headers.has("Retry-After")
+              ) {
+                void response.body?.cancel().catch(() => undefined);
+                throw new Error(t("backupStatusUnavailable"));
+              }
+              return response;
+            },
+            // Let the independent retention read proceed on a connection failure.
+            // The refresh controller still records the failed pass as stale.
+            failed(error) {
+              if (status) throw error;
+              invalidStatus = false;
+              update();
+            },
+          },
+          adminSource(
+            retentionPath,
+            (value) => {
+              const next = readResponseField(value, isRetentionStatus, invalid);
+              invalidRetention = false;
+              newestFirst(next);
+              const target = (s: RetentionStatus | null) => [
+                s?.policy,
+                s?.confirmationRequired,
+                s?.archives,
+                s?.plan,
+                s?.latestBackup,
+              ];
+              if (
+                JSON.stringify(target(retention)) !==
+                JSON.stringify(target(next))
+              )
+                invalidateDialog(view);
+              // Keep an expanded or focused row in the visible set when newer
+              // backups arrive at the front of the list.
+              for (const code of panel.querySelectorAll(
+                "#stored-backups details:is([open],:focus-within) code",
+              )) {
+                const index =
+                  next.archives?.findIndex(
+                    (item) => item.name === code.textContent,
+                  ) ?? -1;
+                visible = Math.max(visible, index + 1);
+              }
+              retention = next;
+              refreshed = true;
+              return update();
+            },
+            () => {
+              if (retention) return false;
+              invalidRetention = true;
+              update();
+              return true;
+            },
+          ),
         ],
         undefined,
         immediate ? undefined : Date.now(),
@@ -574,11 +681,11 @@ export function createBackups(view: AdminView) {
                 root,
                 "#retention-result",
               );
-              result.innerHTML = `${prune.status === "failed" ? warn("retentionSavedPruneFailed") : statusBadge("success", t("retentionSavedPruneSucceeded"))}${runDetails(prune, preview)}`;
-              if (retention) {
-                retention.policy = policy;
-                update();
-              }
+              saved = prune;
+              refreshed = false;
+              result.innerHTML = `${prune.status === "failed" ? warn("retentionSavedPruneFailed") : statusBadge("success", t("retentionSavedPruneSucceeded"))}${runDetails(prune, preview)}<div id="retention-result-warnings"></div>`;
+              if (retention) retention.policy = policy;
+              update();
               live.refresh();
             },
           });
@@ -592,6 +699,10 @@ export function createBackups(view: AdminView) {
       const button =
         event.target instanceof Element ? event.target.closest("button") : null;
       if (!button) return;
+      if (button.id === "backup-refresh") {
+        live.refresh();
+        return;
+      }
       if (button.id === "backup-more") {
         const first = visible;
         visible += pageSize;

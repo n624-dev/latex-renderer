@@ -30,6 +30,24 @@ describe("renderer job status artifacts", () => {
     expect(db.jobs.get(id)?.error_message).toBe(old);
   });
 
+  it("summarizes legacy stderr without a measurement marker and preserves document diagnostics", () => {
+    const db = seededDatabase();
+    const id = "job_11111111111111111111111111111111";
+    seedJob(db, id, "failed", "2026-08-10T03:00:00.000Z");
+    const save = db.raw.prepare("UPDATE jobs SET error_message=? WHERE id=?");
+    const old = "Renderer exited with 7: worker output\nmore details";
+    save.run(old, id);
+    expect(service(db).status(id).errorMessage).toBe(
+      "Rendering failed with exit code 7.",
+    );
+    expect(db.jobs.get(id)?.error_message).toBe(old);
+
+    const diagnostic = "main.tex:42: Renderer exited with 7: example text";
+    save.run(diagnostic, id);
+    expect(service(db).status(id).errorMessage).toBe(diagnostic);
+    expect(db.jobs.get(id)?.error_message).toBe(diagnostic);
+  });
+
   it("describes downloadable artifacts, previews, and the retention deadline", () => {
     const database = seededDatabase();
     const jobId = "job_11111111111111111111111111111111";

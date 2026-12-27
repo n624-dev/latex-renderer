@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "119a956d0aad"
-translatedFrom: "d1b09b1be4d3"
+revision: "935188290a32"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -164,7 +164,12 @@ Sınırlama etkinken yeni işler, yeni taslak önizlemeleri ve yeniden denemeler
 
 ### Çıktıların ve kaynakların saklanması {#render-retention-controls}
 
-**Saklama ayarlarını mevcut verilere uygula** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Tüm kullanıcılar
+**Saklama ayarlarını mevcut verilere uygula** — `POST /system/retention`, `admin:jobs:write`
+
+- **Değiştirilecek veriler** — Sonuçlar (`outputs`) / Girdi dosyaları (`sources`)
+- **Kapsam** — Bir kullanıcı (`--user <user-id>`) / Tüm kullanıcılar
+
+Yönetim ekranında bir sayfayı değiştirmeden atlayabilirsiniz. Yalnızca bu sayfada sayıma dahil edilen süreler kısaltılır. Veriler değişirse aynı sayfayı yeniden inceleyin ve yeni planı onaylayın.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Saatleri ve uzun süre saklama iznini kullanıcı sınırlarında ayarlayın. S�
 
 - Sonraki temizlik — Girdi geçmişini saklama süresi (`source_history_retention_days`), Denetim kaydını saklama süresi (`audit_log_retention_days`).
 - Yeni projeler (`project_output_mode`) — Süreli `timed`, Yalnızca son sürüm `final`, Seçilen dönüştürmeler `individual`, En son başarılı dönüştürme `latest`, Tüm başarılı dönüştürmeler `all`
-- Uzun süre saklama (`allow_project_artifact_pinning`) — Evet `allow`, Hayır `deny`
+- Dönüştürme sonuçlarının süresiz saklanmasına izin ver (`allow_project_artifact_pinning`) — Evet `allow`, Hayır `deny`
+
+Sunucu veya kullanıcı ayarları süresiz saklamayı engelliyorsa varsayılan seçenek ne olursa olsun yeni projelerin sonuçları süreli saklanır.
 
 Sunucu sınırını aşmadan kullanıcı sınırı koymak için `--user` kullanın. `allow_project_artifact_pinning` değerini `deny` yapmak yeni uzun süreli saklamaları engeller. Mevcut kayıtlar korunur. Engeli yalnızca sahip kaldırabilir.
 
@@ -234,6 +241,8 @@ Gönderim varsayılan olarak kapalıdır. Kurulumdan sonra sunucu sahibi tarayı
 Olayları seçin. Hedefi korumak için tüm hedef alanlarını boş bırakın. Hedefi değiştirmek veya kapatmak bekleyen iletileri siler. Hedefi korursanız yalnızca seçimini kaldırdığınız olayların bekleyen iletileri silinir.
 
 Test kayıtlı hedefe gönderilir. Önce kanalın değişikliklerini uygulayın. Onaylamadan önce kimliği kontrol edin. Hedef değiştirildiğinde kimlik değişir ve adresi göstermez.
+
+Testin sıraya alınması, sunucunun isteği kabul ettiği anlamına gelir. Teslimatı hedefte kontrol edin. İsteğin kabul edilip edilmediği belirsizse yeniden denemeden önce Admin Web bildirimlerinde teslimat durumunu kontrol edin.
 
 İnceleme sırasında bu kanalın kayıtlı hedefi veya seçili olayları değişirse kaydetme, devre dışı bırakma veya test işlemi iptal edilir. Bildirim gönderme ayarlarını yeniden açıp güncel değerleri kontrol edin.
 

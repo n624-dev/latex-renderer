@@ -2,7 +2,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdtemp, open, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL, URL } from "node:url";
 import { parseReleaseVersion } from "../scripts/release-version.mjs";
@@ -15,7 +14,8 @@ const candidate = version.prerelease ? tag : undefined;
 const deb = resolve(archive);
 const command = (file, args) =>
   execFileSync(file, args, { encoding: "utf8" }).trim();
-const [name, debVersion, arch] = command("dpkg-deb", [
+const dpkgDeb = "/usr/bin/dpkg-deb";
+const [name, debVersion, arch] = command(dpkgDeb, [
   "--show",
   "--showformat=${Package} ${Version} ${Architecture}",
   deb,
@@ -34,15 +34,19 @@ if (
     `Unexpected package metadata for ${tag}: ${name} ${debVersion} ${arch}`,
   );
 
-const work = await mkdtemp(resolve(tmpdir(), "n624-latex-deb-check-"));
+// Keep executable paths independent of TMPDIR and the archive location.
+// Extract below the private directory so package modes cannot change its mode.
+const scratch = await mkdtemp("/var/tmp/n624-latex-deb-check-");
 try {
-  command("dpkg-deb", ["--extract", deb, work]);
+  const work = join(scratch, "package");
+  command(dpkgDeb, ["--extract", deb, work]);
   const library = join(work, "usr/lib/n624-latex");
   const runtime = join(library, "runtime/bin/node");
   const server = join(library, "server/deploy/scripts");
-  await access(join(work, "usr/bin/n624-latex"), constants.X_OK);
+  const launcher = join(work, "usr/bin/n624-latex");
+  await access(launcher, constants.X_OK);
   await access(runtime, constants.X_OK);
-  const contents = command("dpkg-deb", ["--contents", deb]).split("\n");
+  const contents = command(dpkgDeb, ["--contents", deb]).split("\n");
   for (const tool of [
     "privileged-runtime.py",
     "install-github-cli.py",
@@ -75,7 +79,6 @@ try {
       throw new Error(`Unexpected package contents for ${tool}`);
   }
   command("/bin/sh", ["-n", join(server, "upgrade-updater.sh")]);
-  const launcher = join(work, "usr/bin/n624-latex");
   for (const args of [
     ["upgrade", "latest"],
     ["upgrade"],
@@ -145,6 +148,7 @@ try {
 
   const native =
     process.platform === "linux" && process.arch === target.nodeArch;
+  const checkNode = native ? runtime : process.execPath;
   if (native) {
     const pinned = JSON.parse(
       await readFile(join(library, "server/node-runtime.json"), "utf8"),
@@ -179,7 +183,7 @@ try {
       timeout: 10000,
       env: {
         CHECK_LIBRARY: library,
-        CHECK_NODE: native ? runtime : process.execPath,
+        CHECK_NODE: checkNode,
         CHECK_HOST: "data:text/javascript," + encodeURIComponent(freshHost),
         LANG: "ja_JP.UTF-8",
       },
@@ -193,7 +197,7 @@ try {
     throw new Error(`Packaged server --help failed: ${help.stderr}`);
   for (const file of ["latex-render-admin.mjs", "latex-render.cjs"]) {
     const result = spawnSync(
-      native ? runtime : process.execPath,
+      checkNode,
       [join(library, "client/app", file), "--help"],
       { encoding: "utf8", timeout: 10000, env: { LC_ALL: "ja_JP.UTF-8" } },
     );
@@ -215,7 +219,7 @@ try {
 
   // Supply only the context needed by the extracted, read-only schema handler.
   const schema = JSON.parse(
-    command(native ? runtime : process.execPath, [
+    command(checkNode, [
       "--input-type=module",
       "--eval",
       `
@@ -254,5 +258,5 @@ try {
     `SKIP Installed launcher and host preflight. Run server setup${candidate ? ` --candidate ${candidate}` : ""} --plan on a disposable native host with the package installed.`,
   );
 } finally {
-  await rm(work, { recursive: true, force: true });
+  await rm(scratch, { recursive: true, force: true });
 }

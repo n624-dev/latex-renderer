@@ -72,6 +72,7 @@ timestamps. See [notification access and recovery](notifications.md).
 Most commands write one JSON value to stdout by default. Use `--json` for
 automation. It also selects JSON for `auth login` (`{"stored":true}`) and
 `system config` (effective limits with host defaults and Admin overrides).
+Without a JSON flag, `auth login` and `system config` show human-readable output.
 Use `system config preview <key> [value] --json` before setting a retention
 override. Omit the value to preview a reset. Job duration changes apply to new
 admissions. Source history and audit log settings apply at the next cleanup.
@@ -79,11 +80,18 @@ admissions. Source history and audit log settings apply at the next cleanup.
 For `allow_project_artifact_pinning`, use `allow` or `deny`. For
 `project_output_mode`, use `timed`, `final`, `individual`, `latest` or `all`.
 The API and JSON use 1 for allow, 0 for deny and 1 through 5 for the modes
-in that order. Numeric arguments still work. Text output uses the names.
+in that order. Numeric arguments still work.
+
+For these two keys, `system config set`, `reset` and `preview` return JSON
+by default outside the interactive menu. The default output, `--json` and
+`--format json` all preserve the API's numeric values, including zero.
+The interactive menu and `--format text` show the names. The permission label
+refers to keeping conversion results without expiry. A denial at either server
+or user level makes new projects start in `timed` mode regardless of the
+default. Existing holds remain.
 
 Use `set` or `reset` with
 `--reason` and `--yes` to make an audited change without restarting services.
-Without the flag those two commands retain their human-readable output.
 
 `--format json` is the same as `--json`. `--format text` prints lists as
 aligned tables and other results as indented `key: value` lines, with control

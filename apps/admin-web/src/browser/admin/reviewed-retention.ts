@@ -12,7 +12,12 @@ import {
 } from "./response-fields.js";
 import type { AdminMessage } from "../../admin-messages.js";
 import { formatBytes } from "../format.js";
-import { formText, requireElement, type AdminView } from "./view.js";
+import {
+  blockDialog,
+  formText,
+  requireElement,
+  type AdminView,
+} from "./view.js";
 import type { managementRefresh } from "./management-refresh.js";
 
 function isPlan(v: unknown): v is RetentionCleanup {
@@ -23,7 +28,10 @@ function isPlan(v: unknown): v is RetentionCleanup {
     /^[a-f0-9]{64}$/.test(v.planHash) &&
     isString(v.expiresAt) &&
     nullable(v.nextCursor, isString) &&
-    [v.changed, v.expiresNow, v.estimatedReleaseBytes].every(isNumber) &&
+    isNumber(v.changed) &&
+    Number.isSafeInteger(v.changed) &&
+    v.changed >= 0 &&
+    [v.expiresNow, v.estimatedReleaseBytes].every(isNumber) &&
     arrayOf(
       (x) =>
         record(x) &&
@@ -47,21 +55,33 @@ export function reviewRetention(
   const label = (key: AdminMessage) => esc(t(key));
   const post = (path: string, body: object) =>
     view.request(path, { method: "POST", ...view.jsonBody(body) });
+  async function preview(
+    dialog: HTMLDialogElement,
+    kind: string,
+    userId?: string,
+    cursor?: string,
+    staleHash?: string,
+  ) {
+    const plan = await post("/system/retention", { kind, userId, cursor });
+    live.assertCurrent(dialog);
+    if (!isPlan(plan) || plan.planHash === staleHash)
+      throw new Error(t("theServerReturnedAnInvalidResponse"));
+    return plan;
+  }
   const reviewExisting = (
     kind: string,
     userId: string | undefined,
     plan: RetentionCleanup,
     currentCursor?: string,
+    reason = "",
   ) => {
     if (signal.aborted) return;
     const dialog = confirmDialog({
       title: t("existingRetention"),
-      description:
-        (kind === "outputs"
-          ? t("oneOffArtifactRetention")
-          : t("oneOffSourceRetention")) +
-        ": " +
-        (userId ?? t("cleanupAllUsers")),
+      description: [
+        t(kind === "outputs" ? "cleanupOutputs" : "inputFiles"),
+        userId ? `${t("cleanupOneUser")} (${userId})` : t("cleanupAllUsers"),
+      ].join(" — "),
       summary: `<p>${esc(t("cleanupImpact", { count: plan.changed, now: plan.expiresNow, size: formatBytes(plan.estimatedReleaseBytes) }))}</p>
         ${retentionReview(plan, document.documentElement.lang, t, {
           after: t("cleanupAfter"),
@@ -77,7 +97,7 @@ export function reviewRetention(
       reload: false,
       reason: plan.changed > 0,
       danger: true,
-      submitLabel: t("applyChanges"),
+      submitLabel: t("cleanupApplyPage", { count: plan.changed }),
       onSubmit: async (form) => {
         try {
           const applied = await post("/system/retention", {
@@ -94,8 +114,17 @@ export function reviewRetention(
           )
             throw new Error(t("theServerReturnedAnInvalidResponse"));
         } catch (error) {
-          if ((error as { status?: number }).status === 409)
-            throw new Error(t("dailyChanged"), { cause: error });
+          if (record(error) && error.code === "RETENTION_CHANGED") {
+            view.ok.textContent = "";
+            blockDialog(dialog, t("dailyChanged"));
+            // The form restores non-submit buttons after a failed request.
+            next?.remove();
+            const refresh = pageAction("cleanupReviewCurrent");
+            refresh.dataset.review = "";
+            refresh.onclick = () => refreshReview(refresh);
+            refresh.focus({ preventScroll: true });
+            refresh.scrollIntoView({ block: "center" });
+          }
           throw error;
         }
       },
@@ -105,17 +134,57 @@ export function reviewRetention(
       },
     });
     const submit = requireElement<HTMLButtonElement>(dialog, '[type="submit"]');
-    submit.disabled = !plan.changed;
-    if (plan.nextCursor) {
-      const next = document.createElement("button");
-      next.type = "button";
-      next.className = "btn";
-      next.textContent = t("nextPage");
+    if (!plan.changed) {
+      dialog.dataset.blocked = "true";
+      submit.disabled = true;
+    } else if (reason) {
+      requireElement<HTMLTextAreaElement>(
+        dialog,
+        "textarea[name=reason]",
+      ).value = reason;
+    }
+    function pageAction(key: "cleanupSkipPage" | "cleanupReviewCurrent") {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn";
+      button.dataset.retentionReview = "";
+      button.textContent = t(key);
+      submit.before(button);
+      return button;
+    }
+    const next = plan.nextCursor ? pageAction("cleanupSkipPage") : undefined;
+    if (next) {
       next.onclick = () => {
         dialog.close();
         openReview(kind, userId, plan.nextCursor ?? undefined);
       };
-      submit.before(next);
+    }
+
+    async function refreshReview(refresh: HTMLButtonElement) {
+      const message = requireElement<HTMLElement>(dialog, ".dialog-error");
+      message.textContent = "";
+      refresh.disabled = true;
+      // A background settings change can also have invalidated this dialog.
+      // Keep the old submission blocked while we request a new review.
+      delete dialog.dataset.changed;
+      try {
+        const fresh = await preview(
+          dialog,
+          kind,
+          userId,
+          currentCursor,
+          plan.planHash,
+        );
+        const savedReason = requireElement<HTMLTextAreaElement>(
+          dialog,
+          "textarea[name=reason]",
+        ).value;
+        reviewExisting(kind, userId, fresh, currentCursor, savedReason);
+      } catch (error) {
+        message.textContent =
+          error instanceof Error ? error.message : String(error);
+        refresh.disabled = false;
+      }
     }
   };
   function openReview(kind = "outputs", userId?: string, cursor?: string) {
@@ -124,8 +193,12 @@ export function reviewRetention(
       title: t("existingRetention"),
       reload: false,
       submitLabel: t("preview"),
-      fields: `<label>${label("retentionSettings")}<select name="kind"><option value="outputs">${label("oneOffArtifactRetention")}</option><option value="sources" ${kind === "sources" ? "selected" : ""}>${label("oneOffSourceRetention")}</option></select></label>
-          <label>${label("user")}<select name="scope" required><option value=""></option><option value="user" ${userId ? "selected" : ""}>${label("user")}</option><option value="server" ${cursor && !userId ? "selected" : ""}>${label("cleanupAllUsers")}</option></select></label>
+      fields: `<label class="field"><span>${label("cleanupData")}</span>
+            <select name="kind"><option value="outputs">${label("cleanupOutputs")}</option><option value="sources" ${kind === "sources" ? "selected" : ""}>${label("inputFiles")}</option></select>
+            <small class="phone-only" data-selected="kind" aria-hidden="true"></small></label>
+          <label class="field"><span>${label("cleanupScope")}</span>
+            <select name="scope" required><option value=""></option><option value="user" ${userId ? "selected" : ""}>${label("cleanupOneUser")}</option><option value="server" ${cursor && !userId ? "selected" : ""}>${label("cleanupAllUsers")}</option></select>
+            <small class="phone-only" data-selected="scope" aria-hidden="true"></small></label>
           <label>${label("ownerId")}<input name="userId" maxlength="128" value="${esc(userId ?? "")}"></label>`,
       onSubmit: async (form, dialog) => {
         const selected = formText(form, "kind");
@@ -137,25 +210,28 @@ export function reviewRetention(
           throw new Error(t("ownerId"));
         const after =
           selected === kind && userId === owner ? cursor : undefined;
-        const plan = await post("/system/retention", {
-          kind: selected,
-          userId: owner,
-          cursor: after,
-        });
-        live.assertCurrent(dialog);
-        if (!isPlan(plan))
-          throw new Error(t("theServerReturnedAnInvalidResponse"));
+        const plan = await preview(dialog, selected, owner, after);
         return { selected, owner, after, plan };
       },
       afterSuccess: ({ selected, owner, after, plan }) =>
         reviewExisting(selected, owner, plan, after),
     });
+    const data = requireElement<HTMLSelectElement>(dialog, '[name="kind"]');
     const scope = requireElement<HTMLSelectElement>(dialog, '[name="scope"]');
     const owner = requireElement<HTMLInputElement>(dialog, '[name="userId"]');
     const update = () => {
+      for (const select of [data, scope]) {
+        const selection = requireElement<HTMLElement>(
+          dialog,
+          `[data-selected="${select.name}"]`,
+        );
+        selection.textContent = select.selectedOptions[0]?.text ?? "";
+        selection.hidden = !select.value;
+      }
       owner.required = scope.value === "user";
       owner.disabled = !owner.required;
     };
+    data.onchange = update;
     scope.onchange = update;
     update();
   }

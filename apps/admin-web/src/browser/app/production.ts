@@ -74,10 +74,40 @@ function timings(stage: Stage) {
     </dl>${stage.evidence?.telemetryTruncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}</section>`;
 }
 
-function overview(value: Manifest) {
-  const timing = value.recordedTiming;
+function pdfInspection(value: Manifest) {
   const quality = value.production?.qualityReport;
   const check = quality?.structure;
+  if (!check) return { badge: "", section: "" };
+  const failed = check.status === "failed";
+  const review = check.status === "requires_review";
+  const label = m(
+    check.status === "not_checked"
+      ? "pdfCheckUnavailable"
+      : check.status === "passed"
+        ? "pdfCheckPassed"
+        : failed
+          ? "pdfCheckFailed"
+          : "pdfCheckReview",
+  );
+  const badge =
+    failed || review
+      ? ` <span class="state big" data-icon="${failed ? "failure" : "warning"}">${label}</span>`
+      : "";
+  const notice = failed
+    ? ' class="notice bad"'
+    : review
+      ? ' class="notice warn"'
+      : "";
+  const section = `<section${notice}><h3>${m("pdfStructureCheck")}</h3><p><strong>${label}</strong></p>
+  ${check.reasons.map((line) => `<p><bdi>${escape(line)}</bdi></p>`).join("")}
+  ${check.truncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}
+  ${review ? `<p>${m("pdfReviewNotice")}</p>` : ""}
+  ${failed ? `<p>${m(quality.inspectorVersion < 8 ? "pdfCheckLegacy" : "pdfStructureNotice")}</p>` : ""}</section>`;
+  return { badge, section };
+}
+
+function overview(value: Manifest) {
+  const timing = value.recordedTiming;
   return `<div class="grid">
   <section><h3>${m("inputs")}</h3><dl class="details">
   ${field(appMessage("document"), value.entrypoint)}
@@ -101,15 +131,6 @@ function overview(value: Manifest) {
   ${field(appMessage("finishedTime"), date(timing.finishedAt))}
   ${profile("requestedDate", value.reproducibility)}
   </dl></section></div>
-  ${
-    check
-      ? `<section><h3>${m("pdfStructureCheck")}</h3><p><strong>${m(check.status === "not_checked" ? "pdfCheckUnavailable" : check.status === "passed" ? "pdfCheckPassed" : check.status === "failed" ? "pdfCheckFailed" : "pdfCheckReview")}</strong></p>
-  ${check.reasons.map((line) => `<p><bdi>${escape(line)}</bdi></p>`).join("")}
-  ${check.truncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}
-  ${check.status === "requires_review" ? `<p>${m("pdfReviewNotice")}</p>` : ""}
-  ${check.status === "failed" ? `<p>${m(quality.inspectorVersion < 8 ? "pdfCheckLegacy" : "pdfStructureNotice")}</p>` : ""}</section>`
-      : ""
-  }
   <div class="grid">${value.workerObservations.map(timings).join("")}
   ${value.outputs
     .filter((name) => !value.workerObservations.some((s) => s.stage === name))
@@ -258,12 +279,14 @@ function collections(value: Manifest) {
 
 export function productionDetails(fetcher: Fetcher, id: string) {
   const details = document.createElement("details");
+  const title = `${m("productionDetails")} / ${m("pdfStructureCheck")}`;
   details.className = "production";
-  details.innerHTML = `<summary>${m("productionDetails")}</summary>
+  details.innerHTML = `<summary>${title}</summary>
     <div class="stack"><div class="actions"><a class="btn" download="${escape(id)}-manifest.json" href="/app/api/v1/jobs/${encodeURIComponent(id)}/manifest">${m("saveJson")}</a></div>
     <div class="stack" data-records></div><div class="actions"><button class="btn" hidden>${m("fontMore")}</button><span role="status"></span></div></div>`;
   const more = required(details.querySelector("button"), "button"),
-    status = required(details.querySelector("span"), "status"),
+    summary = required(details.querySelector("summary"), "summary"),
+    status = required(details.querySelector("[role=status]"), "status"),
     content = required(
       details.querySelector<HTMLElement>("[data-records]"),
       "records",
@@ -283,13 +306,17 @@ export function productionDetails(fetcher: Fetcher, id: string) {
       ]);
       if (offset && signature !== identity) {
         offset = 0;
+        summary.innerHTML = title;
         content.replaceChildren();
         throw new Error(appMessage("changed"));
       }
       signature = identity;
       const groups = collections(value);
-      if (!offset)
+      if (!offset) {
+        const inspection = pdfInspection(value);
+        summary.innerHTML = title + inspection.badge;
         content.innerHTML =
+          inspection.section +
           overview(value) +
           groups
             .map(
@@ -301,6 +328,7 @@ export function productionDetails(fetcher: Fetcher, id: string) {
         <ul class="files${group.title === "fonts" || group.title === "pinnedFonts" ? "" : " attributes"}"></ul></section>`,
             )
             .join("");
+      }
       const lists = content.querySelectorAll("ul");
       let firstNew: HTMLElement | null = null;
       for (const [index, group] of groups.entries()) {

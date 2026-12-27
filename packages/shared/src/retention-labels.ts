@@ -15,11 +15,11 @@ const labels = {
   },
   ja: {
     host: "サーバー設定",
-    user: "利用者設定",
+    user: "利用者の設定",
     project: "プロジェクト設定",
     final: "最終版",
     hold: "個別保存",
-    job: "ジョブで使用",
+    job: "変換で使用中",
     revision: "保存版の入力",
     download: "ダウンロード中",
     unknown: "不明",
@@ -235,5 +235,5 @@ export function retentionLabel(
     ...value.reasons.map((reason: keyof typeof labels.en) => t[reason]),
   ]
     .filter(Boolean)
-    .join(", ");
+    .join(t === labels.ja ? "、" : ", ");
 }

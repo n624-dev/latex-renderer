@@ -6,8 +6,8 @@ description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "75563e65ce76"
-translatedFrom: "a6404cd87a02"
+revision: "b4b8b6dabc75"
+translatedFrom: "29265f569c35"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -108,7 +108,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `POST` | `/api/v1/pdf-inspections/compare` | 比较两个 PDF 的检查结果 |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | 读取或请求指定 PDF 的检查 |
 
-如需在以下任一响应中包含执行详情，请发送请求头 `Prefer: render-production-v2`。
+如需获取执行详情，请使用 `Prefer: render-production-v1`。如需同时获取字体信息，请改用 `Prefer: render-production-v2`。旧版服务器可能会忽略不支持的偏好设置并返回 HTTP 200。如果使用 v2 时清单中缺少 `production` 或 PDF 比较结果中缺少 `executionComparison`，请使用 v1 重新发送相应请求。
 
 `fontEvidence` / `fontDiff` — PDF 字体名称、嵌入和子集情况与每个任务固定的注册字体版本分开比较。不会启动新检查。缺失或不完整的记录不参与比较。
 

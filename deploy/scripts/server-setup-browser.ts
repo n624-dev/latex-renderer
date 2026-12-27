@@ -1,4 +1,5 @@
 import {
+  deliveryFeedback,
   deliveryConfirmation,
   type DeliveryRequest,
 } from "../../packages/server-setup-core/src/delivery-review.mjs";
@@ -47,6 +48,7 @@ import {
 import {
   settingOptionLabel,
   settingValue,
+  showProxyContext,
 } from "../../packages/server-setup-core/src/setting-display.mjs";
 import { resourceFindingText } from "../../packages/server-setup-core/src/resource-finding-view.mjs";
 import type { ResourceFinding } from "./host-resources.mjs";
@@ -1415,7 +1417,27 @@ function installSetup() {
     if (key === "retire") trigger.className = "danger";
   }
 
+  let deliveryStatus: DeliveryChannel | undefined;
+  function clearDeliveryFeedback(channel: DeliveryChannel) {
+    const feedback = el("feedback-" + channel);
+    feedback.hidden = true;
+    setText(feedback, "");
+    if (deliveryStatus === channel) {
+      deliveryStatus = undefined;
+      status("");
+    }
+  }
+  function reportDelivery(channel: DeliveryChannel, label: Label) {
+    if (expired || page !== "delivery") return;
+    deliveryStatus = channel;
+    const feedback = el("feedback-" + channel);
+    setText(feedback, label);
+    feedback.hidden = false;
+    setText(el("status"), label);
+  }
   function clearDelivery() {
+    clearDeliveryFeedback("webhook");
+    clearDeliveryFeedback("smtp");
     (el("notify-connection") as HTMLSelectElement).selectedIndex = 0;
     for (const field of el("delivery").querySelectorAll("input")) {
       if (field.type === "checkbox") field.checked = false;
@@ -1465,6 +1487,9 @@ function installSetup() {
         t("deliverySaveFirst", { apply: t("applyTheseSettings") }),
       );
 
+      const section = el("delivery-" + channel);
+      section.oninput = section.onchange = () => clearDeliveryFeedback(channel);
+
       function updateTest(trigger: HTMLButtonElement) {
         const dirty =
           hasDestination() ||
@@ -1489,7 +1514,8 @@ function installSetup() {
         const trigger = button(actions, msg(title), () => {
           if (action === "test" && !updateTest(trigger)) return;
           const expectedVersion = review.versions?.[channel];
-          if (!expectedVersion) return status("SETTINGS_CHANGED");
+          if (!expectedVersion)
+            return reportDelivery(channel, msg("SETTINGS_CHANGED"));
           const request: DeliveryRequest = {
             action,
             channel,
@@ -1502,7 +1528,7 @@ function installSetup() {
               (_, index) => checkboxes[index]?.checked,
             );
             if (!request.kinds.length) {
-              status("invalidSettings");
+              reportDelivery(channel, msg("invalidSettings"));
               return;
             }
             if (hasDestination()) {
@@ -1513,29 +1539,59 @@ function installSetup() {
               }
               request.destination = destination;
             } else if (!enabled) {
-              status("invalidSettings");
+              reportDelivery(channel, msg("invalidSettings"));
               return;
             }
           }
           const confirmation = deliveryConfirmation(review, request, t);
-          if (!confirmation) return status("invalidSettings");
+          if (!confirmation)
+            return reportDelivery(channel, msg("invalidSettings"));
           hideSecrets();
           ask(title, confirmation, async () => {
             if (action === "test" && !updateTest(trigger)) return;
+            clearDeliveryFeedback(channel);
             foreground(true);
             el("delivery").inert = true;
             open("home", false);
             try {
               const result = await post("/api/notifications", request);
-              if (!expired) {
-                showDelivery(result, channel);
-                status(action === "test" ? "deliveryQueued" : "hostDone");
-              }
+              if (expired || page !== "delivery") return;
+              // A test changes only the queue marker. Keep the reviewed controls
+              // intact and require a matching acknowledgement before reporting it.
+              if (action === "test") {
+                if (
+                  !expectedId ||
+                  result.saved[channel] !== expectedId ||
+                  result.versions?.[channel] !== expectedVersion ||
+                  !Array.isArray(result[channel]) ||
+                  !result[channel].length
+                )
+                  return reportDelivery(channel, () =>
+                    deliveryFeedback(channel, action, "unknown", t),
+                  );
+              } else showDelivery(result, channel);
+              reportDelivery(channel, () =>
+                deliveryFeedback(channel, action, "accepted", t),
+              );
             } catch (error) {
-              status(
-                errorMessage(error) === "SETTINGS_CHANGED"
-                  ? "SETTINGS_CHANGED"
-                  : "operationFailed",
+              if (errorMessage(error) === "SETTINGS_CHANGED")
+                return reportDelivery(channel, msg("SETTINGS_CHANGED"));
+              // A lost reply or REQUEST_FAILED can follow a successful write.
+              const rejected =
+                error instanceof Error &&
+                "status" in error &&
+                ((error.status === 400 &&
+                  error.message === "INVALID_REQUEST") ||
+                  (error.status === 409 && error.message === "SESSION_BUSY") ||
+                  (error.status === 413 &&
+                    error.message === "REQUEST_TOO_LARGE"));
+              reportDelivery(channel, () =>
+                deliveryFeedback(
+                  channel,
+                  action,
+                  rejected ? "rejected" : "unknown",
+                  t,
+                ),
               );
             } finally {
               foreground(false);
@@ -1868,10 +1924,37 @@ function installSetup() {
   >();
   function metadata(parent: HTMLElement, item: Field) {
     const ids: string[] = [];
+    const input = controls.get(item.name)?.input;
+    if (
+      input instanceof HTMLInputElement &&
+      item.unit === "bytes" &&
+      item.scale === 1
+    ) {
+      const hint = add(parent, "small");
+      hint.id = `bytes-${item.name}`;
+      ids.push(hint.id);
+      const updateHint = () => {
+        const bytes = input.valueAsNumber;
+        hint.textContent =
+          input.validity.valid && Number.isSafeInteger(bytes) && bytes >= 1024
+            ? formatBytes(bytes)
+            : "";
+        hint.hidden = !hint.textContent;
+      };
+      updateHint();
+      input.addEventListener("input", updateHint);
+      input.addEventListener("change", updateHint);
+    }
     if (item.description) {
-      const description = add(parent, "small", msg(item.description));
-      description.id = `description-${item.name}`;
-      ids.push(description.id);
+      // Both project controls share one note in the retention group.
+      const shared = item.description === "projectPinningHelp";
+      const id = shared ? "project-pinning-help" : `description-${item.name}`;
+      if (
+        !shared ||
+        !parent.parentElement?.querySelector("#project-pinning-help")
+      )
+        add(parent, "small", msg(item.description)).id = id;
+      ids.push(id);
     }
     const { minimum, maximum } = item;
     if (
@@ -1891,10 +1974,7 @@ function installSetup() {
       range.id = `range-${item.name}`;
       ids.push(range.id);
     }
-    if (ids.length)
-      controls
-        .get(item.name)
-        ?.input.setAttribute("aria-describedby", ids.join(" "));
+    if (ids.length) input?.setAttribute("aria-describedby", ids.join(" "));
     if (!initial && item.effective != null && item.effective !== "") {
       const element = add(
         parent,
@@ -2639,6 +2719,8 @@ function installSetup() {
           add(row, "p", overrideWarning(field));
         }
       }
+      if (value.diff.some(({ name }) => retentionOptions(name)))
+        add(summary, "p", t("projectPinningHelp"));
     } else if (value.unchanged) add(summary, "p", t("noChanges"));
     const outputChanged = value.diff.some(
       ({ name }) =>
@@ -2680,7 +2762,7 @@ function installSetup() {
       add(summary, "p", resourceFindingText(finding, t));
     if (
       value.trustLoopbackProxy !== undefined &&
-      !value.diff.some(({ name }) => name === "operator.trustLoopbackProxy")
+      showProxyContext(value.diff, fields, initial || ingress)
     ) {
       const field = fields.get("operator.trustLoopbackProxy");
       labelRow(

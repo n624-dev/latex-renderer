@@ -79,6 +79,8 @@ export function retentionSettingDefinitions(environment) {
       const maximum = draftAge
         ? Math.min(legacy, field.maximum)
         : field.maximum;
+      // Cleanup historically accepted longer Source and audit lifetimes from
+      // the host. Preserve them on reset while bounding new overrides.
       const liveHistory =
         name === "sourceHistoryRetentionDays" ||
         name === "auditLogRetentionDays";

@@ -7,6 +7,7 @@ import {
   runServerConfigCommand,
 } from "../deploy/scripts/server-config-cli.mjs";
 import { readSetupDiagnostics } from "../deploy/scripts/server-setup-diagnostics.mjs";
+import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
 import {
   importServerSetupReview,
   initialServerSetupDefaults,
@@ -269,6 +270,112 @@ describe("server config help and output", () => {
     },
   );
 
+  it.each(displayLocales.filter((locale) => locale !== "en"))(
+    "uses %s for both get rows and keeps zero in JSON",
+    async (locale) => {
+      const context = host({
+        readSetupHost: () => ({
+          current,
+          overrides: { ALLOW_PROJECT_ARTIFACT_PINNING: 0 },
+          inventory: [],
+        }),
+      });
+      const args = ["config", "get", "ALLOW_PROJECT_ARTIFACT_PINNING"];
+      try {
+        vi.stubEnv("N624_SETUP_LOCALE", "en");
+        const json = await run(args, context);
+        vi.stubEnv("N624_SETUP_LOCALE", locale);
+        expect(await run([...args, "--format=json"], context)).toEqual(json);
+        const { code, result, text } = await run(
+          [...args, "--format=text"],
+          context,
+        );
+        expect(code).toBe(0);
+        expect(result).toEqual(json.result);
+        expect(result).toMatchObject({
+          setting: { host: 1, override: 0, effective: 0 },
+          inventory: { default: 1, effective: 0 },
+        });
+        const { storageNo, storageYes } = setupTexts(locale);
+        if (!storageNo || !storageYes)
+          throw new Error(`Missing storage permission labels for ${locale}`);
+        expect(text?.match(/^ {2}effective: .*$/gm)).toEqual([
+          "  effective: " + storageNo,
+          "  effective: " + storageNo,
+        ]);
+        expect(text).toContain("host: " + storageYes);
+        expect(text).toContain("override: " + storageNo);
+        expect(text).toContain(
+          "reason: Long-term storage of Project results. Use allow or deny.",
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.each([
+    [1, "期限付き"],
+    [2, "最終版のみ"],
+    [3, "選んだ変換"],
+    [4, "成功した最新の変換"],
+    [5, "成功した変換すべて"],
+  ] as const)(
+    "shows mode %i in Japanese settings and inventory",
+    async (mode, label) => {
+      const context = host({
+        readSetupHost: () => ({
+          current,
+          overrides: {
+            PROJECT_OUTPUT_MODE: mode,
+            ALLOW_PROJECT_ARTIFACT_PINNING: 0,
+          },
+          inventory: [
+            {
+              environment: "OTHER",
+              file: "renderer.env",
+              effective: 1,
+              reason: "allow",
+            },
+            {
+              environment: "SECRET",
+              file: "renderer.env",
+              effective: "hidden-value",
+              secret: true,
+            },
+          ],
+        }),
+      });
+      try {
+        vi.stubEnv("N624_SETUP_LOCALE", "ja_JP.UTF-8");
+        const { code, result, text } = await run(
+          ["config", "list", "--format=text"],
+          context,
+        );
+        expect(code).toBe(0);
+        expect(result).toEqual((await run(["config", "list"], context)).result);
+        const rows = text?.replace(/ +/g, " ");
+        expect(rows).toContain(
+          ` operator.projectOutputMode ${label} 最終版のみ ${label} 最終版のみ`,
+        );
+        expect(rows).toContain(
+          ` PROJECT_OUTPUT_MODE renderer.env ${label} SQLite`,
+        );
+        expect(rows).toContain(
+          " operator.allowProjectArtifactPinning いいえ はい いいえ はい",
+        );
+        expect(rows).toContain(
+          " ALLOW_PROJECT_ARTIFACT_PINNING renderer.env いいえ SQLite",
+        );
+        expect(rows).toContain(" OTHER renderer.env 1 - allow");
+        expect(rows).toContain(" SECRET renderer.env (秘密情報)");
+        expect(text).not.toContain("hidden-value");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("accepts named retention settings and keeps text and wire values separate", async () => {
     const context = host({
       inspectSetupOperation: () => ({
@@ -279,18 +386,16 @@ describe("server config help and output", () => {
         units: [],
       }),
     });
-    const preview = await run(
-      [
-        "config",
-        "preview",
-        "--set",
-        "operator.projectOutputMode=latest",
-        "--set",
-        "operator.allowProjectArtifactPinning=deny",
-        "--format=text",
-      ],
-      context,
-    );
+    const previewArgs = [
+      "config",
+      "preview",
+      "--set",
+      "operator.projectOutputMode=latest",
+      "--set",
+      "operator.allowProjectArtifactPinning=deny",
+      "--format=text",
+    ];
+    const preview = await run(previewArgs, context);
     expect(preview.result.diff).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -335,6 +440,22 @@ describe("server config help and output", () => {
       context,
     );
     expect(numeric.result.diff).toEqual(preview.result.diff);
+    try {
+      vi.stubEnv("N624_SETUP_LOCALE", "ja");
+      const localized = await run(previewArgs, context);
+      expect(localized.result).toEqual(preview.result);
+      expect(localized.text).toMatch(
+        /operator\.projectOutputMode +最終版のみ +成功した最新の変換/,
+      );
+      expect(localized.text).toMatch(
+        /operator\.allowProjectArtifactPinning +はい +いいえ/,
+      );
+      const schema = await run(["config", "schema", "--format=text"]);
+      expect(schema.text).toContain("timed|final|individual|latest|all");
+      expect(schema.text).toContain("deny|allow");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("passes the reason to the host and returns the audit result", async () => {

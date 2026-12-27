@@ -282,6 +282,10 @@ it("freezes the default mode at creation and respects a per-user ban", () => {
   const original = projects.create(actor, "Original").id;
   db.settings.upsert("project_output_mode", 4, "test", timestamp);
   const latest = projects.create(actor, "New").id;
+  expect(retention.get(actor, latest)).toMatchObject({
+    mode: "latest",
+    pinningAllowed: true,
+  });
   db.settings.setUserRetention(
     actor.userId,
     "allow_project_artifact_pinning",
@@ -295,6 +299,26 @@ it("freezes the default mode at creation and respects a per-user ban", () => {
     pinningAllowed: false,
   });
   expect(retention.get(actor, restricted).mode).toBe("timed");
+});
+
+it("a user allowance cannot override a server ban at project creation", () => {
+  const projects = new ProjectOperations(db);
+  const retention = new ProjectOutputRetention(db);
+  const permission = "allow_project_artifact_pinning";
+  db.settings.upsert("project_output_mode", 3, "test", timestamp);
+  db.settings.setUserRetention(actor.userId, permission, 1);
+  const allowed = projects.create(actor, "Allowed").id;
+  expect(retention.get(actor, allowed)).toMatchObject({
+    mode: "individual",
+    pinningAllowed: true,
+  });
+  db.settings.upsert(permission, 0, "test", timestamp);
+  const blocked = projects.create(actor, "Server ban").id;
+  expect(retention.get(actor, blocked)).toMatchObject({
+    mode: "timed",
+    pinningAllowed: false,
+  });
+  expect(retention.get(actor, allowed).mode).toBe("individual");
 });
 
 it("counts missing path indexes only once across sparse pages and full result pages", () => {

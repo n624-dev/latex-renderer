@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "b5935892a261"
-translatedFrom: "d1b09b1be4d3"
+revision: "1db8d20cf4c5"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -164,7 +164,12 @@ Gdy ograniczenie jest aktywne, nowe zadania, nowe podglądy wersji roboczych i p
 
 ### Przechowywanie wyników i wejść {#render-retention-controls}
 
-**Zastosuj okres przechowywania do istniejących danych** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Wszyscy użytkownicy
+**Zastosuj okres przechowywania do istniejących danych** — `POST /system/retention`, `admin:jobs:write`
+
+- **Dane do zmiany** — Wyniki (`outputs`) / Pliki wejściowe (`sources`)
+- **Zakres** — Jeden użytkownik (`--user <user-id>`) / Wszyscy użytkownicy
+
+W panelu administracyjnym możesz pominąć stronę bez wprowadzania zmian. Skrócone zostaną tylko terminy uwzględnione w liczniku na tej stronie. Jeśli dane się zmienią, sprawdź tę samą stronę ponownie i zatwierdź nowy plan.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Ustaw godziny i zgodę na długie przechowywanie w limitach użytkownika. Tylko 
 
 - Następne czyszczenie — Przechowywanie historii danych wejściowych (`source_history_retention_days`), Przechowywanie dziennika audytu (`audit_log_retention_days`).
 - Nowe projekty (`project_output_mode`) — Czasowo `timed`, Tylko wersja końcowa `final`, Wybrane konwersje `individual`, Ostatnia udana konwersja `latest`, Wszystkie udane konwersje `all`
-- Długie przechowywanie (`allow_project_artifact_pinning`) — Tak `allow`, Nie `deny`
+- Zezwól na bezterminowe przechowywanie wyników konwersji (`allow_project_artifact_pinning`) — Tak `allow`, Nie `deny`
+
+Jeśli serwer lub konto nie pozwala na bezterminowe przechowywanie, wyniki nowych projektów wygasają niezależnie od ustawień domyślnych.
 
 Użyj `--user`, aby ustawić limit użytkownika w granicach limitu serwera. Ustawienie `allow_project_artifact_pinning` na `deny` blokuje nowe zapisy długoterminowe. Dotychczasowe pozostają. Tylko właściciel może znieść blokadę.
 
@@ -234,6 +241,8 @@ Wysyłanie jest domyślnie wyłączone. Po instalacji właściciel serwera może
 Wybierz zdarzenia. Pozostaw wszystkie pola celu puste, aby go zachować. Zmiana lub wyłączenie celu usuwa oczekujące wiadomości. Jeśli zachowasz cel, usunięte zostaną tylko oczekujące wiadomości dotyczące odznaczonych zdarzeń.
 
 Test trafia do zapisanego celu. Najpierw zastosuj zmiany kanału. Przed potwierdzeniem sprawdź identyfikator. Zmienia się po zastąpieniu celu i nie ujawnia adresu.
+
+Test w kolejce oznacza, że serwer go przyjął. Sprawdź odbiór u adresata. Jeśli przyjęcie testu jest niepewne, przed ponowną próbą sprawdź stan dostarczenia w powiadomieniach panelu administracyjnego.
 
 Jeśli podczas sprawdzania zmieni się zapisany cel lub wybór zdarzeń dla tego kanału, kreator anuluje zapis, wyłączenie lub test. Otwórz ponownie ustawienia wysyłania powiadomień i sprawdź aktualne wartości.
 

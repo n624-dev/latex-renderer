@@ -75,7 +75,7 @@ it("keeps one reference per item for a client on the same Renderer profile", () 
   const references = new RelayReferences(key);
   const connection = {
     id: "authorization-a",
-    oauthClientId: "client-a",
+    clientId: "client-a",
     instanceId: "instance-a",
     profileId: "profile-a",
   } as Parameters<RelayReferences["seal"]>[0];
@@ -101,7 +101,7 @@ it("keeps one reference per item for a client on the same Renderer profile", () 
     expect(() => references.open(other, "object", reference)).toThrow();
   expect(() => references.open(connection, "cursor", reference)).toThrow();
 
-  const otherClient = { ...connection, oauthClientId: "client-b" };
+  const otherClient = { ...connection, clientId: "client-b" };
   expect(nonce(references.seal(otherClient, "object", id))).not.toBe(
     nonce(reference),
   );
@@ -160,11 +160,11 @@ it("isolates authorizations without a recorded client even from a matching clien
   );
   const stored = store.authorization(first.id);
   if (!stored) throw new Error("Missing authorization");
-  expect(stored.oauthClientId).toBeNull();
+  expect(stored.clientId).toBeNull();
   const references = new RelayReferences(Buffer.alloc(32, 7));
   const value = references.seal(first, "cursor", "next");
   expect(references.open(stored, "cursor", value)).toBe("next");
-  for (const other of [second, { ...first, oauthClientId: first.id }]) {
+  for (const other of [second, { ...first, clientId: first.id }]) {
     expect(references.seal(other, "cursor", "next")).not.toBe(value);
     expect(() => references.open(other, "cursor", value)).toThrow(
       "invalid_reference",
@@ -235,7 +235,7 @@ describe("public MCP connection storage", () => {
     const { auth } = publicGatewaySession(tokens, reconnected);
     expect(auth).toMatchObject({
       id: reconnected.id,
-      oauthClientId: "test-client",
+      clientId: "test-client",
       profileId: profile.id,
       transportId: transport.id,
     });
@@ -550,7 +550,7 @@ describe("public MCP connection storage", () => {
         store.oauth.accessAuthorization("access-hash", `${issuer}/mcp`, aged),
       ).toMatchObject({
         id: "legacy-approval",
-        oauthClientId: clientId,
+        clientId,
         profileId: "stable-profile",
         scopes: ["mcp:read"],
       });
@@ -631,13 +631,13 @@ describe("public MCP connection storage", () => {
   );
   it.each([null, "client-a"])(
     "binds cleanup user IDs in previews and results to the profile and client (%s)",
-    (oauthClientId) => {
+    (clientId) => {
       const { store, agent, input } = fixture();
       const pending = store.createAuthorization(
         { ...input, transportId: agent.id },
         0,
       );
-      const auth = { ...pending, oauthClientId };
+      const auth = { ...pending, clientId };
       const references = new RelayReferences(Buffer.alloc(32, 6));
       const userId = "user_" + "a".repeat(32);
       const cleanup = { affectedUsers: [userId], entries: [{ userId }] };
@@ -646,10 +646,10 @@ describe("public MCP connection storage", () => {
         expect(JSON.stringify(sealed)).not.toContain(userId);
         expect(references.arguments(auth, sealed)).toEqual({ result });
         expect(() =>
-          references.arguments({ ...auth, oauthClientId: "client-b" }, sealed),
+          references.arguments({ ...auth, clientId: "client-b" }, sealed),
         ).toThrow("invalid_reference");
         const reconnect = { ...auth, id: auth.id + "2" };
-        if (oauthClientId)
+        if (clientId)
           expect(references.arguments(reconnect, sealed)).toEqual({ result });
         else
           expect(() => references.arguments(reconnect, sealed)).toThrow(

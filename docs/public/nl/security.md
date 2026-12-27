@@ -6,8 +6,8 @@ description: Bescherm inloggegevens en ingezonden bestanden en lees hoe de toega
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1db8c1549544"
-translatedFrom: "15c13832f700"
+revision: "7a6e0816296b"
+translatedFrom: "d858daacb038"
 ---
 
 - Vraag de beheerder onmiddellijk om een gelekte API-sleutel in te trekken en een nieuwe uit te geven.
@@ -26,6 +26,8 @@ Alle LaTeX-bronnen en bijlagen gelden als onbetrouwbare invoer. Symbolische kopp
 ## Openbare pagina's en beheer {#公開領域と管理領域}
 
 **Toestemming om invoerbestanden te downloaden** — Controleer de weergavenaam of sleutelnaam, de ID en de huidige toestemming voordat je het downloaden van invoerbestanden van andere gebruikers toestaat. Alleen eigenaren kunnen beheerders en API-sleutels voor beheer afzonderlijk toegang geven. Toegang staat standaard uit, ook voor `admin:*`. Bij elke download worden reden en resultaat vastgelegd. Als de toegang vóór de bevestiging verandert, open je het venster opnieuw en controleer je de huidige instelling. Als je de toestemming intrekt, wordt de API-sleutel niet ingetrokken.
+
+Zonder rechtstreeks opslaan op schijf kunt u maximaal 32 MiB downloaden. Gebruik voor grotere bestanden een browser die rechtstreeks kan opslaan of de beheer-CLI met streaming en een afzonderlijk goedgekeurde sleutel.
 
 Een gebruiker met de rol Beheerder kan ook met downloadtoestemming geen invoerbestanden downloaden van een account met de rol Eigenaar. Bij een download via de beheerfuncties moet ook de gebruiker die de bestanden in de browser controleert of het account dat bij de API-sleutel voor beheer hoort de rol Eigenaar hebben. De gebruiker in de browser of de gebruikte sleutel moet afzonderlijk toestemming hebben gekregen om te downloaden.
 

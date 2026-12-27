@@ -1,4 +1,7 @@
-import { deliveryConfirmation } from "../../packages/server-setup-core/src/delivery-review.mjs";
+import {
+  deliveryFeedback,
+  deliveryConfirmation,
+} from "../../packages/server-setup-core/src/delivery-review.mjs";
 import {
   retentionCode,
   retentionOptions,
@@ -23,6 +26,7 @@ import { resourceFindingText } from "../../packages/server-setup-core/src/resour
 import {
   settingOptionLabel,
   settingValue,
+  showProxyContext,
 } from "../../packages/server-setup-core/src/setting-display.mjs";
 import {
   terminalSetupLocale,
@@ -304,9 +308,11 @@ function showConfirmation(io, fields, value, initial, ingress) {
       warnOverride(io, item);
     }
   }
+  if (value.diff.some(({ name }) => retentionOptions(name)))
+    io.print(t("projectPinningHelp"));
   if (
     value.trustLoopbackProxy !== undefined &&
-    !value.diff.some(({ name }) => name === "operator.trustLoopbackProxy")
+    showProxyContext(value.diff, fields, initial || ingress)
   ) {
     const field = fields.get("operator.trustLoopbackProxy");
     io.print(
@@ -780,8 +786,20 @@ export async function runDeliveryCui(run, io) {
       (await io.ask(t("typeApplyToApplyAnythingElse") + " ")).trim() !== "APPLY"
     )
       return;
-    await run(request);
-    io.print(t(action === "test" ? "deliveryQueued" : "hostDone"));
+    try {
+      await run(request);
+    } catch (error) {
+      if (error?.code === "SETTINGS_CHANGED") throw error;
+      const rejected = [
+        "INVALID_REQUEST",
+        "SESSION_BUSY",
+        "REQUEST_TOO_LARGE",
+      ].includes(error?.code);
+      return io.print(
+        deliveryFeedback(channel, action, rejected ? "rejected" : "unknown", t),
+      );
+    }
+    io.print(deliveryFeedback(channel, action, "accepted", t));
   } catch (error) {
     io.print(
       t(

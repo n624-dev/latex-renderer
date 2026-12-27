@@ -68,6 +68,18 @@ it.each(displayLocales)(
   },
 );
 
+it.each(["🇩🇪", "👩‍💻", "👍🏽", "1️⃣"])(
+  "wraps %s as a single two-cell grapheme next to text and options",
+  (symbol) => {
+    const mixed = `日${symbol}本`;
+    expect(terminalWidth(mixed)).toBe(6);
+    expect(wrapTerminal(mixed, 4)).toBe(`日${symbol}\n本`);
+    expect(wrapTerminal(mixed, 3)).toBe(`日\n${symbol}\n本`);
+    expect(wrapTerminal(`--name${symbol}`, 7)).toBe(`--name\n${symbol}`);
+    expect(wrapTerminal(mixed, undefined)).toBe(mixed);
+  },
+);
+
 it("counts terminal cells and preserves flags, indentation and explicit breaks", () => {
   expect(terminalWidth("文A한e\u0301")).toBe(6);
   const text =

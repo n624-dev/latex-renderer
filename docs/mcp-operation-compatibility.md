@@ -108,6 +108,8 @@ Local MCPとCLIは、Rendererへの接続が失敗した場合（接続拒否、
 
 Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADMISSION_UNCERTAIN` と `admissionUncertain`、再利用する `idempotencyKey` を返します。接続失敗が原因の場合は、その原因コードも同じ方法で示します（CLIのJSON出力では `details.cause`）。受理済みJobの状態を読めなかった場合は、`RENDER_STATUS_UNAVAILABLE` と再実行用の詳細を返します。描画の途中で中断した場合も、従来の中断コードを返します。
 
+全体または利用者別の設定で変換結果を期限なしで保存できない場合、既定の保存方式にかかわらず新規プロジェクトは `timed` で始まります。既存の保存指定は残ります。
+
 HTTP API の `POST /api/v1/projects`、CLI の `projects create`、MCP の `create_project` は、同じ名前とキーで24時間以内に再送すると同じProject IDを返します。CLIとLocal MCPは一時的な接続失敗時に同じキーで1回再試行します。キーが不明な場合は、再作成の前に `list_projects` で確認してください。
 
 Jobの操作では読み取り専用の状態確認だけを再試行します。対象は、一時的な接続失敗（名前解決の失敗 `ENOTFOUND`・`EAI_FAIL` は除く）、ゲートウェイの502・503・504、CDNの520〜524、Rendererの保守中応答（503 `MAINTENANCE`）、429のリクエスト制限です。待ち時間は1秒から倍々に延び、最長8秒です。再試行は最大5回で、呼び出し側の期限と中止に従います。受理直後の最初の状態確認は、再試行を含めて約20秒で打ち切ります。打ち切った場合は、最後の失敗の内容にかかわらず `RENDER_STATUS_UNAVAILABLE`（503）と再実行用の詳細を返します。`Retry-After`（秒数またはHTTP日付）は最長30秒まで尊重し、残りの期限は超えません。Job作成、アップロード、チケット更新、成果物の検証は再試行しません。
@@ -190,7 +192,7 @@ CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`req
 
 ## 描画・成果物・プレビュー
 
-Local、Remote、Public MCP の `get_render_status` は `waitSeconds`（0〜10の整数、省略時は0）まで待ち、ジョブが終了したら早めに返します。未完了なら `result.nextCheckSeconds` 秒後に再確認します。接続を切ってもジョブは続きます。Public は待機中に中継枠を占有せず、個々の読み取りに通常の回数制限が適用されます。ゲートウェイまたはエージェントが混雑している場合は `gateway_busy` の `error.retryAfterSeconds` を目安にします。結果が不明な場合は先に状態を確認します。
+Local、Remote、Public MCP の `get_render_status` は `waitSeconds`（0〜10の整数、省略時は0）まで待ち、ジョブが終了したら早めに返します。未完了なら `result.nextCheckSeconds` 秒後に再確認します。接続を切ってもジョブは続きます。Public では待機中に中継枠を解放し、再確認の間隔を徐々に延ばします。個々の読み取りには通常の回数制限が適用されます。同じプロフィールの接続で共有する自動再確認の枠を使い切ると、そのリクエストで最後に確認した状態を早めに返します。ゲートウェイまたはエージェントが混雑している場合は `gateway_busy` の `error.retryAfterSeconds` を目安にします。結果が不明な場合は先に状態を確認します。
 
 `job.observedAt` は状態の取得時刻です。3接続とも診断は成功時にログを省き、失敗時は最初のエラーの前後を返します。詳しくは `read_render_log` を使います。前の TeX 処理の警告はページ分割前に除外し、件数を `earlierWarningsOmitted` に返します。`includeEarlierPasses: true` で表示できます。処理回数が不明な警告は残ります。Local の詳細は `Prefer: diagnostics-v2` で取得できます。旧形式も読み取れます。
 

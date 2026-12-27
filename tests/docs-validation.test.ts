@@ -70,6 +70,11 @@ describe("public documentation CI validation", () => {
       ])
         expect(backups).toContain(label);
       const labels = appCatalog(locale);
+      for (const label of [
+        labels.cleanupSkipPage,
+        labels.cleanupReviewRemaining,
+      ])
+        expect(page("projects")).toContain(`**${label}**`);
       expect(page("web")).toContain(labels.retentionHours);
       expect(page("web")).toContain(labels.inheritRetention);
       expect(page("self-hosting")).toContain("`operator.managerBuilder=true`");
@@ -97,6 +102,16 @@ describe("public documentation CI validation", () => {
         cli.indexOf("set-retention <project-id> individual --plan-hash"),
       );
       const setup = page("server-setup");
+      for (const label of [
+        admin.pinningSetting,
+        admin.cleanupData,
+        admin.cleanupOutputs,
+        admin.inputFiles,
+        admin.cleanupScope,
+        admin.cleanupOneUser,
+        admin.cleanupAllUsers,
+      ])
+        expect(setup).toContain(label);
       expect(setup).toContain("`n624-latex projects storage <project-id>`");
       expect(setup).toMatch(/\(\/admin\/settings\/\).*→.*→/);
       expect(setup).toContain("`--scope initial`");
@@ -105,7 +120,15 @@ describe("public documentation CI validation", () => {
       expect(examples.length).toBeGreaterThan(0);
       for (const example of examples)
         expect(example).toMatch(/--scope (existing|ingress)\b/);
-      expect(page("api")).toContain("UPLOAD_TIMEOUT");
+      const api = page("api");
+      expect(api).toContain("UPLOAD_TIMEOUT");
+      for (const field of [
+        "Prefer: render-production-v1",
+        "Prefer: render-production-v2",
+        "production",
+        "executionComparison",
+      ])
+        expect(api, root).toContain(`\`${field}\``);
     }
   });
 

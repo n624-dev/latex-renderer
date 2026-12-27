@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -70,6 +70,7 @@ async function inspect(
           if (!tool.missing)
             await writeFile(join(output, "result.pdf"), "%PDF-1.7");
           const tools = String.raw`
+            rm() { return 126; }
             pdftoppm() { :; }
             pdfinfo() { :; }
             timeout() {
@@ -79,7 +80,7 @@ async function inspect(
                 "qpdf --version") [ "$EXIT_CODE" != 127 ] ;;
                 "qpdf --check") printf '%s\n' "$MESSAGE" >&2; return "$EXIT_CODE" ;;
                 "pdfinfo -f") echo "Pages: 1" ;;
-                *) return 1 ;;
+                *) printf 'partial output'; return 1 ;;
               esac
             }
           `;
@@ -105,6 +106,14 @@ async function inspect(
               timeout: 5000,
             },
           );
+          const remaining = await readdir(output);
+          for (const name of [
+            "font-info",
+            "extracted-text",
+            "navigation",
+            "navigation-data",
+          ])
+            expect(remaining).not.toContain(name);
         }
         for (const [name, text] of Object.entries(files))
           await writeFile(join(output, name), text);

@@ -6,8 +6,8 @@ description: Schützen Sie Zugangsdaten und hochgeladene Dateien und lernen Sie 
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7227b0c67975"
-translatedFrom: "15c13832f700"
+revision: "fefe7d053a67"
+translatedFrom: "d858daacb038"
 ---
 
 - Wurde ein API-Schlüssel offengelegt, lassen Sie ihn unverzüglich von der Administration widerrufen und ersetzen.
@@ -26,6 +26,8 @@ Alle LaTeX-Quellen und Anhänge gelten als nicht vertrauenswürdige Eingaben. Sy
 ## Öffentliche Bereiche und Verwaltung {#公開領域と管理領域}
 
 **Berechtigung zum Download von Eingabedateien** — Prüfen Sie den Anzeigenamen oder Schlüsselnamen, die ID und die aktuelle Berechtigung, bevor Sie den Download von Eingabedateien anderer Nutzer erlauben. Nur Eigentümer können Administratoren und Admin-API-Schlüssel einzeln berechtigen. Der Zugriff ist standardmäßig auch für `admin:*` deaktiviert. Grund und Ergebnis jedes Downloads werden protokolliert. Falls sich der Zugriff vor der Bestätigung ändert, öffnen Sie das Fenster erneut und prüfen Sie die aktuelle Einstellung. Der Entzug der Berechtigung widerruft den API-Schlüssel nicht.
+
+Ohne direktes Speichern auf dem Datenträger sind Downloads bis 32 MiB möglich. Nutzen Sie für größere Dateien einen Browser mit direkter Speicherung oder die Admin-CLI mit Streaming und einem separat freigegebenen Schlüssel.
 
 Wer die Rolle Administrator hat, kann auch mit Downloadberechtigung keine Eingabedateien eines Kontos mit der Rolle Eigentümer herunterladen. Für den Download über die Verwaltung muss auch der Nutzer, der die Dateien im Browser prüft, oder das Konto hinter dem Admin-API-Schlüssel die Rolle Eigentümer haben. Der Nutzer im Browser oder der verwendete Schlüssel benötigt eine eigene Downloadberechtigung.
 

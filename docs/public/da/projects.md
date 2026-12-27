@@ -6,8 +6,8 @@ description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigur
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "942954fd9994"
-translatedFrom: "ebdc8d8e2e27"
+revision: "03d439730406"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Projektstruktur {#構成}
@@ -77,7 +77,9 @@ Vælg om nødvendigt et projekt og slet gamle versioner. Versioner slettes strak
 
 ### Skift hvordan resultater gemmes {#project-output-retention}
 
-**Slet ubeskyttede resultater** — Bekræft hver side inden for 15 minutter. Beskyttede resultater bevares. De øvrige bliver straks utilgængelige. Plads frigøres ved oprydning. Hver side viser fristen for at anvende ændringerne. Opbevaringsfristen for hvert resultat vises separat.
+**Slet ubeskyttede resultater** — Bekræft inden for 15 minutter. Kun resultater, der er markeret til sletning på denne side, bliver straks utilgængelige. Oprydning kan frigøre plads senere. Hver side viser fristen for at anvende ændringerne. Opbevaringsfristen for hvert resultat vises separat.
+
+**Næste side uden at slette** lader denne side være uændret. Sletningsknappen viser, hvor mange resultater der slettes alene fra denne side. Efter bekræftelsen kan du se, hvor mange der blev slettet. Vælg **Gennemgå de resterende kandidater**, hvis der er en side mere.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
@@ -96,6 +98,8 @@ Tilstanden gælder nye job. Beskyttelsen varer, indtil du fjerner den. Slutversi
 - `individual` — Aktivér `individual` før `pin`. Du kan bruge `release` i alle tilstande.
 
 Hvis administratoren blokerer ny langtidsopbevaring, kan du stadig se den aktuelle tilstand. Du kan skifte til `timed` eller `final` og ophæve eksisterende langtidsopbevaring.
+
+Hvis serveren eller kontoen ikke tillader lagring uden tidsbegrænsning, udløber resultaterne i nye projekter uanset standardvalget. Resultater, der allerede er gemt uden tidsbegrænsning, bevares.
 
 Gennemgå og forklar følgerne. Gentag først med `planHash` efter bekræftelse. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet.
 

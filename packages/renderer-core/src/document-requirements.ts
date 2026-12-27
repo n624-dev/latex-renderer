@@ -38,8 +38,8 @@ function installed(
   return entries.has(`${kind}\t${name}`);
 }
 
-function indexInventory(data: string, ownership: unknown, checksum: unknown) {
-  const entries = new Set(data.split("\n"));
+function indexInventory(rows: string[], ownership: unknown, checksum: unknown) {
+  const entries = new Set(rows);
   const names = new Set<string>();
   for (const line of entries) {
     if (line.startsWith("package\t") || line.startsWith("class\t"))
@@ -312,11 +312,12 @@ export class DocumentRequirementInventory {
           if (version === 3 && crc32(decoded) !== value.crc32) return undefined;
           data = new TextDecoder("utf-8", { fatal: true }).decode(decoded);
         }
-        if (!validInventoryRows(data, version === 3)) return undefined;
+        const rows = inventoryRows(data, version === 3);
+        if (!rows) return undefined;
         this.cached = {
           fingerprint,
           version,
-          ...indexInventory(data, value.ownership, value.ownershipCrc32),
+          ...indexInventory(rows, value.ownership, value.ownershipCrc32),
         };
         return this.cached;
       } finally {
@@ -328,14 +329,23 @@ export class DocumentRequirementInventory {
   }
 }
 
-function validInventoryRows(data: string, strict: boolean) {
+function inventoryRows(data: string, strict: boolean) {
   // Bound the split itself, even for a file made entirely of newlines.
   const rows = data.split("\n", maxInventoryRows + 2);
   if (rows.at(-1) === "") rows.pop();
-  if (!rows.length || rows.length > maxInventoryRows) return false;
-  // Earlier writers copied Fontconfig rows unchecked, including empty fields.
+  if (!rows.length || rows.length > maxInventoryRows) return undefined;
+  // Versions 1 and 2 wrote raw Fontconfig output last. A continuation
+  // can look exactly like a TeX file row, so exclude it before indexing.
+  const firstFont = strict
+    ? -1
+    : rows.findIndex((row) => row.startsWith("font\t"));
+  if (firstFont === -1) return validInventoryRows(rows) ? rows : undefined;
+  if (!validInventoryRows(rows.slice(0, firstFont))) return undefined;
+  return rows.filter((row, i) => i < firstFont || row.startsWith("font\t"));
+}
+
+function validInventoryRows(rows: string[]) {
   for (const row of rows) {
-    if (!strict && row.startsWith("font\t")) continue;
     if (row.includes("\0") || row.includes("\r")) return false;
     const fields = row.split("\t", 5);
     const [kind, name, styles, charset] = fields;

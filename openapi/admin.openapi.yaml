@@ -677,7 +677,7 @@ paths:
               required: [reason]
               properties:
                 reason: { $ref: "#/components/schemas/AdminMutationReason" }
-                file: { type: string, minLength: 1, maxLength: 512 }
+                file: { type: string, minLength: 1, maxLength: 2560, description: Exact relative path in the Source ZIP }
                 sha256: { type: string, pattern: "^[a-f0-9]{64}$", description: Expected Source ZIP digest }
 
       responses:
@@ -1563,10 +1563,14 @@ paths:
         Supply userId for a per-user hour limit or pinning permission. A user cannot exceed
         the server value. The flag allow_project_artifact_pinning accepts 0 (deny) or
         1 (allow, default). CLI text uses words. API and JSON use the numbers. A ban blocks new automatic, individual and final selections and preserves existing holds.
-        source_history_retention_days and audit_log_retention_days take 1–36500 days.
-        They apply at the next cleanup, including existing history. Only an owner can
-        increase them, including by reset. project_output_mode sets the default for
+        New overrides for source_history_retention_days and audit_log_retention_days
+        take 1–36500 days. They apply at the next cleanup, including existing history.
+        Resetting an override restores the host value, which can exceed 36500 days
+        on older installations. Only an owner can increase either period, including
+        by reset. project_output_mode sets the default for
         new Projects (1 timed, 2 final, 3 individual, 4 latest, 5 all).
+        If the server or user setting forbids keeping conversion results without
+        expiry, new Projects start in timed mode regardless of this default.
         Job durations apply to future admissions.
         A future one-off render that reuses an existing Source may extend its
         deadline to the later of its current deadline and the new Job's Source deadline.
@@ -3021,6 +3025,17 @@ components:
         else:
           properties:
             value: { type: integer }
+      allOf:
+        - if: { properties: { key: { const: preview_max_dpi } } }
+          then: { properties: { value: { type: integer, minimum: 150, maximum: 1200 } } }
+        - if: { properties: { key: { const: preview_max_edge_pixels } } }
+          then: { properties: { value: { type: integer, minimum: 1, maximum: 8192 } } }
+        - if: { properties: { key: { const: preview_max_pixels } } }
+          then: { properties: { value: { type: integer, minimum: 1, maximum: 16000000 } } }
+        - if: { properties: { key: { const: preview_max_variants_per_page } } }
+          then: { properties: { value: { type: integer, minimum: 1, maximum: 8 } } }
+        - if: { properties: { key: { const: preview_max_variants_per_job } } }
+          then: { properties: { value: { type: integer, minimum: 1, maximum: 200 } } }
     ResetSystemConfigRequest:
       type: object
       additionalProperties: false

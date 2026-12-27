@@ -312,6 +312,31 @@ describe("MCP core", () => {
       }).success,
     ).toBe(false);
   });
+  it("keeps bundle downloads separate from page and PNG size requests", () => {
+    const jobId = `job_${"a".repeat(32)}`;
+    const bundle = { jobId, bundle: true };
+    expect(downloadArtifactsInputSchema.parse(bundle)).toEqual({
+      ...bundle,
+      outputDirectory: ".render",
+    });
+    for (const preview of [
+      { previewPages: [] },
+      { previewPages: [2] },
+      { dpi: 150 },
+      { longEdgePx: 720 },
+      { widthPx: 640 },
+      { heightPx: 480 },
+    ]) {
+      expect(
+        downloadArtifactsInputSchema.safeParse({ ...bundle, ...preview })
+          .success,
+      ).toBe(false);
+      const individual = { jobId, previewPages: [2], ...preview };
+      expect(downloadArtifactsInputSchema.parse(individual)).toMatchObject(
+        individual,
+      );
+    }
+  });
   it("exposes Source and entrypoint tools alongside stable job tools", () => {
     expect(MCP_TOOL_NAMES).toEqual([
       "upload_source",

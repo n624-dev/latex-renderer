@@ -12,13 +12,18 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { relayTransportsFromEnvironment } from "../apps/remote-mcp/src/relay-identity.js";
 import * as instance from "../apps/public-mcp-agent/src/instance.js";
 import {
   AuthenticationChangeStore,
+  type AuthenticationJournal,
   recoverAuthenticationChange,
 } from "../deploy/scripts/authentication-change.mjs";
+import type {
+  authenticationChangeStatus,
+  createAuthenticationChangeHost,
+} from "../deploy/scripts/configure-authentication.mjs";
 import {
   relayOperation,
   type RelayHost,
@@ -28,10 +33,14 @@ import {
   relayCommand,
   relayMenu,
 } from "../deploy/scripts/relay-https-command.mjs";
+import type { choose } from "../deploy/scripts/server-host-cui.mjs";
+import type { recordSetupAudit } from "../deploy/scripts/server-setup-audit.mjs";
 import { terminalSetupText } from "../deploy/scripts/setup-messages.mjs";
 
 const origin = "https://renderer.example.test";
 const metadata = "/.well-known/oauth-protected-resource/mcp";
+const parameter = `resource_metadata="${origin}${metadata}"`;
+const basicMetadata = `Bearer realm="mcp", Basic realm="other", ${parameter}`;
 const unit = "latex-renderer-remote-mcp.service";
 const roots: string[] = [];
 afterEach(async () => {
@@ -160,6 +169,33 @@ describe("agent enrollment identity", () => {
 });
 
 describe("public HTTPS relay setup", () => {
+  it("accepts the production host, async overrides and terminal chooser", () => {
+    type Host = ReturnType<typeof createAuthenticationChangeHost>["host"];
+    type OperationHost = Parameters<typeof relayOperation>[1];
+    expectTypeOf<Host>().toExtend<OperationHost>();
+    expectTypeOf<
+      Host & {
+        readRelay: typeof response;
+        verifyRelay(id: string, enabled: boolean): Promise<void>;
+        relayAudit: typeof recordSetupAudit;
+      }
+    >().toExtend<OperationHost>();
+    expectTypeOf<
+      ReturnType<NonNullable<RelayHost["verifyRelay"]>>
+    >().toEqualTypeOf<void | Promise<void>>();
+
+    type Status = Awaited<ReturnType<typeof authenticationChangeStatus>>;
+    expectTypeOf<Status>().toEqualTypeOf<Pick<
+      AuthenticationJournal,
+      "format" | "phase"
+    > | null>();
+    expectTypeOf<{ format: 5; phase: "pending" }>().toExtend<Status>();
+
+    type Menu = Parameters<typeof relayMenu>;
+    expectTypeOf<Menu[0]>().toEqualTypeOf<Parameters<typeof choose>[0]>();
+    expectTypeOf<typeof choose>().toExtend<Menu[1]>();
+  });
+
   it.each([
     { failed: true, external: false },
     { failed: false, external: false },
@@ -384,22 +420,77 @@ describe("public HTTPS relay setup", () => {
     });
   });
 
-  it.each([
-    'Bearer resource_metadata="https://other.example.test' + metadata + '"',
-    'Basic resource_metadata="' + origin + metadata + '"',
-    'Bearer scope="mcp:read"',
-  ])("refuses the challenge %s", async (challenge) => {
-    const f = await fixture();
-    f.host.readRelay.mockImplementation(async (url) => {
+  function withChallenge(challenge: string) {
+    return async (url: URL) => {
       const answer = await response(url);
       return url.pathname === "/mcp"
         ? { ...answer, headers: { "www-authenticate": challenge } }
         : answer;
+    };
+  }
+
+  it.each([
+    `Bearer realm="mcp", ${parameter}, scope="read, write"`,
+    String.raw`Basic realm="a, \"Bearer\"", bEaReR realm="one, \"two\"", ReSoUrCe_MeTaDaTa = "${origin}${metadata}", scope=read, Basic realm="other"`,
+    `Negotiate abc==, Bearer ${parameter}, Negotiate`,
+  ])("accepts Bearer metadata in %s", async (challenge) => {
+    const f = await fixture();
+    f.host.readRelay.mockImplementation(withChallenge(challenge));
+    const plan = await f.run({ action: "enable" });
+    expect(plan).toMatchObject({
+      reachable: true,
+      issue: null,
     });
-    expect(await f.run({ action: "enable" })).toMatchObject({
+    expect(plan.approval).toMatch(/\S/);
+  });
+
+  it.each([
+    'Bearer resource_metadata="https://other.example.test' + metadata + '"',
+    'Basic resource_metadata="' + origin + metadata + '"',
+    'Bearer scope="mcp:read"',
+    basicMetadata,
+    String.raw`Bearer realm="mcp, resource_metadata=\"${origin}${metadata}\""`,
+    `Bearer realm="mcp, ${parameter}, scope="read"`,
+    `Basic realm="other, Bearer realm=mcp", ${parameter}`,
+    `Bearer ${parameter}, RESOURCE_METADATA="wrong"`,
+    `Bearer resource_metadata="wrong", ${parameter}`,
+    `Bearer ${parameter}, Bearer ${parameter}`,
+    `Bearer ${parameter}, scope="unfinished`,
+    `Bearer ${parameter}suffix`,
+    `Bearer resource_metadata="${origin}${metadata}?extra"`,
+    `Bearer resource_metadata=${origin}${metadata}`,
+    `Bearer abc==, ${parameter}`,
+  ])("refuses the challenge %s", async (challenge) => {
+    const f = await fixture();
+    f.host.readRelay.mockImplementation(withChallenge(challenge));
+    const plan = await f.run({ action: "enable" });
+    expect(plan).toMatchObject({
       reachable: false,
       issue: "relayMcp",
+      error: "relayMcp",
     });
+    expect(plan).not.toHaveProperty("approval");
+    expect(f.host.readRelay.mock.calls.map(([url]) => url.href)).toEqual([
+      origin + "/mcp",
+      origin + metadata,
+    ]);
+  });
+
+  it("blocks an approved enable if metadata moved to Basic", async () => {
+    const f = await fixture();
+    const { approval } = await f.run({ action: "enable" });
+    if (!approval) throw new Error("Expected a preview");
+    f.host.readRelay.mockImplementation(withChallenge(basicMetadata));
+    expect(await f.run({ action: "enable", approval })).toMatchObject({
+      enabled: false,
+      reachable: false,
+      error: "relayMcp",
+    });
+    expect(f.host.preflight).not.toHaveBeenCalled();
+    expect(f.host.runOwnerUnit).not.toHaveBeenCalled();
+    await expect(stat(f.key)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(f.dropIn)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await f.store.journal()).toBeNull();
   });
   it("binds preview to the installed release and checks exactly two paths without changing files", async () => {
     const f = await fixture();

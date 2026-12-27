@@ -6,8 +6,8 @@ description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1744895b55c9"
-translatedFrom: "a6404cd87a02"
+revision: "3f9b604fadbe"
+translatedFrom: "29265f569c35"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -108,7 +108,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `POST` | `/api/v1/pdf-inspections/compare` | 두 PDF의 검사 결과 비교 |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | 지정한 PDF의 검사 결과 읽기 또는 검사 요청 |
 
-다음 두 응답에 실행 정보를 포함하려면 요청 헤더에 `Prefer: render-production-v2`을 지정하세요.
+실행 정보만 필요하면 `Prefer: render-production-v1`을, 글꼴 정보도 필요하면 `Prefer: render-production-v2`를 사용하세요. 이전 서버는 지원하지 않는 설정을 무시하고 HTTP 200을 반환할 수 있습니다. v2로 요청한 매니페스트에 `production`이 없거나 PDF 비교 결과에 `executionComparison`이 없으면 해당 요청을 v1으로 다시 보내세요.
 
 `fontEvidence` / `fontDiff` — PDF 글꼴 이름, 포함 여부, 하위 집합 여부와 작업마다 고정한 등록 글꼴 버전을 따로 비교합니다. 새 검사는 시작하지 않습니다. 기록이 없거나 일부만 있으면 해당 항목을 건너뜁니다.
 

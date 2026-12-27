@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "25deaf3aa0f4"
-translatedFrom: "d1b09b1be4d3"
+revision: "e4cbc410bb3b"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -164,7 +164,12 @@ De [pagina Systeem](/admin/system/) laat zien of de limiet actief is. Alleen een
 
 ### Bewaartermijnen voor resultaten en bronnen {#render-retention-controls}
 
-**Bewaartermijn toepassen op bestaande gegevens** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Alle gebruikers
+**Bewaartermijn toepassen op bestaande gegevens** — `POST /system/retention`, `admin:jobs:write`
+
+- **Te wijzigen gegevens** — Resultaten (`outputs`) / Invoerbestanden (`sources`)
+- **Geldt voor** — Eén gebruiker (`--user <user-id>`) / Alle gebruikers
+
+In het beheer kunt u een pagina ongewijzigd overslaan. Alleen de meegetelde termijnen op deze pagina worden verkort. Als de gegevens veranderen, controleert u dezelfde pagina opnieuw en bevestigt u het nieuwe plan.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Stel de uren en langdurige opslag in bij de gebruikerslimieten. Alleen de eigena
 
 - Volgende opschoning — Bewaartermijn invoergeschiedenis (`source_history_retention_days`), Bewaartermijn auditlogboek (`audit_log_retention_days`).
 - Nieuwe projecten (`project_output_mode`) — Tijdelijk `timed`, Alleen eindversie `final`, Geselecteerde conversies `individual`, Laatste geslaagde conversie `latest`, Alle geslaagde conversies `all`
-- Lang bewaren (`allow_project_artifact_pinning`) — Ja `allow`, Nee `deny`
+- Conversieresultaten zonder vervaldatum laten bewaren (`allow_project_artifact_pinning`) — Ja `allow`, Nee `deny`
+
+Als de server of het account onbeperkte opslag verbiedt, verlopen de resultaten van nieuwe projecten ongeacht de standaardinstelling.
 
 Gebruik `--user` voor een gebruikerslimiet binnen de serverlimiet. Met `allow_project_artifact_pinning` op `deny` blokkeer je nieuwe langdurige opslag. Bestaande opslag blijft behouden. Alleen een eigenaar kan dit opheffen.
 
@@ -234,6 +241,8 @@ Versturen staat standaard uit. Na installatie kan de servereigenaar in de browse
 Kies gebeurtenissen. Laat alle doelvelden leeg om het doel te behouden. Wijzigen of uitschakelen wist wachtende berichten. Als je de bestemming behoudt, verdwijnen alleen berichten voor uitgevinkte gebeurtenissen uit de wachtrij.
 
 Tests gaan naar de opgeslagen bestemming. Pas eerst de wijzigingen voor dit kanaal toe. Controleer de ID voordat je bevestigt. De ID verandert als je de bestemming vervangt en geeft geen adres prijs.
+
+Als de test in de wachtrij staat, heeft de server deze geaccepteerd. Controleer de ontvangst op de bestemming. Is de acceptatie onzeker, controleer dan de bezorgstatus bij de meldingen in Admin Web voordat je het opnieuw probeert.
 
 Als de opgeslagen bestemming of de gekozen gebeurtenissen voor dit kanaal tijdens de controle veranderen, annuleert de wizard het opslaan, uitschakelen of testen. Open de instellingen voor het verzenden van meldingen opnieuw en controleer de huidige waarden.
 

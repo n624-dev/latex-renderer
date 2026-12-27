@@ -8,6 +8,7 @@ import { browserFetch } from "../request-error.js";
 import { bindPassword, passwordError, passwordField } from "./password.js";
 import { statusBadge } from "../status.js";
 import {
+  projectPinningHelp,
   retentionSelect,
   copyText,
   dailyHeader,
@@ -668,7 +669,7 @@ export function createUsers({
             [adminMessage("settings"), (x) => x.label],
             [
               adminMessage("limitUsage"),
-              (x) => (x.used === null ? "—" : x.format(x.used)),
+              (x) => (x.used === null ? "" : x.format(x.used)),
             ],
             [adminMessage("effectiveValue"), (x) => x.format(x.value)],
             [
@@ -684,22 +685,23 @@ export function createUsers({
                         : "hostSetting",
                 ) +
                 (x.override !== null && x.override !== x.value
-                  ? " (" + x.format(x.override) + ")"
+                  ? " (" + x.format(x.override).replaceAll(" ", "\u00a0") + ")"
                   : ""),
             ],
             [adminMessage("hostDefault"), (x) => x.format(x.hostValue)],
           ],
-          (x) =>
-            !editable
-              ? ""
-              : (x.maximum >= x.minimum
+          editable
+            ? (x) =>
+                (x.maximum >= x.minimum
                   ? `<button data-limit-edit="${esc(x.key)}">${esc(adminMessage("edit"))}</button>`
                   : "") +
                 (x.override !== null && x.canReset
                   ? `<button data-limit-reset="${esc(x.key)}">${esc(adminMessage("returnToHostDefault"))}</button>`
-                  : ""),
+                  : "")
+            : "",
         ),
       );
+      dialog.classList.add("user-limits");
       for (const b of dialog.querySelectorAll<HTMLButtonElement>(
         "[data-limit-edit],[data-limit-reset]",
       )) {
@@ -712,7 +714,7 @@ export function createUsers({
             "limit",
           );
           const description = userLabel(user) + ": " + x.label;
-          const summary = `<dl class="kv wide"><dt>${esc(adminMessage("effectiveValue"))}</dt><dd>${esc(x.format(x.value))}</dd><dt>${esc(adminMessage("hostDefault"))}</dt><dd>${esc(x.format(x.hostValue))}</dd></dl>`;
+          const summary = `<dl class="kv wide"><dt>${esc(adminMessage("effectiveValue"))}</dt><dd>${esc(x.format(x.value))}</dd><dt>${esc(adminMessage("hostDefault"))}</dt><dd>${esc(x.format(x.hostValue))}</dd></dl>${projectPinningHelp(x.key, adminMessage)}`;
           const body = (form: FormData) => ({
             userId,
             key: x.key,
@@ -738,9 +740,12 @@ export function createUsers({
           const unit = x.storage ? (scale === 1 ? "B" : "MiB") : x.unit;
           const min = Math.ceil(x.minimum / scale),
             max = Math.floor(x.maximum / scale);
+          const pinning = x.key === "allow_project_artifact_pinning";
           formDialog({
-            title: adminMessage("editSetting", { setting: x.label }),
-            description,
+            title: pinning
+              ? x.label
+              : adminMessage("editSetting", { setting: x.label }),
+            description: pinning ? userLabel(user) : description,
             successMessage: adminMessage("settingsUpdated"),
             fields:
               summary +

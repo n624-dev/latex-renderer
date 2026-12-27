@@ -80,6 +80,7 @@
 - Draftプレビューの保持期間は、どの方法で設定しても `ARTIFACT_RETENTION_HOURS`（未設定なら24時間）が上限です。
 - systemdの `Environment=` と設定ファイルに同じキーがあれば、設定ファイルが優先です。Updaterは `update-manager.env` より `renderer.env` を優先します。ただし `UPDATE_DEPLOY_USER` は `update-manager.env` に書きます。
 - 現在の値と、どこで決まったかは `sudo n624-latex server config list` で確認できます。
+- `server config` で `--format text` を指定すると、長期保存の可否と新規プロジェクトの出力モードを設定画面と同じ言語で表示します。`--set` には英語の選択肢を使えます。JSON の値は数値のままです。
 
 直接編集するときは、1行に1つ `KEY=value` の形で書き、同じキーを重複させないでください。保存しただけでは反映されません。その値を使うサービスの再起動が必要です。`server config` は、入力の検査、差分の確認、再起動、失敗時の復旧まで行うため、通常はこちらを使います。
 
@@ -134,8 +135,8 @@
 | Runtimeで利用できるTeXエンジンと出力形式を確認      |  ○   |    ○     |    ○    | `jobs render-capabilities`。Webの描画画面と同じRuntime検証結果を参照。                                                                                              |
 | TeXエンジンを選んで登録済みまたは新規のSourceを描画 |  ○   |    ○     |    ○    | `sources render <id> --engine xelatex`、または `sources create <path> --render --engine xelatex`。省略時はLuaLaTeX。                                                |
 | 管理画面から入力を登録して描画・描画先を選ぶ        |  ○   |    ○     |    ○    | `sources create <path> --key <apiKeyId> --yes` で所有者を選んで登録し、`--render` で描画。Webではジョブまたは入力ファイルから操作。                                 |
-| 他の利用者の入力ファイルの取得を許可、取り消し | ○ | × | ○ | オーナーのブラウザーセッションとCSRFトークンが必要。利用者と管理用APIキーを別々に指定。初期状態は許可なし。許可できるのは有効な管理者とオーナー。管理用キーの場合は、有効期限内で失効しておらず、その管理者またはオーナーのサービスアカウントが有効であることも必要。オーナーのセッションではキー一覧の `canReviewContentAccess` で操作の有無を、確認時の `canEnable` で許可の可否を判定。「入力ファイルの取得権限」で表示名またはキー名、ID、現在の許可状態を確認。許可済みならキーの失効後も取り消し可能。取得許可を取り消してもキー自体は失効しない。`POST /content-access` で確認した `version` を変更時に `expectedVersion` として送信。許可後に取り消された場合も古い確認には409を返すため、画面を開き直して再確認。 |
-| 理由を記録して入力ZIP、個別ファイルを取得 | ○ | ○ | ○ | `sources download <id> --reason Support --output source.zip`。個別取得は `--file`。 |
+| 他の利用者の入力ファイルの取得を許可、取り消し | ○ | × | ○ | オーナーのブラウザーセッションとCSRFトークンが必要。利用者と管理用APIキーを別々に指定。初期状態は許可なし。許可できるのは有効な管理者とオーナー。管理用キーの場合は、有効期限内で失効しておらず、その管理者またはオーナーのサービスアカウントが有効であることも必要。オーナーのセッションではキー一覧の `canReviewContentAccess` で操作の有無を、確認時の `canEnable` で許可の可否を判定。「入力ファイルの取得権限」で表示名またはキー名、ID、現在の許可状態を確認。取り消しの確認画面には、選んだ利用者の管理画面または指定したキーで取得できなくなる対象を表示。「許可の条件と制限」で詳細を確認。許可済みならキーの失効後も取り消し可能。取得許可を取り消してもキー自体は失効しない。`POST /content-access` で確認した `version` を変更時に `expectedVersion` として送信。許可後に取り消された場合も古い確認には409を返すため、画面を開き直して再確認。 |
+| 理由を記録して入力ZIP、個別ファイルを取得 | ○ | ○ | ○ | `sources download <id> --reason Support --output source.zip`。個別取得は `--file` にZIP内の相対パスを大文字・小文字も含めて正確に指定します。512文字を超えるパスも使えます。 |
 | 理由を記録して結果と入力のZIPを取得 | ○ | ○ | ○ | `jobs download <id> --include-source --reason Support --output job.zip`。入力のZIP、成果物、内容の一覧を同梱。成果物だけの取得やチケット発行に入力の取得許可と理由は不要。 |
 | 管理者としてPDF・SVG等の個別ファイルを取得          |  ○   |    ○     |    ○    | `jobs download <id> --artifact result.pdf --output result.pdf`。                                                                                                    |
 | 管理者として成果物の一括ZIPを取得                   |  ○   |    ○     |    ○    | `jobs download <id> --output artifacts.zip`。                                                                                                                       |
@@ -146,7 +147,7 @@
 | 既存Sourceの引き渡し用参照の発行                    |  ○   |    ○     |    ○    | `sources reference`。                                                                                                                                               |
 | Sourceを削除                                        |  ○   |    ○     |    ○    | `sources delete`。削除可能なSourceが対象。                                                                                                                          |
 | 実効値・設定元・ホスト既定値を表示                  |  ○   |    ○     |    ○    | `system config`。設定キーは下表。                                                                                                                                   |
-| 既存の単発成果物、使用済みソースの期限を短縮 | ○ | ○ | ○ | 設定画面、`system plan-retention` と `system apply-retention`（`POST /system/retention`）。全体または `--user` で指定。所有者のデータは所有者のみ変更可能。 |
+| 既存の単発成果物、使用済みソースの期限を短縮 | ○ | ○ | ○ | 設定画面、`system plan-retention` と `system apply-retention`（`POST /system/retention`）。全体または `--user` で指定。所有者のデータは所有者のみ変更可能。管理Webでは変更せずに次のページへ進むか、今のページの対象分だけ確定します。 |
 | 保持設定の変更・解除の影響を確認                    |  ○   |    ○     |    ○    | `system config preview <key> [value]` (`GET /system/config/preview`)。値を省略すると解除を確認。                                                                    |
 | 実効設定を上書き                                    |  ○   |    ○     |    ○    | `system config set`、または管理Webの「編集」。                                                                                                                      |
 | 上書きを解除してホスト既定値に戻す                  |  ○   |    ○     |    ○    | `system config reset <key> --reason <reason> --yes`、または管理Webの「ホスト既定値に戻す」。                                                                        |
@@ -175,6 +176,8 @@
 | アプリ更新の操作結果・ログを確認                    |  ○   |    ○     |    ○    | `update operation`。                                                                                                                                                |
 | 管理対象Node.jsとCorepackの版・候補・切替結果       |  ○   |    ○     |    ○    | `update status` のツールチェーン情報。適用は対応するAPT更新で自動実行。                                                                                             |
 
+管理Webで保存期限の変更時に `RETENTION_CHANGED` が返ったら、「最新の内容を確認」を押してください。同じ条件とカーソルでそのページを開き直し、入力した理由を引き継ぎます。新しい期限と対象件数を確認してから再度確定します。
+
 パッケージ検索（`tex packages`）では、通常は `.sty` と `.cls` を探します。実行環境の一覧を確認できない場合は、パッケージとフォントの検索に旧一覧を使い、`state: not_checked` を返します。旧一覧のパッケージ検索には、配布名や補助ファイルも含まれる場合があります。
 
 管理 CLI の各 HTTP 操作は [Admin OpenAPI](../openapi/admin.openapi.yaml) と
@@ -192,6 +195,7 @@
 
 ### 管理 Web でのジョブと API キーの操作
 
+- 理由を入力して取得する個別ファイル、入力ZIP、入力を含むジョブZIPは、対応ブラウザーでは保存先を選んで直接書き込みます。非対応の場合は1件32 MiBまでです。大きい場合は対応ブラウザーか、個別に取得を許可された管理キーで上記の `sources download` または `jobs download --include-source` を使ってください。
 - 管理 Web と `sources create` は、同じ所有者のZIPを再利用するときに保存先を確認します。原本がない場合やサイズが異なる場合は再利用の対象から外し、ほかに候補がなければ新しいSourceへのアップロードを求めます。
 - Source の予約（`POST /api/v1/source-tickets`）を同じ有効な `Idempotency-Key` で再送するとき、サイズまたは SHA-256 を変更すると `409 IDEMPOTENCY_CONFLICT` が返ります。両方が一致する場合の応答は Source の状態によって異なります。
   - 予約が有効で nonce が使用可能なら `200`（`uploadRequired: true`、`uploadTicket` 付き）。その後のアップロード（`PUT`）が成功すると `204` が返ります。
@@ -252,7 +256,11 @@
 
 `allow_project_artifact_pinning` は管理 Web、管理 CLI、管理 API で全体または利用者に設定できます。CLI では `allow`（既定）または `deny` を指定します。`deny` にすると新しい最終版、個別保存、自動保存を禁止します。受付時または公開時に禁止されているジョブの自動保存は行いません。禁止の解除には Owner 権限が必要です。既存の保存指定は解除されません。`system config preview allow_project_artifact_pinning --json` で現在値と解除後の値を確認できます。
 
-`source_history_retention_days` と `audit_log_retention_days` は 1～36500 日で、次の整理から既存の履歴にも適用します。解除を含む延長は Owner のみ可能です。新規プロジェクトの `project_output_mode` は `timed`（期限付き）、`final`（最終版のみ、既定）、`individual`（選んだ変換）、`latest`（成功した最新の変換）、`all`（成功した変換すべて）です。管理 API、JSON、環境変数では `deny=0`、`allow=1`、保存方式は順に 1～5 です。長期保存禁止時は期限付きになります。
+管理画面、管理 CLI、管理 API で `source_history_retention_days` と `audit_log_retention_days` に指定できる値は 1～36500 日です。次の整理から既存の履歴にも適用します。ホストの環境変数（`SOURCE_HISTORY_RETENTION_DAYS`、`AUDIT_LOG_RETENTION_DAYS`）に 36500 日を超える値が設定されている場合、管理設定の上書きを解除すると、その値に戻ります。解除を含む延長は Owner のみ可能です。
+
+新規プロジェクトの `project_output_mode` は `timed`（期限付き）、`final`（最終版のみ、既定）、`individual`（選んだ変換）、`latest`（成功した最新の変換）、`all`（成功した変換すべて）です。管理 API、JSON、環境変数では `deny=0`、`allow=1`、保存方式は順に 1～5 です。全体または利用者別のどちらかで期限なしの保存を禁止すると、既定の方式にかかわらず、その利用者の新規プロジェクトは `timed` で始まります。利用者別の許可で全体の禁止は解除できません。
+
+管理画面で既存データの期限を変更するときは、「変更するデータ」で変換結果か入力ファイルを選び、「適用範囲」で1人の利用者か全員を選びます。確定前に、データの種類と利用者の識別子または「全員」の表示を確認します。利用者別の上限画面では、保存容量と同時変換数だけに使用量を表示します。
 
 管理 API の Source とジョブの `retention` は、期限、設定元、保持理由を示します。参照先の名前と ID は含みません。既存データの整理では、ページごとに確認した変更を適用できる期限を `expiresAt` に示します。保存期限がある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。項目の `reasons` は整理を見送る理由です。
 

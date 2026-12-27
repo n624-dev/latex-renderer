@@ -6,7 +6,7 @@ description: HTTP リクエストで ZIP を送り、変換の状態を確認し
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a6404cd87a02"
+revision: "29265f569c35"
 ---
 
 ## 利用の流れ
@@ -108,7 +108,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `POST`                     | `/api/v1/pdf-inspections/compare`                            | 指定した2つのPDFの検査結果を比較                                                               |
 | `GET` / `POST`             | `/api/v1/job-tickets/{jobId}/pdf-inspection`                 | 指定したPDFの品質検査を取得、または要求。POSTでは領域、複数ページのプレビューやSyncTeXも指定可 |
 
-次のどちらの応答にも実行条件を含めるには、ヘッダーに `Prefer: render-production-v2` を指定します。
+実行条件を取得するには `Prefer: render-production-v1` を、フォント情報も必要な場合は代わりに `Prefer: render-production-v2` を指定します。古いサーバーは未対応の指定を無視して HTTP 200 を返すことがあります。v2 でマニフェストに `production` がない場合や PDF 比較に `executionComparison` がない場合は、そのリクエストを v1 で再送してください。
 
 `fontEvidence` / `fontDiff` — PDFのフォント名、埋め込み、サブセットと、ジョブで固定した登録フォントの版を別々に比較します。新しい検査は始まりません。記録がない項目や一部しか記録されていない項目は比較しません。
 

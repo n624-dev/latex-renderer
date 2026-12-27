@@ -18,11 +18,17 @@ An Administrator cannot download input files from an account with the Owner role
 
 **Allow downloads** is available for active administrators and owners. An admin key must also be unexpired and unrevoked, and its service account must be active and belong to an active administrator or owner. You can still choose **Withdraw download permission** after the key expires, the key is revoked or the service account is disabled. Withdrawing permission does not revoke the API key or change its expiry date.
 
+Withdrawal stops downloads of other users’ input files through the selected user’s admin session or the selected API key. Personal downloads and separate grants are unaffected. Expand **Permission rules** to review the restrictions.
+
 If another owner changes access before you confirm, close the dialog and open it again. Check the current setting before choosing **Allow downloads** or **Withdraw download permission**. Even a grant followed by a revocation invalidates an earlier confirmation.
 
 For owner sessions, each admin key in `GET /admin/api/v1/api-keys` includes `canReviewContentAccess`. This indicates whether the menu can offer a grant or revocation. The admin page posts `type` and `id` to `/admin/api/v1/content-access` and receives `enabled`, `canEnable` and `version`. Both the review and the change use POST and require an owner session and a CSRF token. To change access, send the same subject, the desired `enabled` value and the reviewed `version` as `expectedVersion`. A missing version returns HTTP 400. A stale version returns HTTP 409 without changing access or recording a successful change. Review again before resubmitting.
 
 On the Source detail page, choose a file or the original ZIP. On the Job detail page, choose **Input and results ZIP** to get `source.zip`, the available results and `manifest.json`. Give a reason without secrets, such as a case number. The audit log records the request before delivery and the outcome when it ends. Revocation stops transfers. Discard partial files.
+
+If the browser asks where to save, choose a destination before the request starts. Canceling the picker sends no request. Keep the page open until the file finishes saving. The browser writes as it receives data and commits the file only after the transfer completes. A failed save may leave an empty new file. The server audit records delivery and cannot confirm a local save.
+
+Without direct saving, the browser buffers up to 32 MiB per download, including ZIPs of unknown size. For larger downloads, use a browser with direct saving or stream to disk with the admin CLI below. The CLI needs its own authorized admin key with `admin:jobs:read` and input download permission.
 
 ```sh
 n624-latex admin sources download <source-id> --file main.tex --reason Case123 --output main.tex

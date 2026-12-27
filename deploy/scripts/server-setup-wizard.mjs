@@ -9,6 +9,7 @@ import {
 } from "../../packages/server-setup-core/src/index.mjs";
 import { runtimeSettingDefinitions } from "../../packages/server-setup-core/src/runtime-settings.mjs";
 import { totalmem } from "node:os";
+import { formatBytes } from "../../packages/shared/src/locale.ts";
 import {
   rendererOutputReportedState,
   rendererOutputStatus,
@@ -50,8 +51,11 @@ const definitions = {
     "web_DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT",
     "disableLimit",
   ],
-  "operator.allowProjectArtifactPinning": ["pinningSetting"],
-  "operator.projectOutputMode": ["projectOutputMode"],
+  "operator.allowProjectArtifactPinning": [
+    "pinningSetting",
+    "projectPinningHelp",
+  ],
+  "operator.projectOutputMode": ["projectOutputMode", "projectPinningHelp"],
   "operator.jobHistoryRetentionDays": ["web_JOB_HISTORY_RETENTION_DAYS"],
   "operator.draftPreviewKeepGenerations": [
     "web_DRAFT_PREVIEW_KEEP_GENERATIONS",
@@ -399,8 +403,16 @@ export function wizardValue(item, value, translate) {
     return translate(outputModeLabel(value));
   if (typeof value === "boolean")
     return translate(value ? "enabled" : "disabled");
-  if (typeof value === "number")
+  if (typeof value === "number") {
+    if (
+      item.unit === "bytes" &&
+      item.scale === 1 &&
+      Number.isSafeInteger(value) &&
+      value >= 1024
+    )
+      return `${value} B (${formatBytes(value)})`;
     return String(value / item.scale) + (item.unit ? " " + item.unit : "");
+  }
   return Array.isArray(value) ? value.join(", ") : value;
 }
 

@@ -44,10 +44,51 @@ it.each(["wrangler", "miniflare"] as const)(
   },
 );
 
+// Extract only Wrangler's imports and workers-utils transport. Running the
+// entire CLI would also initialize unrelated commands and configuration.
+function wranglerTransport() {
+  const root = createRequire(join(process.cwd(), "package.json"));
+  const cli = readFileSync(root.resolve("wrangler"), "utf8");
+  function extract(pattern: RegExp, boundary: string) {
+    const match = pattern.exec(cli);
+    if (!match)
+      throw new Error(`Wrangler bundle changed: expected ${boundary}`);
+    return match[0];
+  }
+
+  const api = extract(
+    /^async function performApiFetchBase\([^\n]*\n[\s\S]*?^\}/m,
+    "performApiFetchBase",
+  );
+  expect(api, "Wrangler API must use the workers-utils transport").toMatch(
+    /^\s*return await fetch\$2\(`\$\{getCloudflareApiBaseUrl\(complianceConfig\)\}/m,
+  );
+  const transport = extract(
+    /^\/\/ \.\.\/workers-utils\/src\/http-transport\.ts\n[\s\S]*?(?=^var init_http_transport = )/m,
+    "workers-utils http-transport.ts",
+  );
+  expect(
+    transport,
+    "Unexpected module inside Wrangler transport",
+  ).not.toContain("\n// ");
+  expect(transport).toContain("function fetch$2(input, init)");
+  return [
+    extract(/^let undici = require\("undici"\);$/m, "Undici import"),
+    extract(
+      /^let undici_lib_web_fetch_request_js = require\("undici\/lib\/web\/fetch\/request\.js"\);$/m,
+      "Undici Request import",
+    ),
+    transport,
+    "fetch$2",
+  ].join("\n");
+}
+
 function runUndici(
   source: string,
   implementation: "miniflare" | "wrangler" = "miniflare",
 ) {
+  const transportSource =
+    implementation === "wrangler" ? wranglerTransport() : null;
   execFileSync(
     process.execPath,
     [
@@ -64,9 +105,28 @@ function runUndici(
       const root = createRequire(process.cwd() + "/package.json");
       const wrangler = createRequire(root.resolve("wrangler"));
       const miniflare = createRequire(wrangler.resolve("miniflare"));
-      const consumer = ${JSON.stringify(implementation)} === "wrangler" ? wrangler : miniflare;
+      const transportSource = ${JSON.stringify(transportSource)};
+      const consumer = transportSource === null ? miniflare : wrangler;
       const undici = consumer("undici");
-      const { fetch, Client, Pool, BalancedPool, interceptors } = undici;
+      const { Client, Pool, BalancedPool, interceptors } = undici;
+      let fetch = undici.fetch;
+      if (transportSource !== null) {
+        const { runInNewContext } = await import("node:vm");
+        const transport = runInNewContext(transportSource, { require: wrangler });
+        // Observe the real dependency in this child only, on both dispatcher paths.
+        const originalFetch = undici.fetch;
+        let calls = 0;
+        undici.fetch = (url, init) => {
+          calls++;
+          return originalFetch(url, init);
+        };
+        fetch = (url, init) => {
+          const before = calls;
+          const response = transport(url, init);
+          assert.equal(calls, before + 1, "Wrangler must call its installed Undici fetch");
+          return response;
+        };
+      }
       async function withServer(handler, run) {
         const server = createServer(handler);
         server.listen(0, "127.0.0.1");

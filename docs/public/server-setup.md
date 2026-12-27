@@ -6,7 +6,7 @@ description: 準備済みサーバーで端末またはブラウザーから認�
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "d1b09b1be4d3"
+revision: "dc768de2a42e"
 ---
 
 ## どの手順を使うか
@@ -163,7 +163,12 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### レンダリングと Source の保持 {#render-retention-controls}
 
-**既存データに保持設定を適用** — `POST /system/retention`、`admin:jobs:write`、`outputs` / `sources`、`--user <user-id>` / 全ユーザー
+**既存データに保持設定を適用** — `POST /system/retention`、`admin:jobs:write`
+
+- **変更するデータ** — 変換結果 (`outputs`) / 入力ファイル (`sources`)
+- **適用範囲** — 1人の利用者 (`--user <user-id>`) / 全員
+
+管理画面で「変更せず次のページへ」を選ぶと、今のページは変更されません。適用すると、このページの対象件数分だけ期限が短くなります。内容が変わった場合は「最新の内容を確認」で同じページを見直し、改めて確定してください。
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -174,7 +179,9 @@ n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <pl
 
 - 次回の整理 — 入力履歴の保存期間 (`source_history_retention_days`), 監査ログの保存期間 (`audit_log_retention_days`).
 - 新規プロジェクト (`project_output_mode`) — 期限付き `timed`, 最終版のみ `final`, 選んだ変換 `individual`, 成功した最新の変換 `latest`, 成功した変換すべて `all`
-- 長期保存 (`allow_project_artifact_pinning`) — はい `allow`, いいえ `deny`
+- 変換結果を期限なしで保存することを許可 (`allow_project_artifact_pinning`) — はい `allow`, いいえ `deny`
+
+全体または利用者別の設定で期限なしの保存を許可しない場合、既定の設定にかかわらず新規プロジェクトの結果は期限付きになります。すでに期限なしで保存した結果に期限は付きません。
 
 `--user` でサーバーの上限内で利用者別に制限できます。`allow_project_artifact_pinning` を `deny` にすると新しい長期保存を禁止します。保存済みの成果物は残ります。禁止を解除できるのはオーナーだけです。
 
@@ -233,6 +240,8 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 種類を選びます。宛先欄をすべて空にすると現在の宛先を維持します。変更または無効化すると送信待ちを削除します。宛先を変えない場合は、選択を外した種類の送信待ちだけを削除します。
 
 テストは保存済みの宛先に送ります。先にその送信方法の変更を適用し、確認画面で ID を確認してください。ID は宛先を変更すると変わります。アドレスは表示しません。
+
+送信待ちはテストの受け付けを示します。到着は宛先で確認してください。受け付けたか不明な場合は、再試行の前に管理 Web の通知画面で送信状況を確認してください。
 
 確認中にその送信方法の宛先や通知の種類が変わると、保存、停止、テストは中止されます。「通知の送信」を開き直し、最新の設定を確認してください。
 

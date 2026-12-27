@@ -6813,9 +6813,9 @@ describe("Remote MCP HTTP server", () => {
       await rename(inventory + ".next", inventory);
     };
     await install([
+      "package\tminted",
       "font\tFixture Mincho\tRegular\t0041 65e5",
       "font\tFixture Mincho\tItalic\t0041 672c",
-      "package\tminted",
     ]);
     const packages = await callTool(f.app, token, 10, "check_packages", {
       names: ["minted.sty"],

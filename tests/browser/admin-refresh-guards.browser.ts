@@ -174,6 +174,8 @@ it.skipIf(browserSettings().engine === "webkit")(
       reads = 0,
       unchanged = 0;
     await open("jobs/", (route, path) => {
+      if (path === "/notifications")
+        return route.fulfill({ json: { items: [] } });
       if (path === "/users/" + user.id) {
         reads++;
         return route.fulfill({ json: { ...user, display_name: name } });
@@ -197,7 +199,9 @@ it.skipIf(browserSettings().engine === "webkit")(
       await refresh();
     };
     name = "Renamed";
-    const timers = await holdLongTimers(page);
+    // Visibility also refreshes the notification count. Leave its minute
+    // poll and the 30-second request deadlines out of the Jobs timers.
+    const timers = await holdLongTimers(page, { below: 30_000 });
     await advance(4);
     // Wait for the first background snapshot and its next scheduled poll.
     await expect

@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "8e8a31a5cb39"
-translatedFrom: "d1b09b1be4d3"
+revision: "de4b826fe2b6"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -164,7 +164,12 @@ Mens begrensningen er aktiv, returnerer nye jobber, nye forhåndsvisninger av ut
 
 ### Oppbevaring av resultater og inndata {#render-retention-controls}
 
-**Bruk lagringstiden på eksisterende data** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Alle brukere
+**Bruk lagringstiden på eksisterende data** — `POST /system/retention`, `admin:jobs:write`
+
+- **Data som skal endres** — Resultater (`outputs`) / Inndatafiler (`sources`)
+- **Gjelder for** — Én bruker (`--user <user-id>`) / Alle brukere
+
+I administrasjonen kan du hoppe over en side uten å endre den. Bare fristene som er telt med på denne siden, forkortes. Hvis dataene endres, må du gå gjennom samme side på nytt og bekrefte den nye planen.
 
 ```sh
 n624-latex admin system plan-retention outputs --user <user-id> --json
@@ -175,7 +180,9 @@ Angi timer og langtidslagring under brukergrenser. Bare eieren kan forlenge lagr
 
 - Neste opprydding — Lagring av inndatahistorikk (`source_history_retention_days`), Lagring av revisjonslogg (`audit_log_retention_days`).
 - Nye prosjekter (`project_output_mode`) — Tidsbegrenset `timed`, Bare endelig versjon `final`, Valgte konverteringer `individual`, Siste vellykkede konvertering `latest`, Alle vellykkede konverteringer `all`
-- Langtidslagring (`allow_project_artifact_pinning`) — Ja `allow`, Nei `deny`
+- Tillat lagring av konverteringsresultater uten tidsgrense (`allow_project_artifact_pinning`) — Ja `allow`, Nei `deny`
+
+Hvis serveren eller kontoen ikke tillater lagring uten tidsgrense, får resultatene i nye prosjekter en tidsgrense uansett standardvalg.
 
 Bruk `--user` for å angi en brukergrense innenfor servergrensen. Sett `allow_project_artifact_pinning` til `deny` for å blokkere ny langtidslagring. Eksisterende lagring beholdes. Bare en eier kan oppheve sperren.
 
@@ -234,6 +241,8 @@ Sending er av som standard. Etter installasjon kan servereieren velge hendelser 
 Velg hendelser. La alle målfeltene stå tomme for å beholde målet. Endring eller deaktivering sletter ventende meldinger. Hvis du beholder målet, slettes bare ventende meldinger for hendelser du har fjernet avmerkingen for.
 
 Testen sendes til det lagrede målet. Bruk endringene for kanalen først. Sjekk ID-en før du bekrefter. Den endres når du erstatter målet, og viser ingen adresse.
+
+Når testen er i kø, har serveren godtatt den. Sjekk hos mottakeren om den har kommet frem. Hvis det er uklart om testen ble godtatt, sjekk leveringsstatus under varsler i Admin Web før du prøver igjen.
 
 Hvis det lagrede målet eller de valgte hendelsene for kanalen endres under gjennomgangen, avbrytes lagringen, deaktiveringen eller testen. Åpne innstillingene for varsling på nytt og sjekk gjeldende verdier.
 

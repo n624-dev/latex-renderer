@@ -1,4 +1,4 @@
-/** Keep measurements out of status replies, including pre-upgrade rows. */
+/** Keep worker output out of status replies, including pre-upgrade rows. */
 export function renderFailureMessage(exitCode: number | null, svg = false) {
   const stage = svg ? "SVG generation" : "Rendering";
   return exitCode === null
@@ -11,8 +11,10 @@ export function publicRenderMessage(
   exitCode: number | null,
   svg = false,
 ) {
-  if (!message?.includes("RENDERER_")) return message;
+  if (!message) return message;
+  // Older workers appended stderr even when it contained no measurements.
   const legacy = /^Renderer exited with (-?\d+):/.exec(message);
+  if (!legacy && !message.includes("RENDERER_")) return message;
   return renderFailureMessage(
     exitCode ?? (legacy ? Number(legacy[1]) : null),
     svg,

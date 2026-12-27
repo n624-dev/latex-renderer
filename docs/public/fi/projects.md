@@ -6,8 +6,8 @@ description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määrit
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "abe3ebb94396"
-translatedFrom: "ebdc8d8e2e27"
+revision: "9a7a458d4f05"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Projektin rakenne {#構成}
@@ -77,7 +77,9 @@ Valitse tarvittaessa projekti ja poista vanhoja versioita. Versiot poistuvat het
 
 ### Muuta tulosten säilytysasetuksia {#project-output-retention}
 
-**Poista suojaamattomat tulokset** — Vahvista kukin sivu 15 minuutin kuluessa. Suojatut tulokset säilyvät. Muut poistuvat käytöstä heti. Tilaa vapautuu siivouksen yhteydessä. Jokaisella sivulla näkyy määräaika muutosten käyttöönotolle. Kunkin tuloksen säilytysaika näkyy erikseen.
+**Poista suojaamattomat tulokset** — Vahvista 15 minuutin kuluessa. Vain tällä sivulla poistettaviksi merkityt tulokset poistuvat heti käytöstä. Tilaa voi vapautua myöhemmin siivouksen yhteydessä. Jokaisella sivulla näkyy määräaika muutosten käyttöönotolle. Kunkin tuloksen säilytysaika näkyy erikseen.
+
+Valinta **Seuraavalle sivulle poistamatta** jättää tämän sivun ennalleen. Poistopainike näyttää vain tältä sivulta poistettavien tulosten määrän. Vahvistuksen jälkeen näet, montako tulosta poistettiin. Jos sivuja on lisää, valitse **Tarkista loput ehdokkaat**.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
@@ -96,6 +98,8 @@ Tila koskee uusia töitä. Aiempi suojaus jatkuu poistoon asti. Lopullinen versi
 - `individual` — Ota `individual` käyttöön ennen toimintoa `pin`. Toiminto `release` toimii kaikissa tiloissa.
 
 Jos ylläpitäjä estää uusien tulosten pitkäaikaissäilytyksen, nykyinen tila näkyy edelleen. Voit vaihtaa tilaan `timed` tai `final` ja lopettaa aiempien tulosten pitkäaikaissäilytyksen.
+
+Jos palvelimen tai käyttäjän asetukset estävät pysyvän säilytyksen, uusien projektien tulokset vanhenevat oletusasetuksesta riippumatta. Ilman aikarajaa tallennetut tulokset säilyvät.
 
 Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna.
 

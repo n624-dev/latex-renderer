@@ -6,8 +6,8 @@ description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablo
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7d68ba77b71f"
-translatedFrom: "ebdc8d8e2e27"
+revision: "0fe84319d8a3"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Struktura projektu {#構成}
@@ -77,7 +77,9 @@ Podle potřeby vyberte projekt a smažte staré revize. Revize se ihned nevratn�
 
 ### Změnit uchování výstupů {#project-output-retention}
 
-**Smazat nechráněné výsledky** — Každou stránku potvrďte do 15 minut. Chráněné výsledky zůstanou. Ostatní budou ihned nedostupné. Místo se uvolní při čištění. Na každé stránce je uvedeno, dokdy můžete změny použít. Termín uchování každého výsledku je uveden zvlášť.
+**Smazat nechráněné výsledky** — Potvrďte do 15 minut. Ihned přestanou být dostupné pouze výsledky označené ke smazání na této stránce. Místo se může uvolnit později při čištění. Na každé stránce je uvedeno, dokdy můžete změny použít. Termín uchování každého výsledku je uveden zvlášť.
+
+Volba **Další stránka bez mazání** ponechá tuto stránku beze změn. Tlačítko pro smazání ukazuje počet výsledků ke smazání pouze z této stránky. Po potvrzení zkontrolujte, kolik výsledků bylo smazáno. Pokud je k dispozici další stránka, vyberte **Zkontrolovat zbývající výsledky**.
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
@@ -96,6 +98,8 @@ Režim platí pro nové úlohy. Ochrana trvá do odvolání. Konečná verze zů
 - `individual` — Před použitím `pin` nastavte režim `individual`. Příkaz `release` funguje v každém režimu.
 
 Pokud správce zakáže nové dlouhodobé uchování výsledků, aktuální režim zůstane viditelný. Můžete přepnout na `timed` nebo `final` a zrušit stávající uchování.
+
+Pokud server nebo účet nepovoluje časově neomezené uchování, výsledky nových projektů mají omezenou platnost bez ohledu na výchozí režim. Výsledky již uložené bez omezení zůstanou zachovány.
 
 Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná.
 

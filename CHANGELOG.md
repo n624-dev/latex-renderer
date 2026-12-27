@@ -2,11 +2,22 @@
 
 ## Unreleased
 
+- The admin usage and limits dialog keeps headings and units readable, stacks actions in a narrower column and switches to compact rows when space is limited.
+- Server setup and Administration now explain that users without permission start new projects with timed results and keep existing holds. The permission label also identifies storage without expiry in the admin CLI.
+- With `--format text`, `server config` commands now show storage permissions and the default output mode for new projects in the setup language. English option names and numeric JSON values stay the same.
+- Administrators can now download individual Source files whose nested paths exceed 512 characters.
+- HTTPS relay setup now checks the metadata URL in the Bearer challenge even when the server offers several sign-in methods.
+- Admin CLI `system config set`, `reset` and `preview` again return numeric JSON by default for long-term storage and the output mode for new projects. The menu and `--format text` still show names.
+- Admin deadline reviews now let you skip a page or apply only the changes counted on it. If a plan changes or expires, review the same page again with your reason preserved before confirming.
+- Admin downloads that require a reason now stream input files, Source ZIPs and Job bundles directly to a chosen file in supported browsers. Other browsers can download up to 32 MiB per file. For larger files, use a supported browser or the separately authorized admin CLI (#525).
+- Admin retention reviews show which data will change and whether the change applies to one user or everyone. Per-user limits show usage only for storage and concurrent conversions.
+- Server setup now identifies Webhook and SMTP tests as queued, rejected or unconfirmed. The browser shows the result beside the channel controls and announces it at the top of the page.
+- The Admin OpenAPI schema for `PATCH /system/config` now enforces the same integer ranges as the server for all five PNG preview limits.
 - The downloaded Admin OpenAPI document now includes the retention schema, so all references resolve without a separate Gateway file.
 - Repeating a queued or running PNG request now reports it as pending even if an administrator has lowered the size limits. The worker still checks current limits before conversion and publication.
 - Adding missing files in the web app or CLI now produces the same Source ZIP as packing the same paths and contents together, so matching Sources can be reused. Additions to a supplied ZIP preserve its original entries and order (#390).
-- Admin pages now show a localized error when server data is missing or malformed. Backup status and retention remain available independently (#385).
-- Owners can check the name, ID and current download permission before confirming a change. **Allow downloads** appears only for eligible administrators and admin keys. **Withdraw download permission** leaves the key’s status unchanged and remains available for existing grants after key expiry, key revocation or service account deactivation.
+- Admin pages now show a localized error when server data is missing or malformed. On Backups, Refresh reloads status and retention without starting a backup, verification or cleanup. Readable panels stay available. The System page offers Refresh if status or signing key data cannot be read (#385).
+- Owners can check the name, ID and current download permission before confirming a change. **Allow downloads** appears only for eligible administrators and admin keys. The withdrawal dialog explains which downloads the selected user or key will lose and puts permission rules in an expandable section. **Withdraw download permission** leaves the key’s status unchanged and remains available for existing grants after key expiry, key revocation or service account deactivation.
 - Cleanup reviews now show when you can apply each page, which files will change and why others stay unchanged. Result pages separate expiry dates from retention reasons. Settings group history and audit retention and keep PNG values with their units. When zoom leaves less room beside the sidebar, settings switch to compact rows so edit buttons stay in view.
 - Audit rows and details now identify which setting changed when a single update changes both long-term storage and the default for new projects.
 - The hosted MCP gateway now replaces user IDs in cleanup previews and results with references scoped to the connected app and Renderer profile.
@@ -17,11 +28,12 @@
 - Worker builds now use Wrangler 4.177.0. Wrangler and Miniflare both use Undici 8.13.1, so the local security patch is no longer needed.
 - Source details now list your conversions, newest first. Open a result or save its PDF, SVG files or combined ZIP, with separate expiry dates for inputs and results. If a project revision is gone, its combined ZIP is hidden and available files can still be saved separately.
 - Administrators can review and shorten existing one-off result and Source deadlines. Project owners can review and remove unprotected trials in any mode. Each page needs confirmation, and the audit log records reclaimed file bytes.
+- Project owners can skip a page without deleting anything. After each deletion, the web app shows how many results were deleted from that page and whether there’s another page to review.
 - Staged Source imports can be retried across upgrades and rollbacks.
 - Setup and administration use named choices for long-term storage and the default for new projects. Both command lines accept the same words and still accept numeric values.
 - Administrators can change Source history and audit retention at the next cleanup and edit per-user retention and long-term storage permissions.
 - Source searches, result details and cleanup reviews explain deadlines. Source and result details also show holds, shared use and active downloads. Older records with missing policy information show an unknown origin.
-- Document, admin and server commands show help, errors and recovery instructions in 18 languages. With `--format text`, `server config` and `server auth` now use the terminal language even when run through the privileged launcher. JSON output is unchanged.
+- Document, admin and server commands show help, errors and recovery instructions in 18 languages. Narrow terminals keep emoji sequences together when wrapping lines. With `--format text`, `server config` and `server auth` now use the terminal language even when run through the privileged launcher. JSON output is unchanged.
 - If neither GitHub CLI can be used for an update, the error now explains when a directory needs root ownership or stricter write permissions.
 - Administration → Backups, the admin CLI and the terminal menu show upcoming backup, verification and system cleanup times and indicate when work is waiting.
 - Check the public HTTPS address and turn the gateway relay on or off in server setup or with `server ai https`. The relay and the outgoing agent share one installation key. Before confirmation, web setup lists the address, whether it will create or keep the key, and which services will restart. If Remote MCP has stopped or failed, you can turn the relay off for its next start without restarting the service.
@@ -29,6 +41,7 @@
 - Set storage and active Job limits for one account in Administration → Users or with `admin system config set --user`. Owners can raise limits. Users can see their limits and usage in Storage and `projects storage`. Lowering a limit keeps existing files and Jobs.
 - Administrators can lower PNG limits for all clients. The web app and administration show estimated dimensions separately from a single warning. If a new PNG would exceed a known size limit, Save is disabled and the maximum setting is shown when available. You can still try saving when the page dimensions are missing.
 - Host owners can send selected notifications by signed HTTPS webhook and SMTP. Mail supports TLS from the start and STARTTLS. Delivery is off by default. On compact hosts, Administration can sleep between hourly checks when the queue is empty. Administration shows queue counts, delivery failures and recent font availability errors.
+- Bash now completes `n624-latex server notifications` and its subcommands, channels and flags.
 - Webhooks now work when a destination has both public IPv4 and IPv6 addresses. Each delivery attempt sends one signed POST after verifying the certificate, hostname and connected IP, even if the first address was unreachable.
 - Server setup identifies the saved Webhook or SMTP destination by a random ID before a test. If the saved destination or events change while you review that channel, reopen setup before saving, disabling or testing it. Apply edits to that channel first. Browser and terminal confirmations show event choices, any new SMTP connection and port, and which queued messages will be removed.
 - Owners now see a delivery failure if the server dropped a selected notification while it could not read delivery settings.
@@ -49,6 +62,7 @@
 - Download the original ZIP and results together with a list of files, checksums and omissions. Upload again if a stored ZIP is missing.
 - Compare the fonts of two PDFs and see which document has which. Request larger page overviews for review.
 - PDF checks work on Ubuntu 26.04 and explain failures. Reports distinguish a failed check from one that could not run.
+- If you use the optional AppArmor profile for rootful development, reload the updated profile and rebuild the Runtime together for PDF checks, previews and SyncTeX lookups.
 - Resumed jobs keep their first start time after the PDF is ready. A brief container or quota lookup failure no longer discards a finished SVG.
 - The public MCP gateway can sign you in when an app's metadata is reachable only over IPv4 or only over IPv6.
 - Font commands and API requests now work after an update that keeps older Standalone reverse proxy rules.
@@ -57,7 +71,7 @@
 - Dialogs ask before discarding changes and close at once when nothing changed.
 - The web app warns when releasing saved results could make them expire immediately. Before deletion, it lists one-off results and project results separately.
 - Administration limits how many reverse proxy routes it checks at once and gives each request its own timeout.
-- Worker logs identify why a renderer container could not start. Private startup details stay out of job results.
+- Worker logs identify why a renderer container could not start. Private startup details stay out of job results. For older jobs, status replies show the exit code in place of raw worker output.
 
 ## 1.11.0-rc.2 - 2026-12-27
 

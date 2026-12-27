@@ -13,3 +13,9 @@ export function deliveryConfirmation(
   request: DeliveryRequest,
   t: (key: string, values?: Record<string, string>) => string,
 ): { question: string; rows: [string, string][]; help?: string } | undefined;
+export function deliveryFeedback(
+  channel: Channel,
+  action: DeliveryRequest["action"],
+  outcome: "accepted" | "rejected" | "unknown",
+  t: (key: string, values?: Record<string, string>) => string,
+): string;

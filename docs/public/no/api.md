@@ -6,8 +6,8 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og las
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5aef6e19e393"
-translatedFrom: "a6404cd87a02"
+revision: "cabd740fae3f"
+translatedFrom: "29265f569c35"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -108,7 +108,7 @@ Resultater merket med `not_checked` er ikke bekreftet. Pakkesøk kan også finne
 | `POST` | `/api/v1/pdf-inspections/compare` | Sammenligne kontrollresultatene for to PDF-er |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lese eller be om kontroll av den angitte PDF-en |
 
-Send med `Prefer: render-production-v2` i begge forespørslene for å få detaljer om kjøringen.
+Bruk `Prefer: render-production-v1` for å få detaljer om kjøringen eller `Prefer: render-production-v2` for også å få opplysninger om skrifttyper. Eldre servere kan ignorere et valg de ikke støtter og returnere HTTP 200. Hvis `production` mangler i manifestet eller `executionComparison` i PDF-sammenligningen med v2, sender du den aktuelle forespørselen på nytt med v1.
 
 `fontEvidence` / `fontDiff` — Skriftnavn, innebygging og delsett i PDF-filen sammenlignes separat fra de registrerte versjonene som er låst for hver jobb. Ingen ny kontroll starter. Manglende eller ufullstendige oppføringer hoppes over.
 

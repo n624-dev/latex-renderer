@@ -68,7 +68,7 @@ ${["webhook", "smtp"]
   .map(
     (
       channel,
-    ) => `<section><h2>${channel === "webhook" ? "Webhook" : "SMTP"} <span class="muted" id="state-${channel}"></span></h2>
+    ) => `<section id="delivery-${channel}"><h2>${channel === "webhook" ? "Webhook" : "SMTP"} <span class="muted" id="state-${channel}"></span></h2>
 <div id="kinds-${channel}"></div>
 ${
   channel === "webhook"
@@ -89,7 +89,8 @@ ${
 ${secretField("notify-password", "password")}`
 }
 <p class="help" role="status" hidden id="save-first-${channel}"></p>
-<div class="actions" id="actions-${channel}"></div></section>`,
+<div class="actions" id="actions-${channel}"></div>
+<p class="help" hidden id="feedback-${channel}"></p></section>`,
   )
   .join("")}
 </section>
@@ -430,7 +431,11 @@ details[open] > summary svg {transform:rotate(90deg)}
 .cmd code {flex:1 1 16rem;min-width:0;overflow:auto;overflow-wrap:normal;user-select:all;padding:.5rem .75rem;border:var(--border);background:var(--bg-subtle);border-radius:var(--radius)}
 #limits > details {border-bottom:var(--border);padding-bottom:.75rem}
 #limits summary {font-size:var(--font-lg);font-weight:600;color:var(--text)}
-#limits summary small {margin-inline-start:auto;font-weight:400;text-align:end}
+#limits summary small {margin-inline-start:auto;max-inline-size:45%;overflow-wrap:break-word;font-weight:400;text-align:end}
+@media(max-width:24rem){
+ #limits summary {display:grid;grid-template-columns:auto minmax(0,1fr);row-gap:0}
+ #limits summary small {grid-column:2;margin-inline-start:0;max-inline-size:none;text-align:start}
+}
 #limits .setting:not([hidden]) {display:grid;align-items:start;gap:.375rem;margin-block:1.25rem}
 #limits label {margin:0}
 #limits .setting small {margin-block:0}

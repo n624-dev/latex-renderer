@@ -1,10 +1,36 @@
 // Both setup interfaces show only the saved reference, event labels and
 // validated SMTP options. Never format arbitrary destination fields.
+function channelName(channel) {
+  return channel === "smtp" ? "SMTP" : "Webhook";
+}
+
+export function deliveryFeedback(channel, action, outcome, t) {
+  const name = channelName(channel);
+  if (action === "test") {
+    const key =
+      outcome === "accepted"
+        ? "deliveryQueued"
+        : outcome === "rejected"
+          ? "deliveryTestRejected"
+          : "deliveryTestUnknown";
+    return t(key, { channel: name });
+  }
+  const title = t(action === "set" ? "applyTheseSettings" : "deliveryDisable");
+  const result = t(
+    outcome === "accepted"
+      ? "hostDone"
+      : outcome === "rejected"
+        ? "operationFailed"
+        : "couldNotVerify",
+  );
+  return name + " — " + title + " — " + result;
+}
+
 export function deliveryConfirmation(review, request, t) {
   const { action, channel, destination } = request;
   const saved = review.saved[channel];
   const current = review[channel];
-  const name = channel === "smtp" ? "SMTP" : "Webhook";
+  const name = channelName(channel);
   const rows = [];
   if (saved) rows.push(["ID", saved]);
   if (action === "test")

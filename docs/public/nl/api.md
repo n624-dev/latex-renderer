@@ -6,8 +6,8 @@ description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "723c9c0d6181"
-translatedFrom: "a6404cd87a02"
+revision: "235eb30b1929"
+translatedFrom: "29265f569c35"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -108,7 +108,7 @@ Resultaten met `not_checked` zijn niet geverifieerd. Bij het zoeken naar pakkett
 | `POST` | `/api/v1/pdf-inspections/compare` | De inspectieresultaten van twee PDF’s vergelijken |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Een inspectie van de opgegeven PDF lezen of aanvragen |
 
-Stuur bij beide verzoeken de header `Prefer: render-production-v2` mee voor uitvoeringsdetails.
+Gebruik `Prefer: render-production-v1` voor uitvoeringsdetails of `Prefer: render-production-v2` om ook lettertypegegevens op te vragen. Oudere servers kunnen een onbekende voorkeur negeren en HTTP 200 teruggeven. Ontbreekt bij v2 het veld `production` in het manifest of `executionComparison` in de PDF-vergelijking, herhaal dan dat verzoek met v1.
 
 `fontEvidence` / `fontDiff` — Namen, insluiting en deelverzamelingen van PDF-lettertypen worden apart vergeleken van de geregistreerde versies die per taak zijn vastgezet. Er start geen nieuwe inspectie. Ontbrekende of onvolledige gegevens worden overgeslagen.
 

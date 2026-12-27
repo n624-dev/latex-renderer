@@ -34,14 +34,19 @@ export async function reviewContentAccess(
   const { enabled, version } = current;
   if (!enabled && current.canEnable !== true)
     throw new Error(adminMessage("dailyChanged"));
+  const rules = `<p>${esc(adminMessage("contentReview"))}</p>`;
+  const explanation = enabled
+    ? `<p>${esc(adminMessage(type === "admin_key" ? "withdrawKeyEffect" : "withdrawUserEffect"))}</p>
+       ${type === "admin_key" ? `<p>${esc(adminMessage("downloadKeyUnchanged"))}</p>` : ""}
+       <details><summary>${esc(adminMessage("downloadPermissionRules"))}</summary>${rules}</details>`
+    : rules;
   confirmDialog({
     title: adminMessage(
       enabled ? "withdrawDownloadTitle" : "grantDownloadTitle",
     ),
     summary: `<p><strong><bdi>${esc(name)}</bdi></strong><br><code>${esc(id)}</code></p>
       <p>${esc(adminMessage(enabled ? "downloadGranted" : "downloadNotGranted"))}</p>
-      ${enabled && type === "admin_key" ? `<p>${esc(adminMessage("downloadKeyUnchanged"))}</p>` : ""}
-      <p>${esc(adminMessage("contentReview"))}</p>`,
+      ${explanation}`,
     submitLabel: adminMessage(enabled ? "withdrawDownload" : "grantDownload"),
     danger: !enabled,
     onSubmit: async (_, dialog) => {

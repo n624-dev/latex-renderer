@@ -486,12 +486,12 @@ export function serverConfigText(result) {
       ...view.output,
       warning: outputWarning(view.output, language),
     };
+  const translate = language.english ? undefined : (key) => language.setup[key];
+  const readable = (row) => readableRetentionRow(row, translate);
   for (const key of ["settings", "setting", "inventory", "diff"]) {
     const value = view[key];
-    if (Array.isArray(value))
-      view[key] = value.map((row) => readableRetentionRow(row));
-    else if (value && typeof value === "object")
-      view[key] = readableRetentionRow(value);
+    if (Array.isArray(value)) view[key] = value.map(readable);
+    else if (value && typeof value === "object") view[key] = readable(value);
   }
   if (Array.isArray(view.settings)) {
     if (view.secretOptions) {

@@ -55,6 +55,9 @@ const answers: Record<string, unknown> = {
     owner_user_id: "owner",
   },
 };
+const brokenJson = Symbol();
+const unavailable = Symbol();
+const serviceUnavailable = Symbol();
 async function open(path: string, changes: Record<string, unknown>) {
   const errors: string[] = [];
   page = await openAdminPage(browser, "ja", (route, url) => {
@@ -62,6 +65,13 @@ async function open(path: string, changes: Record<string, unknown>) {
     const json = Object.hasOwn(changes, key)
       ? changes[key]
       : (answers[key] ?? { items: [] });
+    if (json === brokenJson) return route.fulfill({ body: "{" });
+    if (json === unavailable) return route.abort();
+    if (json === serviceUnavailable)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "BACKUP_CONTROL_UNAVAILABLE" } },
+      });
     return route.fulfill({ json });
   });
   page.on("pageerror", (error) => errors.push(error.message));
@@ -94,12 +104,6 @@ it.each([
     "#tex-apply",
   ],
   ["settings/", "/system/config", { effective: [null] }, "[data-config]"],
-  [
-    "system/",
-    "/system/ticket-keys",
-    { verificationKids: ["old"] },
-    "[data-worker]",
-  ],
   [
     "users/",
     "/users/requests",
@@ -152,29 +156,242 @@ it.each([
   },
 );
 
-it.each([true, false])(
-  "keeps the valid backup panel when status is malformed=%s",
-  async (badStatus) => {
-    const errors = await open(
-      "backups/",
-      badStatus
-        ? { "/backups/status": { backup: unit, verification: {} } }
-        : {
-            "/backups/retention": {
-              schedule: "custom",
-              freeBytes: 0,
-              plan: {},
-            },
-          },
-    );
+const messages = adminCatalog("ja");
+const refresh = () =>
+  page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+it.each([
+  ["/system/status", { worker: [] }, messages.systemStatusInvalid],
+  ["/system/status", brokenJson, messages.systemStatusInvalid],
+  [
+    "/system/ticket-keys",
+    { verificationKids: ["old"] },
+    messages.ticketKeysInvalid,
+  ],
+  ["/system/ticket-keys", brokenJson, messages.ticketKeysInvalid],
+] as const)(
+  "explains an unreadable %s and restarts live updates on Refresh",
+  async (key, bad, message) => {
+    const changes: Record<string, unknown> = { [key]: bad };
+    const errors = await open("system/", changes);
+    const alert = page.locator("#error");
+    await expect.poll(() => alert.textContent()).toBe(message);
+    expect(
+      await page
+        .locator(
+          "[data-admin-loading],[data-worker],[data-maint],#ticket-revoke",
+        )
+        .count(),
+    ).toBe(0);
+    const retry = page.getByRole("button", {
+      name: messages.refresh,
+      exact: true,
+    });
+    expect(await retry.getAttribute("aria-describedby")).toBe("error");
+    changes[key] = answers[key];
+    changes["/system/ticket-keys"] = {
+      activeKid: "active",
+      verificationKids: ["active", "old"],
+    };
+    await retry.press("Enter");
+    await page.locator("#ticket-revoke").waitFor();
+    expect(await page.locator("[data-worker=pause]").isEnabled()).toBe(true);
+    expect(await page.locator("#refresh").isHidden()).toBe(true);
+    expect(await alert.textContent()).toBe("");
+    delete changes["/system/ticket-keys"];
+    await refresh();
+    await page.locator("#ticket-revoke").waitFor({ state: "detached" });
+    expect(await alert.textContent()).toBe("");
+    expect(errors).toEqual([]);
+  },
+);
+
+function backupRefresh() {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/admin/api/v1/backups/") || request.method() !== "GET")
+      requests.push(request.method() + " " + path);
+  });
+  const button = page.getByRole("button", {
+    name: messages.refresh,
+    exact: true,
+  });
+  return {
+    button,
+    async read(key: "Enter" | "Space") {
+      requests.length = 0;
+      const retention = page.waitForResponse(
+        "**/admin/api/v1/backups/retention",
+      );
+      await button.press(key);
+      await retention;
+      expect(requests).toEqual([
+        "GET /admin/api/v1/backups/status",
+        "GET /admin/api/v1/backups/retention",
+      ]);
+      expect(await page.locator("dialog[open]").count()).toBe(0);
+    },
+  };
+}
+
+for (const trigger of ["Refresh", "visibility"]) {
+  it.each([
+    [
+      "/backups/status",
+      { backup: unit, verification: {} },
+      messages.backupStatusInvalid,
+    ],
+    ["/backups/status", brokenJson, messages.backupStatusInvalid],
+    ["/backups/status", unavailable, messages.backupStatusUnavailable],
+    [
+      "/backups/retention",
+      { schedule: "custom", freeBytes: 0, plan: {} },
+      messages.retentionInvalid,
+    ],
+    ["/backups/retention", brokenJson, messages.retentionInvalid],
+    ["/backups/retention", unavailable, messages.retentionUnavailable],
+  ] as const)(
+    "shows only the affected panel warning for %s and recovers via " + trigger,
+    async (key, bad, message) => {
+      const changes: Record<string, unknown> = { [key]: bad };
+      const errors = await open("backups/", changes);
+      const panel = page.locator("#backup-state");
+      await panel.waitFor();
+      const warnings = panel.locator(".notice.warning");
+      expect(await warnings.allTextContents()).toEqual([message]);
+      expect(await page.locator("#error").textContent()).toBe("");
+      const badStatus = key === "/backups/status";
+      const actions = panel.locator("[data-backup]:enabled");
+      const overview = panel.locator("#retention-summary dl");
+      expect(await panel.locator("[data-backup=create]").count()).toBe(
+        badStatus ? 0 : 1,
+      );
+      expect(await actions.count()).toBe(badStatus ? 0 : 2);
+      expect(await overview.count()).toBe(badStatus ? 1 : 0);
+      const retry = backupRefresh();
+      expect(await retry.button.getAttribute("aria-describedby")).toBe(
+        "backup-read-warnings",
+      );
+      expect(await panel.locator("#backup-read-warnings").textContent()).toBe(
+        message,
+      );
+      changes[key] = answers[key];
+      if (trigger === "Refresh") await retry.read("Enter");
+      else await refresh();
+      await expect.poll(() => warnings.count()).toBe(0);
+      expect(await retry.button.count()).toBe(0);
+      if (trigger === "Refresh")
+        expect(
+          await panel.evaluate((node) => node === document.activeElement),
+        ).toBe(true);
+      expect(await panel.locator("[data-backup=create]").isEnabled()).toBe(
+        true,
+      );
+      expect(await panel.locator("[data-backup=verify]").isDisabled()).toBe(
+        true,
+      );
+      expect(await overview.count()).toBe(1);
+      expect(await page.locator("#error").textContent()).toBe("");
+      expect(errors).toEqual([]);
+    },
+  );
+}
+
+it("keeps focus on a usable backup control when retention returns automatically", async () => {
+  const changes: Record<string, unknown> = {
+    "/backups/retention": unavailable,
+  };
+  const errors = await open("backups/", changes);
+  const create = page.locator("[data-backup=create]");
+  await create.focus();
+  delete changes["/backups/retention"];
+  await refresh();
+  await page.locator("#retention-summary dl").waitFor();
+  expect(await create.evaluate((node) => node === document.activeElement)).toBe(
+    true,
+  );
+  expect(await page.locator("#backup-read-warnings").count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+it("keeps one focused Refresh separate from verification while status recovers first", async () => {
+  const changes: Record<string, unknown> = {
+    "/backups/status": unavailable,
+    "/backups/retention": brokenJson,
+  };
+  const errors = await open("backups/", changes);
+  const panel = page.locator("#backup-state");
+  await panel.waitFor();
+  const retry = backupRefresh();
+  const warnings = panel.locator(".notice.warning");
+  expect(await warnings.allTextContents()).toEqual([
+    messages.backupStatusUnavailable,
+    messages.retentionInvalid,
+  ]);
+  expect(await panel.locator("button").count()).toBe(1);
+  changes["/backups/status"] = {
+    backup: unit,
+    verification: { active: "failed", result: "timeout" },
+    latestVerification: null,
+  };
+  await retry.read("Space");
+  const timeout = panel.getByText(messages.backupVerifyTimeout, {
+    exact: true,
+  });
+  await timeout.waitFor();
+  expect(await warnings.allTextContents()).toEqual([messages.retentionInvalid]);
+  expect(await panel.locator("#backup-read-warnings").textContent()).toBe(
+    messages.retentionInvalid,
+  );
+  expect(await panel.locator("#retention-edit").count()).toBe(0);
+  expect(
+    await retry.button.evaluate((node) => node === document.activeElement),
+  ).toBe(true);
+  delete changes["/backups/retention"];
+  await retry.read("Enter");
+  await panel.locator("#retention-summary dl").waitFor();
+  expect(await timeout.count()).toBe(1);
+  expect(await warnings.count()).toBe(0);
+  expect(await retry.button.count()).toBe(0);
+  expect(await panel.locator("[data-backup=verify]").isDisabled()).toBe(true);
+  expect(await page.locator("#error").textContent()).toBe("");
+  expect(errors).toEqual([]);
+});
+
+it.each([
+  ["invalid JSON", messages.backupStatusInvalid, brokenJson],
+  ["connection failure", messages.backupStatusUnavailable, unavailable],
+  ["HTTP 503", messages.backupStatusUnavailable, serviceUnavailable],
+] as const)(
+  "recovers retention independently while backup status remains unreadable (%s)",
+  async (_case, statusWarning, failure) => {
+    const changes: Record<string, unknown> = {
+      "/backups/status": failure,
+      "/backups/retention": {},
+    };
+    const errors = await open("backups/", changes);
     const panel = page.locator("#backup-state");
-    await panel.getByText(invalid, { exact: true }).waitFor();
-    expect(await panel.locator("[data-backup=create]").count()).toBe(
-      badStatus ? 0 : 1,
-    );
-    expect(await panel.locator("#retention-summary dl").count()).toBe(
-      badStatus ? 1 : 0,
-    );
+    await panel.waitFor();
+    const warnings = panel.locator(".notice.warning");
+    expect(await warnings.allTextContents()).toEqual([
+      statusWarning,
+      messages.retentionInvalid,
+    ]);
+    const retry = backupRefresh();
+    delete changes["/backups/retention"];
+    await retry.read("Enter");
+    await panel.locator("#retention-summary dl").waitFor();
+    expect(
+      await retry.button.evaluate((node) => node === document.activeElement),
+    ).toBe(true);
+    expect(await warnings.allTextContents()).toEqual([statusWarning]);
+    expect(await page.locator("#error").textContent()).toBe("");
+    delete changes["/backups/status"];
+    await refresh();
+    await panel.locator("[data-backup=create]").waitFor();
+    expect(await warnings.count()).toBe(0);
+    expect(await page.locator("#error").textContent()).toBe("");
     expect(errors).toEqual([]);
   },
 );
@@ -184,8 +401,6 @@ it("retains a valid TeX view across a bad refresh and recovers on the next read"
   const errors = await open("tex-environment/", changes);
   const apply = page.locator("#tex-apply");
   await apply.waitFor();
-  const refresh = () =>
-    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   changes["/tex-environment/state"] = { current: { languages: [null] } };
   await refresh();
   await expect.poll(() => page.locator("#error").textContent()).toBe(invalid);
