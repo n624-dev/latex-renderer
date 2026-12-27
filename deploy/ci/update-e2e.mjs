@@ -233,6 +233,12 @@ async function completeDeferredRuntimeRebuild() {
     }),
   );
 }
+// Node remembers where a link pointed when it resolves a module. Resolve the
+// release here so that a later import uses the installed version.
+async function importCurrent(path) {
+  const release = await realpath("/opt/latex-renderer/current");
+  return import(pathToFileURL(join(release, path)));
+}
 const root = await mkdtemp("/opt/latex-renderer/update-staging/bootstrap-");
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, {
@@ -947,10 +953,8 @@ async function runUpdate() {
   };
   const candidateRelease = { version: tag.slice(1), tag, commit };
   const verifyRetainedProxyContent = async () => {
-    const { zipFiles } = await import(
-      pathToFileURL(
-        "/opt/latex-renderer/current/packages/renderer-core/dist/source-archive.js",
-      )
+    const { zipFiles } = await importCurrent(
+      "packages/renderer-core/dist/source-archive.js",
     );
     const filePath = "chapters/日本語.tex";
     const file = Buffer.from(
@@ -1222,10 +1226,10 @@ async function runUpdate() {
     rendererScopedDiskLocation,
     rendererOutputReportedState,
     rendererOutputStatus,
-  } =
-    await import("/opt/latex-renderer/current/deploy/scripts/renderer-output-settings.mjs");
-  const { assertRendererOutputDisk } =
-    await import("/opt/latex-renderer/current/apps/renderer-worker/dist/renderer-output.js");
+  } = await importCurrent("deploy/scripts/renderer-output-settings.mjs");
+  const { assertRendererOutputDisk } = await importCurrent(
+    "apps/renderer-worker/dist/renderer-output.js",
+  );
   const outputEnvironment = parseEnv(await readFile(environmentPath, "utf8"));
   const state = readRendererOutputState();
   if (!state)
@@ -1423,15 +1427,11 @@ async function runUpdate() {
   // Standalone Gateway. Exercise the installed settings CLI, not only mocks or
   // auth endpoints, and restore the reviewed limits before the rendering smoke.
   // This entry has already checked its disposable GitHub-hosted run/boot marker.
-  const { importServerSetupReview } = await import(
-    pathToFileURL(
-      "/opt/latex-renderer/current/packages/server-setup-core/src/index.mjs",
-    )
+  const { importServerSetupReview } = await importCurrent(
+    "packages/server-setup-core/src/index.mjs",
   );
-  const { serverSetupChangeReview } = await import(
-    pathToFileURL(
-      "/opt/latex-renderer/current/deploy/scripts/authentication-change.mjs",
-    )
+  const { serverSetupChangeReview } = await importCurrent(
+    "deploy/scripts/authentication-change.mjs",
   );
   const originalReview = importServerSetupReview(
     await readFile(environmentPath, "utf8"),
@@ -1584,8 +1584,9 @@ async function runUpdate() {
   )
     throw new Error("Settings cutover did not restore the original review");
   run("/usr/bin/env", smokeArgs);
-  const { readWorkerOutputState } =
-    await import("/opt/latex-renderer/current/deploy/scripts/worker-health.mjs");
+  const { readWorkerOutputState } = await importCurrent(
+    "deploy/scripts/worker-health.mjs",
+  );
   const output = rendererOutputStatus(
     rendererOutputReportedState(outputEnvironment, readWorkerOutputState()),
   );
@@ -1668,8 +1669,9 @@ async function runUpdate() {
   });
   if (((await lstat(inventoryParent)).mode & 0o7777) !== 0o2770)
     throw new Error("Inventory fixture altered required shared parent mode");
-  const { DocumentRequirementInventory } =
-    await import("/opt/latex-renderer/current/packages/renderer-core/dist/document-requirements.js");
+  const { DocumentRequirementInventory } = await importCurrent(
+    "packages/renderer-core/dist/document-requirements.js",
+  );
   const inventory = new DocumentRequirementInventory(
     inventoryRoot,
     initialImage,
@@ -1678,7 +1680,9 @@ async function runUpdate() {
     ["amsmath", "tikz", "luatexja"].map((name) => ({ kind: "package", name })),
   );
   if (packages.items.some((item) => item.state !== "installed"))
-    throw new Error("Initial package inventory is incomplete");
+    throw new Error(
+      `Initial package inventory is incomplete: ${JSON.stringify(packages)}`,
+    );
   if ((await readFile(environmentPath, "utf8")) !== initialEnvironment)
     throw new Error("Initial inventory generation changed Runtime selection");
   console.log(
