@@ -6,8 +6,8 @@ description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "457ea13ce853"
-translatedFrom: "33c1ed78b0cb"
+revision: "6ffe28742bc1"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Workflow {#利用の流れ}
@@ -466,7 +466,7 @@ Uploads are private. Only administrators can share their own fonts. Share only i
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Send a TTF/OTF/TTC/OTC file of up to 32 MiB to `POST /api/v1/fonts` as `application/octet-stream`. Limit `licenseText` to 64 KiB.
+Send a TTF/OTF/TTC file of up to 32 MiB to `POST /api/v1/fonts` as `application/octet-stream`. Limit `licenseText` to 64 KiB.
 
 Use an ASCII filename of up to 128 bytes including the extension.
 Send a single UTF-8 JSON line, LF, then the font bytes. Use the full body length for Content-Length.

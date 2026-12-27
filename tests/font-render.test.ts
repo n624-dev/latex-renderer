@@ -195,7 +195,7 @@ async function setup() {
     );
     return { id, revision: defined(revision) };
   }
-  async function fixture(filename: string) {
+  async function fixture(file: string, filename = file) {
     return store.upload(
       userId,
       {
@@ -204,7 +204,7 @@ async function setup() {
         licenseName: "Apache-2.0",
         licenseText: readFileSync("LICENSE", "utf8"),
       },
-      readFileSync(join("tests/fixtures/managed-fonts", filename)),
+      readFileSync(join("tests/fixtures/managed-fonts", file)),
     );
   }
   return {
@@ -582,7 +582,7 @@ it("admits each file and engine pair before queuing, without treating colour as 
     font,
     await fixture("Features.otf"),
     await fixture("Pair.ttc"),
-    await fixture("Pair.otc"),
+    await fixture("Pair.otc", "PairCFF.ttc"),
   ];
   for (const selected of [...staticFonts, colour, variable]) {
     const engines =
@@ -637,7 +637,7 @@ it("admits each file and engine pair before queuing, without treating colour as 
   expect(db.raw.prepare("SELECT count(*) AS n FROM jobs").get()?.n).toBe(9);
 });
 
-const extended = !!realPipelineImage && process.env.CI_FONT_MATRIX === "1";
+const extended = !!realPipelineImage;
 it.skipIf(!extended).each(["lualatex", "xelatex"] as const)(
   "checks collection indices, CFF shaping, styles, CJK and OpenType math with %s",
   async (engine) => {
@@ -662,15 +662,20 @@ it.skipIf(!extended).each(["lualatex", "xelatex"] as const)(
         ),
       );
     }
-    for (const file of ["Features.otf", "Pair.ttc", "Pair.otc"])
+    for (const file of ["Features.otf", "Pair.ttc"])
       fonts.push(await fixture(file));
+    // Neither engine opens a collection by an .otc name.
+    await expect(fixture("Pair.otc")).rejects.toMatchObject({
+      code: "INVALID_FONT",
+    });
+    fonts.push(await fixture("Pair.otc", "PairCFF.ttc"));
     const sourceId = await document(String.raw`\documentclass{article}
 \usepackage{fontspec,unicode-math}
 \setmainfont{SampleType Sans}
 \setmathfont{latinmodern-math.otf}
 \newfontface\testfeatures{Features.otf}
 \newfontface\testttc[FontIndex=1]{Pair.ttc}
-\newfontface\testotc[FontIndex=1]{Pair.otc}
+\newfontface\testotc[FontIndex=1]{PairCFF.ttc}
 \newfontface\testcjk{HaranoAjiMincho-Regular.otf}
 \pagestyle{empty}
 \tracinglostchars=3

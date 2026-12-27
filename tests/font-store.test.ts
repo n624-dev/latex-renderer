@@ -619,7 +619,7 @@ it("rejects damaged CFF, variation axes, character ranges, headers and collectio
   expect(() => inspectFont("Bad.ttf", bad)).toThrow(/checksum adjustment/);
   const pair = font("Pair.otc");
   pair.writeUInt32BE(pair.readUInt32BE(12), 16);
-  expect(() => inspectFont("Bad.otc", pair)).toThrow(/directory/);
+  expect(() => inspectFont("Bad.ttc", pair)).toThrow(/directory/);
   for (const fsType of [2, 4, 8, 256, 512, 0xffff]) {
     const restricted = Buffer.from(bytes);
     restricted.writeUInt16BE(

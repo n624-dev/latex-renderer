@@ -6,8 +6,8 @@ description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5e83e04fb938"
-translatedFrom: "33c1ed78b0cb"
+revision: "f19d4b8dae5d"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -468,7 +468,7 @@ Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Ander
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Stuur een TTF/OTF/TTC/OTC-bestand van maximaal 32 MiB als `application/octet-stream` naar `POST /api/v1/fonts`. De limiet voor `licenseText` is 64 KiB.
+Stuur een TTF/OTF/TTC-bestand van maximaal 32 MiB als `application/octet-stream` naar `POST /api/v1/fonts`. De limiet voor `licenseText` is 64 KiB.
 
 Gebruik een ASCII-bestandsnaam van maximaal 128 bytes inclusief de extensie.
 Stuur één JSON-regel in UTF-8, LF en de bytes van het lettertype. Zet de totale grootte in Content-Length.

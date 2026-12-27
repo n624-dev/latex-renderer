@@ -6,8 +6,8 @@ description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "678b89fc6015"
-translatedFrom: "33c1ed78b0cb"
+revision: "c86d05f9b6a5"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -468,7 +468,7 @@ Hochgeladene Schriften sind privat. Nur Administratoren können eigene Schriften
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Senden Sie eine TTF/OTF/TTC/OTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB.
+Senden Sie eine TTF/OTF/TTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB.
 
 Verwenden Sie einen ASCII-Dateinamen mit höchstens 128 Byte einschließlich der Erweiterung.
 Senden Sie eine JSON-Zeile in UTF-8, LF und die Schriftdaten. Setzen Sie Content-Length auf die Gesamtgröße in Bytes.

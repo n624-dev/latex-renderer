@@ -6,8 +6,8 @@ description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "fa351d410811"
-translatedFrom: "33c1ed78b0cb"
+revision: "8161141e855c"
+translatedFrom: "9de2033cef61"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -468,7 +468,7 @@ HTTP API는 요청의 성공 여부와 관계없이 이 헤더를 반환합니�
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-32 MiB 이하의 TTF/OTF/TTC/OTC 파일을 `application/octet-stream` 형식으로 `POST /api/v1/fonts`에 보냅니다. `licenseText`의 한도는 64 KiB입니다.
+32 MiB 이하의 TTF/OTF/TTC 파일을 `application/octet-stream` 형식으로 `POST /api/v1/fonts`에 보냅니다. `licenseText`의 한도는 64 KiB입니다.
 
 파일 이름은 확장자를 포함해 ASCII로 최대 128바이트입니다.
 UTF-8 JSON 한 줄, LF, 글꼴 바이트 순서로 보내세요. Content-Length에 전체 바이트 수를 적으세요.

@@ -6,8 +6,8 @@ description: Отправьте ZIP по HTTP, проверьте состоян
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f0784d06309d"
-translatedFrom: "33c1ed78b0cb"
+revision: "c39cba0dfd34"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Порядок работы {#利用の流れ}
@@ -468,7 +468,7 @@ HTTP API возвращают этот заголовок и при успехе
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Отправьте файл TTF/OTF/TTC/OTC размером до 32 MiB в запросе `POST /api/v1/fonts` с типом `application/octet-stream`. Ограничение для `licenseText` составляет 64 KiB.
+Отправьте файл TTF/OTF/TTC размером до 32 MiB в запросе `POST /api/v1/fonts` с типом `application/octet-stream`. Ограничение для `licenseText` составляет 64 KiB.
 
 Имя файла в ASCII может занимать до 128 байт вместе с расширением.
 Отправьте строку JSON в UTF-8, LF и байты шрифта. В Content-Length укажите общий размер в байтах.

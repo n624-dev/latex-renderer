@@ -6,8 +6,8 @@ description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulay�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "caeb6996dbc6"
-translatedFrom: "33c1ed78b0cb"
+revision: "b86d9c3a29e3"
+translatedFrom: "9de2033cef61"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -468,7 +468,7 @@ Yüklenen yazı tipleri özeldir. Yalnızca yöneticiler kendi yazı tiplerini p
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-En fazla 32 MiB boyutundaki TTF/OTF/TTC/OTC dosyasını `application/octet-stream` biçiminde `POST /api/v1/fonts` ile gönderin. `licenseText` sınırı 64 KiB değeridir.
+En fazla 32 MiB boyutundaki TTF/OTF/TTC dosyasını `application/octet-stream` biçiminde `POST /api/v1/fonts` ile gönderin. `licenseText` sınırı 64 KiB değeridir.
 
 Uzantı dahil en fazla 128 baytlık bir ASCII dosya adı kullanın.
 Tek satır UTF-8 JSON, LF ve yazı tipi baytlarını gönderin. Content-Length için toplam boyutu kullanın.

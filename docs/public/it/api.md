@@ -6,8 +6,8 @@ description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scari
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "06455184d07c"
-translatedFrom: "33c1ed78b0cb"
+revision: "6552eae94ac8"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -468,7 +468,7 @@ I font caricati sono privati. Solo gli amministratori possono condividere i prop
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Invia un file TTF/OTF/TTC/OTC di massimo 32 MiB a `POST /api/v1/fonts` come `application/octet-stream`. Il limite di `licenseText` è 64 KiB.
+Invia un file TTF/OTF/TTC di massimo 32 MiB a `POST /api/v1/fonts` come `application/octet-stream`. Il limite di `licenseText` è 64 KiB.
 
 Usa un nome di file ASCII di massimo 128 byte, estensione inclusa.
 Invia una riga JSON in UTF-8, LF e i byte del font. Indica la dimensione totale in Content-Length.

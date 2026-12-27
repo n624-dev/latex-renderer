@@ -6,8 +6,8 @@ description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "67a1a431fb41"
-translatedFrom: "33c1ed78b0cb"
+revision: "6f6f497e8430"
+translatedFrom: "9de2033cef61"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -468,7 +468,7 @@ Content-Length: <ZIP size in bytes>
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-使用 `POST /api/v1/fonts` 以 `application/octet-stream` 格式发送不超过 32 MiB 的 TTF/OTF/TTC/OTC 文件。`licenseText` 的上限为 64 KiB。
+使用 `POST /api/v1/fonts` 以 `application/octet-stream` 格式发送不超过 32 MiB 的 TTF/OTF/TTC 文件。`licenseText` 的上限为 64 KiB。
 
 文件名使用 ASCII，含扩展名在内最多 128 字节。
 依次发送一行 UTF-8 JSON、LF 和字体原始字节。将总字节数填入 Content-Length。

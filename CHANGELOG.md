@@ -4,6 +4,8 @@
 
 ## 1.11.0-rc.1 - 2026-12-27
 
+- Font collections are registered with the `.ttc` extension, the only one that LuaLaTeX and XeLaTeX open. Rename an `.otc` file to `.ttc` before uploading it.
+- Hono 5.0.5 and ws 8.23.4 fix requests that could keep a server busy.
 - Connection codes include a direct address for older servers. Setup keeps unrelated storage details out of reviews, and font warnings name the affected fonts and compatible engines.
 - API key dialogs identify the service account and time zone. The audit log, setup screens and guides use the same wording for key rotation.
 - Setup shows only relevant storage warnings before installation and confirms signing key changes. Conversion results, editor search and setup controls have clearer labels and spacing.

@@ -24,10 +24,10 @@ import {
   watchProjects,
 } from "./project-view.js";
 
-const formats = "TTF, OTF, TTC, OTC";
+const formats = "TTF, OTF, TTC";
 const limit = (bytes: string) => t("uploadLimit", { limit: bytes });
 const uploadForm = () => `
-<label class="field"><span>${t("file")}</span><input required type="file" accept=".ttf,.otf,.ttc,.otc" name="file"><small>${formats}</small><small>${limit("32 MiB")}</small></label>
+<label class="field"><span>${t("file")}</span><input required type="file" accept=".ttf,.otf,.ttc" name="file"><small>${formats}</small><small>${limit("32 MiB")}</small></label>
 <label class="field"><span>${t("fontVersion")}</span><input required name="version"><small>UTF-8 ${limit("256 B")}</small></label>
 <label class="field"><span>${t("fontLicense")}</span><input required name="licenseName"><small>UTF-8 ${limit("256 B")}</small></label>
 <label class="field"><span>${t("fontText")}</span><textarea required name="licenseText"></textarea><small>UTF-8 ${limit("64 KiB")}</small></label><p role="status"></p>`;
@@ -36,7 +36,7 @@ function uploadBody(form: HTMLFormElement) {
     file = data.get("file");
   if (!(file instanceof File) || !file.size)
     throw new Error(msg("fontInvalid"));
-  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.(ttf|otf|ttc|otc)$/i.test(file.name))
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.(ttf|otf|ttc)$/i.test(file.name))
     throw new Error(
       msg("filePathUnavailable", { name: file.name }) +
         " (A–Z a–z 0–9 . _ -, " +

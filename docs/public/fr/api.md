@@ -6,8 +6,8 @@ description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et tél�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f5dcd01523e7"
-translatedFrom: "33c1ed78b0cb"
+revision: "696108a05fbb"
+translatedFrom: "9de2033cef61"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -468,7 +468,7 @@ Les polices envoyées sont privées. Seuls les administrateurs peuvent partager 
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Envoyez un fichier TTF/OTF/TTC/OTC de 32 MiB maximum à `POST /api/v1/fonts` au format `application/octet-stream`. La limite pour `licenseText` est de 64 KiB.
+Envoyez un fichier TTF/OTF/TTC de 32 MiB maximum à `POST /api/v1/fonts` au format `application/octet-stream`. La limite pour `licenseText` est de 64 KiB.
 
 Utilisez un nom de fichier ASCII de 128 octets maximum, extension comprise.
 Envoyez une ligne JSON en UTF-8, LF et les octets de la police. Indiquez la taille totale dans Content-Length.
