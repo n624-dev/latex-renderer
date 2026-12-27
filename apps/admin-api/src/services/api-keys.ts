@@ -25,6 +25,18 @@ export class AdminApiKeysService {
     return row;
   }
 
+  private protectOwnerCredentials(actor: AdminActor, serviceAccountId: string) {
+    if (actor.role === "owner") return;
+    const { serviceAccounts, users } = this.deps.database;
+    const account = serviceAccounts.get(serviceAccountId);
+    if (!account || users.get(account.owner_user_id)?.role === "owner")
+      throw new AppError(
+        "OWNER_REQUIRED",
+        "Only an owner can perform this operation",
+        403,
+      );
+  }
+
   create(
     actor: AdminActor,
     serviceAccountId: string,
@@ -53,6 +65,7 @@ export class AdminApiKeysService {
           404,
         );
       }
+      this.protectOwnerCredentials(actor, serviceAccountId);
       this.deps.database.apiKeys.insert({
         id: generated.id,
         serviceAccountId,
@@ -179,6 +192,7 @@ export class AdminApiKeysService {
           "Active service account does not exist",
           404,
         );
+      this.protectOwnerCredentials(actor, old.service_account_id);
       this.deps.database.apiKeys.revoke(id, timestamp);
       this.deps.database.apiKeys.insert({
         id: generated.id,
@@ -220,7 +234,7 @@ export class AdminApiKeysService {
 
 // Admin scopes issued through an API key are limited to that key's scopes, by
 // the same rule that authorizes its own requests. Browser sessions are
-// bounded by role, and render keys by the key-management scope alone.
+// bounded by role, and owner credentials always require the owner role.
 function requireHeldScopes(actor: AdminActor, scopes: readonly string[]): void {
   if (actor.type !== "admin_key") return;
   const held = actor.scopes ?? [];

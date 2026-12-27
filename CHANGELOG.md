@@ -2,6 +2,59 @@
 
 ## Unreleased
 
+- Adding missing files in the web app or CLI now produces the same Source ZIP as packing the same paths and contents together, so matching Sources can be reused. Additions to a supplied ZIP preserve its original entries and order (#390).
+- Admin pages now show a localized error when server data is missing or malformed. Backup status and retention remain available independently (#385).
+- Owners can check the name, ID and current download permission before confirming a change. **Allow downloads** appears only for eligible administrators and admin keys. **Withdraw download permission** leaves the key’s status unchanged and remains available for existing grants after key expiry, key revocation or service account deactivation.
+- Cleanup reviews now show when you can apply each page, which files will change and why others stay unchanged. Result pages separate expiry dates from retention reasons. Settings group history and audit retention and keep PNG values with their units.
+- Audit rows and details now identify which setting changed when a single update changes both long-term storage and the default for new projects.
+- The hosted MCP gateway now replaces user IDs in cleanup previews and results with references scoped to the connected app and Renderer profile.
+- Owners can grant administrators and admin keys separate access to other users’ input files, Source ZIPs and Job ZIPs that include the Source. Access starts disabled. Each such download records a reason and outcome (#525).
+- Owners must review access again if it changes before confirmation, even when another owner grants and then revokes it (#525).
+- Only owners can issue or rotate keys for an owner’s service account, including render keys (#525).
+- Accessibility checks now cover the font list and upload form. They also flag web app pages missing from the test suite.
+- Worker builds now use Wrangler 4.177.0. Wrangler and Miniflare both use Undici 8.13.1, so the local security patch is no longer needed.
+- Source details now list your conversions, newest first. Open a result or save its PDF, SVG files or combined ZIP, with separate expiry dates for inputs and results. If a project revision is gone, its combined ZIP is hidden and available files can still be saved separately.
+- Administrators can review and shorten existing one-off result and Source deadlines. Project owners can review and remove unprotected trials in any mode. Each page needs confirmation, and the audit log records reclaimed file bytes.
+- Staged Source imports can be retried across upgrades and rollbacks.
+- Setup and administration use named choices for long-term storage and the default for new projects. Both command lines accept the same words and still accept numeric values.
+- Administrators can change Source history and audit retention at the next cleanup and edit per-user retention and long-term storage permissions.
+- Source searches, result details and cleanup reviews explain deadlines. Source and result details also show holds, shared use and active downloads. Older records with missing policy information show an unknown origin.
+- Document, admin and server commands show help, errors and recovery instructions in 18 languages. Use `server config --help --format text` for translated help. JSON output is unchanged.
+- If neither GitHub CLI can be used for an update, the error now explains when a directory needs root ownership or stricter write permissions.
+- Administration → Backups, the admin CLI and the terminal menu show upcoming backup, verification and system cleanup times and indicate when work is waiting.
+- Check the public HTTPS address and turn the gateway relay on or off in server setup or with `server ai https`. The relay and the outgoing agent share one installation key. Before confirmation, web setup lists the address, whether it will create or keep the key, and which services will restart. If Remote MCP has stopped or failed, you can turn the relay off for its next start without restarting the service.
+- Set storage and active Job limits for one account in Administration → Users or with `admin system config set --user`. Owners can raise limits. Users can see their limits and usage in Storage and `projects storage`. Lowering a limit keeps existing files and Jobs.
+- Administrators can lower PNG limits for all clients. The web app and administration show estimated dimensions separately from a single warning. If a new PNG would exceed a known size limit, Save is disabled and the maximum setting is shown when available. You can still try saving when the page dimensions are missing.
+- Host owners can send selected notifications by signed HTTPS webhook and SMTP. Mail supports TLS from the start and STARTTLS. Delivery is off by default. On compact hosts, Administration can sleep between hourly checks when the queue is empty. Administration shows queue counts, delivery failures and recent font availability errors.
+- Server setup identifies the saved Webhook or SMTP destination by a random ID before a test. Apply edits to that channel first. Browser and terminal confirmations show event choices, any new SMTP connection and port, and which queued messages will be removed.
+- Owners now see a delivery failure if the server dropped a selected notification while it could not read delivery settings.
+- Cleanup keeps saved Sources and render outputs if an error occurs after commit. Runtime recovery finishes interrupted first-install rollbacks and stops on conflicting saved image IDs.
+- Recovered Jobs return to the back of the queue. The reported waiting time starts when the Job rejoins the queue.
+- Source details now refresh older conversions and keep valid ZIP links available even when more than 100 new conversions arrive between updates.
+
+## 1.11.0-rc.3 - 2026-12-27
+
+- New public MCP references are specific to an app on a Renderer profile. The gateway uses the OAuth client ID in place of the individual authorization proposed in #434 so you can continue a conversation after reconnecting the same app. Current permissions still apply.
+- Choose whether a connection may cancel jobs or delete saved work and change how long results are kept. Each permission has a short label and an explanation. The shorter MCP tool list shows only permitted tools.
+- Check exact package and class names, see the correct extension and LaTeX command, and get spelling suggestions. Document checks can use the server’s default engine. On older TeX images, search results are marked as unverified.
+- Ask for a short status or diagnostics summary, or wait up to ten seconds for a job. Errors identify invalid fields and explain in your language how to retry.
+- The public MCP gateway now shows how to check a job or resume an upload in your selected language.
+- Render failures show the first document error with its command and location when known. Warnings that a later TeX pass solved are counted separately, and results say whether another attempt may help.
+- Status replies include the time they were read. Diagnostics focus on the first failure. Package checks flag features that need shell escape or other programs.
+- Browse large drafts in pages. Find your Sources by filename, project or date, and open one by Source or job ID.
+- Download the original ZIP and results together with a list of files, checksums and omissions. Upload again if a stored ZIP is missing.
+- Compare the fonts of two PDFs and see which document has which. Request larger page overviews for review.
+- PDF checks work on Ubuntu 26.04 and explain failures. Reports distinguish a failed check from one that could not run.
+- Resumed jobs keep their first start time after the PDF is ready. A brief container or quota lookup failure no longer discards a finished SVG.
+- The public MCP gateway can sign you in when an app's metadata is reachable only over IPv4 or only over IPv6.
+- Font commands and API requests now work after an update that keeps older Standalone reverse proxy rules.
+- The web app uses your local day for Source searches and shows UTC offsets when the clocks change. The API, CLI and MCP accept an exact UTC time range. File name searches tell you how many Sources lacked recorded names and how to find them.
+- ZIP downloads of a saved project's result contain the exact revision that was used. For drafts, the file list explains how to get the input.
+- Dialogs ask before discarding changes and close at once when nothing changed.
+- The web app warns when releasing saved results could make them expire immediately. Before deletion, it lists one-off results and project results separately.
+- Administration limits how many reverse proxy routes it checks at once and gives each request its own timeout.
+- Worker logs identify why a renderer container could not start. Private startup details stay out of job results.
+
 ## 1.11.0-rc.2 - 2026-12-27
 
 - The rendering check at the end of a server update can delete its own test job again, so updates to this version finish.

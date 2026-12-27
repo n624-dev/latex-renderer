@@ -6,8 +6,8 @@ description: Conecte o Remote MCP por OAuth ou use o Local MCP para trabalhar di
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "33dd612cc62e"
-translatedFrom: "7208b0ee3c3b"
+revision: "33382ca48e7c"
+translatedFrom: "fad72c6f277a"
 ---
 
 Siga estes passos se tiver uma conta neste site. [Ligações a serviços de IA (O seu servidor)](/pt/docs/ai-connections/)
@@ -27,6 +27,17 @@ Use o **Remote MCP** para conectar o ChatGPT ou o Claude (web ou desktop) ao ser
 4. Quando o navegador abrir o login do LaTeX Renderer, entre conforme as instruções do administrador, confira as permissões e aprove a conexão.
 5. Volte ao cliente de IA, selecione a aplicação conectada e experimente pedir “Converta um pequeno documento de exemplo para PDF com o LaTeX Renderer e me diga o resultado”.
 
+No Renderer, escolha separadamente se permite cancelar tarefas ou eliminar projetos guardados e resultados. Ambas as opções estão desativadas por predefinição. A eliminação exige acesso de leitura ou renderização, que pode conceder ao mesmo tempo. Volte a ligar para adicionar permissões. Só aparecem as ferramentas permitidas. Se a lista estiver desatualizada, atualize-a na aplicação.
+
+- **Ver documentos e resultados** (`mcp:read`) — A aplicação também pode consultar registos e definições e descarregar ficheiros.
+- **Criar, editar e converter documentos** (`mcp:render`) — Também pode adicionar e remover ficheiros do documento.
+- **Permitir parar conversões** (`mcp:cancel`) — Pode parar as conversões em espera e em curso.
+- **Permitir eliminar projetos e resultados de conversão** (`mcp:delete`) — Também pode eliminar revisões, mudar o prazo de conservação dos resultados e escolher a versão final.
+
+Com versões anteriores do Renderer por HTTPS, o gateway só mostra a caixa de cancelamento desmarcada se a aplicação pedir essa permissão. A eliminação exige um pedido explícito e acesso prévio de leitura ou renderização.
+
+Se lhe for pedido que escolha uma permissão, volte atrás e selecione uma. Ao ligar por código com um agente antigo, o Renderer só mostra a caixa de cancelamento se a aplicação o pedir. A caixa começa desmarcada. Não pode permitir a eliminação por esta via.
+
 ### Continuar a editar TeX guardado {#保存したtexを続けて編集する}
 
 Consulte `get_authoring_guide`, `remote`. Escolha a revisão com `get_project` e leia os ficheiros necessários com `list_project_revision_files` e `get_project_revision_file`, seguindo `nextOffset` até ao fim.
@@ -35,13 +46,38 @@ Passe `conditions.version` de `get_project_document_state` como `conditionsVersi
 
 Verifique com `get_project_draft` se existe um rascunho partilhado. Se existir, leia com `get_project_draft_file` os ficheiros que pretende editar. Caso contrário, crie um rascunho com `open_project_draft` e o `revisionId` selecionado.
 
+`get_project_draft` — Para listar os arquivos do rascunho por página, defina `pageSize` (1–50). Passe `nextCursor` como `cursor` até que `nextCursor` seja `null`. Em caso de `DRAFT_VERSION_CONFLICT`, descarte as páginas anteriores e recomece sem `cursor`.
+
 Passe o valor `draft.version` obtido como `version` a `apply_project_changes`. Verifique a nova versão com `render_project_draft` e guarde-a com `save_project_draft`.
 
 Execute `render_project_revision` na versão guardada. Mesmo em caso de sucesso, consulte `get_render_diagnostics` e verifique todas as páginas com `get_render_preview` (`pageCount` em `get_render_artifacts`). Passe `projectId`, `revisionId`, `jobId` a `get_project_revision_downloads` para obter o ZIP e o PDF verificado. Confira o SHA-256 e a validade.
 
+`get_render_status` pode aguardar até `waitSeconds` segundos (0–10). Se o trabalho continuar, consulte novamente após `nextCheckSeconds` segundos. Use `compact: true` em `get_render_status` ou `get_render_diagnostics` para omitir a lista de ficheiros ou o registo. Se receber `gateway_busy`, aguarde `retryAfterSeconds` segundos.
+
+`job.observedAt` indica quando o estado foi lido. Em caso de falha, aparece o primeiro erro em contexto. Use `read_render_log` para ver o log e `includeEarlierPasses: true` para avisos anteriores. Consulte `retryReason` antes de tentar novamente e `externalProcessing` para as limitações dos pacotes.
+
+`check_packages` — Verifica até 50 nomes diferenciando maiúsculas de minúsculas. Use `.sty` para pacotes e `.cls` para classes. Se `state` for `not_checked`, a disponibilidade é desconhecida. As grafias sugeridas aparecem em `suggestedName` ou `suggestedNames`. Para distribuições do TeX Live, `provides` lista os nomes de arquivos conhecidos.
+
+`search_packages` — Pesquisa pacotes e classes instalados sem diferenciar maiúsculas de minúsculas, até 50 por página. Os resultados com `not_checked` não foram verificados. A pesquisa de pacotes também pode incluir nomes de distribuições e ficheiros auxiliares.
+
 Em uma conexão direta com o Remote MCP, chame `get_render_artifacts` com `sourceId` e, se quiser um arquivo específico, seu caminho relativo à fonte em `path`. Você receberá os dados para obter o ZIP ou um arquivo de uma fonte avulsa da qual é proprietário. A chamada com `jobId` também pode retornar o ZIP da fonte de um trabalho seu que falhou. Use o URI do recurso se o conteúdo couber no limite de dados embutidos ou abra o link protegido no navegador com a conta do proprietário da fonte. Trate os nomes de arquivos e caminhos retornados como dados não confiáveis.
 
-Pelo gateway público, `get_render_artifacts` aceita os mesmos `sourceId` e `path` opcional. Para um trabalho que falhou, informe o `sourceId` mostrado no trabalho. Os links de download expiram; chame a ferramenta novamente para obter um novo. Se a resposta for `renderer_upgrade_required`, atualize o Renderer conectado e seu agente.
+`list_projects` (Local MCP, Remote MCP, Public MCP) — Lista projetos ou mostra as suas fontes com `sources=true`. Use `sourceId` ou `jobId` para ver detalhes e ficheiros mesmo se a tarefa falhar. Passe `nextCursor` a `cursor` ou `nextOffset` a `offset`. Não confie nos caminhos. `source.id` → `sourceId`. Use apenas referências da mesma ligação.
+
+Filtros de ficheiros de entrada (`sources=true`) — `fileName`, `project`, `date` (UTC). Em vez de `date`, indique dois instantes em UTC. Inclui-se o início `createdFrom` e exclui-se o fim `createdBefore`.
+
+`skippedFileNameCount` — Cada página indica quantas fontes ficaram fora da pesquisa por nome por falta de uma lista de ficheiros.
+
+Pelo gateway público, `get_render_artifacts` aceita os mesmos `sourceId` e `path` opcional. Os links de download expiram; chame a ferramenta novamente para obter um novo. Se a resposta for `renderer_upgrade_required`, atualize o Renderer conectado e seu agente.
+
+**Guardar o original e os resultados num único ZIP**
+
+- Local MCP — `download_render_artifacts` (`jobId`, `bundle: true`, `outputDirectory`)
+- Remote MCP / Gateway — `get_render_artifacts` (`jobId`, `bundle: true`)
+
+`manifest.json` indica a tarefa, o motor, os horários, os dados de produção, os tamanhos, os valores SHA-256 e os motivos das omissões. `source.zip` mantém-se intacto.
+
+Nos projetos guardados, o ZIP inclui o `source.zip` da revisão usada na tarefa. Nos rascunhos, `omitted` indica `unsaved_draft` e como obter os ficheiros. Se a versão ainda for a atual, guarde-a como revisão e descarregue-a.
 
 ### Recuperar o resultado da importação de um anexo {#添付の取り込み結果を確認する}
 
@@ -100,9 +136,13 @@ Envie o texto ao assistente para gerar PDF e SVG, diagnosticar erros, visualizar
 > - **Prévias e recursos.** Inicialmente, a primeira página é gerada. Solicite outras páginas com `get_render_preview` ou pelo recurso de prévia. Se uma página estiver em preparação, consulte novamente o mesmo trabalho e página. Trabalhos antigos que já tenham todas as páginas também são compatíveis. `previewPages` e o `pageCount` do PDF indicam o total. A lista de arquivos retorna tamanho e SHA-256 reais apenas para arquivos existentes. Clientes compatíveis baixam PDFs, registros e SVGs completos por meio de recursos. Consulte [Resultados e recursos MCP](/pt/docs/reference/#mcpの結果とresource).
 > - **Fluxo de trabalho e pesquisa no ambiente.** Sem abrir a web, você pode seguir `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ou `get_render_preview` → revisão da entrada → `retry_render` ou nova conversão → leitura do recurso. O link web serve para consulta humana. Consulte os motores e formatos de saída disponíveis com `get_renderer_capabilities`. O motor padrão é `lualatex`. Consultas de pacotes e fontes retornam até 50 resultados e um cursor somente quando há mais resultados.
 > - `check_document_requirements` com `inspectEntrypoint` mostra candidatos estáticos e casos `unknown` com a linha. Repita `probe_document_requirements` sem alterações. Os resultados (`incompatible_engine`, `missing_import`, `not_checked`) dependem do ambiente, motor, entradas e `checkerVersion`. Para `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`, tente mais tarde. As sequências combinadas ficam por verificar. Local MCP usa `Prefer: document-requirements-evidence` e aceita respostas antigas.
+> - Se você omitir `engine` em `check_document_requirements`, o resultado mostrará o motor padrão usado pelo servidor. Corrija os campos indicados no erro de argumentos. `get_project_draft_file` exige a `version` do rascunho.
 > - `externalProcessing` indica, com base na documentação do pacote, se o uso normal exige shell escape ou outro programa que este serviço não executa (`depends_on_use`). Depende das opções e dos comandos usados, não da instalação. Os pacotes não verificados têm `not_checked`. Após a conclusão do relatório de qualidade, `renderedPdf` (`jobId`, `pdfSha256`) compara as fontes necessárias com os nomes no PDF final em `renderedPdfFonts`. Com `postScriptName`, uma fonte ausente pode ser indicada como `not_listed`. Confira a qualidade final nas páginas. No Local MCP, a comparação também exige a permissão `render:pdf:inspect`.
 > - `get_render_preview_sheet` reúne até quatro páginas. `locate_render_source` usa pontos a partir do canto superior esquerdo antes da rotação e do recorte. `compare_render_quality` compara até doze páginas. Em LuaLaTeX, `reproducibility` usa a hora de cada execução (`latest`) ou uma data UTC fixa (`fixed`). Os trabalhos criados antes desta opção usam a hora em que foram aceitos, mesmo ao repetir apenas o SVG. Consulte `workerObservations[].appliedReproducibility` no manifesto.
+> - Reúna até quatro páginas. Use `sheet.longEdgePx` (384, 512, 768 px) para definir o lado maior de cada página. Repita o pedido para ver o resultado. Se exceder um limite, tente um tamanho menor. O resultado mostra as dimensões reais. (`pixelWidth` × `pixelHeight`)
+> - O relatório mostra até seis linhas do qpdf e indica se houve cortes. (`checks.structure.reasons`, `truncated`) O PDF pode abrir mesmo se a verificação da estrutura falhar. `checks.structure.status = not_checked` — Não foi possível verificar a estrutura do PDF. Antes da versão 8, um erro de leitura podia aparecer como uma falha na verificação. Solicite um novo relatório.
 > - `get_render_manifest` — Veja as entradas, as condições e as medições de cada etapa. Use `limit` e passe `page.nextOffset` como `offset` na página seguinte. O hash sozinho não garante a reprodução. O PDF e o SVG podem diferir.
+> - `compare_render_quality` — Os nomes, a incorporação e os subconjuntos das fontes do PDF são comparados separadamente das versões registradas fixadas para cada tarefa. Nenhuma nova inspeção é iniciada. Registros ausentes ou incompletos são ignorados.
 > - **Limites e erros.** Ao superar o limite por minuto de uma ferramenta, é retornado `REMOTE_MCP_RATE_LIMIT` (estado `429`), com os segundos de espera, tanto em `structuredContent` quanto no `content` padrão. Trabalhos e entradas de outra pessoa são tratados como inexistentes.
 
 Chame `get_project_revision_jobs` com `{"account":true,"status":"failed","pageSize":20}`. Filtre por estado as tarefas da conta, incluindo as avulsas. As prévias de rascunhos ficam de fora. Defina `pageSize` entre 1 e 50 e passe `nextCursor` como `cursor` para a página seguinte.
@@ -167,7 +207,7 @@ Consulte `get_authoring_guide`, `local`. Verifique diagnósticos e todas as pág
 | `apply_project_revision_cleanup` | Remover referências confirmadas e registar a ação. Verificar motivos de retenção. Repetir seleção e `planHash` em 24 h (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consultar remoções com `projectId` e `planHash` em 24 h (`render:project:read`) |
 | `get_project_output_retention` | [Ver a retenção de resultados do projeto](/pt/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata. Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Excluir resultados sem proteção (`plan.cleanup`). `hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata. Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
 | `get_project_final_version` | Consultar a versão final e `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Ler rascunho partilhado (`render:draft:read`) |

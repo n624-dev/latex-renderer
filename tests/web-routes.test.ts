@@ -159,7 +159,7 @@ describe("unified web", () => {
     ).text();
     expect(renderPage).toContain("LaTeXをPDFに変換");
     expect(renderPage).toContain(
-      "TeXファイル・フォルダー・ZIPをここにドロップ",
+      "TeXファイル、フォルダー、ZIPをここにドロップ",
     );
     expect(renderPage).toContain('id="app-project-select"');
     expect(renderPage).not.toContain("apiKeyId");

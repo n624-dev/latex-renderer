@@ -6,8 +6,8 @@ description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve eri
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "5fb23043ba4f"
-translatedFrom: "b603d0658bd2"
+revision: "5e8d1910f1eb"
+translatedFrom: "73262aaff6c1"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -59,7 +59,16 @@ Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini y
 
 ### İzinler {#権限}
 
-Varsayılan izinler **Belgeleri oku** ve **Belgeleri oluştur, düzenle ve işle** seçenekleridir. Sunuluyorsa gerektiğinde **İşleme görevlerini iptal etmeye izin ver** kutusunu işaretleyin. **Kaydedilmiş içeriği sil** için okuma veya oluşturma izninden sonra ayrı onay gerekir.
+Varsayılan izinler `mcp:read` ve `mcp:render` seçenekleridir. Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin.
+
+- **Belgeleri ve sonuçları görüntüleme** (`mcp:read`) — Uygulama günlükleri ve ayarları da okuyabilir, dosyaları indirebilir.
+- **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Belgeye dosya da ekleyebilir ve belgeden dosya silebilir.
+- **Dönüştürmeleri durdurmaya izin ver** (`mcp:cancel`) — Sırada bekleyen ve devam eden dönüştürmeleri durdurabilir.
+- **Projelerin ve dönüştürme sonuçlarının silinmesine izin ver** (`mcp:delete`) — Revizyonları da silebilir, sonuçların saklama süresini ve son sürümü değiştirebilir.
+
+Eski Renderer sürümlerine HTTPS ile bağlanırken ağ geçidi yalnızca uygulama isterse işaretlenmemiş iptal kutusunu gösterir. Silme için açık bir istek ve önceden verilmiş okuma veya işleme izni gerekir.
+
+Bir izin seçmeniz istenirse geri dönüp birini seçin. Eski bir aracıyla kod üzerinden bağlandığınızda Renderer, iptal kutusunu yalnızca uygulama isterse gösterir. Kutu başlangıçta işaretli değildir. Bu yolla silme izni veremezsiniz.
 
 Ağ geçidinde **Sunucu**, **Hesap** ve **İzinler** bilgilerini kontrol edip **Bağlantıyı onayla** seçeneğini kullanın.
 
@@ -99,6 +108,10 @@ Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, Renderer sağlarsa gör�
 - **Bakımda** veya `429` durumunda bekleyin. Kesintiden sonra yeniden göndermeden önce işi kontrol edin.
 
 ## Sunucu yönetimi {#管理者向けの操作}
+
+Genel adresi kontrol etmek için sunucu ayarlarında **HTTPS aktarma** bölümünü açın. `/mcp` ve `/.well-known/oauth-protected-resource/mcp` yollarına 443 numaralı bağlantı noktasından HTTPS ile erişilebilmelidir.
+
+Durumu `sudo n624-latex server ai https status --json` ile de kontrol edebilirsiniz. Değişikliği `sudo n624-latex server ai https enable` veya `sudo n624-latex server ai https disable` ile inceleyin ve onaylamak için komutu `--approval ID` ekleyerek tekrarlayın. Normalde Remote MCP yeniden başlar. Hizmet durdurulmuşsa veya hata nedeniyle durmuşsa kapatma ayarı hizmet başlatılmadan kaydedilir. Sonraki başlatmada aktarım kapalı kalır. Aktarımı kapattığınızda aracıyla paylaşılan anahtar korunur.
 
 `server ai` için eski `server chatgpt` adı da geçerlidir. `--skip` ile kurulumu erteleyin. Aracıyı `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` ile kaydedin. Hizmeti ayrıca yapılandırıp başlatın ve `sudo n624-latex server ai --status` ile kontrol edin.
 

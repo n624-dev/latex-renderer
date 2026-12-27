@@ -7,11 +7,106 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { uploadProjectSource } from "../packages/client-core/src/index.js";
 import { clientConnections } from "@latex-renderer/setup-core";
 import { AppError } from "@latex-renderer/shared";
+import {
+  comparisonLines,
+  structureCheckLines,
+} from "../apps/cli/src/menu-results.js";
 import { clientMenu } from "../apps/cli/src/menu.js";
 import {
   pipelineDocument,
   sourcePipelineFixture,
 } from "./helpers/source-pipeline.js";
+
+it.each([
+  ["passed", "Passed", undefined],
+  [
+    "failed",
+    "Failed",
+    "The PDF may still open even if the structure check fails.",
+  ],
+  [
+    "requires_review",
+    "Needs review",
+    "Open the PDF and review each page before submitting it.",
+  ],
+  ["not_checked", "Could not check the PDF structure.", undefined],
+])("translates the saved structure check %s", (status, label, advice) => {
+  const lines = structureCheckLines({
+    production: {
+      qualityReport: { structure: { status, reasons: [], truncated: false } },
+    },
+  });
+  expect(lines.slice(0, 2)).toEqual(["PDF structure check", label]);
+  expect(lines[2]).toBe(advice);
+  expect(lines.length).toBe(
+    status === "passed" || status === "not_checked" ? 2 : 3,
+  );
+  expect(lines.join("\n")).not.toContain("\u00b7");
+});
+
+it("warns about read errors in older failed checks", () => {
+  const lines = structureCheckLines({
+    production: {
+      qualityReport: {
+        inspectorVersion: 6,
+        structure: { status: "failed", reasons: [], truncated: false },
+      },
+    },
+  });
+  expect(lines.join("\n")).toContain("a read error");
+  expect(lines).toEqual([
+    "PDF structure check",
+    "Failed",
+    "The PDF may still open even if the structure check fails.",
+    "Before version 8, a read error could appear as a failed check. Request a new report.",
+  ]);
+});
+
+it("keeps the full font report separate from the recorded PDF and pinned font details", () => {
+  const comparison = {
+    before: { jobId: "first", pdfSha256: "a" },
+    after: { jobId: "second", pdfSha256: "b" },
+    samePdfBytes: false,
+    fontInventory: "changed_observation",
+    visualCoverage: { comparedPages: 0, changedPreviewPages: [] },
+  };
+  const recorded = {
+    before: "recorded",
+    after: "recorded",
+    added: [],
+    removed: [],
+    changed: [],
+  };
+  const lines = comparisonLines({
+    ...comparison,
+    fontDiff: { pdf: recorded, pinned: recorded },
+  });
+  const details = "Font names, embedding and subset status match.";
+  const start = lines.indexOf("PDF font report — Different");
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(lines.slice(start, start + 5)).toEqual([
+    "PDF font report — Different",
+    "Fonts PDF",
+    details,
+    "Pinned fonts",
+    "Same",
+  ]);
+  const incomplete = comparisonLines({
+    ...comparison,
+    fontInventory: "not_checked",
+    fontDiff: {
+      pdf: { ...recorded, before: "partial", after: "not_recorded" },
+      pinned: recorded,
+    },
+  });
+  expect(incomplete).toContain("PDF font report — Not checked");
+  expect(incomplete).toContain("first Partial record");
+  expect(incomplete).toContain("second Not recorded");
+  expect(incomplete).not.toContain(details);
+  const older = comparisonLines(comparison);
+  expect(older).toContain("PDF font report — Different");
+  expect(older).not.toContain(details);
+});
 
 const createdAt = "2026-12-26T10:30:00Z";
 const project = { id: "p", displayName: "Notes", updatedAt: createdAt };
@@ -89,6 +184,105 @@ async function drive(
   );
   return { run, output, profile };
 }
+
+it("names the installed spelling of a package", async () => {
+  const { output } = await drive(["9", "3", "TikZ", "0", "0"], () => ({
+    packages: [
+      { name: "TikZ", available: false, suggestedName: "tikz" },
+      {
+        name: "minted",
+        available: true,
+        externalProcessing: {
+          state: "depends_on_use",
+          requires: "shell_escape",
+        },
+      },
+    ],
+  }));
+  expect(output).toContain("TikZ Unavailable → tikz Available");
+  expect(output).toContain("shell escape");
+});
+
+it.each([
+  ["bundle.sty", {}, "", false],
+  ["bundle.cls", { suggestedName: "Bundle" }, " → Bundle Available", true],
+  [
+    "bundle",
+    { suggestedNames: ["Bundle", "BUNDLE"], suggestionsTruncated: true },
+    " → Bundle, BUNDLE … Available",
+    false,
+  ],
+] as const)(
+  "separates TeX Live ownership from spelling suggestions for %s",
+  async (name, spelling, correction, providesTruncated) => {
+    const { output } = await drive(["9", "3", name, "0", "0"], () => ({
+      packages: [
+        {
+          name,
+          available: false,
+          reason: "distribution_only",
+          provides: ["article", "tikz"],
+          providesTruncated,
+          ...spelling,
+        },
+      ],
+    }));
+    const lines = output.split("\n");
+    const result = name + " Unavailable TeX Live" + correction;
+    expect(lines).toContain(result);
+    expect(lines[lines.indexOf(result) + 1]).toBe(
+      "Package and class names in this TeX Live distribution — article, tikz" +
+        (providesTruncated ? " …" : ""),
+    );
+  },
+);
+
+it.each([
+  ["dual.sty", "\\usepackage"],
+  ["dual.cls", "\\documentclass"],
+  ["dual", "\\usepackage / \\documentclass"],
+])(
+  "shows the matching commands for %s when both kinds are installed",
+  async (name, usage) => {
+    const { output } = await drive(["9", "3", name, "0", "0"], () => ({
+      packages: [{ name, available: true, kind: "both" }],
+    }));
+    expect(output.split("\n")).toContain(name + " Available " + usage);
+  },
+);
+
+it("distinguishes an unchecked package from an unavailable name and shows class usage", async () => {
+  const { output } = await drive(["9", "3", "article", "0", "0"], () => ({
+    packages: [
+      { name: "article", available: true, kind: "class" },
+      {
+        name: "article.sty",
+        available: false,
+        reason: "wrong_kind",
+        kind: "class",
+      },
+      {
+        name: "tikz.cls",
+        available: false,
+        reason: "wrong_kind",
+        kind: "package",
+      },
+      { name: "PATH", available: false, suggestedNames: ["path", "Path"] },
+      { name: "missing", available: false, state: "not_checked" },
+    ],
+  }));
+  expect(output).toContain("article Available \\documentclass");
+  expect(output).toContain("\\documentclass{article}");
+  expect(output).toContain("\\usepackage{tikz}");
+  expect(output.split("\n")).toContain(
+    "article.sty Unavailable \\documentclass{article}",
+  );
+  expect(output.split("\n")).toContain(
+    "tikz.cls Unavailable \\usepackage{tikz}",
+  );
+  expect(output).toContain("path, Path");
+  expect(output).toContain("missing Not checked");
+});
 
 it("backs out of root, submenus, pickers, manual input and confirmation", async () => {
   for (const answers of [
@@ -346,9 +540,9 @@ it("offers created objects first and clears all shortcuts on switching connectio
       .filter(([name]) => name === "source get")
       .map(([, args]) => args),
   ).toEqual([["upload"], ["s"]]);
-  expect(output).toContain("Last · #8 Saved");
+  expect(output).toContain("Last #8 Saved");
   expect(output.split("--profile work").slice(1).join("")).not.toContain(
-    "Last ·",
+    "Last #",
   );
   expect(profile).toHaveBeenCalledWith("work");
 });
@@ -443,7 +637,7 @@ it("explains a mixed cleanup selection and does not apply a partial plan", async
     "projects plan-cleanup",
     ["p", "r", "old"],
   ]);
-  expect(output).toContain("Keep · Latest · Protected");
+  expect(output).toContain("Keep Latest Protected");
   expect(output).toContain("Can be removed");
   expect(output).toContain("Nothing removed");
 });
@@ -485,6 +679,7 @@ it("shows readable storage, Draft and list results and stops paging on Back", as
       switch (name) {
         case "projects storage":
           return {
+            activeJobs: { used: 4, limit: 3 },
             measuredAt: createdAt,
             project: {
               sourceBytes: 6,
@@ -531,7 +726,11 @@ it("shows readable storage, Draft and list results and stops paging on Back", as
           return {
             search: options.length
               ? { matches: ["amsmath"], nextCursor: null }
-              : { matches: ["amsfonts"], nextCursor: "5" },
+              : {
+                  matches: ["amsfonts"],
+                  nextCursor: "5",
+                  state: "not_checked",
+                },
           };
         default:
           return replies[name];
@@ -548,10 +747,12 @@ it("shows readable storage, Draft and list results and stops paging on Back", as
     ["--cursor=5"],
   ]);
   for (const text of [
-    "Account · 25 / 100 B",
-    "Reserved · 9 B",
+    "Account 25 / 100 B",
+    "Jobs 4 / 3",
+    "Reserved 9 B",
     "linked-job",
     "chapter.tex",
+    "Not checked",
     "amsfonts",
     "amsmath",
   ])
@@ -701,11 +902,9 @@ it.skipIf(process.platform === "win32")(
       ["11", "3", "10", "1", "0", "11", "1", "10", "1", "0", "0"],
       env,
     );
+    expect(stdout).toContain("Renderer connection: work https://work.example");
     expect(stdout).toContain(
-      "Renderer connection: work · https://work.example",
-    );
-    expect(stdout).toContain(
-      "Renderer connection: standard · https://standard.example",
+      "Renderer connection: standard https://standard.example",
     );
     expect(stdout).not.toContain(key);
     expect(await store.list()).toEqual(before);
@@ -917,12 +1116,42 @@ it("uses the Job selected in history for production details and comparison", asy
           outputs: ["pdf"],
           inputSha256: "input",
           pdfSha256: "pdf-hash",
+          production: {
+            qualityReport: {
+              structure: {
+                status: "failed",
+                reasons: ["invalid object"],
+                truncated: true,
+              },
+            },
+          },
         };
       if (command === "jobs compare")
         return {
           before: { jobId: args[0], pdfSha256: args[1] },
           after: { jobId: args[2], pdfSha256: args[3] },
           samePdfBytes: false,
+          fontDiff: {
+            pdf: {
+              before: "not_recorded",
+              after: "recorded",
+              added: [],
+              removed: [],
+              changed: [],
+            },
+            pinned: {
+              before: "recorded",
+              after: "recorded",
+              added: [],
+              removed: [],
+              changed: [
+                {
+                  before: { name: "Title.ttf", version: "v1", id: "font_1" },
+                  after: { name: "Title.ttf", version: "v2", id: "font_2" },
+                },
+              ],
+            },
+          },
           visual: "not_checked",
           visualCoverage: { comparedPages: 0, changedPreviewPages: [] },
         };
@@ -941,8 +1170,13 @@ it("uses the Job selected in history for production details and comparison", asy
   ]);
   expect(output).toContain("Other connection");
   expect(output).toContain("report.tex");
-  expect(output).toContain("PDF SHA-256 · pdf-hash");
-  expect(output).toContain("Preview · Not checked");
+  expect(output).toContain("PDF SHA-256 pdf-hash");
+  expect(output).toContain("invalid object");
+  expect(output).toContain("The PDF may still open");
+  expect(output).toContain("Partial record");
+  expect(output).toContain("j Not recorded");
+  expect(output).toContain("Changed Title.ttf v1 font_1 → Title.ttf v2 font_2");
+  expect(output).toContain("Preview Not checked");
 });
 
 it("previews integration choices and client removal and preserves keys and skills by default", async () => {
@@ -966,7 +1200,7 @@ it("previews integration choices and client removal and preserves keys and skill
     "setup status",
   ]);
   expect(canceled.output).toContain("/client");
-  expect(canceled.output).toContain("Delete · All saved connections and keys");
+  expect(canceled.output).toContain("Delete All saved connections and keys");
   const removed = await drive(["10", "5", "", "", "y"], respond);
   expect(removed.run.mock.calls.at(-1)).toEqual([
     "setup remove",

@@ -7,7 +7,7 @@ navOrder: 10
 updated: "2026-12-27"
 since: "v1.0.0"
 revision: "17a7a348d5df"
-translatedFrom: "6aaa8f02aaef"
+translatedFrom: "226573e38ae5"
 ---
 
 ## 快速生成 PDF {#最短でpdfを作る}

@@ -35,6 +35,7 @@ import {
   workerClaimsAllowed,
 } from "./queue.js";
 import {
+  coversDeferredRender,
   createAdmissionPublisher,
   createWorkerResourceMonitor,
   readHostResources,
@@ -167,6 +168,9 @@ export async function runWorker(
   // Processing time of this process's Jobs whose result recovery decides.
   const deferredJobMs = new Map<string, number>();
   await recoverStaleLeases(database, config);
+  // Recovery can take over an orphan whose original heartbeat was lost.
+  for (const id of database.worker.ownedActiveJobIds(config.workerId))
+    awaitingRecovery.add(id);
   await recoverPreviewRequests(database, config);
   await recoverPdfInspections(database, config);
   console.log(
@@ -411,10 +415,12 @@ export async function runWorker(
   let nextPreviewRecovery = 0;
   let nextSourceTreeCollection = 0;
   let lastClaimWasAuxiliary = false;
+  let recoverNow = false;
   try {
     while (!isShuttingDown()) {
       metrics?.waitEnded();
-      await recoverExpiredLeases();
+      await recoverExpiredLeases(recoverNow);
+      recoverNow = false;
       if (Date.now() >= nextSourceTreeCollection) {
         const starting = nextSourceTreeCollection === 0;
         try {
@@ -488,14 +494,38 @@ export async function runWorker(
         ) {
           awaitingRecovery.delete(id);
           const elapsed = deferredJobMs.get(id);
-          if (elapsed !== undefined) metrics?.jobFinished(row?.status, elapsed);
+          if (elapsed !== undefined) {
+            metrics?.jobFinished(row?.status, elapsed);
+            diagnostic({
+              event: "renderer_worker.cleanup_settled",
+              jobId: id,
+              status: row?.status ?? "missing",
+              leaseGeneration: row?.lease_generation,
+            });
+          }
           deferredJobMs.delete(id);
           // The failed cleanup is over. Docker is unverified until its next use.
           if (!awaitingRecovery.size) engine = undefined;
         }
       }
+      // A previous process may have used different limits. Its unknown
+      // reservations, shared output mounts and auxiliary work stay exclusive.
+      const pendingCleanup = awaitingRecovery.size > 0;
       if (
-        awaitingRecovery.size ||
+        (pendingCleanup &&
+          (awaitingRecovery.size !== 1 ||
+            deferredJobMs.size !== 1 ||
+            !monitor ||
+            minimumMemory === undefined ||
+            !config.outputTmpfs ||
+            !hasAdmission(config.image) ||
+            !database.worker.nextQueued() ||
+            !coversDeferredRender(
+              monitor,
+              config,
+              memoryCeiling,
+              minimumMemory,
+            ))) ||
         database.pdfInspections.hasRunning() ||
         database.documentProbes.running()
       ) {
@@ -505,6 +535,14 @@ export async function runWorker(
       if (!workerClaimsAllowed(database)) {
         await idleDelay();
         continue;
+      }
+      if (pendingCleanup) {
+        try {
+          await assertEngine();
+        } catch {
+          await idleDelay();
+          continue;
+        }
       }
       if (
         (config.hostRuntimeRoot !== undefined &&
@@ -594,6 +632,7 @@ export async function runWorker(
       if (metrics && admission !== "ready" && database.worker.nextQueued())
         metrics.waitStarted();
       const auxiliaryAllowed = () => {
+        if (pendingCleanup) return { allowPreview: false, allowProbe: false };
         if (minimumMemory === undefined)
           return { allowPreview: true, allowProbe: true };
         const auxiliaryOutputMemory = config.outputDisk
@@ -633,13 +672,33 @@ export async function runWorker(
               )
                 return;
               if (isShuttingDown()) return;
-              const claimRender = () =>
-                claimNextJob(
+              // Isolation checks and the runtime lock can block. Do not use
+              // a capacity reading from before that wait to allow overlap.
+              if (
+                pendingCleanup &&
+                (!monitor ||
+                  minimumMemory === undefined ||
+                  !coversDeferredRender(
+                    monitor,
+                    config,
+                    memoryCeiling,
+                    minimumMemory,
+                  ))
+              )
+                return;
+              const claimRender = () => {
+                if (
+                  pendingCleanup &&
+                  (!selected || awaitingRecovery.has(selected.candidate.id))
+                )
+                  return;
+                return claimNextJob(
                   database,
                   config.workerId,
                   undefined,
                   selected?.candidate.id,
                 );
+              };
               // Give renders a turn after an auxiliary claim. If the render
               // claim fails, auxiliary work can still use this slot.
               const preferRender = renderReady && lastClaimWasAuxiliary;
@@ -743,14 +802,17 @@ export async function runWorker(
         });
       } catch (error) {
         if (error instanceof RendererCleanupDeferred) {
-          if (error instanceof RendererOutputUnavailable)
+          // The processor has stopped renewing this lease. Hand it to
+          // fenced recovery now. Expiry alone never authorizes reuse.
+          recoverNow =
             database.worker.expireRecoveryClaim(
               job.id,
               config.workerId,
               job.lease_generation,
               nowIso(),
-            );
-          else recordEngine("failed");
+            ) === 1;
+          if (!(error instanceof RendererOutputUnavailable))
+            recordEngine("failed");
           awaitingRecovery.add(job.id);
           deferredJobMs.set(job.id, clock() - began);
           console.error(
@@ -758,6 +820,14 @@ export async function runWorker(
               event: "renderer_worker.cleanup_deferred",
               jobId: job.id,
               reason: "container_state_unavailable",
+              leaseGeneration: job.lease_generation,
+              recoveryRequested: recoverNow,
+              stage:
+                database.outputStages.checkpoint(job.id)?.pdf_status ===
+                "succeeded"
+                  ? "svg"
+                  : "pdf",
+              ...error.details,
             }),
           );
           continue;

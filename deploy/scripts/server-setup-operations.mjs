@@ -130,7 +130,11 @@ export async function recoverSetupOperation() {
         authentication.format === 2,
       );
       return auditSetupRecovery(
-        authentication.format === 3 ? "owner" : "existing",
+        authentication.format === 5
+          ? "relay-https"
+          : authentication.format === 3
+            ? "owner"
+            : "existing",
         async () => ({
           recovered: await recoverAuthenticationChange(store, host),
         }),

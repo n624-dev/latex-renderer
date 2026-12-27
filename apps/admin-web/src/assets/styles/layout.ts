@@ -113,5 +113,6 @@ svg.fold { margin-inline: -0.25rem -0.125rem; }
 :is(main,dialog) summary::-webkit-details-marker { display:none; }
 :is(main,dialog) details:not(.menu,.langs,.more) > summary::before { content:""; display:inline-block; width:1.125rem; height:1.125rem; vertical-align:-.17em; margin-inline-end:var(--space-1); background:currentColor; mask:var(--disclose) center / contain no-repeat; }
 :is(main,dialog) details[open]:not(.menu,.langs) > summary::before { transform:rotate(90deg); }
+.production[open] > summary + .stack { margin-block-start: var(--space-2); }
 :is(main,dialog) .menu[open] > summary [data-icon="expand"]::before, :is(main,dialog) .menu[open] > summary[data-icon="expand"]::before { transform:rotate(180deg); }
 `;

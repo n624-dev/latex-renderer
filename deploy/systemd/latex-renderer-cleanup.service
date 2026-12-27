@@ -8,6 +8,10 @@ Group=latex-renderer
 WorkingDirectory=/opt/latex-renderer/current
 EnvironmentFile=/etc/latex-renderer/renderer.env
 Environment=BACKUP_SOURCE_COORDINATION_DIR=/run/latex-renderer-backup-coordination
+# The settings writer stores exactly {} when both destinations are off.
+# Check only file metadata. Respect a stopped activation socket and never
+# wait for the administrator's hourly poll or replace a pending stop job.
+ExecStartPre=-!:/bin/sh -c 'file=/etc/latex-renderer/secrets/notifications.json; if [ -f "$file" ] && [ ! -L "$file" ] && [ "$(/usr/bin/stat -c %%s "$file")" -gt 2 ] && /usr/bin/systemctl is-active --quiet latex-renderer-admin-api.socket; then exec /usr/bin/systemctl --no-block --job-mode=fail start latex-renderer-admin-api.service; fi'
 ExecStart=/usr/local/bin/node deploy/scripts/cleanup.mjs --schedule-cleanup-follow-up
 SuccessExitStatus=75
 # Queue a separate timer so the cleanup service is idle between passes.

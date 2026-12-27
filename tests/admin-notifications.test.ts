@@ -11,6 +11,7 @@ import {
   type AdminActor,
   type AdminDependencies,
 } from "../apps/admin-api/src/app.js";
+import { NotificationDelivery } from "../apps/admin-api/src/services/notification-delivery.js";
 import { Notifications } from "../apps/admin-api/src/services/notifications.js";
 import {
   backupSignals,
@@ -92,7 +93,22 @@ it("serializes concurrent processes against the same database and survives resta
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const db = new RendererDatabase(path);
   db.migrate();
-  const store = new Notifications(db);
+  const settings = () => ({
+    webhook: {
+      id: "9f04a19d-69d8-4ef6-a812-3ce520c3ad09",
+      kinds: ["storage_low" as const],
+      destination: {
+        url: "https://hooks.example.test/",
+        key: "x".repeat(32),
+        privateHost: "",
+      },
+    },
+  });
+  const origin = "https://renderer.example.test";
+  const store = new Notifications(
+    db,
+    new NotificationDelivery(db, origin, settings),
+  );
   store.observe(store.beginPoll(), { storage_low: true });
   const id = required(store.list(owner)[0]).id;
   db.close();
@@ -127,6 +143,11 @@ it("serializes concurrent processes against the same database and survives resta
   );
   const reopened = new RendererDatabase(path);
   try {
+    const send = vi.fn(() => Promise.resolve());
+    const delivery = new NotificationDelivery(reopened, origin, settings, send);
+    await delivery.tick();
+    await delivery.tick();
+    expect(send).toHaveBeenCalledTimes(1);
     const entries = new Notifications(reopened).list(owner, true);
     expect(entries.map((item) => item.cause).sort()).toEqual([
       "image_failed",
@@ -394,6 +415,11 @@ it("filters list, detail and seen by admin role and scopes, including on the leg
     database: db,
     writeEnabled: true,
     refreshNotifications,
+    notificationDelivery: new NotificationDelivery(
+      db,
+      "https://renderer.example.test",
+      () => ({}),
+    ),
     apiKeys: {
       authenticate: (_token: string, scope: string) => {
         if (!scopes.includes(scope))
@@ -451,6 +477,12 @@ it("filters list, detail and seen by admin role and scopes, including on the leg
   expect((await call("/" + lookup("image_failed"))).status).toBe(200);
   expect((await call("/" + lookup("update_failed"))).status).toBe(200);
   role = "owner";
+  expect(await (await call("?all=true")).json()).toMatchObject({
+    delivery: [
+      { channel: "webhook", enabled: false, pending: 0, failed: false },
+      { channel: "smtp", enabled: false, pending: 0, failed: false },
+    ],
+  });
   expect((await call("/" + hidden)).status).toBe(200);
   expect((await call("/" + hidden + "/seen", "POST")).status).toBe(200);
   expect(store.get(owner, hidden).seenAt).toBeTruthy();

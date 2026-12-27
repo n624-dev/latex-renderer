@@ -6,8 +6,8 @@ description: Skydda inloggningsuppgifter och inskickade filer och förstå åtko
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "69b644ac2916"
-translatedFrom: "2ab665266fea"
+revision: "92946c9f5d37"
+translatedFrom: "5c13542f7d46"
 ---
 
 - Om en API-nyckel läcker, be genast administratören att återkalla den och utfärda en ny.
@@ -24,6 +24,10 @@ translatedFrom: "2ab665266fea"
 Alla LaTeX-källor och bilagor behandlas som otillförlitliga indata. Symboliska länkar, skalåtkomst från TeX, externa kommandon och nätverksanslutningar utanför containern är avstängda. Respektera isolering, tidsgränser och filgränser.
 
 ## Publika ytor och administration {#公開領域と管理領域}
+
+**Behörighet att hämta indatafiler** — Kontrollera visningsnamnet eller nyckelns namn, ID och aktuell behörighet innan du tillåter hämtning av andra användares indatafiler. Endast ägare kan ge administratörer och API-nycklar för administration åtkomst var för sig. Åtkomst är avstängd som standard även för `admin:*`. Orsak och resultat loggas för varje hämtning. Endast ägare får hämta ägares indatafiler. Om åtkomsten ändras innan du bekräftar öppnar du fönstret igen och kontrollerar den aktuella inställningen. API-nyckeln återkallas inte när behörigheten tas bort.
+
+Endast aktiva administratörer och ägare kan få åtkomst. Administratörsnyckeln måste vara giltig och tjänstekontot måste vara aktivt och tillhöra en av dessa användare. Du kan återkalla åtkomsten även efter att nyckeln har gått ut.
 
 Publika guider och nedladdningar, inloggningsskyddade sidor (`/app/` och `/admin/`) och renderings-API:t har separata sökvägar under ett och samma kanoniska HTTPS-ursprung.
 

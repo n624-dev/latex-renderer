@@ -17,6 +17,19 @@ afterEach(() => {
 });
 
 describe("renderer job status artifacts", () => {
+  it("replaces an old measurement on read without changing the saved row", () => {
+    const db = seededDatabase();
+    const id = "job_11111111111111111111111111111111";
+    seedJob(db, id, "failed", "2026-08-10T03:00:00.000Z");
+    const old =
+      "Renderer exited with 12: RENDERER_METRIC stage=setup elapsed_seconds=0\nRENDERER_CACHE_FALLBACK";
+    db.raw.prepare("UPDATE jobs SET error_message=? WHERE id=?").run(old, id);
+    const response = service(db).status(id);
+    expect(response.errorMessage).toBe("Rendering failed with exit code 12.");
+    expect(response.observedAt).toEqual(expect.any(String));
+    expect(db.jobs.get(id)?.error_message).toBe(old);
+  });
+
   it("describes downloadable artifacts, previews, and the retention deadline", () => {
     const database = seededDatabase();
     const jobId = "job_11111111111111111111111111111111";
@@ -37,6 +50,12 @@ describe("renderer job status artifacts", () => {
     const response = service(database).status(jobId);
 
     expect(jobResponseSchema.parse(response)).toEqual(response);
+    expect(response.retention).toEqual({
+      deadline: response.retentionExpiresAt,
+      state: "timed",
+      origin: "unknown",
+      reasons: ["unknown"],
+    });
     expect(response.retentionExpiresAt).toBe("2026-08-11T03:00:00.000Z");
     expect(response.artifacts).toEqual([
       artifact(

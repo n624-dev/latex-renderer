@@ -78,7 +78,7 @@ collect_runtime_inventory() {
     { tlmgr info --only-installed --data name 2>/dev/null | sed "s/^name: //" | sed "/^$/d";
       find /opt/texlive/2026/texmf-dist/tex -type f \
         \( -name "*.sty" -o -name "*.cls" -o -name "*.tex" -o -name "*.lua" -o -name "*.bst" \) \
-        -printf "%f\n" | sed "s/\.[^.]*$//"; } | LC_ALL=C sort -fu
+        -printf "%f\n" | sed "s/\.[^.]*$//"; } | LC_ALL=C sort -u
   ' > "$inventory_tmp/packages.txt"
   rootless_docker run --rm --pull never --network none --read-only \
     --entrypoint /bin/sh "$runtime_image" -c '
@@ -86,7 +86,7 @@ collect_runtime_inventory() {
       find /opt/texlive/2026/texmf-dist/fonts -type f \
         \( -name "*.otf" -o -name "*.ttf" \) -print0 \
         | xargs -0 -r fc-scan --format "%{family}\n"; } \
-      | tr "," "\n" | sed "/^[[:space:]]*$/d" | LC_ALL=C sort -fu
+      | tr "," "\n" | sed "/^[[:space:]]*$/d" | LC_ALL=C sort -u
   ' > "$inventory_tmp/fonts.txt"
   for file in "$inventory_tmp/packages.txt" "$inventory_tmp/fonts.txt"; do
     if [ "$(wc -c < "$file")" -gt 8388608 ] || ! grep -q '[^[:space:]]' "$file"; then

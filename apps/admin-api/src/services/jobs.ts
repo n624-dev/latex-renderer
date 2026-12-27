@@ -1,3 +1,4 @@
+import { publicRenderMessage } from "@latex-renderer/contracts";
 import { createHash, randomBytes } from "node:crypto";
 import {
   AppError,
@@ -6,6 +7,7 @@ import {
   nowIso,
 } from "@latex-renderer/shared";
 import {
+  retentionFor,
   pinnedFontIds,
   ProjectDraftOperations,
   SvgRetryOperations,
@@ -17,6 +19,8 @@ import {
   hasReadyRetrySource,
   requireReadyRenderSource,
   assertSourceWritable,
+  assertSourceArchivePresent,
+  sourceArchivePresent,
   createSourceReference,
   registerReservedSource,
   type JobRow,
@@ -154,17 +158,16 @@ export class AdminJobsService {
     if (row === undefined)
       throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
     const stages = this.deps.database.outputStages.publicState(id);
-    const kept = this.deps.database.artifacts.hasKeptOutputs(id);
-    const terminalAt = this.deps.database.outputStages.retentionStart(
-        id,
-        row.completed_at ?? row.updated_at,
-      ),
-      retention =
-        RETAINED.has(row.status) || stages?.pdf.status === "succeeded"
-          ? retentionExpiresAt(this.deps, row, terminalAt)
-          : null,
+    const retention = retentionFor(this.deps.database, {
+        kind: "job",
+        row,
+        stages,
+        hours: this.deps.artifactRetentionHours,
+      }),
       available =
-        (kept || (retention !== null && Date.parse(retention) > Date.now())) &&
+        (retention.state === "none" ||
+          (retention.deadline !== null &&
+            Date.parse(retention.deadline) > Date.now())) &&
         row.deletion_status === "retained" &&
         !["expired", "deleting", "deleted"].includes(row.status),
       artifacts = available
@@ -200,6 +203,10 @@ export class AdminJobsService {
     } = this.deps.database.previews.resultMetadata(id, {
       retentionHours: this.deps.artifactRetentionHours ?? 24,
     });
+    const pageSizes =
+      previewDocument && !previewExpired
+        ? this.deps.database.previews.pageSizes(previewDocument)
+        : undefined;
     const previewVariants = available
       ? this.deps.database.previews.variantDetails(
           id,
@@ -209,6 +216,7 @@ export class AdminJobsService {
       : [];
     return {
       id: row.id,
+      observedAt: nowIso(),
       user_id: row.user_id,
       service_account_id: row.service_account_id,
       status: row.status,
@@ -232,11 +240,16 @@ export class AdminJobsService {
               Date.parse(row.completed_at) - Date.parse(row.started_at),
             )
           : null,
-      retention_expires_at: kept ? null : retention,
+      retention,
+      retention_expires_at: retention.deadline,
       artifacts_available: available,
       exit_code: row.exit_code,
       error_code: row.error_code,
-      error_message: row.error_message,
+      error_message: publicRenderMessage(
+        row.error_message,
+        row.exit_code,
+        row.error_code?.startsWith("SVG_"),
+      ),
       output_size: row.output_size,
       retry_of_job_id: row.retry_of_job_id,
       retries: this.deps.database.jobs.retries(id),
@@ -247,6 +260,8 @@ export class AdminJobsService {
       previews: artifacts
         .filter((artifact) => artifact.type === "preview")
         .map(item),
+      preview_limits: this.deps.database.settings.previewLimits(),
+      ...(pageSizes && { preview_page_sizes: pageSizes }),
       ...(previewVariants.length > 0 && { preview_variants: previewVariants }),
       ...(previewDocument && !previewExpired
         ? { preview_page_count: previewDocument.page_count }
@@ -540,22 +555,26 @@ export class AdminJobsService {
         value: await this.issueExistingSource(identity, existing.resource_id),
       };
     }
-    const ready = this.deps.database.sources.findReady(
-      identity.user_id,
-      input.sha256,
-      input.size,
-      nowIso(),
-      { oneOffDownload: true },
-    );
-    await this.requireAvailableSourceEngine(
-      actor,
-      keyHash,
-      renderPrecondition,
-      ready?.id,
-    );
-    if (ready !== undefined) {
+    const findMatch = () =>
+      this.deps.database.sources.findReusable(
+        this.deps.storageRoot,
+        identity.user_id,
+        input.sha256,
+        input.size,
+        nowIso(),
+        { oneOffDownload: true },
+      );
+    for (;;) {
+      const ready = findMatch();
+      await this.requireAvailableSourceEngine(
+        actor,
+        keyHash,
+        renderPrecondition,
+        ready?.id,
+      );
+      if (ready === undefined) break;
       try {
-        this.deps.database.transaction(() => {
+        const reused = this.deps.database.transaction(() => {
           const timestamp = nowIso();
           assertSourceWritable(this.deps.database);
           if (
@@ -570,6 +589,8 @@ export class AdminJobsService {
               "Source is no longer available",
               409,
             );
+          // The archive may have disappeared during the engine check.
+          if (!sourceArchivePresent(this.deps.storageRoot, ready)) return false;
           this.deps.database.security.insertIdempotency({
             actorType: actor.type,
             actorId: actor.id,
@@ -581,7 +602,9 @@ export class AdminJobsService {
             expiresAt: sourceRequestExpiresAt(timestamp),
             createdAt: timestamp,
           });
+          return true;
         });
+        if (!reused) continue;
       } catch (caught) {
         const raced = this.deps.database.security.idempotency(
           actor.type,
@@ -602,6 +625,10 @@ export class AdminJobsService {
         value: {
           sourceId: ready.id,
           uploadRequired: false,
+          retention: retentionFor(this.deps.database, {
+            kind: "source",
+            id: ready.id,
+          }),
           expiresAt: sourceRetentionDeadline(ready),
         },
       };
@@ -1184,8 +1211,18 @@ export class AdminJobsService {
         "Idempotent Source reservation has expired",
         410,
       );
-    if (source.status === "ready")
-      return { sourceId, uploadRequired: false, expiresAt: deadline };
+    if (source.status === "ready") {
+      assertSourceArchivePresent(this.deps.storageRoot, source);
+      return {
+        sourceId,
+        retention: retentionFor(this.deps.database, {
+          kind: "source",
+          id: sourceId,
+        }),
+        uploadRequired: false,
+        expiresAt: deadline,
+      };
+    }
     if (source.status !== "reserved")
       throw new AppError(
         "IDEMPOTENCY_IN_PROGRESS",

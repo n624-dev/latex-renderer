@@ -6,8 +6,8 @@ description: Bescherm inloggegevens en ingezonden bestanden en lees hoe de toega
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8929324f3ab3"
-translatedFrom: "2ab665266fea"
+revision: "1465b7bce7fc"
+translatedFrom: "5c13542f7d46"
 ---
 
 - Vraag de beheerder onmiddellijk om een gelekte API-sleutel in te trekken en een nieuwe uit te geven.
@@ -24,6 +24,10 @@ translatedFrom: "2ab665266fea"
 Alle LaTeX-bronnen en bijlagen gelden als onbetrouwbare invoer. Symbolische koppelingen, shelltoegang vanuit TeX, externe opdrachten en netwerkverbindingen buiten de container zijn uitgeschakeld. Houd je aan de isolatie, tijdslimieten en bestandslimieten.
 
 ## Openbare pagina's en beheer {#公開領域と管理領域}
+
+**Toestemming om invoerbestanden te downloaden** — Controleer de weergavenaam of sleutelnaam, de ID en de huidige toestemming voordat je het downloaden van invoerbestanden van andere gebruikers toestaat. Alleen eigenaren kunnen beheerders en API-sleutels voor beheer afzonderlijk toegang geven. Toegang staat standaard uit, ook voor `admin:*`. Bij elke download worden reden en resultaat vastgelegd. Alleen eigenaren mogen invoerbestanden van eigenaren downloaden. Als de toegang vóór de bevestiging verandert, open je het venster opnieuw en controleer je de huidige instelling. Als je de toestemming intrekt, wordt de API-sleutel niet ingetrokken.
+
+Alleen actieve beheerders en eigenaren kunnen toegang krijgen. De beheersleutel moet geldig zijn en het bijbehorende serviceaccount moet actief zijn en van een van deze gebruikers zijn. U kunt de toegang ook na het verlopen van de sleutel intrekken.
 
 Openbare documentatie en downloads, afgeschermde pagina's (`/app/` en `/admin/`) en de render-API gebruiken aparte paden op één canonieke HTTPS-origin.
 

@@ -4,10 +4,10 @@ category: Web and CLI
 title: Get PDF, PNG, and SVG output
 description: Save a PDF, download page images, and export or retry SVGs of equations and TikZ diagrams.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "294db4138a9f"
-translatedFrom: "1d5631962c95"
+revision: "d0005962b477"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## Open and save a PDF {#pdf-を開く-保存する}
@@ -41,6 +41,10 @@ PNGs are 150 DPI by default. For another size, set exactly one of density (DPI),
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+The web app and administration show the estimated PNG width and height. If the size exceeds a known limit, Save is disabled. Reduce the setting to the maximum shown or less. If page dimensions are missing, you can still try saving without an estimate.
+
+Administrators can lower the following defaults. Check the current limits in the Job details (API or CLI) under `previewLimits` or in MCP under `capabilities.connection.previewLimits`.
 
 You can request up to 1,200 DPI or 8,192 px per side. An image can have up to 16 million pixels and 10 MiB, which is about 400 DPI for A4. A larger request returns an error, never a smaller image. The PDF is not recompiled. Each page allows 8 custom sizes, up to 200 per Job. Failed requests count for one hour. For `PREVIEW_VARIANT_LIMIT`, use an existing size.
 

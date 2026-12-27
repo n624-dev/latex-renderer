@@ -1,3 +1,5 @@
+import { contentAccess } from "../services/content-access.js";
+import { reviewedDownload } from "../services/content-download.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
@@ -8,6 +10,7 @@ import {
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import {
   createLegacyRenderTicketRequestSchema,
+  adminMutationReasonRequestSchema,
   renderEngineSchema,
   renderOutputsSchema,
   sourceRenderTicketRequestSchema,
@@ -23,6 +26,10 @@ import {
 } from "../services/artifacts.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
+
+export const jobDownloadSchema = adminMutationReasonRequestSchema.extend({
+  includeSource: z.literal(true),
+});
 
 export function createJobsRouter(deps: AdminDependencies): Hono {
   const r = new Hono(),
@@ -138,8 +145,17 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
     );
   });
   r.get("/:id", async (c) => {
-    await requireActor(deps, c, "admin:jobs:read");
-    return c.json(service.get(c.req.param("id")));
+    const actor = await requireActor(deps, c, "admin:jobs:read");
+    const detail = service.get(c.req.param("id"));
+    return c.json({
+      ...detail,
+      contentAccess: !!contentAccess(deps, actor, detail.user_id),
+    });
+  });
+  r.post("/:id/download", async (c) => {
+    const actor = await requireActor(deps, c, "admin:jobs:read");
+    const input = parse(jobDownloadSchema, await readJson(c));
+    return reviewedDownload(deps, c, actor, "job", c.req.param("id"), input);
   });
   r.post("/:id/access-ticket", async (c) => {
     await requireActor(deps, c, "admin:jobs:read");

@@ -26,4 +26,5 @@ export function setupEnvironmentInventory(
 ): NonNullable<SetupHostSettings["inventory"]>;
 export function inventoryLine(
   row: NonNullable<SetupHostSettings["inventory"]>[number],
+  translate?: (key: string) => string,
 ): string;
