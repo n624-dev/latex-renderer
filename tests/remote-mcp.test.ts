@@ -1,3 +1,5 @@
+import { defined } from "./helpers/assert-defined.js";
+import { previewResolutionLimits } from "../packages/contracts/src/preview-resolution-limits.js";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -100,6 +102,7 @@ import {
   seedJobStorageMetadata,
 } from "./helpers/storage-diagnostics.js";
 import {
+  assertCatalogHeadroom,
   assertCompleteWireCatalog,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "../apps/remote-mcp/testing/catalog.js";
@@ -158,6 +161,283 @@ describe("Remote MCP HTTP server", () => {
     }
   });
 
+  it.each([undefined, "mcp:read mcp:render mcp:cancel mcp:delete", "mcp"])(
+    "grants only choices made on the signed-in consent page for request %s",
+    async (requested) => {
+      vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
+      vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "user_test");
+      const { app, oauth } = await createFixture();
+      const redirectUri = "https://client.example/callback";
+      const alternate = "https://client.example/other";
+      const { clientId } = oauth.registerClient({
+        clientName: "Permission test",
+        redirectUris: [redirectUri, alternate],
+      });
+      const verifier = "v".repeat(64);
+      const query = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        resource: RESOURCE,
+        code_challenge_method: "S256",
+        code_challenge: createHash("sha256")
+          .update(verifier)
+          .digest("base64url"),
+        state: "original",
+        ...(requested && { scope: requested }),
+      });
+      for (const extra of [[], ["cancel"], ["delete"], ["cancel", "delete"]]) {
+        const page = await app.request(
+          `/oauth/authorize?${query}&allow_delete=1&allow_cancel=1`,
+          {
+            headers: {
+              Host: "latex.example.com",
+              "Cf-Access-Jwt-Assertion": "access-jwt",
+            },
+          },
+        );
+        const html = await page.text();
+        for (const key of ["cancel", "delete"]) {
+          expect(html).toContain(`name="allow_${key}" type="checkbox"`);
+          expect(html).toContain(`aria-labelledby="allow_${key}-label"`);
+          expect(html).toContain(`aria-describedby="allow_${key}-hint"`);
+        }
+        expect(html).not.toContain("checked");
+        const csrf = /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
+        const form = new URLSearchParams(query);
+        form.set("csrf", csrf);
+        form.set("decision", "approve");
+        const post = (body: URLSearchParams) =>
+          app.request("/oauth/authorize", {
+            method: "POST",
+            headers: {
+              Host: "latex.example.com",
+              Origin: ORIGIN,
+              Cookie: `test_browser_session=1; oauth_csrf_${csrf}=${csrf}`,
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body: body.toString(),
+          });
+        for (const [key, value] of [
+          ["redirect_uri", alternate],
+          ["scope", "mcp:read"],
+          ["state", "different"],
+        ] as const) {
+          const forged = new URLSearchParams(form);
+          forged.set(key, value);
+          forged.set("allow_delete", "1");
+          expect((await post(forged)).status).toBe(403);
+        }
+        for (const key of extra) form.set("allow_" + key, "1");
+        const approved = await post(form);
+        expect(approved.status).toBe(303);
+        expect((await post(form)).status).toBe(403);
+        const code =
+          new URL(approved.headers.get("Location") ?? "").searchParams.get(
+            "code",
+          ) ?? "";
+        const tokens = oauth.exchangeAuthorizationCode({
+          code,
+          clientId,
+          redirectUri,
+          resource: RESOURCE,
+          codeVerifier: verifier,
+        });
+        const scopes = [
+          "mcp:read",
+          "mcp:render",
+          ...extra.map((key) => "mcp:" + key),
+        ];
+        expect(tokens.scope).toBe(scopes.join(" "));
+        const listing = await mcpRequest(app, tokens.access_token, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/list",
+        });
+        expect(listing.result.tools?.map((tool) => tool.name).sort()).toEqual(
+          Object.entries(rendererMcpToolPolicies)
+            .filter(
+              ([, policy]) => !policy.scope || scopes.includes(policy.scope),
+            )
+            .map(([name]) => name)
+            .sort(),
+        );
+        if (!extra.includes("delete")) {
+          const denied = await callTool(
+            app,
+            tokens.access_token,
+            3,
+            "delete_project",
+            { projectId: "project_" + "a".repeat(32) },
+          );
+          expect(denied.result.structuredContent).toMatchObject({
+            error: {
+              code: "INSUFFICIENT_SCOPE",
+              message: aiMessages.en.missingPermission,
+            },
+          });
+        }
+        if (!extra.includes("cancel")) {
+          const denied = await callTool(
+            app,
+            tokens.access_token,
+            2,
+            "cancel_render",
+            { jobId: "job_" + "a".repeat(32) },
+          );
+          expect(denied.result.structuredContent).toMatchObject({
+            error: {
+              code: "INSUFFICIENT_SCOPE",
+              message: aiMessages.en.missingPermission,
+            },
+          });
+        }
+      }
+    },
+  );
+
+  it.each(["approve", "deny"])(
+    "keeps an empty selection retryable and consumes a final %s once",
+    async (decision) => {
+      const { app, oauth } = await createFixture();
+      const redirectUri = "https://client.example/callback";
+      const { clientId } = oauth.registerClient({
+        clientName: "Cancellation",
+        redirectUris: [redirectUri],
+      });
+      const form = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        resource: RESOURCE,
+        code_challenge_method: "S256",
+        code_challenge: "a".repeat(43),
+        scope: "mcp:cancel",
+        state: "original",
+      });
+      const page = await app.request("/oauth/authorize?" + form.toString(), {
+        headers: {
+          Host: "latex.example.com",
+          "Cf-Access-Jwt-Assertion": "access-jwt",
+        },
+      });
+      const csrf =
+        /name="csrf" value="([^"]+)"/.exec(await page.text())?.[1] ?? "";
+      form.set("csrf", csrf);
+      const post = () =>
+        app.request("/oauth/authorize", {
+          method: "POST",
+          headers: {
+            Host: "latex.example.com",
+            Origin: ORIGIN,
+            Cookie: `test_browser_session=1; oauth_csrf_${csrf}=${csrf}`,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: form.toString(),
+        });
+      form.set("decision", "approve");
+      const empty = await post();
+      expect(empty.status).toBe(400);
+      expect(await empty.json()).toMatchObject({
+        error: "invalid_scope",
+        error_description: aiMessages.en.selectPermission,
+      });
+      expect(empty.headers.get("Set-Cookie") ?? "").not.toContain("Max-Age=0");
+
+      form.set("decision", decision);
+      if (decision === "approve") form.set("allow_cancel", "1");
+      const result = await post();
+      expect(result.status).toBe(303);
+      const params = new URL(result.headers.get("Location") ?? "").searchParams;
+      expect(params.get("state")).toBe("original");
+      if (decision === "approve") expect(params.get("code")).toBeTruthy();
+      else expect(params.get("error")).toBe("access_denied");
+      expect((await post()).status).toBe(403);
+      form.set("decision", decision === "approve" ? "deny" : "approve");
+      form.set("allow_cancel", "1");
+      expect((await post()).status).toBe(403);
+    },
+  );
+
+  it("requires base access for the same account and return address before a standalone deletion grant", async () => {
+    const { app, oauth } = await createFixture();
+    const redirectUri = "http://127.0.0.1:49152/callback";
+    const { clientId } = oauth.registerClient({
+      clientName: "Standalone",
+      redirectUris: [redirectUri],
+    });
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      resource: RESOURCE,
+      code_challenge_method: "S256",
+      code_challenge: "a".repeat(43),
+      scope: "mcp:delete",
+    });
+    const view = async () =>
+      (
+        await app.request("/oauth/authorize?" + query.toString(), {
+          headers: {
+            Host: "latex.example.com",
+            "Cf-Access-Jwt-Assertion": "access-jwt",
+          },
+        })
+      ).text();
+    expect(await view()).not.toContain("allow_delete");
+    issueAccessToken(oauth, "user_test", "mcp:read");
+    expect(await view()).toContain("allow_delete");
+  });
+
+  it("limits an older gateway to its request and rejects approval by a disabled account", async () => {
+    const { app, oauth, database } = await createFixture();
+    const redirectUri = "https://gateway.example/oauth/renderer/callback";
+    const { clientId } = oauth.registerClient({
+      clientName: "Gateway",
+      redirectUris: [redirectUri],
+    });
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      resource: RESOURCE,
+      code_challenge_method: "S256",
+      code_challenge: "a".repeat(43),
+      scope: "mcp:read",
+    });
+    for (const disabled of [false, true]) {
+      if (disabled) query.set("scope", "mcp:read mcp:delete");
+      const page = await app.request("/oauth/authorize?" + query.toString(), {
+        headers: {
+          Host: "latex.example.com",
+          "Cf-Access-Jwt-Assertion": "access-jwt",
+        },
+      });
+      const html = await page.text();
+      expect(html.includes("allow_delete")).toBe(disabled);
+      const csrf = /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
+      const form = new URLSearchParams(query);
+      form.set("csrf", csrf);
+      form.set("decision", "approve");
+      form.set("allow_delete", "1");
+      if (disabled)
+        database.raw.exec(
+          "UPDATE users SET status='disabled' WHERE id='user_test'",
+        );
+      const response = await app.request("/oauth/authorize", {
+        method: "POST",
+        headers: {
+          Host: "latex.example.com",
+          Origin: ORIGIN,
+          Cookie: `test_browser_session=1; oauth_csrf_${csrf}=${csrf}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: form.toString(),
+      });
+      expect(response.status).toBe(disabled ? 403 : 400);
+    }
+  });
+
   it("uses the shared operation scopes for the complete wire catalogue", async () => {
     vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
     vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "user_test");
@@ -199,12 +479,13 @@ describe("Remote MCP HTTP server", () => {
         id: 1,
         method: "tools/list",
       });
-      const { result } = parseJsonRpcResponse(wire);
+      const reply = parseJsonRpcResponse(wire);
+      assertCatalogHeadroom(reply, wire);
+      const { result } = reply;
       expect(result.tools?.map(({ name }) => name).sort()).toEqual(
         Object.keys(rendererMcpToolPolicies).sort(),
       );
       expect(result).not.toHaveProperty("nextCursor");
-      // Leave room for a few more tools before the delivery limit.
       expect(Buffer.byteLength(wire)).toBeLessThan(240 * 1024);
     },
   );
@@ -259,6 +540,7 @@ describe("Remote MCP HTTP server", () => {
           "protected_web_download",
         ],
         previewLimits: {
+          ...previewResolutionLimits,
           selectedPagesPerRequest: 8,
           sheetPagesPerRequest: 4,
           inspectionImageBytes: 40_000,
@@ -289,6 +571,167 @@ describe("Remote MCP HTTP server", () => {
         ?.map(({ uriTemplate }) => uriTemplate)
         .sort(),
     ).toEqual(Object.values(otherUris).sort());
+  });
+
+  it("serves only the rendered revision in a Job archive, even after another save", async () => {
+    const f = await createFixture();
+    const { identity, projectId, revisionId, token } = await draftProject(
+      f,
+      "original",
+    );
+    const { id: jobId } = await f.renders.renderProjectRevision(
+      identity,
+      projectId,
+      revisionId,
+    );
+    const job = f.database.jobs.get(jobId);
+    if (!job?.source_id) throw new Error("Missing revision Source");
+    f.database.raw
+      .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+      .run(job.source_id);
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+      .run(new Date().toISOString(), jobId);
+    await mkdir(join(f.storage, "jobs", jobId, "output"), { recursive: true });
+    await seedRemoteArtifact(f, jobId, "pdf", "result.pdf", TEST_PDF);
+    const next = await f.renders.createSource(identity, [
+      { path: "main.tex", text: "newer" },
+    ]);
+    f.renders.attachProjectRevision(identity, {
+      projectId,
+      sourceId: next.id,
+      entrypoint: "main.tex",
+      displayName: "Next",
+      originalFilename: "main.tex",
+      outputs: ["pdf"],
+    });
+    const archive = () =>
+      callTool(f.app, token, 3, "get_render_artifacts", {
+        jobId,
+        bundle: true,
+      });
+    const bundle = structuredObject(await archive(), "bundle");
+    const result = await mcpRequest(f.app, token, {
+      jsonrpc: "2.0",
+      id: 4,
+      method: "resources/read",
+      params: { uri: bundle.resourceUri },
+    });
+    const entries = await readZipBytes(
+      Buffer.from(String(result.result.contents?.[0]?.blob), "base64"),
+    );
+    expect(sha256Hex(entries.get("source.zip") ?? "")).toBe(job.source_sha256);
+    expect(entries.get("result.pdf")).toEqual(TEST_PDF);
+    f.database.raw
+      .prepare("UPDATE projects SET deleted_at=? WHERE id=?")
+      .run(new Date().toISOString(), projectId);
+    expect((await archive()).result).toMatchObject({ isError: true });
+  });
+
+  it("pins a one-off bundle to the exact verified files and limits resource reads", async () => {
+    const f = await createFixture();
+    const jobId = await seedCompletedRemoteJob(f, "failed");
+    const token = issueAccessToken(f.oauth, "user_test", "mcp:read");
+    const args = { jobId, bundle: true };
+    const reply = await callTool(f.app, token, 3, "get_render_artifacts", args);
+    const bundle = structuredObject(reply, "bundle");
+    expect(bundle).toMatchObject({
+      jobId,
+      mimeType: "application/zip",
+      deliveryModes: ["mcp_resource", "protected_web_download"],
+      protectedFallback: {
+        access: "renderer_sign_in",
+        renewWith: "get_render_artifacts",
+        url: expect.stringContaining(
+          "manifestSha256=" + String(bundle.manifestSha256),
+        ) as unknown,
+      },
+    });
+    const read = (access: string) =>
+      mcpWire(f.app, access, {
+        jsonrpc: "2.0",
+        id: 4,
+        method: "resources/read",
+        params: { uri: bundle.resourceUri },
+      });
+    const result = parseJsonRpcResponse(await read(token));
+    const bytes = Buffer.from(
+      String(result.result.contents?.[0]?.blob),
+      "base64",
+    );
+    expect(bundle).toMatchObject({
+      size: bytes.length,
+      sha256: sha256Hex(bytes),
+    });
+    const entries = await readZipBytes(bytes);
+    expect(entries.has("errors.json")).toBe(true);
+    expect(entries.has("source.zip")).toBe(true);
+    expect(sha256Hex(entries.get("manifest.json") ?? "")).toBe(
+      bundle.manifestSha256,
+    );
+    const other = issueAccessToken(f.oauth, "user_test", "mcp:render");
+    expect(JSON.parse(await read(other))).toMatchObject({
+      error: { data: { code: "INSUFFICIENT_SCOPE" } },
+    });
+    const smaller = remoteFixtureServices(
+      f.database,
+      f.storage,
+      ORIGIN,
+      undefined,
+      1,
+    );
+    const large = structuredObject(
+      await callTool(smaller.app, token, 5, "get_render_artifacts", args),
+      "bundle",
+    );
+    expect(large.deliveryModes).toEqual(["protected_web_download"]);
+    expect(large).not.toHaveProperty("resourceUri");
+    f.database.raw
+      .prepare(
+        "UPDATE artifacts SET storage_available=0 WHERE job_id=? AND type='log'",
+      )
+      .run(jobId);
+    expect(JSON.parse(await read(token))).toMatchObject({
+      error: { data: { code: "JOB_ARCHIVE_STALE" } },
+    });
+  });
+
+  it("audits a rate-limited Job archive read once without opening the archive", async () => {
+    const f = await createFixture();
+    const jobId = await seedCompletedRemoteJob(f, "failed");
+    const token = issueAccessToken(f.oauth, "user_test", "mcp:read");
+    const reply = await callTool(f.app, token, 3, "get_render_artifacts", {
+      jobId,
+      bundle: true,
+    });
+    const bundle = structuredObject(reply, "bundle");
+    const read = vi.spyOn(f.renders, "jobArchiveResource");
+    // Keep the requests in the same rate-limit minute.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let i = 0; i < 60; i++)
+      f.renders.enforceRateLimit("user_test", "read_job_archive", 60);
+    const response = await mcpWire(f.app, token, {
+      jsonrpc: "2.0",
+      id: 4,
+      method: "resources/read",
+      params: { uri: bundle.resourceUri },
+    });
+    expect(JSON.parse(response)).toMatchObject({
+      error: { data: { code: "REMOTE_MCP_RATE_LIMIT" } },
+    });
+    expect(read).not.toHaveBeenCalled();
+    const rows = f.database.raw
+      .prepare(
+        "SELECT actor_id, result, metadata_json FROM audit_logs WHERE action='remote_mcp.tool.read_job_archive'",
+      )
+      .all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actor_id: "user_test", result: "failure" });
+    expect(JSON.parse(String(rows[0]?.metadata_json))).toEqual({
+      jobId,
+      code: "REMOTE_MCP_RATE_LIMIT",
+      status: 429,
+    });
   });
 
   it("delivers owner-only one-off Source files and the exact ZIP from a failed Job", async () => {
@@ -395,6 +838,50 @@ describe("Remote MCP HTTP server", () => {
     f.database.raw
       .prepare("UPDATE jobs SET status='failed' WHERE id=?")
       .run(job.id);
+    const browse = (args: Record<string, unknown>, access = token) =>
+      callTool(f.app, access, 8, "list_projects", args);
+    const listed = await browse({ sources: true });
+    const retainedUntil =
+      f.database.sources.get(sourceId)?.render_retained_until;
+    const retention = {
+      deadline: retainedUntil,
+      state: "timed",
+      origin: "host",
+      reasons: ["host"],
+    };
+    expect(structuredObject(listed, "sources")).toMatchObject({
+      items: [{ id: sourceId, retention }],
+      nextCursor: null,
+    });
+    expect(contentText(listed)).toContain(sourceId);
+    f.database.raw
+      .prepare("UPDATE sources SET paths_json=NULL WHERE id=?")
+      .run(sourceId);
+    const filtered = await browse({ sources: true, fileName: "main" });
+    expect(structuredObject(filtered, "sources")).toMatchObject({
+      items: [],
+      skippedFileNameCount: 1,
+    });
+    expect(contentText(filtered)).toContain(
+      "One source could not be searched by file name.",
+    );
+    for (const selector of [{ jobId: job.id }, { sourceId }]) {
+      const detail = await browse(selector);
+      expect(structuredObject(detail, "source")).toMatchObject({
+        id: sourceId,
+        sha256,
+        availability: "ready",
+        retention,
+        paths: expect.arrayContaining([path]) as unknown,
+        nextOffset: null,
+      });
+      expect(contentText(detail)).toContain(path);
+    }
+    const paths = structuredObject(await browse({ sourceId }), "source")
+      .paths as string[];
+    expect(
+      structuredObject(await browse({ sourceId, offset: 1 }), "source").paths,
+    ).toEqual(paths.slice(1));
     const jobResult = await tool({ jobId: job.id });
     expect(activeLeases.get(sourceId)).toEqual({ count: 0 });
     expect(structuredObject(jobResult, "job")).toMatchObject({
@@ -402,14 +889,13 @@ describe("Remote MCP HTTP server", () => {
       status: "failed",
     });
     const zip = structuredObject(jobResult, "sourceDownload");
-    const retainedUntil =
-      f.database.sources.get(sourceId)?.render_retained_until;
     expect(retainedUntil).toEqual(expect.any(String));
     expect(zip).toMatchObject({
       sourceId,
       sha256,
       size: archive.length,
       mimeType: "application/zip",
+      retention,
       expiresAt: retainedUntil,
     });
     expect(JSON.parse(await read(String(zip.resourceUri)))).toMatchObject({
@@ -442,6 +928,15 @@ describe("Remote MCP HTTP server", () => {
       error: { data: { code: "SOURCE_NOT_FOUND" } },
     });
     const renderOnly = issueAccessToken(f.oauth, owner.userId, "mcp:render");
+    expect(await browse({ sources: true }, renderOnly)).toMatchObject({
+      result: { structuredContent: { error: { code: "INSUFFICIENT_SCOPE" } } },
+    });
+    expect(
+      structuredObject(await browse({ sources: true }, otherToken), "sources"),
+    ).toMatchObject({ items: [] });
+    expect(await browse({ sourceId }, otherToken)).toMatchObject({
+      result: { structuredContent: { error: { code: "SOURCE_NOT_FOUND" } } },
+    });
     expect(await tool({ sourceId, path }, renderOnly)).toMatchObject({
       result: { structuredContent: { error: { code: "INSUFFICIENT_SCOPE" } } },
     });
@@ -868,9 +1363,20 @@ describe("Remote MCP HTTP server", () => {
         operation: operation.name,
         result: expected,
       });
+      const schema =
+        rendererMcpToolDefinitions(1).import_source_attachment.outputSchema;
+      const previous = schema.parse(
+        parseJsonRpcResponse(stdout).result.structuredContent,
+      );
+      expect(previous.result?.source).not.toHaveProperty("retention");
+      const current = parseJsonRpcResponse(await (await send()).text());
+      expect(structuredResult(current)).toEqual({ ...expected, nonUtf8Paths });
       expect(
-        structuredResult(parseJsonRpcResponse(await (await send()).text())),
-      ).toEqual({ ...expected, nonUtf8Paths });
+        schema.parse(current.result.structuredContent).result?.source.retention,
+      ).toMatchObject({
+        state: "timed",
+        reasons: ["host"],
+      });
       expect(f.database.sources.list().map(({ id }) => id)).toEqual([
         source.id,
       ]);
@@ -1109,6 +1615,59 @@ describe("Remote MCP HTTP server", () => {
         report: { checks: { structure: { text: "passed" } } },
       },
     });
+    // Repeating an attachment request after the inspector upgrade must
+    // reuse the exact upload without reusing its old inspection.
+    f.database.raw
+      .prepare("UPDATE pdf_inspections SET inspector_version=7 WHERE id=?")
+      .run(claimed.id);
+    await writeFile(
+      pdfInspectionUploadResult(directory, claimed.id),
+      JSON.stringify({
+        version: 7,
+        runtimeImage: "fixture",
+        checks: {
+          structure: {
+            status: "observed",
+            text: "failed\n",
+            reasons: ["qpdf: open [path]: Permission denied"],
+            truncated: false,
+          },
+        },
+        visual: "not_checked",
+        sourceComparison: "not_checked",
+      }),
+    );
+    const denied = await callTool(
+      f.app,
+      token,
+      7,
+      "get_attached_pdf_inspection",
+      { uploadId, pdfSha256 },
+    );
+    expect(denied.result.structuredContent).toMatchObject({
+      result: {
+        report: {
+          checks: { structure: { status: "not_checked", text: null } },
+        },
+      },
+    });
+    expect(contentText(denied)).toContain("Permission denied");
+    const refreshed = await callTool(
+      f.app,
+      token,
+      8,
+      "request_attached_pdf_inspection",
+      arguments_,
+    );
+    expect(refreshed.result.structuredContent).toMatchObject({
+      result: { uploadId, state: "queued" },
+    });
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(
+      f.database.pdfInspections.forUpload(
+        defined(f.database.pdfInspections.upload(uploadId)),
+      ),
+    ).toMatchObject({ inspector_version: 8, status: "queued" });
     f.database.raw
       .prepare("UPDATE pdf_inspection_uploads SET expires_at=? WHERE id=?")
       .run("2000-01-01T00:00:00.000Z", uploadId);
@@ -1750,12 +2309,21 @@ describe("Remote MCP HTTP server", () => {
       ]);
       expect(html).not.toMatch(/<script|<style|<base|style="/);
 
-      const setCookie = consent.headers.get("Set-Cookie") as string,
-        csrf = /oauth_csrf_([A-Za-z0-9_-]{32})=/.exec(setCookie)?.[1] as string,
-        browserSession = /test_browser_session=([^;]+)/.exec(
-          setCookie,
-        )?.[1] as string;
       for (const decision of ["deny", "approve"]) {
+        const tab =
+          decision === "deny"
+            ? consent
+            : await fixture.app.request(`/oauth/authorize?${query}`, {
+                headers: {
+                  Host: "latex.example.com",
+                  "Cf-Access-Jwt-Assertion": "access-jwt",
+                },
+              });
+        const setCookie = tab.headers.get("Set-Cookie") ?? "";
+        const csrf =
+          /oauth_csrf_([A-Za-z0-9_-]{32})=/.exec(setCookie)?.[1] ?? "";
+        const browserSession =
+          /test_browser_session=([^;]+)/.exec(setCookie)?.[1] ?? "";
         const form = new URLSearchParams(query);
         form.set("csrf", csrf);
         form.set("decision", decision);
@@ -1988,6 +2556,7 @@ describe("Remote MCP HTTP server", () => {
           protocolVersion,
           "bEaReR  ",
         );
+        assertCatalogHeadroom(listed);
         const catalog = assertCompleteWireCatalog(listed.result);
         expect(catalog.toolCount).toBeGreaterThan(20);
         expect(catalog.schemaCount).toBeGreaterThanOrEqual(catalog.toolCount);
@@ -2341,6 +2910,9 @@ describe("Remote MCP HTTP server", () => {
     expect(JSON.stringify(mismatch.result.content)).toContain(
       "Resume at byte 4",
     );
+    expect(contentText(mismatch)).toMatch(
+      /get_source_upload_status.*Resume at byte 4 only if.*uploading.*receivedBytes/,
+    );
     expect(
       (await call(7, "get_source_upload_status", { uploadId: upload.uploadId }))
         .result.structuredContent,
@@ -2407,6 +2979,56 @@ describe("Remote MCP HTTP server", () => {
         idempotencyKey: ["render", "race", "fixture", "002"].join("-"),
       }),
     ).not.toBe(retried);
+  });
+
+  it("localizes an offset mismatch after the upload is already ready", async () => {
+    const { app, database, oauth, renders } = await createFixture();
+    database.users.setDisplayLocale("user_test", "ja");
+    const token = issueAccessToken(oauth);
+    const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const bytes = await testZip([
+      { path: "main.tex", bytes: Buffer.from("fixture") },
+    ]);
+    const { uploadId } = await renders.beginSourceUpload(
+      identity,
+      bytes.length,
+      digest(bytes),
+    );
+    await renders.uploadSourceChunk(
+      identity,
+      uploadId,
+      0,
+      bytes.toString("base64"),
+    );
+    await renders.finalizeSourceUpload(identity, uploadId);
+    const mismatch = await callTool(app, token, 1, "upload_source_chunk", {
+      uploadId,
+      offset: 0,
+      base64: Buffer.from("wrong").toString("base64"),
+    });
+    const message =
+      "チャンクのデータまたはオフセットが受信済みのソースと一致しません";
+    expect(mismatch.result.structuredContent).toMatchObject({
+      success: false,
+      operation: "upload_source_chunk",
+      error: {
+        code: "SOURCE_UPLOAD_OFFSET",
+        status: 409,
+        message,
+        expectedOffset: bytes.length,
+      },
+    });
+    const text = contentText(mismatch);
+    expect(text).toContain(message);
+    expect(text).toContain(`"expectedOffset":${bytes.length}`);
+    expect(text).toContain(
+      `まず get_source_upload_status で状態を確認してください。状態が uploading で receivedBytes が ${bytes.length} バイトと一致する場合のみ`,
+    );
+    const status = await callTool(app, token, 2, "get_source_upload_status", {
+      uploadId,
+    });
+    expect(contentText(status)).toContain("状態：ready");
+    expect(contentText(status)).toContain("参照されていない場合の保存期限：");
   });
 
   it("reports each upload state to its owner without changing the upload", async () => {
@@ -2845,6 +3467,7 @@ describe("Remote MCP HTTP server", () => {
           relativePath: "previews/page-1.png",
           availability: "available",
           expiresAt: previewExpiresAt,
+          retention: { state: "timed", deadline: previewExpiresAt },
         },
         {
           relativePath: "result.pdf",
@@ -2904,6 +3527,7 @@ describe("Remote MCP HTTP server", () => {
     vi.setSystemTime(new Date(pdfExpiresAt));
     expect(f.renders.jobArtifacts(identity, jobId, false)).toMatchObject({
       retentionExpiresAt: null,
+      retention: { state: "none", reasons: ["final"] },
       artifacts: [
         {
           relativePath: "result.pdf",
@@ -3813,6 +4437,66 @@ describe("Remote MCP HTTP server", () => {
       buildSettings: {},
       noOp: false,
     });
+  });
+
+  it("pages Draft paths in snapshot order and restarts after an edit", async () => {
+    const f = await createFixture();
+    const extra = Array.from({ length: 56 }, (_, i) => ({
+      path: `章/file-${i}.tex`,
+      text: "% part",
+    }));
+    const { call, revisionId } = await draftProject(f, "original", extra);
+    const name = "get_project_draft";
+    expect(structuredResult(await call(name, {}))).toEqual({ draft: null });
+    expect(structuredResult(await call(name, { pageSize: 5 }))).toEqual({
+      draft: null,
+      nextCursor: null,
+    });
+    await call("open_project_draft", { revisionId });
+    const legacy = await call(name, {});
+    expect(contentText(legacy)).toContain("First 25");
+    expect(structuredResult(legacy)).not.toHaveProperty("nextCursor");
+    const { files, ...metadata } = structuredObject(legacy, "draft");
+    expect(files).toHaveLength(57);
+    const first = await call(name, { pageSize: 50 });
+    const cursor = structuredResult(first).nextCursor;
+    expect(cursor).toEqual(expect.any(String));
+    const next = await call(name, { cursor });
+    expect(structuredResult(next).nextCursor).toBeNull();
+    const seen: unknown[] = [];
+    for (const response of [first, next]) {
+      const { files, ...page } = structuredObject(response, "draft");
+      expect(page).toEqual(metadata);
+      const entries = files as { path: string }[];
+      expect(entries).toHaveLength(response === first ? 50 : 7);
+      expect(JSON.parse(contentText(response))).toEqual({
+        draft: { version: 1, files: entries.map(({ path }) => ({ path })) },
+        nextCursor: structuredResult(response).nextCursor,
+      });
+      seen.push(...entries);
+    }
+    expect(seen).toEqual(files);
+    const other = await draftProject(f, "other");
+    for (const invalid of [
+      await other.call(name, { cursor }),
+      await call(name, { cursor: "bad" }),
+    ])
+      expect(invalid.result.structuredContent).toMatchObject({
+        error: { code: "INVALID_CURSOR", status: 400 },
+      });
+    await call("apply_project_changes", {
+      version: 1,
+      idempotencyKey: "draft-page-edit-key",
+      files: [{ path: "main.tex", text: "new" }],
+    });
+    const stale = await call(name, { cursor });
+    expect(stale.result.structuredContent).toMatchObject({
+      error: { code: "DRAFT_VERSION_CONFLICT", status: 409, currentVersion: 2 },
+    });
+    expect(contentText(stale)).toContain("Restart");
+    expect(
+      structuredObject(await call(name, { pageSize: 1 }), "draft"),
+    ).toMatchObject({ version: 2, files: [{ path: "main.tex" }] });
   });
 
   it("rejects stale Remote edits and replacement after Web saves the shared Draft", async () => {
@@ -5363,7 +6047,14 @@ describe("Remote MCP HTTP server", () => {
       );
       expect(review).not.toContain("metadata.json");
       expect(review).toContain(messages.readScope);
-      expect(review).toContain(messages.allowCancel);
+      expect(review).toContain(messages.readHint);
+      expect(review).toContain(messages.cancelScope);
+      expect(review).toContain(messages.cancelHint);
+      expect(review).not.toContain(messages.deleteHint);
+      expect(review).not.toContain("allow_delete");
+      expect(
+        await post({ action: "approve", claim: "claim", allow_delete: "1" }),
+      ).toContain(messages.invalidRequest);
       expect(await post({ action: "approve", claim: "claim" })).toContain(
         messages.approved,
       );
@@ -5798,6 +6489,35 @@ describe("Remote MCP HTTP server", () => {
         },
         { Authorization: `Bearer ${httpsToken}` },
       );
+    const bundle = structuredObject(
+      await callTool(f.app, httpsToken, 9, "get_render_artifacts", {
+        jobId,
+        bundle: true,
+      }),
+      "bundle",
+    );
+    const archive = {
+      kind: "job_archive",
+      jobId,
+      sha256: bundle.sha256,
+      size: bundle.size,
+      manifestSha256: bundle.manifestSha256,
+    };
+    const download = { target: archive, transfer: { id: randomUUID() } };
+    expect((await viaHttps({ target: archive })).status).toBe(400);
+    expect((await viaHttps(download)).status).toBe(200);
+    const file = (await (
+      await viaHttps({ ...download, limit: archive.size })
+    ).json()) as { data: string };
+    expect(sha256Hex(Buffer.from(file.data, "base64"))).toBe(archive.sha256);
+    expect(
+      (
+        await viaHttps({
+          target: { ...archive, manifestSha256: "0".repeat(64) },
+          transfer: { id: randomUUID() },
+        })
+      ).status,
+    ).toBe(409);
     expect((await viaHttps({})).status).toBe(400);
     expect(
       (await viaHttps({ target, transfer: { id: randomUUID() } })).status,
@@ -5844,6 +6564,74 @@ describe("Remote MCP HTTP server", () => {
         })
       ).status,
     ).toBe(401);
+  });
+
+  it("uses safe field guidance in Remote MCP and defaults only the document check engine", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const secret = "confidential-source";
+    const bad = await callTool(f.app, token, 1, "get_project_draft_file", {
+      projectId: `project_${"a".repeat(32)}`,
+      path: secret,
+      offset: secret,
+      unexpected: secret,
+    });
+    expect(bad.result).toMatchObject({ isError: true });
+    expect(contentText(bad)).toMatch(
+      /Missing version.*Invalid offset.*Unknown field unexpected/,
+    );
+    expect(JSON.stringify(bad)).not.toContain(secret);
+    const invalid = await callTool(
+      f.app,
+      token,
+      2,
+      "check_document_requirements",
+      {
+        engine: secret,
+        requirements: [{ kind: "class", name: "article" }],
+      },
+    );
+    expect(contentText(invalid)).toMatch(/engine.*lualatex.*pdflatex/);
+    expect(JSON.stringify(invalid)).not.toContain(secret);
+    const result = await callTool(
+      f.app,
+      token,
+      3,
+      "check_document_requirements",
+      {
+        requirements: [{ kind: "class", name: "article" }],
+      },
+    );
+    expect(result.result.structuredContent).toMatchObject({
+      success: true,
+      result: { engine: "lualatex" },
+    });
+    expect(contentText(result)).toContain("Engine lualatex");
+  });
+
+  it("uses the account language for direct MCP validation details", async () => {
+    const f = await createFixture();
+    f.database.users.setDisplayLocale("user_test", "ja");
+    const result = await callTool(
+      f.app,
+      issueAccessToken(f.oauth),
+      1,
+      "probe_document_requirements",
+      {
+        engine: "lualatex",
+        documentClass: "private/class",
+        font: " private/font",
+        fontFaces: [],
+        japanese: "private",
+      },
+    );
+    expect(result.result).toMatchObject({ isError: true });
+    const text = contentText(result);
+    expect(text).toMatch(/documentClass.*tools\/list のパターン/);
+    expect(text).toMatch(/font .*先頭と末尾/);
+    expect(text).toMatch(/fontFaces.*要素数が1以上の配列/);
+    expect(text).toMatch(/japanese.*真偽値.*true.*false/);
+    expect(JSON.stringify(result)).not.toContain("private");
   });
 
   it("reports literal declarations from an exact saved entrypoint separately from explicit requirements", async () => {
@@ -6029,6 +6817,21 @@ describe("Remote MCP HTTP server", () => {
       "font\tFixture Mincho\tItalic\t0041 672c",
       "package\tminted",
     ]);
+    const packages = await callTool(f.app, token, 10, "check_packages", {
+      names: ["minted.sty"],
+    });
+    expect(structuredResult(packages)).toMatchObject({
+      packages: [
+        {
+          available: true,
+          externalProcessing: {
+            requires: "shell_escape",
+            normalUse: "unsupported_by_renderer",
+          },
+        },
+      ],
+    });
+    expect(contentText(packages)).toContain("shell escape");
     const needs = [
       { kind: "font", name: "fixture mincho", style: "Bold", characters: "日" },
       { kind: "font", name: "Fixture Mincho", characters: "日本" },
@@ -6373,14 +7176,24 @@ describe("Remote MCP HTTP server", () => {
           "Upload ID",
           /^source_[a-f0-9]{32}$/,
         ),
-        chunk = await invoke(116, "upload_source_chunk", {
+        split = Math.floor(archive.byteLength / 2),
+        firstChunk = await invoke(116, "upload_source_chunk", {
           uploadId: uploadIdValue,
           offset: 0,
-          base64: archive.toString("base64"),
+          base64: archive.subarray(0, split).toString("base64"),
         });
-      expect(contentText(chunk)).toContain(
-        `Next offset: ${archive.byteLength}`,
+      expect(contentText(firstChunk)).toContain(`Next offset: ${split}`);
+      expect(contentText(firstChunk)).not.toContain("finalize_source_upload");
+      const lastChunk = await invoke(1160, "upload_source_chunk", {
+        uploadId: uploadIdValue,
+        offset: split,
+        base64: archive.subarray(split).toString("base64"),
+      });
+      expect(contentText(lastChunk)).toContain(
+        `Received bytes: ${archive.byteLength}`,
       );
+      expect(contentText(lastChunk)).toContain("finalize_source_upload");
+      expect(contentText(lastChunk)).not.toContain("Next offset:");
       const finalized = await invoke(117, "finalize_source_upload", {
         uploadId: uploadIdValue,
       });
@@ -7982,7 +8795,7 @@ describe("Remote MCP HTTP server", () => {
         {},
       ),
       packages = await callTool(fixture.app, token, 51, "check_packages", {
-        names: ["tikz", "missing-package"],
+        names: ["tikz", "TikZ", "missing-package"],
       }),
       fonts = await callTool(fixture.app, token, 52, "search_fonts", {
         query: "noto",
@@ -7994,13 +8807,193 @@ describe("Remote MCP HTTP server", () => {
       networkAccess: false,
     });
     expect(structuredResult(packages).packages).toEqual([
-      { name: "tikz", available: true },
-      { name: "missing-package", available: false },
+      { name: "tikz", available: true, state: "installed", kind: "package" },
+      {
+        name: "TikZ",
+        available: false,
+        state: "not_found",
+        reason: "case_mismatch",
+        suggestedName: "tikz",
+      },
+      {
+        name: "missing-package",
+        available: false,
+        state: "not_found",
+        reason: "not_found",
+      },
     ]);
+    expect(contentText(packages)).toContain('suggestedName: "tikz"');
+    expect(
+      structuredResult(
+        await callTool(fixture.app, token, 53, "check_fonts", {
+          names: ["noto sans cjk jp"],
+        }),
+      ),
+    ).toEqual({ fonts: [{ name: "noto sans cjk jp", available: true }] });
+    expect(
+      structuredResult(
+        await callTool(fixture.app, token, 54, "search_packages", {
+          query: "TIKZ",
+        }),
+      ),
+    ).toMatchObject({ search: { matches: ["tikz"] } });
     expect(structuredResult(fonts).search).toMatchObject({
       matches: ["Noto Sans CJK JP"],
       nextCursor: null,
     });
+  });
+
+  it("agrees with document requirements for every package and class in the runtime", async () => {
+    const f = await createFixture(),
+      token = issueAccessToken(f.oauth);
+    const root = join(f.storage, "environment");
+    const entries = [
+      "package\tplainpkg",
+      "class\tarticle",
+      "distribution\tbundle",
+      "package\tPath",
+      "package\tpath",
+      "package\tdual",
+      "class\tdual",
+    ];
+    await writeFile(
+      join(root, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: "renderer:test",
+        entries: entries.join("\n"),
+      }),
+    );
+    // The installed legacy file lists a distribution and a helper, and lost path.
+    await writeFile(join(root, "packages.txt"), "Path\nbundle\nhelper\n");
+    const names = [
+      "plainpkg",
+      "article",
+      "bundle",
+      "Path",
+      "path",
+      "dual",
+      "helper",
+      "missing",
+      "PATH",
+      "PlainPkg",
+    ];
+    const requirements = names.flatMap((name) =>
+      ["package", "class"].map((kind) => ({ kind, name })),
+    );
+    const report = structuredResult(
+      await callTool(f.app, token, 1, "check_document_requirements", {
+        engine: "lualatex",
+        requirements,
+      }),
+    );
+    const items = report.items as { state: string }[];
+    expect(items).toHaveLength(names.length * 2);
+    const checked = structuredResult(
+      await callTool(f.app, token, 2, "check_packages", {
+        names: [
+          ...names,
+          ...names.flatMap((name) => [name + ".sty", name + ".cls"]),
+          "plainpkg.tex",
+          " plainpkg",
+          "plainpkg.STY",
+        ],
+      }),
+    ).packages as { available: boolean }[];
+    for (const [i, name] of names.entries()) {
+      const sty = items[2 * i]?.state === "installed",
+        cls = items[2 * i + 1]?.state === "installed";
+      expect(checked[i], name).toMatchObject({ name, available: sty || cls });
+      expect(checked[names.length + i * 2]?.available, name).toBe(sty);
+      expect(checked[names.length + i * 2 + 1]?.available, name).toBe(cls);
+    }
+    expect(checked.slice(0, 10)).toMatchObject([
+      { kind: "package" },
+      { kind: "class" },
+      { reason: "distribution_only" },
+      { kind: "package" },
+      { kind: "package" },
+      { kind: "both" },
+      { reason: "other_file" },
+      { reason: "not_found" },
+      {
+        reason: "case_mismatch",
+        suggestedNames: expect.arrayContaining(["Path", "path"]) as string[],
+      },
+      { suggestedName: "plainpkg" },
+    ]);
+    expect(checked[2]).not.toHaveProperty("provides");
+    expect(checked[8]).not.toHaveProperty("suggestedName");
+    expect(checked[11]).toMatchObject({ reason: "wrong_kind" });
+    expect(checked.slice(-3)).toMatchObject([
+      { name: "plainpkg.tex", available: false, reason: "not_found" },
+      {
+        name: "plainpkg",
+        available: true,
+        state: "installed",
+        kind: "package",
+      },
+      { name: "plainpkg.STY", available: false, reason: "not_found" },
+    ]);
+    const search = async (query: string) =>
+      structuredResult(
+        await callTool(f.app, token, 3, "search_packages", { query }),
+      ).search;
+    expect(await search("PATH")).toMatchObject({
+      matches: expect.arrayContaining(["Path", "path"]) as string[],
+    });
+    for (const query of ["bundle", "helper", "article.sty"])
+      expect(await search(query)).toMatchObject({ matches: [] });
+    expect(await search("ARTICLE.cls")).toMatchObject({ matches: ["article"] });
+  });
+
+  it("waits for a terminal Job and keeps compact status free of artifact links", async () => {
+    const f = await createFixture(),
+      token = issueAccessToken(f.oauth);
+    const job = await f.renders.createRender(
+      { userId: "user_test", scopes: ["mcp"] },
+      { inlineSource: "test" },
+    );
+    const status = (id: number, options: Record<string, unknown>) =>
+      callTool(f.app, token, id, "get_render_status", {
+        jobId: job.id,
+        ...options,
+      });
+    expect(structuredResult(await status(1, {}))).toMatchObject({
+      job: { status: "queued", artifacts: [] },
+      nextCheckSeconds: 2,
+    });
+    const spy = vi.spyOn(f.renders, "job");
+    const pending = status(2, { waitSeconds: 10, compact: true });
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    f.renders.cancel({ userId: "user_test", scopes: ["mcp"] }, job.id);
+    const done = await pending;
+    expect(structuredResult(done)).toMatchObject({
+      job: {
+        compact: true,
+        status: "canceled",
+        observedAt: expect.any(String) as unknown,
+        artifactCounts: {},
+      },
+    });
+    expect(structuredResult(done)).not.toHaveProperty("nextCheckSeconds");
+    expect(JSON.stringify(done)).not.toMatch(
+      /webResultUrl|resourceUri|previewPages/,
+    );
+    const completed = await seedCompletedRemoteJob(f, "succeeded");
+    const summary = await callTool(f.app, token, 3, "get_render_status", {
+      jobId: completed,
+      compact: true,
+      waitSeconds: 10,
+    });
+    expect(structuredResult(summary)).toMatchObject({
+      job: {
+        status: "succeeded",
+        artifactsOmitted: true,
+        artifactCounts: { pdf: 1, preview: 1 },
+      },
+    });
+    expect(JSON.stringify(summary)).not.toContain("result.pdf");
   });
 
   it("returns structured diagnostics and a bounded compile-log excerpt", async () => {
@@ -8024,7 +9017,8 @@ describe("Remote MCP HTTP server", () => {
           jobId: jobIdValue,
           status: "failed",
           engine: "lualatex",
-          retryable: true,
+          retryable: false,
+          retryReason: expect.stringContaining("document") as unknown,
           coverage: { storedItems: 2, offset: 0, nextOffset: null },
           diagnostics: [
             {
@@ -8060,6 +9054,27 @@ describe("Remote MCP HTTP server", () => {
       "sensitive preamble line 1\\n",
     );
 
+    const short = await callTool(
+      fixture.app,
+      token,
+      44,
+      "get_render_diagnostics",
+      { jobId: jobIdValue, compact: true, limit: 1 },
+    );
+    expect(structuredResult(short)).toMatchObject({
+      diagnostics: {
+        compact: true,
+        total: 2,
+        totals: { errors: 1, warnings: 1 },
+        logOmitted: true,
+        entriesOmitted: true,
+        coverage: { nextOffset: 1 },
+        diagnostics: [{ severity: "error", file: "main.tex", line: 164 }],
+      },
+    });
+    expect(JSON.stringify(short)).not.toMatch(
+      /"logExcerpt"|rawLogResourceUri|sensitive preamble/,
+    );
     const offsetOnly = await callTool(
       fixture.app,
       token,
@@ -8100,7 +9115,7 @@ describe("Remote MCP HTTP server", () => {
     expect(log.result.contents?.[0]?.text).not.toContain("\r");
   });
 
-  it("exposes earlier and final TeX warnings in structured diagnostics and text", async () => {
+  it("shows final and unknown pass warnings and allows earlier ones on request", async () => {
     const fixture = await createFixture();
     const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
     const log = Buffer.from(
@@ -8131,13 +9146,29 @@ describe("Remote MCP HTTP server", () => {
       { jobId },
     );
     expect(structuredResult(response).diagnostics).toMatchObject({
+      earlierWarningsOmitted: 1,
+      logExcerpt: "",
+      logTool: "read_render_log",
+      diagnostics: [{ logLine: 4 }, { logLine: 6 }],
+    });
+    expect(contentText(response)).toContain("includeEarlierPasses=true");
+    expect(contentText(response)).not.toContain("TeX pass=1");
+    const all = await callTool(
+      fixture.app,
+      issueAccessToken(fixture.oauth),
+      6,
+      "get_render_diagnostics",
+      { jobId, includeEarlierPasses: true },
+    );
+    expect(structuredResult(all).diagnostics).toMatchObject({
+      earlierWarningsOmitted: 0,
       diagnostics: [
         { logLine: 2, texPass: { number: 1, isFinal: false } },
         { logLine: 4, texPass: { number: 2, isFinal: true } },
         { logLine: 6, tool: "biber" },
       ],
     });
-    expect(contentText(response)).toMatch(
+    expect(contentText(all)).toMatch(
       /TeX pass=1 \(earlier\).*Reference `resolved'/,
     );
     expect(contentText(response)).toMatch(
@@ -8983,6 +10014,11 @@ describe("Remote MCP HTTP server", () => {
       entrypoint: "main.tex",
       sourceZip: {
         expiresAt: null,
+        retention: {
+          state: "none",
+          deadline: null,
+          reasons: expect.arrayContaining(["revision"]) as unknown,
+        },
         inlineMaxBytes: null,
         deliveryModes: ["protected_web_download"],
         protectedFallback: { access: "renderer_sign_in" },
@@ -8990,6 +10026,7 @@ describe("Remote MCP HTTP server", () => {
       pdf: {
         availability: "available",
         size: limit + 1,
+        retention: { state: "timed", origin: "host" },
         inlineMaxBytes: limit,
         resourceUri: null,
         deliveryModes: ["protected_web_download"],
@@ -9357,6 +10394,15 @@ describe("Remote MCP HTTP server", () => {
       samePdfBytes: false,
       extractedText: "not_checked",
       navigation: "not_checked",
+      fontDiff: {
+        pdf: {
+          before: "not_recorded",
+          after: "not_recorded",
+          added: [],
+          removed: [],
+          changed: [],
+        },
+      },
       visual: "not_checked",
       documentMeaning: "not_checked",
       sourceFileDiff: null,
@@ -9822,6 +10868,11 @@ describe("Remote MCP HTTP server", () => {
             join(output, "pdf-info-metadata"),
             "Title: Example\n",
           );
+          await writeFile(join(output, "structure"), "requires_review\n");
+          await writeFile(
+            join(output, "qpdf-check"),
+            "WARNING: /work/pdf/result.pdf: damaged xref\n",
+          );
           await writeFile(join(output, "pdf-xmp-metadata"), "x".repeat(16_385));
           return { exitCode: 0, timedOut: false, stderr: "" };
         },
@@ -9840,6 +10891,11 @@ describe("Remote MCP HTTP server", () => {
       ).result?.report;
     };
     const report = await result();
+    expect(report?.checks.structure).toMatchObject({
+      reasons: ["WARNING: [path]: damaged xref"],
+      truncated: false,
+    });
+    expect(contentText(await read())).toContain("damaged xref");
     expect(report?.coverage).toMatchObject({
       totalPages: 100,
       pageDetailsThrough: 100,
@@ -10947,6 +12003,14 @@ async function createFixture(
     .run(timestamp);
   const environment = join(storage, "environment");
   await mkdir(environment, { recursive: true });
+  await writeFile(
+    join(environment, "document-requirements.json"),
+    JSON.stringify({
+      version: 1,
+      runtime: "renderer:test",
+      entries: "package\tamsmath\npackage\tluatexja\npackage\ttikz\n",
+    }),
+  );
   await writeFile(
     join(environment, "packages.txt"),
     "amsmath\nluatexja\ntikz\n",

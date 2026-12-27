@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "b1b425e5cbbe"
-translatedFrom: "3e80c4b9cb27"
+revision: "b1caac2822e2"
+translatedFrom: "ba855a5512d8"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Innstillinger](/admin/settings/) → **Maksimal kølengde** → **Rediger**. Fjern overstyringen ved å velge **Gjenopprett vertens standardverdi**, oppgi en årsak og bekrefte. Å angi eller fjerne en overstyring krever skrivetilgang til Admin API. Bare en eier kan øke en grense.
 
+Åpne **Bruk og grenser** under Administrasjon → Brukere. Her ser du brukt lagringsplass, uferdige jobber, grensene og hvor de er satt. Bare eiere kan øke grensene, også ved tilbakestilling. Filer og mottatte jobber beholdes når grensen senkes. Brukerne ser sine egne grenser under Lagring eller med `n624-latex projects storage <project-id>`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Vilkår for å starte en rendering {#start-conditions}
 
 Før en rendering starter, kontrollerer Worker ledig RAM, minnepress, press på disk-I/O og ledig lagringsplass. Så lenge et vilkår ikke er oppfylt, blir nye jobber stående i køen. De starter automatisk når alle vilkårene er oppfylt. Jobber som kjører, fortsetter. Kontrollene reserverer ikke minne og endrer ikke minnegrensen for en rendering som kjører.
@@ -156,12 +164,32 @@ Mens begrensningen er aktiv, returnerer nye jobber, nye forhåndsvisninger av ut
 
 ### Oppbevaring av resultater og inndata {#render-retention-controls}
 
-Bruk `--user` for å angi en brukergrense innenfor servergrensen. Sett `allow_project_artifact_pinning` til 0 for å blokkere ny langtidslagring. Eksisterende lagring beholdes. Bare en eier kan oppheve sperren.
+**Bruk lagringstiden på eksisterende data** — `POST /system/retention`, `admin:jobs:write`
+
+- **Data som skal endres** — Resultater (`outputs`) / Inndatafiler (`sources`)
+- **Gjelder for** — Én bruker (`--user <user-id>`) / Alle brukere
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Angi timer og langtidslagring under brukergrenser. Bare eieren kan forlenge lagring av historikk, også ved tilbakestilling.
+
+- Neste opprydding — Lagring av inndatahistorikk (`source_history_retention_days`), Lagring av revisjonslogg (`audit_log_retention_days`).
+- Nye prosjekter (`project_output_mode`) — Tidsbegrenset `timed`, Bare endelig versjon `final`, Valgte konverteringer `individual`, Siste vellykkede konvertering `latest`, Alle vellykkede konverteringer `all`
+- Langtidslagring (`allow_project_artifact_pinning`) — Ja `allow`, Nei `deny`
+
+Bruk `--user` for å angi en brukergrense innenfor servergrensen. Sett `allow_project_artifact_pinning` til `deny` for å blokkere ny langtidslagring. Eksisterende lagring beholdes. Bare en eier kan oppheve sperren.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Åpne [Innstillinger i administrasjonen](/admin/settings/) for å se gjeldende innstillinger og forhåndsvise endringer, eller bruk `n624-latex admin system config preview <key> [value]`. Angi oppbevaring separat for enkeltstående resultater, prosjektresultater og enkeltstående inndata. Nye jobber lagrer disse verdiene når de tas imot. Innstillingene lagres også når forespørsler om forhåndsvisning av utkast tas imot. Gjelder nye godkjente jobber. Opprydding bruker vertens standardverdi for eldre oppføringer som mangler en lagret verdi. Se [oppbevaring og beskyttelse av nedlastinger](/no/docs/api/#render-retention).
 
@@ -201,3 +229,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Gjenoppretting venter — `sudo n624-latex server config recover`
+
+## Sending av varsler {#notification-delivery}
+
+Sending er av som standard. Etter installasjon kan servereieren velge hendelser per mål i nettleseren eller terminalen, lagre og sende en testmelding. Bruk HTTPS med en HMAC-nøkkel på minst 32 tegn eller SMTP. For SMTP velger du TLS fra starten (vanligvis port 465) eller STARTTLS (vanligvis port 587).
+
+Velg hendelser. La alle målfeltene stå tomme for å beholde målet. Endring eller deaktivering sletter ventende meldinger. Hvis du beholder målet, slettes bare ventende meldinger for hendelser du har fjernet avmerkingen for.
+
+Testen sendes til det lagrede målet. Bruk endringene for kanalen først. Sjekk ID-en før du bekrefter. Den endres når du erstatter målet, og viser ingen adresse.
+
+Når testen er i kø, har serveren godtatt den. Sjekk hos mottakeren om den har kommet frem. Hvis det er uklart om testen ble godtatt, sjekk leveringsstatus under varsler i Admin Web før du prøver igjen.
+
+Hvis det lagrede målet eller de valgte hendelsene for kanalen endres under gjennomgangen, avbrytes lagringen, deaktiveringen eller testen. Åpne innstillingene for varsling på nytt og sjekk gjeldende verdier.
+
+Serveren varsler når et problem oppstår og løses, og prøver opptil fem ganger. Eiere kan sjekke feil og kølengde, rette innstillingene og sende en testmelding.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

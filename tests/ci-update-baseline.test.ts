@@ -24,6 +24,10 @@ import {
   verifyPredecessorProxyRoutes,
 } from "../deploy/ci/standalone-fixture.mjs";
 import { gatewayRoutes } from "../packages/gateway-core/src/index.js";
+import {
+  gatewayForwardingHeader,
+  standaloneProbeAuthorization,
+} from "@latex-renderer/shared";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
 const baseline = {
@@ -39,7 +43,12 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
   );
   const moved =
     /^\/api\/v1\/(?:environment(?:\/|$)|pdf-inspections\/compare$|sources\/downloads\/)/;
-  const predecessor = candidate
+  const fonts = /^\/api\/v1\/fonts(?:\/|$)/;
+  const transition = candidate.replace(
+    /^\s*location (?:=|\^~) \/api\/v1\/fonts\/? .*$/gm,
+    "",
+  );
+  const predecessor = transition
     .split("\n")
     .filter((line) => {
       const path = /^\s*location (?:=|\^~) (\/api\/[^\s]+)/.exec(line)?.[1];
@@ -48,7 +57,10 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
     .join("\n");
   const request = vi.fn<typeof fetch>(() =>
     Promise.resolve(
-      Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 }),
+      Response.json(
+        { error: { code: "UNAUTHORIZED" } },
+        { status: 401, headers: { [gatewayForwardingHeader]: "1" } },
+      ),
     ),
   );
   // Added below the same proxy location after v1.7.3, which has no such routes.
@@ -56,19 +68,25 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
     "/api/v1/sources/downloads/list",
     "/api/v1/sources/downloads/{sourceId}",
   ];
-  const operations = gatewayRoutes
-    .filter(({ path }) => moved.test(path) && !later.includes(path))
-    .flatMap(({ path, methods }) =>
-      methods.map((method) => `${method} ${path}`),
-    )
-    .sort();
+  const operationsFor = (routes: RegExp) =>
+    gatewayRoutes
+      .filter(({ path }) => routes.test(path) && !later.includes(path))
+      .flatMap(({ path, methods }) =>
+        methods.map((method) => `${method} ${path}`),
+      )
+      .sort();
+  const operations = operationsFor(moved);
+  const fontOperations = operationsFor(fonts);
   const probed = () =>
     request.mock.calls
       .map(([input, init]) => {
         if (typeof input !== "string") throw new Error("Expected a URL string");
         const { origin, pathname } = new URL(input);
         expect(origin).toBe(`https://${ciHostname}`);
-        return `${init?.method} ${pathname.replace(/source_[a-f0-9]{32}/, "{sourceId}")}`;
+        expect(new Headers(init?.headers).get("Authorization")).toBe(
+          standaloneProbeAuthorization,
+        );
+        return `${init?.method} ${pathname.replace(/(source|font)_[a-f0-9]{32}/, "{$1Id}")}`;
       })
       .sort();
 
@@ -76,14 +94,10 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
     predecessorVersion: "1.7.2",
     releaseVersion: managedCandidate,
   };
-  for (const releaseVersion of [
-    firstTransitionCandidate,
-    "1.7.3",
-    versions.releaseVersion,
-  ]) {
+  for (const releaseVersion of [firstTransitionCandidate, "1.7.3", "1.10.1"]) {
     await verifyPredecessorProxyRoutes(
       predecessor,
-      candidate.replaceAll(
+      transition.replaceAll(
         "proxy_pass http://127.0.0.1:3105;",
         "proxy_pass  http://127.0.0.1:3105;",
       ),
@@ -94,15 +108,61 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
     request.mockClear();
   }
   await verifyPredecessorProxyRoutes(
-    candidate,
-    candidate,
-    { ...versions, predecessorVersion: "1.7.3" },
+    transition,
+    transition,
+    { predecessorVersion: "1.7.3", releaseVersion: "1.10.1" },
     request,
   );
   expect(request).not.toHaveBeenCalled();
 
+  const firstFonts = `${[1, 11, 0].join(".")}-rc.1`;
+  for (const releaseVersion of [firstFonts, versions.releaseVersion]) {
+    await verifyPredecessorProxyRoutes(
+      predecessor,
+      candidate,
+      { ...versions, releaseVersion },
+      request,
+    );
+    expect(probed()).toEqual([...operations, ...fontOperations].sort());
+    request.mockClear();
+    for (const predecessorVersion of [
+      "1.7.3",
+      "1.7.4",
+      "1.8.2",
+      "1.9.0",
+      "1.10.1",
+    ]) {
+      await verifyPredecessorProxyRoutes(
+        transition,
+        candidate,
+        { predecessorVersion, releaseVersion },
+        request,
+      );
+      expect(probed()).toEqual(fontOperations);
+      request.mockClear();
+    }
+  }
+  await verifyPredecessorProxyRoutes(
+    candidate,
+    candidate,
+    { ...versions, predecessorVersion: firstFonts },
+    request,
+  );
+  expect(request).not.toHaveBeenCalled();
+  await expect(
+    verifyPredecessorProxyRoutes(
+      candidate,
+      candidate,
+      { ...versions, predecessorVersion: "1.10.1" },
+      request,
+    ),
+  ).rejects.toThrow("Gateway locations differ from the expected operations");
+
   for (const template of [
     predecessor,
+    transition,
+    candidate.replace(/^\s*location = \/api\/v1\/fonts .*$/m, ""),
+    candidate.replace(/^\s*location \^~ \/api\/v1\/fonts\/ .*$/m, ""),
     candidate.replace(
       /^\s*location \^~ \/api\/v1\/sources\/downloads\/ .*$/m,
       "",
@@ -112,6 +172,17 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
       verifyPredecessorProxyRoutes(predecessor, template, versions, request),
     ).rejects.toThrow("Gateway locations differ from the expected operations");
   }
+  expect(request).not.toHaveBeenCalled();
+
+  await expect(
+    verifyPredecessorProxyRoutes(
+      predecessor,
+      candidate +
+        "\nlocation = /api/v1/new { proxy_pass http://127.0.0.1:3105; }\n",
+      versions,
+      request,
+    ),
+  ).rejects.toThrow("Missing predecessor HTTPS probe for = /api/v1/new");
   expect(request).not.toHaveBeenCalled();
 
   request.mockResolvedValueOnce(

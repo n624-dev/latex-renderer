@@ -6,11 +6,13 @@ description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "04989f1e4147"
-translatedFrom: "c2338acf1948"
+revision: "0e9c6959da00"
+translatedFrom: "0b99bd6f65cb"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
+
+Terminal dilinde yardım için `n624-latex render --help` veya `n624-latex admin --help` çalıştırın. Sunucuda `sudo n624-latex server config --help --format text` kullanın. Sunucu yapılandırmasının varsayılan çıktısı JSON’dır. Betiklerde belge ve yönetim komutlarına `--json` ekleyin.
 
 Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın veya `n624-latex menu` (`latex-render menu`) kullanın. Bir numara girin. Esc veya Ctrl+C ile geri dönün ya da çıkın. Bağlantı yalnız bu oturum için değişir. Silme veya değiştirmeyi reddetmek için Enter tuşuna basın. `--json` kullanıldığında ya da giriş veya çıkış yönlendirildiğinde menü açılmaz.
 
@@ -175,8 +177,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 Yüklenen bir girdinin ne zaman silineceğini ve dosyalarını görebilir, özgün ZIP’i veya tek bir dosyayı kaydedebilirsiniz. Aynı adda bir dosya varsa komut onu değiştirmeden durur. Kayıtlı bir projenin revizyonu için `projects source` komutunu kullanın.
 
+Dosya yolunun bir kısmı, proje adı veya kimliği ve oluşturma tarihi (UTC) ile arayın. Filtreleri birleştirebilirsiniz. Sayfa boş olsa bile filtreleri koruyup `nextCursor` ile devam edin.
+
+`--date` yerine iki UTC zamanı belirtin. Başlangıç `--created-from` dahil, bitiş `--created-before` hariçtir.
+
+`skippedFileNameCount` — Her sayfada, dosya listesi olmadığı için ada göre aramada atlanan kaynak sayısı gösterilir.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +225,13 @@ n624-latex projects delete <projectId> --yes
 
 `show` sürümünü kullanın. UTF-8 metni yeni bir dosyaya indirip düzenleyin. Taslak yolunu ve yerel dosyayı çiftler halinde gönderin. Dönen sürümü önizleyin veya kaydedin. Çakışmada ayrı bir kopya indirip önce değişiklikleri birleştirin.
 
+`draft show` — Taslak dosyalarını sayfa sayfa listelemek için `--page-size` (1–50) ayarlayın. `nextCursor` değeri `null` olana kadar `nextCursor` değerini `--cursor` olarak gönderin. `DRAFT_VERSION_CONFLICT` hatasında önceki sayfaları atıp `--cursor` olmadan baştan başlayın.
+
 `draft put` — Her değişiklikte en fazla 100 dosya, dosya başına 1 MiB ve toplam 4 MiB.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -242,6 +253,8 @@ n624-latex requirements check ./check.json
 
 ### İşleyici özellikleri, paketler ve yazı tipleri {#cli-renderer}
 
+`not_checked` işaretli sonuçlar doğrulanmamıştır. Paket araması dağıtım adlarını ve yardımcı dosyaları da bulabilir.
+
 ```sh
 n624-latex renderer capabilities
 n624-latex renderer packages search <query> [--cursor <nextCursor>]
@@ -251,6 +264,8 @@ n624-latex renderer fonts check <name...>
 ```
 
 ### Çıktı saklama ayarlarını değiştir {#project-output-retention}
+
+`cleanup` — Korunmayan sonuçları sil. Her sayfayı 15 dakika içinde onaylayın. Korunan sonuçlar kalır. Diğerlerine erişim hemen sona erer. Alan daha sonra temizlik sırasında açılır.
 
 `hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir.
 
@@ -262,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual
@@ -319,15 +336,24 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `--limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `--offset` olarak iletin.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `--limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `--offset` olarak iletin. `render:pdf:inspect` izniyle kayıtlı qpdf iletilerini de okuyabilirsiniz. Yapı denetimi başarısız olsa bile PDF açılabilir.
+  - **PDF yapı denetimi**
+    - `passed` — Başarılı
+    - `failed` — Başarısız
+    - `requires_review` — İnceleme gerekiyor
+    - `not_checked` — PDF yapısı denetlenemedi. 8. sürümden önce okuma hatası denetim başarısızlığı olarak görünebiliyordu. Yeni bir rapor isteyin.
 - `jobs compare` (`render:pdf:inspect`) — Önce her PDF için inceleme isteyin ve iki raporun da hazır olmasını bekleyin. İş kimlikleri ve PDF SHA-256 değerleriyle iki raporu karşılaştırın. Üst verileri, metni ve sayfa görüntülerini ayrı ayrı inceleyin. Özet değeri tek başına aynı sonucu garanti etmez. PDF ve SVG farklı olabilir.
+  PDF yazı tipi adları, gömülme durumu ve alt kümeler, her iş için sabitlenen kayıtlı sürümlerden ayrı karşılaştırılır. Yeni inceleme başlatılmaz. Eksik kayıtlar atlanır.
 
 - **İndirme ve bekleme.** Bu komutlar kısa ömürlü bir belirteci API anahtarıyla yeniler. `jobs download` kaydedilmiş kümeyi değiştirmeden önce iş bitene kadar bekler. Bekleme hatayla biter veya kesilirse önceki küme korunur. `delete` yalnızca tamamlanmış işler için geçerlidir.
 - **Girdiyi de kaydetme.** `jobs download --include-source`, çıktıların yanına özgün girdi ZIP’ini `<sourceId>.zip` adıyla kaydeder. Girdi kullanılamıyorsa komut nedenini bildirir ve hiçbir şey kaydetmez.
+- **`--bundle`** — Kaynağı ve sonuçları tek ZIP dosyasına kaydet. `manifest.json` iş, motor, zamanlar, üretim bilgileri, dosya boyutları, SHA-256 değerleri ve eksik dosyaların nedenlerini içerir. `source.zip` değişmez.
+  Kayıtlı projelerde ZIP, işte kullanılan sürümün `source.zip` dosyasını içerir. Bu sürümü indirmek için `render:project:read` izni de gerekir. Taslaklar için `omitted` alanında `unsaved_draft` ve dosyaları alma adımları yer alır. Sürüm hâlâ güncelse revizyon olarak kaydedip indirin.
 - **İşin tamamını yeniden deneme.** `jobs retry`, biten işin girdisi, ana dosyası, motoru ve çıktılarıyla kuyruğa yeni bir iş ekler. Girdinin hâlâ saklanıyor olması ve işin etkin işleme anahtarının (yenileme sonrası yerine geçen anahtar dahil) `render:create` iznine sahip olması gerekir. Aynı iş kimliğini ve `--idempotency-key` değerini 24 saat içinde yinelerseniz aynı yeni işi geri alırsınız. Anahtarlar 16–200 ASCII harf, rakam, `.`, `_`, `:` veya `-` içerir ve harf ya da rakamla başlar. Anahtarı belirtmezseniz CLI bir tane üretir ve gönderimi doğrulayamadığında hatada gösterir. `--json` ile sonuçta `jobId`, `retryOfJobId` ve güncel `status` bulunur. Çıkış kodu `0` kabulü veya başarılı yinelemeyi, `1` bir CLI ya da API hatasını, `130` gönderim sırasında Ctrl+C kullanıldığını gösterir. İşin bittiğini yeni kimlikle `jobs get` kullanarak denetleyin.
 - **İşlem süresi sınırı.** Yükleme, işleme ve indirme için toplam 30 dakikalık bir sınır vardır. Sunucu kabul edilen bir işi bundan sonra da işlemeyi sürdürebilir. Aynı iş kimliğiyle `jobs get` veya `jobs download` kullanarak devam edin.
 - **Ek PNG önizlemeleri alma.** Başlangıçta yalnızca ilk sayfa üretilir. Normal indirme zaten üretilmiş PNG’leri alır. Örneğin `--preview-page 2 5` ile seçili sayfaları üretin, boyut ve SHA-256 değerlerini doğrulayın ve kaydedin. PDF yeniden derlenmez ve saklama süresi uzamaz.
@@ -342,7 +368,7 @@ PDF’yi erken indirmek, PNG sayfalarını seçmek veya SVG’yi yeniden denemek
 | --- | --- |
 | `.render/result.pdf` | Başarıyla oluşturulan PDF |
 | `.render/compile.log` | LaTeX derleme günlüğü |
-| `.render/errors.json` | Yapılandırılmış hata ayrıntıları |
+| `.render/errors.json` | Tüm geçişlerdeki hatalar ve uyarılar. Önceki uyarılar ayrı sayılır. |
 | `.render/job.json` | İşin son durumu |
 | `.render/previews/page-N.png` | En fazla 100 sayfanın önizlemesi |
 | `.render/svg/manifest.json` | SVG, kaynak konumları ve PDF koordinatları arasındaki eşleme |

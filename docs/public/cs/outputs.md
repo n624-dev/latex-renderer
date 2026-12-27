@@ -4,10 +4,10 @@ category: Web a CLI
 title: Získání PDF, PNG a SVG
 description: Uložte PDF, stáhněte obrázky jednotlivých stran a exportujte vzorce a obrázky TikZ jako SVG nebo jejich extrakci zopakujte.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "53678bba6bfb"
-translatedFrom: "1d5631962c95"
+revision: "dbe604e8faae"
+translatedFrom: "64764dd21a1a"
 ---
 
 ## Otevření a uložení PDF {#pdf-を開く-保存する}
@@ -41,6 +41,10 @@ Obrázky PNG mají ve výchozím stavu 150 DPI. Pro jinou velikost zadejte práv
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+Webová aplikace a správa zobrazují odhadovanou šířku a výšku obrázku PNG. Při překročení známého limitu se tlačítko pro uložení deaktivuje. Zadejte nejvýše uvedenou maximální hodnotu. Pokud chybějí rozměry stránky, můžete zkusit obrázek uložit i bez odhadu.
+
+Správce může snížit následující výchozí limity. Aktuální hodnoty najdete v poli `previewLimits` v podrobnostech úlohy v API nebo CLI a v poli `capabilities.connection.previewLimits` v MCP.
 
 Lze zadat nejvýše 1 200 DPI nebo 8 192 px na stranu obrázku. Obrázek může mít nejvýše 16 milionů pixelů a 10 MiB, což je u A4 asi 400 DPI. Větší požadavek vrátí chybu, nikdy menší obrázek. PDF se znovu nekompiluje. Na stránku lze zvolit 8 vlastních velikostí, celkem 200 na úlohu. Neúspěšné pokusy se počítají hodinu. Při chybě `PREVIEW_VARIANT_LIMIT` zvolte existující velikost.
 

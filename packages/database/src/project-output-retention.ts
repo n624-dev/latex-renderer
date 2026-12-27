@@ -1,3 +1,5 @@
+import { reviewExistingRetention } from "./reviewed-retention.js";
+import { retentionFor } from "./retention.js";
 import { createHash } from "node:crypto";
 import type {
   ProjectRetention,
@@ -89,7 +91,7 @@ export class ProjectOutputRetention {
           AND NOT EXISTS (SELECT 1 FROM project_kept_jobs k WHERE k.job_id=f.job_id)
       )
       SELECT job_id jobId,reason,kept_at keptAt,j.project_revision_id revisionId,j.source_id sourceId,
-        ${jobArtifactStartSql} started,j.artifact_retention_hours hours,
+        ${jobArtifactStartSql} started,j.artifact_retention_hours hours,j.artifact_origin origin,
         CASE WHEN reason='final' THEN (SELECT SUM(size) FROM project_final_version_artifacts WHERE project_id=:projectId)
           ELSE (SELECT SUM(size) FROM project_kept_artifacts a WHERE a.job_id=j.id) END bytes
       FROM kept JOIN jobs j ON j.id=kept.job_id WHERE j.user_id=:userId
@@ -102,18 +104,27 @@ export class ProjectOutputRetention {
           limit: pageSize + 1,
         }) as unknown as (Omit<Kept, "final" | "originalExpiresAt"> & {
         started: string;
+        origin: string | null;
         hours: number | null;
       })[];
       const keptJobs = rows
         .slice(0, pageSize)
-        .map(({ started, hours, ...row }) => ({
-          ...row,
-          final: policy.finalJob === row.jobId,
-          originalExpiresAt: artifactRetentionExpiresAt(
+        .map(({ started, hours, origin, ...row }) => {
+          const originalExpiresAt = artifactRetentionExpiresAt(
             started,
             hours ?? this.retentionHours,
-          ),
-        }));
+          );
+          return {
+            ...row,
+            final: policy.finalJob === row.jobId,
+            originalExpiresAt,
+            originalRetention: retentionFor(this.db, {
+              kind: "original",
+              deadline: originalExpiresAt,
+              origin,
+            }),
+          };
+        });
       return {
         projectId,
         mode: policy.mode,
@@ -160,6 +171,38 @@ export class ProjectOutputRetention {
     storageRoot: string | undefined,
   ): Promise<ProjectRetention> {
     const { change, target, immediate = false, planHash, hours } = input;
+    if (change === "cleanup") {
+      if (target || hours !== undefined || immediate)
+        throw new AppError("INVALID_REQUEST", "Request body is invalid", 400);
+      const cleanup = await reviewExistingRetention(
+        this.db,
+        actor,
+        {
+          kind: "project",
+          projectId,
+          policy: () => this.policy(actor, projectId),
+          cursor: input.cursor,
+          planHash,
+        },
+        storageRoot,
+      );
+      const state = this.get(actor, projectId);
+      return cleanup.applied
+        ? { ...state, cleanup }
+        : {
+            ...state,
+            plan: {
+              change,
+              immediate: false,
+              target: null,
+              expiresOnRelease: false,
+              planHash: cleanup.planHash,
+              cleanup,
+            },
+          };
+    }
+    if (input.cursor !== undefined)
+      throw new AppError("INVALID_REQUEST", "Request body is invalid", 400);
     const duration = change === "hours" || change === "inherit";
     if ((change === "hours") !== (hours !== undefined))
       throw new AppError(
@@ -205,7 +248,18 @@ export class ProjectOutputRetention {
       let identity: unknown = null;
       const jobReview =
         duration && target
-          ? reviewJobHours(this.db, actor, projectId, target, hours ?? maximum)
+          ? reviewJobHours(
+              this.db,
+              actor,
+              projectId,
+              target,
+              hours ?? maximum,
+              change === "hours" || policy.duration.source === "project"
+                ? "project"
+                : policy.duration.source === "user"
+                  ? "user"
+                  : "host",
+            )
           : null;
       if (target && !duration) {
         const kept = this.db.raw
@@ -247,19 +301,29 @@ export class ProjectOutputRetention {
               this.retentionHours,
             );
         identity = { kept, files };
+        const originalRetention = retentionFor(this.db, {
+          kind: "job",
+          row: job,
+          stages: this.db.outputStages.publicState(job.id),
+          hours: this.retentionHours,
+          artifact: "ordinary",
+        });
         summary = {
+          originalRetention,
           ...target,
           sourceId: job.source_id,
           reason: kept?.reason ?? "individual",
           final: policy.finalJob === job.id,
           bytes: files.reduce((sum, file) => sum + file.size, 0),
-          originalExpiresAt: artifactRetentionExpiresAt(
-            this.db.outputStages.retentionStart(
-              job.id,
-              job.completed_at ?? job.updated_at,
+          originalExpiresAt:
+            originalRetention.deadline ??
+            artifactRetentionExpiresAt(
+              this.db.outputStages.retentionStart(
+                job.id,
+                job.completed_at ?? job.updated_at,
+              ),
+              job.artifact_retention_hours ?? this.retentionHours,
             ),
-            job.artifact_retention_hours ?? this.retentionHours,
-          ),
         };
       }
       const bulk =
@@ -368,13 +432,7 @@ export class ProjectOutputRetention {
           )
           .run(revision, projectId);
       } else if (policy.mode !== change || !!policy.immediate !== immediate) {
-        this.db.raw
-          .prepare(
-            `INSERT INTO project_output_policies(project_id,mode,immediate,policy_id,revision)
-          VALUES (?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET mode=excluded.mode,immediate=excluded.immediate,
-          policy_id=excluded.policy_id, revision=excluded.revision`,
-          )
-          .run(projectId, change, Number(immediate), revision, revision);
+        this.db.settings.setProjectMode(projectId, change, immediate, revision);
       }
       this.db.audit({
         actorType: actor.type,

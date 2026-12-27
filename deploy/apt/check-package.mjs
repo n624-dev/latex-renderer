@@ -185,8 +185,21 @@ try {
       },
     });
   const help = runServer("--help");
-  if (help.status !== 0 || !help.stdout.includes("server restore --help"))
+  if (
+    help.status !== 0 ||
+    !help.stdout.includes("server restore --help") ||
+    !help.stdout.includes("使い方")
+  )
     throw new Error(`Packaged server --help failed: ${help.stderr}`);
+  for (const file of ["latex-render-admin.mjs", "latex-render.cjs"]) {
+    const result = spawnSync(
+      native ? runtime : process.execPath,
+      [join(library, "client/app", file), "--help"],
+      { encoding: "utf8", timeout: 10000, env: { LC_ALL: "ja_JP.UTF-8" } },
+    );
+    if (result.status !== 0 || !result.stdout.includes("使い方"))
+      throw new Error(`Packaged ${file} help failed: ${result.stderr}`);
+  }
   const restore = runServer("restore", "--help");
   const japanese = JSON.parse(
     await readFile(join(server, "setup-locales/ja.json"), "utf8"),

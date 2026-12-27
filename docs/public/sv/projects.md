@@ -6,8 +6,8 @@ description: Välj vilka filer som ska skickas, kontrollera gränserna och stäl
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c55a02cf05f5"
-translatedFrom: "26f06487f778"
+revision: "31547665d9e4"
+translatedFrom: "3ceff86ed245"
 ---
 
 ## Projektets struktur {#構成}
@@ -42,6 +42,9 @@ Standardmotorn är **LuaLaTeX**. För att prova ett japanskt dokument, spara fö
 
 Sök efter paket och typsnitt i [renderingsmiljön](/app/environment/). Listan skapas utifrån serverns container vid driftsättningen och används även av sökfunktionen i Remote MCP. Saknas ett paket, skicka motsvarande meddelande från `compile.log` till administratören.
 
+- **Paket och klasser** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Typsnitt** — `Harano Aji`
+
 ## Mallar och litteraturförteckningar per motor {#エンジン別のテンプレートと書誌}
 
 Börja med `main.tex` i UTF-8. För ett tomt dokument erbjuder redigeraren mallarna `article` och `report`. När du väljer pLaTeX eller upLaTeX finns även den japanska mallen `jsarticle`. LuaLaTeX-klassen `ltjsarticle` ovan kräver en miljö med den japanska samlingen.
@@ -73,6 +76,12 @@ Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
 Välj vid behov ett projekt och radera gamla versioner. Versioner raderas direkt och permanent. Utrymme frigörs när lagringstid och säkerhetskopieringsskydd löpt ut.
 
 ### Ändra hur resultat sparas {#project-output-retention}
+
+**Ta bort oskyddade resultat** — Bekräfta inom 15 minuter. Bara resultat som markerats för borttagning på den här sidan blir genast otillgängliga. Utrymme kan frigöras senare vid rensning. Varje sida visar hur länge du kan tillämpa ändringarna. Lagringstiden för varje resultat visas separat.
+
+**Nästa sida utan att ta bort** lämnar sidan oförändrad. Knappen för borttagning visar hur många resultat som tas bort enbart från den här sidan. Efter bekräftelsen ser du hur många som togs bort. Välj **Granska återstående kandidater** om det finns en sida till.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` anger tiden för nya jobb. `inherit` återställer aktuellt standardvärde. Kontrollera `plan.job` innan du ändrar ett jobb med `target`. En kortare tid kan löpa ut direkt.
 
@@ -150,5 +159,5 @@ Redigeraren visar kompileringens status och förhandsvisningen medan du arbetar.
 - Använd högst 10 delar i sökvägen inklusive filnamnet. Varje namn får ha högst 200 tecken och 255 UTF-8-byte. Byt namn på sökvägar som bara skiljer sig i skiftläge eller Unicode-normalisering.
 - **Standardstorlekar.** 20 MiB för ZIP-arkivet, 100 MiB totalt efter uppackning och 20 MiB per fil.
 - **Startfil.** Relativ sökväg till en `.tex` i underlaget. Som standard används `main.tex` i roten.
-- **Säkerhet.** Skalåtkomst från TeX (inklusive `\write18`), externa kommandon och externa nätverksanslutningar är avstängda. Paket som startar externa program, till exempel `minted`, fungerar inte.
+- **Säkerhet.** Skalåtkomst från TeX (inklusive `\write18`), externa kommandon och externa nätverksanslutningar är avstängda. Paketfunktioner som startar externa program kan inte användas.
 - **Resurser.** Administratören bestämmer tidsgränser, lagringskvot per användare och hur länge resultaten sparas.

@@ -77,9 +77,9 @@ Admin render had the largest median increases. In WebKit, FCP rose by 9 ms (1.5%
 
 ## Browser coverage
 
-At `458f339e`, CI passed 258 Chromium tests and 239 WebKit touch tests, with the existing 19 WebKit skips. [Chromium job](https://github.com/n624-dev/latex-renderer/actions/runs/46344600263/job/141603858451) · [WebKit job](https://github.com/n624-dev/latex-renderer/actions/runs/46344600263/job/141603858152)
+At `458f339e`, CI passed 258 Chromium tests and 239 WebKit touch tests, with the existing 19 WebKit skips. [Chromium job](https://github.com/n624-dev/latex-renderer/actions/runs/46344600263/job/141603858451), [WebKit job](https://github.com/n624-dev/latex-renderer/actions/runs/46344600263/job/141603858152)
 
-The `webkit-touch` job on `main` at `3933d44e` passed 235 tests with 19 skipped. All 32 Server Setup and all four Client Setup tests passed. The same run passed the public App Job and Admin render recovery suites that had failed at the time of the closure audit. Chromium passed all 254 browser tests, including the localization and editor composition tests skipped in WebKit. [WebKit job](https://github.com/n624-dev/latex-renderer/actions/runs/46315805402/job/141512288247) · [Chromium job](https://github.com/n624-dev/latex-renderer/actions/runs/46315805402/job/141512288315)
+The `webkit-touch` job on `main` at `3933d44e` passed 235 tests with 19 skipped. All 32 Server Setup and all four Client Setup tests passed. The same run passed the public App Job and Admin render recovery suites that had failed at the time of the closure audit. Chromium passed all 254 browser tests, including the localization and editor composition tests skipped in WebKit. [WebKit job](https://github.com/n624-dev/latex-renderer/actions/runs/46315805402/job/141512288247), [Chromium job](https://github.com/n624-dev/latex-renderer/actions/runs/46315805402/job/141512288315)
 
 For this slice, the Client Setup test uses the real loopback HTTP adapter and supplies fixture actions. It exercises the built script under the setup CSP, completes the one-time fragment exchange, sends an authenticated CSRF-protected request, and renders the sample diagnostic as text. At 390 px the touch-enabled job taps the sample control. The Server Setup test already uses its real loopback adapter with fixture host operations.
 

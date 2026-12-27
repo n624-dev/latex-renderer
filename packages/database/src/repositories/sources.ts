@@ -2,6 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { userJobSql } from "../user-visible.js";
 import {
   readySourceSql,
+  sourceArchivePresent,
+  sourceProjectMatchSql,
+  sourceRetentionEvidenceSql,
+  type SourceRetentionEvidence,
   noSourceDownloadLeaseSql,
   sourceReferenceCountSql,
   projectSourceReferenceCountSql,
@@ -48,7 +52,7 @@ export interface SourceRow {
   deletion_next_attempt_at: string | null;
 }
 
-export interface SourceListRow extends SourceRow {
+export interface SourceListRow extends SourceRow, SourceRetentionEvidence {
   job_count: number;
   blocking_reference_count: number;
   latest_job_id: string | null;
@@ -226,7 +230,7 @@ export class SourcesRepository {
            s.native_attachment,s.one_off_download,s.legacy_origin_unknown,s.deleted_at,
            s.upload_received_bytes,s.upload_lease_owner,s.upload_lease_expires_at,
            s.deletion_status,s.deletion_origin,s.deletion_attempts,s.deletion_error,s.deletion_next_attempt_at,
-           COUNT(j.id) AS job_count,
+           COUNT(j.id) AS job_count,s.render_origin,${sourceRetentionEvidenceSql("s")},
            ${sourceReferenceCountSql("s")} AS blocking_reference_count,
            (SELECT j2.id FROM jobs j2 WHERE j2.source_id=s.id AND ${userJobSql("j2")} AND j2.deleted_at IS NULL
              ORDER BY j2.created_at DESC,j2.id DESC LIMIT 1) AS latest_job_id,
@@ -240,7 +244,7 @@ export class SourcesRepository {
          GROUP BY s.id
          ORDER BY s.created_at DESC,s.id DESC LIMIT ?`,
       )
-      .all(...params) as unknown as SourceListRow[];
+      .all(new Date().toISOString(), ...params) as unknown as SourceListRow[];
     const filterConditions = conditions.filter(
         (condition) => !condition.startsWith("(s.created_at <"),
       ),
@@ -280,6 +284,11 @@ export class SourcesRepository {
       serviceAccountId?: string | undefined;
       cursor?: string | undefined;
       limit: number;
+      fileName?: string | undefined;
+      project?: string | undefined;
+      date?: string | undefined;
+      createdFrom?: string | undefined;
+      createdBefore?: string | undefined;
       /** Leave out these IDs, for example inputs of live projects. */
       exclude?: readonly string[] | undefined;
     },
@@ -290,32 +299,108 @@ export class SourcesRepository {
       ["createdAt", "id"],
       "source-downloads",
     );
+    const { fileName, project, date, createdFrom, createdBefore } = options;
+    // Match the canonical millisecond UTC timestamps stored in created_at.
+    const bounds =
+      date !== undefined
+        ? [date, date + "T24:00:00"]
+        : createdFrom && createdBefore
+          ? [
+              new Date(createdFrom).toISOString(),
+              new Date(createdBefore).toISOString(),
+            ]
+          : [];
+    const pathMatch =
+      fileName === undefined
+        ? "NULL"
+        : `(SELECT path.value FROM json_each(s.paths_json) path
+        WHERE path.type='text' AND instr(lower(path.value),lower(?))>0 LIMIT 1)`;
+    // Bound path and reference searches even when nothing matches. The extra
+    // key indicates whether to continue past a sparse (possibly empty) page.
+    const windowSize = fileName || project ? 200 : limit;
     const rows = this.db
       .prepare(
-        `SELECT s.*, ${readySourceSql("s")} AS available,
-           ${sourceReferenceCountSql("s", true, false)}>0 AS retained
-         FROM sources s
-         WHERE s.owner_user_id=? AND s.one_off_download=1 AND s.status!='deleted'
-           AND s.purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
-           AND s.id NOT IN (SELECT value FROM json_each(?))
-           ${cursor === undefined ? "" : "AND (s.created_at<? OR (s.created_at=? AND s.id<?))"}
-         ORDER BY s.created_at DESC,s.id DESC LIMIT ?`,
+        `WITH candidates AS MATERIALIZED (
+         SELECT id,created_at FROM sources
+         WHERE owner_user_id=? AND one_off_download=1 AND status!='deleted'
+           AND purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
+           AND id NOT IN (SELECT value FROM json_each(?))
+           ${bounds.length ? "AND created_at>=? AND created_at<?" : ""}
+           ${cursor === undefined ? "" : "AND (created_at,id)<(?,?)"}
+         ORDER BY created_at DESC,id DESC LIMIT ?
+       )
+       SELECT s.id,s.created_at,
+         ${readySourceSql("s")} AS available,
+         ${project === undefined ? "1" : sourceProjectMatchSql("s")} AS matched,
+         ${fileName === undefined ? "0" : "(s.paths_json IS NULL OR s.paths_json='[]')"} AS missing_paths,
+         ${pathMatch} AS matched_path
+       FROM candidates c JOIN sources s ON s.id=c.id
+       ORDER BY c.created_at DESC,c.id DESC`,
       )
       .all(
-        timestamp,
+        project === undefined ? {} : { ":project": project },
         ownerUserId,
         options.serviceAccountId ?? "",
         JSON.stringify(options.exclude ?? []),
-        ...(cursor === undefined
-          ? []
-          : [cursor.createdAt, cursor.createdAt, cursor.id]),
-        limit + 1,
-      ) as unknown as (SourceRow & { available: 0 | 1; retained: 0 | 1 })[];
-    const hasMore = rows.length > limit;
-    if (hasMore) rows.pop();
-    const last = rows.at(-1);
+        ...bounds,
+        ...(cursor === undefined ? [] : [cursor.createdAt, cursor.id]),
+        windowSize + 1,
+        timestamp,
+        ...(fileName === undefined ? [] : [fileName]),
+      ) as {
+      id: string;
+      created_at: string;
+      available: 0 | 1;
+      matched: number;
+      missing_paths: number;
+      matched_path: string | null;
+    }[];
+    const matches = rows
+      .slice(0, windowSize)
+      .filter(
+        (row) =>
+          row.matched &&
+          (fileName === undefined ||
+            (row.available && row.matched_path !== null)),
+      );
+    const selected = matches.slice(0, limit);
+    // Only load retention evidence for the returned page, in the same snapshot.
+    const items =
+      selected.length === 0
+        ? []
+        : (this.db
+            .prepare(
+              `SELECT s.id,s.size,s.sha256,s.created_at,s.status,s.one_off_download,
+        s.expires_at,s.render_retained_until,s.render_origin,
+        json_extract(item.value,'$.available') available,
+        json_extract(item.value,'$.matched_path') matched_path,
+        ${sourceRetentionEvidenceSql("s")}
+       FROM json_each(?) item JOIN sources s ON s.id=json_extract(item.value,'$.id')
+       ORDER BY item.key`,
+            )
+            .all(timestamp, JSON.stringify(selected)) as unknown as (Pick<
+            SourceRow,
+            "id" | "size" | "sha256" | "created_at" | "one_off_download"
+          > &
+            SourceRetentionEvidence & {
+              available: 0 | 1;
+              matched_path: string | null;
+            })[]);
+    const hasMore = matches.length > limit || rows.length > windowSize;
+    const last =
+      matches.length > limit ? selected.at(-1) : rows[windowSize - 1];
+    // Count only the range consumed by this cursor, never the lookahead
+    // or the tail that will be scanned again after a full page.
+    const skippedFileNameCount =
+      fileName === undefined
+        ? undefined
+        : rows
+            .slice(0, last ? rows.indexOf(last) + 1 : windowSize)
+            .filter((row) => row.matched && row.available && row.missing_paths)
+            .length;
     return {
-      items: rows,
+      items,
+      ...(skippedFileNameCount !== undefined && { skippedFileNameCount }),
       hasMore,
       nextCursor:
         hasMore && last !== undefined
@@ -422,6 +507,35 @@ export class SourcesRepository {
         Number(allowUnknownLegacyOrigin),
         now,
       ) as unknown as SourceRow | undefined;
+  }
+
+  /** Only fresh uploads may skip a broken match. Existing IDs keep their history. */
+  findReusable(
+    storageRoot: string | undefined,
+    ...lookup: Parameters<SourcesRepository["findReady"]>
+  ): SourceRow | undefined {
+    for (;;) {
+      const match = this.findReady(...lookup);
+      if (
+        match === undefined ||
+        storageRoot === undefined ||
+        sourceArchivePresent(storageRoot, match)
+      )
+        return match;
+
+      const result = this.db
+        .prepare(
+          "UPDATE sources SET dedupe_eligible=0 WHERE id=? AND status='ready' AND dedupe_eligible=1",
+        )
+        .run(match.id);
+      // Another upload may have excluded it first. Never revive a deleting Source.
+      if (result.changes === 0 && this.get(match.id)?.status !== "ready")
+        throw new AppError(
+          "SOURCE_NOT_READY",
+          "Source is no longer available",
+          409,
+        );
+    }
   }
 
   insertReserved(input: {

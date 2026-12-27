@@ -708,7 +708,7 @@ for (const fd of locks)
 assert.equal(process.env.SUDO_UID, /server(-setup)?\\.mjs$/.test(process.argv[1]) ? '1000' : undefined);
 assert.equal(process.env.LC_MESSAGES, undefined);
 assert.equal(process.env.N624_SETUP_LOCALE,
-  ['setup', 'restore', '--cui'].includes(process.argv[2]) ? 'ja_JP.UTF-8' : undefined);
+  ['setup', 'restore', 'config', 'auth', '--cui'].includes(process.argv[2]) ? 'ja_JP.UTF-8' : undefined);
 console.log(JSON.stringify(process.argv.slice(1)));
 """
         for name in ("n624-latex-server", "server-setup-prepare", "image-manager", "server-setup", "prepare-renderer-output"):
@@ -727,6 +727,8 @@ console.log(JSON.stringify(process.argv.slice(1)));
               "--file", f"{caller}/-", "--file"]),
             ("server", ["config", "get", "--", "--file", "a"], "n624-latex-server",
              ["config", "get", "--", "--file", "a"]),
+            ("server", ["auth", "prepare-owner", "--help"], "n624-latex-server",
+             ["auth", "prepare-owner", "--help"]),
             ("prepare", [], "server-setup-prepare", []),
             ("wizard", ["--web", "--initial"], "server-setup", ["--web", "--initial"]),
             ("wizard", ["--cui", "--existing"], "server-setup", ["--cui", "--existing"]),

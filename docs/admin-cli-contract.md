@@ -6,6 +6,61 @@ required options, and an example. Use `--help` or `--version` for text output.
 The interactive menu opens when the command has no arguments and both stdin and
 stdout are terminals. With redirected streams, specify a subcommand.
 
+`users get <id>` includes the effective storage and active Job limits, their sources and usage. The terminal menu shows a table. For `max_user_active_jobs` and `max_user_storage_bytes`, select `system config set` or `reset` and specify `--user <id>`. Leaving that field empty changes the whole server. See [account limits](../ADMIN_GUIDE.md#set-limits-for-one-user).
+
+## Apply shorter retention periods to existing data
+
+Both commands use `POST /system/retention`. Set the shell variable `USER_ID` to
+the target account's ID. Omit `--user "$USER_ID"` from both commands only for
+a server-wide review. Keep the kind, user selection and cursor identical
+when planning and applying a page.
+
+Review the [proposed changes](../ADMIN_GUIDE.md#apply-shorter-retention-periods-to-existing-data)
+for each page before applying. Check the affected users, deadlines and files
+that would expire immediately. Expired files cannot be restored by changing
+the settings back. Set `REASON` to the reason for the change in the audit log.
+
+### Outputs
+
+Plan the output changes.
+
+```sh
+n624-latex admin system plan-retention outputs --user "$USER_ID" --json
+```
+
+After reviewing the page, set `PLAN_HASH` to its `planHash`. Apply only if you
+approve the changes.
+
+```sh
+n624-latex admin system apply-retention outputs --user "$USER_ID" --plan-hash "$PLAN_HASH" --reason "$REASON" --yes
+```
+
+### Sources
+
+Plan the Source changes separately.
+
+```sh
+n624-latex admin system plan-retention sources --user "$USER_ID" --json
+```
+
+Review this page and replace `PLAN_HASH` with its own `planHash` before
+applying the approved changes.
+
+```sh
+n624-latex admin system apply-retention sources --user "$USER_ID" --plan-hash "$PLAN_HASH" --reason "$REASON" --yes
+```
+
+### Pages and retries
+
+For either kind, omit `--cursor` on the first page. For each subsequent page,
+set `CURSOR` to the previous page's `nextCursor` and add `--cursor "$CURSOR"`
+to both commands for that page.
+
+Apply within 15 minutes, by `expiresAt`. If the review is stale (HTTP 409),
+plan the same page again, review it and use the new `planHash`. To recover a
+missing receipt, repeat the identical apply request within 24 hours, including
+the original hash and reason.
+
 ## Output and errors
 
 `notifications list` shows open entries, including those marked seen. Use
@@ -17,11 +72,23 @@ timestamps. See [notification access and recovery](notifications.md).
 Most commands write one JSON value to stdout by default. Use `--json` for
 automation. It also selects JSON for `auth login` (`{"stored":true}`) and
 `system config` (effective limits with host defaults and Admin overrides).
+Without a JSON flag, `auth login` and `system config` show human-readable output.
 Use `system config preview <key> [value] --json` before setting a retention
-override. Omit the value to preview a reset. The count is zero because these
-overrides apply when new jobs are admitted. Use `set` or `reset` with
+override. Omit the value to preview a reset. Job duration changes apply to new
+admissions. Source history and audit log settings apply at the next cleanup.
+
+For `allow_project_artifact_pinning`, use `allow` or `deny`. For
+`project_output_mode`, use `timed`, `final`, `individual`, `latest` or `all`.
+The API and JSON use 1 for allow, 0 for deny and 1 through 5 for the modes
+in that order. Numeric arguments still work.
+
+For these two keys, `system config set`, `reset` and `preview` return JSON
+by default outside the interactive menu. The default output, `--json` and
+`--format json` all preserve the API's numeric values, including zero.
+The interactive menu and `--format text` show the names.
+
+Use `set` or `reset` with
 `--reason` and `--yes` to make an audited change without restarting services.
-Without the flag those two commands retain their human-readable output.
 
 `--format json` is the same as `--json`. `--format text` prints lists as
 aligned tables and other results as indented `key: value` lines, with control
@@ -73,6 +140,8 @@ if pruning failed. Always check the exit code before using stdout.
   `sources get` pages through the related Jobs with the same two options.
 - Pass `--expires-at` with an ISO 8601 time to `api-keys create` to limit how
   long the key is valid.
+- Only an owner can issue or rotate a key for an owner’s service account. This includes render keys.
+- For input files, an owner must grant the specific admin key access in the web interface. Use `sources download <id> --reason <reason> --output <path>` for the ZIP. Add `--file <path>` for one entry. Use `jobs download <id> --include-source --reason <reason> --output <path>` for the Job ZIP with `source.zip`, results and `manifest.json`. For Jobs, use `--reason` and `--include-source` together and omit `--artifact`.
 - Use `jobs get` to find artifact names and `jobs download <id> --output <path>`
   to download an archive. Add `--artifact <name>` to select one entry. The
   destination must be new. stdout carries the JSON receipt and the file

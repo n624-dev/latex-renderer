@@ -505,6 +505,42 @@ describe("renderer output resource limits", () => {
     },
   );
 
+  it.skipIf(process.platform === "win32")(
+    "checks the same input PDF through the read-only alias, with a fallback for older workers",
+    async () => {
+      const root = await temporaryRoot();
+      await mkdir(join(root, "input", "part one"), { recursive: true });
+      const relative = "part one/1.pdf";
+      await writeFile(join(root, "input", relative), "%PDF-1.7");
+      const script = await readFile(
+        new URL("../renderer/compile.sh", import.meta.url),
+        "utf8",
+      );
+      const fragment = script
+        .slice(
+          script.indexOf("    xref_pdf="),
+          script.indexOf("    if ! timeout -s TERM -k 2 10 qpdf"),
+        )
+        .replaceAll("/work/input", "input")
+        .replaceAll("/mnt/input", "alias");
+      const path = () =>
+        execFileSync(
+          "sh",
+          [
+            "-euc",
+            `input_pdf=$1\n${fragment}\nprintf '%s' "$xref_pdf"`,
+            "preflight",
+            `input/${relative}`,
+          ],
+          { cwd: root, encoding: "utf8" },
+        );
+      expect(path()).toBe(`input/${relative}`);
+      await symlink("input", join(root, "alias"));
+      expect(path()).toBe(`alias/${relative}`);
+      expect(script).toContain('qpdf --show-xref "$xref_pdf"');
+    },
+  );
+
   it.each([
     ["without a previews directory", false],
     ["with a previews directory", true],

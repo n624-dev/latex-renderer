@@ -1,3 +1,4 @@
+import { shot } from "../helpers/browser-engine.js";
 import type { Browser, Locator, Page, Request } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
@@ -5,7 +6,10 @@ import {
   appCatalog,
   type AppMessage,
 } from "../../apps/admin-web/src/app-messages.js";
-import type { DisplayLocale } from "../../packages/shared/src/locale.js";
+import {
+  displayLocales,
+  type DisplayLocale,
+} from "../../packages/shared/src/locale.js";
 import {
   holdResponse,
   launchTestBrowser,
@@ -395,7 +399,11 @@ describe("Localized user Web states", () => {
               );
               if (query === "unavailable") return route.fulfill({ status });
               return route.fulfill({
-                json: { matches: query === "matches" ? names : [] },
+                json: {
+                  matches:
+                    query === "matches" || query === "legacy" ? names : [],
+                  ...(query === "legacy" && { state: "not_checked" }),
+                },
               });
             },
           );
@@ -427,9 +435,11 @@ describe("Localized user Web states", () => {
         ]);
         if (locale === "ja")
           expect(messages.shellEscapeDisabled).toBe("無効（安全のため）");
-        expect(
-          await limits.nth(1).locator(".small.muted").innerText(),
-        ).toContain("minted");
+        expect(await limits.nth(1).locator(".small.muted").innerText()).toBe(
+          locale === "ja"
+            ? "外部プログラムを実行する機能は使えません。"
+            : "Paketfunktionen, die externe Programme starten, sind nicht verfügbar.",
+        );
         expect(await limits.nth(1).innerText()).not.toContain("\\write18");
         shellEscape = true;
         await page.reload();
@@ -450,6 +460,11 @@ describe("Localized user Web states", () => {
           const result = page.locator("#app-environment-results");
           const submit = (query: string) =>
             submitSearch(search, button, kind, query);
+          await submit("legacy");
+          await expect
+            .poll(() => result.textContent())
+            .toContain(messages.inventoryUnavailable);
+          expect(await result.locator("li").allTextContents()).toEqual(names);
           await submit("no matches");
           await expect
             .poll(() => result.textContent())
@@ -487,6 +502,245 @@ describe("Localized user Web states", () => {
     },
   );
 
+  it.each(displayLocales)(
+    "shows the full search choices on desktop and mobile in %s",
+    async (locale) => {
+      const { page, errors } = await openPage(locale);
+      try {
+        await page.route(origin + "/app/api/v1/environment", (route) =>
+          route.fulfill({ json: environment }),
+        );
+        await page.goto(origin + "/app/environment/");
+        const form = page.locator("#app-environment-search");
+        const select = form.locator("select");
+        for (const width of [1280, 721, 320]) {
+          await page.setViewportSize({ width, height: 800 });
+          for (const value of ["packages", "fonts"]) {
+            await select.selectOption(value);
+            const fits = await select.evaluate(
+              async (node: HTMLSelectElement) => {
+                await document.fonts.ready;
+                const style = getComputedStyle(node);
+                // Native selects can report clientWidth even when the text is clipped.
+                const probe = document.createElement("span");
+                Object.assign(probe.style, {
+                  position: "absolute",
+                  visibility: "hidden",
+                  whiteSpace: "nowrap",
+                  fontSize: style.fontSize,
+                  fontWeight: style.fontWeight,
+                  fontFamily: style.fontFamily,
+                  letterSpacing: style.letterSpacing,
+                });
+                probe.textContent = node.selectedOptions[0]?.text ?? "";
+                document.body.append(probe);
+                const available =
+                  node.clientWidth -
+                  parseFloat(style.paddingLeft) -
+                  parseFloat(style.paddingRight);
+                const measured = probe.scrollWidth;
+                probe.remove();
+                const fits =
+                  measured <= Math.ceil(available) &&
+                  node.scrollWidth <= node.clientWidth &&
+                  document.documentElement.scrollWidth <= window.innerWidth;
+                return fits;
+              },
+            );
+            expect(fits, locale + " " + String(width) + " " + value).toBe(true);
+          }
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  it.each(["ja", "de", "es"] as const)(
+    "fits both search choices at 320px and explains loadable names in %s",
+    async (locale) => {
+      const { page, errors } = await openPage(locale);
+      const labels = appCatalog(locale);
+      const provides = "one two three four five six seven eight nine ten".split(
+        " ",
+      );
+      try {
+        await page.setViewportSize({ width: 320, height: 800 });
+        await page.route(origin + "/app/api/v1/environment", (route) =>
+          route.fulfill({ json: environment }),
+        );
+        await page.route("**/environment/packages/search?*", (route) => {
+          const params = new URL(route.request().url()).searchParams;
+          const name = params.get("query");
+          if (name === "bundle")
+            return route.fulfill({
+              json: {
+                matches: [],
+                check: {
+                  name,
+                  available: false,
+                  reason: "distribution_only",
+                  provides,
+                  providesTruncated: true,
+                },
+              },
+            });
+          if (name === "part")
+            return route.fulfill({
+              json: params.has("cursor")
+                ? { matches: ["partB"] }
+                : { matches: ["partA"], nextCursor: "1" },
+            });
+          if (name === "TikZ")
+            return route.fulfill({
+              json: { matches: [], suggestedName: "tikz" },
+            });
+          if (name === "minted" || name === "pythontex")
+            return route.fulfill({
+              json: {
+                matches: [name],
+                check: {
+                  name,
+                  available: true,
+                  kind: "package",
+                  externalProcessing: {
+                    state: "depends_on_use",
+                    requires:
+                      name === "minted" ? "shell_escape" : "separate_program",
+                  },
+                },
+              },
+            });
+          const isClass = name?.startsWith("article.");
+          const wrong = name === "article.sty" || name === "tikz.cls";
+          return route.fulfill({
+            json: {
+              matches: [isClass ? "article" : "tikz"],
+              check: {
+                name,
+                available: !wrong,
+                ...(wrong ? { reason: "wrong_kind" } : {}),
+                kind: isClass ? "class" : "package",
+              },
+            },
+          });
+        });
+        await page.goto(origin + "/app/environment/");
+        const form = page.locator("#app-environment-search"),
+          select = form.locator("select"),
+          input = form.getByRole("searchbox"),
+          result = page.locator("#app-environment-results");
+        await expectPageFits(page, [select, input, form.getByRole("button")]);
+        expect(await select.locator("option").allTextContents()).toEqual([
+          labels.packages,
+          labels.fonts,
+        ]);
+        expect((await select.boundingBox())?.width).toBe(
+          (await input.boundingBox())?.width,
+        );
+        const search = async (name: string) => {
+          await input.fill(name);
+          expect(await result.textContent()).toBe("");
+          await form.getByRole("button").click();
+        };
+        await search("article.cls");
+        await result
+          .getByText(labels.classAvailable.replace("{name}", "article"))
+          .waitFor();
+        expect(await result.locator("code").textContent()).toBe(
+          "\\documentclass{article}",
+        );
+        await search("tikz");
+        await result
+          .getByText(labels.packageAvailable.replace("{name}", "tikz"))
+          .waitFor();
+        expect(await result.locator("code").textContent()).toBe(
+          "\\usepackage{tikz}",
+        );
+        await search("article.sty");
+        await result
+          .getByText(
+            labels.wrongKindClass
+              .replace("{file}", "article.sty")
+              .replace("{name}", "article"),
+          )
+          .waitFor();
+        expect(await result.locator("code").textContent()).toBe(
+          "\\documentclass{article}",
+        );
+        await shot(page, "package-wrong-kind-" + locale);
+        await search("tikz.cls");
+        await result
+          .getByText(
+            labels.wrongKindPackage
+              .replace("{file}", "tikz.cls")
+              .replace("{name}", "tikz"),
+          )
+          .waitFor();
+        expect(await result.locator("code").textContent()).toBe(
+          "\\usepackage{tikz}",
+        );
+        await shot(page, "package-wrong-extension-" + locale);
+        for (const [name, warning] of [
+          ["minted", labels.packageShell],
+          ["pythontex", labels.packageProgram],
+        ] as const) {
+          await search(name);
+          expect(await result.locator(".notice.warning").innerText()).toBe(
+            warning,
+          );
+          expect(await result.locator("strong").innerText()).toBe(
+            labels.packageInstalled.replace("{name}", name),
+          );
+          expect(await result.innerText()).not.toContain(
+            labels.packageAvailable.replace("{name}", name),
+          );
+          expect(await result.locator("code").textContent()).toBe(
+            `\\usepackage{${name}}`,
+          );
+          await shot(page, "package-" + name + "-" + locale);
+        }
+        if (locale === "es") {
+          await search("TikZ");
+          await result
+            .getByText("TikZ no está disponible. Use tikz.")
+            .waitFor();
+          await shot(page, "package-wrong-case-es");
+          expect(labels.searchHint).toBe("Pruebe con parte del nombre.");
+        }
+        await search("bundle");
+        await result
+          .getByText(labels.distributionOnly.replace("{name}", "bundle"))
+          .waitFor();
+        const bundle = await result.innerText();
+        expect(bundle).toContain(labels.loadableNames);
+        expect(bundle).toContain(provides.join(", "));
+        expect(bundle).toContain(labels.loadableNamesTruncated);
+        expect(bundle).toContain("10");
+        expect(bundle).toContain(labels.searchHint);
+        expect(bundle).not.toContain(labels.partialMatches);
+        expect(await result.getByRole("button").count()).toBe(0);
+        await shot(page, "package-distribution-" + locale);
+        await search("part");
+        await result.getByText(labels.partialMatches).waitFor();
+        expect(await result.innerText()).not.toContain(
+          labels.loadableNamesTruncated,
+        );
+        await result.getByRole("button", { name: labels.moreResults }).click();
+        await result.getByText("partB").waitFor();
+        expect(await result.locator("li").allTextContents()).toEqual([
+          "partA",
+          "partB",
+        ]);
+        expect(await result.innerText()).not.toContain(labels.partialMatches);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
   it("keeps the search button in place when the environment changes during a click", async () => {
     const { page, errors } = await openPage("de");
     const path = "/app/api/v1/environment";
@@ -495,14 +749,14 @@ describe("Localized user Web states", () => {
       await page.route(origin + path, (route) =>
         route.fulfill({ json: { ...environment, engines } }),
       );
-      await page.route(origin + path + "/packages/search?query=tikz", (route) =>
-        route.fulfill({ json: { matches: ["tikz"] } }),
+      await page.route(origin + path + "/packages/search?query=TikZ", (route) =>
+        route.fulfill({ json: { matches: ["tikz"], suggestedName: "tikz" } }),
       );
       await page.goto(origin + "/app/environment/");
       const rows = page.locator("#app-environment-summary tbody tr");
       await rows.first().waitFor();
       const form = page.locator("#app-environment-search");
-      await form.getByRole("searchbox").fill("tikz");
+      await form.getByRole("searchbox").fill("TikZ");
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
@@ -515,10 +769,37 @@ describe("Localized user Web states", () => {
       } finally {
         await page.mouse.up();
       }
-      const result = page.locator("#app-environment-results li");
-      await expect.poll(() => result.allTextContents()).toEqual(["tikz"]);
+      const result = page.locator("#app-environment-results");
+      await expect
+        .poll(() => result.textContent())
+        .toBe("TikZ ist nicht verfügbar. Verwenden Sie tikz.");
+      expect(
+        await page.locator("#app-environment-results p").textContent(),
+      ).toContain("TikZ ist nicht verfügbar. Verwenden Sie tikz.");
+      await shot(page, "package-wrong-case-de");
       await expect.poll(() => rows.count()).toBe(engines.length);
-      expect(await result.allTextContents()).toEqual(["tikz"]);
+      expect(await result.locator("li").count()).toBe(0);
+      await page.route(
+        origin + path + "/packages/search?query=article.cls",
+        (route) =>
+          route.fulfill({
+            json: {
+              matches: ["article"],
+              check: {
+                name: "article.cls",
+                available: true,
+                state: "installed",
+                kind: "class",
+              },
+            },
+          }),
+      );
+      await form.getByRole("searchbox").fill("article.cls");
+      await form.getByRole("button").click();
+      await expect
+        .poll(() => page.locator("#app-environment-results p").textContent())
+        .toContain("\\documentclass");
+      await shot(page, "package-class-de");
       expect(errors).toEqual([]);
     } finally {
       await page.close();

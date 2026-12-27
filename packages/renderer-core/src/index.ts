@@ -52,6 +52,7 @@ export {
   compareRenderedPdfFonts,
   jobQualityReport,
   inspectJobPdf,
+  parseStoredReport,
   requestJobPdfCropPair,
   requireMatchingJobPdf,
 } from "./pdf-inspection.js";

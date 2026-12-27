@@ -175,7 +175,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         );
         master = started.child;
         const httpsPort = started.port;
-        const routeUpstream = () =>
+        const routeUpstream = (path = "/api/v1/environment") =>
           new Promise<string | string[] | undefined>((resolve, reject) => {
             const call = request(
               {
@@ -183,7 +183,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                 servername: "localhost",
                 port: httpsPort,
                 ca: fixture.certificate,
-                path: "/api/v1/environment",
+                path,
                 headers: { Host: "localhost" },
                 agent: false,
                 timeout: 10_000,
@@ -201,6 +201,8 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           });
 
         expect(await routeUpstream()).toBe("renderer");
+        expect(await routeUpstream("/api/v1/fonts")).toBe("renderer");
+        expect(await routeUpstream("/api/v1/fonts/import")).toBe("renderer");
         const readPid = () => Number(readFileSync(join(root, "pid"), "utf8"));
         expect(readPid()).toBe(master.pid);
 
@@ -209,16 +211,26 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         runNginx("-s", "reload");
         // A successful signal only confirms delivery. The new route proves a
         // worker from the reloaded configuration is serving requests.
-        await vi.waitUntil(
-          async () => {
-            expect(started.output()).not.toMatch(/\[emerg\]/);
-            const route = await routeUpstream();
-            if (route === "renderer") return false;
-            expect(route).toBe("gateway");
-            return true;
-          },
-          { timeout: 10_000, message: "Reload still routes to renderer" },
-        );
+        // The old worker may still accept a connection after the first reply of
+        // the new one, so every route is awaited.
+        for (const path of [
+          "/api/v1/environment",
+          "/api/v1/fonts",
+          "/api/v1/fonts/import",
+        ])
+          await vi.waitUntil(
+            async () => {
+              expect(started.output()).not.toMatch(/\[emerg\]/);
+              const route = await routeUpstream(path);
+              if (route === "renderer") return false;
+              expect(route).toBe("gateway");
+              return true;
+            },
+            {
+              timeout: 10_000,
+              message: `Reload still routes ${path} to renderer`,
+            },
+          );
         expect(readPid()).toBe(master.pid);
       } finally {
         if (master && master.exitCode === null && master.signalCode === null) {
@@ -514,6 +526,13 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         expect(
           (await get(probeHeaders, gatewayPath, "GET", probePeer)).status,
         ).toBe(429);
+        for (const [method, target] of movedGatewayOperations.slice(21)) {
+          const response = await get(probeHeaders, target, method, "127.0.0.3");
+          expect(response.status).toBe(401);
+          expect(response.headers[standaloneGatewayHeader.toLowerCase()]).toBe(
+            await standaloneGatewayMarker(method, target),
+          );
+        }
         for (let count = 0; count < 21; count++)
           expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(
             401,

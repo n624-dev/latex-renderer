@@ -1,3 +1,32 @@
+import {
+  renderFailureMessage,
+  type StructuredErrors,
+} from "@latex-renderer/contracts";
+
+/** Only real log entries have a logLine. Exclude synthetic fallback items. */
+export function documentFailure(
+  result: RenderResult,
+  diagnostics: StructuredErrors,
+) {
+  if (
+    result.errorCode !== "LATEX_COMPILE_FAILED" &&
+    result.errorCode !== "SVG_GENERATION_FAILED"
+  )
+    return result.errorMessage;
+  const first = diagnostics.errors.find(
+    (item) =>
+      item.logLine &&
+      !item.message.includes("RENDERER_") &&
+      !item.file.includes("RENDERER_"),
+  );
+  if (!first) return result.errorMessage;
+  const location = [first.file, first.line].filter(Boolean).join(":");
+  return `${location ? location + ": " : ""}${first.message}`
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 1000);
+}
+
 export type RenderResult = {
   status: "succeeded" | "failed" | "timeout";
   errorCode: string | null;
@@ -16,7 +45,7 @@ const stageTimeouts = new Map<number, readonly [string, string]>([
 export function classifyRenderResult(
   exitCode: number,
   jobTimedOut: boolean,
-  stderr: string,
+  stageName: "pdf" | "svg" = "pdf",
 ): RenderResult {
   if (jobTimedOut)
     return {
@@ -49,8 +78,9 @@ export function classifyRenderResult(
     };
   return {
     status: "failed",
-    errorCode: "LATEX_COMPILE_FAILED",
-    errorMessage: `Renderer exited with ${exitCode}: ${stderr.slice(0, 500)}`,
+    errorCode:
+      stageName === "svg" ? "SVG_GENERATION_FAILED" : "LATEX_COMPILE_FAILED",
+    errorMessage: renderFailureMessage(exitCode, stageName === "svg"),
     auditAction: "render.failed",
   };
 }

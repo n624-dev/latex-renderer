@@ -6,8 +6,8 @@ description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönü�
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a7491dd25a68"
-translatedFrom: "a9517fa46538"
+revision: "f0db83f3dde2"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayf
 - **[Geçmiş](/app/history/)** işlem durumunu ve sonuç dosyalarını gösterir. Tarayıcıyı kapattıktan sonra aynı sonuç sayfasına dönebilirsiniz.
 - **[Projeler](/app/projects/)** kayıtlı belgeleri ve revizyonları gösterir. Önceki kaynakları dönüştürmek için revizyonu açıp **Yeniden dönüştür** düğmesine basın.
 - Hesap menüsünden [Depolama](/app/storage/) bölümünü açın. Varsayılan olarak en büyük sonuçlar önce gösterilir. Silinecek sonuçları seçmeden önce listeyi en yeniden veya en eskiden başlayacak şekilde sıralayabilirsiniz. Önce projesiz girdileri kaydedin.
-- Sunucudaki LaTeX paketlerini ve yazı tiplerini **[İşleme ortamı](/app/environment/)** bölümünde arayabilirsiniz.
+- Sunucudaki LaTeX paketlerini ve yazı tiplerini **[İşleme ortamı](/app/environment/)** bölümünde arayabilirsiniz. Envanter uyarısı görürseniz sonuçlar doğrulanmamış bir listeden alınmıştır. Paket araması dağıtım adlarını ve yardımcı dosyaları da bulabilir.
 
 Geçmiş otomatik güncellenir. PDF, önizleme ve günlük farklı zamanlarda sona erebilir. Süresi dolan dönüşümler kayıt süresi bitene kadar kalır. Silinenler kaybolur. Hata durumunda özgün mesajı kontrol edin. Kayıtlı sürümlerde dosya ve satır bağlantısı düzenleyiciyi açar.
 
 Geçmişten bir dönüştürme açın. Üretim ayrıntıları aşama sürelerini gösterir ve belgenin bildirdiği dosya ve yazı tiplerini işaretler. JSON tüm kayıtları içerir. Aynı projeden iki PDF’yi karşılaştırın. Üst veriler, çıkarılan metin ve sayfa görüntüleri ayrı ayrı kontrol edilir. Kontrol edilmeyenler eşleşme sayılmaz. Farklı sayfaları iki önizlemede de açabilirsiniz.
+
+PDF yazı tipi adları, gömülme durumu ve alt kümeler, her iş için sabitlenen kayıtlı sürümlerden ayrı karşılaştırılır. Yeni inceleme başlatılmaz. Eksik kayıtlar atlanır.
 
 Proje sahibi dönüştürme ve proje ayrıntılarında saklama nedenini ve süresini görür. Değişikliği kaydetmeden önce önizlemede kaç sonucun süresinin hemen dolacağını kontrol edin.
 
@@ -74,9 +76,17 @@ Sonucun süresi dolduktan sonra ilk girdi ve iş hâlâ mevcutsa ve dönüştür
 
 ## Kaynağı indirme {#source-downloads}
 
+**Depolama → Girdi dosyaları** — Dosya yolunun bir kısmı, proje adı veya kimliği ve oluşturma tarihi (cihazın saat dilimi) ile arayın. Filtreleri birleştirebilirsiniz. Projeye bağlı ve ayrı indirilebilen girdiler de aranır.
+
+Her sayfada, dosya listesi olmadığı için ada göre aramada atlanan kaynak sayısı gösterilir.
+
 Kaynağın sahibi olarak oturum açın. Tek seferlik işin sonucundan kaynak ayrıntılarını açın veya kaynak kimliğini biliyorsanız `/app/sources/<sourceId>/` adresine gidin. Kaynak saklandığı ve indirmeye uygun olduğu sürece sayfadan özgün ZIP’i veya tek bir dosyayı indirebilirsiniz.
 
+Kaynak ayrıntılarında bu kaynakla yaptığınız dönüşümler en yeniden en eskiye doğru sıralanır. Kaynağın ve sonuçların saklama süreleri ayrıdır. Tarihe ve motora göre bir dönüşüm seçip açın veya mevcut PDF, SVG ya da kaynak ve sonuçları içeren ZIP dosyasını kaydedin. Eski dönüşümler için sonraki sayfaya geçin.
+
 Tek seferlik işin sonucundaki **Kaynak ve sonuçları ZIP olarak indir** bağlantısı, özgün `source.zip` dosyasını ve kullanılabilir çıktıları tek bir ZIP’te toplar. Kayıtlı bir revizyonun kaynak ZIP’ini proje sayfasından indirebilirsiniz.
+
+Kayıtlı projelerde ZIP, işte kullanılan sürümün `source.zip` dosyasını içerir.
 
 ## Herkese açık ve özel bilgiler {#公開される情報}
 

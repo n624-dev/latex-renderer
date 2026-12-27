@@ -51,7 +51,7 @@ function redactAuditReason(reason: string): {
   return { reason: redacted, redacted: redacted !== reason };
 }
 
-function auditReasonMetadata(reason: string) {
+export function auditReasonMetadata(reason: string) {
   const result = redactAuditReason(reason);
   return result.redacted
     ? { reason: result.reason, reasonRedacted: true }

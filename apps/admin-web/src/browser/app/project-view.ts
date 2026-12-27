@@ -10,7 +10,7 @@ import {
 } from "@latex-renderer/client-core/browser-refresh";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { clearCsrfToken, recoverSession, type Fetcher } from "./api.js";
-import { openDialog } from "../dialogs.js";
+import { openDialog, requestDialogClose } from "../dialogs.js";
 import { displayError } from "../errors.js";
 import { formatDate, timeZoneLabel } from "../format.js";
 import { errorNodes, showInitialLoadError } from "./errors.js";
@@ -35,8 +35,8 @@ export const revisionName = (revision: Revision) =>
     name: revision.displayName,
   });
 export const date = (value: string) => formatDate(value, appLanguage(), "list");
-export const zone = () =>
-  `<p class="tz">${t("projectZone", { zone: timeZoneLabel(appLanguage()) })}</p>`;
+export const zone = (label = timeZoneLabel(appLanguage())) =>
+  `<p class="tz">${t("projectZone", { zone: label })}</p>`;
 export const menu = (title: string, actions: string) =>
   `<details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${escape(title)}"></summary><div>${actions}</div></details>`;
 export const table = (
@@ -64,18 +64,18 @@ export function projectDialog(
   const form = required(dialog.querySelector("form"), "form"),
     cancel = required(form.querySelector("button"), "button"),
     confirm = form.querySelector<HTMLButtonElement>("[type=submit]");
-  cancel.onclick = () => dialog.close();
+  cancel.onclick = () => requestDialogClose(dialog);
   dialog.onclose = () => dialog.remove();
   form.onsubmit = (event) => {
     event.preventDefault();
     if (!submit || !confirm || confirm.disabled) return;
     cancel.disabled = confirm.disabled = true;
-    dialog.oncancel = (e) => e.preventDefault();
+    dialog.dataset.busy = "true";
     void Promise.resolve()
       .then(() => submit(form))
       .then(() => dialog.close())
       .catch((error: unknown) => {
-        dialog.oncancel = null;
+        delete dialog.dataset.busy;
         cancel.disabled = false;
         if (
           options.editing &&

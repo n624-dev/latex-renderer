@@ -8,22 +8,18 @@ const kept = [
     "packages/setup-web/src/setup-browser.ts",
     String.raw`/^Renderer connection: (.+) · (https?:\/\/\S+)$/`,
   ],
-  // Unspaced Korean punctuation within translated words and lists.
-  ["apps/admin-web/locales/admin/ko.json", "추가·편집"],
-  ["apps/admin-web/locales/admin/ko.json", "다운로드·검증"],
-  ["apps/admin-web/locales/admin/ko.json", "발급·교체·폐기"],
-  ["apps/admin-web/locales/admin/ko.json", "처리·대기"],
-  ["apps/admin-web/locales/admin/ko.json", "렌더링·관리"],
-  ["apps/admin-web/locales/admin/ko.json", "중국어·일본어·한국어"],
-  ["apps/admin-web/locales/admin/ko.json", "체코어·슬로바키아어"],
-  ["apps/admin-web/locales/site/ko.json", "이전·다음"],
-  ["packages/setup-web/src/messages.ts", "일본어·영어"],
 ] as const;
 
 it("keeps middle dots out of web labels, templates and joined values", () => {
   const files = [
     "apps/admin-web/src",
     "apps/admin-web/locales",
+    "apps/mcp-server/src",
+    "apps/remote-mcp/locales",
+    "apps/remote-mcp/src",
+    "apps/public-mcp-gateway/src",
+    "packages/shared/src",
+    "packages/shared/locales",
     "packages/setup-web/src",
     "deploy/scripts/setup-locales",
   ].flatMap((directory) =>
@@ -46,12 +42,18 @@ it("keeps middle dots out of web labels, templates and joined values", () => {
   const unexpected: string[] = [];
   for (const file of files) {
     let source = readFileSync(file, "utf8");
+    if (file.startsWith("packages/shared/locales/diagnostics/")) {
+      // Legacy diagnostic keys can be messages from older servers. Only the translations are displayed.
+      source = Object.values(JSON.parse(source) as Record<string, string>).join(
+        "\n",
+      );
+    }
     for (const [path, literal] of kept) {
       if (file === path) source = source.replace(literal, "");
     }
     source.split("\n").forEach((line, index) => {
       if (
-        /·|&(?:middot|#0*183(?!\d)|#x0*b7(?![\da-f]));?|\\u(?:00b7|\{0*b7\})|\\xb7|\\0{0,4}b7(?![\da-f])/i.test(
+        /[·・]|&(?:middot|#0*12539(?!\d)|#x0*30fb(?![\da-f])|#0*183(?!\d)|#x0*b7(?![\da-f]));?|\\u(?:(?:00b7|30fb)|\{0*(?:b7|30fb)\})|\\xb7|\\0{0,4}b7(?![\da-f])/i.test(
           line,
         )
       )
@@ -59,4 +61,22 @@ it("keeps middle dots out of web labels, templates and joined values", () => {
     });
   }
   expect(unexpected).toEqual([]);
+});
+
+it("keeps middle dots out of CLI and MCP text joins", () => {
+  for (const dir of [
+    "apps/cli/src",
+    "apps/admin-cli/src",
+    "apps/mcp-server/src",
+    "apps/remote-mcp/src",
+  ]) {
+    for (const file of readdirSync(dir, {
+      recursive: true,
+      encoding: "utf8",
+    })) {
+      if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
+      const path = join(dir, file);
+      expect(readFileSync(path, "utf8"), path).not.toContain(" · ");
+    }
+  }
 });

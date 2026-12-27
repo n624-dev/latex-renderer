@@ -12,6 +12,7 @@ import {
   missingFiles,
   UploadDiagnostic,
   type MissingFile,
+  type SourceZipOrigin,
 } from "@latex-renderer/shared/source-preflight";
 
 export type MissingReference = Omit<MissingFile, "archive">;
@@ -28,6 +29,7 @@ export async function reviewArchive(
   limits: Readonly<ResourceLimits> = DEFAULT_RESOURCE_LIMITS,
   review: ReviewFiles,
   signal?: AbortSignal,
+  origin: SourceZipOrigin = "user",
 ) {
   const current = () => !signal?.aborted;
   const original = await readFile(zip, { signal });
@@ -67,6 +69,7 @@ export async function reviewArchive(
         { file, path },
         limits,
         current,
+        origin,
       );
       signal?.throwIfAborted();
       if (!result) throw UploadDiagnostic.create("zipPackFile");
