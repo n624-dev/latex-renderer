@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Tiden är ute. Konvertera dokumentet i delar.",
   "renderMemoryHelp": "Minnet räcker inte. Förminska bilderna och försök igen.",
   "selectDocument": "Välj ett dokument att konvertera.",
-  "activeJobsLimit": "Aktiva jobb · {used} / {limit}",
+  "activeJobsLimit": "Aktiva jobb: {used} / {limit}",
   "fixedDate": "Fast",
   "latestDate": "Senaste",
   "draftInput": "Utkast",

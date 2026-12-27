@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Časový limit vypršel. Převeďte dokument po částech.",
   "renderMemoryHelp": "Nedostatek paměti. Zmenšete obrázky a zkuste to znovu.",
   "selectDocument": "Vyberte dokument k převodu.",
-  "activeJobsLimit": "Aktivní úlohy · {used} / {limit}",
+  "activeJobsLimit": "Aktivní úlohy: {used} / {limit}",
   "fixedDate": "Pevné",
   "latestDate": "Aktuální",
   "draftInput": "Koncept",

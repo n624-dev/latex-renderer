@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "O tempo esgotou-se. Converta o documento por partes.",
   "renderMemoryHelp": "Memória insuficiente. Reduza o tamanho das imagens e tente novamente.",
   "selectDocument": "Selecione um documento para converter.",
-  "activeJobsLimit": "Tarefas ativas · {used} / {limit}",
+  "activeJobsLimit": "Tarefas ativas: {used} / {limit}",
   "fixedDate": "Fixa",
   "latestDate": "Atual",
   "draftInput": "Rascunho",

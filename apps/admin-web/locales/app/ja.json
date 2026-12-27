@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "時間切れです。文書を分けて変換してください。",
   "renderMemoryHelp": "メモリが足りません。画像を小さくしてもう一度変換してください。",
   "selectDocument": "PDFにする文書を選んでください。",
-  "activeJobsLimit": "未完了のジョブ · {used} / {limit}",
+  "activeJobsLimit": "未完了のジョブ: {used} / {limit}",
   "fixedDate": "固定",
   "latestDate": "最新",
   "draftInput": "下書き",

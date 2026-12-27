@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Aika päättyi. Muunna asiakirja osissa.",
   "renderMemoryHelp": "Muisti ei riitä. Pienennä kuvia ja yritä uudelleen.",
   "selectDocument": "Valitse muunnettava asiakirja.",
-  "activeJobsLimit": "Aktiiviset työt · {used} / {limit}",
+  "activeJobsLimit": "Aktiiviset työt: {used} / {limit}",
   "fixedDate": "Kiinteä",
   "latestDate": "Uusin",
   "draftInput": "Luonnos",

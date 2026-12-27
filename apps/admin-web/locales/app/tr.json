@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Süre doldu. Belgeyi bölümler hâlinde dönüştürün.",
   "renderMemoryHelp": "Bellek yetersiz. Görselleri küçültüp yeniden deneyin.",
   "selectDocument": "Dönüştürülecek belgeyi seçin.",
-  "activeJobsLimit": "Etkin işler · {used} / {limit}",
+  "activeJobsLimit": "Etkin işler: {used} / {limit}",
   "fixedDate": "Sabit",
   "latestDate": "Güncel",
   "draftInput": "Taslak",

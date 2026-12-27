@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "De tijd is verstreken. Converteer het document in delen.",
   "renderMemoryHelp": "Onvoldoende geheugen. Verklein de afbeeldingen en probeer het opnieuw.",
   "selectDocument": "Kies een document om te converteren.",
-  "activeJobsLimit": "Actieve taken · {used} / {limit}",
+  "activeJobsLimit": "Actieve taken: {used} / {limit}",
   "fixedDate": "Vast",
   "latestDate": "Actueel",
   "draftInput": "Concept",

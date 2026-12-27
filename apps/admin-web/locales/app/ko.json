@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "제한 시간을 초과했습니다. 문서를 나눠 변환하세요.",
   "renderMemoryHelp": "메모리가 부족합니다. 이미지 크기를 줄이고 다시 시도하세요.",
   "selectDocument": "변환할 문서를 선택하세요.",
-  "activeJobsLimit": "진행 중인 작업 · {used} / {limit}",
+  "activeJobsLimit": "진행 중인 작업: {used} / {limit}",
   "fixedDate": "고정",
   "latestDate": "최신",
   "draftInput": "초안",

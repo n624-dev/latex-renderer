@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Tempo scaduto. Converti il documento in più parti.",
   "renderMemoryHelp": "Memoria insufficiente. Riduci le dimensioni delle immagini e riprova.",
   "selectDocument": "Seleziona un documento da convertire.",
-  "activeJobsLimit": "Processi attivi · {used} / {limit}",
+  "activeJobsLimit": "Processi attivi: {used} / {limit}",
   "fixedDate": "Fissa",
   "latestDate": "Attuale",
   "draftInput": "Bozza",

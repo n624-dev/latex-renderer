@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Tiden er ute. Konverter dokumentet i deler.",
   "renderMemoryHelp": "For lite minne. Gjør bildene mindre og prøv på nytt.",
   "selectDocument": "Velg et dokument som skal konverteres.",
-  "activeJobsLimit": "Aktive jobber · {used} / {limit}",
+  "activeJobsLimit": "Aktive jobber: {used} / {limit}",
   "fixedDate": "Fast",
   "latestDate": "Nyeste",
   "draftInput": "Utkast",

@@ -579,7 +579,7 @@ export function createUsers({
       });
       const dialog = details(
         user.limits,
-        adminMessage("userLimits") + " · " + userLabel(user),
+        adminMessage("userLimits") + ": " + userLabel(user),
         table(
           limits,
           [
@@ -614,7 +614,7 @@ export function createUsers({
             ),
             "limit",
           );
-          const description = userLabel(user) + " · " + x.label;
+          const description = userLabel(user) + ": " + x.label;
           const summary = `<dl class="kv wide"><dt>${esc(adminMessage("effectiveValue"))}</dt><dd>${esc(x.format(x.value))}</dd><dt>${esc(adminMessage("hostDefault"))}</dt><dd>${esc(x.format(x.hostValue))}</dd></dl>`;
           const body = (form: FormData) => ({
             userId,

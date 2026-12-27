@@ -7,7 +7,7 @@ export const english = {
   renderTimeoutHelp: "Time limit reached. Try converting a shorter document.",
   renderMemoryHelp: "Not enough memory. Reduce image sizes and try again.",
   selectDocument: "Select a document to convert.",
-  activeJobsLimit: "Active jobs · {used} / {limit}",
+  activeJobsLimit: "Active jobs: {used} / {limit}",
   backupInputUnavailable: "The Job was canceled because the backup did not include its input.",
   extraFonts: "Additional fonts",
   fontWorksWith: "{font} works only with {engines}.",

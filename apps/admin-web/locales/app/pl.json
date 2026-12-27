@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Upłynął limit czasu. Konwertuj dokument w częściach.",
   "renderMemoryHelp": "Za mało pamięci. Zmniejsz obrazy i spróbuj ponownie.",
   "selectDocument": "Wybierz dokument do konwersji.",
-  "activeJobsLimit": "Aktywne zadania · {used} / {limit}",
+  "activeJobsLimit": "Aktywne zadania: {used} / {limit}",
   "fixedDate": "Stała",
   "latestDate": "Bieżąca",
   "draftInput": "Szkic",

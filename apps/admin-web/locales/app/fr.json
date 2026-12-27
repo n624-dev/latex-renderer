@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Délai dépassé. Convertissez le document en plusieurs parties.",
   "renderMemoryHelp": "Mémoire insuffisante. Réduisez la taille des images et réessayez.",
   "selectDocument": "Sélectionnez un document à convertir.",
-  "activeJobsLimit": "Tâches actives · {used} / {limit}",
+  "activeJobsLimit": "Tâches actives : {used} / {limit}",
   "fixedDate": "Fixe",
   "latestDate": "Dernière",
   "draftInput": "Brouillon",

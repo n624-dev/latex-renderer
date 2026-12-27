@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Время истекло. Преобразуйте документ по частям.",
   "renderMemoryHelp": "Не хватает памяти. Уменьшите изображения и повторите попытку.",
   "selectDocument": "Выберите документ для преобразования.",
-  "activeJobsLimit": "Активные задания · {used} / {limit}",
+  "activeJobsLimit": "Активные задания: {used} / {limit}",
   "fixedDate": "Фиксированная",
   "latestDate": "Текущая",
   "draftInput": "Черновик",

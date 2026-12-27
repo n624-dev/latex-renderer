@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "转换超时。请分段转换文档。",
   "renderMemoryHelp": "内存不足。请缩小图片后重试。",
   "selectDocument": "请选择要转换的文档。",
-  "activeJobsLimit": "未完成的任务 · {used} / {limit}",
+  "activeJobsLimit": "未完成的任务: {used} / {limit}",
   "fixedDate": "固定",
   "latestDate": "最新",
   "draftInput": "草稿",

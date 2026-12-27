@@ -7,7 +7,7 @@
   "renderTimeoutHelp": "Zeitlimit erreicht. Konvertieren Sie das Dokument in Teilen.",
   "renderMemoryHelp": "Zu wenig Arbeitsspeicher. Verkleinern Sie die Bilder und versuchen Sie es erneut.",
   "selectDocument": "Wählen Sie ein Dokument zur Konvertierung aus.",
-  "activeJobsLimit": "Aktive Aufträge · {used} / {limit}",
+  "activeJobsLimit": "Aktive Aufträge: {used} / {limit}",
   "fixedDate": "Fest",
   "latestDate": "Aktuell",
   "draftInput": "Entwurf",
