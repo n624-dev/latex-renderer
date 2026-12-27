@@ -266,6 +266,28 @@ describe("renderer worker config", () => {
     expect(args).toContain("latex-render-job_test-g7");
     expect(args).toContain("latex-renderer.lease-generation=7");
   });
+  it("keeps a sized PNG within 256 MiB including tmpfs, with no swap and a 10 MiB file cap", () => {
+    stubRequiredEnvironment();
+    vi.stubEnv("RENDERER_SWAP_MAX_BYTES", String(512 * 1024 ** 2));
+    vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
+    const args = rendererRunArguments(
+      loadWorkerConfig(),
+      "job_test",
+      "/input",
+      "main.tex",
+      ["pdf"],
+      7,
+      {
+        mode: "preview",
+        pdfDirectory: "/checkpoint",
+        page: 2,
+        variant: { sequence: 1, script: ":", arguments: [] },
+      },
+    );
+    expect(args[args.indexOf("--memory") + 1]).toBe("256m");
+    expect(args[args.indexOf("--memory-swap") + 1]).toBe("256m");
+    expect(args).toContain("fsize=10485760:10485760");
+  });
   it("bounds a page conversion sandbox without changing normal renderer memory", () => {
     stubRequiredEnvironment();
     const config = loadWorkerConfig();

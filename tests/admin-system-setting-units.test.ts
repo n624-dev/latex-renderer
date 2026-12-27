@@ -121,7 +121,14 @@ describe("admin system setting units", () => {
     try {
       database.migrate();
       const { effective, html, edit } = await renderSettings(database);
-      expect(html.match(/data-config=/g)).toHaveLength(17);
+      expect(html.match(/data-config=/g)).toHaveLength(effective.length);
+      for (const entry of effective.filter((e) =>
+        e.key.startsWith("preview_max_"),
+      )) {
+        const fields = edit(entry.key);
+        expect(fields).toContain(`max="${entry.maximum}"`);
+        expect(fields).toContain(`min="${entry.minimum}"`);
+      }
       const bytes = effective.filter((entry) => entry.unit === "bytes");
       expect(bytes.map((entry) => entry.key)).toEqual(
         expect.arrayContaining([

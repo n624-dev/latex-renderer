@@ -633,6 +633,25 @@ describe("shared saved Project operations", () => {
       }),
     ).toThrow("User storage quota is exhausted");
     expect(db.jobs.get(waiting.jobId)?.status).toBe("queued");
+    db.settings.setUserLimit(actor.userId, "max_user_active_jobs", 1, false);
+    expect(() => drafts.queuePreview(actor, project.id, 3, options)).toThrow(
+      expect.objectContaining({ code: "USER_QUEUE_LIMIT" }),
+    );
+    expect(db.jobs.get(waiting.jobId)?.status).toBe("queued");
+    db.settings.setUserLimit(actor.userId, "max_user_active_jobs", 2, false);
+    db.settings.setUserLimit(
+      actor.userId,
+      "max_user_storage_bytes",
+      100 * 1024 ** 2,
+      false,
+    );
+    expect(() =>
+      drafts.queuePreview(actor, project.id, 3, {
+        ...options,
+        maxOutputBytes: 100 * 1024 ** 2,
+      }),
+    ).toThrow(expect.objectContaining({ code: "USER_STORAGE_QUOTA" }));
+    expect(db.jobs.get(waiting.jobId)?.status).toBe("queued");
     const latest = drafts.queuePreview(actor, project.id, 3, options);
     expect(db.jobs.countActiveForUser(actor.userId)).toBe(2);
     expect(

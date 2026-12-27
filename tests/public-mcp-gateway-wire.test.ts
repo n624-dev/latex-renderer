@@ -85,7 +85,10 @@ import {
 import { createRemoteMcpApp } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
-import { assertCompleteWireCatalog } from "../apps/remote-mcp/testing/catalog.js";
+import {
+  assertCatalogHeadroom,
+  assertCompleteWireCatalog,
+} from "../apps/remote-mcp/testing/catalog.js";
 import { previewPng } from "./fixtures/preview-png.js";
 
 const key = Buffer.alloc(32, 10);
@@ -222,6 +225,7 @@ function catalogFixture(
     probe,
     forward,
     seal: (id: string, kind = "object") => references.seal(auth, kind, id),
+    sealOther: (id: string) => references.seal(other, "object", id),
     open: (ref: string) => references.open(auth, "object", ref),
     catalog: () =>
       publicRequest<{
@@ -553,7 +557,11 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
         target: null,
       },
     ],
-    get_project_draft: [project],
+    get_project_draft: [
+      project,
+      { ...project, pageSize: 50 },
+      { ...project, cursor: seal("page", "cursor") },
+    ],
     open_project_draft: [revision],
     get_project_draft_file: [{ ...draft, path }],
     apply_project_changes: [
@@ -1012,9 +1020,12 @@ describe("public gateway wire", () => {
       const listing = await rpc<{
         result: { tools: { name: string; description?: string }[] };
       }>("tools/list", {}, { capability: false });
-      expect(
-        listing.result.tools.find((tool) => tool.name === name),
-      ).toMatchObject({
+      assertCatalogHeadroom(listing);
+      const uploadTool = listing.result.tools.find(
+        (tool) => tool.name === name,
+      );
+      expect(uploadTool).not.toHaveProperty("inputSchema.$schema");
+      expect(uploadTool).toMatchObject({
         inputSchema: {
           properties: { file: { "x-mcp-file": { maxSize: 4096 } } },
         },
@@ -1568,6 +1579,12 @@ describe("public gateway wire", () => {
       publicMaxBytes,
     );
     const { database, direct, gateway, storage } = fixture;
+    database.settings.upsert(
+      "preview_max_pixels",
+      4000000,
+      "owner",
+      new Date().toISOString(),
+    );
     const capabilities = await direct("get_renderer_capabilities", {});
     const sourceLimits = {
       inlineBytes: 64 * 1024,
@@ -1592,6 +1609,11 @@ describe("public gateway wire", () => {
       "get_renderer_capabilities",
       {},
     );
+    for (const reply of [capabilities, publicCapabilities])
+      expect(reply).toHaveProperty(
+        `${capabilitiesPath}.connection.previewLimits.maxPixels`,
+        4000000,
+      );
     expect(publicCapabilities).toHaveProperty(
       `${capabilitiesPath}.sourceLimits`,
       sourceLimits,
@@ -1810,6 +1832,98 @@ describe("public gateway wire", () => {
     } finally {
       store.close();
     }
+  });
+
+  it("reaches the end of a shortened Draft using only public text and refuses stale or foreign cursors", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, renders, userId } = fixture;
+    const owner = { userId, scopes: ["mcp:render", "mcp:read"] } as const;
+    const id = renders.createProject(owner, "Large draft").id;
+    const projectId = gateway.seal(id);
+    // Escaped paths make the complete public JSON exceed the text limit.
+    const prefix = ('"'.repeat(180) + "/").repeat(6);
+    const paths = Array.from(
+      { length: 99 },
+      (_, i) => prefix + String(i).padStart(2, "0") + ".tex",
+    );
+    paths.push("main.tex");
+    const source = await renders.createSource(
+      owner,
+      paths.map((path) => ({ path, text: "% file" })),
+    );
+    const revision = renders.attachProjectRevision(owner, {
+      projectId: id,
+      sourceId: source.id,
+      entrypoint: "main.tex",
+      displayName: "Revision",
+      originalFilename: "files.zip",
+      outputs: ["pdf"],
+    });
+    await renders.startSharedDraft(owner, id, revision.id);
+    const name = "get_project_draft";
+    const direct = await fixture.direct(name, { projectId: id, pageSize: 50 });
+    const directText = direct.result.content[0]?.text ?? "";
+    expect(directText.length).toBeLessThanOrEqual(12_000);
+    const directPage = JSON.parse(directText) as {
+      draft: { files: { path: string }[] };
+      nextCursor: string;
+    };
+    expect(directPage.nextCursor).toEqual(
+      direct.result.structuredContent.result?.nextCursor,
+    );
+    expect(directPage.draft.files.map((file) => file.path)).toEqual(
+      paths.slice(0, directPage.draft.files.length),
+    );
+    const legacy = await gateway.call(name, { projectId });
+    expect(legacy.result.content[0]?.text).toContain("[Shortened after 400000");
+    expect(legacy.result.structuredContent.result).not.toHaveProperty(
+      "nextCursor",
+    );
+    const read = async (cursor?: string) => {
+      const { result } = await gateway.call(name, {
+        projectId,
+        ...(cursor ? { cursor } : { pageSize: 50 }),
+      });
+      const text = result.content[0]?.text ?? "";
+      expect(text).not.toContain(id);
+      expect(text).not.toContain(source.id);
+      const page = JSON.parse(text) as {
+        draft: { version: number; files: { path: string }[] };
+        nextCursor: string | null;
+      };
+      expect(page).toEqual(result.structuredContent.result);
+      expect(page.draft.version).toBe(1);
+      expect(page.draft.files.length).toBeGreaterThan(0);
+      return page;
+    };
+    let page = await read();
+    const cursor = page.nextCursor;
+    expect(cursor).toMatch(/^lrref_/);
+    const seen: string[] = [];
+    for (;;) {
+      seen.push(...page.draft.files.map((file) => file.path));
+      expect(seen.length).toBeLessThanOrEqual(paths.length);
+      if (page.nextCursor === null) break;
+      page = await read(page.nextCursor);
+    }
+    expect(seen).toEqual(paths);
+    gateway.forward.mockClear();
+    const foreign = await gateway.call(
+      name,
+      { projectId: gateway.sealOther(id), cursor },
+      true,
+    );
+    expect(foreign.result.structuredContent.error).toEqual({
+      code: "invalid_reference",
+    });
+    expect(gateway.forward).not.toHaveBeenCalled();
+    await renders.startSharedDraft(owner, id, revision.id, 1);
+    const stale = await gateway.call(name, { projectId, cursor });
+    expect(stale.result.structuredContent.error).toEqual({
+      code: "DRAFT_VERSION_CONFLICT",
+      currentVersion: 2,
+    });
+    expect(stale.result.content[0]?.text).toContain("Restart");
   });
 
   it("forwards a saved revision diff with both revision references bound to the connection", async () => {
@@ -2351,7 +2465,9 @@ describe("public gateway wire", () => {
     const store = new SqliteConnectionStore(":memory:");
     try {
       const fixture = catalogFixture(store);
-      const { result } = await fixture.catalog();
+      const listing = await fixture.catalog();
+      assertCatalogHeadroom(listing);
+      const { result } = listing;
       const inputs: Record<string, Record<string, unknown>[]> = catalogInputs(
         fixture.seal,
       );

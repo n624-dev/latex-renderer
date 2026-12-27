@@ -311,6 +311,7 @@
   "Switch the active signing key before revoking the previous key": "Byt aktiv signeringsnyckel innan den föregående återkallas",
   "TeX image manager is not configured": "Inte konfigurerat: TeX-avbildshanteraren",
   "TeX image manager is unavailable": "Inte tillgängligt: TeX-avbildshanteraren",
+  "The draft changed. Restart the file list without a cursor.": "Utkastet har ändrats. Läs fillistan från början utan cursor.",
   "The draft has changed since it was loaded": "Utkastet har ändrats sedan det lästes in.",
   "The final active owner cannot be demoted": "Den sista aktiva ägaren kan inte tilldelas en lägre roll",
   "The final active owner cannot be disabled": "Den sista aktiva ägaren kan inte inaktiveras",

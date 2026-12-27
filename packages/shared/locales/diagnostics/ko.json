@@ -311,6 +311,7 @@
   "Switch the active signing key before revoking the previous key": "이전 키를 폐기하기 전에 활성 서명 키를 전환하세요",
   "TeX image manager is not configured": "설정되지 않음: TeX 이미지 관리자",
   "TeX image manager is unavailable": "사용할 수 없음: TeX 이미지 관리자",
+  "The draft changed. Restart the file list without a cursor.": "초안이 변경되었습니다. cursor를 빼고 파일 목록을 처음부터 다시 읽으세요.",
   "The draft has changed since it was loaded": "불러온 후 초안이 변경되었습니다.",
   "The final active owner cannot be demoted": "마지막 활성 소유자의 역할은 강등할 수 없습니다",
   "The final active owner cannot be disabled": "마지막 활성 소유자는 비활성화할 수 없습니다",

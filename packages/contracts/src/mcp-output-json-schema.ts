@@ -40,29 +40,31 @@ function mapSubschemas(
 }
 
 // The SDK advertises JSON Schema separately from its Standard Schema validator.
-// Keep the envelope strict. Inside result and error, describe the field tree,
-// collection items, literals and required scalar types. The full constraints
-// remain on the Zod schemas used for server validation.
-function outputShape(schema: JsonSchema): JsonSchema {
+// Keep the envelope strict and the required scalar types immediately inside
+// result and error. Deeper fields still advertise names, annotations, literals
+// and array structure. Zod validates the complete result on the server.
+function outputShape(schema: JsonSchema, nested = false): JsonSchema {
   if (schema.not || schema.if || (schema.oneOf && schema.anyOf)) return schema;
-  const result = mapSubschemas(schema, outputShape);
+  const result = mapSubschemas(schema, (child) => outputShape(child, true));
   if (result.properties) {
+    // Below result and error the properties describe the object.
+    if (nested) delete result.type;
     const required = new Set(result.required);
     for (const [name, field] of Object.entries(result.properties)) {
-      if (typeof field === "boolean" || required.has(name)) continue;
-      // Leave annotations, literals and containers intact.
-      if (
-        field.type &&
-        Object.keys(field).length === 1 &&
-        !field.type.includes("object") &&
-        !field.type.includes("array")
-      )
+      if (typeof field === "boolean") continue;
+      if ((nested || !required.has(name)) && plainScalar(field))
         result.properties[name] = {};
     }
     delete result.required;
     if (result.additionalProperties === false)
       delete result.additionalProperties;
   }
+  if (
+    typeof result.items === "object" &&
+    !Array.isArray(result.items) &&
+    plainScalar(result.items)
+  )
+    delete result.items;
   // Relaxed variants may overlap even when their full schemas are disjoint.
   if (result.oneOf) {
     result.anyOf = result.oneOf;
@@ -80,6 +82,15 @@ function outputShape(schema: JsonSchema): JsonSchema {
   delete result.pattern;
   delete result.format;
   return simplify(foldNullable(result));
+}
+
+function plainScalar(field: JsonSchema): boolean {
+  return (
+    !!field.type &&
+    Object.keys(field).length === 1 &&
+    !field.type.includes("object") &&
+    !field.type.includes("array")
+  );
 }
 
 // Only fold the simple unions emitted by Zod. A constraint such as a sibling
@@ -100,6 +111,11 @@ function foldNullable(schema: JsonSchema): JsonSchema {
   if (value.const !== undefined && Object.keys(value).length === 1) {
     delete schema.anyOf;
     return { ...schema, enum: [value.const, null] };
+  }
+  // A nested properties-only schema already accepts null.
+  if (value.properties && Object.keys(value).length === 1) {
+    delete schema.anyOf;
+    return { ...schema, ...value };
   }
   if (
     typeof value.type === "string" &&

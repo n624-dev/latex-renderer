@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Assistant de configuration du serveur
 description: Configurez l’authentification, HTTPS et les limites d’exécution sur un serveur préparé depuis un navigateur ou un terminal.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "83bb09c772d2"
-translatedFrom: "3e80c4b9cb27"
+revision: "43ba82d470f1"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [Paramètres](/admin/settings/) → **Longueur maximale de la file** → **Modifier**. Pour supprimer un remplacement, choisissez **Rétablir la valeur par défaut de l’hôte**, indiquez un motif et confirmez. Définir ou supprimer un remplacement nécessite l’accès en écriture à l’Admin API. Seul un propriétaire peut augmenter une limite.
+
+Dans Administration → Utilisateurs, ouvrez **Utilisation et limites** pour voir le stockage utilisé, les tâches en attente ou en cours, les limites et leur origine. Seuls les propriétaires peuvent augmenter les limites, même par réinitialisation. Une baisse préserve les fichiers et les tâches acceptées. Chaque utilisateur peut consulter ses limites dans Stockage ou avec `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### Conditions de démarrage d’un rendu {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Récupération en attente — `sudo n624-latex server config recover`
+
+## Envoi des notifications {#notification-delivery}
+
+L’envoi est désactivé par défaut. Après l’installation, le propriétaire du serveur peut choisir les événements par destination dans le navigateur ou le terminal, enregistrer et envoyer un test. Utilisez HTTPS avec une clé HMAC d’au moins 32 caractères ou SMTP. Pour SMTP, choisissez TLS dès la connexion (port 465 en général) ou STARTTLS après le message d’accueil (port 587 en général).
+
+Sélectionnez les événements. Laissez tous les champs de destination vides pour la conserver. La modifier ou la désactiver efface les messages en attente.
+
+Le serveur signale l’ouverture et la résolution des incidents et fait jusqu’à cinq tentatives. Les propriétaires peuvent vérifier les échecs et la file d’attente, corriger les paramètres et envoyer un test.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

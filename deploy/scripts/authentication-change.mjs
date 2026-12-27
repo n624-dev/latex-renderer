@@ -7,6 +7,10 @@ import {
   checkTicketJournal,
   recoverTicketChange,
 } from "./ticket-key-change.mjs";
+import {
+  checkRelayJournal,
+  recoverRelayChange,
+} from "./relay-https-change.mjs";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import {
@@ -417,6 +421,7 @@ function checkedOwnerConsumerStates(states, units) {
 }
 
 function checkedJournal(value) {
+  if (value?.format === 5) return checkRelayJournal(value);
   if (value?.format === 4) {
     for (const contents of [value.before, value.after]) {
       checkedEnvironment(contents);
@@ -857,6 +862,8 @@ export async function recoverAuthenticationChange(
   const journal = await store.journal();
   if (!journal || (activationOnly && journal.phase !== activationPhase))
     return false;
+  if (journal.format === 5)
+    return recoverRelayChange(store, host, journal, beforeStart);
   if (journal.format === 4)
     return recoverTicketChange(store, host, journal, beforeStart);
   const restoring = journal.phase === activationPhase;

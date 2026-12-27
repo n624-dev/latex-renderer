@@ -311,6 +311,7 @@
   "Switch the active signing key before revoking the previous key": "Переключите активный ключ подписи перед отзывом предыдущего",
   "TeX image manager is not configured": "Не настроено: диспетчер образов TeX",
   "TeX image manager is unavailable": "Недоступно: диспетчер образов TeX",
+  "The draft changed. Restart the file list without a cursor.": "Черновик изменился. Прочитайте список файлов с начала без cursor.",
   "The draft has changed since it was loaded": "Черновик изменился после загрузки.",
   "The final active owner cannot be demoted": "Нельзя понизить роль последнего активного владельца",
   "The final active owner cannot be disabled": "Нельзя отключить последнего активного владельца",

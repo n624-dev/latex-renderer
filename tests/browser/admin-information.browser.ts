@@ -98,6 +98,7 @@ type JobFixture = Omit<typeof job, "artifacts" | "previews"> & {
   error_code?: string | null;
   error_message?: string;
   preview_page_count?: number;
+  preview_page_sizes?: ({ width: number; height: number } | null)[];
   preview_recovery?: PreviewRecovery & { retryUrl: string | null };
   previews: JobArtifactFixture[];
 };
@@ -590,7 +591,28 @@ async function fixture(
       "/notifications": { items: [] },
       "/me": identity,
       "/users": { items: [user, ...extraUsers], nextCursor: null },
-      [`/users/${userId}`]: user,
+      [`/users/${userId}`]: {
+        ...user,
+        limits: [
+          {
+            ...storageSetting,
+            source: "host",
+            override: null,
+            used: 1024,
+            hostValue: storageSetting.fallback,
+          },
+          {
+            key: "max_user_active_jobs",
+            value: 3,
+            hostValue: 20,
+            override: 3,
+            minimum: 1,
+            maximum: 1000,
+            source: "user",
+            used: 4,
+          },
+        ],
+      },
       "/users/user_far": {
         ...user,
         id: "user_far",
@@ -701,6 +723,11 @@ async function fixture(
       },
       "/system/ticket-keys": { activeKid: "fixture", verificationKids },
       "/backups/status": {
+        nextRuns: {
+          backup: "2030-01-01T02:27:43.000Z",
+          verification: null,
+          cleanup: "waiting",
+        },
         backup: { active: "inactive", result: "success" },
         verification: { active: "failed", result: "timeout" },
         latestVerification: {
@@ -787,6 +814,11 @@ it.each([false, true])(
     expect(await backups.innerText()).not.toContain(
       messages("backupCheckFailed"),
     );
+    expect(await backups.innerText()).toContain(messages("nextBackup"));
+    expect(await backups.innerText()).toContain("2030");
+    expect(await backups.innerText()).not.toContain("2030-01-01T");
+    expect(await backups.innerText()).toContain(messages("notScheduled"));
+    expect(await backups.innerText()).toContain(messages("workWaiting"));
     expect(await backups.innerText()).toContain("状態を確認した日時");
     expect(await summary.textContent()).not.toContain(".tar.age");
     expect(await summary.locator("dd").first().innerText()).toContain("2 KiB");
@@ -3226,6 +3258,7 @@ it("shows the expected PNG size of the displayed page before saving it", async (
     ...job,
     status: "succeeded",
     preview_page_count: 2,
+    preview_page_sizes: [{ width: 0.24, height: 0.24 }, null],
     previews: [
       {
         open_url: `/admin/api/v1/jobs/${jobId}/previews/page-1.png`,
@@ -3243,11 +3276,13 @@ it("shows the expected PNG size of the displayed page before saving it", async (
   const settings = page.locator(".png-size");
   await settings.locator("summary").click();
   await settings.getByRole("spinbutton").fill("300");
-  await settings
-    .getByText(`予想サイズ：約 ${width * 2} × ${height * 2} px`)
-    .waitFor();
+  await settings.getByText(`予定寸法 ${width} × ${height} px`).waitFor();
   // A refreshed Job keeps the entered setting.
-  jobState.current = { ...jobState.current, preview_page_count: 3 };
+  jobState.current = {
+    ...jobState.current,
+    preview_page_count: 3,
+    preview_page_sizes: [{ width: 0.24, height: 0.24 }, null, null],
+  };
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
   );
@@ -3462,6 +3497,40 @@ it("shows an owner outside the first user page and every key in the account deta
   ]);
   expect(errors).toEqual([]);
 });
+
+it.each(["edit", "reset"])(
+  "shows current account usage and scopes a limit %s to the selected user",
+  async (action) => {
+    const { page, errors, mutations } = await fixture("users", {
+      locale: "en",
+      storageQuota: 500 * 1024 ** 2,
+    });
+    await page.locator(`[data-row="${userId}"] summary`).click();
+    await page.locator("[data-u-limits]").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("1 KiB", { exact: true }).waitFor();
+    await dialog.getByText("Host setting", { exact: true }).waitFor();
+    await dialog.getByText("User", { exact: true }).waitFor();
+    await dialog.getByText("4", { exact: true }).waitFor();
+    const edit = action === "edit";
+    const key = edit ? "max_user_storage_bytes" : "max_user_active_jobs";
+    await dialog.locator(`[data-limit-${action}="${key}"]`).click();
+    if (edit) await dialog.locator('[name="value"]').fill("300");
+    await dialog.locator('[name="reason"]').fill("Review");
+    await dialog.locator('button[type="submit"]').click();
+    await expect.poll(() => mutations.length).toBe(1);
+    expect(mutations[0]?.path).toBe(
+      "/admin/api/v1/system/config" + (edit ? "" : "/reset"),
+    );
+    expect(JSON.parse(mutations[0]?.body ?? "{}")).toEqual({
+      userId,
+      key,
+      reason: "Review",
+      ...(edit ? { value: 300 * 1024 ** 2 } : {}),
+    });
+    expect(errors).toEqual([]);
+  },
+);
 
 it("shows linked identities and English labels in the user details", async () => {
   const { page, errors } = await fixture("users", {

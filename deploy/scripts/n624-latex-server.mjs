@@ -650,13 +650,23 @@ async function main() {
     return;
   }
   const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server ticket-keys --help | server restore --help | server recovery status | server recovery acknowledge POINT_ID";
+    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server notifications --help | server ticket-keys --help | server restore --help | server recovery status | server recovery acknowledge POINT_ID";
   const ai = args[0] === "ai" || args[0] === "chatgpt";
   const aiUsage =
-    "Usage: n624-latex server ai --skip | --status | --stop | --retire-key | --connect GATEWAY_HTTPS_ORIGIN [--rotate-agent-key]";
+    "Usage: n624-latex server ai --skip | --status | --stop | --retire-key | --connect GATEWAY_HTTPS_ORIGIN [--rotate-agent-key] | server ai https status|enable|disable [--approval ID] [--json]";
+  if (ai && args.length === 3 && args[1] === "https" && args[2] === "--help") {
+    console.log(aiUsage);
+    return;
+  }
   if (ai && args.length === 2 && args[1] === "--help") {
     if (args[0] === "chatgpt") process.exitCode = 1;
     console.log(aiUsage);
+    return;
+  }
+  if (args.join(" ") === "notifications --help") {
+    console.log(
+      "n624-latex server notifications status | set webhook|smtp --stdin | test webhook|smtp | disable webhook|smtp --yes",
+    );
     return;
   }
   if (args.join(" ") === "setup --help") {
@@ -677,15 +687,47 @@ async function main() {
     throw new Error(
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
-  if (args[0] === "restore" || args[0] === "ticket-keys") {
+  const https = ai && args[1] === "https";
+  if (
+    https ||
+    ["restore", "ticket-keys", "notifications"].includes(args[0] ?? "")
+  ) {
     const release = await installedRelease();
     if (!release) {
       const { terminalSetupText } = await import("./setup-messages.mjs");
+      if (https && args.includes("--json")) {
+        console.log(
+          JSON.stringify({
+            error: "hostNotReady",
+            message: terminalSetupText("hostNotReady"),
+          }),
+        );
+        process.exitCode = 4;
+        return;
+      }
       throw new Error(
         terminalSetupText(
           args[0] === "restore" ? "restoreSetupRequired" : "hostNotReady",
         ),
       );
+    }
+    if (https) {
+      const { relayCommand } = await installedModule(
+        release,
+        "relay-https-command.mjs",
+      );
+      process.exitCode = await relayCommand(args.slice(2), (message) =>
+        console.log(message),
+      );
+      return;
+    }
+    if (args[0] === "notifications") {
+      const { notificationCommand } = await installedModule(
+        release,
+        "setup-notifications.mjs",
+      );
+      process.exitCode = await notificationCommand(args.slice(1));
+      return;
     }
     if (args[0] === "ticket-keys") {
       const { ticketCommand } = await installedModule(
@@ -726,6 +768,11 @@ async function main() {
         agent: async (...flags) => {
           const release = await installedRelease();
           if (!release) throw new Error("Complete Renderer setup first.");
+          const { requireSetupIdle } = await installedModule(
+            release,
+            "server-setup-operations.mjs",
+          );
+          await requireSetupIdle();
           await setupCommand(["setup", "agent", release, ...flags]);
         },
       },

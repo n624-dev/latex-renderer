@@ -3,6 +3,7 @@ import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
 import {
   sourceRequestExpiresAt,
   sourceRetentionDeadline,
+  assertSourceArchivePresent,
   assertSourceWritable,
   registerReservedSource,
 } from "@latex-renderer/database";
@@ -76,6 +77,8 @@ export class SourceTicketsService {
               "Source is no longer available",
               409,
             );
+          if (this.deps.storageRoot !== undefined)
+            assertSourceArchivePresent(this.deps.storageRoot, ready);
           this.deps.database.security.insertIdempotency({
             actorType: "service_account",
             actorId: actor.serviceAccountId,
@@ -199,8 +202,11 @@ export class SourceTicketsService {
         "Idempotent Source reservation has expired",
         410,
       );
-    if (source.status === "ready")
+    if (source.status === "ready") {
+      if (this.deps.storageRoot !== undefined)
+        assertSourceArchivePresent(this.deps.storageRoot, source);
       return { sourceId, uploadRequired: false, expiresAt };
+    }
     if (source.status !== "reserved")
       throw new AppError(
         "IDEMPOTENCY_IN_PROGRESS",

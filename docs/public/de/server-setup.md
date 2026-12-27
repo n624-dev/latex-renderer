@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "b7ad07438d04"
-translatedFrom: "3e80c4b9cb27"
+revision: "71bee060bf53"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [Einstellungen](/admin/settings/) → **Maximale Warteschlangenlänge** → **Bearbeiten**. Zum Aufheben wählen Sie **Host-Standardwert wiederherstellen**, geben einen Grund ein und bestätigen. Setzen und Aufheben erfordern Schreibzugriff auf die Admin-API. Nur Eigentümer dürfen eine Grenze erhöhen.
+
+Öffnen Sie unter Verwaltung → Benutzer den Eintrag **Nutzung und Limits**. Dort sehen Sie den belegten Speicher, offene Aufträge, die Limits und ihre Herkunft. Nur Eigentümer dürfen Limits erhöhen, auch durch Zurücksetzen. Beim Senken bleiben Dateien und angenommene Aufträge erhalten. Die eigenen Limits stehen unter Speicher und in `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### Bedingungen für den Start eines Renderings {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Wiederherstellung ausstehend — `sudo n624-latex server config recover`
+
+## Benachrichtigungsversand {#notification-delivery}
+
+Der Versand ist standardmäßig deaktiviert. Nach der Installation kann der Serverinhaber im Browser oder Terminal Ereignisse je Ziel auswählen, speichern und einen Test senden. Verwenden Sie HTTPS mit einem HMAC-Schlüssel von mindestens 32 Zeichen oder SMTP. Wählen Sie für SMTP TLS ab Verbindungsbeginn (meist Port 465) oder STARTTLS nach der Begrüßung (meist Port 587).
+
+Ereignisse auswählen. Alle Zielfelder leer lassen, um das Ziel zu behalten. Ändern oder Deaktivieren löscht wartende Nachrichten.
+
+Der Server meldet Beginn und Ende einer Störung und versucht den Versand bis zu fünfmal. Inhaber können Fehler und Warteschlange prüfen, die Einstellungen korrigieren und einen Test senden.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

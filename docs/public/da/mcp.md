@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Dette websted)
 description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "706262572384"
-translatedFrom: "7208b0ee3c3b"
+revision: "1f227408b932"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Følg disse trin, hvis du har en konto på dette websted. [AI-forbindelser (Egen server)](/da/docs/ai-connections/)
@@ -34,6 +34,8 @@ Læs `get_authoring_guide`, `remote`. Vælg version med `get_project`. Læs file
 Send `conditions.version` fra `get_project_document_state` som `conditionsVersion` til `update_project_file` eller `save_project_draft`. Ved `conditions: null` bruger du `conditionsVersion: null`.
 
 Tjek med `get_project_draft`, om der findes en delt kladde. Hvis der er en, så læs de filer, du vil redigere, med `get_project_draft_file`. Ellers skal du oprette en kladde med `open_project_draft` og det valgte `revisionId`.
+
+`get_project_draft` — Angiv `pageSize` (1–50) for at læse kladdens filliste side for side. Send `nextCursor` som `cursor`, indtil `nextCursor` er `null`. Ved `DRAFT_VERSION_CONFLICT` skal du kassere de tidligere sider og starte forfra uden `cursor`.
 
 Send den returnerede `draft.version` som `version` til `apply_project_changes`. Test den nye version med `render_project_draft`, og gem den med `save_project_draft`.
 

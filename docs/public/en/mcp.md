@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "2ac0b2948b32"
-translatedFrom: "7208b0ee3c3b"
+revision: "61e3d9fead98"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -34,6 +34,8 @@ Read `get_authoring_guide` with topic `remote` for the workflow. Use `get_projec
 Before editing, read `get_project_document_state` when available. Pass the observed `conditions.version` as `conditionsVersion` to `update_project_file` or `save_project_draft`. If the read returned `conditions: null`, pass `conditionsVersion: null`.
 
 Check for a shared draft with `get_project_draft`. If one exists, read the files you plan to edit with `get_project_draft_file`. Otherwise, create a draft with `open_project_draft` using the selected `revisionId`.
+
+`get_project_draft` — To list Draft files in pages, set `pageSize` (1–50). Pass `nextCursor` as `cursor` until `nextCursor` is `null`. On `DRAFT_VERSION_CONFLICT`, discard earlier pages and restart without `cursor`.
 
 Pass the returned `draft.version` as `version` to `apply_project_changes`. Use the updated `version` to preview with `render_project_draft` and save with `save_project_draft`.
 

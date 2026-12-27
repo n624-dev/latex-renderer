@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Crear, verificar y restaurar copias de seguridad
 description: Compara copias periódicas y puntos de recuperación de actualizaciones, verifica un archivo y restaura datos.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "7b06cedd93b0"
-translatedFrom: "811486560638"
+revision: "f118d0367c23"
+translatedFrom: "cac083aa3618"
 ---
 
 ## Qué se guarda {#何が保存されるか}
@@ -39,6 +39,8 @@ Configura en tu cliente la clave de Admin API de un propietario y solicita la co
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+La página de administración y el terminal muestran cuándo ha programado systemd la próxima copia, verificación y limpieza del sistema. Las tareas en espera muestran su estado en lugar de la hora. La verificación es manual por defecto.
 
 Cuando termine, ejecuta `n624-latex admin backup verify`. Con `n624-latex admin backup status` puedes comprobar el nombre del archivo y la hora en `latestVerification`. El servidor guarda la copia en `BACKUP_DIRECTORY`, que por defecto es `/var/lib/latex-renderer/backups`. En clientes antiguos sin el comando `backup`, usa la página de administración anterior.
 

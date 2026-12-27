@@ -1,3 +1,5 @@
+import { lstatSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { maintenanceMode } from "./maintenance.js";
 import { AppError, newId } from "@latex-renderer/shared";
 import type { RendererDatabase, SourceRow } from "./index.js";
@@ -19,6 +21,42 @@ export function assertSourceWritable(
       "Source writes are temporarily unavailable",
       503,
     );
+}
+
+export function sourceStoragePath(root: string, key: string): string {
+  if (isAbsolute(key) || key.split("/").includes(".."))
+    throw new AppError(
+      "SOURCE_STORAGE_INVALID",
+      "Source storage path is invalid",
+      500,
+    );
+  return join(root, key);
+}
+
+/** Check the immutable file before promising that no transfer is needed.
+ * Keep this metadata probe synchronous with the reuse decision. Extraction
+ * and download still verify the archive hash. */
+export function sourceArchivePresent(
+  root: string,
+  source: Pick<SourceRow, "storage_key" | "size">,
+): boolean {
+  const path = sourceStoragePath(root, source.storage_key);
+  try {
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    return info?.isFile() === true && info.size === source.size;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOTDIR" || code === "ELOOP") return false;
+    throw error;
+  }
+}
+
+export function assertSourceArchivePresent(
+  root: string,
+  source: Pick<SourceRow, "storage_key" | "size">,
+): void {
+  if (!sourceArchivePresent(root, source))
+    throw new AppError("SOURCE_NOT_READY", "Source is not ready", 409);
 }
 
 type SourceReservation = {

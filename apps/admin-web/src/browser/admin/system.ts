@@ -153,6 +153,11 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
     draft_preview_keep_generations: t("draftGenerations"),
     draft_preview_max_retained_bytes_per_project: t("draftPreviewSizeLimit"),
     job_history_retention_days: t("jobHistoryRetention"),
+    preview_max_dpi: t("pngSizeDpi"),
+    preview_max_edge_pixels: t("pngEdgeLimit"),
+    preview_max_pixels: t("pngSizeValuePixels"),
+    preview_max_variants_per_page: t("pngPageLimit"),
+    preview_max_variants_per_job: t("pngJobLimit"),
   } satisfies Record<RuntimeLimit["key"], string>;
 
   function settingName(item: AuditEntry) {
@@ -204,6 +209,8 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         if (isBytes) unit = scale === mib ? "MiB" : "B";
         if (entry.unit === "minutes") unit = t("min");
         if (entry.unit === "percent") unit = "%";
+        if (entry.unit === "px" || entry.unit === "DPI" || entry.unit === "PNG")
+          unit = entry.unit;
         const timeUnit =
           entry.unit === "hours"
             ? "hour"
@@ -272,6 +279,16 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
             "max_user_storage_bytes",
             "draft_preview_max_retained_bytes_per_project",
             "draft_preview_keep_generations",
+          ],
+        ],
+        [
+          "pngLimits",
+          [
+            "preview_max_dpi",
+            "preview_max_edge_pixels",
+            "preview_max_pixels",
+            "preview_max_variants_per_page",
+            "preview_max_variants_per_job",
           ],
         ],
         [

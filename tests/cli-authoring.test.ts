@@ -103,8 +103,27 @@ it("downloads one exact Draft and keeps both copies after a concurrent edit", as
     },
   });
   expect(await readFile(local, "utf8")).toBe("Local");
-  expect(await draft("show")).toMatchObject({
-    result: { draft: { version: 2 } },
+  const complete = await draft("show");
+  expect(complete).toMatchObject({
+    result: {
+      draft: {
+        version: 2,
+        files: [{ path: "main.tex" }, { path: "notes.tex" }],
+      },
+    },
+  });
+  expect(complete).not.toHaveProperty("result.nextCursor");
+  const page = await draft("show", "--page-size", "1");
+  expect(page).toMatchObject({
+    result: { draft: { version: 2, files: [{ path: "main.tex" }] } },
+  });
+  if (!("result" in page)) throw new Error("Missing Draft page");
+  const { nextCursor } = page.result as { nextCursor: string };
+  expect(await draft("show", "--cursor", nextCursor)).toMatchObject({
+    result: {
+      draft: { version: 2, files: [{ path: "notes.tex" }] },
+      nextCursor: null,
+    },
   });
   const fresh = join(root, "fresh.tex");
   expect(await get("2", fresh)).toMatchObject({ code: 0 });
@@ -114,6 +133,14 @@ it("downloads one exact Draft and keeps both copies after a concurrent edit", as
   });
   expect(await draft("save", "2", "Second")).toMatchObject({
     result: { revision: { id: expect.any(String) as unknown } },
+  });
+  expect(await draft("show", "--cursor", nextCursor)).toMatchObject({
+    code: 1,
+    error: {
+      code: "DRAFT_VERSION_CONFLICT",
+      currentVersion: 2,
+      message: expect.stringContaining("without --cursor") as unknown,
+    },
   });
 }, 100_000);
 

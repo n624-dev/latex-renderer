@@ -166,12 +166,12 @@ paths:
     get:
       x-admin-cli: [users get]
       x-admin-docs: { group: users, purpose: userDetails, permission: admin:users:read }
-      summary: Get a user
+      summary: Get a user with current usage and effective account limits
       description: Requires an administrator session or an admin API key with `admin:users:read`.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "User", content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "User and current limits", content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/User" }, { type: object, required: [limits], properties: { limits: { type: array, items: { $ref: "#/components/schemas/UserLimit" } } } }] } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       x-admin-cli: [users update]
@@ -547,7 +547,7 @@ paths:
         "201": { $ref: "#/components/responses/AdminSourceTicket" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
         "404": { $ref: "#/components/responses/Error", description: "Original Source was deleted or no longer exists" }
-        "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, or reservation conflict" }
+        "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, reservation conflict, or SOURCE_NOT_READY if the stored ZIP is missing or its size changed" }
         "410": { $ref: "#/components/responses/Error", description: "Original Source expired or its upload reservation is no longer usable" }
         "429": { $ref: "#/components/responses/Error", description: "Storage quota exceeded" }
         "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable or LOCKDOWN during an emergency stop" }
@@ -637,6 +637,9 @@ paths:
                       previousRuntimeDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: Original Job or previous run of the same saved revision when the Runtime changed. }
                       artifacts: { type: array, items: { type: object } }
                       previews: { type: array, items: { type: object } }
+                      preview_page_count: { type: integer, minimum: 1, maximum: 100 }
+                      preview_limits: { $ref: "#/components/schemas/PreviewLimits" }
+                      preview_page_sizes: { $ref: "#/components/schemas/PreviewPageSizes" }
                       preview_variants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }
         "404": { $ref: "#/components/responses/Error", description: "Job not found" }
         default: { $ref: "#/components/responses/Error" }
@@ -1385,7 +1388,7 @@ paths:
       x-admin-cli: [system config set]
       x-admin-docs: { group: settings, purpose: changeLimits, permission: admin:system:write, owner: docsRaise }
       summary: Update a mutable limit
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`. Only an owner can raise a limit, except that admins can change retention for newly admitted Jobs within the host policy. Retention overrides apply at Job admission. Use userId to limit a user within the server settings. Only an owner can lift a pinning ban. Successful changes require a reason and are audited.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`. Only an owner can raise a limit, except that admins can change retention for newly admitted Jobs within the host policy. Retention overrides apply at Job admission. Supply userId to set max_user_storage_bytes (104857600–107374182400 bytes) or max_user_active_jobs (1–1000). Only an owner may change an owner account, increase a limit or grant more than the current server value. Administrator caps follow later server reductions. Queue and service-account limits still apply. Existing work is preserved. Only an owner can lift a pinning ban. Successful changes require a reason and are audited.
       requestBody:
         required: true
         content:
@@ -1393,8 +1396,13 @@ paths:
             schema: { $ref: "#/components/schemas/UpdateSystemConfigRequest" }
       responses:
         "200":
-          description: "Updated"
-          content: { application/json: { schema: { type: object, required: [key, value], properties: { key: { $ref: "#/components/schemas/RuntimeSettingKey" }, value: { $ref: "#/components/schemas/RuntimeSettingValue" } } } } }
+          description: Updated setting or effective user limit with usage
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - { $ref: "#/components/schemas/UserLimit" }
+                  - { type: object, required: [key, value], properties: { key: { $ref: "#/components/schemas/RuntimeSettingKey" }, value: { $ref: "#/components/schemas/RuntimeSettingValue" } } }
         default: { $ref: "#/components/responses/Error" }
   /system/config/preview:
     get:
@@ -1433,7 +1441,9 @@ paths:
       description: >-
         Requires admin:system:write. Only an owner can reset a limit to a
         higher value. Retention for newly admitted Jobs can be reset by admins within the host policy.
-        For a userId or allow_project_artifact_pinning, returns the scoped preview
+        With userId and max_user_storage_bytes or max_user_active_jobs, clears that user limit
+        and returns the inherited value and usage. Changing an owner requires an owner.
+        For scoped retention or allow_project_artifact_pinning, returns the scoped preview
         with the inherited value and a null override. Only an owner can lift a ban.
         Other keys return the effective entry as in GET /system/config,
         including when the override is already absent. Successful requests
@@ -1452,6 +1462,7 @@ paths:
                 anyOf:
                   - { $ref: "#/components/schemas/EffectiveSystemConfigEntry" }
                   - { $ref: "#/components/schemas/RetentionPreview" }
+                  - { $ref: "#/components/schemas/UserLimit" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid request body" }
         "403": { $ref: "#/components/responses/Error", description: "Missing write scope or owner permission" }
         "409": { $ref: "#/components/responses/Error", description: "The current limit is invalid" }
@@ -1580,6 +1591,8 @@ paths:
             Visible notifications in order of most recent opening or closure.
             For API keys, application and Updater events also require admin:update:read.
             Image and security events also require admin:tex-environment:read.
+            Backup, recent font failures and delivery alerts are owner-only.
+            With all=true owners also see delivery status, excluding destination details.
           content:
             application/json:
               schema:
@@ -1587,6 +1600,17 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/AdminNotification" } }
+                  delivery:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [channel, enabled, failed, pending]
+                      properties:
+                        channel: { type: string, enum: [webhook, smtp] }
+                        enabled: { type: boolean }
+                        failed: { type: boolean }
+                        pending: { type: integer, minimum: 0 }
         "400": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /notifications/{id}:
@@ -1630,7 +1654,7 @@ paths:
     get:
       x-admin-cli: [backup status]
       x-admin-docs: { group: backups, purpose: docsBackupStatus, permission: admin:system:read, owner: docsOwners }
-      summary: Get the encrypted backup and verification status
+      summary: Get backup and verification status and upcoming system tasks
       description: Requires an owner session or an owner's admin API key with `admin:system:read`.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
@@ -1819,7 +1843,7 @@ components:
     PreviewDpi:
       in: query
       name: dpi
-      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx. Parameter maxima are hard ceilings. Check preview_limits in the Job for current limits.
       schema: { type: integer, minimum: 1, maximum: 1200 }
     PreviewLongEdgePx:
       in: query
@@ -1984,6 +2008,28 @@ components:
             action: { type: string }
             result: { type: string }
             metadata_json: { type: string }
+    PreviewLimits:
+      type: object
+      description: Effective server limits for new PNG sizes. The default 150 DPI preview is independent.
+      required: [maxDpi, maxEdgePixels, maxPixels, maxFileBytes, maxVariantsPerPage, maxVariantsPerJob]
+      properties:
+        maxDpi: { type: integer, minimum: 150, maximum: 1200 }
+        maxEdgePixels: { type: integer, minimum: 1, maximum: 8192 }
+        maxPixels: { type: integer, minimum: 1, maximum: 16000000 }
+        maxFileBytes: { type: integer, const: 10485760 }
+        maxVariantsPerPage: { type: integer, minimum: 1, maximum: 8 }
+        maxVariantsPerJob: { type: integer, minimum: 1, maximum: 200 }
+    PreviewPageSizes:
+      type: array
+      description: Displayed MediaBox in PDF points after rotation, in page order. A missing array or null entry means unknown.
+      minItems: 1
+      maxItems: 100
+      items:
+        type: [object, "null"]
+        required: [width, height]
+        properties:
+          width: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
+          height: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
     PreviewVariant:
       type: object
       required:
@@ -2031,6 +2077,20 @@ components:
       { type: object, required: [id, display_name, role, status, email, identities, credential, created_at], properties: { id: { type: string },
          display_name: { type: string }, role: { $ref: "#/components/schemas/Role" }, status: { type: string }, email: { type: [string,
          "null"] }, identities: { type: array, items: { type: object } }, credential: { type: [object, "null"] }, created_at: { type: string } } }
+    UserLimit:
+      type: object
+      required: [key, value, hostValue, override, source, used, minimum, maximum, unit]
+      properties:
+        userId: { type: string, description: Included on set and reset }
+        key: { type: string, enum: [max_user_storage_bytes, max_user_active_jobs] }
+        value: { type: integer, minimum: 1, description: Effective per-user limit }
+        hostValue: { type: integer, minimum: 1, description: Current server value including any runtime override }
+        override: { type: [integer, "null"], description: Stored account value or null for inheritance }
+        source: { type: string, enum: [host, user] }
+        used: { type: integer, minimum: 0, description: "Current use in the given unit: charged bytes including reservations, or unfinished Jobs across all service accounts" }
+        minimum: { type: integer, minimum: 1 }
+        maximum: { type: integer, minimum: 1 }
+        unit: { type: string, enum: [bytes, jobs] }
     ServiceAccount:
       { type: object, required: [id, owner_user_id, name, client_type, status, created_at], properties: { id: { type: string }, owner_user_id: { type: string }, name: { type: string }, client_type: { type: string }, status: { type: string }, created_at: { type: string } } }
     ApiKey:
@@ -2154,17 +2214,29 @@ components:
         cause:
           type: string
           description: Output failures keep worker_unavailable open. An active storage_low alert suppresses a new worker alert for the same failure.
-          enum: [update_failed, update_withheld, image_failed, image_withheld, security_fix_missing, security_check_failed, backup_failed, backup_stale, storage_low, worker_unavailable, updater_unavailable, sign_in_pending]
+          enum: [update_failed, update_withheld, image_failed, image_withheld, security_fix_missing, security_check_failed, backup_failed, backup_stale, storage_low, worker_unavailable, updater_unavailable, sign_in_pending, delivery_failed, font_unavailable]
         severity: { type: string, enum: [warning, critical] }
         openedAt: { type: string, format: date-time }
         seenAt: { type: [string, "null"], format: date-time }
         closedAt: { type: [string, "null"], format: date-time }
+    BackupNextRun:
+      description: Next calendar start reported by systemd, null for an unscheduled timer, or waiting while work is deferred. Omitted if unavailable.
+      oneOf:
+        - { type: [string, "null"], format: date-time, pattern: '^[0-9]{4}-' }
+        - { type: string, enum: [waiting] }
     BackupStatus:
       type: object
       required: [backup, verification, latestVerification]
       properties:
         backup: { $ref: "#/components/schemas/BackupUnitStatus" }
         verification: { $ref: "#/components/schemas/BackupUnitStatus" }
+        nextRuns:
+          type: object
+          description: Optional on older hosts. Cleanup is the system cleanup timer. Archive pruning follows successful backups separately.
+          properties:
+            backup: { $ref: "#/components/schemas/BackupNextRun" }
+            verification: { $ref: "#/components/schemas/BackupNextRun" }
+            cleanup: { $ref: "#/components/schemas/BackupNextRun" }
         latestVerification:
           type: [object, "null"]
           required: [archive, verifiedAt]
@@ -2650,13 +2722,18 @@ components:
       properties:
         apiKeyId: { type: string, minLength: 1, maxLength: 128 }
     RuntimeSettingKey:
+      description: >-
+        PNG overrides are integers. The default is the maximum for each setting.
+        preview_max_dpi accepts 150–1200, preview_max_edge_pixels 1–8192,
+        preview_max_pixels 1–16000000, preview_max_variants_per_page 1–8 and preview_max_variants_per_job 1–200.
+        Increasing a limit requires an owner. The 256 MiB sandbox and 10 MiB file limit are fixed.
       oneOf:
-        - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, max_service_account_active_jobs, source_orphan_retention_minutes, renderer_memory_psi_limit_percent, renderer_io_psi_limit_percent, resource_shortage_limit_minutes] }
+        - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, max_service_account_active_jobs, source_orphan_retention_minutes, renderer_memory_psi_limit_percent, renderer_io_psi_limit_percent, resource_shortage_limit_minutes, preview_max_dpi, preview_max_edge_pixels, preview_max_pixels, preview_max_variants_per_page, preview_max_variants_per_job] }
         - { $ref: "#/components/schemas/RetentionSettingKey" }
     RetentionUserId:
       type: string
       pattern: "^[A-Za-z0-9_-]{1,128}$"
-      description: Optional scope for artifact, Project artifact, Source, preview and log hours or pinning permission.
+      description: Optional scope for retention hours or pinning. Set and reset also support the storage and active Job limits per user.
     RetentionPreview:
       type: object
       required: [key, currentValue, proposedValue, unit, existingItemsChanged]
@@ -2742,7 +2819,7 @@ components:
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
         value: { $ref: "#/components/schemas/RuntimeSettingValue" }
         source: { type: string, enum: [database, host, default] }
-        unit: { type: string, enum: [jobs, bytes, minutes, hours, days, count, percent] }
+        unit: { type: string, enum: [jobs, bytes, minutes, hours, days, count, percent, DPI, px, PNG] }
         minimum: { type: number, minimum: 0 }
         maximum: { type: integer, minimum: 1 }
         fallback: { $ref: "#/components/schemas/RuntimeSettingValue" }

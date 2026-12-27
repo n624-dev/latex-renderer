@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Este sitio)
 description: Conecta Remote MCP mediante OAuth o usa Local MCP para trabajar directamente con archivos locales.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3db4c0e0b560"
-translatedFrom: "7208b0ee3c3b"
+revision: "5ad2f2a4fcc6"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Sigue estos pasos si tienes una cuenta en este sitio. [Conexiones con IA (Tu propio servidor)](/es/docs/ai-connections/)
@@ -34,6 +34,8 @@ Consulta `get_authoring_guide`, `remote`. Elige la revisión con `get_project` y
 Pasa `conditions.version` de `get_project_document_state` como `conditionsVersion` a `update_project_file` o `save_project_draft`. Si recibes `conditions: null`, envía `conditionsVersion: null`.
 
 Comprueba con `get_project_draft` si hay un borrador compartido. Si lo hay, lee con `get_project_draft_file` los archivos que vas a editar. Si no, crea uno con `open_project_draft` y el `revisionId` seleccionado.
+
+`get_project_draft` — Para ver los archivos del borrador por páginas, indica `pageSize` (1–50). Pasa `nextCursor` como `cursor` hasta que `nextCursor` sea `null`. Si recibes `DRAFT_VERSION_CONFLICT`, descarta las páginas anteriores y vuelve a empezar sin `cursor`.
 
 Pasa el valor `draft.version` obtenido como `version` a `apply_project_changes`. Revisa la nueva versión con `render_project_draft` y guárdala con `save_project_draft`.
 

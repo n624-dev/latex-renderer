@@ -4,9 +4,9 @@ category: API
 title: 公開API
 description: HTTP リクエストで ZIP を送り、変換の状態を確認して PDF を取得します。
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "33c1ed78b0cb"
+revision: "2d422c924259"
 ---
 
 ## 利用の流れ
@@ -144,6 +144,8 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 >   - `read-only`：閲覧は可能です。プロジェクトの変更やソースの書き込みは、予約済みのアップロードも含めて拒否されます。
 >   - `lockdown` (`503 LOCKDOWN`)：新しいリクエスト、閲覧、ダウンロードを拒否し、転送を中断します。実行中の変換は待ち行列に戻り、管理者が解除するまで待機します。短時間の停止でも、プレビュー生成、PDF 検査、文書の動作確認は待ち行列に戻ります。
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — 下書きのファイル一覧を分けて読むには `pageSize`（1〜50）を指定します。`nextCursor` が `null` になるまで、`nextCursor` を `cursor` に渡します。`DRAFT_VERSION_CONFLICT` の場合は取得済みの一覧を破棄し、`cursor` を外して最初から読み直します。
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20`：単発を含むアカウントのジョブを状態で絞り込めます。下書きのプレビューは除きます。 次のページ：`status=failed&cursor=<nextCursor>`.
 
 成果物の自動削除後も履歴は保存期間中残ります。`status` と `detailAccess` が `expired` の場合、詳細は開けません。
@@ -177,7 +179,7 @@ Idempotency-Key: <16〜200文字>
 {"size":12345,"sha256":"64文字の小文字16進値"}
 ```
 
-2. `uploadRequired: true` の場合のみ、ZIP をアップロードします（予約時のサイズ・SHA-256 と完全一致が必要。成功時は HTTP `204`）。
+2. `uploadRequired: true` の場合のみ、ZIP をアップロードします（予約時のサイズ・SHA-256 と完全一致が必要。成功時は HTTP `204`）。再利用や再送の際に保存済みの ZIP がない場合やサイズが異なる場合は `409 SOURCE_NOT_READY` が返ります。
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

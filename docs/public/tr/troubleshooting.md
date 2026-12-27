@@ -6,7 +6,7 @@ description: Giriş, kurulum, dönüştürme ve indirme sorunlarının nedenleri
 navOrder: 60
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "25a23ff87ac9"
+revision: "60699fe186f8"
 translatedFrom: "af8be4538ef1"
 ---
 
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 Açık sorunları ve geçmişi görmek için yönetim menüsünden [Bildirimler](/admin/notifications/) sayfasını açın. Sayı, okunmamış açık bildirimleri gösterir. Sorunu incelemek için bildirimdeki bağlantıyı izleyin. Herkes için okundu olarak işaretlemek sorunu kapatmaz.
 
 Yöneticiler `n624-latex admin notifications list` komutunu çalıştırabilir veya `n624-latex admin` menüsünden `notifications` seçebilir. Geçmiş için `--all` ekleyin. `n624-latex admin notifications get ID` ayrıntıları gösterir. `n624-latex admin notifications seen ID --yes` bildirimi herkes için okundu olarak işaretler. Sorun giderildiğinde bildirim kapanır. Yedek uyarılarını yalnızca sahipler görebilir.
+
+[Bildirim gönderimi](/tr/docs/server-setup/#notification-delivery) — Sunucu sorun başladığında ve çözüldüğünde bildirim gönderir ve en fazla beş kez dener. Sahipler hataları ve kuyruk sayısını kontrol edip ayarları düzeltebilir ve test gönderebilir.
 
 ## Sık karşılaşılan sorunlar {#代表的な問題}
 

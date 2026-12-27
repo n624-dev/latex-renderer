@@ -311,6 +311,7 @@
   "Switch the active signing key before revoking the previous key": "Před odvoláním předchozího klíče přepněte aktivní podpisový klíč",
   "TeX image manager is not configured": "Nenastaveno: správce obrazů TeXu",
   "TeX image manager is unavailable": "Nedostupné: správce obrazů TeXu",
+  "The draft changed. Restart the file list without a cursor.": "Koncept se změnil. Načtěte seznam souborů od začátku bez cursor.",
   "The draft has changed since it was loaded": "Koncept se od načtení změnil.",
   "The final active owner cannot be demoted": "Poslednímu aktivnímu vlastníkovi nelze snížit roli",
   "The final active owner cannot be disabled": "Posledního aktivního vlastníka nelze zakázat",

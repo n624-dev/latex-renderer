@@ -235,3 +235,12 @@ Migration 56 adds empty sign-in requests and rate limits. Manual identity
 registration clears a pending request for that exact identity. Snapshots
 include requests and cooldowns. Upgrade APIs and cleanup together. Restore
 the matching pre-upgrade database and storage to downgrade.
+
+Migration 57 adds an empty table keyed by user and setting.
+Database snapshots include the limits. Upgrade all APIs and the Worker
+together. Restore the pre-upgrade database and storage to downgrade.
+
+Migration 58 stores optional dimensions on the existing
+PDF preview document. Existing rows keep a null value. Upgrade the Worker
+and APIs together. Restore the matching pre-upgrade database and storage
+to downgrade.

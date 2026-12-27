@@ -114,6 +114,7 @@ const readOnly = {
       30,
       "Cleanup recovery deadline. Changing it separately from upload tickets can expire live uploads.",
     ],
+    RENDERER_RELAY_HTTPS_ENABLED: [null, "Managed in server setup."],
     RENDERER_RELAY_INSTANCE_ID: [null, "External gateway enrollment."],
     RENDERER_RELAY_INSTANCE_KEY_FILE: [
       null,

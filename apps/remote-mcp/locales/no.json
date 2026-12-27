@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Utkast eller null. Angi pageSize for å dele fillisten i sider og send nextCursor som cursor.",
   "showOutputRetention": "Vis hvordan prosjektresultater lagres",
   "listKeptOutputs": "Viser lagrede jobber. Oppgi nextCursor som cursor for å fortsette.",
   "changeOutputRetention": "Endre hvordan resultater lagres",

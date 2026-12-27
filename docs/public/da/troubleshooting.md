@@ -4,9 +4,9 @@ category: Fejlfinding og sikkerhed
 title: Fejlfinding
 description: Find årsagen til problemer med login, installation, konvertering og download.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "00422bb3d3bd"
+revision: "b256cff69a20"
 translatedFrom: "af8be4538ef1"
 ---
 
@@ -19,6 +19,8 @@ translatedFrom: "af8be4538ef1"
 Åbn [Meddelelser](/admin/notifications/) i administrationsmenuen for at se åbne problemer og historik. Tallet viser antallet af ulæste åbne meddelelser. Følg linket i meddelelsen for at undersøge problemet. At markere den som læst for alle lukker ikke problemet.
 
 Administratorer kan køre `n624-latex admin notifications list` eller vælge `notifications` i menuen `n624-latex admin`. Tilføj `--all` for at se historikken. `n624-latex admin notifications get ID` viser detaljer. `n624-latex admin notifications seen ID --yes` markerer meddelelsen som læst for alle. Den lukkes, når problemet er løst. Kun ejere kan se meddelelser om sikkerhedskopier.
+
+[Afsendelse af beskeder](/da/docs/server-setup/#notification-delivery) — Serveren giver besked, når et problem opstår og løses, og prøver op til fem gange. Ejere kan kontrollere fejl og kølængde, rette indstillingerne og sende en prøve.
 
 ## Almindelige problemer {#代表的な問題}
 

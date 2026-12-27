@@ -73,7 +73,7 @@ interface OwnerConsumerState {
   enabled: string;
 }
 export interface AuthenticationJournal {
-  format: 1 | 2 | 3 | 4;
+  format: 1 | 2 | 3 | 4 | 5;
   phase: "pending" | "committed" | "restoring-activation";
   consumerStates?: Record<string, OwnerConsumerState>;
   bootId?: string;
@@ -149,6 +149,7 @@ export interface AuthenticationChangeHost {
     | (OwnerConsumerState & { failed?: boolean })
     | null
     | Promise<(OwnerConsumerState & { failed?: boolean }) | null>;
+  reloadUnits?(): void | Promise<void>;
   runOwnerUnit?(
     this: void,
     action: string,
@@ -167,6 +168,7 @@ export interface AuthenticationChangeHost {
     this: void,
     contents: string,
     units: readonly string[],
+    options?: { relayOnly?: boolean },
   ): void | Promise<void>;
 }
 export function recoverAuthenticationChange(

@@ -86,6 +86,7 @@ function pager(
     );
   for (let n = 1; n <= count; n++) select.add(new Option(String(n), String(n)));
   const page = () => Number(select.value);
+  let current = job;
   const settings = pngSizeControl({
     message: appMessage,
     cancelLabel: appMessage("dialogCancel"),
@@ -93,14 +94,16 @@ function pager(
     fetcher,
     jobUrl: "/app/api/v1/jobs/" + job.id,
     page,
-    pageSize: () =>
+    limitsForJob: () => current.previewLimits,
+    savedSizes: () => current.previewVariants,
+    pageSize: () => current.previewPageSizes?.[page() - 1],
+    defaultSize: () =>
       image.hidden || !image.naturalWidth
         ? undefined
         : { width: image.naturalWidth, height: image.naturalHeight },
   });
   required(host.querySelector(".bar"), ".bar").append(settings.element);
-  let current = job,
-    version = 0;
+  let version = 0;
   const update = () => {
     const n = page(),
       request = ++version;
@@ -110,6 +113,7 @@ function pager(
     image.hidden = true;
     image.removeAttribute("src");
     actions.replaceChildren();
+    settings.update();
     const existing = previewForPage(current, n);
     const path =
       existing?.relativePath ?? "previews/page-" + String(n) + ".png";
@@ -173,7 +177,6 @@ function pager(
       open.className = "btn quiet";
       actions.append(open);
     }
-    settings.update();
   };
   if (root.id === "app-job-detail") {
     host.id = "preview";

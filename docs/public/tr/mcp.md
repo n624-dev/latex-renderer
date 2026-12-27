@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Bu site)
 description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğrudan çalışmak için Local MCP kullanın.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c456c9c61d30"
-translatedFrom: "7208b0ee3c3b"
+revision: "e46c79aa723e"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -34,6 +34,8 @@ ChatGPT veya Claude’u (web ya da masaüstü) sunucuya bağlamak için **Remote
 `get_project_document_state` sonucundaki `conditions.version` değerini `update_project_file` veya `save_project_draft` aracına `conditionsVersion` olarak iletin. `conditions: null` için `conditionsVersion: null` kullanın.
 
 `get_project_draft` ile ortak taslak olup olmadığını kontrol edin. Varsa düzenleyeceğiniz dosyaları önce `get_project_draft_file` ile okuyun. Yoksa seçtiğiniz `revisionId` değerini `open_project_draft` aracına ileterek bir taslak oluşturun.
+
+`get_project_draft` — Taslak dosyalarını sayfa sayfa listelemek için `pageSize` (1–50) ayarlayın. `nextCursor` değeri `null` olana kadar `nextCursor` değerini `cursor` olarak gönderin. `DRAFT_VERSION_CONFLICT` hatasında önceki sayfaları atıp `cursor` olmadan baştan başlayın.
 
 Dönen `draft.version` değerini `apply_project_changes` aracına `version` olarak iletin. Yeni sürümü `render_project_draft` ile önizleyin ve `save_project_draft` ile kaydedin.
 

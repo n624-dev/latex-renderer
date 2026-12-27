@@ -373,6 +373,9 @@ function registerAuthoringTools(
       name,
       {
         ...definition,
+        ...(name === "get_project_draft" && {
+          description: mcpText(locale, "draftFilePages"),
+        }),
         ...(name === "search_fonts" && {
           description:
             mcpText(locale, "registeredFontSearch") +
@@ -541,7 +544,9 @@ function registerAuthoringTools(
                         diagnostics ??
                         renderLog ??
                         finalVersion ??
-                        (name === "get_project_output_retention" ||
+                        ((structuredContent.operation === "get_project_draft" &&
+                          structuredContent.result?.nextCursor !== undefined) ||
+                        name === "get_project_output_retention" ||
                         name === "update_project_output_retention"
                           ? JSON.stringify(structuredContent.result)
                           : undefined) ??
@@ -577,10 +582,13 @@ function registerAuthoringTools(
               {
                 type: "text" as const,
                 text:
-                  failure.error.code === "USER_STORAGE_QUOTA" ||
-                  failure.error.details
-                    ? storageQuotaSummary(failure.error)
-                    : `${definition.title} failed (${failure.error.code}).`,
+                  name === "get_project_draft" &&
+                  failure.error.code === "DRAFT_VERSION_CONFLICT"
+                    ? mcpText(locale, "restartDraftFiles")
+                    : failure.error.code === "USER_STORAGE_QUOTA" ||
+                        failure.error.details
+                      ? storageQuotaSummary(failure.error)
+                      : `${definition.title} failed (${failure.error.code}).`,
               },
             ],
             isError: true,

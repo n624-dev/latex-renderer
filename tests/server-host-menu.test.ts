@@ -372,7 +372,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
   });
   it("keeps local recovery available on a failed review and exits without applying", async () => {
     const { api, run } = fixture();
-    const io = terminal(["4", "3", "6", ""]);
+    const io = terminal(["4", "3", "7", ""]);
     const host = {
       current: () => {
         throw new Error(secret);
@@ -382,7 +382,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
     };
     expect(await runServerSetupCui(host, io, api)).toEqual({ applied: false });
     expect(run).toHaveBeenCalledExactlyOnceWith("listUsers", undefined);
-    expect(io.lines).toContain("6. " + terminalSetupText("restoreMenu"));
+    expect(io.lines).toContain("7. " + terminalSetupText("restoreMenu"));
     expect(io.ask).toHaveBeenLastCalledWith(
       terminalSetupText("restorePrompt") + " ",
     );

@@ -1,4 +1,5 @@
 import { lockdownResponse } from "@latex-renderer/shared";
+import { compactMcpSchema } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { createHash, randomBytes } from "node:crypto";
 import {
   ProtocolError,
@@ -149,7 +150,9 @@ export function createNativeUploads(options: {
         name,
         title: definition.title,
         description: definition.description,
-        inputSchema: z.toJSONSchema(definition.schema) as Tool["inputSchema"],
+        inputSchema: compactMcpSchema(
+          z.toJSONSchema(definition.schema),
+        ) as Tool["inputSchema"],
         annotations: {
           title: definition.title,
           readOnlyHint: false,

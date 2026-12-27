@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Asistente de configuración del servidor
 description: Configura la autenticación, HTTPS y los límites de ejecución en un servidor preparado desde un navegador o una terminal.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "1f875543c1d3"
-translatedFrom: "3e80c4b9cb27"
+revision: "733238ee9bec"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [Configuración](/admin/settings/) → **Longitud máxima de la cola** → **Editar**. Para quitar el cambio, elige **Restablecer el valor predeterminado del servidor**, indica un motivo y confirma. Establecer o quitar un cambio requiere acceso de escritura a la Admin API. Solo un propietario puede aumentar un límite.
+
+En Administración → Usuarios, abre **Uso y límites** para ver el almacenamiento y los trabajos pendientes, sus límites y su origen. Solo los propietarios pueden aumentar los límites, incluso al restablecerlos. Al reducirlos se conservan los archivos y los trabajos aceptados. Cada usuario puede ver sus límites en Almacenamiento o con `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### Condiciones para iniciar un renderizado {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Recuperación pendiente — `sudo n624-latex server config recover`
+
+## Envío de notificaciones {#notification-delivery}
+
+El envío está desactivado de forma predeterminada. Tras la instalación, el propietario del servidor puede elegir eventos por destino en el navegador o terminal, guardar y enviar una prueba. Usa HTTPS con una clave HMAC de al menos 32 caracteres o SMTP. Para SMTP, elige TLS desde el inicio (normalmente en el puerto 465) o STARTTLS tras el saludo (normalmente en el 587).
+
+Elige eventos. Deja todos los campos del destino en blanco para conservarlo. Cambiarlo o desactivarlo borra los mensajes pendientes.
+
+El servidor avisa al abrir y resolver un problema, con hasta cinco intentos. Los propietarios pueden revisar los fallos y la cola, corregir los ajustes y enviar una prueba.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

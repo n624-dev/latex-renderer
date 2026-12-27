@@ -4,9 +4,9 @@ category: AI・MCP
 title: AI連携（このサイト）
 description: OAuthで接続するRemote MCPと、ローカルファイルを扱うLocal MCPの使い分けです。
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "7208b0ee3c3b"
+revision: "b0e46a6651a7"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
@@ -31,6 +31,8 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
 接続先のツール一覧に `get_authoring_guide` がある場合は、最初に `remote` を取得します。既存のProjectを開くときは `get_project` で改訂を選び、その版のファイル一覧と本文を取得します。本文が複数回に分かれる場合は `nextOffset` を使い、全文がそろってから編集します。
 
 `get_project_draft` で共有下書きを確認します。既にある場合は、編集するファイルを先に `get_project_draft_file` で読みます。ない場合だけ、選んだ `revisionId` を `open_project_draft` に指定して作成します。
+
+`get_project_draft` — 下書きのファイル一覧を分けて読むには `pageSize`（1〜50）を指定します。`nextCursor` が `null` になるまで、`nextCursor` を `cursor` に渡します。`DRAFT_VERSION_CONFLICT` の場合は取得済みの一覧を破棄し、`cursor` を外して最初から読み直します。
 
 返された `draft.version` を `apply_project_changes` の `version` に指定して複数ファイルをまとめて更新します。変更後の `version` で `render_project_draft` を使って試し描画し、`save_project_draft` で保存します。
 

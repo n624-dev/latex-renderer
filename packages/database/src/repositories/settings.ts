@@ -1,6 +1,12 @@
+import {
+  previewResolutionLimits,
+  type PreviewResolutionLimits,
+} from "@latex-renderer/contracts";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  defaultMaxUserActiveJobs,
   isLegacyOrphanDefault,
+  previewSettingDefinitions,
   resolveSettingDefinition,
   retentionSettingDefinitions,
   runtimeSettingKeys,
@@ -11,6 +17,12 @@ export const draftRetentionPolicyRevisionKey =
   "draft_retention_policy_revision";
 
 export const pinningKey = "allow_project_artifact_pinning";
+export const userLimitKeys = [
+  "max_user_storage_bytes",
+  "max_user_active_jobs",
+] as const;
+export type UserLimitKey = (typeof userLimitKeys)[number];
+
 export const userRetentionKeys = [
   "artifact_retention_hours",
   "source_retention_hours",
@@ -43,6 +55,76 @@ export class SettingsRepository {
   value<T>(key: string, fallback: T): T {
     const row = this.get(key);
     return row === undefined ? fallback : (JSON.parse(row.value_json) as T);
+  }
+
+  activeJobLimit(userId: string) {
+    return this.userLimit(
+      userId,
+      "max_user_active_jobs",
+      defaultMaxUserActiveJobs,
+    );
+  }
+
+  userLimit(userId: string, key: UserLimitKey, fallback: number) {
+    const hostValue = this.value(key, fallback);
+    const row = this.db
+      .prepare(
+        "SELECT value,allow_above_host FROM user_limits WHERE user_id=? AND key=?",
+      )
+      .get(userId, key) as
+      { value: number; allow_above_host: number } | undefined;
+    // A restriction set by an administrator must not become a grant if
+    // the host policy is tightened later.
+    const inherited =
+      !row || (row.allow_above_host === 0 && row.value > hostValue);
+    return {
+      key,
+      hostValue,
+      override: row?.value ?? null,
+      source: inherited ? ("host" as const) : ("user" as const),
+      value: inherited ? hostValue : row.value,
+    };
+  }
+
+  setUserLimit(
+    userId: string,
+    key: UserLimitKey,
+    value: number | undefined,
+    allowAboveHost: boolean,
+  ) {
+    if (value === undefined) {
+      this.db
+        .prepare("DELETE FROM user_limits WHERE user_id=? AND key=?")
+        .run(userId, key);
+      return;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO user_limits(user_id,key,value,allow_above_host) VALUES(?,?,?,?)
+       ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value,allow_above_host=excluded.allow_above_host`,
+      )
+      .run(userId, key, value, Number(allowAboveHost));
+  }
+
+  previewLimits(): PreviewResolutionLimits {
+    type Key = keyof typeof previewSettingDefinitions;
+    const rows = this.listMutable(
+      Object.keys(previewSettingDefinitions) as Key[],
+    );
+    const read = (key: Key) =>
+      resolveSettingDefinition(
+        key,
+        previewSettingDefinitions[key],
+        rows.find((row) => row.key === key),
+      ).value;
+    return {
+      maxDpi: read("preview_max_dpi"),
+      maxPixels: read("preview_max_pixels"),
+      maxEdgePixels: read("preview_max_edge_pixels"),
+      maxVariantsPerPage: read("preview_max_variants_per_page"),
+      maxVariantsPerJob: read("preview_max_variants_per_job"),
+      maxFileBytes: previewResolutionLimits.maxFileBytes,
+    };
   }
 
   allowsProjectPinning(userId: string): boolean {

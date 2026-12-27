@@ -4,10 +4,10 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "fa351d410811"
-translatedFrom: "33c1ed78b0cb"
+revision: "1038e66d65a1"
+translatedFrom: "2d422c924259"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -144,6 +144,8 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 >   - `read-only` — 조회는 가능합니다. 예약된 업로드를 포함한 소스 쓰기와 프로젝트 변경은 차단됩니다.
 >   - `lockdown` (`503 LOCKDOWN`) — 새 요청, 조회, 다운로드를 차단하고 전송을 중단합니다. 실행 중인 렌더링은 대기열로 돌아가 관리자가 중지를 해제할 때까지 기다립니다. 잠시만 중지해도 미리보기 생성, PDF 검사, 문서 테스트가 대기열로 돌아갑니다.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — 초안 파일 목록을 페이지별로 보려면 `pageSize`(1~50)를 지정하세요. `nextCursor`가 `null`이 될 때까지 `nextCursor`를 `cursor`에 넣으세요. `DRAFT_VERSION_CONFLICT`가 발생하면 이전 페이지를 버리고 `cursor` 없이 처음부터 다시 읽으세요.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — 일회성 렌더링을 포함한 계정 작업을 상태별로 볼 수 있습니다. 초안 미리보기는 제외됩니다. 다음 페이지 — `status=failed&cursor=<nextCursor>`.
 
 결과물이 자동으로 삭제돼도 기록 보관 기간까지 작업이 목록에 남습니다. `status`와 `detailAccess`가 모두 `expired`이면 세부 정보를 열 수 없습니다.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. `uploadRequired: true`일 때만 ZIP을 업로드합니다. 예약한 크기 및 SHA-256과 정확히 일치해야 하며 성공 시 HTTP `204`를 반환합니다.
+2. `uploadRequired: true`일 때만 ZIP을 업로드합니다. 예약한 크기 및 SHA-256과 정확히 일치해야 하며 성공 시 HTTP `204`를 반환합니다. 저장된 ZIP이 없거나 크기가 달라진 경우 재사용하거나 요청을 다시 보내면 `409 SOURCE_NOT_READY`가 반환됩니다.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

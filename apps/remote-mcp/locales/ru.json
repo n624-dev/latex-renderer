@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Черновик или null. Для списка файлов по страницам задайте pageSize и передайте nextCursor в cursor.",
   "showOutputRetention": "Показать настройки хранения результатов проекта",
   "listKeptOutputs": "Список сохранённых заданий. Для продолжения передайте nextCursor в cursor.",
   "changeOutputRetention": "Изменить хранение результатов",

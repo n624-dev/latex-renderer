@@ -324,6 +324,7 @@ export function createAuthenticationChangeHost(setupOperation = true) {
         failed: ActiveState === "failed",
       };
     },
+    reloadUnits: () => systemctl("daemon-reload"),
     runOwnerUnit: (action, unit) => systemctl(action, unit),
     ownerHealth: (contents, services) =>
       checkAuthenticationHealth(
@@ -364,7 +365,7 @@ export function createAuthenticationChangeHost(setupOperation = true) {
         requireAuthenticationOwner(database, plan),
       );
     },
-    preflight: async (contents, units) => {
+    preflight: async (contents, units, { relayOnly = false } = {}) => {
       if (
         setupOperation &&
         !host.active("latex-renderer-authentication-recovery.service")
@@ -400,6 +401,9 @@ export function createAuthenticationChangeHost(setupOperation = true) {
         throw new Error(
           "Server setup requires the existing managed database path",
         );
+      // A relay change neither replaces ingress nor changes sign-in settings.
+      // In particular, disabling it must work without a reachable provider.
+      if (relayOnly) return host.requireOwner(contents);
       const ingress = serverIngressFromEnvironment(values);
       failurePhase = "ingress-tls";
       verifyProductionIngressTls(ingress, gid);

@@ -50,6 +50,8 @@ import { assertRequestActive } from "./maintenance.js";
 export {
   draftRetentionPolicyRevisionKey,
   pinningKey,
+  userLimitKeys,
+  type UserLimitKey,
   userRetentionKeys,
   type UserRetentionKey,
 } from "./repositories/settings.js";
@@ -103,6 +105,9 @@ export {
 export {
   sourceRequestExpiresAt,
   sourceRetentionDeadline,
+  sourceStoragePath,
+  sourceArchivePresent,
+  assertSourceArchivePresent,
   assertSourceWritable,
   createSourceReference,
   registerReservedSource,

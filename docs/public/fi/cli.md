@@ -4,10 +4,10 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "8607c8f00ec0"
-translatedFrom: "c2338acf1948"
+revision: "ddb9d93b6ac6"
+translatedFrom: "844e98857a91"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 Käytä komennon `show` versiota. Lataa UTF-8-teksti uuteen tiedostoon, muokkaa sitä ja lähetä luonnoksen polut ja paikalliset tiedostot pareittain. Käytä palautettua versiota esikatseluun tai tallennukseen. Jos versiot ovat ristiriidassa, lataa erillinen kopio ja yhdistä muutokset ensin.
 
+`draft show` — Lue luonnoksen tiedostoluettelo sivuittain asettamalla `--page-size` (1–50). Anna `nextCursor` parametrin `--cursor` arvoksi, kunnes `nextCursor` on `null`. Jos saat virheen `DRAFT_VERSION_CONFLICT`, hylkää aiemmat sivut ja aloita alusta ilman parametria `--cursor`.
+
 `draft put` — Enintään 100 tiedostoa kerralla, 1 MiB tiedostoa kohti ja yhteensä 4 MiB.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

@@ -138,6 +138,16 @@ it("validates real Gateway replies for health, Projects, Drafts, environment and
   await expect(gatewayResponse(draftOperation, draft, 200)).resolves.toEqual({
     draft: null,
   });
+  const emptyPage = await request(
+    "GET",
+    `/api/v1/projects/${created.id}/draft?pageSize=1`,
+  );
+  await expect(
+    gatewayResponse(draftOperation, emptyPage, 200),
+  ).resolves.toEqual({
+    draft: null,
+    nextCursor: null,
+  });
   const missing = await request(
     "GET",
     `/api/v1/projects/project_${"0".repeat(32)}/draft`,
@@ -201,13 +211,16 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     );
   }
   const zip = await zipFiles(
-    [{ path: "main.tex", bytes: Buffer.from(pipelineDocument()) }],
+    [
+      { path: "main.tex", bytes: Buffer.from(pipelineDocument()) },
+      { path: "notes.tex", bytes: Buffer.from("% notes") },
+    ],
     {
       maxArchiveBytes: 1024,
       maxExtractedBytes: 1024,
       maxFileBytes: 1024,
-      maxFiles: 1,
-      maxEntries: 1,
+      maxFiles: 2,
+      maxEntries: 2,
       maxDepth: 10,
       maxNameLength: 200,
     },
@@ -404,7 +417,28 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   );
 
   await check("POST", projectPath + "/draft/open", 200, { revisionId });
-  await check("GET", projectPath + "/draft", 200);
+  expect(await check("GET", projectPath + "/draft", 200)).not.toHaveProperty(
+    "nextCursor",
+  );
+  const listing = (query: string, status = 200) =>
+    check("GET", projectPath + "/draft?" + query, status);
+  for (const query of [
+    "pageSize=1.5",
+    "pageSize=0",
+    "pageSize=51",
+    "cursor=",
+    "cursor=wrong",
+  ])
+    await listing(query, 400);
+  const firstPage = (await listing("pageSize=1")) as { nextCursor: string };
+  expect(firstPage).toMatchObject({
+    draft: { version: 1, files: [{ path: "main.tex" }] },
+  });
+  const continuation = "cursor=" + firstPage.nextCursor;
+  expect(await listing(continuation)).toMatchObject({
+    draft: { version: 1, files: [{ path: "notes.tex" }] },
+    nextCursor: null,
+  });
   await check("GET", projectPath + "/draft/file?version=1&path=main.tex", 200);
   const edit = {
     version: 1,
@@ -414,6 +448,13 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   await check("POST", projectPath + "/draft/changes", 200, edit);
   await check("POST", projectPath + "/draft/changes", 200, edit);
   await check("GET", projectPath + "/draft/file?version=1&path=main.tex", 409);
+  expect(await listing(continuation, 409)).toMatchObject({
+    error: {
+      code: "DRAFT_VERSION_CONFLICT",
+      currentVersion: 2,
+      message: expect.stringContaining("Restart") as unknown,
+    },
+  });
   const save = {
     version: 2,
     displayName: "Revised",

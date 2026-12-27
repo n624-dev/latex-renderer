@@ -4,10 +4,10 @@ category: CLI
 title: Преобразование документов и скачивание результатов с помощью CLI
 description: Компилируйте TeX в терминале и скачивайте PDF, журналы и изображения страниц.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "b22bceeb5b12"
-translatedFrom: "c2338acf1948"
+revision: "4dd7e91dcfa3"
+translatedFrom: "844e98857a91"
 ---
 
 В папке с файлом `main.tex` выполните `n624-latex main.tex`, чтобы сохранить там же PDF. При первом использовании [установите CLI](/ru/docs/client/) и настройте подключение.
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 Используйте версию из `show`. Скачайте текст UTF-8 в новый файл, отредактируйте его и передайте парами пути в черновике и локальные файлы. Для просмотра или сохранения используйте полученную версию. При конфликте скачайте отдельную копию и объедините изменения.
 
+`draft show` — Чтобы читать список файлов черновика по страницам, задайте `--page-size` (1–50). Передавайте `nextCursor` в `--cursor`, пока `nextCursor` не станет `null`. При ошибке `DRAFT_VERSION_CONFLICT` отбросьте полученные страницы и начните заново без `--cursor`.
+
 `draft put` — До 100 файлов за раз, до 1 МиБ на файл и 4 МиБ в сумме.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

@@ -4,10 +4,10 @@ category: ИИ и MCP
 title: Подключения к сервисам ИИ (Этот сайт)
 description: Подключите Remote MCP через OAuth или используйте Local MCP для работы непосредственно с локальными файлами.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3cc2404d16d9"
-translatedFrom: "7208b0ee3c3b"
+revision: "fc57f35290dc"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Следуйте этим инструкциям, если у вас есть учётная запись на этом сайте. [Подключения к сервисам ИИ (Свой сервер)](/ru/docs/ai-connections/)
@@ -34,6 +34,8 @@ translatedFrom: "7208b0ee3c3b"
 Передайте `conditions.version` из `get_project_document_state` как `conditionsVersion` в `update_project_file` или `save_project_draft`. При `conditions: null` укажите `conditionsVersion: null`.
 
 Проверьте с помощью `get_project_draft`, есть ли общий черновик. Если есть, прочитайте с помощью `get_project_draft_file` файлы, которые собираетесь изменить. Если нет, создайте черновик с помощью `open_project_draft`, указав выбранный `revisionId`.
+
+`get_project_draft` — Чтобы читать список файлов черновика по страницам, задайте `pageSize` (1–50). Передавайте `nextCursor` в `cursor`, пока `nextCursor` не станет `null`. При ошибке `DRAFT_VERSION_CONFLICT` отбросьте полученные страницы и начните заново без `cursor`.
 
 Передайте полученное значение `draft.version` в параметре `version` вызова `apply_project_changes`. Проверьте новую версию с помощью `render_project_draft` и сохраните её с помощью `save_project_draft`.
 

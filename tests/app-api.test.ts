@@ -823,7 +823,7 @@ describe("user Web application API", () => {
   });
 
   it("shares Sources across output-specific revisions and retains revision identity on rerender", async () => {
-    const { app, database } = setup(),
+    const { app, database, root } = setup(),
       headers = mutation("user");
     const project = (await (
       await app.request("/app/api/v1/projects", {
@@ -844,6 +844,9 @@ describe("user Web application API", () => {
         `UPDATE sources SET status='ready',paths_json='["main.tex"]' WHERE id=?`,
       )
       .run(source.sourceId);
+    const directory = join(root, "sources", source.sourceId);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "source.zip"), Buffer.alloc(123));
     const render = async (key: string, outputs: string[]) =>
       app.request("/app/api/v1/render-tickets", {
         method: "POST",

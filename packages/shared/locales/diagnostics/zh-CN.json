@@ -311,6 +311,7 @@
   "Switch the active signing key before revoking the previous key": "撤销旧密钥前，请先切换活动签名密钥",
   "TeX image manager is not configured": "未配置：TeX 镜像管理器",
   "TeX image manager is unavailable": "不可用：TeX 镜像管理器",
+  "The draft changed. Restart the file list without a cursor.": "草稿已更改。请移除 cursor，重新读取文件列表。",
   "The draft has changed since it was loaded": "草稿在加载后已更改。",
   "The final active owner cannot be demoted": "无法将最后一个活动所有者降级",
   "The final active owner cannot be disabled": "无法禁用最后一个活动所有者",

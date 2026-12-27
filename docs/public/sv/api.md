@@ -4,10 +4,10 @@ category: API
 title: Publikt API
 description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämta PDF-filen.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "b99283361443"
-translatedFrom: "33c1ed78b0cb"
+revision: "e367ee22b210"
+translatedFrom: "2d422c924259"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -144,6 +144,8 @@ Skicka rubriken `Prefer: render-production-v1` i båda anropen för att få info
 >   - `read-only` — Läsning är tillåten. Projektändringar och skrivning till källfiler blockeras, även för redan reserverade uppladdningar.
 >   - `lockdown` (`503 LOCKDOWN`) — Nya förfrågningar, visningar och nedladdningar blockeras. Överföringar avbryts. Pågående jobb återgår till kön tills en administratör häver stoppet. Även vid ett kort stopp återgår förhandsvisningar, PDF-kontroller och dokumenttester till kön.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Ange `pageSize` (1–50) för att läsa utkastets fillista sida för sida. Skicka `nextCursor` som `cursor` tills `nextCursor` är `null`. Vid `DRAFT_VERSION_CONFLICT` ska du kasta tidigare sidor och börja om utan `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrera kontots jobb efter status, även engångsjobb. Förhandsvisningar av utkast ingår inte. Nästa sida — `status=failed&cursor=<nextCursor>`.
 
 Efter automatisk rensning finns jobben kvar i historiken tills posten löper ut. När både `status` och `detailAccess` är `expired` kan du inte öppna detaljerna.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Ladda bara upp arkivet om `uploadRequired: true`. Storlek och SHA-256 måste exakt matcha reservationen. Ett lyckat svar är HTTP `204`.
+2. Ladda bara upp arkivet om `uploadRequired: true`. Storlek och SHA-256 måste exakt matcha reservationen. Ett lyckat svar är HTTP `204`. Vid återanvändning eller en upprepad begäran får du `409 SOURCE_NOT_READY` om den sparade ZIP-filen saknas eller har ändrat storlek.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

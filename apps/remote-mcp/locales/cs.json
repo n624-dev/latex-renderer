@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Koncept nebo null. Pro stránkování souborů nastavte pageSize a předejte nextCursor jako cursor.",
   "showOutputRetention": "Zobrazit uchování výstupů projektu",
   "listKeptOutputs": "Vypíše uchované úlohy. Pro pokračování předejte nextCursor jako cursor.",
   "changeOutputRetention": "Změnit uchování výstupů",

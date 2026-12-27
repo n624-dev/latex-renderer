@@ -310,6 +310,7 @@
   "Switch the active signing key before revoking the previous key": "以前の鍵を失効させる前に、使用中の署名鍵を切り替えてください",
   "TeX image manager is not configured": "未設定：TeXイメージマネージャー",
   "TeX image manager is unavailable": "利用できません：TeXイメージマネージャー",
+  "The draft changed. Restart the file list without a cursor.": "下書きが変わりました。cursor を外してファイル一覧を最初から取得してください。",
   "The draft has changed since it was loaded": "読み込み後に下書きが変更されました。",
   "The final active owner cannot be demoted": "最後の有効な所有者の役割を降格させることはできません",
   "The final active owner cannot be disabled": "最後の有効な所有者は無効化できません",

@@ -19,7 +19,11 @@ const usage = [
   "server ticket-keys remove KID --reason TEXT [--approval ID] [--format json|text]",
 ].join("\n");
 
-export async function setupTickets(input) {
+export function setupTickets(input) {
+  return setupKeyOperation(input, ticketOperation);
+}
+
+export async function setupKeyOperation(input, operation) {
   try {
     if (process.geteuid?.() !== 0) throw new Error();
     return await withHostMutationLock(async () => {
@@ -37,7 +41,7 @@ export async function setupTickets(input) {
       if (await restorePending()) return { error: "restoreBusy" };
       if (input.action !== "status") restoreServices().available();
       try {
-        return await ticketOperation(store, host, input, release);
+        return await operation(store, host, input, release);
       } catch (error) {
         if (await store.journal()) return { error: "ticketRecover" };
         throw error;
@@ -48,6 +52,8 @@ export async function setupTickets(input) {
       return { error: "restoreBusy" };
     return {
       error: [
+        "relayIdentity",
+        "relayUndo",
         "ticketUnsupported",
         "ticketUndo",
         "ticketWait",

@@ -1,3 +1,4 @@
+import { previewResolutionLimits } from "../packages/contracts/src/preview-resolution-limits.js";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -100,6 +101,7 @@ import {
   seedJobStorageMetadata,
 } from "./helpers/storage-diagnostics.js";
 import {
+  assertCatalogHeadroom,
   assertCompleteWireCatalog,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "../apps/remote-mcp/testing/catalog.js";
@@ -199,12 +201,13 @@ describe("Remote MCP HTTP server", () => {
         id: 1,
         method: "tools/list",
       });
-      const { result } = parseJsonRpcResponse(wire);
+      const reply = parseJsonRpcResponse(wire);
+      assertCatalogHeadroom(reply, wire);
+      const { result } = reply;
       expect(result.tools?.map(({ name }) => name).sort()).toEqual(
         Object.keys(rendererMcpToolPolicies).sort(),
       );
       expect(result).not.toHaveProperty("nextCursor");
-      // Leave room for a few more tools before the delivery limit.
       expect(Buffer.byteLength(wire)).toBeLessThan(240 * 1024);
     },
   );
@@ -259,6 +262,7 @@ describe("Remote MCP HTTP server", () => {
           "protected_web_download",
         ],
         previewLimits: {
+          ...previewResolutionLimits,
           selectedPagesPerRequest: 8,
           sheetPagesPerRequest: 4,
           inspectionImageBytes: 40_000,
@@ -1988,6 +1992,7 @@ describe("Remote MCP HTTP server", () => {
           protocolVersion,
           "bEaReR  ",
         );
+        assertCatalogHeadroom(listed);
         const catalog = assertCompleteWireCatalog(listed.result);
         expect(catalog.toolCount).toBeGreaterThan(20);
         expect(catalog.schemaCount).toBeGreaterThanOrEqual(catalog.toolCount);
@@ -3813,6 +3818,66 @@ describe("Remote MCP HTTP server", () => {
       buildSettings: {},
       noOp: false,
     });
+  });
+
+  it("pages Draft paths in snapshot order and restarts after an edit", async () => {
+    const f = await createFixture();
+    const extra = Array.from({ length: 56 }, (_, i) => ({
+      path: `章/file-${i}.tex`,
+      text: "% part",
+    }));
+    const { call, revisionId } = await draftProject(f, "original", extra);
+    const name = "get_project_draft";
+    expect(structuredResult(await call(name, {}))).toEqual({ draft: null });
+    expect(structuredResult(await call(name, { pageSize: 5 }))).toEqual({
+      draft: null,
+      nextCursor: null,
+    });
+    await call("open_project_draft", { revisionId });
+    const legacy = await call(name, {});
+    expect(contentText(legacy)).toContain("First 25");
+    expect(structuredResult(legacy)).not.toHaveProperty("nextCursor");
+    const { files, ...metadata } = structuredObject(legacy, "draft");
+    expect(files).toHaveLength(57);
+    const first = await call(name, { pageSize: 50 });
+    const cursor = structuredResult(first).nextCursor;
+    expect(cursor).toEqual(expect.any(String));
+    const next = await call(name, { cursor });
+    expect(structuredResult(next).nextCursor).toBeNull();
+    const seen: unknown[] = [];
+    for (const response of [first, next]) {
+      const { files, ...page } = structuredObject(response, "draft");
+      expect(page).toEqual(metadata);
+      const entries = files as { path: string }[];
+      expect(entries).toHaveLength(response === first ? 50 : 7);
+      expect(JSON.parse(contentText(response))).toEqual({
+        draft: { version: 1, files: entries.map(({ path }) => ({ path })) },
+        nextCursor: structuredResult(response).nextCursor,
+      });
+      seen.push(...entries);
+    }
+    expect(seen).toEqual(files);
+    const other = await draftProject(f, "other");
+    for (const invalid of [
+      await other.call(name, { cursor }),
+      await call(name, { cursor: "bad" }),
+    ])
+      expect(invalid.result.structuredContent).toMatchObject({
+        error: { code: "INVALID_CURSOR", status: 400 },
+      });
+    await call("apply_project_changes", {
+      version: 1,
+      idempotencyKey: "draft-page-edit-key",
+      files: [{ path: "main.tex", text: "new" }],
+    });
+    const stale = await call(name, { cursor });
+    expect(stale.result.structuredContent).toMatchObject({
+      error: { code: "DRAFT_VERSION_CONFLICT", status: 409, currentVersion: 2 },
+    });
+    expect(contentText(stale)).toContain("Restart");
+    expect(
+      structuredObject(await call(name, { pageSize: 1 }), "draft"),
+    ).toMatchObject({ version: 2, files: [{ path: "main.tex" }] });
   });
 
   it("rejects stale Remote edits and replacement after Web saves the shared Draft", async () => {

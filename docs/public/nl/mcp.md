@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Deze site)
 description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestanden via Local MCP.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "4c18ed01e50c"
-translatedFrom: "7208b0ee3c3b"
+revision: "69d79aad267b"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -34,6 +34,8 @@ Lees `get_authoring_guide`, `remote`. Kies de revisie met `get_project`. Lees me
 Geef `conditions.version` uit `get_project_document_state` als `conditionsVersion` door aan `update_project_file` of `save_project_draft`. Gebruik bij `conditions: null` de waarde `conditionsVersion: null`.
 
 Controleer met `get_project_draft` of er een gedeeld concept is. Zo ja, lees dan met `get_project_draft_file` de bestanden die je wilt bewerken. Zo niet, maak dan met `open_project_draft` een concept aan met de gekozen `revisionId`.
+
+`get_project_draft` — Stel `pageSize` (1–50) in om de bestanden van het concept per pagina te bekijken. Geef `nextCursor` door als `cursor` tot `nextCursor` gelijk is aan `null`. Negeer bij `DRAFT_VERSION_CONFLICT` de eerdere pagina’s en begin opnieuw zonder `cursor`.
 
 Geef de ontvangen waarde `draft.version` als `version` door aan `apply_project_changes`. Controleer de nieuwe versie met `render_project_draft` en sla die op met `save_project_draft`.
 

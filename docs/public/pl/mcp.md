@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Ta strona)
 description: Połącz Remote MCP przez OAuth lub skorzystaj z Local MCP, aby pracować bezpośrednio na plikach lokalnych.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "eb0725bfd2e2"
-translatedFrom: "7208b0ee3c3b"
+revision: "d38baa607d48"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Jeśli masz konto na tej stronie, wykonaj poniższe kroki. [Połączenia z usługami AI (Własny serwer)](/pl/docs/ai-connections/)
@@ -34,6 +34,8 @@ Przeczytaj `get_authoring_guide`, `remote`. Wybierz wersję za pomocą `get_proj
 Przekaż `conditions.version` z `get_project_document_state` jako `conditionsVersion` do `update_project_file` lub `save_project_draft`. Dla `conditions: null` podaj `conditionsVersion: null`.
 
 Sprawdź za pomocą `get_project_draft`, czy istnieje wspólny szkic. Jeśli tak, odczytaj za pomocą `get_project_draft_file` pliki, które chcesz edytować. W przeciwnym razie utwórz szkic za pomocą `open_project_draft`, podając wybrany `revisionId`.
+
+`get_project_draft` — Aby podzielić listę plików szkicu na strony, ustaw `pageSize` (1–50). Przekazuj `nextCursor` jako `cursor`, aż `nextCursor` przyjmie wartość `null`. Po błędzie `DRAFT_VERSION_CONFLICT` odrzuć poprzednie strony i zacznij od nowa bez `cursor`.
 
 Przekaż zwróconą wartość `draft.version` jako `version` do `apply_project_changes`. Sprawdź nową wersję za pomocą `render_project_draft` i zapisz ją za pomocą `save_project_draft`.
 

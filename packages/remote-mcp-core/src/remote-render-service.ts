@@ -551,7 +551,15 @@ export class RemoteRenderService {
   }
 
   getSharedDraft(identity: RemoteMcpIdentity, projectId: string) {
-    return this.projects.getSharedDraft(identity, projectId);
+    return this.getSharedDraftListing(identity, projectId, {}).draft;
+  }
+
+  getSharedDraftListing(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    options: Parameters<RendererDrafts["getDraftListing"]>[2],
+  ) {
+    return this.projects.getSharedDraftListing(identity, projectId, options);
   }
 
   startSharedDraft(
@@ -1113,12 +1121,13 @@ export class RemoteRenderService {
 
   async rendererCapabilities(identity: RemoteMcpIdentity, version: string) {
     requireScope(identity.scopes, "mcp:read");
-    return rendererCapabilities(
+    const result = await rendererCapabilities(
       this.environment,
       version,
       this.hasAttachmentImport(),
       this.resourceLimits,
     );
+    return { ...result, previewLimits: this.database.settings.previewLimits() };
   }
 
   listAuthoringProfiles(identity: RemoteMcpIdentity) {

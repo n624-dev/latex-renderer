@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (Your own server)
 description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.9.0"
-revision: "1d9aace502b8"
-translatedFrom: "b603d0658bd2"
+revision: "d6a1f9546e30"
+translatedFrom: "e34a0483e4c0"
 ---
 
 Use this guide to connect to your own server through the public gateway. [AI connections (This site)](/en/docs/mcp/)
@@ -99,6 +99,10 @@ The gateway stores connection details, account IDs, display names when supplied 
 - For **Under maintenance** or `429`, wait before retrying. If the response was interrupted, check the job before resubmitting.
 
 ## For server operators {#管理者向けの操作}
+
+Open **HTTPS relay** in server setup to check your public address. HTTPS on port 443 must serve `/mcp` and `/.well-known/oauth-protected-resource/mcp`.
+
+You can also check with `sudo n624-latex server ai https status --json`. Preview with `sudo n624-latex server ai https enable` or `sudo n624-latex server ai https disable`, then repeat the command with `--approval ID` to approve. Remote MCP restarts. Turning the relay off keeps the key shared with the agent.
 
 `server ai` also accepts its earlier name `server chatgpt`. Use `--skip` to defer setup. Register with `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, then configure and start the service separately. Check it with `sudo n624-latex server ai --status`.
 

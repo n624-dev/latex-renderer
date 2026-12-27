@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Den här webbplatsen)
 description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer via Local MCP.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "84aa5dfafb9a"
-translatedFrom: "7208b0ee3c3b"
+revision: "c7edce16bada"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Följ de här stegen om du har ett konto på den här webbplatsen. [AI-anslutningar (Egen server)](/sv/docs/ai-connections/)
@@ -34,6 +34,8 @@ Läs `get_authoring_guide`, `remote`. Välj version med `get_project`. Läs file
 Skicka `conditions.version` från `get_project_document_state` som `conditionsVersion` till `update_project_file` eller `save_project_draft`. Vid `conditions: null` anger du `conditionsVersion: null`.
 
 Kontrollera med `get_project_draft` om det finns ett delat utkast. Om det finns ett, använd `get_project_draft_file` för att läsa filerna innan du redigerar dem. Skapa annars ett utkast med `open_project_draft` och valt `revisionId`.
+
+`get_project_draft` — Ange `pageSize` (1–50) för att läsa utkastets fillista sida för sida. Skicka `nextCursor` som `cursor` tills `nextCursor` är `null`. Vid `DRAFT_VERSION_CONFLICT` ska du kasta tidigare sidor och börja om utan `cursor`.
 
 Skicka det returnerade värdet `draft.version` som `version` till `apply_project_changes`. Testa den nya versionen med `render_project_draft` och spara den med `save_project_draft`.
 

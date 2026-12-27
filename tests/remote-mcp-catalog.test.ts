@@ -7,7 +7,10 @@ import {
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { describe, expect, it } from "vitest";
 import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
-import { assertCompleteWireCatalog } from "../apps/remote-mcp/testing/catalog.js";
+import {
+  assertCatalogHeadroom,
+  assertCompleteWireCatalog,
+} from "../apps/remote-mcp/testing/catalog.js";
 const tool = {
   name: "read_status",
   title: "Read status",
@@ -17,6 +20,34 @@ const tool = {
   annotations: { readOnlyHint: true, destructiveHint: false },
 };
 describe("complete wire tool catalog validation", () => {
+  it("reports the largest tools at 90% of the UTF-8 reply budget", () => {
+    const largest = {
+      ...tool,
+      name: "large",
+      description: "文".repeat(70_000),
+    };
+    const reply = {
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        tools: [
+          tool,
+          largest,
+          { ...tool, name: "second", description: "x".repeat(1000) },
+        ],
+      },
+    };
+    const threshold = Math.ceil(256 * 1024 * 0.9);
+    largest.description += "x".repeat(
+      threshold - 1 - Buffer.byteLength(JSON.stringify(reply)),
+    );
+    expect(() => assertCatalogHeadroom(reply)).not.toThrow();
+    largest.description += "x";
+    expect(() => assertCatalogHeadroom(reply)).toThrow(
+      /235930 of 262144 bytes .*90%.*large \(\d+ bytes\), second \(\d+ bytes\), read_status/,
+    );
+  });
+
   it("compiles a single plain read-only tool and catalog subsets", () => {
     const tools = [
       tool,
@@ -151,6 +182,62 @@ describe("compact tool schemas", () => {
     }
   });
 
+  it("declares file arguments once and keeps the alternatives exclusive", () => {
+    const { inputSchema } = definitions.create_source;
+    const listed = inputSchema["~standard"].jsonSchema.input(options);
+    expect(listed).toHaveProperty("properties.files.items.allOf.0.oneOf", [
+      { required: ["text"] },
+      { required: ["base64"] },
+    ]);
+    const input = new Ajv2020().compile(listed);
+    for (const [contents, valid] of [
+      [{ text: "hello" }, true],
+      [{ base64: "YQ==" }, true],
+      [{}, false],
+      [{ text: "hello", base64: "YQ==" }, false],
+      [{ text: 123 }, false],
+    ] as const) {
+      const args = { files: [{ path: "main.tex", ...contents }] };
+      expect(input(args)).toBe(valid);
+      expect(inputSchema.safeParse(args).success).toBe(valid);
+    }
+  });
+
+  it("validates omitted nested scalar and array item types on the server", () => {
+    const { outputSchema } = definitions.create_source;
+    const output = new Ajv2020({ strictTypes: false }).compile(
+      outputSchema["~standard"].jsonSchema.output(options),
+    );
+    const source = {
+      id: `source_${"a".repeat(32)}`,
+      status: "ready",
+      size: 5,
+      sha256: "a".repeat(64),
+      paths: ["main.tex"],
+      createdAt: "2026-01-01",
+      expiresAt: "2026-01-02",
+      revisionOf: null,
+    };
+    const reply = {
+      success: true,
+      operation: "create_source",
+      result: { source },
+    };
+    expect(output(reply)).toBe(true);
+    expect(outputSchema.safeParse(reply).success).toBe(true);
+    for (const change of [{ size: "5" }, { paths: [1] }]) {
+      const invalid = {
+        ...reply,
+        result: { source: { ...source, ...change } },
+      };
+      expect(output(invalid)).toBe(true);
+      expect(outputSchema.safeParse(invalid).success).toBe(false);
+    }
+    expect(
+      output({ ...reply, result: { source: { ...source, paths: 1 } } }),
+    ).toBe(false);
+  });
+
   it("checks structured successes and errors independently and keeps strict server validation", () => {
     const { inputSchema, outputSchema } = definitions.delete_render;
     const ajv = new Ajv2020();
@@ -229,6 +316,8 @@ describe("production details", () => {
   );
 
   it.each(displayLocales)("explains paging and comparison in %s", (locale) => {
+    for (const field of ["pageSize", "nextCursor", "cursor"])
+      expect(mcpText(locale, "draftFilePages")).toContain(field);
     expect(mcpText(locale, "manifestDetails")).toContain("page.nextOffset");
     expect(mcpText(locale, "pdfComparisonDetails")).toContain("SHA-256");
     if (locale !== "en")

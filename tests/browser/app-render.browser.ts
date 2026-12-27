@@ -20,6 +20,7 @@ import {
   sourceArchiveBenchmarkSha256,
   sourceArchiveEntrypoint,
 } from "../fixtures/source-archive.mjs";
+import { previewResolutionLimits } from "../../packages/contracts/src/preview-resolution-limits.js";
 import { previewPng } from "../fixtures/preview-png.js";
 import {
   browserSettings,
@@ -114,6 +115,7 @@ async function fixture(
     statusErrors: new Set<string>(),
     sourceGate: Promise.resolve(),
     lazyPages: 0,
+    previewMetadata: {} as Record<string, unknown>,
     previewReady: undefined as number | undefined,
     previewRecovery: undefined as PreviewRecovery | undefined,
     previewPending: 0,
@@ -427,6 +429,7 @@ async function fixture(
             ]
           : [],
         ...(state.lazyPages > 0 ? { previewPageCount: state.lazyPages } : {}),
+        ...state.previewMetadata,
         ...(state.previewRecovery && {
           previewRecovery: {
             ...state.previewRecovery,
@@ -2446,6 +2449,64 @@ describe("App render in the selected browser", () => {
     expect(errors).toEqual([]);
   });
 
+  it("plans the selected page from the rotated PDF box and respects server limits before saving", async () => {
+    const { page, state, errors } = await fixture();
+    state.staged = true;
+    state.lazyPages = 3;
+    state.previewMetadata = {
+      previewLimits: {
+        ...previewResolutionLimits,
+        maxDpi: 300,
+        maxEdgePixels: 4000,
+        maxPixels: 9_000_000,
+      },
+      previewVariants: [
+        {
+          page: 3,
+          resolution: { mode: "heightPx", value: 4200 },
+          pixelWidth: 2000,
+          pixelHeight: 4200,
+        },
+      ],
+      previewPageSizes: [
+        { width: 595.28, height: 841.89 },
+        { width: 720, height: 360 },
+        null,
+      ],
+    };
+    const id = "job_00000000000000000000000000000001";
+    await page.goto(new URL(`/app/jobs/${id}/`, page.url()).href);
+    const settings = page.locator("#app-job-detail .png-size");
+    const open = settings.locator(":scope > button");
+    const value = settings.getByRole("spinbutton");
+    await open.click();
+    await value.fill("300");
+    expect(await value.getAttribute("max")).toBe("300");
+    await settings.getByText("予定寸法 2481 × 3508 px").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByLabel("プレビューのページ").selectOption("2");
+    await open.click();
+    await settings.getByText("予定寸法 3000 × 1500 px").waitFor();
+    await settings.getByRole("combobox").selectOption("heightPx");
+    expect(await value.getAttribute("max")).toBe("4000");
+    await value.fill("2100");
+    await settings.locator("dialog .primary").click();
+    expect(await settings.getByRole("status").textContent()).toContain(
+      "大きすぎる",
+    );
+    await value.fill("901");
+    await settings.getByText("予定寸法 1802 × 901 px").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByLabel("プレビューのページ").selectOption("3");
+    await open.click();
+    await settings.getByText("不明", { exact: true }).waitFor();
+    await value.fill("4200");
+    await settings
+      .getByText("予定寸法 2000 × 4200 px", { exact: true })
+      .waitFor();
+    expect(errors).toEqual([]);
+  });
+
   it("saves the selected page as a PNG in another size and explains refusals", async () => {
     const { page, state, errors } = await fixture();
     const id = "job_00000000000000000000000000000001";
@@ -2491,6 +2552,7 @@ describe("App render in the selected browser", () => {
     await expect.poll(() => state.previewCalls).toEqual([2]);
     await settings.getByRole("combobox").selectOption("widthPx");
     const pixels = settings.getByRole("spinbutton");
+    await settings.getByText("不明", { exact: true }).waitFor();
     await pixels.fill("8193");
     await save.click();
     expect(await status.textContent()).toBe(

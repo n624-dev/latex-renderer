@@ -4,10 +4,10 @@ category: ИИ и MCP
 title: Подключения к сервисам ИИ (Свой сервер)
 description: Подключите ChatGPT или Claude к своему серверу Renderer и настройте доступ.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.9.0"
-revision: "6e964a416baa"
-translatedFrom: "b603d0658bd2"
+revision: "7b16d42c76ab"
+translatedFrom: "e34a0483e4c0"
 ---
 
 Это руководство для тех, кто подключается к своему серверу через публичный шлюз. [Подключения к сервисам ИИ (Этот сайт)](/ru/docs/mcp/)
@@ -99,6 +99,10 @@ translatedFrom: "b603d0658bd2"
 - При **Техническое обслуживание** или `429` подождите. После обрыва связи проверьте задание перед повторной отправкой.
 
 ## Администрирование сервера {#管理者向けの操作}
+
+В настройках сервера откройте **Ретрансляция по HTTPS** и проверьте публичный адрес. Пути `/mcp` и `/.well-known/oauth-protected-resource/mcp` должны быть доступны по HTTPS через порт 443.
+
+Проверить состояние можно и командой `sudo n624-latex server ai https status --json`. Просмотрите изменения командой `sudo n624-latex server ai https enable` или `sudo n624-latex server ai https disable` и повторите её с `--approval ID` для подтверждения. Remote MCP перезапустится. После отключения общий с агентом ключ сохранится.
 
 Вместо `server ai` можно использовать прежнее имя `server chatgpt`. Параметр `--skip` откладывает настройку. Зарегистрируйте агента командой `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Отдельно настройте и запустите службу. Проверьте состояние командой `sudo n624-latex server ai --status`.
 

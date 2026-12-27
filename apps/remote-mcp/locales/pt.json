@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Rascunho ou null. Para listar arquivos por página, use pageSize e passe nextCursor como cursor.",
   "showOutputRetention": "Ver a retenção de resultados do projeto",
   "listKeptOutputs": "Lista as tarefas mantidas. Para continuar, passe nextCursor em cursor.",
   "changeOutputRetention": "Alterar a retenção de resultados",

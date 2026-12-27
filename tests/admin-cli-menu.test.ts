@@ -30,6 +30,42 @@ function terminal(answers: string[]) {
   };
 }
 
+it("shows server limits before changing a PNG setting through system config", async () => {
+  const root = new Command();
+  root
+    .command("system")
+    .command("config")
+    .command("set")
+    .argument("<key>")
+    .argument("<value>")
+    .requiredOption("--reason <reason>")
+    .requiredOption("--yes");
+  const io = terminal([
+    "1",
+    "1",
+    "1",
+    "preview_max_dpi",
+    "300",
+    "Capacity",
+    "y",
+  ]);
+  const limits = "preview_max_dpi 150–1200 DPI";
+  const result = await chooseAdminInvocation(root, io, false, undefined, () =>
+    Promise.resolve(limits),
+  );
+  expect(io.write).toHaveBeenCalledWith(limits);
+  expect(result?.args).toEqual([
+    "system",
+    "config",
+    "set",
+    "--reason=Capacity",
+    "--yes",
+    "--",
+    "preview_max_dpi",
+    "300",
+  ]);
+});
+
 it("offers only the verified Runtime engines and rejects unlisted menu choices", async () => {
   const sources = program.commands.find(
     (command) => command.name() === "sources",
@@ -298,6 +334,50 @@ it.each(["=value", "-value", "--", "--json"])(
   },
 );
 
+it("shows upcoming runs in the backup status menu", async () => {
+  const origin = "https://menu.example.test";
+  vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+  vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+  vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", "fixture-key");
+  vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+  vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json({
+        nextRuns: {
+          backup: "waiting",
+          verification: null,
+          cleanup: "2030-01-01T03:02:00.000Z",
+        },
+      }),
+    ),
+  );
+  const original = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const open = vi
+    .spyOn(menu, "openAdminMenu")
+    .mockResolvedValue({ args: ["backup", "status"] });
+  try {
+    Object.defineProperty(process.stdout, "isTTY", {
+      value: true,
+      configurable: true,
+    });
+    const input = Object.assign(Readable.from([]), { isTTY: true });
+    expect(await runAdminCli(["node", "admin"], input)).toBe(0);
+    const printed = stdout.mock.calls.map(([value]) => String(value)).join("");
+    expect(printed).toContain("Next backup: Waiting for other work to finish");
+    expect(printed).toContain("Next backup verification: Not scheduled");
+    expect(printed).toContain("Next system cleanup: 2030-01-01T03:02:00.000Z");
+  } finally {
+    if (original) Object.defineProperty(process.stdout, "isTTY", original);
+    else Reflect.deleteProperty(process.stdout, "isTTY");
+    open.mockRestore();
+    stdout.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
 it("runs backup retention status, preview and confirmed limits from the menu", async () => {
   const backup = program.commands.find(
     (command) => command.name() === "backup",
@@ -548,6 +628,35 @@ it("offers a parent with positional arguments only through its subcommands", asy
     expect.stringContaining("Run this command"),
   );
 });
+
+it.each(["set", "reset"])(
+  "asks for the user before confirming a %s of a per-user limit",
+  async (action) => {
+    const choices: string[] = [];
+    let command: MenuCommand = program;
+    for (const name of ["system", "config", action]) {
+      const child: MenuCommand = defined(
+        command.commands.find((c) => c.name() === name),
+      );
+      choices.push(String(command.commands.indexOf(child) + 1));
+      command = child;
+    }
+    const args = ["max_user_active_jobs", ...(action === "set" ? ["3"] : [])];
+    const io = terminal([...choices, ...args, "Review", "user_target", "y"]);
+    expect(await chooseAdminInvocation(program, io, false)).toEqual({
+      args: [
+        "system",
+        "config",
+        action,
+        "--reason=Review",
+        "--user=user_target",
+        "--yes",
+        "--",
+        ...args,
+      ],
+    });
+  },
+);
 
 it("runs the system configuration overview from the menu", async () => {
   const system = program.commands.find(

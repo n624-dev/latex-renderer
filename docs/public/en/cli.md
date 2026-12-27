@@ -4,10 +4,10 @@ category: CLI
 title: Compile and download results with the CLI
 description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "41ccd0ec59d0"
-translatedFrom: "c2338acf1948"
+revision: "0400ae945051"
+translatedFrom: "844e98857a91"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 Use the version from `show`. Download UTF-8 text to a new file, edit locally and send pairs of Draft paths and local files. Use the returned version to preview or save. On conflict, download a separate copy and merge first.
 
+`draft show` — To list Draft files in pages, set `--page-size` (1–50). Pass `nextCursor` as `--cursor` until `nextCursor` is `null`. On `DRAFT_VERSION_CONFLICT`, discard earlier pages and restart without `--cursor`.
+
 `draft put` — Up to 100 files per edit, 1 MiB each and 4 MiB total.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

@@ -475,6 +475,14 @@ and cleanup together. Older versions cannot enforce these limits. Rollback requi
 verified pre-upgrade database and corresponding storage. Resetting settings
 cannot restore deleted files.
 
+## Migration 057: Limits for single users
+
+The new `user_limits` table starts empty. Existing accounts inherit the current server settings. Encrypted SQLite backups include the overrides and their authorization to exceed the host default. Restore the matching database and storage together. Upgrade all admission services and the Worker together. Older versions cannot enforce the new limits. Keep `rollbackCompatible` false and restore the pre-upgrade backup to downgrade.
+
+## Migration 058: PNG page dimensions
+
+This migration adds a nullable `page_sizes_json` column to `job_preview_documents`. Existing PDFs keep their previous metadata. Deploy the APIs and Worker together and update the Runtime image to record page sizes on new Jobs. Older binaries reject the new schema and ignore the PNG settings. Keep `rollbackCompatible` false and restore the matching pre-upgrade database and storage to downgrade.
+
 ## Migration 056: Sign-in requests
 
 Migration 056 adds `sign_in_requests` and `sign_in_limits`, both empty, and a

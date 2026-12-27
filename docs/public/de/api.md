@@ -4,10 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "678b89fc6015"
-translatedFrom: "33c1ed78b0cb"
+revision: "a3c799eabc64"
+translatedFrom: "2d422c924259"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -144,6 +144,8 @@ Für Ausführungsdetails senden Sie bei beiden Anfragen den Header `Prefer: rend
 >   - `read-only` — Lesen bleibt möglich. Projektänderungen und Schreibzugriffe auf Quelldateien sind gesperrt, auch bei bereits reservierten Uploads.
 >   - `lockdown` (`503 LOCKDOWN`) — Neue Anfragen, Ansichten und Downloads sind gesperrt. Übertragungen stoppen. Laufende Aufträge kehren in die Warteschlange zurück, bis ein Administrator den Stopp aufhebt. Auch bei einem kurzen Stopp kommen Vorschauen, PDF-Prüfungen und Dokumenttests zurück in die Warteschlange.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Mit `pageSize` (1–50) lesen Sie die Dateiliste des Entwurfs seitenweise. Übergeben Sie `nextCursor` als `cursor`, bis `nextCursor` den Wert `null` hat. Bei `DRAFT_VERSION_CONFLICT` verwerfen Sie die bisherigen Seiten und beginnen ohne `cursor` von vorn.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtern Sie die Aufträge des Kontos einschließlich einmaliger Aufträge nach Status. Entwurfsvorschauen sind ausgenommen. Nächste Seite — `status=failed&cursor=<nextCursor>`.
 
 Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewahrungsfrist im Verlauf. Wenn `status` und `detailAccess` den Wert `expired` haben, sind keine Details mehr verfügbar.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Laden Sie das ZIP nur bei `uploadRequired: true` hoch. Größe und SHA-256 müssen der Reservierung exakt entsprechen. Die Erfolgsantwort ist HTTP `204`.
+2. Laden Sie das ZIP nur bei `uploadRequired: true` hoch. Größe und SHA-256 müssen der Reservierung exakt entsprechen. Die Erfolgsantwort ist HTTP `204`. Bei Wiederverwendung oder einer wiederholten Anfrage meldet der Server `409 SOURCE_NOT_READY`, wenn die gespeicherte ZIP-Datei fehlt oder sich ihre Größe geändert hat.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

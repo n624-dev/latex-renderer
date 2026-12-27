@@ -671,8 +671,12 @@ paths:
         and SyncTeX source-map paths. Account quotaUsedBytes includes internal
         accounting and retained metadata for expired or deleted Jobs. Retained
         Draft replies have a separate quota. Physical bytes are unmeasured.
+        user.quotaBytes reflects the effective account quota. Add user-limits to
+        the storage diagnostics preference for active Job usage and limit.
       parameters:
-        - { $ref: "#/components/parameters/StorageDiagnosticsPreference" }
+        - in: header
+          name: Prefer
+          schema: { type: string, enum: [storage-diagnostics-v2, "storage-diagnostics-v2, user-limits"] }
       security: [{ renderApiKey: [] }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
@@ -846,15 +850,33 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     get:
       summary: Get the version and file list of a shared draft
-      description: Requires the render:draft:read scope.
+      description: >-
+        Requires render:draft:read. Omit both parameters for the complete list.
+        Set pageSize to page draft.files in path order. Long paths can shorten a page.
+        Pass nextCursor as cursor for the same Project until null. The cursor keeps
+        the page size unless overridden. A change to the Draft version or base
+        revision returns DRAFT_VERSION_CONFLICT. Discard earlier pages and restart
+        without a cursor.
       security: [{ renderApiKey: [] }]
+      parameters:
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50 } }
+        - { in: query, name: cursor, schema: { type: string, minLength: 1, maxLength: 1024 } }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
           description: "Shared draft metadata or a null draft when none exists"
-          content: { application/json: { schema: { type: object, required: [draft], properties: { draft: { anyOf: [{ $ref: "#/components/schemas/Draft" }, { type: "null" }] } } } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [draft]
+                properties:
+                  draft: { anyOf: [{ $ref: "#/components/schemas/Draft" }, { type: "null" }] }
+                  nextCursor: { type: [string, "null"], description: Present only for paged requests. }
+        "400": { $ref: "#/components/responses/Error", description: "Invalid page size or cursor" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error", description: "DRAFT_VERSION_CONFLICT with currentVersion" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft/file:
     parameters:
@@ -1300,6 +1322,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error", description: "Reservation conflict or SOURCE_NOT_READY if the stored ZIP is missing or its size changed" }
         "429": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/render-tickets:
@@ -1352,6 +1375,7 @@ paths:
       description: >-
         Runtime details and limits require render:create. The renderer-mcp-capabilities preference includes Local MCP connection capabilities.
         With operation-availability, any active render key can read its Local MCP operation report.
+        Add preview-limits to operation-availability to include the current PNG limits in capabilities.connection.previewLimits when capabilities are available.
         In operationAvailability, search_fonts covers runtime queries. The additional report keys
         search_fonts.registered and search_fonts.check cover registered fonts and dependency checks.
         They require server storage and are not separate tools. missingScopes lists what the key lacks.
@@ -1359,7 +1383,7 @@ paths:
       parameters:
         - in: header
           name: Prefer
-          schema: { type: string, enum: [operation-availability, renderer-mcp-capabilities] }
+          schema: { type: string, enum: [operation-availability, renderer-mcp-capabilities, "operation-availability, preview-limits"] }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
@@ -2523,6 +2547,17 @@ components:
         - { type: object, required: [projectId, revisionId], properties: { projectId: { type: string }, revisionId: { type: string }, projectRevisionId: { type: string } } }
     RenewedJobTicket:
       { type: object, required: [jobTicket, expiresAt], properties: { jobTicket: { type: string }, expiresAt: { type: string, format: date-time } } }
+    PreviewLimits:
+      type: object
+      description: Effective server limits for new PNG sizes. The default 150 DPI preview is independent.
+      required: [maxDpi, maxEdgePixels, maxPixels, maxFileBytes, maxVariantsPerPage, maxVariantsPerJob]
+      properties:
+        maxDpi: { type: integer, minimum: 150, maximum: 1200 }
+        maxEdgePixels: { type: integer, minimum: 1, maximum: 8192 }
+        maxPixels: { type: integer, minimum: 1, maximum: 16000000 }
+        maxFileBytes: { type: integer, const: 10485760 }
+        maxVariantsPerPage: { type: integer, minimum: 1, maximum: 8 }
+        maxVariantsPerJob: { type: integer, minimum: 1, maximum: 200 }
     Capabilities:
       type: object
       required: [rendererVersion, texliveVersion, runtimeDigest, engineVerification, maxInlineArtifactBytes, engines, shellEscape, networkAccess, maxCompileSeconds, maxPdfPages, outputs, sourceLimits]
@@ -2539,6 +2574,20 @@ components:
         maxCompileSeconds: { type: integer, minimum: 0 }
         maxPdfPages: { type: integer, minimum: 0 }
         outputs: { $ref: "#/components/schemas/RenderOutputs" }
+        connection:
+          type: object
+          properties:
+            previewLimits:
+              type: object
+              description: Per-request limits for available operations. With preview-limits this also includes all fields of PreviewLimits.
+              properties:
+                selectedPagesPerRequest: { type: integer }
+                sheetPagesPerRequest: { type: integer }
+                downloadPagesPerRequest: { type: integer }
+                inspectionImageBytes: { type: integer }
+              anyOf:
+                - { $ref: "#/components/schemas/PreviewLimits" }
+                - { not: { required: [maxDpi] } }
         sourceLimits: { type: object, required: [inlineBytes, directBytes, directFiles, directFileBytes, uploadBytes,
            files, fileBytes, chunkBytes], properties: { inlineBytes: { type: integer, minimum: 0 }, directBytes: { type: integer,
            minimum: 0 }, directFiles: { type: integer, minimum: 0 }, directFileBytes: { type: integer, minimum: 0 },
@@ -2561,10 +2610,17 @@ components:
         state: { type: string, enum: [not_requested, queued, running, ready, failed] }
         errorCode: { type: [string, "null"] }
         report: { type: [object, "null"] }
+    ActiveJobUsage:
+      type: object
+      required: [used, limit]
+      properties:
+        used: { type: integer, minimum: 0, description: "Reserved, uploading, queued, validating and running Jobs across the account" }
+        limit: { type: integer, minimum: 1, description: Effective per-user limit before independent queue and service-account checks }
     ProjectStorageUsage:
       type: object
       required: [projectId, measuredAt, project, user, physicalBytes]
       properties:
+        activeJobs: { $ref: "#/components/schemas/ActiveJobUsage" }
         projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
         measuredAt: { type: string, format: date-time }
         project:

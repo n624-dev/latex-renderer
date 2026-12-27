@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Brouillon ou null. Pour paginer les fichiers, utilisez pageSize puis passez nextCursor dans cursor.",
   "showOutputRetention": "Voir la conservation des résultats du projet",
   "listKeptOutputs": "Liste les tâches conservées. Pour continuer, passez nextCursor dans cursor.",
   "changeOutputRetention": "Modifier la conservation des résultats",

@@ -4,10 +4,10 @@ category: API
 title: Offentligt API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringens status, og hent PDF-filen.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "958f2dca46b2"
-translatedFrom: "33c1ed78b0cb"
+revision: "99f0dd91244b"
+translatedFrom: "2d422c924259"
 ---
 
 ## Arbejdsgang {#利用の流れ}
@@ -144,6 +144,8 @@ Send headeren `Prefer: render-production-v1` med begge forespørgsler for at få
 >   - `read-only` — Læsning er tilladt. Projektændringer og skrivning til kildefiler blokeres, også for tidligere reserverede uploads.
 >   - `lockdown` (`503 LOCKDOWN`) — Nye anmodninger, visninger og downloads blokeres. Overførsler afbrydes. Igangværende job går tilbage i køen, indtil en administrator ophæver stoppet. Selv ved et kort stop kommer forhåndsvisninger, PDF-kontroller og dokumenttest tilbage i køen.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Angiv `pageSize` (1–50) for at læse kladdens filliste side for side. Send `nextCursor` som `cursor`, indtil `nextCursor` er `null`. Ved `DRAFT_VERSION_CONFLICT` skal du kassere de tidligere sider og starte forfra uden `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrer kontoens job efter status, også engangsjob. Forhåndsvisninger af kladder er udeladt. Næste side — `status=failed&cursor=<nextCursor>`.
 
 Efter automatisk oprydning bliver job i historikken, indtil posten udløber. Når både `status` og `detailAccess` er `expired`, er detaljerne ikke tilgængelige.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Upload kun ZIP-arkivet, hvis `uploadRequired: true`. Størrelse og SHA-256 skal stemme nøjagtigt med reservationen. Et vellykket svar er HTTP `204`.
+2. Upload kun ZIP-arkivet, hvis `uploadRequired: true`. Størrelse og SHA-256 skal stemme nøjagtigt med reservationen. Et vellykket svar er HTTP `204`. Ved genbrug eller gentagelse af en anmodning får du `409 SOURCE_NOT_READY`, hvis den gemte ZIP-fil mangler eller har ændret størrelse.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

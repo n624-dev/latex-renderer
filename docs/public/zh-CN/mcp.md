@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（本站）
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "23ada35011ef"
-translatedFrom: "7208b0ee3c3b"
+revision: "acf4d098f5c9"
+translatedFrom: "b0e46a6651a7"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -34,6 +34,8 @@ translatedFrom: "7208b0ee3c3b"
 将 `get_project_document_state` 返回的 `conditions.version` 作为 `conditionsVersion` 传给 `update_project_file` 或 `save_project_draft`。如果返回 `conditions: null`，请传入 `conditionsVersion: null`。
 
 先用 `get_project_draft` 检查是否已有共享草稿。如果有，先用 `get_project_draft_file` 读取要编辑的文件。只有在没有草稿时，才将选定的 `revisionId` 传给 `open_project_draft` 创建草稿。
+
+`get_project_draft` — 设置 `pageSize`（1–50）可分页列出草稿文件。将 `nextCursor` 传给 `cursor`，直到 `nextCursor` 为 `null`。遇到 `DRAFT_VERSION_CONFLICT` 时，丢弃已读页面，移除 `cursor` 并从头读取。
 
 将返回的 `draft.version` 作为 `version` 传给 `apply_project_changes`。用 `render_project_draft` 预览修改后的版本，再用 `save_project_draft` 保存该版本。
 

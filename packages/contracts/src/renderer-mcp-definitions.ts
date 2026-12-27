@@ -73,6 +73,7 @@ import {
 } from "./renderer-mcp.js";
 import {
   previewDimensionFields,
+  previewLimitsSchema,
   previewResolutionFields,
   previewResolutionSchema,
 } from "./preview-resolution.js";
@@ -165,6 +166,7 @@ export const mcpConnectionCapabilitiesSchema = z.strictObject({
   deliveryModes: z.array(deliveryModeSchema),
   gatewayMaxDownloadBytes: z.int().positive().optional(),
   previewLimits: z.strictObject({
+    ...previewLimitsSchema.partial().shape,
     selectedPagesPerRequest: z.int().positive().optional(),
     sheetPagesPerRequest: z.int().positive().optional(),
     downloadPagesPerRequest: z.int().positive().optional(),
@@ -177,11 +179,13 @@ export function mcpConnectionCapabilities(
   deliveryModes: z.infer<
     typeof mcpConnectionCapabilitiesSchema
   >["deliveryModes"],
+  limits?: z.infer<typeof previewLimitsSchema>,
 ): z.infer<typeof mcpConnectionCapabilitiesSchema> {
   return {
     operations: operations.toSorted(),
     deliveryModes,
     previewLimits: {
+      ...limits,
       ...(operations.includes("get_render_preview_pages")
         ? { selectedPagesPerRequest: maxPreviewPagesPerRequest }
         : {}),
@@ -317,6 +321,24 @@ function constrainInput<T extends z.ZodObject>(
   // base schema an object so MCP can advertise its properties at the top level.
   const jsonSchema = z.toJSONSchema(constraint, { io: "input" });
   delete jsonSchema.$schema;
+  // The enclosing object already declares the arguments and their types.
+  // In open presence checks, required alone expresses a specified argument.
+  for (const branch of jsonSchema.oneOf ?? jsonSchema.anyOf ?? []) {
+    if (branch.type !== "object" || branch.additionalProperties !== undefined)
+      continue;
+    delete branch.type;
+    if (!branch.properties) continue;
+    const required = new Set(branch.required);
+    branch.properties = Object.fromEntries(
+      Object.entries(branch.properties).filter(
+        ([name, field]) =>
+          !required.has(name) ||
+          typeof field !== "object" ||
+          Object.keys(field).length > 0,
+      ),
+    );
+    if (!Object.keys(branch.properties).length) delete branch.properties;
+  }
   return schema
     .refine((input) => constraint.safeParse(input).success, message)
     .meta({ allOf: [jsonSchema] });
@@ -2906,12 +2928,17 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
     get_project_draft: {
       _meta: oauthToolMeta("get_project_draft"),
       title: "Get the shared Project draft",
-      description:
-        "Get the draft shared with the Web editor, its version, configuration and file list. Returns null if there is no draft.",
-      inputSchema: z.object({ projectId }).strict(),
+      description: translate("draftFilePages"),
+      inputSchema: pageInput.extend({
+        projectId,
+        cursor: z.string().min(1).max(1024).optional(),
+      }),
       outputSchema: operationOutput(
         "get_project_draft",
-        z.object({ draft: draftSchema.nullable() }).strict(),
+        z.strictObject({
+          draft: draftSchema.nullable(),
+          nextCursor: z.string().nullable().optional(),
+        }),
       ),
       annotations: readOnly,
     },

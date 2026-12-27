@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "초안이 없으면 null입니다. 파일 목록은 pageSize로 나누고 nextCursor를 cursor에 넣어 계속 읽으세요.",
   "showOutputRetention": "프로젝트 결과 보관 설정 보기",
   "listKeptOutputs": "보관 중인 작업을 표시합니다. 다음 페이지는 cursor에 nextCursor를 지정하세요.",
   "changeOutputRetention": "결과 보관 설정 변경",

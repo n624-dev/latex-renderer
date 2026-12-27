@@ -4,10 +4,10 @@ category: CLI
 title: Konverter dokumenter og last ned resultater med CLI
 description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "8c11f68d6052"
-translatedFrom: "c2338acf1948"
+revision: "788c5774e240"
+translatedFrom: "844e98857a91"
 ---
 
 I mappen med `main.tex` kjører du `n624-latex main.tex` for å lagre PDF-filen i samme mappe. Ved første gangs bruk, [installer CLI](/no/docs/client/) og sett opp tilkoblingen.
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 Bruk versjonen fra `show`. Last ned UTF-8-teksten til en ny fil, rediger den og send stier i utkastet og lokale filer parvis. Bruk den returnerte versjonen til forhåndsvisning eller lagring. Ved konflikt laster du ned en egen kopi og slår sammen endringene først.
 
+`draft show` — Angi `--page-size` (1–50) for å lese fillisten for utkastet side for side. Send `nextCursor` som `--cursor` til `nextCursor` er `null`. Ved `DRAFT_VERSION_CONFLICT` forkaster du tidligere sider og starter på nytt uten `--cursor`.
+
 `draft put` — Høyst 100 filer per endring, 1 MiB per fil og 4 MiB totalt.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

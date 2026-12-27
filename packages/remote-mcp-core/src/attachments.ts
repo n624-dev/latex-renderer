@@ -4,6 +4,8 @@ import { mkdir, open, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import {
   assertSourceWritable,
+  assertSourceArchivePresent,
+  sourceArchivePresent,
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
   type RendererDatabase,
@@ -233,7 +235,8 @@ export class RemoteAttachments {
         identity.userId,
         timestamp,
       );
-    if (!source) return { status: "unavailable" as const };
+    if (!source || !sourceArchivePresent(this.storageRoot, source))
+      return { status: "unavailable" as const };
     const metadata = receipt.response_json
       ? (JSON.parse(receipt.response_json) as SourceAttachmentReceipt)
       : undefined;
@@ -507,6 +510,7 @@ export class RemoteAttachments {
     accepted: { resourceId: string; responseJson: string | null },
   ): SourceAttachmentResult {
     const source = this.sources.resolveOwnedSource(userId, accepted.resourceId);
+    assertSourceArchivePresent(this.storageRoot, source);
     const receipt = JSON.parse(
       accepted.responseJson ?? "{}",
     ) as SourceAttachmentReceipt;

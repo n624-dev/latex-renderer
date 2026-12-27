@@ -368,6 +368,8 @@ export type RendererMcpTool = keyof typeof rendererMcpToolPolicies;
 
 export const localMcpCapabilitiesPreference = "renderer-mcp-capabilities";
 export const localMcpOperationAvailabilityPreference = "operation-availability";
+export const localMcpPreviewLimitsPreference =
+  "operation-availability, preview-limits";
 export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const localMcpManifestResourcesPreference = "render-manifest-resources";
 export const localMcpProductionPreference = "render-production-v1";
@@ -383,7 +385,10 @@ export const localMcpDocumentRequirementsPreference =
 export const localMcpExternalProcessingPreference =
   "document-requirements-external-processing";
 export const localMcpCleanupRetentionPreference = "revision-cleanup-retention";
-export { storageDiagnosticsPreference } from "./storage-diagnostics.js";
+export {
+  storageDiagnosticsPreference,
+  storageLimitsPreference,
+} from "./storage-diagnostics.js";
 export const maxPreviewPagesPerRequest = 8;
 export const maxPreviewSheetPages = 4;
 export const maxLocalPreviewDownloadPages = 100;

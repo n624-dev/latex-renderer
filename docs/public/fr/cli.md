@@ -4,10 +4,10 @@ category: CLI
 title: Convertir des documents et télécharger les résultats avec la CLI
 description: Compilez du TeX dans un terminal et téléchargez le PDF, les journaux et les aperçus.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3e553c5a602e"
-translatedFrom: "c2338acf1948"
+revision: "76ad0c6f8b87"
+translatedFrom: "844e98857a91"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 Utilisez la version de `show`. Téléchargez le texte UTF-8 dans un nouveau fichier, modifiez-le puis envoyez chaque chemin du brouillon avec son fichier local. Utilisez la version renvoyée pour prévisualiser ou enregistrer. En cas de conflit, téléchargez une autre copie et fusionnez les deux.
 
+`draft show` — Pour paginer la liste des fichiers du brouillon, indiquez `--page-size` (1 à 50). Passez `nextCursor` dans `--cursor` jusqu’à ce que `nextCursor` vaille `null`. En cas de `DRAFT_VERSION_CONFLICT`, ignorez les pages précédentes et recommencez sans `--cursor`.
+
 `draft put` — Jusqu’à 100 fichiers par envoi, 1 MiB chacun et 4 MiB au total.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

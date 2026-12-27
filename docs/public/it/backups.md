@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Creare, verificare e ripristinare i backup
 description: Confronta backup periodici e punti di recupero degli aggiornamenti, verifica un archivio e ripristina i dati.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "77674652f5f9"
-translatedFrom: "811486560638"
+revision: "4c5a084d761f"
+translatedFrom: "cac083aa3618"
 ---
 
 ## Che cosa viene salvato {#何が保存されるか}
@@ -39,6 +39,8 @@ Configura sul client la chiave Admin API di un proprietario, poi richiedi il bac
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+La pagina di amministrazione e il terminale mostrano gli orari dei prossimi backup, verifiche e pulizie del sistema previsti da systemd. Per le attività in attesa appare lo stato al posto dell’orario. La verifica è manuale per impostazione predefinita.
 
 Al termine esegui `n624-latex admin backup verify`. Con `n624-latex admin backup status` controlla nome del file e ora in `latestVerification`. Il server salva il backup in `BACKUP_DIRECTORY`, per impostazione predefinita `/var/lib/latex-renderer/backups`. Nei client meno recenti privi del comando `backup` usa la pagina di amministrazione indicata sopra.
 

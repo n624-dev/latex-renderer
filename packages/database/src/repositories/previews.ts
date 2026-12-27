@@ -2,7 +2,11 @@ import { claimGenerationSql } from "../maintenance.js";
 import type { DatabaseSync } from "node:sqlite";
 import {
   previewRelativePath,
-  previewResolutionLimits,
+  previewPageSizesSchema,
+  plannedPreviewSize,
+  previewLimitViolation,
+  type PreviewResolutionLimits,
+  type PreviewSize,
   previewResolutionQuery,
   type PreviewRecovery,
   type PreviewResolution,
@@ -17,6 +21,7 @@ import {
   type ArtifactAvailability,
 } from "../artifact-availability.js";
 import { DraftsRepository } from "./drafts.js";
+import { SettingsRepository } from "./settings.js";
 import { JobsRepository } from "./jobs.js";
 import { previewQueueSql } from "../preview-queue.js";
 import { OutputStagesRepository } from "./output-stages.js";
@@ -28,6 +33,7 @@ export interface PreviewDocument {
   pdf_artifact_id: string;
   pdf_sha256: string;
   page_count: number;
+  page_sizes_json?: string | null;
   runtime_image: string;
   created_at: string;
 }
@@ -87,6 +93,7 @@ const permanentPreviewFailures = new Set([
 ]);
 const publicPreviewFailures = new Set([
   ...permanentPreviewFailures,
+  "PREVIEW_RESOLUTION_INVALID",
   "INSUFFICIENT_STORAGE",
   "USER_STORAGE_QUOTA_EXCEEDED",
   "PREVIEW_INTERRUPTED",
@@ -97,12 +104,17 @@ const publicPreviewFailures = new Set([
 ]);
 
 function previewFailureDetails(row: PreviewRequest) {
-  const previewErrorCode =
-    row.error_code !== null && publicPreviewFailures.has(row.error_code)
+  // A tighter setting can be relaxed later. Keep the public pixel error
+  // and the usual retry delay and attempt cap for those refusals.
+  const configured = row.error_code === "PREVIEW_CONFIG_PIXEL_LIMIT";
+  const previewErrorCode = configured
+    ? "PREVIEW_PIXEL_LIMIT"
+    : row.error_code !== null && publicPreviewFailures.has(row.error_code)
       ? row.error_code
       : "PREVIEW_FAILED";
   const retryable =
-    row.attempt < 3 && !permanentPreviewFailures.has(previewErrorCode);
+    row.attempt < 3 &&
+    (configured || !permanentPreviewFailures.has(previewErrorCode));
   return { previewErrorCode, retryable };
 }
 
@@ -144,6 +156,8 @@ export function previewFailure(
 const variantFailureMessages: Partial<Record<string, string>> = {
   OUTPUT_LIMIT:
     "The PNG at the requested size exceeds the file size limit. Request a smaller size.",
+  PREVIEW_RESOLUTION_INVALID:
+    "Set at most one of dpi, longEdgePx, widthPx and heightPx, as an integer within its range",
   PREVIEW_PIXEL_LIMIT:
     "The requested size exceeds the pixel limit for this PDF page. Request a smaller size.",
   PREVIEW_MEMORY_LIMIT:
@@ -166,11 +180,20 @@ export class PreviewsRepository {
       .prepare("SELECT * FROM job_preview_documents WHERE job_id=?")
       .get(jobId) as PreviewDocument | undefined;
   }
+  pageSizes(document: PreviewDocument) {
+    if (!document.page_sizes_json) return undefined;
+    const sizes = previewPageSizesSchema.safeParse(
+      JSON.parse(document.page_sizes_json),
+    );
+    return sizes.success && sizes.data.length === document.page_count
+      ? sizes.data
+      : undefined;
+  }
   register(document: PreviewDocument): void {
     this.db
       .prepare(
-        `INSERT INTO job_preview_documents(job_id,pdf_artifact_id,pdf_sha256,page_count,runtime_image,created_at)
-      VALUES (?,?,?,?,?,?)`,
+        `INSERT INTO job_preview_documents(job_id,pdf_artifact_id,pdf_sha256,page_count,runtime_image,created_at,page_sizes_json)
+      VALUES (?,?,?,?,?,?,?)`,
       )
       .run(
         document.job_id,
@@ -179,6 +202,7 @@ export class PreviewsRepository {
         document.page_count,
         document.runtime_image,
         document.created_at,
+        document.page_sizes_json ?? null,
       );
   }
   get(
@@ -361,6 +385,20 @@ export class PreviewsRepository {
       { retryable: false },
     );
   }
+  /** Stored previews remain readable. Validate each new conversion against
+   * the same settings at admission, conversion and publication. */
+  checkVariant(
+    resolution: PreviewResolution,
+    size?: PreviewSize,
+  ): PreviewResolutionLimits {
+    const limits = new SettingsRepository(this.db).previewLimits();
+    const violation = previewLimitViolation(resolution, size, limits);
+    if (violation)
+      throw new AppError(violation.code, violation.message, 400, {
+        previewLimits: limits,
+      });
+    return limits;
+  }
   request(
     jobId: string,
     page: number,
@@ -382,6 +420,14 @@ export class PreviewsRepository {
         404,
       );
     const prior = this.get(jobId, page, resolution);
+    if (prior?.status === "succeeded") return;
+    const points = resolution && this.pageSizes(document)?.[page - 1];
+    const limits =
+      resolution &&
+      this.checkVariant(
+        resolution,
+        points ? plannedPreviewSize(points, resolution) : undefined,
+      );
     if (prior && prior.status !== "failed") return;
     if (prior) {
       const failure = previewFailure(prior, timestamp);
@@ -417,8 +463,8 @@ export class PreviewsRepository {
       throw new AppError("PREVIEW_QUEUE_FULL", "Preview queue is full", 503, {
         retryAfterSeconds: 2,
       });
-    if (resolution !== undefined) {
-      if (!prior) this.assertVariantCapacity(jobId, page, timestamp);
+    if (resolution !== undefined && limits) {
+      if (!prior) this.assertVariantCapacity(jobId, page, timestamp, limits);
       this.db
         .prepare(
           `INSERT INTO job_preview_variants(job_id,page,resolution_mode,resolution_value,status,created_at,updated_at)
@@ -449,6 +495,7 @@ export class PreviewsRepository {
     jobId: string,
     page: number,
     timestamp: string,
+    limits: PreviewResolutionLimits,
   ) {
     const full = () => {
       const count = this.db
@@ -457,8 +504,8 @@ export class PreviewsRepository {
         )
         .get(page, jobId) as { job: number; page: number };
       return (
-        count.job >= previewResolutionLimits.maxVariantsPerJob ||
-        count.page >= previewResolutionLimits.maxVariantsPerPage
+        count.job >= limits.maxVariantsPerJob ||
+        count.page >= limits.maxVariantsPerPage
       );
     };
     if (!full()) return;
@@ -538,7 +585,7 @@ export class PreviewsRepository {
     request: PreviewRequest,
     workerId: string,
     bytes: number,
-    maximumUserBytes: number,
+    defaultUserStorageBytes: number,
   ): boolean {
     const job = this.db
       .prepare("SELECT user_id FROM jobs WHERE id=?")
@@ -548,8 +595,11 @@ export class PreviewsRepository {
       !this.owns(request, workerId) ||
       !Number.isSafeInteger(bytes) ||
       bytes < 1 ||
-      new JobsRepository(this.db).storageUsageForUser(job.user_id) + bytes >
-        maximumUserBytes
+      bytes >
+        new JobsRepository(this.db).storageHeadroomForUser(
+          job.user_id,
+          defaultUserStorageBytes,
+        )
     )
       return false;
     return (

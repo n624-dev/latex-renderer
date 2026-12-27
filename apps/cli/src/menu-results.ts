@@ -243,7 +243,8 @@ export function conditionLines(conditions: Conditions | null) {
 }
 
 export function storageLines(value: unknown) {
-  const { project, user, measuredAt } = value as {
+  const { project, user, measuredAt, activeJobs } = value as {
+    activeJobs?: { used: number; limit: number };
     measuredAt: string;
     project: {
       sourceBytes: number;
@@ -271,6 +272,9 @@ export function storageLines(value: unknown) {
     `${t.all} · ${project.outputBytes} B`,
     `${t.reserved} · ${project.reservedOutputBytes} B`,
     `${t.account} · ${user.quotaUsedBytes ?? user.totalBytes} / ${user.quotaBytes} B`,
+    ...(activeJobs
+      ? [`${t.jobs} · ${activeJobs.used} / ${activeJobs.limit}`]
+      : []),
     `${humanText("sharedDraft")} · ${user.draftCacheBytes} B`,
   ];
   for (const source of project.sourceAttribution ?? []) {

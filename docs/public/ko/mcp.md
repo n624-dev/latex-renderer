@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (이 사이트)
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "4135579c8535"
-translatedFrom: "7208b0ee3c3b"
+revision: "fc8c260d5d93"
+translatedFrom: "b0e46a6651a7"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -34,6 +34,8 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 `get_project_document_state` 결과의 `conditions.version` 값을 `update_project_file` 또는 `save_project_draft` 호출 시 `conditionsVersion` 값으로 전달합니다. `conditions: null` 이면 `conditionsVersion: null` 을 지정합니다.
 
 `get_project_draft` 도구로 공유 초안이 있는지 확인합니다. 있으면 `get_project_draft_file` 도구로 수정할 파일을 먼저 읽습니다. 없을 때만 선택한 `revisionId` 값을 `open_project_draft` 도구에 전달해 초안을 만듭니다.
+
+`get_project_draft` — 초안 파일 목록을 페이지별로 보려면 `pageSize`(1~50)를 지정하세요. `nextCursor`가 `null`이 될 때까지 `nextCursor`를 `cursor`에 넣으세요. `DRAFT_VERSION_CONFLICT`가 발생하면 이전 페이지를 버리고 `cursor` 없이 처음부터 다시 읽으세요.
 
 반환된 `draft.version` 값을 `apply_project_changes` 도구의 `version` 에 지정합니다. 변경된 버전을 `render_project_draft` 도구로 미리 보고 `save_project_draft` 도구로 저장합니다.
 

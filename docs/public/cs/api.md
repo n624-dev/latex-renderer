@@ -4,10 +4,10 @@ category: API
 title: Veřejné API
 description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "55f2696dd195"
-translatedFrom: "33c1ed78b0cb"
+revision: "0dfd15041abc"
+translatedFrom: "2d422c924259"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -144,6 +144,8 @@ Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v1` v obou
 >   - `read-only` — Čtení je povoleno. Změny projektů a zápis zdrojů jsou blokovány včetně dříve rezervovaných nahrávání.
 >   - `lockdown` (`503 LOCKDOWN`) — Nové požadavky, prohlížení a stahování jsou zablokovány. Přenosy se přeruší. Rozpracované úlohy se vrátí do fronty a počkají, až správce obnoví provoz. I při krátkém zastavení se náhledy, kontroly PDF a testy dokumentů vrátí do fronty.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Pro čtení seznamu souborů konceptu po stránkách nastavte `pageSize` (1–50). Předávejte `nextCursor` jako `cursor`, dokud `nextCursor` nemá hodnotu `null`. Při chybě `DRAFT_VERSION_CONFLICT` zahoďte předchozí stránky a začněte znovu bez `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. Další stránka — `status=failed&cursor=<nextCursor>`.
 
 Po automatickém úklidu zůstávají úlohy v historii až do vypršení platnosti záznamu. Když mají `status` a `detailAccess` hodnotu `expired`, podrobnosti nejsou dostupné.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. ZIP nahrajte pouze při `uploadRequired: true`. Jeho velikost a SHA-256 musejí přesně odpovídat rezervaci. Úspěšná odpověď je HTTP `204`.
+2. ZIP nahrajte pouze při `uploadRequired: true`. Jeho velikost a SHA-256 musejí přesně odpovídat rezervaci. Úspěšná odpověď je HTTP `204`. Při opětovném použití nebo opakování požadavku vrátí server `409 SOURCE_NOT_READY`, pokud uložený ZIP chybí nebo se změnila jeho velikost.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

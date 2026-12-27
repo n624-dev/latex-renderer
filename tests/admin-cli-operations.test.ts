@@ -22,6 +22,16 @@ const run = promisify(execFile);
 const cli = ["--import", "tsx", "apps/admin-cli/src/index.ts"];
 const fixtureIssuedKey = { id: "key_two", apiKey: "dummy-issued-value" };
 const configPath = "/admin/api/v1/system/config";
+const pngSetting = {
+  key: "preview_max_dpi",
+  value: 300,
+  source: "database",
+  fallback: 1200,
+  unit: "DPI",
+  minimum: 150,
+  maximum: 1200,
+  environment: null,
+};
 const effective = [
   {
     key: "max_queue_length",
@@ -53,6 +63,7 @@ const effective = [
     maximum: 1000,
     environment: null,
   },
+  pngSetting,
 ] as const;
 const config = {
   items: [{ key: "max_queue_length", value_json: "15" }],
@@ -388,6 +399,7 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
         );
         expect(stdout).toContain("524288000 bytes (Host setting)");
         expect(stdout).toContain("20 jobs (Built-in default)");
+        expect(stdout).toContain("preview_max_dpi\n  Effective value: 300 DPI");
       } else if (args[0] === "system" && args[2] === "--json") {
         expect(JSON.parse(stdout)).toEqual({
           ...config,
@@ -395,6 +407,7 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
             { ...effective[0], hostDefault: 60, adminOverride: 15 },
             { ...effective[1], hostDefault: 524288000, adminOverride: null },
             { ...effective[2], hostDefault: 20, adminOverride: null },
+            { ...pngSetting, hostDefault: 1200, adminOverride: 300 },
           ],
         });
       } else if (args[0] === "system" && args[2] === "reset") {

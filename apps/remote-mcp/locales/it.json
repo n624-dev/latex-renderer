@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Bozza o null. Per elencare i file in pagine, usa pageSize e passa nextCursor come cursor.",
   "showOutputRetention": "Mostra la conservazione dei risultati del progetto",
   "listKeptOutputs": "Elenca i processi conservati. Per continuare passa nextCursor in cursor.",
   "changeOutputRetention": "Cambia la conservazione dei risultati",

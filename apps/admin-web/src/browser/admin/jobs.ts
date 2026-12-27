@@ -7,6 +7,9 @@ import type {
   JobRetryResponse,
   JobStages,
   PreviewRecovery,
+  PreviewResolutionLimits,
+  PreviewSize,
+  PreviewVariant,
   RenderEngine,
   SourceRenderResponse,
   StructuredErrors,
@@ -78,6 +81,9 @@ interface JobDetail extends JobRow {
   artifacts: AdminArtifact[];
   previews: (AdminArtifact & { open_url: string })[];
   preview_page_count?: number;
+  preview_page_sizes?: (PreviewSize | null)[];
+  preview_limits?: PreviewResolutionLimits;
+  preview_variants?: PreviewVariant[];
   preview_recovery?: PreviewRecovery & { retryUrl: string | null };
 }
 
@@ -841,6 +847,7 @@ export function createJobs({
   }
 
   let previewGeneration = 0;
+  let previewJob: JobDetail;
   function bindJobPreview(
     job: JobDetail,
     savedIndex: number,
@@ -854,6 +861,7 @@ export function createJobs({
     const next = requireElement<HTMLButtonElement>(out, "#preview-next");
     const counter = requireElement<HTMLElement>(out, "#preview-count");
     const jobPath = "/jobs/" + encodeURIComponent(job.id);
+    previewJob = job;
     if (job.preview_page_count) {
       if (pngSize?.element.dataset.jobId !== job.id) {
         const image = () => out.querySelector<HTMLImageElement>("#job-preview");
@@ -862,7 +870,11 @@ export function createJobs({
           fetcher: (...args) => browserFetch(...args),
           jobUrl: "/admin/api/v1" + jobPath,
           page: () => Number(image()?.dataset.page ?? 0) + 1,
-          pageSize: () => {
+          pageSize: () =>
+            previewJob.preview_page_sizes?.[Number(image()?.dataset.page ?? 0)],
+          limitsForJob: () => previewJob.preview_limits,
+          savedSizes: () => previewJob.preview_variants,
+          defaultSize: () => {
             const shown = image();
             return shown && !shown.hidden && shown.naturalWidth > 0
               ? { width: shown.naturalWidth, height: shown.naturalHeight }
@@ -1106,6 +1118,9 @@ export function createJobs({
     const previewStamp = JSON.stringify([
       job.previews,
       job.preview_page_count,
+      job.preview_limits,
+      job.preview_variants,
+      job.preview_page_sizes,
       job.preview_recovery,
     ]);
     const logStamp = JSON.stringify([log, errors]);
@@ -1318,6 +1333,9 @@ export function createJobs({
                   JSON.stringify([
                     next.previews,
                     next.preview_page_count,
+                    next.preview_limits,
+                    next.preview_variants,
+                    next.preview_page_sizes,
                     next.preview_recovery,
                   ]) &&
                   (busyField(

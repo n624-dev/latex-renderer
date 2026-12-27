@@ -4,10 +4,10 @@ category: CLI
 title: Converteren en resultaten downloaden met de CLI
 description: Compileer TeX vanuit de terminal en download PDF's, logboeken en voorbeelden.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5103d8c3c126"
-translatedFrom: "c2338acf1948"
+revision: "6be3bada95de"
+translatedFrom: "844e98857a91"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 Gebruik de versie uit `show`. Download de UTF-8-tekst naar een nieuw bestand, bewerk het en verstuur elk conceptpad met het lokale bestand. Gebruik de ontvangen versie voor een voorbeeld of om op te slaan. Download bij een conflict een aparte kopie en voeg de wijzigingen eerst samen.
 
+`draft show` — Stel `--page-size` (1–50) in om de bestanden van het concept per pagina te bekijken. Geef `nextCursor` door als `--cursor` tot `nextCursor` gelijk is aan `null`. Negeer bij `DRAFT_VERSION_CONFLICT` de eerdere pagina’s en begin opnieuw zonder `--cursor`.
+
 `draft put` — Maximaal 100 bestanden per bewerking, 1 MiB per bestand en 4 MiB in totaal.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

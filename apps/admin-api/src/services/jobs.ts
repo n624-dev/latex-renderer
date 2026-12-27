@@ -17,6 +17,7 @@ import {
   hasReadyRetrySource,
   requireReadyRenderSource,
   assertSourceWritable,
+  assertSourceArchivePresent,
   createSourceReference,
   registerReservedSource,
   type JobRow,
@@ -200,6 +201,10 @@ export class AdminJobsService {
     } = this.deps.database.previews.resultMetadata(id, {
       retentionHours: this.deps.artifactRetentionHours ?? 24,
     });
+    const pageSizes =
+      previewDocument && !previewExpired
+        ? this.deps.database.previews.pageSizes(previewDocument)
+        : undefined;
     const previewVariants = available
       ? this.deps.database.previews.variantDetails(
           id,
@@ -247,6 +252,8 @@ export class AdminJobsService {
       previews: artifacts
         .filter((artifact) => artifact.type === "preview")
         .map(item),
+      preview_limits: this.deps.database.settings.previewLimits(),
+      ...(pageSizes && { preview_page_sizes: pageSizes }),
       ...(previewVariants.length > 0 && { preview_variants: previewVariants }),
       ...(previewDocument && !previewExpired
         ? { preview_page_count: previewDocument.page_count }
@@ -570,6 +577,7 @@ export class AdminJobsService {
               "Source is no longer available",
               409,
             );
+          assertSourceArchivePresent(this.deps.storageRoot, ready);
           this.deps.database.security.insertIdempotency({
             actorType: actor.type,
             actorId: actor.id,
@@ -1184,8 +1192,10 @@ export class AdminJobsService {
         "Idempotent Source reservation has expired",
         410,
       );
-    if (source.status === "ready")
+    if (source.status === "ready") {
+      assertSourceArchivePresent(this.deps.storageRoot, source);
       return { sourceId, uploadRequired: false, expiresAt: deadline };
+    }
     if (source.status !== "reserved")
       throw new AppError(
         "IDEMPOTENCY_IN_PROGRESS",

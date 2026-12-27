@@ -945,6 +945,31 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
       await f.close();
     }
   });
+  it("reserves a preview using an owner grant above the host default", async () => {
+    const f = await fixture();
+    try {
+      const job = defined(f.database.jobs.get(f.job.id));
+      f.database.settings.upsert(
+        "max_user_storage_bytes",
+        1,
+        "test",
+        new Date().toISOString(),
+      );
+      f.database.settings.setUserLimit(
+        job.user_id,
+        "max_user_storage_bytes",
+        100 * 1024 ** 2,
+        true,
+      );
+      await processPreview(f.database, f.config, f.claim());
+      expect(f.database.previews.get(f.job.id, 2)).toMatchObject({
+        status: "succeeded",
+        reserved_bytes: 0,
+      });
+    } finally {
+      await f.close();
+    }
+  });
   it.each(["quota", "expired", "checksum", "conversion", "ENOSPC"])(
     "preserves PDF and never publishes an unfinished %s preview",
     async (failure) => {

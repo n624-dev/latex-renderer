@@ -776,6 +776,7 @@ paths:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
         "201": { description: Created, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
+        "409": { $ref: "#/components/responses/Error", description: "Reservation conflict or SOURCE_NOT_READY if the stored ZIP is missing or its size changed" }
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}:
     parameters: [{ $ref: "#/components/parameters/sourcePathId" }]
@@ -898,7 +899,7 @@ components:
     PreviewDpi:
       in: query
       name: dpi
-      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx. Parameter maxima are hard ceilings. Check previewLimits in the Job for current limits.
       schema: { type: integer, minimum: 1, maximum: 1200 }
     PreviewLongEdgePx:
       in: query
@@ -1259,7 +1260,8 @@ components:
       additionalProperties: false
       required: [quotaBytes, quotaUsedBytes, sourceBytes, outputBytes, reservedOutputBytes, reservationCount, outputReservationBytes, unassigned, items, hasMore, nextCursor]
       properties:
-        quotaBytes: { type: integer, minimum: 0 }
+        activeJobs: { $ref: "gateway.openapi.yaml#/components/schemas/ActiveJobUsage" }
+        quotaBytes: { type: integer, minimum: 0, description: Effective account storage limit }
         quotaUsedBytes: { type: integer, minimum: 0 }
         sourceBytes: { type: integer, minimum: 0 }
         outputBytes: { type: integer, minimum: 0 }
@@ -1382,7 +1384,29 @@ components:
             fontIds: { $ref: "gateway.openapi.yaml#/components/schemas/FontIds" }
             runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
             previousRuntimeDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: Original Job or previous run of the same saved revision when the Runtime changed. }
-        - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+        - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewLimits: { $ref: "#/components/schemas/PreviewLimits" }, previewPageSizes: { $ref: "#/components/schemas/PreviewPageSizes" }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+    PreviewLimits:
+      type: object
+      description: Effective server limits for new PNG sizes. The default 150 DPI preview is independent.
+      required: [maxDpi, maxEdgePixels, maxPixels, maxFileBytes, maxVariantsPerPage, maxVariantsPerJob]
+      properties:
+        maxDpi: { type: integer, minimum: 150, maximum: 1200 }
+        maxEdgePixels: { type: integer, minimum: 1, maximum: 8192 }
+        maxPixels: { type: integer, minimum: 1, maximum: 16000000 }
+        maxFileBytes: { type: integer, const: 10485760 }
+        maxVariantsPerPage: { type: integer, minimum: 1, maximum: 8 }
+        maxVariantsPerJob: { type: integer, minimum: 1, maximum: 200 }
+    PreviewPageSizes:
+      type: array
+      description: Displayed MediaBox in PDF points after rotation, in page order. A missing array or null entry means unknown.
+      minItems: 1
+      maxItems: 100
+      items:
+        type: [object, "null"]
+        required: [width, height]
+        properties:
+          width: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
+          height: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
     PreviewVariant:
       type: object
       required:

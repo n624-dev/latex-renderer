@@ -1051,10 +1051,14 @@ projects
   .argument("<project-id>")
   .action((projectId: string) =>
     projectOperation("storage", (client) =>
-      client.runAuthoringOperation("get_project_storage_usage", {
-        projectId,
-        storageDiagnostics: "v2",
-      }),
+      client.runAuthoringOperation(
+        "get_project_storage_usage",
+        {
+          projectId,
+          storageDiagnostics: "v2",
+        },
+        { includeUserLimits: true },
+      ),
     ),
   );
 for (const [name, description, isProtected] of [
@@ -1295,7 +1299,7 @@ const runAuthoring: Parameters<typeof registerAuthoring>[1] = async (
 ) => {
   const result = await runLocalRenderOperation(async (signal) =>
     operation(await configuredClient(), signal),
-  ).catch(authoringError);
+  ).catch((error: unknown) => authoringError(error, name));
   emitSuccess(name, result, () => printData(result));
 };
 registerAuthoring(program, runAuthoring);

@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Backups erstellen, prüfen und wiederherstellen
 description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellungspunkten, prüfen Sie ein Archiv und stellen Sie Daten wieder her.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "7e0a7924a61e"
-translatedFrom: "811486560638"
+revision: "f333d9b2d57f"
+translatedFrom: "cac083aa3618"
 ---
 
 ## Gesicherte Inhalte {#何が保存されるか}
@@ -39,6 +39,8 @@ Richten Sie auf Ihrem Client den Admin-API-Schlüssel eines Eigentümers ein und
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+Die Verwaltungsseite und das Terminal zeigen die von systemd geplanten Zeiten für die nächste Sicherung, Prüfung und Systembereinigung. Bei wartenden Aufgaben erscheint der Status anstelle der Uhrzeit. Die Prüfung erfolgt standardmäßig manuell.
 
 Führen Sie nach der Erstellung `n624-latex admin backup verify` aus. Prüfen Sie mit `n624-latex admin backup status` Dateiname und Zeitpunkt in `latestVerification`. Der Server speichert das Backup in `BACKUP_DIRECTORY`, standardmäßig `/var/lib/latex-renderer/backups`. Bei älteren Clients ohne den Befehl `backup` verwenden Sie die oben genannte Verwaltungsseite.
 

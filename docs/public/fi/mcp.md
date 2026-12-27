@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Tämä sivusto)
 description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedostoja paikallisen MCP:n avulla.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "062fc57c14c9"
-translatedFrom: "7208b0ee3c3b"
+revision: "93d6fdd83098"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -34,6 +34,8 @@ Lue `get_authoring_guide`, `remote`. Valitse versio toiminnolla `get_project`. L
 Anna toiminnon `get_project_document_state` palauttama `conditions.version` parametrina `conditionsVersion` toiminnolle `update_project_file` tai `save_project_draft`. Jos saat `conditions: null`, anna `conditionsVersion: null`.
 
 Tarkista toiminnolla `get_project_draft`, onko yhteinen luonnos jo olemassa. Jos on, lue muokattavat tiedostot toiminnolla `get_project_draft_file`. Muussa tapauksessa luo luonnos toiminnolla `open_project_draft` käyttäen valittua `revisionId`-arvoa.
+
+`get_project_draft` — Lue luonnoksen tiedostoluettelo sivuittain asettamalla `pageSize` (1–50). Anna `nextCursor` parametrin `cursor` arvoksi, kunnes `nextCursor` on `null`. Jos saat virheen `DRAFT_VERSION_CONFLICT`, hylkää aiemmat sivut ja aloita alusta ilman parametria `cursor`.
 
 Anna palautettu `draft.version` toiminnolle `apply_project_changes` parametrina `version`. Esikatsele uutta versiota toiminnolla `render_project_draft` ja tallenna se toiminnolla `save_project_draft`.
 

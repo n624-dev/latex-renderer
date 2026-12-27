@@ -494,6 +494,7 @@ it("distinguishes idle, running and failed backups from a successful check", asy
   const state = {
     backup: idle,
     verification: idle,
+    nextRuns: { backup: "2030-01-01T02:27:43.000Z" },
     latestVerification: {
       archive: backupName(3),
       verifiedAt: "2026-01-03T03:12:00.000Z",
@@ -529,6 +530,14 @@ it("distinguishes idle, running and failed backups from a successful check", asy
       .toBe(true);
   }
   state.backup = { active: "activating", result: "success" };
+  const scheduled = panel.locator('time[datetime="2030-01-01T02:27:43.000Z"]');
+  expect(await scheduled.count()).toBe(1);
+  state.nextRuns.backup = "waiting";
+  await refresh();
+  await panel.getByText(labels.workWaiting, { exact: true }).waitFor();
+  expect(await scheduled.count()).toBe(0);
+  expect(await panel.innerText()).not.toContain(labels.backupCreating);
+  state.nextRuns.backup = "2030-01-02T02:27:43.000Z";
   await refresh();
   await panel.getByText(labels.backupCreating, { exact: true }).waitFor();
   expect(await panel.innerText()).toContain(labels.progressContinues);

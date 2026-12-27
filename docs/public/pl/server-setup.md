@@ -4,10 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ec13fadb1b51"
-translatedFrom: "3e80c4b9cb27"
+revision: "301ce0a31045"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [Ustawienia](/admin/settings/) → **Maksymalna długość kolejki** → **Edytuj**. Aby usunąć zmianę, wybierz **Przywróć wartość domyślną hosta**, podaj powód i potwierdź. Ustawienie i usunięcie zmiany wymaga prawa zapisu w Admin API. Tylko właściciel może zwiększyć limit.
+
+W panelu administracyjnym w menu użytkownika wybierz **Wykorzystanie i limity**. Zobaczysz zajęte miejsce, niezakończone zadania, limity i ich źródło. Tylko właściciel może podnieść limit, również przez przywrócenie ustawień. Obniżenie limitu zachowuje pliki i przyjęte zadania. Własne limity można sprawdzić w widoku pamięci lub poleceniem `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### Warunki rozpoczęcia renderowania {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Oczekujące odzyskiwanie — `sudo n624-latex server config recover`
+
+## Wysyłanie powiadomień {#notification-delivery}
+
+Wysyłanie jest domyślnie wyłączone. Po instalacji właściciel serwera może w przeglądarce lub terminalu wybrać zdarzenia dla każdego celu, zapisać ustawienia i wysłać test. Użyj HTTPS z kluczem HMAC o długości co najmniej 32 znaków lub SMTP. Dla SMTP wybierz TLS od początku połączenia (zwykle port 465) lub STARTTLS po powitaniu (zwykle port 587).
+
+Wybierz zdarzenia. Pozostaw wszystkie pola celu puste, aby go zachować. Zmiana lub wyłączenie celu usuwa oczekujące wiadomości.
+
+Serwer zgłasza wystąpienie i rozwiązanie problemu, podejmując do pięciu prób. Właściciele mogą sprawdzić błędy i długość kolejki, poprawić ustawienia i wysłać test.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

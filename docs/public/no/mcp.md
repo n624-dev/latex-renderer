@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Dette nettstedet)
 description: Koble til Remote MCP med OAuth eller arbeid direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "52a937277a0e"
-translatedFrom: "7208b0ee3c3b"
+revision: "ed0fb0a8e0d1"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Følg disse trinnene hvis du har en konto på dette nettstedet. [KI-tilkoblinger (Egen server)](/no/docs/ai-connections/)
@@ -34,6 +34,8 @@ Les `get_authoring_guide`, `remote`. Velg versjon med `get_project`. Les filene 
 Send `conditions.version` fra `get_project_document_state` som `conditionsVersion` til `update_project_file` eller `save_project_draft`. Ved `conditions: null` bruker du `conditionsVersion: null`.
 
 Sjekk med `get_project_draft` om det finnes et delt utkast. Hvis det finnes, bruker du `get_project_draft_file` til å lese filene før du redigerer dem. Ellers oppretter du et utkast med `open_project_draft` og valgt `revisionId`.
+
+`get_project_draft` — Angi `pageSize` (1–50) for å lese fillisten for utkastet side for side. Send `nextCursor` som `cursor` til `nextCursor` er `null`. Ved `DRAFT_VERSION_CONFLICT` forkaster du tidligere sider og starter på nytt uten `cursor`.
 
 Send den returnerte verdien `draft.version` som `version` til `apply_project_changes`. Test den nye versjonen med `render_project_draft` og lagre den med `save_project_draft`.
 

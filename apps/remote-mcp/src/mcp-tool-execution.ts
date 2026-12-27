@@ -161,7 +161,10 @@ function toolFailure(
     structuredError = {
       ...safe,
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
-      ...((quota || safe.code.startsWith("FONT_")) && {
+      ...((quota ||
+        safe.code.startsWith("FONT_") ||
+        (operation === "get_project_draft" &&
+          safe.code === "DRAFT_VERSION_CONFLICT")) && {
         message: localizedDiagnostic(safe.message, identity.locale),
       }),
       ...(quota?.storageQuota && {

@@ -74,6 +74,7 @@ import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mc
 import {
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
+  localMcpPreviewLimitsPreference,
 } from "../packages/contracts/src/renderer-mcp.js";
 import { gatewayRoute } from "../packages/gateway-core/src/index.js";
 import {
@@ -643,6 +644,23 @@ describe("Gateway OpenAPI request contracts", () => {
     api,
     [
       [
+        `GET ${projectPath}/draft`,
+        tools.get_project_draft.inputSchema.omit({ projectId: true }),
+        [
+          {},
+          { pageSize: 1 },
+          { cursor: "page" },
+          { pageSize: 50, cursor: "page" },
+        ],
+        [
+          { pageSize: 0 },
+          { pageSize: 51 },
+          { pageSize: 1.5 },
+          { cursor: "" },
+          { cursor: "x".repeat(1025) },
+        ],
+      ],
+      [
         `GET ${projectPath}/draft/file`,
         tools.get_project_draft_file.inputSchema.omit({ projectId: true }),
         [{ version: 1, path: "main.tex", offset: 0 }],
@@ -797,6 +815,7 @@ describe("Gateway OpenAPI request contracts", () => {
     const validate = api.compile(prefer?.schema);
     expect(validate(localMcpCapabilitiesPreference)).toBe(true);
     expect(validate(localMcpOperationAvailabilityPreference)).toBe(true);
+    expect(validate(localMcpPreviewLimitsPreference)).toBe(true);
   });
 });
 
@@ -1020,6 +1039,7 @@ const adminBodies: readonly ContractCase[] = [
     updateSystemConfigRequestSchema,
     [
       { ...config, value: 10 },
+      { ...config, key: "preview_max_pixels", value: 4000000 },
       { ...config, key: "allow_project_artifact_pinning", value: 0 },
       { ...config, userId: "user_1", key: "source_retention_hours", value: 28 },
       { ...config, key: "draft_preview_keep_generations", value: 0 },

@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Tento web)
 description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte přímo s místními soubory.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "58aa33138ba4"
-translatedFrom: "7208b0ee3c3b"
+revision: "833900028d0a"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -34,6 +34,8 @@ Přečtěte si `get_authoring_guide`, `remote`. Vyberte revizi pomocí `get_proj
 Hodnotu `conditions.version` z `get_project_document_state` předejte jako `conditionsVersion` nástroji `update_project_file` nebo `save_project_draft`. Při `conditions: null` zadejte `conditionsVersion: null`.
 
 Pomocí `get_project_draft` zjistěte, zda existuje sdílený koncept. Pokud ano, před úpravami načtěte příslušné soubory pomocí `get_project_draft_file`. Pokud ne, vytvořte koncept pomocí `open_project_draft` se zvoleným `revisionId`.
+
+`get_project_draft` — Pro čtení seznamu souborů konceptu po stránkách nastavte `pageSize` (1–50). Předávejte `nextCursor` jako `cursor`, dokud `nextCursor` nemá hodnotu `null`. Při chybě `DRAFT_VERSION_CONFLICT` zahoďte předchozí stránky a začněte znovu bez `cursor`.
 
 Předejte vrácenou hodnotu `draft.version` jako `version` do `apply_project_changes`. Novou verzi zkontrolujte pomocí `render_project_draft` a uložte pomocí `save_project_draft`.
 

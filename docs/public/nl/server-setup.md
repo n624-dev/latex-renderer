@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "d180844cd3de"
-translatedFrom: "3e80c4b9cb27"
+revision: "d24b5b81795a"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [Instellingen](/admin/settings/) → **Maximale wachtrijlengte** → **Bewerken**. Kies **Standaardwaarde van de host herstellen**, geef een reden op en bevestig om de aanpassing op te heffen. Instellen en opheffen vereist schrijftoegang tot de Admin API. Alleen een eigenaar kan een limiet verhogen.
+
+Open **Gebruik en limieten** onder Beheer → Gebruikers. U ziet de gebruikte opslag, openstaande taken, limieten en hun herkomst. Alleen eigenaren mogen limieten verhogen, ook bij het herstellen van de standaardwaarde. Bij verlaging blijven bestanden en geaccepteerde taken behouden. Gebruikers zien hun limieten onder Opslag of met `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### Voorwaarden om een rendering te starten {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Herstel in afwachting — `sudo n624-latex server config recover`
+
+## Meldingen versturen {#notification-delivery}
+
+Versturen staat standaard uit. Na installatie kan de servereigenaar in de browser of terminal gebeurtenissen per doel kiezen, opslaan en een test versturen. Gebruik HTTPS met een HMAC-sleutel van minimaal 32 tekens of SMTP. Kies voor SMTP tussen TLS vanaf het begin (meestal poort 465) en STARTTLS na de begroeting (meestal poort 587).
+
+Kies gebeurtenissen. Laat alle doelvelden leeg om het doel te behouden. Wijzigen of uitschakelen wist wachtende berichten.
+
+De server meldt het begin en einde van een probleem en doet maximaal vijf pogingen. Eigenaren kunnen fouten en de wachtrij controleren, de instellingen aanpassen en een test versturen.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

@@ -4,10 +4,10 @@ category: API
 title: API publique
 description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et téléchargez le PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "f5dcd01523e7"
-translatedFrom: "33c1ed78b0cb"
+revision: "e80abf3b253b"
+translatedFrom: "2d422c924259"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -144,6 +144,8 @@ Pour inclure les détails d’exécution, envoyez l’en-tête `Prefer: render-p
 >   - `read-only` — La lecture reste possible. Les modifications de projets et l’écriture des sources sont bloquées, y compris les envois déjà réservés.
 >   - `lockdown` (`503 LOCKDOWN`) — Les nouvelles demandes, les consultations et les téléchargements sont bloqués. Les transferts s’arrêtent. Les rendus en cours retournent dans la file jusqu’à ce qu’un administrateur relance le service. Même un bref arrêt remet les aperçus, les vérifications de PDF et les tests de documents en file d’attente.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Pour paginer la liste des fichiers du brouillon, indiquez `pageSize` (1 à 50). Passez `nextCursor` dans `cursor` jusqu’à ce que `nextCursor` vaille `null`. En cas de `DRAFT_VERSION_CONFLICT`, ignorez les pages précédentes et recommencez sans `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrez les tâches du compte par état, y compris les rendus ponctuels. Les aperçus de brouillons sont exclus. Page suivante — `status=failed&cursor=<nextCursor>`.
 
 Après le nettoyage automatique, les tâches restent dans l’historique jusqu’à l’expiration de leur fiche. Si `status` et `detailAccess` valent `expired`, les détails sont indisponibles.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Envoyez le ZIP uniquement si `uploadRequired: true`. Il doit correspondre exactement à la taille et au SHA-256 réservés. La réponse de réussite est HTTP `204`.
+2. Envoyez le ZIP uniquement si `uploadRequired: true`. Il doit correspondre exactement à la taille et au SHA-256 réservés. La réponse de réussite est HTTP `204`. En cas de réutilisation ou de répétition de la requête, le serveur renvoie `409 SOURCE_NOT_READY` si le ZIP enregistré est absent ou si sa taille a changé.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

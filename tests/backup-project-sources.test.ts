@@ -737,6 +737,18 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       const db = new RendererDatabase(fixture.databasePath);
       try {
         const retention = new ProjectOutputRetention(db);
+        db.settings.setUserLimit(
+          backupActor.userId,
+          "max_user_storage_bytes",
+          2 * 1024 ** 3,
+          true,
+        );
+        db.settings.setUserLimit(
+          backupActor.userId,
+          "max_user_active_jobs",
+          3,
+          false,
+        );
         const draftId = addBackupJob(
           fixture,
           db,
@@ -818,6 +830,16 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
             mode: "individual",
             keptJobs: [{ ...target, bytes: 8, reason: "individual" }],
           });
+          expect(
+            copy.settings.activeJobLimit(backupActor.userId),
+          ).toMatchObject({ value: 3, source: "user" });
+          expect(
+            copy.settings.userLimit(
+              backupActor.userId,
+              "max_user_storage_bytes",
+              1024 ** 3,
+            ),
+          ).toMatchObject({ value: 2 * 1024 ** 3, source: "user" });
           expect(
             copy.raw.prepare("SELECT * FROM draft_work_cache").get(),
           ).toBeUndefined();

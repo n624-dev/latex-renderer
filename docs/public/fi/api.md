@@ -4,10 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "1d9888a96cf4"
-translatedFrom: "33c1ed78b0cb"
+revision: "1b8186f00684"
+translatedFrom: "2d422c924259"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -144,6 +144,8 @@ Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: rend
 >   - `read-only` — Lukeminen on sallittu. Projektien muutokset ja lähdetiedostojen kirjoitus estetään, myös aiemmin varatut siirrot.
 >   - `lockdown` (`503 LOCKDOWN`) — Uudet pyynnöt, katselu ja lataukset estetään. Siirrot keskeytyvät. Käynnissä olevat työt palaavat jonoon, kunnes ylläpitäjä poistaa pysäytyksen. Lyhytkin pysäytys palauttaa esikatselut, PDF-tarkistukset ja asiakirjatestit jonoon.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Lue luonnoksen tiedostoluettelo sivuittain asettamalla `pageSize` (1–50). Anna `nextCursor` parametrin `cursor` arvoksi, kunnes `nextCursor` on `null`. Jos saat virheen `DRAFT_VERSION_CONFLICT`, hylkää aiemmat sivut ja aloita alusta ilman parametria `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Suodata tilin työt tilan mukaan. Mukana ovat myös kertaluonteiset työt. Luonnosten esikatselut jäävät pois. Seuraava sivu — `status=failed&cursor=<nextCursor>`.
 
 Automaattisen siivouksen jälkeen työt näkyvät historiassa, kunnes merkinnän säilytysaika päättyy. Kun kenttien `status` ja `detailAccess` arvo on `expired`, tietoja ei voi avata.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Lähetä ZIP vain, kun `uploadRequired: true`. Sen koon ja SHA-256-tiivisteen on vastattava varausta täsmälleen. Onnistuneen vastauksen HTTP-tila on `204`.
+2. Lähetä ZIP vain, kun `uploadRequired: true`. Sen koon ja SHA-256-tiivisteen on vastattava varausta täsmälleen. Onnistuneen vastauksen HTTP-tila on `204`. Jos tallennettu ZIP-tiedosto puuttuu tai sen koko on muuttunut, uudelleenkäyttö tai pyynnön toisto palauttaa virheen `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

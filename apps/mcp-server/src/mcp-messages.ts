@@ -1,6 +1,8 @@
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 
 const english = {
+  draftFilePages: "Draft or null. For file pages set pageSize, then pass nextCursor as cursor.",
+  restartDraftFiles: "The draft changed. Restart the file list without a cursor.",
   showOutputRetention: "Show Project output retention",
   listKeptOutputs: "List retained Jobs. Pass nextCursor as cursor for more.",
   changeOutputRetention: "Change Project output retention",
@@ -68,6 +70,8 @@ type Message = keyof typeof english;
 type Catalog = Readonly<Record<Message, string>>;
 const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
   ja: () => ({
+    draftFilePages: "下書きがなければ null。ファイル一覧は pageSize で分割し、続きは nextCursor を cursor に指定します。",
+    restartDraftFiles: "下書きが変わりました。cursor を外してファイル一覧を最初から取得してください。",
     showOutputRetention: "プロジェクトの成果物の保持設定を表示",
     listKeptOutputs: "保持中のジョブを表示します。続きは nextCursor を cursor に指定します。",
     changeOutputRetention: "成果物の保持設定を変更",
@@ -134,6 +138,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "{value1} の成果物をダウンロードしました。{value2}",
   }),
   "zh-CN": () => ({
+    draftFilePages: "无草稿时返回 null。用 pageSize 分页列出文件，将 nextCursor 传给 cursor 继续。",
+    restartDraftFiles: "草稿已更改。请移除 cursor，重新读取文件列表。",
     showOutputRetention: "查看项目输出保留设置",
     listKeptOutputs: "列出保留的作业。将 nextCursor 传给 cursor 查看下一页。",
     changeOutputRetention: "更改输出保留设置",
@@ -194,6 +200,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     artifactsDownloadedForValue1Value2: "已下载 {value1} 的产物。{value2}",
   }),
   ko: () => ({
+    draftFilePages: "초안이 없으면 null입니다. 파일 목록은 pageSize로 나누고 nextCursor를 cursor에 넣어 계속 읽으세요.",
+    restartDraftFiles: "초안이 변경되었습니다. cursor를 빼고 파일 목록을 처음부터 다시 읽으세요.",
     showOutputRetention: "프로젝트 결과 보관 설정 보기",
     listKeptOutputs: "보관 중인 작업을 표시합니다. 다음 페이지는 cursor에 nextCursor를 지정하세요.",
     changeOutputRetention: "결과 보관 설정 변경",
@@ -259,6 +267,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "{value1} 결과물을 다운로드했습니다.{value2}",
   }),
   es: () => ({
+    draftFilePages: "Borrador o null. Para listar archivos por páginas, usa pageSize y pasa nextCursor como cursor.",
+    restartDraftFiles: "El borrador cambió. Vuelve a leer la lista de archivos desde el principio sin cursor.",
     showOutputRetention: "Ver la conservación de resultados del proyecto",
     listKeptOutputs: "Lista los trabajos conservados. Para continuar, pasa nextCursor en cursor.",
     changeOutputRetention: "Cambiar la conservación de resultados",
@@ -327,6 +337,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefactos descargados para {value1}.{value2}",
   }),
   pt: () => ({
+    draftFilePages: "Rascunho ou null. Para listar arquivos por página, use pageSize e passe nextCursor como cursor.",
+    restartDraftFiles: "O rascunho mudou. Leia a lista de arquivos desde o início sem cursor.",
     showOutputRetention: "Ver a retenção de resultados do projeto",
     listKeptOutputs: "Lista as tarefas mantidas. Para continuar, passe nextCursor em cursor.",
     changeOutputRetention: "Alterar a retenção de resultados",
@@ -395,6 +407,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefatos baixados para {value1}.{value2}",
   }),
   fr: () => ({
+    draftFilePages: "Brouillon ou null. Pour paginer les fichiers, utilisez pageSize puis passez nextCursor dans cursor.",
+    restartDraftFiles: "Le brouillon a changé. Relisez la liste des fichiers depuis le début sans cursor.",
     showOutputRetention: "Voir la conservation des résultats du projet",
     listKeptOutputs: "Liste les tâches conservées. Pour continuer, passez nextCursor dans cursor.",
     changeOutputRetention: "Modifier la conservation des résultats",
@@ -462,6 +476,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefacts téléchargés pour {value1}.{value2}",
   }),
   de: () => ({
+    draftFilePages: "Entwurf oder null. Für Dateilisten in Seiten pageSize setzen, dann nextCursor als cursor übergeben.",
+    restartDraftFiles: "Der Entwurf hat sich geändert. Lesen Sie die Dateiliste ohne cursor von Anfang an.",
     showOutputRetention: "Aufbewahrung der Projektergebnisse anzeigen",
     listKeptOutputs: "Listet aufbewahrte Aufträge auf. Für weitere Einträge nextCursor als cursor übergeben.",
     changeOutputRetention: "Aufbewahrung der Ergebnisse ändern",
@@ -529,6 +545,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakte für {value1} heruntergeladen.{value2}",
   }),
   it: () => ({
+    draftFilePages: "Bozza o null. Per elencare i file in pagine, usa pageSize e passa nextCursor come cursor.",
+    restartDraftFiles: "La bozza è cambiata. Rileggi l’elenco dei file dall’inizio senza cursor.",
     showOutputRetention: "Mostra la conservazione dei risultati del progetto",
     listKeptOutputs: "Elenca i processi conservati. Per continuare passa nextCursor in cursor.",
     changeOutputRetention: "Cambia la conservazione dei risultati",
@@ -596,6 +614,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefatti scaricati per {value1}.{value2}",
   }),
   ru: () => ({
+    draftFilePages: "Черновик или null. Для списка файлов по страницам задайте pageSize и передайте nextCursor в cursor.",
+    restartDraftFiles: "Черновик изменился. Прочитайте список файлов с начала без cursor.",
     showOutputRetention: "Показать настройки хранения результатов проекта",
     listKeptOutputs: "Список сохранённых заданий. Для продолжения передайте nextCursor в cursor.",
     changeOutputRetention: "Изменить хранение результатов",
@@ -662,6 +682,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     artifactsDownloadedForValue1Value2: "Результаты {value1} скачаны.{value2}",
   }),
   tr: () => ({
+    draftFilePages: "Taslak veya null. Dosyaları sayfalamak için pageSize ayarlayın, sonra nextCursor değerini cursor olarak verin.",
+    restartDraftFiles: "Taslak değişti. Dosya listesini cursor olmadan baştan okuyun.",
     showOutputRetention: "Proje çıktılarının saklama ayarlarını göster",
     listKeptOutputs: "Saklanan işleri listeler. Devam etmek için nextCursor değerini cursor olarak verin.",
     changeOutputRetention: "Çıktı saklama ayarlarını değiştir",
@@ -728,6 +750,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "{value1} için çıktılar indirildi.{value2}",
   }),
   pl: () => ({
+    draftFilePages: "Szkic lub null. Aby podzielić listę plików na strony, ustaw pageSize i podaj nextCursor jako cursor.",
+    restartDraftFiles: "Szkic się zmienił. Odczytaj listę plików od początku bez cursor.",
     showOutputRetention: "Pokaż zasady przechowywania wyników projektu",
     listKeptOutputs: "Wyświetla zachowane zadania. Aby kontynuować, podaj nextCursor jako cursor.",
     changeOutputRetention: "Zmień zasady przechowywania wyników",
@@ -795,6 +819,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Pobrano artefakty dla {value1}.{value2}",
   }),
   cs: () => ({
+    draftFilePages: "Koncept nebo null. Pro stránkování souborů nastavte pageSize a předejte nextCursor jako cursor.",
+    restartDraftFiles: "Koncept se změnil. Načtěte seznam souborů od začátku bez cursor.",
     showOutputRetention: "Zobrazit uchování výstupů projektu",
     listKeptOutputs: "Vypíše uchované úlohy. Pro pokračování předejte nextCursor jako cursor.",
     changeOutputRetention: "Změnit uchování výstupů",
@@ -861,6 +887,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakty pro {value1} byly staženy.{value2}",
   }),
   nl: () => ({
+    draftFilePages: "Concept of null. Stel pageSize in voor pagina’s met bestanden en geef nextCursor door als cursor.",
+    restartDraftFiles: "Het concept is gewijzigd. Lees de bestandslijst opnieuw vanaf het begin zonder cursor.",
     showOutputRetention: "Bewaarinstellingen van projectresultaten tonen",
     listKeptOutputs: "Toont bewaarde taken. Geef nextCursor door als cursor om verder te gaan.",
     changeOutputRetention: "Bewaarinstellingen wijzigen",
@@ -927,6 +955,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefacten voor {value1} gedownload.{value2}",
   }),
   sv: () => ({
+    draftFilePages: "Utkast eller null. Ange pageSize för att dela upp fillistan och skicka sedan nextCursor som cursor.",
+    restartDraftFiles: "Utkastet har ändrats. Läs fillistan från början utan cursor.",
     showOutputRetention: "Visa hur projektresultat sparas",
     listKeptOutputs: "Visar sparade jobb. Ange nextCursor som cursor för att fortsätta.",
     changeOutputRetention: "Ändra hur resultat sparas",
@@ -993,6 +1023,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakter för {value1} har hämtats.{value2}",
   }),
   no: () => ({
+    draftFilePages: "Utkast eller null. Angi pageSize for å dele fillisten i sider og send nextCursor som cursor.",
+    restartDraftFiles: "Utkastet er endret. Les fillisten fra starten uten cursor.",
     showOutputRetention: "Vis hvordan prosjektresultater lagres",
     listKeptOutputs: "Viser lagrede jobber. Oppgi nextCursor som cursor for å fortsette.",
     changeOutputRetention: "Endre hvordan resultater lagres",
@@ -1059,6 +1091,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakter for {value1} ble lastet ned.{value2}",
   }),
   da: () => ({
+    draftFilePages: "Udkast eller null. Angiv pageSize for at dele fillisten i sider og send nextCursor som cursor.",
+    restartDraftFiles: "Udkastet er ændret. Læs fillisten fra starten uden cursor.",
     showOutputRetention: "Vis hvordan projektresultater gemmes",
     listKeptOutputs: "Viser gemte job. Angiv nextCursor som cursor for at fortsætte.",
     changeOutputRetention: "Skift hvordan resultater gemmes",
@@ -1125,6 +1159,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakter for {value1} er hentet.{value2}",
   }),
   fi: () => ({
+    draftFilePages: "Luonnos tai null. Jaa tiedostoluettelo sivuihin antamalla pageSize ja välitä nextCursor kentässä cursor.",
+    restartDraftFiles: "Luonnos muuttui. Lue tiedostoluettelo alusta ilman cursor-parametria.",
     showOutputRetention: "Näytä projektin tulosten säilytysasetukset",
     listKeptOutputs: "Näyttää säilytetyt työt. Jatka antamalla nextCursor parametrin cursor arvoksi.",
     changeOutputRetention: "Muuta tulosten säilytysasetuksia",

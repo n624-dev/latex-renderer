@@ -15,6 +15,15 @@
 - Server settings show ranges and changed values beside the inputs. Recovery points show their size and status, and private connections now show where to enter the code.
 - The public guides distinguish direct and gateway connections and stack table entries on narrow screens.
 - Refreshing the rendering environment keeps the Search button in place while you press it.
+- MCP tool lists are smaller. The server still checks all arguments and results.
+- If neither GitHub CLI can be used for an update, the error now explains when a directory needs root ownership or stricter write permissions.
+- Administration → Backups, the admin CLI and the terminal menu show upcoming backup, verification and system cleanup times and indicate when work is waiting.
+- Check the public HTTPS address and turn the gateway relay on or off in server setup or with `server ai https`. The relay and the outgoing agent share one installation key.
+- Source reuse and upload retries now report a missing or truncated ZIP. Cleanup keeps committed Sources and render outputs if an error arrives after commit. Runtime recovery finishes interrupted first-install rollbacks and stops on conflicting saved image IDs.
+- Set storage and active Job limits for one account in Administration → Users or with `admin system config set --user`. Owners can raise limits. Users can see their limits and usage in Storage and `projects storage`. Lowering a limit keeps existing files and Jobs.
+- Read large shared Draft file lists in pages with `get_project_draft`, the HTTP API or `draft show`. If the Draft changes, restart from the first page. Calls without paging options still return the full list.
+- Administrators can lower PNG limits for all clients. The web app and administration show the planned width and height for the selected page before saving, or “Unknown” when page dimensions are unavailable.
+- Host owners can send selected notifications by signed HTTPS webhook and SMTP. Mail supports TLS from the start and STARTTLS. Delivery is off by default. On compact hosts, Administration can sleep between hourly checks when the queue is empty. Administration shows queue counts, delivery failures and recent font availability errors.
 - Show or hide passwords and setup secrets as you type. In Administration → Users, you can also generate and copy a password when creating a user or changing a password.
 - The public MCP gateway accepts your usual Renderer address, explains private connection codes and shows the server, account and permissions for each connection.
 - Administration → Backups shows whether the latest backup passed verification, when cleanup runs, which backups it will delete and why others are kept.

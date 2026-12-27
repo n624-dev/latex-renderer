@@ -24,6 +24,8 @@ import {
   maintenanceMode,
   draftRetentionPolicyRevisionKey,
   pinningKey,
+  userLimitKeys,
+  type UserLimitKey,
   userRetentionKeys,
   type UserRetentionKey,
   resolveSettingDefinition,
@@ -82,6 +84,7 @@ function validateConfigValue(
       "CONFIG_OUT_OF_RANGE",
       "Configuration value is outside its safe range",
       400,
+      { minimum, maximum },
     );
 }
 
@@ -102,6 +105,29 @@ function requireOwnerToRaiseLimit(
       "Only an owner can relax resource limits",
       403,
     );
+}
+
+function userLimit(
+  database: AdminDependencies["database"],
+  userId: string,
+  key: UserLimitKey,
+  { unit, minimum, maximum, fallback }: RuntimeSettingDefinition,
+) {
+  const limit = database.settings.userLimit(userId, key, fallback);
+  if (!Number.isSafeInteger(limit.hostValue) || limit.hostValue <= 0)
+    throw invalidConfigState();
+  const used =
+    key === "max_user_storage_bytes"
+      ? database.jobs.storageUsageForUser(userId)
+      : database.jobs.countActiveForUser(userId);
+  return { ...limit, used, unit, minimum, maximum };
+}
+
+export function userLimits(deps: AdminDependencies, userId: string) {
+  const definitions = runtimeSettingDefinitions(deps);
+  return userLimitKeys.map((key) =>
+    userLimit(deps.database, userId, key, definitions[key]),
+  );
 }
 
 export class AdminSystemService {
@@ -215,7 +241,70 @@ export class AdminSystemService {
     };
   }
 
-  scopedRetention(
+  private changeUserLimit(
+    actor: AdminActor,
+    userId: string,
+    key: UserLimitKey,
+    value: number | undefined,
+    reason: string,
+  ) {
+    const { database } = this.deps;
+    return database.transaction(() => {
+      const principal = database.users.get(actor.userId);
+      if (principal?.status !== "active" || principal.role !== actor.role)
+        throw new AppError(
+          "ADMIN_FORBIDDEN",
+          "Admin access is not permitted",
+          403,
+        );
+      const target = database.users.get(userId);
+      if (!target)
+        throw new AppError("USER_NOT_FOUND", "User does not exist", 404);
+      if (target.role === "owner" && actor.role !== "owner")
+        throw new AppError(
+          "OWNER_REQUIRED",
+          "Only an owner can perform this operation",
+          403,
+        );
+      const definition = runtimeSettingDefinitions(this.deps)[key];
+      if (value !== undefined) validateConfigValue(value, definition);
+      const before = database.settings.userLimit(
+        userId,
+        key,
+        definition.fallback,
+      );
+      const next = value ?? before.hostValue;
+      requireOwnerToRaiseLimit(
+        actor,
+        Math.min(before.value, before.hostValue),
+        next,
+        definition,
+      );
+      database.settings.setUserLimit(
+        userId,
+        key,
+        value,
+        actor.role === "owner",
+      );
+      const result = userLimit(database, userId, key, definition);
+      this.auditConfigChange(
+        actor,
+        value === undefined ? "system.config.reset" : "system.config_updated",
+        key,
+        {
+          userId,
+          oldValue: before.value,
+          newValue: result.value,
+          oldOverride: before.override,
+          newOverride: result.override,
+          reason,
+        },
+      );
+      return { userId, ...result };
+    });
+  }
+
+  scopedConfig(
     key: RuntimeSettingKey | typeof pinningKey,
     userId: string | undefined,
     value: PsiLimit | undefined,
@@ -226,6 +315,15 @@ export class AdminSystemService {
         "CONFIG_OUT_OF_RANGE",
         "Configuration value is outside its safe range",
         400,
+      );
+    const limit = userLimitKeys.find((name) => name === key);
+    if (limit && userId !== undefined && write)
+      return this.changeUserLimit(
+        write.actor,
+        userId,
+        limit,
+        value,
+        write.reason,
       );
     const setting = userRetentionKeys.find((name) => name === key);
     if (!setting || (userId === undefined && setting !== pinningKey))
@@ -453,6 +551,9 @@ export class AdminSystemService {
     action: "system.config_updated" | "system.config.reset",
     key: RuntimeSettingKey,
     metadata: {
+      userId?: string;
+      oldOverride?: number | null;
+      newOverride?: number | null;
       oldValue: PsiLimit;
       newValue: PsiLimit;
       reason: string;

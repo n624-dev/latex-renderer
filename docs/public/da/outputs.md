@@ -4,10 +4,10 @@ category: Web og CLI
 title: Hent PDF, PNG og SVG
 description: Gem PDF-filen, hent sidebilleder, og eksportér formler og TikZ-figurer til SVG eller gentag udtrækket.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "08861e4722b8"
-translatedFrom: "1d5631962c95"
+revision: "384569f85ed1"
+translatedFrom: "33833d968435"
 ---
 
 ## Åbn og gem en PDF {#pdf-を開く-保存する}
@@ -41,6 +41,8 @@ PNG-filer har som standard 150 DPI. Angiv præcis én værdi for at få en anden
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+Webappen viser bredde og højde, før du gemmer. Hvis sidemålene mangler, vises »Ukendt«. Administratoren kan sænke standardgrænserne nedenfor. Se de aktuelle grænser under `previewLimits` i joboplysningerne i API og CLI eller under `capabilities.connection.previewLimits` i MCP.
 
 Du kan bruge op til 1.200 DPI eller 8.192 px pr. side. Et billede kan højst have 16 millioner pixel og fylde 10 MiB, hvilket er omkring 400 DPI for A4. En større anmodning giver en fejl, aldrig et mindre billede. PDF-filen kompileres ikke igen. Du kan vælge 8 ekstra størrelser pr. side og i alt 200 pr. job. Mislykkede forsøg tæller med i en time. Vælg en eksisterende størrelse ved `PREVIEW_VARIANT_LIMIT`.
 

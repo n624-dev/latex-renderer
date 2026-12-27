@@ -4,9 +4,9 @@ category: Web・CLI
 title: PDF・PNG・SVG を取得する
 description: PDF の保存、ページ画像の取得、数式や TikZ の SVG 出力と再試行の手順です。
 navOrder: 55
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "1d5631962c95"
+revision: "33833d968435"
 ---
 
 ## PDF を開く・保存する
@@ -40,6 +40,8 @@ PNG は初期状態で 150 DPI です。別のサイズが必要なときは、�
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+Web アプリには保存前に幅と高さが表示されます。ページ寸法が分からない場合は「不明」と表示されます。以下は既定値で、管理者は上限を引き下げられます。現在の上限は API・CLI の Job 詳細の `previewLimits`、MCP の `capabilities.connection.previewLimits` で確認できます。
 
 指定できるのは 1,200 DPI、1 辺 8,192 px までで、画像は 1,600 万画素・10 MiB までです。A4 では約 400 DPI が上限です。上限を超えた場合はエラーになり、小さい画像に置き換えられることはありません。PDF の再コンパイルは行われません。 標準以外のサイズは 1 ページに 8 種類、1 ジョブで計 200 件までです。失敗した分も 1 時間は数えます。`PREVIEW_VARIANT_LIMIT` の場合は生成済みのサイズを選びます。
 

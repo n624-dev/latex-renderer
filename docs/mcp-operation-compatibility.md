@@ -1,12 +1,16 @@
 # MCP操作対応表
 
+HTTPS リレーの状態確認と有効化・無効化は、サーバーの設定ウィザードか `server ai https` で行います。MCP には公開しません。
+
 チケット署名鍵の交換と削除はサーバーの設定ウィザードか `server ticket-keys` で行います。鍵の失効を含め、MCP には公開しません。
 
 管理画面と `admin audit list --format text` で MCP の操作と結果を確認できます。監査ログの検索は管理 API 専用で、MCP からは利用できません。
 
+バックアップ・検証・システム整理の次回日時と待機状態は管理Web、管理CLI（端末メニューを含む）、管理APIで確認できます。MCPには公開しません。
+
 定期バックアップの復元は確認・承認・登録フォントの復元・中断後の復旧を含め、サーバー端末の root 専用です。MCP・HTTP API・Web には公開しません。
 
-[管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。どのMCPにも公開しません。
+[管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。外部送信の設定・テストは `server setup` または `server notifications` に限ります。通知と送信状態を含め、どのMCPにも公開しません。
 
 外部ログインの利用申請はWebで行います。承認・却下・既存アカウントへの紐付けは[管理Web・管理CLI・管理API](admin-operation-compatibility.md)で行い、MCPツールには公開しません。
 
@@ -48,11 +52,15 @@ Webアプリの変換履歴では、所有者が保存期限の切れた変換�
 
 `tools/list` の入力と出力はそれぞれ独立した JSON Schema です。`$ref` は同じスキーマの `$defs` を参照します。公開ゲートウェイでは、ID を公開用の参照に置き換えてから重複をまとめます。
 
-直接 Remote MCP と Local MCP の共通ツールでは、`outputSchema` で応答の最上位の必須項目と操作名を検証できます。`result` と `error` の中は項目名と説明、オブジェクトや配列の構造を示します。入れ子の必須指定、任意項目の一部の型、列挙値や範囲などの詳細な制約はサーバーで検証します。入力の制約、権限、実際の応答は変わりません。
+直接 Remote MCP と Local MCP の共通ツールでは、`outputSchema` で応答の最上位の必須項目と操作名を検証できます。`result` と `error` の中は項目名と説明、オブジェクトや配列の構造を示します。入れ子のオブジェクトは `properties` だけで示すことがあり、各項目や配列要素の型も一部省略します。必須項目、型、列挙値や範囲はサーバーで検証します。入力の制約、権限、実際の応答は変わりません。
+
+直接接続の全表示言語と公開ゲートウェイで、一覧の応答が 256 KiB の 90% に達すると、テストが失敗して容量の大きいツールを表示します。[ツール別の計測結果](mcp-catalog-measurements.md)も参照してください。
 
 `search_fonts` の `check` に Source とメインファイル・エンジン、または Project と保存版の ID を渡すと、`report` に要求、候補と選択状態を返します。Local には `render:fonts:read` と `render:project:read`、Remote 系には `mcp:read` が必要です。失敗時は `get_render_diagnostics` の `missingFonts` を確認します。パックの入出力と修復は MCP の対象外です。
 
 ## 保存容量の応答形式
+
+すべての接続方法で、利用者別の保存容量と未完了ジョブ数の実効上限を適用します。`get_project_storage_usage` の `user.quotaBytes` は個別設定を反映します。上限を下げても既存のデータは削除されません。上限の変更は管理画面、管理 CLI、管理 API で行います。CLI の `projects storage` は HTTP の `Prefer: storage-diagnostics-v2, user-limits` でジョブ数と上限も取得します。MCP の応答形式は従来どおりです。
 
 `get_project_storage_usage` と `apply_project_changes` は、ツール一覧に `storageDiagnostics` がある場合、引数に `"storageDiagnostics": "v2"` を指定できます。HTTP APIでは `Prefer: storage-diagnostics-v2` を送ります。指定を省略すると、v1.7.4の応答形式が返ります。更新前のHTTPサーバーからは、指定しても従来の応答形式が返ります。
 
@@ -93,6 +101,8 @@ Jobの操作では読み取り専用の状態確認だけを再試行します�
 
 ## 入力ファイル
 
+同じ所有者のZIPを再利用する際、保存済みの原本がない場合やサイズが異なる場合は `SOURCE_NOT_READY` を返します。Remote MCP の分割送信でも、完了後の状態確認や再送で同じ検査を行います。
+
 | ツール                              | 操作                                        | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                                               |
 | ----------------------------------- | ------------------------------------------- | :-------: | :------------: | :-----: | ---------------------------------------------------------------------------------------- |
 | `upload_source`                     | ローカルのフォルダーまたはZIPをアップロード |     ○     |       ×        |    ×    | —                                                                                        |
@@ -109,6 +119,8 @@ Jobの操作では読み取り専用の状態確認だけを再試行します�
 | `verify_attachment_delivery_origin` | 添付の配布元を確認                          |     ×     |       ○        |    ×    | 直接Remote `mcp:read`。直接Remoteの指定済み検証アカウントのみ                            |
 
 ## Project・保存版・共有下書き
+
+`get_project_draft` は引数が `projectId` だけなら従来通り全件を返します。ファイルが多い場合は `pageSize`（1〜50）で `draft.files` をパス順に取得し、応答の `nextCursor` が `null` になるまで同じ接続とプロジェクトで `cursor` に渡します。長いパスがあると指定件数より少なくなる場合があります。`DRAFT_VERSION_CONFLICT` が返ったら取得済みのページを破棄し、`cursor` なしで最初から読み直します。
 
 CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`requirements`、`renderer` は対応するLocal MCP操作と同じHTTP APIと権限を使います。`draft put` は `apply_project_changes` で指定ファイルを一括反映します。メニューは共有下書き・文書条件の現在の版を読み、表示した版で送ります。版が競合した場合は自動再送せず、新しい版を別ファイルに取得し、手元の変更と統合してから送ります。
 
@@ -149,6 +161,8 @@ CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`req
 | `update_project_final_version` | 最終版を設定、差し替え、解除 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。差し替えと解除では以前のファイルが元の期限に戻る |
 
 ## 描画・成果物・プレビュー
+
+サイズを指定したPNGの実効上限は、各接続の `get_renderer_capabilities` の `capabilities.connection.previewLimits` で確認できます。Local は `Prefer: operation-availability, preview-limits` で取得し、旧サーバーには従来の形式で再要求します。Local の `get_render_status` も `job.previewLimits` を返します。通常の150 DPIと生成済みファイルの取得は上限の引き下げ後も利用できます。
 
 | ツール                      | 操作                                               | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                                                    |
 | --------------------------- | -------------------------------------------------- | :-------: | :------------: | :-----: | --------------------------------------------------------------------------------------------- |

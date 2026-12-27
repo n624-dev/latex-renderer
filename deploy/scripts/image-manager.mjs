@@ -1129,6 +1129,12 @@ async function recoverPendingActivation(journal) {
     throw new Error(
       "Image activation journal does not identify the previous Runtime",
     );
+  if (
+    state.current &&
+    state.current.runtimeImageId !== oldImage &&
+    state.current.runtimeImageId !== journal.newImageId
+  )
+    throw new Error("Image activation recovery found unexpected Runtime state");
   // The process can stop after the env rename but before its directory sync.
   await syncParent(rendererEnv);
 
@@ -1147,14 +1153,16 @@ async function recoverPendingActivation(journal) {
       await verifyRendererConsumers(configured);
     }
     await recoverInterruptedOperation();
+    // A process restart can see a state rename whose parent was never synced.
+    // A finished operation causes recoverInterruptedOperation to skip writing.
+    await syncParent(statePath);
     await clearActivationJournal();
     return;
   }
 
   if (oldImage === emptyRuntimeImage) {
-    // The placeholder cannot be restored as a Runtime. If publication already
-    // happened, its gate ran before the env rename. Otherwise leave the
-    // placeholder in place and let the next attempt verify again.
+    // The placeholder cannot run. A visible candidate passed its gate before
+    // the env rename. A visible placeholder may be a half-finished rollback.
     if (configured === journal.newImageId) {
       await verifyWorkerCopy(intended.runtimeBuildProof, configured);
       await dockerCapture([
@@ -1173,6 +1181,15 @@ async function recoverPendingActivation(journal) {
         await restartRendererConsumers(true);
         await verifyRendererConsumers(configured);
       }
+    } else {
+      if (!coldRestore) stopInitialRuntimeConsumers();
+      // There is no derived inventory for an unconfigured installation.
+      await restoreInventory({});
+      state = {
+        ...journal.previousState,
+        securityCatalog: state.securityCatalog,
+      };
+      await persistState();
     }
     await recoverInterruptedOperation();
     await clearActivationJournal();
@@ -2466,6 +2483,11 @@ async function monitorRuntimeRecovery() {
     .unref();
 }
 
+function stopInitialRuntimeConsumers() {
+  for (const unit of [...runtimeHttpConsumers, "latex-renderer-worker.service"])
+    controlService("stop", unit);
+}
+
 async function restoreActivation(snapshot) {
   const failures = [];
   let envRestored = true;
@@ -2481,11 +2503,7 @@ async function restoreActivation(snapshot) {
     try {
       const oldImage = rendererImageFromEnv(snapshot.oldEnv);
       if (oldImage === emptyRuntimeImage) {
-        for (const unit of [
-          ...runtimeHttpConsumers,
-          "latex-renderer-worker.service",
-        ])
-          controlService("stop", unit);
+        stopInitialRuntimeConsumers();
       } else {
         await restartRendererConsumers();
         await verifyRendererConsumers(oldImage);

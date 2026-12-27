@@ -1,3 +1,4 @@
+import { previewResolutionLimits } from "@latex-renderer/contracts";
 import { AppError, normalizeConnectionFailure } from "@latex-renderer/shared";
 import {
   mkdtemp,
@@ -78,6 +79,7 @@ describe("MCP core", () => {
           createdAt: "2026-10-22T00:00:00Z",
           downloadUrl: `/api/v1/jobs/${id}/previews/page-${i + 1}.png`,
         })),
+        previewLimits: { ...previewResolutionLimits, maxVariantsPerJob: 15 },
         ...(count === undefined ? {} : { previewPageCount: count }),
         ...(count === 1 && {
           previewRecovery: {
@@ -108,6 +110,7 @@ describe("MCP core", () => {
       });
       const output = await operations.getRenderStatus(id);
       expect(output.result?.job.previewPageCount).toBe(count);
+      expect(output.result?.job.previewLimits).toEqual(job.previewLimits);
       expect(output.result?.job.previews).toHaveLength(generated);
       expect(output.result?.job.previewRecovery).toEqual(
         count === 1

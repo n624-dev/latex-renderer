@@ -4,10 +4,10 @@ category: CLI
 title: CLI로 변환하고 결과 받기
 description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보기를 받습니다.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "023c205465b4"
-translatedFrom: "c2338acf1948"
+revision: "0774c15ffb3c"
+translatedFrom: "844e98857a91"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 `show`의 버전을 사용하세요. UTF-8 본문을 새 파일에 내려받아 편집하고 초안 경로와 로컬 파일을 쌍으로 보냅니다. 반환된 버전으로 미리 보거나 저장하세요. 충돌 시 별도 사본을 받아 먼저 병합하세요.
 
+`draft show` — 초안 파일 목록을 페이지별로 보려면 `--page-size`(1~50)를 지정하세요. `nextCursor`가 `null`이 될 때까지 `nextCursor`를 `--cursor`에 넣으세요. `DRAFT_VERSION_CONFLICT`가 발생하면 이전 페이지를 버리고 `--cursor` 없이 처음부터 다시 읽으세요.
+
 `draft put` — 한 번에 최대 100개 파일, 파일당 1 MiB, 합계 4 MiB입니다.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

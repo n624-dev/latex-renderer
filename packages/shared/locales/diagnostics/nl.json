@@ -311,6 +311,7 @@
   "Switch the active signing key before revoking the previous key": "Wissel de actieve ondertekeningssleutel voordat u de vorige intrekt",
   "TeX image manager is not configured": "Niet ingesteld: TeX-imagebeheerder",
   "TeX image manager is unavailable": "Niet beschikbaar: TeX-imagebeheerder",
+  "The draft changed. Restart the file list without a cursor.": "Het concept is gewijzigd. Lees de bestandslijst opnieuw vanaf het begin zonder cursor.",
   "The draft has changed since it was loaded": "Het concept is na het laden gewijzigd.",
   "The final active owner cannot be demoted": "De laatste actieve eigenaar kan niet worden gedegradeerd",
   "The final active owner cannot be disabled": "De laatste actieve eigenaar kan niet worden uitgeschakeld",

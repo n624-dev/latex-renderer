@@ -36,6 +36,10 @@ export class RendererJobsService {
     } = this.deps.database.previews.resultMetadata(id, {
       retentionHours: this.deps.artifactRetentionHours,
     });
+    const pageSizes =
+      previewDocument && !previewExpired
+        ? this.deps.database.previews.pageSizes(previewDocument)
+        : undefined;
     const previewVariants = this.deps.database.previews.variantDetails(
       id,
       { retentionHours: this.deps.artifactRetentionHours },
@@ -70,6 +74,8 @@ export class RendererJobsService {
           ),
       artifacts,
       previews,
+      previewLimits: this.deps.database.settings.previewLimits(),
+      ...(pageSizes && { previewPageSizes: pageSizes }),
       ...(previewVariants.length > 0 && { previewVariants }),
       ...(previewDocument && !previewExpired
         ? { previewPageCount: previewDocument.page_count }

@@ -4,10 +4,10 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "2586232b8fd1"
-translatedFrom: "c2338acf1948"
+revision: "9ecbc02b9257"
+translatedFrom: "844e98857a91"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 使用 `show` 返回的版本。将 UTF-8 文本下载到新文件，在本地编辑后成对提交草稿路径和本地文件。用返回的版本预览或保存。如有冲突，请另存一份并先合并。
 
+`draft show` — 设置 `--page-size`（1–50）可分页列出草稿文件。将 `nextCursor` 传给 `--cursor`，直到 `nextCursor` 为 `null`。遇到 `DRAFT_VERSION_CONFLICT` 时，丢弃已读页面，移除 `--cursor` 并从头读取。
+
 `draft put`：每次最多 100 个文件，每个 1 MiB，总计 4 MiB。
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

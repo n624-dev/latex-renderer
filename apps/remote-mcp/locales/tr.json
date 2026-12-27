@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Taslak veya null. Dosyaları sayfalamak için pageSize ayarlayın, sonra nextCursor değerini cursor olarak verin.",
   "showOutputRetention": "Proje çıktılarının saklama ayarlarını göster",
   "listKeptOutputs": "Saklanan işleri listeler. Devam etmek için nextCursor değerini cursor olarak verin.",
   "changeOutputRetention": "Çıktı saklama ayarlarını değiştir",

@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "67a1a431fb41"
-translatedFrom: "33c1ed78b0cb"
+revision: "84ae5afa627c"
+translatedFrom: "2d422c924259"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -144,6 +144,8 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 >   - `read-only`：允许查看。禁止修改项目和写入源文件，包括已预约的上传。
 >   - `lockdown` (`503 LOCKDOWN`)：拒绝新请求、查看和下载，并中断传输。正在运行的渲染任务会返回队列，等待管理员解除暂停。即使只暂停片刻，预览生成、PDF 检查和文档测试也会返回队列。
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — 设置 `pageSize`（1–50）可分页列出草稿文件。将 `nextCursor` 传给 `cursor`，直到 `nextCursor` 为 `null`。遇到 `DRAFT_VERSION_CONFLICT` 时，丢弃已读页面，移除 `cursor` 并从头读取。
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20`：可按状态筛选账户任务，包括一次性渲染，不含草稿预览。 下一页：`status=failed&cursor=<nextCursor>`.
 
 自动清理输出后，任务会保留在历史记录中，直到记录过期。`status` 和 `detailAccess` 均为 `expired` 时，无法查看详情。
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. 仅当 `uploadRequired: true` 时上传 ZIP，大小和 SHA-256 必须与预约值完全一致。成功返回 HTTP `204`。
+2. 仅当 `uploadRequired: true` 时上传 ZIP，大小和 SHA-256 必须与预约值完全一致。成功返回 HTTP `204`。如果已保存的 ZIP 缺失或大小有变，复用或重发请求时会返回 `409 SOURCE_NOT_READY`。
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

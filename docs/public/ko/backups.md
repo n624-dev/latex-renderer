@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 백업 생성, 검증 및 복구
 description: 정기 백업과 업데이트 복구 지점을 구분하고 백업을 검증한 뒤 데이터를 복구합니다.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "9253630ea2d5"
-translatedFrom: "811486560638"
+revision: "8fbf5c6a2fef"
+translatedFrom: "cac083aa3618"
 ---
 
 ## 백업에 포함되는 내용 {#何が保存されるか}
@@ -39,6 +39,8 @@ translatedFrom: "811486560638"
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+관리 페이지와 터미널에서 systemd가 예약한 다음 백업, 검증 및 시스템 정리 시간을 확인할 수 있습니다. 대기 중인 작업은 시간 대신 상태가 표시됩니다. 기본적으로 검증은 수동으로 실행합니다.
 
 생성이 끝나면 `n624-latex admin backup verify`를 실행합니다. `n624-latex admin backup status`의 `latestVerification`에서 파일 이름과 시각을 확인하세요. 서버는 백업을 `BACKUP_DIRECTORY`에 저장하며 기본값은 `/var/lib/latex-renderer/backups`입니다. `backup` 명령이 없는 이전 클라이언트에서는 위의 관리 페이지를 사용하세요.
 

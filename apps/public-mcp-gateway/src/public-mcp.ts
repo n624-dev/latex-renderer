@@ -27,7 +27,10 @@ import {
   type RendererMcpTool,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
-import { rendererMcpEnglishMessages } from "@latex-renderer/contracts/renderer-mcp-messages";
+import {
+  draftFilePageConflict,
+  rendererMcpEnglishMessages,
+} from "@latex-renderer/contracts/renderer-mcp-messages";
 import { z } from "zod";
 import type {
   ConnectionAuthorization,
@@ -474,6 +477,18 @@ export function createPublicMcp(options: {
           const reply = formatReply(rendererReply);
           const body = reply.structuredContent;
           if (
+            name === "get_project_draft" &&
+            isRecord(body) &&
+            isRecord(body.error) &&
+            body.error.code === "DRAFT_VERSION_CONFLICT"
+          ) {
+            const text = JSON.stringify({
+              ...body.error,
+              message: draftFilePageConflict,
+            });
+            return { ...reply, content: [{ type: "text", text }] };
+          }
+          if (
             name === "import_source_attachment" &&
             isRecord(body) &&
             isRecord(body.error) &&
@@ -810,7 +825,7 @@ function describeRecovery(result: unknown): string | undefined {
   return lines.length ? lines.join("\n") : undefined;
 }
 
-// Lists without pages, such as the files of a large draft, must fit.
+// Keep the legacy text limit for clients that omit paging arguments.
 const maxResultTextLength = 400_000;
 
 /** The structured result as JSON for clients that show the model only text. */

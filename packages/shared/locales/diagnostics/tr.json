@@ -311,6 +311,7 @@
   "Switch the active signing key before revoking the previous key": "Önceki anahtarı iptal etmeden etkin imzalama anahtarını değiştirin",
   "TeX image manager is not configured": "Yapılandırılmamış: TeX görüntü yöneticisi",
   "TeX image manager is unavailable": "Kullanılamıyor: TeX görüntü yöneticisi",
+  "The draft changed. Restart the file list without a cursor.": "Taslak değişti. Dosya listesini cursor olmadan baştan okuyun.",
   "The draft has changed since it was loaded": "Taslak yüklendikten sonra değişti.",
   "The final active owner cannot be demoted": "Son etkin sahibin rolü düşürülemez",
   "The final active owner cannot be disabled": "Son etkin sahip devre dışı bırakılamaz",

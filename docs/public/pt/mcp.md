@@ -4,10 +4,10 @@ category: IA e MCP
 title: Ligações a serviços de IA (Este site)
 description: Conecte o Remote MCP por OAuth ou use o Local MCP para trabalhar diretamente com arquivos locais.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "33dd612cc62e"
-translatedFrom: "7208b0ee3c3b"
+revision: "67753cab74c4"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Siga estes passos se tiver uma conta neste site. [Ligações a serviços de IA (O seu servidor)](/pt/docs/ai-connections/)
@@ -34,6 +34,8 @@ Consulte `get_authoring_guide`, `remote`. Escolha a revisão com `get_project` e
 Passe `conditions.version` de `get_project_document_state` como `conditionsVersion` a `update_project_file` ou `save_project_draft`. Se receber `conditions: null`, envie `conditionsVersion: null`.
 
 Verifique com `get_project_draft` se existe um rascunho partilhado. Se existir, leia com `get_project_draft_file` os ficheiros que pretende editar. Caso contrário, crie um rascunho com `open_project_draft` e o `revisionId` selecionado.
+
+`get_project_draft` — Para listar os arquivos do rascunho por página, defina `pageSize` (1–50). Passe `nextCursor` como `cursor` até que `nextCursor` seja `null`. Em caso de `DRAFT_VERSION_CONFLICT`, descarte as páginas anteriores e recomece sem `cursor`.
 
 Passe o valor `draft.version` obtido como `version` a `apply_project_changes`. Verifique a nova versão com `render_project_draft` e guarde-a com `save_project_draft`.
 

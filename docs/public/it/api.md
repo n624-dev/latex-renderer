@@ -4,10 +4,10 @@ category: API
 title: API pubblica
 description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scarica il PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "06455184d07c"
-translatedFrom: "33c1ed78b0cb"
+revision: "ab0709bf8670"
+translatedFrom: "2d422c924259"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -144,6 +144,8 @@ Per includere i dettagli di esecuzione, invia l’intestazione `Prefer: render-p
 >   - `read-only` — Consente la lettura. Blocca le modifiche ai progetti e la scrittura dei sorgenti, inclusi i caricamenti già prenotati.
 >   - `lockdown` (`503 LOCKDOWN`) — Le nuove richieste, le visualizzazioni e i download sono bloccati. I trasferimenti si interrompono. I lavori in corso tornano in coda finché un amministratore non riattiva il servizio. Anche dopo un breve arresto, le anteprime, le verifiche dei PDF e i test dei documenti tornano in coda.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Per elencare i file della bozza in pagine, imposta `pageSize` (1–50). Passa `nextCursor` come `cursor` finché `nextCursor` non vale `null`. In caso di `DRAFT_VERSION_CONFLICT`, scarta le pagine precedenti e ricomincia senza `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtra per stato i processi dell’account, inclusi quelli singoli. Le anteprime delle bozze sono escluse. Pagina successiva — `status=failed&cursor=<nextCursor>`.
 
 Dopo la pulizia automatica, i processi restano nella cronologia fino alla scadenza della voce. Se `status` e `detailAccess` valgono `expired`, i dettagli non sono più disponibili.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Carica lo ZIP solo quando `uploadRequired: true`. Dimensione e SHA-256 devono corrispondere esattamente alla prenotazione. La risposta di successo è HTTP `204`.
+2. Carica lo ZIP solo quando `uploadRequired: true`. Dimensione e SHA-256 devono corrispondere esattamente alla prenotazione. La risposta di successo è HTTP `204`. In caso di riutilizzo o di richiesta ripetuta, il server restituisce `409 SOURCE_NOT_READY` se lo ZIP salvato manca o ha cambiato dimensione.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

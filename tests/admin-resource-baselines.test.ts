@@ -1,3 +1,4 @@
+import { previewResolutionLimits } from "../packages/contracts/src/preview-resolution-limits.js";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ApiKeyService } from "../packages/auth/src/index.js";
 import { RendererDatabase } from "../packages/database/src/index.js";
@@ -91,6 +92,62 @@ describe("resource policy effective baselines", () => {
     },
   );
 });
+
+it.each([
+  ["preview_max_dpi", "maxDpi", 150],
+  ["preview_max_edge_pixels", "maxEdgePixels", 1],
+  ["preview_max_pixels", "maxPixels", 1],
+  ["preview_max_variants_per_page", "maxVariantsPerPage", 1],
+  ["preview_max_variants_per_job", "maxVariantsPerJob", 1],
+] as const)(
+  "restricts %s to the measured ceiling and audits changes",
+  async (key, field, minimum) => {
+    const { database, app, createKey, reset } = resetFixture();
+    const owner = createKey("owner"),
+      admin = createKey("admin");
+    const maximum = previewResolutionLimits[field];
+    const set = (token: string, value: unknown) =>
+      app.request("/admin/api/v1/system/config", {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ key, value, reason: "Capacity" }),
+      });
+    expect(database.settings.previewLimits()).toEqual(previewResolutionLimits);
+    for (const value of [minimum - 1, maximum + 1, minimum + 0.5, "off"]) {
+      const response = await set(owner.token, value);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        error: { message: expect.any(String) as unknown },
+      });
+    }
+    expect(database.settings.get(key)).toBeUndefined();
+    expect(database.auditLogs.list()).toHaveLength(0);
+    expect((await set(admin.token, minimum)).status).toBe(200);
+    expect(database.settings.previewLimits()[field]).toBe(minimum);
+    expect((await set(admin.token, maximum)).status).toBe(403);
+    const body = { key, reason: "Restore" };
+    expect((await reset(admin.token, body)).status).toBe(403);
+    expect((await reset(owner.token, body)).status).toBe(200);
+    expect(database.settings.previewLimits()).toEqual(previewResolutionLimits);
+    expect(database.auditLogs.list()).toHaveLength(2);
+    expect(database.auditLogs.list()).toContainEqual(
+      expect.objectContaining({
+        action: "system.config_updated",
+        target_id: key,
+        actor_id: admin.id,
+        metadata_json: JSON.stringify({
+          oldValue: maximum,
+          newValue: minimum,
+          reason: "Capacity",
+          restartRequired: false,
+        }),
+      }),
+    );
+  },
+);
 
 describe("POST /system/config/reset", () => {
   it("restores the configured unused Source lifetime and rejects a bad host value", () => {
@@ -309,6 +366,138 @@ it.each([
     ).toThrow(`${environment} must be an integer`);
   },
 );
+
+it("reads, sets and resets account limits under role and host constraints", async () => {
+  const { app, database, createKey, reset, timestamp } = resetFixture();
+  const admin = createKey("admin", ["admin:system:write", "admin:users:read"]);
+  const owner = createKey("owner");
+  const userId = "user_subject";
+  database.users.insertInvitation({
+    id: userId,
+    displayName: "Subject",
+    role: "user",
+    createdBy: "test",
+    timestamp,
+  });
+  const read = async (id = userId) => {
+    const response = await app.request("/admin/api/v1/users/" + id, {
+      headers: { Authorization: `Bearer ${admin.token}` },
+    });
+    expect(response.status).toBe(200);
+    return response.json() as Promise<unknown>;
+  };
+  const reason = "Capacity review";
+  const set = (token: string, key: string, value: number, id = userId) =>
+    app.request("/admin/api/v1/system/config", {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ key, userId: id, value, reason }),
+    });
+  const jobs = "max_user_active_jobs",
+    storage = "max_user_storage_bytes",
+    mib = 1024 ** 2;
+  const initial = {
+    key: jobs,
+    value: 20,
+    source: "host",
+    override: null,
+    used: 0,
+  };
+  await expect(read()).resolves.toMatchObject({
+    limits: [
+      { key: storage, value: 256 * mib, used: 0, source: "host" },
+      initial,
+    ],
+  });
+  expect((await set(admin.token, jobs, 1, "user_owner")).status).toBe(403);
+  expect((await set(owner.token, jobs, 1, "missing")).status).toBe(404);
+  for (const [key, value] of [
+    [storage, 100 * mib - 1],
+    [storage, 100 * 1024 ** 3 + 1],
+    [jobs, 1001],
+    [jobs, 0],
+    [jobs, 1.5],
+  ] as const)
+    expect((await set(owner.token, key, value)).status).toBe(400);
+  expect(database.auditLogs.list()).toEqual([]);
+  const lower = await set(admin.token, jobs, 3);
+  expect(lower.status).toBe(200);
+  await expect(lower.json()).resolves.toMatchObject({
+    key: jobs,
+    source: "user",
+    value: 3,
+    hostValue: 20,
+    used: 0,
+  });
+  expect((await set(admin.token, jobs, 4)).status).toBe(403);
+  expect((await reset(admin.token, { key: jobs, userId, reason })).status).toBe(
+    403,
+  );
+  expect((await set(admin.token, storage, 300 * mib)).status).toBe(403);
+  expect((await set(owner.token, storage, 300 * mib)).status).toBe(200);
+  expect((await set(owner.token, jobs, 30)).status).toBe(200);
+  await expect(read()).resolves.toMatchObject({
+    limits: [
+      { value: 300 * mib, source: "user" },
+      { value: 30, source: "user" },
+    ],
+  });
+  await expect(read("user_admin")).resolves.toMatchObject({
+    limits: [{ value: 256 * mib, source: "host" }, initial],
+  });
+  expect((await set(admin.token, jobs, 25)).status).toBe(403);
+  const restored = await reset(admin.token, { key: jobs, userId, reason });
+  expect(restored.status).toBe(200);
+  await expect(restored.json()).resolves.toMatchObject(initial);
+  expect(database.auditLogs.list()).toHaveLength(4);
+  const audit = database.raw
+    .prepare(
+      "SELECT metadata_json FROM audit_logs WHERE action='system.config.reset'",
+    )
+    .get();
+  expect(JSON.parse(String(audit?.metadata_json))).toMatchObject({
+    userId,
+    oldValue: 30,
+    newValue: 20,
+    oldOverride: 30,
+    newOverride: null,
+    reason,
+  });
+  const used = 180 * mib;
+  database.sources.insertReserved({
+    id: "source_held",
+    ownerUserId: userId,
+    size: used,
+    sha256: "e".repeat(64),
+    storageKey: "sources/source_held/source.zip",
+    timestamp,
+    expiresAt: "2099-01-01T00:00:00.000Z",
+  });
+  const lowered = await set(admin.token, storage, 150 * mib);
+  expect(lowered.status).toBe(200);
+  await expect(lowered.json()).resolves.toMatchObject({
+    used,
+    value: 150 * mib,
+    source: "user",
+  });
+  database.settings.upsert(storage, 120 * mib, "test", timestamp);
+  await expect(read()).resolves.toMatchObject({
+    limits: [
+      { value: 120 * mib, source: "host", override: 150 * mib, used },
+      initial,
+    ],
+  });
+  expect(
+    (await reset(owner.token, { userId, key: storage, reason })).status,
+  ).toBe(200);
+  database.settings.delete(storage);
+  await expect(read()).resolves.toMatchObject({
+    limits: [{ value: 256 * mib, source: "host", override: null }, initial],
+  });
+});
 
 it("restricts per-user retention to server limits and audits reset without changing existing Jobs", async () => {
   const { app, database, createKey, timestamp } = resetFixture();

@@ -42,8 +42,10 @@ Migration 053 adds Project output retention. [Check the orphan Source setting an
 [Migration 054](MIGRATIONS.md#migration-054-retention-scopes) adds user and Project limits and Job review markers.
 Migration 055 adds the version and reference tables of the font store.
 Migration 056 adds access requests from external sign-in and their limits.
+Migration 057 adds limits for single users.
+Migration 058 stores PDF page dimensions for PNG downloads.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 56 after
+application services and scheduled cleanup together. Verify schema 58 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),

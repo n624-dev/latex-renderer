@@ -37,7 +37,8 @@ import {
 import { generateMetadata } from "./metadata.js";
 import { classifyRenderResult } from "./render-result.js";
 import { runRendererStage } from "./renderer-stage.js";
-import { previewPageCount } from "./preview-metadata.js";
+import { referencedOutputGenerations } from "./stage-recovery.js";
+import { previewMetadata } from "./preview-metadata.js";
 
 /** PDF and SVG use separate daemon containers and separate immutable storage
  * generations. Only a fenced database transaction makes a generation public. */
@@ -86,7 +87,7 @@ export async function processStagedJob(
     renew();
   }, 10000);
   heartbeat.unref();
-  const published = new Set<string>();
+  const published = new Map<string, number>();
   const stoppedOrFenced = () => {
     if (!owns() || canceled()) return;
     throw new AppError(
@@ -222,7 +223,7 @@ export async function processStagedJob(
           output = join(root, "outputs", String(generation));
         await mkdir(join(root, "outputs"), { recursive: true, mode: 0o770 });
         await rename(diagnostics, output);
-        published.add(output);
+        published.set(output, generation);
         await syncPublishedAncestors(output, config.storageRoot);
         const timestamp = nowIso(),
           committed = db.transaction(() => {
@@ -278,9 +279,13 @@ export async function processStagedJob(
       ).filter((a) => !a.path.startsWith("svg/"));
       const pdf = artifacts.find((a) => a.path === "result.pdf");
       if (!pdf) throw new Error("Validated PDF is missing");
-      const pageCount = await previewPageCount(staging, artifacts, true);
+      const metadataForPreview = await previewMetadata(
+        staging,
+        artifacts,
+        true,
+      );
       if (
-        pageCount === undefined &&
+        metadataForPreview === undefined &&
         !artifacts.some((a) => a.path === "previews/page-1.png")
       )
         throw new AppError(
@@ -319,7 +324,7 @@ export async function processStagedJob(
       if (!renew() || !owns()) return;
       await mkdir(join(root, "outputs"), { recursive: true, mode: 0o770 });
       await rename(candidate, output);
-      published.add(output);
+      published.set(output, generation);
       await syncPublishedAncestors(output, config.storageRoot);
       const timestamp = nowIso();
       const committed = db.transaction(() => {
@@ -339,7 +344,7 @@ export async function processStagedJob(
           )
         )
           return false;
-        insertArtifacts(artifacts, generation, timestamp, pageCount);
+        insertArtifacts(artifacts, generation, timestamp, metadataForPreview);
         db.jobs.recordStageObservation({
           jobId: job.id,
           stage: "pdf",
@@ -614,7 +619,7 @@ export async function processStagedJob(
     );
     if (!renew() || !owns()) return;
     await rename(candidate, output);
-    published.add(output);
+    published.set(output, generation);
     await syncPublishedAncestors(output, config.storageRoot);
     // A terminal Job no longer has a lease that can recover this attempt.
     await rm(attempt, { recursive: true, force: true });
@@ -707,8 +712,12 @@ export async function processStagedJob(
   }
   async function cleanupAttempt() {
     try {
-      for (const path of published)
-        await rm(path, { recursive: true, force: true });
+      if (published.size) {
+        const references = referencedOutputGenerations(db, job.id);
+        for (const [path, generation] of published)
+          if (!references.has(generation))
+            await rm(path, { recursive: true, force: true });
+      }
       await rm(attempt, { recursive: true, force: true });
       releaseInput();
     } catch (cause) {
@@ -720,7 +729,7 @@ export async function processStagedJob(
     artifacts: ValidatedArtifact[],
     generation: number,
     timestamp: string,
-    pageCount?: number,
+    metadataForPreview?: Awaited<ReturnType<typeof previewMetadata>>,
   ) {
     for (const a of artifacts) {
       const artifactId = newId("artifact");
@@ -734,12 +743,12 @@ export async function processStagedJob(
         sha256: a.sha256,
         created_at: timestamp,
       });
-      if (a.type === "pdf" && pageCount !== undefined)
+      if (a.type === "pdf" && metadataForPreview !== undefined)
         db.previews.register({
           job_id: job.id,
           pdf_artifact_id: artifactId,
           pdf_sha256: a.sha256,
-          page_count: pageCount,
+          ...metadataForPreview,
           runtime_image: config.image,
           created_at: timestamp,
         });

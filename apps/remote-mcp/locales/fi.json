@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Luonnos tai null. Jaa tiedostoluettelo sivuihin antamalla pageSize ja välitä nextCursor kentässä cursor.",
   "showOutputRetention": "Näytä projektin tulosten säilytysasetukset",
   "listKeptOutputs": "Näyttää säilytetyt työt. Jatka antamalla nextCursor parametrin cursor arvoksi.",
   "changeOutputRetention": "Muuta tulosten säilytysasetuksia",

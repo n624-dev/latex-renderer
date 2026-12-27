@@ -311,6 +311,7 @@
   "Switch the active signing key before revoking the previous key": "Vaihda aktiivista allekirjoitusavainta ennen edellisen avaimen perumista",
   "TeX image manager is not configured": "Ei määritetty: TeX-levykuvien hallintapalvelu",
   "TeX image manager is unavailable": "Ei käytettävissä: TeX-levykuvien hallintapalvelu",
+  "The draft changed. Restart the file list without a cursor.": "Luonnos muuttui. Lue tiedostoluettelo alusta ilman cursor-parametria.",
   "The draft has changed since it was loaded": "Luonnosta on muutettu lataamisen jälkeen.",
   "The final active owner cannot be demoted": "Viimeisen aktiivisen omistajan roolia ei voi alentaa",
   "The final active owner cannot be disabled": "Viimeistä aktiivista omistajaa ei voi poistaa käytöstä",

@@ -4,10 +4,10 @@ category: CLI
 title: Dokumente mit der CLI umwandeln und Ergebnisse herunterladen
 description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und Vorschauen herunter.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "35bae3e781d1"
-translatedFrom: "c2338acf1948"
+revision: "3fe4a5bd5428"
+translatedFrom: "844e98857a91"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 Verwenden Sie die Version aus `show`. Laden Sie UTF-8-Text in eine neue Datei, bearbeiten Sie diese und senden Sie Entwurfspfad und lokale Datei paarweise. Nutzen Sie die zurückgegebene Version für die Vorschau oder zum Speichern. Bei Konflikten laden Sie eine zweite Kopie und führen beide zusammen.
 
+`draft show` — Mit `--page-size` (1–50) lesen Sie die Dateiliste des Entwurfs seitenweise. Übergeben Sie `nextCursor` als `--cursor`, bis `nextCursor` den Wert `null` hat. Bei `DRAFT_VERSION_CONFLICT` verwerfen Sie die bisherigen Seiten und beginnen ohne `--cursor` von vorn.
+
 `draft put` — Je Änderung bis zu 100 Dateien mit je 1 MiB und insgesamt 4 MiB.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

@@ -4,10 +4,10 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "440c9187e00c"
-translatedFrom: "811486560638"
+revision: "f21bc689082b"
+translatedFrom: "cac083aa3618"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
@@ -39,6 +39,8 @@ Skonfiguruj w kliencie klucz Admin API właściciela, a następnie zleć utworze
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+Strona administracyjna i terminal pokazują terminy następnej kopii, weryfikacji i czyszczenia systemu według systemd. Przy oczekujących zadaniach zamiast godziny widać stan. Domyślnie weryfikację uruchamia się ręcznie.
 
 Po utworzeniu kopii uruchom `n624-latex admin backup verify`. Poleceniem `n624-latex admin backup status` sprawdź nazwę pliku i czas w `latestVerification`. Serwer zapisuje kopię w `BACKUP_DIRECTORY`, domyślnie `/var/lib/latex-renderer/backups`. W starszych klientach bez polecenia `backup` użyj opisanej wyżej strony administracyjnej.
 

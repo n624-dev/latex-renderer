@@ -601,7 +601,7 @@ describe("local MCP v2", () => {
       connection: {
         operations: ["get_project_revision_file", "get_renderer_capabilities"],
         deliveryModes: ["local_file"],
-        previewLimits: {},
+        previewLimits: { maxDpi: 300 },
       },
     };
     const operationAvailability = {
@@ -611,7 +611,7 @@ describe("local MCP v2", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation((_url, init) => {
         expect(new Headers(init?.headers).get("Prefer")).toBe(
-          "operation-availability",
+          "operation-availability, preview-limits",
         );
         return Promise.resolve(
           Response.json({ capabilities, operationAvailability }),
@@ -939,6 +939,7 @@ describe("local MCP v2", () => {
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(Response.json(restricted))
+      .mockResolvedValueOnce(Response.json(legacy))
       .mockResolvedValueOnce(Response.json(legacy));
     try {
       const client = new RendererClient(
@@ -962,14 +963,20 @@ describe("local MCP v2", () => {
           },
         });
       }
-      for (const [url, options] of fetch.mock.calls) {
+      for (const [url] of fetch.mock.calls) {
         expect(url).toEqual(
           new URL("https://renderer.example.test/api/v1/environment"),
         );
-        expect(new Headers(options?.headers).get("Prefer")).toBe(
-          "operation-availability",
-        );
       }
+      expect(
+        fetch.mock.calls.map(([, options]) =>
+          new Headers(options?.headers).get("Prefer"),
+        ),
+      ).toEqual([
+        "operation-availability, preview-limits",
+        "operation-availability, preview-limits",
+        "operation-availability",
+      ]);
     } finally {
       fetch.mockRestore();
     }
@@ -1590,6 +1597,20 @@ describe("local MCP v2", () => {
 
   it("uses the scoped Gateway routes for draft and PDF operations and returns recovery details", async () => {
     const client = new RendererClient("https://renderer.example.test/", secret);
+    const draftPage = {
+      draft: {
+        projectId,
+        version: 5,
+        entrypoint: "main.tex",
+        baseRevisionId: revisionId,
+        engine: "lualatex",
+        outputs: ["pdf"],
+        files: [{ path: "main.tex", sourcePath: "main.tex", sourceId }],
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+      },
+      nextCursor: "draft-next",
+    };
     const pdfSha256 = "1".repeat(64);
     const origin = "https://renderer.example.test";
     const calls: Array<{
@@ -1611,13 +1632,20 @@ describe("local MCP v2", () => {
           method: options?.method ?? "GET",
           body: options?.body,
         });
-        if (url.pathname.endsWith("/draft"))
-          return Promise.resolve(Response.json({ draft: null }));
+        if (url.pathname.endsWith("/draft") && !url.searchParams.has("cursor"))
+          return Promise.resolve(
+            Response.json(
+              url.searchParams.has("pageSize") ? draftPage : { draft: null },
+            ),
+          );
         if (url.pathname.endsWith("/draft/preview"))
           return Promise.resolve(
             Response.json({ jobId, version: 5, reused: true }),
           );
-        if (url.pathname.endsWith("/changes"))
+        if (
+          url.pathname.endsWith("/changes") ||
+          url.pathname.endsWith("/draft")
+        )
           return Promise.resolve(
             Response.json(
               {
@@ -1655,6 +1683,34 @@ describe("local MCP v2", () => {
         call("get_project_draft", { projectId }),
       ).resolves.toMatchObject({
         structuredContent: { success: true, result: { draft: null } },
+      });
+      await expect(
+        call("get_project_draft", { projectId, pageSize: 1 }),
+      ).resolves.toMatchObject({
+        structuredContent: { success: true, result: draftPage },
+        content: [
+          {
+            type: "text",
+            text: expect.stringContaining(
+              '"nextCursor":"draft-next"',
+            ) as unknown,
+          },
+        ],
+      });
+      await expect(
+        call("get_project_draft", { projectId, cursor: draftPage.nextCursor }),
+      ).resolves.toMatchObject({
+        isError: true,
+        structuredContent: {
+          error: {
+            code: "DRAFT_VERSION_CONFLICT",
+            status: 409,
+            currentVersion: 6,
+          },
+        },
+        content: [
+          { type: "text", text: expect.stringContaining("cursor") as unknown },
+        ],
       });
       const changes = {
         version: 5,
@@ -1696,6 +1752,16 @@ describe("local MCP v2", () => {
       expect(calls).toEqual([
         {
           path: `/api/v1/projects/${projectId}/draft`,
+          method: "GET",
+          body: undefined,
+        },
+        {
+          path: `/api/v1/projects/${projectId}/draft?pageSize=1`,
+          method: "GET",
+          body: undefined,
+        },
+        {
+          path: `/api/v1/projects/${projectId}/draft?cursor=draft-next`,
           method: "GET",
           body: undefined,
         },

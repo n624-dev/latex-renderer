@@ -588,10 +588,8 @@ export function createRemoteMcpHandler(
             renders,
             60,
             async () => {
-              const { capabilities } = await renders.rendererCapabilities(
-                identity,
-                version,
-              );
+              const { capabilities, previewLimits } =
+                await renders.rendererCapabilities(identity, version);
               const configured: Partial<Record<RendererMcpTool, boolean>> = {
                 verify_attachment_delivery_origin: verifyAttachmentOrigin,
                 import_source_attachment: attachmentImport,
@@ -610,11 +608,15 @@ export function createRemoteMcpHandler(
               return {
                 capabilities: {
                   ...capabilities,
-                  connection: mcpConnectionCapabilities(operations, [
-                    "inline_image",
-                    "mcp_resource",
-                    ...(relayed ? [] : ["protected_web_download" as const]),
-                  ]),
+                  connection: mcpConnectionCapabilities(
+                    operations,
+                    [
+                      "inline_image",
+                      "mcp_resource",
+                      ...(relayed ? [] : ["protected_web_download" as const]),
+                    ],
+                    previewLimits,
+                  ),
                 },
               };
             },
@@ -920,9 +922,11 @@ function registerProjectTools(
   server.registerTool(
     "get_project_draft",
     definitions.get_project_draft,
-    ({ projectId }) =>
+    ({ projectId, ...page }) =>
       execute("get_project_draft", identity, renders, 45, () =>
-        Promise.resolve({ draft: renders.getSharedDraft(identity, projectId) }),
+        Promise.resolve(
+          renders.getSharedDraftListing(identity, projectId, page),
+        ),
       ),
   );
   server.registerTool(

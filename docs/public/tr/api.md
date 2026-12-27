@@ -4,10 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "caeb6996dbc6"
-translatedFrom: "33c1ed78b0cb"
+revision: "3598722dae0e"
+translatedFrom: "2d422c924259"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -144,6 +144,8 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 >   - `read-only` — Okumaya izin verir. Proje değişiklikleri ve önceden ayrılmış yüklemeler dahil kaynak dosyalara yazma engellenir.
 >   - `lockdown` (`503 LOCKDOWN`) — Yeni istekler, görüntüleme ve indirme engellenir. Aktarımlar durur. Çalışan işler kuyruğa döner ve yönetici hizmeti yeniden başlatana kadar bekler. Kısa bir durdurmada bile önizlemeler, PDF kontrolleri ve belge testleri kuyruğa geri döner.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Taslak dosyalarını sayfa sayfa listelemek için `pageSize` (1–50) ayarlayın. `nextCursor` değeri `null` olana kadar `nextCursor` değerini `cursor` olarak gönderin. `DRAFT_VERSION_CONFLICT` hatasında önceki sayfaları atıp `cursor` olmadan baştan başlayın.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Sonraki sayfa — `status=failed&cursor=<nextCursor>`.
 
 Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır. `status` ve `detailAccess` değerleri `expired` ise ayrıntılar açılamaz.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. ZIP’i yalnızca `uploadRequired: true` olduğunda yükleyin. Boyut ve SHA-256 ayrılan değerlerle tam eşleşmelidir. Başarı yanıtı HTTP `204` olur.
+2. ZIP’i yalnızca `uploadRequired: true` olduğunda yükleyin. Boyut ve SHA-256 ayrılan değerlerle tam eşleşmelidir. Başarı yanıtı HTTP `204` olur. Kayıtlı ZIP dosyası yoksa veya boyutu değişmişse dosyayı yeniden kullandığınızda ya da isteği tekrarladığınızda sunucu `409 SOURCE_NOT_READY` döndürür.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

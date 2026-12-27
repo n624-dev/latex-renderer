@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Concept of null. Stel pageSize in voor pagina’s met bestanden en geef nextCursor door als cursor.",
   "showOutputRetention": "Bewaarinstellingen van projectresultaten tonen",
   "listKeptOutputs": "Toont bewaarde taken. Geef nextCursor door als cursor om verder te gaan.",
   "changeOutputRetention": "Bewaarinstellingen wijzigen",

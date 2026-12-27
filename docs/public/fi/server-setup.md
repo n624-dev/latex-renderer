@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "3cdb97d1e5fa"
-translatedFrom: "3e80c4b9cb27"
+revision: "ec5e12849361"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [Asetukset](/admin/settings/) → **Jonon enimmäispituus** → **Muokkaa**. Poista ohitus valitsemalla **Palauta isännän oletusarvo**, antamalla syy ja vahvistamalla. Ohituksen asettaminen ja poistaminen edellyttävät Admin API:n kirjoitusoikeutta. Vain omistaja voi nostaa rajaa.
+
+Avaa hallinnan käyttäjävalikosta **Käyttö ja rajat**. Näet käytetyn tallennustilan, keskeneräiset työt, rajat ja niiden lähteet. Vain omistaja voi nostaa rajaa, myös oletusarvon palauttamisen yhteydessä. Rajan laskeminen säilyttää tiedostot ja hyväksytyt työt. Käyttäjät näkevät omat rajansa tallennustilanäkymässä tai komennolla `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### Renderöinnin aloitusehdot {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Palautus odottaa — `sudo n624-latex server config recover`
+
+## Ilmoitusten lähetys {#notification-delivery}
+
+Lähetys on oletuksena pois käytöstä. Asennuksen jälkeen palvelimen omistaja voi valita tapahtumat kohteittain selaimessa tai päätteessä, tallentaa asetukset ja lähettää testin. Käytä HTTPS-yhteyttä ja vähintään 32 merkin HMAC-avainta tai SMTP-yhteyttä. Valitse SMTP-yhteydelle TLS heti alusta (yleensä portti 465) tai STARTTLS tervehdyksen jälkeen (yleensä portti 587).
+
+Valitse tapahtumat. Säilytä kohde jättämällä kaikki kohdekentät tyhjiksi. Kohteen vaihtaminen tai poistaminen käytöstä tyhjentää jonon.
+
+Palvelin ilmoittaa ongelman alkamisesta ja ratkeamisesta ja yrittää lähetystä enintään viisi kertaa. Omistajat voivat tarkistaa virheet ja jonon pituuden, korjata asetukset ja lähettää testin.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

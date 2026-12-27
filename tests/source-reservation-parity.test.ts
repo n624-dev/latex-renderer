@@ -113,6 +113,36 @@ it("reserves matching Sources and replays overlapping ticket requests", async ()
 });
 
 it.each(["http", "web"] as const)(
+  "refuses a missing ready archive on %s replay and fresh reuse across connections",
+  async (surface) => {
+    const { send, database, peer } = await setup();
+    const reservation = await send(surface);
+    const { sourceId } = (await reservation.json()) as { sourceId: string };
+    database.sources.transition(
+      sourceId,
+      ["reserved"],
+      "ready",
+      new Date().toISOString(),
+      {
+        paths_json: JSON.stringify(["main.tex"]),
+      },
+    );
+    for (const target of ["http", "web"] as const) {
+      const result = await peer.send(target);
+      expect(result.status).toBe(409);
+      await expect(result.json()).resolves.toMatchObject({
+        error: { code: "SOURCE_NOT_READY" },
+      });
+    }
+    await expect(peer.beginRemote()).rejects.toMatchObject({
+      code: "SOURCE_NOT_READY",
+      status: 409,
+    });
+    expect(ticketRecords(database)).toEqual({ nonces: 1, requests: 1 });
+  },
+);
+
+it.each(["http", "web"] as const)(
   "returns 410 for expired and 404 for deleted or missing Sources on %s ticket replay",
   async (surface) => {
     const { database, send } = await setup();
@@ -150,6 +180,56 @@ it.each(["http", "web"] as const)(
     });
   },
 );
+
+it("rechecks an account quota changed during upload ticket creation on another connection", async () => {
+  const maximum = 100 * 1024 ** 2;
+  const { database, tickets, send, peer, beginRemote } = await setup({
+    maxUserStorageBytes: 2 * maximum,
+  });
+  const held = holdTicketIssue(tickets);
+  const pending = send("http");
+  try {
+    await held.waitForIssue(pending);
+    peer.database.settings.setUserLimit(
+      "user",
+      "max_user_storage_bytes",
+      maximum,
+      false,
+    );
+    peer.database.sources.insertReserved({
+      id: "source_existing",
+      ownerUserId: "user",
+      size: maximum,
+      sha256: "e".repeat(64),
+      storageKey: "sources/source_existing/source.zip",
+      timestamp: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    });
+  } finally {
+    held.release();
+  }
+  for (const response of [await pending, await send("web")]) {
+    expect(response.status).toBe(429);
+    await expect(response.json()).resolves.toMatchObject({
+      error: {
+        code: "USER_STORAGE_QUOTA",
+        details: { storageQuota: { maximum, used: maximum } },
+      },
+    });
+  }
+  await expect(beginRemote()).rejects.toMatchObject({
+    code: "USER_STORAGE_QUOTA",
+  });
+  expect(ticketRecords(database)).toEqual({ nonces: 0, requests: 0 });
+  expect(database.jobs.storageUsageForUser("user")).toBe(maximum);
+  peer.database.settings.setUserLimit(
+    "user",
+    "max_user_storage_bytes",
+    undefined,
+    false,
+  );
+  expect((await send("http")).status).toBe(201);
+});
 
 it("shares the last reservation bytes with in-flight HTTP API and Web requests", async () => {
   const { database, tickets, send, beginRemote, peer } = await setup({
@@ -273,7 +353,7 @@ it("replays Remote MCP chunk and finalize requests by upload ID across connectio
     size: archive.length,
     sha256: createHash("sha256").update(archive).digest("hex"),
   };
-  const { database, remote, beginRemote, peer } = await setup({
+  const { database, remote, beginRemote, peer, storageRoot } = await setup({
     maxUserStorageBytes: request.size,
   });
   const upload = await beginRemote(request);
@@ -305,6 +385,15 @@ it("replays Remote MCP chunk and finalize requests by upload ID across connectio
     status: "ready",
   });
   await expect(finalize(remote)).resolves.toEqual(source);
+  await rm(join(storageRoot, "sources", source.id, "source.zip"));
+  const unavailable = { code: "SOURCE_NOT_READY", status: 409 };
+  await expect(finalize(peer.remote)).rejects.toMatchObject(unavailable);
+  await expect(remote.uploadSourceChunk(...chunk)).rejects.toMatchObject(
+    unavailable,
+  );
+  expect(() =>
+    remote.sourceUploadStatus(remoteIdentity, upload.uploadId),
+  ).toThrow(expect.objectContaining(unavailable));
   expect(database.sources.list()).toHaveLength(1);
   expect(database.jobs.storageUsageForUser("user")).toBe(request.size);
   expect(ticketRecords(database)).toEqual({ nonces: 0, requests: 0 });

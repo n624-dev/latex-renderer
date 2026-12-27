@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "c76f6ab7fd96"
-translatedFrom: "3e80c4b9cb27"
+revision: "1cd2e92f461b"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [설정](/admin/settings/) → **최대 대기열 길이** → **편집**. 변경을 해제하려면 **호스트 기본값으로 되돌리기**을 선택하고 이유를 입력한 뒤 확인하세요. 값을 설정하거나 해제하려면 Admin API 쓰기 권한이 필요합니다. 상한은 소유자만 높일 수 있습니다.
+
+관리 화면의 사용자 메뉴에서 **사용량 및 한도**를 열면 저장 공간과 미완료 작업의 사용량, 한도, 설정 출처를 확인할 수 있습니다. 초기화로 한도가 높아지는 경우를 포함해 소유자만 한도를 높일 수 있습니다. 한도를 낮춰도 파일과 접수된 작업은 유지됩니다. 사용자는 저장 공간 화면이나 `projects storage`에서 한도를 확인할 수 있습니다.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### 렌더링 시작 조건 {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 복구 대기 중 — `sudo n624-latex server config recover`
+
+## 알림 전송 {#notification-delivery}
+
+기본적으로 전송하지 않습니다. 설치 후 서버 소유자가 브라우저나 터미널에서 대상별 이벤트를 선택하고 저장한 다음 테스트를 보낼 수 있습니다. HTTPS와 32자 이상의 HMAC 키 또는 SMTP를 사용하세요. SMTP는 연결 시부터 TLS를 사용하거나(보통 포트 465) 서버 인사말 후 STARTTLS를 사용합니다(보통 포트 587).
+
+이벤트를 선택하세요. 전송 대상 입력란을 모두 비워 두면 기존 대상을 유지합니다. 변경하거나 끄면 대기 중인 메시지를 삭제합니다.
+
+문제가 발생하거나 해결될 때 전송하며 최대 5회 시도합니다. 소유자는 실패와 대기 건수를 확인하고 설정을 수정한 뒤 테스트를 보낼 수 있습니다.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

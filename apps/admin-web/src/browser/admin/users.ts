@@ -28,6 +28,7 @@ export function createUsers({
   adminMessage,
   bindAction,
   bindPagedChoices,
+  bytes,
   confirmDialog,
   details,
   displayLabel,
@@ -218,6 +219,7 @@ export function createUsers({
               adminMessage,
               x.display_name,
               menuButton("u-detail", x.id, adminMessage("details")) +
+                menuButton("u-limits", x.id, adminMessage("userLimits")) +
                 (x.role === "owner" && me.role !== "owner"
                   ? ""
                   : menuButton("u-edit", x.id, adminMessage("edit")) +
@@ -534,6 +536,134 @@ export function createUsers({
         adminMessage("userDetails"),
       ),
     );
+    bindAction("[data-u-limits]", async (button) => {
+      const userId = required(button.dataset.uLimits, "user ID");
+      type Limit = {
+        key: "max_user_active_jobs" | "max_user_storage_bytes";
+        used: number;
+        value: number;
+        hostValue: number;
+        override: number | null;
+        source: "host" | "user";
+        minimum: number;
+        maximum: number;
+      };
+      const user = (await request(
+        "/users/" + encodeURIComponent(userId),
+      )) as UserRow & { limits: Limit[] };
+      if (
+        !isUserRow(user) ||
+        user.id !== userId ||
+        !Array.isArray(user.limits) ||
+        user.limits.some(
+          ({ key, used, value, hostValue, minimum, maximum }) =>
+            !["max_user_active_jobs", "max_user_storage_bytes"].includes(key) ||
+            ![used, value, hostValue, minimum, maximum].every(
+              Number.isSafeInteger,
+            ),
+        )
+      )
+        throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+      const owner = me.role === "owner";
+      const editable = owner || user.role !== "owner";
+      const limits = user.limits.map((limit) => {
+        const storage = limit.key === "max_user_storage_bytes";
+        const label = adminMessage(
+          storage ? "storageQuotaPerUser" : "concurrentConversionLimitPerUser",
+        );
+        const format = storage ? bytes : String;
+        const maximum = owner
+          ? limit.maximum
+          : Math.min(limit.maximum, limit.value, limit.hostValue);
+        return { ...limit, label, format, maximum, storage };
+      });
+      const dialog = details(
+        user.limits,
+        adminMessage("userLimits") + " · " + userLabel(user),
+        table(
+          limits,
+          [
+            [adminMessage("settings"), (x) => x.label],
+            [adminMessage("limitUsage"), (x) => x.format(x.used)],
+            [adminMessage("effectiveValue"), (x) => x.format(x.value)],
+            [
+              adminMessage("configurationSource"),
+              (x) => adminMessage(x.source === "user" ? "user" : "hostSetting"),
+            ],
+            [adminMessage("hostDefault"), (x) => x.format(x.hostValue)],
+          ],
+          (x) =>
+            !editable
+              ? ""
+              : (x.maximum >= x.minimum
+                  ? `<button data-limit-edit="${esc(x.key)}">${esc(adminMessage("edit"))}</button>`
+                  : "") +
+                (x.override !== null && (owner || x.hostValue <= x.value)
+                  ? `<button data-limit-reset="${esc(x.key)}">${esc(adminMessage("returnToHostDefault"))}</button>`
+                  : ""),
+        ),
+      );
+      for (const b of dialog.querySelectorAll<HTMLButtonElement>(
+        "[data-limit-edit],[data-limit-reset]",
+      )) {
+        b.onclick = () => {
+          const x = required(
+            limits.find(
+              (row) =>
+                row.key === (b.dataset.limitEdit ?? b.dataset.limitReset),
+            ),
+            "limit",
+          );
+          const description = userLabel(user) + " · " + x.label;
+          const summary = `<dl class="kv wide"><dt>${esc(adminMessage("effectiveValue"))}</dt><dd>${esc(x.format(x.value))}</dd><dt>${esc(adminMessage("hostDefault"))}</dt><dd>${esc(x.format(x.hostValue))}</dd></dl>`;
+          const body = (form: FormData) => ({
+            userId,
+            key: x.key,
+            reason: formText(form, "reason"),
+          });
+          if (b.dataset.limitReset) {
+            confirmDialog({
+              title: adminMessage("returnToHostDefault"),
+              description,
+              summary,
+              reason: true,
+              submitLabel: adminMessage("returnToHostDefault"),
+              successMessage: adminMessage("settingReset"),
+              onSubmit: (f) =>
+                request("/system/config/reset", {
+                  method: "POST",
+                  ...jsonBody(body(f)),
+                }),
+            });
+            return;
+          }
+          const scale = x.storage && x.value % 1024 ** 2 === 0 ? 1024 ** 2 : 1;
+          const unit = x.storage ? (scale === 1 ? "B" : "MiB") : "";
+          const min = Math.ceil(x.minimum / scale),
+            max = Math.floor(x.maximum / scale);
+          formDialog({
+            title: adminMessage("editSetting", { setting: x.label }),
+            description,
+            successMessage: adminMessage("settingsUpdated"),
+            fields:
+              summary +
+              `<label class="wide">${esc(adminMessage("newValue"))} ${unit}
+              <input type="number" required autofocus name="value" min="${min}" max="${max}" value="${Math.min(x.value / scale, max)}">
+              <small>${esc(adminMessage("ownerRequiredToIncreaseLimit", { min, max, unit }))}</small></label>
+              <label class="wide">${esc(adminMessage("reasonForThisActionSavedIn"))}<input name="reason" required maxlength="500">
+              <small>${esc(adminMessage("doNotEnterSecretsOrApi"))}</small></label>`,
+            onSubmit: (f) =>
+              request("/system/config", {
+                method: "PATCH",
+                ...jsonBody({
+                  ...body(f),
+                  value: Number(formText(f, "value")) * scale,
+                }),
+              }),
+          });
+        };
+      }
+    });
     bindAction("[data-u-edit]", (b) => {
       const x = required(
           d.items.find((v) => v.id === b.dataset.uEdit),

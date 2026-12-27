@@ -4,10 +4,10 @@ category: Egen server
 title: Skapa, verifiera och återställ säkerhetskopior
 description: Jämför regelbundna säkerhetskopior och återställningspunkter vid uppdatering, verifiera ett arkiv och återställ data.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "550cef51eefe"
-translatedFrom: "811486560638"
+revision: "fb0d1e3d7177"
+translatedFrom: "cac083aa3618"
 ---
 
 ## Vad ingår? {#何が保存されるか}
@@ -39,6 +39,8 @@ Ställ in en ägares Admin API-nyckel i klienten och begär sedan säkerhetskopi
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+Administrationssidan och terminalen visar tiderna för nästa säkerhetskopiering, verifiering och systemrensning enligt systemd. För väntande uppgifter visas status i stället för tid. Verifiering startas som standard manuellt.
 
 Kör `n624-latex admin backup verify` när kopian har skapats. Kontrollera med `n624-latex admin backup status` filnamn och tidpunkt i `latestVerification`. Servern sparar kopian i `BACKUP_DIRECTORY`, som standard `/var/lib/latex-renderer/backups`. I äldre klienter utan kommandot `backup` använder du administrationssidan ovan.
 

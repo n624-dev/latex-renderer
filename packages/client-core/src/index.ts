@@ -38,6 +38,8 @@ import type {
 import {
   maxLocalPreviewDownloadPages,
   normalizePreviewResolution,
+  previewLimitViolation,
+  plannedPreviewSize,
   previewRelativePath,
   previewResolutionModes,
   renderIdempotencyKeyPattern,
@@ -1022,6 +1024,19 @@ export async function downloadJobArtifacts(
       );
     for (const page of new Set(options.previewPages)) {
       if (hasPreview(job, page, resolution)) continue;
+      const limits = job.previewLimits;
+      if (resolution && limits) {
+        const points = job.previewPageSizes?.[page - 1];
+        const violation = previewLimitViolation(
+          resolution,
+          points ? plannedPreviewSize(points, resolution) : undefined,
+          limits,
+        );
+        if (violation)
+          throw new AppError(violation.code, violation.message, 400, {
+            previewLimits: limits,
+          });
+      }
       if (!client.preparePreview)
         throw new AppError(
           "PREVIEW_UNSUPPORTED",

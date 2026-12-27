@@ -4,10 +4,10 @@ category: Самостоятельное размещение
 title: Мастер настройки сервера
 description: Настройте аутентификацию, HTTPS и ограничения выполнения на подготовленном сервере с помощью браузера или терминала.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "eb7f837f6465"
-translatedFrom: "3e80c4b9cb27"
+revision: "fca770c73339"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## Выбор способа настройки {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [Настройки](/admin/settings/) → **Максимальная длина очереди** → **Изменить**. Чтобы снять переопределение, выберите **Восстановить значение хоста по умолчанию**, укажите причину и подтвердите. Для установки и снятия нужен доступ на запись к Admin API. Увеличить предел может только владелец.
+
+В разделе администрирования откройте меню пользователя и выберите **Использование и лимиты**. Здесь видны занятое место, незавершённые задания, лимиты и их источник. Повысить лимит, в том числе сбросом, может только владелец. При снижении сохраняются файлы и принятые задания. Свои лимиты можно посмотреть в разделе хранилища или командой `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### Условия запуска рендеринга {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Ожидается восстановление — `sudo n624-latex server config recover`
+
+## Доставка уведомлений {#notification-delivery}
+
+По умолчанию отправка отключена. После установки владелец сервера может в браузере или терминале выбрать события для каждого адресата, сохранить настройки и отправить тест. Используйте HTTPS с ключом HMAC длиной от 32 символов или SMTP. Для SMTP выберите TLS с начала соединения (обычно порт 465) или STARTTLS после приветствия (обычно порт 587).
+
+Выберите события. Оставьте все поля адресата пустыми, чтобы сохранить его. При замене или отключении очередь очищается.
+
+Сервер сообщает о возникновении и устранении проблем и делает до пяти попыток. Владельцы могут проверить ошибки и длину очереди, исправить настройки и отправить тест.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

@@ -1,4 +1,7 @@
+export const draftFilePageConflict = "The draft changed. Restart the file list without a cursor.";
+
 export const rendererMcpEnglishMessages = {
+  draftFilePages: "Draft or null. For file pages set pageSize, then pass nextCursor as cursor.",
   showOutputRetention: "Show Project output retention",
   listKeptOutputs: "List retained Jobs. Pass nextCursor as cursor for more.",
   changeOutputRetention: "Change Project output retention",

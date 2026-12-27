@@ -816,19 +816,42 @@ const systemConfig = system.command("config").action(async () => {
     });
     return;
   }
-  for (const { appliesToNewJobs, ...entry } of effective) {
-    const source = humanText(configSourceLabels[entry.source]);
-    process.stdout.write(
-      entry.key +
-        "\n  " +
-        humanText("runtimeSettingSummary", { ...entry, source }) +
-        (appliesToNewJobs
-          ? "\n  " + humanText("retentionImpact", { count: 0 })
-          : "") +
-        "\n",
-    );
-  }
+  for (const entry of effective) process.stdout.write(settingSummary(entry));
 });
+
+function settingSummary({ appliesToNewJobs, ...entry }: EffectiveSetting) {
+  const source = humanText(configSourceLabels[entry.source]);
+  return (
+    entry.key +
+    "\n  " +
+    humanText("runtimeSettingSummary", { ...entry, source }) +
+    (appliesToNewJobs
+      ? "\n  " + humanText("retentionImpact", { count: 0 })
+      : "") +
+    "\n"
+  );
+}
+
+async function menuSettings(signal: AbortSignal) {
+  try {
+    const { effective } = asRecord(
+      await request(
+        "GET",
+        "/system/config",
+        undefined,
+        {},
+        AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+      ),
+    );
+    if (Array.isArray(effective))
+      return (effective as EffectiveSetting[]).map(settingSummary).join("");
+  } catch {
+    // A write-only key can still supply the setting by name.
+    signal.throwIfAborted();
+  }
+  return "";
+}
+
 function configInteger(raw: string): number {
   const value = Number(raw);
   if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value))
@@ -993,15 +1016,41 @@ function requestBackup(method: string, path: string, body?: unknown) {
   );
 }
 
+function printBackupStatus(value: unknown) {
+  const { nextRuns, ...status } = asRecord(value);
+  if (
+    !nextRuns ||
+    jsonOutput() ||
+    (!inMenu && program.opts<{ format?: string }>().format !== "text")
+  )
+    return print(value);
+  const runs = asRecord(nextRuns);
+  const fields: Record<string, string> = {};
+  for (const [key, label] of [
+    ["backup", "nextBackup"],
+    ["verification", "nextBackupVerification"],
+    ["cleanup", "nextSystemCleanup"],
+  ] as const) {
+    const run = runs[key];
+    if (run === null) fields[humanText(label)] = humanText("notScheduled");
+    else if (typeof run === "string")
+      fields[humanText(label)] =
+        run === "waiting" ? humanText("workWaiting") : run;
+  }
+  process.stdout.write(textView({ ...status, ...fields }));
+}
+
 const backup = program.command("backup");
 backup
   .command("status")
-  .action(async () => print(await requestBackup("GET", "/backups/status")));
+  .action(async () =>
+    printBackupStatus(await requestBackup("GET", "/backups/status")),
+  );
 for (const action of ["create", "verify"] as const)
   backup
     .command(action)
     .action(async () =>
-      print(await requestBackup("POST", `/backups/${action}`)),
+      printBackupStatus(await requestBackup("POST", `/backups/${action}`)),
     );
 
 const retention = backup
@@ -1469,6 +1518,8 @@ function printNotifications(value: unknown) {
     storage_low: humanText("storage_low"),
     worker_unavailable: humanText("worker_unavailable"),
     sign_in_pending: humanText("sign_in_pending"),
+    delivery_failed: humanText("delivery_failed"),
+    font_unavailable: humanText("font_unavailable"),
     updater_unavailable: humanText("updater_unavailable"),
   };
   const describe = (input: unknown) => {
@@ -1478,10 +1529,15 @@ function printNotifications(value: unknown) {
       ? { message: labels[cause as keyof typeof labels], ...item }
       : item;
   };
-  const { items } = asRecord(value);
+  const { items, delivery } = asRecord(value);
   process.stdout.write(
     textView(
-      Array.isArray(items) ? { items: items.map(describe) } : describe(value),
+      Array.isArray(items)
+        ? {
+            items: items.map(describe),
+            ...(Array.isArray(delivery) ? { delivery } : {}),
+          }
+        : describe(value),
     ),
   );
 }
@@ -1535,7 +1591,11 @@ async function run(argv: string[], stdin: AdminStdin): Promise<void> {
     await program.parseAsync(argv);
     return;
   }
-  const invocation = await openAdminMenu(program, loadRenderEngines);
+  const invocation = await openAdminMenu(
+    program,
+    loadRenderEngines,
+    menuSettings,
+  );
   if (invocation === undefined) return;
   inMenu = true;
   terminalSecret = invocation.secret;
@@ -1565,14 +1625,17 @@ function addReadCommands(
   );
   const get = group.command("get").argument("<id>");
   for (const flag of getFlags) get.option(flag);
-  get.action(async (id: string, filters: Record<string, string>) =>
-    print(
-      await request(
-        "GET",
-        withQuery(`${path}/${encodeURIComponent(id)}`, filters),
-      ),
-    ),
-  );
+  get.action(async (id: string, filters: Record<string, string>) => {
+    const result = await request(
+      "GET",
+      withQuery(`${path}/${encodeURIComponent(id)}`, filters),
+    );
+    if (inMenu && path === "/users" && !jsonOutput()) {
+      process.stdout.write(textView(result));
+      return;
+    }
+    print(result);
+  });
 }
 
 function withQuery(

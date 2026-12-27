@@ -4,10 +4,10 @@ category: API
 title: Publiczne API
 description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3267840230d0"
-translatedFrom: "33c1ed78b0cb"
+revision: "721916e0934c"
+translatedFrom: "2d422c924259"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -144,6 +144,8 @@ Aby uzyskać szczegóły wykonania, wyślij nagłówek `Prefer: render-productio
 >   - `read-only` — Odczyt jest możliwy. Zmiany projektów i zapis źródeł są zablokowane, także w przypadku wcześniej zarezerwowanych przesyłań.
 >   - `lockdown` (`503 LOCKDOWN`) — Nowe żądania, przeglądanie i pobieranie są zablokowane. Transfery są przerywane. Trwające zadania wracają do kolejki, aż administrator wznowi działanie usługi. Nawet krótkie zatrzymanie przywraca do kolejki podglądy, kontrole plików PDF i testy dokumentów.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Aby podzielić listę plików szkicu na strony, ustaw `pageSize` (1–50). Przekazuj `nextCursor` jako `cursor`, aż `nextCursor` przyjmie wartość `null`. Po błędzie `DRAFT_VERSION_CONFLICT` odrzuć poprzednie strony i zacznij od nowa bez `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtruj zadania konta według stanu, w tym zadania jednorazowe. Podglądy szkiców są pomijane. Następna strona — `status=failed&cursor=<nextCursor>`.
 
 Po automatycznym czyszczeniu zadania pozostają w historii do wygaśnięcia wpisu. Gdy `status` i `detailAccess` mają wartość `expired`, szczegóły są niedostępne.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Prześlij ZIP tylko wtedy, gdy `uploadRequired: true`. Jego rozmiar i SHA-256 muszą dokładnie odpowiadać rezerwacji. Poprawna odpowiedź to HTTP `204`.
+2. Prześlij ZIP tylko wtedy, gdy `uploadRequired: true`. Jego rozmiar i SHA-256 muszą dokładnie odpowiadać rezerwacji. Poprawna odpowiedź to HTTP `204`. Przy ponownym użyciu archiwum lub powtórzeniu żądania serwer zwraca `409 SOURCE_NOT_READY`, jeśli brakuje zapisanego pliku ZIP lub zmienił się jego rozmiar.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（自己的服务器）
 description: 将 ChatGPT 或 Claude 连接到自己的 Renderer 并管理访问权限。
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.9.0"
-revision: "349444c76849"
-translatedFrom: "b603d0658bd2"
+revision: "c611131c84e4"
+translatedFrom: "e34a0483e4c0"
 ---
 
 如果你要通过公共网关连接自己的服务器，请按以下步骤操作。 [AI 连接（本站）](/zh-CN/docs/mcp/)
@@ -99,6 +99,10 @@ Claude 原生文件传输需要目录收录、文件主机获批和符合条件�
 - 显示 **维护中** 或 `429` 时请稍后重试。如果响应中断，重新提交前先检查任务状态。
 
 ## 服务器管理 {#管理者向けの操作}
+
+在服务器设置中打开 **HTTPS 中继**，检查公开地址。`/mcp` 和 `/.well-known/oauth-protected-resource/mcp` 必须可通过 HTTPS 端口 443 访问。
+
+也可以用 `sudo n624-latex server ai https status --json` 查看状态。用 `sudo n624-latex server ai https enable` 或 `sudo n624-latex server ai https disable` 预览更改，再在同一命令后加上 `--approval ID` 确认。Remote MCP 将重新启动。停用中继后，仍会保留与代理共享的密钥。
 
 `server ai` 仍支持旧名称 `server chatgpt`。用 `--skip` 跳过设置。用 `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 注册代理，然后另行配置并启动服务。用 `sudo n624-latex server ai --status` 查看状态。
 

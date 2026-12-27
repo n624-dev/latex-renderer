@@ -4,10 +4,10 @@ category: Egen server
 title: Guide til serveropsætning
 description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort server fra browseren eller terminalen.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "0f217d574875"
-translatedFrom: "3e80c4b9cb27"
+revision: "cbdc50605df2"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [Indstillinger](/admin/settings/) → **Maksimal kølængde** → **Rediger**. Fjern tilsidesættelsen ved at vælge **Gendan værtens standardværdi**, angive en årsag og bekræfte. Det kræver skriveadgang til Admin API at angive eller fjerne en tilsidesættelse. Kun en ejer kan hæve en grænse.
+
+Åbn **Forbrug og grænser** under Administration → Brugere. Her ser du brugt lagerplads, uafsluttede job, grænserne og hvor de er angivet. Kun ejere må hæve grænser, også ved nulstilling. Filer og accepterede job bevares, når grænsen sænkes. Brugerne ser deres egne grænser under Lager eller med `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### Betingelser for at starte en rendering {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Gendannelse afventer — `sudo n624-latex server config recover`
+
+## Afsendelse af beskeder {#notification-delivery}
+
+Afsendelse er som standard slået fra. Efter installationen kan serverejeren vælge hændelser pr. destination i browseren eller terminalen, gemme og sende en prøve. Brug HTTPS med en HMAC-nøgle på mindst 32 tegn eller SMTP. Vælg TLS fra starten (normalt port 465) eller STARTTLS efter velkomsten (normalt port 587) for SMTP.
+
+Vælg hændelser. Lad alle destinationsfelter stå tomme for at bevare destinationen. Ændring eller deaktivering sletter ventende beskeder.
+
+Serveren giver besked, når et problem opstår og løses, og prøver op til fem gange. Ejere kan kontrollere fejl og kølængde, rette indstillingerne og sende en prøve.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

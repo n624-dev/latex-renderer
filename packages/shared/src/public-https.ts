@@ -58,6 +58,32 @@ export async function pinPublicHttps(
     signal: AbortSignal,
   ) => Promise<LookupAddress[]> = (name) => lookup(name, { all: true }),
 ): Promise<PinnedDestination | null> {
+  return pinHttps(url, trustedOrigin, signal, onPendingLookup, resolve, "");
+}
+
+/** Only a host owner's exact DNS name may opt out of public routing. */
+export function pinConfiguredHttps(
+  url: URL,
+  privateHost: string,
+  signal: AbortSignal,
+) {
+  return pinHttps(
+    url,
+    url.origin,
+    signal,
+    undefined,
+    (name) => lookup(name, { all: true }),
+    privateHost,
+  );
+}
+async function pinHttps(
+  url: URL,
+  trustedOrigin: string,
+  signal: AbortSignal,
+  onPendingLookup: ((pending: Promise<LookupAddress[]>) => void) | undefined,
+  resolve: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>,
+  privateHost: string,
+): Promise<PinnedDestination | null> {
   if (
     url.origin !== trustedOrigin ||
     url.protocol !== "https:" ||
@@ -86,11 +112,13 @@ export async function pinPublicHttps(
   const address = addresses.find(
     ({ address, family }) =>
       isIP(address) === family &&
-      (family === 4
-        ? !specialUse.check(address)
-        : family === 6 &&
-          globalUnicastV6.check(address, "ipv6") &&
-          !specialUse.check(address, "ipv6")),
+      !address.includes("%") &&
+      (hostname === privateHost ||
+        (family === 4
+          ? !specialUse.check(address)
+          : family === 6 &&
+            globalUnicastV6.check(address, "ipv6") &&
+            !specialUse.check(address, "ipv6"))),
   );
   if (!address) return null;
 

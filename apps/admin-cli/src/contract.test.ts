@@ -563,6 +563,32 @@ async function fixture(
   }
 }
 
+it("shows backup timers in text and preserves the wire values in JSON", async () => {
+  const state = {
+    backup: { active: "inactive", result: "success" },
+    verification: { active: "inactive", result: "success" },
+    latestVerification: null,
+    nextRuns: {
+      backup: "2030-01-01T02:27:43.000Z",
+      verification: null,
+      cleanup: "waiting",
+    },
+  };
+  await fixture(
+    async (env) => {
+      const text = await run(["backup", "status", "--format", "text"], env);
+      expect(text.stdout).toContain("Next backup: 2030-01-01T02:27:43.000Z");
+      expect(text.stdout).toContain("Next backup verification: Not scheduled");
+      expect(text.stdout).toContain(
+        "Next system cleanup: Waiting for other work to finish",
+      );
+      const json = await run(["backup", "status", "--json"], env);
+      expect(JSON.parse(json.stdout)).toEqual(state);
+    },
+    (_call, res) => send(res, state),
+  );
+});
+
 it("audits every registered command for help and a non-TTY JSON invocation", async () => {
   const registered = new Map<string, Command>();
   function visit(command: Command, path: string) {
@@ -775,6 +801,42 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
     expect(requests.splice(0)).toEqual([retentionPreviewRequest]);
     expect(await readFile(destination, "utf8")).toBe("fixture PDF");
   });
+});
+
+it("displays account usage and sends the selected user with both limit operations", async () => {
+  const key = "max_user_active_jobs",
+    userId = "user_1",
+    reason = "review";
+  const limit = { key, used: 4, value: 3, source: "user", hostValue: 20 };
+  await fixture(
+    async (env, _path, requests, bodies) => {
+      const detail = await run(
+        ["users", "get", userId, "--format", "text"],
+        env,
+      );
+      expect(detail.code, detail.stderr).toBe(0);
+      expect(detail.stdout).toMatch(/max_user_active_jobs\s+4\s+3\s+user\s+20/);
+      const flags = ["--user", userId, "--reason", reason, "--yes"];
+      for (const args of [
+        ["set", key, "3"],
+        ["reset", key],
+      ]) {
+        const result = await run(["system", "config", ...args, ...flags], env);
+        expect(result.code, result.stderr).toBe(0);
+      }
+      expect(requests).toEqual([
+        "GET /users/user_1",
+        "PATCH /system/config",
+        "POST /system/config/reset",
+      ]);
+      expect(bodies).toEqual([
+        { key, userId, value: 3, reason },
+        { key, userId, reason },
+      ]);
+    },
+    (call, res) =>
+      send(res, call === "GET /users/user_1" ? { limits: [limit] } : limit),
+  );
 });
 
 it("sends the user scope for a retention preview, update and reset", async () => {

@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Entwurf oder null. Für Dateilisten in Seiten pageSize setzen, dann nextCursor als cursor übergeben.",
   "showOutputRetention": "Aufbewahrung der Projektergebnisse anzeigen",
   "listKeptOutputs": "Listet aufbewahrte Aufträge auf. Für weitere Einträge nextCursor als cursor übergeben.",
   "changeOutputRetention": "Aufbewahrung der Ergebnisse ändern",

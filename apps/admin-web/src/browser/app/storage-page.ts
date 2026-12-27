@@ -30,6 +30,7 @@ interface Breakdown {
   reservationCount: number;
 }
 interface Account extends Breakdown {
+  activeJobs?: { used: number; limit: number };
   quotaBytes: number;
   quotaUsedBytes: number;
   outputReservationBytes: number;
@@ -126,7 +127,7 @@ const estimate = (size: number) =>
 const crumb = (url: string, title: string) =>
   `<a class="crumb" data-icon="back" href="${escape(url)}">${escape(title)}</a>`;
 const summary = (project = false) =>
-  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><dl class="kv">${project ? `<dt>${t("project")}</dt><dd class="total"></dd>` : ""}<dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="source-size"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
+  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small job-limit"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><dl class="kv">${project ? `<dt>${t("project")}</dt><dd class="total"></dd>` : ""}<dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="source-size"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
 const heading = (id: string, label: AppMessage) =>
   `<div class="sec-head"><h2 id="${id}">${t(label)} <span class="small muted"></span></h2></div>`;
 
@@ -171,6 +172,9 @@ function showUsage(
       used: bytes(used),
       limit: bytes(limit),
     }),
+    ".job-limit": account.activeJobs
+      ? msg("activeJobsLimit", account.activeJobs)
+      : "",
     ".need":
       (level === "full" ? msg("storageFull") + " " : "") +
       msg("storageNeeded", { size: bytes(reservation) }),

@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "49b75111c981"
-translatedFrom: "3e80c4b9cb27"
+revision: "c3a5873b9165"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [Settings](/admin/settings/) → **Maximum queue length** → **Edit**. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
+
+In Administration → Users, open **Usage and limits** to see storage and unfinished Jobs, their limits and where they come from. Only owners can raise limits, including by a reset. Lowering a limit keeps files and accepted Jobs. Users can check their limits in Storage or with `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### Conditions for starting a render {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Recovery pending — `sudo n624-latex server config recover`
+
+## Notification delivery {#notification-delivery}
+
+Delivery is off by default. After installation, the host owner can select events per destination in the browser or terminal, save and send a test. Use HTTPS with an HMAC key of at least 32 characters or SMTP. For SMTP, choose TLS from the start (usually port 465) or STARTTLS after the greeting (usually port 587).
+
+Select events. Leave all destination fields blank to keep the saved destination. Replacing or disabling it clears pending messages.
+
+The server sends openings and resolutions and tries up to five times. Owners can check failures and queue counts, correct the settings and send a test.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

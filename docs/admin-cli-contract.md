@@ -6,6 +6,8 @@ required options, and an example. Use `--help` or `--version` for text output.
 The interactive menu opens when the command has no arguments and both stdin and
 stdout are terminals. With redirected streams, specify a subcommand.
 
+`users get <id>` includes the effective storage and active Job limits, their sources and usage. The terminal menu shows a table. For `max_user_active_jobs` and `max_user_storage_bytes`, select `system config set` or `reset` and specify `--user <id>`. Leaving that field empty changes the whole server. See [account limits](../ADMIN_GUIDE.md#set-limits-for-one-user).
+
 ## Output and errors
 
 `notifications list` shows open entries, including those marked seen. Use

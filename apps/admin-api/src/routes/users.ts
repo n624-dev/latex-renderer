@@ -10,6 +10,7 @@ import { pageSize } from "@latex-renderer/shared";
 import { requireActor } from "../auth/actor.js";
 import { SignInRequests } from "@latex-renderer/database";
 import { decideRequest } from "../services/sign-in-requests.js";
+import { userLimits } from "../services/system.js";
 import { UsersService } from "../services/users.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
@@ -73,7 +74,13 @@ export function createUsersRouter(deps: AdminDependencies): Hono {
   });
   router.get("/:id", async (c) => {
     await requireActor(deps, c, "admin:users:read");
-    return c.json(service.get(c.req.param("id")));
+    const id = c.req.param("id");
+    return c.json(
+      deps.database.readSnapshot(() => ({
+        ...service.get(id),
+        limits: userLimits(deps, id),
+      })),
+    );
   });
 
   router.post("/", async (c) => {

@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Créer, vérifier et restaurer des sauvegardes
 description: Distinguez sauvegardes périodiques et points de récupération avant mise à jour, vérifiez une archive et restaurez les données.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "717da8ff5b18"
-translatedFrom: "811486560638"
+revision: "455b99c43405"
+translatedFrom: "cac083aa3618"
 ---
 
 ## Contenu des sauvegardes {#何が保存されるか}
@@ -39,6 +39,8 @@ Configurez la clé Admin API d’un propriétaire sur votre client, puis demande
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+La page d’administration et le terminal indiquent les prochains horaires de sauvegarde, de vérification et de nettoyage du système prévus par systemd. Pour les tâches en attente, l’état remplace l’heure. Par défaut, la vérification est manuelle.
 
 Une fois la sauvegarde créée, exécutez `n624-latex admin backup verify`. Avec `n624-latex admin backup status`, vérifiez le nom du fichier et l’heure dans `latestVerification`. Le serveur enregistre la sauvegarde dans `BACKUP_DIRECTORY`, par défaut `/var/lib/latex-renderer/backups`. Avec un ancien client dépourvu de la commande `backup`, utilisez la page d’administration ci-dessus.
 

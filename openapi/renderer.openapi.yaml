@@ -16,6 +16,7 @@ paths:
     put:
       x-admin-cli: [sources create]
       summary: Upload and validate immutable Source ZIP content
+      description: A repeat upload returns 409 SOURCE_NOT_READY if the stored ZIP is missing or its size changed.
       security: [{ ticket: [] }]
       parameters:
         - in: path
@@ -43,6 +44,7 @@ paths:
   /api/v1/jobs/{jobId}/source:
     put:
       summary: Upload the project ZIP
+      description: A repeat upload returns 409 SOURCE_NOT_READY if the stored ZIP is missing or its size changed.
       security: [{ ticket: [] }]
       parameters:
         - $ref: "#/components/parameters/JobId"
@@ -195,7 +197,7 @@ components:
     PreviewDpi:
       in: query
       name: dpi
-      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx. Parameter maxima are hard ceilings. Check previewLimits in the Job for current limits.
       schema: { type: integer, minimum: 1, maximum: 1200 }
     PreviewLongEdgePx:
       in: query
@@ -293,6 +295,8 @@ components:
           type: array
           description: Only generated artifacts with real sizes and SHA-256 digests
           items: { $ref: "#/components/schemas/JobArtifact" }
+        previewLimits: { $ref: "#/components/schemas/PreviewLimits" }
+        previewPageSizes: { $ref: "#/components/schemas/PreviewPageSizes" }
         previewVariants:
           type: array
           description: Generated PNG pages in other sizes than 150 DPI. Omitted when none exist.
@@ -317,6 +321,28 @@ components:
               type: [string, "null"]
               pattern: "^/api/v1/jobs/"
               description: GET this URL with a download-scoped Job ticket to request the page again.
+    PreviewLimits:
+      type: object
+      description: Effective server limits for new PNG sizes. The default 150 DPI preview is independent.
+      required: [maxDpi, maxEdgePixels, maxPixels, maxFileBytes, maxVariantsPerPage, maxVariantsPerJob]
+      properties:
+        maxDpi: { type: integer, minimum: 150, maximum: 1200 }
+        maxEdgePixels: { type: integer, minimum: 1, maximum: 8192 }
+        maxPixels: { type: integer, minimum: 1, maximum: 16000000 }
+        maxFileBytes: { type: integer, const: 10485760 }
+        maxVariantsPerPage: { type: integer, minimum: 1, maximum: 8 }
+        maxVariantsPerJob: { type: integer, minimum: 1, maximum: 200 }
+    PreviewPageSizes:
+      type: array
+      description: Displayed MediaBox in PDF points after rotation, in page order. A missing array or null entry means unknown.
+      minItems: 1
+      maxItems: 100
+      items:
+        type: [object, "null"]
+        required: [width, height]
+        properties:
+          width: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
+          height: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
     PreviewVariant:
       type: object
       required:

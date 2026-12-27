@@ -98,6 +98,20 @@ export function retentionSettingDefinitions(environment) {
   );
 }
 
+// These settings have no host overrides. The measured defaults are also
+// the ceilings for the fixed conversion sandbox (docs/lazy-previews.md).
+function pngLimit(unit, maximum, minimum = 1) {
+  return { unit, minimum, maximum, fallback: maximum, environment: null };
+}
+
+export const previewSettingDefinitions = {
+  preview_max_dpi: pngLimit("DPI", 1200, 150),
+  preview_max_edge_pixels: pngLimit("px", 8192),
+  preview_max_pixels: pngLimit("px", 16_000_000),
+  preview_max_variants_per_page: pngLimit("PNG", 8),
+  preview_max_variants_per_job: pngLimit("PNG", 200),
+};
+
 export const runtimeSettingKeys = Object.freeze([
   "max_queue_length",
   "max_user_storage_bytes",
@@ -107,6 +121,7 @@ export const runtimeSettingKeys = Object.freeze([
   "renderer_memory_psi_limit_percent",
   "renderer_io_psi_limit_percent",
   "resource_shortage_limit_minutes",
+  ...Object.keys(previewSettingDefinitions),
   ...retentionSettingKeys,
 ]);
 
@@ -161,6 +176,7 @@ export const resourceShortageLimitMinutes = (environment) =>
 export function runtimeSettingDefinitions(limits, environment = process.env) {
   return {
     ...retentionSettingDefinitions(environment),
+    ...previewSettingDefinitions,
     max_queue_length: {
       unit: "jobs",
       minimum: 1,
@@ -221,7 +237,12 @@ export function resolveSettingDefinition(key, definition, row) {
     : typeof value === "number" &&
       Number.isSafeInteger(value) &&
       value >= Math.min(1, definition.minimum);
-  if (!valid) throw new Error("Current resource limit is invalid");
+  if (
+    !valid ||
+    (Object.hasOwn(previewSettingDefinitions, key) &&
+      (value < definition.minimum || value > definition.maximum))
+  )
+    throw new Error("Current resource limit is invalid");
   return {
     key,
     value:

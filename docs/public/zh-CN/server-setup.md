@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "7392ba5b9504"
-translatedFrom: "3e80c4b9cb27"
+revision: "7ec46b5929bf"
+translatedFrom: "8a0bc2d99f01"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [设置](/admin/settings/) → **队列长度上限** → **编辑**。要清除覆盖值，请选择**恢复主机默认值**，输入原因并确认。设置和清除覆盖值需要 Admin API 的写入权限。只有所有者可以提高上限。
+
+在管理页面的用户菜单中打开**用量和上限**，查看存储空间和未完成任务的用量、上限及设置来源。只有所有者可以提高上限，包括重置后上限变高的情况。降低上限会保留文件和已接受的任务。用户可在存储页面或通过 `projects storage` 查看自己的上限。
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### 渲染的启动条件 {#start-conditions}
 
@@ -201,3 +209,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 等待恢复：`sudo n624-latex server config recover`
+
+## 通知发送 {#notification-delivery}
+
+默认不发送。安装后，服务器所有者可以在浏览器或终端中为每个目标选择事件，保存并发送测试。使用 HTTPS 和至少 32 个字符的 HMAC 密钥，或使用 SMTP。SMTP 可选择从连接开始使用 TLS（通常为端口 465），或在服务器问候后使用 STARTTLS（通常为端口 587）。
+
+选择事件。所有地址字段留空可保留当前目标。更换或停用目标会清除待发消息。
+
+问题出现和解决时各发送一次，最多尝试五次。所有者可检查失败状态和排队数量，修正设置后发送测试。
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

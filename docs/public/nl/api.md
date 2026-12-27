@@ -4,10 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5e83e04fb938"
-translatedFrom: "33c1ed78b0cb"
+revision: "544fb32d519c"
+translatedFrom: "2d422c924259"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -144,6 +144,8 @@ Stuur bij beide verzoeken de header `Prefer: render-production-v1` mee voor uitv
 >   - `read-only` — Lezen blijft mogelijk. Projectwijzigingen en het schrijven van bronbestanden zijn geblokkeerd, ook bij eerder gereserveerde uploads.
 >   - `lockdown` (`503 LOCKDOWN`) — Nieuwe aanvragen, bekijken en downloaden zijn geblokkeerd. Overdrachten stoppen. Lopende taken gaan terug naar de wachtrij totdat een beheerder de noodstop opheft. Ook bij een korte stop gaan voorvertoningen, PDF-controles en documenttests terug naar de wachtrij.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Stel `pageSize` (1–50) in om de bestanden van het concept per pagina te bekijken. Geef `nextCursor` door als `cursor` tot `nextCursor` gelijk is aan `null`. Negeer bij `DRAFT_VERSION_CONFLICT` de eerdere pagina’s en begin opnieuw zonder `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. Volgende pagina — `status=failed&cursor=<nextCursor>`.
 
 Na automatisch opschonen blijven taken in de geschiedenis staan tot de bewaartermijn van de vermelding verstrijkt. Als `status` en `detailAccess` beide `expired` zijn, zijn de details niet meer beschikbaar.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Upload de ZIP alleen als `uploadRequired: true`. Grootte en SHA-256 moeten exact overeenkomen met de reservering. Een geslaagd antwoord is HTTP `204`.
+2. Upload de ZIP alleen als `uploadRequired: true`. Grootte en SHA-256 moeten exact overeenkomen met de reservering. Een geslaagd antwoord is HTTP `204`. Bij hergebruik of herhaling van het verzoek geeft de server `409 SOURCE_NOT_READY` terug als het opgeslagen ZIP-bestand ontbreekt of de grootte is gewijzigd.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

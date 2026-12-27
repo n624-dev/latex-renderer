@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Szkic lub null. Aby podzielić listę plików na strony, ustaw pageSize i podaj nextCursor jako cursor.",
   "showOutputRetention": "Pokaż zasady przechowywania wyników projektu",
   "listKeptOutputs": "Wyświetla zachowane zadania. Aby kontynuować, podaj nextCursor jako cursor.",
   "changeOutputRetention": "Zmień zasady przechowywania wyników",

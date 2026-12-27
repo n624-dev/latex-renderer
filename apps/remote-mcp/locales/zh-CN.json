@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "无草稿时返回 null。用 pageSize 分页列出文件，将 nextCursor 传给 cursor 继续。",
   "showOutputRetention": "查看项目输出保留设置",
   "listKeptOutputs": "列出保留的任务。将 nextCursor 传给 cursor 查看下一页。",
   "changeOutputRetention": "更改输出保留设置",

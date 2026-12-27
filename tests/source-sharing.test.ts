@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createWriteStream } from "node:fs";
 import {
   lstat,
+  mkdir,
   mkdtemp,
   readFile,
   open,
@@ -470,6 +471,23 @@ describe("immutable shared Sources", () => {
     },
   );
 
+  it.each(["source", "job-backed-source", "legacy-job"] as const)(
+    "does not acknowledge a replay after a committed %s archive disappears",
+    async (kind) => {
+      const f = await publicationFixture(kind);
+      expect(await f.upload()).toBe(204);
+      await f.expectPublished();
+      await rm(f.archivePath);
+      const { response } = await f.uploadResponse();
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        error: { code: "SOURCE_NOT_READY" },
+      });
+      expect(await f.files()).toEqual([]);
+      expect(f.state()[1]).toBe("consumed");
+    },
+  );
+
   it.each(["source", "job-backed-source"] as const)(
     "returns success and reclaims staging after a committed %s workspace removal fails",
     async (kind) => {
@@ -740,7 +758,8 @@ describe("immutable shared Sources", () => {
   it.each(["project", "job"])(
     "replays %s-retained Source tickets without an expired idempotency row",
     async (kind) => {
-      const { database, actor, sourceService, renderService } = await fixture();
+      const { database, actor, sourceService, renderService, storageRoot } =
+        await fixture();
       const input = { size: 1, sha256: "a".repeat(64) },
         now = new Date().toISOString();
       const {
@@ -750,6 +769,9 @@ describe("immutable shared Sources", () => {
         input,
         "reuse-original-source-123456",
       );
+      const directory = join(storageRoot, "sources", sourceId);
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, "source.zip"), Buffer.alloc(input.size));
       database.raw
         .prepare(
           "UPDATE sources SET status='ready',paths_json='[\"main.tex\"]' WHERE id=?",
@@ -1387,6 +1409,7 @@ async function publicationFixture(
   return {
     database,
     jobId,
+    archivePath: join(directory, "source.zip"),
     state,
     files,
     async workspaceFiles() {
@@ -1521,6 +1544,7 @@ async function fixture(onDisk = false) {
     ),
     deps = {
       database,
+      storageRoot,
       apiKeys: {} as never,
       tickets,
       rendererPublicUrl: "https://latex.example.com",

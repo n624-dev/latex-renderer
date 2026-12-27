@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "下書きがなければ null。ファイル一覧は pageSize で分割し、続きは nextCursor を cursor に指定します。",
   "showOutputRetention": "プロジェクトの成果物の保持設定を表示",
   "listKeptOutputs": "保持中のジョブを表示します。続きは nextCursor を cursor に指定します。",
   "changeOutputRetention": "成果物の保持設定を変更",

@@ -7,6 +7,7 @@ export const english = {
   renderTimeoutHelp: "Time limit reached. Try converting a shorter document.",
   renderMemoryHelp: "Not enough memory. Reduce image sizes and try again.",
   selectDocument: "Select a document to convert.",
+  activeJobsLimit: "Active jobs · {used} / {limit}",
   backupInputUnavailable: "The Job was canceled because the backup did not include its input.",
   extraFonts: "Additional fonts",
   fontWorksWith: "{font} works only with {engines}.",
@@ -298,8 +299,8 @@ export const english = {
   pngSizeValueDpi: "Resolution (DPI)",
   pngSizeValuePixels: "Pixels",
   pngSizeSave: "Save PNG",
-  pngSizeEstimate: "Expected size: about {width} × {height} px",
-  pngSizeUnknown: "The image size is shown after generation.",
+  pngSizeEstimate: "Planned size {width} × {height} px",
+  pngSizeUnknown: "Unknown",
   pngSizeSaved: "Page {page} saved: {width} × {height} px",
   pngSizeInvalid: "Enter a whole number from 1 to {maximum}.",
   pngSizeTooLarge:

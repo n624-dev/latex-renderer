@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Udkast eller null. Angiv pageSize for at dele fillisten i sider og send nextCursor som cursor.",
   "showOutputRetention": "Vis hvordan projektresultater gemmes",
   "listKeptOutputs": "Viser gemte job. Angiv nextCursor som cursor for at fortsætte.",
   "changeOutputRetention": "Skift hvordan resultater gemmes",

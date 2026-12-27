@@ -1,3 +1,4 @@
+import { terminalText } from "../../../packages/server-setup-core/src/text-view.mjs";
 import { auditMenuOptions } from "./audit.js";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -55,6 +56,7 @@ function tokenizeList(value: string): string[] | undefined {
 export async function openAdminMenu(
   program: Command,
   loadRenderEngines: (signal: AbortSignal) => Promise<readonly string[]>,
+  loadSettings?: (signal: AbortSignal) => Promise<string>,
 ): Promise<AdminMenuInvocation | undefined> {
   let hidden = false;
   const output = new Writable({
@@ -92,6 +94,7 @@ export async function openAdminMenu(
       },
       terminalDisplayLocale(process.env) === "ja",
       () => loadRenderEngines(controller.signal),
+      loadSettings && (() => loadSettings(controller.signal)),
     );
   } catch (error) {
     if (!controller.signal.aborted) throw error;
@@ -106,6 +109,7 @@ export async function chooseAdminInvocation(
   terminal: MenuTerminal,
   japanese: boolean,
   loadRenderEngines?: () => Promise<readonly string[]>,
+  loadSettings?: () => Promise<string>,
 ): Promise<AdminMenuInvocation | undefined> {
   const message = japanese
     ? {
@@ -218,6 +222,11 @@ export async function chooseAdminInvocation(
   if (selection === undefined) return undefined;
   const { command: selected, path } = selection;
 
+  if (
+    loadSettings &&
+    ["system config set", "system config reset"].includes(path.join(" "))
+  )
+    terminal.write(await loadSettings());
   const positions: string[] = [];
   for (const item of selected.registeredArguments) {
     positions.push(...(await field(item.name(), item.required, item.variadic)));
@@ -257,8 +266,16 @@ export async function chooseAdminInvocation(
       .map((option) => ({ command, option })),
   );
   type MenuOption = (typeof options)[number]["option"];
+  const userLimit =
+    (path.join(" ") === "system config set" ||
+      path.join(" ") === "system config reset") &&
+    (positions[0] === "max_user_storage_bytes" ||
+      positions[0] === "max_user_active_jobs");
   const alwaysAsked = (command: Command, option: MenuOption) =>
-    approval || option.mandatory || command !== selected;
+    approval ||
+    (userLimit && option.long === "--user") ||
+    option.mandatory ||
+    command !== selected;
   const valueRequired = (command: Command, option: MenuOption) =>
     approval ||
     option.mandatory ||
@@ -352,6 +369,12 @@ export async function chooseAdminInvocation(
       // An ancestor command can consume a separate value that looks like a flag.
       push(command, `${flag}${value}`);
     }
+  }
+  if (userLimit) {
+    const scoped = flags.find((flag) => flag.startsWith("--user="));
+    terminal.write(
+      (scoped ? terminalText(scoped) : humanText("hostSetting")) + "\n",
+    );
   }
   if (!(await confirm(message.confirm))) return undefined;
   if (selected.options.some((option) => option.long === "--yes"))

@@ -1,4 +1,5 @@
 {
+  "draftFilePages": "Utkast eller null. Ange pageSize för att dela upp fillistan och skicka sedan nextCursor som cursor.",
   "showOutputRetention": "Visa hur projektresultat sparas",
   "listKeptOutputs": "Visar sparade jobb. Ange nextCursor som cursor för att fortsätta.",
   "changeOutputRetention": "Ändra hur resultat sparas",

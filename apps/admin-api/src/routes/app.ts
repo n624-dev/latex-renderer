@@ -397,9 +397,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     };
     if (summary.status === "expired")
       return c.json({ ...ownerSummary, hasOutputs: false, pdfPageCount: null });
-    const { document, recovery } = deps.database.previews.resultMetadata(id, {
-      retentionHours: deps.artifactRetentionHours ?? 24,
-    });
+    const { document, recovery, previewExpired } =
+      deps.database.previews.resultMetadata(id, {
+        retentionHours: deps.artifactRetentionHours ?? 24,
+      });
+    const pageSizes =
+      document && !previewExpired
+        ? deps.database.previews.pageSizes(document)
+        : undefined;
     const previewVariants = deps.database.previews.variantDetails(
       id,
       { retentionHours: deps.artifactRetentionHours ?? 24 },
@@ -408,6 +413,8 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     return c.json({
       ...ownerSummary,
       ...deps.database.jobs.renderProvenance(job),
+      previewLimits: deps.database.settings.previewLimits(),
+      ...(pageSizes && { previewPageSizes: pageSizes }),
       ...(previewVariants.length > 0 && { previewVariants }),
       hasOutputs:
         previewVariants.length > 0 ||

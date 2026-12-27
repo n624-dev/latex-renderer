@@ -4,10 +4,10 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "04989f1e4147"
-translatedFrom: "c2338acf1948"
+revision: "06151233aa34"
+translatedFrom: "844e98857a91"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 `show` sürümünü kullanın. UTF-8 metni yeni bir dosyaya indirip düzenleyin. Taslak yolunu ve yerel dosyayı çiftler halinde gönderin. Dönen sürümü önizleyin veya kaydedin. Çakışmada ayrı bir kopya indirip önce değişiklikleri birleştirin.
 
+`draft show` — Taslak dosyalarını sayfa sayfa listelemek için `--page-size` (1–50) ayarlayın. `nextCursor` değeri `null` olana kadar `nextCursor` değerini `--cursor` olarak gönderin. `DRAFT_VERSION_CONFLICT` hatasında önceki sayfaları atıp `--cursor` olmadan baştan başlayın.
+
 `draft put` — Her değişiklikte en fazla 100 dosya, dosya başına 1 MiB ve toplam 4 MiB.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

@@ -4,10 +4,10 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6a46a2d7e08f"
-translatedFrom: "c2338acf1948"
+revision: "bbca2427ff2c"
+translatedFrom: "844e98857a91"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -216,11 +216,13 @@ n624-latex projects delete <projectId> --yes
 
 Použijte verzi z `show`. Stáhněte text UTF-8 do nového souboru, upravte ho a odešlete dvojice cest v konceptu a místních souborů. Vrácenou verzi použijte pro náhled nebo uložení. Při konfliktu stáhněte další kopii a nejprve změny slučte.
 
+`draft show` — Pro čtení seznamu souborů konceptu po stránkách nastavte `--page-size` (1–50). Předávejte `nextCursor` jako `--cursor`, dokud `nextCursor` nemá hodnotu `null`. Při chybě `DRAFT_VERSION_CONFLICT` zahoďte předchozí stránky a začněte znovu bez `--cursor`.
+
 `draft put` — Nejvýše 100 souborů na změnu, každý do 1 MiB a celkem 4 MiB.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]

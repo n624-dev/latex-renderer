@@ -16,7 +16,7 @@ Use `GET /admin/api/v1/audit-logs?view=operations&outcome=failed` for one row pe
 
 The Web UI covers dashboard/client registration, users, service accounts, API keys, jobs, worker control, maintenance, and audit logs. Admin CLI remains available for automation and advanced remote operations. Admin Local remains for break-glass recovery when network or Access authentication is unavailable.
 
-Run `n624-latex admin notifications list` to review server problems. Only owners see backup notices. Marking a [notification](docs/notifications.md) as seen updates the shared record. It does not resolve the problem.
+Run `n624-latex admin notifications list` to review server problems. Only owners see backup, recent font failure and delivery notices. Open **Administration → Notifications** or run `n624-latex admin notifications list --all` for destination status and queue counts. Delivery is off by default. A host owner can choose events, configure one HTTPS webhook and one SMTP recipient, or send a fixed test in [server setup](docs/public/en/server-setup.md#notification-delivery). Marking a [notification](docs/notifications.md) as seen updates the shared record. It does not resolve the problem.
 
 ## User authentication and registration
 
@@ -177,6 +177,21 @@ These examples use the standard Linux installation paths.
    verify the identity is gone from `issues` and any retired keys show
    `revokedAt`. Verify rendering through the affected channel.
 
+## Set limits for one user
+
+Open **Users** and choose **Usage and limits** in the user's menu. The table shows usage, the effective limit, its source and the current host value. Choose **Edit** or **Return to host default** and enter the reason. A reset follows later changes to the host setting.
+
+The same operations are available in the terminal menu and Admin API. Read `GET /users/{id}` with `admin:users:read`. For changes, send `userId`, `key` and `reason` to `PATCH /system/config` with a numeric `value`, or to `POST /system/config/reset` to clear that override. Both require `admin:system:write`. The audit record includes the user, key, previous and new effective values, overrides and reason.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Shared queue" --yes
+n624-latex admin system config set max_user_storage_bytes 2147483648 --user user_example --reason "Large projects" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Project complete" --yes
+```
+
+Use 100 MiB to 100 GiB in bytes, or 1 to 1,000 unfinished Jobs. Administrators can lower a limit to the host value or below. Only owners can change an owner account or increase a limit, including by reset. An administrator's cap follows any lower host setting. An owner's override can exceed the host default. The global queue and service account limits always apply. A lower limit leaves existing files and accepted Jobs in place. See [resource limits](RESOURCE_LIMITS.md).
+
 ## Adjust the start conditions for renders
 
 The Worker postpones new renders while free memory is low, or while memory or
@@ -217,7 +232,9 @@ administrators of the host. See [operating states and metrics](docs/health-and-m
 ## Backups
 
 Owners can use `backup status`, `backup create`, and `backup verify` in
-`n624-latex admin`. Use `backup retention` to see the schedule, destination
+`n624-latex admin`. Run `backup status --format text` or choose the same command in the terminal menu to see the next systemd starts for backup, verification and system cleanup. Verification is manual by default. In JSON, each entry in `nextRuns` is a UTC timestamp, `null` if unscheduled or `waiting` if delayed. Older hosts may omit these fields. System cleanup is separate from archive pruning.
+
+Use `backup retention` to see the schedule, destination
 free space, latest local archive, and retention status, or to preview proposed
 limits. `backup retention set` confirms the limits and prunes local
 archives immediately. See the preview and confirmation commands in the

@@ -4,10 +4,10 @@ category: Egen server
 title: Opprett, kontroller og gjenopprett sikkerhetskopier
 description: Sammenlign regelmessige sikkerhetskopier med gjenopprettingspunkter ved oppdatering, kontroller et arkiv og gjenopprett data.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "2b3e687726c5"
-translatedFrom: "811486560638"
+revision: "a093a5d3f9e8"
+translatedFrom: "cac083aa3618"
 ---
 
 ## Hva tas det kopi av? {#何が保存されるか}
@@ -39,6 +39,8 @@ Sett opp en eiers Admin API-nøkkel på klienten, og be deretter om sikkerhetsko
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+Administrasjonssiden og terminalen viser tidene for neste sikkerhetskopiering, kontroll og systemopprydding fra systemd. Ventende oppgaver viser status i stedet for tid. Som standard starter du kontrollen manuelt.
 
 Kjør `n624-latex admin backup verify` når kopien er opprettet. Bruk `n624-latex admin backup status` for å kontrollere filnavn og tidspunkt i `latestVerification`. Serveren lagrer kopien i `BACKUP_DIRECTORY`, som standard `/var/lib/latex-renderer/backups`. På eldre klienter uten kommandoen `backup` bruker du administrasjonssiden ovenfor.
 

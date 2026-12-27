@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "379bfcda0340"
-translatedFrom: "811486560638"
+revision: "9cb885b659de"
+translatedFrom: "cac083aa3618"
 ---
 
 ## Neler kaydedilir {#何が保存されるか}
@@ -39,6 +39,8 @@ Zamanlanmış yedekler uzun süre saklanan özgün PDF ve SVG dosyalarını içe
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+Yönetim sayfası ve terminal, systemd tarafından planlanan sonraki yedekleme, doğrulama ve sistem temizliği saatlerini gösterir. Bekleyen işlerde saat yerine durum gösterilir. Varsayılan olarak doğrulama elle başlatılır.
 
 Yedek oluşturulunca `n624-latex admin backup verify` komutunu çalıştırın. `n624-latex admin backup status` ile `latestVerification` içindeki dosya adını ve saati denetleyin. Sunucu yedeği `BACKUP_DIRECTORY` dizinine kaydeder. Varsayılan değer `/var/lib/latex-renderer/backups` dizinidir. `backup` komutu bulunmayan eski istemcilerde yukarıdaki yönetim sayfasını kullanın.
 

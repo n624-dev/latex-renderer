@@ -475,10 +475,11 @@ export class JobsRepository {
   }
 
   storageHeadroomForUser(userId: string, fallback: number): number {
-    const quota = new SettingsRepository(this.db).value<unknown>(
+    const quota = new SettingsRepository(this.db).userLimit(
+      userId,
       "max_user_storage_bytes",
       fallback,
-    );
+    ).value;
     return typeof quota === "number" && Number.isSafeInteger(quota)
       ? quota - this.storageUsageForUser(userId)
       : 0;

@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Diese Website)
 description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MCP direkt mit lokalen Dateien.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "166151c96d1f"
-translatedFrom: "7208b0ee3c3b"
+revision: "eff56a2c3e1c"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -34,6 +34,8 @@ Lesen Sie `get_authoring_guide`, `remote`. Wählen Sie mit `get_project` die Rev
 Übergeben Sie vor Änderungen den Wert `conditions.version` aus `get_project_document_state` als `conditionsVersion` an `update_project_file` oder `save_project_draft`. Bei `conditions: null` gilt `conditionsVersion: null`.
 
 Prüfen Sie mit `get_project_draft`, ob ein gemeinsamer Entwurf vorliegt. Falls ja, lesen Sie die zu bearbeitenden Dateien mit `get_project_draft_file`. Andernfalls erstellen Sie mit `open_project_draft` einen Entwurf für die gewählte `revisionId`.
+
+`get_project_draft` — Mit `pageSize` (1–50) lesen Sie die Dateiliste des Entwurfs seitenweise. Übergeben Sie `nextCursor` als `cursor`, bis `nextCursor` den Wert `null` hat. Bei `DRAFT_VERSION_CONFLICT` verwerfen Sie die bisherigen Seiten und beginnen ohne `cursor` von vorn.
 
 Übergeben Sie den Rückgabewert `draft.version` als `version` an `apply_project_changes`. Prüfen Sie die neue Version mit `render_project_draft` und speichern Sie sie mit `save_project_draft`.
 

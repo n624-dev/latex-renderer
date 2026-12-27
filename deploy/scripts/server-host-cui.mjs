@@ -32,6 +32,7 @@ export const hostChoices = () => [
   t("optionalChatGptConnection"),
   t("localRecovery"),
   t("ticketKeys"),
+  t("relayHttps"),
 ];
 
 function ready(value) {
@@ -90,14 +91,20 @@ export async function offerAgent(io, operations) {
     io.print(t("optionalChatGptConnection"));
     const choice = await choose(
       io,
-      [t("skipChatGptConnection"), t("agentRegister")],
+      [t("skipChatGptConnection"), t("agentRegister"), t("relayHttps")],
       ">",
     );
+    if (choice === 2) await openRelay(io);
     if (choice === 1) await agentAction(io, operations, "agentRegister");
   } catch (error) {
     if (error.name === "AbortError") throw error;
     io.print(t("hostFailure"));
   }
+}
+
+async function openRelay(io) {
+  const { relayMenu } = await import("./relay-https-command.mjs");
+  await relayMenu(io, choose);
 }
 
 async function agentAction(io, operations, action) {
@@ -350,6 +357,9 @@ export async function runHostChoice(io, operations, index) {
             )
           ],
         );
+        break;
+      case 5:
+        await openRelay(io);
         break;
       case 4: {
         const { ticketMenu } = await import("./ticket-key-command.mjs");

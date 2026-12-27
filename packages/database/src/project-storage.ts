@@ -147,6 +147,13 @@ export class ProjectStorage {
     ).count;
   }
 
+  activeJobs(userId: string) {
+    return {
+      used: this.db.jobs.countActiveForUser(userId),
+      limit: this.db.settings.activeJobLimit(userId).value,
+    };
+  }
+
   account(
     actor: ProjectActor,
     defaultMaxBytes: number,
@@ -191,10 +198,12 @@ export class ProjectStorage {
       if (hasMore) items.pop();
       const last = items.at(-1);
       return {
-        quotaBytes: this.db.settings.value(
+        quotaBytes: this.db.settings.userLimit(
+          userId,
           "max_user_storage_bytes",
           defaultMaxBytes,
-        ),
+        ).value,
+        activeJobs: this.activeJobs(userId),
         quotaUsedBytes: enforced.totalBytes,
         sourceBytes: visible.sourceBytes,
         outputBytes: visible.outputBytes,
@@ -350,10 +359,11 @@ export class ProjectStorage {
         sourceTreeBytes: null,
         quotaUsedBytes: enforced.totalBytes,
         quotaOnly,
-        quotaBytes: this.db.settings.value(
+        quotaBytes: this.db.settings.userLimit(
+          actor.userId,
           "max_user_storage_bytes",
           defaultMaxBytes,
-        ),
+        ).value,
         draftReplyQuota: this.db.security.draftReplyStorageUsage(actor.userId),
       },
       physicalBytes: null,

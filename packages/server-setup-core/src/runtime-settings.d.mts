@@ -36,9 +36,18 @@ export const runtimeSettingKeys: readonly [
   "renderer_memory_psi_limit_percent",
   "renderer_io_psi_limit_percent",
   "resource_shortage_limit_minutes",
+  "preview_max_dpi",
+  "preview_max_edge_pixels",
+  "preview_max_pixels",
+  "preview_max_variants_per_page",
+  "preview_max_variants_per_job",
   ...typeof retentionSettingKeys,
 ];
 export type RuntimeSettingKey = (typeof runtimeSettingKeys)[number];
+export const previewSettingDefinitions: Record<
+  Extract<RuntimeSettingKey, `preview_max_${string}`>,
+  RuntimeSettingDefinition
+>;
 export type PsiSettingKey =
   "renderer_memory_psi_limit_percent" | "renderer_io_psi_limit_percent";
 export type RuntimeSettingValue<

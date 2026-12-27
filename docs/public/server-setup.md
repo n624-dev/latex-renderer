@@ -4,9 +4,9 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザーから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "3e80c4b9cb27"
+revision: "84f64c8b7755"
 ---
 
 ## どの手順を使うか
@@ -95,6 +95,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 [設定](/admin/settings/) → **最大キュー長** → **編集**。上書きを解除するときは「ホスト既定値に戻す」を選び、理由を入力して確定します。上書きと解除には管理APIの書き込み権限が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
+
+管理画面の「ユーザー」で対象者の「使用量と上限」を開くと、保存容量と未完了ジョブ数の使用量、上限、設定元を確認できます。引き上げには解除で上がる場合も含めて所有者権限が必要です。引き下げてもデータは削除されず、受付済みのジョブは続行します。自分の上限は保存容量の画面と `projects storage` で確認できます。
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
 
 ### レンダリングの開始条件 {#start-conditions}
 
@@ -200,3 +208,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 復旧待ち：`sudo n624-latex server config recover`
+
+## 通知の送信 {#notification-delivery}
+
+既定では送信しません。導入後にサーバー所有者が Web または端末で送信先ごとに種類を選び、保存してテストします。HTTPS と32文字以上の HMAC 鍵、または SMTP を設定します。SMTP は接続時から TLS を使う方式（通常465番）か、最初の応答後に STARTTLS で暗号化する方式（通常587番）を選びます。
+
+種類を選びます。宛先欄をすべて空にすると現在の宛先を維持します。変更または無効化すると送信待ちを削除します。
+
+発生と解決を送信します。失敗時は最大5回まで試行します。所有者は送信待ち件数と失敗を確認し、設定を直してテストしてください。
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

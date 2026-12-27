@@ -6,8 +6,8 @@ description: 保存 PDF、获取整页图片，以及导出公式和 TikZ 图形
 navOrder: 55
 updated: "2026-12-26"
 since: "v1.5.0"
-revision: "50fa97472089"
-translatedFrom: "1d5631962c95"
+revision: "773a80b0fcfd"
+translatedFrom: "33833d968435"
 ---
 
 ## 打开和保存 PDF {#pdf-を開く-保存する}
@@ -41,6 +41,8 @@ PNG 默认为 150 DPI。需要其他尺寸时，请只指定分辨率（DPI）�
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+网页会在保存前显示宽度和高度。缺少页面尺寸时显示“未知”。管理员可调低以下默认上限。当前上限见 API 或 CLI 任务详情中的 `previewLimits`，或 MCP 中的 `capabilities.connection.previewLimits`。
 
 最高可指定 1,200 DPI 或单边 8,192 px。单张图片最多 1,600 万像素、10 MiB，A4 页面约为 400 DPI。超出限制时会返回错误，不会改为较小的图片。PDF 不会重新编译。 每页最多 8 种自定义尺寸，每个作业共 200 个。失败的请求计入 1 小时。遇到 `PREVIEW_VARIANT_LIMIT` 时请选择已有尺寸。
 

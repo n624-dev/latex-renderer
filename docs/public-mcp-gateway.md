@@ -172,7 +172,21 @@ Registration and cleanup retry SQLite lock acquisition for up to five seconds. I
 
 ## Enable a Renderer connection
 
-For a public HTTPS installation, generate an Ed25519 installation key and a unique `instance_` identifier followed by 32 lower-case hexadecimal characters. Configure `RENDERER_RELAY_INSTANCE_ID` and `RENDERER_RELAY_INSTANCE_KEY_FILE` on the Remote MCP service, keeping the key private to that service. Preserve them for recovery or switching transport. At the gateway authorization page, enter the host name (for example `latex.example.com`) or paste the HTTPS page URL you normally open. The gateway uses the HTTPS origin on port 443 and adds `/mcp`. Choose **Continue**, finish the Renderer approval, and confirm the connection back at the gateway. The same browser can later disconnect each grant at `/oauth/connection`.
+On the Renderer host, open **HTTPS relay** in `sudo n624-latex server setup --web` or `--cui`. Check the public address, choose **Turn on HTTPS relay** or **Turn off HTTPS relay**, review the change and approve the Remote MCP restart. The same operations are available from the command line.
+
+```sh
+sudo n624-latex server ai https status --json
+sudo n624-latex server ai https enable --json
+sudo n624-latex server ai https enable --approval ID --json
+```
+
+Replace `ID` with the approval from the preview. Use `disable` in both commands to turn the relay off. After an interruption, run `sudo n624-latex server config recover` and check status again.
+
+Setup checks only the configured `PUBLIC_ORIGIN` over HTTPS on port 443. It expects a public DNS address, a valid certificate, the Renderer 401 challenge at `/mcp` and matching metadata at `/.well-known/oauth-protected-resource/mcp`. Redirects and proxy sign-in pages fail the check. Both paths must work from the host before enabling the relay. Check external access separately if your network filters incoming traffic. You can turn the relay off even when the address is unreachable.
+
+Setup shares the agent’s Ed25519 key and ID in `/etc/latex-renderer/chatgpt/`. It adopts an existing `instance-id`, `instance.pem` and matching Remote MCP drop-in such as `20-public-https-relay.conf`. Keep that directory private to root. If the pair is incomplete or inconsistent, restore the original files. The managed switch lives in `latex-renderer-remote-mcp.service.d/90-renderer-relay-https.conf`. Turning it off keeps the identity and the outgoing agent. Updates and data restores keep the host’s setting. Back up the host configuration separately for a replacement host.
+
+At the gateway authorization page, enter the host name (for example `latex.example.com`) or paste the HTTPS page URL you normally open. The gateway uses the HTTPS origin on port 443 and adds `/mcp`. Choose **Continue**, finish the Renderer approval, and confirm the connection back at the gateway. The same browser can later disconnect each grant at `/oauth/connection`.
 
 If the gateway reports that HTTPS sign-in is required, open `/oauth/connection` in the browser that approved the connection and choose **Sign in again**. Approve the original account and permissions in Renderer and confirm the sign-in at the gateway. The connection retains its existing profile, permissions, and original expiry. To connect a different account or replace an expired grant, start a new OAuth connection in the MCP client.
 
@@ -185,7 +199,7 @@ The internal `check_renderer_availability` reply can include an opaque `generati
 After Renderer setup, use `sudo n624-latex server ai` with one of the options below. The earlier name `server chatgpt` still works for these operations. Registration prepares the files for the service. Install and start the service separately.
 
 - **Skip for now** in Web setup, or run `sudo n624-latex server ai --skip` from the terminal. The setup can finish offline and the Renderer is ready for direct use.
-- **Connect** with `sudo n624-latex server ai --connect https://gateway.example.com`. This enrolls the agent and writes its configuration under `/etc/latex-renderer/chatgpt`. To preserve a previously configured HTTPS identity, provision its existing `instance-id` and `instance.pem` into this private directory before enrolling.
+- **Connect** with `sudo n624-latex server ai --connect https://gateway.example.com`. This enrolls the agent and writes its configuration under `/etc/latex-renderer/chatgpt`. Registration reuses the existing installation identity.
 
 Create the restricted service account `latex-renderer-mcp-agent`. Copy [the agent limits](../deploy/public-mcp/agent-limits.env.example) into that directory as `agent-limits.env`, and install the [Remote MCP drop-in](../deploy/public-mcp/remote-mcp-agent.conf.example) under `/etc/systemd/system/latex-renderer-remote-mcp.service.d/`. Install the optional agent unit. Reload systemd configuration, enable the agent and restart the Remote MCP service so that it reads the installation identity and local pairing settings. The Renderer socket starts the enabled agent. The agent connects out to the gateway and communicates with Renderer over loopback.
 

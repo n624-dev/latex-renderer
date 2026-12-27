@@ -421,6 +421,17 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   const detail = (await check("GET", "/users/{id}", 200, undefined, user)) as {
     identities: { id: string }[];
   };
+  const userLimit = {
+    userId: id,
+    key: "max_user_active_jobs",
+    reason: "Lab capacity",
+  };
+  expect(
+    await check("PATCH", "/system/config", 200, { ...userLimit, value: 4 }),
+  ).toMatchObject({ value: 4, source: "user", used: 0 });
+  expect(
+    await check("POST", "/system/config/reset", 200, userLimit),
+  ).toMatchObject({ source: "host", override: null });
   await check("PATCH", "/users/{id}", 200, { displayName: "Updated" }, user);
   await check("POST", "/users/{id}/disable", 200, undefined, user + "/disable");
   await check("POST", "/users/{id}/enable", 200, undefined, user + "/enable");

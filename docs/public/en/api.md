@@ -4,10 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "457ea13ce853"
-translatedFrom: "33c1ed78b0cb"
+revision: "38fc60b922e9"
+translatedFrom: "2d422c924259"
 ---
 
 ## Workflow {#利用の流れ}
@@ -144,6 +144,8 @@ To include execution details in either response, send the header `Prefer: render
 >   - `read-only` — Allows reads. Project changes and Source writes are blocked, including uploads reserved earlier.
 >   - `lockdown` (`503 LOCKDOWN`) — New requests, views and downloads are blocked. Transfers stop. Running renders return to the queue until an administrator lifts the stop. Even a brief stop returns previews, PDF inspections and document probes to the queue.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — To list Draft files in pages, set `pageSize` (1–50). Pass `nextCursor` as `cursor` until `nextCursor` is `null`. On `DRAFT_VERSION_CONFLICT`, discard earlier pages and restart without `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filter account Jobs by status, including one-off renders. Draft previews are excluded. Next page — `status=failed&cursor=<nextCursor>`.
 
 After automatic cleanup, Jobs stay in history until the record expires. When `status` and `detailAccess` are `expired`, details are unavailable.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Upload the ZIP only when `uploadRequired: true`. The size and SHA-256 must exactly match the reservation. Success returns HTTP `204`.
+2. Upload the ZIP only when `uploadRequired: true`. The size and SHA-256 must exactly match the reservation. Success returns HTTP `204`. Reuse or replay returns `409 SOURCE_NOT_READY` if the stored ZIP is missing or its size has changed.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

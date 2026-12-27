@@ -175,6 +175,23 @@ export function modelReadableContent(
       );
     case "get_project_draft":
     case "open_project_draft": {
+      if ("nextCursor" in result) {
+        const draft = recordField(result, "draft");
+        return textContent([
+          JSON.stringify({
+            draft:
+              result.draft === null
+                ? null
+                : {
+                    version: draft.version,
+                    files: recordArray(draft.files).map(({ path }) => ({
+                      path,
+                    })),
+                  },
+            nextCursor: result.nextCursor,
+          }),
+        ]);
+      }
       if (result.draft === null)
         return textContent(["No shared draft exists."]);
       const draft = recordField(result, "draft"),

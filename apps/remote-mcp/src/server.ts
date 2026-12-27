@@ -27,7 +27,7 @@ import {
 } from "./app.js";
 import { createRemoteMcpHandler } from "./mcp.js";
 import { oauthDiagnostics } from "./diagnostics.js";
-import { rendererIdentityFromEnvironment } from "./relay-identity.js";
+import { relayTransportsFromEnvironment } from "./relay-identity.js";
 import { loadLocalRelay } from "./relay-agent.js";
 
 function required(name: string): string {
@@ -79,7 +79,10 @@ const oauth = new RemoteOAuthService(
     },
   ),
   registrationLimiter = new AnonymousRegistrationLimiter(),
-  relayIdentity = rendererIdentityFromEnvironment(publicOrigin, process.env),
+  { instanceId, https: relayIdentity } = relayTransportsFromEnvironment(
+    publicOrigin,
+    process.env,
+  ),
   mcp = createRemoteMcpHandler(renders, PLATFORM_VERSION, (userId) =>
     resolveDisplayLocale({
       saved: database.users.displayLocale(userId) ?? undefined,
@@ -92,11 +95,7 @@ const oauth = new RemoteOAuthService(
     publicOrigin,
     relayDownload: renders.relayDownload.bind(renders),
   },
-  relayAgent = loadLocalRelay(
-    appDependencies,
-    relayIdentity?.instance.id,
-    process.env,
-  ),
+  relayAgent = loadLocalRelay(appDependencies, instanceId, process.env),
   app = createRemoteMcpApp({
     ...appDependencies,
     registrationLimiter,

@@ -4,10 +4,10 @@ category: API
 title: Offentlig API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og last ned PDF-filen.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "7e0b288f4eb8"
-translatedFrom: "33c1ed78b0cb"
+revision: "131436e06fc7"
+translatedFrom: "2d422c924259"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -144,6 +144,8 @@ Send med `Prefer: render-production-v1` i begge forespørslene for å få detalj
 >   - `read-only` — Lesing er tillatt. Prosjektendringer og skriving til kildefiler blokkeres, også for tidligere reserverte opplastinger.
 >   - `lockdown` (`503 LOCKDOWN`) — Nye forespørsler, visninger og nedlastinger blokkeres. Overføringer avbrytes. Pågående jobber går tilbake til køen til en administrator opphever stoppen. Selv ved en kort stopp går forhåndsvisninger, PDF-kontroller og dokumenttester tilbake i køen.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Angi `pageSize` (1–50) for å lese fillisten for utkastet side for side. Send `nextCursor` som `cursor` til `nextCursor` er `null`. Ved `DRAFT_VERSION_CONFLICT` forkaster du tidligere sider og starter på nytt uten `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrer kontoens jobber etter status, inkludert engangsjobber. Forhåndsvisninger av utkast er utelatt. Neste side — `status=failed&cursor=<nextCursor>`.
 
 Etter automatisk opprydding blir jobbene i loggen til oppføringen utløper. Når både `status` og `detailAccess` er `expired`, er detaljene utilgjengelige.
@@ -177,7 +179,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Last bare opp ZIP når `uploadRequired: true`. Størrelse og SHA-256 må stemme nøyaktig med reservasjonen. Vellykket svar er HTTP `204`.
+2. Last bare opp ZIP når `uploadRequired: true`. Størrelse og SHA-256 må stemme nøyaktig med reservasjonen. Vellykket svar er HTTP `204`. Ved gjenbruk eller gjentatt forespørsel får du `409 SOURCE_NOT_READY` hvis den lagrede ZIP-filen mangler eller har endret størrelse.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content

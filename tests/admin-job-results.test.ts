@@ -159,6 +159,9 @@ describe("administrator Job results and Sources", () => {
     const { jobId } = created as { jobId: string };
     await check("post /jobs/render-tickets", 200, render);
     await check("post /jobs/source-tickets", 201, upload);
+    const directory = join(fixture.root, "sources", sourceId);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "source.zip"), Buffer.alloc(upload.size));
     await check("post /jobs/source-tickets", 200, {
       ...upload,
       sha256: "1".repeat(64),

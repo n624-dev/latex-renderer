@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Egen server)
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.9.0"
-revision: "2ec46ab5a5db"
-translatedFrom: "b603d0658bd2"
+revision: "b1f9b4afe7ea"
+translatedFrom: "e34a0483e4c0"
 ---
 
 Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
@@ -99,6 +99,10 @@ Gatewayen sparar anslutningsuppgifter, konto-ID, visningsnamn om Renderer anger 
 - Vänta vid **Under underhåll** eller `429`. Kontrollera jobbet efter ett avbrott innan du skickar det igen.
 
 ## Serveradministration {#管理者向けの操作}
+
+Öppna **HTTPS-relä** i serverinställningarna för att kontrollera den offentliga adressen. `/mcp` och `/.well-known/oauth-protected-resource/mcp` måste gå att nå via HTTPS på port 443.
+
+Du kan också kontrollera status med `sudo n624-latex server ai https status --json`. Granska ändringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable` och upprepa kommandot med `--approval ID` för att godkänna. Remote MCP startas om. Nyckeln som delas med agenten finns kvar när du stänger av reläet.
 
 `server ai` godtar även det tidigare namnet `server chatgpt`. Skjut upp inställningen med `--skip`. Registrera agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Konfigurera och starta tjänsten separat och kontrollera den med `sudo n624-latex server ai --status`.
 

@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA (Ce site)
 description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travailler directement sur des fichiers locaux.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "12d7039a5ac2"
-translatedFrom: "7208b0ee3c3b"
+revision: "76fa17cd3a0f"
+translatedFrom: "b0e46a6651a7"
 ---
 
 Suivez ces étapes si vous avez un compte sur ce site. [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/)
@@ -34,6 +34,8 @@ Consultez `get_authoring_guide`, `remote`. Sélectionnez la révision avec `get_
 Transmettez `conditions.version` obtenu par `get_project_document_state` dans `conditionsVersion` à `update_project_file` ou `save_project_draft`. Si vous obtenez `conditions: null`, envoyez `conditionsVersion: null`.
 
 Vérifiez avec `get_project_draft` s’il existe un brouillon partagé. Si oui, lisez les fichiers à modifier avec `get_project_draft_file`. Sinon, créez un brouillon avec `open_project_draft` en indiquant le `revisionId` choisi.
+
+`get_project_draft` — Pour paginer la liste des fichiers du brouillon, indiquez `pageSize` (1 à 50). Passez `nextCursor` dans `cursor` jusqu’à ce que `nextCursor` vaille `null`. En cas de `DRAFT_VERSION_CONFLICT`, ignorez les pages précédentes et recommencez sans `cursor`.
 
 Transmettez la valeur `draft.version` obtenue dans le paramètre `version` de `apply_project_changes`. Vérifiez la nouvelle version avec `render_project_draft` puis enregistrez-la avec `save_project_draft`.
 

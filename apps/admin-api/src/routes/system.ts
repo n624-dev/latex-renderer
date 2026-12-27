@@ -87,7 +87,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
     await requireActor(deps, c, "admin:system:read");
     const { key, value, userId } = parse(previewRetentionQuery, c.req.query());
     if (userId !== undefined || key === pinningKey)
-      return c.json(service.scopedRetention(key, userId, value));
+      return c.json(service.scopedConfig(key, userId, value));
     return c.json(service.previewRetention(key, value));
   });
   r.get("/ticket-keys", async (c) => {
@@ -99,7 +99,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
       input = parse(updateSystemConfigRequestSchema, await readJson(c));
     if (input.userId !== undefined || input.key === pinningKey)
       return c.json(
-        service.scopedRetention(input.key, input.userId, input.value, {
+        service.scopedConfig(input.key, input.userId, input.value, {
           actor,
           reason: input.reason,
         }),
@@ -112,7 +112,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
     const input = parse(resetSystemConfigRequestSchema, await readJson(c));
     if (input.userId !== undefined || input.key === pinningKey)
       return c.json(
-        service.scopedRetention(input.key, input.userId, undefined, {
+        service.scopedConfig(input.key, input.userId, undefined, {
           actor,
           reason: input.reason,
         }),

@@ -311,6 +311,7 @@
   "Switch the active signing key before revoking the previous key": "Cambiare la chiave di firma attiva prima di revocare la precedente",
   "TeX image manager is not configured": "Configurazione mancante: gestore immagini TeX",
   "TeX image manager is unavailable": "Non disponibile: gestore immagini TeX",
+  "The draft changed. Restart the file list without a cursor.": "La bozza è cambiata. Rileggi l’elenco dei file dall’inizio senza cursor.",
   "The draft has changed since it was loaded": "La bozza è cambiata dopo il caricamento.",
   "The final active owner cannot be demoted": "Impossibile declassare l’ultimo proprietario attivo",
   "The final active owner cannot be disabled": "Impossibile disabilitare l’ultimo proprietario attivo",

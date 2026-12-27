@@ -38,7 +38,10 @@ import { editorChrome } from "../apps/admin-web/src/editor/chrome-messages.js";
 import { catalog as localMcpCatalog } from "../apps/mcp-server/src/mcp-messages.js";
 import { browserMessages } from "../apps/public-mcp-gateway/src/browser-messages.js";
 import { consentCatalog } from "../apps/remote-mcp/src/consent-messages.js";
-import { rendererMcpEnglishMessages } from "../packages/contracts/src/renderer-mcp-messages.js";
+import {
+  draftFilePageConflict,
+  rendererMcpEnglishMessages,
+} from "../packages/contracts/src/renderer-mcp-messages.js";
 import { setupDiagnosticCatalog } from "../packages/setup-core/src/user-diagnostics.js";
 import { clientSetupMessages } from "../packages/setup-web/src/messages.js";
 import {
@@ -157,6 +160,9 @@ describe("display locale", () => {
         }
       }
       checkCatalog("diagnostics", keys, diagnostics);
+      expect(localizedDiagnostic(draftFilePageConflict, locale)).toBe(
+        localMcpCatalog(locale).restartDraftFiles,
+      );
       checkCatalog(
         "setup diagnostics",
         keyedBySource(setupDiagnosticCatalog("ja")),

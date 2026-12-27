@@ -6,8 +6,8 @@ description: Salve o PDF, baixe imagens de páginas e extraia fórmulas e diagra
 navOrder: 55
 updated: "2026-12-26"
 since: "v1.5.0"
-revision: "f17d78c07bba"
-translatedFrom: "1d5631962c95"
+revision: "d106490e93e0"
+translatedFrom: "33833d968435"
 ---
 
 ## Abrir e salvar um PDF {#pdf-を開く-保存する}
@@ -41,6 +41,8 @@ Os PNGs têm 150 DPI por padrão. Para outro tamanho, informe apenas um valor: r
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
+
+O aplicativo web mostra a largura e a altura antes de salvar. Se faltarem as dimensões da página, mostra “Desconhecido”. O administrador pode reduzir os limites padrão abaixo. Veja os limites atuais em `previewLimits` nos detalhes da tarefa na API ou CLI, ou em `capabilities.connection.previewLimits` no MCP.
 
 O máximo é 1.200 DPI ou 8.192 px por lado. Uma imagem pode ter até 16 milhões de pixels e 10 MiB, cerca de 400 DPI em A4. Uma solicitação maior retorna um erro, nunca uma imagem menor. O PDF não é recompilado. Cada página aceita 8 tamanhos personalizados, até 200 por tarefa. As falhas contam por uma hora. Se aparecer `PREVIEW_VARIANT_LIMIT`, escolha um tamanho existente.
 
