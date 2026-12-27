@@ -6,8 +6,8 @@ description: 了解可上传的文件和大小限制，并为各引擎设置模�
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "580eef23a559"
-translatedFrom: "6e8a00a5d0d2"
+revision: "3636a34f34f5"
+translatedFrom: "b40b428f880a"
 ---
 
 ## 项目目录结构 {#構成}
@@ -153,5 +153,5 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 - 路径最多 10 级，含文件名。每个名称最多 200 个字符且不超过 255 个 UTF-8 字节。仅大小写或 Unicode 规范化形式不同的路径需要重命名。
 - **默认大小限制。** 上传 ZIP 为 20 MiB，解压后总计 100 MiB，单文件 20 MiB。
 - **入口文件。** 输入包中 `.tex` 文件的相对路径，默认为根目录的 `main.tex`。
-- **安全限制。** 禁用 shell escape（包括 `\write18`）、外部命令执行和外部网络通信。`minted` 等需要调用外部程序的宏包无法使用。
+- **安全限制。** 禁用 shell escape（包括 `\write18`）、外部命令执行和外部网络通信。无法使用调用外部程序的功能。
 - **资源限制。** 处理时间、每用户存储量及输出保留期均受管理员设置的上限约束。

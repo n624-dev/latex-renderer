@@ -467,7 +467,7 @@ export class RendererClient {
   }
 
   async listProjects(
-    options: {
+    options: RendererRequestOptions & {
       cursor?: string | undefined;
       pageSize?: number | undefined;
     } = {},
@@ -481,6 +481,7 @@ export class RendererClient {
       headers: noStoreRequestHeaders(this.headers()),
       cache: "no-store",
       redirect: "error",
+      signal: options.signal ?? null,
     });
     return projectPageSchema.parse(await responseJson(response));
   }

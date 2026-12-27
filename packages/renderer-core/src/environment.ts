@@ -308,10 +308,10 @@ export class RendererEnvironment {
     const families = new Set(
       (await this.environmentList("fonts.txt")).map(fontFamilyKey),
     );
-    return validatedNames(names).map((input) => {
-      const name = input.trim();
-      return { name, available: families.has(fontFamilyKey(name)) };
-    });
+    return validatedNames(names).map((name) => ({
+      name,
+      available: families.has(fontFamilyKey(name)),
+    }));
   }
 
   async searchFonts(query: string, cursor = 0): Promise<EnvironmentSearch> {
@@ -405,15 +405,16 @@ function validatedNames(names: readonly string[]) {
       "Between 1 and 50 names are required",
       400,
     );
-  for (const name of names) {
-    if (!name.trim() || name.length > 200)
+  return names.map((input) => {
+    const name = input.trim();
+    if (!name || name.length > 200)
       throw new AppError(
         "ENVIRONMENT_NAME",
         "Package or font name is invalid",
         400,
       );
-  }
-  return names;
+    return name;
+  });
 }
 
 function validateSearch(query: string, cursor: number) {

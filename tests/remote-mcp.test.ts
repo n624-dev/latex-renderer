@@ -8776,7 +8776,16 @@ describe("Remote MCP HTTP server", () => {
     expect(checked[2]).not.toHaveProperty("provides");
     expect(checked[8]).not.toHaveProperty("suggestedName");
     expect(checked[11]).toMatchObject({ reason: "wrong_kind" });
-    expect(checked.slice(-3).every((item) => !item.available)).toBe(true);
+    expect(checked.slice(-3)).toMatchObject([
+      { name: "plainpkg.tex", available: false, reason: "not_found" },
+      {
+        name: "plainpkg",
+        available: true,
+        state: "installed",
+        kind: "package",
+      },
+      { name: "plainpkg.STY", available: false, reason: "not_found" },
+    ]);
     const search = async (query: string) =>
       structuredResult(
         await callTool(f.app, token, 3, "search_packages", { query }),

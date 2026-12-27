@@ -6,8 +6,8 @@ description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigur
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "167fc8071153"
-translatedFrom: "6e8a00a5d0d2"
+revision: "a1b5dcec8466"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Projektstruktur {#構成}
@@ -153,5 +153,5 @@ Editoren viser kompileringsstatus og forhåndsvisning, mens du arbejder.
 - Brug højst 10 dele i stien inklusive filnavnet. Hvert navn må fylde højst 200 tegn og 255 UTF-8-byte. Omdøb stier, der kun adskiller sig ved store og små bogstaver eller Unicode-normalisering.
 - **Standardstørrelser.** 20 MiB for ZIP-arkivet, 100 MiB i alt efter udpakning og 20 MiB per fil.
 - **Startfil.** Relativ sti til en `.tex` i inputtet. Som standard bruges `main.tex` i rodmappen.
-- **Sikkerhed.** Skaladgang fra TeX (herunder `\write18`), eksterne kommandoer og eksterne netværksforbindelser er deaktiveret. Pakker som `minted`, der starter eksterne programmer, virker ikke.
+- **Sikkerhed.** Skaladgang fra TeX (herunder `\write18`), eksterne kommandoer og eksterne netværksforbindelser er deaktiveret. Pakkefunktioner, der starter eksterne programmer, kan ikke bruges.
 - **Ressourcer.** Administratoren fastsætter tidsgrænser, lagerkvote per bruger og opbevaringstid for resultater.

@@ -31,7 +31,10 @@ import {
   type RendererMcpTool,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
-import { draftFilePageConflict } from "@latex-renderer/contracts/renderer-mcp-messages";
+import {
+  draftFilePageConflict,
+  interpolateRendererMcpText,
+} from "@latex-renderer/contracts/renderer-mcp-messages";
 import { z } from "zod";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import {
@@ -367,7 +370,10 @@ export function createPublicMcp(options: {
               );
               if (notice) content.push({ type: "text", text: notice });
             }
-            const recoveryDetails = describeRecovery(structuredContent.result);
+            const recoveryDetails = describeRecovery(
+              structuredContent.result,
+              messages,
+            );
             if (
               recoveryDetails &&
               recoverableTools.has(name) &&
@@ -945,9 +951,14 @@ const recoverableTools: ReadonlySet<string> = new Set<RendererMcpTool>([
 ]);
 
 /** Text for clients which show only `content`: what an accepted request needs to be followed. */
-function describeRecovery(result: unknown): string | undefined {
+function describeRecovery(
+  result: unknown,
+  messages: Messages,
+): string | undefined {
   if (!isRecord(result)) return undefined;
   const { job, upload } = result;
+  const label = (template: string, value: string) =>
+    interpolateRendererMcpText(template, { value });
   const lines: string[] = [];
   if (
     isRecord(job) &&
@@ -955,9 +966,9 @@ function describeRecovery(result: unknown): string | undefined {
     typeof job.status === "string"
   )
     lines.push(
-      `Job ID: ${job.id}`,
-      `Status: ${job.status}`,
-      "Call get_render_status with this Job ID to follow the Job.",
+      label(messages.jobIdValue, job.id),
+      label(messages.statusValue, job.status),
+      messages.followJob,
     );
   if (
     isRecord(upload) &&
@@ -966,12 +977,15 @@ function describeRecovery(result: unknown): string | undefined {
     typeof upload.expectedBytes === "number"
   )
     lines.push(
-      `Upload ID: ${upload.uploadId}`,
+      label(messages.uploadIdValue, upload.uploadId),
       ...(typeof upload.status === "string"
-        ? [`Status: ${upload.status}`]
+        ? [label(messages.statusValue, upload.status)]
         : []),
-      `Received bytes: ${upload.receivedBytes} / ${upload.expectedBytes}`,
-      "After a lost reply, call get_source_upload_status with this upload ID and continue at receivedBytes.",
+      label(
+        messages.receivedBytesValue,
+        `${upload.receivedBytes} / ${upload.expectedBytes}`,
+      ),
+      messages.followUpload,
     );
   return lines.length ? lines.join("\n") : undefined;
 }

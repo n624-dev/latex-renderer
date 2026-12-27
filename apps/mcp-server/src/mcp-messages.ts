@@ -99,7 +99,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     retryInput: "先に文書、ファイル、パッケージを確認してください。",
     retryInterrupted: "処理が中断されました。依頼があれば再試行してください。",
     retryResources: "サーバーの空きが増える可能性があります。",
-    retryServiceTimeout: "サーバーが時間切れになりました。後で完了できる場合があります。",
+    retryServiceTimeout: "処理が制限時間を超えました。しばらくしてからもう一度試してください。",
     retryUnknown: "一時的な原因は確認できません。",
     returnOwnedJobErrorsWarningsAnd: "エラーと現在の警告を表示します。失敗時はログの前後も表示します。前の処理の警告も見るには includeEarlierPasses を指定します。",
     earlierWarnings: "前の処理でのTeXの警告",

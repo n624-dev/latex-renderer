@@ -155,7 +155,7 @@
 | バックアップから本番DBとストレージを復元 | × | × | × | サーバーの root 専用。[サーバーの設定](#サーバーの設定)を参照。 |
 | TeX環境の状態・イメージ・言語一覧                   |  ○   |    ○     |    ○    | `tex status`、`tex images`、`tex languages`。署名済み勧告の重要度と修正候補、Debian の固定値を確認できます。                                                                                                                       |
 | TeX環境の国設定・解除                               |  ○   |    ○     |    ○    | `tex country set`、`tex country clear`。                                                                                                                            |
-| TeX環境のパッケージ、フォント検索                   |  ○   |    ○     |    ○    | `tex packages`、`tex fonts`。通常は `.sty` と `.cls` を検索します。実行環境の一覧を確認できない場合はパッケージとフォントを旧一覧から検索し、`state: not_checked` を返します。パッケージには配布名や補助ファイルが含まれる場合があります。                                                                                                                                       |
+| TeX環境のパッケージ、フォント検索                   |  ○   |    ○     |    ○    | `tex packages`、`tex fonts`。                                                                                                                                       |
 | TeX環境の適用・ロールバック                         |  ○   |    ○     |    ○    | `tex apply`、`tex rollback`。`tex apply` のイメージには 2026-12-03-r2 のようなリビジョンも指定できます。                                                            |
 | TeXイメージの通常・セキュリティ自動更新設定         |  ○   |    ○     |    ○    | `tex policy --normal weekly --security on --reason Maintenance --yes`、`POST /tex-environment/update-policy`。所有者のみ変更できます。                              |
 | TeX環境の再検証・整理・一覧更新                     |  ○   |    ○     |    ○    | `tex revalidate`、`tex cleanup`、`tex refresh`。                                                                                                                    |
@@ -167,6 +167,8 @@
 | アプリを更新・ロールバック                          |  ○   |    ○     |    ○    | `update apply`、`update rollback`。                                                                                                                                 |
 | アプリ更新の操作結果・ログを確認                    |  ○   |    ○     |    ○    | `update operation`。                                                                                                                                                |
 | 管理対象Node.jsとCorepackの版・候補・切替結果       |  ○   |    ○     |    ○    | `update status` のツールチェーン情報。適用は対応するAPT更新で自動実行。                                                                                             |
+
+パッケージ検索（`tex packages`）では、通常は `.sty` と `.cls` を探します。実行環境の一覧を確認できない場合は、パッケージとフォントの検索に旧一覧を使い、`state: not_checked` を返します。旧一覧のパッケージ検索には、配布名や補助ファイルも含まれる場合があります。
 
 管理 CLI の各 HTTP 操作は [Admin OpenAPI](../openapi/admin.openapi.yaml) と
 [Renderer OpenAPI](../openapi/renderer.openapi.yaml) の `x-admin-cli` に対応します。CLI から使わない Admin API 操作には、その理由を記載しています。

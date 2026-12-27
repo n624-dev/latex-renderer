@@ -6,8 +6,8 @@ description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und r
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "08aef569d40f"
-translatedFrom: "6e8a00a5d0d2"
+revision: "646e0b47da7b"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Projektstruktur {#構成}
@@ -153,5 +153,5 @@ Der Editor zeigt beim Arbeiten den Kompilierungsstatus und die Vorschau an.
 - Ein Pfad darf einschließlich Datei 10 Teile haben. Je Name gelten höchstens 200 Zeichen und 255 UTF-8-Bytes. Benennen Sie Pfade um, die sich nur in Großschreibung oder Unicode-Normalisierung unterscheiden.
 - **Standardgrößen.** 20 MiB für das ZIP, 100 MiB insgesamt nach dem Entpacken und 20 MiB pro Datei.
 - **Einstiegspunkt.** Relativer Pfad zu einer `.tex` innerhalb der Quellen. Standard ist `main.tex` im Projektstamm.
-- **Sicherheit.** Shell-Zugriff aus TeX (einschließlich `\write18`), externe Befehle und externe Netzwerkverbindungen sind deaktiviert. Pakete wie `minted`, die externe Programme aufrufen, funktionieren nicht.
+- **Sicherheit.** Shell-Zugriff aus TeX (einschließlich `\write18`), externe Befehle und externe Netzwerkverbindungen sind deaktiviert. Paketfunktionen, die externe Programme starten, sind nicht verfügbar.
 - **Ressourcen.** Die Administration legt Zeitgrenzen, Speicherplatz pro Benutzer und Aufbewahrung der Ergebnisse fest.

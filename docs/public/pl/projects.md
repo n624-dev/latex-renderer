@@ -6,8 +6,8 @@ description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c82a82229ed1"
-translatedFrom: "6e8a00a5d0d2"
+revision: "ff353f766283"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Struktura projektu {#構成}
@@ -153,5 +153,5 @@ Podczas pracy edytor pokazuje stan kompilacji i podgląd.
 - Ścieżka może mieć do 10 części wraz z nazwą pliku. Każda nazwa może mieć do 200 znaków i 255 bajtów UTF-8. Zmień nazwy ścieżek różniących się tylko wielkością liter lub normalizacją Unicode.
 - **Domyślne rozmiary.** 20 MiB na ZIP, 100 MiB łącznie po rozpakowaniu i 20 MiB na plik.
 - **Punkt wejścia.** Względna ścieżka do pliku `.tex` w źródłach. Domyślnie `main.tex` w katalogu głównym.
-- **Bezpieczeństwo.** Dostęp do powłoki z TeX (w tym `\write18`), wykonywanie poleceń zewnętrznych i zewnętrzne połączenia sieciowe są wyłączone. Pakiety uruchamiające programy zewnętrzne, takie jak `minted`, nie działają.
+- **Bezpieczeństwo.** Dostęp do powłoki z TeX (w tym `\write18`), wykonywanie poleceń zewnętrznych i zewnętrzne połączenia sieciowe są wyłączone. Funkcje pakietów uruchamiające zewnętrzne programy są niedostępne.
 - **Zasoby.** Administrator ustala limity czasu, miejsca na użytkownika i czasu przechowywania wyników.

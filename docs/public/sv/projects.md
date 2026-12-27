@@ -6,8 +6,8 @@ description: Välj vilka filer som ska skickas, kontrollera gränserna och stäl
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "def9a6238e85"
-translatedFrom: "6e8a00a5d0d2"
+revision: "fb7dccde1691"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Projektets struktur {#構成}
@@ -153,5 +153,5 @@ Redigeraren visar kompileringens status och förhandsvisningen medan du arbetar.
 - Använd högst 10 delar i sökvägen inklusive filnamnet. Varje namn får ha högst 200 tecken och 255 UTF-8-byte. Byt namn på sökvägar som bara skiljer sig i skiftläge eller Unicode-normalisering.
 - **Standardstorlekar.** 20 MiB för ZIP-arkivet, 100 MiB totalt efter uppackning och 20 MiB per fil.
 - **Startfil.** Relativ sökväg till en `.tex` i underlaget. Som standard används `main.tex` i roten.
-- **Säkerhet.** Skalåtkomst från TeX (inklusive `\write18`), externa kommandon och externa nätverksanslutningar är avstängda. Paket som startar externa program, till exempel `minted`, fungerar inte.
+- **Säkerhet.** Skalåtkomst från TeX (inklusive `\write18`), externa kommandon och externa nätverksanslutningar är avstängda. Paketfunktioner som startar externa program kan inte användas.
 - **Resurser.** Administratören bestämmer tidsgränser, lagringskvot per användare och hur länge resultaten sparas.

@@ -5,10 +5,11 @@
 ## 1.11.0-rc.3 - 2026-12-27
 
 - Choose whether a connection may cancel jobs or delete saved work and change how long results are kept. Each permission has a short label and an explanation. The shorter MCP tool list shows only permitted tools.
-- Check exact package and class names, see the LaTeX command to use and get spelling suggestions. Document checks can use the server’s default engine. On older TeX images, search results are marked as unverified.
+- Check exact package and class names, see the correct extension and LaTeX command, and get spelling suggestions. Document checks can use the server’s default engine. On older TeX images, search results are marked as unverified.
 - Ask for a short status or diagnostics summary, or wait up to ten seconds for a job. Errors identify invalid fields and explain in your language how to retry.
+- The public MCP gateway now shows how to check a job or resume an upload in your selected language.
 - Render failures show the first document error with its command and location when known. Warnings that a later TeX pass solved are counted separately, and results say whether another attempt may help.
-- Status replies include the time they were read. Diagnostics focus on the first failure. Package checks point out packages that need shell escape or other programs.
+- Status replies include the time they were read. Diagnostics focus on the first failure. Package checks flag features that need shell escape or other programs.
 - Browse large drafts in pages. Find your Sources by filename, project or date, and open one by Source or job ID.
 - Download the original ZIP and results together with a list of files, checksums and omissions. Upload again if a stored ZIP is missing.
 - Compare the fonts of two PDFs and see which document has which. Request larger page overviews for review.
@@ -16,7 +17,7 @@
 - Resumed jobs keep their first start time after the PDF is ready. A brief container or quota lookup failure no longer discards a finished SVG.
 - The public MCP gateway can sign you in when an app's metadata is reachable only over IPv4 or only over IPv6.
 - Font commands and API requests now work after an update that keeps older Standalone reverse proxy rules.
-- Input files in the web app use your device's day and time zone. The API, CLI and MCP also accept an exact UTC time range, and file name searches say how many older Sources could not be searched.
+- The web app uses your local day for Source searches and shows UTC offsets when the clocks change. The API, CLI and MCP accept an exact UTC time range. File name searches tell you how many Sources lacked recorded names and how to find them.
 - ZIP downloads of a saved project's result contain the exact revision that was used. For drafts, the file list explains how to get the input.
 - Dialogs ask before discarding changes and close at once when nothing changed.
 - Worker logs identify why a renderer container could not start. Private startup details stay out of job results.

@@ -268,6 +268,9 @@ describe.skipIf(process.platform !== "linux")(
         matches: [],
         nextCursor: null,
       });
+      expect(await env.checkPackages([" tikz "])).toMatchObject([
+        { name: "tikz", available: true, state: "installed" },
+      ]);
       expect(await env.searchPackages("tikz")).toEqual({
         query: "tikz",
         matches: ["tikz"],

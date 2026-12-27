@@ -49,6 +49,41 @@ afterEach(async () => {
 });
 
 describe("MCP core", () => {
+  it.each(["cancellation", "timeout"])(
+    "stops a project list request on %s",
+    async (cause) => {
+      const controller = new AbortController();
+      const cancelled = new Error("Cancelled");
+      const operations = createMcpOperations({
+        clientFactory: () =>
+          Promise.resolve(
+            new RendererClient("https://renderer.invalid", "fixture-key"),
+          ),
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        vi.stubGlobal("fetch", (_url: URL, init?: RequestInit) => {
+          if (cause === "cancellation") controller.abort(cancelled);
+          else vi.advanceTimersByTime(30 * 60_000);
+          init?.signal?.throwIfAborted();
+          return Promise.resolve(
+            Response.json({ items: [], hasMore: false, nextCursor: null }),
+          );
+        });
+        const request = operations.listProjects({}, controller.signal);
+        if (cause === "cancellation")
+          await expect(request).rejects.toBe(cancelled);
+        else
+          await expect(request).rejects.toMatchObject({
+            code: "CLIENT_OPERATION_TIMEOUT",
+          });
+      } finally {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it.each([
     { count: undefined, generated: 0 },
     { count: 0, generated: 0 },

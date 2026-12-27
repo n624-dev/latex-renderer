@@ -350,6 +350,19 @@ it("shows a tool access problem separately from PDF failures", async () => {
     .locator("h3 + p > strong")
     .filter({ hasText: text.pdfCheckUnavailable })
     .waitFor();
+  const gap = await panel.evaluate((details) => {
+    const summary = details.querySelector("summary");
+    const download = details.querySelector("a[download]");
+    if (!summary || !download) throw new Error("Missing production controls");
+    const style = getComputedStyle(summary);
+    return (
+      download.getBoundingClientRect().top -
+      summary.getBoundingClientRect().bottom -
+      parseFloat(style.outlineWidth) -
+      parseFloat(style.outlineOffset)
+    );
+  });
+  expect(gap).toBeGreaterThan(0);
   const content = await panel.innerText();
   expect(content).toContain("Permission denied");
   expect(content).not.toContain(text.pdfReviewNotice);

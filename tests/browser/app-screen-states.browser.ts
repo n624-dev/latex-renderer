@@ -434,9 +434,11 @@ describe("Localized user Web states", () => {
         ]);
         if (locale === "ja")
           expect(messages.shellEscapeDisabled).toBe("無効（安全のため）");
-        expect(
-          await limits.nth(1).locator(".small.muted").innerText(),
-        ).toContain("minted");
+        expect(await limits.nth(1).locator(".small.muted").innerText()).toBe(
+          locale === "ja"
+            ? "外部プログラムを実行する機能は使えません。"
+            : "Paketfunktionen, die externe Programme starten, sind nicht verfügbar.",
+        );
         expect(await limits.nth(1).innerText()).not.toContain("\\write18");
         shellEscape = true;
         await page.reload();
@@ -554,11 +556,14 @@ describe("Localized user Web states", () => {
     },
   );
 
-  it.each(["ja", "de"] as const)(
+  it.each(["ja", "de", "es"] as const)(
     "fits both search choices at 320px and explains loadable names in %s",
     async (locale) => {
       const { page, errors } = await openPage(locale);
       const labels = appCatalog(locale);
+      const provides = "one two three four five six seven eight nine ten".split(
+        " ",
+      );
       try {
         await page.setViewportSize({ width: 320, height: 800 });
         await page.route(origin + "/app/api/v1/environment", (route) =>
@@ -575,7 +580,7 @@ describe("Localized user Web states", () => {
                   name,
                   available: false,
                   reason: "distribution_only",
-                  provides: ["one", "two"],
+                  provides,
                   providesTruncated: true,
                 },
               },
@@ -585,6 +590,26 @@ describe("Localized user Web states", () => {
               json: params.has("cursor")
                 ? { matches: ["partB"] }
                 : { matches: ["partA"], nextCursor: "1" },
+            });
+          if (name === "TikZ")
+            return route.fulfill({
+              json: { matches: [], suggestedName: "tikz" },
+            });
+          if (name === "minted" || name === "pythontex")
+            return route.fulfill({
+              json: {
+                matches: [name],
+                check: {
+                  name,
+                  available: true,
+                  kind: "package",
+                  externalProcessing: {
+                    state: "depends_on_use",
+                    requires:
+                      name === "minted" ? "shell_escape" : "separate_program",
+                  },
+                },
+              },
             });
           const isClass = name?.startsWith("article.");
           const wrong = name === "article.sty" || name === "tikz.cls";
@@ -634,27 +659,68 @@ describe("Localized user Web states", () => {
         );
         await search("article.sty");
         await result
-          .getByText(labels.classAvailable.replace("{name}", "article"))
+          .getByText(
+            labels.wrongKindClass
+              .replace("{file}", "article.sty")
+              .replace("{name}", "article"),
+          )
           .waitFor();
         expect(await result.locator("code").textContent()).toBe(
           "\\documentclass{article}",
         );
         await search("tikz.cls");
         await result
-          .getByText(labels.packageAvailable.replace("{name}", "tikz"))
+          .getByText(
+            labels.wrongKindPackage
+              .replace("{file}", "tikz.cls")
+              .replace("{name}", "tikz"),
+          )
           .waitFor();
         expect(await result.locator("code").textContent()).toBe(
           "\\usepackage{tikz}",
         );
+        for (const [name, warning] of [
+          ["minted", labels.packageShell],
+          ["pythontex", labels.packageProgram],
+        ] as const) {
+          await search(name);
+          expect(await result.locator(".notice.warning").innerText()).toBe(
+            warning,
+          );
+          expect(await result.locator("strong").innerText()).toBe(
+            labels.packageInstalled.replace("{name}", name),
+          );
+          expect(await result.innerText()).not.toContain(
+            labels.packageAvailable.replace("{name}", name),
+          );
+          expect(await result.locator("code").textContent()).toBe(
+            `\\usepackage{${name}}`,
+          );
+        }
+        if (locale === "es") {
+          await search("TikZ");
+          await result
+            .getByText("TikZ no está disponible. Use tikz.")
+            .waitFor();
+          expect(labels.searchHint).toBe("Pruebe con parte del nombre.");
+        }
         await search("bundle");
         await result
           .getByText(labels.distributionOnly.replace("{name}", "bundle"))
           .waitFor();
-        expect(await result.innerText()).toContain(labels.loadableNames);
-        expect(await result.innerText()).toContain("one, two");
-        expect(await result.innerText()).toContain(labels.partialMatches);
+        const bundle = await result.innerText();
+        expect(bundle).toContain(labels.loadableNames);
+        expect(bundle).toContain(provides.join(", "));
+        expect(bundle).toContain(labels.loadableNamesTruncated);
+        expect(bundle).toContain("10");
+        expect(bundle).toContain(labels.searchHint);
+        expect(bundle).not.toContain(labels.partialMatches);
+        expect(await result.getByRole("button").count()).toBe(0);
         await search("part");
         await result.getByText(labels.partialMatches).waitFor();
+        expect(await result.innerText()).not.toContain(
+          labels.loadableNamesTruncated,
+        );
         await result.getByRole("button", { name: labels.moreResults }).click();
         await result.getByText("partB").waitFor();
         expect(await result.locator("li").allTextContents()).toEqual([

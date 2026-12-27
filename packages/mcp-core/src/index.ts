@@ -800,50 +800,61 @@ export function createMcpOperations(
       operation: "delete_render",
       result: await requestJobAction(await client(), jobId, "delete"),
     }),
-    listProjects: async (query, requestSignal) => {
-      const { jobId, sourceId, sources, offset, cursor, pageSize, ...filters } =
-        query;
-      const api = await client();
-      const envelope = { success: true, operation: "list_projects" } as const;
-      if (jobId || sourceId || sources)
-        return withClientOperationDeadline(
-          async (signal) => {
-            if (sources)
-              return {
-                ...envelope,
-                result: {
-                  sources: await api.listSources({
-                    ...filters,
-                    cursor,
-                    pageSize,
-                    signal,
-                  }),
-                },
-              };
-            const job = jobId ? await getJob(api, jobId, signal) : undefined;
-            const id = job?.sourceId ?? sourceId;
-            if (!id)
-              throw new AppError(
-                "SOURCE_NOT_FOUND",
-                "Source does not exist",
-                404,
-              );
-            const source = await api.getSourcePage(id, offset, { signal });
-            if (source.id !== id || (job && source.sha256 !== job.sourceSha256))
-              throw new AppError(
-                "SOURCE_ARCHIVE_UNAVAILABLE",
-                "Source archive is unavailable",
-                410,
-              );
-            return { ...envelope, result: { source } };
-          },
-          { signal: requestSignal },
-        );
-      return {
-        ...envelope,
-        result: { page: await api.listProjects({ cursor, pageSize }) },
-      };
-    },
+    listProjects: (query, requestSignal) =>
+      withClientOperationDeadline(
+        async (signal) => {
+          const {
+            jobId,
+            sourceId,
+            sources,
+            offset,
+            cursor,
+            pageSize,
+            ...filters
+          } = query;
+          const api = await client();
+          const envelope = {
+            success: true,
+            operation: "list_projects",
+          } as const;
+          if (!jobId && !sourceId && !sources)
+            return {
+              ...envelope,
+              result: {
+                page: await api.listProjects({ cursor, pageSize, signal }),
+              },
+            };
+          if (sources)
+            return {
+              ...envelope,
+              result: {
+                sources: await api.listSources({
+                  ...filters,
+                  cursor,
+                  pageSize,
+                  signal,
+                }),
+              },
+            };
+          const job = jobId ? await getJob(api, jobId, signal) : undefined;
+          const id = job?.sourceId ?? sourceId;
+          if (!id)
+            throw new AppError(
+              "SOURCE_NOT_FOUND",
+              "Source does not exist",
+              404,
+            );
+          const source = await api.getSourcePage(id, offset, { signal });
+          if (source.id !== id || (job && source.sha256 !== job.sourceSha256))
+            throw new AppError(
+              "SOURCE_ARCHIVE_UNAVAILABLE",
+              "Source archive is unavailable",
+              410,
+            );
+          return { ...envelope, result: { source } };
+        },
+        { signal: requestSignal },
+      ),
     getProject: async (projectId, query) => ({
       success: true,
       operation: "get_project",

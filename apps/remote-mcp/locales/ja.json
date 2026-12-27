@@ -5,7 +5,7 @@
   "retryInput": "先に文書、ファイル、パッケージを確認してください。",
   "retryInterrupted": "処理が中断されました。依頼があれば再試行してください。",
   "retryResources": "サーバーの空きが増える可能性があります。",
-  "retryServiceTimeout": "サーバーが時間切れになりました。後で完了できる場合があります。",
+  "retryServiceTimeout": "処理が制限時間を超えました。しばらくしてからもう一度試してください。",
   "retryUnknown": "一時的な原因は確認できません。",
   "earlierWarnings": "前の処理でのTeXの警告",
   "packageShell": "通常の使い方には shell escape が必要ですが、無効になっています。",

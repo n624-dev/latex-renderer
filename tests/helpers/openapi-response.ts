@@ -39,6 +39,10 @@ export function responseContract(
   if (surface === "app") ajv.addSchema(read("gateway"), id("gateway"));
   const pointerSegment = (segment: string) =>
     segment.replaceAll("~", "~0").replaceAll("/", "~1");
+  function validator(pointer: string) {
+    const uri = id(surface) + pointer;
+    return ajv.getSchema(uri) ?? ajv.compile({ $ref: uri });
+  }
 
   const succeeded = new Set<string>();
   const conform = async (
@@ -89,8 +93,7 @@ export function responseContract(
       detail: string,
       base = pointer,
     ) {
-      const uri = id(surface) + base + location;
-      const check = ajv.getSchema(uri) ?? ajv.compile({ $ref: uri });
+      const check = validator(base + location);
       expect(check(value), `${detail}: ${ajv.errorsText(check.errors)}`).toBe(
         true,
       );
@@ -142,6 +145,7 @@ export function responseContract(
     return body;
   };
   return Object.assign(conform, {
+    component: (path: string) => validator(`#/components/schemas/${path}`),
     /** Requires a checked successful reply from each documented operation. */
     expectComplete(checkedElsewhere: readonly string[] = []) {
       const documented = openApiOperations(

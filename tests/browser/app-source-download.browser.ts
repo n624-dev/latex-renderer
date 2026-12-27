@@ -823,8 +823,12 @@ it.each([
       ),
     ).toEqual([paths[2], paths[1]]);
     const localDay = day.split("-").slice(1).join("/") + "/" + day.slice(0, 4);
-    for (const text of await links.allInnerTexts())
+    for (const text of await links.allInnerTexts()) {
       expect(text).toContain(localDay);
+      expect(text.includes("UTC")).toBe(
+        Date.parse(end) - Date.parse(start) !== 24 * 60 * 60 * 1000,
+      );
+    }
     for (const width of [320, 1200]) {
       await page.setViewportSize({ width, height: 800 });
       const label = page.locator("main .tz");
@@ -834,6 +838,26 @@ it.each([
     }
   },
 );
+
+it("distinguishes both local 1:30 times when the clocks go back", async () => {
+  const { origin, openPage, source, database } = await fixture();
+  const page = await openPage(userId, "en", "America/New_York");
+  for (const hour of ["05", "06"]) {
+    const input = await source([{ ...tex, bytes: Buffer.from(hour) }]);
+    database.raw
+      .prepare("UPDATE sources SET created_at=? WHERE id=?")
+      .run(`2026-11-01T${hour}:30:00.000Z`, input.id);
+  }
+  for (const filter of ["date=2026-11-01", "fileName=main"]) {
+    await page.goto(origin + "/app/storage/?inputs=true&" + filter);
+    const links = page.locator("#inputs a");
+    await links.first().waitFor();
+    expect(await links.allInnerTexts()).toEqual([
+      expect.stringMatching(/\b0?1:30\s*AM.*UTC-5/),
+      expect.stringMatching(/\b0?1:30\s*AM.*UTC-4/),
+    ]);
+  }
+});
 
 it("sets search values only on the fields and explains missing names even on an empty page", async () => {
   const { origin, openPage, source, database } = await fixture();
@@ -853,6 +877,10 @@ it("sets search values only on the fields and explains missing names even on an 
       new URLSearchParams(values).toString(),
   );
   await page.locator("#no-inputs").waitFor();
+  expect(await page.locator("#no-inputs").innerText()).toBe(
+    "No matching items.",
+  );
+  expect(await page.locator("#search-notice").innerText()).toBe("");
   for (const [name, value] of Object.entries(values)) {
     const field = page.locator('input[name="' + name + '"]');
     expect(await field.inputValue()).toBe(value);
@@ -864,6 +892,37 @@ it("sets search values only on the fields and explains missing names even on an 
     .getByText("One source could not be searched by file name.")
     .waitFor();
   expect(await page.locator("#inputs a").count()).toBe(0);
+  expect(await page.locator("#no-inputs").isHidden()).toBe(true);
+  const notice = await page.locator("#search-notice").innerText();
+  expect(notice).toContain("No matches among the sources we could search.");
+  expect(notice).toContain(
+    "This page’s count covers sources with no recorded file names.",
+  );
+  expect(notice).toContain(
+    "Remove the file name filter and search by creation date or project.",
+  );
+});
+
+it("explains missing names alongside matches without saying the page is empty", async () => {
+  const { origin, openPage, source, database } = await fixture();
+  const page = await openPage(userId, "ja");
+  const skipped = await source([tex]);
+  database.raw
+    .prepare("UPDATE sources SET paths_json=NULL WHERE id=?")
+    .run(skipped.id);
+  const match = await source([{ ...tex, bytes: Buffer.from("match") }]);
+  await page.goto(origin + "/app/storage/?inputs=true&fileName=main");
+  const link = page.locator("#inputs a");
+  await link.waitFor();
+  expect(await link.getAttribute("href")).toBe(match.path);
+  const notice = await page.locator("#search-notice").innerText();
+  expect(notice).toContain("1件");
+  expect(notice).toContain("今回調べた中に、ファイル名の記録がなく");
+  expect(notice).toContain(
+    "ファイル名の指定を外し、作成日かプロジェクト名で検索",
+  );
+  expect(notice).not.toContain("見つかりませんでした");
+  expect(await page.locator("#no-inputs").isHidden()).toBe(true);
 });
 
 it("finds an owned input linked to a project by path, name and UTC day", async () => {

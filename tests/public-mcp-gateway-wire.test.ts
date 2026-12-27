@@ -514,6 +514,7 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     list_projects: [
       {},
       { sources: true, pageSize: 1 },
+      { sources: true, project: "Paper" },
       { sourceId, offset: 1 },
       job,
     ],
@@ -2415,6 +2416,14 @@ describe("public gateway wire", () => {
       originalFilename: "source.zip",
       outputs: ["pdf"],
     });
+    const named = await browse({ sources: true, project: "Paper" });
+    expect(named.result.structuredContent.result).toMatchObject({
+      sources: { items: [{ id: sourceId }] },
+    });
+    const raw = await browse({ sources: true, project: projectId });
+    expect(raw.result.structuredContent.error).toMatchObject({
+      code: "invalid_reference",
+    });
     database.raw
       .prepare("UPDATE sources SET paths_json=NULL WHERE id=?")
       .run(local);
@@ -2673,6 +2682,61 @@ describe("public gateway wire", () => {
     ).toMatchObject({
       packages: [{ name: "bundle", state: "not_checked", available: false }],
     });
+  });
+
+  it("localizes job and upload follow-up text while keeping public references and status values", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway } = fixture;
+    const call = (
+      language: string,
+      name: string,
+      args: Record<string, unknown>,
+    ) =>
+      toolRequest<ToolReply>(
+        gateway.mcp,
+        origin,
+        gateway.token,
+        "tools/call",
+        {
+          name,
+          arguments: args,
+        },
+        language,
+      );
+    const text = (reply: ToolReply) =>
+      reply.result.content.map((item) => item.text).join("\n");
+
+    const accepted = await call("ja", "create_render", {
+      inlineSource: "\\documentclass{article}",
+    });
+    const jobId = returnedReference(accepted, "job");
+    expect(text(accepted)).toContain(
+      `ジョブID：${jobId}\n状態：queued\nこのジョブIDで get_render_status を呼び出すと、変換の状態を確認できます。`,
+    );
+    expect(text(accepted)).not.toContain(gateway.open(jobId));
+    const compact = await call("ja", "get_render_status", {
+      jobId,
+      compact: true,
+      waitSeconds: 0,
+    });
+    expect(compact.result.structuredContent.result).toMatchObject({
+      job: { compact: true },
+    });
+    expect(text(compact)).not.toContain("get_render_status");
+
+    const bytes = Buffer.from("ABCDEFGH");
+    const started = await call("es", "begin_source_upload", {
+      expectedBytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    });
+    const upload = started.result.structuredContent.result?.upload;
+    if (!isRecord(upload) || typeof upload.uploadId !== "string")
+      throw new Error("Missing upload reference");
+    expect(upload.uploadId).toMatch(/^lrref_/);
+    expect(text(started)).toContain(
+      `ID de carga: ${upload.uploadId}\nBytes recibidos: 0 / 8\nSi no recibes respuesta, llama a get_source_upload_status con el mismo ID de carga y continúa desde receivedBytes.`,
+    );
+    expect(text(started)).not.toContain(gateway.open(upload.uploadId));
   });
 
   it("shows the accepted Job in gateway text and returns it for a repeated keyed request", async () => {

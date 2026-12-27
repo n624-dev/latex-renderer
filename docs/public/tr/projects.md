@@ -6,8 +6,8 @@ description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her mot
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d6080f49f5b3"
-translatedFrom: "6e8a00a5d0d2"
+revision: "cc96c2eb0a2d"
+translatedFrom: "b40b428f880a"
 ---
 
 ## Proje yapısı {#構成}
@@ -153,5 +153,5 @@ Düzenleyici, çalışırken derleme durumunu ve önizlemeyi gösterir.
 - Dosya adı dahil en fazla 10 yol bileşeni kullanın. Her ad en fazla 200 karakter ve 255 UTF-8 baytı olabilir. Yalnızca harf büyüklüğü veya Unicode normalleştirmesi farklı olan yolları yeniden adlandırın.
 - **Varsayılan boyutlar.** ZIP için 20 MiB, açıldıktan sonra toplam 100 MiB, dosya başına 20 MiB.
 - **Giriş noktası.** Kaynaklardaki bir `.tex` dosyasının göreli yolu. Varsayılan olarak kökteki `main.tex` kullanılır.
-- **Güvenlik.** TeX’ten kabuk erişimi (`\write18` dahil), dış komut çalıştırma ve dış ağ bağlantıları devre dışıdır. `minted` gibi harici programları çağıran paketler çalışmaz.
+- **Güvenlik.** TeX’ten kabuk erişimi (`\write18` dahil), dış komut çalıştırma ve dış ağ bağlantıları devre dışıdır. Harici program çalıştıran paket işlevleri kullanılamaz.
 - **Kaynaklar.** Süre sınırlarını, kullanıcı başına depolama alanını ve çıktı saklama süresini yönetici belirler.

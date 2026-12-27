@@ -14,7 +14,8 @@ export function displayError(
 }
 
 export function texErrorKey(message: string) {
-  return message.startsWith("Undefined control sequence.")
+  // The log parser can append the single command that TeX stopped at.
+  return /^Undefined control sequence\. \\(?:[A-Za-z@:_]+|\S)$/.test(message)
     ? "Undefined control sequence."
     : message.trim().replace(/\.?$/, ".");
 }

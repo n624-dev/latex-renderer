@@ -420,21 +420,37 @@ function installInputs(
   const labels = new Set<string>();
   const label = (instant: Date) =>
     timeZoneLabel(appLanguage(), instant).replace("GMT", "UTC");
+  // Local midnights can be 23 or 25 hours apart.
+  const localDay = (instant: Date) => {
+    const start = new Date(instant);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setHours(24, 0, 0, 0);
+    return { start, end, last: new Date(end.getTime() - 1) };
+  };
+  const createdTime = (value: string) => {
+    const text = date(value);
+    // A search without a date filter can span several local days.
+    const instant = new Date(value);
+    if (!Number.isFinite(instant.getTime())) return text;
+    const { start, last } = localDay(instant);
+    return start.getTimezoneOffset() === last.getTimezoneOffset()
+      ? text
+      : `${text} ${label(instant)}`;
+  };
   if (day) {
     searching = true;
-    const start = new Date(day + "T00:00:00");
+    const midnight = new Date(day + "T00:00:00");
     if (
       /^\d{4}-\d{2}-\d{2}$/.test(day) &&
-      Number.isFinite(start.getTime()) &&
+      Number.isFinite(midnight.getTime()) &&
       new Date(day + "T00:00:00Z").toISOString().startsWith(day)
     ) {
-      // Local midnights can be 23 or 25 hours apart.
-      const end = new Date(start);
-      end.setHours(24, 0, 0, 0);
+      const { start, end, last } = localDay(midnight);
       params.set("createdFrom", start.toISOString());
       params.set("createdBefore", end.toISOString());
       labels.add(label(start));
-      labels.add(label(new Date(end.getTime() - 1)));
+      labels.add(label(last));
     } else params.set("date", day);
   }
   if (!labels.size) labels.add(label(new Date()));
@@ -474,7 +490,7 @@ function installInputs(
   const files = rows<SourceDownloadPage["items"][number]>(
     required(root.querySelector("#inputs"), "inputs"),
     (item) =>
-      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${item.matchedPath ? escape(item.matchedPath) + "<br>" : ""}${escape(date(item.createdAt))}<span class="sr"> (${escape(item.id.slice(-8))})</span></a></td><td>${escape(item.id.slice(-8))}</td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
+      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${item.matchedPath ? escape(item.matchedPath) + "<br>" : ""}${escape(createdTime(item.createdAt))}<span class="sr"> (${escape(item.id.slice(-8))})</span></a></td><td>${escape(item.id.slice(-8))}</td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
     (row, item) =>
       readout(row, ".sub", availability(item)) &&
       readout(row, ".r1", bytes(item.size)),
@@ -489,20 +505,22 @@ function installInputs(
             inputs: SourceDownloadPage;
           };
           nextPage(root, "inputs-next", "cursor", inputs.nextCursor);
+          const empty = inputs.items.length === 0 && !inputs.hasMore;
+          const notice = sourceSearchNotice(
+            locale,
+            inputs.skippedFileNameCount,
+            empty,
+          );
           required(
             root.querySelector<HTMLElement>("#no-inputs"),
             "empty",
-          ).hidden = !!inputs.items.length || inputs.hasMore;
+          ).hidden = !empty || !!notice;
           const applied = files.apply(
             inputs.items,
             !inputs.nextCursor && !cursor,
           );
           return (
-            readout(
-              root,
-              "#search-notice",
-              sourceSearchNotice(locale, inputs.skippedFileNameCount),
-            ) &&
+            readout(root, "#search-notice", notice) &&
             readout(
               root,
               "#unassigned",

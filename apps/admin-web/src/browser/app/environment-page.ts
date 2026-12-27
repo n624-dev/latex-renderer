@@ -132,6 +132,7 @@ type SearchPage = {
 
 function searchResults(query: string, page: SearchPage, matches: Set<string>) {
   const { check, nextCursor } = page;
+  const processing = check?.externalProcessing;
   const shown = new Set<string>();
   let answer = "";
   let partial = !!nextCursor;
@@ -151,14 +152,26 @@ function searchResults(query: string, page: SearchPage, matches: Set<string>) {
       )
         continue;
       const command = kind === "class" ? "\\documentclass" : "\\usepackage";
-      answer += `<p><strong>${m(kind === "class" ? "classAvailable" : "packageAvailable", { name })}</strong><br><code>${command}{${escape(name)}}</code></p>`;
+      const label =
+        check.reason === "wrong_kind"
+          ? m(kind === "class" ? "wrongKindClass" : "wrongKindPackage", {
+              file: query,
+              name,
+            })
+          : kind === "package" && processing?.state === "depends_on_use"
+            ? m("packageInstalled", { name })
+            : m(kind === "class" ? "classAvailable" : "packageAvailable", {
+                name,
+              });
+      answer += `<p><strong>${label}</strong><br><code>${command}{${escape(name)}}</code></p>`;
     }
   } else if (check?.reason === "distribution_only") {
     answer = `<p>${m("distributionOnly", { name: query })}</p>`;
     for (const name of check.provides ?? []) shown.add(name);
     if (shown.size)
       answer += `<p>${m("loadableNames")}</p><p class="mono">${[...shown].map(escape).join(", ")}</p>`;
-    partial ||= !!check.providesTruncated;
+    if (check.providesTruncated)
+      answer += `<p class="muted">${m("loadableNamesTruncated")} ${m("searchHint")}</p>`;
   } else {
     const suggestion = page.suggestedName ?? check?.suggestedName;
     const names = check?.suggestedNames ?? (suggestion ? [suggestion] : []);
@@ -168,7 +181,6 @@ function searchResults(query: string, page: SearchPage, matches: Set<string>) {
       partial ||= !!check?.suggestionsTruncated;
     }
   }
-  const processing = check?.externalProcessing;
   if (processing?.state === "depends_on_use")
     answer += `<p class="notice warning">${m(processing.requires === "shell_escape" ? "packageShell" : "packageProgram")}</p>`;
   const rest = [...matches].filter((name) => !shown.has(name));
