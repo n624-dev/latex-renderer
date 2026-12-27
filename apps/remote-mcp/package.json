@@ -16,7 +16,7 @@
     "@latex-renderer/remote-mcp-core": "workspace:*",
     "@latex-renderer/shared": "workspace:*",
     "@modelcontextprotocol/server": "^2.6.0",
-    "hono": "^5.0.3",
+    "hono": "^5.0.5",
     "zod": "^4.6.7"
   }
 }
