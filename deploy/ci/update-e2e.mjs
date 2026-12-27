@@ -179,11 +179,20 @@ async function completeDeferredRuntimeRebuild() {
     phaseTimeLeft() > 30_000,
     "Too little phase time to start Runtime rebuild",
   );
-  const started = await call("/v1/refresh", "POST");
-  if (started.status !== 202)
-    throw new Error(
-      `Image Manager refresh was not accepted: ${started.status}`,
-    );
+  // The resumed maintenance timers can briefly hold the host lock.
+  const started = await retryCiMutation(async () => {
+    const response = await call("/v1/refresh", "POST");
+    if (response.status !== 202) {
+      const code = response.body.error?.code;
+      throw Object.assign(
+        new Error(
+          `Image Manager refresh was not accepted: ${response.status} ${code}`,
+        ),
+        { code },
+      );
+    }
+    return response;
+  });
   const deadline = Date.now() + Math.min(45 * 60_000, phaseTimeLeft());
   let operation;
   for (;;) {
