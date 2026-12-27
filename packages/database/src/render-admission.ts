@@ -2,10 +2,7 @@ import { maintenanceMode } from "./maintenance.js";
 import { statfsSync } from "node:fs";
 import { AppError } from "@latex-renderer/shared";
 import type { RendererDatabase } from "./index.js";
-import {
-  defaultMaxServiceAccountActiveJobs,
-  defaultMaxUserActiveJobs,
-} from "./runtime-settings.js";
+import { defaultMaxServiceAccountActiveJobs } from "./runtime-settings.js";
 
 type ShortageDatabase = Pick<
   RendererDatabase,
@@ -104,10 +101,11 @@ export function assertUserStorageQuota(
   requestedBytes: number,
 ): void {
   db.readSnapshot(() => {
-    const maximum = db.settings.value(
+    const maximum = db.settings.userLimit(
+      userId,
       "max_user_storage_bytes",
       maxUserStorageBytes,
-    );
+    ).value;
     const enforced = db.jobs.storageBreakdownForUser(userId);
     const used = enforced.totalBytes;
     if (requestedBytes <= maximum - used) return;
@@ -159,7 +157,7 @@ export function assertRenderAdmission(
     );
   if (
     db.jobs.countActiveForUser(userId) >=
-    db.settings.value("max_user_active_jobs", defaultMaxUserActiveJobs)
+    db.settings.activeJobLimit(userId).value
   )
     throw new AppError(
       "USER_QUEUE_LIMIT",

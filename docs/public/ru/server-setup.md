@@ -6,8 +6,8 @@ description: Настройте аутентификацию, HTTPS и огра�
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "eb7f837f6465"
-translatedFrom: "3e80c4b9cb27"
+revision: "ec9096c62f6e"
+translatedFrom: "a9736d320fdf"
 ---
 
 ## Выбор способа настройки {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Настройки](/admin/settings/) → **Максимальная длина очереди** → **Изменить**. Чтобы снять переопределение, выберите **Восстановить значение хоста по умолчанию**, укажите причину и подтвердите. Для установки и снятия нужен доступ на запись к Admin API. Увеличить предел может только владелец.
 
+В разделе администрирования откройте меню пользователя и выберите **Использование и лимиты**. Здесь видны занятое место, незавершённые задания, лимиты и их источник. Повысить лимит, в том числе сбросом, может только владелец. При снижении сохраняются файлы и принятые задания. Свои лимиты можно посмотреть в разделе хранилища или командой `projects storage`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Условия запуска рендеринга {#start-conditions}
 
 Перед запуском Worker проверяет свободную оперативную память, нагрузку на память, нагрузку на дисковый ввод-вывод и свободное место в хранилище. Пока хотя бы одно условие не выполнено, новые задания остаются в очереди. Они запускаются автоматически, когда выполнены все условия. Уже запущенные задания продолжаются. Проверки не резервируют память и не меняют предел памяти выполняющегося рендеринга.
@@ -156,12 +164,29 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### Хранение результатов и исходников {#render-retention-controls}
 
-Задайте лимит пользователя через `--user` в пределах лимита сервера. Значение 0 для `allow_project_artifact_pinning` запрещает новое долгосрочное хранение. Сохранённые файлы остаются. Снять запрет может только владелец.
+**Применить сроки хранения к имеющимся данным** — `POST /system/retention`, `admin:jobs:write`, `outputs` / `sources`, `--user <user-id>` / Все пользователи
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Срок и разрешение на долгое хранение задаются в лимитах пользователя. Продлить хранение истории может только владелец, в том числе при сбросе.
+
+- Следующая очистка — Хранение истории входных файлов (`source_history_retention_days`), Хранение журнала аудита (`audit_log_retention_days`).
+- Новые проекты (`project_output_mode`) — Ограниченный срок `timed`, Только итоговая версия `final`, Выбранные преобразования `individual`, Последнее успешное преобразование `latest`, Все успешные преобразования `all`
+- Долгое хранение (`allow_project_artifact_pinning`) — Да `allow`, Нет `deny`
+
+Задайте лимит пользователя через `--user` в пределах лимита сервера. Значение `deny` для `allow_project_artifact_pinning` запрещает новое долгосрочное хранение. Сохранённые файлы остаются. Снять запрет может только владелец.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 В [разделе «Настройки» панели администратора](/admin/settings/) можно проверить настройки и оценить последствия изменений. В терминале используйте `n624-latex admin system config preview <key> [value]`. Сроки для разовых результатов, результатов проекта и разовых исходников задаются отдельно. Значения сохраняются при приёме задачи. Для предпросмотров черновиков настройки также сохраняются при приёме запроса. Применяется к новым принятым заданиям. При очистке старых записей без сохранённого значения используется значение по умолчанию на сервере. [хранение и защиту текущих скачиваний](/ru/docs/api/#render-retention).
 
@@ -201,3 +226,18 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Ожидается восстановление — `sudo n624-latex server config recover`
+
+## Доставка уведомлений {#notification-delivery}
+
+По умолчанию отправка отключена. После установки владелец сервера может в браузере или терминале выбрать события для каждого адресата, сохранить настройки и отправить тест. Используйте HTTPS с ключом HMAC длиной от 32 символов или SMTP. Для SMTP выберите TLS с начала соединения (обычно порт 465) или STARTTLS после приветствия (обычно порт 587).
+
+Выберите события. Оставьте все поля адресата пустыми, чтобы сохранить его. При замене или отключении очередь очищается.
+
+Сервер сообщает о возникновении и устранении проблем и делает до пяти попыток. Владельцы могут проверить ошибки и длину очереди, исправить настройки и отправить тест.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

@@ -233,6 +233,146 @@ afterEach(async () => {
 });
 
 describe("local MCP v2", () => {
+  it("waits on one ticket, reports progress and projects compact status", async () => {
+    const client = new RendererClient("https://renderer.example.test", secret);
+    const renew = vi.spyOn(client, "renewJobTicket").mockResolvedValue({
+      jobTicket: "ticket",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    const read = vi
+      .spyOn(client, "job")
+      .mockResolvedValueOnce({ ...job, status: "queued" })
+      .mockResolvedValueOnce({ ...job, status: "running" })
+      .mockResolvedValue(job);
+    const connection = await connect(
+      createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
+    );
+    const request = (options: Record<string, unknown>) =>
+      connection.request("tools/call", {
+        name: "get_render_status",
+        arguments: { jobId, ...options },
+      });
+    expect(await request({})).toMatchObject({
+      structuredContent: {
+        result: {
+          nextCheckSeconds: 2,
+          job: { status: "queued", artifacts: [] },
+        },
+      },
+    });
+    const summary = await request({ waitSeconds: 10, compact: true });
+    expect(summary).toMatchObject({
+      structuredContent: {
+        result: {
+          job: { compact: true, status: "succeeded", artifactCounts: {} },
+        },
+      },
+    });
+    expect(JSON.stringify(summary)).not.toContain("sourceSha256");
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(renew).toHaveBeenCalledTimes(2);
+  });
+
+  it("omits logs from compact diagnostics on an older server", async () => {
+    const server = await connect({
+      ...operations,
+      runAuthoringOperation: () =>
+        Promise.resolve({
+          diagnostics: {
+            jobId,
+            status: "failed",
+            engine: "lualatex",
+            retryable: true,
+            diagnostics: [
+              {
+                severity: "error",
+                type: "latex",
+                message: "Error",
+                file: "main.tex",
+                line: 3,
+                column: null,
+              },
+            ],
+            logExcerpt: "long load log",
+            rawLogResourceUri: null,
+            coverage: {
+              storedItems: 2,
+              offset: 0,
+              nextOffset: 1,
+              parser: null,
+              storedListOmitted: 0,
+              logStatus: "available",
+              logExcerptTruncated: false,
+            },
+          },
+        }),
+    });
+    const result = await server.request("tools/call", {
+      name: "get_render_diagnostics",
+      arguments: { jobId, compact: true, limit: 1 },
+    });
+    expect(result).toMatchObject({
+      structuredContent: {
+        result: {
+          diagnostics: {
+            compact: true,
+            total: 2,
+            totals: null,
+            entriesOmitted: true,
+            logOmitted: true,
+          },
+        },
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("long load log");
+  });
+
+  it("shows the installed package spelling in text and structured content", async () => {
+    const packages = [
+      {
+        name: "minted",
+        available: true,
+        externalProcessing: {
+          state: "depends_on_use",
+          requires: "shell_escape",
+        },
+      },
+      {
+        name: "TikZ",
+        available: false,
+        suggestedName: "tikz",
+        state: "not_found",
+        reason: "case_mismatch",
+      },
+      {
+        name: "article.cls",
+        available: true,
+        kind: "class",
+        state: "installed",
+      },
+      {
+        name: "bundle",
+        available: false,
+        state: "not_found",
+        reason: "distribution_only",
+        provides: ["foo"],
+      },
+    ];
+    const server = await connect({
+      ...operations,
+      runAuthoringOperation: () => Promise.resolve({ packages }),
+    });
+    const reply = asRecord(
+      await server.request("tools/call", {
+        name: "check_packages",
+        arguments: { names: packages.map((item) => item.name) },
+      }),
+    );
+    expect(reply.structuredContent).toMatchObject({ result: { packages } });
+    expect(asRecordArray(reply.content)[0]?.text).toContain("tikz");
+    expect(asRecordArray(reply.content)[0]?.text).toContain("shell escape");
+  });
+
   it("identifies the bundled authoring guide and treats user-controlled tool output as data", async () => {
     const { initialization } = await connect(operations);
     const { instructions } = asRecord(initialization);
@@ -456,7 +596,7 @@ describe("local MCP v2", () => {
         {
           type: "text",
           text: expect.stringContaining(
-            `${message}\n${details.storageUsage}\n${details.storageGuidance}\nget_project_storage_usage · plan_project_revision_cleanup`,
+            `${message}\n${details.storageUsage}\n${details.storageGuidance}\nget_project_storage_usage, plan_project_revision_cleanup`,
           ) as unknown,
         },
       ],
@@ -472,6 +612,7 @@ describe("local MCP v2", () => {
       const manifest = {
         schemaVersion: 1,
         production: { version: 1 },
+        fontEvidence: {},
         pdfFontResources: { status: "unknown" },
       };
       const fetch = vi
@@ -489,7 +630,7 @@ describe("local MCP v2", () => {
             page ? { offset: "1", limit: "2" } : {},
           );
           expect(new Headers(init?.headers).get("Prefer")).toBe(
-            "render-production-v1",
+            "render-production-v5",
           );
           return Promise.resolve(Response.json(manifest));
         });
@@ -506,6 +647,128 @@ describe("local MCP v2", () => {
       }
     },
   );
+
+  it("negotiates qpdf reasons and sheet size, with a fallback for older inspections", async () => {
+    const client = new RendererClient("https://renderer.example.test", secret);
+    const target = { jobId, pdfSha256: "f".repeat(64) };
+    const base = {
+      ...target,
+      revisionId: null,
+      generation: 1,
+      inspectorVersion: 7,
+      expiresAt: "2099-01-01T00:00:00Z",
+      state: "ready",
+      errorCode: null,
+    };
+    const structure = {
+      status: "observed",
+      text: "failed\n",
+      truncated: false,
+      reasons: ["bad offset"],
+    };
+    const report = {
+      version: 7,
+      runtimeImage: "fixture",
+      checks: { structure },
+      visual: "not_checked",
+      sourceComparison: "not_checked",
+    };
+    const sheet = { pages: [2, 1], longEdgePx: 512 };
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ ...base, report }))
+      .mockResolvedValueOnce(
+        Response.json({
+          ...base,
+          inspectorVersion: 2,
+          report: {
+            pages: sheet.pages,
+            columns: 2,
+            pixelWidth: 1040,
+            pixelHeight: 520,
+            mimeType: "image/jpeg",
+            sha256: "a".repeat(64),
+            base64: "/9j/2Q==",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: { code: "INVALID_REQUEST", message: "Unknown field" } },
+          { status: 400 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ ...base, state: "queued", report: null }),
+      );
+    try {
+      const connection = await connect({
+        ...operations,
+        runAuthoringOperation: client.runAuthoringOperation.bind(client),
+      });
+      const call = (name: string, args: Record<string, unknown>) =>
+        connection.request("tools/call", { name, arguments: args });
+      const quality = await call("get_render_quality_report", target);
+      expect(quality).toMatchObject({
+        structuredContent: { result: { report: { checks: { structure } } } },
+        content: [
+          {
+            type: "text",
+            text: expect.stringContaining("bad offset") as unknown,
+          },
+        ],
+      });
+      expect(
+        await call("get_render_preview_sheet", { ...target, sheet }),
+      ).toMatchObject({
+        structuredContent: {
+          result: { sheet: { pixelWidth: 1040, pixelHeight: 520 } },
+        },
+        content: [{ type: "text" }, { type: "image", data: "/9j/2Q==" }],
+      });
+      const body = fetch.mock.calls[1]?.[1]?.body;
+      if (typeof body !== "string")
+        throw new Error("Missing inspection request body");
+      expect(JSON.parse(body) as unknown).toEqual({
+        pdfSha256: target.pdfSha256,
+        params: sheet,
+        details: "v2",
+      });
+      expect(await call("request_render_quality_report", target)).toMatchObject(
+        { structuredContent: { result: { state: "queued" } } },
+      );
+      expect(fetch.mock.calls[3]?.[1]?.body).toBe(
+        JSON.stringify({ pdfSha256: target.pdfSha256 }),
+      );
+      const unavailable = {
+        status: "not_checked",
+        text: null,
+        reasons: ["Permission denied"],
+        truncated: false,
+      };
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          ...base,
+          inspectorVersion: 8,
+          report: { ...report, version: 8, checks: { structure: unavailable } },
+        }),
+      );
+      const denied = await call("get_render_quality_report", target);
+      expect(denied).toMatchObject({
+        structuredContent: {
+          result: { report: { checks: { structure: unavailable } } },
+        },
+        content: [
+          {
+            type: "text",
+            text: expect.stringContaining("Permission denied") as unknown,
+          },
+        ],
+      });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 
   it("recovers manifest resource evidence from a previous server", async () => {
     const renderer = new RendererClient(
@@ -559,6 +822,10 @@ describe("local MCP v2", () => {
         ),
       ).resolves.toEqual(expanded);
       expect(preferences).toEqual([
+        "render-production-v5",
+        "render-production-v4",
+        "render-production-v3",
+        "render-production-v2",
         "render-production-v1",
         "render-manifest-stage-dates",
         "render-manifest-resources",
@@ -601,7 +868,7 @@ describe("local MCP v2", () => {
       connection: {
         operations: ["get_project_revision_file", "get_renderer_capabilities"],
         deliveryModes: ["local_file"],
-        previewLimits: {},
+        previewLimits: { maxDpi: 300 },
       },
     };
     const operationAvailability = {
@@ -611,7 +878,7 @@ describe("local MCP v2", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation((_url, init) => {
         expect(new Headers(init?.headers).get("Prefer")).toBe(
-          "operation-availability",
+          "operation-availability, preview-limits",
         );
         return Promise.resolve(
           Response.json({ capabilities, operationAvailability }),
@@ -647,6 +914,40 @@ describe("local MCP v2", () => {
     }
   });
 
+  it("explains invalid Local MCP arguments without exposing values", async () => {
+    const run = vi.fn<NonNullable<McpOperations["runAuthoringOperation"]>>();
+    const server = await connect({ ...operations, runAuthoringOperation: run });
+    const draft = asRecord(
+      await server.request("tools/call", {
+        name: "get_project_draft_file",
+        arguments: { projectId, path: secret, offset: secret, extra: secret },
+      }),
+    );
+    expect(draft.isError).toBe(true);
+    expect(asRecordArray(draft.content)[0]?.text).toMatch(
+      /Missing version.*Invalid offset.*Unknown field extra/,
+    );
+    expect(JSON.stringify(draft)).not.toContain(secret);
+    const many = asRecord(
+      await server.request("tools/call", {
+        name: "get_render_status",
+        arguments: {
+          jobId,
+          waitSeconds: 99,
+          ...Object.fromEntries(
+            Array.from({ length: 20 }, (_, i) => [`extra${i}`, secret]),
+          ),
+        },
+      }),
+    );
+    expect(many.isError).toBe(true);
+    expect(asRecordArray(many.content)[0]?.text).toMatch(
+      /waitSeconds.*at most 10.*omitted/,
+    );
+    expect(JSON.stringify(many)).not.toContain(secret);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("reports unknown requirements and truncation in Local MCP entrypoint checks", async () => {
     const unknownRequirements = [
       {
@@ -658,8 +959,9 @@ describe("local MCP v2", () => {
     ];
     const server = await connect({
       ...operations,
-      runAuthoringOperation: () =>
-        Promise.resolve({
+      runAuthoringOperation: (_, input) => {
+        expect(input).toMatchObject({ engine: "lualatex" });
+        return Promise.resolve({
           version: 1,
           checkerVersion: DOCUMENT_CHECKER_VERSION,
           runtimeDigest: null,
@@ -682,12 +984,12 @@ describe("local MCP v2", () => {
             truncated: true,
           },
           items: [],
-        }),
+        });
+      },
     });
     const result = await server.request("tools/call", {
       name: "check_document_requirements",
       arguments: {
-        engine: "lualatex",
         revision: { projectId, revisionId, inspectEntrypoint: true },
       },
     });
@@ -697,7 +999,7 @@ describe("local MCP v2", () => {
     );
     expect(result).toHaveProperty(
       "content.0.text",
-      "Unknown entrypoint requirements (1) are listed in sourceCandidates.unknownRequirements. Entrypoint inspection was truncated.",
+      "Engine lualatex. Unknown entrypoint requirements (1) are listed in sourceCandidates.unknownRequirements. Entrypoint inspection was truncated.",
     );
   });
 
@@ -762,7 +1064,7 @@ describe("local MCP v2", () => {
       structuredContent: { result: { renderedPdfFonts: { items: [font] } } },
       content: [
         {
-          text: 'Normal use of minted needs a program that this Renderer does not run. See externalProcessing. Fonts not confirmed in the finished PDF: "Fixture-Bold" (not_listed). See renderedPdfFonts.',
+          text: 'Engine lualatex. Normal use of minted needs a program that this Renderer does not run. See externalProcessing. Fonts not confirmed in the finished PDF: "Fixture-Bold" (not_listed). See renderedPdfFonts.',
         },
       ],
     });
@@ -939,6 +1241,7 @@ describe("local MCP v2", () => {
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(Response.json(restricted))
+      .mockResolvedValueOnce(Response.json(legacy))
       .mockResolvedValueOnce(Response.json(legacy));
     try {
       const client = new RendererClient(
@@ -962,14 +1265,20 @@ describe("local MCP v2", () => {
           },
         });
       }
-      for (const [url, options] of fetch.mock.calls) {
+      for (const [url] of fetch.mock.calls) {
         expect(url).toEqual(
           new URL("https://renderer.example.test/api/v1/environment"),
         );
-        expect(new Headers(options?.headers).get("Prefer")).toBe(
-          "operation-availability",
-        );
       }
+      expect(
+        fetch.mock.calls.map(([, options]) =>
+          new Headers(options?.headers).get("Prefer"),
+        ),
+      ).toEqual([
+        "operation-availability, preview-limits",
+        "operation-availability, preview-limits",
+        "operation-availability",
+      ]);
     } finally {
       fetch.mockRestore();
     }
@@ -1242,6 +1551,38 @@ describe("local MCP v2", () => {
       },
       {
         name: "update_project_output_retention",
+        input: { change: "cleanup", cursor: "job_1" },
+        method: "PATCH",
+        path: "/output-retention",
+        result: {
+          projectId,
+          mode: "final",
+          immediate: false,
+          keptJobs: [],
+          nextCursor: null,
+          plan: {
+            change: "cleanup",
+            immediate: false,
+            target: null,
+            planHash,
+            expiresOnRelease: false,
+            cleanup: {
+              planHash,
+              expiresAt: "2030-01-01T00:00:00Z",
+              changed: 0,
+              expiresNow: 0,
+              estimatedReleaseBytes: 0,
+              freedBytes: 0,
+              entries: [],
+              affectedUsers: [],
+              applied: false,
+              nextCursor: null,
+            },
+          },
+        },
+      },
+      {
+        name: "update_project_output_retention",
         input: { change: "release-all" },
         method: "PATCH",
         path: "/output-retention",
@@ -1367,6 +1708,68 @@ describe("local MCP v2", () => {
     } finally {
       fetch.mockRestore();
     }
+  });
+
+  it("browses Sources without a local output directory, including failed Jobs", async () => {
+    const renderer = new RendererClient(
+      "https://renderer.example.test",
+      secret,
+    );
+    const source = {
+      id: sourceId,
+      createdAt: job.createdAt,
+      availability: "ready" as const,
+      size: job.sourceSize,
+      sha256: job.sourceSha256,
+      expiresAt: job.retentionExpiresAt,
+    };
+    const sources = { items: [source], hasMore: false, nextCursor: null };
+    const detail = { ...source, paths: ["章/data.csv"], nextOffset: null };
+    const list = vi.spyOn(renderer, "listSources").mockResolvedValue(sources);
+    const read = vi.spyOn(renderer, "getSourcePage").mockResolvedValue(detail);
+    vi.spyOn(renderer, "renewJobTicket").mockResolvedValue({
+      jobTicket: "test-ticket",
+      expiresAt: job.retentionExpiresAt,
+    });
+    vi.spyOn(renderer, "job").mockResolvedValue({
+      ...job,
+      sourceId,
+      status: "failed",
+    });
+    const connection = await connect(
+      createMcpOperations({ clientFactory: () => Promise.resolve(renderer) }),
+    );
+    const browse = (args: Record<string, unknown>) =>
+      connection.request("tools/call", {
+        name: "list_projects",
+        arguments: args,
+      });
+    expect(await browse({ sources: true })).toMatchObject({
+      structuredContent: { result: { sources } },
+    });
+    list.mockResolvedValueOnce({
+      ...sources,
+      items: [],
+      skippedFileNameCount: 1,
+    });
+    const filters = { fileName: "main", project: "Paper", date: "2026-01-01" };
+    const skipped = asRecord(await browse({ sources: true, ...filters }));
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining(filters));
+    expect(JSON.stringify(skipped.content)).toContain(
+      "One source could not be searched by file name.",
+    );
+    expect(await browse(filters)).toMatchObject({ isError: true });
+    for (const args of [{ sourceId, offset: 1 }, { jobId }]) {
+      const result = asRecord(await browse(args));
+      expect(result).toMatchObject({
+        structuredContent: { result: { source: detail } },
+      });
+      expect(JSON.stringify(result.content)).toContain("章/data.csv");
+    }
+    expect(read.mock.calls.map(([id, offset]) => [id, offset])).toEqual([
+      [sourceId, 1],
+      [sourceId, undefined],
+    ]);
   });
 
   it("saves a one-off Source ZIP and nested binary files without overwriting", async () => {
@@ -1590,6 +1993,20 @@ describe("local MCP v2", () => {
 
   it("uses the scoped Gateway routes for draft and PDF operations and returns recovery details", async () => {
     const client = new RendererClient("https://renderer.example.test/", secret);
+    const draftPage = {
+      draft: {
+        projectId,
+        version: 5,
+        entrypoint: "main.tex",
+        baseRevisionId: revisionId,
+        engine: "lualatex",
+        outputs: ["pdf"],
+        files: [{ path: "main.tex", sourcePath: "main.tex", sourceId }],
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+      },
+      nextCursor: "draft-next",
+    };
     const pdfSha256 = "1".repeat(64);
     const origin = "https://renderer.example.test";
     const calls: Array<{
@@ -1611,13 +2028,20 @@ describe("local MCP v2", () => {
           method: options?.method ?? "GET",
           body: options?.body,
         });
-        if (url.pathname.endsWith("/draft"))
-          return Promise.resolve(Response.json({ draft: null }));
+        if (url.pathname.endsWith("/draft") && !url.searchParams.has("cursor"))
+          return Promise.resolve(
+            Response.json(
+              url.searchParams.has("pageSize") ? draftPage : { draft: null },
+            ),
+          );
         if (url.pathname.endsWith("/draft/preview"))
           return Promise.resolve(
             Response.json({ jobId, version: 5, reused: true }),
           );
-        if (url.pathname.endsWith("/changes"))
+        if (
+          url.pathname.endsWith("/changes") ||
+          url.pathname.endsWith("/draft")
+        )
           return Promise.resolve(
             Response.json(
               {
@@ -1655,6 +2079,34 @@ describe("local MCP v2", () => {
         call("get_project_draft", { projectId }),
       ).resolves.toMatchObject({
         structuredContent: { success: true, result: { draft: null } },
+      });
+      await expect(
+        call("get_project_draft", { projectId, pageSize: 1 }),
+      ).resolves.toMatchObject({
+        structuredContent: { success: true, result: draftPage },
+        content: [
+          {
+            type: "text",
+            text: expect.stringContaining(
+              '"nextCursor":"draft-next"',
+            ) as unknown,
+          },
+        ],
+      });
+      await expect(
+        call("get_project_draft", { projectId, cursor: draftPage.nextCursor }),
+      ).resolves.toMatchObject({
+        isError: true,
+        structuredContent: {
+          error: {
+            code: "DRAFT_VERSION_CONFLICT",
+            status: 409,
+            currentVersion: 6,
+          },
+        },
+        content: [
+          { type: "text", text: expect.stringContaining("cursor") as unknown },
+        ],
       });
       const changes = {
         version: 5,
@@ -1700,6 +2152,16 @@ describe("local MCP v2", () => {
           body: undefined,
         },
         {
+          path: `/api/v1/projects/${projectId}/draft?pageSize=1`,
+          method: "GET",
+          body: undefined,
+        },
+        {
+          path: `/api/v1/projects/${projectId}/draft?cursor=draft-next`,
+          method: "GET",
+          body: undefined,
+        },
+        {
           path: `/api/v1/projects/${projectId}/draft/changes`,
           method: "POST",
           body: JSON.stringify(changes),
@@ -1710,7 +2172,7 @@ describe("local MCP v2", () => {
           body: JSON.stringify({ version: 5 }),
         },
         {
-          path: `/api/v1/job-tickets/${jobId}/pdf-inspection?pdfSha256=${pdfSha256}&cursor=encoded-cursor`,
+          path: `/api/v1/job-tickets/${jobId}/pdf-inspection?pdfSha256=${pdfSha256}&cursor=encoded-cursor&details=v2`,
           method: "GET",
           body: undefined,
         },
@@ -1792,6 +2254,7 @@ describe("local MCP v2", () => {
               Response.json({
                 search: {
                   query: "ams",
+                  state: "not_checked",
                   matches: ["amsmath"],
                   nextCursor: null,
                 },
@@ -1891,8 +2354,14 @@ describe("local MCP v2", () => {
       ).resolves.toMatchObject({
         structuredContent: {
           success: true,
-          result: { search: { matches: ["amsmath"] } },
+          result: { search: { matches: ["amsmath"], state: "not_checked" } },
         },
+        content: [
+          {
+            type: "text",
+            text: expect.stringContaining("not_checked") as unknown,
+          },
+        ],
       });
       await expect(
         call("read_render_log", { jobId, startLine: 2 }),

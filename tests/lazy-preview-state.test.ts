@@ -7,7 +7,7 @@ import {
   sourcePipelineFixture,
   pipelineDocument,
 } from "./helpers/source-pipeline.js";
-import { previewPageCount } from "../apps/renderer-worker/src/preview-metadata.js";
+import { previewMetadata } from "../apps/renderer-worker/src/preview-metadata.js";
 
 async function fixture(lazy = true) {
   const f = await sourcePipelineFixture();
@@ -341,13 +341,39 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
             sha256: "0".repeat(64),
           },
         ];
-      expect(await previewPageCount(path, artifacts)).toBeUndefined();
+      expect(await previewMetadata(path, artifacts)).toBeUndefined();
       await writeFile(
         join(path, ".preview-info.json"),
         '{"schemaVersion":1,"pages":3,"dpi":150}',
       );
-      expect(await previewPageCount(path, artifacts)).toBe(3);
-      await expect(previewPageCount(path, [])).rejects.toMatchObject({
+      expect(await previewMetadata(path, artifacts)).toEqual({ page_count: 3 });
+      const pageSizes = [
+        { width: 595.28, height: 841.89 },
+        { width: 720, height: 360 },
+        null,
+      ];
+      for (const sizes of [
+        pageSizes,
+        [pageSizes[0]],
+        [null, { width: -1, height: 12 }, null],
+      ]) {
+        await writeFile(
+          join(path, ".preview-info.json"),
+          JSON.stringify({
+            schemaVersion: 1,
+            pages: 3,
+            dpi: 150,
+            pageSizes: sizes,
+          }),
+        );
+        expect(await previewMetadata(path, artifacts)).toEqual({
+          page_count: 3,
+          ...(sizes === pageSizes && {
+            page_sizes_json: JSON.stringify(pageSizes),
+          }),
+        });
+      }
+      await expect(previewMetadata(path, [])).rejects.toMatchObject({
         code: "PREVIEW_METADATA_INVALID",
       });
       await writeFile(
@@ -357,18 +383,18 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
       const pdf = [
         { path: "result.pdf", type: "pdf", size: 8, sha256: "0".repeat(64) },
       ];
-      expect(await previewPageCount(path, pdf, true)).toBe(3);
-      await expect(previewPageCount(path, pdf)).rejects.toMatchObject({
+      expect(await previewMetadata(path, pdf, true)).toEqual({ page_count: 3 });
+      await expect(previewMetadata(path, pdf)).rejects.toMatchObject({
         code: "PREVIEW_METADATA_INVALID",
       });
-      await expect(previewPageCount(path, [], true)).rejects.toMatchObject({
+      await expect(previewMetadata(path, [], true)).rejects.toMatchObject({
         code: "PREVIEW_METADATA_INVALID",
       });
       await writeFile(
         join(path, ".preview-info.json"),
         '{"schemaVersion":1,"pages":101,"dpi":150}',
       );
-      await expect(previewPageCount(path, artifacts)).rejects.toMatchObject({
+      await expect(previewMetadata(path, artifacts)).rejects.toMatchObject({
         code: "PREVIEW_METADATA_INVALID",
       });
     } finally {

@@ -7,7 +7,7 @@ navOrder: 80
 updated: "2026-11-25"
 since: "v1.0.0"
 revision: "d10a32f06f71"
-translatedFrom: "45f8ba5b11f9"
+translatedFrom: "3c9cefc3d826"
 ---
 
 ## Redigera en guide {#本文を編集する}

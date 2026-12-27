@@ -248,6 +248,14 @@ function waitFor(assertion: () => void | Promise<void>) {
   return vi.waitFor(assertion, { timeout: 10_000, interval: 50 });
 }
 
+async function discardEdits(page: Page) {
+  await page.keyboard.press("Escape");
+  await page
+    .locator('dialog[aria-labelledby^="discard-title-"] .danger')
+    .click();
+  await expect.poll(() => page.locator("dialog[open]").count()).toBe(0);
+}
+
 async function checkPasswordToggle(page: Page) {
   const input = page.locator('[name="password"]');
   const button = page.locator(".secret-field button");
@@ -450,8 +458,7 @@ for (const action of ["create", "reset"]) {
       expect(await input.getAttribute("aria-invalid")).toBeNull();
       expect(await input.getAttribute("type")).toBe("text");
       const original = await input.elementHandle();
-      await page.keyboard.press("Escape");
-      await dialog.waitFor({ state: "detached" });
+      await discardEdits(page);
       // The dialog loses "open" before its close event clears the field.
       await expect
         .poll(() =>
@@ -494,8 +501,7 @@ describe("shipped login UI", () => {
     const box = await submit.boundingBox();
     if (box === null) throw new Error("Submit button has no visible bounds");
     expect(box.y + box.height).toBeLessThanOrEqual(390);
-    await f.page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "detached" });
+    await discardEdits(f.page);
     expect(f.writes).toEqual([]);
     expect(f.errors).toEqual([]);
   });

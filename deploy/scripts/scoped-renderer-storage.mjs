@@ -253,12 +253,28 @@ export function readProjectHardLimits(pool, project) {
     const reader = guarded
       ? ["-I", "-B", "-S", "-c", guarded.source(quotaReader).toString()]
       : ["-I", "-B", "-S", quotaReader];
-    quota = JSON.parse(
+    const local = process.getuid() === 0;
+    const query = () =>
       command("/usr/bin/python3", [
         ...reader,
-        ...(process.getuid() === 0 ? ["read", path] : ["client"]),
-      ]),
-    );
+        ...(local ? ["read", path] : ["client"]),
+      ]);
+    // A disconnected socket can return EOF before the service writes its
+    // reply. Require a fresh, complete answer. Never retry a negative verdict.
+    let response;
+    try {
+      response = query();
+    } catch (error) {
+      if (
+        local ||
+        !/^(?:\[Errno 104\] Connection reset by peer|timed out)\s*$/.test(
+          String(error?.stderr ?? ""),
+        )
+      )
+        throw error;
+      response = "";
+    }
+    quota = JSON.parse(!local && !response ? query() : response);
   } catch (error) {
     // A busy host can delay the reader. That says nothing about the limits, so
     // let callers tell it apart from a refused or changed quota.

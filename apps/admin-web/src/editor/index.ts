@@ -2,7 +2,11 @@ import { connectionMessage } from "../browser/request-error.js";
 import { fontChoice } from "../browser/font-choice.js";
 import { loginLink } from "../browser/login-link.js";
 import type { SessionRecovery } from "../browser/session-recovery.js";
-import { installDialogTriggers, openDialog } from "../browser/dialogs.js";
+import {
+  installDialogTriggers,
+  openDialog,
+  requestDialogClose,
+} from "../browser/dialogs.js";
 import { Compartment, EditorState, Text } from "@codemirror/state";
 import {
   EditorView,
@@ -31,7 +35,8 @@ import {
   type RefreshEvent,
 } from "@latex-renderer/client-core/browser-refresh";
 import { formatEngine, formatDate } from "../browser/format.js";
-import { texErrorHtml } from "../browser/errors.js";
+import { publicRenderMessage } from "@latex-renderer/contracts/render-messages";
+import { texErrorHtml, texErrorKey } from "../browser/errors.js";
 import { statusIcon } from "../browser/status.js";
 import { errorLines } from "./error-lines.js";
 import {
@@ -349,7 +354,7 @@ export async function installEditor(
         : "primary";
     setText(accept, action);
     dialog.returnValue = "";
-    element("editor-dismiss").onclick = () => dialog.close();
+    element("editor-dismiss").onclick = () => requestDialogClose(dialog);
     return new Promise<string | undefined>((resolve) => {
       dialog.addEventListener(
         "close",
@@ -1224,7 +1229,7 @@ export async function installEditor(
       row.className = "issue err";
       const title = document.createElement("h3");
       title.dataset.icon = "failure";
-      const known = explanations.get(message);
+      const known = explanations.get(texErrorKey(message));
       title.textContent = known ? text(known[0]) : message;
       const body = document.createElement("div");
       row.append(title, body);
@@ -1296,7 +1301,10 @@ export async function installEditor(
             .catch(() => "")
         : "";
       if (diagnosticsTicket !== ticket || !isAlive()) return;
-      diagnostics = errors.slice(0, 200);
+      diagnostics = errors.slice(0, 200).map((item) => ({
+        ...item,
+        message: publicRenderMessage(item.message, null) ?? "",
+      }));
       diagnosticLog = log;
       markErrors();
       updateDiagnostics(() => {
@@ -1520,7 +1528,10 @@ export async function installEditor(
     const dialog = element(id, HTMLDialogElement);
     trigger.addEventListener("click", () => {
       if (dialog === keep) chooseFonts(false);
-      openDialog(dialog, { trigger });
+      openDialog(dialog, {
+        trigger,
+        immediate: dialog.id === "editor-settings-dialog",
+      });
     });
   }
   search.addEventListener("click", () => {
@@ -1779,7 +1790,7 @@ export async function installEditor(
     fileMenu.open = false;
     void mutate(() => patchFiles({ entrypoint: path, files: [] }, path));
   });
-  element("editor-keep-cancel").onclick = () => keep.close();
+  element("editor-keep-cancel").onclick = () => requestDialogClose(keep);
   element("editor-keep-form").addEventListener("submit", (event) => {
     event.preventDefault();
     void saveRevision();

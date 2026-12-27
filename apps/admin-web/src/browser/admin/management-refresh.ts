@@ -207,7 +207,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
         (e.target.closest("dialog.admin-dialog") ||
           (button?.closest("#content") &&
             button.matches(
-              "[data-config],[data-maint],[data-worker],#ticket-revoke,[data-backup],#retention-edit,[data-tex-action],#tex-country,[data-update-action]",
+              "[data-config],[data-retention],[data-maint],[data-worker],#ticket-revoke,[data-backup],#retention-edit,[data-tex-action],#tex-country,[data-update-action]",
             )))) ||
       (e.target.closest("dialog[data-changed]") &&
         !button?.matches("[data-review]"))

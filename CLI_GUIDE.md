@@ -16,6 +16,7 @@ n624-latex render /path/to/project
 n624-latex jobs list --status succeeded
 n624-latex jobs get job_...
 n624-latex jobs download job_... --output .render
+n624-latex jobs download job_... --bundle --output .render
 n624-latex jobs download job_... --preview-page 2 --dpi 300 --output .render
 ```
 
@@ -52,6 +53,8 @@ clear the final selection and check `projects retention <project-id>`. Preview
 and repeat the same command with `--plan-hash <planHash>` to confirm. Use
 `--json` for structured output. The rendering key needs `render:project:state:read`
 to inspect the selection and `render:project:state:write` to change it.
+
+Use `projects set-retention <project-id> cleanup` to review unprotected results, including trials after a final selection. Review `plan.cleanup` and repeat with `--plan-hash <planHash>` within 15 minutes. Each confirmed page expires immediately. Use `--cursor <nextCursor>` on both calls for another page. Saved revisions, PDF reviews, final versions and separate holds stay in place.
 
 ### Storage and revision cleanup
 

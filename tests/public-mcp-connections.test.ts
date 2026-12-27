@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBrowserConsent } from "../apps/public-mcp-gateway/src/browser-consent.js";
-import type { NewAuthorization } from "../apps/public-mcp-gateway/src/connections.js";
+import {
+  canSwitchScopes,
+  type NewAuthorization,
+} from "../apps/public-mcp-gateway/src/connections.js";
 import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairing.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
 import { createHttpsDispatch } from "../apps/public-mcp-gateway/src/https-dispatch.js";
@@ -66,7 +69,48 @@ function fixture(store = open()) {
   return { store, https, agent, profile, input };
 }
 
+it("keeps one reference per item within a connection only", () => {
+  const references = new RelayReferences(Buffer.alloc(32, 7));
+  const connection = {
+    instanceId: "instance-a",
+    profileId: "profile-a",
+  } as Parameters<RelayReferences["seal"]>[0];
+  const others = [
+    { ...connection, profileId: "profile-b" },
+    { ...connection, instanceId: "instance-b" },
+  ];
+  const id = "job_" + "a".repeat(32);
+  const reference = references.seal(connection, "object", id);
+  expect(references.seal(connection, "object", id)).toBe(reference);
+  expect(references.open(connection, "object", reference)).toBe(id);
+  expect(reference).not.toContain("a".repeat(32));
+  const different = [
+    references.seal(connection, "cursor", id),
+    references.seal(connection, "object", "job_" + "b".repeat(32)),
+    new RelayReferences(Buffer.alloc(32, 8)).seal(connection, "object", id),
+    ...others.map((other) => references.seal(other, "object", id)),
+  ];
+  // The first 16 characters after the prefix hold the nonce.
+  const nonce = (value: string) => value.replace("lrref_", "").slice(0, 16);
+  expect(new Set([reference, ...different].map(nonce)).size).toBe(6);
+  for (const other of others)
+    expect(() => references.open(other, "object", reference)).toThrow();
+  expect(() => references.open(connection, "cursor", reference)).toThrow();
+});
+
 describe("public MCP connection storage", () => {
+  it("prevents a method switch adding scopes or dropping the base for deletion", () => {
+    expect(canSwitchScopes(["mcp:read"], ["mcp:read", "mcp:cancel"])).toBe(
+      false,
+    );
+    expect(canSwitchScopes(["mcp:read", "mcp:delete"], ["mcp:delete"])).toBe(
+      false,
+    );
+    expect(canSwitchScopes(["mcp:read", "mcp:delete"], ["mcp:read"])).toBe(
+      true,
+    );
+    expect(canSwitchScopes(["mcp:delete"], ["mcp:delete"])).toBe(true);
+  });
   it("removes an expired approval after seven days and keeps the profile ID", () => {
     const { store, https, profile, input } = fixture();
     expect(expiredConnectionRetentionMs).toBe(7 * 86_400_000);
@@ -501,6 +545,27 @@ describe("public MCP connection storage", () => {
       }
     },
   );
+  it("binds cleanup user IDs to the connection in previews and results", () => {
+    const { store, agent, input } = fixture();
+    const auth = store.createAuthorization(
+      { ...input, transportId: agent.id },
+      0,
+    );
+    const references = new RelayReferences(Buffer.alloc(32, 6));
+    const userId = "user_" + "a".repeat(32);
+    const cleanup = { affectedUsers: [userId], entries: [{ userId }] };
+    for (const result of [{ cleanup }, { plan: { cleanup } }]) {
+      const sealed = references.result(auth, { result });
+      expect(JSON.stringify(sealed)).not.toContain(userId);
+      expect(references.arguments(auth, sealed)).toEqual({ result });
+      expect(() =>
+        references.arguments(
+          { ...auth, profileId: auth.profileId + "2" },
+          sealed,
+        ),
+      ).toThrow();
+    }
+  });
   it("distinguishes an older connected agent from an offline agent", async () => {
     const { store, agent, input } = fixture();
     const auth = store.createAuthorization(

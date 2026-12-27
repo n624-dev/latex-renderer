@@ -1,0 +1,5 @@
+tests/browser/admin-information.browser.ts
+tests/browser/admin-notifications.browser.ts
+tests/browser/app-production.browser.ts
+tests/browser/app-render.browser.ts
+tests/browser/app-source-download.browser.ts

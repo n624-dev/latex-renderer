@@ -9,6 +9,27 @@ export {
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+// Count the entire JSON-RPC reply, including the envelope and any metadata.
+export function assertCatalogHeadroom(
+  reply: { result: { tools?: readonly { name: string }[] } },
+  wire = JSON.stringify(reply),
+): void {
+  const bytes = Buffer.byteLength(wire);
+  const limit = 256 * 1024;
+  if (bytes < limit * 0.9) return;
+  const largest = (reply.result.tools ?? [])
+    .map((tool) => ({
+      name: tool.name,
+      bytes: Buffer.byteLength(JSON.stringify(tool)),
+    }))
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, 5)
+    .map(({ name, bytes }) => `${name} (${bytes} bytes)`);
+  throw new Error(
+    `tools/list uses ${bytes} of ${limit} bytes (at least 90%). The largest tools are ${largest.join(", ")}.`,
+  );
+}
+
 // Clients compile patterns with their own engine, some with Python's `re`. One
 // unreadable pattern makes ChatGPT refuse every tool of the server.
 function assertPortablePatterns(value: unknown): void {

@@ -193,7 +193,7 @@ export async function startServerSetupWeb(host, options = {}) {
     sessionToken = token(),
     csrf = token();
   const bootstrapUntil = performance.now() + Math.min(5 * 60_000, lifetimeMs);
-  let ticketApproval;
+  let ticketApproval, relayApproval;
   let exchanged = false,
     failures = 0,
     origin,
@@ -296,7 +296,15 @@ export async function startServerSetupWeb(host, options = {}) {
       if (request.method === "GET" && !statusRead) {
         if (url.pathname === "/") {
           const locale = browserSetupLocale(request.headers["accept-language"]);
-          send(response, 200, serverSetupHtml(locale), "text/html");
+          send(
+            response,
+            200,
+            serverSetupHtml(
+              locale,
+              !lan && Boolean(dashboard?.setupNotifications),
+            ),
+            "text/html",
+          );
           return;
         }
         const assets = {
@@ -330,6 +338,8 @@ export async function startServerSetupWeb(host, options = {}) {
           "/api/points",
           "/api/action",
           "/api/ticket-keys",
+          "/api/relay-https",
+          "/api/notifications",
           "/api/backup-status",
           "/api/network",
           "/api/preview",
@@ -481,6 +491,47 @@ export async function startServerSetupWeb(host, options = {}) {
             ? await dashboard.setupOwners()
             : await dashboard.setupPoints(),
         );
+        return;
+      } else if (path === "/api/relay-https") {
+        record(body, ["action", "approval"]);
+        if (
+          !installed ||
+          !dashboard?.setupRelay ||
+          !["status", "enable", "disable"].includes(body.action) ||
+          (body.action === "status" && body.approval !== "") ||
+          typeof body.approval !== "string" ||
+          (body.approval &&
+            (body.approval !== relayApproval?.id ||
+              body.action !== relayApproval.action))
+        )
+          throw new ServerSetupSessionError("INVALID_REQUEST");
+        changing = true;
+        relayApproval = undefined;
+        try {
+          const result = await dashboard.setupRelay(body);
+          if (result.approval)
+            relayApproval = { id: result.approval, action: body.action };
+          send(response, 200, result);
+        } finally {
+          changing = false;
+        }
+        return;
+      } else if (path === "/api/notifications") {
+        if (
+          lan ||
+          !installed ||
+          !dashboard?.setupNotifications ||
+          !["status", "set", "disable", "test"].includes(body?.action)
+        )
+          throw new ServerSetupSessionError("FORBIDDEN");
+        changing = true;
+        try {
+          const { webhook, smtp, kinds, fields } =
+            await dashboard.setupNotifications(body);
+          send(response, 200, { webhook, smtp, kinds, fields });
+        } finally {
+          changing = false;
+        }
         return;
       } else if (path === "/api/ticket-keys") {
         record(body, ["action", "kid", "reason", "approval"]);

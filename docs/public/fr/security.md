@@ -6,8 +6,8 @@ description: Protégez vos identifiants et vos fichiers et découvrez les limite
 navOrder: 71
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3006935e1570"
-translatedFrom: "2ab665266fea"
+revision: "aff47bbea60d"
+translatedFrom: "56776ae94fb7"
 ---
 
 - Si une clé d’API est divulguée, demandez immédiatement à l’administrateur de la révoquer et d’en émettre une autre.
@@ -24,6 +24,8 @@ translatedFrom: "2ab665266fea"
 Toutes les sources LaTeX et pièces jointes sont traitées comme des entrées non fiables. Les liens symboliques, l’accès au shell depuis TeX, l’exécution de commandes externes et les connexions réseau hors du conteneur sont désactivés. Respectez l’isolation, les délais et les limites applicables aux fichiers.
 
 ## Espaces publics et administration {#公開領域と管理領域}
+
+**Télécharger les fichiers d’entrée d’autres utilisateurs** — Seuls les propriétaires peuvent autoriser séparément les administrateurs et les clés API d’administration. L’accès est désactivé par défaut, même avec `admin:*`. Le motif et le résultat de chaque téléchargement sont consignés. Seuls les propriétaires peuvent télécharger les fichiers d’entrée des propriétaires. Si l’accès change avant la confirmation, rouvrez la fenêtre et vérifiez le réglage actuel.
 
 La documentation et les téléchargements publics, les pages authentifiées (`/app/` et `/admin/`) et l’API de rendu possèdent des routes distinctes sous une même origine HTTPS canonique.
 

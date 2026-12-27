@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/contracts",
-  "version": "1.11.0-rc.2",
+  "version": "1.11.0-rc.3",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -19,9 +19,17 @@
       "types": "./dist/request-id.d.ts",
       "import": "./dist/request-id.js"
     },
+    "./font-upload": {
+      "types": "./dist/font-upload.d.ts",
+      "import": "./dist/font-upload.js"
+    },
     "./draft-replies": {
       "types": "./dist/draft-replies.d.ts",
       "import": "./dist/draft-replies.js"
+    },
+    "./render-messages": {
+      "types": "./dist/render-messages.d.ts",
+      "import": "./dist/render-messages.js"
     },
     "./host-resource-wait": {
       "types": "./dist/host-resource-wait.d.ts",

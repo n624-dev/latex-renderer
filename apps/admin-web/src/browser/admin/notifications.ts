@@ -15,6 +15,8 @@ const updates = ["softwareUpdates", "/admin/updates/"] as const;
 const tex = ["texEnvironment", "/admin/tex-environment/"] as const;
 const backups = ["backups", "/admin/backups/"] as const;
 const destinations = {
+  delivery_failed: ["delivery", "/admin/notifications/#delivery"],
+  font_unavailable: ["jobs", "/admin/jobs/"],
   sign_in_pending: ["users", "/admin/users/"],
   update_failed: updates,
   update_withheld: updates,
@@ -62,6 +64,30 @@ export function createNotifications(view: AdminView) {
     dailyHeader(out);
     let items: Entry[] = [];
     let writable = false;
+    let delivery = "";
+    function deliveryStatus(value: unknown) {
+      const data = (value as { delivery?: unknown } | null)?.delivery;
+      if (me.role !== "owner" || !Array.isArray(data)) return "";
+      const lines = data.map((item: unknown) => {
+        if (
+          !item ||
+          typeof item !== "object" ||
+          !("channel" in item) ||
+          (item.channel !== "webhook" && item.channel !== "smtp") ||
+          !("pending" in item) ||
+          typeof item.pending !== "number" ||
+          !Number.isSafeInteger(item.pending) ||
+          item.pending < 0 ||
+          !("enabled" in item) ||
+          typeof item.enabled !== "boolean" ||
+          !("failed" in item) ||
+          typeof item.failed !== "boolean"
+        )
+          throw new Error(invalid);
+        return `<li><strong>${item.channel === "webhook" ? "Webhook" : "SMTP"}</strong> <span>${label(item.failed ? "failed" : item.enabled ? "enabled" : "disabled")}</span> <span>${label("queued")} ${item.pending}</span></li>`;
+      });
+      return `<section id="delivery"><h2>${label("delivery")}</h2><ul class="ops" role="list">${lines.join("")}</ul><code>sudo n624-latex server setup --web</code></section>`;
+    }
     const pending = new Set<string>();
     const invalid = t("theServerReturnedAnInvalidResponse");
     const time = (key: AdminMessage, value: string) =>
@@ -111,7 +137,8 @@ export function createNotifications(view: AdminView) {
           group(
             "notificationPast",
             items.filter((item) => item.closedAt),
-          ),
+          ) +
+          delivery,
       );
       if (id && (moved || removed))
         document
@@ -172,6 +199,7 @@ export function createNotifications(view: AdminView) {
       view.closeAdminDialog();
       writable = false;
       items = [];
+      delivery = "";
       out.replaceChildren();
       ok.textContent = "";
       showNotificationCount();
@@ -186,9 +214,13 @@ export function createNotifications(view: AdminView) {
         sources: [
           identityCheck(me),
           adminSource("/notifications?all=true", (value) => {
+            delivery = deliveryStatus(value);
             items = readPage(value, isEntry, invalid).items.filter(
               (item) =>
-                me.role === "owner" || destinations[item.cause] !== backups,
+                me.role === "owner" ||
+                (destinations[item.cause] !== backups &&
+                  item.cause !== "delivery_failed" &&
+                  item.cause !== "font_unavailable"),
             );
             return display();
           }),

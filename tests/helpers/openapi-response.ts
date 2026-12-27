@@ -36,7 +36,7 @@ export function responseContract(
     readOpenApi(`openapi/${name}.openapi.yaml`) as OpenApiDocument;
   const doc = read(surface);
   ajv.addSchema(doc, id(surface));
-  if (surface === "app") ajv.addSchema(read("gateway"), id("gateway"));
+  if (surface !== "gateway") ajv.addSchema(read("gateway"), id("gateway"));
   const pointerSegment = (segment: string) =>
     segment.replaceAll("~", "~0").replaceAll("/", "~1");
 
@@ -48,7 +48,25 @@ export function responseContract(
   ) => {
     const [method = "", path = ""] = operation.split(" ");
     const label = `${surface} ${operation} ${status}`;
-    expect(response.status, label).toBe(status);
+    let diagnostic = label;
+    if (
+      response.status !== status &&
+      response.status >= 400 &&
+      response.headers.get("content-type")?.startsWith("application/json")
+    ) {
+      // Identify the failing route or authorization check without printing a response body.
+      const body = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { error?: { code?: unknown } } | null;
+      const errorCode = body?.error?.code;
+      if (
+        typeof errorCode === "string" &&
+        /^[A-Z][A-Z0-9_]{0,79}$/.test(errorCode)
+      )
+        diagnostic += ` (${errorCode})`;
+    }
+    expect(response.status, diagnostic).toBe(status);
     const responses = doc.paths[path]?.[method.toLowerCase()]?.responses;
     const code = responses?.[status] ? String(status) : "default";
     if (status < 400) succeeded.add(operation);

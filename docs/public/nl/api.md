@@ -6,8 +6,8 @@ description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f19d4b8dae5d"
-translatedFrom: "9de2033cef61"
+revision: "eb2a7ec60805"
+translatedFrom: "14633bc8c7aa"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -79,6 +79,8 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 
 ### Omgeving, lettertypen en diagnostiek {#api-environment}
 
+Resultaten met `not_checked` zijn niet geverifieerd. Bij het zoeken naar pakketten kunt u ook namen van distributies en hulpbestanden vinden.
+
 | Methode | Pad | Doel |
 | --- | --- | --- |
 | `GET` | `/api/v1/environment` | De renderomgeving en limieten opvragen |
@@ -106,9 +108,17 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 | `POST` | `/api/v1/pdf-inspections/compare` | De inspectieresultaten van twee PDF’s vergelijken |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Een inspectie van de opgegeven PDF lezen of aanvragen |
 
-Stuur bij beide verzoeken de header `Prefer: render-production-v1` mee voor uitvoeringsdetails.
+Stuur bij beide verzoeken de header `Prefer: render-production-v2` mee voor uitvoeringsdetails.
 
-- `GET /api/v1/job-tickets/{jobId}/manifest` — Bekijk invoer, omstandigheden en metingen per fase. Stel `limit` in en geef `page.nextOffset` als `offset` door voor de volgende pagina.
+`fontEvidence` / `fontDiff` — Namen, insluiting en deelverzamelingen van PDF-lettertypen worden apart vergeleken van de geregistreerde versies die per taak zijn vastgezet. Er start geen nieuwe inspectie. Ontbrekende of onvolledige gegevens worden overgeslagen.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Bekijk invoer, omstandigheden en metingen per fase. Stel `limit` in en geef `page.nextOffset` als `offset` door voor de volgende pagina. (`Prefer: render-production-v5`) Met `render:pdf:inspect` kun je ook opgeslagen qpdf-meldingen lezen. De pdf kan soms nog worden geopend als de structuurcontrole mislukt.
+  - **Controle van de PDF-structuur**
+    - `passed` — Geslaagd
+    - `failed` — Mislukt
+    - `requires_review` — Controle nodig
+    - `not_checked` — De PDF-structuur kon niet worden gecontroleerd. Vóór versie 8 kon een leesfout als een mislukte controle worden weergegeven. Vraag een nieuw rapport aan.
+- `/api/v1/job-tickets/{jobId}/pdf-inspection` (GET `details=v2`, POST `"details":"v2"`) — Het rapport toont maximaal zes regels van qpdf en vermeldt of er tekst is weggelaten. `report.checks.structure.reasons`, `truncated`. `params.longEdgePx` (384, 512, 768 px) → `pixelWidth` × `pixelHeight`.
 - `POST /api/v1/pdf-inspections/compare` — Vraag eerst voor elke PDF een inspectie aan en wacht op beide rapporten. Vergelijk beide rapporten met de taak-ID’s en de SHA-256 van de PDF’s. Controleer metadata, tekst en pagina-afbeeldingen apart. Een hash alleen garandeert geen reproduceerbaarheid. PDF en SVG kunnen verschillen.
 
 ### Revisies en opslag {#api-revisions}
@@ -124,7 +134,7 @@ Stuur bij beide verzoeken de header `Prefer: render-production-v1` mee voor uitv
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Voorwaarden vervangen bij de verwachte versie |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | De goedgekeurde revisie instellen of wissen |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Onbeschermde resultaten verwijderen (`plan.cleanup`). Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-beoordelingen van het project weergeven of vastleggen |
@@ -144,6 +154,8 @@ Stuur bij beide verzoeken de header `Prefer: render-production-v1` mee voor uitv
 >   - `read-only` — Lezen blijft mogelijk. Projectwijzigingen en het schrijven van bronbestanden zijn geblokkeerd, ook bij eerder gereserveerde uploads.
 >   - `lockdown` (`503 LOCKDOWN`) — Nieuwe aanvragen, bekijken en downloaden zijn geblokkeerd. Overdrachten stoppen. Lopende taken gaan terug naar de wachtrij totdat een beheerder de noodstop opheft. Ook bij een korte stop gaan voorvertoningen, PDF-controles en documenttests terug naar de wachtrij.
 
+`GET /api/v1/projects/{projectId}/draft?pageSize=20` — Stel `pageSize` (1–50) in om de bestanden van het concept per pagina te bekijken. Geef `nextCursor` door als `cursor` tot `nextCursor` gelijk is aan `null`. Negeer bij `DRAFT_VERSION_CONFLICT` de eerdere pagina’s en begin opnieuw zonder `cursor`.
+
 `GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. Volgende pagina — `status=failed&cursor=<nextCursor>`.
 
 Na automatisch opschonen blijven taken in de geschiedenis staan tot de bewaartermijn van de vermelding verstrijkt. Als `status` en `detailAccess` beide `expired` zijn, zijn de details niet meer beschikbaar.
@@ -151,6 +163,16 @@ Na automatisch opschonen blijven taken in de geschiedenis staan tot de bewaarter
 **`POST /api/v1/projects`** De header `Idempotency-Key` is optioneel. Stuur dezelfde naam en sleutel binnen 24 uur opnieuw om de project-ID op te vragen. Bij een andere `displayName` geeft de server `409 IDEMPOTENCY_CONFLICT` terug. Als het project is verwijderd, geeft hij `410 IDEMPOTENT_RESOURCE_GONE` terug.
 
 ## Een bron voor een losse renderopdracht downloaden {#単発sourceのダウンロード}
+
+`GET /api/v1/sources/downloads/list?fileName=main.tex&project=Paper&date=2026-12-20` — Zoek op een deel van het bestandspad, projectnaam of ID en aanmaakdatum (UTC). Je kunt filters combineren. Behoud de filters en gebruik `nextCursor` ook bij een lege pagina. `nextCursor` → `cursor`.
+
+Geef in plaats van `date` twee UTC-tijdstippen op. Het begin `createdFrom` telt mee, het einde `createdBefore` niet.
+
+`skippedFileNameCount` — Elke pagina vermeldt hoeveel bronnen bij het zoeken op bestandsnaam zijn overgeslagen omdat de bestandslijst ontbrak.
+
+`retentionReason=project` — Bewaard zolang een project dit gebruikt. `retentionReason=job` — Bewaard zolang een taak dit gebruikt.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Bewaard zolang een project dit gebruikt. `retention.reasons=["job"]` — Bewaard zolang een taak dit gebruikt.
 
 Gebruik een render-API-sleutel met `render:read:own` en het bron-ID uit de bronreservering, de taakstatus of het resultaat van `create_source` (`source.id`) bij een rechtstreekse Remote MCP-verbinding. Je kunt een beschikbare bron voor een losse renderopdracht downloaden als die van jou is en nog wordt bewaard, ook zonder bijbehorende taak of na een mislukte taak. Bij het aanmaken wordt vastgelegd of de bron kan worden gedownload. Gebruik de project-API’s voor bronnen die ontstaan bij het bewerken of opslaan van een project.
 
@@ -160,7 +182,11 @@ Codeer voor een enkel bestand het volledige relatieve pad binnen het ZIP-bestand
 
 `404` betekent dat de bron onbekend of ontoegankelijk is, of dat het bestand ontbreekt. `409 SOURCE_NOT_READY` betekent dat de upload nog niet is voltooid. `410` maakt onderscheid tussen `SOURCE_EXPIRED`, `SOURCE_DELETED` en `SOURCE_ARCHIVE_UNAVAILABLE` (het archief ontbreekt of de integriteitscontrole is mislukt). `429 SOURCE_DOWNLOAD_LIMIT` geeft aan dat de eigenaar of de dienst het maximumaantal gelijktijdige downloads heeft bereikt. Probeer het opnieuw zodra een overdracht klaar is.
 
-`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` geeft de resultaten van een voltooide taak en de originele bron (`source.zip`) in één ZIP terug. Je hebt alleen de render-API-sleutel nodig waarvan de taak is, met `render:read:own`. Een `jobTicket` is niet nodig. Zonder `includeSource` bevat de ZIP alleen de resultaten. Het gaat om resultaten die nog worden bewaard; voorbeelden en logboeken kunnen eerder verlopen dan de PDF. Alle bestanden worden vóór de overdracht gecontroleerd en als er één niet beschikbaar is, mislukt het hele verzoek. Een lopende taak geeft `409 JOB_NOT_FINISHED` en niet-beschikbare resultaten geven `410 ARTIFACT_NOT_AVAILABLE`. Wordt de verbinding voortijdig verbroken, dan is de ZIP onvolledig. Gooi hem weg en probeer het opnieuw.
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` geeft de resultaten van een voltooide taak en de originele bron (`source.zip`) in één ZIP terug. Je hebt de render-API-sleutel nodig waarvan de taak is, met `render:read:own`. Een `jobTicket` is niet nodig. Zonder `includeSource` bevat de ZIP alleen de resultaten. Het gaat om resultaten die nog worden bewaard; voorbeelden en logboeken kunnen eerder verlopen dan de PDF. Alle bestanden worden vóór de overdracht gecontroleerd en als er één niet beschikbaar is, mislukt het hele verzoek. Een lopende taak geeft `409 JOB_NOT_FINISHED` en niet-beschikbare resultaten geven `410 ARTIFACT_NOT_AVAILABLE`. Wordt de verbinding voortijdig verbroken, dan is de ZIP onvolledig. Gooi hem weg en probeer het opnieuw.
+
+`manifest.json` vermeldt de taak, de engine, de tijden, de productiegegevens, de bestandsgroottes, de SHA-256-hashes en waarom bestanden ontbreken. `source.zip` blijft ongewijzigd.
+
+Voor opgeslagen projecten bevat de ZIP het bestand `source.zip` van de revisie die voor de taak is gebruikt. Voor het downloaden van die revisie is ook `render:project:read` nodig. Bij concepten vermeldt `omitted` de reden `unsaved_draft` en de stappen om de bestanden op te halen. Als die versie nog actueel is, sla je deze op als revisie en download je die.
 
 ## Een taak maken {#ジョブ作成}
 
@@ -177,7 +203,7 @@ Idempotency-Key: <16–200 characters>
 {"size":12345,"sha256":"64 lowercase hexadecimal characters"}
 ```
 
-2. Upload de ZIP alleen als `uploadRequired: true`. Grootte en SHA-256 moeten exact overeenkomen met de reservering. Een geslaagd antwoord is HTTP `204`.
+2. Upload de ZIP alleen als `uploadRequired: true`. Grootte en SHA-256 moeten exact overeenkomen met de reservering. Een geslaagd antwoord is HTTP `204`. Als het opgeslagen ZIP-bestand ontbreekt of de grootte is gewijzigd, gebruik dan een nieuwe sleutel (`Idempotency-Key`) om het opnieuw te uploaden. Met de oorspronkelijke sleutel krijgt u `409 SOURCE_NOT_READY`.
 
 ```http
 PUT /api/v1/sources/{sourceId}/content
@@ -293,6 +319,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Wordt verwijderd, is verwijderd of is verlopen | Maak zo nodig een nieuwe taak |
 
 ### Bewaartermijn en bescherming van lopende downloads {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Bewaartermijn en redenen voor de invoer of het resultaat. De link verloopt apart. `none` = Geen einddatum, `unknown` = Onbekend.
 
 Na automatische opruiming van eenmalige uitvoer kun je de taak opnieuw uitvoeren zolang de Source en de taakgeschiedenis beschikbaar zijn.
 

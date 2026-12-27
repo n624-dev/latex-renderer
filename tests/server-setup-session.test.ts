@@ -572,6 +572,44 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
+  it("chooses and reviews long-term storage and Project mode by name", async () => {
+    const f = fixture();
+    const printed: string[] = [];
+    const select = (key: string) => {
+      const line = printed.findLast((line) =>
+        line.includes(terminalSetupText(key) + " ["),
+      );
+      if (!line) throw new Error("Missing setting " + key);
+      return line.split(".")[0] ?? "";
+    };
+    const answers = [
+      () => "2",
+      () => select("pinningSetting"),
+      () => "deny",
+      () => select("projectOutputMode"),
+      () => "latest",
+      () => "",
+      () => "4",
+      () => "APPLY",
+    ];
+    await runServerSetupCui(f.host, {
+      ask: () => Promise.resolve(answers.shift()?.() ?? ""),
+      print: (line) => printed.push(line),
+    });
+    expect(f.preview.mock.calls[0]?.[0].operator).toMatchObject({
+      allowProjectArtifactPinning: 0,
+      projectOutputMode: 4,
+    });
+    expect(printed.join("\n")).toContain(
+      terminalSetupText("storageYes") + " → " + terminalSetupText("storageNo"),
+    );
+    expect(printed.join("\n")).toContain(
+      terminalSetupText("finalOnly") +
+        " → " +
+        terminalSetupText("latestSuccess"),
+    );
+  });
+
   it("resets a Source retention override with the default choice", async () => {
     const f = fixture();
     f.current.mockReturnValue(
@@ -1328,6 +1366,68 @@ describe("short-lived loopback Web adapter", () => {
   });
 });
 
+it("limits relay checks to the installed host and consumes each foreground approval once", async () => {
+  const setupRelay = vi.fn(({ approval }: Record<string, string>) =>
+    Promise.resolve(approval ? { enabled: true } : { approval: "plan" }),
+  );
+  const f = await webFixture({ dashboard: { setupRelay } });
+  const path = "/api/relay-https",
+    input = { action: "enable", approval: "" },
+    approved = { ...input, approval: "plan" };
+  for (const headers of [
+    { ...f.headers, "X-CSRF-Token": "" },
+    { ...f.headers, "X-Background-Refresh": "1" },
+  ])
+    expect((await f.post(path, input, headers)).status).toBe(403);
+  for (const body of [
+    approved,
+    { ...input, origin: "https://other.example" },
+    { ...input, action: "rotate" },
+  ])
+    expect((await f.post(path, body, f.headers)).ok).toBe(false);
+  expect(setupRelay).not.toHaveBeenCalled();
+  expect((await f.post(path, input, f.headers)).ok).toBe(true);
+  expect(
+    (await f.post(path, { ...approved, action: "disable" }, f.headers)).ok,
+  ).toBe(false);
+  expect((await f.post(path, approved, f.headers)).ok).toBe(true);
+  expect((await f.post(path, approved, f.headers)).ok).toBe(false);
+  expect(setupRelay).toHaveBeenCalledTimes(2);
+});
+
+it("restricts notification changes to the foreground setup session and redacts responses", async () => {
+  const secret = "private-webhook-secret";
+  const setupNotifications = vi.fn(() =>
+    Promise.resolve({
+      kinds: ["storage_low"],
+      fields: {},
+      webhook: ["storage_low"],
+      smtp: [],
+      destination: secret,
+    }),
+  );
+  const f = await webFixture({ dashboard: { setupNotifications } });
+  const path = "/api/notifications";
+  const input = {
+    action: "set",
+    channel: "webhook",
+    kinds: ["storage_low"],
+    destination: { key: secret },
+  };
+  for (const headers of [
+    { ...f.headers, "X-CSRF-Token": "" },
+    { ...f.headers, "X-Background-Refresh": "1" },
+  ])
+    expect((await f.post(path, input, headers)).status).toBe(403);
+  expect(setupNotifications).not.toHaveBeenCalled();
+  const saved = await f.post(path, input, f.headers);
+  expect(saved.ok).toBe(true);
+  expect(await saved.text()).not.toContain(secret);
+  setupNotifications.mockRejectedValueOnce(new Error(secret));
+  const failed = await f.post(path, input, f.headers);
+  expect(failed.status).toBe(400);
+  expect(await failed.text()).not.toContain(secret);
+});
 it("binds ticket approval to the foreground setup session", async () => {
   const setupTickets = vi.fn(() => Promise.resolve({ approval: "plan" }));
   const f = await webFixture({ dashboard: { setupTickets } });

@@ -14,6 +14,7 @@ import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
 
 interface LiveChannel {
   clientLabel: boolean;
+  permissionChoices: boolean;
   generation: string;
   attachmentRelay: boolean;
   rpc: RelayRpc;
@@ -68,6 +69,10 @@ export class AgentGatewayConnection {
       options.key.asymmetricKeyType !== "ed25519"
     )
       throw new Error("Invalid outbound agent connection configuration");
+  }
+
+  get supportsPermissionChoices(): boolean {
+    return this.#control?.permissionChoices === true;
   }
 
   get supportsClientLabel(): boolean {
@@ -307,6 +312,11 @@ export class AgentGatewayConnection {
                 ? { productionDownloads: true as const }
                 : {}),
               ...(kind === "files" &&
+              "jobArchives" in frame &&
+              frame.jobArchives === true
+                ? { jobArchives: true as const }
+                : {}),
+              ...(kind === "files" &&
               "sourceDownloads" in frame &&
               frame.sourceDownloads === true
                 ? { sourceDownloads: true as const }
@@ -335,6 +345,8 @@ export class AgentGatewayConnection {
           clearTimeout(timer);
           resolve({
             generation: frame.generation,
+            permissionChoices:
+              "permissionChoices" in frame && frame.permissionChoices === true,
             clientLabel: "clientLabel" in frame && frame.clientLabel === true,
             attachmentRelay,
             rpc,

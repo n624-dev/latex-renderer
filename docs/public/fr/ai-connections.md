@@ -6,8 +6,8 @@ description: Relier ChatGPT ou Claude à votre propre serveur Renderer et gérer
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "97f5def1f64c"
-translatedFrom: "b603d0658bd2"
+revision: "dcbe05d96d07"
+translatedFrom: "23b369a3a63e"
 ---
 
 Ce guide vous explique comment accéder à votre serveur via la passerelle publique. [Connexions aux services d’IA (Ce site)](/fr/docs/mcp/)
@@ -59,7 +59,16 @@ Vérifiez que vous pouvez ouvrir Renderer, par exemple via le réseau local ou u
 
 ### Autorisations {#権限}
 
-Les droits par défaut sont **Lire les documents** et **Créer, modifier et effectuer le rendu des documents**. Cochez **Autoriser l’annulation des tâches de rendu** si cette option est proposée et nécessaire. **Supprimer le contenu enregistré** nécessite une autorisation distincte après celle de lecture ou de rendu.
+Les droits par défaut sont `mcp:read` et `mcp:render`. Dans Renderer, autorisez séparément l’annulation des tâches et la suppression des projets enregistrés et des rendus. Les deux options sont désactivées par défaut. La suppression exige un droit de lecture ou de rendu que vous pouvez accorder en même temps. Reconnectez-vous pour ajouter des droits. Seuls les outils autorisés figurent dans la liste. Si elle est ancienne, actualisez-la dans l’application.
+
+- **Voir les documents et les résultats** (`mcp:read`) — L’application peut aussi consulter les journaux et les paramètres et télécharger des fichiers.
+- **Créer, modifier et convertir des documents** (`mcp:render`) — L’application peut aussi ajouter ou retirer des fichiers dans un document.
+- **Autoriser l’arrêt des conversions** (`mcp:cancel`) — Elle peut arrêter les conversions en attente ou en cours.
+- **Autoriser la suppression de projets et de résultats de conversion** (`mcp:delete`) — Elle peut aussi supprimer des révisions, modifier la durée de conservation des résultats et choisir la version finale.
+
+Avec les anciennes versions de Renderer en HTTPS, la passerelle affiche la case d’annulation décochée uniquement si l’application le demande. La suppression nécessite une demande explicite et un droit de lecture ou de rendu déjà accordé.
+
+Si vous devez choisir une autorisation, revenez en arrière et sélectionnez-en une. Avec un code et un ancien agent, Renderer affiche une case d’annulation décochée uniquement si l’application en fait la demande. Vous ne pouvez pas autoriser la suppression de cette façon.
 
 Sur la passerelle, vérifiez **Serveur**, **Compte** et **Autorisations**. Choisissez **Confirmer la connexion**.
 
@@ -99,6 +108,10 @@ La passerelle conserve les données de connexion, les identifiants de compte, le
 - Pour **En maintenance** ou `429`, patientez. Après une interruption, vérifiez la tâche avant de la renvoyer.
 
 ## Administration du serveur {#管理者向けの操作}
+
+Dans la configuration du serveur, ouvrez **Relais HTTPS** pour vérifier l’adresse publique. `/mcp` et `/.well-known/oauth-protected-resource/mcp` doivent être accessibles en HTTPS sur le port 443.
+
+Vous pouvez aussi vérifier l’état avec `sudo n624-latex server ai https status --json`. Affichez les modifications avec `sudo n624-latex server ai https enable` ou `sudo n624-latex server ai https disable`, puis répétez la commande avec `--approval ID` pour confirmer. Remote MCP redémarre. La désactivation conserve la clé partagée avec l’agent.
 
 `server ai` accepte encore l’ancien nom `server chatgpt`. `--skip` permet de différer la configuration. Enregistrez l’agent avec `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, puis configurez et démarrez le service séparément. Vérifiez son état avec `sudo n624-latex server ai --status`.
 

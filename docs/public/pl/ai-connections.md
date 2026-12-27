@@ -6,8 +6,8 @@ description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządz
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "14d80b33e076"
-translatedFrom: "b603d0658bd2"
+revision: "fcbf4bcfe369"
+translatedFrom: "23b369a3a63e"
 ---
 
 Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
@@ -59,7 +59,16 @@ Upewnij się, że możesz otworzyć Renderer, np. w sieci lokalnej lub przez VPN
 
 ### Uprawnienia {#権限}
 
-Domyślne uprawnienia to **Odczytywanie dokumentów** i **Tworzenie, edycja i renderowanie dokumentów**. Zaznacz **Zezwól na anulowanie zadań renderowania**, jeśli opcja jest dostępna i potrzebna. **Usuwanie zapisanej zawartości** wymaga osobnej zgody po przyznaniu prawa do odczytu lub renderowania.
+Domyślne uprawnienia to `mcp:read` i `mcp:render`. W Rendererze osobno zezwól na anulowanie zadań i usuwanie zapisanych projektów oraz wyników. Obie opcje są domyślnie wyłączone. Usuwanie wymaga prawa do odczytu lub renderowania, które możesz nadać jednocześnie. Połącz się ponownie, aby dodać uprawnienia. Lista zawiera tylko dozwolone narzędzia. Jeśli jest nieaktualna, odśwież ją w aplikacji.
+
+- **Przeglądanie dokumentów i wyników** (`mcp:read`) — Aplikacja może też czytać dzienniki i ustawienia oraz pobierać pliki.
+- **Tworzenie, edycja i konwersja dokumentów** (`mcp:render`) — Aplikacja może też dodawać i usuwać pliki w dokumencie.
+- **Zezwól na zatrzymywanie konwersji** (`mcp:cancel`) — Może zatrzymywać konwersje oczekujące i trwające.
+- **Zezwól na usuwanie projektów i wyników konwersji** (`mcp:delete`) — Może też usuwać rewizje, zmieniać okres przechowywania wyników i wybierać wersję końcową.
+
+W przypadku starszych wersji Renderer przez HTTPS brama pokazuje niezaznaczone pole anulowania tylko na żądanie aplikacji. Usuwanie wymaga wyraźnego żądania i wcześniejszego dostępu do odczytu lub renderowania.
+
+Jeśli pojawi się prośba o wybór uprawnienia, wróć i wybierz jedno. Przy połączeniu kodem przez starszego agenta Renderer pokazuje domyślnie niezaznaczone pole anulowania tylko na prośbę aplikacji. W ten sposób nie można zezwolić na usuwanie.
 
 Na bramie sprawdź **Serwer**, **Konto** i **Uprawnienia**. Wybierz **Potwierdź połączenie**.
 
@@ -99,6 +108,10 @@ Brama przechowuje dane połączeń, identyfikatory kont, nazwy wyświetlane udos
 - Przy **Przerwa techniczna** lub `429` poczekaj. Po przerwie sprawdź zadanie przed ponowieniem.
 
 ## Administracja serwerem {#管理者向けの操作}
+
+W ustawieniach serwera otwórz **Przekaźnik HTTPS**, aby sprawdzić adres publiczny. `/mcp` i `/.well-known/oauth-protected-resource/mcp` muszą być dostępne przez HTTPS na porcie 443.
+
+Stan sprawdzisz też poleceniem `sudo n624-latex server ai https status --json`. Wyświetl podgląd zmiany poleceniem `sudo n624-latex server ai https enable` lub `sudo n624-latex server ai https disable`, a następnie powtórz je z `--approval ID`, aby zatwierdzić. Usługa Remote MCP uruchomi się ponownie. Wyłączenie przekaźnika zachowuje klucz współdzielony z agentem.
 
 `server ai` działa też pod dawną nazwą `server chatgpt`. Użyj `--skip`, aby odłożyć konfigurację. Zarejestruj agenta poleceniem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Osobno skonfiguruj i uruchom usługę. Sprawdź stan poleceniem `sudo n624-latex server ai --status`.
 

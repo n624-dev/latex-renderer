@@ -33,6 +33,7 @@ import {
   rendererRelayRequestSchema,
   rendererRelaySocketMessage,
   rendererRelayVersion,
+  rendererMcpToolPolicies,
   type RendererMcpScope,
   type RendererRelayDownloadRequest,
   type RendererRelayDownloadTarget,
@@ -85,7 +86,10 @@ import {
 import { createRemoteMcpApp } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
-import { assertCompleteWireCatalog } from "../apps/remote-mcp/testing/catalog.js";
+import {
+  assertCatalogHeadroom,
+  assertCompleteWireCatalog,
+} from "../apps/remote-mcp/testing/catalog.js";
 import { previewPng } from "./fixtures/preview-png.js";
 
 const key = Buffer.alloc(32, 10);
@@ -131,7 +135,11 @@ function authorization(
     scopes,
     expiresAt: now + authorizationLifetimeMs,
   };
-  if (scopes.includes("mcp:delete"))
+  if (
+    scopes.includes("mcp:delete") &&
+    !scopes.includes("mcp:read") &&
+    !scopes.includes("mcp:render")
+  )
     store.createAuthorization(
       { ...input, localGrantId: "base-grant", scopes: ["mcp:read"] },
       now,
@@ -156,12 +164,14 @@ async function toolRequest<T>(
   token: string,
   method: string,
   params: unknown,
+  language = "en",
 ): Promise<T> {
   const response = await handle(
     new Request(`${endpointOrigin}/mcp`, {
       method: "POST",
       headers: {
         Host: new URL(endpointOrigin).host,
+        "Accept-Language": language,
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
@@ -180,13 +190,13 @@ function catalogFixture(
   transport?: DispatchTransport,
   maxSourceBytes = 20 * 1024 ** 2,
   maxResponseBytes = 24 * 1024 ** 2,
-) {
-  const scopes = [
+  scopes: RendererMcpScope[] = [
     "mcp:read",
     "mcp:render",
     "mcp:cancel",
     "mcp:delete",
-  ] satisfies RendererMcpScope[];
+  ],
+) {
   const { auth } = authorization(store, "https", scopes);
   const { auth: other } = authorization(store, "https", scopes);
   const tokens = new GatewayOAuthTokens(origin, store.oauth, key, 300_000);
@@ -222,6 +232,7 @@ function catalogFixture(
     probe,
     forward,
     seal: (id: string, kind = "object") => references.seal(auth, kind, id),
+    sealOther: (id: string) => references.seal(other, "object", id),
     open: (ref: string) => references.open(auth, "object", ref),
     catalog: () =>
       publicRequest<{
@@ -461,7 +472,12 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     read_render_log: [job],
     get_render_preview_pages: [{ ...quality, pages: [1] }],
     get_render_preview: [job],
-    get_render_artifacts: [job, { sourceId }, { sourceId, path }],
+    get_render_artifacts: [
+      job,
+      { ...job, bundle: true },
+      { sourceId },
+      { sourceId, path },
+    ],
     get_renderer_capabilities: [{}],
     check_document_requirements: [
       {
@@ -495,7 +511,13 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
         },
       },
     ],
-    list_projects: [{}],
+    list_projects: [
+      {},
+      { sources: true, pageSize: 1 },
+      { sources: true, project: "Paper" },
+      { sourceId, offset: 1 },
+      job,
+    ],
     get_project: [project],
     get_project_document_state: [project],
     update_project_document_conditions: [
@@ -538,6 +560,12 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
         target: { revisionId, jobId: job.jobId },
         planHash: sha256,
       },
+      {
+        ...project,
+        change: "cleanup",
+        cursor: seal("job_1", "cursor"),
+        planHash: sha256,
+      },
       { ...project, change: "release-all", planHash: sha256 },
     ],
     get_project_final_version: [project],
@@ -553,7 +581,11 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
         target: null,
       },
     ],
-    get_project_draft: [project],
+    get_project_draft: [
+      project,
+      { ...project, pageSize: 50 },
+      { ...project, cursor: seal("page", "cursor") },
+    ],
     open_project_draft: [revision],
     get_project_draft_file: [{ ...draft, path }],
     apply_project_changes: [
@@ -656,6 +688,372 @@ describe("public gateway wire", () => {
       report.selectionIssues[0]?.id,
     ])
       expect(gateway.open(id ?? "")).toBe(font.id);
+  });
+
+  it.each(
+    [[], ["mcp:cancel"], ["mcp:delete"], ["mcp:cancel", "mcp:delete"]].map(
+      (extra) => ({ extra }),
+    ),
+  )("lists only granted operations with $extra", async ({ extra }) => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const scopes: RendererMcpScope[] = [
+        "mcp:read",
+        "mcp:render",
+        ...(extra as RendererMcpScope[]),
+      ];
+      const fixture = catalogFixture(
+        store,
+        undefined,
+        undefined,
+        undefined,
+        scopes,
+      );
+      const expected = (allowed: readonly string[]) =>
+        Object.entries(rendererMcpToolPolicies)
+          .filter(
+            ([name, { scope }]) =>
+              name !== "verify_attachment_delivery_origin" &&
+              (!scope || allowed.includes(scope)),
+          )
+          .map(([name]) => name)
+          .sort();
+      const list = async () =>
+        (await fixture.catalog()).result.tools.map((tool) => tool.name).sort();
+      expect(await list()).toEqual(expected(scopes));
+      fixture.probe.mockResolvedValue({
+        available: true,
+        scopes: ["mcp:read", "mcp:cancel"],
+      });
+      expect(await list()).toEqual(
+        expected(
+          scopes.filter(
+            (scope) => scope === "mcp:read" || scope === "mcp:cancel",
+          ),
+        ),
+      );
+      if (!extra.includes("mcp:delete")) {
+        const reply = await fixture.call("delete_project", {
+          projectId: fixture.seal("project_" + "a".repeat(32)),
+        });
+        expect(reply.result.structuredContent.error?.code).toBe(
+          "insufficient_scope",
+        );
+        expect(reply.result.content[0]?.text).toContain("Connect again");
+      }
+      if (!extra.includes("mcp:cancel")) {
+        const reply = await fixture.call("cancel_render", {
+          jobId: fixture.seal(jobId),
+        });
+        expect(reply.result.structuredContent.error?.code).toBe(
+          "insufficient_scope",
+        );
+        expect(reply.result.content[0]?.text).toContain("Connect again");
+        expect(fixture.forward).not.toHaveBeenCalled();
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it.each(["https", "agent"] as const)(
+    "releases the only %s slot between status reads and stops on disconnect or shutdown",
+    async (kind) => {
+      const store = new SqliteConnectionStore(":memory:");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { auth } = authorization(store, kind);
+        let status = "queued";
+        const transport = vi.fn<DispatchTransport>(({ operation }) => {
+          if (operation.method === "tools/call")
+            expect(operation.arguments).not.toHaveProperty("waitSeconds");
+          return Promise.resolve({
+            result: {
+              structuredContent: {
+                success: true,
+                result: { job: { id: jobId, status } },
+              },
+            },
+          });
+        });
+        const dispatch = new RendererDispatch(
+          store,
+          { https: transport, agent: transport },
+          1,
+        );
+        const request = (signal: AbortSignal, waitSeconds: number) =>
+          dispatch.call(
+            auth,
+            {
+              method: "tools/call",
+              name: "get_render_status",
+              arguments: { jobId, waitSeconds },
+            },
+            signal,
+          );
+        const stop = new AbortController();
+        const pending = request(stop.signal, 10);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(transport).toHaveBeenCalledTimes(1);
+        await request(stop.signal, 0);
+        status = "failed";
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await pending).toHaveProperty(
+          "result.structuredContent.result.job.status",
+          "failed",
+        );
+        expect(transport).toHaveBeenCalledTimes(3);
+        status = "running";
+        const timed = request(stop.signal, 2);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(await timed).toHaveProperty(
+          "result.structuredContent.result.job.status",
+          "running",
+        );
+        for (const end of [() => stop.abort(), () => dispatch.close()]) {
+          const waiting = request(
+            stop.signal.aborted ? new AbortController().signal : stop.signal,
+            10,
+          );
+          await vi.advanceTimersByTimeAsync(0);
+          end();
+          await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+        }
+        const reads = transport.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(transport).toHaveBeenCalledTimes(reads);
+      } finally {
+        vi.useRealTimers();
+        store.close();
+      }
+    },
+  );
+
+  it("explains bad arguments without forwarding or reflecting values", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const f = catalogFixture(store);
+      const secret = "private-document-data";
+      const draft = await f.call("get_project_draft_file", {
+        projectId: f.seal(`project_${"a".repeat(32)}`),
+        path: secret,
+        offset: secret,
+        extra: secret,
+      });
+      expect(draft.result.structuredContent.error).toEqual({
+        code: "invalid_operation",
+      });
+      const text = draft.result.content[0]?.text;
+      expect(text).toMatch(/Missing version.*Expected (number|integer)/);
+      expect(text).toMatch(/Invalid offset.*Expected (number|integer)/);
+      expect(text).toContain("Unknown field extra");
+      expect(JSON.stringify(draft)).not.toContain(secret);
+
+      const invalid = await f.call("check_document_requirements", {
+        engine: secret,
+        requirements: [{ kind: secret, name: secret }],
+      });
+      expect(invalid.result.content[0]?.text).toMatch(
+        /engine.*lualatex.*xelatex/,
+      );
+      expect(invalid.result.content[0]?.text).toMatch(
+        /requirements\[0\]\.kind.*package.*font.*feature/,
+      );
+      expect(JSON.stringify(invalid)).not.toContain(secret);
+      const range = await f.call("get_render_status", {
+        jobId: f.seal(jobId),
+        waitSeconds: 11,
+      });
+      expect(range.result.content[0]?.text).toMatch(/waitSeconds.*at most 10/);
+      const badId = await f.call("get_render_status", { jobId: secret });
+      expect(badId.result.content[0]?.text).toMatch(/jobId.*reference/);
+      expect(JSON.stringify(badId)).not.toContain(secret);
+      const combination = await f.call("check_document_requirements", {});
+      expect(combination.result.content[0]?.text).toContain(
+        "revision.inspectEntrypoint",
+      );
+      const excess = await f.call("get_profile", {
+        ["unsafe\n" + secret]: secret,
+        ...Object.fromEntries(
+          Array.from({ length: 40 }, (_, i) => [`extra${i}`, secret]),
+        ),
+      });
+      const summary = excess.result.content[0]?.text ?? "";
+      expect(summary.length).toBeLessThan(550);
+      expect(summary.match(/Unknown field/g)).toHaveLength(5);
+      expect(summary).toContain("omitted");
+      expect(JSON.stringify(excess)).not.toContain(secret);
+      const unknown = await f.call("missing_tool", { version: secret });
+      expect(unknown.result.content[0]?.text).toContain("tools/list");
+      expect(JSON.stringify(unknown)).not.toContain(secret);
+      expect(f.forward).not.toHaveBeenCalled();
+    } finally {
+      store.close();
+    }
+  });
+
+  it("advertises an optional engine and forwards a concrete engine", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const f = catalogFixture(store);
+      const name = "check_document_requirements";
+      const schema = (await f.catalog()).result.tools.find(
+        (tool) => tool.name === name,
+      )?.inputSchema;
+      if (!schema) throw new Error("Missing check schema");
+      const args = { requirements: [{ kind: "package", name: "tikz" }] };
+      const ajv = new Ajv2020();
+      addFormats.default(ajv);
+      const validate = ajv.compile(schema);
+      expect(validate(args)).toBe(true);
+      expect(validate({ ...args, engine: null })).toBe(false);
+      for (const engine of ["lualatex", "xelatex"]) {
+        await f.call(name, engine === "lualatex" ? args : { ...args, engine });
+        expect(f.forward.mock.lastCall?.[0].operation).toMatchObject({
+          name,
+          arguments: { ...args, engine },
+        });
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it("uses the caller’s language throughout validation, sign-in and recovery", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const f = catalogFixture(store);
+      const call = async (name: string, args: Record<string, unknown> = {}) =>
+        (
+          await toolRequest<ToolReply>(
+            f.mcp,
+            origin,
+            f.token,
+            "tools/call",
+            { name, arguments: args },
+            "ja",
+          )
+        ).result.content[0]?.text;
+      expect(await call("get_render_status", { jobId: "private" })).toMatch(
+        /jobId が正しくありません。.*参照/,
+      );
+      expect(
+        await call("get_project_draft_file", {
+          projectId: f.seal("project_" + "a".repeat(32)),
+          path: "a.tex",
+        }),
+      ).toContain("version がありません。");
+      for (const [code, pattern] of [
+        [
+          "reauthentication_required",
+          /承認したブラウザー.*oauth\/connection.*ログイン/,
+        ],
+        ["insufficient_scope", /権限/],
+        ["outcome_unknown", /送信後.*同じキー/],
+      ] as const) {
+        f.forward.mockRejectedValueOnce(new DispatchFailure(code));
+        expect(await call("get_renderer_capabilities")).toMatch(pattern);
+      }
+      f.forward.mockResolvedValueOnce({
+        result: {
+          isError: true,
+          structuredContent: { error: { code: "MAINTENANCE" } },
+        },
+      });
+      expect(await call("get_renderer_capabilities")).toContain("保守");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("adds next steps to bare gateway and Renderer errors", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const f = catalogFixture(store);
+      for (const code of [
+        "renderer_unavailable",
+        "connection_offline",
+        "connection_revoked",
+        "insufficient_scope",
+        "invalid_operation",
+        "operation_expired",
+        "attachment_unsupported",
+        "renderer_upgrade_required",
+      ] as const) {
+        f.forward.mockRejectedValueOnce(new DispatchFailure(code));
+        const reply = await f.call("get_renderer_capabilities", {});
+        expect(reply.result.structuredContent.error).toEqual({ code });
+        expect(reply.result.content[0]?.text).toMatch(/\. .{12,}\.$/);
+      }
+      f.forward.mockResolvedValueOnce({
+        result: {
+          isError: true,
+          structuredContent: {
+            error: { code: "UNLISTED_ERROR", message: "private text" },
+          },
+        },
+      });
+      const reply = await f.call("get_renderer_capabilities", {});
+      expect(reply.result.content[0]?.text).toContain("before retrying");
+      expect(JSON.stringify(reply)).not.toContain("private text");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("returns retry guidance only for a known busy refusal", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const f = catalogFixture(store);
+      f.forward.mockRejectedValueOnce(new DispatchFailure("gateway_busy"));
+      const busy = await f.call("create_render", { inlineSource: "test" });
+      expect(busy.result.structuredContent.error).toEqual({
+        code: "gateway_busy",
+        retryAfterSeconds: 2,
+      });
+      expect(busy.result.content[0]?.text).toMatch(
+        /did not carry out.*2 seconds/,
+      );
+      f.forward.mockRejectedValueOnce(new Error("connection lost"));
+      const lost = await f.call("create_render", { inlineSource: "test" });
+      expect(lost.result.structuredContent.error).toEqual({
+        code: "outcome_unknown",
+      });
+      expect(lost.result.content[0]?.text).not.toContain("did not carry out");
+      for (const waitSeconds of [-1, 1.5, 11]) {
+        const reply = await f.call("get_render_status", {
+          jobId: f.seal(jobId),
+          waitSeconds,
+        });
+        expect(reply.result.structuredContent.error?.code).toBe(
+          "invalid_operation",
+        );
+      }
+      expect(f.forward).toHaveBeenCalledTimes(2);
+      f.forward
+        .mockResolvedValueOnce({
+          result: {
+            structuredContent: {
+              success: true,
+              result: { job: { status: "running" } },
+            },
+          },
+        })
+        .mockRejectedValueOnce(new DispatchFailure("gateway_busy"));
+      const interrupted = await f.call("get_render_status", {
+        jobId: f.seal(jobId),
+        waitSeconds: 5,
+      });
+      expect(interrupted.result.structuredContent.error).toEqual({
+        code: "gateway_busy",
+        retryAfterSeconds: 2,
+      });
+      expect(interrupted.result.content[0]?.text).not.toContain(
+        "did not carry out",
+      );
+    } finally {
+      store.close();
+    }
   });
 
   it("propagates lockdown for a gateway view and a forwarded tool without replay", async () => {
@@ -1012,13 +1410,23 @@ describe("public gateway wire", () => {
       const listing = await rpc<{
         result: { tools: { name: string; description?: string }[] };
       }>("tools/list", {}, { capability: false });
-      expect(
-        listing.result.tools.find((tool) => tool.name === name),
-      ).toMatchObject({
+      assertCatalogHeadroom(listing);
+      const uploadTool = listing.result.tools.find(
+        (tool) => tool.name === name,
+      );
+      expect(uploadTool).not.toHaveProperty("inputSchema.$schema");
+      expect(uploadTool).toMatchObject({
         inputSchema: {
           properties: { file: { "x-mcp-file": { maxSize: 4096 } } },
         },
       });
+      const malformed = await rpc<ToolReply>(toolsCall, {
+        name,
+        arguments: { file: { ...file, size: "sensitive-size" } },
+      });
+      expect(malformed.result.isError).toBe(true);
+      expect(malformed.result.content[0]?.text).toContain("file.size");
+      expect(JSON.stringify(malformed)).not.toContain("sensitive-size");
       // Native intake only adds new Sources or inspection requests.
       for (const tool of [
         "import_attached_tex_zip",
@@ -1516,6 +1924,14 @@ describe("public gateway wire", () => {
           scope: "mcp:read",
         }),
       );
+      const narrow = await rpc<{ result: { tools: { name: string }[] } }>(
+        "tools/list",
+        {},
+        { bearer: reduced.access_token },
+      );
+      expect(narrow.result.tools.map((tool) => tool.name)).not.toContain(
+        "inspect_attached_pdf",
+      );
       expect(
         await rpc(toolsCall, pdfCompletion, { bearer: reduced.access_token }),
       ).toMatchObject({
@@ -1568,6 +1984,12 @@ describe("public gateway wire", () => {
       publicMaxBytes,
     );
     const { database, direct, gateway, storage } = fixture;
+    database.settings.upsert(
+      "preview_max_pixels",
+      4000000,
+      "owner",
+      new Date().toISOString(),
+    );
     const capabilities = await direct("get_renderer_capabilities", {});
     const sourceLimits = {
       inlineBytes: 64 * 1024,
@@ -1592,6 +2014,11 @@ describe("public gateway wire", () => {
       "get_renderer_capabilities",
       {},
     );
+    for (const reply of [capabilities, publicCapabilities])
+      expect(reply).toHaveProperty(
+        `${capabilitiesPath}.connection.previewLimits.maxPixels`,
+        4000000,
+      );
     expect(publicCapabilities).toHaveProperty(
       `${capabilitiesPath}.sourceLimits`,
       sourceLimits,
@@ -1610,9 +2037,7 @@ describe("public gateway wire", () => {
       `${capabilitiesPath}.connection.deliveryModes`,
       ["inline_image", "mcp_resource"],
     );
-    expect(publicCapabilities.result.content[1]?.text).toContain(
-      '"mcp_resource"',
-    );
+    expect(publicCapabilities.result.content).toHaveLength(1);
     const accepted = { result: { structuredContent: { success: true } } };
     const files = sourceLimitFiles(101);
     expect(
@@ -1812,6 +2237,98 @@ describe("public gateway wire", () => {
     }
   });
 
+  it("reaches the end of a shortened Draft using only public text and refuses stale or foreign cursors", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, renders, userId } = fixture;
+    const owner = { userId, scopes: ["mcp:render", "mcp:read"] } as const;
+    const id = renders.createProject(owner, "Large draft").id;
+    const projectId = gateway.seal(id);
+    // Escaped paths make the complete public JSON exceed the text limit.
+    const prefix = ('"'.repeat(180) + "/").repeat(6);
+    const paths = Array.from(
+      { length: 99 },
+      (_, i) => prefix + String(i).padStart(2, "0") + ".tex",
+    );
+    paths.push("main.tex");
+    const source = await renders.createSource(
+      owner,
+      paths.map((path) => ({ path, text: "% file" })),
+    );
+    const revision = renders.attachProjectRevision(owner, {
+      projectId: id,
+      sourceId: source.id,
+      entrypoint: "main.tex",
+      displayName: "Revision",
+      originalFilename: "files.zip",
+      outputs: ["pdf"],
+    });
+    await renders.startSharedDraft(owner, id, revision.id);
+    const name = "get_project_draft";
+    const direct = await fixture.direct(name, { projectId: id, pageSize: 50 });
+    const directText = direct.result.content[0]?.text ?? "";
+    expect(directText.length).toBeLessThanOrEqual(12_000);
+    const directPage = JSON.parse(directText) as {
+      draft: { files: { path: string }[] };
+      nextCursor: string;
+    };
+    expect(directPage.nextCursor).toEqual(
+      direct.result.structuredContent.result?.nextCursor,
+    );
+    expect(directPage.draft.files.map((file) => file.path)).toEqual(
+      paths.slice(0, directPage.draft.files.length),
+    );
+    const legacy = await gateway.call(name, { projectId });
+    expect(legacy.result.content[0]?.text).toContain("[Shortened after 400000");
+    expect(legacy.result.structuredContent.result).not.toHaveProperty(
+      "nextCursor",
+    );
+    const read = async (cursor?: string) => {
+      const { result } = await gateway.call(name, {
+        projectId,
+        ...(cursor ? { cursor } : { pageSize: 50 }),
+      });
+      const text = result.content[0]?.text ?? "";
+      expect(text).not.toContain(id);
+      expect(text).not.toContain(source.id);
+      const page = JSON.parse(text) as {
+        draft: { version: number; files: { path: string }[] };
+        nextCursor: string | null;
+      };
+      expect(page).toEqual(result.structuredContent.result);
+      expect(page.draft.version).toBe(1);
+      expect(page.draft.files.length).toBeGreaterThan(0);
+      return page;
+    };
+    let page = await read();
+    const cursor = page.nextCursor;
+    expect(cursor).toMatch(/^lrref_/);
+    const seen: string[] = [];
+    for (;;) {
+      seen.push(...page.draft.files.map((file) => file.path));
+      expect(seen.length).toBeLessThanOrEqual(paths.length);
+      if (page.nextCursor === null) break;
+      page = await read(page.nextCursor);
+    }
+    expect(seen).toEqual(paths);
+    gateway.forward.mockClear();
+    const foreign = await gateway.call(
+      name,
+      { projectId: gateway.sealOther(id), cursor },
+      true,
+    );
+    expect(foreign.result.structuredContent.error).toEqual({
+      code: "invalid_reference",
+    });
+    expect(gateway.forward).not.toHaveBeenCalled();
+    await renders.startSharedDraft(owner, id, revision.id, 1);
+    const stale = await gateway.call(name, { projectId, cursor });
+    expect(stale.result.structuredContent.error).toEqual({
+      code: "DRAFT_VERSION_CONFLICT",
+      currentVersion: 2,
+    });
+    expect(stale.result.content[0]?.text).toContain("Restart");
+  });
+
   it("forwards a saved revision diff with both revision references bound to the connection", async () => {
     await using fixture = await rendererFixture();
     const { gateway, direct, renders, userId } = fixture;
@@ -1863,6 +2380,92 @@ describe("public gateway wire", () => {
       (await gateway.call(name, input, true)).result.structuredContent,
     ).toMatchObject({ success: false });
     expect(gateway.forward).not.toHaveBeenCalled();
+  });
+
+  it("binds Source pages, file details and failed Job lookups to one connection", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, database, renders, userId } = fixture;
+    const owner = { userId, scopes: ["mcp:render"] as const };
+    for (const text of ["a", "b"])
+      await renders.createSource(owner, [{ path: "main.tex", text }]);
+    const browse = (args: Record<string, unknown>, foreign = false) =>
+      gateway.call("list_projects", args, foreign);
+    const first = await browse({ sources: true, pageSize: 1 });
+    const page = first.result.structuredContent.result?.sources as {
+      items: { id: string }[];
+      nextCursor: string;
+    };
+    const sourceId = page.items[0]?.id ?? "";
+    const local = gateway.open(sourceId);
+    expect(JSON.stringify(first)).not.toContain(local);
+    expect(page.nextCursor).toMatch(/^lrref_/);
+    const next = { sources: true, cursor: page.nextCursor };
+    expect((await browse(next)).result.structuredContent.result).toMatchObject({
+      sources: { nextCursor: null },
+    });
+    expect((await browse(next, true)).result.isError).toBe(true);
+    expect((await browse({ sourceId: local })).result.isError).toBe(true);
+    expect((await browse({ sourceId, sources: true })).result.isError).toBe(
+      true,
+    );
+    expect(
+      (await browse({ sourceId: gateway.seal(jobId) })).result.isError,
+    ).toBe(true);
+    expect((await browse({ sourceId }, true)).result.isError).toBe(true);
+    const job = await renders.createRender(owner, { sourceId: local });
+    database.raw
+      .prepare("UPDATE jobs SET status='failed' WHERE id=?")
+      .run(job.id);
+    for (const selector of [{ sourceId }, { jobId: gateway.seal(job.id) }]) {
+      const reply = await browse(selector);
+      expect(JSON.stringify(reply)).not.toContain(local);
+      expect(gateway.open(returnedReference(reply, "source"))).toBe(local);
+      expect(reply.result.structuredContent.result).toMatchObject({
+        source: { paths: ["main.tex"], availability: "ready" },
+      });
+    }
+    const { id: projectId } = renders.createProject(owner, "Paper");
+    renders.attachProjectRevision(owner, {
+      projectId,
+      sourceId: local,
+      entrypoint: "main.tex",
+      displayName: "First",
+      originalFilename: "source.zip",
+      outputs: ["pdf"],
+    });
+    const named = await browse({ sources: true, project: "Paper" });
+    expect(named.result.structuredContent.result).toMatchObject({
+      sources: { items: [{ id: sourceId }] },
+    });
+    const raw = await browse({ sources: true, project: projectId });
+    expect(raw.result.structuredContent.error).toMatchObject({
+      code: "invalid_reference",
+    });
+    database.raw
+      .prepare("UPDATE sources SET paths_json=NULL WHERE id=?")
+      .run(local);
+    const filtered = await browse({ sources: true, fileName: "main" });
+    expect(filtered.result.structuredContent.result).toMatchObject({
+      sources: {
+        skippedFileNameCount: 1,
+        items: [{ matchedPath: "main.tex" }],
+      },
+    });
+    expect(JSON.stringify(filtered.result.content)).toContain(
+      "One source could not be searched by file name.",
+    );
+    const search = {
+      sources: true,
+      fileName: "main",
+      project: gateway.seal(projectId),
+    };
+    expect(
+      (await browse(search)).result.structuredContent.result,
+    ).toMatchObject({ sources: { items: [], skippedFileNameCount: 1 } });
+    expect((await browse(search, true)).result.isError).toBe(true);
+    expect(
+      (await browse({ ...search, project: sourceId })).result.isError,
+    ).toBe(true);
   });
 
   it("executes all reference and null combinations for both adoption IDs and rejects either omission", async () => {
@@ -2035,6 +2638,124 @@ describe("public gateway wire", () => {
     ).toMatchObject({ result: { upload: { receivedBytes: 8 } } });
   });
 
+  it("preserves package spelling suggestions through the gateway", async () => {
+    await using f = await rendererFixture();
+    const root = join(f.storage, "environment");
+    await mkdir(root, { recursive: true });
+    await writeFile(
+      join(root, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: "renderer:test",
+        entries:
+          "package\ttikz\nclass\tarticle\ndistribution\tbundle\npackage\tminted\n",
+      }),
+    );
+    await writeFile(join(root, "packages.txt"), "bundle\n");
+    await writeFile(join(root, "fonts.txt"), "Roman\n");
+    const response = await f.gateway.call("check_packages", {
+      names: ["TikZ", "article.cls", "bundle", "minted.sty"],
+    });
+    expect(response.result.structuredContent.result).toMatchObject({
+      packages: [
+        {
+          name: "TikZ",
+          available: false,
+          suggestedName: "tikz",
+          reason: "case_mismatch",
+        },
+        { name: "article.cls", available: true, kind: "class" },
+        { name: "bundle", available: false, reason: "distribution_only" },
+        {
+          name: "minted.sty",
+          available: true,
+          hint: expect.stringContaining("shell escape") as unknown,
+          externalProcessing: { requires: "shell_escape" },
+        },
+      ],
+    });
+    expect(response.result.content[0]?.text).toContain("tikz");
+    await writeFile(
+      join(root, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: "other",
+        entries: "package\tbundle\n",
+      }),
+    );
+    for (const [tool, query] of [
+      ["search_packages", "bundle"],
+      ["search_fonts", "Roman"],
+    ] as const) {
+      const reply = await f.gateway.call(tool, { query });
+      expect(reply.result.structuredContent.result).toMatchObject({
+        search: { matches: [query], state: "not_checked" },
+      });
+      expect(reply.result.content[0]?.text).toContain("not_checked");
+    }
+    expect(
+      (await f.gateway.call("check_packages", { names: ["bundle"] })).result
+        .structuredContent.result,
+    ).toMatchObject({
+      packages: [{ name: "bundle", state: "not_checked", available: false }],
+    });
+  });
+
+  it("localizes job and upload follow-up text while keeping public references and status values", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway } = fixture;
+    const call = (
+      language: string,
+      name: string,
+      args: Record<string, unknown>,
+    ) =>
+      toolRequest<ToolReply>(
+        gateway.mcp,
+        origin,
+        gateway.token,
+        "tools/call",
+        {
+          name,
+          arguments: args,
+        },
+        language,
+      );
+    const text = (reply: ToolReply) =>
+      reply.result.content.map((item) => item.text).join("\n");
+
+    const accepted = await call("ja", "create_render", {
+      inlineSource: "\\documentclass{article}",
+    });
+    const jobId = returnedReference(accepted, "job");
+    expect(text(accepted)).toContain(
+      `ジョブID：${jobId}\n状態：queued\nこのジョブIDで get_render_status を呼び出すと、変換の状態を確認できます。`,
+    );
+    expect(text(accepted)).not.toContain(gateway.open(jobId));
+    const compact = await call("ja", "get_render_status", {
+      jobId,
+      compact: true,
+      waitSeconds: 0,
+    });
+    expect(compact.result.structuredContent.result).toMatchObject({
+      job: { compact: true },
+    });
+    expect(text(compact)).not.toContain("get_render_status");
+
+    const bytes = Buffer.from("ABCDEFGH");
+    const started = await call("es", "begin_source_upload", {
+      expectedBytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    });
+    const upload = started.result.structuredContent.result?.upload;
+    if (!isRecord(upload) || typeof upload.uploadId !== "string")
+      throw new Error("Missing upload reference");
+    expect(upload.uploadId).toMatch(/^lrref_/);
+    expect(text(started)).toContain(
+      `ID de carga: ${upload.uploadId}\nBytes recibidos: 0 / 8\nSi no recibes respuesta, llama a get_source_upload_status con el mismo ID de carga y continúa desde receivedBytes.`,
+    );
+    expect(text(started)).not.toContain(gateway.open(upload.uploadId));
+  });
+
   it("shows the accepted Job in gateway text and returns it for a repeated keyed request", async () => {
     await using fixture = await rendererFixture();
     const { gateway, database } = fixture;
@@ -2053,6 +2774,16 @@ describe("public gateway wire", () => {
       return jobId;
     };
     const accepted = await submit();
+    const status = await gateway.call("get_render_status", {
+      jobId: gateway.seal(accepted),
+      waitSeconds: 0,
+      compact: true,
+    });
+    expect(status.result.structuredContent.result).toMatchObject({
+      nextCheckSeconds: 2,
+      job: { compact: true, status: "queued" },
+    });
+    expect(JSON.stringify(status)).not.toContain(accepted);
     expect(await submit()).toBe(accepted);
     expect(database.jobs.countActive()).toBe(1);
     expect(
@@ -2099,6 +2830,33 @@ describe("public gateway wire", () => {
     expect(diagnostics).toContain(`Log SHA-256 ${sha256}`);
     expect(diagnostics).toContain("Undefined control sequence.");
     expect(diagnostics).not.toContain(job.id);
+    const compact = await gateway.call("get_render_diagnostics", {
+      jobId: reference,
+      compact: true,
+    });
+    expect(compact.result.structuredContent.result).toMatchObject({
+      diagnostics: { compact: true, logOmitted: true, total: 0 },
+    });
+    const status = await gateway.call("get_render_status", {
+      jobId: reference,
+      compact: true,
+      waitSeconds: 10,
+    });
+    expect(status.result.structuredContent.result).toMatchObject({
+      job: {
+        compact: true,
+        status: "failed",
+        observedAt: expect.any(String) as unknown,
+        artifactCounts: { log: 1 },
+      },
+    });
+    for (const reply of [compact, status]) {
+      expect(JSON.stringify(reply)).not.toContain(job.id);
+      expect(JSON.stringify(reply)).not.toMatch(
+        /downloadUrl|resourceUri|Undefined control sequence|compile\.log/,
+      );
+      expect(textOf(reply)).toContain("lrref_");
+    }
 
     const range = await gateway.call("read_render_log", {
       jobId: reference,
@@ -2347,11 +3105,90 @@ describe("public gateway wire", () => {
       vi.useRealTimers();
     }
   });
+  it("round-trips Project cleanup cursors from both preview and apply only on the issuing connection", async () => {
+    await using fixture = await rendererFixture();
+    const { database, gateway, renders, userId } = fixture;
+    const owner = { userId, scopes: ["mcp:render", "mcp:read"] } as const;
+    const id = renders.createProject(owner, "Cleanup pages").id;
+    const source = await renders.createSource(owner, [
+      { path: "main.tex", text: "% example" },
+    ]);
+    const revision = renders.attachProjectRevision(owner, {
+      projectId: id,
+      sourceId: source.id,
+      entrypoint: "main.tex",
+      displayName: "Revision",
+      originalFilename: "files.zip",
+      outputs: ["pdf"],
+    });
+    const principal = database.webPrincipals.ensure(userId);
+    const jobId = (n: number) => `job_${n.toString(16).padStart(32, "0")}`;
+    // Queued Jobs stay protected, so applying the first page leaves both pages intact.
+    for (let n = 1; n <= 26; n++) {
+      database.jobs.insertQueued({
+        id: jobId(n),
+        userId,
+        serviceAccountId: principal.service_account_id,
+        apiKeyId: principal.api_key_id,
+        rendererVersion: "test",
+        sourceId: source.id,
+        entrypoint: "main.tex",
+        projectRevisionId: revision.id,
+        timestamp: new Date().toISOString(),
+        reservedOutputBytes: 0,
+      });
+    }
+    const name = "update_project_output_retention";
+    const input = { projectId: gateway.seal(id), change: "cleanup" };
+    const preview = await gateway.call(name, input);
+    const plan = preview.result.structuredContent.result?.plan;
+    if (
+      !isRecord(plan) ||
+      !isRecord(plan.cleanup) ||
+      typeof plan.planHash !== "string"
+    )
+      throw new Error("Missing cleanup plan");
+    const applied = await gateway.call(name, {
+      ...input,
+      planHash: plan.planHash,
+    });
+    const receipt = applied.result.structuredContent.result?.cleanup;
+    if (!isRecord(receipt)) throw new Error("Missing cleanup receipt");
+    expect(receipt.applied).toBe(true);
+    for (const reply of [preview, applied])
+      expect(JSON.stringify(reply)).not.toContain(jobId(25));
+    for (const cursor of [plan.cleanup.nextCursor, receipt.nextCursor]) {
+      expect(cursor).toMatch(/^lrref_/);
+      gateway.forward.mockClear();
+      const foreign = await gateway.call(
+        name,
+        { ...input, projectId: gateway.sealOther(id), cursor },
+        true,
+      );
+      expect(foreign.result.structuredContent.error).toEqual({
+        code: "invalid_reference",
+      });
+      expect(gateway.forward).not.toHaveBeenCalled();
+      const next = await gateway.call(name, { ...input, cursor });
+      expect(gateway.forward.mock.calls[0]?.[0].operation).toMatchObject({
+        name,
+        arguments: { projectId: id, cursor: jobId(25) },
+      });
+      expect(next.result.structuredContent.result).toMatchObject({
+        plan: {
+          cleanup: { nextCursor: null, entries: [{ reasons: ["job_lease"] }] },
+        },
+      });
+    }
+  });
+
   it("accepts a shared wire input fixture for every published tool at the dispatch boundary", async () => {
     const store = new SqliteConnectionStore(":memory:");
     try {
       const fixture = catalogFixture(store);
-      const { result } = await fixture.catalog();
+      const listing = await fixture.catalog();
+      assertCatalogHeadroom(listing);
+      const { result } = listing;
       const inputs: Record<string, Record<string, unknown>[]> = catalogInputs(
         fixture.seal,
       );
@@ -4003,6 +4840,8 @@ describe("public gateway wire", () => {
           ) => {
             expect(owner.id).toBe(auth.id);
             expect(transport.endpoint.kind).toBe(kind);
+            if (requested.kind === "job_archive")
+              throw new Error("Unexpected Job archive in revision download");
             if (evidenceStale && requested.kind === "production")
               return { relayStatus: 409 };
             const bytes =
@@ -4109,7 +4948,13 @@ describe("public gateway wire", () => {
         const forward: DispatchTransport = ({ operation }) => {
           if (operation.method === "resources/read")
             return Promise.resolve({
-              error: { data: { code: "EXPORT_DESCRIPTOR_STALE" } },
+              error: {
+                data: {
+                  code: operation.uri.includes("/archive/")
+                    ? "JOB_ARCHIVE_STALE"
+                    : "EXPORT_DESCRIPTOR_STALE",
+                },
+              },
             });
           return Promise.resolve({
             result: {
@@ -4217,6 +5062,19 @@ describe("public gateway wire", () => {
           download: downloads.link,
           browserDownload: downloads.browserLink,
         });
+        const archive = references.result(auth, {
+          resourceUri: `latex-renderer://jobs/${jobId}/archive/${target.sha256}`,
+        });
+        expect(
+          await publicRequest(mcp, token, "resources/read", {
+            uri: archive.resourceUri,
+          }),
+        ).toMatchObject({
+          error: {
+            data: { code: "JOB_ARCHIVE_STALE" },
+            message: expect.stringContaining("get_render_artifacts") as unknown,
+          },
+        });
         const revision = "2026-07-28";
         const files = "io.modelcontextprotocol/files";
         const params = {
@@ -4246,6 +5104,7 @@ describe("public gateway wire", () => {
                 "Content-Type": "application/json",
                 Accept: "application/json, text/event-stream",
                 "Mcp-Protocol-Version": revision,
+                "Accept-Language": "ja",
                 "Mcp-Method": method,
                 ...("name" in params && typeof params.name === "string"
                   ? { "Mcp-Name": params.name }
@@ -4293,6 +5152,9 @@ describe("public gateway wire", () => {
           download: {},
         });
         expect(native).toMatchObject({ result: { resultType: "complete" } });
+        expect(
+          native.result.content.map((item) => item.text).join(" "),
+        ).toContain("Web画面から保存してください");
         expect(
           validateInventory(native.result.structuredContent),
           ajv.errorsText(validateInventory.errors),
@@ -4535,12 +5397,20 @@ describe("public gateway wire", () => {
           browserUrls.push(browserUrl);
         }
         reportSize = 1025;
-        const overLimit = await publicRequest<ToolReply>(
+        const overLimit = await toolRequest<ToolReply>(
           mcp,
+          origin,
           token,
           "tools/call",
           revisionParams,
+          "ja",
         );
+        const instructions = overLimit.result.content
+          .map((item) => item.text)
+          .join(" ");
+        expect(instructions).toContain("Web画面から保存してください");
+        expect(instructions).toContain("接続を承認したブラウザー");
+        expect(instructions).not.toContain("Renderer Web app");
         expect(overLimit.result.structuredContent.result?.report).toMatchObject(
           {
             availability: "available",
@@ -4554,12 +5424,17 @@ describe("public gateway wire", () => {
         reportSize = reportBytes.length;
         if (kind === "agent") {
           productionSupported = false;
-          const older = await publicRequest<ToolReply>(
+          const older = await toolRequest<ToolReply>(
             mcp,
+            origin,
             token,
             "tools/call",
             revisionParams,
+            "de",
           );
+          expect(
+            older.result.content.map((item) => item.text).join(" "),
+          ).toContain("Aktualisieren Sie den verbundenen Renderer-Agenten");
           const result = older.result.structuredContent.result;
           for (const key of ["manifest", "report"]) {
             expect(result?.[key]).toMatchObject({
@@ -4809,7 +5684,12 @@ describe("public gateway wire", () => {
               headers: {
                 Authorization: "Bearer fixture",
                 "Content-Type": "application/json",
-                ...(labels ? { "Relay-Client-Label": "1" } : {}),
+                ...(labels
+                  ? {
+                      "Relay-Client-Label": "1",
+                      "Relay-Permission-Choices": "1",
+                    }
+                  : {}),
               },
               body: JSON.stringify(body),
             },
@@ -4822,7 +5702,10 @@ describe("public gateway wire", () => {
         if (version === "v1.7.8") {
           expect(legacyResponse.parse(result).clientId).toBe("legacy");
         } else {
-          expect(result).toMatchObject({ clientLabel: "localhost:4000" });
+          expect(result).toMatchObject({
+            clientLabel: "localhost:4000",
+            scopes: ["mcp:read", "mcp:cancel", "mcp:delete"],
+          });
           expect(legacyResponse.parse(await claim(false)).clientId).toBe(
             request.clientId,
           );

@@ -1,3 +1,4 @@
+import { shot } from "../helpers/browser-engine.js";
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -20,6 +21,7 @@ import {
   sourceArchiveBenchmarkSha256,
   sourceArchiveEntrypoint,
 } from "../fixtures/source-archive.mjs";
+import { previewResolutionLimits } from "../../packages/contracts/src/preview-resolution-limits.js";
 import { previewPng } from "../fixtures/preview-png.js";
 import {
   browserSettings,
@@ -114,6 +116,7 @@ async function fixture(
     statusErrors: new Set<string>(),
     sourceGate: Promise.resolve(),
     lazyPages: 0,
+    previewMetadata: {} as Record<string, unknown>,
     previewReady: undefined as number | undefined,
     previewRecovery: undefined as PreviewRecovery | undefined,
     previewPending: 0,
@@ -427,6 +430,7 @@ async function fixture(
             ]
           : [],
         ...(state.lazyPages > 0 ? { previewPageCount: state.lazyPages } : {}),
+        ...state.previewMetadata,
         ...(state.previewRecovery && {
           previewRecovery: {
             ...state.previewRecovery,
@@ -563,6 +567,89 @@ async function releaseRead(page: Page, name: string, fail = false) {
   );
 }
 
+it.each(["en","ja","de"] as const)("captures a TeX error in %s", async (locale) => {
+    const revision = true;
+    const { page, errors } = await fixture(undefined, locale);
+    const id = "job_" + "a".repeat(32),
+      projectId = "project_" + "b".repeat(32),
+      revisionId = "revision_" + "c".repeat(32);
+    let pastDeadline = false;
+    const url = "/app/api/v1/jobs/" + id;
+    const artifacts = await Promise.all(
+      (
+        [
+          [
+            "log",
+            "compile.log",
+            "! Undefined control sequence.\nl.42 A \\typo\n            {foo}",
+          ],
+          ["log", "svg/compile.log", "SVG log"],
+          [
+            "errors",
+            "errors.json",
+            JSON.stringify({
+              errors: [
+                {
+                  file: "a & b.tex",
+                  line: 42,
+                  logLine: 1,
+                  message: "Undefined control sequence. \\typo",
+                },
+              ],
+              warnings: [
+                { line: 7, file: "", message: "Unknown reference" },
+                { message: "Rerun", texPass: { number: 1, isFinal: false } },
+              ],
+            }),
+          ],
+        ] as const
+      ).map(async ([type, relativePath, body]) => {
+        await page.route("**" + url + "/artifacts/" + relativePath, (route) =>
+          route.fulfill({ body }),
+        );
+        return {
+          type,
+          relativePath,
+          size: Buffer.byteLength(body),
+          sha256: createHash("sha256").update(body).digest("hex"),
+          createdAt: "2026-01-01T00:00:00.000Z",
+          downloadUrl: "/api/v1/jobs/" + id + "/artifacts/" + relativePath,
+        };
+      }),
+    );
+    await page.route("**/api/v1/jobs/" + id, (route) =>
+      route.fulfill({
+        headers: {
+          date: pastDeadline
+            ? "Tue, 03 Jan 2034 00:00:00 GMT"
+            : "Sun, 01 Jan 2034 00:00:00 GMT",
+        },
+        json: route.request().url().includes("/app/api/")
+          ? {
+              id,
+              entrypoint: "main.tex",
+              logExpiresAt: "2034-01-02T00:00:00Z",
+              status: "failed",
+              sourceId: "source_" + "e".repeat(32),
+              ...(revision ? { projectId, revisionId } : {}),
+            }
+          : {
+              id,
+              status: "failed",
+              artifacts,
+              previews: [],
+              retentionExpiresAt: null,
+              errorCode: null,
+              errorMessage: null,
+            },
+      }),
+    );
+    await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
+    const issue = page.locator(".issue.lead");
+    await issue.waitFor();
+    await shot(page, "tex-command-"+locale);
+});
+
 it.each([true, false])(
   "explains TeX errors with original text and warnings (revision %s)",
   async (revision) => {
@@ -593,7 +680,10 @@ it.each([true, false])(
                   message: "Undefined control sequence.",
                 },
               ],
-              warnings: [{ line: 7, file: "", message: "Unknown reference" }],
+              warnings: [
+                { line: 7, file: "", message: "Unknown reference" },
+                { message: "Rerun", texPass: { number: 1, isFinal: false } },
+              ],
             }),
           ],
         ] as const
@@ -646,9 +736,18 @@ it.each([true, false])(
     expect(await issue.locator(".orig code").textContent()).toBe(
       "Undefined control sequence.",
     );
+    if (revision) await shot(page, "tex-message-en");
     expect(await page.locator(".log .hit").count()).toBe(3);
     await page.locator(".logs summary").first().click();
-    expect(await page.locator(".warnrow").innerText()).toContain("Line 7");
+    expect(await page.locator(".warnrow:visible").innerText()).toContain(
+      "Line 7",
+    );
+    const earlier = page.getByText("Earlier TeX warnings 1");
+    expect(await earlier.isVisible()).toBe(true);
+    await earlier.click();
+    expect(await page.getByText("Rerun", { exact: true }).isVisible()).toBe(
+      true,
+    );
     if (revision) {
       const href =
         "/app/projects/" +
@@ -677,7 +776,11 @@ it.each([true, false])(
     expect(await page.locator("[data-save-log]").count()).toBe(2);
     expect(await page.locator("[data-save-log]:enabled").count()).toBe(0);
     expect(await page.locator(".log .hit").count()).toBe(3);
-    expect(await page.locator(".warnrow").isVisible()).toBe(true);
+    // Both lists stay open: the current warning and the one of an earlier pass.
+    expect(await page.locator(".warnrow:visible").allInnerTexts()).toEqual([
+      expect.stringContaining("Unknown reference"),
+      expect.stringContaining("Rerun"),
+    ]);
     expect(errors).toEqual([]);
   },
 );
@@ -2446,6 +2549,75 @@ describe("App render in the selected browser", () => {
     expect(errors).toEqual([]);
   });
 
+  it("plans the selected page from the rotated PDF box and respects server limits before saving", async () => {
+    const { page, state, errors } = await fixture();
+    state.staged = true;
+    state.lazyPages = 3;
+    state.previewMetadata = {
+      previewLimits: {
+        ...previewResolutionLimits,
+        maxDpi: 300,
+        maxEdgePixels: 4000,
+        maxPixels: 9_000_000,
+      },
+      previewVariants: [
+        {
+          page: 3,
+          resolution: { mode: "heightPx", value: 4200 },
+          pixelWidth: 2000,
+          pixelHeight: 4200,
+        },
+      ],
+      previewPageSizes: [
+        { width: 595.28, height: 841.89 },
+        { width: 720, height: 360 },
+        null,
+      ],
+    };
+    const id = "job_00000000000000000000000000000001";
+    await page.goto(new URL(`/app/jobs/${id}/`, page.url()).href);
+    const settings = page.locator("#app-job-detail .png-size");
+    const open = settings.locator(":scope > button");
+    const mode = settings.getByRole("combobox");
+    const value = settings.getByRole("spinbutton");
+    async function discardAndOpenPage(number: string) {
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("dialog", { name: "変更を破棄しますか？" })
+        .getByRole("button", { name: "破棄する" })
+        .click();
+      await settings.getByRole("dialog").waitFor({ state: "hidden" });
+      await page.getByLabel("プレビューのページ").selectOption(number);
+      await open.click();
+      expect(await mode.inputValue()).toBe("dpi");
+      expect(await value.inputValue()).toBe("150");
+    }
+    await open.click();
+    await value.fill("300");
+    expect(await value.getAttribute("max")).toBe("300");
+    await settings.getByText("予定寸法 2481 × 3508 px").waitFor();
+    await discardAndOpenPage("2");
+    await value.fill("300");
+    await settings.getByText("予定寸法 3000 × 1500 px").waitFor();
+    await mode.selectOption("heightPx");
+    expect(await value.getAttribute("max")).toBe("4000");
+    await value.fill("2100");
+    await settings.locator("dialog .primary").click();
+    expect(await settings.getByRole("status").textContent()).toContain(
+      "大きすぎる",
+    );
+    await value.fill("901");
+    await settings.getByText("予定寸法 1802 × 901 px").waitFor();
+    await discardAndOpenPage("3");
+    await mode.selectOption("heightPx");
+    await settings.getByText("不明", { exact: true }).waitFor();
+    await value.fill("4200");
+    await settings
+      .getByText("予定寸法 2000 × 4200 px", { exact: true })
+      .waitFor();
+    expect(errors).toEqual([]);
+  });
+
   it("saves the selected page as a PNG in another size and explains refusals", async () => {
     const { page, state, errors } = await fixture();
     const id = "job_00000000000000000000000000000001";
@@ -2491,6 +2663,7 @@ describe("App render in the selected browser", () => {
     await expect.poll(() => state.previewCalls).toEqual([2]);
     await settings.getByRole("combobox").selectOption("widthPx");
     const pixels = settings.getByRole("spinbutton");
+    await settings.getByText("不明", { exact: true }).waitFor();
     await pixels.fill("8193");
     await save.click();
     expect(await status.textContent()).toBe(
@@ -3463,3 +3636,102 @@ async function zip(names: string[]): Promise<Buffer> {
   archive.end();
   return result;
 }
+
+it.each(["ja","en","de"] as const)("captures v112 PNG in %s",async(locale)=>{
+const { page, state, errors } = await fixture(undefined,locale);
+    state.staged = true;
+    state.lazyPages = 3;
+    state.previewMetadata = {
+      previewLimits: {
+        ...previewResolutionLimits,
+        maxDpi: 300,
+        maxEdgePixels: 4000,
+        maxPixels: 9_000_000,
+      },
+      previewVariants: [
+        {
+          page: 3,
+          resolution: { mode: "heightPx", value: 4200 },
+          pixelWidth: 2000,
+          pixelHeight: 4200,
+        },
+      ],
+      previewPageSizes: [
+        { width: 595.28, height: 841.89 },
+        { width: 720, height: 360 },
+        null,
+      ],
+    };
+    const id = "job_00000000000000000000000000000001";
+    await page.goto(new URL(`/app/jobs/${id}/`, page.url()).href);
+    const settings = page.locator("#app-job-detail .png-size");
+    const open = settings.locator(":scope > button");
+    const mode = settings.getByRole("combobox");
+    const value = settings.getByRole("spinbutton");
+    await open.click();await value.fill("300");
+await shot(page,"v112-png-plan-"+locale);
+
+await mode.selectOption("widthPx");await value.fill("3900");await settings.locator("dialog .primary").click();
+await shot(page,"v112-png-limit-"+locale);
+
+},60000);
+
+it.each(["ja","en","de"] as const)("captures supplemental expiry in %s",async(locale)=>{
+const { page, state, errors } = await fixture(undefined, locale);
+  state.staged = true;
+  const id = "job_" + "d".repeat(32);
+  const expired = "2026-01-01T00:00:00Z";
+  await page.route("**/app/api/v1/jobs/" + id, (route) =>
+    route.fulfill({
+      json: {
+        id,
+        entrypoint: "main.tex",
+        status: "succeeded",
+        isFinal: true,
+        previewExpiresAt: expired,
+        logExpiresAt: expired,previewRetention:{state:"timed",deadline:expired,origin:"host",reasons:["host"]},logRetention:{state:"timed",deadline:expired,origin:"unknown",reasons:["unknown"]},
+      },
+    }),
+  );
+  await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
+  await page.locator(".meta .state").first().waitFor();
+await shot(page,"v112-expired-previews-"+locale);
+
+},60000);
+
+it.each(["ja","en","de"] as const)("captures supplemental PNG unknown in %s",async(locale)=>{
+const { page, state, errors } = await fixture(undefined,locale);
+    state.staged = true;
+    state.lazyPages = 3;
+    state.previewMetadata = {
+      previewLimits: {
+        ...previewResolutionLimits,
+        maxDpi: 300,
+        maxEdgePixels: 4000,
+        maxPixels: 9_000_000,
+      },
+      previewVariants: [
+        {
+          page: 1,
+          resolution: { mode: "heightPx", value: 4200 },
+          pixelWidth: 2000,
+          pixelHeight: 4200,
+        },
+      ],
+      previewPageSizes: [
+        null,
+        { width: 720, height: 360 },
+        null,
+      ],
+    };
+    const id = "job_00000000000000000000000000000001";
+    await page.goto(new URL(`/app/jobs/${id}/`, page.url()).href);
+    const settings = page.locator("#app-job-detail .png-size");
+    const open = settings.locator(":scope > button");
+    const mode = settings.getByRole("combobox");
+    const value = settings.getByRole("spinbutton");
+
+await open.click();await mode.selectOption("heightPx");await value.fill("900");
+await shot(page,"v112-png-unknown-"+locale);
+
+},60000);

@@ -86,13 +86,14 @@ export function installAdmin(
     {
       allowUnconfirmedOperationReceipt,
       retryInitialRead,
+      download,
       ...options
     }: AdminRequestOptions = {},
     receiptGuidance?: string,
   ): Promise<unknown> {
     const method = options.method ?? "GET";
     const headers = new Headers(options.headers);
-    headers.set("Accept", "application/json");
+    headers.set("Accept", download ? "*/*" : "application/json");
     headers.set("Accept-Language", document.documentElement.lang || "en");
     headers.set("Prefer", storageDiagnosticsPreference);
     if (method !== "GET" && method !== "HEAD") {
@@ -176,6 +177,8 @@ export function installAdmin(
       ? pending.catch(() => null)
       : pending);
     if (response === null) return null;
+    if (download && response.ok && response.headers.has("Content-Disposition"))
+      return response;
     if (allowUnconfirmedOperationReceipt && response.ok)
       return readResponse(response).catch(() => null);
     return readResponse(response);

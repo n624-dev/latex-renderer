@@ -35,13 +35,13 @@
         {
           "description": "Compile a Japanese handout",
           "prompt": "Create a one-page Japanese LaTeX handout about the quadratic formula. Compile it and give me the PDF.",
-          "tools_triggered": "get_renderer_capabilities, create_render, get_render_status, get_render_diagnostics, get_render_preview, get_render_artifacts",
+          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, check_document_requirements, create_render, get_render_status, get_render_diagnostics, get_render_preview, get_render_artifacts",
           "expected_behavior": "Use a supported engine and a one-page fixture with a Japanese heading and one display equation. Wait for the Job to succeed, confirm the one-page preview and diagnostics, and return the PDF from that exact Job."
         },
         {
           "description": "Read and edit a test project",
           "prompt": "Read the introduction in the latest saved revision of the Review Sample project. In its shared draft, replace the last sentence with “This handout introduces the quadratic formula.” Save the revised version.",
-          "tools_triggered": "list_projects, get_project, get_project_revision_file, get_project_draft, open_project_draft, apply_project_changes, save_project_draft",
+          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, list_projects, get_project, get_project_document_state, get_project_draft, list_project_revision_files, get_project_revision_file, get_project_draft_file, apply_project_changes, save_project_draft, render_project_revision, get_render_status, get_render_diagnostics, get_render_preview",
           "expected_behavior": "Use the dedicated Review Sample Project and the file contents from its latest saved revision. Update only the last introduction sentence in the draft with a current version check, then save the draft as a new revision. The original revision remains readable and unchanged."
         },
         {
@@ -53,13 +53,13 @@
         {
           "description": "Inspect one PDF and enlarge a detail",
           "prompt": "Compile a one-page LaTeX document with the heading “Quadratic formula” at the top left. In the resulting PDF, check the page size and fonts, then zoom in on the upper left quarter of page one.",
-          "tools_triggered": "get_renderer_capabilities, create_render, get_render_status, get_render_artifacts, request_render_quality_report, get_render_quality_report, get_render_preview_crop",
+          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, create_render, get_render_status, get_render_artifacts, request_render_quality_report, get_render_diagnostics, get_render_preview, get_render_quality_report, get_render_preview_crop",
           "expected_behavior": "Wait for the render to succeed. Use the same completed Job and PDF SHA-256 for both operations. After the report finishes, state the observed page dimensions and fonts. Return the upper-left quarter of page one as an enlarged image; describe the inspection coverage without asserting PDF/UA compliance."
         },
         {
           "description": "Get a saved revision and its PDF",
           "prompt": "Compile the latest saved revision of the Review Sample project. Give me the original TeX ZIP for that revision and the PDF from this render.",
-          "tools_triggered": "list_projects, get_project, render_project_revision, get_render_status, get_project_revision_jobs, get_project_revision_downloads",
+          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, list_projects, render_project_revision, get_render_status, get_project_revision_downloads, get_render_diagnostics, get_render_preview_pages, get_render_preview",
           "expected_behavior": "Record the latest saved revision ID before rendering and wait for that Job to succeed. Return accessible download links for the Source ZIP and that Job’s PDF. Do not silently substitute another revision or Job."
         }
       ],

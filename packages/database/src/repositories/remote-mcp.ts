@@ -243,6 +243,34 @@ export class RemoteMcpRepository {
       );
   }
 
+  // A legacy deletion-only request can still rely on an active base
+  // grant for this account and callback. The gateway registers a fresh
+  // single-callback client on every sign-in.
+  hasBaseAccess(
+    userId: string,
+    version: number,
+    redirectUri: string,
+    resource: string,
+    now: string,
+  ): boolean {
+    return (
+      this.db
+        .prepare(
+          `
+      SELECT 1 FROM remote_mcp_token_families f
+      JOIN remote_mcp_clients c ON c.client_id=f.client_id
+      WHERE f.user_id=? AND f.user_security_version=? AND f.resource=?
+        AND f.revoked_at IS NULL AND f.expires_at>?
+        AND c.redirect_uris_json=?
+        AND EXISTS (SELECT 1 FROM json_each(f.scopes_json) WHERE value IN ('mcp','mcp:read','mcp:render'))
+      LIMIT 1
+    `,
+        )
+        .get(userId, version, resource, now, JSON.stringify([redirectUri])) !==
+      undefined
+    );
+  }
+
   token(hash: string): RemoteMcpTokenRow | undefined {
     return this.db
       .prepare(

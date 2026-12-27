@@ -4,10 +4,10 @@ category: Aplicativo web
 title: Converter documentos no navegador
 description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados atuais e anteriores.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0b1f6875ebe2"
-translatedFrom: "a9517fa46538"
+revision: "69907aae1d40"
+translatedFrom: "8ee23e92deb6"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -60,11 +60,13 @@ Inicialmente só é gerada a prévia PNG da primeira página. As seguintes são 
 - **[Histórico](/app/history/)** mostra o andamento e os arquivos gerados. É possível reabrir a mesma página de resultados depois de fechar o navegador.
 - **[Projetos](/app/projects/)** lista documentos e revisões salvos. Para converter com uma entrada anterior, abra a revisão e selecione **Converter novamente**.
 - Abra [Armazenamento](/app/storage/) no menu da conta. Os maiores resultados aparecem primeiro. Você também pode exibir primeiro os mais recentes ou os mais antigos antes de escolher quais excluir. Salve antes as entradas sem projeto.
-- Em **[Ambiente de renderização](/app/environment/)**, pesquise os pacotes LaTeX e as fontes disponíveis no servidor.
+- Em **[Ambiente de renderização](/app/environment/)**, pesquise os pacotes LaTeX e as fontes disponíveis no servidor. Se surgir um aviso sobre o inventário, os resultados vêm de uma lista não verificada. A pesquisa de pacotes também pode incluir nomes de distribuições e ficheiros auxiliares.
 
 O histórico é atualizado automaticamente. PDF, prévia e log podem expirar separadamente. Conversões expiradas ficam no histórico até o registro expirar. As excluídas desaparecem. Em caso de falha, veja a mensagem original. Nas revisões salvas, o link do arquivo e da linha abre o editor.
 
 Abra uma conversão no histórico. Os detalhes mostram a duração das etapas e identificam arquivos e fontes informados pelo documento. O JSON inclui todos os registros. Compare dois PDFs do mesmo projeto. Metadados, texto extraído e imagens das páginas são verificados separadamente. Itens não verificados não contam como iguais. Abra as páginas diferentes nas duas prévias.
+
+Os nomes, a incorporação e os subconjuntos das fontes do PDF são comparados separadamente das versões registradas fixadas para cada tarefa. Nenhuma nova inspeção é iniciada. Registros ausentes ou incompletos são ignorados.
 
 O proprietário pode ver o motivo e o prazo de retenção na conversão e no projeto. Antes de salvar uma alteração, confira na prévia quantos resultados expiram imediatamente.
 
@@ -74,9 +76,17 @@ Quando o resultado expirar, você poderá repetir a conversão pelo histórico s
 
 ## Baixar uma fonte {#source-downloads}
 
+**Armazenamento → Ficheiros de entrada** — Pesquise por parte do caminho, nome ou ID do projeto ou data de criação (fuso horário do dispositivo). Pode combinar filtros. A pesquisa inclui entradas associadas a projetos que pode descarregar separadamente.
+
+Cada página indica quantas fontes ficaram fora da pesquisa por nome por falta de uma lista de ficheiros.
+
 Entre com a conta proprietária da fonte. Abra os detalhes da fonte no resultado de um trabalho avulso ou acesse `/app/sources/<sourceId>/` com um ID conhecido. A página mostra a disponibilidade e permite baixar o ZIP original ou um arquivo individual enquanto a fonte estiver retida e apta para download.
 
+Os detalhes da fonte mostram suas conversões dessa fonte, da mais recente à mais antiga. A fonte e os resultados têm prazos de validade separados. Escolha uma conversão pela data e pelo mecanismo para abri-la ou salvar o PDF, os arquivos SVG ou o ZIP com a fonte e os resultados, se disponíveis. Veja as conversões anteriores na próxima página.
+
 **Baixar os arquivos de origem e os resultados em ZIP**, no resultado de um trabalho avulso, reúne o `source.zip` original e os resultados disponíveis em um único ZIP. O ZIP de origem de uma revisão salva pode ser baixado na página do projeto.
+
+Nos projetos guardados, o ZIP inclui o `source.zip` da revisão usada na tarefa.
 
 ## Informações públicas e restritas {#公開される情報}
 

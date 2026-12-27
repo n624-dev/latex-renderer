@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import {
   AccessJwtVerifier,
   ApiKeyService,
@@ -29,6 +32,16 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   onTestFinished(() => {
     logs.mockRestore();
   });
+  const environmentRoot = await mkdtemp(join(tmpdir(), "admin-inventory-"));
+  onTestFinished(() => rm(environmentRoot, { recursive: true, force: true }));
+  await writeFile(
+    join(environmentRoot, "document-requirements.json"),
+    JSON.stringify({
+      version: 1,
+      runtime: "fixture",
+      entries: "class\tarticle\npackage\tstyle\ndistribution\tother\n",
+    }),
+  );
   const database = new RendererDatabase(":memory:");
   onTestFinished(() => database.close());
   database.migrate();
@@ -254,6 +267,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     writeEnabled: true,
     storageRoot: process.cwd(),
     rendererVersion: "fixture",
+    environmentRoot,
     maxOutputBytes: 1024,
     maxQueueLength: 20,
     maxUserStorageBytes: 1024,
@@ -421,6 +435,17 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   const detail = (await check("GET", "/users/{id}", 200, undefined, user)) as {
     identities: { id: string }[];
   };
+  const userLimit = {
+    userId: id,
+    key: "max_user_active_jobs",
+    reason: "Lab capacity",
+  };
+  expect(
+    await check("PATCH", "/system/config", 200, { ...userLimit, value: 4 }),
+  ).toMatchObject({ value: 4, source: "user", used: 0 });
+  expect(
+    await check("POST", "/system/config/reset", 200, userLimit),
+  ).toMatchObject({ source: "host", override: null });
   await check("PATCH", "/users/{id}", 200, { displayName: "Updated" }, user);
   await check("POST", "/users/{id}/disable", 200, undefined, user + "/disable");
   await check("POST", "/users/{id}/enable", 200, undefined, user + "/enable");
@@ -572,6 +597,10 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     monotonicTime += 15_000;
     return check("GET", "/system/status", 200);
   };
+  for (forwardedPath of ["/api/v1/fonts", "/api/v1/fonts/import"])
+    await expect(refreshStatus()).resolves.toMatchObject({
+      reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
+    });
   forwardedPath = comparePath;
   await expect(refreshStatus()).resolves.toMatchObject({
     reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
@@ -604,6 +633,26 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   });
   clock.mockRestore();
   await check("GET", "/system/config", 200);
+  const plan = (await check("POST", "/system/retention", 200, {
+    kind: "outputs",
+  })) as { planHash: string };
+  const apply = { kind: "outputs", planHash: plan.planHash, reason: "Space" };
+  const result = await check("POST", "/system/retention", 200, apply);
+  expect(result).toMatchObject({ applied: true, freedBytes: 0 });
+  expect(await check("POST", "/system/retention", 200, apply)).toEqual(result);
+  const jobAdmin = key("admin", ["admin:jobs:write"], "cleanup");
+  expect(
+    (
+      await call("POST", "/system/retention", jobAdmin, {
+        kind: "sources",
+        userId: "user_owner",
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await call("POST", "/system/retention", admin, { kind: "outputs" }))
+      .status,
+  ).toBe(403);
   const preview = await call(
     "GET",
     "/system/config/preview?key=source_retention_hours&value=336",
@@ -679,6 +728,35 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     undefined,
     "/tex-environment/inventory/fonts",
   );
+  await expect(
+    check(
+      "GET",
+      "/tex-environment/inventory/{kind}",
+      200,
+      undefined,
+      "/tex-environment/inventory/packages",
+    ),
+  ).resolves.toMatchObject({
+    items: ["article", "style"],
+    total: 2,
+    truncated: false,
+  });
+  await rm(join(environmentRoot, "document-requirements.json"));
+  for (const kind of ["packages", "fonts"])
+    await expect(
+      check(
+        "GET",
+        "/tex-environment/inventory/{kind}",
+        200,
+        undefined,
+        `/tex-environment/inventory/${kind}`,
+      ),
+    ).resolves.toMatchObject({
+      items: ["test"],
+      total: 1,
+      truncated: false,
+      state: "not_checked",
+    });
   await check("GET", "/tex-environment/operations", 200);
   await check("POST", "/tex-environment/country", 200, { country: "JP" });
   await check("POST", "/tex-environment/update-policy", 200, {
@@ -777,6 +855,9 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "GET /backups/retention",
     "POST /backups/retention",
     // admin-job-results.test.ts
+    "POST /content-access",
+    "POST /jobs/{id}/download",
+    "POST /sources/{id}/download",
     "GET /jobs/render-capabilities",
     "POST /jobs/render-tickets",
     "POST /jobs/source-tickets",

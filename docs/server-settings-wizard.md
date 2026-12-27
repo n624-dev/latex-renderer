@@ -118,6 +118,13 @@ also identifies incompatible sign-in sessions and the session impact of any
 Owner preparation. For scripts, use `server config preview` and `server config
 apply` with `--set` or `--file`.
 
+Choose long-term storage with `--set operator.allowProjectArtifactPinning=allow`
+or `deny`. Set the default for new projects with `--set operator.projectOutputMode=final`.
+Other choices are `timed`, `individual`, `latest` and `all`. Text output uses these words.
+JSON and the environment retain the numeric values. `ALLOW_PROJECT_ARTIFACT_PINNING`
+uses 1 for allow and 0 for deny. `PROJECT_OUTPUT_MODE` uses 1 for timed, 2 for final,
+3 for individual, 4 for latest and 5 for all.
+
 If an Admin database override differs from the host value, Setup displays both
 values and the effective result. Use the System configuration in Admin Web or
 `n624-latex admin system config reset KEY --reason "Use host value" --yes` to

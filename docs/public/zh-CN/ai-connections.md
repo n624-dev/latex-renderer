@@ -6,8 +6,8 @@ description: 将 ChatGPT 或 Claude 连接到自己的 Renderer 并管理访问�
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "349444c76849"
-translatedFrom: "b603d0658bd2"
+revision: "797d64e0b655"
+translatedFrom: "23b369a3a63e"
 ---
 
 如果你要通过公共网关连接自己的服务器，请按以下步骤操作。 [AI 连接（本站）](/zh-CN/docs/mcp/)
@@ -59,7 +59,16 @@ translatedFrom: "b603d0658bd2"
 
 ### 权限 {#権限}
 
-默认权限为 **读取文档** 和 **创建、编辑和渲染文档**。如果显示 **允许取消渲染任务**，可按需勾选。授予读取或渲染权限后，仍需单独批准 **删除已保存的内容**。
+默认权限为 `mcp:read` 和 `mcp:render`。 在 Renderer 中，可分别允许取消任务和删除已保存的项目及结果。两项默认均关闭。删除需要读取或渲染权限，可同时授予。要添加权限，请重新连接。列表只显示可用工具。如果应用显示旧列表，请刷新。
+
+- **查看文档和结果** (`mcp:read`) — 应用还可以查看日志和设置，并下载文件。
+- **创建、编辑和转换文档** (`mcp:render`) — 还可以在文档中添加和删除文件。
+- **允许停止转换** (`mcp:cancel`) — 应用可以停止排队中或正在进行的转换。
+- **允许删除项目和转换结果** (`mcp:delete`) — 还可以删除修订版、更改结果的保存期限和指定最终版本。
+
+通过 HTTPS 连接旧版 Renderer 时，仅当应用请求取消权限时，网关才会显示默认未选中的复选框。删除权限需要应用明确请求，并且已有读取或渲染权限。
+
+如果提示选择权限，请返回上一页选择。通过旧版代理使用连接码时，只有应用请求取消权限，Renderer 才会显示默认未选中的取消选项。此方式无法授予删除权限。
 
 在网关核对 **服务器**、**账号** 和 **权限**，选择 **确认连接**。
 
@@ -99,6 +108,10 @@ Claude 原生文件传输需要目录收录、文件主机获批和符合条件�
 - 显示 **维护中** 或 `429` 时请稍后重试。如果响应中断，重新提交前先检查任务状态。
 
 ## 服务器管理 {#管理者向けの操作}
+
+在服务器设置中打开 **HTTPS 中继**，检查公开地址。`/mcp` 和 `/.well-known/oauth-protected-resource/mcp` 必须可通过 HTTPS 端口 443 访问。
+
+也可以用 `sudo n624-latex server ai https status --json` 查看状态。用 `sudo n624-latex server ai https enable` 或 `sudo n624-latex server ai https disable` 预览更改，再在同一命令后加上 `--approval ID` 确认。Remote MCP 将重新启动。停用中继后，仍会保留与代理共享的密钥。
 
 `server ai` 仍支持旧名称 `server chatgpt`。用 `--skip` 跳过设置。用 `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 注册代理，然后另行配置并启动服务。用 `sudo n624-latex server ai --status` 查看状态。
 

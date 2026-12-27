@@ -6,8 +6,8 @@ description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a sprav
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "02819bf785e7"
-translatedFrom: "b603d0658bd2"
+revision: "bb643d5a6f6c"
+translatedFrom: "23b369a3a63e"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -59,7 +59,16 @@ Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
 
 ### Oprávnění {#権限}
 
-Výchozí oprávnění jsou **Čtení dokumentů** a **Vytváření, úpravy a vykreslování dokumentů**. Pokud je k dispozici volba **Povolit rušení úloh vykreslování**, zaškrtněte ji jen podle potřeby. **Mazání uloženého obsahu** vyžaduje samostatný souhlas po povolení čtení nebo vykreslování.
+Výchozí oprávnění jsou `mcp:read` a `mcp:render`. V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci.
+
+- **Zobrazení dokumentů a výsledků** (`mcp:read`) — Aplikace může také číst protokoly a nastavení a stahovat soubory.
+- **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Aplikace může v dokumentu také přidávat a odebírat soubory.
+- **Povolit zastavení převodů** (`mcp:cancel`) — Může zastavit čekající i probíhající převody.
+- **Povolit mazání projektů a výsledků převodu** (`mcp:delete`) — Může také mazat revize, měnit dobu uchování výsledků a vybírat konečnou verzi.
+
+Při připojení ke staršímu Rendereru přes HTTPS zobrazí brána nezaškrtnuté políčko pro rušení úloh jen na žádost aplikace. Mazání vyžaduje výslovnou žádost a dříve udělené právo číst nebo vykreslovat.
+
+Pokud se zobrazí výzva k výběru oprávnění, vraťte se a jedno vyberte. Při připojení kódem přes staršího agenta zobrazí Renderer nezaškrtnuté políčko pro rušení pouze na žádost aplikace. Mazání takto povolit nelze.
 
 Na bráně zkontrolujte **Server**, **Účet** a **Oprávnění**. Zvolte **Potvrdit připojení**.
 
@@ -99,6 +108,10 @@ Brána ukládá údaje o připojení, identifikátory účtů, případná zobra
 - Při **Probíhá údržba** nebo `429` počkejte. Po přerušení před opakováním zkontrolujte úlohu.
 
 ## Správa serveru {#管理者向けの操作}
+
+V nastavení serveru otevřete **Přenos přes HTTPS** a zkontrolujte veřejnou adresu. `/mcp` a `/.well-known/oauth-protected-resource/mcp` musí být dostupné přes HTTPS na portu 443.
+
+Stav zjistíte také příkazem `sudo n624-latex server ai https status --json`. Změnu zkontrolujte příkazem `sudo n624-latex server ai https enable` nebo `sudo n624-latex server ai https disable` a potvrďte zopakováním příkazu s `--approval ID`. Remote MCP se restartuje. Po vypnutí se klíč sdílený s agentem zachová.
 
 `server ai` funguje i pod starším názvem `server chatgpt`. Volba `--skip` odloží nastavení. Zaregistrujte agenta příkazem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Službu nastavte a spusťte zvlášť. Stav ověříte příkazem `sudo n624-latex server ai --status`.
 

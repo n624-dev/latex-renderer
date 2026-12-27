@@ -6,11 +6,13 @@ description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "60e15e603501"
-translatedFrom: "c2338acf1948"
+revision: "62940dbff1d1"
+translatedFrom: "0b99bd6f65cb"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
+
+Aby wyświetlić pomoc w języku terminala, uruchom `n624-latex render --help` lub `n624-latex admin --help`. Na serwerze użyj `sudo n624-latex server config --help --format text`. Konfiguracja serwera domyślnie zwraca JSON. W skryptach dodaj `--json` do poleceń obsługi dokumentów i administracji.
 
 W terminalu uruchom `n624-latex` bez argumentów lub użyj `n624-latex menu` (`latex-render menu`). Wpisz numer. Esc lub Ctrl+C pozwala wrócić lub wyjść. Połączenie zmienia się tylko na tę sesję. Naciśnij Enter, aby odmówić usunięcia lub zastąpienia. Menu nie otwiera się z opcją `--json` ani po przekierowaniu wejścia lub wyjścia.
 
@@ -175,8 +177,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 Możesz też sprawdzić, kiedy wygasają przesłane dane wejściowe, wyświetlić ich pliki oraz zapisać oryginalny ZIP lub pojedynczy plik. Jeśli plik o tej nazwie już istnieje, polecenie kończy działanie bez zastępowania go. Dla rewizji zapisanego projektu użyj `projects source`.
 
+Szukaj według fragmentu ścieżki, nazwy lub ID projektu i daty utworzenia (UTC). Możesz łączyć filtry. Zachowaj filtry i użyj `nextCursor` nawet na pustej stronie.
+
+Zamiast `--date` podaj dwa znaczniki czasu UTC. Zakres obejmuje początek `--created-from`, ale nie obejmuje końca `--created-before`.
+
+`skippedFileNameCount` — Każda strona podaje liczbę źródeł pominiętych przy wyszukiwaniu po nazwie z powodu braku listy plików.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +225,13 @@ n624-latex projects delete <projectId> --yes
 
 Użyj wersji z `show`. Pobierz tekst UTF-8 do nowego pliku, edytuj go i wyślij parami ścieżki szkicu i pliki lokalne. Użyj zwróconej wersji do podglądu lub zapisu. W razie konfliktu pobierz osobną kopię i najpierw scal zmiany.
 
+`draft show` — Aby podzielić listę plików szkicu na strony, ustaw `--page-size` (1–50). Przekazuj `nextCursor` jako `--cursor`, aż `nextCursor` przyjmie wartość `null`. Po błędzie `DRAFT_VERSION_CONFLICT` odrzuć poprzednie strony i zacznij od nowa bez `--cursor`.
+
 `draft put` — Do 100 plików na zmianę, po 1 MiB każdy, łącznie 4 MiB.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -242,6 +253,8 @@ n624-latex requirements check ./check.json
 
 ### Możliwości, pakiety i czcionki środowiska {#cli-renderer}
 
+Wyniki oznaczone jako `not_checked` nie zostały zweryfikowane. Wyszukiwanie pakietów może też zwrócić nazwy dystrybucji i pliki pomocnicze.
+
 ```sh
 n624-latex renderer capabilities
 n624-latex renderer packages search <query> [--cursor <nextCursor>]
@@ -251,6 +264,8 @@ n624-latex renderer fonts check <name...>
 ```
 
 ### Zmień zasady przechowywania wyników {#project-output-retention}
+
+`cleanup` — Usuń niechronione wyniki. Potwierdź każdą stronę w ciągu 15 minut. Chronione wyniki pozostaną. Pozostałe od razu staną się niedostępne. Miejsce zostanie zwolnione podczas czyszczenia.
 
 `hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Przy użyciu `target` sprawdź `plan.job` przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie.
 
@@ -262,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual
@@ -319,15 +336,24 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Sprawdź dane wejściowe, warunki i pomiary etapów. Ustaw `--limit` i przekaż `page.nextOffset` jako `--offset` dla kolejnej strony.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Sprawdź dane wejściowe, warunki i pomiary etapów. Ustaw `--limit` i przekaż `page.nextOffset` jako `--offset` dla kolejnej strony. Uprawnienie `render:pdf:inspect` pozwala też odczytać zapisane komunikaty qpdf. PDF może się otworzyć nawet wtedy, gdy kontrola struktury wykaże błąd.
+  - **Kontrola struktury PDF**
+    - `passed` — Zaliczona
+    - `failed` — Niezaliczona
+    - `requires_review` — Wymaga sprawdzenia
+    - `not_checked` — Nie udało się sprawdzić struktury PDF. Przed wersją 8 błąd odczytu mógł oznaczać negatywny wynik kontroli. Poproś o nowy raport.
 - `jobs compare` (`render:pdf:inspect`) — Najpierw zleć sprawdzenie obu plików PDF i poczekaj na oba raporty. Porównaj raporty według identyfikatorów zadań i sum SHA-256 plików PDF. Sprawdź osobno metadane, tekst i obrazy stron. Sam skrót nie gwarantuje powtarzalności. PDF i SVG mogą się różnić.
+  Nazwy, osadzenie i podzbiory czcionek w PDF są porównywane oddzielnie od zarejestrowanych wersji przypiętych do każdego zadania. Nowa kontrola się nie rozpoczyna. Brakujące lub niepełne wpisy są pomijane.
 
 - **Pobieranie i oczekiwanie.** Te polecenia używają klucza API do odnowienia krótkotrwałego tokenu. `jobs download` czeka na ukończenie zadania przed zastąpieniem zapisanego zestawu. Jeśli oczekiwanie się nie powiedzie lub zostanie przerwane, poprzedni zestaw pozostaje na dysku. `delete` dotyczy wyłącznie zakończonych zadań.
 - **Zapis danych wejściowych razem z wynikami.** `jobs download --include-source` zapisuje obok wyników oryginalny ZIP danych wejściowych jako `<sourceId>.zip`. Jeśli dane wejściowe są niedostępne, polecenie podaje przyczynę i niczego nie zapisuje.
+- **`--bundle`** — Zapisz oryginał i wyniki w jednym pliku ZIP. `manifest.json` podaje zadanie, silnik, czas, warunki generowania, rozmiary plików, skróty SHA-256 i przyczyny pominięć. `source.zip` pozostaje bez zmian.
+  W zapisanych projektach archiwum ZIP zawiera plik `source.zip` z wersji użytej w zadaniu. Pobranie tej wersji wymaga też uprawnienia `render:project:read`. W przypadku szkiców pole `omitted` zawiera powód `unsaved_draft` i instrukcję odzyskania plików. Jeśli wersja nadal jest aktualna, zapisz ją jako rewizję i pobierz.
 - **Ponowienie całego zadania.** `jobs retry` dodaje do kolejki nowe zadanie z danymi wejściowymi, plikiem głównym, silnikiem i wynikami zakończonego zadania. Dane wejściowe muszą być nadal przechowywane, a aktywny klucz renderowania zadania (także jego następca po zmianie) musi mieć uprawnienie `render:create`. Powtórzenie w ciągu 24 godzin tego samego identyfikatora zadania i `--idempotency-key` zwraca to samo nowe zadanie. Klucz ma 16–200 liter ASCII, cyfr oraz znaków `.`, `_`, `:` lub `-` i zaczyna się literą lub cyfrą. Jeśli go pominiesz, CLI utworzy klucz i poda go w błędzie, gdy nie może potwierdzić przyjęcia. Z `--json` wynik zawiera `jobId`, `retryOfJobId` i bieżący `status`. Kod zakończenia `0` oznacza przyjęcie lub udane powtórzenie żądania, `1` błąd CLI lub API, a `130` naciśnięcie Ctrl+C podczas wysyłania. Ukończenie sprawdzisz poleceniem `jobs get` z nowym identyfikatorem.
 - **Limit czasu operacji.** Przesyłanie, renderowanie i pobieranie mają łączny limit 30 minut. Serwer może potem nadal przetwarzać przyjęte zadanie. Kontynuuj z tym samym identyfikatorem zadania przez `jobs get` lub `jobs download`.
 - **Pobieranie dodatkowych podglądów PNG.** Na początku generowana jest tylko pierwsza strona. Zwykłe pobieranie obejmuje istniejące PNG. Użyj na przykład `--preview-page 2 5`, aby wygenerować wskazane strony, sprawdzić ich rozmiar i SHA-256 i je zapisać. Operacja nie kompiluje ponownie PDF ani nie przedłuża przechowywania.
@@ -342,7 +368,7 @@ Aby wcześniej pobrać PDF, wybrać strony PNG lub ponowić SVG, zobacz [Pobiera
 | --- | --- |
 | `.render/result.pdf` | Poprawnie wygenerowany PDF |
 | `.render/compile.log` | Dziennik kompilacji LaTeX |
-| `.render/errors.json` | Ustrukturyzowane informacje o błędach |
+| `.render/errors.json` | Błędy i ostrzeżenia ze wszystkich przebiegów. Wcześniejsze ostrzeżenia są liczone osobno. |
 | `.render/job.json` | Końcowy stan zadania |
 | `.render/previews/page-N.png` | Podglądy maksymalnie 100 stron |
 | `.render/svg/manifest.json` | Powiązanie SVG z pozycją w źródle i współrzędnymi PDF |

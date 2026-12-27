@@ -6,11 +6,13 @@ description: Compila TeX en una terminal y descarga PDF, registros y vistas prev
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "aeeb0002f713"
-translatedFrom: "c2338acf1948"
+revision: "12911db68ffd"
+translatedFrom: "0b99bd6f65cb"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
+
+Para ver la ayuda en el idioma del terminal, ejecuta `n624-latex render --help` o `n624-latex admin --help`. En el servidor usa `sudo n624-latex server config --help --format text`. La configuración del servidor devuelve JSON por defecto. En scripts añade `--json` a los comandos de documentos y administración.
 
 En una terminal, ejecuta `n624-latex` sin argumentos o usa `n624-latex menu` (`latex-render menu`). Elige un número. Esc o Ctrl+C permite volver o salir. El cambio de conexión solo dura esta sesión. Pulsa Intro para rechazar el borrado o la sustitución. El menú no se abre con `--json` ni al redirigir la entrada o la salida.
 
@@ -175,8 +177,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 También puedes consultar cuándo caduca una entrada subida, ver sus archivos y guardar el ZIP original o un solo archivo. Si ya existe un archivo con ese nombre, el comando se detiene sin sustituirlo. Para una revisión de un proyecto guardado, usa `projects source`.
 
+Busca por parte de la ruta, nombre o ID del proyecto o fecha de creación (UTC). Puedes combinar filtros. Mantén los filtros y usa `nextCursor` aunque la página esté vacía.
+
+En lugar de `--date`, indica dos horas en UTC. Se incluye el inicio `--created-from` y se excluye el final `--created-before`.
+
+`skippedFileNameCount` — Cada página indica cuántas fuentes se omitieron en la búsqueda por nombre por falta de una lista de archivos.
+
 ```sh
-n624-latex source list [--cursor <nextCursor>]
+n624-latex source list [--file-name main.tex] [--project Paper] [--date 2026-12-20] [--cursor <nextCursor>]
+n624-latex source list --created-from 2026-12-19T15:00:00Z --created-before 2026-12-20T15:00:00Z
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -216,11 +225,13 @@ n624-latex projects delete <projectId> --yes
 
 Usa la versión de `show`. Descarga el texto UTF-8 en un archivo nuevo, edítalo y envía pares de rutas del borrador y archivos locales. Usa la versión devuelta para previsualizar o guardar. Si hay conflicto, descarga otra copia y combina las dos primero.
 
+`draft show` — Para ver los archivos del borrador por páginas, indica `--page-size` (1–50). Pasa `nextCursor` como `--cursor` hasta que `nextCursor` sea `null`. Si recibes `DRAFT_VERSION_CONFLICT`, descarta las páginas anteriores y vuelve a empezar sin `--cursor`.
+
 `draft put` — Hasta 100 archivos por edición, 1 MiB por archivo y 4 MiB en total.
 
 ```sh
 n624-latex draft open <project-id>
-n624-latex draft show <project-id>
+n624-latex draft show <project-id> [--page-size <number>] [--cursor <nextCursor>]
 n624-latex draft get <project-id> <version> main.tex --output local.tex
 n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
 n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
@@ -242,6 +253,8 @@ n624-latex requirements check ./check.json
 
 ### Funciones, paquetes y fuentes del renderizador {#cli-renderer}
 
+Los resultados marcados como `not_checked` no están verificados. La búsqueda de paquetes también puede incluir nombres de distribuciones y archivos auxiliares.
+
 ```sh
 n624-latex renderer capabilities
 n624-latex renderer packages search <query> [--cursor <nextCursor>]
@@ -251,6 +264,8 @@ n624-latex renderer fonts check <name...>
 ```
 
 ### Cambiar la conservación de resultados {#project-output-retention}
+
+`cleanup` — Eliminar resultados sin protección. Confirma cada página en 15 minutos. Los resultados protegidos se conservan. Los demás dejan de estar disponibles de inmediato. La limpieza libera espacio después.
 
 `hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato.
 
@@ -262,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual
@@ -319,15 +336,24 @@ n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
+n624-latex jobs download <jobId> --bundle --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consulta las entradas, las condiciones y las mediciones por etapa. Usa `--limit` y pasa `page.nextOffset` como `--offset` para la página siguiente.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consulta las entradas, las condiciones y las mediciones por etapa. Usa `--limit` y pasa `page.nextOffset` como `--offset` para la página siguiente. Con `render:pdf:inspect` también puedes leer los mensajes guardados de qpdf. El PDF puede abrirse aunque falle la comprobación de la estructura.
+  - **Comprobación de la estructura del PDF**
+    - `passed` — Superada
+    - `failed` — Fallida
+    - `requires_review` — Requiere revisión
+    - `not_checked` — No se pudo comprobar la estructura del PDF. Antes de la versión 8, un error de lectura podía figurar como un fallo de la comprobación. Solicita otro informe.
 - `jobs compare` (`render:pdf:inspect`) — Solicita primero una inspección por PDF y espera ambos informes. Compara ambos informes por ID de trabajo y SHA-256 del PDF. Revisa por separado los metadatos, el texto y las imágenes de las páginas. El hash por sí solo no garantiza la reproducción. El PDF y el SVG pueden diferir.
+  Los nombres, la incrustación y los subconjuntos de fuentes del PDF se comparan por separado de las versiones registradas fijadas para cada tarea. No se inicia otra inspección. Se omiten los registros ausentes o incompletos.
 
 - **Descargar y esperar.** Estos comandos usan la clave de API para renovar un token de corta duración. `jobs download` espera a que termine el trabajo antes de reemplazar el conjunto guardado. Si la espera falla o se interrumpe, se conserva el conjunto previo. `delete` solo se aplica a trabajos finalizados.
 - **Guardar también la entrada.** `jobs download --include-source` guarda el ZIP original de la entrada como `<sourceId>.zip` junto a los resultados. Si la entrada no está disponible, el comando indica el motivo y no guarda nada.
+- **`--bundle`** — Guardar el original y los resultados en un solo ZIP. `manifest.json` indica la tarea, el motor, las horas, los datos de producción, los tamaños, los códigos SHA-256 y por qué faltan archivos. `source.zip` se conserva intacto.
+  Para proyectos guardados, el ZIP contiene el `source.zip` de la revisión usada en el trabajo. Descargar esa revisión también requiere `render:project:read`. Para borradores, `omitted` indica `unsaved_draft` y cómo obtener los archivos. Si la versión sigue vigente, guárdela como revisión y descárguela.
 - **Repetir el trabajo completo.** `jobs retry` pone en cola un trabajo nuevo con la entrada, el archivo principal, el motor y las salidas del trabajo terminado. Requiere que se conserve la entrada y la clave de renderizado activa del trabajo (también su sucesora tras una rotación) con el permiso `render:create`. Si repites el mismo ID de trabajo y `--idempotency-key` antes de 24 horas, recuperas el mismo trabajo nuevo. Las claves tienen entre 16 y 200 letras ASCII, dígitos, `.`, `_`, `:` o `-` y empiezan por una letra o un dígito. Si la omites, la CLI genera una y la incluye en el error cuando no puede confirmar el envío. Con `--json`, el resultado contiene `jobId`, `retryOfJobId` y el `status` actual. El código de salida `0` indica aceptación o repetición correcta, `1` un error de la CLI o la API y `130` Ctrl+C durante el envío. Comprueba si ha terminado con `jobs get` y el nuevo ID.
 - **Límite de tiempo.** La subida, el renderizado y la descarga comparten un límite de 30 minutos. El servidor puede seguir procesando después un trabajo aceptado. Continúa con el mismo ID mediante `jobs get` o `jobs download`.
 - **Obtener más vistas previas PNG.** Al principio se genera solo la primera página. La descarga normal obtiene los PNG ya generados. Usa, por ejemplo, `--preview-page 2 5` para generar esas páginas, verificar su tamaño y SHA-256 y guardarlas. Esto no recompila el PDF ni amplía la conservación.
@@ -342,7 +368,7 @@ Para descargar el PDF antes, elegir páginas PNG o reintentar SVG, consulta [Obt
 | --- | --- |
 | `.render/result.pdf` | PDF generado correctamente |
 | `.render/compile.log` | Registro de compilación de LaTeX |
-| `.render/errors.json` | Detalles estructurados de los errores |
+| `.render/errors.json` | Errores y avisos de todas las pasadas. Los avisos anteriores se cuentan aparte. |
 | `.render/job.json` | Estado final del trabajo |
 | `.render/previews/page-N.png` | Vistas previas de hasta 100 páginas |
 | `.render/svg/manifest.json` | Correspondencia entre SVG, posiciones en la fuente y coordenadas del PDF |

@@ -6,8 +6,8 @@ description: Elige los archivos que vas a enviar, comprueba los límites y confi
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8eaa34f3c56f"
-translatedFrom: "26f06487f778"
+revision: "99d401acb5a9"
+translatedFrom: "9d1e83578780"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -42,6 +42,9 @@ El motor predeterminado es **LuaLaTeX**. Para probar un documento en japonés, g
 
 Busca los paquetes y fuentes disponibles en el [entorno de renderizado](/app/environment/). La lista se genera a partir del contenedor del servidor durante el despliegue y también se usa para las búsquedas de Remote MCP. Si falta un paquete, envía al administrador el mensaje correspondiente de `compile.log`.
 
+- **Paquetes y clases** — `\documentclass{article}`, `\usepackage{tikz}`
+- **Fuentes** — `Harano Aji`
+
 ## Plantillas y bibliografías por motor {#エンジン別のテンプレートと書誌}
 
 Empieza con `main.tex` en UTF-8. Para un documento vacío, el editor ofrece las plantillas `article` y `report`. Si eliges pLaTeX o upLaTeX, también ofrece la plantilla japonesa `jsarticle`. La clase `ltjsarticle` de LuaLaTeX mostrada arriba necesita un entorno con la colección japonesa.
@@ -73,6 +76,10 @@ El menú de la revisión (…) muestra las conversiones y permite elegir la vers
 Si falta espacio, elija un proyecto y quite revisiones antiguas. Las revisiones desaparecen de inmediato y para siempre. El espacio se libera tras la caducidad y la protección de copias.
 
 ### Cambiar la conservación de resultados {#project-output-retention}
+
+**Eliminar resultados sin protección** — Confirma cada página en 15 minutos. Los resultados protegidos se conservan. Los demás dejan de estar disponibles de inmediato. La limpieza libera espacio después.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato.
 
@@ -150,5 +157,5 @@ El editor muestra el estado de compilación y la vista previa mientras trabajas.
 - Usa hasta 10 componentes por ruta, incluido el archivo. Cada nombre admite hasta 200 caracteres y 255 bytes UTF-8. Renombra las rutas que solo difieran en mayúsculas o normalización Unicode.
 - **Tamaños predeterminados.** 20 MiB para el ZIP, 100 MiB en total tras la extracción y 20 MiB por archivo.
 - **Punto de entrada.** Ruta relativa a un archivo `.tex` dentro de la entrada. Por defecto se usa `main.tex` en la raíz.
-- **Seguridad.** Se desactivan el acceso al intérprete de comandos desde TeX (incluido `\write18`), la ejecución de órdenes externas y las conexiones de red externas. Los paquetes que ejecutan programas externos, como `minted`, no funcionan.
+- **Seguridad.** Se desactivan el acceso al intérprete de comandos desde TeX (incluido `\write18`), la ejecución de órdenes externas y las conexiones de red externas. No se pueden usar las funciones que ejecutan programas externos.
 - **Recursos.** El administrador fija los límites de tiempo, espacio de almacenamiento por usuario y conservación de los resultados.

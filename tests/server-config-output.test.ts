@@ -1,3 +1,5 @@
+import { displayLocales } from "../packages/shared/src/locale.js";
+import { terminalMessages } from "../packages/server-setup-core/src/terminal-messages.mjs";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -79,6 +81,47 @@ async function run(args: string[], context = host()) {
 }
 
 describe("server config help and output", () => {
+  it.each(displayLocales)("localizes text only for %s", async (locale) => {
+    const args = ["config", "apply", "--help"];
+    const bad = ["config", "apply", "--approval", "x", "--reason", ""];
+    try {
+      vi.stubEnv("N624_SETUP_LOCALE", "en");
+      const original = await run(args);
+      const error = await run(bad);
+      vi.stubEnv("N624_SETUP_LOCALE", locale);
+      const t = terminalMessages(locale);
+      const { result, text } = await run([...args, "--format=text"]);
+      expect(result).toEqual(original.result);
+      expect(text).toContain(t.usage + ":");
+      expect(text).toContain(t.example + ":");
+      expect(text).toContain("--approval ID");
+      if (locale !== "en") expect(text).toContain(t.samePreview);
+      const failure = await run([...bad, "--format=text"]);
+      expect(failure.result).toEqual(error.result);
+      expect(failure.text).toContain("INVALID_INPUT");
+      if (locale !== "en")
+        expect(failure.text).not.toContain("Check the command");
+      const permission = await run(["config", "list", "--format=text"], {
+        ...host(),
+        authorized: false,
+      });
+      expect(permission.code).toBe(3);
+      expect(permission.text).toContain("PERMISSION_DENIED");
+      expect(permission.text).toContain("sudo");
+      const status = await run(["config", "status", "--format=text"]);
+      expect(status.result.output).toHaveProperty("warning");
+      expect(JSON.stringify(status.result.output)).toContain("Automatic mode");
+      expect(status.text).toContain("http-services.mjs stop");
+      for (const rendered of [text, failure.text, permission.text, status.text])
+        expect(rendered).not.toMatch(
+          /undefined|\{\w+\}|\u00b7|[\u2190-\u21ff]/u,
+        );
+      if (locale !== "en") expect(status.text).not.toContain("Automatic mode");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(commands)(
     "describes every option of server %s %s",
     async (...command) => {
@@ -171,6 +214,103 @@ describe("server config help and output", () => {
     ],
   ])("rejects config %s %s %s", (...args) => {
     expect(() => parseServerConfigArgs(["config", ...args])).toThrow();
+  });
+
+  it.each([
+    ["timed", 1],
+    ["final", 2],
+    ["individual", 3],
+    ["latest", 4],
+    ["all", 5],
+  ] as const)(
+    "prints the stored Project mode as %s in text",
+    async (word, code) => {
+      const context = host({
+        readSetupHost: () => ({
+          current,
+          overrides: { PROJECT_OUTPUT_MODE: code },
+          inventory: [],
+        }),
+      });
+      const result = await run(
+        ["config", "get", "operator.projectOutputMode", "--format=text"],
+        context,
+      );
+      expect(result.result.setting).toMatchObject({
+        override: code,
+        effective: code,
+      });
+      expect(result.text).toContain("effective: " + word);
+      expect(result.text).toContain("override: " + word);
+    },
+  );
+
+  it("accepts named retention settings and keeps text and wire values separate", async () => {
+    const context = host({
+      inspectSetupOperation: () => ({
+        current,
+        overrides: {},
+        binding: {},
+        unchanged: false,
+        units: [],
+      }),
+    });
+    const preview = await run(
+      [
+        "config",
+        "preview",
+        "--set",
+        "operator.projectOutputMode=latest",
+        "--set",
+        "operator.allowProjectArtifactPinning=deny",
+        "--format=text",
+      ],
+      context,
+    );
+    expect(preview.result.diff).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "operator.projectOutputMode",
+          before: 2,
+          after: 4,
+        }),
+        expect.objectContaining({
+          name: "operator.allowProjectArtifactPinning",
+          before: 1,
+          after: 0,
+        }),
+      ]),
+    );
+    expect(preview.text).toMatch(/operator\.projectOutputMode +final +latest/);
+    expect(preview.text).toMatch(
+      /operator\.allowProjectArtifactPinning +allow +deny/,
+    );
+    const get = await run([
+      "config",
+      "get",
+      "PROJECT_OUTPUT_MODE",
+      "--format=text",
+    ]);
+    expect(get.text).toContain("effective: final");
+    expect(get.text).not.toContain("minimum:");
+    expect((await run(["config", "schema", "--format=text"])).text).toContain(
+      "timed|final|individual|latest|all",
+    );
+    expect((await run(["config", "list", "--format=text"])).text).toMatch(
+      /operator\.allowProjectArtifactPinning +allow/,
+    );
+    const numeric = await run(
+      [
+        "config",
+        "preview",
+        "--set",
+        "operator.projectOutputMode=4",
+        "--set",
+        "operator.allowProjectArtifactPinning=0",
+      ],
+      context,
+    );
+    expect(numeric.result.diff).toEqual(preview.result.diff);
   });
 
   it("passes the reason to the host and returns the audit result", async () => {

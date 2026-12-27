@@ -1,3 +1,4 @@
+import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { startGatewayFixture } from "../helpers/gateway-screen.js";
@@ -85,6 +86,16 @@ it.each([
           "local-user",
         );
         expect(await page.locator("main br").count()).toBe(0);
+        const permissions = page.locator("ul.permissions");
+        expect(await permissions.locator("li span").allTextContents()).toEqual([
+          aiMessages.en.readScope,
+          aiMessages.en.renderScope,
+        ]);
+        expect(await permissions.locator("small").allTextContents()).toEqual([
+          aiMessages.en.readHint,
+          aiMessages.en.renderHint,
+        ]);
+        expect(await page.getByRole("checkbox").count()).toBe(0);
         await checkConsentLayout(page);
       }
       await page
@@ -118,6 +129,9 @@ it.each([
           ]),
         );
         expect(await connection.innerText()).not.toContain(" · ");
+        expect(
+          await connection.locator(".permissions li").allTextContents(),
+        ).toEqual([aiMessages.en.readScope, aiMessages.en.renderScope]);
         await checkConsentLayout(page);
         const disconnect = connection.locator("button[value=disconnect]");
         expect(await disconnect.isVisible()).toBe(false);

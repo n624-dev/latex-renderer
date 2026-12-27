@@ -92,7 +92,7 @@ it("documents emergency stops on every ordinary operation", () => {
       if (path.endsWith("/health")) continue;
       if (
         surface === "admin" &&
-        !/^\/(jobs\/(render-|source-|\{id\}\/(access-ticket|archive|artifacts|previews|retry))|sources\/\{id\}\/(render|source-ref))/.test(
+        !/^\/(jobs\/(render-|source-|\{id\}\/(access-ticket|download|archive|artifacts|previews|retry))|sources\/\{id\}\/(render|download|source-ref))/.test(
           path,
         )
       )
@@ -189,6 +189,14 @@ it("blocks views, tickets, archives, previews and both MCP transports while admi
     ])
       await refused(
         await app.request(prefix + "/jobs/" + path, {
+          headers: assertion("user"),
+        }),
+      );
+  for (const prefix of ["/admin/api/v1", "/admin/v1"])
+    for (const collection of ["jobs", "sources"])
+      await refused(
+        await app.request(prefix + "/" + collection + "/" + id + "/download", {
+          method: "POST",
           headers: assertion("user"),
         }),
       );
@@ -586,6 +594,8 @@ it.each([false, true])(
       const started = svg ? f.holdSvgRenderer() : f.holdNextRenderer();
       const running = f.runNext();
       await started;
+      const firstStart = defined(f.database.jobs.get(job.id)).started_at;
+      expect(firstStart).toBeTruthy();
       const checkpoint = f.database.outputStages.checkpoint(job.id);
       maintenance(f.database);
       await running;
@@ -595,7 +605,7 @@ it.each([false, true])(
         lease_owner: null,
         lease_expires_at: null,
         heartbeat_at: null,
-        started_at: null,
+        started_at: svg ? firstStart : null,
         error_code: null,
         completed_at: null,
       });
@@ -614,6 +624,7 @@ it.each([false, true])(
       expect(f.database.jobs.get(job.id)).toMatchObject({
         status: "succeeded",
         lease_generation: 2,
+        ...(svg && { started_at: firstStart }),
       });
       expect(claimNextJob(f.database, "other")).toBeUndefined();
       expect(f.sourceInputs).toHaveLength(svg ? 3 : 2);
@@ -891,6 +902,7 @@ it("returns the request generation on a relay probe and changes it only after a 
     });
   expect(await (await check()).json()).toEqual({
     available: true,
+    scopes: ["mcp:read"],
     generation: "",
   });
   maintenance(database);
@@ -898,6 +910,7 @@ it("returns the request generation on a relay probe and changes it only after a 
   maintenance(database, false);
   expect(await (await check()).json()).toEqual({
     available: true,
+    scopes: ["mcp:read"],
     generation: database.settings.value("lockdown_generation", null),
   });
 });

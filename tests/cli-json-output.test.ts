@@ -935,7 +935,7 @@ describe("CLI structured output", () => {
       };
       const key = `lrk_${"a".repeat(32)}_${"B".repeat(43)}`;
       const origin = "https://work.example";
-      const message = `Renderer connection: work · ${origin}`;
+      const message = `Renderer connection: work ${origin}`;
       try {
         const connections = clientConnections({ home, env });
         await connections.save("standard", PUBLIC_ORIGIN, key);

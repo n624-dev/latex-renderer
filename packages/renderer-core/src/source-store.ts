@@ -3,6 +3,7 @@ import { copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   assertSourceWritable,
+  sourceStoragePath,
   sourceOrphanRetentionMinutes,
   assertUserStorageQuota,
   type RendererDatabase,
@@ -61,7 +62,8 @@ export class RendererSourceStore {
       stagingExpiresAt = new Date(Date.now() + SOURCE_UPLOAD_MS).toISOString();
     const existing = this.database.transaction(() => {
       assertSourceWritable(this.database);
-      const match = this.database.sources.findReady(
+      const match = this.database.sources.findReusable(
+        this.storageRoot,
         userId,
         sha256,
         archive.byteLength,
@@ -170,10 +172,17 @@ export class RendererSourceStore {
         409,
       );
     const findMatch = () =>
-      this.database.sources.findReady(userId, sha256, metadata.size, nowIso(), {
-        oneOffDownload,
-        allowUnknownLegacyOrigin,
-      });
+      this.database.sources.findReusable(
+        this.storageRoot,
+        userId,
+        sha256,
+        metadata.size,
+        nowIso(),
+        {
+          oneOffDownload,
+          allowUnknownLegacyOrigin,
+        },
+      );
     const canReuseLegacySource = oneOffDownload && allowUnknownLegacyOrigin;
     const existing = canReuseLegacySource ? undefined : findMatch();
     if (existing !== undefined) {
@@ -258,6 +267,9 @@ export class RendererSourceStore {
 
   /** Remove a reserved Source which was not published, files before the row. */
   async discardUnpublished(sourceId: string, archive: string): Promise<void> {
+    // A failed return from the publishing transaction can follow COMMIT.
+    // Only this writer's private reservation is safe to remove.
+    if (this.database.sources.get(sourceId)?.status !== "reserved") return;
     const directory = dirname(archive);
     try {
       await rm(directory, { recursive: true, force: true });
@@ -351,15 +363,7 @@ export class RendererSourceStore {
   }
 
   sourcePath(source: SourceRow): string {
-    if (
-      source.storage_key.startsWith("/") ||
-      source.storage_key.split("/").includes("..")
-    )
-      throw new AppError(
-        "SOURCE_STORAGE_INVALID",
-        "Source storage path is invalid",
-      );
-    return join(this.storageRoot, source.storage_key);
+    return sourceStoragePath(this.storageRoot, source.storage_key);
   }
 
   sourceRetentionExpiresAt(): string {

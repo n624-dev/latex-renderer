@@ -1,3 +1,4 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import { showPinnedFonts } from "./pinned-fonts.js";
 import type { AppBrowserPage } from "../../browser-pages.js";
 import { required } from "../admin/view.js";
@@ -32,7 +33,7 @@ import {
   jobActions,
 } from "./job-actions.js";
 import { watchConversion, held } from "./conversion-refresh.js";
-import { loadSourceDownloads } from "./source-downloads.js";
+import { loadSourceDownloads, sourceBundleLink } from "./source-downloads.js";
 import {
   copyControl,
   readArtifact,
@@ -86,6 +87,7 @@ function pager(
     );
   for (let n = 1; n <= count; n++) select.add(new Option(String(n), String(n)));
   const page = () => Number(select.value);
+  let current = job;
   const settings = pngSizeControl({
     message: appMessage,
     cancelLabel: appMessage("dialogCancel"),
@@ -93,14 +95,16 @@ function pager(
     fetcher,
     jobUrl: "/app/api/v1/jobs/" + job.id,
     page,
-    pageSize: () =>
+    limitsForJob: () => current.previewLimits,
+    savedSizes: () => current.previewVariants,
+    pageSize: () => current.previewPageSizes?.[page() - 1],
+    defaultSize: () =>
       image.hidden || !image.naturalWidth
         ? undefined
         : { width: image.naturalWidth, height: image.naturalHeight },
   });
   required(host.querySelector(".bar"), ".bar").append(settings.element);
-  let current = job,
-    version = 0;
+  let version = 0;
   const update = () => {
     const n = page(),
       request = ++version;
@@ -110,6 +114,7 @@ function pager(
     image.hidden = true;
     image.removeAttribute("src");
     actions.replaceChildren();
+    settings.update();
     const existing = previewForPage(current, n);
     const path =
       existing?.relativePath ?? "previews/page-" + String(n) + ".png";
@@ -173,7 +178,6 @@ function pager(
       open.className = "btn quiet";
       actions.append(open);
     }
-    settings.update();
   };
   if (root.id === "app-job-detail") {
     host.id = "preview";
@@ -285,7 +289,7 @@ function svgControls(
   )
     return;
   notice.hidden = false;
-  notice.innerHTML = `<div><div role="status"><strong>${partial ? m("svgFailed") : ""}</strong></div><div class="actions"></div></div>`;
+  notice.innerHTML = `<div><div role="status"><strong>${partial ? m("svgFailed") : ""}</strong>${partial && job.stages?.svg.errorMessage ? `<p><code>${escape(job.stages.svg.errorMessage)}</code></p>` : ""}</div><div class="actions"></div></div>`;
   const actions = required(
     notice.querySelector<HTMLElement>("div.actions"),
     "div.actions",
@@ -403,13 +407,37 @@ export function followJob(
   let refresh = () => {},
     archive: string | null = null;
   const add = jobActions(fetcher, root, () => refresh(), true);
+  // A one-off Source may outlive the saved revision required by this Job.
+  // Verify the actual archive only when the user opens the menu.
+  let archiveCheck: AbortController | undefined;
   function updateArchive() {
+    archiveCheck?.abort();
     const zip = options.querySelector<HTMLAnchorElement>("[data-bundle]");
-    if (zip) {
-      zip.hidden = !archive || !meta.hasOutputs;
-      menu.hidden = !options.querySelector("button,a:not([hidden])");
-    }
+    if (!zip) return;
+    zip.hidden = true;
+    const candidate = meta.hasOutputs && (meta.revisionId || archive);
+    menu.hidden =
+      !candidate && !options.querySelector("button,a:not([hidden])");
+    if (!candidate || !menu.hasAttribute("open")) return;
+    archiveCheck = new AbortController();
+    const { signal } = archiveCheck;
+    void fetcher(zip.href, {
+      method: "HEAD",
+      redirect: "error",
+      cache: "no-store",
+      signal,
+    })
+      .then((response) => {
+        if (
+          !signal.aborted &&
+          response.ok &&
+          response.headers.get("Content-Type") === "application/zip"
+        )
+          zip.hidden = false;
+      })
+      .catch(() => undefined);
   }
+  menu.addEventListener("toggle", updateArchive);
   if (!detail && sourcePanel) get(".inputs").append(sourcePanel);
   if (detail)
     loadSourceDownloads(
@@ -418,8 +446,10 @@ export function followJob(
       meta.sourceId ?? null,
       true,
       (url) => {
-        archive = url;
-        updateArchive();
+        if (!meta.revisionId) {
+          archive = url;
+          updateArchive();
+        }
       },
       meta.projectId && meta.revisionId
         ? "/app/api/v1/projects/" +
@@ -470,11 +500,16 @@ export function followJob(
       Date.parse(meta.logExpiresAt) <= now
         ? meta.logExpiresAt
         : null;
+    const previewReason = retentionLabel(meta.previewRetention, appLanguage()),
+      logReason = retentionLabel(meta.logRetention, appLanguage());
+    const together = log === preview && previewReason === logReason;
     if (preview) {
       patchReadout(
         get(".explanation"),
-        appMessage(log === preview ? "auxiliaryExpired" : "previewExpired", {
-          date: formatDate(preview, appLanguage()),
+        appMessage(together ? "auxiliaryExpired" : "previewExpired", {
+          date: [formatDate(preview, appLanguage()), previewReason]
+            .filter(Boolean)
+            .join(": "),
         }),
       );
       if (!held(get(".preview")))
@@ -486,9 +521,13 @@ export function followJob(
     if (log) {
       patchReadout(
         get(".log-expiry"),
-        log === preview
+        together
           ? ""
-          : appMessage("logExpired", { date: formatDate(log, appLanguage()) }),
+          : appMessage("logExpired", {
+              date: [formatDate(log, appLanguage()), logReason]
+                .filter(Boolean)
+                .join(": "),
+            }),
       );
       for (const save of root.querySelectorAll<HTMLButtonElement>(
         "[data-save-log]",
@@ -510,7 +549,12 @@ export function followJob(
     removeOutputs();
     get(".explanation").textContent = meta.expiredAt
       ? appMessage("pdfExpired", {
-          date: formatDate(meta.expiredAt, appLanguage()),
+          date: [
+            formatDate(meta.expiredAt, appLanguage()),
+            retentionLabel(meta.retention, appLanguage()),
+          ]
+            .filter(Boolean)
+            .join(": "),
         })
       : appMessage("thisConversionResultHasExpiredAnd");
   }
@@ -556,6 +600,8 @@ export function followJob(
             if (
               next.status === meta.status &&
               next.canRetry === meta.canRetry &&
+              JSON.stringify(next.retention) ===
+                JSON.stringify(meta.retention) &&
               next.isFinal === meta.isFinal &&
               next.keptReason === meta.keptReason &&
               next.retentionExpiresAt === meta.retentionExpiresAt &&
@@ -598,6 +644,8 @@ export function followJob(
             )
               compare?.();
             if (
+              JSON.stringify(meta.retention) !==
+                JSON.stringify(prior.retention) ||
               meta.isFinal !== prior.isFinal ||
               meta.keptReason !== prior.keptReason ||
               meta.retentionExpiresAt !== prior.retentionExpiresAt ||
@@ -686,10 +734,7 @@ export function followJob(
       (!meta.stages || meta.stages.svg.status === "not_requested")
     )
       add(meta, options, "svg");
-    options.insertAdjacentHTML(
-      "beforeend",
-      `<a class="item" hidden data-bundle href="${path}/archive?includeSource=true">${m("downloadSourceAndResults")}</a>`,
-    );
+    options.insertAdjacentHTML("beforeend", sourceBundleLink(path, true));
     if (!meta.keptReason && !meta.isFinal) {
       options.append(document.createElement("hr"));
       add(meta, options, "remove");

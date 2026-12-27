@@ -60,8 +60,10 @@ exit 0
         );
         expect(commands).not.toContain("--privileged");
         expect(commands).not.toContain("type=bind");
-        if (failure !== "init")
+        if (failure !== "init") {
           expect(commands).toContain("--user 10000:10000");
+          expect(commands).toContain("dst=/mnt/pdf,volume-nocopy,readonly");
+        }
         if (!failure || failure === "start" || failure === "copy")
           expect(commands).toContain("cp latex-renderer-smoke-");
         if (failure === "init" || failure === "create")
@@ -81,6 +83,12 @@ exit 0
       expect(script).toContain('run_smoke_container "$image" "$output"');
       expect(script).not.toContain('--user "$(id -u):$(id -g)"');
       expect(script).not.toContain("src=$output,dst=/work/output");
+      if (kind === "renderer-basic") {
+        expect(script).toContain(
+          "qpdf --warning-exit-0 --show-npages /mnt/pdf/result.pdf",
+        );
+        expect(script).toContain("qpdf could not read");
+      }
       for (const flag of [
         "--network none",
         "--read-only",
