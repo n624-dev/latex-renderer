@@ -36,6 +36,7 @@ export function controlService(
     source?: string;
     values?: NodeJS.ProcessEnv;
     enabled?: boolean;
+    selectedOnly?: boolean;
   },
 ): string;
 export function controlServices(
@@ -49,7 +50,10 @@ export function controlServices(
 export function refreshTimerGuard(
   run: (...args: string[]) => string,
   settingsRoot?: string,
-): Disposable & { pause(units?: readonly string[]): void; resume(): void };
+): Disposable & {
+  pause(units?: readonly string[], selectedOnly?: boolean): void;
+  resume(): void;
+};
 export function prepareHttpActivation(
   source: string,
   options?: {

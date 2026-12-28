@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.12.0-rc.2 - 2026-12-29
+
+- In compact mode, changing whether to keep older images for previews now leaves the web interface and APIs available after they go idle.
+
 ## 1.12.0-rc.1 - 2026-12-28
 
 - The project deletion dialog now separates immediate, irreversible changes from file expiry. Connection screens use the site icon, and the approval header keeps the account visible on narrow screens.

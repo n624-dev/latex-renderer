@@ -298,7 +298,62 @@ export async function probeCompactEngine(
   );
 }
 
-export async function verifyCompactApplicationIdle() {
+async function verifyPreviewSettings(apply) {
+  const systemctl = (...args) => run("/usr/bin/systemctl", args, 15000);
+  const listener = (unit) =>
+    httpServiceStatus(unit).service.replace(/\.service$/, ".socket");
+  const sockets = [...units.map(listener), "latex-renderer-status.socket"];
+  for (const socket of [
+    "latex-renderer-output-quota.socket",
+    "latex-renderer-backup-control.socket",
+  ]) {
+    if (
+      systemctl("show", "-p", "ActiveState", "--value", socket).trim() ===
+      "active"
+    )
+      sockets.push(socket);
+  }
+  const check = () => {
+    for (const socket of sockets) {
+      const state = systemctl("show", "-p", "ActiveState,SubState", socket);
+      assert.match(state, /^ActiveState=active$/m, socket);
+      assert.match(state, /^SubState=(listening|running)$/m, socket);
+    }
+  };
+  check();
+  for (const keep of [false, true]) {
+    await apply(keep);
+    check();
+    // Stop only the processes. A warm backend can hide a closed listener.
+    for (const [name, port] of [
+      ["api", 3100],
+      ["web", 3101],
+      ["admin-api", 3102],
+    ]) {
+      const unit = `latex-renderer-${name}.service`;
+      const { service } = httpServiceStatus(unit);
+      systemctl("stop", service);
+      assert.equal(httpServiceStatus(unit).state, "idle", service);
+      const response = await globalThis.fetch(
+        `http://127.0.0.1:${port}/health`,
+        {
+          signal: globalThis.AbortSignal.timeout(15000),
+          headers: { Connection: "close" },
+        },
+      );
+      assert.equal(response.status, 200, service);
+      await response.arrayBuffer();
+      await until(
+        () => httpServiceStatus(unit).state === "running",
+        service + " did not wake",
+        5000,
+      );
+    }
+    check();
+  }
+}
+
+export async function verifyCompactApplicationIdle(applyPreviewSettings) {
   assert.equal(process.getuid(), 0);
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
@@ -347,6 +402,7 @@ export async function verifyCompactApplicationIdle() {
     assert.equal(modeTransition.renderSucceeded, true);
     await writeFile(envPath, configured);
     await reconcile();
+    await verifyPreviewSettings(applyPreviewSettings);
     await warmManagers();
     const warm = await processSnapshot();
     run("/usr/bin/env", smokeArgs, 15 * 60_000);

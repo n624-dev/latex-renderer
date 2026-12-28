@@ -8,6 +8,7 @@ export const authenticationUnits: readonly [
   "latex-renderer-remote-mcp.service",
 ];
 export const serverSetupUnits: readonly string[];
+export const setupSockets: readonly string[];
 export function serverSetupChangeUnits(
   before: string,
   after: string,
@@ -80,6 +81,7 @@ export interface AuthenticationJournal {
   format: 1 | 2 | 3 | 4 | 5;
   offline?: true;
   phase: "pending" | "committed" | "restoring-activation";
+  openSockets?: string[];
   consumerStates?: Record<string, OwnerConsumerState>;
   bootId?: string;
   secretBefore?: string | null;
@@ -119,7 +121,17 @@ export class AuthenticationChangeStore {
   replaceEnvironment(contents: string): Promise<void>;
   clear(): Promise<void>;
 }
+export interface ExistingActivation {
+  run: AuthenticationChangeHost["run"];
+  prepareServices: NonNullable<AuthenticationChangeHost["prepareServices"]>;
+  openSockets(): string[];
+  restoreWorkerSocket(sockets: readonly string[]): void;
+}
 export interface AuthenticationChangeHost {
+  existingActivation?(
+    units: readonly string[],
+    contents: string,
+  ): ExistingActivation;
   refreshTimers?: ReturnType<
     typeof import("./http-services.mjs").refreshTimerGuard
   >;

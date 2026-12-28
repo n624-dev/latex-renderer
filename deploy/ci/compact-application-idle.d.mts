@@ -6,4 +6,6 @@ export function probeCompactEngine(
     prepare?: () => Promise<{ release(): Promise<void> }>;
   },
 ): Promise<string>;
-export function verifyCompactApplicationIdle(): Promise<void>;
+export function verifyCompactApplicationIdle(
+  applyPreviewSettings: (keep: boolean) => Promise<void>,
+): Promise<void>;

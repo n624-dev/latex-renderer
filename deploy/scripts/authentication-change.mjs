@@ -47,6 +47,7 @@ import {
   serverRuntimeReviewEnvironment,
   serverIdleReviewEnvironment,
   serverIdleChanged,
+  importServerIdleReview,
   sameServerSetupReview,
   validateServerOidcClientSecret,
 } from "../../packages/server-setup-core/src/index.mjs";
@@ -437,6 +438,54 @@ function checkedOwnerConsumerStates(states, units) {
     throw new Error("Invalid Owner consumer recovery state");
 }
 
+// An existing settings change does not need to publish unit files or change
+// boot links unless it switches the way services start. Timeout-only changes
+// still restart the consumers chosen by serverSetupChangeUnits.
+function sameActivation(before, after) {
+  const old = importServerIdleReview(before);
+  const next = importServerIdleReview(after);
+  return (
+    old.runtimeMode === next.runtimeMode &&
+    old.httpEnabled === next.httpEnabled &&
+    old.workerEnabled === next.workerEnabled
+  );
+}
+
+export const setupSockets = Object.freeze([
+  ...[
+    ...serverSetupUnits,
+    ...serverSetupManagerUnits,
+    "latex-renderer-admin-web.service",
+  ].map((unit) => unit.replace(/\.service$/, ".socket")),
+  "latex-renderer-status.socket",
+  "latex-renderer-backup-control.socket",
+  "latex-renderer-output-quota.socket",
+]);
+
+function scopedHost(host, journal, units) {
+  if (
+    journal.format !== 2 ||
+    !host.existingActivation ||
+    !sameActivation(journal.before, journal.after)
+  )
+    return host;
+  const activation = host.existingActivation(units, journal.before);
+  return {
+    ...host,
+    ...activation,
+    activateEngine: undefined,
+    finishServices: undefined,
+    verifyActivation: undefined,
+  };
+}
+
+function verifySockets(host, expected) {
+  if (!expected?.length) return;
+  const open = host.openSockets();
+  if (!expected.every((socket) => open.includes(socket)))
+    throw new Error("A previously open activation socket is unavailable");
+}
+
 function checkedJournal(value) {
   if (value?.format === 5) return checkRelayJournal(value);
   if (value?.format === 4) {
@@ -468,7 +517,9 @@ function checkedJournal(value) {
     Object.keys(value).sort().join(",") !==
       (value.format === 3
         ? ownerKeys.sort().join(",")
-        : "after,before,format,phase") ||
+        : value.format === 2 && Object.hasOwn(value, "openSockets")
+          ? "after,before,format,openSockets,phase"
+          : "after,before,format,phase") ||
     ![1, 2, 3].includes(value.format) ||
     !["pending", "committed", "restoring-activation"].includes(value.phase)
   )
@@ -503,6 +554,14 @@ function checkedJournal(value) {
       );
   }
   if (value.format === 2) {
+    if (
+      Object.hasOwn(value, "openSockets") &&
+      (!Array.isArray(value.openSockets) ||
+        value.openSockets.length > setupSockets.length ||
+        value.openSockets.some((socket) => !setupSockets.includes(socket)) ||
+        !sameActivation(value.before, value.after))
+    )
+      throw new Error("Invalid server setup socket snapshot");
     const before = importServerSetupReview(value.before);
     const after = importServerSetupReview(value.after);
     const operator = { ...after.operator };
@@ -864,7 +923,7 @@ async function restoreOwnerConsumers(host, states, contents, rebooted = false) {
 async function queueRestoredActivation(store, host, journal, units) {
   if (journal.format !== 3)
     await host.prepareServices?.(units, journal.before, true);
-  if (journal.phase !== activationPhase)
+  if (journal.phase !== activationPhase || journal.openSockets)
     await store.saveJournal({ ...journal, phase: activationPhase });
   await host.queueRecoveryActivation();
 }
@@ -939,6 +998,7 @@ export async function recoverAuthenticationChange(
     journal.format === 2
       ? serverSetupChangeUnits(journal.before, journal.after)
       : authenticationUnits;
+  host = scopedHost(host, journal, units);
   const current = await store.environment();
   if (
     (current !== journal.before && current !== journal.after) ||
@@ -948,16 +1008,24 @@ export async function recoverAuthenticationChange(
       "AUTHENTICATION_REVIEW_REQUIRED: configuration changed outside the transaction",
     );
   using refresh = host.refreshTimers;
-  refresh?.pause(units);
+  refresh?.pause(units, Boolean(host.openSockets));
   if (journal.phase === "committed") {
     if (current !== journal.after)
       throw new Error(
         "AUTHENTICATION_REVIEW_REQUIRED: committed configuration mismatch",
       );
+    if (!beforeStart) verifySockets(host, journal.openSockets);
     refresh?.resume();
     await store.clear();
     return true;
   }
+  // Sockets ordered After the recovery guard cannot listen until it exits.
+  // Carry the original snapshot through to the separate activation process.
+  const live = host.openSockets?.();
+  if (live)
+    journal.openSockets = [
+      ...new Set([...(journal.openSockets ?? []), ...live]),
+    ];
   if (!restoring || beforeStart) {
     if (beforeStart) {
       for (const unit of units)
@@ -978,9 +1046,12 @@ export async function recoverAuthenticationChange(
   // Do NOT restore a DB backup: retired cookies must remain permanently revoked.
   if (beforeStart) {
     await queueRestoredActivation(store, host, journal, units);
+    verifySockets(host, live);
     return true;
   }
   await startConsumers(host, journal.before, units, restoring);
+  host.restoreWorkerSocket?.(journal.openSockets);
+  verifySockets(host, journal.openSockets);
   refresh?.resume();
   await store.clear();
   return true;
@@ -1205,10 +1276,12 @@ async function applyReviewedEnvironment(
   if ((await store.environment()) !== before)
     throw new Error("Authentication configuration changed during preflight");
   const journal = { format, phase: "pending", before, after };
+  host = scopedHost(host, journal, units);
+  if (host.openSockets) journal.openSockets = host.openSockets();
   await store.saveJournal(journal); // durable BEFORE stopping or publishing
   using refresh = host.refreshTimers;
   try {
-    refresh?.pause(units);
+    refresh?.pause(units, Boolean(host.openSockets));
   } catch (error) {
     // Nothing else has changed yet. Without the journal no recovery is needed.
     refresh?.resume();
@@ -1223,10 +1296,12 @@ async function applyReviewedEnvironment(
     await store.replaceEnvironment(after);
     if (reschedule) await host.prepareBackupSchedule(after);
     await startConsumers(host, after, units);
+    host.restoreWorkerSocket?.(journal.openSockets);
     if ((await store.environment()) !== after)
       throw new Error(
         "Authentication configuration changed during readiness checks",
       );
+    verifySockets(host, journal.openSockets);
     await store.saveJournal({ ...journal, phase: "committed" });
   } catch {
     try {
