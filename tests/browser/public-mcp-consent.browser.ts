@@ -17,9 +17,14 @@ it.each([
     const browser = await launchTestBrowser();
     const fixture = await startGatewayFixture(host);
     const { origin } = fixture;
-    let referrer: string | undefined;
+    const callbackReferrers: (string | undefined)[] = [];
     const listener = createServer((request, response) => {
-      referrer = request.headers.referer;
+      // A later request such as /favicon.ico can refer to the callback page.
+      if (!request.url?.startsWith("/callback?")) {
+        response.writeHead(404).end();
+        return;
+      }
+      callbackReferrers.push(request.headers.referer);
       response.end("Decision received");
     });
     try {
@@ -105,7 +110,8 @@ it.each([
         timeout: 5000,
       });
       expect(fixture.formOrigin()).toBe(origin);
-      expect(referrer).toBeUndefined();
+      expect(callbackReferrers).toHaveLength(1);
+      expect(callbackReferrers[0]).toBeUndefined();
       const params = new URL(page.url()).searchParams;
       if (decision === "approve") {
         expect(params.get("code")).toMatch(/^gateway_code_/);
