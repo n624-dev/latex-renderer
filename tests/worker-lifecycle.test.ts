@@ -1092,6 +1092,8 @@ describe("worker stop and orphan-recovery lifecycle", () => {
       turns = 0,
       afterFirst = 0;
     const [canceled] = queued();
+    const previewHold = () =>
+      database.settings.value<string | null>("worker_preview_busy", null);
     await runWorker(database, config, f.abort.signal, {
       idleDelay: () => {
         turns++;
@@ -1103,11 +1105,15 @@ describe("worker stop and orphan-recovery lifecycle", () => {
           );
           afterFirst = changes();
         }
+        if (turns <= 30) {
+          const refreshedAt = Math.floor((turns - 1) / 10) * 10_000;
+          expect(previewHold()).toBe(f.at(refreshedAt));
+        }
         if (turns === 30) {
           expect(dispatched).toEqual([]);
           expect(scan).not.toHaveBeenCalled();
           expect(read).toHaveBeenCalledTimes(6);
-          // Two refreshed snapshots, not one row for each waiting Job.
+          // Refresh the render and preview snapshots without rewriting each Job.
           expect(changes() - afterFirst).toBeLessThanOrEqual(6);
           expect(database.jobs.cancel(canceled?.id ?? "", f.at())).toBe(1);
           pressure = 0;
@@ -1117,6 +1123,7 @@ describe("worker stop and orphan-recovery lifecycle", () => {
         return Promise.resolve();
       },
     });
+    expect(previewHold()).toBeNull();
     expect(dispatched.filter(([kind]) => kind === "render")).toHaveLength(39);
     expect(dispatched.filter(([kind]) => kind === "preview")).toHaveLength(1);
     // The next reading after the recovery starts work.

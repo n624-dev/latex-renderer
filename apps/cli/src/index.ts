@@ -1267,15 +1267,17 @@ projects
       printLine(`${result.id}: ${result.displayName}`),
     );
   });
+const revisionZipWarning =
+  operationMessages[terminalDisplayLocale(process.env)].revisionZip;
 projects
   .command("delete")
   .argument("<id>")
-  .requiredOption(
-    "--yes",
-    operationMessages[terminalDisplayLocale(process.env)].revisionZip,
-  )
+  .requiredOption("--yes", revisionZipWarning)
   .action(async (id: string) => {
-    await (await configuredClient()).deleteProject(id);
+    const client = await configuredClient();
+    if (!menuSession && !isJsonMode())
+      process.stderr.write(revisionZipWarning + "\n");
+    await client.deleteProject(id);
     emitSuccess("projects.delete", { id, deleted: true }, () =>
       printLine(humanText("projectDeleted", { id })),
     );

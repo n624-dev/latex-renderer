@@ -32,14 +32,21 @@ export function requestedPreviewResolution(
 }
 
 // Preview memory and storage requirements differ from those of a render.
-// Keep only the timestamp of a confirmed preview hold, once per sample.
+// Keep only the timestamp of a confirmed preview hold.
 const previewHoldKey = "worker_preview_busy";
+const previewHoldMaxAgeMs = 10_000;
 export function previewAdmissionPublisher(db: RendererDatabase) {
   let last = db.settings.value<string | null>(previewHoldKey, null);
   return (assessment?: { state: string; checkedAt: string }) => {
     const current =
       assessment && isHostBusy(assessment.state) ? assessment.checkedAt : null;
     if (current === last) return;
+    // Refresh an ongoing hold every two five-second samples. Clear it
+    // immediately on recovery or an inconclusive reading.
+    if (current !== null && last !== null) {
+      const elapsed = Date.parse(current) - Date.parse(last);
+      if (elapsed >= 0 && elapsed < previewHoldMaxAgeMs) return;
+    }
     db.settings.upsert(previewHoldKey, current, "system", nowIso());
     last = current;
   };
@@ -59,7 +66,11 @@ function previewHeld(
   const age = Date.now() - checked;
   // Allow two five-second samples. An earlier queue entry or a stopped
   // Worker is not evidence about the current request.
-  return checked >= Date.parse(request.updated_at) && age >= 0 && age <= 10_000;
+  return (
+    checked >= Date.parse(request.updated_at) &&
+    age >= 0 &&
+    age <= previewHoldMaxAgeMs
+  );
 }
 
 const waiting = new WeakMap<RendererDatabase, number>();

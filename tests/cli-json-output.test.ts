@@ -601,6 +601,41 @@ describe("CLI structured output", () => {
     },
   );
 
+  it.each([false, true])(
+    "warns before direct project deletion only in human output (JSON: %s)",
+    (json) => {
+      const id = "project_" + "a".repeat(32);
+      const stub = `globalThis.fetch = async (url, init) => {
+        if (url.pathname !== "/api/v1/projects/${id}" || init.method !== "DELETE") process.exit(99);
+        if (!process.argv.includes("--json")) process.stderr.write("DELETE\\n");
+        return Response.json({deleted: true});
+      };`;
+      const result = run(
+        ["projects", "delete", id, "--yes", ...(json ? ["--json"] : [])],
+        undefined,
+        {
+          LC_ALL: "ja_JP.UTF-8",
+          LANGUAGE: "",
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
+        },
+      );
+      expect(result.status).toBe(0);
+      if (json) {
+        expect(result.stderr).toBe("");
+        expect(JSON.parse(result.stdout)).toEqual({
+          success: true,
+          command: "projects.delete",
+          result: { id, deleted: true },
+        });
+      } else {
+        expect(result.stderr).toBe(
+          "削除後は版の原稿ZIPを取得できません。必要な版は先に保存してください。\nDELETE\n",
+        );
+        expect(result.stdout).toBe(`プロジェクト ${id} を削除しました。\n`);
+      }
+    },
+  );
+
   it("recovers the generated projects create key and sends it on replay", () => {
     const create = (key?: string) => {
       const stub = `globalThis.fetch = async (url, init) => {
