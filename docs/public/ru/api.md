@@ -6,8 +6,8 @@ description: Отправьте ZIP по HTTP, проверьте состоян
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "51da0f49ebf4"
-translatedFrom: "bcc04dcf25b3"
+revision: "863da35b38a2"
+translatedFrom: "29265f569c35"
 ---
 
 ## Порядок работы {#利用の流れ}
@@ -108,7 +108,7 @@ translatedFrom: "bcc04dcf25b3"
 | `POST` | `/api/v1/pdf-inspections/compare` | Сравнить результаты инспекции двух PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Прочитать или запросить инспекцию указанного PDF |
 
-Чтобы получить сведения о выполнении, добавьте в оба запроса заголовок `Prefer: render-production-v2`.
+Для получения сведений о выполнении укажите `Prefer: render-production-v1`. Если нужны и сведения о шрифтах, укажите `Prefer: render-production-v2`. Старые серверы могут проигнорировать неизвестный параметр и вернуть HTTP 200. Если при использовании v2 в манифесте нет поля `production` или в сравнении PDF нет поля `executionComparison`, повторите соответствующий запрос с v1.
 
 `fontEvidence` / `fontDiff` — Названия шрифтов, встраивание и подмножества в PDF сравниваются отдельно от зарегистрированных версий, закреплённых за каждым заданием. Новая проверка не запускается. Отсутствующие и неполные записи пропускаются.
 
@@ -134,7 +134,7 @@ translatedFrom: "bcc04dcf25b3"
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Заменить условия в ожидаемой версии |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Назначить или снять принятую версию |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Показать настройки хранения результатов проекта](/ru/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Проверьте и объясните последствия. Повторите с `planHash` только после подтверждения. При снятии защиты срок может истечь сразу. `release-all` снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Удалить незащищённые результаты (`plan.cleanup`). Проверьте и объясните последствия. Повторите с `planHash` только после подтверждения. При снятии защиты срок может истечь сразу. `release-all` снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Окончательная версия проекта](/ru/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Окончательная версия проекта](/ru/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Получить список проверок PDF проекта или записать новую |
@@ -171,6 +171,8 @@ translatedFrom: "bcc04dcf25b3"
 `skippedFileNameCount` — На каждой странице указано, сколько исходных архивов пропущено при поиске по имени из-за отсутствия списка файлов.
 
 `retentionReason=project` — Хранится, пока используется в проекте. `retentionReason=job` — Хранится, пока используется в задании.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Хранится, пока используется в проекте. `retention.reasons=["job"]` — Хранится, пока используется в задании.
 
 Используйте ключ API для сборки с разрешением `render:read:own` и идентификатор исходника. Его можно получить при резервировании исходника, из статуса задания или из результата `create_source` (`source.id`) при прямом подключении к Remote MCP. Готовый исходник, который принадлежит вам и доступен для разового скачивания, можно скачать, пока он хранится, в том числе без задания или после неудачной сборки. Возможность скачивания фиксируется при создании. Исходники, созданные при изменении или сохранении проекта, скачивайте через API проектов.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Удаляется, удалено или срок истёк | При необходимости создать новое задание |
 
 ### Хранение и защита начатых скачиваний {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Срок и причины хранения исходника или результата. У ссылки свой срок действия. `none` = Бессрочно, `unknown` = Неизвестно.
 
 После автоматической очистки результатов разового задания его можно повторить, пока доступны Source и история задания.
 

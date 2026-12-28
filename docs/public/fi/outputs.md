@@ -4,10 +4,10 @@ category: Verkkosovellus ja CLI
 title: PDF-, PNG- ja SVG-tiedostojen lataaminen
 description: Tallenna PDF, lataa sivuja kuvina ja vie kaavat ja TikZ-kuvat SVG-muodossa tai yritä niiden erotusta uudelleen.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "80d6a74e6a52"
-translatedFrom: "530ed0095d34"
+revision: "89e3d65ebcad"
+translatedFrom: "5274f6fc75d9"
 ---
 
 ## PDF:n avaaminen ja tallentaminen {#pdf-を開く-保存する}
@@ -42,7 +42,11 @@ PNG-kuvien oletustarkkuus on 150 DPI. Jos tarvitset muun koon, anna täsmälleen
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Enimmäisarvot ovat 1 200 DPI ja 8 192 px sivua kohti. Kuvassa voi olla enintään 16 miljoonaa kuvapistettä ja 10 MiB, mikä vastaa A4-koossa noin 400 DPI:tä. Suurempi pyyntö palauttaa virheen, ei koskaan pienempää kuvaa. PDF:ää ei käännetä uudelleen. Voit valita 8 lisäkokoa sivua kohti, yhteensä 200 työtä kohti. Epäonnistuneet pyynnöt lasketaan mukaan tunnin ajan. Jos saat virheen `PREVIEW_VARIANT_LIMIT`, valitse aiemmin käytetty koko.
+Verkkosovellus ja hallintanäkymä näyttävät PNG-kuvan arvioidun leveyden ja korkeuden. Jos koko ylittää tunnetun rajan, tallennuspainike poistuu käytöstä. Pienennä arvo näytettyyn enimmäisarvoon tai sen alle. Jos sivun mitat puuttuvat, voit yrittää tallentaa kuvan ilman arviota.
+
+Ylläpitäjä voi pienentää tarkkuuden, sivun pituuden ja pikselimäärän enimmäisarvoja sekä sivu- ja työkohtaista kokovaihtoehtojen määrää. PNG-tiedoston kokoraja on kiinteä 10 MiB. Nykyiset rajat näkyvät API:n ja CLI:n työn tietojen kohdassa `previewLimits` ja MCP:n kohdassa `capabilities.connection.previewLimits`.
+
+Oletusrajat ovat 1 200 DPI, 8 192 px sivua kohti ja 16 miljoonaa kuvapistettä kuvaa kohti. Kuvapisteraja vastaa A4-koossa noin 400 DPI:tä. Suurempi pyyntö palauttaa virheen, ei koskaan pienempää kuvaa. PDF:ää ei käännetä uudelleen. Voit valita 8 lisäkokoa sivua kohti, yhteensä 200 työtä kohti. Epäonnistuneet pyynnöt lasketaan mukaan tunnin ajan. Jos saat virheen `PREVIEW_VARIANT_LIMIT`, valitse aiemmin käytetty koko.
 
 ## Kaavojen ja TikZ-kuvien tallennus SVG-muodossa {#数式と-tikz-を-svg-で保存する}
 

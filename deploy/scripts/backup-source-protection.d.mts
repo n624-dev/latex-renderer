@@ -6,6 +6,10 @@ export function claimUnprotectedSources<T>(
   directory: string | undefined,
   claim: (protectedSourceIds: string[]) => T[],
 ): Promise<T[]>;
+export function withBackupProtection<T>(
+  directory: string | undefined,
+  use: (ids: ReadonlySet<string> | null) => T,
+): Promise<T>;
 export function withBackupSourceProtection<T>(
   directory: string | undefined,
   use: (protectedSourceIds: ReadonlySet<string> | null) => T,

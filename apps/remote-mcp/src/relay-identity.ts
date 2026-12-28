@@ -7,6 +7,19 @@ import {
 } from "@latex-renderer/contracts";
 import type { RemoteAccess } from "@latex-renderer/remote-mcp-core";
 
+// The local agent needs the installation ID even when public relay routes are off.
+export function relayTransportsFromEnvironment(
+  origin: string,
+  environment: NodeJS.ProcessEnv,
+) {
+  const identity = rendererIdentityFromEnvironment(origin, environment);
+  return {
+    instanceId: identity?.instance.id,
+    https:
+      environment.RENDERER_RELAY_HTTPS_ENABLED === "0" ? undefined : identity,
+  };
+}
+
 export function rendererIdentityFromEnvironment(
   origin: string,
   environment: NodeJS.ProcessEnv,

@@ -1,3 +1,4 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import {
   resolveDisplayLocale,
   sourceSearchNotice,
@@ -34,6 +35,7 @@ interface Breakdown {
   reservationCount: number;
 }
 interface Account extends Breakdown {
+  activeJobs?: { used: number; limit: number };
   quotaBytes: number;
   quotaUsedBytes: number;
   outputReservationBytes: number;
@@ -75,6 +77,7 @@ interface Result {
   projectId: string | null;
   isFinal: boolean;
   keptReason?: "latest" | "all" | "individual";
+  sourceRetention?: import("@latex-renderer/contracts").Retention;
   sourceExpiresAt: string | null;
 }
 interface Choice {
@@ -130,7 +133,7 @@ const estimate = (size: number) =>
 const crumb = (url: string, title: string) =>
   `<a class="crumb" data-icon="back" href="${escape(url)}">${escape(title)}</a>`;
 const summary = (project = false) =>
-  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><dl class="kv">${project ? `<dt>${t("project")}</dt><dd class="total"></dd>` : ""}<dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="source-size"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
+  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small job-limit"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><dl class="kv">${project ? `<dt>${t("project")}</dt><dd class="total"></dd>` : ""}<dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="source-size"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
 const heading = (id: string, label: AppMessage) =>
   `<div class="sec-head"><h2 id="${id}">${t(label)} <span class="small muted"></span></h2></div>`;
 
@@ -175,6 +178,9 @@ function showUsage(
       used: bytes(used),
       limit: bytes(limit),
     }),
+    ".job-limit": account.activeJobs
+      ? msg("activeJobsLimit", account.activeJobs)
+      : "",
     ".need":
       (level === "full" ? msg("storageFull") + " " : "") +
       msg("storageNeeded", { size: bytes(reservation) }),
@@ -476,17 +482,24 @@ function installInputs(
       name,
     ).value = value ?? "";
   const availability = (item: SourceDownloadPage["items"][number]) =>
-    item.availability === "ready"
-      ? item.expiresAt
-        ? msg("sourceDownloadExpiresAt", { date: date(item.expiresAt) })
-        : item.retentionReason === "project"
-          ? msg("sourceKeptProject")
-          : item.retentionReason === "job"
-            ? msg("sourceKeptJob")
-            : msg("sourceDownloadRetained")
-      : item.availability === "expired"
-        ? msg("sourceDownloadExpired")
-        : msg("sourceDownloadUnavailable");
+    [
+      item.availability === "ready"
+        ? item.expiresAt
+          ? msg("sourceDownloadExpiresAt", { date: date(item.expiresAt) })
+          : item.retention
+            ? ""
+            : item.retentionReason === "project"
+              ? msg("sourceKeptProject")
+              : item.retentionReason === "job"
+                ? msg("sourceKeptJob")
+                : msg("sourceDownloadRetained")
+        : item.availability === "expired"
+          ? msg("sourceDownloadExpired")
+          : msg("sourceDownloadUnavailable"),
+      retentionLabel(item.retention, document.documentElement.lang),
+    ]
+      .filter(Boolean)
+      .join(": ");
   const files = rows<SourceDownloadPage["items"][number]>(
     required(root.querySelector("#inputs"), "inputs"),
     (item) =>
@@ -648,9 +661,18 @@ function installAccount(
             project: job.projectName ?? msg("storageNoProject"),
             expires:
               job.projectName == null && job.sourceExpiresAt
-                ? msg("sourceDownloadExpiresAt", {
-                    date: date(job.sourceExpiresAt),
-                  })
+                ? [
+                    job.sourceRetention?.state !== "none" &&
+                      msg("sourceDownloadExpiresAt", {
+                        date: date(job.sourceExpiresAt),
+                      }),
+                    retentionLabel(
+                      job.sourceRetention,
+                      document.documentElement.lang,
+                    ),
+                  ]
+                    .filter(Boolean)
+                    .join(": ")
                 : "",
             reasons: [
               ...(job.isFinal ? ["final"] : []),

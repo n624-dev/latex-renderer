@@ -1,4 +1,9 @@
-import { downloadState } from "@latex-renderer/shared/ai-messages";
+import {
+  downloadState,
+  isBusyNotice,
+  operationMessages,
+} from "@latex-renderer/shared/ai-messages";
+import { mcpJobWait } from "@latex-renderer/contracts/host-resource-wait";
 import {
   Server,
   createMcpHandler,
@@ -59,6 +64,7 @@ import {
 import type { createNativeUploads } from "./native-uploads.js";
 import {
   DispatchFailure,
+  invalidOperation,
   RendererDispatch,
   asRendererTool,
 } from "./renderer-dispatch.js";
@@ -137,6 +143,11 @@ export function createPublicMcp(options: {
     for (const tool of options.uploads.tools)
       tools.push({ ...tool, _meta: definitions.finalize_source_upload._meta });
 
+  // Reference recognition also matches arbitrary suffixes. Only a field
+  // published in the tool schema can be quoted in an input diagnostic.
+  const fields = new Map(
+    tools.map((tool) => [tool.name, schemaFields(tool.inputSchema)]),
+  );
   const mcp = createMcpHandler(
     (context) => {
       const token = context.authInfo?.token;
@@ -202,11 +213,7 @@ export function createPublicMcp(options: {
         )
           throw new ProtocolError(-32602, messages.stateInvalid);
         const failure = gatewayFailure.bind(null, messages);
-        if (!name)
-          return {
-            ...failure("invalid_operation"),
-            content: [{ type: "text", text: messages.unknownTool }],
-          };
+        if (!name) return invalidOperation(messages.unknownTool);
         try {
           if (!mayUseRendererTool(name, authorization.scopes))
             throw new DispatchFailure("insufficient_scope");
@@ -236,6 +243,10 @@ export function createPublicMcp(options: {
                 code,
                 isRecord(body.error) ? body.error.cleanupRetention : undefined,
               );
+              const busy =
+                code === "PREVIEW_PENDING" &&
+                isRecord(body.error) &&
+                isBusyNotice(body.error.message);
               const failed = failure(
                 code,
                 recovery,
@@ -243,6 +254,7 @@ export function createPublicMcp(options: {
                 retention &&
                   options.references.result(authorization, retention)
                     .cleanupRetention,
+                busy ? operationMessages[locale].busy : undefined,
               );
               if (
                 !native &&
@@ -315,6 +327,15 @@ export function createPublicMcp(options: {
               },
             );
             const data = structuredContent.result;
+            if (isRecord(data) && isRecord(data.job)) {
+              if (
+                data.job.status === "queued" &&
+                data.job.errorCode === "HOST_RESOURCE_WAIT" &&
+                isBusyNotice(data.job.errorMessage)
+              )
+                data.job.errorMessage = operationMessages[locale].busy;
+              else mcpJobWait(data.job, operationMessages[locale].busy);
+            }
             if (
               name === "get_render_status" &&
               isRecord(data) &&
@@ -398,6 +419,26 @@ export function createPublicMcp(options: {
                 data.sources.skippedFileNameCount,
               );
               if (notice) content.push({ type: "text", text: notice });
+            }
+            if (structuredContent.success === true && isRecord(data)) {
+              if (
+                name === "cancel_render" &&
+                isRecord(data.job) &&
+                data.job.status === "running"
+              )
+                content.push({
+                  type: "text",
+                  text: operationMessages[locale].cancellationAccepted,
+                });
+              if (
+                name === "delete_project" &&
+                isRecord(data.project) &&
+                data.project.deleted === true
+              )
+                content.push({
+                  type: "text",
+                  text: operationMessages[locale].revisionZip,
+                });
             }
             const recoveryDetails = describeRecovery(
               name,
@@ -526,19 +567,9 @@ export function createPublicMcp(options: {
           );
           const validation = definitions[name].inputSchema.safeParse(input);
           if (!validation.success)
-            return {
-              ...failure("invalid_operation"),
-              content: [
-                {
-                  type: "text",
-                  text: mcpInputError(
-                    validation.error.issues,
-                    input,
-                    diagnostic,
-                  ),
-                },
-              ],
-            };
+            return invalidOperation(
+              mcpInputError(validation.error.issues, input, diagnostic),
+            );
           if (!isRecord(validation.data)) return failure("invalid_operation");
           if (name === "get_profile") {
             const structuredContent = { id: authorization.profileId };
@@ -654,7 +685,8 @@ export function createPublicMcp(options: {
             code === "invalid_reference" &&
             error instanceof DispatchFailure &&
             error.field &&
-            /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(error.field)
+            /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(error.field) &&
+            fields.get(name)?.has(error.field)
           )
             return {
               ...failure(code),
@@ -739,6 +771,7 @@ export function createPublicMcp(options: {
         resourceTemplates: [],
       }));
       server.setRequestHandler("resources/read", async (request, ctx) => {
+        let previewRetry: number | undefined;
         let stale: { code: string; message: string } | undefined;
         try {
           const uri = options.references.resource(
@@ -755,7 +788,15 @@ export function createPublicMcp(options: {
             isRecord(response.error) &&
             isRecord(response.error.data)
           ) {
-            const { code } = response.error.data;
+            const { code, retryAfterSeconds } = response.error.data;
+            if (
+              code === "PREVIEW_PENDING" &&
+              isBusyNotice(response.error.message) &&
+              typeof retryAfterSeconds === "number" &&
+              Number.isSafeInteger(retryAfterSeconds) &&
+              retryAfterSeconds > 0
+            )
+              previewRetry = retryAfterSeconds;
             stale = [staleExportDescriptor, staleJobArchiveDescriptor].find(
               (descriptor) => descriptor.code === code,
             );
@@ -793,6 +834,15 @@ export function createPublicMcp(options: {
         } catch {
           /* A protected reference supplies no information on access failure. */
         }
+        if (previewRetry !== undefined)
+          throw new ProtocolError(
+            ProtocolErrorCode.InternalError,
+            operationMessages[locale].busy,
+            {
+              code: "PREVIEW_PENDING",
+              retryAfterSeconds: previewRetry,
+            },
+          );
         if (stale)
           throw new ProtocolError(
             ProtocolErrorCode.InvalidParams,
@@ -1275,16 +1325,33 @@ function nextAction(code: string, messages: Messages): string {
   }
 }
 
+function schemaFields(schema: unknown, fields = new Set<string>()) {
+  if (Array.isArray(schema)) {
+    for (const item of schema) schemaFields(item, fields);
+  } else if (isRecord(schema)) {
+    if (isRecord(schema.properties))
+      for (const key of Object.keys(schema.properties)) fields.add(key);
+    for (const item of Object.values(schema)) schemaFields(item, fields);
+  }
+  return fields;
+}
+
 function gatewayFailure(
   messages: Messages,
   code: string,
   recovery?: z.infer<typeof rendererMcpRecoveryDetailsSchema>,
   nativeCompletion = false,
   cleanupRetention?: unknown,
+  message?: string,
 ): CallToolResult {
+  if (code === "invalid_operation")
+    return invalidOperation(
+      `LaTeX Renderer: ${code}. ${nextAction(code, messages)}`,
+    );
   const error = {
     code,
     ...recovery,
+    ...(message && { message }),
     ...(cleanupRetention === undefined ? {} : { cleanupRetention }),
   };
   let text =

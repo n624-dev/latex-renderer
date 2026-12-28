@@ -119,8 +119,11 @@ done
 # root-owned successful history, the pre-switch release and recovery references
 # before selecting any deletion; failed candidate mtimes cannot displace them.
 tools_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
-preview_runtimes=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/image-cleanup-policy.mjs" \
-  --retained-preview-runtimes "${DATABASE_PATH:-/var/lib/latex-renderer/renderer.sqlite3}") || {
+read_preview_runtimes() {
+  "${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/image-cleanup-policy.mjs" \
+    --retained-preview-runtimes "${DATABASE_PATH:-/var/lib/latex-renderer/renderer.sqlite3}" "$renderer_env" "$@"
+}
+preview_runtimes=$(read_preview_runtimes) || {
   echo "refusing cleanup: preview Runtime protection is unreadable" >&2
   exit 78
 }
@@ -135,7 +138,35 @@ if [ "$managed_active" = true ] || [ "$managed_protected" = true ]; then
   # a managed previous target must stay available for the next rollback.
   echo "Skipped generic Docker prune: managed TeX runtime or rollback image is protected"
 else
-  rootless_docker image prune --force
+  # Match the Image Manager's exclusive lock from the last read through prune.
+  preview_dir=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/image-cleanup-policy.mjs" \
+    --preview-runtime-directory "${DATABASE_PATH:-/var/lib/latex-renderer/renderer.sqlite3}" "$renderer_env") || exit 78
+  (
+    /usr/bin/flock --exclusive --nonblock --conflict-exit-code 75 8 || {
+      [ "$?" = 75 ] || exit 78
+      echo "Skipped generic Docker prune: preview Runtime lock is busy"
+      exit 0
+    }
+    preview_runtimes=$(read_preview_runtimes --check-directory-fd=8) || exit 78
+    if [ -z "$preview_runtimes" ]; then
+      # The output reader also holds fd 8 until the client closes stdout, even
+      # if the deployment shell dies. Never give runuser the directory handle.
+      # sh reports only the reader's status, so send the client status on fd 9.
+      exec 7>&1
+      prune_status=$(
+        {
+          {
+            result=0
+            rootless_docker image prune --force \
+              --filter 'label!=jp.n624.latex-renderer.renderer-runtime-fingerprint' \
+              --filter 'label!=jp.n624.latex-renderer.base-kind' 7>&- 8<&- 9>&- || result=$?
+            printf '%s' "$result" >&9
+          } | /usr/bin/tee --output-error=warn >&7 9>&-
+        } 9>&1
+      ) || exit 78
+      [ "$prune_status" = 0 ] || exit 78
+    fi
+  ) 8< "$preview_dir"
 fi
 rootless_docker image inspect "$configured_image" >/dev/null
 echo "Retained production release: $release_id"

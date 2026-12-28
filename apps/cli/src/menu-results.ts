@@ -1,3 +1,5 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
+import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import type {
   FontEvidence,
   FontDiff,
@@ -111,6 +113,9 @@ export function sourceLines(value: unknown) {
     sourceLabel(source),
     source.id,
     ...(source.expiresAt ? [t.expires + " " + date(source.expiresAt)] : []),
+    ...(source.retention
+      ? [retentionLabel(source.retention, terminalDisplayLocale(process.env))]
+      : []),
     `${t.files} × ${source.paths.length}`,
     ...source.paths,
   ];
@@ -125,6 +130,7 @@ export function jobLines(job: Job) {
     job.outputs?.join(" + "),
     job.sourceId,
     job.retentionExpiresAt && t.expires + " " + date(job.retentionExpiresAt),
+    retentionLabel(job.retention, terminalDisplayLocale(process.env)),
     job.errorCode,
     job.errorMessage && humanDiagnostic(job.errorMessage),
   ].filter((line): line is string => !!line);
@@ -361,7 +367,8 @@ export function conditionLines(conditions: Conditions | null) {
 }
 
 export function storageLines(value: unknown) {
-  const { project, user, measuredAt } = value as {
+  const { project, user, measuredAt, activeJobs } = value as {
+    activeJobs?: { used: number; limit: number };
     measuredAt: string;
     project: {
       sourceBytes: number;
@@ -392,6 +399,9 @@ export function storageLines(value: unknown) {
       t.account,
       `${user.quotaUsedBytes ?? user.totalBytes} / ${user.quotaBytes} B`,
     ),
+    ...(activeJobs
+      ? [resultLine(t.jobs, `${activeJobs.used} / ${activeJobs.limit}`)]
+      : []),
     resultLine(humanText("sharedDraft"), `${user.draftCacheBytes} B`),
   ];
   for (const source of project.sourceAttribution ?? []) {

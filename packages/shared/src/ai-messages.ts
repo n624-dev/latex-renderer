@@ -779,3 +779,101 @@ export function downloadState(messages: Catalog, availability: unknown) {
     default: return messages.downloadUnavailable;
   }
 }
+
+export const operationMessages = {
+  "en": {
+    revisionZip: "Save any revision source ZIPs first. Deletion ends download access.",
+    cancellationAccepted: "Cancellation request accepted.",
+    busy: "The rendering service is busy. New work is waiting.",
+  },
+  "ja": {
+    revisionZip: "削除後は版の原稿ZIPを取得できません。必要な版は先に保存してください。",
+    cancellationAccepted: "中止の依頼を受け付けました。",
+    busy: "描画サービスが混雑しているため、新しい処理は開始を待っています。",
+  },
+  "zh-CN": {
+    revisionZip: "删除后将无法下载各版本的源文件 ZIP。请先保存所需的版本。",
+    cancellationAccepted: "已接受取消请求。",
+    busy: "渲染服务繁忙，新任务正在等待启动。",
+  },
+  "ko": {
+    revisionZip: "삭제 후에는 버전별 원본 ZIP을 받을 수 없습니다. 필요한 버전은 먼저 저장하세요.",
+    cancellationAccepted: "취소 요청을 접수했습니다.",
+    busy: "렌더링 서비스가 혼잡하여 새 작업이 대기 중입니다.",
+  },
+  "es": {
+    revisionZip: "Tras borrar el proyecto, no podrás descargar los ZIP de origen de las versiones. Guarda antes los que necesites.",
+    cancellationAccepted: "Solicitud de cancelación aceptada.",
+    busy: "El servicio de renderizado está ocupado. Las nuevas tareas están en espera.",
+  },
+  "pt": {
+    revisionZip: "Após a exclusão, não será possível baixar os arquivos ZIP de origem das versões. Salve antes os que precisar.",
+    cancellationAccepted: "Pedido de cancelamento aceito.",
+    busy: "O serviço de renderização está ocupado. Novas tarefas estão aguardando.",
+  },
+  "fr": {
+    revisionZip: "Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet.",
+    cancellationAccepted: "Demande d’annulation acceptée.",
+    busy: "Le service de rendu est occupé. Les nouvelles tâches attendent.",
+  },
+  "de": {
+    revisionZip: "Nach dem Löschen sind die Quell-ZIPs der Versionen nicht mehr verfügbar. Benötigte ZIPs vorher speichern.",
+    cancellationAccepted: "Abbruchanfrage angenommen.",
+    busy: "Der Renderdienst ist ausgelastet. Neue Aufgaben warten.",
+  },
+  "it": {
+    revisionZip: "Dopo l’eliminazione non potrai scaricare gli ZIP dei sorgenti delle versioni. Salva prima quelli che ti servono.",
+    cancellationAccepted: "Richiesta di annullamento accettata.",
+    busy: "Il servizio di rendering è occupato. Le nuove attività sono in attesa.",
+  },
+  "ru": {
+    revisionZip: "После удаления ZIP-архивы исходников версий будут недоступны. Заранее сохраните нужные архивы.",
+    cancellationAccepted: "Запрос на отмену принят.",
+    busy: "Сервис рендеринга занят. Новые задачи ожидают запуска.",
+  },
+  "tr": {
+    revisionZip: "Silme işleminden sonra sürümlerin kaynak ZIP dosyalarını indiremezsiniz. Gerekenleri önce kaydedin.",
+    cancellationAccepted: "İptal isteği kabul edildi.",
+    busy: "İşleme hizmeti meşgul. Yeni işler bekliyor.",
+  },
+  "pl": {
+    revisionZip: "Po usunięciu nie pobierzesz archiwów ZIP ze źródłami wersji. Najpierw zapisz potrzebne archiwa.",
+    cancellationAccepted: "Przyjęto prośbę o anulowanie.",
+    busy: "Usługa renderowania jest zajęta. Nowe zadania czekają.",
+  },
+  "cs": {
+    revisionZip: "Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte.",
+    cancellationAccepted: "Žádost o zrušení byla přijata.",
+    busy: "Služba vykreslování je vytížená. Nové úlohy čekají.",
+  },
+  "nl": {
+    revisionZip: "Na verwijdering kun je de ZIP-bestanden met bronbestanden van versies niet meer downloaden. Sla de benodigde bestanden eerst op.",
+    cancellationAccepted: "Annuleringsverzoek geaccepteerd.",
+    busy: "De renderservice is bezet. Nieuwe taken wachten.",
+  },
+  "sv": {
+    revisionZip: "Efter borttagning kan du inte hämta versionernas ZIP-filer med källkod. Spara de du behöver först.",
+    cancellationAccepted: "Begäran om avbrott har godkänts.",
+    busy: "Renderingstjänsten är upptagen. Nya uppgifter väntar.",
+  },
+  "no": {
+    revisionZip: "Etter sletting kan du ikke laste ned ZIP-filer med kildefilene til versjonene. Lagre dem du trenger først.",
+    cancellationAccepted: "Forespørselen om avbrudd er godtatt.",
+    busy: "Gjengivelsestjenesten er opptatt. Nye oppgaver venter.",
+  },
+  "da": {
+    revisionZip: "Efter sletning kan du ikke hente ZIP-filer med versionernes kildefiler. Gem dem, du har brug for, først.",
+    cancellationAccepted: "Anmodningen om annullering er accepteret.",
+    busy: "Gengivelsestjenesten er optaget. Nye opgaver venter.",
+  },
+  "fi": {
+    revisionZip: "Poiston jälkeen et voi ladata versioiden lähdetiedostoja ZIP-paketteina. Tallenna tarvittavat paketit ensin.",
+    cancellationAccepted: "Peruutuspyyntö hyväksytty.",
+    busy: "Hahmonnuspalvelu on ruuhkautunut. Uudet tehtävät odottavat.",
+  },
+} as const satisfies Record<DisplayLocale, { revisionZip: string; cancellationAccepted: string; busy: string }>;
+
+/** Only exact catalog sentences can cross a connection as a busy notice. */
+export function isBusyNotice(message: unknown): boolean {
+  return Object.values(operationMessages).some((entry) => entry.busy === message);
+}

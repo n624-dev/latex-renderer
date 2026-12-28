@@ -4,10 +4,10 @@ category: Projects
 title: Prepare TeX files and ZIP archives
 description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "0231623dd078"
-translatedFrom: "b40b428f880a"
+revision: "d1c0c5fe1062"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Project layout {#構成}
@@ -67,7 +67,7 @@ The web app (`/app/`) saves converted documents in projects.
 
 - **Automatic revisions.** A new combination of content, main document, engine, and output formats creates a new revision in the project. Existing revisions remain in its history. Changing the font selection or authoring profile also creates a new revision.
 - **Compile a previous revision.** Choose **Convert again** to use the saved document and engine. Changing the output formats at this point adds a result to the same revision’s conversion history.
-- **Sharing and deletion.** The web app, CLI, HTTP API, and MCP share saved projects and revisions for the same user. Deleting a project removes its listing. Existing input and output files are cleaned up according to their retention periods. Ask an administrator if you need immediate complete deletion. Inputs referenced by active revisions count toward your storage quota. See [Project sharing and retention](/en/docs/reference/#保存プロジェクトの共有-保持).
+- **Sharing and deletion.** The web app, CLI, HTTP API, and MCP share saved projects and revisions for the same user. Deleting a project removes its listing. Existing input and output files are cleaned up according to their retention periods. Ask an administrator if you need immediate complete deletion. Inputs referenced by active revisions count toward your storage quota. See [Project sharing and retention](/en/docs/reference/#保存プロジェクトの共有-保持). Save any revision source ZIPs first. Deletion ends download access.
 
 Open a revision’s menu (…) to view conversions and choose a final version. Deleting the project removes its draft. The latest revision ZIP excludes unsaved changes.
 
@@ -76,6 +76,12 @@ Open a revision’s menu (…) to view conversions and choose a final version. D
 Still short of space? Choose a project to remove old revisions. Revisions disappear immediately and cannot be restored. Space is released after expiry and backup protection end.
 
 ### Change Project output retention {#project-output-retention}
+
+**Delete unprotected results** — Confirm within 15 minutes. Only results marked for deletion on this page become unavailable immediately. Cleanup may free space later. Each page shows the deadline for applying the changes separately from the retention deadlines for individual results.
+
+**Next page without deleting** leaves this page unchanged. The delete button shows how many results it will remove from this page only. After confirmation, check the number deleted. If another page is available, choose **Review remaining candidates**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately.
 
@@ -92,6 +98,8 @@ New Jobs use the selected mode. Existing holds stay until released. Final versio
 - `individual` — Apply `individual` before using `pin`. You can `release` a hold in any mode.
 
 If an administrator blocks new long-term holds, the current mode stays visible. You can switch to `timed` or `final` and release existing holds.
+
+If server or user settings block indefinite storage, new projects start with timed results regardless of the default. Existing holds remain.
 
 Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected.
 

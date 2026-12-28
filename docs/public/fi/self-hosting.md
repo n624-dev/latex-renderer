@@ -4,10 +4,10 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "c181cc4a1493"
-translatedFrom: "b6a31fc99c22"
+revision: "c9d3c9b77430"
+translatedFrom: "f29039b51758"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -223,14 +223,16 @@ Valitse tavallisille päivityksille `daily`, `weekly`, `monthly` tai `manual`. V
 >
 > Image Manager siivoaa hallinnoimansa käyttämättömät levykuvat oletuksena 24 tunnin välein. Nykyiset ja edelliseen versioon palaamiseen tarvittavat perus- ja ajonaikaiset levykuvat sekä asetuksissa viitatut levykuvat ovat suojattuja. Muut voidaan poistaa 24 tuntia luomisen jälkeen. Käyttämättömän koontivälimuistin tavoitekoko siivouksessa on 2 GiB. Se ei rajoita Dockerin koko tallennustilaa.
 >
-> Muuta arvoja tiedostossa `/etc/latex-renderer/renderer.env` ja ota ne käyttöön komennolla `sudo systemctl restart latex-renderer-image-manager.service` silloin, kun TeX-päivitystä ei ole käynnissä.
+> Muuta arvoja tiedostossa `/etc/latex-renderer/renderer.env` ja ota ne käyttöön komennolla `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service` silloin, kun TeX-päivitystä ei ole käynnissä.
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — Säilytä aiemmat renderöintikuvat esikatselua varten. Säästä tilaa poistamalla asetus käytöstä. Jos alkuperäinen kuva puuttuu, uusissa esikatseluissa käytetään nykyistä kuvaa ja ulkoasu voi muuttua.
 > - Arvolla `INTERVAL_HOURS` voit asettaa siivouksen pois käytöstä arvolla `0` tai antaa aikavälin `1`–`720` tuntia. Viisi minuuttia käynnistyksen jälkeen järjestelmä alkaa tarkistaa siivoustarpeen viiden minuutin välein. Yhteinen lukko lykkää siivousta päivitysten ja käyttöönottojen aikana. Verkosta tai komentoriviltä käsin aloitettu siivous poistaa suojaamattomat kohteet odottamatta säilytysajan päättymistä.
 > - Asetus `RETENTION_HOURS` hyväksyy arvot `0`–`8760` tuntia ja `BUILD_CACHE_MAX_GIB` arvot `0`–`1024` GiB.
 > - Versiosta `1.3.4-rc.2` alkaen ilman root-oikeuksia käytettävän Dockerin Buildx-metatiedot eristetään työntekijäkäyttäjän kotihakemistossa polkuun `.docker/buildx-worker`, jotta oikeudet eivät sekoitu rootin koonteihin. Automaattinen siivous ohittaa vanhojen kokoonpanojen levykuvat ja käsin tehtävän palautuksen hakemistot. Poista yksittäinen kohde vasta varmistettuasi, että se on tarpeeton. Älä koskaan poista Dockerin tietohakemistoa suoraan.

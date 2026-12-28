@@ -1,7 +1,7 @@
 import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import type { RequestOptions } from "node:https";
-import { BlockList, isIP } from "node:net";
+import { BlockList, isIP, type Socket } from "node:net";
 import { addAbortSignal } from "node:stream";
 import { checkServerIdentity, connect, type ConnectionOptions } from "node:tls";
 
@@ -49,9 +49,29 @@ type PinnedDestination = Pick<
   | "rejectUnauthorized"
 >;
 
+// With createConnection, the request hostname still names the first IP even
+// when HTTPS receives the other socket. Keep the dialed IP with each socket.
+const socketPins = new WeakMap<Socket, LookupAddress>();
+
+export function matchesPinnedHttpsPeer(
+  endpoint: PinnedDestination,
+  socket: Socket,
+): boolean {
+  const pin = endpoint.createConnection
+    ? socketPins.get(socket)
+    : { address: endpoint.hostname, family: endpoint.family };
+  const peer = socket.remoteAddress;
+  if (!pin?.address || !peer || isIP(peer) !== pin.family) return false;
+  const family = pin.family === 6 ? "ipv6" : "ipv4";
+  const pinned = new BlockList();
+  pinned.addAddress(pin.address, family);
+  return pinned.check(peer, family);
+}
+
 function isPublicAddress({ address, family }: LookupAddress): boolean {
   return (
     isIP(address) === family &&
+    !address.includes("%") &&
     (family === 4
       ? !specialUse.check(address)
       : family === 6 &&
@@ -86,7 +106,9 @@ function connectEitherFamily(
     if (!isPublicAddress({ address, family }))
       throw new Error("Untrusted HTTPS address");
     const options = { ...tls, host: address, family };
-    return connect(options);
+    const socket = connect(options);
+    socketPins.set(socket, { address, family });
+    return socket;
   }
 
   return (_options, ready) => {
@@ -140,6 +162,41 @@ export async function pinPublicHttps(
   ) => Promise<LookupAddress[]> = (name) => lookup(name, { all: true }),
   timeoutMs?: number,
 ): Promise<PinnedDestination | null> {
+  return pinHttps(
+    url,
+    trustedOrigin,
+    signal,
+    onPendingLookup,
+    resolve,
+    "",
+    timeoutMs,
+  );
+}
+
+/** Only a host owner's exact DNS name may opt out of public routing. */
+export function pinConfiguredHttps(
+  url: URL,
+  privateHost: string,
+  signal: AbortSignal,
+) {
+  return pinHttps(
+    url,
+    url.origin,
+    signal,
+    undefined,
+    (name) => lookup(name, { all: true }),
+    privateHost,
+  );
+}
+async function pinHttps(
+  url: URL,
+  trustedOrigin: string,
+  signal: AbortSignal,
+  onPendingLookup: ((pending: Promise<LookupAddress[]>) => void) | undefined,
+  resolve: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>,
+  privateHost: string,
+  timeoutMs?: number,
+): Promise<PinnedDestination | null> {
   if (
     url.origin !== trustedOrigin ||
     url.protocol !== "https:" ||
@@ -166,7 +223,11 @@ export async function pinPublicHttps(
       .finally(() => signal.removeEventListener("abort", stop));
   });
   signal.throwIfAborted();
-  const address = addresses.find(isPublicAddress);
+  const address = addresses.find((entry) =>
+    hostname === privateHost
+      ? isIP(entry.address) === entry.family && !entry.address.includes("%")
+      : isPublicAddress(entry),
+  );
   if (!address) return null;
   const other = addresses.find(
     (entry) => entry.family !== address.family && isPublicAddress(entry),
@@ -185,7 +246,7 @@ export async function pinPublicHttps(
     port: port || 443,
     path: pathname + search,
   };
-  if (!other) return { ...endpoint, agent: false };
+  if (!other || hostname === privateHost) return { ...endpoint, agent: false };
 
   // Reserve half of the remaining read for the other family. Callers with
   // only a signal still bound the entire operation, including both sockets.

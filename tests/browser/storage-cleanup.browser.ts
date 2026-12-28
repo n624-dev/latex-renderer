@@ -44,6 +44,7 @@ const entry = {
   reasons: [],
 };
 const usage = {
+  activeJobs: { used: 2, limit: 3 },
   quotaBytes: 5000,
   quotaUsedBytes: 4096,
   outputReservationBytes: 1024,
@@ -197,6 +198,7 @@ it("keeps storage order in the URL across reload, pagination and Back without lo
   expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await target.click({ position: { x: 4, y: 4 } });
   expect(await checked.isChecked()).toBe(true);
+  await page.getByText("Active jobs: 2 / 3").waitFor();
   expect(await order.inputValue()).toBe("size");
   expect(await order.locator("option").allTextContents()).toEqual([
     text.storageLargest,

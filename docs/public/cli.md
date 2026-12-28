@@ -4,12 +4,14 @@ category: CLI
 title: CLI で変換と結果取得
 description: ターミナルでTeXを変換し、PDF、ログ、プレビューを取得する方法です。
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "a5b066c19a0d"
+revision: "1200e0c5d49f"
 ---
 
 `main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
+
+端末の言語でヘルプを読むには `n624-latex render --help` または `n624-latex admin --help` を実行します。サーバーでは `sudo n624-latex server config --help --format text` を使います。サーバー設定の既定の出力は JSON です。スクリプトでは文書コマンドや管理コマンドに `--json` を付けます。
 
 端末で `n624-latex` を引数なしで実行するか、`n624-latex menu` (`latex-render menu`) を実行するとメニューが開きます。番号を入力し、Esc または Ctrl+C で戻ります。接続先の変更は今回だけ有効です。削除や置き換えの確認では、Enter で中止します。標準入力か標準出力が端末でない場合や `--json` を付けた場合は開きません。
 
@@ -216,7 +218,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`**：ローカルのフォルダーまたは ZIP を Source として準備し、指定プロジェクトに不変の改訂として保存します。`--svg` を付けると、その改訂の初回出力設定が PDF＋SVG になります。
 - **`render`**：改訂からジョブを作成します（`--svg` を付けた場合のみ出力設定を上書きします）。受付応答が届かなかった場合は、送信から24時間以内に、エラーに表示された `--idempotency-key` と同じオプションで再送します。新しいジョブを作るときは新しいキーを使います。
 - **`list` / `get` / `jobs`**：`--cursor` で続きのページを取得できます。
-- **`delete`**：プロジェクト一覧の記録を非表示にする操作であり、既存のジョブを直ちに完全削除するものではありません。
+- **`delete`**：プロジェクト一覧の記録を非表示にする操作であり、既存のジョブを直ちに完全削除するものではありません。削除後は版の原稿ZIPを取得できません。必要な版は先に保存してください。
 
 ### 共有下書き {#cli-draft}
 
@@ -262,6 +264,8 @@ n624-latex renderer fonts check <name...>
 
 ### 成果物の保持設定を変更 {#project-output-retention}
 
+`cleanup` — 保護されていない結果を削除. ページごとに15分以内に確認してください。保護された結果は残り、ほかの結果はすぐに利用できなくなります。容量は後の整理で解放されます。
+
 `hours` で新規ジョブの保持時間を設定し、`inherit` で現在の既定値に戻します。`target` で1件を変更する前に `plan.job` を確認してください。短縮するとすぐに失効する場合があります。
 
 [プロジェクトの成果物の保持設定を表示](/docs/projects/#project-output-retention)。先に影響を確認し、了承を得てから `--plan-hash` を付けて再送します。解除するとすぐに期限切れになる場合があります。`release-all` で保存指定を一括解除します。最終版は保護されます。`pin` の前に `individual` を確定します。`release` はどの方式でも使えます。
@@ -272,6 +276,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

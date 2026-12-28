@@ -543,6 +543,9 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     change: "latest",
   });
   await check("PATCH", projectPath + "/output-retention", 200, {
+    change: "cleanup",
+  });
+  await check("PATCH", projectPath + "/output-retention", 200, {
     change: "release-all",
   });
   await check("GET", projectPath + "/final-version", 200);

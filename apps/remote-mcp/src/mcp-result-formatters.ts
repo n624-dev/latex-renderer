@@ -1,4 +1,8 @@
-import { aiMessages, downloadState } from "@latex-renderer/shared/ai-messages";
+import {
+  aiMessages,
+  downloadState,
+  operationMessages,
+} from "@latex-renderer/shared/ai-messages";
 import type { ContentBlock } from "@modelcontextprotocol/server";
 import {
   renderDiagnosticsText,
@@ -138,6 +142,9 @@ export function jobContent(
     recovery = recordField(job, "previewRecovery"),
     lines = [
       mcpText(locale, labels[operation] ?? "renderResult"),
+      ...(operation === "cancel_render" && job.status === "running"
+        ? [operationMessages[locale].cancellationAccepted]
+        : []),
       mcpText(locale, "jobIdValue", { value: stringField(job, "id") }),
       mcpText(locale, "statusValue", { value: stringField(job, "status") }),
       ...(typeof job.observedAt === "string"

@@ -6,8 +6,8 @@ description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4ca34386d330"
-translatedFrom: "bcc04dcf25b3"
+revision: "235eb30b1929"
+translatedFrom: "29265f569c35"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -108,7 +108,7 @@ Resultaten met `not_checked` zijn niet geverifieerd. Bij het zoeken naar pakkett
 | `POST` | `/api/v1/pdf-inspections/compare` | De inspectieresultaten van twee PDF’s vergelijken |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Een inspectie van de opgegeven PDF lezen of aanvragen |
 
-Stuur bij beide verzoeken de header `Prefer: render-production-v2` mee voor uitvoeringsdetails.
+Gebruik `Prefer: render-production-v1` voor uitvoeringsdetails of `Prefer: render-production-v2` om ook lettertypegegevens op te vragen. Oudere servers kunnen een onbekende voorkeur negeren en HTTP 200 teruggeven. Ontbreekt bij v2 het veld `production` in het manifest of `executionComparison` in de PDF-vergelijking, herhaal dan dat verzoek met v1.
 
 `fontEvidence` / `fontDiff` — Namen, insluiting en deelverzamelingen van PDF-lettertypen worden apart vergeleken van de geregistreerde versies die per taak zijn vastgezet. Er start geen nieuwe inspectie. Ontbrekende of onvolledige gegevens worden overgeslagen.
 
@@ -134,7 +134,7 @@ Stuur bij beide verzoeken de header `Prefer: render-production-v2` mee voor uitv
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Voorwaarden vervangen bij de verwachte versie |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | De goedgekeurde revisie instellen of wissen |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Onbeschermde resultaten verwijderen (`plan.cleanup`). Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-beoordelingen van het project weergeven of vastleggen |
@@ -171,6 +171,8 @@ Geef in plaats van `date` twee UTC-tijdstippen op. Het begin `createdFrom` telt 
 `skippedFileNameCount` — Elke pagina vermeldt hoeveel bronnen bij het zoeken op bestandsnaam zijn overgeslagen omdat de bestandslijst ontbrak.
 
 `retentionReason=project` — Bewaard zolang een project dit gebruikt. `retentionReason=job` — Bewaard zolang een taak dit gebruikt.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Bewaard zolang een project dit gebruikt. `retention.reasons=["job"]` — Bewaard zolang een taak dit gebruikt.
 
 Gebruik een render-API-sleutel met `render:read:own` en het bron-ID uit de bronreservering, de taakstatus of het resultaat van `create_source` (`source.id`) bij een rechtstreekse Remote MCP-verbinding. Je kunt een beschikbare bron voor een losse renderopdracht downloaden als die van jou is en nog wordt bewaard, ook zonder bijbehorende taak of na een mislukte taak. Bij het aanmaken wordt vastgelegd of de bron kan worden gedownload. Gebruik de project-API’s voor bronnen die ontstaan bij het bewerken of opslaan van een project.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Wordt verwijderd, is verwijderd of is verlopen | Maak zo nodig een nieuwe taak |
 
 ### Bewaartermijn en bescherming van lopende downloads {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Bewaartermijn en redenen voor de invoer of het resultaat. De link verloopt apart. `none` = Geen einddatum, `unknown` = Onbekend.
 
 Na automatische opruiming van eenmalige uitvoer kun je de taak opnieuw uitvoeren zolang de Source en de taakgeschiedenis beschikbaar zijn.
 

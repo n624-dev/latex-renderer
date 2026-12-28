@@ -105,11 +105,19 @@ describe("managed image cleanup", () => {
     expect(imageCleanupPolicy({})).toEqual({
       intervalHours: 24,
       retentionHours: 24,
+      keepPreviewRuntimes: true,
       cacheMaxGiB: 2,
     });
     expect(
       imageCleanupPolicy({ IMAGE_CLEANUP_INTERVAL_HOURS: "0" }).intervalHours,
     ).toBe(0);
+    expect(
+      imageCleanupPolicy({ IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES: "false" })
+        .keepPreviewRuntimes,
+    ).toBe(false);
+    expect(() =>
+      imageCleanupPolicy({ IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES: "0" }),
+    ).toThrow();
     for (const value of ["-1", "1.5", " 24", "99999"]) {
       expect(() =>
         imageCleanupPolicy({ IMAGE_CLEANUP_INTERVAL_HOURS: value }),

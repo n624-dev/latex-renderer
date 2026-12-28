@@ -4,10 +4,10 @@ category: Projekty
 title: Příprava souborů TeX a ZIP
 description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "17e31bfd4529"
-translatedFrom: "b40b428f880a"
+revision: "9d756b509c08"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Struktura projektu {#構成}
@@ -67,7 +67,7 @@ Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 
 - **Automatické vytváření revizí.** Každá nová kombinace obsahu, hlavního dokumentu, enginu a výstupních formátů se uloží jako revize projektu. Předchozí revize zůstávají v historii. Změna výběru písem nebo autorského profilu také vytvoří novou revizi.
 - **Převod starší revize.** Klikněte na **Převést znovu** pro použití uloženého dokumentu a enginu. Pokud zde změníte výstupní formát, výsledek se přidá do historie převodů stejné revize.
-- **Sdílení a odstranění.** Webová aplikace, CLI, HTTP API a MCP sdílejí projekty a revize uživatele. Odstranění projektu skryje jeho záznam. Existující vstupy a výstupy se čistí podle doby uchování. Pokud potřebujete okamžité úplné vymazání, obraťte se na správce. Vstupy odkazované aktivními revizemi se započítávají do kvóty uživatele. Viz [Sdílení a uchování](/cs/docs/reference/#保存プロジェクトの共有-保持).
+- **Sdílení a odstranění.** Webová aplikace, CLI, HTTP API a MCP sdílejí projekty a revize uživatele. Odstranění projektu skryje jeho záznam. Existující vstupy a výstupy se čistí podle doby uchování. Pokud potřebujete okamžité úplné vymazání, obraťte se na správce. Vstupy odkazované aktivními revizemi se započítávají do kvóty uživatele. Viz [Sdílení a uchování](/cs/docs/reference/#保存プロジェクトの共有-保持). Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte.
 
 V nabídce revize (…) najdete převody a vyberete finální verzi. Smazání projektu odstraní i koncept. ZIP nejnovější revize neobsahuje neuložené změny.
 
@@ -76,6 +76,12 @@ V nabídce revize (…) najdete převody a vyberete finální verzi. Smazání p
 Podle potřeby vyberte projekt a smažte staré revize. Revize se ihned nevratně smažou. Místo se uvolní po uplynutí lhůt a ochrany záloh.
 
 ### Změnit uchování výstupů {#project-output-retention}
+
+**Smazat nechráněné výsledky** — Potvrďte do 15 minut. Ihned přestanou být dostupné pouze výsledky označené ke smazání na této stránce. Místo se může uvolnit později při čištění. Na každé stránce je uvedeno, dokdy můžete změny použít. Termín uchování každého výsledku je uveden zvlášť.
+
+Volba **Další stránka bez mazání** ponechá tuto stránku beze změn. Tlačítko pro smazání ukazuje počet výsledků ke smazání pouze z této stránky. Po potvrzení zkontrolujte, kolik výsledků bylo smazáno. Pokud je k dispozici další stránka, vyberte **Zkontrolovat zbývající výsledky**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení.
 
@@ -92,6 +98,8 @@ Režim platí pro nové úlohy. Ochrana trvá do odvolání. Konečná verze zů
 - `individual` — Před použitím `pin` nastavte režim `individual`. Příkaz `release` funguje v každém režimu.
 
 Pokud správce zakáže nové dlouhodobé uchování výsledků, aktuální režim zůstane viditelný. Můžete přepnout na `timed` nebo `final` a zrušit stávající uchování.
+
+Pokud server nebo účet nepovoluje časově neomezené uchování, výsledky nových projektů mají omezenou platnost bez ohledu na výchozí režim. Výsledky již uložené bez omezení zůstanou zachovány.
 
 Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná.
 

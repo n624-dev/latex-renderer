@@ -6,8 +6,8 @@ description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et tél�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a0fd55617bd7"
-translatedFrom: "bcc04dcf25b3"
+revision: "4f8506829449"
+translatedFrom: "29265f569c35"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -108,7 +108,7 @@ Les résultats marqués `not_checked` ne sont pas vérifiés. La recherche d’e
 | `POST` | `/api/v1/pdf-inspections/compare` | Comparer les résultats d’inspection de deux PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lire ou demander l’inspection du PDF indiqué |
 
-Pour inclure les détails d’exécution, envoyez l’en-tête `Prefer: render-production-v2` pour chacune de ces requêtes.
+Utilisez `Prefer: render-production-v1` pour obtenir les détails d’exécution ou `Prefer: render-production-v2` pour inclure aussi les informations sur les polices. Les anciens serveurs peuvent ignorer une préférence non prise en charge et renvoyer HTTP 200. Si, avec v2, le champ `production` manque dans le manifeste ou le champ `executionComparison` dans la comparaison des PDF, renvoyez la requête concernée avec v1.
 
 `fontEvidence` / `fontDiff` — Les noms, l’incorporation et les sous-ensembles des polices du PDF sont comparés séparément des versions enregistrées fixées pour chaque tâche. Aucune nouvelle inspection ne démarre. Les données absentes ou partielles sont ignorées.
 
@@ -134,7 +134,7 @@ Pour inclure les détails d’exécution, envoyez l’en-tête `Prefer: render-p
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Remplacer les conditions à la version attendue |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Définir ou retirer la révision adoptée |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Voir la conservation des résultats du projet](/fr/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Supprimer les résultats non protégés (`plan.cleanup`). Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Version finale d’un projet](/fr/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Version finale d’un projet](/fr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lister ou consigner les relectures de PDF du projet |
@@ -171,6 +171,8 @@ Au lieu de `date`, indiquez deux dates et heures UTC, de `createdFrom` inclus à
 `skippedFileNameCount` — Chaque page indique combien de sources la recherche par nom a ignorées faute de liste de fichiers.
 
 `retentionReason=project` — Conservé tant qu’un projet l’utilise. `retentionReason=job` — Conservé tant qu’une tâche l’utilise.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Conservé tant qu’un projet l’utilise. `retention.reasons=["job"]` — Conservé tant qu’une tâche l’utilise.
 
 Utilisez une clé API de rendu avec la portée `render:read:own` et l’identifiant obtenu lors de la réservation de la source, dans l’état de la tâche ou dans le résultat de `create_source` (`source.id`) sur une connexion directe à Remote MCP. Une source prête qui vous appartient et qui est éligible à ce téléchargement reste accessible tant qu’elle est conservée, même sans tâche ou après l’échec d’une tâche. Cette possibilité est enregistrée à la création. Récupérez les sources créées par la modification ou l’enregistrement d’un projet via les API de projet.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Suppression en cours, supprimée ou expirée | Créer une tâche si nécessaire |
 
 ### Conservation et protection des téléchargements en cours {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Échéance et motifs de conservation de la source ou du résultat. Le lien expire séparément. `none` = Sans échéance, `unknown` = Inconnu.
 
 Après le nettoyage automatique des résultats ponctuels, vous pouvez relancer la tâche tant que le Source et l’historique restent disponibles.
 

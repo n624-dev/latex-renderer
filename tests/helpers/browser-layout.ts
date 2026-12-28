@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { browserSettings } from "./browser-engine.js";
 
 // DOMRect coordinates can carry floating-point noise when subtracted.
@@ -234,6 +234,33 @@ export async function checkLayout(page: Page) {
     issues,
     `${page.url()} at ${page.viewportSize()?.width ?? 0}px`,
   ).toEqual([]);
+}
+
+export async function checkOrDivider(divider: Locator, label: string) {
+  expect(await divider.innerText()).toBe(label);
+  const { offset, lines } = await divider.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const text = range.getBoundingClientRect();
+    const row = node.getBoundingClientRect();
+    return {
+      offset: Math.abs(text.left + text.width / 2 - row.left - row.width / 2),
+      lines: ["::before", "::after"].map((part) => {
+        const style = getComputedStyle(node, part);
+        return [
+          style.content !== "none",
+          style.borderTopStyle,
+          style.borderTopWidth,
+          style.flexGrow,
+        ];
+      }),
+    };
+  });
+  expect(offset).toBeLessThan(1);
+  expect(lines).toEqual([
+    [true, "solid", "1px", "1"],
+    [true, "solid", "1px", "1"],
+  ]);
 }
 
 export async function checkConsentLayout(page: Page) {

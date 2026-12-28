@@ -13,18 +13,20 @@ import {
   blockDialog,
 } from "./view.js";
 import { ApiKeyReceiptUncertainError } from "@latex-renderer/shared/api-key-receipt";
-import type { ServiceAccountRow } from "./list-responses.js";
 import {
   isApiKeyRow,
   isServiceAccountRow,
   readPage,
 } from "./list-responses.js";
+import { reviewContentAccess } from "./content-access.js";
 import type { AdminView } from "./view.js";
-import { formText, requireElement } from "./view.js";
+import { formText, requireElement, required } from "./view.js";
 
 interface IssuedCredential {
   apiKey: string;
 }
+
+const readOwnScope = "render:read:own";
 
 export function createKeys({
   adminMessage,
@@ -129,16 +131,18 @@ export function createKeys({
     );
     const { renderScopes, adminScopes } = keyPermissions(adminMessage);
     const scopeFields = (items: readonly Scope[], kind: "render" | "admin") =>
-      `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("scopes"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(label)}<small><code>${value}</code></small></span></label>`).join("")}</fieldset>`;
+      `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("scopes"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(label)}<small><code>${value}</code></small>${value === "admin:*" ? `<small>${esc(adminMessage("contentReview"))}</small>` : ""}</span></label>`).join("")}</fieldset>`;
     const requestedAccount = params.get("account");
     if (
       requestedAccount &&
       !a.items.some((account) => account.id === requestedAccount)
     ) {
-      const account = (await request(
+      const account = await request(
         "/service-accounts/" + encodeURIComponent(requestedAccount),
-      )) as ServiceAccountRow;
+      );
       if (generation !== keysGeneration) return;
+      if (!isServiceAccountRow(account) || account.id !== requestedAccount)
+        throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       a.items.push(account);
     }
     if (
@@ -158,6 +162,22 @@ export function createKeys({
       expires_at?: string | null;
       scopes_json?: string;
     };
+    function canReadOwn(key: Key) {
+      if (key.kind !== "render" || typeof key.scopes_json !== "string")
+        return false;
+      try {
+        const scopes: unknown = JSON.parse(key.scopes_json);
+        return (
+          Array.isArray(scopes) &&
+          scopes.includes(readOwnScope) &&
+          scopes.every((scope) =>
+            renderScopes.some(([value]) => value === scope),
+          )
+        );
+      } catch {
+        return false;
+      }
+    }
     const accountName = (x: Key) =>
       a.items.find((account) => account.id === x.service_account_id)?.name ||
       x.service_account_id;
@@ -202,6 +222,15 @@ export function createKeys({
             adminMessage,
             x.name,
             menuButton("k-detail", x.id, adminMessage("details")) +
+              (me.role === "owner" &&
+              x.kind === "admin" &&
+              x.canReviewContentAccess === true
+                ? menuButton(
+                    "content-access",
+                    x.id,
+                    adminMessage("contentPermission"),
+                  )
+                : "") +
               (x.revoked_at !== null
                 ? ""
                 : (me.role === "owner" || x.kind === "render"
@@ -222,10 +251,14 @@ export function createKeys({
       `<button data-primary class="primary" id="key-create">${esc(adminMessage("issueApiKey"))}</button>`,
     );
     out.innerHTML = list.html + nextPage(k.nextCursor);
-    const summary = (id: string) => {
+    const summary = (id: string, rotating = false) => {
       const x = k.items.find((item) => item.id === id);
       if (!x) throw new Error(adminMessage("dailyChanged"));
-      return `<strong>${esc(x.name)}</strong><dl class="details"><dt>${esc(adminMessage("keyPrefix"))}</dt><dd>${esc(x.prefix)}…</dd><dt>${esc(adminMessage("serviceAccount"))}</dt><dd>${esc(accountName(x))}</dd><dt>${esc(adminMessage("lastUsed"))}</dt><dd>${esc(fmt(x.last_used_at))}</dd></dl>`;
+      const note =
+        rotating && canReadOwn(x)
+          ? `<p>${esc(adminMessage("renderReadOwnNote"))}</p>`
+          : "";
+      return `<strong>${esc(x.name)}</strong><dl class="details"><dt>${esc(adminMessage("keyPrefix"))}</dt><dd>${esc(x.prefix)}…</dd><dt>${esc(adminMessage("serviceAccount"))}</dt><dd>${esc(accountName(x))}</dd><dt>${esc(adminMessage("lastUsed"))}</dt><dd>${esc(fmt(x.last_used_at))}</dd></dl>${note}`;
     };
     watchDaily(out, adminMessage, {
       mode: "return",
@@ -383,6 +416,17 @@ export function createKeys({
         dialog,
         "#dialog-key-kind",
       );
+      const readOwn = requireElement<HTMLInputElement>(
+        dialog,
+        `input[name="scope"][value="${readOwnScope}"]`,
+      );
+      const note = document.createElement("small");
+      note.textContent = adminMessage("renderReadOwnNote");
+      required(readOwn.nextElementSibling, "scope label").append(note);
+      const syncNote = () => {
+        note.hidden = !readOwn.checked || readOwn.disabled;
+      };
+      readOwn.onchange = syncNote;
       const syncKind = () => {
         for (const field of dialog.querySelectorAll<HTMLFieldSetElement>(
           "[data-key-kind]",
@@ -392,6 +436,7 @@ export function createKeys({
           for (const input of field.querySelectorAll("input"))
             input.disabled = !active;
         }
+        syncNote();
       };
       kind.onchange = syncKind;
       syncKind();
@@ -401,7 +446,7 @@ export function createKeys({
       return confirmDialog({
         title: adminMessage("rotateApiKey"),
         summary:
-          summary(id) +
+          summary(id, true) +
           `<div class="notice warning">${esc(adminMessage("theOldKeyWillBeRevoked"))}</div>`,
         submitLabel: adminMessage("rotate"),
         danger: true,
@@ -416,6 +461,18 @@ export function createKeys({
             adminMessage("apiKeyRotateReceiptUncertain", { id }),
           ),
       });
+    });
+    bindAction("[data-content-access]", (b) => {
+      const row = required(
+        k.items.find((item) => item.id === b.dataset.contentAccess),
+        "key row",
+      );
+      return reviewContentAccess(
+        { request, jsonBody, confirmDialog, adminMessage, esc },
+        "admin_key",
+        row.id,
+        row.name,
+      );
     });
     bindAction("[data-k-revoke]", (b) =>
       confirmDialog({

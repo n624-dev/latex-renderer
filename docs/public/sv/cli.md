@@ -4,13 +4,15 @@ category: CLI
 title: Konvertera dokument och hämta resultat med CLI
 description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhandsvisningar.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "b530072582f0"
-translatedFrom: "a5b066c19a0d"
+revision: "b0cd6437e08f"
+translatedFrom: "1200e0c5d49f"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
+
+Kör `n624-latex render --help` eller `n624-latex admin --help` för hjälp på terminalens språk. Använd `sudo n624-latex server config --help --format text` på servern. Serverkonfigurationen ger JSON som standard. Lägg till `--json` för dokument- och administrationskommandon i skript.
 
 Kör `n624-latex` utan argument eller använd `n624-latex menu` (`latex-render menu`) i en terminal. Ange ett nummer. Esc eller Ctrl+C går tillbaka eller avslutar. Anslutningen ändras bara för denna session. Tryck på Enter för att avböja borttagning eller ersättning. Menyn öppnas inte med `--json` eller om indata eller utdata omdirigeras.
 
@@ -217,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** förbereder en mapp eller ett ZIP-arkiv som underlag och sparar en oföränderlig version i projektet. Med `--svg` blir PDF och SVG versionens ursprungliga utdataformat.
 - **`render`** skapar ett jobb från en sparad version. Endast `--svg` skriver över utdatainställningarna. Om svaret på inskickningen går förlorat upprepar du kommandot inom 24 timmar med samma alternativ och det `--idempotency-key` som visas i felet. Använd en ny nyckel för att begära ett nytt jobb.
 - **`list`, `get` och `jobs`** tar emot `--cursor` för att hämta nästa sida.
-- **`delete`** döljer projektet i listan. Befintliga jobb raderas inte omedelbart.
+- **`delete`** döljer projektet i listan. Befintliga jobb raderas inte omedelbart. Efter borttagning kan du inte hämta versionernas ZIP-filer med källkod. Spara de du behöver först.
 
 ### Delat utkast {#cli-draft}
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Ändra hur resultat sparas {#project-output-retention}
 
+`cleanup` — Ta bort oskyddade resultat. Bekräfta varje sida inom 15 minuter. Skyddade resultat finns kvar. Övriga blir genast otillgängliga. Utrymme frigörs vid rensningen.
+
 `hours` anger tiden för nya jobb. `inherit` återställer aktuellt standardvärde. Kontrollera `plan.job` innan du ändrar ett jobb med `target`. En kortare tid kan löpa ut direkt.
 
 [Visa hur projektresultat sparas](/sv/docs/projects/#project-output-retention). Granska och förklara följderna. Upprepa med `--plan-hash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. Aktivera `individual` före `pin`. Du kan använda `release` i alla lägen.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

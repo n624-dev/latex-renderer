@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
 import {
+  retentionFor,
   sourceRequestExpiresAt,
   sourceRetentionDeadline,
   assertSourceArchivePresent,
@@ -84,6 +85,10 @@ export class SourceTicketsService {
           value: {
             sourceId: ready.id,
             uploadRequired: false,
+            retention: retentionFor(this.deps.database, {
+              kind: "source",
+              id: ready.id,
+            }),
             expiresAt: sourceRetentionDeadline(ready),
           },
         };
@@ -192,7 +197,15 @@ export class SourceTicketsService {
     if (source.status === "ready") {
       if (this.deps.storageRoot !== undefined)
         assertSourceArchivePresent(this.deps.storageRoot, source);
-      return { sourceId, uploadRequired: false, expiresAt };
+      return {
+        sourceId,
+        retention: retentionFor(this.deps.database, {
+          kind: "source",
+          id: sourceId,
+        }),
+        uploadRequired: false,
+        expiresAt,
+      };
     }
     if (source.status !== "reserved")
       throw new AppError(

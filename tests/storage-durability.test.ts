@@ -305,6 +305,28 @@ describe("unpublished Source removal", () => {
   );
 
   it.each(["buffer", "archive"] as const)(
+    "keeps a %s Source if the transaction reports an error after commit",
+    async (kind) => {
+      const transaction = database.transaction.bind(database);
+      vi.spyOn(database, "transaction").mockImplementation((work) => {
+        const result = transaction(work);
+        if (database.sources.list().some((row) => row.status === "ready"))
+          throw new Error("Injected post-commit failure");
+        return result;
+      });
+      await expect(publish[kind]()).rejects.toThrow(
+        "Injected post-commit failure",
+      );
+      const [row] = database.sources.list();
+      if (!row) throw new Error("Missing committed Source");
+      expect(row.status).toBe("ready");
+      expect(await readFile(join(storage, row.storage_key))).toEqual(
+        await sourceArchive(),
+      );
+    },
+  );
+
+  it.each(["buffer", "archive"] as const)(
     "drops a %s reservation only after its removal is durable",
     async (kind) => {
       vi.spyOn(database.sources, "transitionBeforeExpiry").mockImplementation(

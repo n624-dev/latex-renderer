@@ -241,16 +241,20 @@ describe("backup capacity preflight", () => {
     try {
       database.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
       const mainBytes = statSync(fixture.databasePath).size;
-      expect(mainBytes).toBeLessThan(1024 * 1024);
-      database.exec(`
-        CREATE TABLE wal_payload (value BLOB);
-        INSERT INTO wal_payload VALUES (zeroblob(8*1024*1024));
-      `);
+      const mib = 1024 ** 2;
+      database.exec("CREATE TABLE wal_payload (value BLOB)");
+      database
+        .prepare("INSERT INTO wal_payload VALUES (zeroblob(?))")
+        .run(8 * mainBytes);
+      expect(statSync(`${fixture.databasePath}-wal`).size).toBeGreaterThan(
+        8 * mainBytes,
+      );
       expect(statSync(fixture.databasePath).size).toBe(mainBytes);
+      // Staging and tar can coexist for the main file alone, but not for the committed snapshot.
       const result = runCapacityCheck(fixture, {
         filesystem: "temporary",
-        temporaryMiB: 12,
-        destinationMiB: 32,
+        temporaryMiB: Math.ceil((12 * mainBytes) / mib),
+        destinationMiB: Math.ceil((32 * mainBytes) / mib),
       });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(
@@ -738,6 +742,18 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       const db = new RendererDatabase(fixture.databasePath);
       try {
         const retention = new ProjectOutputRetention(db);
+        db.settings.setUserLimit(
+          backupActor.userId,
+          "max_user_storage_bytes",
+          2 * 1024 ** 3,
+          true,
+        );
+        db.settings.setUserLimit(
+          backupActor.userId,
+          "max_user_active_jobs",
+          3,
+          false,
+        );
         const draftId = addBackupJob(
           fixture,
           db,
@@ -819,6 +835,16 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
             mode: "individual",
             keptJobs: [{ ...target, bytes: 8, reason: "individual" }],
           });
+          expect(
+            copy.settings.activeJobLimit(backupActor.userId),
+          ).toMatchObject({ value: 3, source: "user" });
+          expect(
+            copy.settings.userLimit(
+              backupActor.userId,
+              "max_user_storage_bytes",
+              1024 ** 3,
+            ),
+          ).toMatchObject({ value: 2 * 1024 ** 3, source: "user" });
           expect(
             copy.raw.prepare("SELECT * FROM draft_work_cache").get(),
           ).toBeUndefined();

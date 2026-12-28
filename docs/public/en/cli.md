@@ -4,13 +4,15 @@ category: CLI
 title: Compile and download results with the CLI
 description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "a6de7ad6352a"
-translatedFrom: "a5b066c19a0d"
+revision: "26cf961d21ca"
+translatedFrom: "1200e0c5d49f"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
+
+For help in your terminal language, run `n624-latex render --help` or `n624-latex admin --help`. On the server, run `sudo n624-latex server config --help --format text`. Server configuration defaults to JSON. For scripts, use `--json` on document and admin commands.
 
 Run `n624-latex` without arguments or use `n624-latex menu` (`latex-render menu`) in a terminal. Enter a number to choose an action. Esc or Ctrl+C goes back or exits. Switching connections lasts only for this session. Press Enter to decline deletion or replacement. The menu stays closed with `--json` or when either input or output is redirected.
 
@@ -217,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** prepares a local directory or ZIP as a source and saves an immutable revision in the specified project. Add `--svg` to set the revision’s initial outputs to PDF and SVG.
 - **`render`** creates a job from a saved revision. Only `--svg` overrides the saved output settings. If the submission reply is lost, repeat the command with the same options and the `--idempotency-key` shown in the error within 24 hours of submission. Use a fresh key to request a new Job.
 - **`list`, `get`, and `jobs`** accept `--cursor` to retrieve the next page.
-- **`delete`** hides the project from the list. Existing jobs are not immediately erased.
+- **`delete`** hides the project from the list. Existing jobs are not immediately erased. Save any revision source ZIPs first. Deletion ends download access.
 
 ### Shared Draft {#cli-draft}
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Change Project output retention {#project-output-retention}
 
+`cleanup` — Delete unprotected results. Review each page within 15 minutes. Protected results stay. Other results become unavailable immediately. Cleanup frees space later.
+
 `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately.
 
 [Show Project output retention](/en/docs/projects/#project-output-retention). Preview first. Explain the effect and repeat with `--plan-hash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. Apply `individual` before using `pin`. You can `release` a hold in any mode.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

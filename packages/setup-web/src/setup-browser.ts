@@ -179,7 +179,8 @@ function installSetup(): void {
         // Older reports carry both fields in the terminal diagnostic.
         const profile =
           check.id === "credential" && check.status === "pass"
-            ? /^Renderer connection: (.+) · (https?:\/\/\S+)$/.exec(detail)
+            ? (/^Renderer connection: (.+) · (https?:\/\/\S+)$/.exec(detail) ??
+              /^Renderer connection: (.+) (https?:\/\/\S+)$/.exec(detail))
             : null;
         const cell = row.cells[1];
         if (cell && profile) {

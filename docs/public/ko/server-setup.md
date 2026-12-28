@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "c76f6ab7fd96"
-translatedFrom: "936a2a06cb60"
+revision: "1fcb026aa24e"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [설정](/admin/settings/) → **최대 대기열 길이** → **편집**. 변경을 해제하려면 **호스트 기본값으로 되돌리기**을 선택하고 이유를 입력한 뒤 확인하세요. 값을 설정하거나 해제하려면 Admin API 쓰기 권한이 필요합니다. 상한은 소유자만 높일 수 있습니다.
 
+관리 화면의 사용자 메뉴에서 **사용량 및 한도**를 열면 저장 공간과 미완료 작업의 사용량, 한도, 설정 출처를 확인할 수 있습니다. 초기화로 한도가 높아지는 경우를 포함해 소유자만 한도를 높일 수 있습니다. 한도를 낮춰도 파일과 접수된 작업은 유지됩니다. 사용자는 저장 공간 화면이나 `n624-latex projects storage <project-id>`에서 한도를 확인할 수 있습니다.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### 렌더링 시작 조건 {#start-conditions}
 
 Worker는 시작하기 전에 여유 RAM, 메모리 압박, 디스크 I/O 압박, 저장소 여유 공간을 확인합니다. 하나라도 조건을 충족하지 못하면 새 작업은 대기열에 남고, 모든 조건을 충족하면 자동으로 시작됩니다. 실행 중인 작업은 계속됩니다. 이 확인은 메모리를 예약하지 않으며 실행 중인 렌더링의 메모리 한도도 바꾸지 않습니다.
@@ -141,6 +149,14 @@ sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
 ```
 
+### 미리보기를 위해 이전 렌더링 이미지 보관 {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — 끄면 저장 공간을 절약할 수 있습니다. 원래 이미지가 없으면 현재 이미지로 새 미리보기를 만들기 때문에 모양이 달라질 수 있습니다. 저장된 PDF와 기존 미리보기는 바뀌지 않습니다.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
+```
+
 ### 자원 부족이 오래 계속될 때 새 작업 제한 {#shortage-limit}
 
 기본적으로 서버는 자원이 부족해도 작업을 받아 대기시킵니다. 지정한 시간(분) 동안 계속 어떤 작업도 시작하지 못하면 새 작업을 받지 않도록 설정할 수도 있습니다. 5~1440분을 입력합니다. 기본값 `0`은 이 기능을 끕니다.
@@ -156,12 +172,36 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 결과물과 소스 보관 {#render-retention-controls}
 
-`--user`로 서버 한도 안에서 사용자 한도를 설정합니다. `allow_project_artifact_pinning`을 0으로 설정하면 새 장기 보관을 막습니다. 기존 보관은 유지되며 소유자만 제한을 해제할 수 있습니다.
+**기존 데이터에 보존 설정 적용** — `POST /system/retention`, `admin:jobs:write`
+
+- **변경할 데이터** — 변환 결과 (`outputs`) / 입력 파일 (`sources`)
+- **적용 범위** — 사용자 한 명 (`--user <user-id>`) / 모든 사용자
+
+관리 화면에서 페이지를 건너뛰면 해당 페이지는 변경되지 않습니다. 적용하면 이 페이지에 표시된 변경 건수만큼만 기한이 단축됩니다. 데이터가 바뀌면 같은 페이지를 다시 검토하고 새 계획을 확인하세요.
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+사용자 한도에서 보관 시간과 장기 보관 권한을 변경합니다. 초기화를 포함한 기록 보관 기간 연장은 소유자만 할 수 있습니다.
+
+- 다음 정리 — 입력 기록 보관 기간 (`source_history_retention_days`), 감사 로그 보관 기간 (`audit_log_retention_days`).
+- 새 프로젝트 (`project_output_mode`) — 기간 지정 `timed`, 최종본만 `final`, 선택한 변환 `individual`, 최근 성공한 변환 `latest`, 성공한 모든 변환 `all`
+- 변환 결과 무기한 보관 허용 (`allow_project_artifact_pinning`) — 예 `allow`, 아니요 `deny`
+
+서버나 사용자 설정에서 무기한 보관을 금지하면 기본 설정과 관계없이 새 프로젝트의 변환 결과에 만료일이 적용됩니다.
+
+`--user`로 서버 한도 안에서 사용자 한도를 설정합니다. `allow_project_artifact_pinning`을 `deny`으로 설정하면 새 장기 보관을 막습니다. 기존 보관은 유지되며 소유자만 제한을 해제할 수 있습니다.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 [관리자 화면의 설정](/admin/settings/)에서 현재 설정과 변경 영향을 확인하거나 `n624-latex admin system config preview <key> [value]`를 사용합니다. 일회성 결과물, 프로젝트 결과물, 일회성 소스의 보관 기간을 각각 설정할 수 있습니다. 새 작업은 접수 시 설정값을 기록합니다. 초안 미리보기도 접수 시 보관 설정을 기록합니다. 새로 접수된 작업에 적용됩니다. 보관 값이 기록되지 않은 이전 항목을 정리할 때는 호스트의 기본값을 사용합니다. [결과 보관 기한과 전송 중 보호](/ko/docs/api/#render-retention)를 참조하세요.
 
@@ -201,3 +241,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 복구 대기 중 — `sudo n624-latex server config recover`
+
+## 알림 전송 {#notification-delivery}
+
+기본적으로 전송하지 않습니다. 설치 후 서버 소유자가 브라우저나 터미널에서 대상별 이벤트를 선택하고 저장한 다음 테스트를 보낼 수 있습니다. HTTPS와 32자 이상의 HMAC 키 또는 SMTP를 사용하세요. SMTP는 연결 시부터 TLS를 사용하거나(보통 포트 465) STARTTLS를 사용합니다(보통 포트 587).
+
+이벤트를 선택하세요. 전송 대상 입력란을 모두 비워 두면 기존 대상을 유지합니다. 변경하거나 끄면 대기 중인 메시지를 삭제합니다. 대상을 유지하면 선택을 해제한 이벤트의 대기 메시지만 삭제합니다.
+
+테스트 알림은 저장한 대상으로 보냅니다. 먼저 해당 채널의 변경 사항을 적용하세요. 확정하기 전에 ID를 확인하세요. ID는 대상을 교체할 때 바뀌며 주소를 포함하지 않습니다.
+
+전송 대기 중이면 서버가 테스트 요청을 접수한 것입니다. 수신 여부는 대상에서 확인하세요. 접수 여부가 불분명하면 다시 시도하기 전에 관리 웹의 알림에서 전송 상태를 확인하세요.
+
+검토 중에 이 채널의 저장된 대상이나 선택한 이벤트가 바뀌면 저장, 비활성화 또는 테스트가 취소됩니다. 알림 전송 설정을 다시 열어 현재 설정을 확인하세요.
+
+문제가 발생하거나 해결될 때 전송하며 최대 5회 시도합니다. 소유자는 실패와 대기 건수를 확인하고 설정을 수정한 뒤 테스트를 보낼 수 있습니다.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

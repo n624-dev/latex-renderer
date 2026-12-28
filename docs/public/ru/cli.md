@@ -4,13 +4,15 @@ category: CLI
 title: Преобразование документов и скачивание результатов с помощью CLI
 description: Компилируйте TeX в терминале и скачивайте PDF, журналы и изображения страниц.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "408895b8f70e"
-translatedFrom: "a5b066c19a0d"
+revision: "a43e7603c905"
+translatedFrom: "1200e0c5d49f"
 ---
 
 В папке с файлом `main.tex` выполните `n624-latex main.tex`, чтобы сохранить там же PDF. При первом использовании [установите CLI](/ru/docs/client/) и настройте подключение.
+
+Для справки на языке терминала выполните `n624-latex render --help` или `n624-latex admin --help`. На сервере используйте `sudo n624-latex server config --help --format text`. Настройки сервера по умолчанию выводятся в JSON. В скриптах добавляйте `--json` к командам для документов и администрирования.
 
 В терминале запустите `n624-latex` без аргументов или выполните `n624-latex menu` (`latex-render menu`). Введите номер действия. Esc или Ctrl+C возвращает назад или закрывает меню. Подключение меняется только на этот сеанс. Нажмите Enter, чтобы отказаться от удаления или замены. При перенаправлении ввода или вывода и с параметром `--json` меню не открывается.
 
@@ -217,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** подготавливает каталог или ZIP в качестве входного набора и сохраняет в проекте неизменяемую версию. С `--svg` начальные форматы вывода версии — PDF и SVG.
 - **`render`** создаёт задание из сохранённой версии. Только `--svg` переопределяет параметры вывода. Если ответ на отправку потерян, в течение 24 часов повторите команду с теми же параметрами и значением `--idempotency-key` из сообщения об ошибке. Для нового задания используйте новый ключ.
 - **`list`, `get` и `jobs`** принимают `--cursor` для получения следующей страницы.
-- **`delete`** скрывает проект в списке. Существующие задания не удаляются немедленно.
+- **`delete`** скрывает проект в списке. Существующие задания не удаляются немедленно. После удаления ZIP-архивы исходников версий будут недоступны. Заранее сохраните нужные архивы.
 
 ### Общий черновик {#cli-draft}
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Изменить хранение результатов {#project-output-retention}
 
+`cleanup` — Удалить незащищённые результаты. Подтвердите каждую страницу в течение 15 минут. Защищённые результаты сохранятся. Остальные сразу станут недоступны. Место освободится при очистке.
+
 `hours` задаёт срок для новых заданий. `inherit` возвращает текущее значение по умолчанию. С `target` проверьте `plan.job` перед изменением задания. При сокращении срока он может истечь сразу.
 
 [Показать настройки хранения результатов проекта](/ru/docs/projects/#project-output-retention). Проверьте и объясните последствия. Повторите с `--plan-hash` только после подтверждения. При снятии защиты срок может истечь сразу. `release-all` снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. Перед `pin` включите режим `individual`. Команда `release` доступна в любом режиме.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

@@ -197,7 +197,7 @@ export class OutputStagesRepository {
   ): boolean {
     const changed = this.db
       .prepare(
-        `UPDATE jobs SET status='queued',render_status=NULL,queued_at=?,updated_at=?,
+        `UPDATE jobs SET status='queued',render_status=NULL,requeued_at=NULL,queued_at=?,updated_at=?,
       started_at=NULL,completed_at=NULL,error_code=NULL,error_message=NULL,exit_code=NULL,cancel_requested_at=NULL,reserved_output_bytes=?
       WHERE id=? AND user_id=? AND status IN ('failed','timeout','canceled') AND lease_owner IS NULL
       AND deletion_status='retained'

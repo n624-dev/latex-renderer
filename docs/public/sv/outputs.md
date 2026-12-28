@@ -6,8 +6,8 @@ description: Spara PDF-filen, hämta sidbilder och exportera formler och TikZ-bi
 navOrder: 55
 updated: "2026-12-27"
 since: "v1.5.0"
-revision: "1beb2f4210ca"
-translatedFrom: "530ed0095d34"
+revision: "96615b2e18b6"
+translatedFrom: "5274f6fc75d9"
 ---
 
 ## Öppna och spara en PDF {#pdf-を開く-保存する}
@@ -42,7 +42,11 @@ PNG-filer har 150 DPI som standard. Ange exakt ett värde för en annan storlek:
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Du kan ange högst 1 200 DPI eller 8 192 px per sida. En bild kan ha högst 16 miljoner pixlar och 10 MiB, vilket är ungefär 400 DPI för A4. En större begäran ger ett fel, aldrig en mindre bild. PDF-filen kompileras inte om. Du kan välja 8 egna storlekar per sida och totalt 200 per jobb. Misslyckade försök räknas i en timme. Välj en befintlig storlek vid `PREVIEW_VARIANT_LIMIT`.
+Webbappen och administrationssidan visar PNG-bildens beräknade bredd och höjd. Om storleken överskrider en känd gräns inaktiveras knappen för att spara. Sänk värdet till högst det angivna maxvärdet. Om sidmåtten saknas kan du försöka spara även utan en uppskattning.
+
+Administratören kan sänka gränserna för upplösning, sidlängd, antal pixlar och antal storlekar per sida och per jobb. Gränsen på 10 MiB per PNG-fil är fast. Du hittar aktuella gränser under `previewLimits` i jobbdetaljerna i API och CLI eller under `capabilities.connection.previewLimits` i MCP.
+
+Standardgränserna är 1 200 DPI, 8 192 px per sida och 16 miljoner pixlar per bild. Pixelgränsen motsvarar ungefär 400 DPI för A4. En större begäran ger ett fel, aldrig en mindre bild. PDF-filen kompileras inte om. Du kan välja 8 egna storlekar per sida och totalt 200 per jobb. Misslyckade försök räknas i en timme. Välj en befintlig storlek vid `PREVIEW_VARIANT_LIMIT`.
 
 ## Spara formler och TikZ som SVG {#数式と-tikz-を-svg-で保存する}
 

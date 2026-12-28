@@ -4,13 +4,15 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "edd31ef3635a"
-translatedFrom: "a5b066c19a0d"
+revision: "7bd00fd357e1"
+translatedFrom: "1200e0c5d49f"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
+
+Terminal dilinde yardım için `n624-latex render --help` veya `n624-latex admin --help` çalıştırın. Sunucuda `sudo n624-latex server config --help --format text` kullanın. Sunucu yapılandırmasının varsayılan çıktısı JSON’dır. Betiklerde belge ve yönetim komutlarına `--json` ekleyin.
 
 Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın veya `n624-latex menu` (`latex-render menu`) kullanın. Bir numara girin. Esc veya Ctrl+C ile geri dönün ya da çıkın. Bağlantı yalnız bu oturum için değişir. Silme veya değiştirmeyi reddetmek için Enter tuşuna basın. `--json` kullanıldığında ya da giriş veya çıkış yönlendirildiğinde menü açılmaz.
 
@@ -217,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** klasörü veya ZIP’i girdi olarak hazırlar ve projeye değişmez bir revizyon kaydeder. `--svg` ile revizyonun ilk çıktı biçimleri PDF ve SVG olur.
 - **`render`** kayıtlı bir revizyondan iş oluşturur. Yalnızca `--svg` çıktı ayarlarını geçersiz kılar. Gönderim yanıtı kaybolursa komutu 24 saat içinde aynı seçeneklerle ve hatada gösterilen `--idempotency-key` değeriyle yineleyin. Yeni bir iş istemek için yeni bir anahtar kullanın.
 - **`list`, `get` ve `jobs`** sonraki sayfayı almak için `--cursor` kabul eder.
-- **`delete`** projeyi listeden gizler. Mevcut işler hemen silinmez.
+- **`delete`** projeyi listeden gizler. Mevcut işler hemen silinmez. Silme işleminden sonra sürümlerin kaynak ZIP dosyalarını indiremezsiniz. Gerekenleri önce kaydedin.
 
 ### Paylaşılan taslak {#cli-draft}
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Çıktı saklama ayarlarını değiştir {#project-output-retention}
 
+`cleanup` — Korunmayan sonuçları sil. Her sayfayı 15 dakika içinde onaylayın. Korunan sonuçlar kalır. Diğerlerine erişim hemen sona erer. Alan daha sonra temizlik sırasında açılır.
+
 `hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir.
 
 [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention). Önce etkisini inceleyip açıklayın. Onaydan sonra `--plan-hash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. `pin` öncesinde `individual` modunu etkinleştirin. `release` her modda çalışır.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

@@ -1,4 +1,12 @@
-import { terminalSetupText as t } from "./setup-messages.mjs";
+import {
+  formatTerminal,
+  terminalMessages,
+} from "../../packages/server-setup-core/src/terminal-messages.mjs";
+import { wrapTerminal } from "../../packages/server-setup-core/src/text-view.mjs";
+import {
+  terminalSetupText as t,
+  terminalSetupLocale,
+} from "./setup-messages.mjs";
 import { runRestore } from "./server-restore.mjs";
 import { restoreHost } from "./restore-host.mjs";
 
@@ -43,9 +51,24 @@ function output(result) {
     ),
   };
 }
+function restoreHelp() {
+  const locale = terminalSetupLocale();
+  const words = terminalMessages(locale);
+  return locale === "en"
+    ? usage
+    : wrapTerminal(
+        [
+          usage,
+          t("restoreWarning"),
+          formatTerminal(words.approval, { option: "--approval ID" }),
+          formatTerminal(words.restore, { command: "server restore recover" }),
+        ].join("\n"),
+        process.stdout.columns,
+      );
+}
 export async function restoreCommand(args, print, host) {
   if (args.length === 1 && args[0] === "--help") {
-    print(usage);
+    print(restoreHelp());
     return 0;
   }
   const [action, name, flag, approval] = args;
@@ -57,7 +80,7 @@ export async function restoreCommand(args, print, host) {
       flag === "--approval" &&
       approval)
   )) {
-    print(usage);
+    print(restoreHelp());
     return 1;
   }
   try {

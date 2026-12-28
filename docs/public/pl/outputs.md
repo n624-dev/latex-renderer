@@ -4,10 +4,10 @@ category: Aplikacja internetowa i CLI
 title: Pobieranie PDF, PNG i SVG
 description: Zapisz PDF, pobierz obrazy stron i wyeksportuj lub ponownie wyodrębnij wzory i rysunki TikZ jako SVG.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "6c827950397b"
-translatedFrom: "530ed0095d34"
+revision: "7f0f7c85daad"
+translatedFrom: "5274f6fc75d9"
 ---
 
 ## Otwieranie i zapisywanie PDF {#pdf-を開く-保存する}
@@ -42,7 +42,11 @@ Obrazy PNG mają domyślnie 150 DPI. Aby uzyskać inny rozmiar, podaj dokładnie
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Można podać najwyżej 1200 DPI lub 8192 px na bok. Obraz może mieć do 16 milionów pikseli i 10 MiB, czyli około 400 DPI dla A4. Większe żądanie zwraca błąd, nigdy mniejszy obraz. PDF nie jest ponownie kompilowany. Można wybrać 8 dodatkowych rozmiarów na stronę, łącznie 200 na zadanie. Nieudane próby liczą się przez godzinę. Przy błędzie `PREVIEW_VARIANT_LIMIT` wybierz istniejący rozmiar.
+Aplikacja internetowa i panel administracyjny pokazują szacowaną szerokość i wysokość obrazu PNG. Po przekroczeniu znanego limitu przycisk zapisu jest nieaktywny. Zmniejsz wartość do podanego maksimum lub poniżej. Jeśli brakuje wymiarów strony, możesz spróbować zapisać obraz bez oszacowania jego wymiarów.
+
+Administrator może obniżyć limity rozdzielczości, długości boku, liczby pikseli i liczby rozmiarów na stronę oraz na zadanie. Limit 10 MiB na plik PNG jest stały. Bieżące limity podaje pole `previewLimits` w szczegółach zadania w API i CLI oraz pole `capabilities.connection.previewLimits` w MCP.
+
+Domyślne limity to 1200 DPI, 8192 px na bok i 16 milionów pikseli na obraz. Limit pikseli odpowiada około 400 DPI dla A4. Większe żądanie zwraca błąd, nigdy mniejszy obraz. PDF nie jest ponownie kompilowany. Można wybrać 8 dodatkowych rozmiarów na stronę, łącznie 200 na zadanie. Nieudane próby liczą się przez godzinę. Przy błędzie `PREVIEW_VARIANT_LIMIT` wybierz istniejący rozmiar.
 
 ## Zapisywanie wzorów i TikZ jako SVG {#数式と-tikz-を-svg-で保存する}
 

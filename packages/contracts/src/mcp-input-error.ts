@@ -215,9 +215,10 @@ export function mcpInputError(
       if (lines.length > maxIssues) return;
       const path = [...parent, ...issue.path];
       if (issue.code === "unrecognized_keys") {
-        for (const key of issue.keys) {
+        for (let index = 0; index < issue.keys.length; index++) {
           if (lines.length > maxIssues) return;
-          const name = field([...path, key]);
+          // Unknown keys are user data, even when they look like identifiers.
+          const name = field([...path, "[field]"]);
           lines.push(
             translate
               ? translate("Remove the unknown field {field}.").replace(
@@ -296,6 +297,72 @@ export function mcpInputError(
     : (translate?.(fallback) ?? fallback) + " " + omitted;
 }
 
+// Pair the SDK's text-only rejection with the diagnostic from this exact
+// validation. Never build structured guidance from a handler's text.
+const pending = new WeakMap<object, { message?: string }>();
+
+export function installMcpInputReplies(protocol: {
+  setRequestHandler: (...args: never[]) => void;
+}) {
+  const register = protocol.setRequestHandler;
+  protocol.setRequestHandler = new Proxy(register, {
+    apply(target, receiver, args: unknown[]) {
+      if (args[0] === "tools/call") {
+        protocol.setRequestHandler = register;
+        type Request = { params: { name: string; arguments?: object } };
+        const call = args[1] as (
+          request: Request,
+          context: unknown,
+        ) => Promise<{
+          isError?: boolean;
+          structuredContent?: unknown;
+        }>;
+        args[1] = async (request: Request, context: unknown) => {
+          const { name, arguments: input = {} } = request.params;
+          const validation: { message?: string } = {};
+          pending.set(input, validation);
+          try {
+            const reply = await call(
+              { ...request, params: { ...request.params, arguments: input } },
+              context,
+            );
+            if (
+              !validation.message ||
+              !reply.isError ||
+              reply.structuredContent !== undefined
+            )
+              return reply;
+            return {
+              ...reply,
+              structuredContent: {
+                success: false,
+                operation: name,
+                error: {
+                  code: "INVALID_REQUEST",
+                  status: 400,
+                  message: validation.message,
+                },
+              },
+            };
+          } catch (error) {
+            // Preserve the SDK protocol error code without echoing an
+            // unregistered name, which may itself be sensitive.
+            if (
+              error instanceof Error &&
+              error.message === `Tool ${name} not found`
+            )
+              error.message = "tools/list";
+            throw error;
+          } finally {
+            pending.delete(input);
+          }
+        };
+      }
+      Reflect.apply(target, receiver, args);
+    },
+  });
+}
+
 export function withMcpInputErrors<T extends z.ZodType>(
   schema: T,
   translate?: Translate,
@@ -308,13 +375,12 @@ export function withMcpInputErrors<T extends z.ZodType>(
     ...schema["~standard"],
     validate: async (input) => {
       const result = await schema.safeParseAsync(input);
-      return result.success
-        ? { value: result.data }
-        : {
-            issues: [
-              { message: mcpInputError(result.error.issues, input, translate) },
-            ],
-          };
+      if (result.success) return { value: result.data };
+      const message = mcpInputError(result.error.issues, input, translate);
+      const validation =
+        input && typeof input === "object" ? pending.get(input) : undefined;
+      if (validation) validation.message = message;
+      return { issues: [{ message }] };
     },
   };
   return target;

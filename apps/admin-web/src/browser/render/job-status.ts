@@ -1,4 +1,8 @@
-import type { JobResponse } from "@latex-renderer/contracts";
+import {
+  previewResolutionLimits,
+  defaultPreviewDpi,
+} from "@latex-renderer/contracts/preview-resolution-limits";
+import type { JobResponse, PreviewVariant } from "@latex-renderer/contracts";
 import {
   type HostResourceWaitMessage,
   describeHostResourceWait,
@@ -52,6 +56,12 @@ export interface BrowserJobStatus {
   artifacts: BrowserJobArtifact[];
   previews: BrowserJobArtifact[];
   previewPageCount?: number;
+  previewVariants?: Pick<
+    PreviewVariant,
+    "page" | "resolution" | "pixelWidth" | "pixelHeight"
+  >[];
+  previewLimits?: JobResponse["previewLimits"];
+  previewPageSizes?: JobResponse["previewPageSizes"];
   previewRecovery?: NonNullable<JobResponse["previewRecovery"]>;
   engine?: string;
   runtimeDigest?: string;
@@ -126,6 +136,45 @@ export function parseJobStatus(
     throw new RenderDiagnostic(
       "INVALID_RESPONSE",
       "Invalid preview page count",
+    );
+  const { previewLimits, previewPageSizes } = record;
+  if (previewLimits !== undefined) {
+    if (
+      typeof previewLimits !== "object" ||
+      previewLimits === null ||
+      Object.entries(previewResolutionLimits).some(([key, maximum]) => {
+        const value = (previewLimits as Record<string, unknown>)[key];
+        return (
+          typeof value !== "number" ||
+          !Number.isSafeInteger(value) ||
+          value < (key === "maxDpi" ? defaultPreviewDpi : 1) ||
+          value > maximum
+        );
+      })
+    )
+      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid preview limits");
+  }
+  if (
+    previewPageSizes !== undefined &&
+    (!Array.isArray(previewPageSizes) ||
+      previewPageSizes.length !== record.previewPageCount ||
+      previewPageSizes.some((size: unknown) => {
+        if (size === null) return false;
+        if (
+          typeof size !== "object" ||
+          !("width" in size) ||
+          !("height" in size)
+        )
+          return true;
+        return [size.width, size.height].some(
+          (side) =>
+            typeof side !== "number" || !(side > 0 && side <= 1_000_000),
+        );
+      }))
+  )
+    throw new RenderDiagnostic(
+      "INVALID_RESPONSE",
+      "Invalid preview page sizes",
     );
   let previewRecovery: BrowserJobStatus["previewRecovery"];
   if (record.previewRecovery !== undefined) {
@@ -223,6 +272,21 @@ export function parseJobStatus(
     ...(record.previewPageCount === undefined
       ? {}
       : { previewPageCount: record.previewPageCount }),
+    ...(Array.isArray(record.previewVariants) && {
+      previewVariants: record.previewVariants.filter(
+        (item: Partial<PreviewVariant> | null) =>
+          item?.resolution &&
+          Number.isSafeInteger(item.page) &&
+          Number.isSafeInteger(item.pixelWidth) &&
+          Number.isSafeInteger(item.pixelHeight),
+      ) as NonNullable<BrowserJobStatus["previewVariants"]>,
+    }),
+    ...(previewLimits !== undefined && {
+      previewLimits: previewLimits as JobResponse["previewLimits"],
+    }),
+    ...(previewPageSizes !== undefined && {
+      previewPageSizes: previewPageSizes as JobResponse["previewPageSizes"],
+    }),
     ...(previewRecovery && { previewRecovery }),
     ...(stages === undefined ? {} : { stages }),
     ...(typeof record.engine === "string" ? { engine: record.engine } : {}),

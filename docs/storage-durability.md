@@ -63,7 +63,7 @@ such as rename and unlink. Newly created directory entries also need their
 parents synced up to the provisioned root. For moves between directories, sync
 each parent whose change needs to survive a crash. [Linux fsync](https://man7.org/linux/man-pages/man2/fsync.2.html), [Linux rename](https://man7.org/linux/man-pages/man2/rename.2.html)
 
-Every publication follows the same order:
+For a staged replacement, publication follows this order.
 
 1. Write to a temporary name and sync the file contents.
 2. Rename to the final name.
@@ -83,12 +83,22 @@ before the change it protects and is removed only after that change is durable.
   before queuing. A failed publication returns an error. Scheduled cleanup
   reconciles expired upload claims and removes their unpublished files.
   [Upload implementation](../apps/renderer-api/src/services/upload.ts), [Cleanup](../deploy/scripts/cleanup.mjs)
+- **Direct Sources and Drafts.** A fresh random Source ID gives the writer
+  a private directory. Buffered uploads and streamed Draft additions can
+  write the final name there while the row is still reserved. They flush
+  the file and sync its ancestors before the transaction publishes it.
+  A streamed archive is synced before rename. Across mounts the writer
+  copies to a temporary sibling and syncs that copy before rename.
+  A crash before commit leaves a reservation for cleanup. If the caller
+  receives an error after commit, cleanup checks that the row is still
+  reserved before removing anything.
+  [Source store](../packages/renderer-core/src/source-store.ts), [Drafts](../packages/renderer-core/src/drafts.ts)
 - **Reuse and replay.** Before skipping an upload, the services check
   that the stored ZIP is a regular file of the recorded size. Fresh requests exclude
   missing or wrong-sized ZIPs from deduplication and try the next match.
   If none remains, a new upload uses the usual quota. The original Source
-  keeps its ID, ownership, history and storage charge. Replaying its reservation or checking its
-  completed chunked upload returns `SOURCE_NOT_READY`.
+  keeps its ID, ownership, history and storage charge. Replaying its reservation, checking its
+  completed chunked upload or retrying its upload returns `SOURCE_NOT_READY`.
   Same-size corruption still requires the existing hash verification on
   read. [Source lifecycle](../packages/database/src/source-lifecycle.ts)
 - **Remote MCP chunked Source uploads.** The service syncs the empty archive
@@ -112,7 +122,9 @@ before the change it protects and is removed only after that change is durable.
   before the lease-fenced DB transaction publishes artifact rows and Job or stage
   state. On-demand previews use the same ordering. A file can be present on disk
   before publication. Only a committed row selects a downloadable generation.
-  Stale-lease recovery can remove the unpublished generation after confirming
+  Error cleanup checks committed artifact and stage references before removing
+  a generation whose transaction did not return normally. Stale-lease
+  recovery can remove the unpublished generation after confirming
   the writer has stopped.
   [Worker publication](../apps/renderer-worker/src/job-processor.ts), [Staged publication](../apps/renderer-worker/src/staged-job-processor.ts), [Preview publication](../apps/renderer-worker/src/preview-processor.ts), [Recovery](../apps/renderer-worker/src/recovery.ts)
 - **PDF inspection reports.** The Worker saves reports for Job PDFs in SQLite.
@@ -143,9 +155,15 @@ before the change it protects and is removed only after that change is durable.
   the journal, and syncs the journal's parent. A rollback also syncs the removal
   of inventory files before clearing the journal. On restart with a pending
   journal, it checks the configured image, syncs the parent of `renderer.env` in
-  case the previous process stopped after the rename, restores the previous
-  image, verifies live consumers, and durably records recovery before removing
-  the journal. A mismatch
+  case the previous process stopped after the rename, and compares the image
+  IDs with saved state. A matching activation operation ID, image and base
+  digest preserve the committed selection. Recovery verifies consumers and
+  syncs the state directory before unlink, even if the operation already
+  ended. Otherwise it restores and verifies the previous Runtime. On first
+  install a configured candidate is verified and completed. A restored
+  placeholder means the installation is still unconfigured. Recovery stops
+  consumers, clears the derived inventory and persists the previous state.
+  Offline recovery leaves service control to startup. A conflicting image
   or failed verification keeps mutations blocked and reports
   `image_manager.activation_recovery_required`. An invalid journal can fail
   startup. Inspect the Image Manager service journal and preserve the activation

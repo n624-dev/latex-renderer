@@ -19,7 +19,11 @@ import {
   type ConnectionStore,
 } from "./connections.js";
 import { declaresFiles, filesExtension } from "./native-downloads.js";
-import { DispatchFailure, type RendererDispatch } from "./renderer-dispatch.js";
+import {
+  DispatchFailure,
+  invalidOperation,
+  type RendererDispatch,
+} from "./renderer-dispatch.js";
 import { isRecord } from "./relay-references.js";
 
 const prefix = "/uploads/";
@@ -219,15 +223,18 @@ export function createNativeUploads(options: {
     const parsed = tool.schema.safeParse(args ?? {});
     if (!parsed.success) {
       if (state !== undefined) invalidState(locale);
-      return refusal(
-        mcpInputError(
-          parsed.error.issues,
-          args ?? {},
-          locale === "en"
-            ? undefined
-            : (message) => localizedDiagnostic(message, locale),
+      return {
+        resultType: "complete",
+        ...invalidOperation(
+          mcpInputError(
+            parsed.error.issues,
+            args ?? {},
+            locale === "en"
+              ? undefined
+              : (message) => localizedDiagnostic(message, locale),
+          ),
         ),
-      );
+      };
     }
     const input = parsed.data;
     if (!declaresFiles(envelope, "upload"))
@@ -257,7 +264,10 @@ export function createNativeUploads(options: {
           : files.some(({ name }) => !name)))
     ) {
       if (state !== undefined) invalidState(locale);
-      return refusal(messages.checkFiles);
+      return {
+        resultType: "complete",
+        ...invalidOperation(messages.checkFiles),
+      };
     }
 
     const argumentsHash = createHash("sha256")

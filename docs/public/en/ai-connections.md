@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (Your own server)
 description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "4adc9b570118"
-translatedFrom: "eb4112a91497"
+revision: "592ad163e664"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Use this guide to connect to your own server through the public gateway. [AI connections (This site)](/en/docs/mcp/)
@@ -47,13 +47,13 @@ Check who is asking for access and where the browser will return. If the domains
 
 ### HTTPS {#https}
 
-If your administrator has enabled the relay over public HTTPS on port 443, enter a host like `latex.example.com` or paste the page URL from your browser under **Your LaTeX Renderer address**. Choose **Continue**, sign in to Renderer and approve access.
+If your administrator has enabled the relay over public HTTPS on port 443, enter a host like `latex.example.com` or paste the page URL from your browser under **Your LaTeX Renderer address**. Choose **Continue**, sign in to Renderer and check the account at the top right before approving access.
 
 ### Agent {#エージェント}
 
 Make sure you can open your Renderer, for example over your LAN or VPN.
 
-1. For a private server, your administrator must register and run an agent that connects out to the gateway. Choose **My server is not reachable from the internet** → **Get a connection code**.
+1. For a private server, your administrator must register and run an agent that connects out to the gateway. Choose **Get a connection code**.
 2. Sign in to Renderer and open **AI connections** from your account menu. If it’s missing, add `/oauth/relay` to the end of your server address and open that page. Enter the eight digits under **Connection code** and choose **Continue**. By default, you have five minutes to approve access from the moment the consent page opens. The code expires at that deadline.
 3. Review the app and permissions and choose **Approve access**. Return to the original browser and choose **Check approval**.
 
@@ -108,6 +108,10 @@ The gateway stores connection details, account IDs, display names when supplied 
 - For **Under maintenance** or `429`, wait before retrying. If the response was interrupted, check the job before resubmitting.
 
 ## For server operators {#管理者向けの操作}
+
+Open **HTTPS relay** in server setup to check your public address. HTTPS on port 443 must serve `/mcp` and `/.well-known/oauth-protected-resource/mcp`.
+
+You can also check with `sudo n624-latex server ai https status --json`. Preview with `sudo n624-latex server ai https enable` or `sudo n624-latex server ai https disable`, then repeat the command with `--approval ID` to approve. Remote MCP normally restarts. If Remote MCP has stopped or failed, you can turn the relay off without starting the service. The relay stays off at the next start. The agent keeps its shared key.
 
 `server ai` also accepts its earlier name `server chatgpt`. Use `--skip` to defer setup. Register with `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, then configure and start the service separately. Check it with `sudo n624-latex server ai --status`.
 

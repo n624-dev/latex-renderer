@@ -268,7 +268,7 @@ paths:
   /jobs:
     get:
       description: Owner history includes automatically expired conversions until record cleanup. Explicit deletions are omitted. historyRetentionDays is the current policy for new conversions.
-      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: projectId, description: "Filter history by an owned Project. Ignored when sort is set.", schema: { type: string, pattern: "^project_[a-f0-9]{32}$" } }, { in: query, name: status, description: "Filter displayed status before pagination, including expired outputs awaiting cleanup. Ignored when sort is set.", schema: { type: string, enum: [reserved, uploading, queued, validating, running, succeeded, failed, timeout, canceled, rejected, deleting, deleted, expired] } }, { in: query, name: sort, description: "Omit for history. With sort, return up to 50 completed results with nonempty output. Use size for largest first, newest or oldest for creation time. Cursors are specific to each order.", schema: { type: string, enum: [size, newest, oldest] } }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: sourceId, description: "Filter history by an owned Source before pagination, newest first. Returns sourceId and results for each match. Ignored when sort is set.", schema: { type: string, pattern: "^source_[a-f0-9]{32}$" } }, { in: query, name: projectId, description: "Filter history by an owned Project. Ignored when sort is set.", schema: { type: string, pattern: "^project_[a-f0-9]{32}$" } }, { in: query, name: status, description: "Filter displayed status before pagination, including expired outputs awaiting cleanup. Ignored when sort is set.", schema: { type: string, enum: [reserved, uploading, queued, validating, running, succeeded, failed, timeout, canceled, rejected, deleting, deleted, expired] } }, { in: query, name: sort, description: "Omit for history. With sort, return up to 50 completed results with nonempty output. Use size for largest first, newest or oldest for creation time. Cursors are specific to each order.", schema: { type: string, enum: [size, newest, oldest] } }]
       responses:
         "400": { $ref: "#/components/responses/Error", description: "Invalid sort, page size, cursor or history filter" }
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
@@ -475,6 +475,7 @@ paths:
   /projects/{id}:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     delete:
+      description: Save any revision source ZIPs first. Deletion ends download access.
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
@@ -682,6 +683,10 @@ paths:
         Use hours or inherit for new Jobs. With either change, supply target to change
         one eligible Job instead. Check plan.job for the new deadline and immediate
         expiry before applying.
+        Use cleanup to expire unprotected results on one page in any mode. Check plan.cleanup.
+        Apply by plan.cleanup.expiresAt. Entries with reasons stay unchanged.
+        Repeat with planHash within 15 minutes. Applied receipts are in cleanup.
+        Pass nextCursor as cursor to review another page. Each page needs its own confirmation.
         Use release-all without a target to release all separate holds on this Project.
         Check plan.releaseAll for Job count, bytes and immediate expirations. The final
         version and mode stay in place. Preview again on 409 RETENTION_CHANGED.
@@ -809,6 +814,7 @@ paths:
                 type: object
                 required: [availability, expiresAt, paths]
                 properties:
+                  retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
                   availability: { enum: [ready, expired, deleted, not_eligible, not_ready, unavailable] }
                   expiresAt:
                     type: [string, "null"]
@@ -913,7 +919,7 @@ components:
     PreviewDpi:
       in: query
       name: dpi
-      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx. Parameter maxima are hard ceilings. Check previewLimits in the Job for current limits.
       schema: { type: integer, minimum: 1, maximum: 1200 }
     PreviewLongEdgePx:
       in: query
@@ -1274,7 +1280,8 @@ components:
       additionalProperties: false
       required: [quotaBytes, quotaUsedBytes, sourceBytes, outputBytes, reservedOutputBytes, reservationCount, outputReservationBytes, unassigned, items, hasMore, nextCursor]
       properties:
-        quotaBytes: { type: integer, minimum: 0 }
+        activeJobs: { $ref: "gateway.openapi.yaml#/components/schemas/ActiveJobUsage" }
+        quotaBytes: { type: integer, minimum: 0, description: Effective account storage limit }
         quotaUsedBytes: { type: integer, minimum: 0 }
         sourceBytes: { type: integer, minimum: 0 }
         outputBytes: { type: integer, minimum: 0 }
@@ -1313,6 +1320,7 @@ components:
         outputBytes: { type: integer, minimum: 0 }
         projectId: { type: [string, "null"] }
         projectName: { type: [string, "null"] }
+        sourceRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
         sourceExpiresAt: { type: [string, "null"] }
         isFinal: { type: boolean, description: True for the selected final version. }
         keptReason: { enum: [latest, all, individual], description: A separate hold protects this result from deletion even when isFinal is false. }
@@ -1379,9 +1387,19 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         errorCode: { type: [string, "null"] }
+        sourceId: { type: [string, "null"], description: Source visible to the owner. Included in Source-filtered history and Job detail. }
+        results:
+          type: [object, "null"]
+          description: Only in Source-filtered history. Null when no output is available. Otherwise lists available PDF and SVG files. The combined archive also requires a downloadable Source.
+          required: [pdf, svg]
+          properties:
+            pdf: { type: boolean }
+            svg: { type: array, items: { type: string, description: Relative artifact path } }
+            bundleEligible: { type: boolean, description: "Job and Source metadata permit a combined ZIP. A project Job requires its exact saved revision. The download still verifies the files." }
         stages: { type: object }
         canRetry: { type: boolean, description: Whole-job retry requires an active render identity and the original Source to be ready. A finished Job remains eligible after automatic cleanup of one-off outputs while its history is retained. For expired project results the web app uses the revision render operation. }
         expiredAt: { type: [string, "null"], format: date-time, description: Output deadline once expired. }
+        retention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
         retentionExpiresAt: { type: [string, "null"], format: date-time, description: Output deadline when applicable. Final and separately kept outputs have no deadline. }
         keptReason: { enum: [latest, all, individual], description: Separate hold on the outputs independent of final version selection. }
         isFinal: { type: boolean, description: True for the selected final version. }
@@ -1390,6 +1408,8 @@ components:
       allOf:
         - type: object
           properties:
+            previewRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
+            logRetention: { $ref: "gateway.openapi.yaml#/components/schemas/Retention" }
             observedAt: { type: string, format: date-time, description: Time of this status read. }
             errorMessage: { type: [string, "null"] }
             previewExpiresAt: { type: [string, "null"], format: date-time }
@@ -1400,7 +1420,29 @@ components:
             fontIds: { $ref: "gateway.openapi.yaml#/components/schemas/FontIds" }
             runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
             previousRuntimeDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: Original Job or previous run of the same saved revision when the Runtime changed. }
-        - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+        - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewLimits: { $ref: "#/components/schemas/PreviewLimits" }, previewPageSizes: { $ref: "#/components/schemas/PreviewPageSizes" }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+    PreviewLimits:
+      type: object
+      description: Effective server limits for new PNG sizes. The default 150 DPI preview is independent.
+      required: [maxDpi, maxEdgePixels, maxPixels, maxFileBytes, maxVariantsPerPage, maxVariantsPerJob]
+      properties:
+        maxDpi: { type: integer, minimum: 150, maximum: 1200 }
+        maxEdgePixels: { type: integer, minimum: 1, maximum: 8192 }
+        maxPixels: { type: integer, minimum: 1, maximum: 16000000 }
+        maxFileBytes: { type: integer, const: 10485760 }
+        maxVariantsPerPage: { type: integer, minimum: 1, maximum: 8 }
+        maxVariantsPerJob: { type: integer, minimum: 1, maximum: 200 }
+    PreviewPageSizes:
+      type: array
+      description: Displayed MediaBox in PDF points after rotation, in page order. A missing array or null entry means unknown.
+      minItems: 1
+      maxItems: 100
+      items:
+        type: [object, "null"]
+        required: [width, height]
+        properties:
+          width: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
+          height: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
     PreviewVariant:
       type: object
       required:

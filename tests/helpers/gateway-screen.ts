@@ -139,7 +139,6 @@ export async function openGatewayScreen(
   await page.goto(fixture.authorize("http://127.0.0.1:8090/callback"));
   await page.locator("#renderer").waitFor();
   if (screen === "address") return;
-  await page.locator("summary").click();
   await page.locator('button[value="pair"]').click();
   const code = await page.locator(".code").innerText();
   if (screen === "code") return;

@@ -1,3 +1,8 @@
+import {
+  isBusyNotice,
+  operationMessages,
+} from "@latex-renderer/shared/ai-messages";
+import { mcpJobWait } from "@latex-renderer/contracts/host-resource-wait";
 import { inputErrorTexts } from "./input-error-texts.js";
 import {
   sourceSearchNotice,
@@ -19,6 +24,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   authoringGuideToolDefinition,
+  installMcpInputReplies,
   compactDiagnostics,
   statusOptions,
   compactMcpInputJsonSchema,
@@ -82,9 +88,11 @@ const diagnostic =
   locale === "en"
     ? undefined
     : (message: string) =>
-        Object.hasOwn(inputErrorTexts[locale], message)
-          ? (inputErrorTexts[locale][message] ?? message)
-          : message;
+        message === operationMessages.en.busy
+          ? operationMessages[locale].busy
+          : Object.hasOwn(inputErrorTexts[locale], message)
+            ? (inputErrorTexts[locale][message] ?? message)
+            : message;
 function withMcpInputErrors<T extends z.ZodType>(schema: T) {
   return validateMcpInput(schema, diagnostic);
 }
@@ -108,6 +116,7 @@ export function createLatexRendererMcpServer(
     { instructions },
   );
 
+  installMcpInputReplies(server.server);
   server.registerTool(
     "upload_source",
     {
@@ -949,7 +958,10 @@ function registerProjectTools(
     "delete_project",
     {
       title: mcpText(locale, "deleteSavedProject"),
-      description: mcpText(locale, "hideASavedProjectOnlyAfter"),
+      description:
+        mcpText(locale, "hideASavedProjectOnlyAfter") +
+        " " +
+        operationMessages[locale].revisionZip,
       inputSchema: withMcpInputErrors(projectIdInputSchema),
       outputSchema: deleteProjectOutputSchema,
       annotations: { ...mutate, destructiveHint: true },
@@ -1005,6 +1017,8 @@ async function runTool(
   } catch (error) {
     output = assertValidMcpOutput(mcpFailure(operation, error, diagnostic));
   }
+  if (output.operation === "get_render_status" && output.result)
+    mcpJobWait(output.result.job, operationMessages[locale].busy);
   return {
     content: [{ type: "text" as const, text: shortSummary(output) }],
     structuredContent: output,
@@ -1052,6 +1066,9 @@ function shortSummary(output: McpToolOutput): string {
       quota
         ? storageQuotaSummary(error)
         : `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`,
+      ...(error?.code === "PREVIEW_PENDING" && isBusyNotice(error.message)
+        ? [operationMessages[locale].busy]
+        : []),
       ...(error?.previewErrorCode === undefined
         ? []
         : [
@@ -1094,7 +1111,12 @@ function shortSummary(output: McpToolOutput): string {
     case "create_project":
     case "rename_project":
     case "delete_project":
-      return `Project ${output.result?.project.id ?? "updated"}.`;
+      return (
+        `Project ${output.result?.project.id ?? "updated"}.` +
+        (output.operation === "delete_project"
+          ? " " + operationMessages[locale].revisionZip
+          : "")
+      );
     case "attach_project_revision":
       return mcpText(locale, "projectRevisionValue", {
         value: output.result?.revision.id ?? "saved",
@@ -1153,9 +1175,13 @@ function shortSummary(output: McpToolOutput): string {
         path: JSON.stringify(output.result?.file.path),
       });
     case "cancel_render":
-      return mcpText(locale, "cancellationRequestedForValue", {
-        value: output.result?.jobId ?? "render job",
-      });
+      return (
+        operationMessages[locale].cancellationAccepted +
+        " " +
+        mcpText(locale, "cancellationRequestedForValue", {
+          value: output.result?.jobId ?? "render job",
+        })
+      );
     case "delete_render":
       return mcpText(locale, "deletionRequestedForValue", {
         value: output.result?.jobId ?? "render job",

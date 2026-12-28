@@ -6,8 +6,8 @@ description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "bfb19a50211d"
-translatedFrom: "4cf884e4bd9d"
+revision: "69907aae1d40"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Quando o resultado expirar, você poderá repetir a conversão pelo histórico s
 Cada página indica quantas fontes ficaram fora da pesquisa por nome por falta de uma lista de ficheiros.
 
 Entre com a conta proprietária da fonte. Abra os detalhes da fonte no resultado de um trabalho avulso ou acesse `/app/sources/<sourceId>/` com um ID conhecido. A página mostra a disponibilidade e permite baixar o ZIP original ou um arquivo individual enquanto a fonte estiver retida e apta para download.
+
+Os detalhes da fonte mostram suas conversões dessa fonte, da mais recente à mais antiga. A fonte e os resultados têm prazos de validade separados. Escolha uma conversão pela data e pelo mecanismo para abri-la ou salvar o PDF, os arquivos SVG ou o ZIP com a fonte e os resultados, se disponíveis. Veja as conversões anteriores na próxima página.
 
 **Baixar os arquivos de origem e os resultados em ZIP**, no resultado de um trabalho avulso, reúne o `source.zip` original e os resultados disponíveis em um único ZIP. O ZIP de origem de uma revisão salva pode ser baixado na página do projeto.
 

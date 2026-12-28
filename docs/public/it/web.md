@@ -6,8 +6,8 @@ description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conve
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f343c1734faa"
-translatedFrom: "4cf884e4bd9d"
+revision: "813a6cf45bcc"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Dopo la scadenza del risultato, puoi riprovare dalla cronologia se i file origin
 Ogni pagina indica quante sorgenti sono state escluse dalla ricerca per nome perché prive di un elenco di file.
 
 Accedi come proprietario della sorgente. Apri i dettagli della sorgente dal risultato di un lavoro singolo oppure visita `/app/sources/<sourceId>/` se conosci l’ID. La pagina mostra la disponibilità e consente di scaricare lo ZIP originale o un singolo file finché la sorgente è idonea e conservata.
+
+I dettagli della sorgente mostrano le tue conversioni di questa sorgente dalla più recente. La sorgente e i risultati hanno scadenze separate. Scegli una conversione per data e motore per aprirla o salvare il PDF, i file SVG o lo ZIP con sorgente e risultati, se disponibili. Le conversioni precedenti sono nella pagina successiva.
 
 **Scarica sorgente e risultati in uno ZIP**, nel risultato di un lavoro singolo, riunisce il file `source.zip` originale e i risultati disponibili in un unico ZIP. Lo ZIP sorgente di una revisione salvata si scarica dalla pagina del progetto.
 

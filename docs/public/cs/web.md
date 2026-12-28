@@ -6,8 +6,8 @@ description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky 
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "75f1a18714e3"
-translatedFrom: "4cf884e4bd9d"
+revision: "e3b9a5c6c7f3"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Po vypršení platnosti výsledku můžete převod zopakovat z historie, pokud j
 Každá stránka uvádí počet zdrojů, které vyhledávání podle názvu přeskočilo kvůli chybějícímu seznamu souborů.
 
 Přihlaste se jako vlastník vstupu. Otevřete podrobnosti vstupu z výsledku jednorázové úlohy nebo přejděte na `/app/sources/<sourceId>/`, pokud znáte ID. Stránka ukazuje dostupnost a umožní stáhnout původní ZIP či jednotlivý soubor, dokud je vstup uchováván a lze jej stáhnout.
+
+Podrobnosti vstupu zobrazují vaše převody tohoto vstupu od nejnovějšího. Vstup a výsledky mají samostatné lhůty uchování. Podle data a enginu vyberte převod, otevřete ho nebo uložte dostupné PDF, soubory SVG či společný ZIP. Starší převody najdete na další stránce.
 
 **Stáhnout zdroj a výsledky jako ZIP** ve výsledku jednorázové úlohy vloží původní `source.zip` a dostupné výstupy do jednoho ZIP. ZIP se zdrojem uložené revize stáhnete na stránce projektu.
 

@@ -6,8 +6,8 @@ description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele a
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "bffab5fbbc6c"
-translatedFrom: "4cf884e4bd9d"
+revision: "1d7d7f4489be"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Kun tulos on vanhentunut, voit yrittää muunnosta uudelleen historiasta, jos al
 Jokaisella sivulla näkyy, kuinka monta lähdettä tiedostonimihaku ohitti puuttuvan tiedostoluettelon vuoksi.
 
 Kirjaudu syötteen omistajana. Avaa syötteen tiedot kertatyön tuloksesta tai siirry osoitteeseen `/app/sources/<sourceId>/`, jos tiedät tunnisteen. Sivulta näet, onko syöte saatavilla. Voit ladata alkuperäisen ZIPin tai yksittäisen tiedoston, kun syöte on säilytyksessä ja ladattavissa.
+
+Syötteen tiedoissa näet omat muunnoksesi tästä syötteestä uusimmasta alkaen. Syötteellä ja tuloksilla on erilliset vanhenemisajat. Valitse muunnos päivämäärän ja moottorin perusteella. Avaa muunnos tai tallenna saatavilla olevat PDF- ja SVG-tiedostot tai yhteinen ZIP-paketti. Vanhemmat muunnokset ovat seuraavalla sivulla.
 
 Kertatyön tuloksen **Lataa lähde ja tulokset ZIP-tiedostona** kokoaa alkuperäisen `source.zip`-tiedoston ja saatavilla olevat tulokset yhteen ZIP-tiedostoon. Tallennetun version lähde-ZIPin voit ladata projektin sivulta.
 

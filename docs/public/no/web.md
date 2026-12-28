@@ -6,8 +6,8 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4b5f6e630080"
-translatedFrom: "4cf884e4bd9d"
+revision: "dffd1a446a01"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Når resultatet er utløpt, kan du prøve på nytt fra historikken hvis de oppri
 Hver side viser hvor mange kilder som ble hoppet over ved søk på filnavn fordi fillisten manglet.
 
 Logg inn som eier av inndataene. Åpne inndatadetaljene fra resultatet for en enkeltstående jobb, eller gå til `/app/sources/<sourceId>/` hvis du kjenner ID-en. Siden viser om inndataene er tilgjengelige. Der kan du laste ned den opprinnelige ZIP-filen eller en enkeltfil mens inndataene beholdes og kan lastes ned.
+
+Detaljene viser konverteringene dine for disse inndataene, med de nyeste først. Inndata og resultater har hver sin utløpsdato. Velg en konvertering etter dato og motor for å åpne den eller lagre tilgjengelige PDF- og SVG-filer eller den samlede ZIP-filen. Se eldre konverteringer på neste side.
 
 **Last ned kilde og resultater som ZIP** i resultatet for en enkeltstående jobb samler den opprinnelige `source.zip` og de tilgjengelige resultatene i én ZIP-fil. Last ned kilde-ZIP for en lagret versjon fra prosjektsiden.
 

@@ -35,6 +35,12 @@ function sameEntry(before, after) {
   return before.dev === after.dev && before.ino === after.ino;
 }
 
+class UnsealedDirectoryError extends Error {
+  constructor() {
+    super("unsealed directory, must be root-owned and writable only by root");
+  }
+}
+
 // Only fixed package paths and the direct local-to-distro link are supported.
 async function openSealedFile(
   path,
@@ -45,7 +51,7 @@ async function openSealedFile(
   let directory = await open("/", directoryFlags);
   try {
     if (!sealed(await directory.stat({ bigint: true }), "isDirectory"))
-      throw unsafe();
+      throw new UnsealedDirectoryError();
     for (const part of parts.slice(0, -1)) {
       const child = await open(
         `/proc/self/fd/${directory.fd}/${part}`,
@@ -55,7 +61,7 @@ async function openSealedFile(
       directory = child;
       await previous.close();
       if (!sealed(await child.stat({ bigint: true }), "isDirectory"))
-        throw unsafe();
+        throw new UnsealedDirectoryError();
     }
     const entry = `/proc/self/fd/${directory.fd}/${parts.at(-1)}`;
     const info = await lstat(entry, { bigint: true });
@@ -184,9 +190,10 @@ export async function resolveGitHubCli(
     try {
       candidate = await openCandidate(path, { allowLink: !bootstrap });
     } catch (error) {
-      skipped.push(
-        `${path} (${error?.code === "ENOENT" ? "missing" : "unusable host path"})`,
-      );
+      let reason = "unusable host path";
+      if (error instanceof UnsealedDirectoryError) reason = error.message;
+      else if (error?.code === "ENOENT") reason = "missing";
+      skipped.push(`${path} (${reason})`);
       continue;
     }
 

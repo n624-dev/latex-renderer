@@ -1,4 +1,8 @@
-import { createPrivateKey, randomBytes } from "node:crypto";
+import {
+  createPrivateKey,
+  generateKeyPairSync,
+  randomBytes,
+} from "node:crypto";
 import {
   lstat,
   mkdir,
@@ -11,10 +15,8 @@ import {
 } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { createAgentEnrollmentClient } from "./enrollment-http.js";
-import {
-  configureAgentEnrollment,
-  createAgentEnrollmentKeys,
-} from "./enrollment.js";
+import { configureAgentEnrollment } from "./enrollment.js";
+import { ensureInstance } from "./instance.js";
 
 const [action, gatewayOrigin, directory, ...extra] = process.argv.slice(2);
 const rotate = extra.length === 1 && extra[0] === "--rotate-agent-key";
@@ -112,14 +114,10 @@ async function connect(
     );
   }
   try {
+    // A staged registration is evidence that an installation key existed.
+    const identity = await ensureInstance(directory);
     await rm(stagedEnvironment, { force: true });
-    const generated = createAgentEnrollmentKeys();
-    const identity = await readOrCreate(
-      join(directory, "instance-id"),
-      generated.instanceId,
-    );
-    const instanceKey = join(directory, "instance.pem"),
-      agentKey = join(directory, "agent.pem");
+    const agentKey = join(directory, "agent.pem");
     const pendingKey = join(directory, "agent.pem.pending");
     const replacement = await lstat(pendingKey).then(
       () => true,
@@ -136,17 +134,14 @@ async function connect(
     const selectedKey = rotate || replacement ? pendingKey : agentKey;
     const sharedSecret = join(directory, "local-secret");
     const keys = {
-      instanceId: identity.trim(),
-      instancePrivateKey: createPrivateKey(
-        await readOrCreate(
-          instanceKey,
-          generated.instancePrivateKey.export({ type: "pkcs8", format: "pem" }),
-        ),
-      ),
+      ...identity,
       agentPrivateKey: createPrivateKey(
         await readOrCreate(
           selectedKey,
-          generated.agentPrivateKey.export({ type: "pkcs8", format: "pem" }),
+          generateKeyPairSync("ed25519").privateKey.export({
+            type: "pkcs8",
+            format: "pem",
+          }),
         ),
       ),
     };
@@ -155,8 +150,6 @@ async function connect(
       join(directory, "admin-secret"),
       randomBytes(32).toString("base64url"),
     );
-    if (!/^instance_[a-f0-9]{32}$/.test(keys.instanceId))
-      throw new Error("Invalid Renderer installation identity");
     const registration = await configureAgentEnrollment(
       "connect",
       () => ({ gatewayOrigin: origin, keys, client }),
@@ -169,20 +162,23 @@ async function connect(
       RENDERER_RELAY_GATEWAY_ORIGIN: origin,
       RENDERER_RELAY_TRANSPORT_ID: registration.transportId,
     };
-    await writeFile(
-      stagedEnvironment,
-      Object.entries(environment)
-        .map(([key, value]) => `${key}=${value}\n`)
-        .join(""),
-      { flag: "wx", mode: 0o600 },
-    );
-    if (selectedKey === pendingKey) await rename(pendingKey, agentKey);
-    await rename(stagedEnvironment, join(directory, "agent.env"));
+    try {
+      await writeFile(
+        stagedEnvironment,
+        Object.entries(environment)
+          .map(([key, value]) => `${key}=${value}\n`)
+          .join(""),
+        { flag: "wx", mode: 0o600 },
+      );
+      if (selectedKey === pendingKey) await rename(pendingKey, agentKey);
+      await rename(stagedEnvironment, join(directory, "agent.env"));
+    } finally {
+      await rm(stagedEnvironment, { force: true });
+    }
     console.log(
       "Agent registered. The credential and environment files are ready for service installation.",
     );
   } finally {
-    await rm(stagedEnvironment, { force: true });
     await rmdir(lock);
   }
 }

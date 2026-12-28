@@ -14,7 +14,7 @@ for equations and TikZ figures.
 
 | I want to…                                 | Start here                                                                                                  |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| Convert a document in my browser           | [Open the Web app](https://latex-render.n624.jp/app/) · [Web guide](https://latex-render.n624.jp/docs/web/) |
+| Convert a document in my browser           | [Open the Web app](https://latex-render.n624.jp/app/), [Web guide](https://latex-render.n624.jp/docs/web/) |
 | Render from a terminal                     | [Install the CLI on Windows, macOS, or Linux](https://latex-render.n624.jp/docs/client/)                    |
 | Connect an MCP client                      | [MCP setup and workflows](https://latex-render.n624.jp/docs/mcp/)                                           |
 | Integrate rendering into my application    | [HTTP API guide](https://latex-render.n624.jp/docs/api/)                                                    |

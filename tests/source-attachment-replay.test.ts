@@ -226,6 +226,19 @@ describe("ChatGPT ZIP attachment replay", () => {
     });
   });
 
+  it("keeps a receipt unavailable while its committed ZIP is missing", async () => {
+    download(await archive("missing"));
+    const accepted = await importZip(firstFile);
+    await rm(join(storage, "sources", accepted.id, "source.zip"));
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "unavailable",
+    });
+    await expect(importZip(reissuedFile)).rejects.toMatchObject({
+      code: "SOURCE_NOT_READY",
+    });
+    expect(database.sources.list().map(({ id }) => id)).toEqual([accepted.id]);
+  });
+
   it("does not revive an unavailable Source and ages out the receipt at 24 hours", async () => {
     download(await archive("retained"));
     const clock = Date.now();

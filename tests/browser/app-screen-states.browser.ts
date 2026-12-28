@@ -1,4 +1,5 @@
 import type { Browser, Locator, Page, Request } from "playwright";
+import { operationMessages } from "../../packages/shared/src/ai-messages.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import {
@@ -349,11 +350,20 @@ describe("Localized user Web states", () => {
             await expectPageFits(page, [remove]);
             await remove.click();
             const dialog = page.locator("dialog[open]");
-            await dialog
-              .getByText(
-                distinctMessage(locale, "removeThisProjectFromYourList"),
-              )
-              .waitFor();
+            const paragraphs = distinctMessage(
+              locale,
+              "removeThisProjectFromYourList",
+            ).split("\n\n");
+            expect(paragraphs).toHaveLength(2);
+            const explanation = dialog.locator("form > p + p");
+            await explanation.first().waitFor();
+            expect(await explanation.allTextContents()).toEqual(paragraphs);
+            expect(await explanation.locator("*").count()).toBe(0);
+            for (const paragraph of paragraphs)
+              await dialog.getByText(paragraph, { exact: true }).waitFor();
+            expect(await dialog.innerText()).toContain(
+              operationMessages[locale].revisionZip,
+            );
             expect(await dialog.locator("button:focus").innerText()).toBe(
               messages.projectCancel,
             );
@@ -939,3 +949,29 @@ describe("Localized user Web states", () => {
     },
   );
 });
+
+async function captureScreen(page:import("playwright").Page, name:string, lang:string, variant:string){
+  expect(await page.locator("html").getAttribute("lang")).toBe(lang);
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await page.screenshot({path:"shots/new/"+name+"-"+lang+"_"+variant+".jpg",fullPage:name!=="delete", type:"jpeg",quality:95,animations:"disabled",caret:"hide"});
+}
+
+for (const [variant,width,height,colorScheme] of [["pc",1280,900,"light"],["pc-dark",1280,900,"dark"],["phone",390,844,"light"],["phone-dark",390,844,"dark"]] as const) {
+  it.each(["ja","de"] as const)("captures approved screens delete "+variant+" %s", async(locale)=>{
+
+    const {page}=await openPage(locale);
+    try {
+      await page.emulateMedia({colorScheme});
+      await page.setViewportSize({width,height});
+      const screen=collectionScreens.find(item=>item.empty==="noRevisionsYet")!;
+      await page.route(url=>url.pathname===screen.api,route=>route.fulfill({json:screen.data}));
+      await page.goto(origin+screen.path);
+      const panel=page.locator(screen.selector);
+      await panel.locator(".head summary").click();
+      await panel.getByRole("button",{name:appCatalog(locale).deleteProject}).click();
+      await page.locator("dialog[open]").waitFor();
+      await captureScreen(page,"delete",locale,variant);
+    }finally{await page.close();}
+
+  },60000);
+}

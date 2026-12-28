@@ -4,10 +4,10 @@ category: Feilsøking og sikkerhet
 title: Sikkerhet for kontoer og dokumenter
 description: Beskytt påloggingsopplysninger og innsendte filer, og bli kjent med tilgangsgrensene for rendereren og administrasjonen.
 navOrder: 71
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "68625c6d20d1"
-translatedFrom: "695a644f6e6e"
+revision: "b51d55177c0c"
+translatedFrom: "395636dd5b7c"
 ---
 
 - Hvis en API-nøkkel lekker, be straks administratoren trekke den tilbake og utstede en ny.
@@ -24,6 +24,16 @@ translatedFrom: "695a644f6e6e"
 Alle LaTeX-kilder og vedlegg behandles som ikke-klarerte inndata. Symbolske lenker, skalltilgang fra TeX, kjøring av eksterne kommandoer og nettverksforbindelser ut av containeren er deaktivert. Følg reglene for isolasjon, tidsgrenser og filgrenser.
 
 ## Offentlige sider og administrasjon {#公開領域と管理領域}
+
+**Tillatelse til å laste ned inndatafiler** — Kontroller visningsnavnet eller nøkkelnavnet, ID-en og gjeldende tillatelse før du tillater nedlasting av andre brukeres inndatafiler. Bare eiere kan gi administratorer og API-nøkler for administrasjon tilgang hver for seg. Tilgang er slått av som standard, også for `admin:*`. Årsak og resultat logges for hver nedlasting via administrasjonen. Hvis tilgangen endres før du bekrefter, åpner du vinduet på nytt og kontrollerer gjeldende innstilling. Å fjerne tillatelsen tilbakekaller ikke API-nøkkelen.
+
+Uten direkte lagring på disk kan du laste ned opptil 32 MiB. For større filer bruker du en nettleser med direkte lagring eller administratorens CLI med strømming og en separat godkjent nøkkel.
+
+En bruker med rollen Administrator kan ikke laste ned inndatafiler fra en konto med rollen Eier, selv med nedlastingstillatelse. Ved nedlasting via administrasjonen må også brukeren som gjennomgår filene i nettleseren, eller kontoen bak API-nøkkelen for administrasjon ha rollen Eier. Brukeren i nettleseren eller nøkkelen som brukes, må ha egen nedlastingstillatelse.
+
+Bare aktive administratorer og eiere kan få tilgang. Administratornøkkelen må være gyldig, og tjenestekontoen må være aktiv og tilhøre en av disse brukerne. Du kan trekke tilbake tilgangen selv etter at nøkkelen er utløpt.
+
+Administratorer kan utstede eller rotere renderingsnøkler for tjenestekontoer som tilhører brukere uten rollen Eier. For eieres tjenestekontoer kan bare eiere gjøre dette. Med `render:read:own` kan den som utsteder eller roterer nøkkelen, liste opp og lese brukerens inndatafiler og lese resultatene uten tillatelse til nedlasting via administrasjonen. Vellykket utstedelse og rotasjon registreres i revisjonsloggen.
 
 Offentlig dokumentasjon og nedlastinger, innloggingsbeskyttede sider (`/app/` og `/admin/`) og renderings-API-et har separate stier under ett kanonisk HTTPS-opphav.
 

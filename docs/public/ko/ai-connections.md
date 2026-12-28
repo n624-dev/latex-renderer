@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (자체 서버)
 description: ChatGPT 또는 Claude를 자체 Renderer에 연결하고 접근 권한을 관리합니다.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "2273ac03cb94"
-translatedFrom: "eb4112a91497"
+revision: "bf33728bf8ae"
+translatedFrom: "acc261bc6bd8"
 ---
 
 공개 게이트웨이를 통해 자체 서버에 연결하는 방법입니다. [AI 연동 (이 사이트)](/ko/docs/mcp/)
@@ -47,13 +47,13 @@ translatedFrom: "eb4112a91497"
 
 ### HTTPS {#https}
 
-관리자가 공개 HTTPS(포트 443)를 설정했다면 **내 LaTeX Renderer 주소** 항목에 평소 쓰는 주소(예시 `latex.example.com`)를 입력하거나 브라우저의 페이지 주소를 붙여 넣습니다. **계속** 버튼을 누르고 Renderer에 로그인하여 승인합니다.
+관리자가 공개 HTTPS(포트 443)를 설정했다면 **내 LaTeX Renderer 주소** 항목에 평소 쓰는 주소(예시 `latex.example.com`)를 입력하거나 브라우저의 페이지 주소를 붙여 넣습니다. **계속** 버튼을 누르고 Renderer에 로그인합니다. 승인하기 전에 오른쪽 위의 계정을 확인하세요.
 
 ### 에이전트 {#エージェント}
 
 LAN이나 VPN 등으로 Renderer에 접속할 수 있는지 확인하세요.
 
-1. 비공개 서버에서는 관리자가 게이트웨이에 접속하는 에이전트를 등록하고 실행해야 합니다. **인터넷에서 내 서버에 연결할 수 없습니다** → **연결 코드 받기** 버튼을 누릅니다.
+1. 비공개 서버에서는 관리자가 게이트웨이에 접속하는 에이전트를 등록하고 실행해야 합니다. **연결 코드 받기** 버튼을 누릅니다.
 2. Renderer에 로그인하고 계정 메뉴에서 **AI 연동** 화면을 엽니다. 메뉴에 없으면 서버 주소 끝에 `/oauth/relay` 경로를 추가해 여세요. **연결 코드** 항목에 숫자 8자리를 입력하고 **계속** 버튼을 누릅니다. 기본적으로 승인 화면을 연 시점부터 5분 안에 승인을 마쳐야 합니다. 이 시간이 지나면 코드도 만료됩니다.
 3. 앱과 권한을 확인하고 **액세스 허용** 버튼을 누릅니다. 원래 브라우저로 돌아가 **승인 상태 확인** 버튼을 누릅니다.
 
@@ -108,6 +108,10 @@ Claude 자체 파일 전송에는 디렉터리 등록, 호스트 승인 및 지�
 - **점검 중** 또는 `429` 표시가 나오면 기다리세요. 응답이 끊기면 다시 제출하기 전에 작업을 확인하세요.
 
 ## 서버 관리 {#管理者向けの操作}
+
+서버 설정에서 **HTTPS 릴레이** 항목을 열고 공개 주소를 확인하세요. HTTPS 포트 443에서 `/mcp` 및 `/.well-known/oauth-protected-resource/mcp` 경로에 접근할 수 있어야 합니다.
+
+`sudo n624-latex server ai https status --json` 명령으로도 상태를 확인할 수 있습니다. `sudo n624-latex server ai https enable` 또는 `sudo n624-latex server ai https disable` 명령으로 변경 내용을 확인하고 같은 명령에 `--approval ID` 옵션을 추가하여 승인하세요. 일반적으로 Remote MCP가 다시 시작됩니다. 서비스가 중지되었거나 오류로 종료된 경우에는 서비스를 시작하지 않고 릴레이 끄기 설정을 저장합니다. 다음에 시작해도 릴레이는 꺼진 상태로 유지됩니다. 릴레이를 꺼도 에이전트와 공유하는 키는 유지됩니다.
 
 `server ai` 의 이전 이름인 `server chatgpt` 도 사용할 수 있습니다. `--skip` 옵션으로 설정을 미룰 수 있습니다. `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 명령으로 등록한 후 서비스를 별도로 설정하고 시작합니다. `sudo n624-latex server ai --status` 명령으로 상태를 확인합니다.
 

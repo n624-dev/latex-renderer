@@ -19,7 +19,7 @@ import {
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { loginPage } from "../../apps/admin-web/src/templates-pages.js";
 import { adminPage } from "../../apps/admin-web/src/templates-admin.js";
-import { cssPixels } from "../helpers/browser-layout.js";
+import { checkOrDivider, cssPixels } from "../helpers/browser-layout.js";
 
 const loginScript = readBrowserAsset("login");
 const adminScript = localizedAdminScript("ja", "users");
@@ -50,6 +50,7 @@ function gate() {
 }
 
 interface FixtureOptions {
+  locale?: "ja" | "de";
   config?: unknown;
   configFailure?: "http" | "json";
   admin?: boolean;
@@ -173,7 +174,7 @@ async function fixture(options: FixtureOptions = {}) {
     } else if (url.pathname === "/login/" || url.pathname === "/admin/users/") {
       await route.fulfill({
         contentType: "text/html",
-        body: options.admin ? adminPage("users") : loginPage(),
+        body: options.admin ? adminPage("users") : loginPage(options.locale),
       });
     } else if (
       url.pathname === "/assets/login.js" ||
@@ -614,6 +615,9 @@ describe("shipped login UI", () => {
       expect(await page.locator("#external-login").count()).toBe(
         Number(hasExternal),
       );
+      expect(await page.locator("#login-methods .or").count()).toBe(
+        Number(hasPassword && hasExternal),
+      );
       if (hasPassword) {
         expect(
           await page.locator('[name="password"]').getAttribute("autocomplete"),
@@ -644,6 +648,24 @@ describe("shipped login UI", () => {
       );
     }
   });
+
+  it.each(["ja", "de"] as const)(
+    "centres the login separator in %s",
+    async (locale) => {
+      const { page } = await fixture({ locale, config: dual });
+      await ready(page);
+      const divider = page.locator(
+        "#password-login + .or:has(+ #external-login)",
+      );
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        for (const width of [1200, 320]) {
+          await page.setViewportSize({ width, height: 800 });
+          await checkOrDivider(divider, locale === "ja" ? "または" : "oder");
+        }
+      }
+    },
+  );
 
   it("does not pre-render credentials before configuration is received", async () => {
     const configGate = gate();
@@ -1065,3 +1087,22 @@ describe("shipped admin authentication controls", () => {
     },
   );
 });
+
+async function captureScreen(page:import("playwright").Page, name:string, lang:string, variant:string){
+  expect(await page.locator("html").getAttribute("lang")).toBe(lang);
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await page.screenshot({path:"shots/new/"+name+"-"+lang+"_"+variant+".jpg",fullPage:name!=="delete", type:"jpeg",quality:95,animations:"disabled",caret:"hide"});
+}
+
+for (const [variant,width,height,colorScheme] of [["pc",1280,900,"light"],["pc-dark",1280,900,"dark"],["phone",390,844,"light"],["phone-dark",390,844,"dark"]] as const) {
+  it.each(["ja","de"] as const)("captures approved screens login "+variant+" %s", async(locale)=>{
+
+    const {page}=await fixture({locale,config:dual});
+    await page.emulateMedia({colorScheme});
+    await page.setViewportSize({width,height});
+    await ready(page);
+    await page.locator("#login-methods input[type=password]").first().waitFor();
+    await captureScreen(page,"login",locale,variant);
+
+  },60000);
+}

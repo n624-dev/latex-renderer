@@ -4,10 +4,10 @@ category: Projeler
 title: TeX ve ZIP dosyalarını hazırlama
 description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her motor için şablonları ve kaynakçayı ayarlayın.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "cc96c2eb0a2d"
-translatedFrom: "b40b428f880a"
+revision: "39fb8c046532"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Proje yapısı {#構成}
@@ -67,7 +67,7 @@ Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
 
 - **Otomatik revizyon kaydı.** İçerik, ana belge, motor ve çıktı biçimlerinden oluşan her yeni bileşim proje revizyonu olarak kaydedilir. Öncekiler geçmişte kalır. Yazı tipi seçimini veya yazım profilini değiştirmek de yeni bir revizyon oluşturur.
 - **Önceki bir revizyonu dönüştürme.** Kayıtlı belge ve motoru kullanmak için **Yeniden dönüştür** düğmesine basın. Bu sırada çıktı biçimini değiştirirseniz sonuç aynı revizyonun dönüştürme geçmişine eklenir.
-- **Paylaşım ve silme.** Web uygulaması, CLI, HTTP API ve MCP kullanıcının projelerini ve revizyonlarını paylaşır. Proje silindiğinde kaydı gizlenir. Mevcut girdiler ve çıktılar saklama sürelerine göre temizlenir. Hemen ve tamamen silinmeleri gerekiyorsa yöneticiye başvurun. Etkin revizyonların başvurduğu girdiler kullanıcı kotasına dahildir. [Paylaşım ve saklama](/tr/docs/reference/#保存プロジェクトの共有-保持) bölümüne bakın.
+- **Paylaşım ve silme.** Web uygulaması, CLI, HTTP API ve MCP kullanıcının projelerini ve revizyonlarını paylaşır. Proje silindiğinde kaydı gizlenir. Mevcut girdiler ve çıktılar saklama sürelerine göre temizlenir. Hemen ve tamamen silinmeleri gerekiyorsa yöneticiye başvurun. Etkin revizyonların başvurduğu girdiler kullanıcı kotasına dahildir. [Paylaşım ve saklama](/tr/docs/reference/#保存プロジェクトの共有-保持) bölümüne bakın. Silme işleminden sonra sürümlerin kaynak ZIP dosyalarını indiremezsiniz. Gerekenleri önce kaydedin.
 
 Revizyon menüsünde (…) dönüşümleri görün ve son sürümü seçin. Projeyi silmek taslağı da siler. En yeni revizyonun ZIP dosyası kaydedilmemiş değişiklikleri içermez.
 
@@ -76,6 +76,12 @@ Revizyon menüsünde (…) dönüşümleri görün ve son sürümü seçin. Proj
 Gerekirse bir proje seçip eski revizyonları silin. Revizyonlar hemen ve kalıcı olarak silinir. Süre ve yedek koruması bitince alan açılır.
 
 ### Çıktı saklama ayarlarını değiştir {#project-output-retention}
+
+**Korunmayan sonuçları sil** — 15 dakika içinde onaylayın. Yalnızca bu sayfada silinmek üzere işaretlenen sonuçlara erişim hemen sona erer. Daha sonra temizlik sırasında yer açılabilir. Her sayfada değişiklikleri ne zamana kadar uygulayabileceğiniz gösterilir. Her sonucun saklama süresinin bitiş tarihi ayrıca gösterilir.
+
+**Silmeden sonraki sayfaya geç** ile bu sayfadaki sonuçları değiştirmeden ilerleyebilirsiniz. Silme düğmesi yalnızca bu sayfadan silinecek sonuç sayısını gösterir. Onaydan sonra silinen sonuç sayısını kontrol edin. Başka bir sayfa varsa **Kalan adayları incele** seçeneğini kullanın.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir.
 
@@ -92,6 +98,8 @@ Mod yeni işler için geçerlidir. Saklanan sonuçlar serbest bırakılana kadar
 - `individual` — `pin` öncesinde `individual` modunu etkinleştirin. `release` her modda çalışır.
 
 Yönetici yeni uzun süreli saklama işlemlerini engellerse geçerli mod görünür kalır. `timed` veya `final` moduna geçebilir ve mevcut saklama kararlarını kaldırabilirsiniz.
+
+Sunucu veya kullanıcı ayarları süresiz saklamayı engelliyorsa varsayılan seçenek ne olursa olsun yeni projelerin sonuçları süreli saklanır. Süresiz saklanan sonuçlar korunur.
 
 Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur.
 

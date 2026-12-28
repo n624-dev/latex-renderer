@@ -209,6 +209,143 @@ it.each([
   }
 });
 
+it.each([
+  [
+    "project_output_mode",
+    { oldValue: 2, newValue: 4 },
+    t.finalOnly,
+    t.latestSuccess,
+  ],
+  [
+    "allow_project_artifact_pinning",
+    { currentValue: 1, proposedValue: 0 },
+    t.storageYes,
+    t.storageNo,
+  ],
+] as const)(
+  "shows words for stored %s in audit rows and details",
+  async (key, metadata, before, after) => {
+    const { page, origin } = await open({
+      "/admin/api/v1/audit-logs": {
+        items: [
+          {
+            id: "log",
+            created_at: "2026-10-19T00:00:00Z",
+            action: "system.config_updated",
+            actor_type: "system",
+            target_type: "system_setting",
+            target_id: key,
+            result: "success",
+            metadata_json: JSON.stringify(metadata),
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 50,
+        totalPages: 1,
+      },
+    });
+    try {
+      await page.goto(origin + "/admin/audit-logs/");
+      await page.locator("#audit-table summary").first().click();
+      expect(await page.locator("#audit-table").textContent()).toContain(
+        before + " → " + after,
+      );
+      await page.locator("[data-log]").first().click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.locator("dl").waitFor();
+      expect(await dialog.locator("dd").allTextContents()).toEqual(
+        expect.arrayContaining([before, after]),
+      );
+      expect(await dialog.locator("details pre").textContent()).toContain(
+        after,
+      );
+    } finally {
+      await page.close();
+    }
+  },
+);
+it.each([
+  ["operator.projectOutputMode", "operator.allowProjectArtifactPinning"],
+  ["project_output_mode", "allow_project_artifact_pinning"],
+  ["PROJECT_OUTPUT_MODE", "ALLOW_PROJECT_ARTIFACT_PINNING"],
+] as const)(
+  "labels both retention changes in one server event for %s and %s",
+  async (mode, pinning) => {
+    const reason = "Review <2> settings";
+    const { page, origin } = await open({
+      "/admin/api/v1/audit-logs": {
+        items: [
+          {
+            id: "log",
+            created_at: "2026-10-19T00:00:00Z",
+            action: "server.settings.applied",
+            actor_type: "local",
+            actor_id: "server-setup",
+            target_type: "system",
+            target_id: "server-settings",
+            result: "success",
+            metadata_json: JSON.stringify({
+              reason,
+              changes: [
+                { name: mode, before: 2, after: 4 },
+                { name: pinning, before: 1, after: 0 },
+              ],
+            }),
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 50,
+        totalPages: 1,
+      },
+    });
+    try {
+      await page.goto(origin + "/admin/audit-logs/");
+      const row = page.locator("#audit-table tbody tr");
+      await row.locator("summary").click();
+      const action = await row.locator("td.main").textContent();
+      expect(action).toContain(
+        `${t.projectOutputMode}: ${t.finalOnly} → ${t.latestSuccess}`,
+      );
+      expect(action).toContain(
+        `${t.pinningSetting}: ${t.storageYes} → ${t.storageNo}`,
+      );
+      await row.locator("[data-log]").click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.locator("dl").waitFor();
+      const fields = await dialog
+        .locator("dl dt")
+        .evaluateAll((terms) =>
+          terms.map((term) => [
+            term.textContent,
+            term.nextElementSibling?.textContent,
+          ]),
+        );
+      expect(fields).toEqual(
+        expect.arrayContaining([
+          [`${t.projectOutputMode} — ${t.oldValue}`, t.finalOnly],
+          [`${t.projectOutputMode} — ${t.newValue}`, t.latestSuccess],
+          [`${t.pinningSetting} — ${t.oldValue}`, t.storageYes],
+          [`${t.pinningSetting} — ${t.newValue}`, t.storageNo],
+          [t.reason, reason],
+        ]),
+      );
+      const record = JSON.parse(
+        (await dialog.locator("details pre").textContent()) ?? "",
+      ) as { metadata_json: string };
+      expect(JSON.parse(record.metadata_json)).toEqual({
+        reason,
+        changes: [
+          { name: mode, before: t.finalOnly, after: t.latestSuccess },
+          { name: pinning, before: t.storageYes, after: t.storageNo },
+        ],
+      });
+    } finally {
+      await page.close();
+    }
+  },
+);
 it("shows the setting change and reason with the original record still available", async () => {
   const { page, origin } = await open({
     "/admin/api/v1/audit-logs": {

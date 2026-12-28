@@ -4,10 +4,10 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "d9725e910132"
-translatedFrom: "b6a31fc99c22"
+revision: "3373aeec91a5"
+translatedFrom: "f29039b51758"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -223,14 +223,16 @@ Kies `daily`, `weekly`, `monthly` of `manual` voor gewone updates. Week- en maan
 >
 > Image Manager ruimt standaard elke 24 uur ongebruikte beheerde images op. Beschermd zijn het huidige basis- en runtime-image, de vorige images voor terugzetten en alle images waarnaar de configuratie verwijst. Andere images komen 24 uur na aanmaak in aanmerking voor verwijdering. Voor ongebruikte buildcache geldt 2 GiB als richtwaarde bij het opruimen, zonder heel Docker te begrenzen.
 >
-> Pas de waarden aan in `/etc/latex-renderer/renderer.env` en activeer ze met `sudo systemctl restart latex-renderer-image-manager.service` als er geen TeX-update loopt.
+> Pas de waarden aan in `/etc/latex-renderer/renderer.env` en activeer ze met `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service` als er geen TeX-update loopt.
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — Oude renderimages voor voorvertoningen bewaren. Schakel dit uit om ruimte te besparen. Als de oorspronkelijke image ontbreekt, gebruiken nieuwe voorvertoningen de huidige image en kunnen ze er anders uitzien.
 > - `INTERVAL_HOURS` accepteert `0` om opschoning uit te schakelen of een interval van `1` tot `720` uur. Vanaf 5 minuten na het starten wordt elke 5 minuten gecontroleerd of opschoning nodig is. Een gedeeld slot stelt het opruimen uit tijdens updates en implementaties. Handmatig opruimen via web of CLI verwijdert onbeschermde onderdelen zonder op de bewaartermijn te wachten.
 > - `RETENTION_HOURS` accepteert `0` tot `8760` uur en `BUILD_CACHE_MAX_GIB` accepteert `0` tot `1024` GiB.
 > - Vanaf `1.3.4-rc.2` worden Buildx-metadata voor rootless Docker apart in `.docker/buildx-worker` onder de thuismap van de worker opgeslagen om rechtenconflicten met builds onder root te voorkomen. Automatisch opruimen slaat images van oude configuraties en mappen voor handmatig herstel over. Verwijder losse onderdelen pas als je zeker weet dat ze overbodig zijn. Verwijder nooit rechtstreeks de datamap van Docker.
