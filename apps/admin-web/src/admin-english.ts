@@ -696,6 +696,7 @@ export const english = {
   rendererApi: "Renderer API",
   rendering: "Rendering",
   renderingKey: "Rendering key",
+  renderReadOwnNote: "This key can read the input files and results of the user linked to the service account.",
   renewAShortLivedTokenFor:
     "Renew a short-lived token for your own job. Use it to check status, retrieve results, cancel or delete the job.",
   requestApplicationUpdatesOwnersOnly:

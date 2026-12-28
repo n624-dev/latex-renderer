@@ -1,5 +1,5 @@
 import { commandLabels, optionLabels, conditionLabels } from "./labels.js";
-import { locale, words } from "./terminal.js";
+import { adminLabels, locale, words } from "./terminal.js";
 import { terminalHelp } from "../../../packages/server-setup-core/src/terminal-help.mjs";
 import { wrapTerminal } from "../../../packages/server-setup-core/src/text-view.mjs";
 import { humanText } from "./messages.js";
@@ -239,6 +239,15 @@ export function configureAdminHelp(command: Command, path = ""): void {
           ", ",
         );
     }
+  if (path === "api-keys create") {
+    const scope = command.options.find((option) => option.long === "--scope");
+    if (scope) {
+      const note = localized
+        ? adminLabels.renderReadOwnNote
+        : "This key can read the input files and results of the user linked to the service account.";
+      scope.description = `${scope.description || "Scopes"} (render:read:own) ${note}`;
+    }
+  }
   command.configureHelp({
     showGlobalOptions: true,
     ...(localized ? terminalHelp(words) : {}),

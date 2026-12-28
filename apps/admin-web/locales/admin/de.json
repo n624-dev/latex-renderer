@@ -581,6 +581,7 @@
   "rendererApi": "Renderer-API",
   "rendering": "Rendering",
   "renderingKey": "Render-Schlüssel",
+  "renderReadOwnNote": "Mit diesem Schlüssel können Sie die Eingabedateien und Ergebnisse des mit dem Dienstkonto verknüpften Benutzers lesen.",
   "renewAShortLivedTokenFor": "Kurzlebiges Token für einen eigenen Auftrag erneuern, um den Status abzufragen, Ergebnisse abzurufen oder den Auftrag abzubrechen oder zu löschen.",
   "requestApplicationUpdatesOwnersOnly": "Anwendungsupdates anfordern (nur Eigentümer)",
   "requestCancellation": "Abbruch anfordern",

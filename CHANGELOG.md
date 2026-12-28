@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The security guides, admin key screen and admin CLI explain how rendering keys grant access to input files and results independently of administrative download permission.
 - The admin usage and limits dialog keeps headings and units readable, stacks actions in a narrower column and switches to compact rows when space is limited.
 - Server setup and Administration now explain that users without permission start new projects with timed results and keep existing holds. The permission label also identifies storage without expiry in the admin CLI.
 - With `--format text`, `server config` commands now show storage permissions and the default output mode for new projects in the setup language. English option names and numeric JSON values stay the same.
@@ -48,6 +49,14 @@
 - Cleanup keeps saved Sources and render outputs if an error occurs after commit. Runtime recovery finishes interrupted first-install rollbacks and stops on conflicting saved image IDs.
 - Recovered Jobs return to the back of the queue. The reported waiting time starts when the Job rejoins the queue.
 - Source details now refresh older conversions and keep valid ZIP links available even when more than 100 new conversions arrive between updates.
+
+## 1.11.0-rc.5 - 2026-12-28
+
+- Corrects the release update tests. The server and clients are unchanged from 1.11.0-rc.4.
+
+## 1.11.0-rc.4 - 2026-12-28
+
+- Package and class checks work again with older TeX images whose font list contains names that span lines. 1.11.0-rc.3 reported their packages as not checked.
 
 ## 1.11.0-rc.3 - 2026-12-27
 

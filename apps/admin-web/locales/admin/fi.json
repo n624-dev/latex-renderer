@@ -580,6 +580,7 @@
   "rendererApi": "Käännös-API",
   "rendering": "Muunnos",
   "renderingKey": "Käännösavain",
+  "renderReadOwnNote": "Tällä avaimella voi lukea palvelutiliin liitetyn käyttäjän syötetiedostot ja tulokset.",
   "renewAShortLivedTokenFor": "Uusi oman työn lyhytikäinen tunniste. Sillä voit tarkistaa tilan, noutaa tulokset, perua työn tai poistaa sen.",
   "requestApplicationUpdatesOwnersOnly": "Pyydä sovelluspäivityksiä (vain omistajat)",
   "requestCancellation": "Pyydä peruutusta",

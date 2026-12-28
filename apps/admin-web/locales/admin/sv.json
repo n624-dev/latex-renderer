@@ -581,6 +581,7 @@
   "rendererApi": "Renderings-API",
   "rendering": "Rendering",
   "renderingKey": "Renderingsnyckel",
+  "renderReadOwnNote": "Med den här nyckeln kan du läsa indatafiler och resultat för användaren som är kopplad till tjänstekontot.",
   "renewAShortLivedTokenFor": "förnya en kortlivad token för ett eget jobb för att se status, hämta resultat, avbryta eller ta bort jobbet.",
   "requestApplicationUpdatesOwnersOnly": "Begär programuppdateringar (endast ägare)",
   "requestCancellation": "Begär avbrott",

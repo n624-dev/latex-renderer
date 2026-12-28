@@ -55,6 +55,7 @@ export const adminKeys = [
   "pause",
   "psiLimitRisk",
   "renderNow",
+  "renderReadOwnNote",
   "result",
   "resume",
   "retryJob",

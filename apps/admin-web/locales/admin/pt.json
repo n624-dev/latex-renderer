@@ -581,6 +581,7 @@
   "rendererApi": "API de conversão",
   "rendering": "Conversão",
   "renderingKey": "Chave de conversão",
+  "renderReadOwnNote": "Esta chave permite ler os ficheiros de entrada e os resultados do utilizador associado à conta de serviço.",
   "renewAShortLivedTokenFor": "renovar um token de curta duração de uma tarefa própria para consultar o estado, obter resultados, cancelar ou eliminar a tarefa.",
   "requestApplicationUpdatesOwnersOnly": "Pedir atualizações da aplicação (só proprietários)",
   "requestCancellation": "Pedir cancelamento",

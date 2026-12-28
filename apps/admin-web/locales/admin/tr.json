@@ -581,6 +581,7 @@
   "rendererApi": "İşleme API’si",
   "rendering": "İşleme",
   "renderingKey": "İşleme anahtarı",
+  "renderReadOwnNote": "Bu anahtarla hizmet hesabına bağlı kullanıcının girdi dosyalarını ve sonuçlarını okuyabilirsiniz.",
   "renewAShortLivedTokenFor": "Kendi işinizin kısa ömürlü belirtecini yeniler. Durumu sorgulamak, çıktıları almak, işi iptal etmek veya silmek için kullanın.",
   "requestApplicationUpdatesOwnersOnly": "Uygulama güncellemesi isteme (yalnızca sahipler)",
   "requestCancellation": "İptal iste",

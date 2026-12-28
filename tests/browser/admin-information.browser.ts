@@ -126,6 +126,11 @@ function holdResponse() {
   return { pending, release };
 }
 
+const defaultKeyGrant: {
+  kind?: "render" | "admin";
+  scopes_json?: string | undefined;
+} = {};
+
 async function fixture(
   kind: string,
   {
@@ -136,6 +141,7 @@ async function fixture(
     retentionConflict = "",
     pagedOwners = false,
     adminKey = false,
+    keyGrant = defaultKeyGrant,
     contentAccess = false,
     sourceSize = 100,
     pagedAccounts = false,
@@ -189,6 +195,7 @@ async function fixture(
   const identity = { userId, displayName: user.display_name, role: "owner" };
   const keyResponse: { wait?: Promise<void>; lose?: boolean } = {};
   const fixtureKey = {
+    ...keyGrant,
     ...(adminKey ? { kind: "admin", canReviewContentAccess: true } : {}),
     id: "key-fixture",
     name: "検証キー",
@@ -2693,6 +2700,19 @@ it("selects an explicit account outside the first page and keeps scope labels al
   expect(await page.locator('[name="account"]').inputValue()).toBe(requestedId);
   expect(await page.locator('[name="scope"]:checked').count()).toBe(2);
   expect(await page.locator('[data-key-kind="admin"]').isVisible()).toBe(false);
+  const readOwn = page.locator('input[value="render:read:own"]');
+  const note = page.getByText(messages("renderReadOwnNote"));
+  expect(await note.isVisible()).toBe(true);
+  await readOwn.uncheck();
+  expect(await note.isVisible()).toBe(false);
+  expect(
+    await page.getByText(messages("renewAShortLivedTokenFor")).isVisible(),
+  ).toBe(true);
+  await readOwn.check();
+  expect(await note.isVisible()).toBe(true);
+  await page.locator("#dialog-key-kind").selectOption("admin");
+  expect(await note.isVisible()).toBe(false);
+  await page.locator("#dialog-key-kind").selectOption("render");
   const draftRead = page.locator(
     'input[name="scope"][value="render:draft:read"]',
   );
@@ -2739,6 +2759,29 @@ it("selects an explicit account outside the first page and keeps scope labels al
   await value.waitFor({ state: "detached" });
   expect(errors).toEqual([]);
 });
+
+it.each([
+  ["render", '["render:create","render:read:own"]', true],
+  ["render", '["render:create"]', false],
+  ["admin", '["render:read:own"]', false],
+  ["render", undefined, false],
+  ["render", "invalid", false],
+  ["render", '"render:read:own"', false],
+] as const)(
+  "shows the rotation note only for granted rendering access (%s, scopes %s)",
+  async (kind, scopesJson, visible) => {
+    const { page } = await fixture("keys", {
+      keyGrant: { kind, scopes_json: scopesJson },
+    });
+    await page.locator(".row-options summary").first().click();
+    await page.locator("[data-k-rotate]").click();
+    const dialog = page.getByRole("dialog");
+    expect(await dialog.isVisible()).toBe(true);
+    expect(
+      await dialog.getByText(messages("renderReadOwnNote")).isVisible(),
+    ).toBe(visible);
+  },
+);
 
 it.each(["create", "rotate"])(
   "guides recovery when %s commits and the credential response is lost",

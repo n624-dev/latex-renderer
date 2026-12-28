@@ -581,6 +581,7 @@
   "rendererApi": "渲染 API",
   "rendering": "渲染",
   "renderingKey": "渲染密钥",
+  "renderReadOwnNote": "此密钥可读取与服务账户关联的用户的输入文件和结果。",
   "renewAShortLivedTokenFor": "续期自己任务的短期令牌。可用它查询状态、获取结果、取消或删除任务。",
   "requestApplicationUpdatesOwnersOnly": "请求应用更新（仅限所有者）",
   "requestCancellation": "请求取消",

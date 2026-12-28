@@ -4,10 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Zabezpečení účtů a dokumentů
 description: Ochrana přihlašovacích údajů a předávaných souborů a hranice přístupu k vykreslovací službě a správě.
 navOrder: 71
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "459050995165"
-translatedFrom: "d858daacb038"
+revision: "919d5cd8c045"
+translatedFrom: "395636dd5b7c"
 ---
 
 - Pokud unikne klíč API, ihned požádejte správce, aby jej zneplatnil a vydal nový.
@@ -25,13 +25,15 @@ Všechny zdroje LaTeX a přílohy se považují za nedůvěryhodný vstup. Symbo
 
 ## Veřejné a správní rozhraní {#公開領域と管理領域}
 
-**Oprávnění ke stažení vstupních souborů** — Před povolením stahování vstupních souborů jiných uživatelů zkontrolujte zobrazované jméno nebo název klíče, ID a aktuální oprávnění. Pouze vlastníci mohou samostatně povolit přístup správcům a klíčům API pro správu. Ve výchozím stavu je přístup vypnutý i pro `admin:*`. U každého stažení se zaznamená důvod a výsledek. Pokud se přístup před potvrzením změní, otevřete okno znovu a zkontrolujte aktuální nastavení. Odebráním oprávnění se klíč API nezruší.
+**Oprávnění ke stažení vstupních souborů** — Před povolením stahování vstupních souborů jiných uživatelů zkontrolujte zobrazované jméno nebo název klíče, ID a aktuální oprávnění. Pouze vlastníci mohou samostatně povolit přístup správcům a klíčům API pro správu. Ve výchozím stavu je přístup vypnutý i pro `admin:*`. U každého stažení přes rozhraní pro správu se zaznamená důvod a výsledek. Pokud se přístup před potvrzením změní, otevřete okno znovu a zkontrolujte aktuální nastavení. Odebráním oprávnění se klíč API nezruší.
 
 Bez přímého ukládání na disk lze stáhnout nejvýše 32 MiB. Pro větší soubory použijte prohlížeč s přímým ukládáním nebo správcovské CLI s průběžným zápisem a samostatně schváleným klíčem.
 
 Uživatel s rolí Správce nemůže stáhnout vstupní soubory účtu s rolí Vlastník, ani když má oprávnění ke stažení. Při stahování přes správu musí mít roli Vlastník i uživatel, který soubory kontroluje v prohlížeči, nebo účet, ke kterému patří klíč API pro správu. Uživatel v prohlížeči nebo použitý klíč musí mít vlastní oprávnění ke stažení.
 
 Přístup lze udělit jen aktivním správcům a vlastníkům. Klíč pro správu musí být platný a jeho aktivní účet služby musí patřit jednomu z těchto uživatelů. Přístup lze odebrat i po vypršení platnosti klíče.
+
+Správci mohou vydávat nebo obměňovat klíče pro vykreslování pro účty služeb uživatelů bez role Vlastník. U účtů služeb vlastníků to mohou dělat jen vlastníci. Klíč s oprávněním `render:read:own` umožňuje tomu, kdo jej vydá nebo obmění, vypsat a číst vstupní soubory daného uživatele a číst jeho výsledky i bez oprávnění ke stažení přes rozhraní pro správu. Úspěšné vydání a obměna klíče se zaznamenávají do protokolu auditu.
 
 Veřejná dokumentace a soubory ke stažení, stránky s přihlášením (`/app/` a `/admin/`) a vykreslovací API mají oddělené cesty pod jedním kanonickým počátkem HTTPS.
 

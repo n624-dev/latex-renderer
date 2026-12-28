@@ -4,10 +4,10 @@ category: Dépannage et sécurité
 title: Sécurité des comptes et des documents
 description: Protégez vos identifiants et vos fichiers et découvrez les limites d’accès au moteur de rendu et à l’administration.
 navOrder: 71
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "38381119bee6"
-translatedFrom: "d858daacb038"
+revision: "f8b1d4159b1b"
+translatedFrom: "395636dd5b7c"
 ---
 
 - Si une clé d’API est divulguée, demandez immédiatement à l’administrateur de la révoquer et d’en émettre une autre.
@@ -25,13 +25,15 @@ Toutes les sources LaTeX et pièces jointes sont traitées comme des entrées no
 
 ## Espaces publics et administration {#公開領域と管理領域}
 
-**Autorisation de télécharger les fichiers d’entrée** — Avant d’autoriser le téléchargement des fichiers d’entrée d’autres utilisateurs, vérifiez le nom affiché ou le nom de la clé, l’identifiant et l’autorisation actuelle. Seuls les propriétaires peuvent autoriser séparément les administrateurs et les clés API d’administration. L’accès est désactivé par défaut, même avec `admin:*`. Le motif et le résultat de chaque téléchargement sont consignés. Si l’accès change avant la confirmation, rouvrez la fenêtre et vérifiez le réglage actuel. Le retrait de l’autorisation ne révoque pas la clé API.
+**Autorisation de télécharger les fichiers d’entrée** — Avant d’autoriser le téléchargement des fichiers d’entrée d’autres utilisateurs, vérifiez le nom affiché ou le nom de la clé, l’identifiant et l’autorisation actuelle. Seuls les propriétaires peuvent autoriser séparément les administrateurs et les clés API d’administration. L’accès est désactivé par défaut, même avec `admin:*`. Le motif et le résultat de chaque téléchargement effectué via l’administration sont consignés. Si l’accès change avant la confirmation, rouvrez la fenêtre et vérifiez le réglage actuel. Le retrait de l’autorisation ne révoque pas la clé API.
 
 Sans enregistrement direct sur disque, la limite est de 32 MiB par téléchargement. Pour les fichiers plus volumineux, utilisez un navigateur avec enregistrement direct ou la CLI d’administration en mode flux avec une clé autorisée séparément.
 
 Même avec une autorisation de téléchargement, un utilisateur ayant le rôle Administrateur ne peut pas télécharger les fichiers d’entrée d’un compte ayant le rôle Propriétaire. Pour les télécharger via l’administration, l’utilisateur qui les examine dans le navigateur ou le compte associé à la clé API d’administration doit aussi avoir le rôle Propriétaire. L’utilisateur connecté dans le navigateur ou la clé utilisée doit disposer de sa propre autorisation de téléchargement.
 
 Seuls les administrateurs et propriétaires actifs peuvent obtenir cet accès. La clé d’administration doit être valide et son compte de service doit être actif et appartenir à l’un de ces utilisateurs. Vous pouvez retirer cet accès même après l’expiration de la clé.
+
+Les administrateurs peuvent émettre ou renouveler des clés de rendu pour les comptes de service des utilisateurs sans le rôle Propriétaire. Pour les comptes de service des propriétaires, seuls les propriétaires le peuvent. Avec `render:read:own`, la personne qui émet ou renouvelle la clé peut lister et lire les fichiers d’entrée de cet utilisateur et consulter ses résultats sans autorisation de téléchargement via l’administration. Le journal d’audit consigne les émissions et renouvellements réussis.
 
 La documentation et les téléchargements publics, les pages authentifiées (`/app/` et `/admin/`) et l’API de rendu possèdent des routes distinctes sous une même origine HTTPS canonique.
 

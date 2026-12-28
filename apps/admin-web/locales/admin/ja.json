@@ -581,6 +581,7 @@
   "rendererApi": "レンダリングAPI",
   "rendering": "レンダリング",
   "renderingKey": "レンダリングキー",
+  "renderReadOwnNote": "このキーで、サービスアカウントに紐づく利用者の入力ファイルと結果を読めます。",
   "renewAShortLivedTokenFor": "自分のジョブの状態確認、成果物取得、中止、削除に使う短時間トークンを更新",
   "requestApplicationUpdatesOwnersOnly": "アプリケーション更新の要求（所有者限定）",
   "requestCancellation": "中止を要求",

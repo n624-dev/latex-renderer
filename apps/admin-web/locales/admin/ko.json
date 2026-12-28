@@ -581,6 +581,7 @@
   "rendererApi": "렌더러 API",
   "rendering": "렌더링",
   "renderingKey": "렌더링 키",
+  "renderReadOwnNote": "이 키로 서비스 계정에 연결된 사용자의 입력 파일과 결과를 읽을 수 있습니다.",
   "renewAShortLivedTokenFor": "내 작업의 단기 토큰을 갱신합니다. 이 토큰으로 상태 확인, 결과 가져오기, 작업 취소 및 삭제가 가능합니다.",
   "requestApplicationUpdatesOwnersOnly": "애플리케이션 업데이트 요청(소유자 전용)",
   "requestCancellation": "취소 요청",

@@ -581,6 +581,7 @@
   "rendererApi": "API de renderizado",
   "rendering": "Renderizado",
   "renderingKey": "Clave de renderizado",
+  "renderReadOwnNote": "Esta clave permite leer los archivos de entrada y los resultados del usuario vinculado a la cuenta de servicio.",
   "renewAShortLivedTokenFor": "renovar un token temporal de un trabajo propio para consultar su estado, recuperar resultados, cancelarlo o eliminarlo.",
   "requestApplicationUpdatesOwnersOnly": "Solicitar actualizaciones de aplicación (solo propietarios)",
   "requestCancellation": "Solicitar cancelación",

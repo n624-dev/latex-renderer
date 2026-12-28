@@ -26,6 +26,8 @@ interface IssuedCredential {
   apiKey: string;
 }
 
+const readOwnScope = "render:read:own";
+
 export function createKeys({
   adminMessage,
   bindAction,
@@ -160,6 +162,22 @@ export function createKeys({
       expires_at?: string | null;
       scopes_json?: string;
     };
+    function canReadOwn(key: Key) {
+      if (key.kind !== "render" || typeof key.scopes_json !== "string")
+        return false;
+      try {
+        const scopes: unknown = JSON.parse(key.scopes_json);
+        return (
+          Array.isArray(scopes) &&
+          scopes.includes(readOwnScope) &&
+          scopes.every((scope) =>
+            renderScopes.some(([value]) => value === scope),
+          )
+        );
+      } catch {
+        return false;
+      }
+    }
     const accountName = (x: Key) =>
       a.items.find((account) => account.id === x.service_account_id)?.name ||
       x.service_account_id;
@@ -233,10 +251,14 @@ export function createKeys({
       `<button data-primary class="primary" id="key-create">${esc(adminMessage("issueApiKey"))}</button>`,
     );
     out.innerHTML = list.html + nextPage(k.nextCursor);
-    const summary = (id: string) => {
+    const summary = (id: string, rotating = false) => {
       const x = k.items.find((item) => item.id === id);
       if (!x) throw new Error(adminMessage("dailyChanged"));
-      return `<strong>${esc(x.name)}</strong><dl class="details"><dt>${esc(adminMessage("keyPrefix"))}</dt><dd>${esc(x.prefix)}…</dd><dt>${esc(adminMessage("serviceAccount"))}</dt><dd>${esc(accountName(x))}</dd><dt>${esc(adminMessage("lastUsed"))}</dt><dd>${esc(fmt(x.last_used_at))}</dd></dl>`;
+      const note =
+        rotating && canReadOwn(x)
+          ? `<p>${esc(adminMessage("renderReadOwnNote"))}</p>`
+          : "";
+      return `<strong>${esc(x.name)}</strong><dl class="details"><dt>${esc(adminMessage("keyPrefix"))}</dt><dd>${esc(x.prefix)}…</dd><dt>${esc(adminMessage("serviceAccount"))}</dt><dd>${esc(accountName(x))}</dd><dt>${esc(adminMessage("lastUsed"))}</dt><dd>${esc(fmt(x.last_used_at))}</dd></dl>${note}`;
     };
     watchDaily(out, adminMessage, {
       mode: "return",
@@ -394,6 +416,17 @@ export function createKeys({
         dialog,
         "#dialog-key-kind",
       );
+      const readOwn = requireElement<HTMLInputElement>(
+        dialog,
+        `input[name="scope"][value="${readOwnScope}"]`,
+      );
+      const note = document.createElement("small");
+      note.textContent = adminMessage("renderReadOwnNote");
+      required(readOwn.nextElementSibling, "scope label").append(note);
+      const syncNote = () => {
+        note.hidden = !readOwn.checked || readOwn.disabled;
+      };
+      readOwn.onchange = syncNote;
       const syncKind = () => {
         for (const field of dialog.querySelectorAll<HTMLFieldSetElement>(
           "[data-key-kind]",
@@ -403,6 +436,7 @@ export function createKeys({
           for (const input of field.querySelectorAll("input"))
             input.disabled = !active;
         }
+        syncNote();
       };
       kind.onchange = syncKind;
       syncKind();
@@ -412,7 +446,7 @@ export function createKeys({
       return confirmDialog({
         title: adminMessage("rotateApiKey"),
         summary:
-          summary(id) +
+          summary(id, true) +
           `<div class="notice warning">${esc(adminMessage("theOldKeyWillBeRevoked"))}</div>`,
         submitLabel: adminMessage("rotate"),
         danger: true,

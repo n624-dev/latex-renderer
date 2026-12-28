@@ -335,13 +335,29 @@ function inventoryRows(data: string, strict: boolean) {
   if (rows.at(-1) === "") rows.pop();
   if (!rows.length || rows.length > maxInventoryRows) return undefined;
   // Versions 1 and 2 wrote raw Fontconfig output last. A continuation
-  // can look exactly like a TeX file row, so exclude it before indexing.
+  // can look exactly like a TeX file row, so join it before indexing.
   const firstFont = strict
     ? -1
     : rows.findIndex((row) => row.startsWith("font\t"));
   if (firstFont === -1) return validInventoryRows(rows) ? rows : undefined;
   if (!validInventoryRows(rows.slice(0, firstFont))) return undefined;
-  return rows.filter((row, i) => i < firstFont || row.startsWith("font\t"));
+  return [...rows.slice(0, firstFont), ...joinedFontRows(rows, firstFont)];
+}
+
+// Fontconfig printed all four fields of each face. A row with fewer fields
+// continues on the next line, whatever that line starts with.
+function* joinedFontRows(rows: string[], start: number) {
+  let parts: string[] = [];
+  let tabs = 0;
+  for (const row of rows.slice(start)) {
+    if (!parts.length && !row.startsWith("font\t")) continue;
+    parts.push(row);
+    tabs += row.split("\t").length - 1;
+    if (tabs < 3) continue;
+    yield parts.join(" ");
+    parts = [];
+    tabs = 0;
+  }
 }
 
 function validInventoryRows(rows: string[]) {

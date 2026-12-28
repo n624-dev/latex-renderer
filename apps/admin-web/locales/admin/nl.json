@@ -581,6 +581,7 @@
   "rendererApi": "Renderer-API",
   "rendering": "Rendering",
   "renderingKey": "Rendersleutel",
+  "renderReadOwnNote": "Met deze sleutel kunt u de invoerbestanden en resultaten lezen van de gebruiker die aan het serviceaccount is gekoppeld.",
   "renewAShortLivedTokenFor": "een kortlevend token voor uw eigen taak vernieuwen om de status op te vragen, resultaten op te halen of de taak te annuleren of te verwijderen.",
   "requestApplicationUpdatesOwnersOnly": "Applicatie-updates aanvragen (alleen eigenaren)",
   "requestCancellation": "Annulering aanvragen",

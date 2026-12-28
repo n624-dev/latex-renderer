@@ -581,6 +581,7 @@
   "rendererApi": "Gengivelses-API",
   "rendering": "Gengivelse",
   "renderingKey": "Gengivelsesnøgle",
+  "renderReadOwnNote": "Denne nøgle kan læse inputfiler og resultater for den bruger, der er knyttet til tjenestekontoen.",
   "renewAShortLivedTokenFor": "forny et kortlivet token til dit eget job for at se status, hente resultater, annullere eller slette jobbet.",
   "requestApplicationUpdatesOwnersOnly": "Anmod om programopdateringer (kun ejere)",
   "requestCancellation": "Anmod om annullering",

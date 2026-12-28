@@ -9,6 +9,8 @@ import {
   runAdminCli,
 } from "../apps/admin-cli/src/index.js";
 import { chooseAdminInvocation } from "../apps/admin-cli/src/menu.js";
+import { locale } from "../apps/admin-cli/src/terminal.js";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { defined } from "./helpers/assert-defined.js";
 
 type MenuCommand = Parameters<typeof chooseAdminInvocation>[0];
@@ -165,6 +167,30 @@ it("keeps secrets out of command arguments and requires explicit confirmation", 
     throw new Error("Expected a selected operation");
   await program.parseAsync(invocation.args, { from: "user" });
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it("explains render:read:own in issuance help and the existing scope prompt", async () => {
+  const keys = defined(program.commands.find((c) => c.name() === "api-keys"));
+  const create = defined(keys.commands.find((c) => c.name() === "create"));
+  const io = terminal([
+    String(program.commands.indexOf(keys) + 1),
+    String(keys.commands.indexOf(create) + 1),
+    "n",
+    "account",
+    "example",
+    "render:create",
+    "n",
+  ]);
+  await chooseAdminInvocation(program, io, false);
+  const prompt = io.ask.mock.calls.find(([label]) =>
+    label.startsWith("--scope"),
+  );
+  const note = adminCatalog(locale).renderReadOwnNote;
+  for (const text of [defined(prompt)[0], create.helpInformation()]) {
+    expect(text).toContain("render:read:own");
+    expect(text.replace(/\s/g, "")).toContain(note.replace(/\s/g, ""));
+  }
+  expect(io.ask).toHaveBeenCalledTimes(7);
 });
 
 it("passes variadic fields, literal arguments, and confirmed changes to Commander", async () => {

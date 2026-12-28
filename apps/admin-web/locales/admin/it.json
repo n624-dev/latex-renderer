@@ -581,6 +581,7 @@
   "rendererApi": "API di rendering",
   "rendering": "Rendering",
   "renderingKey": "Chiave di rendering",
+  "renderReadOwnNote": "Questa chiave consente di leggere i file di input e i risultati dell’utente associato all’account di servizio.",
   "renewAShortLivedTokenFor": "rinnova il token di breve durata di un tuo processo per controllarne lo stato, recuperare i risultati, annullarlo o eliminarlo.",
   "requestApplicationUpdatesOwnersOnly": "Richiedi aggiornamenti dell’applicazione (solo proprietari)",
   "requestCancellation": "Richiedi annullamento",

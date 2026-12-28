@@ -581,6 +581,7 @@
   "rendererApi": "API vykreslování",
   "rendering": "Vykreslování",
   "renderingKey": "Klíč vykreslování",
+  "renderReadOwnNote": "Tento klíč umožňuje číst vstupní soubory a výsledky uživatele propojeného se servisním účtem.",
   "renewAShortLivedTokenFor": "obnovit krátkodobý token vlastní úlohy pro kontrolu stavu, stažení výstupů, zrušení nebo odstranění úlohy.",
   "requestApplicationUpdatesOwnersOnly": "Vyžádat aktualizace aplikace (jen vlastníci)",
   "requestCancellation": "Vyžádat zrušení",

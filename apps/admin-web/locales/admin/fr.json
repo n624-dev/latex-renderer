@@ -581,6 +581,7 @@
   "rendererApi": "API de rendu",
   "rendering": "Rendu",
   "renderingKey": "Clé de rendu",
+  "renderReadOwnNote": "Cette clé permet de lire les fichiers d’entrée et les résultats de l’utilisateur associé au compte de service.",
   "renewAShortLivedTokenFor": "renouveler un jeton de courte durée pour sa propre tâche afin de consulter son état, récupérer ses résultats, l’annuler ou la supprimer.",
   "requestApplicationUpdatesOwnersOnly": "Demander des mises à jour de l’application (propriétaires uniquement)",
   "requestCancellation": "Demander l’annulation",
