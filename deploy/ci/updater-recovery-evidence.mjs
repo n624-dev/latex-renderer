@@ -1,6 +1,10 @@
 export function brokenUpdaterSource(markerPath, nonce) {
-  return `import { writeFileSync } from 'node:fs';
-writeFileSync(${JSON.stringify(markerPath)}, JSON.stringify({nonce:${JSON.stringify(nonce)}, cwd:process.cwd()}), {mode:0o600});
+  // systemd restarts this fixture until recovery stops it, possibly in the
+  // middle of a write. Rename a complete file so the evidence is never partial.
+  return `import { renameSync, writeFileSync } from 'node:fs';
+const partial = ${JSON.stringify(`${markerPath}.partial`)};
+writeFileSync(partial, JSON.stringify({nonce:${JSON.stringify(nonce)}, cwd:process.cwd()}), {mode:0o600});
+renameSync(partial, ${JSON.stringify(markerPath)});
 throw new Error('intentional E2E startup failure');
 `;
 }
