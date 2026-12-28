@@ -56,7 +56,7 @@ export const authenticationUnits = Object.freeze([
   "latex-renderer-remote-mcp.service",
 ]);
 // All long-lived consumers of the reviewed admission/output/worker limits.
-// Image/Update managers, Nginx, Cloudflare and unrelated services are untouched.
+// Manager units are added separately for idle and preview image policy changes.
 export const serverSetupUnits = Object.freeze([
   "latex-renderer-api.service",
   "latex-renderer-web.service",
@@ -108,6 +108,15 @@ const operatorConsumers = {
   sourceRetentionHours: renderAdmissionUnits,
   sourceOrphanRetentionMinutes: renderAdmissionUnits,
   previewRetentionHours: renderAdmissionUnits,
+  // Stopping Image Manager also stops its PartOf services and the gateway
+  // that requires the Internal API. Bring the whole chain back on rollback.
+  keepPreviewRuntimes: [
+    "latex-renderer-image-manager.service",
+    "latex-renderer-remote-mcp.service",
+    "latex-renderer-standalone-gateway.service",
+    "latex-renderer-internal-api.service",
+    workerUnit,
+  ],
   logRetentionHours: renderAdmissionUnits,
   draftPreviewRetentionHours: renderAdmissionUnits,
   draftPreviewKeepGenerations: renderAdmissionUnits,
@@ -132,6 +141,7 @@ export function serverSetupChangeUnits(before, after) {
 
   const previous = importServerSetupReview(before);
   const target = importServerSetupReview(after);
+  const manager = "latex-renderer-image-manager.service";
   if (
     !sameServerSetupReview(
       previous,
@@ -144,7 +154,10 @@ export function serverSetupChangeUnits(before, after) {
       { snapshots: true },
     )
   )
-    return units;
+    return (previous.operator?.keepPreviewRuntimes ?? true) !==
+      (target.operator?.keepPreviewRuntimes ?? true)
+      ? [manager, ...units]
+      : units;
 
   // Compare complete EnvironmentFiles so a removed override uses its default.
   const previousPolicy = operatorSettingValues(previous.operator, {
@@ -158,7 +171,7 @@ export function serverSetupChangeUnits(before, after) {
       previousPolicy[name] === targetPolicy[name] ? [] : consumers,
     ),
   );
-  return units.filter((unit) => affected.has(unit));
+  return [manager, ...units].filter((unit) => affected.has(unit));
 }
 const authKeys = new Set([
   "AUTH_MODE",

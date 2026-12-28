@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "プロジェクトなしの変換結果",
   "web_SOURCE_RETENTION_HOURS": "プロジェクトなしの入力ファイル",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "プロジェクトの変換結果",
+  "keepPreviewRuntimes": "プレビュー用に以前の描画イメージを残す",
+  "keepPreviewRuntimesHelp": "オフにすると容量を節約できます。元のイメージがないときは現在のイメージでプレビューを作るため、見た目が変わることがあります。",
   "web_PREVIEW_RETENTION_HOURS": "変換のプレビュー",
   "web_LOG_RETENTION_HOURS": "変換のログ",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "下書きのプレビュー",

@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Doba uchování výstupů jednorázového vykreslení",
   "web_SOURCE_RETENTION_HOURS": "Doba uchování zdrojů jednorázového vykreslení",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Doba uchování výstupů projektu",
+  "keepPreviewRuntimes": "Ponechat starší vykreslovací obrazy pro náhledy",
+  "keepPreviewRuntimesHelp": "Vypnutím ušetříte místo. Pokud původní obraz chybí, nové náhledy použijí aktuální obraz a mohou vypadat jinak.",
   "web_PREVIEW_RETENTION_HOURS": "Doba uchování náhledů vykreslení",
   "web_LOG_RETENTION_HOURS": "Doba uchování protokolů vykreslení",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Doba uchování náhledů konceptů",

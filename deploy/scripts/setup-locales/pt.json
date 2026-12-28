@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Retenção de artefactos de renderizações pontuais",
   "web_SOURCE_RETENTION_HOURS": "Retenção de fontes de renderizações pontuais",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Retenção de artefactos de projetos",
+  "keepPreviewRuntimes": "Manter imagens de renderização anteriores para as prévias",
+  "keepPreviewRuntimesHelp": "Desative para economizar espaço. Se a imagem original não estiver disponível, as novas prévias usarão a imagem atual e poderão ter outra aparência.",
   "web_PREVIEW_RETENTION_HOURS": "Retenção de pré-visualizações de renderização",
   "web_LOG_RETENTION_HOURS": "Retenção de registos de renderização",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Retenção de pré-visualizações de rascunhos",

@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Kertarenderöintien tuotosten säilytysaika",
   "web_SOURCE_RETENTION_HOURS": "Kertarenderöintien lähdetiedostojen säilytysaika",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Projektin tuotosten säilytysaika",
+  "keepPreviewRuntimes": "Säilytä aiemmat renderöintikuvat esikatselua varten",
+  "keepPreviewRuntimesHelp": "Säästä tilaa poistamalla asetus käytöstä. Jos alkuperäinen kuva puuttuu, uusissa esikatseluissa käytetään nykyistä kuvaa ja ulkoasu voi muuttua.",
   "web_PREVIEW_RETENTION_HOURS": "Renderöinnin esikatselujen säilytysaika",
   "web_LOG_RETENTION_HOURS": "Renderöintilokien säilytysaika",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Luonnosten esikatselujen säilytysaika",

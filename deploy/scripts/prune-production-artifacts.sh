@@ -119,8 +119,11 @@ done
 # root-owned successful history, the pre-switch release and recovery references
 # before selecting any deletion; failed candidate mtimes cannot displace them.
 tools_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
-preview_runtimes=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/image-cleanup-policy.mjs" \
-  --retained-preview-runtimes "${DATABASE_PATH:-/var/lib/latex-renderer/renderer.sqlite3}") || {
+read_preview_runtimes() {
+  "${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/image-cleanup-policy.mjs" \
+    --retained-preview-runtimes "${DATABASE_PATH:-/var/lib/latex-renderer/renderer.sqlite3}" "$renderer_env"
+}
+preview_runtimes=$(read_preview_runtimes) || {
   echo "refusing cleanup: preview Runtime protection is unreadable" >&2
   exit 78
 }
@@ -135,7 +138,13 @@ if [ "$managed_active" = true ] || [ "$managed_protected" = true ]; then
   # a managed previous target must stay available for the next rollback.
   echo "Skipped generic Docker prune: managed TeX runtime or rollback image is protected"
 else
-  rootless_docker image prune --force
+  preview_runtimes=$(read_preview_runtimes) || exit 78
+  if [ -z "$preview_runtimes" ]; then
+    # Even on legacy hosts, leave managed images to age-aware cleanup.
+    rootless_docker image prune --force \
+      --filter 'label!=jp.n624.latex-renderer.renderer-runtime-fingerprint' \
+      --filter 'label!=jp.n624.latex-renderer.base-kind'
+  fi
 fi
 rootless_docker image inspect "$configured_image" >/dev/null
 echo "Retained production release: $release_id"

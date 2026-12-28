@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "63125dec61f3"
-translatedFrom: "dc768de2a42e"
+revision: "a99bbb826c82"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Keep older rendering images for previews {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Turn this off to save space. If the original image is gone, new previews use the current image and may look different. Saved PDFs and existing previews stay unchanged.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Limit new jobs during a long shortage {#shortage-limit}

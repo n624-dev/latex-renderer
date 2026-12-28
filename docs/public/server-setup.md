@@ -4,9 +4,9 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザーから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "dc768de2a42e"
+revision: "2d7dc3f7b833"
 ---
 
 ## どの手順を使うか
@@ -146,6 +146,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### プレビュー用に以前の描画イメージを残す {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — オフにすると容量を節約できます。元のイメージがないときは現在のイメージでプレビューを作るため、見た目が変わることがあります。保存済みの PDF と作成済みのプレビューは変わりません。
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### 長い資源不足の間だけ新しいジョブを制限する {#shortage-limit}

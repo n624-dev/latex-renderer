@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "4f5d74bbeab1"
-translatedFrom: "dc768de2a42e"
+revision: "350c6250fd2a"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### 保留旧渲染镜像用于预览 {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — 关闭可节省磁盘空间。如果原镜像已删除，新预览将使用当前镜像，显示效果可能有所不同。已保存的 PDF 和已有的预览不会改变。
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### 资源长时间不足时限制新作业 {#shortage-limit}

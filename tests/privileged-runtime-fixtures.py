@@ -3564,6 +3564,7 @@ ROOTLESS_DOCKER_WAIT_ATTEMPTS=1
 NODE_PATH=/unsafe
 TEXLIVE_CI_MIRROR_HOST=unsafe
 IMAGE_MANAGER_FETCH_TIMEOUT_MS=5678
+IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=false
 RENDERER_RUNTIME_MODE=classic
 RENDERER_IMAGE=sha256:{'0' * 64}
 """)
@@ -3588,6 +3589,7 @@ assert(!process.execArgv.some(arg => arg.startsWith('--env-file')));
 if (process.argv[2] !== '--prepare-initial-runtime') {{
   await loadRestoreSettings();
   assert.equal(process.env.IMAGE_MANAGER_FETCH_TIMEOUT_MS, '5678');
+  assert.equal(process.env.IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES, 'false');
   if (existsSync('{self.root}/busy')) process.exit(75);
 }}
 assert.equal(process.env.RENDERER_RUNTIME_MODE, 'compact');

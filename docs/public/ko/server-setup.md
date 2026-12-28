@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "41e5d10203a1"
-translatedFrom: "dc768de2a42e"
+revision: "1fcb026aa24e"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### 미리보기를 위해 이전 렌더링 이미지 보관 {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — 끄면 저장 공간을 절약할 수 있습니다. 원래 이미지가 없으면 현재 이미지로 새 미리보기를 만들기 때문에 모양이 달라질 수 있습니다. 저장된 PDF와 기존 미리보기는 바뀌지 않습니다.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### 자원 부족이 오래 계속될 때 새 작업 제한 {#shortage-limit}

@@ -16,6 +16,7 @@ import {
   processPreview,
   recoverPreviewRequests,
 } from "../apps/renderer-worker/src/preview-processor.js";
+import { previewRuntimeSelection } from "../apps/renderer-worker/src/preview-runtime-policy.js";
 import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
 import * as commandOutput from "../deploy/scripts/command-output.mjs";
 import * as docker from "../apps/renderer-worker/src/docker.js";
@@ -82,6 +83,160 @@ async function fixture() {
 }
 
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
+  it
+    .skipIf(realPipelineImage !== undefined)
+    .each(["no state", "no catalog", "conversion fails"])(
+    "uses the current image only after confirmed removal (%s)",
+    async (scenario) => {
+      const f = await fixture();
+      try {
+        const pinned = f.config.image;
+        const current = `sha256:${"b".repeat(64)}`;
+        const first = f.database.artifacts.getDownloadable(
+          f.job.id,
+          "previews/page-1.png",
+        );
+        const original = f.database.previews.document(f.job.id);
+        f.config.image = current;
+        f.config.keepPreviewRuntimes = false;
+        if (scenario === "no catalog") {
+          f.config.imageManagerStatePath = join(f.storage, "manager.json");
+          await fs.writeFile(
+            f.config.imageManagerStatePath,
+            JSON.stringify({ current: { runtimeImageId: current } }),
+          );
+        }
+        const inspect = vi
+          .spyOn(docker, "runDocker")
+          .mockRejectedValueOnce(
+            new docker.DockerCommandExited(
+              `Error response from daemon: No such image: ${pinned}\n`,
+              "",
+              1,
+            ),
+          )
+          .mockResolvedValue(JSON.stringify({ Id: current }));
+        const warn = vi
+          .spyOn(console, "warn")
+          .mockImplementation(() => undefined);
+        if (scenario === "conversion fails")
+          f.spawn.mockRejectedValueOnce(new Error("failed conversion"));
+        await processPreview(f.database, f.config, f.claim());
+        expect(inspect.mock.calls.map(([args]) => args.at(-1))).toEqual([
+          pinned,
+          current,
+        ]);
+        expect(f.spawn.mock.calls.map((call) => call[1].image)).toEqual([
+          current,
+        ]);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining("preview.runtime_missing"),
+        );
+        expect(f.database.previews.get(f.job.id, 2)?.status).toBe(
+          scenario === "conversion fails" ? "failed" : "succeeded",
+        );
+        expect(f.database.previews.document(f.job.id)).toEqual(original);
+        expect(
+          f.database.artifacts.getDownloadable(f.job.id, "result.pdf"),
+        ).toEqual(f.pdf);
+        expect(
+          f.database.artifacts.getDownloadable(f.job.id, "previews/page-1.png"),
+        ).toEqual(first);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+  it.skipIf(realPipelineImage !== undefined)(
+    "does not treat ambiguous Docker failures or missing Base images as a removed Runtime",
+    async () => {
+      const f = await fixture();
+      try {
+        const pinned = f.config.image;
+        const base = `sha256:${"c".repeat(64)}`;
+        f.config.image = `sha256:${"b".repeat(64)}`;
+        const inspect = vi
+          .spyOn(docker, "runDocker")
+          .mockRejectedValue(new Error("Unexpected Docker command"));
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        expect(await previewRuntimeSelection(f.config, pinned)).toEqual({
+          image: pinned,
+        });
+        expect(inspect).not.toHaveBeenCalled();
+        f.config.keepPreviewRuntimes = false;
+        const missing = `Error: No such image: ${pinned}`;
+        for (const error of [
+          new Error("Docker command timed out"),
+          new Error(missing),
+          new docker.DockerCommandExited(
+            "Cannot connect to the Docker daemon",
+            "",
+            1,
+          ),
+          new docker.DockerCommandExited("Permission denied", "", 1),
+          new docker.DockerCommandExited(
+            `Error: No such image: ${base}`,
+            "",
+            1,
+          ),
+          new docker.DockerCommandExited(missing, "unexpected", 1),
+          new docker.DockerCommandExited(missing, "", 125),
+        ]) {
+          inspect.mockRejectedValueOnce(error);
+          expect(await previewRuntimeSelection(f.config, pinned)).toEqual({
+            image: pinned,
+          });
+        }
+        for (const response of [
+          "{",
+          "{}",
+          JSON.stringify({ Id: base }),
+          JSON.stringify({ Id: pinned }),
+        ]) {
+          inspect.mockResolvedValueOnce(response);
+          expect(await previewRuntimeSelection(f.config, pinned)).toEqual({
+            image: pinned,
+          });
+        }
+        inspect
+          .mockRejectedValueOnce(new docker.DockerCommandExited(missing, "", 1))
+          .mockResolvedValueOnce(JSON.stringify({ Id: base }));
+        await expect(previewRuntimeSelection(f.config, pinned)).rejects.toThrow(
+          "Unexpected current Runtime",
+        );
+        f.config.imageManagerStatePath = join(f.storage, "state.json");
+        await fs.writeFile(
+          f.config.imageManagerStatePath,
+          JSON.stringify({
+            securityCatalog: { catalog: { advisories: [{}] } },
+          }),
+        );
+        inspect
+          .mockResolvedValueOnce(
+            JSON.stringify({
+              Id: pinned,
+              Config: {
+                Labels: { "jp.n624.latex-renderer.base-image-id": base },
+              },
+            }),
+          )
+          .mockRejectedValueOnce(
+            new docker.DockerCommandExited(
+              `Error: No such image: ${base}`,
+              "",
+              1,
+            ),
+          );
+        expect(await previewRuntimeSelection(f.config, pinned)).toEqual({
+          image: pinned,
+        });
+        expect(inspect.mock.calls.at(-1)?.[0].at(-1)).toBe(base);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
   it.skipIf(realPipelineImage !== undefined)(
     "uses an attempt when the saved preview image cannot start",
     async () => {
@@ -354,6 +509,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
     "affected-only with separate signed fix",
     "unaffected",
     "verified replacement",
+    "verified replacement with preview retention disabled",
     "verified replacement after Base cleanup",
     "cleaned index ID with verified replacement",
     "cleaned index ID without replacement",
@@ -381,6 +537,8 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
       const f = await fixture();
       try {
         const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
+        if (kind === "verified replacement with preview retention disabled")
+          f.config.keepPreviewRuntimes = false;
         const pinned = digest("1");
         const current = digest("4"),
           currentBase = digest("5"),
@@ -594,6 +752,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           fallback ||
           lost ||
           kind === "verified replacement" ||
+          kind === "verified replacement with preview retention disabled" ||
           kind === "verified replacement after Base cleanup" ||
           kind === "cleaned index ID with verified replacement" ||
           kind === "verified recorded snapshot date" ||

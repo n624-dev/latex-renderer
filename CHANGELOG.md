@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Servers can save disk space by turning off `IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES` (on by default). If the original image is gone, new previews use the current image and may look different. Saved PDFs and existing previews stay unchanged.
 - The security guides, admin key screen and admin CLI explain how rendering keys grant access to input files and results independently of administrative download permission.
 - The admin usage and limits dialog keeps headings and units readable, stacks actions in a narrower column and switches to compact rows when space is limited.
 - Server setup and Administration now explain that users without permission start new projects with timed results and keep existing holds. The permission label also identifies storage without expiry in the admin CLI.

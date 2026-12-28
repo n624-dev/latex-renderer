@@ -4,10 +4,10 @@ category: Egen server
 title: Guiden för serverkonfiguration
 description: Ställ in autentisering, HTTPS och körningsgränser på en förberedd server via webbläsaren eller terminalen.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "685db1bcb94b"
-translatedFrom: "dc768de2a42e"
+revision: "be12cc4ca939"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Behåll äldre renderingsavbilder för förhandsvisningar {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Stäng av för att spara utrymme. Om den ursprungliga avbilden saknas används den aktuella avbilden och nya förhandsvisningar kan se annorlunda ut. Sparade PDF-filer och befintliga förhandsvisningar ändras inte.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Begränsa nya jobb under en lång resursbrist {#shortage-limit}

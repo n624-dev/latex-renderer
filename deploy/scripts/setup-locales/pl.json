@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Okres przechowywania artefaktów jednorazowego renderowania",
   "web_SOURCE_RETENTION_HOURS": "Okres przechowywania źródeł jednorazowego renderowania",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Okres przechowywania artefaktów projektu",
+  "keepPreviewRuntimes": "Zachowaj starsze obrazy do renderowania podglądów",
+  "keepPreviewRuntimesHelp": "Wyłącz, aby oszczędzić miejsce. Gdy brakuje oryginalnego obrazu, nowe podglądy korzystają z bieżącego obrazu i mogą wyglądać inaczej.",
   "web_PREVIEW_RETENTION_HOURS": "Okres przechowywania podglądów renderowania",
   "web_LOG_RETENTION_HOURS": "Okres przechowywania dzienników renderowania",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Okres przechowywania podglądów szkiców",

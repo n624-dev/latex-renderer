@@ -1,11 +1,23 @@
 import { boundedIntegerEnvironment } from "./environment.mjs";
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
-// Preserve the exact Runtime until artifact GC has actually removed its PDF.
+// By default preserve the exact Runtime until artifact GC removes its PDF.
 // A retention timeout is not proof that a running conversion has stopped.
 // Missing/unreadable databases fail closed; pre-preview schemas have no pins.
-export function retainedPreviewRuntimeIds(databasePath) {
+export function retainedPreviewRuntimeIds(
+  databasePath,
+  keepPreviewRuntimes = true,
+) {
+  // SQLite can open a temporary or in-memory database with no preview rows.
+  if (
+    !databasePath ||
+    databasePath === ":memory:" ||
+    typeof keepPreviewRuntimes !== "boolean"
+  )
+    throw new Error("Invalid preview Runtime protection settings");
   const db = new DatabaseSync(databasePath, { readOnly: true });
   try {
     db.exec("PRAGMA busy_timeout=5000");
@@ -26,11 +38,14 @@ export function retainedPreviewRuntimeIds(databasePath) {
     const result = new Set();
     for (const row of db
       .prepare(
-        `SELECT DISTINCT d.runtime_image FROM job_preview_documents d
-      WHERE EXISTS (SELECT 1 FROM artifacts a WHERE a.id=d.pdf_artifact_id AND a.job_id=d.job_id
-        AND a.relative_path='result.pdf' AND a.type='pdf' AND a.sha256=d.pdf_sha256)
-      OR EXISTS (SELECT 1 FROM job_preview_requests r WHERE r.job_id=d.job_id AND r.status='running')
-      ${variants ? "OR EXISTS (SELECT 1 FROM job_preview_variants r WHERE r.job_id=d.job_id AND r.status='running')" : ""}`,
+        `SELECT DISTINCT runtime_image, running FROM (
+          SELECT d.runtime_image,
+            EXISTS (SELECT 1 FROM job_preview_requests r WHERE r.job_id=d.job_id AND r.status='running')
+            ${variants ? "OR EXISTS (SELECT 1 FROM job_preview_variants r WHERE r.job_id=d.job_id AND r.status='running')" : ""} AS running,
+            EXISTS (SELECT 1 FROM artifacts a WHERE a.id=d.pdf_artifact_id AND a.job_id=d.job_id
+              AND a.relative_path='result.pdf' AND a.type='pdf' AND a.sha256=d.pdf_sha256) AS retained
+          FROM job_preview_documents d
+        ) WHERE running OR retained`,
       )
       .iterate()) {
       if (
@@ -38,7 +53,9 @@ export function retainedPreviewRuntimeIds(databasePath) {
         !/^sha256:[a-f0-9]{64}$/.test(row.runtime_image)
       )
         throw new Error("Invalid retained preview Runtime identity");
-      result.add(row.runtime_image);
+      // Validate even the PDF-only rows before relaxing protection.
+      if (keepPreviewRuntimes !== false || row.running)
+        result.add(row.runtime_image);
     }
     return result;
   } finally {
@@ -51,18 +68,32 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   if (
-    process.argv.length !== 4 ||
+    ![4, 5].includes(process.argv.length) ||
     process.argv[2] !== "--retained-preview-runtimes"
   )
     throw new Error(
-      "usage: image-cleanup-policy.mjs --retained-preview-runtimes DATABASE_PATH",
+      "usage: image-cleanup-policy.mjs --retained-preview-runtimes DATABASE_PATH [RENDERER_ENV]",
     );
-  for (const id of retainedPreviewRuntimeIds(process.argv[3]))
+  const file = process.argv[4];
+  const settings = file ? parseEnv(readFileSync(file, "utf8")) : process.env;
+  const database = file
+    ? (settings.DATABASE_PATH ?? process.argv[3])
+    : process.argv[3];
+  for (const id of retainedPreviewRuntimeIds(
+    database,
+    imageCleanupPolicy(settings).keepPreviewRuntimes,
+  ))
     process.stdout.write(`${id}\n`);
 }
 
 export function imageCleanupPolicy(environment) {
+  const keep = environment.IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES ?? "true";
+  if (!["true", "false"].includes(keep))
+    throw new Error(
+      "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES must be true or false",
+    );
   return {
+    keepPreviewRuntimes: keep === "true",
     intervalHours: boundedIntegerEnvironment(
       environment,
       "IMAGE_CLEANUP_INTERVAL_HOURS",

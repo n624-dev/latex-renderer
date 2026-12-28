@@ -4,10 +4,10 @@ category: Самостоятельное размещение
 title: Мастер настройки сервера
 description: Настройте аутентификацию, HTTPS и ограничения выполнения на подготовленном сервере с помощью браузера или терминала.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "fe6826c5be90"
-translatedFrom: "dc768de2a42e"
+revision: "3af3ca347e55"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Выбор способа настройки {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Сохранять старые образы рендеринга для предпросмотра {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Отключите, чтобы сэкономить место. Если исходный образ удалён, для новых предпросмотров используется текущий образ. Вид страниц может измениться. Сохранённые PDF и готовые предпросмотры не меняются.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Ограничение новых заданий при длительной нехватке ресурсов {#shortage-limit}

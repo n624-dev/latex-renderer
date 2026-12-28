@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Conservazione degli artefatti dei rendering singoli",
   "web_SOURCE_RETENTION_HOURS": "Conservazione delle sorgenti dei rendering singoli",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Conservazione degli artefatti di progetto",
+  "keepPreviewRuntimes": "Conserva le immagini di rendering precedenti per le anteprime",
+  "keepPreviewRuntimesHelp": "Disattiva per risparmiare spazio. Se manca l’immagine originale, le nuove anteprime usano quella attuale e possono apparire diverse.",
   "web_PREVIEW_RETENTION_HOURS": "Conservazione delle anteprime di rendering",
   "web_LOG_RETENTION_HOURS": "Conservazione dei log di rendering",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Conservazione delle anteprime delle bozze",

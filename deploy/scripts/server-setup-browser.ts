@@ -2334,7 +2334,11 @@ function installSetup() {
   function runtimeGroup(name: string) {
     if (name.startsWith("backup")) return "backups";
     if (/draft/i.test(name)) return "web_DRAFT_PREVIEW_RETENTION_HOURS";
-    if (/Retention/.test(name) || retentionOptions(name))
+    if (
+      name === "operator.keepPreviewRuntimes" ||
+      /Retention/.test(name) ||
+      retentionOptions(name)
+    )
       return "retentionGroup";
     if (/Svg|svg/.test(name)) return "SVG";
     if (
@@ -2534,7 +2538,13 @@ function installSetup() {
         add(
           info,
           "small",
-          msg(field && retentionOptions(field.name) ? field.label : row.reason),
+          msg(
+            field?.name === "operator.keepPreviewRuntimes"
+              ? field.description
+              : field && retentionOptions(field.name)
+                ? field.label
+                : row.reason,
+          ),
         );
       }
     }

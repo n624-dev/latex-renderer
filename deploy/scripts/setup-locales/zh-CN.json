@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "单次渲染产物保留期限",
   "web_SOURCE_RETENTION_HOURS": "单次渲染源文件保留期限",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "项目产物保留期限",
+  "keepPreviewRuntimes": "保留旧渲染镜像用于预览",
+  "keepPreviewRuntimesHelp": "关闭可节省磁盘空间。如果原镜像已删除，新预览将使用当前镜像，显示效果可能有所不同。",
   "web_PREVIEW_RETENTION_HOURS": "渲染预览保留期限",
   "web_LOG_RETENTION_HOURS": "渲染日志保留期限",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "草稿预览保留期限",

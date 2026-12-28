@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Tek seferlik iş çıktılarının saklama süresi",
   "web_SOURCE_RETENTION_HOURS": "Tek seferlik iş kaynaklarının saklama süresi",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Proje çıktılarının saklama süresi",
+  "keepPreviewRuntimes": "Önizlemeler için eski işleme imajlarını sakla",
+  "keepPreviewRuntimesHelp": "Yer kazanmak için kapatın. İlk imaj yoksa yeni önizlemeler güncel imajla oluşturulur ve farklı görünebilir.",
   "web_PREVIEW_RETENTION_HOURS": "Önizlemelerin saklama süresi",
   "web_LOG_RETENTION_HOURS": "İş günlüklerinin saklama süresi",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Taslak önizlemelerinin saklama süresi",

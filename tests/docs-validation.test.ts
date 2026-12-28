@@ -101,7 +101,11 @@ describe("public documentation CI validation", () => {
       expect(cli.indexOf("set-retention <project-id> pin")).toBeGreaterThan(
         cli.indexOf("set-retention <project-id> individual --plan-hash"),
       );
+      expect(page("self-hosting")).toContain(
+        "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true",
+      );
       const setup = page("server-setup");
+      expect(setup).toContain("operator.keepPreviewRuntimes=false");
       for (const label of [
         admin.pinningSetting,
         admin.cleanupData,

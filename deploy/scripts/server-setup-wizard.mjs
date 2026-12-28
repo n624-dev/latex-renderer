@@ -45,6 +45,10 @@ const definitions = {
     "web_PROJECT_ARTIFACT_RETENTION_HOURS",
   ],
   "operator.previewRetentionHours": ["web_PREVIEW_RETENTION_HOURS"],
+  "operator.keepPreviewRuntimes": [
+    "keepPreviewRuntimes",
+    "keepPreviewRuntimesHelp",
+  ],
   "operator.logRetentionHours": ["web_LOG_RETENTION_HOURS"],
   "operator.draftPreviewRetentionHours": ["web_DRAFT_PREVIEW_RETENTION_HOURS"],
   "operator.draftPreviewMaxRetainedBytesPerProject": [

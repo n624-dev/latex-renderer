@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Aufbewahrung von Einzelrender-Artefakten",
   "web_SOURCE_RETENTION_HOURS": "Aufbewahrung von Quelldateien für Einzelrenderings",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Aufbewahrung von Projektartefakten",
+  "keepPreviewRuntimes": "Ältere Render-Images für Vorschauen behalten",
+  "keepPreviewRuntimesHelp": "Deaktivieren spart Speicherplatz. Fehlt das ursprüngliche Image, wird das aktuelle verwendet. Neue Vorschauen können dann anders aussehen.",
   "web_PREVIEW_RETENTION_HOURS": "Aufbewahrung von Rendervorschauen",
   "web_LOG_RETENTION_HOURS": "Aufbewahrung von Renderprotokollen",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Aufbewahrung von Entwurfsvorschauen",

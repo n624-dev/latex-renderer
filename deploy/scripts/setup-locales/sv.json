@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Lagringstid för artefakter från engångsrenderingar",
   "web_SOURCE_RETENTION_HOURS": "Lagringstid för källfiler från engångsrenderingar",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Lagringstid för projektartefakter",
+  "keepPreviewRuntimes": "Behåll äldre renderingsavbilder för förhandsvisningar",
+  "keepPreviewRuntimesHelp": "Stäng av för att spara utrymme. Om den ursprungliga avbilden saknas används den aktuella avbilden och nya förhandsvisningar kan se annorlunda ut.",
   "web_PREVIEW_RETENTION_HOURS": "Lagringstid för renderingsförhandsvisningar",
   "web_LOG_RETENTION_HOURS": "Lagringstid för renderingsloggar",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Lagringstid för utkastförhandsvisningar",

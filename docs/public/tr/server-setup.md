@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "935188290a32"
-translatedFrom: "dc768de2a42e"
+revision: "24f269ea6f09"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Önizlemeler için eski işleme imajlarını sakla {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Yer kazanmak için kapatın. İlk imaj yoksa yeni önizlemeler güncel imajla oluşturulur ve farklı görünebilir. Kayıtlı PDF’ler ve mevcut önizlemeler değişmez.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Uzun süren kaynak yetersizliğinde yeni işleri sınırlama {#shortage-limit}

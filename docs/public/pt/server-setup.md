@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Assistente de configuração do servidor
 description: Configure autenticação, HTTPS e limites de execução em um servidor preparado usando um navegador ou terminal.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "e9b483163768"
-translatedFrom: "dc768de2a42e"
+revision: "09e46cefadab"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Manter imagens de renderização anteriores para as prévias {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Desative para economizar espaço. Se a imagem original não estiver disponível, as novas prévias usarão a imagem atual e poderão ter outra aparência. Os PDFs salvos e as prévias existentes não mudam.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Limitar novos trabalhos durante uma falta prolongada de recursos {#shortage-limit}

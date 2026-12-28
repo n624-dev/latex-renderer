@@ -4,10 +4,10 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "cde4e5cfb7c5"
-translatedFrom: "dc768de2a42e"
+revision: "ad93a11da919"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Ponechat starší vykreslovací obrazy pro náhledy {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Vypnutím ušetříte místo. Pokud původní obraz chybí, nové náhledy použijí aktuální obraz a mohou vypadat jinak. Uložené soubory PDF a stávající náhledy se nezmění.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Omezení nových úloh při dlouhém nedostatku prostředků {#shortage-limit}

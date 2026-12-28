@@ -4,9 +4,9 @@ category: セルフホスト
 title: 自分のサーバーで運用する
 description: 対応するサーバー構成、導入前の準備、初期設定、更新とバックアップを説明します。
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "b6a31fc99c22"
+revision: "f29039b51758"
 ---
 
 ## 現在の提供状況
@@ -222,14 +222,16 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 >
 > Image Manager は既定で 24 時間ごとに未使用の管理対象イメージを整理します（現行、直前のロールバック用 Base / Runtime と設定参照中のイメージは保護し、それ以外の管理イメージは作成 24 時間後に削除対象、未使用ビルドキャッシュは 2 GiB を目安に整理します。Docker 全体の容量上限ではありません）。
 >
-> `/etc/latex-renderer/renderer.env` で調整でき、TeX 更新中でないときに `sudo systemctl restart latex-renderer-image-manager.service` で反映します。
+> `/etc/latex-renderer/renderer.env` で調整でき、TeX 更新中でないときに `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service` で反映します。
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — プレビュー用に以前の描画イメージを残す。オフにすると容量を節約できます。元のイメージがないときは現在のイメージでプレビューを作るため、見た目が変わることがあります。
 > - `INTERVAL_HOURS`：`0` で自動整理無効、`1`〜`720` 時間で指定（起動 5 分後から 5 分おきに期限確認し、更新、デプロイ中は共通ロックで延期。Web / CLI の手動 Cleanup は保持期間を待たず保護対象外を整理します）。
 > - `RETENTION_HOURS`：`0`〜`8760` 時間、`BUILD_CACHE_MAX_GIB`：`0`〜`1024` GiB。
 > - `1.3.4-rc.2` 以降は非 root Docker の Buildx メタデータをワーカーホーム配下の `.docker/buildx-worker` へ分離し、root ビルドとの権限競合を防止しています。旧構成イメージや手動復旧ディレクトリは自動削除対象外のため、不要と確認したものだけを個別に消し、Docker データディレクトリ自体は直接削除しないでください。

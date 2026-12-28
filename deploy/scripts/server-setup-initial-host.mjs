@@ -1262,6 +1262,11 @@ export async function createInitialServerSetupHost(
         candidate,
         kind === "ingress" &&
           serverIdleChanged(before.environment, after.environment),
+        kind === "ingress" &&
+          (importServerSetupReview(before.environment).operator
+            ?.keepPreviewRuntimes ?? true) !==
+            (importServerSetupReview(after.environment).operator
+              ?.keepPreviewRuntimes ?? true),
       ),
     finalize: async (units) => {
       // Persistent activation happens only AFTER health and durable commit.

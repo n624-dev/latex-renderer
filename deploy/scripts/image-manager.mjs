@@ -3011,33 +3011,40 @@ async function revalidate(op) {
 }
 
 async function cleanup(op, automatic = false) {
-  const protectedIds = new Set(
-    [
-      state.current?.runtimeImageId,
-      state.current?.baseImageId,
-      state.previous?.runtimeImageId,
-      state.previous?.baseImageId,
-    ].filter(Boolean),
-  );
+  const protectedIds = new Set();
+  for (const target of [state.current, state.previous]) {
+    if (target == null) continue;
+    // Legacy images can lack a separate Base. Never skip a malformed ID.
+    for (const id of [
+      target.runtimeImageId,
+      ...(target.baseImageId == null ? [] : [target.baseImageId]),
+    ]) {
+      if (typeof id !== "string" || !/^sha256:[a-f0-9]{64}$/.test(id))
+        throw new Error("Invalid protected image identity");
+      protectedIds.add(id);
+    }
+  }
   // Protect the actually configured renderer as well as persisted rollback state.
   const configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
   if (!configured)
     throw new Error("Cannot clean images without the configured renderer");
-  protectedIds.add(
-    (
-      await dockerCapture([
-        "image",
-        "inspect",
-        configured,
-        "--format",
-        "{{.Id}}",
-      ])
-    ).trim(),
-  );
+  const configuredId = (
+    await dockerCapture(["image", "inspect", configured, "--format", "{{.Id}}"])
+  ).trim();
+  if (
+    !/^sha256:[a-f0-9]{64}$/.test(configuredId) ||
+    (configured.startsWith("sha256:") && configuredId !== configured)
+  )
+    throw new Error("Cannot verify the configured renderer image ID");
+  protectedIds.add(configuredId);
   const previewDatabase =
     process.env.DATABASE_PATH ?? "/var/lib/latex-renderer/renderer.sqlite3";
-  for (const id of retainedPreviewRuntimeIds(previewDatabase))
-    protectedIds.add(id);
+  const previewPins = () =>
+    retainedPreviewRuntimeIds(
+      previewDatabase,
+      cleanupPolicy.keepPreviewRuntimes,
+    );
+  for (const id of previewPins()) protectedIds.add(id);
   const ids = [
     ...new Set(
       (await dockerCapture(["image", "ls", "--all", "--no-trunc", "--quiet"]))
@@ -3061,6 +3068,7 @@ async function cleanup(op, automatic = false) {
       continue;
     }
     if (
+      info?.Id !== id ||
       !eligibleManagedImage(
         info,
         protectedIds,
@@ -3070,7 +3078,7 @@ async function cleanup(op, automatic = false) {
       continue;
     // Recheck directly before deletion; do not rely on an earlier list while
     // PDF publication/recovery may still be making progress.
-    if (retainedPreviewRuntimeIds(previewDatabase).has(id)) continue;
+    if (previewPins().has(id)) continue;
     await dockerLogged(op, ["image", "rm", "--force", id])
       .then(() => {
         removed += 1;
@@ -3115,11 +3123,13 @@ async function cleanup(op, automatic = false) {
         if (!/^sha256:[a-f0-9]{64}$/.test(id) || protectedIds.has(id)) continue;
         const info = await inspectRuntimeImage(id, env);
         if (
+          info?.Id === id &&
           eligibleManagedImage(
             info,
             protectedIds,
             automatic ? cleanupPolicy.retentionHours : 0,
-          )
+          ) &&
+          !previewPins().has(id)
         )
           await runLogged(
             op,

@@ -4,10 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "1db8d20cf4c5"
-translatedFrom: "dc768de2a42e"
+revision: "cd07ef146a52"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Zachowaj starsze obrazy do renderowania podglądów {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Wyłącz, aby oszczędzić miejsce. Gdy brakuje oryginalnego obrazu, nowe podglądy korzystają z bieżącego obrazu i mogą wyglądać inaczej. Zapisane pliki PDF i istniejące podglądy pozostają bez zmian.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Ograniczanie nowych zadań podczas długiego braku zasobów {#shortage-limit}

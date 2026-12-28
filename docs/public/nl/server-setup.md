@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "e4cbc410bb3b"
-translatedFrom: "dc768de2a42e"
+revision: "6ee9becfa40b"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Oude renderimages voor voorvertoningen bewaren {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Schakel dit uit om ruimte te besparen. Als de oorspronkelijke image ontbreekt, gebruiken nieuwe voorvertoningen de huidige image en kunnen ze er anders uitzien. Opgeslagen pdf’s en bestaande voorvertoningen blijven ongewijzigd.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Nieuwe taken beperken bij een langdurig tekort aan bronnen {#shortage-limit}

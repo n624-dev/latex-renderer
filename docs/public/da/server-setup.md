@@ -4,10 +4,10 @@ category: Egen server
 title: Guide til serveropsætning
 description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort server fra browseren eller terminalen.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "91f27e2f0ec5"
-translatedFrom: "dc768de2a42e"
+revision: "a599db30f6a0"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Behold ældre renderingsimages til forhåndsvisninger {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Slå fra for at spare plads. Hvis det oprindelige image mangler, bruger nye forhåndsvisninger det aktuelle image og kan se anderledes ud. Gemte PDF-filer og eksisterende forhåndsvisninger ændres ikke.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Begræns nye job under en lang ressourcemangel {#shortage-limit}

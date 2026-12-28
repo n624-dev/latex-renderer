@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "02640e1e5005"
-translatedFrom: "dc768de2a42e"
+revision: "49655028dc53"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -147,6 +147,14 @@ sudo n624-latex server config get operator.managerBuilder
 sudo n624-latex server config get activeRuntimeBuilder
 sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
+### Ältere Render-Images für Vorschauen behalten {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Deaktivieren spart Speicherplatz. Fehlt das ursprüngliche Image, wird das aktuelle verwendet. Neue Vorschauen können dann anders aussehen. Gespeicherte PDFs und vorhandene Vorschauen bleiben unverändert.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
 ```
 
 ### Neue Aufträge bei langem Ressourcenmangel begrenzen {#shortage-limit}

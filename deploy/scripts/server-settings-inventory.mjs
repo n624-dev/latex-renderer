@@ -549,6 +549,9 @@ export function inventoryLine(row, translate) {
     .join(" / ");
   const reason =
     (translate &&
+      row.environment === "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES" &&
+      translate("keepPreviewRuntimesHelp")) ||
+    (translate &&
       retentionOptions(row.environment)?.map(display).join(" / ")) ||
     row.reason;
   return `${row.environment} (${row.file}) ${value} ${row.source} default ${display(row.default)} ${scopes} ${reason}`;

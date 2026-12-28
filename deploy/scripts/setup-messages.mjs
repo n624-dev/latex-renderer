@@ -199,6 +199,8 @@ const english = {
   web_ARTIFACT_RETENTION_HOURS: "One-off artifact retention",
   web_SOURCE_RETENTION_HOURS: "One-off Source retention",
   web_PROJECT_ARTIFACT_RETENTION_HOURS: "Project artifact retention",
+  keepPreviewRuntimes: "Keep older rendering images for previews",
+  keepPreviewRuntimesHelp: "Turn this off to save space. If the original image is gone, new previews use the current image and may look different.",
   web_PREVIEW_RETENTION_HOURS: "Render preview retention",
   web_LOG_RETENTION_HOURS: "Render log retention",
   web_DRAFT_PREVIEW_RETENTION_HOURS: "Draft preview retention",

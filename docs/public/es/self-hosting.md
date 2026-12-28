@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Administrar LaTeX Renderer en tu servidor
 description: Elige una configuración compatible, prepara el host e instala el servicio con actualizaciones y copias de seguridad.
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "b7b681499497"
-translatedFrom: "b6a31fc99c22"
+revision: "07d796932d02"
+translatedFrom: "f29039b51758"
 ---
 
 ## Opciones de instalación {#現在の提供状況}
@@ -223,14 +223,16 @@ Elige `daily`, `weekly`, `monthly` o `manual` para las actualizaciones normales.
 >
 > Por defecto, Image Manager limpia las imágenes administradas sin usar cada 24 horas. Protege la base y el entorno actuales y los anteriores para reversión, además de las imágenes referenciadas en configuración. El resto puede eliminarse 24 horas después de crearse. La limpieza toma 2 GiB como referencia para la caché de compilación sin usar, sin imponer un límite a todo Docker.
 >
-> Ajusta los valores en `/etc/latex-renderer/renderer.env` y aplícalos con `sudo systemctl restart latex-renderer-image-manager.service` cuando no se esté actualizando TeX.
+> Ajusta los valores en `/etc/latex-renderer/renderer.env` y aplícalos con `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service` cuando no se esté actualizando TeX.
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — Conservar imágenes de renderizado anteriores para las vistas previas. Desactiva esta opción para ahorrar espacio. Si falta la imagen original, las nuevas vistas previas usan la actual y pueden verse distintas.
 > - `INTERVAL_HOURS` acepta `0` para desactivar la limpieza o un intervalo de `1` a `720` horas. Desde 5 minutos después de iniciar, se comprueba cada 5 minutos si toca limpiar. Un bloqueo común aplaza la limpieza durante actualizaciones y despliegues. La limpieza manual desde web o CLI retira elementos no protegidos sin esperar al plazo de conservación.
 > - `RETENTION_HOURS` admite de `0` a `8760` horas y `BUILD_CACHE_MAX_GIB`, de `0` a `1024` GiB.
 > - Desde `1.3.4-rc.2`, los metadatos Buildx de Docker sin root se aíslan en `.docker/buildx-worker` dentro del directorio personal del trabajador para evitar problemas de permisos con compilaciones root. La limpieza automática omite imágenes de configuraciones antiguas y directorios de recuperación manual. Borra elementos individuales solo después de comprobar que sobran. Nunca elimines directamente el directorio de datos de Docker.

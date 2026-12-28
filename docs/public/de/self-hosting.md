@@ -4,10 +4,10 @@ category: Selbsthosting
 title: LaTeX Renderer auf dem eigenen Server betreiben
 description: Wählen Sie eine unterstützte Konfiguration, bereiten Sie den Host vor und richten Sie den Dienst mit Updates und Backups ein.
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "f44ad8e4177c"
-translatedFrom: "b6a31fc99c22"
+revision: "3f484be7cfcf"
+translatedFrom: "f29039b51758"
 ---
 
 ## Installationsmöglichkeiten {#現在の提供状況}
@@ -223,14 +223,16 @@ Wählen Sie `daily`, `weekly`, `monthly` oder `manual` für reguläre Updates. W
 >
 > Standardmäßig bereinigt Image Manager ungenutzte verwaltete Images alle 24 Stunden. Geschützt sind die aktuelle Basis und Laufzeit sowie deren Rollback-Versionen und in der Konfiguration referenzierte Images. Andere können 24 Stunden nach Erstellung entfernt werden. Für den ungenutzten Build-Cache gilt ein Richtwert von 2 GiB, kein Gesamtlimit für Docker.
 >
-> Ändern Sie die Werte in `/etc/latex-renderer/renderer.env` und übernehmen Sie sie mit `sudo systemctl restart latex-renderer-image-manager.service`, während kein TeX-Update läuft.
+> Ändern Sie die Werte in `/etc/latex-renderer/renderer.env` und übernehmen Sie sie mit `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service`, während kein TeX-Update läuft.
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — Ältere Render-Images für Vorschauen behalten. Deaktivieren spart Speicherplatz. Fehlt das ursprüngliche Image, wird das aktuelle verwendet. Neue Vorschauen können dann anders aussehen.
 > - `INTERVAL_HOURS` akzeptiert `0` zum Abschalten oder ein Intervall von `1` bis `720` Stunden. Ab 5 Minuten nach dem Start wird alle 5 Minuten geprüft, ob eine Bereinigung fällig ist. Eine gemeinsame Sperre verschiebt sie während Updates und Bereitstellungen. Eine manuelle Bereinigung über Web oder CLI entfernt ungeschützte Elemente ohne Abwarten der Aufbewahrungsfrist.
 > - `RETENTION_HOURS` erlaubt `0` bis `8760` Stunden und `BUILD_CACHE_MAX_GIB` erlaubt `0` bis `1024` GiB.
 > - Seit `1.3.4-rc.2` werden Buildx-Metadaten von Rootless Docker in `.docker/buildx-worker` im Home-Verzeichnis des Workers isoliert, um Rechtekonflikte mit root-Builds zu vermeiden. Die automatische Bereinigung überspringt Images alter Konfigurationen und manuelle Wiederherstellungsverzeichnisse. Löschen Sie einzelne Elemente erst, wenn feststeht, dass sie nicht mehr benötigt werden. Löschen Sie niemals direkt das Docker-Datenverzeichnis.

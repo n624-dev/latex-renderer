@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Opbevaringstid for artefakter fra engangsgengivelser",
   "web_SOURCE_RETENTION_HOURS": "Opbevaringstid for kilder fra engangsgengivelser",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Opbevaringstid for projektartefakter",
+  "keepPreviewRuntimes": "Behold ældre renderingsimages til forhåndsvisninger",
+  "keepPreviewRuntimesHelp": "Slå fra for at spare plads. Hvis det oprindelige image mangler, bruger nye forhåndsvisninger det aktuelle image og kan se anderledes ud.",
   "web_PREVIEW_RETENTION_HOURS": "Opbevaringstid for forhåndsvisninger af gengivelser",
   "web_LOG_RETENTION_HOURS": "Opbevaringstid for gengivelseslogfiler",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Opbevaringstid for forhåndsvisninger af kladder",

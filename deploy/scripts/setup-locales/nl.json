@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Bewaartermijn van artefacten van eenmalige renders",
   "web_SOURCE_RETENTION_HOURS": "Bewaartermijn van bronnen van eenmalige renders",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Bewaartermijn van projectartefacten",
+  "keepPreviewRuntimes": "Oude renderimages voor voorvertoningen bewaren",
+  "keepPreviewRuntimesHelp": "Schakel dit uit om ruimte te besparen. Als de oorspronkelijke image ontbreekt, gebruiken nieuwe voorvertoningen de huidige image en kunnen ze er anders uitzien.",
   "web_PREVIEW_RETENTION_HOURS": "Bewaartermijn van rendervoorbeelden",
   "web_LOG_RETENTION_HOURS": "Bewaartermijn van renderlogboeken",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Bewaartermijn van conceptvoorbeelden",

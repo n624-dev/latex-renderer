@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Retención de artefactos de renderizados puntuales",
   "web_SOURCE_RETENTION_HOURS": "Retención de fuentes de renderizados puntuales",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Retención de artefactos de proyectos",
+  "keepPreviewRuntimes": "Conservar imágenes de renderizado anteriores para las vistas previas",
+  "keepPreviewRuntimesHelp": "Desactiva esta opción para ahorrar espacio. Si falta la imagen original, las nuevas vistas previas usan la actual y pueden verse distintas.",
   "web_PREVIEW_RETENTION_HOURS": "Retención de vistas previas",
   "web_LOG_RETENTION_HOURS": "Retención de registros de renderizado",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Retención de vistas previas de borradores",

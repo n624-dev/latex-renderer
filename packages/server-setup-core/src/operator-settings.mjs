@@ -134,6 +134,13 @@ export const OPERATOR_SETTINGS = Object.freeze({
     168,
     "Preview lifetime for newly admitted one-off and Project revision render jobs, capped at the Job artifact lifetime.",
   ),
+  keepPreviewRuntimes: {
+    environment: "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES",
+    type: "boolean",
+    default: true,
+    description:
+      "Keep old Runtime images for saved PDFs. Turn off to save space. If the original image is gone, new previews use the current image and may look different.",
+  },
   logRetentionHours: renderRetention(
     "LOG_RETENTION_HOURS",
     168,

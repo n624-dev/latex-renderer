@@ -848,7 +848,7 @@ export function diskOutputNeedsReset(config: WorkerConfig): boolean {
 
 export class RendererOutputProbeFailed extends Error {}
 export class RendererDockerProbeInterrupted extends Error {}
-class DockerCommandExited extends Error {
+export class DockerCommandExited extends Error {
   constructor(
     message: string,
     readonly stdout: string,

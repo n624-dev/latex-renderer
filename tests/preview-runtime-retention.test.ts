@@ -3,6 +3,7 @@ import {
   imageManagerSource as source,
   workerBuildDeclarations,
 } from "./helpers/image-manager-vm.js";
+import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -63,80 +64,200 @@ describe("retained PDF Runtime lifetime", () => {
     try {
       f.db.exec("UPDATE job_preview_documents SET runtime_image='--all'");
       expect(() => retainedPreviewRuntimeIds(f.path)).toThrow("identity");
+      expect(() => retainedPreviewRuntimeIds(f.path, false)).toThrow(
+        "identity",
+      );
     } finally {
       f.db.close();
     }
     await writeFile(f.path, "not sqlite");
     expect(() => retainedPreviewRuntimeIds(f.path)).toThrow();
+    expect(() => retainedPreviewRuntimeIds(f.path, false)).toThrow();
     expect(() => retainedPreviewRuntimeIds(join(f.path, "missing"))).toThrow();
+    for (const invalid of ["", ":memory:"])
+      expect(() => retainedPreviewRuntimeIds(invalid, false)).toThrow();
   });
   it("supports pre-preview databases without creating tables", async () => {
     const f = await fixture();
     try {
       f.db.exec("DROP TABLE job_preview_documents");
       expect(retainedPreviewRuntimeIds(f.path).size).toBe(0);
+      expect(retainedPreviewRuntimeIds(f.path, false).size).toBe(0);
     } finally {
       f.db.close();
     }
   });
-  it("executes actual manager cleanup without removing retained Runtime A after A→B→C", async () => {
+  it("reads the selected database and setting from renderer.env during deployment", async () => {
     const f = await fixture();
     try {
-      const cleanup = source.slice(
-          source.indexOf("async function cleanup(op,"),
-          source.indexOf("\nfunction sameLanguages"),
-        ),
-        removed: string[] = [];
-      const context = {
-        process: { env: { DATABASE_PATH: f.path } },
-        state: {
-          current: { runtimeImageId: current },
-          previous: { runtimeImageId: previous },
-        },
-        rendererEnv: "fixture",
-        cleanupPolicy: { retentionHours: 24, cacheMaxGiB: 2 },
-        retainedPreviewRuntimeIds,
-        eligibleManagedImage,
-        rendererImageFromEnv: () => current,
-        readFile: () => Promise.resolve(""),
-        dockerCapture: (args: string[]) =>
-          Promise.resolve(
-            args[1] === "ls"
-              ? [old, previous, current].join("\n")
-              : args[args.length - 1] === "{{.Id}}"
-                ? current
-                : JSON.stringify({
-                    Id: old,
-                    Created: "2000-01-01T00:00:00Z",
-                    Config: {
-                      Labels: {
-                        "jp.n624.latex-renderer.base-image-id": previous,
-                        "jp.n624.latex-renderer.renderer-runtime-fingerprint":
-                          "fingerprint",
-                      },
-                    },
-                  }),
-          ),
-        dockerLogged: (_op: unknown, args: string[]) => {
-          if (args[0] === "image") removed.push(defined(args[args.length - 1]));
-          return Promise.resolve();
-        },
-        persistState: () => Promise.resolve(),
-        appendLog: () => Promise.resolve(),
-      };
-      const runCleanup = runInNewContext(
-        `${workerBuildDeclarations}\n${cleanup}; () => cleanup({},false)`,
-        context,
-      ) as () => Promise<void>;
-      await runCleanup();
-      expect(removed).toEqual([]);
-      f.db.exec("DELETE FROM artifacts");
-      await runCleanup();
-      expect(removed).toEqual([old]);
+      const env = f.path + ".env";
+      const read = () =>
+        execFileSync(
+          process.execPath,
+          [
+            "deploy/scripts/image-cleanup-policy.mjs",
+            "--retained-preview-runtimes",
+            f.path + ".wrong",
+            env,
+          ],
+          { encoding: "utf8", timeout: 10000 },
+        ).trim();
+      await writeFile(env, `DATABASE_PATH=${f.path}\n`);
+      expect(read()).toBe(old);
+      await writeFile(
+        env,
+        `DATABASE_PATH=${f.path}\nIMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=false\n`,
+      );
+      expect(read()).toBe("");
+      f.db.exec(
+        "CREATE TABLE job_preview_variants(job_id TEXT,status TEXT); INSERT INTO job_preview_variants VALUES ('job','running')",
+      );
+      expect(read()).toBe(old);
     } finally {
       f.db.close();
     }
   });
+  it.each([
+    [true, false],
+    [false, false],
+    [true, true],
+    [false, true],
+  ] as const)(
+    "protects retained Runtime A after A→B→C (automatic %s, separate builder %s)",
+    async (automatic, builder) => {
+      const f = await fixture();
+      try {
+        const cleanup = source.slice(
+            source.indexOf("async function cleanup(op,"),
+            source.indexOf("\nfunction sameLanguages"),
+          ),
+          removed: string[] = [];
+        const currentBase = `sha256:${"d".repeat(64)}`,
+          previousBase = `sha256:${"e".repeat(64)}`,
+          configured = `sha256:${"f".repeat(64)}`;
+        let created = "2000-01-01T00:00:00Z";
+        let onInspect: () => void = () => undefined;
+        const inspectImage = (id: string) => {
+          if (id === old) onInspect();
+          return {
+            Id: id,
+            Created: created,
+            Config: {
+              Labels: {
+                "jp.n624.latex-renderer.base-image-id": previous,
+                "jp.n624.latex-renderer.renderer-runtime-fingerprint":
+                  "fingerprint",
+              },
+            },
+          };
+        };
+        const ids = [
+          old,
+          previous,
+          current,
+          currentBase,
+          previousBase,
+          configured,
+        ].join("\n");
+        const log = (_op: unknown, args: string[]) => {
+          if (args[0] === "image") removed.push(defined(args[args.length - 1]));
+          return Promise.resolve();
+        };
+        const context = {
+          automatic,
+          workerUser: "fixture",
+          withPrivilegedDocker: (run: (env: object) => Promise<void>) =>
+            run({}),
+          builderEndpoint: () => ({}),
+          inspectRuntimeImage: inspectImage,
+          runLogged: (op: unknown, _command: string, args: string[]) =>
+            log(op, args),
+          process: { env: { DATABASE_PATH: f.path } },
+          state: {
+            current: { runtimeImageId: current, baseImageId: currentBase },
+            previous: { runtimeImageId: previous, baseImageId: previousBase },
+          },
+          rendererEnv: "fixture",
+          cleanupPolicy: {
+            retentionHours: 24,
+            cacheMaxGiB: 2,
+            keepPreviewRuntimes: true,
+          },
+          retainedPreviewRuntimeIds,
+          eligibleManagedImage,
+          rendererImageFromEnv: () => configured,
+          readFile: () => Promise.resolve(""),
+          dockerCapture: (args: string[], env?: object) =>
+            Promise.resolve(
+              args[1] === "ls"
+                ? Boolean(env) === builder
+                  ? ids
+                  : ""
+                : args.at(-1) === "{{.Id}}"
+                  ? configured
+                  : JSON.stringify(inspectImage(defined(args[2]))),
+            ),
+          dockerLogged: log,
+          persistState: () => Promise.resolve(),
+          appendLog: () => Promise.resolve(),
+        };
+        const runCleanup = runInNewContext(
+          `${builder ? "const managerBuild = true;" : workerBuildDeclarations}\n${cleanup}; () => cleanup({},automatic)`,
+          context,
+        ) as () => Promise<void>;
+        await runCleanup();
+        expect(removed).toEqual([]);
+        context.state.previous.baseImageId = "invalid";
+        await expect(runCleanup()).rejects.toThrow(
+          "Invalid protected image identity",
+        );
+        expect(removed).toEqual([]);
+        context.state.previous.baseImageId = previousBase;
+        f.db.exec("DELETE FROM artifacts");
+        await runCleanup();
+        expect(removed).toEqual([old]);
+        removed.length = 0;
+        f.db.exec(
+          "INSERT INTO artifacts VALUES ('pdf','job','result.pdf','pdf','digest')",
+        );
+        context.cleanupPolicy.keepPreviewRuntimes = false;
+        await runCleanup();
+        expect(removed).toEqual([old]);
+        removed.length = 0;
+        created = new Date(Date.now() - 3600000).toISOString();
+        await runCleanup();
+        expect(removed).toEqual(automatic ? [] : [old]);
+        removed.length = 0;
+        created = "2000-01-01T00:00:00Z";
+        f.db.exec("CREATE TABLE job_preview_variants(job_id TEXT,status TEXT)");
+        for (const table of ["job_preview_requests", "job_preview_variants"]) {
+          onInspect = () => {
+            f.db.exec(`INSERT INTO ${table} VALUES ('job','running')`);
+          };
+          await runCleanup();
+          expect(removed).toEqual([]);
+          let inspected = false;
+          onInspect = () => {
+            inspected = true;
+          };
+          expect(retainedPreviewRuntimeIds(f.path, false).has(old)).toBe(true);
+          await runCleanup();
+          expect(removed).toEqual([]);
+          expect(inspected).toBe(false);
+          f.db.exec(`DELETE FROM ${table}`);
+        }
+        onInspect = () => {
+          f.db.exec("UPDATE job_preview_documents SET runtime_image='bad'");
+        };
+        await expect(runCleanup()).rejects.toThrow("identity");
+        f.db.exec("DROP TABLE artifacts");
+        await expect(runCleanup()).rejects.toThrow();
+        expect(removed).toEqual([]);
+      } finally {
+        f.db.close();
+      }
+    },
+  );
   it("routes update-time removal and generic prune through preview-aware cleanup", async () => {
     const restore = await readFile(
         "deploy/scripts/restore-managed-runtime.sh",
@@ -148,6 +269,13 @@ describe("retained PDF Runtime lifetime", () => {
       );
     expect(restore).not.toContain("rootless_docker image rm");
     expect(prune).toContain('--retained-preview-runtimes "${DATABASE_PATH:');
+    expect(prune).toContain('renderer.sqlite3}" "$renderer_env"');
+    expect(
+      prune.match(/preview_runtimes=\$\(read_preview_runtimes\)/g),
+    ).toHaveLength(2);
+    expect(prune).toContain(
+      "label!=jp.n624.latex-renderer.renderer-runtime-fingerprint",
+    );
     expect(prune.indexOf("--retained-preview-runtimes")).toBeLessThan(
       prune.indexOf("rootless_docker image prune"),
     );

@@ -4,10 +4,10 @@ category: Własny serwer
 title: Uruchomienie LaTeX Renderer na własnym serwerze
 description: Wybierz obsługiwaną konfigurację, przygotuj host i zainstaluj usługę z aktualizacjami i kopiami zapasowymi.
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "3ef9f829f8ec"
-translatedFrom: "b6a31fc99c22"
+revision: "8df1cbad27fa"
+translatedFrom: "f29039b51758"
 ---
 
 ## Metody instalacji {#現在の提供状況}
@@ -223,14 +223,16 @@ Wybierz `daily`, `weekly`, `monthly` lub `manual` dla zwykłych aktualizacji. Ta
 >
 > Domyślnie Image Manager co 24 godziny czyści nieużywane zarządzane obrazy. Chroni bieżący obraz bazowy i środowisko, ich poprzednie wersje do wycofania i obrazy wskazane przez konfigurację. Pozostałe można usunąć po 24 godzinach od utworzenia. Czyszczenie przyjmuje 2 GiB jako cel dla nieużywanej pamięci podręcznej budowania. Nie jest to limit całego Dockera.
 >
-> Ustaw wartości w `/etc/latex-renderer/renderer.env` i zastosuj je poleceniem `sudo systemctl restart latex-renderer-image-manager.service`, gdy nie trwa aktualizacja TeX.
+> Ustaw wartości w `/etc/latex-renderer/renderer.env` i zastosuj je poleceniem `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service`, gdy nie trwa aktualizacja TeX.
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — Zachowaj starsze obrazy do renderowania podglądów. Wyłącz, aby oszczędzić miejsce. Gdy brakuje oryginalnego obrazu, nowe podglądy korzystają z bieżącego obrazu i mogą wyglądać inaczej.
 > - `INTERVAL_HOURS` przyjmuje `0`, aby wyłączyć czyszczenie, lub odstęp od `1` do `720` godzin. Od 5. minuty po starcie co 5 minut sprawdzany jest termin czyszczenia. Wspólna blokada odracza czyszczenie podczas aktualizacji i wdrożeń. Czyszczenie ręczne przez stronę lub CLI usuwa niechronione elementy bez czekania na upływ terminu przechowywania.
 > - `RETENTION_HOURS` przyjmuje od `0` do `8760` godzin, a `BUILD_CACHE_MAX_GIB` od `0` do `1024` GiB.
 > - Od `1.3.4-rc.2` metadane Buildx Dockera bez uprawnień roota znajdują się osobno w `.docker/buildx-worker` w katalogu domowym konta roboczego. Zapobiega to problemom z uprawnieniami przy budowaniu jako root. Automatyczne czyszczenie pomija obrazy starszych konfiguracji i katalogi odzyskiwania ręcznego. Poszczególne elementy usuwaj dopiero po sprawdzeniu, że są zbędne. Nigdy nie usuwaj bezpośrednio katalogu danych Dockera.

@@ -1,4 +1,7 @@
-export function retainedPreviewRuntimeIds(databasePath: string): Set<string>;
+export function retainedPreviewRuntimeIds(
+  databasePath: string,
+  keepPreviewRuntimes?: boolean,
+): Set<string>;
 export function imageCleanupProbeInterval(idle: {
   enabled: boolean;
   timeoutMs: number;
@@ -6,6 +9,7 @@ export function imageCleanupProbeInterval(idle: {
 export function imageCleanupPolicy(
   environment: Record<string, string | undefined>,
 ): {
+  keepPreviewRuntimes: boolean;
   intervalHours: number;
   retentionHours: number;
   cacheMaxGiB: number;

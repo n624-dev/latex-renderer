@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "Conservation des artefacts de rendus ponctuels",
   "web_SOURCE_RETENTION_HOURS": "Conservation des sources de rendus ponctuels",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "Conservation des artefacts de projet",
+  "keepPreviewRuntimes": "Conserver les anciennes images de rendu pour les aperçus",
+  "keepPreviewRuntimesHelp": "Désactivez cette option pour gagner de la place. Si l’image d’origine manque, les nouveaux aperçus utilisent l’image actuelle et peuvent avoir un aspect différent.",
   "web_PREVIEW_RETENTION_HOURS": "Conservation des aperçus de rendu",
   "web_LOG_RETENTION_HOURS": "Conservation des journaux de rendu",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "Conservation des aperçus de brouillons",

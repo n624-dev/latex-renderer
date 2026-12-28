@@ -631,6 +631,8 @@
   "web_ARTIFACT_RETENTION_HOURS": "일회성 렌더링 결과물 보존 기간",
   "web_SOURCE_RETENTION_HOURS": "일회성 렌더링 소스 보존 기간",
   "web_PROJECT_ARTIFACT_RETENTION_HOURS": "프로젝트 결과물 보존 기간",
+  "keepPreviewRuntimes": "미리보기를 위해 이전 렌더링 이미지 보관",
+  "keepPreviewRuntimesHelp": "끄면 저장 공간을 절약할 수 있습니다. 원래 이미지가 없으면 현재 이미지로 새 미리보기를 만들기 때문에 모양이 달라질 수 있습니다.",
   "web_PREVIEW_RETENTION_HOURS": "렌더링 미리보기 보존 기간",
   "web_LOG_RETENTION_HOURS": "렌더링 로그 보존 기간",
   "web_DRAFT_PREVIEW_RETENTION_HOURS": "초안 미리보기 보존 기간",
