@@ -1,13 +1,13 @@
 # Remote MCP workflow
 
-For compile, publish or edit requests, ask which document only if the conversation leaves it unclear. Ask before choosing a saved project (even the only one) or starting a Job. Renderer cannot publish to other sites. Offer a PDF download. Never call publication pending.
+If it is unclear which document to compile, publish or edit, ask before choosing a saved project (even the only one) or starting a Job. Do not ask if the request or conversation identifies the document or the user requests a new one. Renderer cannot publish to other sites. Offer a PDF download. Never call publication pending.
 
 Check `get_renderer_capabilities`. Use `get_authoring_guide` for `planning`, `templates`, `layout`, `troubleshooting`, `diagnostics` or `quality` as needed.
 
 ## Prepare and save the source
 
 - `check_packages` checks exact `.sty` (package) and `.cls` (class) names. Read `kind` and `state`. `not_checked` means unknown even when `available` is false. See `suggestedName` or `suggestedNames` for spelling and `provides` for known files of a distribution. Search and font family checks ignore case.
-- `check_document_requirements` checks classes, packages, distributions, fonts and character coverage. Omit `engine` for the server default. The result names the engine used. For saved revisions, it can inspect entrypoint declarations. Compile to verify them. If `externalProcessing.state` is `depends_on_use`, normal use needs a program the Renderer cannot run even with the package installed. Check options and commands against `supportedUse`.
+- `check_document_requirements` checks classes, packages, distributions, fonts and character coverage. Omit `engine` for the server default. It reports the engine used and can inspect saved entrypoint declarations. Compile to verify them. If `externalProcessing.state` is `depends_on_use`, normal use needs a program the Renderer cannot run even with the package installed. Check options and commands against `supportedUse`.
 - `list_projects` by name: omit `project` and `sources`, match `displayName`. Only `sources: true` accepts the `project` filter. Use `sourceId` or `jobId` for files. Page lists and `get_project_draft` with `pageSize` and `nextCursor` as `cursor`.
 - Resume with `get_project` and, if available, `get_project_document_state`. Use the exact `projectId` and `revisionId` for `list_project_revision_files` and `get_project_revision_file`. Read the entrypoint, included text, and local styles. Pass `nextOffset` as `offset` until null (UTF-16 units for text). Read fully before replacement.
 - Keep the `conditions.version` you read with `get_project_document_state` before editing. Pass it as `conditionsVersion` to `update_project_file` or `save_project_draft`. If the read returned `conditions: null`, pass `conditionsVersion: null`. The saved revision records the conditions you worked from even if another editor updates them during the edit.

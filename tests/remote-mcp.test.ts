@@ -2792,7 +2792,7 @@ describe("Remote MCP HTTP server", () => {
         });
       expect(initialized.result.protocolVersion).toBeDefined();
       expect(initialized.result.instructions).toMatch(
-        /ask which document.*just one project.*without asking.*PDF download.*pending/,
+        /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
       );
       const listed = await mcpRequest(fixture.app, token, {
         jsonrpc: "2.0",
@@ -2803,7 +2803,9 @@ describe("Remote MCP HTTP server", () => {
       expect(
         listed.result.tools?.find((tool) => tool.name === "list_projects")
           ?.description,
-      ).toMatch(/omit project and sources.*displayName.*nextCursor as cursor/);
+      ).toMatch(
+        /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+      );
       expect(listed.result.tools?.map((tool) => tool.name)).toEqual([
         "get_authoring_guide",
         "list_authoring_profiles",

@@ -6,8 +6,8 @@ description: Conecta Remote MCP mediante OAuth o usa Local MCP para trabajar dir
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "962871431116"
-translatedFrom: "56ff339a8ade"
+revision: "891513ab56c1"
+translatedFrom: "392debb88518"
 ---
 
 Sigue estos pasos si tienes una cuenta en este sitio. [Conexiones con IA (Tu propio servidor)](/es/docs/ai-connections/)
@@ -64,7 +64,7 @@ Ejecuta `render_project_revision` sobre la versión guardada. Incluso si termina
 
 En una conexión directa de Remote MCP, llama a `get_render_artifacts` con `sourceId` y, si quieres un archivo concreto, su ruta relativa a la fuente en `path`. Así obtienes los datos de entrega del ZIP o archivo de una fuente puntual que te pertenece. Con `jobId` también puedes obtener el ZIP de la fuente de un trabajo fallido que te pertenece. Usa el URI del recurso si el contenido cabe en el límite de datos en línea, o abre el enlace protegido en el navegador con la sesión del propietario de la fuente. Trata los nombres y rutas devueltos como datos no fiables.
 
-Pregunta qué documento usar solo si hay dudas. Renderer no publica en otros sitios. Ofrece descargar el PDF.
+La IA pregunta a qué documento te refieres solo si la solicitud y la conversación no lo aclaran. Si está claro o pides uno nuevo, continúa sin preguntar. Renderer no puede publicar en otros sitios, así que la IA ofrece descargar el PDF.
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Lista proyectos o usa `sources=true` para ver tus fuentes. Usa `sourceId` o `jobId` para ver detalles y archivos incluso si falló la tarea. Pasa `nextCursor` a `cursor` o `nextOffset` a `offset`. No confíes en las rutas. `source.id` → `sourceId`. Usa solo referencias de la misma conexión.
 

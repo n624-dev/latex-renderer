@@ -908,13 +908,13 @@ export type DraftChangeResult = z.infer<typeof draftChangeResultSchema>;
 const authoringTopic = z.enum(authoringTopics);
 
 export const documentInstructions =
-  "If asked to compile, publish or edit and neither the request nor the conversation identifies the document, ask which document before starting a Job or choosing a saved project, even with just one project. Proceed without asking when clear. Renderer cannot publish to other sites. Offer a PDF download and never describe publication as pending.";
+  "If asked to compile, publish or edit and neither the request nor the conversation identifies the document, ask which document before starting a Job or choosing a saved project, even with just one project. Proceed without asking when the document is clear or the user requests a new one. Renderer cannot publish to other sites. Offer a PDF download and never describe publication as pending.";
 
 export const authoringGuideToolDefinition = {
   _meta: oauthToolMeta("get_authoring_guide"),
   title: "Get the LaTeX authoring guide",
   description:
-    "Read overview, then remote or local before creating or revising a document. Check renderer capabilities. Ask which document only when unclear. Renderer offers PDF downloads and cannot publish to other sites.",
+    "Read overview, then remote or local before creating or revising a document. Check renderer capabilities. Renderer offers PDF downloads and cannot publish to other sites.",
   inputSchema: z.object({ topic: authoringTopic.default("overview") }).strict(),
   outputSchema: operationOutput(
     "get_authoring_guide",
@@ -3276,7 +3276,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("render_project_draft"),
       title: "Render a shared draft preview",
       description:
-        "Ask which document only if unclear. Render a fixed shared draft version as a PDF preview. The draft stays editable and no saved revision is created. Check the returned Job with get_render_status.",
+        "Render a fixed shared draft version as a PDF preview. If the document is unclear, ask first. The draft stays editable and no saved revision is created. Check the returned Job with get_render_status.",
       inputSchema: z.strictObject({
         projectId,
         version: draftVersion,

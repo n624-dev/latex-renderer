@@ -14,11 +14,12 @@ import { authoringExamples } from "./helpers/authoring-examples.js";
 
 const skill = "integrations/latex-renderer/skills/latex-renderer";
 const remoteTools = Object.keys(rendererMcpToolPolicies);
-const localTools = (
+const bundledTools = (
   JSON.parse(readFileSync("client/mcpb/manifest.json", "utf8")) as {
-    tools: Array<{ name: string }>;
+    tools: Array<{ name: string; description: string }>;
   }
-).tools.map(({ name }) => name);
+).tools;
+const localTools = bundledTools.map(({ name }) => name);
 
 /** Operation names in a guide start with the verb of a real operation. Other
  * identifiers, such as field values, do not. */
@@ -33,15 +34,34 @@ function operations(markdown: string): string[] {
 }
 
 describe("authoring guide", () => {
+  it("describes the operation first in the bundled tool list", () => {
+    const description = (name: string) =>
+      bundledTools.find((tool) => tool.name === name)?.description;
+    expect(description("list_projects")).toMatch(
+      /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+    );
+    for (const name of ["list_projects", "get_authoring_guide"])
+      expect(description(name)).not.toMatch(/\bask\b/i);
+    for (const name of [
+      "create_render_job",
+      "render_project",
+      "render_project_revision",
+      "render_project_draft",
+    ])
+      expect(description(name)).toMatch(
+        /^(Create|Render|Queue) .*If the document is unclear, ask first\./,
+      );
+  });
+
   it.each(["overview", "local", "remote"] as const)(
     "clarifies ambiguous requests in %s",
     async (topic) => {
       const { body } = await getAuthoringGuide(topic);
       expect(body).toContain(
-        "ask which document only if the conversation leaves it unclear",
+        "If it is unclear which document to compile, publish or edit, ask before choosing a saved project (even the only one) or starting a Job.",
       );
       expect(body).toContain(
-        "before choosing a saved project (even the only one) or starting a Job",
+        "Do not ask if the request or conversation identifies the document or the user requests a new one.",
       );
       expect(body).toContain(
         "Renderer cannot publish to other sites. Offer a PDF download. Never call publication pending.",

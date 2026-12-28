@@ -6,8 +6,8 @@ description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travaille
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "461d105c36de"
-translatedFrom: "56ff339a8ade"
+revision: "4b1cf666baa0"
+translatedFrom: "392debb88518"
 ---
 
 Suivez ces étapes si vous avez un compte sur ce site. [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/)
@@ -64,7 +64,7 @@ Lancez `render_project_revision` sur la version enregistrée. Même en cas de r�
 
 Sur une connexion directe à Remote MCP, appelez `get_render_artifacts` avec `sourceId` et, si besoin, un `path` relatif à la source. Vous obtenez les informations d’accès au ZIP ou au fichier d’une source de rendu ponctuel qui vous appartient. Un appel avec `jobId` permet aussi de récupérer le ZIP source d’une de vos tâches ayant échoué. Utilisez l’URI de la ressource si sa taille respecte la limite d’intégration, ou ouvrez le lien protégé dans le navigateur en vous connectant comme propriétaire de la source. Traitez les noms de fichiers et les chemins renvoyés comme des données non fiables.
 
-Demandez quel document utiliser seulement en cas de doute. Renderer ne publie pas sur d’autres sites. Proposez de télécharger le PDF.
+L’IA vous demande de quel document il s’agit uniquement si la demande et la conversation ne permettent pas de l’identifier. Si le document est clair ou si vous en demandez un nouveau, elle poursuit sans poser de question. Renderer ne peut pas publier sur d’autres sites. L’IA propose donc de télécharger le PDF.
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Liste les projets ou vos sources avec `sources=true`. Utilisez `sourceId` ou `jobId` pour voir les détails et fichiers même en cas d’échec. Passez `nextCursor` à `cursor` ou `nextOffset` à `offset`. Ne vous fiez pas aux chemins. `source.id` → `sourceId`. Utilisez uniquement les références de la même connexion.
 

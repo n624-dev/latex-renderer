@@ -1,6 +1,6 @@
 # Local MCP and CLI workflow
 
-For compile, publish or edit requests, ask which document only if the conversation leaves it unclear. Ask before choosing a saved project (even the only one) or starting a Job. Renderer cannot publish to other sites. Offer a PDF download. Never call publication pending.
+If it is unclear which document to compile, publish or edit, ask before choosing a saved project (even the only one) or starting a Job. Do not ask if the request or conversation identifies the document or the user requests a new one. Renderer cannot publish to other sites. Offer a PDF download. Never call publication pending.
 
 One directory or ZIP per Source, one entrypoint per Job. Check `get_renderer_capabilities` and use `check_packages` for exact `.sty` or `.cls` names. `not_checked` means unknown.
 

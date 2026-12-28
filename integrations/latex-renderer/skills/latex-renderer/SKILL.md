@@ -5,7 +5,7 @@ description: Create, revise, render, and verify LaTeX documents with LaTeX Rende
 
 # LaTeX Renderer
 
-For compile, publish or edit requests, ask which document only if the conversation leaves it unclear. Ask before choosing a saved project (even the only one) or starting a Job. Renderer cannot publish to other sites. Offer a PDF download. Never call publication pending.
+If it is unclear which document to compile, publish or edit, ask before choosing a saved project (even the only one) or starting a Job. Do not ask if the request or conversation identifies the document or the user requests a new one. Renderer cannot publish to other sites. Offer a PDF download. Never call publication pending.
 
 Use this workflow for document creation, conversion, revision, or layout investigation with LaTeX Renderer. Answer general TeX questions directly when the user asks only for an explanation.
 

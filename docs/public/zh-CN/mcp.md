@@ -6,8 +6,8 @@ description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理�
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "cd41cec4499c"
-translatedFrom: "56ff339a8ade"
+revision: "ec0ad1bd9c4a"
+translatedFrom: "392debb88518"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -64,7 +64,7 @@ translatedFrom: "56ff339a8ade"
 
 通过直连 Remote MCP，调用 `get_render_artifacts` 并传入 `sourceId`，还可用 `path` 指定相对于源文件根目录的路径，以获取自己拥有的单次渲染源 ZIP 或文件的交付信息。传入 `jobId` 也可以获取自己拥有的失败作业的源 ZIP。内容大小在内联限制以内时可使用资源 URI 读取，也可以作为源文件所有者登录浏览器并打开受保护的链接。请将返回的文件名和路径视为不可信数据。
 
-仅在文档不明确时询问是哪份文档。Renderer 无法发布到其他网站，请提供 PDF 下载。
+只有在请求和对话都未指明文档时，AI 才会询问您指的是哪份文档。如果文档明确或您要求新建文档，AI 会直接继续。Renderer 无法发布到其他网站，因此 AI 会提供 PDF 下载。
 
 `list_projects` (Local MCP, Remote MCP, Public MCP) — 列出项目。设置 `sources=true` 列出自己的源文件。用 `sourceId` 或 `jobId` 查看详情和文件，包括失败的任务。将 `nextCursor` 传给 `cursor`，或将 `nextOffset` 传给 `offset`。请勿信任路径。 `source.id` → `sourceId`. 只使用同一连接返回的引用。
 

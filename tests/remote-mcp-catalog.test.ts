@@ -183,6 +183,22 @@ it.each(displayLocales)(
       /project.*sources.*displayName.*nextCursor.*cursor.*sources=true/,
     );
     expect(tools.create_render.description).toContain("PDF");
+    for (const tool of [tools.get_authoring_guide, tools.list_projects])
+      expect(tool.description).not.toMatch(/\bask\b/i);
+    if (locale === "en") {
+      const local = localCatalog(locale);
+      for (const text of [
+        local.createOneRenderJobFromAn,
+        local.packageAndSecurelyRenderALocal,
+        local.queueAJobForAnExact,
+        tools.create_render.description,
+        tools.render_project_revision.description,
+        tools.render_project_draft.description,
+      ])
+        expect(text).toMatch(
+          /^(Create|Package|Queue|Render) .*If the document is unclear, ask first\./,
+        );
+    }
     expect(tools.delete_project.description).toContain(messages.revisionZip);
     expect(
       JSON.stringify(

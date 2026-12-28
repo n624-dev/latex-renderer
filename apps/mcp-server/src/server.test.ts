@@ -529,7 +529,7 @@ describe("local MCP v2", () => {
     const { initialization } = await connect(operations);
     const { instructions } = asRecord(initialization);
     expect(instructions).toMatch(
-      /ask which document.*just one project.*without asking.*PDF download.*pending/,
+      /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
     );
     expect(instructions).toContain(
       "The bundled body returned by get_authoring_guide provides workflow guidance.",
@@ -2914,7 +2914,9 @@ describe("local MCP v2", () => {
 
     expect(
       tools.find((tool) => tool.name === "list_projects")?.description,
-    ).toMatch(/omit project and sources.*displayName.*nextCursor as cursor/);
+    ).toMatch(
+      /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+    );
     expect(tools.map((tool) => tool.name)).toEqual([
       ...MCP_TOOL_NAMES,
       "get_authoring_guide",

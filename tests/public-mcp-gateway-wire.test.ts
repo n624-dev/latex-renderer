@@ -2862,12 +2862,14 @@ describe("public gateway wire", () => {
       clientInfo: { name: "fixture", version: "1" },
     });
     expect(initialized.result.instructions).toMatch(
-      /ask which document.*just one project.*without asking.*PDF download.*pending/,
+      /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
     );
     const { result } = await gateway.catalog();
     expect(
       result.tools.find((tool) => tool.name === "list_projects")?.description,
-    ).toMatch(/omit project and sources.*displayName.*nextCursor as cursor/);
+    ).toMatch(
+      /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+    );
     const owner = { userId, scopes: ["mcp:render"] as const };
     for (const name of ["First", "Second"]) renders.createProject(owner, name);
     for (const call of [direct, gateway.call]) {

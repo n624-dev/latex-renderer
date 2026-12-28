@@ -36,19 +36,19 @@
     },
     {
       "name": "create_render_job",
-      "description": "Ask which document only if unclear. Create one Job from a Source and explicit entrypoint."
+      "description": "Create one Job from a Source and explicit entrypoint. If the document is unclear, ask first."
     },
     {
       "name": "render_project",
-      "description": "Ask which document only if unclear. Render one explicitly selected local project."
+      "description": "Render one explicitly selected local project. If the document is unclear, ask first."
     },
     {
       "name": "get_authoring_guide",
-      "description": "Read the bundled LaTeX authoring guide. Ask which document only if unclear. Renderer cannot publish to other sites. Offer a PDF download."
+      "description": "Read the bundled LaTeX authoring guide. Renderer cannot publish to other sites. Offer a PDF download."
     },
     {
       "name": "list_projects",
-      "description": "Ask which document only if unclear. For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true. Use sourceId or jobId for Source details and files."
+      "description": "List projects, or set sources=true for your Sources. To find a project by name, omit project and sources. Match displayName and pass nextCursor as cursor for more. Use project only to filter Sources with sources=true. Use sourceId or jobId for Source details and files."
     },
     {
       "name": "get_project",
@@ -76,7 +76,7 @@
     },
     {
       "name": "render_project_revision",
-      "description": "Ask which document only if unclear. Queue a render for an exact saved revision."
+      "description": "Queue a render for an exact saved revision. If the document is unclear, ask first."
     },
     {
       "name": "get_project_revision_downloads",
@@ -168,7 +168,7 @@
     },
     {
       "name": "render_project_draft",
-      "description": "Ask which document only if unclear. Queue or reuse a PDF preview of a shared draft version with explicit rendering and draft editing permissions."
+      "description": "Queue or reuse a PDF preview of a shared draft version with explicit rendering and draft editing permissions. If the document is unclear, ask first."
     },
     {
       "name": "save_project_draft",
