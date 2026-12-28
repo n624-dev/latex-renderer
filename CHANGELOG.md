@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.12.0-rc.1 - 2026-12-28
+
 - The project deletion dialog now separates immediate, irreversible changes from file expiry. Connection screens use the site icon, and the approval header keeps the account visible on narrow screens.
 - Sign-in separates password and external login when both are available. The gateway shows both connection methods together. Renderer shows the signed-in account alongside the connection request and describes permissions in plain language.
 - MCP reports invalid arguments in both text and structured errors, explains confirmed preview delays and distinguishes accepted cancellation requests from completed cancellations. MCP, the web app and the CLI warn users to save revision source ZIPs before deleting a project.
