@@ -544,6 +544,17 @@ export class PreviewsRepository {
         409,
       );
   }
+  hasQueuedBetween(after: string, through: string): boolean {
+    // A retry keeps its original creation time but updates its queue time.
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM ${previewQueueSql} WHERE status='queued' AND attempt<3
+           AND updated_at>? AND updated_at<=? LIMIT 1`,
+        )
+        .get(after, through) !== undefined
+    );
+  }
   claim(workerId: string, timestamp: string): PreviewRequest | undefined {
     // Expired work still blocks new I/O until the daemon has been checked by
     // recovery. A lease timeout is not evidence that its container has exited.

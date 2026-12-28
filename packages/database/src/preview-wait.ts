@@ -37,18 +37,27 @@ const previewHoldKey = "worker_preview_busy";
 const previewHoldMaxAgeMs = 10_000;
 export function previewAdmissionPublisher(db: RendererDatabase) {
   let last = db.settings.value<string | null>(previewHoldKey, null);
+  let skippedSample: string | undefined;
   return (assessment?: { state: string; checkedAt: string }) => {
     const current =
       assessment && isHostBusy(assessment.state) ? assessment.checkedAt : null;
-    if (current === last) return;
-    // Refresh an ongoing hold every two five-second samples. Clear it
-    // immediately on recovery or an inconclusive reading.
+    if (current === last || current === skippedSample) return;
+    // A new request needs a sample taken after it queued. For an unchanged
+    // queue, refresh every two samples and check each sample only once.
     if (current !== null && last !== null) {
       const elapsed = Date.parse(current) - Date.parse(last);
-      if (elapsed >= 0 && elapsed < previewHoldMaxAgeMs) return;
+      if (
+        elapsed >= 0 &&
+        elapsed < previewHoldMaxAgeMs &&
+        !db.previews.hasQueuedBetween(last, current)
+      ) {
+        skippedSample = current;
+        return;
+      }
     }
     db.settings.upsert(previewHoldKey, current, "system", nowIso());
     last = current;
+    skippedSample = undefined;
   };
 }
 

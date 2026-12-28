@@ -165,6 +165,44 @@ describe("PNG sizes over HTTP", () => {
       );
   }
 
+  it.each(["default", "variant"] as const)(
+    "reports the first busy sample covering a newly queued %s page",
+    async (kind) => {
+      const { database } = await fixture();
+      const resolution = kind === "variant" ? dpi300 : undefined;
+      const publish = previewAdmissionPublisher(database);
+      const now = Date.now();
+      const at = (offset: number) => new Date(now + offset).toISOString();
+      const hold = (offset: number) =>
+        publish({ state: "memory_pressure", checkedAt: at(offset) });
+      const wait = () =>
+        waitForPreview(database, jobId, 2, {}, { resolution, timeoutMs: 1 });
+
+      hold(-6000);
+      const queuedAt = at(kind === "variant" ? -1500 : -1000);
+      database.previews.request(jobId, 2, queuedAt, {}, resolution);
+      // The previous reading was taken before this request entered the queue.
+      hold(-2000);
+      expect(
+        database.settings.value<string | null>("worker_preview_busy", null),
+      ).toBe(at(-6000));
+      await expect(wait()).rejects.toMatchObject({
+        code: "PREVIEW_PENDING",
+        message: "Preview is not ready; retry shortly",
+      });
+      hold(-1000);
+      await expect(wait()).rejects.toMatchObject({
+        code: "PREVIEW_PENDING",
+        message: "The rendering service is busy. New work is waiting.",
+        details: { retryAfterSeconds: 2 },
+      });
+      hold(0);
+      expect(
+        database.settings.value<string | null>("worker_preview_busy", null),
+      ).toBe(at(-1000));
+    },
+  );
+
   it.each(["queued", "running"] as const)(
     "keeps a %s size pending without writes after the DPI limit drops",
     async (status) => {
