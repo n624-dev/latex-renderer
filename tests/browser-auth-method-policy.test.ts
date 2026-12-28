@@ -114,7 +114,13 @@ describe("per-method browser authentication policy", () => {
         },
       );
       expect(response.status).toBe(200);
-      expect(await response.text()).toContain("接続を承認");
+      const html = await response.text();
+      expect(html).toContain("接続を承認");
+      expect(html).toContain(
+        `<bdi>${session.principal.user.display_name}</bdi>`,
+      );
+      expect(html).not.toContain(session.token);
+      expect(html).not.toContain(session.csrfToken);
       expect(
         remoteAuth.authenticateSession(request(session.token))?.user.id,
       ).toBe("user_owner");

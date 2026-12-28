@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Egen server)
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "8bff45bba757"
-translatedFrom: "eb4112a91497"
+revision: "29374dfe1c34"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
@@ -47,13 +47,13 @@ Kontrollera vem som begär åtkomst och vart webbläsaren återvänder. Om domä
 
 ### HTTPS {#https}
 
-Om administratören har aktiverat offentlig HTTPS på port 443 anger du ett värdnamn som `latex.example.com` under **Din adress till LaTeX Renderer** eller klistrar in sidans adress från webbläsaren. Välj **Fortsätt**, logga in i Renderer och godkänn åtkomsten.
+Om administratören har aktiverat offentlig HTTPS på port 443 anger du ett värdnamn som `latex.example.com` under **Din adress till LaTeX Renderer** eller klistrar in sidans adress från webbläsaren. Välj **Fortsätt**, logga in i Renderer. Kontrollera kontot uppe till höger innan du godkänner.
 
 ### Agent {#エージェント}
 
 Se till att du kan nå Renderer, till exempel via LAN eller VPN.
 
-1. För en privat server måste administratören registrera och starta en agent som ansluter till gatewayen. Välj **Min server kan inte nås från internet** → **Hämta en anslutningskod**.
+1. För en privat server måste administratören registrera och starta en agent som ansluter till gatewayen. Välj **Hämta en anslutningskod**.
 2. Logga in i Renderer och öppna **AI-anslutningar** i kontomenyn. Om alternativet saknas lägger du till `/oauth/relay` i slutet av serveradressen och öppnar den. Ange de åtta siffrorna under **Anslutningskod** och välj **Fortsätt**. Som standard har du fem minuter på dig att godkänna åtkomsten från det att du öppnar sidan för samtycke. Därefter upphör koden att gälla.
 3. Kontrollera app och behörigheter. Välj **Tillåt åtkomst** och sedan **Kontrollera godkännandet** i den ursprungliga webbläsaren.
 
@@ -108,6 +108,10 @@ Gatewayen sparar anslutningsuppgifter, konto-ID, visningsnamn om Renderer anger 
 - Vänta vid **Under underhåll** eller `429`. Kontrollera jobbet efter ett avbrott innan du skickar det igen.
 
 ## Serveradministration {#管理者向けの操作}
+
+Öppna **HTTPS-relä** i serverinställningarna för att kontrollera den offentliga adressen. `/mcp` och `/.well-known/oauth-protected-resource/mcp` måste gå att nå via HTTPS på port 443.
+
+Du kan också kontrollera status med `sudo n624-latex server ai https status --json`. Granska ändringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable` och upprepa kommandot med `--approval ID` för att godkänna. Normalt startas Remote MCP om. Om tjänsten har stoppats eller kraschat sparas inställningen utan att tjänsten startas. Reläet förblir avstängt vid nästa start. Nyckeln som delas med agenten finns kvar när du stänger av reläet.
 
 `server ai` godtar även det tidigare namnet `server chatgpt`. Skjut upp inställningen med `--skip`. Registrera agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Konfigurera och starta tjänsten separat och kontrollera den med `sudo n624-latex server ai --status`.
 

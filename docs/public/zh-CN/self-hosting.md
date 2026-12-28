@@ -4,10 +4,10 @@ category: 自托管
 title: 在自己的服务器上运行
 description: 了解支持的部署架构，准备服务器，并完成初始设置、更新和备份。
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "8ec027babd5c"
-translatedFrom: "b6a31fc99c22"
+revision: "0dfc69258189"
+translatedFrom: "f29039b51758"
 ---
 
 ## 安装方式 {#現在の提供状況}
@@ -223,14 +223,16 @@ MemoryMax=2G
 >
 > Image Manager 默认每 24 小时清理未使用的受管理镜像。当前和上一回滚版本的基础及运行时镜像，以及被配置引用的镜像受保护。其他受管理镜像创建满 24 小时后可删除；未使用的构建缓存以 2 GiB 为清理目标。这不是整个 Docker 存储的容量上限。
 >
-> 可在 `/etc/latex-renderer/renderer.env` 中调整设置，待 TeX 更新结束后通过 `sudo systemctl restart latex-renderer-image-manager.service` 生效。
+> 可在 `/etc/latex-renderer/renderer.env` 中调整设置，待 TeX 更新结束后通过 `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service` 生效。
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — 保留旧渲染镜像用于预览。关闭可节省磁盘空间。如果原镜像已删除，新预览将使用当前镜像，显示效果可能有所不同。
 > - `INTERVAL_HOURS` 为 `0` 时禁用自动清理，也可设为 `1` 至 `720` 小时。启动 5 分钟后，每 5 分钟检查是否到期。更新或部署期间会因共用锁而推迟。Web 和 CLI 手动清理不等待保留期，只清理未受保护的内容。
 > - `RETENTION_HOURS` 可设为 `0` 至 `8760` 小时，`BUILD_CACHE_MAX_GIB` 可设为 `0` 至 `1024` GiB。
 > - 从 `1.3.4-rc.2` 开始，非 root Docker 的 Buildx 元数据移至 worker 主目录的 `.docker/buildx-worker` 下，避免与 root 构建发生权限冲突。旧配置镜像和手动恢复目录不会自动删除。只应逐项删除确认不需要的内容，不要直接删除 Docker 数据目录。

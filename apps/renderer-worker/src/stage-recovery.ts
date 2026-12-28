@@ -4,6 +4,17 @@ import type { RendererDatabase, StaleLeaseRow } from "@latex-renderer/database";
 import { nowIso } from "@latex-renderer/shared";
 import type { WorkerConfig } from "./config.js";
 
+export function referencedOutputGenerations(
+  db: RendererDatabase,
+  jobId: string,
+) {
+  const result = new Set(db.artifacts.referencedGenerations(jobId));
+  const checkpoint = db.outputStages.checkpoint(jobId);
+  if (checkpoint?.pdf_generation != null) result.add(checkpoint.pdf_generation);
+  if (checkpoint?.svg_generation != null) result.add(checkpoint.svg_generation);
+  return result;
+}
+
 /** Called only after the recovery lease fences the old Worker AND every daemon
  * container for that Job has been proven stopped. No published reference or
  * transfer lease may be discarded, including a PDF retained across SVG failure. */
@@ -37,12 +48,7 @@ export async function pruneRecoveredStageAttempt(
   const references = db.transaction(() => {
     if (!stillOwned() || db.artifacts.hasActiveTransfers(job.id, nowIso()))
       return undefined;
-    const result = new Set(db.artifacts.referencedGenerations(job.id));
-    if (checkpoint?.pdf_generation != null)
-      result.add(checkpoint.pdf_generation);
-    if (checkpoint?.svg_generation != null)
-      result.add(checkpoint.svg_generation);
-    return result;
+    return referencedOutputGenerations(db, job.id);
   });
   if (!references) return;
   const storage = resolve(config.storageRoot),

@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Assistente di configurazione del server
 description: Configura autenticazione, HTTPS e limiti di esecuzione su un server preparato, dal browser o dal terminale.
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "7c89a79011a6"
-translatedFrom: "936a2a06cb60"
+revision: "d9b2d3ca7b45"
+translatedFrom: "2d7dc3f7b833"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Impostazioni](/admin/settings/) → **Lunghezza massima della coda** → **Modifica**. Per rimuovere la modifica scegli **Ripristina il valore predefinito dell’host**, indica un motivo e conferma. Impostare o rimuovere una modifica richiede l’accesso in scrittura all’Admin API. Solo un proprietario può aumentare un limite.
 
+In Amministrazione → Utenti, apri **Utilizzo e limiti** per vedere lo spazio occupato, i processi in attesa o in corso, i limiti e la loro origine. Solo i proprietari possono aumentare i limiti, anche con un ripristino. Ridurli preserva i file e i processi accettati. Ogni utente può vedere i propri limiti in Archiviazione o con `n624-latex projects storage <project-id>`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Condizioni per avviare un rendering {#start-conditions}
 
 Prima dell’avvio, il Worker controlla la RAM libera, la pressione della memoria, la pressione dell’I/O su disco e lo spazio di archiviazione libero. Finché una condizione non è soddisfatta, i nuovi processi restano in coda. Partono automaticamente quando tutte le condizioni sono soddisfatte. I processi in corso proseguono. I controlli non riservano memoria e non cambiano il limite di memoria di un rendering in corso.
@@ -141,6 +149,14 @@ sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
 ```
 
+### Conserva le immagini di rendering precedenti per le anteprime {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — Disattiva per risparmiare spazio. Se manca l’immagine originale, le nuove anteprime usano quella attuale e possono apparire diverse. I PDF salvati e le anteprime esistenti restano invariati.
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
+```
+
 ### Limitare i nuovi processi durante una lunga carenza di risorse {#shortage-limit}
 
 Per impostazione predefinita, il server continua ad accettare processi anche quando mancano risorse e li lascia in attesa. Può anche smettere di accettare nuovi processi quando nessuno è riuscito a partire per un certo numero di minuti consecutivi. Indica da 5 a 1440 minuti. Il valore predefinito `0` disattiva il limite.
@@ -156,12 +172,36 @@ La [pagina Sistema](/admin/system/) mostra se il limite è attivo. Solo un propr
 
 ### Conservazione di risultati e sorgenti {#render-retention-controls}
 
-Usa `--user` per fissare un limite per utente entro quello del server. Imposta `allow_project_artifact_pinning` a 0 per impedire nuove conservazioni a lungo termine. Quelle esistenti restano valide. Solo un proprietario può revocare il blocco.
+**Applica la conservazione ai dati esistenti** — `POST /system/retention`, `admin:jobs:write`
+
+- **Dati da modificare** — Risultati (`outputs`) / File di input (`sources`)
+- **Si applica a** — Un utente (`--user <user-id>`) / Tutti gli utenti
+
+Nella sezione di amministrazione puoi saltare una pagina senza modificarla. Vengono anticipate solo le scadenze conteggiate in questa pagina. Se i dati cambiano, verifica di nuovo la stessa pagina e conferma il nuovo piano.
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Imposta ore e conservazione a lungo termine nei limiti utente. Solo il proprietario può estendere la durata della cronologia, anche con un ripristino.
+
+- Prossima pulizia — Conservazione della cronologia degli input (`source_history_retention_days`), Conservazione del registro di controllo (`audit_log_retention_days`).
+- Nuovi progetti (`project_output_mode`) — A tempo `timed`, Solo versione finale `final`, Conversioni selezionate `individual`, Ultima conversione riuscita `latest`, Tutte le conversioni riuscite `all`
+- Consenti di conservare i risultati delle conversioni senza scadenza (`allow_project_artifact_pinning`) — Sì `allow`, No `deny`
+
+Se il server o l’account vieta la conservazione senza scadenza, i risultati dei nuovi progetti scadono indipendentemente dall’opzione predefinita.
+
+Usa `--user` per fissare un limite per utente entro quello del server. Imposta `allow_project_artifact_pinning` a `deny` per impedire nuove conservazioni a lungo termine. Quelle esistenti restano valide. Solo un proprietario può revocare il blocco.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 In [Impostazioni nell’area di amministrazione](/admin/settings/) puoi esaminare le impostazioni in vigore e visualizzare un’anteprima delle modifiche, anche con `n624-latex admin system config preview <key> [value]`. Imposta separatamente la conservazione dei risultati singoli, dei risultati dei progetti e delle sorgenti singole. Ogni nuovo lavoro registra questi valori all’ammissione. Anche per le anteprime delle bozze le impostazioni vengono registrate all’accettazione. Si applica ai nuovi lavori accettati. La pulizia usa il valore predefinito dell’host per i record precedenti privi di un valore registrato. Vedi [conservazione dei risultati e protezione dei download](/it/docs/api/#render-retention).
 
@@ -201,3 +241,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Ripristino in sospeso — `sudo n624-latex server config recover`
+
+## Invio delle notifiche {#notification-delivery}
+
+L’invio è disattivato per impostazione predefinita. Dopo l’installazione il proprietario del server può scegliere gli eventi per destinazione nel browser o nel terminale, salvare e inviare una prova. Usa HTTPS con una chiave HMAC di almeno 32 caratteri o SMTP. Per SMTP, scegli TLS fin dall’inizio (di solito sulla porta 465) o STARTTLS (di solito sulla porta 587).
+
+Scegli gli eventi. Lascia vuoti tutti i campi della destinazione per mantenerla. Modificarla o disattivarla elimina i messaggi in attesa. Se mantieni la destinazione, vengono eliminati solo i messaggi in attesa per gli eventi deselezionati.
+
+La prova usa la destinazione salvata. Applica prima le modifiche al canale. Controlla l’ID prima di confermare. Cambia quando sostituisci la destinazione e non rivela l’indirizzo.
+
+Se il test è in coda, il server lo ha accettato. Verifica la ricezione a destinazione. Se hai dubbi sull’accettazione, controlla lo stato della consegna nelle notifiche di Admin Web prima di riprovare.
+
+Se la destinazione salvata o gli eventi del canale cambiano durante la verifica, la procedura guidata annulla il salvataggio, la disattivazione o la prova. Riapri le impostazioni di invio delle notifiche e controlla i valori attuali.
+
+Il server segnala l’apertura e la risoluzione dei problemi con un massimo di cinque tentativi. I proprietari possono controllare errori e coda, correggere le impostazioni e inviare una prova.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

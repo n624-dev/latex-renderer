@@ -361,9 +361,13 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
     const latest =
       required(project, "project").latestRevision ??
       required(project, "project").revisions[0];
+    const explanation = msg("removeThisProjectFromYourList")
+      .split("\n\n")
+      .map((paragraph) => `<p>${escape(paragraph)}</p>`)
+      .join("");
     dialog = projectDialog(
       msg("projectQuestion", { action: msg("deleteProject") }),
-      `<p><strong>${escape(required(project, "project").displayName)}</strong></p><p>${t("removeThisProjectFromYourList")}</p>${latest ? `<div><a class="btn" download href="${zip(latest)}">${t("projectLatestZip")}</a></div>` : ""}`,
+      `<p><strong>${escape(required(project, "project").displayName)}</strong></p>${explanation}${latest ? `<div><a class="btn" download href="${zip(latest)}">${t("projectLatestZip")}</a></div>` : ""}`,
       msg("deleteProject"),
       async () => {
         await json(fetcher, path, { method: "DELETE", body: "{}" });

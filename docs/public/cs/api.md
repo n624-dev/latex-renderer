@@ -6,8 +6,8 @@ description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7384969b55df"
-translatedFrom: "bcc04dcf25b3"
+revision: "0850cfdf1037"
+translatedFrom: "29265f569c35"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -108,7 +108,7 @@ Výsledky označené jako `not_checked` nejsou ověřené. Při hledání balí�
 | `POST` | `/api/v1/pdf-inspections/compare` | Porovnání výsledků kontroly dvou PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Čtení nebo vyžádání kontroly zadaného PDF |
 
-Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v2` v obou požadavcích.
+Pro podrobnosti o běhu použijte `Prefer: render-production-v1`. Pokud chcete i údaje o písmech, použijte `Prefer: render-production-v2`. Starší servery mohou nepodporovanou předvolbu ignorovat a vrátit HTTP 200. Pokud ve verzi v2 v manifestu chybí `production` nebo v porovnání PDF chybí `executionComparison`, zopakujte daný požadavek s v1.
 
 `fontEvidence` / `fontDiff` — Názvy, vložení a podmnožiny písem v PDF se porovnávají odděleně od registrovaných verzí připnutých ke každé úloze. Nová kontrola se nespustí. Chybějící nebo neúplné záznamy se přeskočí.
 
@@ -134,7 +134,7 @@ Podrobnosti o běhu získáte s hlavičkou `Prefer: render-production-v2` v obou
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Nahrazení podmínek v očekávané verzi |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Nastavení nebo zrušení přijaté revize |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Zobrazit uchování výstupů projektu](/cs/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Smazat nechráněné výsledky (`plan.cleanup`). Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Seznam nebo zápis kontrol PDF projektu |
@@ -171,6 +171,8 @@ Místo `date` zadejte dva časy v UTC. Začátek `createdFrom` se započítává
 `skippedFileNameCount` — Každá stránka uvádí počet zdrojů, které vyhledávání podle názvu přeskočilo kvůli chybějícímu seznamu souborů.
 
 `retentionReason=project` — Uchovává se, dokud jej používá projekt. `retentionReason=job` — Uchovává se, dokud jej používá úloha.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Uchovává se, dokud jej používá projekt. `retention.reasons=["job"]` — Uchovává se, dokud jej používá úloha.
 
 Použijte klíč API pro vykreslování s oprávněním `render:read:own` a ID vstupu z rezervace, ze stavu úlohy nebo z výsledku `create_source` (`source.id`) při přímém spojení přes Remote MCP. Připravený vlastní vstup způsobilý ke stažení jako jednorázový lze stáhnout po dobu jeho uchování, i bez úlohy nebo po jejím selhání. Způsobilost se zaznamená při vytvoření. Vstupy vytvořené úpravou nebo uložením projektu stahujte přes projektové API.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Odstraňuje se, odstraněno nebo vypršelo | V případě potřeby vytvořit novou úlohu |
 
 ### Uchování a ochrana probíhajícího stahování {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Termín a důvody uchování vstupu nebo výsledku. Odkaz má vlastní platnost. `none` = Bez termínu, `unknown` = Neznámé.
 
 Po automatickém odstranění jednorázových výstupů lze úlohu opakovat, dokud jsou dostupné Source a historie úlohy.
 

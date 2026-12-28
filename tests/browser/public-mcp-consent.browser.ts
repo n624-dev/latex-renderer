@@ -1,19 +1,134 @@
 import { aiMessages } from "@latex-renderer/shared/ai-messages";
+import type { Page } from "playwright";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { startGatewayFixture } from "../helpers/gateway-screen.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { expect, it } from "vitest";
-import { checkConsentLayout } from "../helpers/browser-layout.js";
+import { browserMessages } from "../../apps/public-mcp-gateway/src/browser-messages.js";
+import {
+  checkConsentLayout,
+  checkLayout,
+  checkOrDivider,
+  cssPixels,
+} from "../helpers/browser-layout.js";
+
+async function checkConnectionMethods(page: Page, locale: "ja" | "de") {
+  const bounds = async (selector: string) => {
+    const rect = await page.locator(selector).boundingBox();
+    if (!rect) throw new Error("Hidden control " + selector);
+    return rect;
+  };
+  const t = browserMessages[locale];
+  const methods = page.locator(".connection-methods");
+  const divider = methods.locator(".or");
+  const input = page.locator("#renderer");
+  const normalDesktop = new Map<string, { y: number; gap: number }>();
+  for (const error of [false, true]) {
+    if (error) {
+      await input.fill("http://invalid.test/");
+      await input.press("Enter");
+      await page.locator("#address-error[role=alert]").waitFor();
+      expect(await input.inputValue()).toBe("http://invalid.test/");
+    }
+    expect(await methods.locator("h2").allTextContents()).toEqual([
+      t.byAddress,
+      t.byCode,
+    ]);
+    expect(await page.locator("form button").allTextContents()).toEqual([
+      t.continue,
+      t.useCode,
+      t.cancel,
+    ]);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of [1200, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        await checkLayout(page);
+        const logo = await bounds(
+          "header .gateway-brand > svg[aria-hidden=true]",
+        );
+        expect([logo.width, logo.height]).toEqual([22, 22]);
+        const hints = await methods
+          .locator("#address-hint, section:last-child > p")
+          .evaluateAll((nodes) =>
+            nodes.map((el) => {
+              const { fontSize, color } = getComputedStyle(el);
+              return { fontSize, color };
+            }),
+          );
+        expect(hints).toHaveLength(2);
+        expect(hints[1]).toEqual(hints[0]);
+        const [field, next, pair, cancel, row] = await Promise.all([
+          bounds("#renderer"),
+          bounds("button[value=https]"),
+          bounds("button[value=pair]"),
+          bounds("button[value=deny]"),
+          bounds(".connection-methods"),
+        ]);
+        expect(next.width).toBeCloseTo(field.width, 0);
+        expect(next.x).toBeCloseTo(field.x, 0);
+        expect(next.y).toBeGreaterThan(field.y + field.height);
+        expect(cancel.y).toBeGreaterThan(row.y + row.height);
+        expect(cancel.x + cancel.width / 2).toBeCloseTo(
+          row.x + row.width / 2,
+          0,
+        );
+        if (width === 320) {
+          expect(pair.y).toBeGreaterThan(next.y + next.height);
+          await checkOrDivider(divider, t.or);
+        } else {
+          expect(pair.x).toBeGreaterThan(next.x + next.width);
+          const hint = await bounds(
+            ".connection-methods section:last-child > p",
+          );
+          const position = {
+            y: cssPixels(pair.y),
+            gap: cssPixels(pair.y - (hint.y + hint.height)),
+          };
+          if (error) {
+            expect(position).toEqual(normalDesktop.get(colorScheme));
+          } else {
+            const inputGap = cssPixels(next.y - (field.y + field.height));
+            expect(inputGap).toBeCloseTo(12, 1);
+            expect(position.gap).toBeCloseTo(inputGap, 1);
+            normalDesktop.set(colorScheme, position);
+          }
+          expect(
+            await divider.evaluate((el) => [
+              getComputedStyle(el).borderLeftWidth,
+              getComputedStyle(el).fontSize,
+            ]),
+          ).toEqual(["1px", "0px"]);
+          const line = await bounds(".connection-methods .or");
+          expect(line.x).toBeGreaterThan(next.x + next.width);
+          expect(line.x).toBeLessThan(pair.x);
+          expect(line.height).toBeCloseTo(row.height, 0);
+        }
+        const colors = await page
+          .locator("form button")
+          .evaluateAll((nodes) =>
+            nodes.map((el) => getComputedStyle(el).backgroundColor),
+          );
+        expect(colors[0]).toBe(
+          colorScheme === "dark" ? "rgb(4, 94, 222)" : "rgb(5, 109, 255)",
+        );
+        expect(colors.slice(1)).not.toContain(colors[0]);
+      }
+    }
+  }
+}
 
 it.each([
-  ["127.0.0.1", "deny"],
-  ["localhost", "deny"],
-  ["[::1]", "deny"],
-  ["[::1]", "approve"],
+  ["127.0.0.1", "deny", "ja"],
+  ["127.0.0.1", "deny", "de"],
+  ["127.0.0.1", "deny", "en"],
+  ["localhost", "deny", "en"],
+  ["[::1]", "deny", "en"],
+  ["[::1]", "approve", "en"],
 ] as const)(
-  "delivers a consent decision to %s under the gateway form policy (%s)",
-  async (host, decision) => {
+  "delivers a consent decision to %s under the gateway form policy (%s, %s)",
+  async (host, decision, locale) => {
     const browser = await launchTestBrowser();
     const fixture = await startGatewayFixture(host);
     const { origin } = fixture;
@@ -37,14 +152,19 @@ it.each([
       const page = await newTestPage(browser, {
         ignoreHTTPSErrors: true,
         javaScriptEnabled: false,
+        locale,
       });
       await page.goto(fixture.authorize(callback));
+      if (locale !== "en") {
+        await checkConnectionMethods(page, locale);
+      }
       if (decision === "approve") {
         const input = page.getByLabel("Your LaTeX Renderer address");
-        expect(await page.locator("details").getAttribute("open")).toBeNull();
-        expect(await page.locator("button[value=pair]").isVisible()).toBe(
-          false,
-        );
+        expect(await page.locator("details,summary").count()).toBe(0);
+        expect(await page.locator("button[value=pair]").isVisible()).toBe(true);
+        expect(
+          await page.locator(".connection-methods h2").allTextContents(),
+        ).toEqual(["Connect by address", "Connect with a code"]);
         expect(
           await page.locator("button[value=deny]").getAttribute("class"),
         ).toBe("quiet");
@@ -63,7 +183,8 @@ it.each([
         expect(
           await input.evaluate((el) => getComputedStyle(el).outlineStyle),
         ).not.toBe("none");
-        await page.locator("summary").click();
+        expect(await page.locator("details,summary").count()).toBe(0);
+        expect(await page.locator("button[value=pair]").isVisible()).toBe(true);
         await checkConsentLayout(page);
         await page.locator('button[value="pair"]').click();
         const code = await page.locator(".code").innerText();

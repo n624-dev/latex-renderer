@@ -7,6 +7,7 @@ import {
   pdfInspectionDetails,
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
+  localMcpPreviewLimitsPreference,
   localMcpRenderManifestPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
@@ -24,6 +25,7 @@ import {
   localMcpExternalProcessingPreference,
   localMcpCleanupRetentionPreference,
   storageDiagnosticsPreference,
+  storageLimitsPreference,
   type RenderApiScope,
 } from "@latex-renderer/contracts";
 import {
@@ -214,7 +216,16 @@ export function mountAuthoringRoutes(
         projectId: c.req.param("id"),
       },
     );
-    const legacy = c.req.header("Prefer") !== storageDiagnosticsPreference;
+    const prefer = c.req.header("Prefer");
+    if (prefer === storageLimitsPreference) {
+      return c.json(
+        deps.database.readSnapshot(() => ({
+          ...storage.usage(owner, projectId, deps.maxUserStorageBytes),
+          activeJobs: storage.activeJobs(owner.userId),
+        })),
+      );
+    }
+    const legacy = prefer !== storageDiagnosticsPreference;
     const usage = storage.usage(
       owner,
       projectId,
@@ -444,7 +455,8 @@ export function mountAuthoringRoutes(
   router.get(routes.get_renderer_capabilities.suffix, async (c) => {
     const preference = c.req.header("Prefer");
     const includeReport =
-      preference === localMcpOperationAvailabilityPreference;
+      preference === localMcpOperationAvailabilityPreference ||
+      preference === localMcpPreviewLimitsPreference;
     const identity = renderKey(c, includeReport ? undefined : "render:create");
     parse(definitions.get_renderer_capabilities.inputSchema, c.req.query());
     // Older clients validate a strict response without connection details.
@@ -477,12 +489,18 @@ export function mountAuthoringRoutes(
     return c.json({
       capabilities: {
         ...capabilities,
-        connection: mcpConnectionCapabilities(operations, [
-          "local_file",
-          ...(operations.includes("get_render_preview_crop")
-            ? ["inline_image" as const]
-            : []),
-        ]),
+        connection: mcpConnectionCapabilities(
+          operations,
+          [
+            "local_file",
+            ...(operations.includes("get_render_preview_crop")
+              ? ["inline_image" as const]
+              : []),
+          ], // Older clients validate a strict set of connection fields.
+          preference === localMcpPreviewLimitsPreference
+            ? deps.database.settings.previewLimits()
+            : undefined,
+        ),
       },
       ...(includeReport ? { operationAvailability } : {}),
     });

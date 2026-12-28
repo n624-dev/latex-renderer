@@ -25,6 +25,22 @@ function gatewayWorkerPatterns(): string[] {
 }
 
 describe("documentation implementation contracts", () => {
+  it.each(["outputs", "sources"])(
+    "shows separate plan and apply commands for %s retention",
+    (kind) => {
+      const contract = read("docs/admin-cli-contract.md");
+      const selection = `${kind} --user "$USER_ID"`;
+      for (const command of [
+        `plan-retention ${selection} --json`,
+        `apply-retention ${selection} --plan-hash "$PLAN_HASH" --reason "$REASON" --yes`,
+      ]) {
+        expect(contract).toContain(
+          ["```sh", `n624-latex admin system ${command}`, "```"].join("\n"),
+        );
+      }
+    },
+  );
+
   it("documents the latest database migration", () => {
     const versions = readdirSync(
       new URL("../deploy/migrations/", import.meta.url),

@@ -19,7 +19,11 @@ import {
   hasFreshAdvisoryCheckpoint,
 } from "../../../deploy/scripts/security-advisories.mjs";
 import type { WorkerConfig } from "./config.js";
-import { readDockerBaseMetadata, runDocker } from "./docker.js";
+import {
+  DockerCommandExited,
+  readDockerBaseMetadata,
+  runDocker,
+} from "./docker.js";
 
 const imageId = /^sha256:[a-f0-9]{64}$/;
 type Image = {
@@ -62,8 +66,8 @@ async function inspect(reference: string): Promise<Image> {
   ) as Image;
 }
 
-async function inspectRuntime(reference: string) {
-  const runtime = await inspect(reference);
+async function inspectRuntime(reference: string, inspected?: Image) {
+  const runtime = inspected ?? (await inspect(reference));
   const labels = runtime.Config?.Labels;
   const baseId = labels?.["jp.n624.latex-renderer.base-image-id"];
   if (
@@ -284,6 +288,20 @@ export async function warnIfRunningAffectedImage(
   }
 }
 
+function missingRuntime(error: unknown, id: string): boolean {
+  if (
+    !(error instanceof DockerCommandExited) ||
+    error.exitCode !== 1 ||
+    error.stdout.trim() !== ""
+  )
+    return false;
+  const diagnostic = error.message.trim();
+  return (
+    diagnostic === `Error response from daemon: No such image: ${id}` ||
+    diagnostic === `Error: No such image: ${id}`
+  );
+}
+
 export async function previewRuntimeSelection(
   config: WorkerConfig,
   pinned: string,
@@ -292,23 +310,75 @@ export async function previewRuntimeSelection(
   usePinned?: () => string;
 }> {
   const path = config.imageManagerStatePath;
-  if (!path) return { image: pinned };
+  const canUseCurrent =
+    config.keepPreviewRuntimes === false &&
+    pinned !== config.image &&
+    imageId.test(pinned) &&
+    imageId.test(config.image);
+  const state = path
+    ? await readAdvisoryState(path).catch((error: unknown) => {
+        console.warn(
+          JSON.stringify({
+            event: "preview.advisory_verification_failed",
+            runtimeImageId: pinned,
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
+        return undefined;
+      })
+    : undefined;
+  const checkpoint = state?.securityCatalog;
+  if (state && !hasFreshAdvisoryCheckpoint(checkpoint))
+    console.warn(
+      JSON.stringify({
+        event: "preview.advisory_checkpoint_unavailable",
+        message:
+          "No confirmed fresh signed advisory checkpoint for the pinned Runtime",
+        runtimeImageId: pinned,
+      }),
+    );
+  // Only the saved Runtime's own inspect can confirm removal. Errors
+  // inspecting its Base or checking advisories never authorize a switch.
+  let inspected: Image | undefined;
+  if (canUseCurrent) {
+    try {
+      inspected = await inspect(pinned);
+      if (inspected.Id !== pinned)
+        throw new Error("Unexpected preview Runtime image ID");
+    } catch (error) {
+      if (!missingRuntime(error, pinned)) {
+        console.warn(
+          JSON.stringify({
+            event: "preview.advisory_verification_failed",
+            runtimeImageId: pinned,
+            message: "Could not verify saved preview Runtime",
+          }),
+        );
+        return { image: pinned };
+      }
+      if ((await inspect(config.image)).Id !== config.image)
+        throw new Error("Unexpected current Runtime image ID", {
+          cause: error,
+        });
+      await verifyManagerAdmission(config);
+      await warnIfRunningAffectedImage(config);
+      console.warn(
+        JSON.stringify({
+          event: "preview.runtime_missing",
+          runtimeImageId: pinned,
+          replacementImageId: config.image,
+        }),
+      );
+      // No usePinned retry: the original image was confirmed absent.
+      return { image: config.image };
+    }
+  }
+  if (!path || !state) return { image: pinned };
   let originalId = pinned;
   let applicable: Advisory[] = [];
   try {
-    const state = await readAdvisoryState(path);
-    const checkpoint = state.securityCatalog;
-    if (!hasFreshAdvisoryCheckpoint(checkpoint))
-      console.warn(
-        JSON.stringify({
-          event: "preview.advisory_checkpoint_unavailable",
-          message:
-            "No confirmed fresh signed advisory checkpoint for the pinned Runtime",
-          runtimeImageId: pinned,
-        }),
-      );
     if (!checkpoint?.catalog.advisories.length) return { image: pinned };
-    const original = await inspectRuntime(pinned);
+    const original = await inspectRuntime(pinned, inspected);
     originalId = original.id;
     const recordedSource = originalBase(state, original);
     const source = await runtimeBase(

@@ -4,10 +4,10 @@ category: Egen server
 title: Driv LaTeX Renderer på en egen server
 description: Välj en konfiguration som stöds, förbered värden och installera tjänsten med uppdateringar och säkerhetskopiering.
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "0f2de9bb5cd7"
-translatedFrom: "b6a31fc99c22"
+revision: "d22b7fc119dc"
+translatedFrom: "f29039b51758"
 ---
 
 ## Installationsalternativ {#現在の提供状況}
@@ -223,14 +223,16 @@ Välj `daily`, `weekly`, `monthly` eller `manual` för vanliga uppdateringar. Ve
 >
 > Image Manager rensar normalt oanvända hanterade avbilder var 24:e timme. Nuvarande bas- och körningsavbilder, de tidigare för återgång och avbilder som konfigurationen hänvisar till skyddas. Övriga kan tas bort 24 timmar efter att de skapats. Rensningen använder 2 GiB som riktvärde för oanvänd byggcache utan att begränsa hela Docker.
 >
-> Ställ in värdena i `/etc/latex-renderer/renderer.env` och tillämpa dem med `sudo systemctl restart latex-renderer-image-manager.service` när ingen TeX-uppdatering pågår.
+> Ställ in värdena i `/etc/latex-renderer/renderer.env` och tillämpa dem med `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service` när ingen TeX-uppdatering pågår.
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — Behåll äldre renderingsavbilder för förhandsvisningar. Stäng av för att spara utrymme. Om den ursprungliga avbilden saknas används den aktuella avbilden och nya förhandsvisningar kan se annorlunda ut.
 > - `INTERVAL_HOURS` godtar `0` för att stänga av rensning eller ett intervall från `1` till `720` timmar. Från 5 minuter efter start kontrolleras var femte minut om rensning ska ske. Ett gemensamt lås skjuter upp rensningen under uppdatering eller driftsättning. Manuell rensning via webb eller CLI tar bort oskyddade objekt utan att invänta lagringstiden.
 > - `RETENTION_HOURS` tillåter `0` till `8760` timmar och `BUILD_CACHE_MAX_GIB` tillåter `0` till `1024` GiB.
 > - Från `1.3.4-rc.2` isoleras Buildx-metadata för rootlös Docker i `.docker/buildx-worker` i arbetsanvändarens hemkatalog för att undvika behörighetsproblem med byggen som root. Automatisk rensning hoppar över avbilder från äldre konfigurationer och kataloger för manuell återställning. Radera enskilda objekt först när du kontrollerat att de inte behövs. Ta aldrig bort Dockers datakatalog direkt.

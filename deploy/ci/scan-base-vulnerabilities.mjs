@@ -529,7 +529,7 @@ async function main([mode, output, image, name]) {
       receipts
         .map(
           ({ architecture, manifest, scan }) =>
-            `- ${architecture} · ${manifest.digest} · scan ${scan.scannedAt} · report ${scan.reportDigest} · SBOM ${scan.sbomDigest}\n`,
+            `- ${architecture} ${manifest.digest} scan ${scan.scannedAt} report ${scan.reportDigest} SBOM ${scan.sbomDigest}\n`,
         )
         .join(""),
     );

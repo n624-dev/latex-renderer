@@ -4,10 +4,10 @@ category: Self-hosting
 title: Run LaTeX Renderer on your own server
 description: Choose a supported server configuration, prepare the host, and set up updates and backups.
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "bc33c7b39b75"
-translatedFrom: "b6a31fc99c22"
+revision: "b7af5266f5c1"
+translatedFrom: "f29039b51758"
 ---
 
 ## Installation options {#現在の提供状況}
@@ -223,14 +223,16 @@ Choose `daily`, `weekly`, `monthly` or `manual` for normal updates. Weekly and m
 >
 > By default, Image Manager cleans unused managed images every 24 hours. It protects the current and previous rollback base and runtime images and any images referenced in configuration. Other managed images become eligible 24 hours after creation. Cleanup targets about 2 GiB of unused build cache. This is not a limit on total Docker storage.
 >
-> Configure cleanup in `/etc/latex-renderer/renderer.env` and apply with `sudo systemctl restart latex-renderer-image-manager.service` when no TeX update is running.
+> Configure cleanup in `/etc/latex-renderer/renderer.env` and apply with `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service` when no TeX update is running.
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — Keep older rendering images for previews. Turn this off to save space. If the original image is gone, new previews use the current image and may look different.
 > - `INTERVAL_HOURS` accepts `0` to disable automatic cleanup or `1`–`720` hours. Starting 5 minutes after startup, the manager checks every 5 minutes whether cleanup is due. A shared lock defers cleanup during updates and deployments. Manual cleanup in the web interface or CLI removes unprotected items without waiting for the retention period.
 > - `RETENTION_HOURS` accepts `0`–`8760` hours. `BUILD_CACHE_MAX_GIB` accepts `0`–`1024` GiB.
 > - Since `1.3.4-rc.2`, non-root Docker Buildx metadata is isolated at `.docker/buildx-worker` under the worker’s home directory to avoid permission conflicts with root builds. Automatic cleanup excludes images from older configurations and manual recovery directories. Remove individual items only once verified unnecessary. Never delete the Docker data directory directly.

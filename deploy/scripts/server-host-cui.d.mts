@@ -2,6 +2,7 @@ import type { runServerSetupCui } from "./server-setup-cui.mjs";
 
 type Terminal = Parameters<typeof runServerSetupCui>[1];
 export interface HostOperations {
+  notifications?(input: unknown): Promise<unknown>;
   diagnostics(): Promise<unknown>;
   recovery(): Promise<unknown>;
   agent(action: string, origin?: string): Promise<unknown>;
@@ -21,5 +22,6 @@ export function choose(
   io: Terminal,
   options: string[],
   label: string,
+  words?: readonly string[],
 ): Promise<number>;
 export function passwordInput(io: Terminal): Promise<string>;

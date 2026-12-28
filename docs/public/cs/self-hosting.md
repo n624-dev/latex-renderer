@@ -4,10 +4,10 @@ category: Vlastní server
 title: Provoz LaTeX Renderer na vlastním serveru
 description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstalujte službu s aktualizacemi a zálohami.
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "8a8d594e5eaa"
-translatedFrom: "b6a31fc99c22"
+revision: "ff9d6e840964"
+translatedFrom: "f29039b51758"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -223,14 +223,16 @@ Pro běžné aktualizace vyberte `daily`, `weekly`, `monthly` nebo `manual`. Tý
 >
 > Ve výchozím nastavení Image Manager čistí nepoužívané spravované obrazy každých 24 hodin. Chrání současný základní a běhový obraz, předchozí obrazy pro návrat a obrazy odkazované nastavením. Ostatní může odstranit 24 hodin po vytvoření. Pro nepoužívanou mezipaměť sestavení je orientační hodnota 2 GiB, nikoli limit pro celý Docker.
 >
-> Upravte hodnoty v `/etc/latex-renderer/renderer.env` a použijte je přes `sudo systemctl restart latex-renderer-image-manager.service` v době, kdy se neaktualizuje TeX.
+> Upravte hodnoty v `/etc/latex-renderer/renderer.env` a použijte je přes `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service` v době, kdy se neaktualizuje TeX.
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — Ponechat starší vykreslovací obrazy pro náhledy. Vypnutím ušetříte místo. Pokud původní obraz chybí, nové náhledy použijí aktuální obraz a mohou vypadat jinak.
 > - `INTERVAL_HOURS` přijímá `0` pro vypnutí čištění nebo interval od `1` do `720` hodin. Od 5. minuty po spuštění se každých 5 minut kontroluje, zda je čištění na řadě. Společný zámek je během aktualizace nebo nasazení odloží. Ruční čištění z webu nebo CLI odstraní nechráněné položky bez čekání na uplynutí doby uchování.
 > - `RETENTION_HOURS` přijímá hodnoty od `0` do `8760` hodin a `BUILD_CACHE_MAX_GIB` od `0` do `1024` GiB.
 > - Od `1.3.4-rc.2` se metadata Buildx Dockeru bez práv roota oddělují do `.docker/buildx-worker` v domovském adresáři uživatele pro zpracování, aby nekolidovala s oprávněními sestavení pod rootem. Automatické čištění vynechává obrazy starších konfigurací a adresáře pro ruční obnovu. Jednotlivé položky mažte až po kontrole, že nejsou potřeba. Nikdy neodstraňujte přímo datový adresář Dockeru.

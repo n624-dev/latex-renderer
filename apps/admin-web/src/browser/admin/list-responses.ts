@@ -1,3 +1,4 @@
+import { record, isString, nullable } from "./response-fields.js";
 import type { AccountStatus, Role } from "@latex-renderer/contracts";
 
 export interface Page<Item> {
@@ -32,6 +33,7 @@ export interface ServiceAccountRow {
 }
 
 export interface ApiKeyRow {
+  canReviewContentAccess?: boolean;
   kind?: "admin" | "render";
   id: string;
   name: string;
@@ -45,19 +47,36 @@ export interface ApiKeyRow {
 export function hasText<Key extends string>(
   value: unknown,
   ...keys: Key[]
-): value is Record<Key, string> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    keys.every(
-      (key) => typeof (value as Record<string, unknown>)[key] === "string",
-    )
-  );
+): value is Record<string, unknown> & Record<Key, string> {
+  return record(value) && keys.every((key) => isString(value[key]));
 }
 
+interface PendingRequest {
+  id: string;
+  provider: string;
+  displayName: string;
+  email: string | null;
+  requestedAt: string;
+  emailConflict: boolean;
+}
+export const isPendingRequest = (v: unknown): v is PendingRequest =>
+  record(v) &&
+  hasText(v, "id", "provider", "displayName", "requestedAt") &&
+  (v.email === null || isString(v.email)) &&
+  typeof v.emailConflict === "boolean";
+
 export const isUserRow = (value: unknown): value is UserRow => {
-  if (!hasText(value, "id", "display_name", "role", "status")) return false;
-  const { identities } = value as { identities?: unknown };
+  if (
+    !record(value) ||
+    !hasText(value, "id", "display_name", "role", "status") ||
+    !["user", "owner", "admin"].includes(value.role) ||
+    !["active", "disabled"].includes(value.status) ||
+    !nullable(value.email, isString) ||
+    !nullable(value.last_login_at, isString) ||
+    !nullable(value.credential, (c) => hasText(c, "login_name"))
+  )
+    return false;
+  const { identities } = value;
   return (
     identities == null ||
     (Array.isArray(identities) &&
@@ -69,12 +88,16 @@ export const isUserRow = (value: unknown): value is UserRow => {
 export const isServiceAccountRow = (
   value: unknown,
 ): value is ServiceAccountRow =>
-  hasText(value, "id", "name", "status", "client_type", "owner_user_id");
+  hasText(value, "id", "name", "status", "client_type", "owner_user_id") &&
+  ["active", "disabled"].includes(value.status);
 export const isApiKeyRow = (value: unknown): value is ApiKeyRow =>
   hasText(value, "id", "name", "prefix", "service_account_id") &&
+  (!("canReviewContentAccess" in value) ||
+    typeof value.canReviewContentAccess === "boolean") &&
+  (!("kind" in value) || value.kind === "admin" || value.kind === "render") &&
   // A missing value must not be shown as a key that is still active.
   ["last_used_at", "revoked_at"].every((key) => {
-    const time = (value as Record<string, unknown>)[key];
+    const time = value[key];
     return time === null || typeof time === "string";
   });
 

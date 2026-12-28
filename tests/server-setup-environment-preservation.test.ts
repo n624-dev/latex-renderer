@@ -467,12 +467,55 @@ describe("effective setup environment inventory", () => {
     );
   });
 
+  it("rejects invalid preview image settings instead of showing the default", () => {
+    const key = "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES";
+    for (const value of [
+      "0",
+      "FALSE",
+      "unknown",
+      "",
+      " true",
+      "false ",
+      "'0'",
+      '"FALSE"',
+      "'false",
+      "\"true'",
+      '"false "',
+    ]) {
+      expect(() =>
+        importServerSetupReview(before + key + "=" + value + "\n"),
+      ).toThrow(key);
+    }
+    expect(() =>
+      importServerSetupReview(
+        before + "OTHER=continued\\\n" + key + "=false\n",
+      ),
+    ).toThrow(key);
+  });
+
+  it("preserves quoted preview settings accepted by the cleanup policy", () => {
+    const key = "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES";
+    for (const quote of ["", "'", '"']) {
+      for (const value of [true, false]) {
+        const source =
+          before + key + "=" + quote + String(value) + quote + "\n";
+        const review = importServerSetupReview(source);
+        expect(review.operator?.keepPreviewRuntimes).toBe(value);
+        expect(parseEnv(source)[key]).toBe(String(value));
+        expect(
+          parseEnv(serverSetupChangeReview(source, review).after)[key],
+        ).toBe(String(value));
+      }
+    }
+  });
+
   it("round-trips a bounded multi-setting patch through all server scopes", () => {
     const current = importServerSetupReview(before);
     for (const scope of ["initial", "existing", "ingress"] as const) {
       const candidate = patchServerSetupReview(
         current,
         {
+          "operator.keepPreviewRuntimes": false,
           "operator.sourceTreeMaxBytes": 16 * 1024 ** 2,
           "operator.sourceTreeUserMaxBytes": 8 * 1024 ** 2,
           "operator.artifactRetentionHours": 48,
@@ -484,6 +527,24 @@ describe("effective setup environment inventory", () => {
         scope === "existing"
           ? serverSetupChangeReview(before, candidate).after
           : serverSetupEnvironmentFile(scope, before, candidate, 1001);
+      const key = "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES";
+      expect(parseEnv(result)[key]).toBe("false");
+      if (scope === "ingress") {
+        const units = installationSetupUnits("ingress", candidate, false, true);
+        expect(units).toContain("latex-renderer-image-manager.service");
+        expect(units).not.toContain("latex-renderer-update-manager.service");
+      }
+      expect(
+        setupEnvironmentInventory(importServerSetupReview(result), {
+          configuredEnvironment: [key],
+        }).filter((row) => row.environment === key),
+      ).toEqual([
+        expect.objectContaining({
+          default: true,
+          effective: false,
+          source: "renderer.env",
+        }),
+      ]);
       expect(result).toContain("ADMIN_API_WRITE_ENABLED=false\n");
       expect(result).toContain("SOURCE_TREE_MAX_BYTES=16777216\n");
       expect(importServerSetupReview(result).operator).toMatchObject(
@@ -495,6 +556,7 @@ describe("effective setup environment inventory", () => {
         for (const [key, value] of Object.entries(parseEnv(result)))
           vi.stubEnv(key, value);
         expect(loadWorkerConfig()).toMatchObject({
+          keepPreviewRuntimes: false,
           sourceTreeMaxBytes: 16 * 1024 ** 2,
           sourceTreeUserMaxBytes: 8 * 1024 ** 2,
           artifactRetentionHours: 48,
@@ -806,6 +868,17 @@ describe("effective setup environment inventory", () => {
   it.each([
     ["operator.adminApiWriteEnabled", true, ["admin-api"]],
     ["operator.metricsEnabled", true, ["worker"]],
+    [
+      "operator.keepPreviewRuntimes",
+      false,
+      [
+        "image-manager",
+        "remote-mcp",
+        "standalone-gateway",
+        "internal-api",
+        "worker",
+      ],
+    ],
     ["operator.managerBuilder", true, ["worker"]],
     ["operator.relayClockSkewMs", 3500, ["remote-mcp"]],
     [

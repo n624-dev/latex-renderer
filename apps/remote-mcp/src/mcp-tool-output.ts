@@ -1,4 +1,8 @@
-import { aiMessages, downloadState } from "@latex-renderer/shared/ai-messages";
+import {
+  aiMessages,
+  downloadState,
+  operationMessages,
+} from "@latex-renderer/shared/ai-messages";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import type { ContentBlock } from "@modelcontextprotocol/server";
 import { projectFinalVersionSchema } from "@latex-renderer/contracts";
@@ -386,6 +390,9 @@ export function modelReadableContent(
     case "delete_project":
       return textContent([
         `Project ${operation}: ${stringField(recordField(result, "project"), "id")}`,
+        ...(operation === "delete_project"
+          ? [operationMessages[locale].revisionZip]
+          : []),
       ]);
     case "attach_project_revision":
     case "update_project_file": {

@@ -19,7 +19,7 @@ import {
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { loginPage } from "../../apps/admin-web/src/templates-pages.js";
 import { adminPage } from "../../apps/admin-web/src/templates-admin.js";
-import { cssPixels } from "../helpers/browser-layout.js";
+import { checkOrDivider, cssPixels } from "../helpers/browser-layout.js";
 
 const loginScript = readBrowserAsset("login");
 const adminScript = localizedAdminScript("ja", "users");
@@ -50,6 +50,7 @@ function gate() {
 }
 
 interface FixtureOptions {
+  locale?: "ja" | "de";
   config?: unknown;
   configFailure?: "http" | "json";
   admin?: boolean;
@@ -173,7 +174,7 @@ async function fixture(options: FixtureOptions = {}) {
     } else if (url.pathname === "/login/" || url.pathname === "/admin/users/") {
       await route.fulfill({
         contentType: "text/html",
-        body: options.admin ? adminPage("users") : loginPage(),
+        body: options.admin ? adminPage("users") : loginPage(options.locale),
       });
     } else if (
       url.pathname === "/assets/login.js" ||
@@ -614,6 +615,9 @@ describe("shipped login UI", () => {
       expect(await page.locator("#external-login").count()).toBe(
         Number(hasExternal),
       );
+      expect(await page.locator("#login-methods .or").count()).toBe(
+        Number(hasPassword && hasExternal),
+      );
       if (hasPassword) {
         expect(
           await page.locator('[name="password"]').getAttribute("autocomplete"),
@@ -644,6 +648,24 @@ describe("shipped login UI", () => {
       );
     }
   });
+
+  it.each(["ja", "de"] as const)(
+    "centres the login separator in %s",
+    async (locale) => {
+      const { page } = await fixture({ locale, config: dual });
+      await ready(page);
+      const divider = page.locator(
+        "#password-login + .or:has(+ #external-login)",
+      );
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        for (const width of [1200, 320]) {
+          await page.setViewportSize({ width, height: 800 });
+          await checkOrDivider(divider, locale === "ja" ? "または" : "oder");
+        }
+      }
+    },
+  );
 
   it("does not pre-render credentials before configuration is received", async () => {
     const configGate = gate();

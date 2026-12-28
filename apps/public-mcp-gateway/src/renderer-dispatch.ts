@@ -19,6 +19,17 @@ import {
   type ConnectionTransport,
 } from "./connections.js";
 
+export function invalidOperation(message: string) {
+  return {
+    isError: true,
+    structuredContent: {
+      success: false,
+      error: { code: "invalid_operation", message },
+    },
+    content: [{ type: "text" as const, text: message }],
+  };
+}
+
 export class DispatchFailure extends Error {
   constructor(
     readonly code:

@@ -1,9 +1,10 @@
+import { retentionAudit } from "../../../../../packages/server-setup-core/src/retention-options.mjs";
 import { siteCopy } from "../site-copy.js";
 import { openDialog, requestDialogClose } from "../dialogs.js";
 import { formatDate, formatBytes } from "../format.js";
 import { readPage, type UserRow } from "./list-responses.js";
 import type { AdminInput } from "./view.js";
-import { requireElement, stopDaily } from "./view.js";
+import { requireElement, retentionSettingLabel, stopDaily } from "./view.js";
 
 interface ControlsInput extends Pick<
   AdminInput,
@@ -688,6 +689,16 @@ export function createControls({
     summaryHtml?: string,
     setting?: string,
   ) {
+    const audit = retentionAudit(value, adminMessage);
+    if (audit && value && typeof value === "object") {
+      value = {
+        ...value,
+        ...("metadata" in value && { metadata: audit.data }),
+        ...("metadata_json" in value && {
+          metadata_json: JSON.stringify(audit.data),
+        }),
+      };
+    }
     const labels: Readonly<Record<string, string>> = {
         id: adminMessage("identifier"),
         kind: adminMessage("keyType"),
@@ -747,7 +758,8 @@ export function createControls({
       } | null;
     if (
       record &&
-      (record.action === "system.config_updated" ||
+      (audit ||
+        record.action === "system.config_updated" ||
         record.action === "system.config.reset")
     ) {
       try {
@@ -756,7 +768,23 @@ export function createControls({
         if (metadata && typeof metadata === "object") {
           const target = entries.find(([key]) => key === "target_type");
           if (setting && target) target[1] = setting;
-          for (const key of ["oldValue", "newValue", "reason"]) {
+          if (audit)
+            for (const change of audit.transitions) {
+              const name =
+                retentionSettingLabel(change.name, adminMessage) ?? change.name;
+              if (change.before)
+                entries.push([
+                  `${name} — ${adminMessage("oldValue")}`,
+                  change.before,
+                ]);
+              entries.push([
+                `${name} — ${adminMessage("newValue")}`,
+                change.after,
+              ]);
+            }
+          for (const key of audit
+            ? ["reason"]
+            : ["oldValue", "newValue", "reason"]) {
             const item = (metadata as Record<string, unknown>)[key];
             if (typeof item === "number" || typeof item === "string")
               entries.push([key, item]);
@@ -880,6 +908,7 @@ export function createControls({
     jsonBody,
     linkageLabel,
     nextPage,
+    openAdminDialog,
     section,
     table,
     userDetails,

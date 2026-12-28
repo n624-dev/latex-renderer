@@ -1,6 +1,6 @@
 import type { ResourceLimits } from "./resource-limits.js";
 import { SourcePathIndex } from "./source-path.js";
-import { sortZipFiles } from "./source-zip.js";
+import { compareZipPaths, sortZipFiles } from "./source-zip.js";
 import {
   type ArchiveLimit,
   browserZipWriter,
@@ -20,26 +20,55 @@ import { UploadDiagnostic } from "./upload-messages.js";
 // page responsive. The ZIP bytes do not depend on this size.
 const sourceFileReadSize = 256 * 1024;
 
+export type SourceZipOrigin = "generated" | "user";
+
 async function zipSelectedFiles(
   files: readonly { name: string; size: number; file: File }[],
   maxFiles: number,
   limit: ArchiveLimit,
   isCurrent: () => boolean,
   previous?: ReturnType<typeof inspectSourceZip>,
+  origin: SourceZipOrigin = "user",
 ): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const prefix = origin === "user" ? previous : undefined;
   const writer = browserZipWriter(
     files.length + (previous?.entries ?? 0),
     maxFiles,
     limit,
-    previous,
+    prefix,
   );
-  const chunks: Uint8Array[] = previous ? [previous.records] : [];
+  const chunks: Uint8Array[] = prefix ? [prefix.records] : [];
+  // Generated archives have contiguous local records in directory order.
+  // Merge their compressed slices with the new files, reserving space for
+  // the unread tail while compressing each addition.
+  const generated = origin === "generated" ? previous : undefined;
+  let remaining = generated
+    ? generated.records.length + generated.directory.length
+    : 0;
+  let index = 0;
+  function copyUntil(name?: Uint8Array) {
+    if (!generated) return;
+    while (index < generated.members.length) {
+      const entry = generated.members[index];
+      if (!entry || (name && compareZipPaths(entry.nameBytes, name) >= 0))
+        break;
+      index++;
+      const local = generated.records.subarray(
+        entry.offset,
+        generated.members[index]?.offset,
+      );
+      writer.addExisting(local, entry.central);
+      chunks.push(local);
+      remaining -= local.length + entry.central.length;
+    }
+  }
   for (const { file: entry, name } of sortZipFiles(
     files,
     (item) => item.name,
   )) {
     checkZipEntryName(name);
-    const member = writer.member();
+    copyUntil(name);
+    const member = writer.member(true, remaining);
     const { file, size } = entry;
     if (size === 0) {
       // Missing file metadata can also yield size zero. Read the original File.
@@ -65,6 +94,7 @@ async function zipSelectedFiles(
     }
     for (const chunk of writer.add(name, member)) chunks.push(chunk);
   }
+  copyUntil();
   return finishBrowserZip(writer, chunks);
 }
 
@@ -135,6 +165,7 @@ export async function addSourceFile(
   { path, file }: SelectedSourceFile,
   limits: Readonly<ResourceLimits>,
   isCurrent: () => boolean,
+  origin: SourceZipOrigin = "user",
 ) {
   if (!isCurrent()) return;
   if (!canAddSourcePath(path)) throw UploadDiagnostic.create("zipPackFile");
@@ -162,6 +193,7 @@ export async function addSourceFile(
     },
     isCurrent,
     previous,
+    origin,
   );
   if (!updated) return;
   const names = previous.members.map((member) => member.name);

@@ -4,10 +4,10 @@ category: Troubleshooting and security
 title: Account and document security
 description: Protect credentials and uploaded documents and understand the renderer and administration boundaries.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "a57578ec881a"
-translatedFrom: "695a644f6e6e"
+revision: "a55a5dfe062e"
+translatedFrom: "395636dd5b7c"
 ---
 
 - If an API key is exposed, immediately ask your server administrator to revoke it and issue a replacement.
@@ -24,6 +24,16 @@ translatedFrom: "695a644f6e6e"
 The renderer treats all uploaded LaTeX source and attachments as untrusted input. It disables symbolic links, shell escape, external command execution, and network connections outside the container. Respect the sandbox, time limits, and file limits.
 
 ## Public and administrative areas {#公開領域と管理領域}
+
+**Input file download permission** — Before allowing downloads of other users’ input files, check the display name or key name, ID and current permission. Only owners can grant access separately to administrators and admin API keys. It is off by default, even for `admin:*`. The reason and outcome are recorded for each administrative download. If access changes before you confirm, reopen the dialog and check the current setting. Withdrawing permission does not revoke the API key.
+
+This browser can download up to 32 MiB without direct file saving. For larger files, use a browser that saves directly to disk or the streaming admin CLI with a separately authorized key.
+
+An Administrator cannot download input files from an account with the Owner role, even with download permission. To download these files through the admin interface, the reviewer must also have the Owner role and separate download permission for their user account. For an admin API key, the account behind the key must have the Owner role and the key must have its own download permission.
+
+Only active administrators and owners can receive access. An admin key must be valid and its service account must be active and belong to one of these users. You can still revoke an existing grant after the key expires.
+
+Administrators can issue or rotate rendering keys for users’ service accounts. Only Owners can do this for an Owner’s account. With `render:read:own`, whoever issues or rotates the key can list and read that user’s input files and read their results without administrative download permission. The audit log records issuance and rotation.
 
 Public documentation and downloads, authenticated web pages (`/app/` and `/admin/`), and the Renderer API use separate paths on one canonical HTTPS origin.
 

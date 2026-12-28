@@ -28,13 +28,22 @@ export const setupManagerUnits = Object.freeze([
   "latex-renderer-update-manager.service",
 ]);
 
-export function installationSetupUnits(kind, review, idleChanged = false) {
+export function installationSetupUnits(
+  kind,
+  review,
+  idleChanged = false,
+  previewPolicyChanged = false,
+) {
   const first = kind === "initial";
   const idle = review.idle ?? SERVER_IDLE_DEFAULTS;
   // Hosts set up before managed ingress have no ingress review.
   const { authentication, ingress } = review.deployment;
   return [
-    ...(first || idleChanged ? setupManagerUnits : []),
+    ...(first || idleChanged
+      ? setupManagerUnits
+      : previewPolicyChanged
+        ? ["latex-renderer-image-manager.service"]
+        : []),
     ...((ingress ?? authentication.deployment).mode === "standalone"
       ? [...setupRuntimeUnits, ...(ingress ? [setupIngressUnit] : [])]
       : setupRuntimeUnits.filter(

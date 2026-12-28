@@ -113,6 +113,8 @@ export function showInitialLoadError(
   container: ParentNode | null,
   error: unknown,
 ) {
-  container?.querySelector("[data-app-loading]")?.remove();
+  container
+    ?.querySelectorAll("[data-app-loading]")
+    .forEach((note) => note.remove());
   showError(error);
 }

@@ -218,7 +218,15 @@ it("answers the same for content of another user as for unknown content", async 
   expect(usage() - before - charged).toBe(charged);
   expect(first.id).not.toBe(existing.id);
   const hidden = { id: "", sha256: "", createdAt: "", expiresAt: "" };
-  expect({ ...first, ...hidden }).toEqual({ ...second, ...hidden });
+  const comparable = (source: typeof first) => {
+    expect(source.retention?.deadline).toBe(source.expiresAt);
+    return {
+      ...source,
+      ...hidden,
+      retention: { ...source.retention, deadline: "" },
+    };
+  };
+  expect(comparable(first)).toEqual(comparable(second));
 
   // Another user's Source ID looks like an ID which does not exist.
   const failure = (sourceId: string) =>

@@ -11,7 +11,10 @@ import {
   modelReadableContent,
   modelReadableFailure,
 } from "../apps/remote-mcp/src/mcp-tool-output.js";
-import { aiMessages } from "@latex-renderer/shared/ai-messages";
+import {
+  aiMessages,
+  operationMessages,
+} from "@latex-renderer/shared/ai-messages";
 import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
 import {
   assertCatalogHeadroom,
@@ -164,6 +167,64 @@ function fieldInventory(root: Record<string, unknown>) {
   visit(root, "");
   return fields.sort();
 }
+
+it.each(displayLocales)(
+  "shares %s action notices and preserves strict error schemas",
+  (locale) => {
+    const messages = operationMessages[locale];
+    const tools = rendererMcpToolDefinitions(1024, (key, values) =>
+      mcpText(locale, key, values),
+    );
+    expect(tools.delete_project.description).toContain(messages.revisionZip);
+    expect(
+      JSON.stringify(
+        modelReadableContent(locale, "delete_project", {
+          project: { id: "test", deleted: true },
+        }),
+      ),
+    ).toContain(messages.revisionZip);
+    const cancellation = (status: string) =>
+      JSON.stringify(
+        modelReadableContent(locale, "cancel_render", {
+          job: { id: "test", status, entrypoint: "main.tex", outputs: [] },
+        }),
+      );
+    expect(cancellation("running")).toContain(messages.cancellationAccepted);
+    for (const status of ["failed", "canceled", "succeeded"])
+      expect(cancellation(status)).not.toContain(messages.cancellationAccepted);
+    if (locale !== "en")
+      for (const key of [
+        "revisionZip",
+        "cancellationAccepted",
+        "busy",
+      ] as const)
+        expect(messages[key]).not.toBe(operationMessages.en[key]);
+    for (const operation of [
+      "delete_project",
+      "cancel_render",
+      "get_render_preview",
+    ] as const) {
+      const schema = tools[operation].outputSchema;
+      const error = {
+        code: "INVALID_REQUEST",
+        status: 400,
+        message: "Check arguments",
+      };
+      const failure = { success: false, operation, error };
+      expect(schema.parse(failure)).toEqual(failure);
+      expect(
+        schema.safeParse({ ...failure, error: { ...error, input: "private" } })
+          .success,
+      ).toBe(false);
+      expect(
+        schema.safeParse({
+          ...failure,
+          error: { ...error, message: undefined },
+        }).success,
+      ).toBe(false);
+    }
+  },
+);
 
 describe("compact tool schemas", () => {
   const options = { target: "draft-2020-12" } as const;

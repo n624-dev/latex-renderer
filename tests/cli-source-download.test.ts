@@ -87,7 +87,17 @@ it("lists, describes and saves one-off Sources without replacing local files", a
   expect(JSON.stringify(outside.reply)).not.toContain(id);
   const matches = await cli(f, args);
   expect(matches.code).toBe(0);
-  expect(JSON.stringify(matches.reply)).toContain(notesPath);
+  expect(matches.reply).toMatchObject({
+    result: {
+      items: [
+        {
+          id,
+          matchedPath: notesPath,
+          retention: { state: "timed", reasons: ["host"] },
+        },
+      ],
+    },
+  });
   expect(JSON.stringify(matches.reply)).not.toContain(foreign.id);
   const filtered = await cli(f, [...args, "--project", "missing"]);
   expect(filtered.code).toBe(0);
@@ -105,6 +115,9 @@ it("lists, describes and saves one-off Sources without replacing local files", a
   );
   const details = await cli(f, ["source", "get", id]);
   expect(details.code).toBe(0);
+  expect(details.reply).toMatchObject({
+    result: { retention: { state: "timed", reasons: ["host"] } },
+  });
   expect(JSON.stringify(details.reply)).toContain(notesPath);
 
   const saved = await cli(f, ["source", "download", id, "--output", output]);

@@ -6,8 +6,8 @@ description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från ti
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "686cc417e305"
-translatedFrom: "4cf884e4bd9d"
+revision: "512ba1a4a074"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ När resultatet har gått ut kan du försöka igen från historiken om ursprungl
 Varje sida visar hur många källor som hoppades över vid sökning på filnamn eftersom fillistan saknades.
 
 Logga in som underlagets ägare. Öppna underlagsdetaljerna i resultatet för ett fristående jobb eller gå till `/app/sources/<sourceId>/` om du känner till ID:t. Sidan visar om underlaget är tillgängligt. Där kan du hämta den ursprungliga ZIP-filen eller en enskild fil så länge underlaget är sparat och får hämtas.
+
+I detaljerna för underlaget visas dina konverteringar av underlaget med den senaste först. Underlag och resultat har egna utgångsdatum. Välj en konvertering efter datum och motor för att öppna den eller spara tillgängliga PDF- och SVG-filer eller den gemensamma ZIP-filen. Äldre konverteringar finns på nästa sida.
 
 **Ladda ner källan och resultaten som ZIP** i resultatet för ett fristående jobb samlar den ursprungliga `source.zip` och de tillgängliga resultaten i en ZIP-fil. Käll-ZIP för en sparad version hämtar du på projektsidan.
 

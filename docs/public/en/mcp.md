@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "a6fdfb848ce2"
-translatedFrom: "1d7c6f14e05d"
+revision: "6775abcea792"
+translatedFrom: "441876e3cc40"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -51,6 +51,8 @@ Check for a shared draft with `get_project_draft`. If one exists, read the files
 Pass the returned `draft.version` as `version` to `apply_project_changes`. Use the updated `version` to preview with `render_project_draft` and save with `save_project_draft`.
 
 Render the final saved version with `render_project_revision`. Read `get_render_diagnostics` even on success. Use the PDF's `pageCount` from `get_render_artifacts` and retrieve the needed physical pages with `get_render_preview`. To deliver the PDF you checked with the saved TeX ZIP, pass `projectId`, `revisionId`, and the reviewed `jobId` to `get_project_revision_downloads` and compare the PDF SHA-256 with the artifact you inspected.
+
+`delete_project` — Save any revision source ZIPs first. Deletion ends download access.
 
 `get_render_status` can wait up to `waitSeconds` seconds (0–10). While the job runs, check again after `nextCheckSeconds` seconds. Use `compact: true` on `get_render_status` or `get_render_diagnostics` to omit file lists or logs. For `gateway_busy`, wait `retryAfterSeconds` seconds.
 
@@ -215,7 +217,7 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 | `apply_project_revision_cleanup`                                                                           | Remove the user-confirmed revision references with `render:project:delete` and record the removal in the audit log. The result reports why affected Source archives remain. A stale or protected selection reports which revisions remained and why. Replay the same selection and `planHash` within 24 hours to recover the original result. |
 | `get_project_revision_cleanup_status`                                                                      | Read which revisions were removed using `projectId` and `planHash` with `render:project:read`. The result is available for 24 hours after cleanup. |
 | `get_project_output_retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately. Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Delete unprotected results (`plan.cleanup`). `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately. Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
 | `get_project_final_version` | Read the Project final version and `selectionRevision` with `render:project:state:read` |
 | `update_project_final_version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file`                                                             | Read shared draft metadata and text with `render:draft:read`                                                                  |

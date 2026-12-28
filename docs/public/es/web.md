@@ -6,8 +6,8 @@ description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resulta
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ff54df517ce9"
-translatedFrom: "4cf884e4bd9d"
+revision: "532156679ba8"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Cuando caduque el resultado, puede repetir la conversión desde el historial si 
 Cada página indica cuántas fuentes se omitieron en la búsqueda por nombre por falta de una lista de archivos.
 
 Inicia sesión como propietario de la fuente. Abre los detalles de la fuente desde el resultado de un trabajo puntual o ve a `/app/sources/<sourceId>/` si conoces el ID. La página indica si está disponible y permite descargar el ZIP original o un archivo suelto mientras la fuente sea apta y se conserve.
+
+Los detalles de la fuente muestran tus conversiones de esa fuente, desde la más reciente. La fuente y los resultados caducan por separado. Elige una conversión por fecha y motor para abrirla o guardar el PDF, los SVG o el ZIP conjunto si están disponibles. Consulta las conversiones anteriores en la página siguiente.
 
 **Descargar la fuente y los resultados en ZIP**, en el resultado de un trabajo puntual, reúne el `source.zip` original y los resultados disponibles en un solo ZIP. El ZIP de la fuente de una revisión guardada se descarga desde la página del proyecto.
 

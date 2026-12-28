@@ -4,10 +4,10 @@ category: Projetos
 title: Preparar arquivos TeX e ZIP
 description: Selecione os arquivos para envio, confira os limites e configure modelos e bibliografias para cada motor.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "744c80f16d2e"
-translatedFrom: "b40b428f880a"
+revision: "906bbd09dc3f"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -67,7 +67,7 @@ Os documentos convertidos na aplicação web (`/app/`) são salvos em projetos.
 
 - **Registro automático.** Uma combinação nova de conteúdo, documento principal, mecanismo e formatos de saída gera uma revisão. As anteriores ficam no histórico. Alterar as fontes selecionadas ou o perfil de autoria também cria uma revisão.
 - **Converter uma revisão anterior.** Selecione **Converter novamente** para usar o documento e o mecanismo salvos. Alterar a saída nessa etapa adiciona um resultado ao histórico da mesma revisão.
-- **Compartilhar e excluir.** O aplicativo web, a CLI, a API HTTP e o MCP compartilham os projetos e revisões do mesmo usuário. Excluir um projeto oculta o registro. Entradas e resultados existentes são removidos conforme seus prazos de retenção. Se precisar de exclusão completa imediata, contate o administrador. Entradas referenciadas por revisões ativas contam para a cota de armazenamento. Consulte [Compartilhamento e retenção](/pt/docs/reference/#保存プロジェクトの共有-保持).
+- **Compartilhar e excluir.** O aplicativo web, a CLI, a API HTTP e o MCP compartilham os projetos e revisões do mesmo usuário. Excluir um projeto oculta o registro. Entradas e resultados existentes são removidos conforme seus prazos de retenção. Se precisar de exclusão completa imediata, contate o administrador. Entradas referenciadas por revisões ativas contam para a cota de armazenamento. Consulte [Compartilhamento e retenção](/pt/docs/reference/#保存プロジェクトの共有-保持). Após a exclusão, não será possível baixar os arquivos ZIP de origem das versões. Salve antes os que precisar.
 
 No menu da revisão (…), veja as conversões e escolha a versão final. Excluir o projeto apaga o rascunho. O ZIP da última revisão exclui alterações não salvas.
 
@@ -76,6 +76,12 @@ No menu da revisão (…), veja as conversões e escolha a versão final. Exclui
 Se faltar espaço, escolha um projeto e remova revisões antigas. As revisões somem de imediato e para sempre. O espaço é liberado após o prazo e a proteção dos backups.
 
 ### Alterar a retenção de resultados {#project-output-retention}
+
+**Excluir resultados sem proteção** — Confirme em até 15 minutos. Apenas os resultados marcados para exclusão nesta página ficam indisponíveis imediatamente. A limpeza pode liberar espaço mais tarde. Cada página mostra até quando você pode aplicar as alterações. O prazo de retenção de cada resultado aparece separadamente.
+
+**Próxima página sem excluir** mantém esta página sem alterações. O botão de exclusão mostra quantos resultados serão excluídos apenas desta página. Após confirmar, confira a quantidade excluída. Se houver outra página, escolha **Revisar os candidatos restantes**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata.
 
@@ -92,6 +98,8 @@ O modo aplica-se a novos trabalhos. Os resultados guardados ficam até serem lib
 - `individual` — Ative `individual` antes de usar `pin`. Use `release` em qualquer modo.
 
 Se o administrador bloquear novas retenções de longo prazo, o modo atual continuará visível. Você pode mudar para `timed` ou `final` e remover as retenções existentes.
+
+Se o servidor ou a conta não permitir guardar sem prazo, os resultados de novos projetos expiram independentemente da opção predefinida. Os já guardados sem prazo mantêm-se.
 
 Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida.
 

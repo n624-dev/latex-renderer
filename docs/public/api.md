@@ -6,7 +6,7 @@ description: HTTP リクエストで ZIP を送り、変換の状態を確認し
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "bcc04dcf25b3"
+revision: "29265f569c35"
 ---
 
 ## 利用の流れ
@@ -108,7 +108,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `POST`                     | `/api/v1/pdf-inspections/compare`                            | 指定した2つのPDFの検査結果を比較                                                               |
 | `GET` / `POST`             | `/api/v1/job-tickets/{jobId}/pdf-inspection`                 | 指定したPDFの品質検査を取得、または要求。POSTでは領域、複数ページのプレビューやSyncTeXも指定可 |
 
-次のどちらの応答にも実行条件を含めるには、ヘッダーに `Prefer: render-production-v2` を指定します。
+実行条件を取得するには `Prefer: render-production-v1` を、フォント情報も必要な場合は代わりに `Prefer: render-production-v2` を指定します。古いサーバーは未対応の指定を無視して HTTP 200 を返すことがあります。v2 でマニフェストに `production` がない場合や PDF 比較に `executionComparison` がない場合は、そのリクエストを v1 で再送してください。
 
 `fontEvidence` / `fontDiff` — PDFのフォント名、埋め込み、サブセットと、ジョブで固定した登録フォントの版を別々に比較します。新しい検査は始まりません。記録がない項目や一部しか記録されていない項目は比較しません。
 
@@ -134,7 +134,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `PATCH`                    | `/api/v1/projects/{projectId}/document-state/conditions`     | 指定版の文書条件を更新 |
 | `POST`                     | `/api/v1/projects/{projectId}/document-state/adoption`       | 採用版を設定または解除 |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [プロジェクトの成果物の保持設定を表示](/docs/projects/#project-output-retention)（`render:project:state:read`） |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | 先に影響を確認し、了承を得てから `planHash` を付けて再送します。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 保護されていない結果を削除 (`plan.cleanup`). 先に影響を確認し、了承を得てから `planHash` を付けて再送します。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Project の最終版](/docs/projects/#project-final-version)（`render:project:state:read`） |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Project の最終版](/docs/projects/#project-final-version)（`render:project:state:write`） |
 | `GET` / `POST`             | `/api/v1/projects/{projectId}/pdf-reviews`                   | Project の PDF 確認記録を一覧表示または追加 |
@@ -171,6 +171,8 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 `skippedFileNameCount` — ファイル名で検索すると、ファイル一覧がなく検索できなかった件数をページごとに表示します。
 
 `retentionReason=project` — プロジェクトで使用中のため保存しています。 `retentionReason=job` — ジョブで使用中のため保存しています。
+
+`retention.state=none`、`retention.reasons=["revision"]` — プロジェクトで使用中のため保存しています。 `retention.reasons=["job"]` — ジョブで使用中のため保存しています。
 
 `render:read:own` スコープのレンダリング API キーと、Source 予約、ジョブ状態、または Remote MCP に直接接続して実行した `create_source` の結果（`source.id`）から取得した Source ID を使用します。所有者は、単発ダウンロードの対象となる保持中の ready Source をジョブの作成前や失敗後にも取得できます。対象かどうかは Source の作成時に記録されます。Project の編集や保存で作成された Source は Project API を使用してください。
 
@@ -335,6 +337,8 @@ Content-Length: <ZIPサイズ>
 | `deleting` / `deleted` / `expired`  | 削除中、削除済み、期限切れ | 必要なら再作成             |
 
 ### 成果物の保持期限とダウンロード中の保護 {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Source と成果物の保存期限と保持理由です。リンクの期限は別です。`none` は期限なし、`unknown` は不明を示します。
 
 単発ジョブの成果物が自動削除された後も、Source とジョブ履歴が残っていれば再実行できます。
 

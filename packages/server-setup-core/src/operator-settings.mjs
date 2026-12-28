@@ -134,6 +134,13 @@ export const OPERATOR_SETTINGS = Object.freeze({
     168,
     "Preview lifetime for newly admitted one-off and Project revision render jobs, capped at the Job artifact lifetime.",
   ),
+  keepPreviewRuntimes: {
+    environment: "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES",
+    type: "boolean",
+    default: true,
+    description:
+      "Keep old Runtime images for saved PDFs. Turn off to save space. If the original image is gone, new previews use the current image and may look different.",
+  },
   logRetentionHours: renderRetention(
     "LOG_RETENTION_HOURS",
     168,
@@ -161,6 +168,22 @@ export const OPERATOR_SETTINGS = Object.freeze({
     "bytes",
     "Draft preview bytes per project before early cleanup. Zero disables this threshold.",
     0,
+  ),
+  allowProjectArtifactPinning: integer(
+    "ALLOW_PROJECT_ARTIFACT_PINNING",
+    1,
+    "flag",
+    "Long-term storage of Project results. Use allow or deny.",
+    0,
+    1,
+  ),
+  projectOutputMode: integer(
+    "PROJECT_OUTPUT_MODE",
+    2,
+    "mode",
+    "New Projects. Use timed, final, individual, latest or all.",
+    1,
+    5,
   ),
   jobHistoryRetentionDays: integer(
     "JOB_HISTORY_RETENTION_DAYS",
@@ -317,6 +340,7 @@ function environmentContinuation(
 
 export function importOperatorSettings(contents) {
   const trustKey = OPERATOR_SETTINGS.trustLoopbackProxy.environment;
+  const previewKey = OPERATOR_SETTINGS.keepPreviewRuntimes.environment;
   const values = new Map();
   let continuation = "";
   let legacyContinuation = "";
@@ -331,7 +355,16 @@ export function importOperatorSettings(contents) {
           (value !== "true" && value !== "false"))
       )
         throw new Error(
-          `renderer.env requires ${trustKey}=true or ${trustKey}=false on its own line, without quotes, whitespace or escapes`,
+          `renderer.env requires ${key}=true or ${key}=false on its own line, without quotes, whitespace or escapes`,
+        );
+      if (
+        key === previewKey &&
+        (continuation ||
+          legacyContinuation ||
+          !/^(["']?)(?:true|false)\1$/.test(value))
+      )
+        throw new Error(
+          `renderer.env requires ${key}=true or ${key}=false on its own line, optionally quoted`,
         );
       values.set(key, value);
     }

@@ -3,12 +3,17 @@ import { mcpConstraint } from "./mcp-input-error.js";
 import { documentProbeFontFaceSchema } from "./document-probe-fonts.js";
 import {
   maxPreviewSheetPages,
+  retentionSchema,
   sourceDownloadDetailSchema,
   sourceDownloadIdSchema,
   sourceDownloadPathSchema,
   sourceDownloadPageSchema,
 } from "./renderer-mcp.js";
-import { previewVariantSchema } from "./preview-resolution.js";
+import {
+  previewVariantSchema,
+  previewPageSizesSchema,
+  previewLimitsSchema,
+} from "./preview-resolution.js";
 import { authoringProfileSchema } from "./accessibility.js";
 
 export * from "./accessibility.js";
@@ -392,6 +397,7 @@ export type SourceTicketRequest = z.infer<typeof sourceTicketRequestSchema>;
 export const sourceTicketResponseSchema = z.object({
   sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
   uploadRequired: z.boolean(),
+  retention: retentionSchema.optional(),
   uploadTicket: z.string().min(16).optional(),
   uploadUrl: z.url().optional(),
   expiresAt: z.iso.datetime(),
@@ -563,15 +569,42 @@ const outputMode = z.enum(["timed", "final", "latest", "all", "individual"]);
 export const projectRetentionQuerySchema = z.strictObject({
   cursor: jobIdSchema.optional(),
 });
+const cleanupCursor = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const retentionCleanupSchema = z.object({
+  planHash: z.string().regex(/^[a-f0-9]{64}$/),
+  expiresAt: z.iso.datetime(),
+  applied: z.boolean(),
+  nextCursor: cleanupCursor.nullable(),
+  affectedUsers: z.array(z.string()),
+  changed: z.int(),
+  expiresNow: z.int(),
+  estimatedReleaseBytes: z.int(),
+  freedBytes: z.int(),
+  entries: z.array(
+    z.object({
+      id: z.string(),
+      userId: z.string(),
+      bytes: z.int(),
+      currentRetention: retentionSchema.optional(),
+      proposedRetention: retentionSchema.optional(),
+      currentExpiresAt: z.iso.datetime().nullable(),
+      proposedExpiresAt: z.iso.datetime().nullable(),
+      reasons: z.array(z.string()),
+    }),
+  ),
+});
+export type RetentionCleanup = z.infer<typeof retentionCleanupSchema>;
 export const projectRetentionUpdateSchema = z.strictObject({
   change: z.enum([
     ...outputMode.options,
     "pin",
     "release",
     "release-all",
+    "cleanup",
     "hours",
     "inherit",
   ]),
+  cursor: cleanupCursor.optional(),
   hours: z.number().int().min(1).max(876000).optional(),
   immediate: z.boolean().optional(),
   target: z
@@ -590,6 +623,7 @@ const retainedJob = z.object({
   final: z.boolean(),
   bytes: z.number(),
   originalExpiresAt: z.iso.datetime(),
+  originalRetention: retentionSchema.optional(),
   keptAt: z.iso.datetime(),
 });
 export const projectRetentionSchema = z.object({
@@ -608,12 +642,14 @@ export const projectRetentionSchema = z.object({
       source: z.enum(["project", "user", "database", "host", "default"]),
     })
     .optional(),
+  cleanup: retentionCleanupSchema.optional(),
   keptJobs: z.array(retainedJob),
   nextCursor: jobIdSchema.nullable(),
   plan: z
     .object({
       planHash: z.string(),
       change: projectRetentionUpdateSchema.shape.change,
+      cleanup: retentionCleanupSchema.optional(),
       proposedHours: z.number().int().optional(),
       job: z
         .object({
@@ -622,6 +658,8 @@ export const projectRetentionSchema = z.object({
           sourceId: z.string(),
           currentHours: z.number().int(),
           overridden: z.boolean(),
+          currentRetention: retentionSchema.optional(),
+          proposedRetention: retentionSchema.optional(),
           currentExpiresAt: z.iso.datetime(),
           proposedExpiresAt: z.iso.datetime(),
           expiresNow: z.boolean(),
@@ -1162,10 +1200,13 @@ export const jobResponseSchema = z.object({
   updatedAt: z.string(),
   errorCode: z.string().nullable(),
   errorMessage: z.string().nullable(),
+  retention: retentionSchema.optional(),
   retentionExpiresAt: z.iso.datetime().nullable().default(null),
   artifacts: z.array(jobArtifactSchema).default([]),
   previews: z.array(jobArtifactSchema).default([]),
   // Generated pages with another DPI or pixel size. `previews` holds only 150 DPI pages.
+  previewLimits: previewLimitsSchema.optional(),
+  previewPageSizes: previewPageSizesSchema.optional(),
   previewVariants: z.array(previewVariantSchema).optional(),
   previewPageCount: z.number().int().min(1).max(100).optional(),
   previewRecovery: previewRecoverySchema
@@ -1286,6 +1327,15 @@ export const adminApiScopeLabels: Readonly<
   "admin:*": "All administration operations (owner-only key issuance)",
 };
 export const adminMutationReasonSchema = z.string().trim().min(1).max(500);
+export const adminRetentionCleanupSchema = z
+  .strictObject({
+    kind: z.enum(["outputs", "sources"]),
+    userId: cleanupCursor.optional(),
+    cursor: cleanupCursor.optional(),
+    planHash: retentionCleanupSchema.shape.planHash.optional(),
+    reason: adminMutationReasonSchema.optional(),
+  })
+  .refine((input) => !input.planHash || !!input.reason);
 export const adminMutationReasonRequestSchema = z.strictObject({
   reason: adminMutationReasonSchema,
 });

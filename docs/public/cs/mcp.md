@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Tento web)
 description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte přímo s místními soubory.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "59d1bfde3855"
-translatedFrom: "1d7c6f14e05d"
+revision: "b855a6fd7a94"
+translatedFrom: "441876e3cc40"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -51,6 +51,8 @@ Pomocí `get_project_draft` zjistěte, zda existuje sdílený koncept. Pokud ano
 Předejte vrácenou hodnotu `draft.version` jako `version` do `apply_project_changes`. Novou verzi zkontrolujte pomocí `render_project_draft` a uložte pomocí `save_project_draft`.
 
 Spusťte `render_project_revision` pro uloženou verzi. I po úspěchu zkontrolujte `get_render_diagnostics` a všechny stránky přes `get_render_preview` (`pageCount` z `get_render_artifacts`). Pro ZIP a ověřené PDF předejte `projectId`, `revisionId`, `jobId` nástroji `get_project_revision_downloads`. Ověřte SHA-256 a platnost.
+
+`delete_project` — Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte.
 
 `get_render_status` může čekat až `waitSeconds` sekund (0–10). Pokud úloha pokračuje, ověřte stav po `nextCheckSeconds` sekundách. Volba `compact: true` u `get_render_status` nebo `get_render_diagnostics` vynechá seznam souborů nebo protokol. Při chybě `gateway_busy` počkejte `retryAfterSeconds` sekund.
 
@@ -207,7 +209,7 @@ Přečtěte si `get_authoring_guide`, `local`. Ověřte diagnostiku a všechny s
 | `apply_project_revision_cleanup` | Odstranit potvrzené odkazy a zaznamenat akci. Ověřit důvody uchování. Zopakovat výběr a `planHash` do 24 hodin (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Ověřit odstranění přes `projectId` a `planHash` do 24 hodin (`render:project:read`) |
 | `get_project_output_retention` | [Zobrazit uchování výstupů projektu](/cs/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení. Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Smazat nechráněné výsledky (`plan.cleanup`). `hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení. Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
 | `get_project_final_version` | Přečíst finální verzi a `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Číst sdílený koncept (`render:draft:read`) |

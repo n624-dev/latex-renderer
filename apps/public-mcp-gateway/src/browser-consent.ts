@@ -8,6 +8,7 @@ import {
   cookieSecretBytes,
   relayConsentCookiePrefix,
 } from "@latex-renderer/contracts/request-id";
+import { productIcon } from "./consent-icon.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   hasMcpBase,
@@ -223,7 +224,11 @@ export function createBrowserConsent(options: BrowserOptions) {
       return form(
         "connect",
         "",
-        `${addressField(address, error)}${button("https", "continue")}${cancel}<details><summary>${text("privateServer")}</summary><p>${text("agentHint")}</p>${button("pair", "useCode")}</details>`,
+        `<div class="connection-methods">
+          <section><h2>${text("byAddress")}</h2>${addressField(address, error)}${button("https", "continue")}</section>
+          <p class="or">${text("or")}</p>
+          <section><h2>${text("byCode")}</h2><p class="small muted">${text("agentHint")}</p>${button("pair", "useCode")}</section>
+        </div>${cancel}`,
       );
     if (entry.view.kind === "pair") {
       const reviewed = options.pairing.approved(
@@ -313,8 +318,7 @@ export function createBrowserConsent(options: BrowserOptions) {
       return action === "status"
         ? page(
             "codeExpired",
-            paragraph("newCode") +
-              `<p>${text("privateServer")} → <strong>${text("useCode")}</strong></p>`,
+            paragraph("newCode") + `<p><strong>${text("useCode")}</strong></p>`,
             400,
           )
         : page("requestExpired", "", 400);
@@ -1133,6 +1137,7 @@ function browserView(request: Request) {
           : content,
         status,
         clientRedirectUri,
+        key === "connect",
       ),
     paragraph: (key: BrowserMessage) => `<p>${text(key)}</p>`,
     button: (action: string, key: BrowserMessage) =>
@@ -1160,9 +1165,10 @@ function page(
   content: string,
   status: number,
   clientRedirectUri?: string,
+  showProductIcon = false,
 ): Response {
   return new Response(
-    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title><style>${consentStyle}</style><header>LaTeX Renderer</header><main><h1>${escape(title)}</h1>${content}</main></html>`,
+    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title><style>${consentStyle}</style><header>${showProductIcon ? `<span class="gateway-brand">${productIcon}LaTeX Renderer</span>` : "LaTeX Renderer"}</header><main><h1>${escape(title)}</h1>${content}</main></html>`,
     {
       status,
       headers: {

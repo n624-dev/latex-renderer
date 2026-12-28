@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA (Ce site)
 description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travailler directement sur des fichiers locaux.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "37165aa82056"
-translatedFrom: "1d7c6f14e05d"
+revision: "ffae72a4ffee"
+translatedFrom: "441876e3cc40"
 ---
 
 Suivez ces étapes si vous avez un compte sur ce site. [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/)
@@ -51,6 +51,8 @@ Vérifiez avec `get_project_draft` s’il existe un brouillon partagé. Si oui, 
 Transmettez la valeur `draft.version` obtenue dans le paramètre `version` de `apply_project_changes`. Vérifiez la nouvelle version avec `render_project_draft` puis enregistrez-la avec `save_project_draft`.
 
 Lancez `render_project_revision` sur la version enregistrée. Même en cas de réussite, vérifiez `get_render_diagnostics` et chaque page via `get_render_preview` (`pageCount` dans `get_render_artifacts`). Pour le ZIP TeX et le PDF vérifié, passez `projectId`, `revisionId`, `jobId` à `get_project_revision_downloads`. Vérifiez le SHA-256 et la date limite.
+
+`delete_project` — Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet.
 
 `get_render_status` peut attendre jusqu’à `waitSeconds` secondes (0–10). Si le traitement continue, vérifiez à nouveau après `nextCheckSeconds` secondes. Avec `compact: true`, `get_render_status` ou `get_render_diagnostics` omet la liste des fichiers ou le journal. En cas de `gateway_busy`, attendez `retryAfterSeconds` secondes.
 
@@ -207,7 +209,7 @@ Consultez `get_authoring_guide`, `local`. Vérifiez les diagnostics et toutes le
 | `apply_project_revision_cleanup` | Retirer les références confirmées et journaliser le retrait. Vérifier les motifs de conservation. Rejouer la sélection avec `planHash` sous 24 h (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consulter les retraits avec `projectId` et `planHash` sous 24 h (`render:project:read`) |
 | `get_project_output_retention` | [Voir la conservation des résultats du projet](/fr/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate. Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Supprimer les résultats non protégés (`plan.cleanup`). `hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate. Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. (`render:project:state:write`) |
 | `get_project_final_version` | Lire la version finale et `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Version finale d’un projet](/fr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Lire le brouillon partagé (`render:draft:read`) |

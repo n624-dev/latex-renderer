@@ -38,6 +38,8 @@ import type {
 import {
   maxLocalPreviewDownloadPages,
   normalizePreviewResolution,
+  previewLimitViolation,
+  plannedPreviewSize,
   previewRelativePath,
   previewResolutionModes,
   renderIdempotencyKeyPattern,
@@ -70,6 +72,7 @@ import {
 import ignore, { type Ignore } from "ignore";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { reviewArchive, type ReviewFiles } from "./preflight.js";
+import type { SourceZipOrigin } from "@latex-renderer/shared/source-preflight";
 export type { PackageCheck } from "@latex-renderer/contracts/renderer-mcp-definitions";
 export type { ReviewFiles, MissingReference } from "./preflight.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
@@ -274,6 +277,7 @@ async function reviewedSource(
   source: { size: number; files: number; sha256: string },
   limits: ResourceLimits | undefined,
   options: RenderOptions,
+  origin: SourceZipOrigin,
 ) {
   if (!options.reviewFiles) return source;
   assertArchiveSize(source.size, limits ?? DEFAULT_RESOURCE_LIMITS);
@@ -283,6 +287,7 @@ async function reviewedSource(
     limits,
     options.reviewFiles,
     options.signal,
+    origin,
   );
   return update
     ? { ...update, sha256: await hashFile(zip, options.signal) }
@@ -335,6 +340,7 @@ export async function renderProject(
       prepared.source,
       limits,
       options,
+      prepared.origin,
     );
     options.onEvent?.({ type: "archive.created", ...prepared.source });
     const outputDirectory =
@@ -449,6 +455,7 @@ export async function compileProjectPdf(
       initial,
       limits,
       options,
+      "generated",
     );
     options.onEvent?.({ type: "archive.created", ...archive });
     const engine =
@@ -849,6 +856,12 @@ export function quotaDiagnostic(error: unknown) {
 export function renderRecoveryMessage(
   recovery?: RenderRecovery,
   cliCommand?: string,
+  labels?: {
+    check: (command: string, status: string | undefined) => string;
+    draft: (key: string) => string;
+    replay: (command: string) => string;
+    retryLookup: (command: string) => string;
+  },
 ) {
   const {
     admissionUncertain,
@@ -860,20 +873,51 @@ export function renderRecoveryMessage(
     jobId,
     lastStatus,
   } = recovery ?? {};
-  if (recovery?.projectCreation && idempotencyKey)
+  if (recovery?.projectCreation && idempotencyKey) {
+    const command = `${cliCommand} projects create <name> --idempotency-key ${idempotencyKey}`;
     return cliCommand
-      ? `${cliCommand} projects create <name> --idempotency-key ${idempotencyKey}`
+      ? labels
+        ? labels.replay(command)
+        : command
       : `create_project, idempotencyKey=${idempotencyKey}`;
+  }
   let check: string | undefined;
   if (jobId) {
     const query = cliCommand
       ? `Run ${cliCommand} jobs get ${jobId}`
       : `Call get_render_status with jobId ${jobId}`;
-    check = `${query} (last observed status: ${lastStatus ?? "unknown"}).`;
+    check =
+      labels && cliCommand
+        ? labels.check(
+            `${cliCommand} jobs get ${jobId}`,
+            lastStatus ?? undefined,
+          )
+        : `${query} (last observed status: ${lastStatus ?? "unknown"}).`;
   }
   if (idempotencyKey && admissionUncertain && projectId && !revisionId)
-    return `The result is unknown. Repeat the same Draft ${cliCommand ? "command with --idempotency-key" : "operation with idempotencyKey"} ${idempotencyKey} within 24 hours.`;
+    return labels && cliCommand
+      ? labels.draft(idempotencyKey)
+      : `The result is unknown. Repeat the same Draft ${cliCommand ? "command with --idempotency-key" : "operation with idempotencyKey"} ${idempotencyKey} within 24 hours.`;
   if (idempotencyKey && (admissionUncertain || (projectId && revisionId))) {
+    if (labels && cliCommand) {
+      const operation =
+        projectId && revisionId
+          ? `projects render ${projectId} ${revisionId}`
+          : retryOfJobId
+            ? `jobs retry ${retryOfJobId}`
+            : sourceId
+              ? `render --source ${sourceId}`
+              : "render";
+      const command = `${cliCommand} ${operation} --idempotency-key ${idempotencyKey}`;
+      return [
+        check,
+        admissionUncertain
+          ? labels.replay(command)
+          : labels.retryLookup(command),
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
     let instruction: string;
     if (cliCommand && projectId && revisionId) {
       instruction = `\`${cliCommand} projects render ${projectId} ${revisionId} --idempotency-key ${idempotencyKey}\` with the original render options`;
@@ -1129,6 +1173,19 @@ export async function downloadJobArtifacts(
       );
     for (const page of new Set(options.previewPages)) {
       if (hasPreview(job, page, resolution)) continue;
+      const limits = job.previewLimits;
+      if (resolution && limits) {
+        const points = job.previewPageSizes?.[page - 1];
+        const violation = previewLimitViolation(
+          resolution,
+          points ? plannedPreviewSize(points, resolution) : undefined,
+          limits,
+        );
+        if (violation)
+          throw new AppError(violation.code, violation.message, 400, {
+            previewLimits: limits,
+          });
+      }
       if (!client.preparePreview)
         throw new AppError(
           "PREVIEW_UNSUPPORTED",
@@ -1286,6 +1343,7 @@ async function prepareInputArchive(
 ): Promise<{
   source: { size: number; sha256: string; files: number };
   outputRoot: string;
+  origin: SourceZipOrigin;
 }> {
   signal?.throwIfAborted();
   const info = await stat(input).catch(() => undefined);
@@ -1300,6 +1358,7 @@ async function prepareInputArchive(
         limits,
       ),
       outputRoot: input,
+      origin: "generated",
     };
   if (info?.isFile() && extname(input).toLowerCase() === ".zip") {
     if (entrypoint !== undefined) validateEntrypointPath(entrypoint);
@@ -1334,6 +1393,7 @@ async function prepareInputArchive(
         files: 0,
       },
       outputRoot: dirname(input),
+      origin: "user",
     };
   }
   throw new AppError(

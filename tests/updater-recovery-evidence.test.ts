@@ -73,6 +73,30 @@ it("the real generated fixture records startup before exiting with failure", () 
     rmSync(root, { recursive: true, force: true });
   }
 });
+it("keeps complete startup evidence when a later start is interrupted while writing", () => {
+  const root = mkdtempSync(join(tmpdir(), "updater-startup-evidence-"));
+  try {
+    const path = join(root, "started.json");
+    const source = brokenUpdaterSource(path, "nonce");
+    const start = (code: string) =>
+      spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+        cwd: root,
+        encoding: "utf8",
+      });
+    expect(start(source).status).toBe(1);
+    const complete = readFileSync(path, "utf8");
+    // Stop after the output file was truncated but before its content arrived.
+    const interrupted = source.replace(
+      /writeFileSync\(([^,]+), .*\n/,
+      "writeFileSync($1, ''); process.kill(process.pid, 'SIGKILL');\n",
+    );
+    expect(interrupted).not.toBe(source);
+    expect(start(interrupted).signal).toBe("SIGKILL");
+    expect(readFileSync(path, "utf8")).toBe(complete);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 it("disables automatic CI activation before either baseline or candidate deployment", () => {
   const source = readFileSync("deploy/ci/update-e2e.mjs", "utf8");
   const activation = source.indexOf("90-ci-explicit-activation.conf");

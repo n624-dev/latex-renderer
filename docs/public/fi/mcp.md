@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Tämä sivusto)
 description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedostoja paikallisen MCP:n avulla.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "da1ea7cab9d6"
-translatedFrom: "1d7c6f14e05d"
+revision: "7a169c2ae118"
+translatedFrom: "441876e3cc40"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -51,6 +51,8 @@ Tarkista toiminnolla `get_project_draft`, onko yhteinen luonnos jo olemassa. Jos
 Anna palautettu `draft.version` toiminnolle `apply_project_changes` parametrina `version`. Esikatsele uutta versiota toiminnolla `render_project_draft` ja tallenna se toiminnolla `save_project_draft`.
 
 Suorita `render_project_revision` tallennetulle versiolle. Tarkista myös onnistumisen jälkeen `get_render_diagnostics` ja kaikki sivut toiminnolla `get_render_preview` (`pageCount` tuloksesta `get_render_artifacts`). Anna `projectId`, `revisionId`, `jobId` toiminnolle `get_project_revision_downloads`, niin saat TeX-arkiston ja tarkistetun PDF:n. Tarkista SHA-256 ja voimassaolo.
+
+`delete_project` — Poiston jälkeen et voi ladata versioiden lähdetiedostoja ZIP-paketteina. Tallenna tarvittavat paketit ensin.
 
 `get_render_status` odottaa enintään `waitSeconds` sekuntia (0–10). Jos työ jatkuu, tarkista tila uudelleen `nextCheckSeconds` sekunnin kuluttua. Valinta `compact: true` jättää tiedostoluettelon pois työkalusta `get_render_status` ja lokin työkalusta `get_render_diagnostics`. Jos saat virheen `gateway_busy`, odota `retryAfterSeconds` sekuntia.
 
@@ -207,7 +209,7 @@ Lue `get_authoring_guide`, `local`. Tarkista diagnostiikka ja kaikki sivut (`get
 | `apply_project_revision_cleanup` | Poista vahvistetut viittaukset ja kirjaa poisto. Tarkista säilytyssyyt. Toista valinta ja `planHash` 24 tunnin kuluessa (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Tarkista poistot arvoilla `projectId` ja `planHash` 24 tunnin kuluessa (`render:project:read`) |
 | `get_project_output_retention` | [Näytä projektin tulosten säilytysasetukset](/fi/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti. Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Poista suojaamattomat tulokset (`plan.cleanup`). `hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti. Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
 | `get_project_final_version` | Lue lopullinen versio ja `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Projektin lopullinen versio](/fi/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Lue yhteinen luonnos (`render:draft:read`) |

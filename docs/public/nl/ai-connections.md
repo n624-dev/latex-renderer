@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Je eigen server)
 description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegang.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "b84604258fc5"
-translatedFrom: "eb4112a91497"
+revision: "63c9c9244abe"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -47,13 +47,13 @@ Controleer wie toegang vraagt en waar je browser naartoe terugkeert. Als de dome
 
 ### HTTPS {#https}
 
-Heeft de beheerder openbare HTTPS-toegang op poort 443 ingesteld? Vul dan bij **Je LaTeX Renderer-adres** een hostnaam in, zoals `latex.example.com`, of plak het adres van de pagina uit je browser. Kies **Doorgaan**, meld je aan bij Renderer en geef toestemming.
+Heeft de beheerder openbare HTTPS-toegang op poort 443 ingesteld? Vul dan bij **Je LaTeX Renderer-adres** een hostnaam in, zoals `latex.example.com`, of plak het adres van de pagina uit je browser. Kies **Doorgaan**, meld je aan bij Renderer. Controleer voor je toestemming geeft het account rechtsboven.
 
 ### Agent {#エージェント}
 
 Controleer of je Renderer kunt bereiken, bijvoorbeeld via je lokale netwerk of VPN.
 
-1. Voor een besloten server moet de beheerder een agent registreren en starten die verbinding maakt met de gateway. Kies **Mijn server is niet bereikbaar via internet** → **Verbindingscode aanvragen**.
+1. Voor een besloten server moet de beheerder een agent registreren en starten die verbinding maakt met de gateway. Kies **Verbindingscode aanvragen**.
 2. Meld je aan bij Renderer en open **AI-verbindingen** in je accountmenu. Ontbreekt die optie, voeg dan `/oauth/relay` toe aan het einde van het serveradres en open dat adres. Vul bij **Verbindingscode** de acht cijfers in en kies **Doorgaan**. Vanaf het openen van de toestemmingspagina heb je standaard vijf minuten om toegang te verlenen. Daarna verloopt de code.
 3. Controleer de app en rechten. Kies **Toegang toestaan** en ga terug naar de oorspronkelijke browser voor **Goedkeuring controleren**.
 
@@ -108,6 +108,10 @@ De gateway bewaart verbindingsgegevens, account-ID’s, eventuele weergavenamen 
 - Wacht bij **In onderhoud** of `429`. Controleer na een onderbreking de taak voordat je deze opnieuw indient.
 
 ## Serverbeheer {#管理者向けの操作}
+
+Open **HTTPS-relay** in de serverinstellingen om het openbare adres te controleren. `/mcp` en `/.well-known/oauth-protected-resource/mcp` moeten via HTTPS op poort 443 bereikbaar zijn.
+
+Je kunt de status ook opvragen met `sudo n624-latex server ai https status --json`. Bekijk de wijziging met `sudo n624-latex server ai https enable` of `sudo n624-latex server ai https disable` en herhaal de opdracht met `--approval ID` om te bevestigen. Normaal start Remote MCP opnieuw. Als de service is gestopt of uitgevallen, wordt de uitschakeling opgeslagen zonder de service te starten. Bij de volgende start blijft de relay uit. Bij uitschakelen blijft de gedeelde sleutel voor de agent behouden.
 
 `server ai` accepteert ook de oude naam `server chatgpt`. Stel de configuratie uit met `--skip`. Registreer de agent met `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Configureer en start de dienst apart en controleer deze met `sudo n624-latex server ai --status`.
 

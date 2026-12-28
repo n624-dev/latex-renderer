@@ -1,4 +1,4 @@
-const narrowLists = `
+export const narrowLists = `
   /* List rows: title first, state next, the rest as one quiet line. The title link covers the row. */
   .list, .list tbody { display: block; }
   .list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }

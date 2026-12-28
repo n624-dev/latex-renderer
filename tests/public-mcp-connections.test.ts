@@ -629,6 +629,41 @@ describe("public MCP connection storage", () => {
       }
     },
   );
+  it.each([null, "client-a"])(
+    "binds cleanup user IDs in previews and results to the profile and client (%s)",
+    (clientId) => {
+      const { store, agent, input } = fixture();
+      const pending = store.createAuthorization(
+        { ...input, transportId: agent.id },
+        0,
+      );
+      const auth = { ...pending, clientId };
+      const references = new RelayReferences(Buffer.alloc(32, 6));
+      const userId = "user_" + "a".repeat(32);
+      const cleanup = { affectedUsers: [userId], entries: [{ userId }] };
+      for (const result of [{ cleanup }, { plan: { cleanup } }]) {
+        const sealed = references.result(auth, { result });
+        expect(JSON.stringify(sealed)).not.toContain(userId);
+        expect(references.arguments(auth, sealed)).toEqual({ result });
+        expect(() =>
+          references.arguments({ ...auth, clientId: "client-b" }, sealed),
+        ).toThrow("invalid_reference");
+        const reconnect = { ...auth, id: auth.id + "2" };
+        if (clientId)
+          expect(references.arguments(reconnect, sealed)).toEqual({ result });
+        else
+          expect(() => references.arguments(reconnect, sealed)).toThrow(
+            "invalid_reference",
+          );
+        expect(() =>
+          references.arguments(
+            { ...auth, profileId: auth.profileId + "2" },
+            sealed,
+          ),
+        ).toThrow();
+      }
+    },
+  );
   it("distinguishes an older connected agent from an offline agent", async () => {
     const { store, agent, input } = fixture();
     const auth = store.createAuthorization(

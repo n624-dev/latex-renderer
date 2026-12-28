@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (이 사이트)
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "fda2fc2be002"
-translatedFrom: "1d7c6f14e05d"
+revision: "5959ba1d3233"
+translatedFrom: "441876e3cc40"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -51,6 +51,8 @@ Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따�
 반환된 `draft.version` 값을 `apply_project_changes` 도구의 `version` 에 지정합니다. 변경된 버전을 `render_project_draft` 도구로 미리 보고 `save_project_draft` 도구로 저장합니다.
 
 저장한 버전에 `render_project_revision` 도구를 실행합니다. 성공해도 `get_render_diagnostics` 결과를 확인하고 `get_render_artifacts` 의 `pageCount` 에 따라 `get_render_preview` 도구로 모든 페이지를 검토합니다. `get_project_revision_downloads` 에 `projectId`, `revisionId`, `jobId` 값을 전달해 TeX ZIP과 검토한 PDF를 받습니다. SHA-256과 만료 시간을 확인하세요.
+
+`delete_project` — 삭제 후에는 버전별 원본 ZIP을 받을 수 없습니다. 필요한 버전은 먼저 저장하세요.
 
 `get_render_status` 도구는 `waitSeconds` 초(0–10)까지 기다립니다. 작업 중이면 `nextCheckSeconds` 초 후에 다시 확인하세요. `get_render_status` 또는 `get_render_diagnostics` 에서 `compact: true` 를 지정하면 파일 목록이나 로그가 생략됩니다. `gateway_busy` 가 나오면 `retryAfterSeconds` 초 기다리세요.
 
@@ -207,7 +209,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `apply_project_revision_cleanup` | 승인한 참조를 제거하고 감사 로그에 기록. 보관 이유 확인 후 같은 선택과 `planHash` 로 24시간 내 결과 복구 가능 (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | 24시간 내 `projectId` 와 `planHash` 로 제거 결과 확인 (`render:project:read`) |
 | `get_project_output_retention` | [프로젝트 결과 보관 설정 보기](/ko/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours`로 새 작업의 보관 시간을 설정하고 `inherit`로 현재 기본값을 복원합니다. `target`으로 작업 하나를 변경하기 전에 `plan.job`을 확인하세요. 시간을 줄이면 즉시 만료될 수 있습니다. 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — 보호되지 않은 결과 삭제 (`plan.cleanup`). `hours`로 새 작업의 보관 시간을 설정하고 `inherit`로 현재 기본값을 복원합니다. `target`으로 작업 하나를 변경하기 전에 `plan.job`을 확인하세요. 시간을 줄이면 즉시 만료될 수 있습니다. 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
 | `get_project_final_version` | 최종 버전과 `selectionRevision` 확인 (`render:project:state:read`) |
 | `update_project_final_version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | 공유 초안 읽기 (`render:draft:read`) |

@@ -181,6 +181,20 @@ main > form:has(#code) { max-inline-size:28rem }
 form { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; justify-content:flex-end }
 form > * { margin:0 }
 form > :is(p,ul,dl,label,details,.field) { flex:1 1 100%; max-width:none; width:100% }
+.gateway-brand { display:inline-flex; align-items:center; gap:var(--space-2) }
+main:has(.connection-methods) { max-width:calc(48rem + 2 * var(--gutter)) }
+form:has(.connection-methods) { justify-content:center; gap:var(--space-5); margin-block-start:var(--space-5) }
+.connection-methods { width:100%; display:grid; grid-template-columns:minmax(0,1fr) 1px minmax(0,1fr); gap:var(--space-5) }
+.connection-methods section { margin:0; display:flex; flex-direction:column; gap:var(--space-3) }
+.connection-methods section > * { margin:0 }
+.connection-methods button { flex:none; width:100% }
+.connection-methods .or { border-inline-start:var(--border); font-size:0 }
+@media(max-width:720px) {
+  main:has(.connection-methods) { max-width:calc(28rem + 2 * var(--gutter)) }
+  .connection-methods { grid-template-columns:minmax(0,1fr) }
+  .connection-methods .or { display:flex; align-items:center; gap:.75rem; border:0; color:var(--text-muted); font-size:var(--font-sm) }
+  .connection-methods .or::before, .connection-methods .or::after { content:""; flex:1; border-block-start:var(--border) }
+}
 form + form { border-top:var(--border); padding-top:1rem }
 form button { flex:1 1 auto }
 .field label { margin:0 }

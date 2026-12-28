@@ -10,6 +10,11 @@ import {
   it,
   vi,
 } from "vitest";
+import {
+  deliveryReview,
+  changeDelivery,
+} from "../../deploy/scripts/setup-notifications.mjs";
+import type { DeliverySettings } from "../../deploy/scripts/notification-settings.mjs";
 import { startServerSetupWeb } from "../../deploy/scripts/server-setup-web.mjs";
 import type { SetupBackupRetention } from "../../deploy/scripts/server-setup-backup.mjs";
 import { runServerSetupCui } from "../../deploy/scripts/server-setup-cui.mjs";
@@ -494,6 +499,94 @@ describe("real server-settings Web flow", () => {
     expect(labels).not.toContain(setupText("ja")("trustProxy"));
     expect(errors).toEqual([]);
   });
+
+  it.each([320, 1200])(
+    "uses named retention choices and reviews their labels at %ipx",
+    async (width) => {
+      const { page, preview } = await fixture();
+      await page.setViewportSize({ width, height: 800 });
+      await page
+        .locator('[data-group="retentionGroup"]')
+        .evaluate((el: HTMLDetailsElement) => {
+          el.open = true;
+        });
+      const mode = page.locator('[id="setting-operator.projectOutputMode"]');
+      expect(await mode.locator("option").allTextContents()).toEqual([
+        "期限付き",
+        "最終版のみ",
+        "選んだ変換",
+        "成功した最新の変換",
+        "成功した変換すべて",
+      ]);
+      await mode.selectOption({ label: "選んだ変換" });
+      const permission = page.getByRole("checkbox", {
+        name: "変換結果を期限なしで保存することを許可",
+        exact: true,
+      });
+      const help = setupTexts("ja").projectPinningHelp;
+      if (!help) throw new Error("Missing Japanese project permission help");
+      expect(await page.locator("#project-pinning-help").innerText()).toBe(
+        help,
+      );
+      for (const control of [mode, permission])
+        expect(await control.getAttribute("aria-describedby")).toContain(
+          "project-pinning-help",
+        );
+      await permission.uncheck();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await page.locator("#review").click();
+      await page.locator("#confirmation").waitFor();
+      expect(preview.mock.calls[0]?.[0].operator).toMatchObject({
+        allowProjectArtifactPinning: 0,
+        projectOutputMode: 3,
+      });
+      const summary = await page.locator("#summary").innerText();
+      expect(summary).toContain("最終版のみ → 選んだ変換");
+      expect(summary).toContain("はい → いいえ");
+      expect(summary).toContain("変換結果を期限なしで保存することを許可");
+      expect(summary).toContain(
+        "既定の設定にかかわらず新規プロジェクトの結果は期限付きになります。すでに期限なしで保存した結果に期限は付きません。",
+      );
+      expect(summary.split(help)).toHaveLength(2);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it.each(["projectOutputMode", "allowProjectArtifactPinning"])(
+    "explains a single %s change on review",
+    async (key) => {
+      const { page, apply } = await fixture();
+      await changeLanguage(page, "en");
+      await page
+        .locator('[data-group="retentionGroup"]')
+        .evaluate((el: HTMLDetailsElement) => {
+          el.open = true;
+        });
+      const field = page.locator(`[id="setting-operator.${key}"]`);
+      if (key === "projectOutputMode") await field.selectOption("latest");
+      else await field.uncheck();
+      await page.locator("#review").click();
+      await page.locator("#confirmation").waitFor();
+      const summary = await page.locator("#summary").innerText();
+      expect(summary).toContain(
+        "new projects start with timed results regardless of the default. Existing holds remain.",
+      );
+      expect(summary).toContain(
+        key === "projectOutputMode"
+          ? "Final version only → Latest successful conversion"
+          : "Yes → No",
+      );
+      expect(apply).not.toHaveBeenCalled();
+    },
+  );
 
   it("reviews distinct MiB memory limits, a backup preset and destination reserve", async () => {
     const f = await fixture();
@@ -1408,10 +1501,10 @@ it("shows the fresh image policy in the Web and CUI settings inventories", async
   expect(lines).toEqual(
     expect.arrayContaining([
       expect.stringContaining(
-        "normalAutoUpdateMode (image-manager/state.json) · weekly · initial setup",
+        "normalAutoUpdateMode (image-manager/state.json) weekly initial setup",
       ),
       expect.stringContaining(
-        "securityAutoUpdateEnabled (image-manager/state.json) · true · initial setup",
+        "securityAutoUpdateEnabled (image-manager/state.json) true initial setup",
       ),
     ]),
   );
@@ -1531,7 +1624,7 @@ it("changes an Ingress runtime setting while reusing installed custom TLS", asyn
   expect(f.errors).toEqual([]);
 });
 
-function setupText(locale: "en" | "ja") {
+function setupText(locale: "en" | "ja" | "de") {
   const catalog = setupTexts(locale);
   return (key: string) => {
     const text = catalog[key];
@@ -2279,6 +2372,542 @@ it.each(["stopped", "failed"])(
   },
 );
 
+it.each([
+  { enabled: true, createIdentity: false, locale: "en" },
+  { enabled: true, createIdentity: false, locale: "ja", offline: true },
+  { enabled: false, createIdentity: false, locale: "en" },
+  { enabled: true, createIdentity: false, locale: "de" },
+  { enabled: false, createIdentity: true, locale: "de" },
+] as const)(
+  "checks and previews the HTTPS relay before changing enabled=$enabled in $locale",
+  async (scenario) => {
+    const { enabled, createIdentity, locale } = scenario;
+    const offline = "offline" in scenario;
+    const origin = "https://renderer.example.test";
+    const setupRelay = vi.fn((input: Record<string, string>) =>
+      Promise.resolve({
+        origin,
+        enabled,
+        reachable: !enabled,
+        issue: enabled ? "relayMetadata" : null,
+        createIdentity,
+        approval: input.action === "status" || input.approval ? "" : "approved",
+        offline,
+        units: offline ? [] : ["latex-renderer-remote-mcp.service"],
+      }),
+    );
+    const { page, errors } = await fixture(true, undefined, {
+      dashboard: {
+        setupRelay,
+        setupAction: vi.fn(),
+        setupTerms: () => Promise.resolve(""),
+        setupOwners: () => [],
+        setupOverview: () => Promise.resolve({ pending: false }),
+        setupPoints: () => Promise.resolve({}),
+      },
+    });
+    await page.locator("#home").click();
+    await page.locator("#open-relayHttps").click();
+    await page.locator("#tools dl").waitFor();
+    const buttons = page.locator("#tools .actions button");
+    expect(await buttons.allTextContents()).toEqual([
+      setupText("ja")(enabled ? "relayDisable" : "relayEnable"),
+      setupText("ja")("retry"),
+    ]);
+    const action = await buttons.first().boundingBox();
+    const retry = await buttons.last().boundingBox();
+    if (!action || !retry) throw new Error("Missing relay controls");
+    expect(
+      Math.max(
+        retry.x - action.x - action.width,
+        retry.y - action.y - action.height,
+      ),
+    ).toBeGreaterThanOrEqual(7.5);
+    await changeLanguage(page, locale);
+    const t = setupText(locale);
+    const tools = page.locator("#tools");
+    expect(await tools.textContent()).toContain(origin);
+    if (enabled)
+      expect(await tools.textContent()).toContain(t("relayMetadata"));
+    await tools
+      .getByRole("button", {
+        name: t(enabled ? "relayDisable" : "relayEnable"),
+      })
+      .click();
+    await page.locator("#decision[open]").waitFor();
+    expect(await page.locator("#impact dl dt").allTextContents()).toEqual([
+      t("publicUrl"),
+      t("details"),
+      ...(offline ? [] : [t("ticketServices")]),
+    ]);
+    expect(await page.locator("#impact dl dd").allTextContents()).toEqual([
+      origin,
+      t(
+        offline ? "relayOffline" : createIdentity ? "relayCreate" : "relayKeep",
+      ),
+      ...(offline ? [] : ["latex-renderer-remote-mcp.service"]),
+    ]);
+    expect(await page.locator("#impact").textContent()).not.toContain(
+      t("ticketHelp"),
+    );
+    expect(
+      await page
+        .locator("#impact")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    expect(setupRelay).toHaveBeenCalledTimes(2);
+    await page.locator("#confirm").click();
+    await expect.poll(() => setupRelay.mock.calls.length).toBe(4);
+    if (offline)
+      await expect
+        .poll(() => page.locator("#status").textContent())
+        .toBe(t("relayOffline"));
+    expect(setupRelay).toHaveBeenNthCalledWith(3, {
+      action: enabled ? "disable" : "enable",
+      approval: "approved",
+    });
+    expect(errors).toEqual([]);
+  },
+);
+
+async function deliveryFixture(initial: DeliverySettings = {}) {
+  let settings = initial;
+  const setupNotifications = vi.fn((input: unknown) => {
+    if ((input as { action: string }).action !== "status")
+      settings = changeDelivery(settings, input);
+    return Promise.resolve(deliveryReview(settings));
+  });
+  const { page, errors } = await fixture(true, undefined, {
+    dashboard: {
+      setupNotifications,
+      setupAction: vi.fn(),
+      setupTerms: () => Promise.resolve(""),
+      setupOwners: () => [],
+      setupOverview: () => Promise.resolve({ pending: false }),
+      setupPoints: () => Promise.resolve({}),
+    },
+  });
+  await page.locator("#home").click();
+  await page.locator("#open-delivery").click();
+  await page.locator("#delivery").waitFor();
+  return { page, errors, setupNotifications, settings: () => settings };
+}
+
+it("saves STARTTLS and tests the stored webhook without echoing secrets", async () => {
+  const { page, errors, setupNotifications, settings } =
+    await deliveryFixture();
+  await changeLanguage(page, "de");
+  const title = page.locator("#title");
+  expect(await title.textContent()).toBe("Benachrichtigungen senden");
+  const wordLines = await title.evaluate((heading) => {
+    const range = document.createRange();
+    const text = heading.firstChild;
+    if (!(text instanceof Text)) throw new Error("Missing delivery heading");
+    return Array.from(text.data.matchAll(/\S+/g), (word) => {
+      range.setStart(text, word.index);
+      range.setEnd(text, word.index + word[0].length);
+      return range.getClientRects().length;
+    });
+  });
+  expect(wordLines).toEqual([1, 1]);
+  await changeLanguage(page, "ja");
+  const key = "x".repeat(40);
+  await page.locator("#notify-url").fill("https://example.test/private-token");
+  await page.locator("#notify-key").fill(key);
+  await page.locator("#kinds-webhook input").first().check();
+  await page.locator("#actions-webhook button").first().click();
+  expect(await page.locator("#impact").textContent()).not.toMatch(
+    /private-token|x{40}/,
+  );
+  await page.locator("#confirm").click();
+  const test = page.locator("#actions-webhook button").nth(1);
+  await test.waitFor();
+  expect(await page.locator("#notify-key").inputValue()).toBe("");
+  expect(await page.locator("#notify-url").inputValue()).toBe("");
+  await test.click();
+  await page.locator("#confirm").click();
+  await expect.poll(() => settings().webhook?.test).toBeTruthy();
+  expect(setupNotifications.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+    "destination",
+  );
+  await page.locator("#notify-host").fill("mail.example.test");
+  await page.locator("#notify-connection").selectOption("starttls");
+  await page.locator("#notify-port").fill("587");
+  await page.locator("#notify-from").fill("alerts@example.test");
+  await page.locator("#notify-to").fill("ops@example.test");
+  await page.locator("#kinds-smtp input").first().check();
+  await page.locator("#actions-smtp button").first().click();
+  const impact = await page.locator("#impact").innerText();
+  expect(impact).toContain(setupTexts("ja").deliveryNew);
+  expect(impact).toContain("STARTTLS");
+  expect(impact).toContain("587");
+  expect(impact).not.toMatch(/example.test|送信待ち/);
+  await page.locator("#confirm").click();
+  await page.locator("#actions-smtp button").nth(1).waitFor();
+  expect(settings().smtp?.destination).toMatchObject({
+    port: 587,
+    connection: "starttls",
+  });
+  expect(await page.locator("#notify-connection").inputValue()).toBe("");
+  expect(errors).toEqual([]);
+});
+
+it.each(["set", "test", "disable"])(
+  "requires a fresh browser review before %s after a concurrent event edit",
+  async (action) => {
+    const initial = changeDelivery(
+      {},
+      {
+        action: "set",
+        channel: "webhook",
+        kinds: ["storage_low"],
+        destination: {
+          url: "https://hooks.example.test/",
+          key: "x".repeat(40),
+        },
+      },
+    );
+    const { page, setupNotifications, settings, errors } =
+      await deliveryFixture(initial);
+    const draft = page.locator("#notify-host");
+    await draft.fill("draft.example.test");
+    if (action === "set")
+      await page.locator('#kinds-webhook input[value="update_failed"]').check();
+    await page
+      .locator("#actions-webhook button")
+      .nth(["set", "test", "disable"].indexOf(action))
+      .click();
+    const concurrent = await setupNotifications({
+      action: "set",
+      channel: "webhook",
+      kinds: ["backup_failed"],
+    });
+    expect(concurrent.saved).toEqual(deliveryReview(initial).saved);
+    await page.locator("#confirm").click();
+    await expect
+      .poll(() => page.locator("#status").textContent())
+      .toBe(setupTexts("ja").SETTINGS_CHANGED);
+    expect(await page.locator("#feedback-webhook").innerText()).toBe(
+      setupTexts("ja").SETTINGS_CHANGED,
+    );
+    expect(setupNotifications.mock.calls.at(-1)?.[0]).toMatchObject({
+      action,
+      channel: "webhook",
+      expectedVersion: deliveryReview(initial).versions.webhook,
+    });
+    expect(settings().webhook?.kinds).toEqual(["backup_failed"]);
+    expect(settings().webhook?.test).toBeUndefined();
+    expect(await draft.inputValue()).toBe("draft.example.test");
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["webhook", "smtp"] as const)(
+  "distinguishes rejected, uncertain and queued %s tests and clears obsolete results",
+  async (channel) => {
+    const smtp = channel === "smtp";
+    const name = smtp ? "SMTP" : "Webhook";
+    const other = smtp ? "webhook" : "smtp";
+    const initial = changeDelivery(
+      {},
+      {
+        action: "set",
+        channel,
+        kinds: ["storage_low"],
+        destination: smtp
+          ? {
+              host: "mail.example.test",
+              connection: "tls",
+              port: 465,
+              from: "from@example.test",
+              to: "to@example.test",
+            }
+          : { url: "https://hooks.example.test/", key: "x".repeat(40) },
+      },
+    );
+    const { page, errors, settings, setupNotifications } =
+      await deliveryFixture(initial);
+    const draft = page.locator(smtp ? "#notify-key" : "#notify-password");
+    await draft.fill("private-draft");
+    const status = page.locator('#status[role="status"][aria-live="polite"]');
+    const feedback = page.locator("#feedback-" + channel);
+    const sibling = page.locator("#feedback-" + other);
+    const test = page.locator("#actions-" + channel + " button").nth(1);
+    const submit = async () => {
+      await test.click();
+      await page.locator("#confirm").click();
+    };
+    const result = async (message: string) => {
+      await expect.poll(() => status.textContent()).toBe(message);
+      expect(await feedback.isVisible()).toBe(true);
+      expect(await feedback.innerText()).toBe(message);
+      expect(await sibling.isHidden()).toBe(true);
+      expect(await sibling.textContent()).toBe("");
+      expect(await draft.inputValue()).toBe("private-draft");
+      expect(await test.isEnabled()).toBe(true);
+    };
+    const path = "**/api/notifications";
+    await page.route(
+      path,
+      (route) =>
+        route.fulfill({
+          status: 400,
+          json: { code: "INVALID_REQUEST", detail: "private-detail" },
+        }),
+      { times: 1 },
+    );
+    await submit();
+    await result(`サーバーが${name}のテスト送信を受け付けませんでした。`);
+    expect(settings()[channel]?.test).toBeUndefined();
+    await changeLanguage(page, "en");
+    await result(`The server rejected the ${name} test request.`);
+
+    const unknown = `Could not confirm whether the ${name} test was queued. Check delivery status before retrying.`;
+    setupNotifications.mockRejectedValueOnce(new Error("private-error"));
+    await submit();
+    await result(unknown);
+    expect(settings()[channel]?.test).toBeUndefined();
+
+    // Lose the response after the fixture has recorded the test.
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      path,
+      async (route) => {
+        await route.fetch();
+        await pending;
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    try {
+      await submit();
+      await expect.poll(() => settings()[channel]?.test).toBeTruthy();
+      expect(await status.textContent()).toBe("");
+      expect(await feedback.isHidden()).toBe(true);
+      expect(await feedback.textContent()).toBe("");
+    } finally {
+      release();
+    }
+    await result(unknown);
+    const first = settings()[channel]?.test;
+    await submit();
+    const queued = `${name} test queued. Delivery is unconfirmed.`;
+    await result(queued);
+    expect(settings()[channel]?.test).not.toBe(first);
+    expect(setupNotifications).toHaveBeenCalledTimes(4);
+    await page.route(
+      path,
+      (route) =>
+        route.fulfill({
+          json: { ...deliveryReview(initial), saved: undefined },
+        }),
+      { times: 1 },
+    );
+    await submit();
+    await result(unknown);
+    await submit();
+    await result(queued);
+    await draft.fill("updated");
+    expect(await status.textContent()).toBe(queued);
+    await page.route(
+      path,
+      (route) =>
+        route.fulfill({
+          json: { saved: { [channel]: "private-detail" } },
+        }),
+      { times: 1 },
+    );
+    await draft.fill("private-draft");
+    await submit();
+    await result(unknown);
+    const event = page.locator(
+      "#kinds-" + channel + " input[value=update_failed]",
+    );
+    await event.check();
+    expect(await test.isDisabled()).toBe(true);
+    expect(await feedback.isHidden()).toBe(true);
+    expect(await feedback.textContent()).toBe("");
+    expect(await status.textContent()).toBe("");
+    await event.uncheck();
+    await submit();
+    await result(queued);
+    await page.locator("#home").click();
+    await page.locator("#open-delivery").click();
+    await page.locator("#delivery").waitFor();
+    expect(await feedback.isHidden()).toBe(true);
+    expect(await feedback.textContent()).toBe("");
+    expect(await status.textContent()).toBe("");
+    await draft.fill("private-draft");
+    await page.route(
+      path,
+      (route) =>
+        route.fulfill({
+          status: 403,
+          json: { code: "FORBIDDEN" },
+        }),
+      { times: 1 },
+    );
+    await submit();
+    await expect
+      .poll(() => status.textContent())
+      .toBe(setupTexts("en").SESSION_CLOSED);
+    expect(await draft.inputValue()).toBe("");
+    expect(await page.locator("#delivery").isHidden()).toBe(true);
+    expect(await feedback.textContent()).toBe("");
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["webhook", "smtp"] as const)(
+  "tests only the reviewed saved %s destination and protects drafts",
+  async (channel) => {
+    const other = channel === "smtp" ? "webhook" : "smtp";
+    const destinations = {
+      webhook: {
+        url: "https://hooks.example.test/path?token=private-token",
+        key: "x".repeat(40),
+        privateHost: "hooks.example.test",
+      },
+      smtp: {
+        host: "mail.example.test",
+        connection: "starttls",
+        port: 2525,
+        from: "from@example.test",
+        to: "to@example.test",
+        login: "private-login",
+        password: "private-password",
+      },
+    };
+    let initial: DeliverySettings = {};
+    for (const name of [channel, other] as const)
+      initial = changeDelivery(initial, {
+        action: "set",
+        channel: name,
+        kinds: ["update_failed", "storage_low"],
+        destination: destinations[name],
+      });
+    const { page, errors, setupNotifications, settings } =
+      await deliveryFixture(initial);
+    const buttons = page.locator("#actions-" + channel + " button");
+    const test = buttons.nth(1);
+    const hint = page.locator("#save-first-" + channel);
+    const event = page.locator(
+      "#kinds-" + channel + ' input[value="storage_low"]',
+    );
+    const decision = page.locator("#decision");
+    const confirm = page.locator("#confirm");
+    const labels = setupTexts("ja");
+    const id = deliveryReview(settings()).saved[channel];
+    expect(await test.innerText()).toBe(labels.deliveryTest);
+    expect(await page.locator("#state-" + channel).innerText()).toContain(id);
+    await event.uncheck();
+    expect(await test.isDisabled()).toBe(true);
+    expect(await hint.isVisible()).toBe(true);
+    expect(await hint.innerText()).toContain(labels.applyTheseSettings);
+    await test.dispatchEvent("click");
+    expect(await decision.isVisible()).toBe(false);
+    await buttons.first().click();
+    const filtered = await decision.innerText();
+    expect(filtered).toContain(labels.deliveryKeep);
+    expect(filtered).toContain(labels.deliveryEvents);
+    expect(filtered).toContain(labels.update_failed);
+    expect(filtered).not.toContain(labels.storage_low);
+    expect(filtered).toContain(labels.deliveryFilter);
+    await page.keyboard.press("Escape");
+    await event.check();
+    expect(await test.isEnabled()).toBe(true);
+    expect(await hint.isVisible()).toBe(false);
+
+    await buttons.first().click();
+    expect(await decision.innerText()).toContain(labels.deliveryRetain);
+    await page.keyboard.press("Escape");
+
+    const secret = page.locator(
+      channel === "smtp" ? "#notify-password" : "#notify-key",
+    );
+    await secret.fill("private-edit");
+    expect(await test.isDisabled()).toBe(true);
+    await secret.fill("");
+    await test.click();
+    await secret.evaluate((node) => {
+      (node as HTMLInputElement).value = "private-edit";
+    });
+    await confirm.click();
+    await hint.waitFor();
+    expect(setupNotifications).toHaveBeenCalledTimes(1);
+    await secret.fill("");
+    if (channel === "smtp") {
+      await page.locator("#notify-connection").selectOption("starttls");
+      expect(await test.isDisabled()).toBe(true);
+      await page.locator("#notify-connection").selectOption("");
+      expect(await test.isEnabled()).toBe(true);
+    }
+    for (const [key, value] of Object.entries(destinations[channel])) {
+      const field = page.locator("#notify-" + key);
+      if (key === "connection") await field.selectOption(String(value));
+      else await field.fill(String(value));
+      expect(await test.isDisabled()).toBe(true);
+    }
+    const otherTest = page.locator("#actions-" + other + " button").nth(1);
+    await otherTest.click();
+    await confirm.click();
+    await expect.poll(() => settings()[other]?.test).toBeTruthy();
+    await buttons.first().click();
+    const replacement = await decision.innerText();
+    expect(replacement).toContain(labels.deliveryReplace);
+    expect(replacement).toContain(labels.deliveryClear);
+    expect(replacement).not.toMatch(/example.test|private-|x{40}/);
+    if (channel === "smtp") {
+      expect(replacement).toContain("STARTTLS");
+      expect(replacement).toContain("2525");
+      expect(await decision.locator("dd").allTextContents()).not.toContain(
+        "587",
+      );
+    }
+    await confirm.click();
+    await expect.poll(() => test.isEnabled()).toBe(true);
+    expect(await secret.inputValue()).toBe("");
+    const saved = deliveryReview(settings()).saved[channel];
+    expect(saved).not.toBe(id);
+    await test.click();
+    const question = await decision.innerText();
+    expect(question).toContain(channel === "smtp" ? "SMTP" : "Webhook");
+    expect(question).toContain("保存済みの宛先");
+    expect(question).toContain(saved);
+    expect(question).not.toMatch(/example.test|private-|x{40}/);
+    await confirm.click();
+    await expect.poll(() => settings()[channel]?.test).toBeTruthy();
+    expect(setupNotifications.mock.calls.at(-1)?.[0]).toEqual({
+      action: "test",
+      channel,
+      expectedId: saved,
+      expectedVersion: deliveryReview(settings()).versions[channel],
+      locale: "ja",
+    });
+    await buttons.last().click();
+    const disable = await decision.innerText();
+    expect(disable).toContain(labels.deliveryRemove);
+    expect(disable).toContain(labels.storage_low);
+    expect(disable).toContain(labels.deliveryClear);
+    expect(disable).not.toMatch(/example.test|private-|x{40}/);
+    await confirm.click();
+    await expect.poll(() => settings()[channel]).toBeUndefined();
+    const disabled = [
+      channel === "smtp" ? "SMTP" : "Webhook",
+      labels.deliveryDisable,
+      labels.hostDone,
+    ].join(" — ");
+    await expect
+      .poll(() => page.locator("#feedback-" + channel).textContent())
+      .toBe(disabled);
+    expect(await page.locator("#status").textContent()).toBe(disabled);
+    expect(errors).toEqual([]);
+  },
+);
+
 it.each(["rotate", "remove"])(
   "previews and confirms ticket key %s",
   async (action) => {
@@ -2340,6 +2969,9 @@ it.each(["rotate", "remove"])(
       t("ticketServices"),
     ]);
     await page.locator("#impact dl + p").waitFor();
+    expect(await page.locator("#impact dl + p").innerText()).toBe(
+      t("ticketHelp"),
+    );
     await checkScreenSpacing(page);
     expect(await page.locator("#impact dd").allTextContents()).toEqual([
       "current",

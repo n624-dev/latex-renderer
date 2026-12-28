@@ -140,7 +140,7 @@ describe("MCP input guidance", () => {
     expect(message).toMatch(/engine.*lualatex.*xelatex/);
     expect(message).toContain("requirements[0].kind");
     expect(message).toMatch(/requirements\[1\]\.name.*at most 160 characters/);
-    expect(message).toContain("Unknown field extra");
+    expect(message).toContain("Unknown field [field]. Remove it.");
     expect(message).not.toContain(secret);
     for (const validator of [
       schema,
@@ -163,7 +163,7 @@ describe("MCP input guidance", () => {
       expect(message).toContain(
         translate("Remove the unknown field {field}.").replace(
           "{field}",
-          "extra",
+          "[field]",
         ),
       );
       expect(message).not.toMatch(/Unknown field|Missing |Expected |Invalid /);
@@ -171,7 +171,9 @@ describe("MCP input guidance", () => {
         await tools.get_authoring_guide.inputSchema["~standard"].validate(
           input,
         );
-      expect(original.issues?.[0]?.message).toContain("Unknown field extra");
+      expect(original.issues?.[0]?.message).toContain(
+        "Unknown field [field]. Remove it.",
+      );
       const problems = Array.from({ length: 5 }, () => ({
         code: "invalid_type" as const,
         expected: "string" as const,

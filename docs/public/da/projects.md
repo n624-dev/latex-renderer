@@ -4,10 +4,10 @@ category: Projekter
 title: Klargør TeX- og ZIP-filer
 description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigurer skabeloner og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "a1b5dcec8466"
-translatedFrom: "b40b428f880a"
+revision: "8701c148752c"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projektstruktur {#構成}
@@ -67,7 +67,7 @@ Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 
 - **Automatiske versioner.** Hver ny kombination af indhold, hoveddokument, motor og outputformater gemmes som en projektversion. Tidligere versioner bevares i historikken. Hvis du ændrer fontvalg eller forfatterprofil, oprettes der også en ny version.
 - **Konvertér en tidligere version.** Klik på **Konverter igen** for at bruge det gemte dokument og den gemte motor. Hvis du ændrer outputformatet her, føjes resultatet til samme versions konverteringshistorik.
-- **Deling og sletning.** Webappen, CLI, HTTP-API'et og MCP deler brugerens projekter og versioner. Når et projekt slettes, skjules dets post. Eksisterende input og output ryddes efter deres opbevaringstid. Kontakt administratoren, hvis fuldstændig sletning er nødvendig med det samme. Input, som aktive versioner henviser til, tæller med i brugerens kvote. Se [Deling og opbevaring](/da/docs/reference/#保存プロジェクトの共有-保持).
+- **Deling og sletning.** Webappen, CLI, HTTP-API'et og MCP deler brugerens projekter og versioner. Når et projekt slettes, skjules dets post. Eksisterende input og output ryddes efter deres opbevaringstid. Kontakt administratoren, hvis fuldstændig sletning er nødvendig med det samme. Input, som aktive versioner henviser til, tæller med i brugerens kvote. Se [Deling og opbevaring](/da/docs/reference/#保存プロジェクトの共有-保持). Efter sletning kan du ikke hente ZIP-filer med versionernes kildefiler. Gem dem, du har brug for, først.
 
 Åbn versionsmenuen (…) for at se konverteringer og vælge den endelige version. Kladden slettes med projektet. Den nyeste versions ZIP udelader ikke-gemte ændringer.
 
@@ -76,6 +76,12 @@ Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 Vælg om nødvendigt et projekt og slet gamle versioner. Versioner slettes straks og permanent. Plads frigives efter udløb og ophør af backupbeskyttelse.
 
 ### Skift hvordan resultater gemmes {#project-output-retention}
+
+**Slet ubeskyttede resultater** — Bekræft inden for 15 minutter. Kun resultater, der er markeret til sletning på denne side, bliver straks utilgængelige. Oprydning kan frigøre plads senere. Hver side viser fristen for at anvende ændringerne. Opbevaringsfristen for hvert resultat vises separat.
+
+**Næste side uden at slette** lader denne side være uændret. Sletningsknappen viser, hvor mange resultater der slettes alene fra denne side. Efter bekræftelsen kan du se, hvor mange der blev slettet. Vælg **Gennemgå de resterende kandidater**, hvis der er en side mere.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` angiver tiden for nye job. `inherit` gendanner den aktuelle standard. Tjek `plan.job`, før du ændrer et job med `target`. En kortere frist kan udløbe straks.
 
@@ -92,6 +98,8 @@ Tilstanden gælder nye job. Beskyttelsen varer, indtil du fjerner den. Slutversi
 - `individual` — Aktivér `individual` før `pin`. Du kan bruge `release` i alle tilstande.
 
 Hvis administratoren blokerer ny langtidsopbevaring, kan du stadig se den aktuelle tilstand. Du kan skifte til `timed` eller `final` og ophæve eksisterende langtidsopbevaring.
+
+Hvis serveren eller kontoen ikke tillader lagring uden tidsbegrænsning, udløber resultaterne i nye projekter uanset standardvalget. Resultater, der allerede er gemt uden tidsbegrænsning, bevares.
 
 Gennemgå og forklar følgerne. Gentag først med `planHash` efter bekræftelse. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet.
 

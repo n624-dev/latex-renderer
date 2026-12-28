@@ -376,7 +376,9 @@ describe("starting a connection in the browser", () => {
         t.httpsUrl,
         t.addressHint,
         t.continue,
-        t.privateServer,
+        t.byAddress,
+        t.byCode,
+        t.or,
         t.agentHint,
         t.useCode,
       ])
@@ -390,6 +392,18 @@ describe("starting a connection in the browser", () => {
       expect(bad.status).toBe(400);
       const html = await bad.text();
       expect(html).toContain(t.enterUrl);
+      for (const view of [first, html]) {
+        expect(view).not.toMatch(/<details|<summary/);
+        expect(view).toContain(`<h2>${t.byAddress}</h2>`);
+        expect(view).toContain(`<h2>${t.byCode}</h2>`);
+        expect(view).toContain(`<p class="or">${t.or}</p>`);
+        expect(view).toContain(t.agentHint);
+        expect(view.match(/<button name="action" value="[^"]+"/g)).toEqual(
+          ["https", "pair", "deny"].map(
+            (action) => `<button name="action" value="${action}"`,
+          ),
+        );
+      }
       expect(html).toContain('value="http://bad.example/&quot;&lt;x&gt;"');
       expect(html).toContain(
         'aria-describedby="address-hint address-error" aria-invalid="true"',
@@ -421,6 +435,8 @@ describe("starting a connection in the browser", () => {
       const message = await expired.text();
       expect(message).toContain(t.codeExpired);
       expect(message).toContain(t.newCode);
+      expect(message).toContain(`<strong>${t.useCode}</strong>`);
+      expect(message).not.toContain("→");
       expect(message).not.toContain('class="code"');
       expect((await submit("pair")).status).toBe(400);
     },

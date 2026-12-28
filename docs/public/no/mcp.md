@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Dette nettstedet)
 description: Koble til Remote MCP med OAuth eller arbeid direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "52f7dff61375"
-translatedFrom: "1d7c6f14e05d"
+revision: "ed2b435091d9"
+translatedFrom: "441876e3cc40"
 ---
 
 Følg disse trinnene hvis du har en konto på dette nettstedet. [KI-tilkoblinger (Egen server)](/no/docs/ai-connections/)
@@ -51,6 +51,8 @@ Sjekk med `get_project_draft` om det finnes et delt utkast. Hvis det finnes, bru
 Send den returnerte verdien `draft.version` som `version` til `apply_project_changes`. Test den nye versjonen med `render_project_draft` og lagre den med `save_project_draft`.
 
 Kjør `render_project_revision` på den lagrede versjonen. Selv ved vellykket kjøring må du sjekke `get_render_diagnostics` og alle sider med `get_render_preview` (`pageCount` fra `get_render_artifacts`). Send `projectId`, `revisionId`, `jobId` til `get_project_revision_downloads` for TeX-arkivet og kontrollert PDF. Sjekk SHA-256 og utløpstid.
+
+`delete_project` — Etter sletting kan du ikke laste ned ZIP-filer med kildefilene til versjonene. Lagre dem du trenger først.
 
 `get_render_status` kan vente i opptil `waitSeconds` sekunder (0–10). Hvis jobben pågår, sjekk igjen etter `nextCheckSeconds` sekunder. Bruk `compact: true` med `get_render_status` eller `get_render_diagnostics` for å utelate fillisten eller loggen. Vent `retryAfterSeconds` sekunder ved `gateway_busy`.
 
@@ -207,7 +209,7 @@ Les `get_authoring_guide`, `local`. Sjekk diagnostikk og alle sider (`get_render
 | `apply_project_revision_cleanup` | Fjern bekreftede referanser og logg handlingen. Sjekk hvorfor data beholdes. Gjenta utvalg og `planHash` innen 24 timer (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Sjekk fjerninger med `projectId` og `planHash` innen 24 timer (`render:project:read`) |
 | `get_project_output_retention` | [Vis hvordan prosjektresultater lagres](/no/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` angir tiden for nye jobber. `inherit` gjenoppretter gjeldende standard. Sjekk `plan.job` før du endrer én jobb med `target`. En kortere frist kan utløpe med en gang. Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Slett ubeskyttede resultater (`plan.cleanup`). `hours` angir tiden for nye jobber. `inherit` gjenoppretter gjeldende standard. Sjekk `plan.job` før du endrer én jobb med `target`. En kortere frist kan utløpe med en gang. Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. (`render:project:state:write`) |
 | `get_project_final_version` | Les sluttversjonen og `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Sluttversjon av et prosjekt](/no/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Les delt utkast (`render:draft:read`) |

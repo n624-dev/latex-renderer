@@ -1,4 +1,5 @@
 import type { Browser, Locator, Page, Request } from "playwright";
+import { operationMessages } from "../../packages/shared/src/ai-messages.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import {
@@ -349,11 +350,20 @@ describe("Localized user Web states", () => {
             await expectPageFits(page, [remove]);
             await remove.click();
             const dialog = page.locator("dialog[open]");
-            await dialog
-              .getByText(
-                distinctMessage(locale, "removeThisProjectFromYourList"),
-              )
-              .waitFor();
+            const paragraphs = distinctMessage(
+              locale,
+              "removeThisProjectFromYourList",
+            ).split("\n\n");
+            expect(paragraphs).toHaveLength(2);
+            const explanation = dialog.locator("form > p + p");
+            await explanation.first().waitFor();
+            expect(await explanation.allTextContents()).toEqual(paragraphs);
+            expect(await explanation.locator("*").count()).toBe(0);
+            for (const paragraph of paragraphs)
+              await dialog.getByText(paragraph, { exact: true }).waitFor();
+            expect(await dialog.innerText()).toContain(
+              operationMessages[locale].revisionZip,
+            );
             expect(await dialog.locator("button:focus").innerText()).toBe(
               messages.projectCancel,
             );

@@ -2,12 +2,14 @@ import { Hono } from "hono";
 import { z } from "zod";
 import {
   adminMutationReasonSchema,
+  adminRetentionCleanupSchema,
   maintenanceModeSchema,
   type MaintenanceMode,
 } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import {
   pinningKey,
+  reviewExistingRetention,
   retentionSettingKeys,
   runtimeSettingKeys,
 } from "@latex-renderer/database";
@@ -17,7 +19,7 @@ import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
 export const resetSystemConfigRequestSchema = z.strictObject({
-  key: z.enum([...runtimeSettingKeys, pinningKey]),
+  key: z.enum(runtimeSettingKeys),
   userId: z
     .string()
     .regex(/^[A-Za-z0-9_-]{1,128}$/)
@@ -40,7 +42,7 @@ export const updateSystemConfigRequestSchema = resetSystemConfigRequestSchema
           key === "draft_preview_max_retained_bytes_per_project"),
   );
 const previewRetentionQuery = z.strictObject({
-  key: z.enum([...retentionSettingKeys, pinningKey]),
+  key: z.enum(retentionSettingKeys),
   userId: resetSystemConfigRequestSchema.shape.userId,
   value: z
     .string()
@@ -79,6 +81,18 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
       reverseProxyWarning: await service.reverseProxyStatus(),
     });
   });
+  r.post("/retention", async (c) => {
+    const actor = await requireActor(deps, c, "admin:jobs:write");
+    const input = parse(adminRetentionCleanupSchema, await readJson(c));
+    return c.json(
+      await reviewExistingRetention(
+        deps.database,
+        actor,
+        { ...input, role: actor.role },
+        deps.storageRoot,
+      ),
+    );
+  });
   r.get("/config", async (c) => {
     await requireActor(deps, c, "admin:system:read");
     return c.json(service.config());
@@ -87,7 +101,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
     await requireActor(deps, c, "admin:system:read");
     const { key, value, userId } = parse(previewRetentionQuery, c.req.query());
     if (userId !== undefined || key === pinningKey)
-      return c.json(service.scopedRetention(key, userId, value));
+      return c.json(service.scopedConfig(key, userId, value));
     return c.json(service.previewRetention(key, value));
   });
   r.get("/ticket-keys", async (c) => {
@@ -99,7 +113,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
       input = parse(updateSystemConfigRequestSchema, await readJson(c));
     if (input.userId !== undefined || input.key === pinningKey)
       return c.json(
-        service.scopedRetention(input.key, input.userId, input.value, {
+        service.scopedConfig(input.key, input.userId, input.value, {
           actor,
           reason: input.reason,
         }),
@@ -112,7 +126,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
     const input = parse(resetSystemConfigRequestSchema, await readJson(c));
     if (input.userId !== undefined || input.key === pinningKey)
       return c.json(
-        service.scopedRetention(input.key, input.userId, undefined, {
+        service.scopedConfig(input.key, input.userId, undefined, {
           actor,
           reason: input.reason,
         }),

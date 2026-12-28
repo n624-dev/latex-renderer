@@ -303,7 +303,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       summary: Create a saved Project
-      description: Requires the render:create scope.
+      description: Requires the render:create scope. New Projects use the configured default output mode. If server or user settings forbid keeping conversion results without expiry, the initial mode is timed regardless of the default.
       security: [{ renderApiKey: [] }]
       parameters:
         - in: header
@@ -382,7 +382,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       summary: Hide a saved Project; Source and Job retention remains independent
-      description: Requires the render:create scope and ownership of the Project.
+      description: Requires the render:create scope and ownership of the Project. Save any revision source ZIPs first. Deletion ends download access.
       security: [{ renderApiKey: [] }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
@@ -418,6 +418,10 @@ paths:
         the Job is also final. Only latest accepts immediate cleanup of superseded results.
         Latest compares admission order within a policy. Use release-all without a target
         to release separate holds across all pages. The final version and mode stay in place.
+        Use cleanup to expire unprotected results on one page in any mode. Check plan.cleanup.
+        Apply by plan.cleanup.expiresAt. Entries with reasons stay unchanged.
+        Repeat with planHash within 15 minutes. Applied receipts are in cleanup.
+        Pass nextCursor as cursor to review another page. Each page needs its own confirmation.
         Review plan.releaseAll and preview again on 409 RETENTION_CHANGED.
       security: [{ renderApiKey: [] }]
       requestBody:
@@ -679,8 +683,12 @@ paths:
         and SyncTeX source-map paths. Account quotaUsedBytes includes internal
         accounting and retained metadata for expired or deleted Jobs. Retained
         Draft replies have a separate quota. Physical bytes are unmeasured.
+        user.quotaBytes reflects the effective account quota. Add user-limits to
+        the storage diagnostics preference for active Job usage and limit.
       parameters:
-        - { $ref: "#/components/parameters/StorageDiagnosticsPreference" }
+        - in: header
+          name: Prefer
+          schema: { type: string, enum: [storage-diagnostics-v2, "storage-diagnostics-v2, user-limits"] }
       security: [{ renderApiKey: [] }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
@@ -1379,6 +1387,7 @@ paths:
       description: >-
         Runtime details and limits require render:create. The renderer-mcp-capabilities preference includes Local MCP connection capabilities.
         With operation-availability, any active render key can read its Local MCP operation report.
+        Add preview-limits to operation-availability to include the current PNG limits in capabilities.connection.previewLimits when capabilities are available.
         In operationAvailability, search_fonts covers runtime queries. The additional report keys
         search_fonts.registered and search_fonts.check cover registered fonts and dependency checks.
         They require server storage and are not separate tools. missingScopes lists what the key lacks.
@@ -1386,7 +1395,7 @@ paths:
       parameters:
         - in: header
           name: Prefer
-          schema: { type: string, enum: [operation-availability, renderer-mcp-capabilities] }
+          schema: { type: string, enum: [operation-availability, renderer-mcp-capabilities, "operation-availability, preview-limits"] }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
@@ -2252,11 +2261,32 @@ components:
       properties:
         id: { type: string }
         action: { enum: [share, disable, delete] }
+    Retention:
+      type: object
+      additionalProperties: false
+      description: >-
+        Storage policy, independent of the expiry of tickets and links. None means
+        a reference or hold prevents scheduled expiry. Unknown means no deadline
+        can be established. A timed deadline can have unknown historical origin.
+        Download protects an existing transfer without extending new access.
+        For Sources, revision means a saved revision or draft uses the input.
+        A job reference can also appear on a timed Source. Check state to
+        determine whether a fixed deadline applies.
+      required: [state, deadline, origin, reasons]
+      properties:
+        state: { type: string, enum: [timed, none, unknown] }
+        deadline: { type: [string, "null"], format: date-time }
+        origin: { type: string, enum: [host, user, project, unknown] }
+        reasons:
+          type: array
+          items: { type: string, enum: [host, user, project, final, hold, job, revision, download, unknown] }
     SourceDownloadSummary:
       type: object
       required: [id, availability, size, sha256, createdAt, expiresAt]
       properties:
         id: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+        retentionReason: { type: string, enum: [project, job], description: An owned reference keeping a ready Source without fixed expiry }
+        retention: { $ref: "#/components/schemas/Retention" }
         availability:
           description: >-
             unavailable means that the stored ZIP is missing or damaged. Only the route for a
@@ -2266,17 +2296,45 @@ components:
         sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
         createdAt: { type: string, format: date-time }
         matchedPath: { type: string, description: First matching stored path for a fileName search }
-        retentionReason: { type: string, enum: [project, job], description: An owned reference keeping a ready Source without fixed expiry }
         expiresAt:
           description: Null when a ready Source is still in use and has no fixed expiry, or when it is not ready.
           type: [string, "null"]
           format: date-time
+    RetentionCleanup:
+      type: object
+      required: [planHash, expiresAt, applied, nextCursor, affectedUsers, changed, expiresNow, estimatedReleaseBytes, freedBytes, entries]
+      properties:
+        planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+        expiresAt: { type: string, format: date-time, description: Deadline to apply this reviewed page. File deadlines are listed in entries. }
+        applied: { type: boolean }
+        nextCursor: { type: [string, "null"] }
+        affectedUsers: { type: array, items: { type: string } }
+        changed: { type: integer, minimum: 0 }
+        expiresNow: { type: integer, minimum: 0 }
+        estimatedReleaseBytes: { type: integer, minimum: 0, description: Present file bytes expiring now. }
+        freedBytes: { type: integer, minimum: 0, description: Zero at scheduling. See retention.collected for durable removals. }
+        entries:
+          type: array
+          maxItems: 25
+          items:
+            type: object
+            required: [id, userId, bytes, currentExpiresAt, proposedExpiresAt, reasons]
+            properties:
+              id: { type: string }
+              userId: { type: string }
+              bytes: { type: integer, minimum: 0 }
+              currentRetention: { $ref: "#/components/schemas/Retention" }
+              proposedRetention: { $ref: "#/components/schemas/Retention" }
+              currentExpiresAt: { type: [string, "null"], format: date-time }
+              proposedExpiresAt: { type: [string, "null"], format: date-time }
+              reasons: { type: array, items: { type: string }, description: Reasons this entry stays unchanged. Empty for affected entries. }
     ProjectRetentionUpdate:
       type: object
       additionalProperties: false
       required: [change]
       properties:
-        change: { type: string, enum: [timed, final, latest, all, individual, pin, release, release-all, hours, inherit] }
+        change: { type: string, enum: [timed, final, latest, all, individual, pin, release, release-all, hours, inherit, cleanup] }
+        cursor: { type: string, pattern: "^[A-Za-z0-9_-]{1,128}$" }
         hours: { type: integer, minimum: 1, maximum: 876000 }
         immediate: { type: boolean, default: false, description: "Only latest allows true. A newer success queues the previous latest Job for deletion unless it is final or has a PDF review." }
         planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
@@ -2298,6 +2356,7 @@ components:
         final: { type: boolean }
         bytes: { type: integer, minimum: 0 }
         originalExpiresAt: { type: string, format: date-time }
+        originalRetention: { $ref: "#/components/schemas/Retention" }
         keptAt: { type: string, format: date-time }
     ProjectRetention:
       type: object
@@ -2322,6 +2381,7 @@ components:
             maximum: { type: integer }
             override: { type: [integer, "null"] }
             source: { type: string, enum: [project, user, database, host, default] }
+        cleanup: { $ref: "#/components/schemas/RetentionCleanup" }
         keptJobs:
           type: array
           maxItems: 50
@@ -2337,6 +2397,7 @@ components:
               anyOf:
                 - { $ref: "#/components/schemas/RetainedJob" }
                 - { type: "null" }
+            cleanup: { $ref: "#/components/schemas/RetentionCleanup" }
             expiresOnRelease: { type: boolean }
             proposedHours: { type: integer }
             job:
@@ -2348,6 +2409,8 @@ components:
                 sourceId: { type: string }
                 currentHours: { type: integer }
                 overridden: { type: boolean }
+                currentRetention: { $ref: "#/components/schemas/Retention" }
+                proposedRetention: { $ref: "#/components/schemas/Retention" }
                 currentExpiresAt: { type: string, format: date-time }
                 proposedExpiresAt: { type: string, format: date-time }
                 expiresNow: { type: boolean }
@@ -2584,6 +2647,17 @@ components:
         - { type: object, required: [projectId, revisionId], properties: { projectId: { type: string }, revisionId: { type: string }, projectRevisionId: { type: string } } }
     RenewedJobTicket:
       { type: object, required: [jobTicket, expiresAt], properties: { jobTicket: { type: string }, expiresAt: { type: string, format: date-time } } }
+    PreviewLimits:
+      type: object
+      description: Effective server limits for new PNG sizes. The default 150 DPI preview is independent.
+      required: [maxDpi, maxEdgePixels, maxPixels, maxFileBytes, maxVariantsPerPage, maxVariantsPerJob]
+      properties:
+        maxDpi: { type: integer, minimum: 150, maximum: 1200 }
+        maxEdgePixels: { type: integer, minimum: 1, maximum: 8192 }
+        maxPixels: { type: integer, minimum: 1, maximum: 16000000 }
+        maxFileBytes: { type: integer, const: 10485760 }
+        maxVariantsPerPage: { type: integer, minimum: 1, maximum: 8 }
+        maxVariantsPerJob: { type: integer, minimum: 1, maximum: 200 }
     Capabilities:
       type: object
       required: [rendererVersion, texliveVersion, runtimeDigest, engineVerification, maxInlineArtifactBytes, engines, shellEscape, networkAccess, maxCompileSeconds, maxPdfPages, outputs, sourceLimits]
@@ -2600,6 +2674,20 @@ components:
         maxCompileSeconds: { type: integer, minimum: 0 }
         maxPdfPages: { type: integer, minimum: 0 }
         outputs: { $ref: "#/components/schemas/RenderOutputs" }
+        connection:
+          type: object
+          properties:
+            previewLimits:
+              type: object
+              description: Per-request limits for available operations. With preview-limits this also includes all fields of PreviewLimits.
+              properties:
+                selectedPagesPerRequest: { type: integer }
+                sheetPagesPerRequest: { type: integer }
+                downloadPagesPerRequest: { type: integer }
+                inspectionImageBytes: { type: integer }
+              anyOf:
+                - { $ref: "#/components/schemas/PreviewLimits" }
+                - { not: { required: [maxDpi] } }
         sourceLimits: { type: object, required: [inlineBytes, directBytes, directFiles, directFileBytes, uploadBytes,
            files, fileBytes, chunkBytes], properties: { inlineBytes: { type: integer, minimum: 0 }, directBytes: { type: integer,
            minimum: 0 }, directFiles: { type: integer, minimum: 0 }, directFileBytes: { type: integer, minimum: 0 },
@@ -2741,10 +2829,17 @@ components:
       description: Untrusted qpdf output, at most 1024 UTF-8 bytes including line breaks. Check truncated for omissions.
       maxItems: 6
       items: { type: string, maxLength: 1024 }
+    ActiveJobUsage:
+      type: object
+      required: [used, limit]
+      properties:
+        used: { type: integer, minimum: 0, description: "Reserved, uploading, queued, validating and running Jobs across the account" }
+        limit: { type: integer, minimum: 1, description: Effective per-user limit before independent queue and service-account checks }
     ProjectStorageUsage:
       type: object
       required: [projectId, measuredAt, project, user, physicalBytes]
       properties:
+        activeJobs: { $ref: "#/components/schemas/ActiveJobUsage" }
         projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
         measuredAt: { type: string, format: date-time }
         project:
@@ -3470,6 +3565,7 @@ components:
       then: { required: [uploadTicket, uploadUrl] }
       properties:
         sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+        retention: { $ref: "#/components/schemas/Retention" }
         uploadRequired: { type: boolean }
         uploadTicket: { type: string }
         uploadUrl: { type: string, format: uri }

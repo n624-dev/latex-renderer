@@ -4,10 +4,10 @@ category: ИИ и MCP
 title: Подключения к сервисам ИИ (Этот сайт)
 description: Подключите Remote MCP через OAuth или используйте Local MCP для работы непосредственно с локальными файлами.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "8f293d29a29b"
-translatedFrom: "1d7c6f14e05d"
+revision: "580793920c91"
+translatedFrom: "441876e3cc40"
 ---
 
 Следуйте этим инструкциям, если у вас есть учётная запись на этом сайте. [Подключения к сервисам ИИ (Свой сервер)](/ru/docs/ai-connections/)
@@ -51,6 +51,8 @@ translatedFrom: "1d7c6f14e05d"
 Передайте полученное значение `draft.version` в параметре `version` вызова `apply_project_changes`. Проверьте новую версию с помощью `render_project_draft` и сохраните её с помощью `save_project_draft`.
 
 Вызовите `render_project_revision` для сохранённой версии. Даже при успехе проверьте `get_render_diagnostics` и все страницы через `get_render_preview` (`pageCount` из `get_render_artifacts`). Передайте `projectId`, `revisionId`, `jobId` в `get_project_revision_downloads` для получения ZIP и проверенного PDF. Сверьте SHA-256 и срок действия.
+
+`delete_project` — После удаления ZIP-архивы исходников версий будут недоступны. Заранее сохраните нужные архивы.
 
 `get_render_status` может ждать до `waitSeconds` секунд (0–10). Если задание ещё выполняется, повторите проверку через `nextCheckSeconds` секунд. Задайте `compact: true` для `get_render_status` или `get_render_diagnostics`, чтобы пропустить список файлов или журнал. При `gateway_busy` подождите `retryAfterSeconds` секунд.
 
@@ -207,7 +209,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `apply_project_revision_cleanup` | Удаление подтверждённых ссылок с записью в журнал. Проверьте причины сохранения данных. Повторите выбор и `planHash` в течение 24 часов (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Проверка удалений по `projectId` и `planHash` в течение 24 часов (`render:project:read`) |
 | `get_project_output_retention` | [Показать настройки хранения результатов проекта](/ru/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` задаёт срок для новых заданий. `inherit` возвращает текущее значение по умолчанию. С `target` проверьте `plan.job` перед изменением задания. При сокращении срока он может истечь сразу. Проверьте и объясните последствия. Повторите с `planHash` только после подтверждения. При снятии защиты срок может истечь сразу. `release-all` снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Удалить незащищённые результаты (`plan.cleanup`). `hours` задаёт срок для новых заданий. `inherit` возвращает текущее значение по умолчанию. С `target` проверьте `plan.job` перед изменением задания. При сокращении срока он может истечь сразу. Проверьте и объясните последствия. Повторите с `planHash` только после подтверждения. При снятии защиты срок может истечь сразу. `release-all` снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. (`render:project:state:write`) |
 | `get_project_final_version` | Чтение окончательной версии и `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Окончательная версия проекта](/ru/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Чтение общего черновика (`render:draft:read`) |

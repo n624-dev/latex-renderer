@@ -6,8 +6,8 @@ description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämt
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f29cd14215a9"
-translatedFrom: "bcc04dcf25b3"
+revision: "c01397cae536"
+translatedFrom: "29265f569c35"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -108,7 +108,7 @@ Resultat med `not_checked` har inte verifierats. Paketsökningen kan även hitta
 | `POST` | `/api/v1/pdf-inspections/compare` | Jämför kontrollresultaten för två PDF-filer |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Läs eller begär kontroll av den angivna PDF-filen |
 
-Skicka rubriken `Prefer: render-production-v2` i båda anropen för att få information om körningen.
+Använd `Prefer: render-production-v1` för att få uppgifter om körningen eller `Prefer: render-production-v2` för att även få information om teckensnitt. Äldre servrar kan ignorera ett val som de inte stöder och returnera HTTP 200. Om `production` saknas i manifestet eller `executionComparison` i PDF-jämförelsen med v2, skicka samma begäran igen med v1.
 
 `fontEvidence` / `fontDiff` — Teckensnittens namn, inbäddning och delmängder i PDF-filen jämförs separat från de registrerade versioner som låsts för varje jobb. Ingen ny granskning startar. Saknade eller ofullständiga uppgifter hoppas över.
 
@@ -134,7 +134,7 @@ Skicka rubriken `Prefer: render-production-v2` i båda anropen för att få info
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Ersätt villkoren vid förväntad version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Ange eller ta bort den antagna versionen |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Visa hur projektresultat sparas](/sv/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Ta bort oskyddade resultat (`plan.cleanup`). Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Slutversion av ett projekt](/sv/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Slutversion av ett projekt](/sv/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lista eller registrera projektets PDF-granskningar |
@@ -171,6 +171,8 @@ Ange två UTC-tider i stället för `date`. Starttiden `createdFrom` ingår men 
 `skippedFileNameCount` — Varje sida visar hur många källor som hoppades över vid sökning på filnamn eftersom fillistan saknades.
 
 `retentionReason=project` — Sparas så länge ett projekt använder källan. `retentionReason=job` — Sparas så länge ett jobb använder källan.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Sparas så länge ett projekt använder källan. `retention.reasons=["job"]` — Sparas så länge ett jobb använder källan.
 
 Använd en renderingsnyckel med `render:read:own` och underlagets ID från reservationen, jobbstatusen eller svaret från `create_source` (`source.id`) vid en direktanslutning till Remote MCP. Klara underlag som du äger och som kan hämtas fristående går att hämta så länge de lagras, även utan ett jobb eller efter ett misslyckat jobb. Möjligheten att hämta underlaget registreras när det skapas. Hämta underlag som skapades när ett projekt ändrades eller sparades via projektens API:er.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Under borttagning, borttaget eller utgånget | Skapa ett nytt jobb vid behov |
 
 ### Lagring och skydd för pågående hämtningar {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Tidsgräns och skäl för lagring av indata eller resultat. Länken har en egen giltighetstid. `none` = Utan tidsgräns, `unknown` = Okänt.
 
 Efter automatisk rensning av engångsresultat kan du köra jobbet igen så länge Source och jobbhistoriken finns kvar.
 

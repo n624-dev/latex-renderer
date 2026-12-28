@@ -330,16 +330,29 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
           join(staging, "main." + extension),
           "old generated content",
         );
-      expect(
-        await storeDraftWorkCache(
+      const store = () =>
+        storeDraftWorkCache(
           f.database,
-          f.config,
+          { ...f.config, maxUserStorageBytes: 1 },
           first.key,
           first.job,
           staging,
           output,
-        ),
-      ).toBe(true);
+        );
+      expect(await store()).toBe(false);
+      f.database.settings.setUserLimit(
+        actor.userId,
+        "max_user_storage_bytes",
+        100 * 1024 ** 2,
+        true,
+      );
+      expect(await store()).toBe(true);
+      f.database.settings.setUserLimit(
+        actor.userId,
+        "max_user_storage_bytes",
+        undefined,
+        false,
+      );
       const reader = { ...first.key, version: first.key.version + 1 };
       const load = (key = reader) =>
         loadDraftWorkCache(f.database, f.config, key);

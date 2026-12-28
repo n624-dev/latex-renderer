@@ -13,6 +13,7 @@ import {
   focusedDiagnosticsPreference,
   fontDiagnosticsPreference,
   localMcpOperationAvailabilityPreference,
+  localMcpPreviewLimitsPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
   localMcpPdfComparisonDatesPreference,
@@ -369,9 +370,29 @@ describe("Local MCP parity Internal API routes", () => {
         otherInternalBytes: 0,
       };
       const usageTool = "get_project_storage_usage";
+      f.database.settings.setUserLimit(
+        owner.userId,
+        "max_user_active_jobs",
+        3,
+        false,
+      );
+      await expect(
+        client.runAuthoringOperation(
+          usageTool,
+          { projectId, storageDiagnostics: "v2" },
+          { includeUserLimits: true },
+        ),
+      ).resolves.toMatchObject({
+        activeJobs: {
+          used: f.database.jobs.countActiveForUser(owner.userId),
+          limit: 3,
+        },
+        user: { quotaUsedBytes: legacyTotalBytes, quotaOnly },
+      });
       for (const extended of [false, true]) {
         const response = await http("/storage-usage", extended);
         const result = await gatewayResponse(storageOperation, response, 200);
+        expect(result).not.toHaveProperty("activeJobs");
         const httpOutput = { success: true, operation: usageTool, result };
         expectLegacyStorageOutput(usageTool, httpOutput, !extended);
         const { structuredContent } = await call(
@@ -917,6 +938,15 @@ describe("Local MCP parity Internal API routes", () => {
         connection + ".operations",
         expect.arrayContaining([operation]),
       );
+    f.database.settings.upsert(
+      "preview_max_dpi",
+      350,
+      "owner",
+      new Date().toISOString(),
+    );
+    expect(
+      await get(f.author.token, localMcpPreviewLimitsPreference),
+    ).toHaveProperty(connection + ".previewLimits.maxDpi", 350);
     const full = await get(f.author.token, localMcpCapabilitiesPreference);
     expect(full).toHaveProperty(connection, {
       operations: expect.arrayContaining([

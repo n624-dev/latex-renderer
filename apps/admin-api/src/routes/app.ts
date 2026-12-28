@@ -26,8 +26,10 @@ import {
   jobArchiveResponse,
   sourceDownloadResponse,
   sourceDownloadTarget,
+  webArtifactRoute,
 } from "@latex-renderer/renderer-core";
 import {
+  retentionFor,
   maintenanceMode,
   jobHistoryRetention,
   pinnedFontIds,
@@ -351,27 +353,48 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
           sort,
         ),
       );
+    const source = parse(sourceId.optional(), c.req.query("sourceId"));
     const limit = pageSize(c.req.query("pageSize")),
       page = deps.database.jobs.listOwnedPage(actor.userId, {
         status: parse(JobStatusSchema.optional(), c.req.query("status")),
+        sourceId: source,
         history: true,
         retentionHours: deps.artifactRetentionHours,
         projectId: parse(projectId.optional(), c.req.query("projectId")),
         cursor: c.req.query("cursor"),
         limit,
       });
-    const stages = deps.database.outputStages.publicStates(
-      page.items.map((job) => job.id),
-    );
+    const ids = page.items.map((job) => job.id);
+    const stages = deps.database.outputStages.publicStates(ids);
+    const outputs =
+      source &&
+      deps.database.artifacts.availableResults(ids, {
+        retentionHours: deps.artifactRetentionHours ?? 24,
+      });
     // Jobs on the same page commonly share a Web principal. Never reuse
     // an authorization check across requests.
     const retryIdentities = new Map<string, boolean>();
     return c.json({
       ...page,
       historyRetentionDays: deps.database.jobs.historyDays(),
-      items: page.items.map((row) =>
-        jobSummary(deps, jobs, row, stages, retryIdentities),
-      ),
+      items: page.items.map((row) => {
+        const summary = jobSummary(deps, jobs, row, stages, retryIdentities);
+        if (!outputs) return summary;
+        const results =
+          summary.status === "expired" ? undefined : outputs.get(row.id);
+        return {
+          ...summary,
+          sourceId: source,
+          results: results
+            ? {
+                pdf: results.pdf,
+                svg: results.svg.filter((path) => webArtifactRoute(path)),
+                bundleEligible:
+                  row.source_ready === 1 && row.bundle_source_matches === 1,
+              }
+            : null,
+        };
+      }),
     });
   });
   router.get("/jobs/:id", async (c) => {
@@ -409,9 +432,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     };
     if (summary.status === "expired")
       return c.json({ ...ownerSummary, hasOutputs: false, pdfPageCount: null });
-    const { document, recovery } = deps.database.previews.resultMetadata(id, {
-      retentionHours: deps.artifactRetentionHours ?? 24,
-    });
+    const { document, recovery, previewExpired } =
+      deps.database.previews.resultMetadata(id, {
+        retentionHours: deps.artifactRetentionHours ?? 24,
+      });
+    const pageSizes =
+      document && !previewExpired
+        ? deps.database.previews.pageSizes(document)
+        : undefined;
     const previewVariants = deps.database.previews.variantDetails(
       id,
       { retentionHours: deps.artifactRetentionHours ?? 24 },
@@ -420,6 +448,8 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     return c.json({
       ...ownerSummary,
       ...deps.database.jobs.renderProvenance(job),
+      previewLimits: deps.database.settings.previewLimits(),
+      ...(pageSizes && { previewPageSizes: pageSizes }),
       ...(previewVariants.length > 0 && { previewVariants }),
       hasOutputs:
         previewVariants.length > 0 ||
@@ -1351,25 +1381,45 @@ function jobSummary(
   const keptReason = joined
     ? row.kept_reason
     : deps.database.jobs.keptReason(row.id);
-  const { status, expiredAt, retentionExpiresAt, deadline } =
-    jobHistoryRetention(
-      row,
-      stages,
-      deps.artifactRetentionHours,
-      Boolean(isFinal || keptReason),
-    );
+  const { status, expiredAt, deadline } = jobHistoryRetention(
+    row,
+    stages,
+    deps.artifactRetentionHours,
+    Boolean(isFinal || keptReason),
+  );
+  const retention = retentionFor(deps.database, {
+    kind: "job",
+    row,
+    stages,
+    hours: deps.artifactRetentionHours,
+  });
   const projectId = joined ? row.project_id : (project?.id ?? null);
   const canRetry = jobs.canRetryOwnedJob(row, retryIdentities);
   return {
     id: row.id,
     status,
     expiredAt,
-    retentionExpiresAt,
+    retentionExpiresAt: retention.deadline,
+    retention,
     ...(keptReason && { keptReason }),
     ...((!joined || isFinal) && { isFinal }),
     canRetry,
     historyRetentionDays: row.job_history_retention_days ?? null,
     ...(!joined && {
+      previewRetention: retentionFor(deps.database, {
+        kind: "job",
+        row,
+        stages,
+        hours: deps.artifactRetentionHours,
+        artifact: "preview",
+      }),
+      logRetention: retentionFor(deps.database, {
+        kind: "job",
+        row,
+        stages,
+        hours: deps.artifactRetentionHours,
+        artifact: "log",
+      }),
       previewExpiresAt: deadline("preview"),
       logExpiresAt: deadline("log"),
     }),

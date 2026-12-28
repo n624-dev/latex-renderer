@@ -301,6 +301,23 @@ async function contents(directory: string) {
   });
 }
 
+it.skipIf(process.platform !== "linux").each(["pdf", "svg"] as const)(
+  "keeps the published %s generation if the transaction reports an error after commit",
+  async (kind) => {
+    const f = await fixture(kind);
+    await expect(f.process("error", "committed")).rejects.toMatchObject({
+      code: 1,
+      stdout: "Injected committed failure",
+    });
+    await f.recover();
+    expect(f.status()).toBe("succeeded");
+    expect(
+      f.database.artifacts.getDownloadable(jobId, f.relativePath),
+    ).toBeDefined();
+    await expectStoredArtifacts(f);
+  },
+);
+
 describe.skipIf(process.platform !== "linux")(
   "PDF worker publication faults",
   () => {

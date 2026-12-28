@@ -325,6 +325,10 @@ it("reports an indexed Source unavailable when its archive changes without chang
   expect(detail.status).toBe(200);
   expect(await detail.json()).toEqual({
     availability: "unavailable",
+    retention: expect.objectContaining({
+      state: "timed",
+      reasons: ["host"],
+    }) as unknown,
     paths: [],
     expiresAt: null,
   });
@@ -569,6 +573,12 @@ it("lists only the owner's one-off Sources and reads their state without changin
     sha256: sha256Hex(zip),
     createdAt: original?.created_at,
     expiresAt: original?.expires_at,
+    retention: {
+      deadline: original?.expires_at,
+      state: "timed",
+      origin: "host",
+      reasons: ["host"],
+    },
   };
   expect(listed.find((item) => item.id === id)).toEqual(summary);
   const date = original?.created_at.slice(0, 10);
@@ -595,6 +605,7 @@ it("lists only the owner's one-off Sources and reads their state without changin
     expect((await request(f, listPath + "?" + query)).status).toBe(400);
   expect(listed.find((item) => item.id === second.sourceId)).toMatchObject({
     availability: "not_ready",
+    retention: { state: "unknown", deadline: null, reasons: ["unknown"] },
     expiresAt: null,
   });
 
@@ -669,7 +680,13 @@ it("advances a bounded file search past an empty page and tied creation dates", 
   expect(
     await f.client.listSources({ fileName: "main", cursor: first.nextCursor }),
   ).toMatchObject({
-    items: [{ id }],
+    items: [
+      {
+        id,
+        matchedPath: "main.tex",
+        retention: { state: "timed", reasons: ["host"] },
+      },
+    ],
     skippedFileNameCount: 0,
     nextCursor: null,
   });
@@ -765,7 +782,12 @@ it("applies owner and scope checks before exposing Source state or contents", as
   for (const query of [project.id, "saved"]) {
     const search = { project: query, fileName: "main" };
     expect((await f.client.listSources(search)).items).toMatchObject([
-      { id, retentionReason: "project", expiresAt: null },
+      {
+        id,
+        retentionReason: "project",
+        retention: { state: "none", deadline: null, reasons: ["revision"] },
+        expiresAt: null,
+      },
     ]);
     expect((await f.outsider.listSources(search)).items).toEqual([]);
   }
@@ -774,6 +796,7 @@ it("applies owner and scope checks before exposing Source state or contents", as
   );
   expect(await f.client.getSource(id)).toMatchObject({
     retentionReason: "project",
+    retention: { state: "none", deadline: null, reasons: ["revision"] },
     expiresAt: null,
   });
   await expectBytes(await request(f, `${base}/archive`, readOnly.token), zip);
@@ -1287,6 +1310,19 @@ it("blocks cleanup while a response is open, rejects expired starts and releases
   const active = await request(f, url);
   expect(active.status).toBe(200);
   expect(leaseCount(f)).toEqual({ count: 1 });
+  expect(
+    (await f.client.listSources({ fileName: "big.dat" })).items,
+  ).toMatchObject([
+    {
+      id,
+      matchedPath: "big.dat",
+      retention: {
+        deadline: f.database.sources.get(id)?.expires_at,
+        state: "timed",
+        reasons: ["host", "download"],
+      },
+    },
+  ]);
   expect(f.database.sources.markDeleting(id, new Date().toISOString())).toBe(0);
   orphan(f, id);
   const denied = await request(f, url);

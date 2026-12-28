@@ -92,7 +92,7 @@ it("documents emergency stops on every ordinary operation", () => {
       if (path.endsWith("/health")) continue;
       if (
         surface === "admin" &&
-        !/^\/(jobs\/(render-|source-|\{id\}\/(access-ticket|archive|artifacts|previews|retry))|sources\/\{id\}\/(render|source-ref))/.test(
+        !/^\/(jobs\/(render-|source-|\{id\}\/(access-ticket|download|archive|artifacts|previews|retry))|sources\/\{id\}\/(render|download|source-ref))/.test(
           path,
         )
       )
@@ -189,6 +189,14 @@ it("blocks views, tickets, archives, previews and both MCP transports while admi
     ])
       await refused(
         await app.request(prefix + "/jobs/" + path, {
+          headers: assertion("user"),
+        }),
+      );
+  for (const prefix of ["/admin/api/v1", "/admin/v1"])
+    for (const collection of ["jobs", "sources"])
+      await refused(
+        await app.request(prefix + "/" + collection + "/" + id + "/download", {
+          method: "POST",
           headers: assertion("user"),
         }),
       );

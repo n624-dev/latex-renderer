@@ -4,10 +4,10 @@ category: Proyectos
 title: Preparar archivos TeX y ZIP
 description: Elige los archivos que vas a enviar, comprueba los límites y configura plantillas y bibliografías para cada motor.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "33652a3f8c30"
-translatedFrom: "b40b428f880a"
+revision: "96b0623c0984"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -67,7 +67,7 @@ Los documentos convertidos en la aplicación web (`/app/`) se guardan en proyect
 
 - **Registro automático de revisiones.** Cada combinación nueva de contenido, documento principal, motor y formatos de salida se guarda como una revisión del proyecto. Las anteriores siguen en el historial. Cambiar las fuentes seleccionadas o el perfil de autoría también crea una revisión.
 - **Convertir una revisión anterior.** Pulsa **Convertir de nuevo** para usar el documento y el motor guardados. Si cambias aquí el formato de salida, el resultado se añade al historial de conversiones de la misma revisión.
-- **Uso compartido y eliminación.** La aplicación web, la CLI, la API HTTP y MCP comparten los proyectos y revisiones del usuario. Eliminar un proyecto oculta su registro. Las entradas y salidas existentes se limpian según su plazo de conservación. Contacta con el administrador si necesitas borrarlas por completo de inmediato. Las entradas referenciadas por revisiones activas cuentan para la cuota del usuario. Consulta [Uso compartido y conservación](/es/docs/reference/#保存プロジェクトの共有-保持).
+- **Uso compartido y eliminación.** La aplicación web, la CLI, la API HTTP y MCP comparten los proyectos y revisiones del usuario. Eliminar un proyecto oculta su registro. Las entradas y salidas existentes se limpian según su plazo de conservación. Contacta con el administrador si necesitas borrarlas por completo de inmediato. Las entradas referenciadas por revisiones activas cuentan para la cuota del usuario. Consulta [Uso compartido y conservación](/es/docs/reference/#保存プロジェクトの共有-保持). Tras borrar el proyecto, no podrás descargar los ZIP de origen de las versiones. Guarda antes los que necesites.
 
 El menú de la revisión (…) muestra las conversiones y permite elegir la versión final. Eliminar el proyecto borra el borrador. El ZIP de la última revisión excluye los cambios sin guardar.
 
@@ -76,6 +76,12 @@ El menú de la revisión (…) muestra las conversiones y permite elegir la vers
 Si falta espacio, elija un proyecto y quite revisiones antiguas. Las revisiones desaparecen de inmediato y para siempre. El espacio se libera tras la caducidad y la protección de copias.
 
 ### Cambiar la conservación de resultados {#project-output-retention}
+
+**Eliminar resultados sin protección** — Confirma en 15 minutos. Solo los resultados marcados para eliminar en esta página dejan de estar disponibles de inmediato. La limpieza puede liberar espacio más tarde. Cada página indica hasta cuándo puedes aplicar los cambios. El plazo de conservación de cada resultado se muestra por separado.
+
+**Página siguiente sin eliminar** deja esta página sin cambios. El botón de eliminación indica cuántos resultados se eliminarán solo de esta página. Tras confirmar, comprueba la cantidad eliminada. Si hay otra página, elige **Revisar los candidatos restantes**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato.
 
@@ -92,6 +98,8 @@ El modo se aplica a trabajos nuevos. Lo ya guardado se conserva hasta que lo lib
 - `individual` — Activa `individual` antes de usar `pin`. Puedes usar `release` en cualquier modo.
 
 Si el administrador bloquea las nuevas retenciones de larga duración, el modo actual sigue visible. Puedes cambiar a `timed` o `final` y quitar las retenciones existentes.
+
+Si el servidor o la cuenta prohíben guardar sin caducidad, los resultados de los proyectos nuevos caducan sea cual sea el valor predeterminado. Los ya guardados sin caducidad se conservan.
 
 Revisa y explica el efecto. Repite con `planHash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida.
 

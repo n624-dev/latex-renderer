@@ -6,8 +6,8 @@ description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fr
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f20a84f3f283"
-translatedFrom: "4cf884e4bd9d"
+revision: "be7e111d85de"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Når resultatet er udløbet, kan du prøve igen fra historikken, hvis det oprind
 Hver side viser, hvor mange kilder der blev sprunget over ved søgning på filnavn, fordi fillisten manglede.
 
 Log ind som ejer af inputtet. Åbn inputdetaljerne fra resultatet for et enkeltstående job, eller gå til `/app/sources/<sourceId>/`, hvis du kender id'et. Siden viser, om inputtet er tilgængeligt. Du kan hente den oprindelige ZIP-fil eller en enkelt fil, så længe inputtet er bevaret og kan hentes.
+
+Detaljerne viser dine konverteringer af dette input med de nyeste først. Input og resultater har hver sin udløbsdato. Vælg efter dato og motor for at åbne en konvertering eller gemme de tilgængelige PDF- og SVG-filer eller den samlede ZIP-fil. Se ældre konverteringer på næste side.
 
 **Download kilde og resultater som ZIP** i resultatet for et enkeltstående job samler den oprindelige `source.zip` og de tilgængelige resultater i én ZIP-fil. Hent kilde-ZIP for en gemt version på projektsiden.
 

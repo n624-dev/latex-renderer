@@ -4,10 +4,10 @@ category: 문제 해결 및 보안
 title: 문제 해결
 description: 로그인, 설치, 변환 또는 다운로드가 중단되었을 때 점검할 사항입니다.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b8aba224d75c"
-translatedFrom: "84279398c65c"
+revision: "6d10aa774450"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## 확인 순서 {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "84279398c65c"
 관리 메뉴의 [알림](/admin/notifications/)에서 미해결 문제와 기록을 확인하세요. 숫자는 미해결 알림 중 읽지 않은 개수입니다. 각 알림의 링크에서 문제를 조사할 수 있습니다. 모두에게 읽음으로 표시해도 문제는 해결 상태로 바뀌지 않습니다.
 
 관리자는 `n624-latex admin notifications list` 를 실행하거나 `n624-latex admin` 메뉴에서 `notifications` 를 선택해 미해결 알림을 확인할 수 있습니다. 기록을 보려면 `--all` 을 추가하세요. `n624-latex admin notifications get ID` 으로 상세 정보를 보고 `n624-latex admin notifications seen ID --yes` 으로 모두에게 읽음으로 표시합니다. 복구되면 자동으로 닫힙니다. 백업 알림은 소유자만 볼 수 있습니다.
+
+[알림 전송](/ko/docs/server-setup/#notification-delivery) — 문제가 발생하거나 해결될 때 전송하며 최대 5회 시도합니다. 소유자는 실패와 대기 건수를 확인하고 설정을 수정한 뒤 테스트를 보낼 수 있습니다.
 
 ## 자주 생기는 문제 {#代表的な問題}
 

@@ -1,3 +1,4 @@
+import { retentionAudit } from "../../../packages/server-setup-core/src/retention-options.mjs";
 import { rendererMcpToolPolicies } from "@latex-renderer/contracts";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { auditLabels } from "@latex-renderer/shared/audit-messages";
@@ -30,12 +31,21 @@ export function auditText(
   const t = (key: string) => catalog.text[key] ?? key;
   const rows = page.items.map((entry) => {
     const { action, result, actor, target } = describeAudit(entry, catalog);
+    const changes = retentionAudit(entry)?.transitions.map(
+      ({ name, before, after }) =>
+        [
+          name === target ? "" : name,
+          [before, after].filter(Boolean).join(" → "),
+        ]
+          .filter(Boolean)
+          .join(" "),
+    );
     return {
       [t("date")]: entry.created_at,
       [t("action")]: action,
       [t("result")]: result,
       [t("actor")]: actor,
-      [t("target")]: target,
+      [t("target")]: [target, ...(changes ?? [])].join(" "),
     };
   });
   const first = page.total ? (page.page - 1) * page.pageSize + 1 : 0;

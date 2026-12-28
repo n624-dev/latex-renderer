@@ -67,7 +67,7 @@ export function installRequestPolicy(app: Hono, deps: AdminDependencies): void {
     // Administrative listings and controls remain available. The same
     // transfer and ticket restrictions apply on both administrative aliases.
     const adminWork =
-      /^\/admin\/(?:api\/)?v1\/(?:jobs\/(?:render-targets|render-capabilities|render-tickets|source-tickets|source-refs|[^/]+\/(?:access-ticket|archive|artifacts|previews|retry|retry-svg))|sources\/[^/]+\/(?:render|source-ref))(?:\/|$)/;
+      /^\/admin\/(?:api\/)?v1\/(?:jobs\/(?:render-targets|render-capabilities|render-tickets|source-tickets|source-refs|[^/]+\/(?:access-ticket|download|archive|artifacts|previews|retry|retry-svg))|sources\/[^/]+\/(?:render|download|source-ref))(?:\/|$)/;
     if (!path.startsWith("/app/") && !adminWork.test(path)) return next();
     await ordinaryRequest(deps.database, c, c.get("requestId"), next);
   });

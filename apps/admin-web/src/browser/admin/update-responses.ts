@@ -1,3 +1,10 @@
+import {
+  record,
+  isString,
+  isBoolean,
+  optional,
+  nullable,
+} from "./response-fields.js";
 type UpdateMode = "notify" | "automatic";
 
 export interface UpdatePolicy {
@@ -49,16 +56,6 @@ export interface UpdateOperation {
   error?: string | null;
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-const isString = (value: unknown) => typeof value === "string";
-const isBoolean = (value: unknown) => typeof value === "boolean";
-const optional = (value: unknown, check: (value: unknown) => boolean) =>
-  value === undefined || check(value);
-const nullable = (value: unknown, check: (value: unknown) => boolean) =>
-  value === undefined || value === null || check(value);
 const versionInfo = (value: unknown) =>
   record(value) && optional(value.version, isString);
 

@@ -4,13 +4,15 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "f5d2e7b8da76"
-translatedFrom: "a5b066c19a0d"
+revision: "bbc68ac010ec"
+translatedFrom: "1200e0c5d49f"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
+
+运行 `n624-latex render --help` 或 `n624-latex admin --help` 可用终端语言查看帮助。在服务器上运行 `sudo n624-latex server config --help --format text`。服务器配置默认输出 JSON。脚本中的文档和管理命令请加 `--json`。
 
 在终端中运行不带参数的 `n624-latex`，或运行 `n624-latex menu` (`latex-render menu`)。输入数字选择操作，按 Esc 或 Ctrl+C 返回或退出。切换连接仅对本次会话有效。确认删除或替换时，按回车取消。使用 `--json` 或重定向输入或输出时不会打开菜单。
 
@@ -217,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** 将本地目录或 ZIP 准备为输入包，并在指定项目中保存为不可变的修订版。添加 `--svg` 可将初始输出设为 PDF 和 SVG。
 - **`render`** 从已保存的版本创建作业。只有指定 `--svg` 才会覆盖该版本的输出设置。如果未收到提交响应，请在 24 小时内使用相同选项和错误中显示的 `--idempotency-key` 重复执行命令。要请求新作业，请使用新密钥。
 - **`list`、`get` 和 `jobs`** 可用 `--cursor` 获取下一页。
-- **`delete`** 将项目从列表中隐藏，已有作业不会被立即彻底删除。
+- **`delete`** 将项目从列表中隐藏，已有作业不会被立即彻底删除。删除后将无法下载各版本的源文件 ZIP。请先保存所需的版本。
 
 ### 共享草稿 {#cli-draft}
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### 更改输出保留设置 {#project-output-retention}
 
+`cleanup` — 删除未受保护的结果. 请在 15 分钟内逐页确认。受保护的结果会保留，其他结果将立即不可用。稍后清理时释放空间。
+
 `hours` 设置新任务的保留时间，`inherit` 恢复当前默认值。用 `target` 更改单个任务前，请检查 `plan.job`。缩短时间可能导致立即过期。
 
 [查看项目输出保留设置](/zh-CN/docs/projects/#project-output-retention). 先预览并说明影响，确认后再带上 `--plan-hash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。 先应用 `individual`，再用 `pin`。任何模式都可以用 `release`。
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

@@ -88,6 +88,10 @@ const repository = resolve(import.meta.dirname, ".."),
       repository,
       "packages/shared/src/source-zip-node.ts",
     ),
+    "@latex-renderer/shared/ai-messages": join(
+      repository,
+      "packages/shared/src/ai-messages.ts",
+    ),
     "@latex-renderer/shared/locale": join(
       repository,
       "packages/shared/src/locale.ts",

@@ -110,11 +110,11 @@ afterEach(() => {
 });
 
 const entries: [number, string, string[], string?][] = [
-  [0, "diagnostics", [], "Owner · Ready"],
+  [0, "diagnostics", [], "Owner Ready"],
   [1, "recovery", [], "Recovery pending"],
   [2, "register", ["1", origin, "APPLY"]],
   [2, "rotate", ["2", origin, "APPLY"]],
-  [2, "status", ["3"], "ActiveState · active"],
+  [2, "status", ["3"], "ActiveState active"],
   [2, "stop", ["4", "APPLY"]],
   [2, "retire", ["5", "APPLY"]],
   [3, "bootstrap", ["1", "1", "Owner", "", "owner", secret, secret, "APPLY"]],
@@ -150,8 +150,8 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
       expect(output).not.toContain(secret);
       if (shown) expect(output).toContain(shown);
       if (action === "diagnostics") {
-        expect(output).toContain("web.service · idle");
-        expect(output).toContain("tls · Not ready");
+        expect(output).toContain("web.service idle");
+        expect(output).toContain("tls Not ready");
       }
       if (action === "recovery") {
         expect(output).toContain("Recovery pending");
@@ -372,7 +372,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
   });
   it("keeps local recovery available on a failed review and exits without applying", async () => {
     const { api, run } = fixture();
-    const io = terminal(["4", "3", "6", ""]);
+    const io = terminal(["4", "3", "7", ""]);
     const host = {
       current: () => {
         throw new Error(secret);
@@ -382,7 +382,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
     };
     expect(await runServerSetupCui(host, io, api)).toEqual({ applied: false });
     expect(run).toHaveBeenCalledExactlyOnceWith("listUsers", undefined);
-    expect(io.lines).toContain("6. " + terminalSetupText("restoreMenu"));
+    expect(io.lines).toContain("7. " + terminalSetupText("restoreMenu"));
     expect(io.ask).toHaveBeenLastCalledWith(
       terminalSetupText("restorePrompt") + " ",
     );
@@ -442,9 +442,9 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
       Docker: true,
       Nginx: false,
     });
-    expect(output).toContain("/opt · 6 GiB / 5 GiB");
-    expect(output).toContain("/var/lib · 6 GiB / 5 GiB");
-    expect(output).toContain("Nginx · ×");
+    expect(output).toContain("/opt 6 GiB / 5 GiB");
+    expect(output).toContain("/var/lib 6 GiB / 5 GiB");
+    expect(output).toContain("Nginx ×");
     expect(output).not.toContain(secret);
     expect(await inspectFreshHost(deps)).toEqual(["Nginx"]);
     await expect(

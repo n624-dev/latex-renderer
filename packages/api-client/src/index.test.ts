@@ -80,6 +80,37 @@ describe("RendererClient preview requests", () => {
     }
   });
 
+  it("does not reuse a busy reason after a later pending reply omits it", async () => {
+    vi.useFakeTimers();
+    try {
+      let first = true;
+      vi.stubGlobal("fetch", () => {
+        const message = first
+          ? "The rendering service is busy. New work is waiting."
+          : undefined;
+        first = false;
+        return Promise.resolve(
+          Response.json(
+            { error: { code: "PREVIEW_PENDING", message } },
+            { status: 503, headers: { "Retry-After": "2" } },
+          ),
+        );
+      });
+      const request = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      ).preparePreview("job_fixture", 1, "ticket");
+      const result = expect(request).rejects.toMatchObject({
+        code: "PREVIEW_PENDING",
+        message: "Preview is not ready; retry shortly",
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await result;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("bounds an HTTP-date Retry-After by the chosen-size deadline", async () => {
     vi.useFakeTimers();
     try {

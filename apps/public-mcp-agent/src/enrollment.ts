@@ -1,7 +1,6 @@
 import {
   createPublicKey,
   generateKeyPairSync,
-  randomUUID,
   sign,
   type KeyObject,
 } from "node:crypto";
@@ -10,6 +9,8 @@ import {
   rendererRelayVersion,
   type RendererRelayAgentEnrollment,
 } from "@latex-renderer/contracts";
+
+import { newInstanceId, newInstanceKey } from "./instance.js";
 
 export interface AgentEnrollmentKeys {
   instanceId: string;
@@ -20,8 +21,8 @@ export interface AgentEnrollmentKeys {
 /** A new installation or an explicit clone gets keys distinct from its source. */
 export function createAgentEnrollmentKeys(): AgentEnrollmentKeys {
   return {
-    instanceId: `instance_${randomUUID().replaceAll("-", "")}`,
-    instancePrivateKey: generateKeyPairSync("ed25519").privateKey,
+    instanceId: newInstanceId(),
+    instancePrivateKey: newInstanceKey(),
     agentPrivateKey: generateKeyPairSync("ed25519").privateKey,
   };
 }

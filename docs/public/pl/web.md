@@ -6,8 +6,8 @@ description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcze�
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1ec1e554de2b"
-translatedFrom: "4cf884e4bd9d"
+revision: "8caa943b4e7e"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Po wygaśnięciu wyniku możesz ponowić konwersję z historii, jeśli pierwotne
 Każda strona podaje liczbę źródeł pominiętych przy wyszukiwaniu po nazwie z powodu braku listy plików.
 
 Zaloguj się jako właściciel wejścia. Otwórz szczegóły wejścia z wyniku zadania jednorazowego albo przejdź do `/app/sources/<sourceId>/`, jeśli znasz identyfikator. Strona pozwala pobrać oryginalny ZIP lub pojedynczy plik, dopóki wejście jest przechowywane i kwalifikuje się do pobrania.
+
+Szczegóły wejścia pokazują Twoje konwersje tego wejścia od najnowszej. Dane wejściowe i wyniki mają osobne terminy ważności. Wybierz konwersję według daty i silnika, aby ją otworzyć lub zapisać dostępne pliki PDF i SVG albo wspólne archiwum ZIP. Starsze konwersje znajdziesz na następnej stronie.
 
 **Pobierz źródło i wyniki jako ZIP** w wyniku zadania jednorazowego umieszcza oryginalny `source.zip` i dostępne wyniki w jednym pliku ZIP. ZIP ze źródłem zapisanej rewizji pobierzesz na stronie projektu.
 

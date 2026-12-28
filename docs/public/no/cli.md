@@ -4,13 +4,15 @@ category: CLI
 title: Konverter dokumenter og last ned resultater med CLI
 description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "54220b07fcb9"
-translatedFrom: "a5b066c19a0d"
+revision: "04fc8edf92b9"
+translatedFrom: "1200e0c5d49f"
 ---
 
 I mappen med `main.tex` kjører du `n624-latex main.tex` for å lagre PDF-filen i samme mappe. Ved første gangs bruk, [installer CLI](/no/docs/client/) og sett opp tilkoblingen.
+
+Kjør `n624-latex render --help` eller `n624-latex admin --help` for hjelp på terminalens språk. Bruk `sudo n624-latex server config --help --format text` på serveren. Serverkonfigurasjonen gir JSON som standard. Legg til `--json` for dokument- og administrasjonskommandoer i skript.
 
 Kjør `n624-latex` uten argumenter eller bruk `n624-latex menu` (`latex-render menu`) i en terminal. Skriv inn et nummer. Esc eller Ctrl+C går tilbake eller avslutter. Tilkoblingen endres bare for denne økten. Trykk Enter for å avvise sletting eller erstatning. Menyen åpnes ikke med `--json` eller hvis inn- eller utdata omdirigeres.
 
@@ -217,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** klargjør en mappe eller ZIP som inndata og lagrer en uforanderlig versjon i prosjektet. Med `--svg` blir versjonens opprinnelige utdata PDF og SVG.
 - **`render`** oppretter en jobb fra en lagret versjon. Bare `--svg` overstyrer utdatainnstillingene. Hvis svaret på innsendingen går tapt, gjentar du kommandoen innen 24 timer med de samme valgene og verdien for `--idempotency-key` som vises i feilen. Bruk en ny nøkkel for å be om en ny jobb.
 - **`list`, `get` og `jobs`** godtar `--cursor` for å hente neste side.
-- **`delete`** skjuler prosjektet i listen. Eksisterende jobber slettes ikke med en gang.
+- **`delete`** skjuler prosjektet i listen. Eksisterende jobber slettes ikke med en gang. Etter sletting kan du ikke laste ned ZIP-filer med kildefilene til versjonene. Lagre dem du trenger først.
 
 ### Delt utkast {#cli-draft}
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Endre hvordan resultater lagres {#project-output-retention}
 
+`cleanup` — Slett ubeskyttede resultater. Bekreft hver side innen 15 minutter. Beskyttede resultater beholdes. De andre blir utilgjengelige med en gang. Plass frigjøres ved opprydding.
+
 `hours` angir tiden for nye jobber. `inherit` gjenoppretter gjeldende standard. Sjekk `plan.job` før du endrer én jobb med `target`. En kortere frist kan utløpe med en gang.
 
 [Vis hvordan prosjektresultater lagres](/no/docs/projects/#project-output-retention). Se gjennom og forklar konsekvensene. Gjenta med `--plan-hash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. Aktiver `individual` før `pin`. Du kan bruke `release` i alle moduser.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual
