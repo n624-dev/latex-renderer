@@ -9,6 +9,7 @@ import {
   statfs,
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   plannedPreviewSize,
   previewRelativePath,
@@ -29,6 +30,7 @@ import {
   syncPublishedAncestors,
 } from "../../../deploy/scripts/durable-storage.mjs";
 import type { WorkerConfig } from "./config.js";
+import { tryPreviewRuntimeLock } from "../../../deploy/scripts/image-cleanup-policy.mjs";
 import {
   inspectOutputTree,
   publishArtifacts,
@@ -215,6 +217,20 @@ export async function processPreview(
     const document = db.previews.document(request.job_id);
     if (!document)
       throw new AppError("ARTIFACT_NOT_FOUND", "PDF no longer available", 404);
+    if (
+      config.keepPreviewRuntimes === false &&
+      document.runtime_image !== config.image
+    ) {
+      // The running row already protects this claim from future removals.
+      // Cross the lock once to exclude an earlier removal still in progress.
+      const guard = await tryPreviewRuntimeLock(config.databasePath, "preview");
+      if (!guard) {
+        requeue = true;
+        await delay(250);
+        return;
+      }
+      await guard.release();
+    }
     const points = db.previews.pageSizes(document)?.[request.page - 1];
     const planned =
       points && resolution ? plannedPreviewSize(points, resolution) : undefined;

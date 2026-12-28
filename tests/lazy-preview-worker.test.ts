@@ -19,6 +19,7 @@ import {
 import { previewRuntimeSelection } from "../apps/renderer-worker/src/preview-runtime-policy.js";
 import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
 import * as commandOutput from "../deploy/scripts/command-output.mjs";
+import { tryPreviewRuntimeLock } from "../deploy/scripts/image-cleanup-policy.mjs";
 import * as docker from "../apps/renderer-worker/src/docker.js";
 import * as artifacts from "../apps/renderer-worker/src/artifact-validator.js";
 
@@ -85,7 +86,12 @@ async function fixture() {
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
   it
     .skipIf(realPipelineImage !== undefined)
-    .each(["no state", "no catalog", "conversion fails"])(
+    .each([
+      "no state",
+      "no catalog",
+      "conversion fails",
+      "cleanup in progress",
+    ])(
     "uses the current image only after confirmed removal (%s)",
     async (scenario) => {
       const f = await fixture();
@@ -121,6 +127,25 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           .mockImplementation(() => undefined);
         if (scenario === "conversion fails")
           f.spawn.mockRejectedValueOnce(new Error("failed conversion"));
+        if (scenario === "cleanup in progress") {
+          // Claim after the manager's last database read, before Docker exits.
+          const guard = defined(
+            await tryPreviewRuntimeLock(f.config.databasePath, "remove"),
+          );
+          try {
+            await processPreview(f.database, f.config, f.claim());
+            expect(inspect).not.toHaveBeenCalled();
+            expect(f.spawn).not.toHaveBeenCalled();
+            expect(f.database.previews.get(f.job.id, 2)).toMatchObject({
+              status: "queued",
+              attempt: 0,
+              reserved_bytes: 0,
+              lease_owner: null,
+            });
+          } finally {
+            await guard.release();
+          }
+        }
         await processPreview(f.database, f.config, f.claim());
         expect(inspect.mock.calls.map(([args]) => args.at(-1))).toEqual([
           pinned,

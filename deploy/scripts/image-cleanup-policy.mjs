@@ -1,8 +1,25 @@
 import { boundedIntegerEnvironment } from "./environment.mjs";
+import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { parseEnv } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+
+// Both processes use the same database directory. Lock the directory, never
+// the SQLite file, and keep Docker operations outside database transactions.
+export async function tryPreviewRuntimeLock(databasePath, operation) {
+  try {
+    return await acquireInheritedMutationLockForPath(dirname(databasePath), {
+      directory: true,
+      allowGroupWrite: true,
+      shared: operation === "preview",
+    });
+  } catch (error) {
+    if (error?.code === "MUTATION_LOCK_BUSY") return undefined;
+    throw error;
+  }
+}
 
 // By default preserve the exact Runtime until artifact GC removes its PDF.
 // A retention timeout is not proof that a running conversion has stopped.

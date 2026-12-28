@@ -122,6 +122,7 @@ import {
   imageCleanupPolicy,
   imageCleanupProbeInterval,
   retainedPreviewRuntimeIds,
+  tryPreviewRuntimeLock,
 } from "./image-cleanup-policy.mjs";
 import {
   boundedIntegerEnvironment,
@@ -3045,6 +3046,19 @@ async function cleanup(op, automatic = false) {
       cleanupPolicy.keepPreviewRuntimes,
     );
   for (const id of previewPins()) protectedIds.add(id);
+  async function removeIfUnused(id, remove) {
+    // A claim committed before this lock is visible to the final query.
+    // A later claim must wait for image removal before selecting a Runtime.
+    const guard = cleanupPolicy.keepPreviewRuntimes
+      ? undefined
+      : await tryPreviewRuntimeLock(previewDatabase, "remove");
+    if (!cleanupPolicy.keepPreviewRuntimes && !guard) return;
+    try {
+      if (!previewPins().has(id)) await remove();
+    } finally {
+      await guard?.release();
+    }
+  }
   const ids = [
     ...new Set(
       (await dockerCapture(["image", "ls", "--all", "--no-trunc", "--quiet"]))
@@ -3076,19 +3090,17 @@ async function cleanup(op, automatic = false) {
       )
     )
       continue;
-    // Recheck directly before deletion; do not rely on an earlier list while
-    // PDF publication/recovery may still be making progress.
-    if (previewPins().has(id)) continue;
-    await dockerLogged(op, ["image", "rm", "--force", id])
-      .then(() => {
+    await removeIfUnused(id, async () => {
+      try {
+        await dockerLogged(op, ["image", "rm", "--force", id]);
         removed += 1;
-      })
-      .catch(async (error) => {
+      } catch (error) {
         await appendLog(
           op,
           `cleanup warning: ${error instanceof Error ? error.message : String(error)}\n`,
         );
-      });
+      }
+    });
   }
   await dockerLogged(op, [
     "builder",
@@ -3128,14 +3140,12 @@ async function cleanup(op, automatic = false) {
             info,
             protectedIds,
             automatic ? cleanupPolicy.retentionHours : 0,
-          ) &&
-          !previewPins().has(id)
+          )
         )
-          await runLogged(
-            op,
-            "/usr/bin/docker",
-            ["image", "rm", "--force", id],
-            { env },
+          await removeIfUnused(id, () =>
+            runLogged(op, "/usr/bin/docker", ["image", "rm", "--force", id], {
+              env,
+            }),
           );
       }
       await runLogged(

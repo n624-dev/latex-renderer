@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   eligibleManagedImage,
   retainedPreviewRuntimeIds,
+  tryPreviewRuntimeLock,
 } from "../deploy/scripts/image-cleanup-policy.mjs";
 
 const roots: string[] = [];
@@ -159,9 +160,17 @@ describe("retained PDF Runtime lifetime", () => {
           previousBase,
           configured,
         ].join("\n");
-        const log = (_op: unknown, args: string[]) => {
-          if (args[0] === "image") removed.push(defined(args[args.length - 1]));
-          return Promise.resolve();
+        let checkAdmission = false;
+        let admissionBlocked = false;
+        const log = async (_op: unknown, args: string[]) => {
+          if (args[0] !== "image") return;
+          if (checkAdmission) {
+            // Docker has been called, but removal has not finished yet.
+            const admission = await tryPreviewRuntimeLock(f.path, "preview");
+            admissionBlocked = !admission;
+            await admission?.release();
+          }
+          removed.push(defined(args[args.length - 1]));
         };
         const context = {
           automatic,
@@ -184,6 +193,7 @@ describe("retained PDF Runtime lifetime", () => {
             keepPreviewRuntimes: true,
           },
           retainedPreviewRuntimeIds,
+          tryPreviewRuntimeLock,
           eligibleManagedImage,
           rendererImageFromEnv: () => configured,
           readFile: () => Promise.resolve(""),
@@ -221,7 +231,19 @@ describe("retained PDF Runtime lifetime", () => {
           "INSERT INTO artifacts VALUES ('pdf','job','result.pdf','pdf','digest')",
         );
         context.cleanupPolicy.keepPreviewRuntimes = false;
+        const admission = defined(
+          await tryPreviewRuntimeLock(f.path, "preview"),
+        );
+        try {
+          await runCleanup();
+          expect(removed).toEqual([]);
+        } finally {
+          await admission.release();
+        }
+        checkAdmission = true;
         await runCleanup();
+        expect(admissionBlocked).toBe(true);
+        checkAdmission = false;
         expect(removed).toEqual([old]);
         removed.length = 0;
         created = new Date(Date.now() - 3600000).toISOString();

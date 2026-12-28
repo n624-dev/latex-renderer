@@ -1,3 +1,9 @@
+import type { InheritedMutationLock } from "./inherited-mutation-lock.mjs";
+
+export function tryPreviewRuntimeLock(
+  databasePath: string,
+  operation: "preview" | "remove",
+): Promise<InheritedMutationLock | undefined>;
 export function retainedPreviewRuntimeIds(
   databasePath: string,
   keepPreviewRuntimes?: boolean,
