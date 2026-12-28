@@ -4,10 +4,10 @@ category: Prosjekter
 title: Klargjør TeX- og ZIP-filer
 description: Velg filene som skal sendes, kontroller grensene og sett opp maler og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "bf25109a280c"
-translatedFrom: "b40b428f880a"
+revision: "1ba3eb18d744"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -67,7 +67,7 @@ Dokumenter som konverteres i nettappen (`/app/`), lagres i prosjekter.
 
 - **Automatisk registrering av versjoner.** Hver nye kombinasjon av innhold, hoveddokument, motor og utdataformater lagres som en prosjektversjon. Tidligere versjoner blir liggende i historikken. Endrer du skriftvalget eller forfatterprofilen, opprettes det også en ny versjon.
 - **Konverter en eldre versjon.** Klikk på **Konverter på nytt** for å bruke det lagrede dokumentet og motoren. Hvis du endrer utdataformat her, legges resultatet til i konverteringshistorikken for samme versjon.
-- **Deling og sletting.** Nettappen, CLI, HTTP-API-et og MCP deler brukerens prosjekter og versjoner. Ved sletting skjules prosjektoppføringen. Eksisterende inn- og utdata ryddes etter lagringstiden. Kontakt administratoren hvis du trenger fullstendig, umiddelbar sletting. Inndata som aktive versjoner viser til, teller mot brukerkvoten. Se [Deling og lagring](/no/docs/reference/#保存プロジェクトの共有-保持).
+- **Deling og sletting.** Nettappen, CLI, HTTP-API-et og MCP deler brukerens prosjekter og versjoner. Ved sletting skjules prosjektoppføringen. Eksisterende inn- og utdata ryddes etter lagringstiden. Kontakt administratoren hvis du trenger fullstendig, umiddelbar sletting. Inndata som aktive versjoner viser til, teller mot brukerkvoten. Se [Deling og lagring](/no/docs/reference/#保存プロジェクトの共有-保持). Etter sletting kan du ikke laste ned ZIP-filer med kildefilene til versjonene. Lagre dem du trenger først.
 
 Åpne versjonsmenyen (…) for å se konverteringer og velge sluttversjon. Utkastet slettes med prosjektet. ZIP-filen for siste versjon utelater ulagrede endringer.
 
@@ -76,6 +76,12 @@ Dokumenter som konverteres i nettappen (`/app/`), lagres i prosjekter.
 Velg om nødvendig et prosjekt og slett gamle versjoner. Versjoner slettes straks og permanent. Plass frigjøres etter utløp og opphør av sikkerhetskopibeskyttelse.
 
 ### Endre hvordan resultater lagres {#project-output-retention}
+
+**Slett ubeskyttede resultater** — Bekreft innen 15 minutter. Bare resultater som er merket for sletting på denne siden, blir utilgjengelige med en gang. Opprydding kan frigjøre plass senere. Hver side viser fristen for å bruke endringene. Lagringsfristen for hvert resultat vises separat.
+
+**Neste side uten å slette** lar denne siden være uendret. Sletteknappen viser hvor mange resultater som slettes bare fra denne siden. Etter bekreftelsen ser du hvor mange som ble slettet. Velg **Se gjennom resten av kandidatene** hvis det finnes en side til.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` angir tiden for nye jobber. `inherit` gjenoppretter gjeldende standard. Sjekk `plan.job` før du endrer én jobb med `target`. En kortere frist kan utløpe med en gang.
 
@@ -92,6 +98,8 @@ Modusen gjelder nye jobber. Beskyttelsen varer til du fjerner den. Sluttversjone
 - `individual` — Aktiver `individual` før `pin`. Du kan bruke `release` i alle moduser.
 
 Hvis administratoren blokkerer ny langtidslagring, vises fortsatt gjeldende modus. Du kan bytte til `timed` eller `final` og avslutte eksisterende langtidslagring.
+
+Hvis serveren eller kontoen ikke tillater lagring uten tidsgrense, får resultatene i nye prosjekter en tidsgrense uansett standardvalg. Resultater som allerede er lagret uten tidsgrense, beholdes.
 
 Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet.
 

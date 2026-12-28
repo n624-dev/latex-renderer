@@ -1,0 +1,4 @@
+tests/browser/app-screen-states.browser.ts
+tests/browser/auth-methods.browser.ts
+tests/browser/public-mcp-consent.browser.ts
+tests/browser/relay-consent.browser.ts

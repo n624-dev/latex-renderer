@@ -1,8 +1,18 @@
 #!/usr/bin/env node
+import { operationMessages } from "@latex-renderer/shared/ai-messages";
+import {
+  documentExamples,
+  documentHelp,
+  localized,
+  configureDocumentHelp,
+  documentDiagnostic as humanDiagnostic,
+  parserOutput,
+  humanLine,
+  recoveryLabels,
+} from "./terminal.js";
 import {
   cliCatalog,
   humanText,
-  humanDiagnostic,
   humanJobStatus,
   humanResourceWait,
 } from "./messages.js";
@@ -110,7 +120,8 @@ const program = new Command()
   .exitOverride()
   .configureOutput({
     writeErr: (value) => {
-      if (!requestedJsonMode() && !menuSession) process.stderr.write(value);
+      if (!requestedJsonMode() && !menuSession)
+        process.stderr.write(parserOutput(value));
     },
   })
   .name(commandName)
@@ -118,9 +129,10 @@ const program = new Command()
   .option("--json", humanText("writeOneStructuredJsonResultTo"))
   .option("--profile <name>", menuText.connection);
 
-program.addHelpText(
-  "after",
-  `\n${humanText("compileADocumentN624LatexMain")}\nLocal MCP (stdio)  n624-latex mcp\n  codex mcp add latex-renderer -- n624-latex mcp\n  claude mcp add --scope user latex-renderer -- n624-latex mcp`,
+program.addHelpText("after", () =>
+  documentExamples(
+    `\n${humanText("compileADocumentN624LatexMain")}\nLocal MCP (stdio)  n624-latex mcp\n  codex mcp add latex-renderer -- n624-latex mcp\n  claude mcp add --scope user latex-renderer -- n624-latex mcp`,
+  ),
 );
 const compile = (name: string, engine?: RenderEngine) =>
   fileOptions(program.command(name, { hidden: engine === undefined }))
@@ -155,6 +167,7 @@ const compile = (name: string, engine?: RenderEngine) =>
               reviewFiles: reviewFiles(
                 options,
                 menuSession ? menuTerminal : undefined,
+                isJsonMode(),
               ),
               fontIds: options.font,
               engine,
@@ -873,6 +886,7 @@ fileOptions(program.command("render"))
                 reviewFiles: reviewFiles(
                   options,
                   menuSession ? menuTerminal : undefined,
+                  isJsonMode(),
                 ),
                 ...renderOptions,
                 signal,
@@ -930,13 +944,13 @@ sources
 
 sources
   .command("list")
-  .description(humanText("listOneOffSources"))
-  .option("--file-name <text>", humanText("sourceFileName"))
-  .option("--project <text>", humanText("sourceProject"))
-  .option("--date <YYYY-MM-DD>", humanText("sourceDate"))
+  .description(documentHelp.listOneOffSources)
+  .option("--file-name <text>", documentHelp.sourceFileName)
+  .option("--project <text>", documentHelp.sourceProject)
+  .option("--date <YYYY-MM-DD>", documentHelp.sourceDate)
   .option("--created-from <UTC>", humanText("sourceFrom"))
   .option("--created-before <UTC>", humanText("sourceBefore"))
-  .option("--cursor <cursor>")
+  .option("--cursor <cursor>", documentHelp.cursor)
   .action(
     async (options: {
       cursor?: string;
@@ -1048,7 +1062,7 @@ async function projectOperation(
 }
 projects
   .command("retention")
-  .description(humanText("showOutputRetention"))
+  .description(documentHelp.showOutputRetention)
   .argument("<project-id>")
   .argument("[cursor-job-id]")
   .action((projectId: string, cursor?: string) =>
@@ -1064,20 +1078,26 @@ projects
   .description(humanText("reviewOutputRetention"))
   .argument("<project-id>")
   .argument(
-    "<timed|final|latest|all|individual|pin|release|release-all|hours|inherit>",
+    "<timed|final|latest|all|individual|pin|release|release-all|hours|inherit|cleanup>",
   )
   .argument("[revision-id]")
   .argument("[job-id]")
-  .option("--hours <hours>", humanText("outputHours"), Number)
-  .option("--immediate", humanText("immediateCleanup"))
-  .option("--plan-hash <hash>", humanText("applyOutputRetention"))
+  .option("--hours <hours>", documentHelp.outputHours, Number)
+  .option("--cursor <cursor>", documentHelp.cursor)
+  .option("--immediate", documentHelp.immediateCleanup)
+  .option("--plan-hash <hash>", documentHelp.reviewedPlanHash)
   .action(
     (
       projectId: string,
       change: string,
       revisionId: string | undefined,
       jobId: string | undefined,
-      options: { planHash?: string; immediate?: boolean; hours?: number },
+      options: {
+        planHash?: string;
+        immediate?: boolean;
+        hours?: number;
+        cursor?: string;
+      },
     ) =>
       projectOperation("set-retention", (client) =>
         client.runAuthoringOperation("update_project_output_retention", {
@@ -1096,10 +1116,14 @@ projects
   .argument("<project-id>")
   .action((projectId: string) =>
     projectOperation("storage", (client) =>
-      client.runAuthoringOperation("get_project_storage_usage", {
-        projectId,
-        storageDiagnostics: "v2",
-      }),
+      client.runAuthoringOperation(
+        "get_project_storage_usage",
+        {
+          projectId,
+          storageDiagnostics: "v2",
+        },
+        { includeUserLimits: true },
+      ),
     ),
   );
 for (const [name, description, isProtected] of [
@@ -1246,7 +1270,10 @@ projects
 projects
   .command("delete")
   .argument("<id>")
-  .requiredOption("--yes")
+  .requiredOption(
+    "--yes",
+    operationMessages[terminalDisplayLocale(process.env)].revisionZip,
+  )
   .action(async (id: string) => {
     await (await configuredClient()).deleteProject(id);
     emitSuccess("projects.delete", { id, deleted: true }, () =>
@@ -1412,11 +1439,12 @@ jobs
 
 jobs
   .command("download")
+  .description(documentHelp.jobDownload)
   .argument("<id>")
   .option("--output <directory>", humanText("outputDirectory"), ".render")
   .option("--pdf-only", humanText("downloadTheCommittedPdfWithoutWaiting"))
   .option("--include-source", humanText("includeJobSource"))
-  .option("--bundle", humanText("jobBundle"))
+  .option("--bundle", documentHelp.jobBundle)
   .option(
     "--preview-page <pages...>",
     humanText("generateSelectedPreviewPages1100"),
@@ -1608,6 +1636,7 @@ async function runMenuCommand(
   }
 }
 
+if (localized) configureDocumentHelp(program);
 const userArgs = process.argv.slice(2);
 if (interactive && userArgs.length === 0) userArgs.push("menu");
 if (userArgs[0] === "admin") {
@@ -1653,8 +1682,9 @@ if (userArgs[0] === "admin") {
         });
       } else if (!(error instanceof CommanderError)) {
         const [message = "", ...guidance] = failureLines(error);
-        process.stderr.write(`${commandName}: ${message}\n`);
-        for (const line of guidance) process.stderr.write(`${line}\n`);
+        process.stderr.write(humanLine(`${commandName}: ${message}`) + "\n");
+        for (const line of guidance)
+          process.stderr.write(humanLine(line) + "\n");
       }
       process.exitCode =
         error instanceof CommanderError
@@ -1799,6 +1829,7 @@ function failureLines(error: unknown): string[] {
   const recovery = renderRecoveryMessage(
     renderFailureRecovery(error),
     profile ? `${commandName} --profile ${profile}` : commandName,
+    recoveryLabels,
   );
   const quota = quotaDiagnostic(error);
   // The cause code stays outside the translated sentence.

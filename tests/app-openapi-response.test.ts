@@ -259,6 +259,20 @@ it("validates a successful reply from every Browser App operation", async () => 
   await check(`GET ${revisionPath}/jobs`, 200, revision);
   await check("GET /projects/{id}", 200, project);
   await check("GET /jobs", 200);
+  const input = String(database.jobs.getVisible(jobId)?.source_id);
+  await expect(
+    check("GET /jobs", 200, {}, undefined, "?sourceId=" + input),
+  ).resolves.toMatchObject({
+    items: [
+      {
+        id: jobId,
+        sourceId: input,
+        results: { pdf: true, svg: [], bundleEligible: true },
+      },
+    ],
+    hasMore: false,
+  });
+  await check("GET /jobs", 400, {}, undefined, "?sourceId=invalid");
   await check("GET /storage-usage", 200);
   await check("GET /storage-usage", 200, {}, undefined, "?inputs=true");
   await check("GET /projects/{id}", 200, project, undefined, "?cleanup=true");
@@ -467,6 +481,9 @@ it("validates a successful reply from every Browser App operation", async () => 
   await check("GET /projects/{id}/output-retention", 200, project);
   await check("PATCH /projects/{id}/output-retention", 200, project, {
     change: "all",
+  });
+  await check("PATCH /projects/{id}/output-retention", 200, project, {
+    change: "cleanup",
   });
   await check("PATCH /projects/{id}/output-retention", 200, project, {
     change: "release-all",

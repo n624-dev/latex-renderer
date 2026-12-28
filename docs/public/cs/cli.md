@@ -4,13 +4,15 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "517c7e7524b8"
-translatedFrom: "a5b066c19a0d"
+revision: "c1da387b969a"
+translatedFrom: "1200e0c5d49f"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
+
+Nápovědu v jazyce terminálu zobrazíte příkazem `n624-latex render --help` nebo `n624-latex admin --help`. Na serveru použijte `sudo n624-latex server config --help --format text`. Konfigurace serveru ve výchozím nastavení vrací JSON. Ve skriptech přidejte k příkazům pro dokumenty a správu volbu `--json`.
 
 V terminálu spusťte `n624-latex` bez argumentů nebo použijte `n624-latex menu` (`latex-render menu`). Zadejte číslo. Esc nebo Ctrl+C vás vrátí zpět nebo zavře nabídku. Změna připojení platí jen pro tuto relaci. Klávesou Enter odmítnete smazání nebo nahrazení. S volbou `--json` ani při přesměrování vstupu nebo výstupu se nabídka neotevře.
 
@@ -217,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** připraví složku nebo ZIP jako vstup a uloží do projektu neměnnou revizi. S `--svg` jsou počátečními výstupy revize PDF a SVG.
 - **`render`** vytvoří úlohu z uložené revize. Nastavení výstupů přepisuje pouze `--svg`. Pokud se odpověď na odeslání ztratí, do 24 hodin zopakujte příkaz se stejnými volbami a s `--idempotency-key` uvedeným v chybě. Pro novou úlohu použijte nový klíč.
 - **`list`, `get` a `jobs`** přijímají pro další stránku `--cursor`.
-- **`delete`** skryje projekt ze seznamu. Existující úlohy se neodstraní okamžitě.
+- **`delete`** skryje projekt ze seznamu. Existující úlohy se neodstraní okamžitě. Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte.
 
 ### Sdílený koncept {#cli-draft}
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Změnit uchování výstupů {#project-output-retention}
 
+`cleanup` — Smazat nechráněné výsledky. Každou stránku potvrďte do 15 minut. Chráněné výsledky zůstanou. Ostatní budou ihned nedostupné. Místo se uvolní při čištění.
+
 `hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení.
 
 [Zobrazit uchování výstupů projektu](/cs/docs/projects/#project-output-retention). Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `--plan-hash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. Před použitím `pin` nastavte režim `individual`. Příkaz `release` funguje v každém režimu.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

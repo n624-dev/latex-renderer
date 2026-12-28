@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Kendi sunucunuz)
 description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve erişimi yönetin.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "f9eea26639a2"
-translatedFrom: "eb4112a91497"
+revision: "930f8da0771a"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -47,13 +47,13 @@ Kimin erişim istediğini ve tarayıcının hangi siteye döneceğini kontrol ed
 
 ### HTTPS {#https}
 
-Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini yapılandırdıysa **LaTeX Renderer adresiniz** alanına `latex.example.com` gibi bir ad girin veya tarayıcıdaki sayfa adresini yapıştırın. **Devam et** seçeneğiyle Renderer oturumunu açın ve erişimi onaylayın.
+Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini yapılandırdıysa **LaTeX Renderer adresiniz** alanına `latex.example.com` gibi bir ad girin veya tarayıcıdaki sayfa adresini yapıştırın. **Devam et** seçeneğiyle Renderer oturumunu açın. Onaylamadan önce sağ üstteki hesabı kontrol edin.
 
 ### Aracı {#エージェント}
 
 Örneğin yerel ağ veya VPN üzerinden Renderer’a erişebildiğinizi doğrulayın.
 
-1. Özel sunucuda yöneticinin ağ geçidine bağlanan bir aracı kaydetmesi ve başlatması gerekir. **Sunucuma internetten erişilemiyor** → **Bağlantı kodu al** seçeneğini kullanın.
+1. Özel sunucuda yöneticinin ağ geçidine bağlanan bir aracı kaydetmesi ve başlatması gerekir. **Bağlantı kodu al** seçeneğini kullanın.
 2. Renderer oturumunu açın ve hesap menüsünden **Yapay zekâ bağlantıları** bölümünü açın. Menüde yoksa sunucu adresinin sonuna `/oauth/relay` ekleyip bu adresi açın. **Bağlantı kodu** alanına sekiz rakamı girin ve **Devam et** seçeneğini kullanın. Varsayılan olarak onay sayfasını açtığınız andan itibaren erişimi onaylamak için beş dakikanız vardır. Süre dolduğunda kod da geçerliliğini yitirir.
 3. Uygulamayı ve izinleri kontrol edin. **Erişime izin ver** seçeneğini, ardından ilk tarayıcıda **Onayı kontrol et** seçeneğini kullanın.
 
@@ -108,6 +108,10 @@ Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, Renderer sağlarsa gör�
 - **Bakımda** veya `429` durumunda bekleyin. Kesintiden sonra yeniden göndermeden önce işi kontrol edin.
 
 ## Sunucu yönetimi {#管理者向けの操作}
+
+Genel adresi kontrol etmek için sunucu ayarlarında **HTTPS aktarma** bölümünü açın. `/mcp` ve `/.well-known/oauth-protected-resource/mcp` yollarına 443 numaralı bağlantı noktasından HTTPS ile erişilebilmelidir.
+
+Durumu `sudo n624-latex server ai https status --json` ile de kontrol edebilirsiniz. Değişikliği `sudo n624-latex server ai https enable` veya `sudo n624-latex server ai https disable` ile inceleyin ve onaylamak için komutu `--approval ID` ekleyerek tekrarlayın. Normalde Remote MCP yeniden başlar. Hizmet durdurulmuşsa veya hata nedeniyle durmuşsa kapatma ayarı hizmet başlatılmadan kaydedilir. Sonraki başlatmada aktarım kapalı kalır. Aktarımı kapattığınızda aracıyla paylaşılan anahtar korunur.
 
 `server ai` için eski `server chatgpt` adı da geçerlidir. `--skip` ile kurulumu erteleyin. Aracıyı `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` ile kaydedin. Hizmeti ayrıca yapılandırıp başlatın ve `sudo n624-latex server ai --status` ile kontrol edin.
 

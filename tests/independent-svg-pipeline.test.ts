@@ -336,7 +336,7 @@ describe.skipIf(realPipelineImage !== undefined)(
         ).toBe(pdf);
         expect(f.database.jobs.stageObservations(job.id)).toMatchObject([
           { stage: "pdf", queueWaitMs: expect.any(Number) as unknown },
-          { stage: "svg", queueWaitMs: null },
+          { stage: "svg", queueWaitMs: expect.any(Number) as unknown },
         ]);
         expect(
           vi

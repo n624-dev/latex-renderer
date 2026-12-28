@@ -6,7 +6,7 @@ description: ログイン、インストール、変換、ダウンロードで�
 navOrder: 60
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "84279398c65c"
+revision: "2692697dfa8b"
 ---
 
 ## 確認する順序
@@ -18,6 +18,8 @@ revision: "84279398c65c"
 管理画面の[通知](/admin/notifications/)で未解決の問題と履歴を確認できます。メニューの数字は未解決で未読の件数です。各通知のリンクで対応する画面を開けます。「全員の既読にする」を選んでも問題は解決済みになりません。
 
 管理者は `n624-latex admin notifications list` または `n624-latex admin` の `notifications` で未解決の通知を確認できます。履歴は `--all` を付けて表示します。`n624-latex admin notifications get ID` で詳細を確認し、`n624-latex admin notifications seen ID --yes` で全員の既読にできます。復旧を確認すると自動で閉じます。バックアップ通知は所有者だけに表示されます。
+
+[通知の送信](/docs/server-setup/#notification-delivery) — 発生と解決を送信します。失敗時は最大5回まで試行します。所有者は送信待ち件数と失敗を確認し、設定を直してテストしてください。
 
 ## 代表的な問題
 

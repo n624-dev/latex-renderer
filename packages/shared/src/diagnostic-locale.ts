@@ -1,3 +1,4 @@
+import { operationMessages } from "./ai-messages.js";
 import { readFileSync } from "node:fs";
 import { isDraftReplyQuotaErrorCode } from "./draft-reply-quota.js";
 import { AppError } from "./index.js";
@@ -23,6 +24,8 @@ export function localizedDiagnostic(
     preferred: preferredDisplayLanguages(acceptLanguage),
   });
   if (locale === "en") return message;
+  if (message === operationMessages.en.busy)
+    return operationMessages[locale].busy;
   const messages = catalogs.getOrCreate(locale, () => {
     const file = new URL(
       `../locales/diagnostics/${locale}.json`,

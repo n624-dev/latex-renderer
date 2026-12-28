@@ -7,7 +7,7 @@ import {
   gatewayIngressPaths,
   publicHealthPaths,
 } from "../packages/server-setup-core/src/public-routing.mjs";
-import { type Unstable_Config, unstable_readConfig } from "wrangler";
+import { unstable_readConfig } from "wrangler";
 import gateway from "../apps/gateway-worker/src/index.js";
 import { desiredLatexRoutes } from "../deploy/scripts/sync-cloudflare-tunnel-config.mjs";
 import { desiredPublicWorkerPatterns } from "../deploy/scripts/sync-public-worker-routes.mjs";
@@ -19,7 +19,7 @@ const config = unstable_readConfig({
   config: fileURLToPath(
     new URL("../apps/gateway-worker/wrangler.example.jsonc", import.meta.url),
   ),
-}) as Unstable_Config;
+});
 const gatewayPatterns = (config.routes ?? []).map((route) =>
   typeof route === "string" ? route : route.pattern,
 );

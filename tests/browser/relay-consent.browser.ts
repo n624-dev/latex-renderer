@@ -9,6 +9,7 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import type { Page } from "playwright";
+import { favicon } from "../../apps/admin-web/src/favicon.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { expect, it, vi } from "vitest";
 import { createRemoteMcpApp } from "../../apps/remote-mcp/src/app.js";
@@ -28,7 +29,7 @@ import {
   launchTestBrowser,
   newTestPage,
 } from "../helpers/browser-engine.js";
-import { checkConsentLayout } from "../helpers/browser-layout.js";
+import { checkConsentLayout, checkLayout } from "../helpers/browser-layout.js";
 
 async function checkPermissions(page: Page, locale: DisplayLocale) {
   await page.setViewportSize({ width: 320, height: 800 });
@@ -116,7 +117,7 @@ function agentPath(input: Parameters<typeof fetch>[0]) {
   return new URL(input instanceof Request ? input.url : input).pathname;
 }
 
-it("approves and revokes relay access through native HTTPS forms with strict Origin and CSRF checks", async () => {
+it("captures approved screens approves and revokes relay access through native HTTPS forms with strict Origin and CSRF checks", async () => {
   const tls = ingressTlsFixture();
   const database = new RendererDatabase(":memory:");
   const grants = new LocalRelayGrants(":memory:");
@@ -322,7 +323,11 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       await page.route(origin + "/assets/styles.css", (route) =>
         route.fulfill({ contentType: "text/css", body: styles }),
       );
-      const redirectUri = "https://client.example/callback";
+      await page.route(origin + "/favicon.svg", (route) =>
+        route.fulfill({ contentType: "image/svg+xml", body: favicon }),
+      );
+      await (await import("../helpers/browser-web-fonts.js")).routeWebFonts(page,origin);
+const redirectUri = "https://client.example/callback";
       const { clientId } = oauth.registerClient({
         clientName: "Permission test",
         redirectUris: [redirectUri],
@@ -336,11 +341,105 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         code_challenge: "x".repeat(43),
         state: "consent",
       });
+      const authorize = origin + "/oauth/authorize?" + query.toString();
+      const account = page.locator(
+        "header.top.full .top-end.consent-account bdi",
+      );
+      const icon = page.locator(
+        'header.top.full .brand img[src="/favicon.svg"]',
+      );
       for (const locale of ["ja", "de"] as const) {
         database.users.setDisplayLocale(userId, locale);
-        await page.goto(origin + "/oauth/authorize?" + query.toString());
+        await page.goto(authorize);
+        expect(await page.locator("details, summary, main code").count()).toBe(
+          0,
+        );
+        expect(await account.innerText()).toBe("Relay user");
+        expect(
+          await icon.evaluate((img: HTMLImageElement) => img.naturalWidth),
+        ).toBeGreaterThan(0);
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme });
+          for (const width of [320, 1200]) {
+            await page.setViewportSize({ width, height: 800 });
+            await checkLayout(page);
+            const brand = await icon.boundingBox();
+            const name = await account.boundingBox();
+            if (!name || !brand) throw new Error("Missing approval header");
+            expect(brand.x).toBe(
+              await page
+                .locator("header")
+                .evaluate((node) =>
+                  parseFloat(getComputedStyle(node).paddingLeft),
+                ),
+            );
+            expect(name.x).toBeGreaterThan(width / 2);
+            expect(name.x + name.width).toBeLessThanOrEqual(width);
+          }
+        }
+        
+        for (const [variant,width,height,colorScheme] of [["pc",1280,900,"light"],["pc-dark",1280,900,"dark"],["phone",390,844,"light"],["phone-dark",390,844,"dark"]] as const){
+          await page.emulateMedia({colorScheme});
+          await page.setViewportSize({width,height});
+          await page.locator(".permissions").first().waitFor();
+          await captureScreen(page,"renderer",locale,variant);
+        }
         await checkPermissions(page, locale);
       }
+
+      // Another tab signed in as a different user after this form was opened.
+      const secondName = "Second <em>account</em> & team";
+      database.users.insertInvitation({
+        id: "user_second",
+        email: "second@example.test",
+        displayName: secondName,
+        role: "user",
+        createdBy: "test",
+        timestamp: new Date().toISOString(),
+      });
+      await browserAuth.createPasswordCredential({
+        userId: "user_second",
+        loginName: "second-user",
+        password,
+      });
+      const second = await browserAuth.loginPassword({
+        loginName: "second-user",
+        password,
+        ipAddress: "127.0.0.1",
+        request: new Request(origin, {
+          method: "POST",
+          headers: { Origin: origin },
+        }),
+      });
+      await page.context().addCookies([
+        {
+          name: SESSION_COOKIE,
+          value: second.token,
+          url: origin,
+          secure: true,
+          httpOnly: true,
+          sameSite: "Lax",
+        },
+      ]);
+      const [rejected] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            response.url() === origin + "/oauth/authorize",
+        ),
+        page.locator("button[value=approve]").click(),
+      ]);
+      expect(rejected.status()).toBe(403);
+      expect(await rejected.json()).toMatchObject({
+        error_description: "Authorization confirmation expired",
+      });
+      await page.goto(authorize);
+      expect(await account.innerText()).toBe(secondName);
+      expect(await account.locator("*").count()).toBe(0);
+      expect(await page.locator("header").innerText()).not.toContain(
+        "Relay user",
+      );
+      await checkConsentLayout(page);
     } finally {
       await browser.close();
     }
@@ -359,3 +458,9 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
     tls.cleanup();
   }
 });
+
+async function captureScreen(page:import("playwright").Page, name:string, lang:string, variant:string){
+  expect(await page.locator("html").getAttribute("lang")).toBe(lang);
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await page.screenshot({path:"shots/new/"+name+"-"+lang+"_"+variant+".jpg",fullPage:name!=="delete", type:"jpeg",quality:95,animations:"disabled",caret:"hide"});
+}

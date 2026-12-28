@@ -1,5 +1,8 @@
 import { claimAuxiliaryWork } from "./auxiliary-work.js";
-import type { RendererDatabase } from "@latex-renderer/database";
+import {
+  previewAdmissionPublisher,
+  type RendererDatabase,
+} from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
   rendererOutputMemory,
@@ -35,6 +38,7 @@ import {
   workerClaimsAllowed,
 } from "./queue.js";
 import {
+  coversDeferredRender,
   createAdmissionPublisher,
   createWorkerResourceMonitor,
   readHostResources,
@@ -212,6 +216,7 @@ export async function runWorker(
     minimumMemory === undefined
       ? undefined
       : createWorkerResourceMonitor(database, config, readHostResources);
+  const publishPreviewAdmission = previewAdmissionPublisher(database);
   const publishAdmission = createAdmissionPublisher(
     database,
     {
@@ -507,8 +512,24 @@ export async function runWorker(
           if (!awaitingRecovery.size) engine = undefined;
         }
       }
+      // A previous process may have used different limits. Its unknown
+      // reservations, shared output mounts and auxiliary work stay exclusive.
+      const pendingCleanup = awaitingRecovery.size > 0;
       if (
-        awaitingRecovery.size ||
+        (pendingCleanup &&
+          (awaitingRecovery.size !== 1 ||
+            deferredJobMs.size !== 1 ||
+            !monitor ||
+            minimumMemory === undefined ||
+            !config.outputTmpfs ||
+            !hasAdmission(config.image) ||
+            !database.worker.nextQueued() ||
+            !coversDeferredRender(
+              monitor,
+              config,
+              memoryCeiling,
+              minimumMemory,
+            ))) ||
         database.pdfInspections.hasRunning() ||
         database.documentProbes.running()
       ) {
@@ -518,6 +539,14 @@ export async function runWorker(
       if (!workerClaimsAllowed(database)) {
         await idleDelay();
         continue;
+      }
+      if (pendingCleanup) {
+        try {
+          await assertEngine();
+        } catch {
+          await idleDelay();
+          continue;
+        }
       }
       if (
         (config.hostRuntimeRoot !== undefined &&
@@ -606,18 +635,23 @@ export async function runWorker(
         admission === "ready" && database.worker.nextQueued() !== undefined;
       if (metrics && admission !== "ready" && database.worker.nextQueued())
         metrics.waitStarted();
+      let previewAssessment: ReturnType<typeof assessWork>;
       const auxiliaryAllowed = () => {
+        if (pendingCleanup) return { allowPreview: false, allowProbe: false };
         if (minimumMemory === undefined)
           return { allowPreview: true, allowProbe: true };
         const auxiliaryOutputMemory = config.outputDisk
           ? tmpfsOutputMemory(Math.min(config.maxOutputBytes, 10 * 1024 ** 2))
           : outputMemory;
-        const allowed = (memoryBytes: number) =>
-          assessWork(memoryBytes + auxiliaryOutputMemory, storageNeed.auxiliary)
-            ?.state === "ready";
+        const assess = (memoryBytes: number) =>
+          assessWork(
+            memoryBytes + auxiliaryOutputMemory,
+            storageNeed.auxiliary,
+          );
+        previewAssessment = assess(384 * 1024 * 1024);
         return {
-          allowPreview: allowed(384 * 1024 * 1024),
-          allowProbe: allowed(minimumMemory - outputMemory),
+          allowPreview: previewAssessment?.state === "ready",
+          allowProbe: assess(minimumMemory - outputMemory)?.state === "ready",
         };
       };
       let auxiliaryAdmission = auxiliaryAllowed();
@@ -626,6 +660,7 @@ export async function runWorker(
         monitor?.sample(1000)
       )
         auxiliaryAdmission = auxiliaryAllowed();
+      publishPreviewAdmission(previewAssessment);
       if (
         admission !== "ready" &&
         !auxiliaryAdmission.allowPreview &&
@@ -646,13 +681,33 @@ export async function runWorker(
               )
                 return;
               if (isShuttingDown()) return;
-              const claimRender = () =>
-                claimNextJob(
+              // Isolation checks and the runtime lock can block. Do not use
+              // a capacity reading from before that wait to allow overlap.
+              if (
+                pendingCleanup &&
+                (!monitor ||
+                  minimumMemory === undefined ||
+                  !coversDeferredRender(
+                    monitor,
+                    config,
+                    memoryCeiling,
+                    minimumMemory,
+                  ))
+              )
+                return;
+              const claimRender = () => {
+                if (
+                  pendingCleanup &&
+                  (!selected || awaitingRecovery.has(selected.candidate.id))
+                )
+                  return;
+                return claimNextJob(
                   database,
                   config.workerId,
                   undefined,
                   selected?.candidate.id,
                 );
+              };
               // Give renders a turn after an auxiliary claim. If the render
               // claim fails, auxiliary work can still use this slot.
               const preferRender = renderReady && lastClaimWasAuxiliary;

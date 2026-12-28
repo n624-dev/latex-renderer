@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（自己的服务器）
 description: 将 ChatGPT 或 Claude 连接到自己的 Renderer 并管理访问权限。
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "61af6e2680df"
-translatedFrom: "eb4112a91497"
+revision: "784c2d1ee326"
+translatedFrom: "acc261bc6bd8"
 ---
 
 如果你要通过公共网关连接自己的服务器，请按以下步骤操作。 [AI 连接（本站）](/zh-CN/docs/mcp/)
@@ -47,13 +47,13 @@ translatedFrom: "eb4112a91497"
 
 ### HTTPS {#https}
 
-如果管理员已为网关配置公网 HTTPS 访问（443 端口），请在 **你的 LaTeX Renderer 地址** 中输入常用地址（例如 `latex.example.com`），也可以粘贴浏览器中的页面网址。选择**继续**，登录 Renderer 并授权。
+如果管理员已为网关配置公网 HTTPS 访问（443 端口），请在 **你的 LaTeX Renderer 地址** 中输入常用地址（例如 `latex.example.com`），也可以粘贴浏览器中的页面网址。选择**继续**，登录 Renderer。授权前请确认右上角的账号。
 
 ### 代理 {#エージェント}
 
 请确认能通过局域网或 VPN 等方式打开自己的 Renderer。
 
-1. 对于非公开服务器，管理员需要注册并启动主动连接网关的代理。选择 **无法从互联网访问我的服务器** → **获取连接码**。
+1. 对于非公开服务器，管理员需要注册并启动主动连接网关的代理。选择 **获取连接码**。
 2. 登录 Renderer，从账号菜单中打开 **AI 连接**。如果菜单中没有此项，请在服务器地址末尾加上 `/oauth/relay` 并打开该地址。在 **连接码** 中输入 8 位数字，选择 **继续**。默认情况下，请在打开授权页面后的 5 分钟内完成授权。到期时连接码也会失效。
 3. 核对应用和权限，选择 **允许访问**。返回原来的浏览器，选择 **查看审批状态**。
 
@@ -108,6 +108,10 @@ Claude 原生文件传输需要目录收录、文件主机获批和符合条件�
 - 显示 **维护中** 或 `429` 时请稍后重试。如果响应中断，重新提交前先检查任务状态。
 
 ## 服务器管理 {#管理者向けの操作}
+
+在服务器设置中打开 **HTTPS 中继**，检查公开地址。`/mcp` 和 `/.well-known/oauth-protected-resource/mcp` 必须可通过 HTTPS 端口 443 访问。
+
+也可以用 `sudo n624-latex server ai https status --json` 查看状态。用 `sudo n624-latex server ai https enable` 或 `sudo n624-latex server ai https disable` 预览更改，再在同一命令后加上 `--approval ID` 确认。通常，Remote MCP 会重新启动。如果服务已停止或因故障退出，系统会保存关闭中继的设置，不会启动服务。下次启动时中继仍将关闭。停用中继后，仍会保留与代理共享的密钥。
 
 `server ai` 仍支持旧名称 `server chatgpt`。用 `--skip` 跳过设置。用 `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 注册代理，然后另行配置并启动服务。用 `sudo n624-latex server ai --status` 查看状态。
 

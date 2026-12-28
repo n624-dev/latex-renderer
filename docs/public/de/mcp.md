@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Diese Website)
 description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MCP direkt mit lokalen Dateien.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "789cd526d5f0"
-translatedFrom: "1d7c6f14e05d"
+revision: "4cd02d62f511"
+translatedFrom: "441876e3cc40"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -51,6 +51,8 @@ Prüfen Sie mit `get_project_draft`, ob ein gemeinsamer Entwurf vorliegt. Falls 
 Übergeben Sie den Rückgabewert `draft.version` als `version` an `apply_project_changes`. Prüfen Sie die neue Version mit `render_project_draft` und speichern Sie sie mit `save_project_draft`.
 
 Rendern Sie die gespeicherte Fassung mit `render_project_revision`. Prüfen Sie auch bei Erfolg `get_render_diagnostics` und alle Seiten mit `get_render_preview` (`pageCount` aus `get_render_artifacts`). Übergeben Sie `projectId`, `revisionId`, `jobId` an `get_project_revision_downloads` für TeX-ZIP und geprüftes PDF. Vergleichen Sie SHA-256 und prüfen Sie die Frist.
+
+`delete_project` — Nach dem Löschen sind die Quell-ZIPs der Versionen nicht mehr verfügbar. Benötigte ZIPs vorher speichern.
 
 `get_render_status` wartet bis zu `waitSeconds` Sekunden (0–10). Prüfen Sie laufende Aufträge nach `nextCheckSeconds` Sekunden erneut. Mit `compact: true` lassen `get_render_status` und `get_render_diagnostics` die Dateiliste bzw. das Protokoll weg. Warten Sie bei `gateway_busy` bitte `retryAfterSeconds` Sekunden.
 
@@ -207,7 +209,7 @@ Lesen Sie `get_authoring_guide`, `local`. Prüfen Sie Diagnose und alle Seiten (
 | `apply_project_revision_cleanup` | Bestätigte Verweise entfernen und protokollieren. Verbleibende Daten und Gründe prüfen. Dieselbe Auswahl mit `planHash` binnen 24 Stunden erneut abrufen (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Entfernte Revisionen mit `projectId` und `planHash` binnen 24 Stunden prüfen (`render:project:read`) |
 | `get_project_output_retention` | [Aufbewahrung der Projektergebnisse anzeigen](/de/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen. Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Ungeschützte Ergebnisse löschen (`plan.cleanup`). `hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen. Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
 | `get_project_final_version` | Endfassung und `selectionRevision` lesen (`render:project:state:read`) |
 | `update_project_final_version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Gemeinsamen Entwurf lesen (`render:draft:read`) |

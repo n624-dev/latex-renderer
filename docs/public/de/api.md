@@ -6,8 +6,8 @@ description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ef8d8514415b"
-translatedFrom: "bcc04dcf25b3"
+revision: "844fda19f2e1"
+translatedFrom: "29265f569c35"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -108,7 +108,7 @@ Ergebnisse mit `not_checked` sind ungeprüft. Die Paketsuche kann auch Namen von
 | `POST` | `/api/v1/pdf-inspections/compare` | Untersuchungsergebnisse zweier PDFs vergleichen |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Untersuchung des angegebenen PDF lesen oder anfordern |
 
-Für Ausführungsdetails senden Sie bei beiden Anfragen den Header `Prefer: render-production-v2`.
+Verwenden Sie `Prefer: render-production-v1` für Ausführungsdetails oder `Prefer: render-production-v2`, wenn Sie auch Schriftinformationen benötigen. Ältere Server können eine unbekannte Präferenz ignorieren und HTTP 200 zurückgeben. Fehlt bei v2 im Manifest `production` oder im PDF-Vergleich `executionComparison`, wiederholen Sie die jeweilige Anfrage mit v1.
 
 `fontEvidence` / `fontDiff` — Schriftnamen, Einbettung und Teilmengen im PDF werden getrennt von den pro Auftrag festgelegten registrierten Schriftversionen verglichen. Es startet keine neue Prüfung. Fehlende oder unvollständige Einträge werden übersprungen.
 
@@ -134,7 +134,7 @@ Für Ausführungsdetails senden Sie bei beiden Anfragen den Header `Prefer: rend
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Bedingungen bei der erwarteten Version ersetzen |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Übernommene Revision festlegen oder aufheben |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Aufbewahrung der Projektergebnisse anzeigen](/de/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Ungeschützte Ergebnisse löschen (`plan.cleanup`). Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-Prüfungen des Projekts auflisten oder festhalten |
@@ -171,6 +171,8 @@ Statt `date` können Sie zwei UTC-Zeitpunkte angeben. Der Zeitraum beginnt mit `
 `skippedFileNameCount` — Jede Seite zeigt, wie viele Quellen die Dateinamensuche wegen fehlender Dateilisten übersprungen hat.
 
 `retentionReason=project` — Bleibt erhalten, solange ein Projekt die Quelle nutzt. `retentionReason=job` — Bleibt erhalten, solange ein Auftrag die Quelle nutzt.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Bleibt erhalten, solange ein Projekt die Quelle nutzt. `retention.reasons=["job"]` — Bleibt erhalten, solange ein Auftrag die Quelle nutzt.
 
 Verwenden Sie einen Rendering-API-Schlüssel mit `render:read:own` und die Quellen-ID aus der Reservierung, dem Auftragsstatus oder dem Ergebnis von `create_source` (`source.id`) bei direktem Remote MCP. Eine fertige eigene Quelle, die für ein einmaliges Rendering angelegt wurde, lässt sich herunterladen, solange sie aufbewahrt wird, auch ohne Auftrag oder nach einem fehlgeschlagenen Auftrag. Der Server speichert die Downloadberechtigung beim Anlegen. Quellen aus Projektänderungen oder Speichervorgängen laden Sie über die Projekt-API herunter.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | In Löschung, gelöscht oder abgelaufen | Bei Bedarf neuen Auftrag erstellen |
 
 ### Aufbewahrung und Schutz laufender Downloads {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Frist und Gründe für die Speicherung von Eingabe oder Ergebnis. Der Link läuft separat ab. `none` = Unbefristet, `unknown` = Unbekannt.
 
 Nach der automatischen Bereinigung einmaliger Ergebnisse ist ein erneuter Lauf möglich, solange Source und Auftragsverlauf verfügbar sind.
 

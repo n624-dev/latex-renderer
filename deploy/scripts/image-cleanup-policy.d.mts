@@ -1,4 +1,13 @@
-export function retainedPreviewRuntimeIds(databasePath: string): Set<string>;
+import type { InheritedMutationLock } from "./inherited-mutation-lock.mjs";
+
+export function tryPreviewRuntimeLock(
+  databasePath: string,
+  operation: "preview" | "remove",
+): Promise<InheritedMutationLock | undefined>;
+export function retainedPreviewRuntimeIds(
+  databasePath: string,
+  keepPreviewRuntimes?: boolean,
+): Set<string>;
 export function imageCleanupProbeInterval(idle: {
   enabled: boolean;
   timeoutMs: number;
@@ -6,6 +15,7 @@ export function imageCleanupProbeInterval(idle: {
 export function imageCleanupPolicy(
   environment: Record<string, string | undefined>,
 ): {
+  keepPreviewRuntimes: boolean;
   intervalHours: number;
   retentionHours: number;
   cacheMaxGiB: number;

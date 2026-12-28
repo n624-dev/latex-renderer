@@ -4,10 +4,10 @@ category: Vianmääritys ja tietoturva
 title: Tilien ja asiakirjojen suojaaminen
 description: Suojaa tunnistetiedot ja lähetettävät tiedostot. Tutustu käännöspalvelun ja hallinnan käyttöoikeusrajoihin.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "22b12e303a17"
-translatedFrom: "695a644f6e6e"
+revision: "f81d194228fb"
+translatedFrom: "395636dd5b7c"
 ---
 
 - Jos API-avain paljastuu, pyydä ylläpitäjää heti mitätöimään se ja myöntämään uusi avain.
@@ -24,6 +24,16 @@ translatedFrom: "695a644f6e6e"
 Järjestelmä käsittelee kaikkia LaTeX-lähteitä ja liitteitä epäluotettavana syötteenä. Symboliset linkit, TeXin komentotulkkiyhteys, ulkoisten komentojen suoritus ja verkkoyhteydet säilön ulkopuolelle on estetty. Noudata eristystä, aikarajoja ja tiedostorajoituksia.
 
 ## Julkiset ja hallintaan tarkoitetut palvelut {#公開領域と管理領域}
+
+**Syötetiedostojen latausoikeus** — Tarkista näyttönimi tai avaimen nimi, tunniste ja nykyinen latausoikeus ennen kuin sallit muiden käyttäjien syötetiedostojen lataamisen. Vain omistajat voivat myöntää oikeuden erikseen ylläpitäjille ja hallinnan API-avaimille. Oikeus on oletuksena pois käytöstä myös laajuudella `admin:*`. Jokaisen hallinnan kautta tehdyn latauksen syy ja tulos kirjataan. Jos käyttöoikeus muuttuu ennen vahvistusta, avaa ikkuna uudelleen ja tarkista nykyinen asetus. Oikeuden poistaminen ei mitätöi API-avainta.
+
+Ilman suoraa tallennusta levylle latausraja on 32 MiB. Käytä suuremmille tiedostoille suoraa tallennusta tukevaa selainta tai ylläpidon CLI:tä, joka tallentaa tiedot virtana ja vaatii erikseen hyväksytyn avaimen.
+
+Käyttäjä, jonka rooli on Ylläpitäjä, ei voi latausoikeudellakaan ladata syötetiedostoja tililtä, jonka rooli on Omistaja. Kun tiedostoja ladataan hallinnan kautta, myös tiedostoja selaimessa tarkistavan käyttäjän tai hallinnan API-avaimeen liitetyn tilin roolin on oltava Omistaja. Selaimeen kirjautuneelle käyttäjälle tai käytettävälle avaimelle on lisäksi myönnettävä erillinen latausoikeus.
+
+Käyttöoikeuden voi saada vain aktiivinen ylläpitäjä tai omistaja. Hallinta-avaimen on oltava voimassa ja sen palvelutilin on oltava aktiivinen ja kuuluttava tällaiselle käyttäjälle. Oikeuden voi perua myös avaimen vanhennuttua.
+
+Ylläpitäjät voivat myöntää tai vaihtaa renderöintiavaimia sellaisten käyttäjien palvelutileille, joilla ei ole Omistaja-roolia. Omistajien palvelutileillä näin voivat tehdä vain omistajat. Jos avaimella on `render:read:own`-oikeus, sen myöntäjä tai vaihtaja voi luetella ja lukea kyseisen käyttäjän syötetiedostot ja lukea tulokset ilman hallinnan latausoikeutta. Onnistuneet avainten myöntämiset ja vaihdot kirjataan valvontalokiin.
 
 Julkiset ohjeet ja lataukset, kirjautumista edellyttävät sivut (`/app/` ja `/admin/`) sekä käännösrajapinta toimivat eri poluissa samassa ensisijaisessa HTTPS-alkuperässä.
 

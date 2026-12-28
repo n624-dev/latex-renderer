@@ -89,7 +89,33 @@ describe("independent output checkpoints", () => {
       expect(
         db.worker.recoverQueued(id, "worker", 1, new Date().toISOString()),
       ).toBe(1);
-      expect(db.jobs.get(id)?.started_at).toBe(published ? now : null);
+      expect(db.jobs.get(id)).toMatchObject({
+        status: "queued",
+        started_at: published ? now : null,
+        queued_at: now,
+      });
+      const resumed = "2026-10-19T01:00:02.000Z";
+      db.worker.setQueuedAdmissionReason({
+        message: "short",
+        longWaitMessage: "long",
+        longWaitBefore: "2026-10-19T00:59:00.000Z",
+        timestamp: resumed,
+      });
+      expect(db.jobs.get(id)?.error_message).toBe("short");
+      expect(db.worker.queueStatus(resumed).render).toEqual({
+        depth: 1,
+        oldestWaitMs: 2000,
+      });
+      expect(db.worker.nextQueued()?.queued_at).toBe(
+        "2026-10-19T01:00:00.000Z",
+      );
+      expect(db.worker.admissionCandidates()[0]?.queued_at).toBe(
+        "2026-10-19T01:00:00.000Z",
+      );
+      expect(
+        db.worker.claimNext("worker", resumed, "2099-01-01T00:00:00.000Z")
+          ?.queueWaitMs,
+      ).toBe(2000);
       expect(db.outputStages.checkpoint(id)).toMatchObject({
         pdf_status: published ? "succeeded" : "queued",
         svg_status: "queued",

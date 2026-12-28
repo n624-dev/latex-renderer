@@ -15,7 +15,7 @@ export type PreviewResolutionInput = {
 };
 
 export const defaultPreviewDpi = 150;
-/** Fixed limits from measurements with the 256 MiB conversion container.
+/** Defaults and hard ceilings from measurements with the 256 MiB conversion container.
  * See docs/lazy-previews.md before changing them. */
 export const previewResolutionLimits = {
   maxDpi: 1200,
@@ -26,10 +26,66 @@ export const previewResolutionLimits = {
   maxVariantsPerJob: 200,
 } as const;
 
-export function maxPreviewResolutionValue(mode: PreviewResolutionMode): number {
-  return mode === "dpi"
-    ? previewResolutionLimits.maxDpi
-    : previewResolutionLimits.maxEdgePixels;
+export type PreviewResolutionLimits = {
+  [K in keyof typeof previewResolutionLimits]: number;
+};
+
+export interface PreviewSize {
+  width: number;
+  height: number;
+}
+
+/** Displayed MediaBox in points, after rotation. Matches the sandbox's
+ * pdfinfo calculation, including its tolerance at integer pixel boundaries. */
+export function plannedPreviewSize(
+  { width, height }: PreviewSize,
+  { mode, value }: PreviewResolution,
+): PreviewSize {
+  const up = (n: number) => Math.max(1, Math.ceil(n - 0.000001));
+  if (mode === "dpi")
+    return {
+      width: up((width * value) / 72),
+      height: up((height * value) / 72),
+    };
+  return mode === "widthPx" || (mode === "longEdgePx" && width >= height)
+    ? { width: value, height: up((value * height) / width) }
+    : { width: up((value * width) / height), height: value };
+}
+
+export function fitsPreviewLimits(
+  { width, height }: PreviewSize,
+  { maxEdgePixels, maxPixels }: PreviewResolutionLimits,
+): boolean {
+  return (
+    Math.max(width, height) <= maxEdgePixels && width * height <= maxPixels
+  );
+}
+
+export function previewLimitViolation(
+  resolution: PreviewResolution,
+  size: PreviewSize | undefined,
+  limits: PreviewResolutionLimits,
+) {
+  if (resolution.value > maxPreviewResolutionValue(resolution.mode, limits))
+    return {
+      code: "PREVIEW_RESOLUTION_INVALID",
+      message:
+        "Set at most one of dpi, longEdgePx, widthPx and heightPx, as an integer within its range",
+    };
+  if (size && !fitsPreviewLimits(size, limits))
+    return {
+      code: "PREVIEW_PIXEL_LIMIT",
+      message:
+        "The requested size exceeds the pixel limit for this PDF page. Request a smaller size.",
+    };
+  return undefined;
+}
+
+export function maxPreviewResolutionValue(
+  mode: PreviewResolutionMode,
+  limits: PreviewResolutionLimits = previewResolutionLimits,
+): number {
+  return mode === "dpi" ? limits.maxDpi : limits.maxEdgePixels;
 }
 
 export const previewResolutionDirectories: Record<

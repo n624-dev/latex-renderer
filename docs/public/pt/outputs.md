@@ -4,10 +4,10 @@ category: Web e CLI
 title: Obter PDF, PNG e SVG
 description: Salve o PDF, baixe imagens de páginas e extraia fórmulas e diagramas TikZ como SVG.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "f17d78c07bba"
-translatedFrom: "530ed0095d34"
+revision: "1f622c86f7e0"
+translatedFrom: "5274f6fc75d9"
 ---
 
 ## Abrir e salvar um PDF {#pdf-を開く-保存する}
@@ -42,7 +42,11 @@ Os PNGs têm 150 DPI por padrão. Para outro tamanho, informe apenas um valor: r
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-O máximo é 1.200 DPI ou 8.192 px por lado. Uma imagem pode ter até 16 milhões de pixels e 10 MiB, cerca de 400 DPI em A4. Uma solicitação maior retorna um erro, nunca uma imagem menor. O PDF não é recompilado. Cada página aceita 8 tamanhos personalizados, até 200 por tarefa. As falhas contam por uma hora. Se aparecer `PREVIEW_VARIANT_LIMIT`, escolha um tamanho existente.
+O aplicativo web e o painel de administração mostram a largura e a altura estimadas do PNG. Se o tamanho exceder um limite conhecido, o botão de salvar fica desativado. Reduza o valor para o máximo indicado ou menos. Se faltarem as dimensões da página, você pode tentar salvar sem a estimativa.
+
+O administrador pode reduzir os limites de resolução, comprimento de cada lado, número de pixels e quantidade de tamanhos por página e por tarefa. O limite de 10 MiB por arquivo PNG é fixo. Veja os limites atuais em `previewLimits` nos detalhes da tarefa na API ou CLI, ou em `capabilities.connection.previewLimits` no MCP.
+
+Os limites padrão são 1.200 DPI, 8.192 px por lado e 16 milhões de pixels por imagem. O limite de pixels equivale a cerca de 400 DPI para A4. Uma solicitação maior retorna um erro, nunca uma imagem menor. O PDF não é recompilado. Cada página aceita 8 tamanhos personalizados, até 200 por tarefa. As falhas contam por uma hora. Se aparecer `PREVIEW_VARIANT_LIMIT`, escolha um tamanho existente.
 
 ## Salvar fórmulas e TikZ como SVG {#数式と-tikz-を-svg-で保存する}
 

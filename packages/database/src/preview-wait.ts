@@ -1,3 +1,5 @@
+import { isHostBusy } from "@latex-renderer/contracts/host-resource-wait";
+import { operationMessages } from "@latex-renderer/shared/ai-messages";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   normalizePreviewResolution,
@@ -27,6 +29,37 @@ export function requestedPreviewResolution(
       400,
     );
   return resolution;
+}
+
+// Preview memory and storage requirements differ from those of a render.
+// Keep only the timestamp of a confirmed preview hold, once per sample.
+const previewHoldKey = "worker_preview_busy";
+export function previewAdmissionPublisher(db: RendererDatabase) {
+  let last = db.settings.value<string | null>(previewHoldKey, null);
+  return (assessment?: { state: string; checkedAt: string }) => {
+    const current =
+      assessment && isHostBusy(assessment.state) ? assessment.checkedAt : null;
+    if (current === last) return;
+    db.settings.upsert(previewHoldKey, current, "system", nowIso());
+    last = current;
+  };
+}
+
+function previewHeld(
+  db: RendererDatabase,
+  jobId: string,
+  page: number,
+  resolution?: PreviewResolution,
+) {
+  const request = db.previews.get(jobId, page, resolution);
+  if (request?.status !== "queued") return false;
+  const last = db.settings.value<unknown>(previewHoldKey, null);
+  if (typeof last !== "string") return false;
+  const checked = Date.parse(last);
+  const age = Date.now() - checked;
+  // Allow two five-second samples. An earlier queue entry or a stopped
+  // Worker is not evidence about the current request.
+  return checked >= Date.parse(request.updated_at) && age >= 0 && age <= 10_000;
 }
 
 const waiting = new WeakMap<RendererDatabase, number>();
@@ -110,7 +143,9 @@ export async function waitForPreview(
     }
     throw new AppError(
       "PREVIEW_PENDING",
-      "Preview is not ready; retry shortly",
+      previewHeld(db, jobId, page, resolution)
+        ? operationMessages.en.busy
+        : "Preview is not ready; retry shortly",
       503,
       { retryAfterSeconds: 2 },
     );

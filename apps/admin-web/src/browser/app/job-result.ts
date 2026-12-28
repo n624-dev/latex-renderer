@@ -1,3 +1,4 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import { showPinnedFonts } from "./pinned-fonts.js";
 import type { AppBrowserPage } from "../../browser-pages.js";
 import { required } from "../admin/view.js";
@@ -32,7 +33,7 @@ import {
   jobActions,
 } from "./job-actions.js";
 import { watchConversion, held } from "./conversion-refresh.js";
-import { loadSourceDownloads } from "./source-downloads.js";
+import { loadSourceDownloads, sourceBundleLink } from "./source-downloads.js";
 import {
   copyControl,
   readArtifact,
@@ -48,6 +49,21 @@ export function previewForPage(job: Pick<Job, "previews">, page: number) {
       Number(/^previews\/page-(\d+)\.png$/.exec(i.relativePath)?.[1]) === page,
   );
 }
+function expiryReason(retention: Conversion["retention"]) {
+  if (!retention || !Array.isArray(retention.reasons)) return "";
+  const reasons = retention.reasons.filter((reason) => reason !== "unknown");
+  return retentionLabel({ ...retention, reasons }, appLanguage(), false);
+}
+
+function expiryNotice(
+  key: "previewExpired" | "logExpired" | "auxiliaryExpired" | "pdfExpired",
+  date: string,
+  reason: string,
+) {
+  const notice = appMessage(key, { date: formatDate(date, appLanguage()) });
+  return reason ? notice + "\n" + reason : notice;
+}
+
 function requestedPage() {
   const page = Number(new URLSearchParams(location.search).get("page"));
   return Number.isSafeInteger(page) && page > 0 ? page : 0;
@@ -86,6 +102,7 @@ function pager(
     );
   for (let n = 1; n <= count; n++) select.add(new Option(String(n), String(n)));
   const page = () => Number(select.value);
+  let current = job;
   const settings = pngSizeControl({
     message: appMessage,
     cancelLabel: appMessage("dialogCancel"),
@@ -93,14 +110,16 @@ function pager(
     fetcher,
     jobUrl: "/app/api/v1/jobs/" + job.id,
     page,
-    pageSize: () =>
+    limitsForJob: () => current.previewLimits,
+    savedSizes: () => current.previewVariants,
+    pageSize: () => current.previewPageSizes?.[page() - 1],
+    defaultSize: () =>
       image.hidden || !image.naturalWidth
         ? undefined
         : { width: image.naturalWidth, height: image.naturalHeight },
   });
   required(host.querySelector(".bar"), ".bar").append(settings.element);
-  let current = job,
-    version = 0;
+  let version = 0;
   const update = () => {
     const n = page(),
       request = ++version;
@@ -110,6 +129,7 @@ function pager(
     image.hidden = true;
     image.removeAttribute("src");
     actions.replaceChildren();
+    settings.update();
     const existing = previewForPage(current, n);
     const path =
       existing?.relativePath ?? "previews/page-" + String(n) + ".png";
@@ -173,7 +193,6 @@ function pager(
       open.className = "btn quiet";
       actions.append(open);
     }
-    settings.update();
   };
   if (root.id === "app-job-detail") {
     host.id = "preview";
@@ -496,12 +515,17 @@ export function followJob(
       Date.parse(meta.logExpiresAt) <= now
         ? meta.logExpiresAt
         : null;
+    const previewReason = expiryReason(meta.previewRetention),
+      logReason = expiryReason(meta.logRetention);
+    const together = log === preview && previewReason === logReason;
     if (preview) {
       patchReadout(
         get(".explanation"),
-        appMessage(log === preview ? "auxiliaryExpired" : "previewExpired", {
-          date: formatDate(preview, appLanguage()),
-        }),
+        expiryNotice(
+          together ? "auxiliaryExpired" : "previewExpired",
+          preview,
+          previewReason,
+        ),
       );
       if (!held(get(".preview")))
         for (const control of root.querySelectorAll<
@@ -512,9 +536,7 @@ export function followJob(
     if (log) {
       patchReadout(
         get(".log-expiry"),
-        log === preview
-          ? ""
-          : appMessage("logExpired", { date: formatDate(log, appLanguage()) }),
+        together ? "" : expiryNotice("logExpired", log, logReason),
       );
       for (const save of root.querySelectorAll<HTMLButtonElement>(
         "[data-save-log]",
@@ -535,9 +557,7 @@ export function followJob(
   function showExpired() {
     removeOutputs();
     get(".explanation").textContent = meta.expiredAt
-      ? appMessage("pdfExpired", {
-          date: formatDate(meta.expiredAt, appLanguage()),
-        })
+      ? expiryNotice("pdfExpired", meta.expiredAt, expiryReason(meta.retention))
       : appMessage("thisConversionResultHasExpiredAnd");
   }
   function showDeleted() {
@@ -582,6 +602,8 @@ export function followJob(
             if (
               next.status === meta.status &&
               next.canRetry === meta.canRetry &&
+              JSON.stringify(next.retention) ===
+                JSON.stringify(meta.retention) &&
               next.isFinal === meta.isFinal &&
               next.keptReason === meta.keptReason &&
               next.retentionExpiresAt === meta.retentionExpiresAt &&
@@ -624,6 +646,8 @@ export function followJob(
             )
               compare?.();
             if (
+              JSON.stringify(meta.retention) !==
+                JSON.stringify(prior.retention) ||
               meta.isFinal !== prior.isFinal ||
               meta.keptReason !== prior.keptReason ||
               meta.retentionExpiresAt !== prior.retentionExpiresAt ||
@@ -712,10 +736,7 @@ export function followJob(
       (!meta.stages || meta.stages.svg.status === "not_requested")
     )
       add(meta, options, "svg");
-    options.insertAdjacentHTML(
-      "beforeend",
-      `<a class="item" hidden data-bundle href="${path}/archive?includeSource=true">${m("downloadSourceAndResults")}</a>`,
-    );
+    options.insertAdjacentHTML("beforeend", sourceBundleLink(path, true));
     if (!meta.keptReason && !meta.isFinal) {
       options.append(document.createElement("hr"));
       add(meta, options, "remove");
@@ -870,7 +891,7 @@ export function followJob(
         showExpired();
         if (meta.canRetry) {
           add(meta, primary, "retry", !!detail);
-          get(".explanation").append(" " + appMessage("retryAvailable"));
+          get(".explanation").append("\n" + appMessage("retryAvailable"));
         }
       } else {
         reportExpiry(job, Date.now(), true);

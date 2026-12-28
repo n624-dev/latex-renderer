@@ -4,10 +4,10 @@ category: Troubleshooting and security
 title: Troubleshooting
 description: Diagnose problems with sign-in, installation, conversion, and downloads.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3f86831fa789"
-translatedFrom: "84279398c65c"
+revision: "e1da52b915bd"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Where to start {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "84279398c65c"
 Open [Notifications](/admin/notifications/) in the administration menu to see open issues and history. The number counts unseen open issues. Follow the link in each entry to investigate. Marking an entry as seen for everyone leaves the issue open.
 
 Administrators can run `n624-latex admin notifications list` or choose `notifications` in the `n624-latex admin` menu. Add `--all` for history. `n624-latex admin notifications get ID` shows one entry. `n624-latex admin notifications seen ID --yes` marks it seen for everyone. It closes after recovery. Only owners see backup alerts.
+
+[Notification delivery](/en/docs/server-setup/#notification-delivery) — The server sends openings and resolutions and tries up to five times. Owners can check failures and queue counts, correct the settings and send a test.
 
 ## Common problems {#代表的な問題}
 

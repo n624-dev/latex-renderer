@@ -1,5 +1,6 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
+  retentionFor,
   sourceRetentionDeadline,
   type SourceListRow,
 } from "@latex-renderer/database";
@@ -98,6 +99,11 @@ export class AdminSourcesService {
       created_at: source.created_at,
       updated_at: source.updated_at,
       uploaded_at: source.uploaded_at,
+      retention: retentionFor(this.deps.database, {
+        kind: "source",
+        id: source.id,
+        evidence: source,
+      }),
       expires_at: sourceRetentionDeadline(source),
       entrypoints: this.deps.database.sources
         .paths(source)
@@ -144,6 +150,10 @@ export class AdminSourcesService {
       created_at: source.created_at,
       updated_at: source.updated_at,
       uploaded_at: source.uploaded_at,
+      retention: retentionFor(this.deps.database, {
+        kind: "source",
+        id: source.id,
+      }),
       expires_at: sourceRetentionDeadline(source),
       entrypoints: this.deps.database.sources
         .paths(source)

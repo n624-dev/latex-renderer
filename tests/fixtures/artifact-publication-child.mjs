@@ -98,6 +98,15 @@ const { loadWorkerConfig } =
   await import("../../apps/renderer-worker/src/config.ts");
 const config = loadWorkerConfig();
 const database = new RendererDatabase(config.databasePath);
+if (mode === "error" && phase === "committed") {
+  const transaction = database.transaction.bind(database);
+  database.transaction = (work) => {
+    const result = transaction(work);
+    if (database.jobs.get(jobId)?.status === "succeeded")
+      fault("committed", "error");
+    return result;
+  };
+}
 const now = new Date().toISOString();
 try {
   if (kind === "preview") {

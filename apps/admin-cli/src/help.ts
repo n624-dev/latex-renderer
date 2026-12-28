@@ -1,3 +1,7 @@
+import { commandLabels, optionLabels, conditionLabels } from "./labels.js";
+import { adminLabels, locale, words } from "./terminal.js";
+import { terminalHelp } from "../../../packages/server-setup-core/src/terminal-help.mjs";
+import { wrapTerminal } from "../../../packages/server-setup-core/src/text-view.mjs";
 import { humanText } from "./messages.js";
 import { Help, type Command } from "commander";
 
@@ -18,7 +22,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "users requests approve": [humanText("approveRequest"), "users requests approve <id> --role user --yes"],
   "users requests decline": [humanText("declineRequest"), "users requests decline <id> --yes"],
   "users list": ["List and search users", "users list --query example --page-size 20"],
-  "users get": ["Read a user's account and identities", "users get <user-id>"],
+  "users get": [humanText("userUsage"), "users get <user-id>"],
   "users create": ["Create a user with Password or external authentication", "users create --display-name Example --role user --authentication external --subject <provider-subject>"],
   "users disable": ["Disable a user", "users disable <user-id> --yes"],
   "users enable": ["Re-enable a user", "users enable <user-id> --yes"],
@@ -52,6 +56,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "jobs retry": ["Submit a job for retry", "jobs retry <job-id> --yes"],
   sources: ["Manage render Sources", "sources list"],
   "sources list": ["List and filter Sources", "sources list --page-size 20"],
+  "sources download": [words.inputDownload, "sources download <source-id> --file main.tex --reason Support --output ./main.tex"],
   "sources get": ["Read a Source", "sources get <source-id>"],
   "sources create": ["Register a local Source", "sources create ./project --key <key-id> --render --entrypoint main.tex --engine xelatex --yes"],
   "sources render": ["Render an existing Source", "sources render <source-id> --api-key-id <key-id> --entrypoint main.tex --engine pdflatex --yes"],
@@ -72,6 +77,8 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   system: ["Inspect status and runtime settings", "system status"],
   "system status": ["Read system status, including the effective output mode and output protection", "system status --json"],
   "system config": ["Read current runtime settings and their effective sources", "system config --json"],
+  "system plan-retention": [words.planRetention, "system plan-retention outputs --json"],
+  "system apply-retention": [words.applyRetention, "system apply-retention outputs --plan-hash <hash> --reason Capacity --yes"],
   "system config preview": ["Preview a new Job retention policy", "system config preview source_retention_hours 336 --json"],
   "system config set": ["Set a runtime override", "system config set max_queue_length 40 --reason Capacity --yes"],
   "system config reset": ["Return a runtime setting to its host default", "system config reset max_queue_length --reason Capacity --yes"],
@@ -142,11 +149,13 @@ const optionDescriptions: Readonly<Record<string, string>> = {
 
 const conditions: Readonly<Record<string, string>> = {
   "users requests approve": humanText("providerEmail"),
+  "users get":
+    "system config set max_user_active_jobs 3 --user <id> --reason Capacity --yes\nsystem config reset max_user_storage_bytes --user <id> --reason Capacity --yes",
   "maintenance enable": humanText("emergencyStop"),
   "system status":
     "Use --json to inspect rendering.output for the configured and effective modes, limit enforcement, and the last output check.\nTmpfs is not recommended. Large documents can run out of memory because TeX and its output share host RAM.\nrendering.admission shows the last measurement for starting work: current values, limits, every unmet condition, waiting time, and findings about the settings. rendering.shortageLimit shows whether the automatic limit for new Jobs is set and active. fresh is false when the Worker is stopped or a render is running.\nhealth keeps the services, Docker, new Jobs and starting renders apart. idle is a normal stop, waiting ends when host resources recover, and unknown or unverified means there is no current evidence. health.metrics shows whether this host provides metrics.\nmanagementWork lists scheduled management tasks that wait, with the reasons and the end of the longest wait.",
   "system config set":
-    "Limits take a non-negative integer. renderer_memory_psi_limit_percent and renderer_io_psi_limit_percent take a percentage above 0 and up to 100, or off. New work waits while the full avg10 value of host pressure is at or above the limit. Off removes only that check, so work can start while the host is overloaded. resource_shortage_limit_minutes takes 5 to 1440, or 0 to turn it off. New Jobs are rejected after no Job could start for that many minutes in a row because the host is short of resources. Only an owner can relax a limit.",
+    "Use allow or deny for allow_project_artifact_pinning and timed, final, individual, latest or all for project_output_mode. Numeric limits take a non-negative integer. renderer_memory_psi_limit_percent and renderer_io_psi_limit_percent take a percentage above 0 and up to 100, or off. New work waits while the full avg10 value of host pressure is at or above the limit. Off removes only that check, so work can start while the host is overloaded. resource_shortage_limit_minutes takes 5 to 1440, or 0 to turn it off. New Jobs are rejected after no Job could start for that many minutes in a row because the host is short of resources. Only an owner can relax a limit.",
   "auth logout":
     "This does not revoke the key. Use api-keys revoke to end its validity on the server.",
   "users create":
@@ -168,22 +177,88 @@ const conditions: Readonly<Record<string, string>> = {
     "Use exactly one of --language, --all-languages, or --clear-languages.",
 };
 
+const localized = locale !== "en";
+const names: Readonly<Record<string, string>> = localized
+  ? commandLabels()
+  : {};
+const options: Readonly<Record<string, string>> = localized
+  ? optionLabels()
+  : {};
+const notes: Readonly<Record<string, string>> = localized
+  ? conditionLabels()
+  : {};
+
 export function configureAdminHelp(command: Command, path = ""): void {
   const entry = commands[path];
   if (entry !== undefined) {
     const [description, example] = entry;
-    if (!command.description()) command.description(description);
-    if (conditions[path]) command.addHelpText("after", `\n${conditions[path]}`);
-    command.addHelpText("after", `\nExample: n624-latex admin ${example}`);
+    if (names[path] || !command.description())
+      command.description(names[path] ?? description);
+    const note = [
+      notes[path] ?? conditions[path],
+      path === "jobs download" || path === "sources download"
+        ? words.inputGrant
+        : undefined,
+      path === "jobs download"
+        ? "n624-latex admin jobs download <job-id> --include-source --reason Support --output ./job.zip"
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    if (note)
+      command.addHelpText(
+        "after",
+        () =>
+          "\n" +
+          (localized ? wrapTerminal(note, process.stdout.columns) : note),
+      );
+    command.addHelpText("after", () => {
+      const line = `${words.example}: n624-latex admin ${example}`;
+      return (
+        "\n" +
+        (process.stdout.isTTY
+          ? wrapTerminal(line, process.stdout.columns)
+          : line)
+      );
+    });
+  }
+  if (localized)
+    for (const option of command.options) {
+      const flag = option.long ?? "";
+      if (
+        option.description &&
+        (["--user", "--role", "--login-name"].includes(flag) ||
+          (flag === "--reason" &&
+            (path === "jobs download" || path === "sources download")))
+      )
+        continue;
+      option.description =
+        options[flag] ??
+        (option.description || optionDescriptions[flag] || "").replace(
+          ", or ",
+          ", ",
+        );
+    }
+  if (path === "api-keys create") {
+    const scope = command.options.find((option) => option.long === "--scope");
+    if (scope) {
+      const note = localized
+        ? adminLabels.renderReadOwnNote
+        : "This key can read the input files and results of the user linked to the service account.";
+      scope.description = `${scope.description || "Scopes"} (render:read:own) ${note}`;
+    }
   }
   command.configureHelp({
     showGlobalOptions: true,
+    ...(localized ? terminalHelp(words) : {}),
     optionDescription(option) {
       const description =
         Help.prototype.optionDescription.call(this, option) ||
         optionDescriptions[option.long ?? ""] ||
         option.name().replaceAll("-", " ");
-      return option.mandatory ? `${description} (required)` : description;
+      return option.mandatory
+        ? `${description} (${words.required})`
+        : description;
     },
   });
   for (const child of command.commands) {

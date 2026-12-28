@@ -1,19 +1,104 @@
 import { aiMessages } from "@latex-renderer/shared/ai-messages";
+import type { Page } from "playwright";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { startGatewayFixture } from "../helpers/gateway-screen.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { expect, it } from "vitest";
-import { checkConsentLayout } from "../helpers/browser-layout.js";
+import { browserMessages } from "../../apps/public-mcp-gateway/src/browser-messages.js";
+import {
+  checkConsentLayout,
+  checkLayout,
+  checkOrDivider,
+} from "../helpers/browser-layout.js";
+
+async function checkConnectionMethods(page: Page, locale: "ja" | "de") {
+  const bounds = async (selector: string) => {
+    const rect = await page.locator(selector).boundingBox();
+    if (!rect) throw new Error("Hidden control " + selector);
+    return rect;
+  };
+  const t = browserMessages[locale];
+  const methods = page.locator(".connection-methods");
+  const divider = methods.locator(".or");
+  const input = page.locator("#renderer");
+  for (const error of [false, true]) {
+    if (error) {
+      await input.fill("http://invalid.test/");
+      await input.press("Enter");
+      await page.locator("#address-error[role=alert]").waitFor();
+      expect(await input.inputValue()).toBe("http://invalid.test/");
+    }
+    expect(await methods.locator("h2").allTextContents()).toEqual([
+      t.byAddress,
+      t.byCode,
+    ]);
+    expect(await page.locator("form button").allTextContents()).toEqual([
+      t.continue,
+      t.useCode,
+      t.cancel,
+    ]);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of [1200, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        await checkLayout(page);
+        const [field, next, pair, cancel, row] = await Promise.all([
+          bounds("#renderer"),
+          bounds("button[value=https]"),
+          bounds("button[value=pair]"),
+          bounds("button[value=deny]"),
+          bounds(".connection-methods"),
+        ]);
+        expect(next.width).toBeCloseTo(field.width, 0);
+        expect(next.x).toBeCloseTo(field.x, 0);
+        expect(next.y).toBeGreaterThan(field.y + field.height);
+        expect(cancel.y).toBeGreaterThan(row.y + row.height);
+        expect(cancel.x + cancel.width / 2).toBeCloseTo(
+          row.x + row.width / 2,
+          0,
+        );
+        if (width === 320) {
+          expect(pair.y).toBeGreaterThan(next.y + next.height);
+          await checkOrDivider(divider, t.or);
+        } else {
+          expect(pair.x).toBeGreaterThan(next.x + next.width);
+          expect(pair.y).toBeCloseTo(next.y, 0);
+          expect(
+            await divider.evaluate((el) => [
+              getComputedStyle(el).borderLeftWidth,
+              getComputedStyle(el).fontSize,
+            ]),
+          ).toEqual(["1px", "0px"]);
+          const line = await bounds(".connection-methods .or");
+          expect(line.x).toBeGreaterThan(next.x + next.width);
+          expect(line.x).toBeLessThan(pair.x);
+          expect(line.height).toBeCloseTo(row.height, 0);
+        }
+        const colors = await page
+          .locator("form button")
+          .evaluateAll((nodes) =>
+            nodes.map((el) => getComputedStyle(el).backgroundColor),
+          );
+        expect(colors[0]).toBe(
+          colorScheme === "dark" ? "rgb(4, 94, 222)" : "rgb(5, 109, 255)",
+        );
+        expect(colors.slice(1)).not.toContain(colors[0]);
+      }
+    }
+  }
+}
 
 it.each([
-  ["127.0.0.1", "deny"],
-  ["localhost", "deny"],
-  ["[::1]", "deny"],
-  ["[::1]", "approve"],
+  ["127.0.0.1", "deny", "ja"],
+  ["127.0.0.1", "deny", "de"],
+  ["127.0.0.1", "deny", "en"],
+  ["localhost", "deny", "en"],
+  ["[::1]", "deny", "en"],
+  ["[::1]", "approve", "en"],
 ] as const)(
-  "delivers a consent decision to %s under the gateway form policy (%s)",
-  async (host, decision) => {
+  "delivers a consent decision to %s under the gateway form policy (%s, %s)",
+  async (host, decision, locale) => {
     const browser = await launchTestBrowser();
     const fixture = await startGatewayFixture(host);
     const { origin } = fixture;
@@ -37,14 +122,19 @@ it.each([
       const page = await newTestPage(browser, {
         ignoreHTTPSErrors: true,
         javaScriptEnabled: false,
+        locale,
       });
       await page.goto(fixture.authorize(callback));
+      if (locale !== "en") {
+        await checkConnectionMethods(page, locale);
+      }
       if (decision === "approve") {
         const input = page.getByLabel("Your LaTeX Renderer address");
-        expect(await page.locator("details").getAttribute("open")).toBeNull();
-        expect(await page.locator("button[value=pair]").isVisible()).toBe(
-          false,
-        );
+        expect(await page.locator("details,summary").count()).toBe(0);
+        expect(await page.locator("button[value=pair]").isVisible()).toBe(true);
+        expect(
+          await page.locator(".connection-methods h2").allTextContents(),
+        ).toEqual(["Connect by address", "Connect with a code"]);
         expect(
           await page.locator("button[value=deny]").getAttribute("class"),
         ).toBe("quiet");
@@ -63,7 +153,8 @@ it.each([
         expect(
           await input.evaluate((el) => getComputedStyle(el).outlineStyle),
         ).not.toBe("none");
-        await page.locator("summary").click();
+        expect(await page.locator("details,summary").count()).toBe(0);
+        expect(await page.locator("button[value=pair]").isVisible()).toBe(true);
         await checkConsentLayout(page);
         await page.locator('button[value="pair"]').click();
         const code = await page.locator(".code").innerText();
@@ -153,3 +244,29 @@ it.each([
     }
   },
 );
+
+async function captureScreen(page:import("playwright").Page, name:string, lang:string, variant:string){
+  expect(await page.locator("html").getAttribute("lang")).toBe(lang);
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await page.screenshot({path:"shots/new/"+name+"-"+lang+"_"+variant+".jpg",fullPage:name!=="delete", type:"jpeg",quality:95,animations:"disabled",caret:"hide"});
+}
+
+for (const [variant,width,height,colorScheme] of [["pc",1280,900,"light"],["pc-dark",1280,900,"dark"],["phone",390,844,"light"],["phone-dark",390,844,"dark"]] as const) {
+  it.each(["ja","de"] as const)("captures approved screens gateway "+variant+" %s", async(locale)=>{
+    
+    const browser=await launchTestBrowser();
+    const fixture=await startGatewayFixture("127.0.0.1");
+    try {
+      const page=await newTestPage(browser,{locale,viewport:{width,height},colorScheme,ignoreHTTPSErrors:true,javaScriptEnabled:false});
+      await page.goto(fixture.authorize("http://127.0.0.1:8090/callback"));
+      const input=page.locator("#renderer");
+      await input.waitFor();
+      await captureScreen(page,"gateway",locale,variant);
+      await input.fill("http://latex.example.com/app/history/");
+      await input.press("Enter");
+      await page.locator("#address-error").waitFor();
+      await captureScreen(page,"gateway-error",locale,variant);
+    } finally { fixture.close(); await browser.close(); }
+  
+  },60000);
+}

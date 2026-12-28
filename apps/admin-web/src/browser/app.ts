@@ -134,7 +134,13 @@ export function installApp(
           id = /^\/app\/sources\/(source_[a-f0-9]{32})\/$/.exec(
             location.pathname,
           )?.[1];
-        if (panel && id) loadSourceDownloads(fetcher, panel, id);
+        const history = document.querySelector<HTMLElement>("#app-source-jobs");
+        if (panel && id) {
+          loadSourceDownloads(fetcher, panel, id, false, (archive) => {
+            history?.toggleAttribute("data-source-ready", !!archive);
+          });
+          if (history) void loadJobs(fetcher, history, 10, id);
+        }
       }
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||

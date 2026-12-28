@@ -1,12 +1,18 @@
 # MCP操作対応表
 
+管理者による他の利用者の入力ファイルや入力を含む一括ZIPの取得は管理画面、管理CLI、Admin API専用です。取得許可の確認と変更にはオーナーのブラウザーセッションが必要です。MCPと公開APIでは、他の利用者の入力ファイルの取得も、取得許可の確認や変更もできません。
+
+HTTPS リレーの状態確認と有効化、無効化は、サーバーの設定ウィザードか `server ai https` で行います。Remote MCP が停止中でも、次回起動時の無効化を設定できます。MCP には公開しません。
+
 チケット署名鍵の交換と削除はサーバーの設定ウィザードか `server ticket-keys` で行います。鍵の失効を含め、MCP には公開しません。
 
 管理画面と `admin audit list --format text` で MCP の操作と結果を確認できます。監査ログの検索は管理 API 専用で、MCP からは利用できません。
 
+バックアップ、検証、システム整理の次回日時と待機状態は管理Web、管理CLI（端末メニューを含む）、管理APIで確認できます。MCPには公開しません。
+
 定期バックアップの復元は確認・承認・登録フォントの復元・中断後の復旧を含め、サーバー端末の root 専用です。MCP・HTTP API・Web には公開しません。
 
-[管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。どのMCPにも公開しません。
+[管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。外部送信の設定と保存済みの宛先へのテスト送信は `server setup` または `server notifications` に限ります。通知と送信状態を含め、どのMCPにも公開しません。
 
 外部ログインの利用申請はWebで行います。承認・却下・既存アカウントへの紐付けは[管理Web・管理CLI・管理API](admin-operation-compatibility.md)で行い、MCPツールには公開しません。
 
@@ -44,6 +50,12 @@ Webアプリの変換履歴では、所有者が保存期限の切れた変換�
 
 `render_project_revision` は保存したエンジンと追加フォントを現在の Runtime で使います。`get_render_status` のジョブ情報には `engine` と実行時の `runtimeDigest` が含まれます。ジョブ全体の再試行では元のジョブ、保存版の再実行では同じ版の直前の記録と異なる場合に `previousRuntimeDigest` も返します。以前の記録がなければ比較できません。
 
+Source、ジョブ、保存版のダウンロード情報の `retention` は、保存期限と理由を示します。`state` は `timed`（期限あり）、`none`（期限なし）、`unknown`（情報不足）です。`origin` は通常期限の設定元です。`reasons` は設定、最終版、個別保存、別のジョブや保存版の参照、転送中の保護を識別し、参照先の ID は返しません。リンクの `linkExpiresAt` は保存期限とは別です。
+
+`list_projects` で取得した Source の `retention.reasons` には、保存版や下書きでの使用を示す `revision`、ジョブでの使用を示す `job` が含まれます。期限の有無は `retention.state` で確認できます。プロジェクトの整理計画では、`plan.cleanup.expiresAt` がそのページの変更を適用できる期限です。`reasons` が空でない項目は変更しません。保存期限のある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。
+
+`import_source_attachment` は旧版の `retention` がない応答も受け付けます。現行版で同じキーを使って再試行すると、保存済みの Source から期限と理由を取得します。
+
 ## ツール一覧のスキーマ
 
 Remote MCP と公開ゲートウェイの `tools/list` は、接続の権限で使えるツールだけを返します。下表は対応する操作の全体です。`mcp:cancel` は変換の中止、`mcp:delete` はプロジェクト、改訂、結果の削除と、結果の保存期間や最終版の変更を許可します。個々のファイルの編集と削除は `mcp:render` に含みます。中止と削除は Renderer の承認画面で個別に選択し、既定ではどちらもオフです。削除に必要な読み取りかレンダリングの権限も同時に許可できます。承認画面では各権限の下に説明を表示し、接続一覧では削除の説明だけを残します。既存の接続には権限を追加しません。追加するには接続し直し、アプリに古い一覧が残っていれば再読み込みしてください。権限のない直接呼び出しも拒否されます。
@@ -60,7 +72,13 @@ Remote MCP と公開ゲートウェイの `tools/list` は、接続の権限で�
 
 直接接続の全表示言語と公開ゲートウェイで、一覧の応答が 256 KiB の 90% に達すると、テストが失敗して容量の大きいツールを表示します。[ツール別の計測結果](mcp-catalog-measurements.md)も参照してください。
 
-3接続とも、既知のツールの引数が不正な場合は、足りない項目、未知の項目、型や範囲などの誤りと修正方法を英語で最大5件まで返します。入力値は含めません。公開ゲートウェイは `invalid_operation` を保ち、未知のツールの場合は `tools/list` を案内します。直接 Remote MCP と Local MCP は SDK のツールエラーに同じ説明を含めます。
+3接続とも、既知のツールの引数が不正な場合は、足りない項目、未知の項目、型や範囲などの誤りと修正方法を最大5件まで返します。入力値は含めません。説明の言語は、Local MCP では端末の言語設定、直接 Remote MCP では利用者が保存した表示言語、公開ゲートウェイではリクエストの `Accept-Language` で決まります。対応する言語や訳がない場合は英語で表示します。
+
+v1.12 から引数検証の説明を `content` と `structuredContent.error.message` の両方に返します。未知の項目名は `[field]` で伏せます。公開ゲートウェイは `invalid_operation` を維持し、未知のツールの場合は `tools/list` を案内します。直接 Remote MCP と Local MCP は SDK の文章を維持し、検証エラーに `operation` と `error`（`code: INVALID_REQUEST`、`status: 400`、`message`）を加えます。成功時専用の `get_profile` スキーマは変更しません。旧版では `isError` と `content` も確認してください。
+
+`cancel_render` が成功しても `running` の間は中止依頼を受け付けた段階です。最終状態は `get_render_status` で確認します。Local の `requested: true` も受付を示します。`delete_project` の後は版の原稿ZIPを取得できません。必要な版は先に `get_project_revision_downloads` で保存してください。
+
+`PREVIEW_PENDING` は、プレビュー自身の開始判定で混雑を確認したときだけ、待機中のジョブと同じ案内を返します。再試行には `retryAfterSeconds` を使います。旧版や待ち理由を確認できない場合は混雑の案内がありません。
 
 MCP の `check_document_requirements` では `engine` を省略するとサーバーの既定値を使い、結果の `engine` に使用した値を返します。HTTP API では引き続き必須です。`get_project_draft_file` の `version` など競合確認に使う値は省略できません。
 
@@ -74,11 +92,15 @@ MCP の `check_document_requirements` では `engine` を省略するとサー�
 
 ## 保存容量の応答形式
 
+すべての接続方法で、利用者別の保存容量と未完了ジョブ数の実効上限を適用します。`get_project_storage_usage` の `user.quotaBytes` は個別設定を反映します。上限を下げても既存のデータは削除されません。上限の変更は管理画面、管理 CLI、管理 API で行います。CLI の `projects storage` は HTTP の `Prefer: storage-diagnostics-v2, user-limits` でジョブ数と上限も取得します。MCP の応答形式は従来どおりです。
+
 `get_project_storage_usage` と `apply_project_changes` は、ツール一覧に `storageDiagnostics` がある場合、引数に `"storageDiagnostics": "v2"` を指定できます。HTTP APIでは `Prefer: storage-diagnostics-v2` を送ります。指定を省略すると、v1.7.4の応答形式が返ります。更新前のHTTPサーバーからは、指定しても従来の応答形式が返ります。
 
 拡張応答の `user.totalBytes` に `user.quotaOnly` の保持中のジョブ入力メタデータとその他の内部使用量を足すと、判定に使われる `user.quotaUsedBytes` になります。下書き応答の保存上限に達した場合は、`draftReplyQuota.reason` が `account`（アカウントの上限）または `server`（サーバー全体の上限）を示します。バイト数は自分のアカウントの使用量と上限です。
 
 ## 保存版の整理計画の容量
+
+公開ゲートウェイは、成果物の整理の確認、実行結果にある `entries[].userId` と `affectedUsers` の各IDを接続専用の参照に置き換えます。
 
 `plan_project_revision_cleanup` の `estimatedSourceBytes` は、選択した保存版を外すと参照がなくなるSourceの容量です。他の保存版・Draft・Jobが参照しているために残る容量は、直接Remote MCPと公開MCPではテキスト応答の `Source bytes that other references keep`、CLIの `projects plan-cleanup` とWebの `POST /app/api/v1/projects/:id/revision-cleanup/plan` では `sharedSourceBytes` に示します。構造化応答とHTTP APIでは、`reasons` が空の項目をSourceごとにまとめ、`references` が選択件数より多いSourceの `sourceBytes` を合計すると同じ値になります。
 
@@ -91,6 +113,8 @@ App APIと管理APIの条件付き取得（`If-None-Match`、`304`）はWeb画�
 Local MCPとCLIは、Rendererへの接続が失敗した場合（接続拒否、接続のリセット、名前解決の失敗、接続や応答待ちのタイムアウト、ダウンロード中の切断など）に、エラーコード `RENDERER_CONNECTION_FAILED`（HTTP状態503相当）を返します。原因コード（例: `ECONNREFUSED`）は、CLIのJSON出力では `details.cause`、CLIの通常出力では翻訳済みメッセージの後ろの括弧内、Local MCPではメッセージ末尾の `Cause:` に示します。これまでは、Local MCPでは `INTERNAL_ERROR`、CLIでは `INTERNAL_ERROR` と `fetch failed (原因コード)` が返っていました。利用者による中止、時間切れ、その他の想定外の例外は従来どおりです。
 
 Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADMISSION_UNCERTAIN` と `admissionUncertain`、再利用する `idempotencyKey` を返します。接続失敗が原因の場合は、その原因コードも同じ方法で示します（CLIのJSON出力では `details.cause`）。受理済みJobの状態を読めなかった場合は、`RENDER_STATUS_UNAVAILABLE` と再実行用の詳細を返します。描画の途中で中断した場合も、従来の中断コードを返します。
+
+全体または利用者別の設定で変換結果を期限なしで保存できない場合、既定の保存方式にかかわらず新規プロジェクトは `timed` で始まります。既存の保存指定は残ります。
 
 HTTP API の `POST /api/v1/projects`、CLI の `projects create`、MCP の `create_project` は、同じ名前とキーで24時間以内に再送すると同じProject IDを返します。CLIとLocal MCPは一時的な接続失敗時に同じキーで1回再試行します。キーが不明な場合は、再作成の前に `list_projects` で確認してください。
 
@@ -168,9 +192,11 @@ CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`req
 | `apply_project_revision_cleanup`     | 確認済みの保存版整理を実行       |     ○     |       ○        |    ○    | Remote系 `mcp:delete`。Local `render:project:delete`                                                        |
 | `get_project_revision_cleanup_status` | 整理済みの保存版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:read` |
 | `get_project_output_retention` | 成果物の保存方式、保持時間・上限、長期保存の可否・容量とジョブを確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:state:read` |
-| `update_project_output_retention` | 保存方式・時間の変更、個別保存、一括解除 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。`hours` で保持時間を設定、`inherit` で継承。新規ジョブが対象。`target` で既存の1件を指定する場合は `plan.job` の期限と即時失効を確認。`release-all` は最終版を保護。件数・バイト数・即時失効件数を確認してから同じ条件で `planHash` を送信 |
+| `update_project_output_retention` | 保存方式、時間の変更、個別保存、一括解除、未保護の結果の整理 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。`hours` で保持時間を設定、`inherit` で継承。新規ジョブが対象。`target` で既存の1件を指定する場合は `plan.job` の期限と即時失効を確認。`cleanup` は `plan.cleanup` で保護理由と失効対象を確認し、15分以内にページごとに確定。次は `nextCursor` を `cursor` に指定。`release-all` は最終版を保護。件数、バイト数、即時失効件数を確認してから同じ条件で `planHash` を送信 |
 | `get_project_final_version` | 期限なしで保存する最終版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:state:read` |
 | `update_project_final_version` | 最終版を設定、差し替え、解除 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。差し替えと解除では以前のファイルが元の期限に戻る |
+
+## 描画・成果物・プレビュー
 
 Local、Remote、Public MCP の `get_render_status` は `waitSeconds`（0〜10の整数、省略時は0）まで待ち、ジョブが終了したら早めに返します。未完了なら `result.nextCheckSeconds` 秒後に再確認します。接続を切ってもジョブは続きます。Public では待機中に中継枠を解放し、再確認の間隔を徐々に延ばします。個々の読み取りには通常の回数制限が適用されます。同じプロフィールの接続で共有する自動再確認の枠を使い切ると、そのリクエストで最後に確認した状態を早めに返します。ゲートウェイまたはエージェントが混雑している場合は `gateway_busy` の `error.retryAfterSeconds` を目安にします。結果が不明な場合は先に状態を確認します。
 
@@ -180,7 +206,7 @@ Local、Remote、Public MCP の `get_render_status` は `waitSeconds`（0〜10�
 
 3接続とも `get_render_status` と `get_render_diagnostics` で `compact: true` を指定できます。状態は成果物一覧の代わりに種類ごとの件数と判明したPDFページ数を返します。診断はログを省き、エラーと警告を最大25件、件数と省略の有無を返します。`coverage.nextOffset` を次の `offset` とし、同じ `limit` で続けます。Local は `Prefer: diagnostics-compact` を使います。旧サーバーで種類別の総数が分からないときは `totals` が `null` になります。詳細は `compact` を省略して取得します。Public で旧Rendererが短縮形式に対応していない場合は `renderer_upgrade_required` が返ります。
 
-## 描画・成果物・プレビュー
+サイズを指定したPNGの実効上限は、各接続の `get_renderer_capabilities` の `capabilities.connection.previewLimits` で確認できます。Local は `Prefer: operation-availability, preview-limits` で取得し、旧サーバーには従来の形式で再要求します。Local の `get_render_status` も `job.previewLimits` を返します。通常の150 DPIと生成済みファイルの取得は上限の引き下げ後も利用できます。
 
 | ツール                      | 操作                                               | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                                                    |
 | --------------------------- | -------------------------------------------------- | :-------: | :------------: | :-----: | --------------------------------------------------------------------------------------------- |

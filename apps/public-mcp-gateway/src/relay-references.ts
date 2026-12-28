@@ -25,6 +25,7 @@ const localId = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[a-f0-9]{32}$/;
 const entityIds = {
   font: /^font_[a-f0-9]{32}$/,
   job: /^job_[a-f0-9]{32}$/,
+  user: /^user_[a-f0-9]{32}$/,
   project: /^project_[a-f0-9]{32}$/,
   revision: /^revision_[a-f0-9]{32}$/,
   source: /^source_[a-f0-9]{32}$/,
@@ -62,6 +63,8 @@ const namedEntityProperties: Readonly<
   Record<string, { entity: RelayEntity; matchingOnly: boolean }>
 > = {
   id: { entity: "any", matchingOnly: true },
+  userId: { entity: "user", matchingOnly: false },
+  affectedUsers: { entity: "user", matchingOnly: false },
   retryOf: { entity: "job", matchingOnly: false },
   revisionOf: { entity: "source", matchingOnly: true },
   removed: { entity: "revision", matchingOnly: true },

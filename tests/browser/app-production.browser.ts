@@ -1,6 +1,7 @@
 import type {
   ProjectRetention,
   ProjectRetentionUpdate,
+  RetentionCleanup,
 } from "@latex-renderer/contracts";
 import { sha256Hex } from "@latex-renderer/shared";
 import type { Browser } from "playwright";
@@ -42,6 +43,8 @@ async function fixture(
     inherited?: boolean;
     pinningAllowed?: boolean;
     project?: boolean;
+    omitCleanupApplied?: boolean;
+    cleanup?: (input: ProjectRetentionUpdate) => Partial<RetentionCleanup>;
     wrongProject?: boolean;
     conflict?: boolean;
     denied?: boolean;
@@ -49,6 +52,7 @@ async function fixture(
 ) {
   const page = await newTestPage(browser, {
     locale: options.locale ?? "en",
+    timezoneId: "UTC",
     viewport: { width: 360, height: 800 },
     colorScheme: "dark",
   });
@@ -111,13 +115,15 @@ async function fixture(
         const input = request.postDataJSON() as ProjectRetentionUpdate;
         changes.push(input);
         if (request.headers()["x-csrf-token"] !== "csrf") return send({}, 403);
+        const cleanup =
+          input.change === "cleanup" ? options.cleanup?.(input) : undefined;
         if (!input.planHash)
           return send({
             ...state,
             plan: {
               change: input.change,
               immediate: !!input.immediate,
-              planHash: hash,
+              planHash: cleanup?.planHash ?? hash,
               target:
                 input.change === "release" || input.change === "pin"
                   ? kept
@@ -138,6 +144,37 @@ async function fixture(
                   },
                 }),
               }),
+              ...(input.change === "cleanup" && {
+                cleanup: {
+                  planHash: hash,
+                  ...(options.omitCleanupApplied ? {} : { applied: false }),
+                  changed: 1,
+                  nextCursor: null,
+                  expiresAt: "2026-12-21T09:15:00.000Z",
+                  estimatedReleaseBytes: 2048,
+                  entries: [
+                    {
+                      id: current,
+                      bytes: 2048,
+                      currentExpiresAt: createdAt,
+                      currentRetention: {
+                        deadline: createdAt,
+                        state: "timed",
+                        origin: "project",
+                        reasons: ["project"],
+                      },
+                      reasons: [],
+                    },
+                    {
+                      id: other,
+                      bytes: 1024,
+                      currentExpiresAt: null,
+                      reasons: ["final", "backup_protection", "download_lease"],
+                    },
+                  ],
+                  ...cleanup,
+                },
+              }),
               ...(input.change === "release-all" && {
                 releaseAll: {
                   count: 74,
@@ -149,6 +186,18 @@ async function fixture(
           });
         if (options.conflict)
           return send({ error: { code: "RETENTION_CHANGED" } }, 409);
+        if (input.change === "cleanup")
+          return send({
+            ...state,
+            cleanup: {
+              applied: true,
+              planHash: hash,
+              changed: 1,
+              nextCursor: null,
+              ...cleanup,
+            },
+          });
+
         if (input.change === "release" || input.change === "release-all")
           state.keptJobs = [];
         if (input.change === "latest") {
@@ -695,6 +744,7 @@ it("keeps long German actions readable above the preview button on phones", asyn
     [480, "latest", labels.latestSuccess],
     [390, "release-all", labels.releaseAllOutputs],
     [320, "all", labels.allSuccesses],
+    [320, "cleanup", labels.cleanupOutputs],
   ] as const) {
     await page.setViewportSize({ width, height: 800 });
     await select.selectOption(action);
@@ -714,6 +764,11 @@ it("keeps long German actions readable above the preview button on phones", asyn
           node.scrollHeight <= node.clientHeight,
       ),
     ).toBe(true);
+    if (action === "cleanup") {
+      expect(await panel.innerText()).not.toContain(labels.newOutputsOnly);
+      expect(await panel.innerText()).not.toContain(labels.releaseDeadlines);
+      continue;
+    }
     expect(await panel.innerText()).toContain(
       action === "release-all"
         ? labels.releaseDeadlines
@@ -1027,6 +1082,291 @@ it.each(["hours", "inherit"] as const)(
     expect(errors).toEqual([]);
   },
 );
+
+it("requires an explicit preview before offering to delete results", async () => {
+  const { page, changes, errors } = await fixture({
+    project: true,
+    omitCleanupApplied: true,
+  });
+  const panel = page.locator(".output-retention");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("cleanup");
+  await panel.locator("[data-mutation]").click();
+  await page
+    .locator("#app-error")
+    .filter({ hasText: text.retentionChanged })
+    .waitFor();
+  expect(await page.locator("dialog[open]").count()).toBe(0);
+  expect(changes).toEqual([{ change: "cleanup" }]);
+  expect(errors).toEqual([]);
+});
+
+async function openCleanup(options: Parameters<typeof fixture>[0] = {}) {
+  const { page, changes, errors } = await fixture({
+    ...options,
+    project: true,
+  });
+  const panel = page.locator(".output-retention"),
+    dialog = page.locator("dialog[open]");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("cleanup");
+  await panel.locator("[data-mutation]").click();
+  await dialog.waitFor();
+  return {
+    page,
+    changes,
+    errors,
+    panel,
+    dialog,
+    submit: dialog.locator("[type=submit]"),
+    status: panel.locator('[role="status"]'),
+  };
+}
+
+it("confirms only the reviewed unprotected Project results", async () => {
+  const { panel, dialog, changes, errors, status, submit } =
+    await openCleanup();
+  expect(changes).toEqual([{ change: "cleanup" }]);
+  await dialog
+    .getByText(/You can apply the reviewed changes until .*09:15:00/)
+    .waitFor();
+  const entries = dialog.locator(".retention-review li");
+  expect(await entries.count()).toBe(2);
+  const removed = await entries.first().innerText();
+  expect(removed).toContain(text.cleanupBefore);
+  expect(removed).toContain(text.cleanupRemove);
+  expect(removed).not.toContain(text.cleanupUnchanged);
+  const kept = await entries.last().innerText();
+  expect(kept).toContain(text.cleanupUnchanged);
+  expect(kept).toContain(text.cleanupBackup);
+  expect(kept).toContain("Download in progress");
+  expect(kept).not.toContain(text.cleanupRemove);
+  expect(await dialog.innerText()).not.toContain("Available until");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  for (const label of [
+    current,
+    other,
+    text.finalVersion,
+    "2 KiB",
+    text.cleanupEffect,
+    "Project rule",
+  ])
+    expect(await dialog.innerText()).toContain(label);
+  expect(await dialog.locator(".foot button").allTextContents()).toEqual([
+    text.projectCancel,
+    "Delete from this page (1)",
+  ]);
+  await submit.click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(await status.textContent()).toBe(
+    "Deleted from this page: 1. This was the last page.",
+  );
+  expect(await panel.locator("[data-continue]").count()).toBe(0);
+  expect(changes).toEqual([
+    { change: "cleanup" },
+    { change: "cleanup", planHash: hash },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("skips a page, applies only the next page and resumes through a protected page", async () => {
+  const secondHash = "b".repeat(64),
+    lastHash = "d".repeat(64);
+  const entry = (digit: string, reasons: string[] = []) => ({
+    id: "job_" + digit.repeat(32),
+    userId: "user",
+    bytes: 1024,
+    currentExpiresAt: createdAt,
+    proposedExpiresAt: null,
+    reasons,
+  });
+  const { page, changes, errors, panel, dialog, submit, status } =
+    await openCleanup({
+      locale: "ja",
+      cleanup({ cursor }) {
+        switch (cursor) {
+          case "second":
+            return {
+              planHash: secondHash,
+              changed: 2,
+              nextCursor: "protected",
+              entries: [entry("3"), entry("4", ["separate_hold"]), entry("5")],
+            };
+          case "protected":
+            return {
+              planHash: "c".repeat(64),
+              changed: 0,
+              nextCursor: "last",
+              estimatedReleaseBytes: 0,
+              entries: [entry("6", ["final"])],
+            };
+          case "last":
+            return {
+              planHash: lastHash,
+              changed: 1,
+              nextCursor: null,
+              estimatedReleaseBytes: 1024,
+              entries: [entry("7")],
+            };
+          default:
+            return { nextCursor: "second" };
+        }
+      },
+    });
+  const skip = dialog.getByRole("button", {
+      name: "削除せず次のページへ",
+      exact: true,
+    }),
+    resume = panel.getByRole("button", {
+      name: "残りの削除候補を確認",
+      exact: true,
+    });
+  expect(await submit.textContent()).toBe("このページの1件を削除");
+  expect(await skip.getAttribute("type")).toBe("button");
+  await skip.click();
+  await dialog.getByText(entry("3").id, { exact: true }).waitFor();
+  expect(await submit.textContent()).toBe("このページの2件を削除");
+  expect(await dialog.locator(".foot button:focus").textContent()).toBe(
+    appCatalog("ja").projectCancel,
+  );
+  expect(changes).toEqual([
+    { change: "cleanup" },
+    { change: "cleanup", cursor: "second" },
+  ]);
+  expect(await status.textContent()).toBe("");
+  await submit.click();
+  await resume.waitFor();
+  expect(await status.textContent()).toBe(
+    "このページの2件を削除しました。まだ確認する結果があります。",
+  );
+  await resume.click();
+  expect(await submit.textContent()).toBe("このページの0件を削除");
+  expect(await submit.isDisabled()).toBe(true);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await expect
+    .poll(() => resume.evaluate((el) => el === document.activeElement))
+    .toBe(true);
+  await resume.click();
+  await skip.click();
+  await dialog.getByText(entry("7").id, { exact: true }).waitFor();
+  expect(await skip.count()).toBe(0);
+  expect(await submit.textContent()).toBe("このページの1件を削除");
+  await submit.click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(await status.textContent()).toBe(
+    "このページの1件を削除しました。これが最後のページです。",
+  );
+  expect(await panel.locator("[data-continue]").count()).toBe(0);
+  expect(changes).toEqual([
+    { change: "cleanup" },
+    { change: "cleanup", cursor: "second" },
+    { change: "cleanup", cursor: "second", planHash: secondHash },
+    { change: "cleanup", cursor: "protected" },
+    { change: "cleanup", cursor: "protected" },
+    { change: "cleanup", cursor: "last" },
+    { change: "cleanup", cursor: "last", planHash: lastHash },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("reports the applied count and resumes at the receipt cursor even when the preview differs", async () => {
+  const { panel, dialog, changes, errors, status } = await openCleanup({
+    cleanup: ({ planHash }) =>
+      planHash
+        ? { changed: 0, nextCursor: "receipt", freedBytes: 0 }
+        : { nextCursor: "preview" },
+  });
+  expect(await dialog.locator(".foot button").allTextContents()).toEqual([
+    text.projectCancel,
+    "Next page without deleting",
+    "Delete from this page (1)",
+  ]);
+  await dialog
+    .getByRole("button", { name: "Delete from this page (1)", exact: true })
+    .click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(await status.textContent()).toBe(
+    "Deleted from this page: 0. There are more results to review.",
+  );
+  await panel
+    .getByRole("button", { name: "Review remaining candidates", exact: true })
+    .click();
+  await dialog.waitFor();
+  expect(changes).toEqual([
+    { change: "cleanup" },
+    { change: "cleanup", planHash: hash },
+    { change: "cleanup", cursor: "receipt" },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it.each([
+  { applied: false },
+  { planHash: "a".repeat(64) },
+  { changed: -1 },
+  { nextCursor: "" },
+  { nextCursor: "bad cursor" },
+])(
+  "does not report cleanup success or advance for an invalid receipt %j",
+  async (invalid) => {
+    const { panel, dialog, changes, errors, submit, status } =
+      await openCleanup({
+        cleanup: ({ planHash }) =>
+          planHash ? { nextCursor: "wrong", ...invalid } : {},
+      });
+    await submit.click();
+    await dialog
+      .locator(".dialog-error")
+      .filter({ hasText: text.retentionPreviewChanged })
+      .waitFor();
+    expect(await submit.isDisabled()).toBe(true);
+    expect(await status.textContent()).toBe("");
+    expect(await panel.locator("[data-continue]").count()).toBe(0);
+    expect(changes).toEqual([
+      { change: "cleanup" },
+      { change: "cleanup", planHash: hash },
+    ]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it("cannot skip or apply a cleanup page after a refresh invalidates the plan", async () => {
+  const { page, dialog, submit, changes, errors } = await openCleanup({
+    cleanup: () => ({ nextCursor: "second" }),
+  });
+  await page.route(
+    "**/output-retention",
+    (route) =>
+      route.fulfill({
+        json: {
+          projectId,
+          mode: "timed",
+          immediate: false,
+          keptJobs: [],
+          nextCursor: null,
+          plan: null,
+        },
+      }),
+    { times: 1 },
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await dialog
+    .locator(".dialog-error")
+    .filter({ hasText: text.retentionPreviewChanged })
+    .waitFor();
+  expect(await submit.isDisabled()).toBe(true);
+  await dialog
+    .getByRole("button", { name: text.cleanupSkipPage, exact: true })
+    .click();
+  expect(await dialog.isVisible()).toBe(true);
+  expect(changes).toEqual([{ change: "cleanup" }]);
+  expect(errors).toEqual([]);
+});
 
 it.each(["hours", "inherit"] as const)(
   "names a Job deadline change for %s without immediate expiry",

@@ -1741,6 +1741,7 @@ async function runUpdate() {
     if (error.code !== "ENOENT") throw error;
   } finally {
     await rm(startupMarker, { force: true });
+    await rm(`${startupMarker}.partial`, { force: true });
   }
   assertStartupRecovery({
     failure,

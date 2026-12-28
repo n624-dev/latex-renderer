@@ -1,4 +1,12 @@
 import {
+  deliveryFeedback,
+  deliveryConfirmation,
+} from "../../packages/server-setup-core/src/delivery-review.mjs";
+import {
+  retentionCode,
+  retentionOptions,
+} from "../../packages/server-setup-core/src/retention-options.mjs";
+import {
   choose,
   passwordInput,
   hostChoices,
@@ -75,14 +83,20 @@ async function editSetting(io, item, draft, edited) {
     io.print(
       `${t("allowedValues")}  ${wizardValue(item, item.minimum, t)} – ${wizardValue(item, item.maximum, t)}`,
     );
-  if (name === "backupSchedule" || name === "runtime.outputMode") {
+  if (
+    name === "backupSchedule" ||
+    name === "runtime.outputMode" ||
+    retentionOptions(name)
+  ) {
     const selected = await choose(
       io,
       item.values.map((value) => wizardValue(item, value, t)),
       `${t(item.label)} [${wizardValue(item, current, t)}; ${t("keepValue")}]`,
+      retentionOptions(name),
     );
     if (selected >= 0) {
-      draft[name] = item.values[selected];
+      draft[name] =
+        retentionCode(name, item.values[selected]) ?? item.values[selected];
       edited.add(name);
     }
     return;
@@ -294,6 +308,8 @@ function showConfirmation(io, fields, value, initial, ingress) {
       warnOverride(io, item);
     }
   }
+  if (value.diff.some(({ name }) => retentionOptions(name)))
+    io.print(t("projectPinningHelp"));
   if (
     value.trustLoopbackProxy !== undefined &&
     showProxyContext(value.diff, fields, initial || ingress)
@@ -450,6 +466,7 @@ async function runSession(host, io, operations) {
             t("environmentInventory"),
             ...choices,
             ...(existing ? [t("restoreMenu")] : []),
+            ...(existing && operations?.notifications ? [t("delivery")] : []),
           ],
           t("selectCategory"),
         );
@@ -457,6 +474,14 @@ async function runSession(host, io, operations) {
           return { applied: false };
         if (existing && selected === hostStart + choices.length)
           return { restore: true };
+        if (
+          existing &&
+          operations?.notifications &&
+          selected === hostStart + choices.length + 1
+        ) {
+          await runDeliveryCui(operations.notifications, io);
+          continue;
+        }
         if (selected >= hostStart) {
           await runHostChoice(io, operations, selected - hostStart);
           continue;
@@ -467,7 +492,7 @@ async function runSession(host, io, operations) {
             state.settings,
             { initial },
           );
-          for (const row of inventory) io.print(inventoryLine(row));
+          for (const row of inventory) io.print(inventoryLine(row, t));
           continue;
         }
         if (selected === categories.length + 1) {
@@ -648,6 +673,141 @@ async function runSession(host, io, operations) {
     }
   } finally {
     session.close();
+  }
+}
+
+export async function runDeliveryCui(run, io) {
+  try {
+    const review = await run({ action: "status" });
+    const channels = ["webhook", "smtp"];
+    const channel =
+      channels[
+        await choose(
+          io,
+          channels.map(
+            (name) =>
+              name +
+              ": " +
+              t(review[name].length ? "enabled" : "disabled") +
+              (review.saved[name] ? " (ID " + review.saved[name] + ")" : ""),
+          ),
+          t("delivery"),
+        )
+      ];
+    if (!channel) return;
+    const current = review[channel];
+    const actions = current.length
+      ? ["change", "deliveryKinds", "deliveryTest", "deliveryDisable"]
+      : ["change"];
+    const operation =
+      actions[
+        await choose(
+          io,
+          actions.map((key) => t(key)),
+          t("selectAnOption"),
+        )
+      ];
+    if (!operation) return;
+    const action =
+      operation === "deliveryTest"
+        ? "test"
+        : operation === "deliveryDisable"
+          ? "disable"
+          : "set";
+    const expectedVersion = review.versions?.[channel];
+    if (!expectedVersion) return io.print(t("SETTINGS_CHANGED"));
+    const request = {
+      action,
+      channel,
+      expectedId: review.saved[channel],
+      expectedVersion,
+    };
+    if (action === "set") {
+      io.print(t("deliveryHelp"));
+      const selected = new Set(current);
+      for (;;) {
+        const index = await choose(
+          io,
+          [
+            ...review.kinds.map(
+              (kind) => (selected.has(kind) ? "[x] " : "[ ] ") + t(kind),
+            ),
+            t("applyTheseSettings"),
+          ],
+          t("deliveryKinds"),
+        );
+        if (index < 0) return;
+        if (index === review.kinds.length) break;
+        const kind = review.kinds[index];
+        if (selected.has(kind)) selected.delete(kind);
+        else selected.add(kind);
+      }
+      if (!selected.size) {
+        io.print(t("invalidSettings"));
+        return;
+      }
+      request.kinds = [...selected];
+      if (operation === "change") {
+        const destination = {};
+        for (const key of review.fields[channel]) {
+          const label =
+            key === "password" ? t("password") : t("delivery_" + key);
+          if (key === "connection") {
+            const modes = ["tls", "starttls", "plainLoopback"];
+            const mode =
+              modes[
+                await choose(
+                  io,
+                  modes.map((name) => t("delivery_" + name)),
+                  label,
+                )
+              ];
+            if (!mode) return;
+            destination[key] = mode;
+          } else if (key === "login")
+            destination[key] = (await io.askSecret(label + " ")).trim();
+          else if (["url", "key", "password"].includes(key))
+            destination[key] = await io.askSecret(label + " ");
+          else {
+            const value = (await io.ask(label + " ")).trim();
+            destination[key] = key === "port" ? Number(value) : value;
+          }
+        }
+        request.destination = destination;
+      }
+    }
+    const confirmation = deliveryConfirmation(review, request, t);
+    if (!confirmation) return io.print(t("invalidSettings"));
+    io.print(confirmation.question);
+    for (const [label, value] of confirmation.rows)
+      io.print(label + ": " + value);
+    if (confirmation.help) io.print(confirmation.help);
+    if (
+      (await io.ask(t("typeApplyToApplyAnythingElse") + " ")).trim() !== "APPLY"
+    )
+      return;
+    try {
+      await run(request);
+    } catch (error) {
+      if (error?.code === "SETTINGS_CHANGED") throw error;
+      const rejected = [
+        "INVALID_REQUEST",
+        "SESSION_BUSY",
+        "REQUEST_TOO_LARGE",
+      ].includes(error?.code);
+      return io.print(
+        deliveryFeedback(channel, action, rejected ? "rejected" : "unknown", t),
+      );
+    }
+    io.print(deliveryFeedback(channel, action, "accepted", t));
+  } catch (error) {
+    io.print(
+      t(
+        error?.code === "SETTINGS_CHANGED"
+          ? "SETTINGS_CHANGED"
+          : "operationFailed",
+      ),
+    );
   }
 }
 

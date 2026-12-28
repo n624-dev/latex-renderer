@@ -223,7 +223,11 @@ export function createBrowserConsent(options: BrowserOptions) {
       return form(
         "connect",
         "",
-        `${addressField(address, error)}${button("https", "continue")}${cancel}<details><summary>${text("privateServer")}</summary><p>${text("agentHint")}</p>${button("pair", "useCode")}</details>`,
+        `<div class="connection-methods">
+          <section><h2>${text("byAddress")}</h2>${addressField(address, error)}${button("https", "continue")}</section>
+          <p class="or">${text("or")}</p>
+          <section><h2>${text("byCode")}</h2><p>${text("agentHint")}</p>${button("pair", "useCode")}</section>
+        </div>${cancel}`,
       );
     if (entry.view.kind === "pair") {
       const reviewed = options.pairing.approved(
@@ -313,8 +317,7 @@ export function createBrowserConsent(options: BrowserOptions) {
       return action === "status"
         ? page(
             "codeExpired",
-            paragraph("newCode") +
-              `<p>${text("privateServer")} → <strong>${text("useCode")}</strong></p>`,
+            paragraph("newCode") + `<p><strong>${text("useCode")}</strong></p>`,
             400,
           )
         : page("requestExpired", "", 400);

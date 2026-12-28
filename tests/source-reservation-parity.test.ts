@@ -234,6 +234,56 @@ it.each(["http", "web"] as const)(
   },
 );
 
+it("rechecks an account quota changed during upload ticket creation on another connection", async () => {
+  const maximum = 100 * 1024 ** 2;
+  const { database, tickets, send, peer, beginRemote } = await setup({
+    maxUserStorageBytes: 2 * maximum,
+  });
+  const held = holdTicketIssue(tickets);
+  const pending = send("http");
+  try {
+    await held.waitForIssue(pending);
+    peer.database.settings.setUserLimit(
+      "user",
+      "max_user_storage_bytes",
+      maximum,
+      false,
+    );
+    peer.database.sources.insertReserved({
+      id: "source_existing",
+      ownerUserId: "user",
+      size: maximum,
+      sha256: "e".repeat(64),
+      storageKey: "sources/source_existing/source.zip",
+      timestamp: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    });
+  } finally {
+    held.release();
+  }
+  for (const response of [await pending, await send("web")]) {
+    expect(response.status).toBe(429);
+    await expect(response.json()).resolves.toMatchObject({
+      error: {
+        code: "USER_STORAGE_QUOTA",
+        details: { storageQuota: { maximum, used: maximum } },
+      },
+    });
+  }
+  await expect(beginRemote()).rejects.toMatchObject({
+    code: "USER_STORAGE_QUOTA",
+  });
+  expect(ticketRecords(database)).toEqual({ nonces: 0, requests: 0 });
+  expect(database.jobs.storageUsageForUser("user")).toBe(maximum);
+  peer.database.settings.setUserLimit(
+    "user",
+    "max_user_storage_bytes",
+    undefined,
+    false,
+  );
+  expect((await send("http")).status).toBe(201);
+});
+
 it("shares the last reservation bytes with in-flight HTTP API and Web requests", async () => {
   const { database, tickets, send, beginRemote, peer } = await setup({
     maxUserStorageBytes: input.size,

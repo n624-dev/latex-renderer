@@ -1,3 +1,5 @@
+import { adminKeys } from "../apps/admin-cli/src/web-keys.ts";
+import { displayLocales } from "../packages/shared/src/locale.ts";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import {
@@ -37,6 +39,26 @@ const bundleDefine = {
   __latexRendererSetupBrowserScript: JSON.stringify(await buildSetupBrowser()),
   ...(await authoringGuideDefine(repository)),
 };
+// Keep per-language strings opaque until the admin CLI selects a locale.
+const adminLabels = {};
+for (const locale of displayLocales) {
+  if (locale === "en") continue;
+  const catalog = JSON.parse(
+    await readFile(
+      join(repository, "apps/admin-web/locales/admin", locale + ".json"),
+      "utf8",
+    ),
+  );
+  adminLabels[locale] = JSON.stringify(
+    Object.fromEntries(
+      adminKeys.map((key) => {
+        if (!catalog[key])
+          throw new Error(`Missing Admin CLI label ${locale}/${key}`);
+        return [key, catalog[key]];
+      }),
+    ),
+  );
+}
 const workspaceAliases = {
   "@latex-renderer/api-client": join(
     repository,
@@ -99,6 +121,14 @@ const workspaceAliases = {
     repository,
     "packages/shared/src/audit-messages.ts",
   ),
+  "@latex-renderer/shared/retention-labels": join(
+    repository,
+    "packages/shared/src/retention-labels.ts",
+  ),
+  "@latex-renderer/shared/ai-messages": join(
+    repository,
+    "packages/shared/src/ai-messages.ts",
+  ),
   "@latex-renderer/shared/locale": join(
     repository,
     "packages/shared/src/locale.ts",
@@ -129,7 +159,7 @@ await Promise.all([
   bundle(
     "apps/admin-cli/src/index.ts",
     join(payloadRoot, "app", "latex-render-admin.mjs"),
-    bundleDefine,
+    { ...bundleDefine, __adminCliLabels: JSON.stringify(adminLabels) },
     "esm",
   ),
   bundle(

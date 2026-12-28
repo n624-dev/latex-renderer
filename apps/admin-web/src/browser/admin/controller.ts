@@ -18,6 +18,7 @@ import { createControls } from "./controls.js";
 import { registerAdminSession, showRequestCount } from "./view.js";
 import { createDashboard } from "./dashboard.js";
 import { adminJobLabel, createJobs } from "./jobs.js";
+import { reviewedBufferLimit } from "./reviewed-download.js";
 import { createNotifications } from "./notifications.js";
 import { watchNotificationCount } from "./notification-count.js";
 import { createKeys } from "./keys.js";
@@ -86,13 +87,14 @@ export function installAdmin(
     {
       allowUnconfirmedOperationReceipt,
       retryInitialRead,
+      download,
       ...options
     }: AdminRequestOptions = {},
     receiptGuidance?: string,
   ): Promise<unknown> {
     const method = options.method ?? "GET";
     const headers = new Headers(options.headers);
-    headers.set("Accept", "application/json");
+    headers.set("Accept", download ? "*/*" : "application/json");
     headers.set("Accept-Language", document.documentElement.lang || "en");
     headers.set("Prefer", storageDiagnosticsPreference);
     if (method !== "GET" && method !== "HEAD") {
@@ -176,13 +178,54 @@ export function installAdmin(
       ? pending.catch(() => null)
       : pending);
     if (response === null) return null;
+    if (download && response.ok) {
+      if (
+        response.status === 200 &&
+        response.headers.has("Content-Disposition")
+      )
+        return response;
+      // Never parse a malformed or partial attachment as an unbounded JSON body.
+      void response.body?.cancel().catch(() => undefined);
+      throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+    }
     if (allowUnconfirmedOperationReceipt && response.ok)
       return readResponse(response).catch(() => null);
-    return readResponse(response);
+    return readResponse(response, download);
   }
 
-  async function readResponse(response: Response): Promise<unknown> {
-    const text = await response.text().catch(requestError);
+  async function readResponse(
+    response: Response,
+    download = false,
+  ): Promise<unknown> {
+    // An error status on a download must not send an attachment through an
+    // unbounded JSON reader. Preserve the usual messages for API errors.
+    let body = response;
+    if (download && response.body) {
+      const invalid = new Error(
+        adminMessage("theServerReturnedAnInvalidResponse"),
+      );
+      if (
+        Number(response.headers.get("Content-Length")) > reviewedBufferLimit
+      ) {
+        void response.body.cancel().catch(() => undefined);
+        throw invalid;
+      }
+      let remaining = reviewedBufferLimit;
+      body = new Response(
+        response.body.pipeThrough(
+          new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>(
+            {
+              transform(chunk, controller) {
+                remaining -= chunk.byteLength;
+                if (remaining < 0) throw invalid;
+                controller.enqueue(chunk);
+              },
+            },
+          ),
+        ),
+      );
+    }
+    const text = await body.text().catch(requestError);
     let value: unknown = null;
     if (text) {
       try {

@@ -28,7 +28,7 @@ const escapeSetupHtml = (value) =>
 
 export const setupHtml = serverSetupHtml("ja");
 
-export function serverSetupHtml(locale) {
+export function serverSetupHtml(locale, deliveryAvailable = true) {
   const catalog = setupTexts(locale);
   const t = (key) => catalog[key];
   const label = (key) => escapeSetupHtml(t(key));
@@ -58,10 +58,42 @@ export function serverSetupHtml(locale) {
 <section><h2>${label("currentStatus")}</h2><dl id="readings"></dl>
 <details><summary><span aria-hidden="true">${disclosureIcon}</span>${label("serviceChecks")}</summary><div id="checks"></div></details></section>
 <section><h2>${label("settings")}</h2>
-${["network", "authentication", "runtime", "idle", "agent", "points", "ticketKeys"].map((key) => `<div class="line"><div><strong>${label(key === "agent" ? "optionalChatGptConnection" : key === "authentication" ? "signInMethod" : key)}</strong><small id="hint-${key}"></small></div><button type="button" id="open-${key}">${label(["agent", "points", "ticketKeys"].includes(key) ? "open" : "change")}</button></div>`).join("")}
+${["network", "authentication", "runtime", "idle", "relayHttps", "agent", "points", "ticketKeys", "delivery"].map((key) => `<div class="line"${key === "delivery" && !deliveryAvailable ? " hidden" : ""}><div><strong>${label(key === "agent" ? "optionalChatGptConnection" : key === "authentication" ? "signInMethod" : key)}</strong><small id="hint-${key}"></small></div><button type="button" id="open-${key}">${label(["relayHttps", "agent", "points", "ticketKeys"].includes(key) ? "open" : "change")}</button></div>`).join("")}
 </section>
 </div>
 <section id="tools" hidden></section>
+<section id="delivery" hidden>
+<p class="help">${label("deliveryHelp")}</p>
+${["webhook", "smtp"]
+  .map(
+    (
+      channel,
+    ) => `<section id="delivery-${channel}"><h2>${channel === "webhook" ? "Webhook" : "SMTP"} <span class="muted" id="state-${channel}"></span></h2>
+<div id="kinds-${channel}"></div>
+${
+  channel === "webhook"
+    ? secretField("notify-url", "delivery_url") +
+      secretField("notify-key", "delivery_key", "Password") +
+      `<label>${label("delivery_privateHost")}<input id="notify-privateHost" autocomplete="off"></label>`
+    : `<label>${label("delivery_host")}<input id="notify-host" autocomplete="off"></label>
+<label>${label("delivery_connection")}<select id="notify-connection">
+<option value="">${label("selectAnOption")}</option>
+<option value="tls">${label("delivery_tls")}</option>
+<option value="starttls">${label("delivery_starttls")}</option>
+<option value="plainLoopback">${label("delivery_plainLoopback")}</option>
+</select></label>
+<label>${label("delivery_port")}<input id="notify-port" type="number" min="1" max="65535"></label>
+<label>${label("delivery_from")}<input id="notify-from" type="email" autocomplete="off"></label>
+<label>${label("delivery_to")}<input id="notify-to" type="email" autocomplete="off"></label>
+<label>${label("delivery_login")}<input id="notify-login" autocomplete="off"></label>
+${secretField("notify-password", "password")}`
+}
+<p class="help" role="status" hidden id="save-first-${channel}"></p>
+<div class="actions" id="actions-${channel}"></div>
+<p class="help" hidden id="feedback-${channel}"></p></section>`,
+  )
+  .join("")}
+</section>
 <details id="environment" hidden><summary><span aria-hidden="true">${disclosureIcon}</span>${label("environmentInventory")}</summary><div id="inventory"></div></details>
 <form id="settings" hidden novalidate><fieldset disabled id="fields"><legend class="sr">${label("reviewCapacityTimeLimitsAndAuthentication")}</legend>
 <details id="prerequisites" hidden><summary><span aria-hidden="true">${disclosureIcon}</span>${label("preflight")}</summary><dl id="requirements"></dl></details>
@@ -127,6 +159,7 @@ ${["maxAgeDays", "maxGenerations", "maxTotalBytes"]
 </section>
 <section id="chatgpt-setup" hidden>
   <h2>${escapeSetupHtml(t("optionalChatGptConnection"))}</h2>
+  <button id="setup-relay" type="button">${label("relayHttps")}</button>
   <button id="register-agent" type="button">${label("register")}</button>
 </section>
 <button id="recover" type="button" hidden>${label("recoverInterruptedSetup")}</button>

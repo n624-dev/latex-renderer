@@ -39,6 +39,7 @@ export interface WorkerConfig extends ResourceLimits {
   healthFile?: string;
   rendererEnvironmentFile?: string;
   hostRuntimeRoot?: string;
+  keepPreviewRuntimes?: boolean;
   imageManagerStatePath?: string;
   runtimeActivationJournal?: string;
   seccompProfile: string;
@@ -134,6 +135,8 @@ export function loadWorkerConfig(
     databasePath: required("DATABASE_PATH"),
     storageRoot,
     image: required("RENDERER_IMAGE"),
+    keepPreviewRuntimes:
+      process.env.IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES !== "false",
     ...(process.env.WORKER_HEALTH_FILE
       ? {
           healthFile: process.env.WORKER_HEALTH_FILE,

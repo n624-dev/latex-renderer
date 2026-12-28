@@ -53,6 +53,16 @@ function version(row: unknown): FontVersion {
 
 export class FontsRepository {
   constructor(private readonly db: DatabaseSync) {}
+  recentUnavailable(since: string) {
+    return Boolean(
+      this.db
+        .prepare(
+          "SELECT 1 FROM jobs WHERE status='rejected' AND error_code='FONT_UNAVAILABLE' AND completed_at>=? LIMIT 1",
+        )
+        .get(since),
+    );
+  }
+
   reserve({
     id,
     userId,

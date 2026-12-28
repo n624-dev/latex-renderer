@@ -426,7 +426,13 @@ export function createRemoteMcpApp(
       consentContentSecurityPolicy(request.redirectUri),
     );
     return c.html(
-      consentPage(request, request.clientName, csrf, language, offered),
+      consentPage(
+        request,
+        session.principal.user.display_name,
+        csrf,
+        language,
+        offered,
+      ),
     );
   });
 
@@ -1011,8 +1017,8 @@ function consentBinding(
 }
 
 function consentPage(
-  request: AuthorizationRequest,
-  clientName: string,
+  request: AuthorizationRequest & { clientName: string },
+  accountName: string,
   csrf: string,
   locale: DisplayLocale,
   offered: readonly RendererMcpScope[],
@@ -1031,9 +1037,9 @@ function consentPage(
   };
   const required = offered.filter((scope) => !optionalMcpScope(scope));
   const heading = escapeHtml(
-    text.request.replace("{clientName}", () => clientName),
+    text.request.replace("{clientName}", () => request.clientName),
   );
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top"><a class="brand" href="/">LaTeX Renderer</a></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2>${permissionList(required, locale, escapeHtml, "approval")}<p class="muted">${escapeHtml(text.ownership)}</p><details><summary>${escapeHtml(text.identifiers)}</summary><ul>${required.map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`).join("")}</ul></details><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top full"><a class="brand" href="/"><img src="/favicon.svg" width="22" height="22" alt="" referrerpolicy="no-referrer">LaTeX Renderer</a><div class="top-end consent-account"><bdi>${escapeHtml(accountName)}</bdi></div></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2>${permissionList(required, locale, escapeHtml, "approval")}<p class="muted">${escapeHtml(text.ownership)}</p><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
     fields,
   )
     .filter((entry): entry is [string, string] => entry[1] !== undefined)

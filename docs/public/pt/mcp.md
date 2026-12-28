@@ -4,10 +4,10 @@ category: IA e MCP
 title: Ligações a serviços de IA (Este site)
 description: Conecte o Remote MCP por OAuth ou use o Local MCP para trabalhar diretamente com arquivos locais.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "ab42b3696bfd"
-translatedFrom: "1d7c6f14e05d"
+revision: "2968e3dd9b57"
+translatedFrom: "441876e3cc40"
 ---
 
 Siga estes passos se tiver uma conta neste site. [Ligações a serviços de IA (O seu servidor)](/pt/docs/ai-connections/)
@@ -51,6 +51,8 @@ Verifique com `get_project_draft` se existe um rascunho partilhado. Se existir, 
 Passe o valor `draft.version` obtido como `version` a `apply_project_changes`. Verifique a nova versão com `render_project_draft` e guarde-a com `save_project_draft`.
 
 Execute `render_project_revision` na versão guardada. Mesmo em caso de sucesso, consulte `get_render_diagnostics` e verifique todas as páginas com `get_render_preview` (`pageCount` em `get_render_artifacts`). Passe `projectId`, `revisionId`, `jobId` a `get_project_revision_downloads` para obter o ZIP e o PDF verificado. Confira o SHA-256 e a validade.
+
+`delete_project` — Após a exclusão, não será possível baixar os arquivos ZIP de origem das versões. Salve antes os que precisar.
 
 `get_render_status` pode aguardar até `waitSeconds` segundos (0–10). Se o trabalho continuar, consulte novamente após `nextCheckSeconds` segundos. Use `compact: true` em `get_render_status` ou `get_render_diagnostics` para omitir a lista de ficheiros ou o registo. Se receber `gateway_busy`, aguarde `retryAfterSeconds` segundos.
 
@@ -207,7 +209,7 @@ Consulte `get_authoring_guide`, `local`. Verifique diagnósticos e todas as pág
 | `apply_project_revision_cleanup` | Remover referências confirmadas e registar a ação. Verificar motivos de retenção. Repetir seleção e `planHash` em 24 h (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consultar remoções com `projectId` e `planHash` em 24 h (`render:project:read`) |
 | `get_project_output_retention` | [Ver a retenção de resultados do projeto](/pt/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata. Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Excluir resultados sem proteção (`plan.cleanup`). `hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata. Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
 | `get_project_final_version` | Consultar a versão final e `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Ler rascunho partilhado (`render:draft:read`) |
