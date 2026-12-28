@@ -367,7 +367,7 @@
   "reconnecting": " — Kobler til på nytt",
   "rejected": "Avvist",
   "reloadThePageToRefreshYour": "Last inn siden på nytt for å oppdatere økten.",
-  "removeThisProjectFromYourList": "Du mister tilgangen til prosjektet og utkastet permanent. Lagre TeX først. ZIP utelater ulagrede endringer. Inndata og resultater beholder fristene. Endringsbeskrivelser, notater fra PDF-kontroll og ubrukte dokumentvilkår slettes også.",
+  "removeThisProjectFromYourList": "Prosjektet blir utilgjengelig. Utkast, endringsbeskrivelser, PDF-kontrollnotater og ubrukte dokumentvilkår slettes permanent. Etter sletting kan du ikke laste ned ZIP-filer med kildefilene til versjonene. Lagre dem du trenger først. ZIP-filen utelater ulagrede endringer.\n\nInndata og resultater slettes ved utløp.",
   "rename": "Gi nytt navn",
   "renameFile": "Gi filen nytt navn",
   "renderingEnvironment": "Gjengivelsesmiljø",

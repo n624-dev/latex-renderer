@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA (Ce site)
 description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travailler directement sur des fichiers locaux.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "6f9365227c30"
-translatedFrom: "fad72c6f277a"
+revision: "ffae72a4ffee"
+translatedFrom: "441876e3cc40"
 ---
 
 Suivez ces étapes si vous avez un compte sur ce site. [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/)
@@ -51,6 +51,8 @@ Vérifiez avec `get_project_draft` s’il existe un brouillon partagé. Si oui, 
 Transmettez la valeur `draft.version` obtenue dans le paramètre `version` de `apply_project_changes`. Vérifiez la nouvelle version avec `render_project_draft` puis enregistrez-la avec `save_project_draft`.
 
 Lancez `render_project_revision` sur la version enregistrée. Même en cas de réussite, vérifiez `get_render_diagnostics` et chaque page via `get_render_preview` (`pageCount` dans `get_render_artifacts`). Pour le ZIP TeX et le PDF vérifié, passez `projectId`, `revisionId`, `jobId` à `get_project_revision_downloads`. Vérifiez le SHA-256 et la date limite.
+
+`delete_project` — Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet.
 
 `get_render_status` peut attendre jusqu’à `waitSeconds` secondes (0–10). Si le traitement continue, vérifiez à nouveau après `nextCheckSeconds` secondes. Avec `compact: true`, `get_render_status` ou `get_render_diagnostics` omet la liste des fichiers ou le journal. En cas de `gateway_busy`, attendez `retryAfterSeconds` secondes.
 

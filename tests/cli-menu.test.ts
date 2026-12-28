@@ -396,7 +396,11 @@ it("reuses a Project key after an uncertain menu submission", async () => {
 });
 
 it("requires an explicit yes and keeps names literal", async () => {
-  const { run } = await drive([
+  vi.stubEnv("LC_ALL", "C");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { run, output } = await drive([
     "3",
     "5",
     "1",
@@ -410,6 +414,11 @@ it("requires an explicit yes and keeps names literal", async () => {
     "0",
     "0",
   ]);
+  expect(
+    output.split(
+      "Save any revision source ZIPs first. Deletion ends download access.",
+    ),
+  ).toHaveLength(3);
   expect(run.mock.calls).toEqual([
     ["projects list", [], []],
     ["projects list", [], []],

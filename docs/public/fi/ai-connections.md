@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Oma palvelin)
 description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "1b89ff591eea"
-translatedFrom: "73262aaff6c1"
+revision: "3be117db9f84"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -47,13 +47,13 @@ Tarkista, kuka pyytää käyttöoikeutta ja minne selain palaa. Jos verkkotunnus
 
 ### HTTPS {#https}
 
-Jos ylläpitäjä on määrittänyt julkisen HTTPS-yhteyden porttiin 443, kirjoita kenttään **LaTeX Rendererisi osoite** palvelimen nimi, esimerkiksi `latex.example.com`, tai liitä sivun osoite selaimesta. Valitse **Jatka**, kirjaudu Rendereriin ja hyväksy käyttöoikeudet.
+Jos ylläpitäjä on määrittänyt julkisen HTTPS-yhteyden porttiin 443, kirjoita kenttään **LaTeX Rendererisi osoite** palvelimen nimi, esimerkiksi `latex.example.com`, tai liitä sivun osoite selaimesta. Valitse **Jatka**, kirjaudu Rendereriin. Tarkista oikean yläkulman tili ennen hyväksymistä.
 
 ### Agentti {#エージェント}
 
 Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
 
-1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Palvelimeeni ei saa yhteyttä internetistä** → **Hae yhteyskoodi**.
+1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Hae yhteyskoodi**.
 2. Kirjaudu Rendereriin ja avaa tilivalikosta **Tekoäly-yhteydet**. Jos valinta puuttuu, lisää palvelimen osoitteen loppuun `/oauth/relay` ja avaa osoite. Syötä kahdeksan numeroa kohtaan **Yhteyskoodi** ja valitse **Jatka**. Hyväksymisaika on oletuksena viisi minuuttia hyväksymissivun avaamisesta. Sen jälkeen koodi vanhenee.
 3. Tarkista sovellus ja oikeudet. Valitse **Salli käyttö** ja alkuperäisessä selaimessa **Tarkista hyväksyntä**.
 

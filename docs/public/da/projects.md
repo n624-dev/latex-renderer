@@ -4,10 +4,10 @@ category: Projekter
 title: Klargør TeX- og ZIP-filer
 description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigurer skabeloner og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "03d439730406"
-translatedFrom: "45363f2c639b"
+revision: "8701c148752c"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projektstruktur {#構成}
@@ -67,7 +67,7 @@ Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 
 - **Automatiske versioner.** Hver ny kombination af indhold, hoveddokument, motor og outputformater gemmes som en projektversion. Tidligere versioner bevares i historikken. Hvis du ændrer fontvalg eller forfatterprofil, oprettes der også en ny version.
 - **Konvertér en tidligere version.** Klik på **Konverter igen** for at bruge det gemte dokument og den gemte motor. Hvis du ændrer outputformatet her, føjes resultatet til samme versions konverteringshistorik.
-- **Deling og sletning.** Webappen, CLI, HTTP-API'et og MCP deler brugerens projekter og versioner. Når et projekt slettes, skjules dets post. Eksisterende input og output ryddes efter deres opbevaringstid. Kontakt administratoren, hvis fuldstændig sletning er nødvendig med det samme. Input, som aktive versioner henviser til, tæller med i brugerens kvote. Se [Deling og opbevaring](/da/docs/reference/#保存プロジェクトの共有-保持).
+- **Deling og sletning.** Webappen, CLI, HTTP-API'et og MCP deler brugerens projekter og versioner. Når et projekt slettes, skjules dets post. Eksisterende input og output ryddes efter deres opbevaringstid. Kontakt administratoren, hvis fuldstændig sletning er nødvendig med det samme. Input, som aktive versioner henviser til, tæller med i brugerens kvote. Se [Deling og opbevaring](/da/docs/reference/#保存プロジェクトの共有-保持). Efter sletning kan du ikke hente ZIP-filer med versionernes kildefiler. Gem dem, du har brug for, først.
 
 Åbn versionsmenuen (…) for at se konverteringer og vælge den endelige version. Kladden slettes med projektet. Den nyeste versions ZIP udelader ikke-gemte ændringer.
 

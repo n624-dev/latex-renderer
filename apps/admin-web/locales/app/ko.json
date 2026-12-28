@@ -367,7 +367,7 @@
   "reconnecting": " — 재연결 중",
   "rejected": "접수 불가",
   "reloadThePageToRefreshYour": "세션을 새로고침해 주세요.",
-  "removeThisProjectFromYourList": "프로젝트를 열 수 없게 되고 초안도 사라집니다. 되돌릴 수 없습니다. 필요한 TeX를 먼저 저장하세요. 기록에 저장하지 않은 초안은 ZIP에 포함되지 않습니다. 입력 파일과 결과는 각각의 보관 기한 후에 삭제됩니다. 변경 설명, PDF 검토 메모, 참조되지 않는 문서 조건도 삭제됩니다.",
+  "removeThisProjectFromYourList": "프로젝트를 열 수 없게 되며 초안, 변경 설명, PDF 검토 메모와 참조되지 않은 문서 조건이 삭제됩니다. 되돌릴 수 없습니다. 삭제 후에는 버전별 원본 ZIP을 받을 수 없습니다. 필요한 버전은 먼저 저장하세요. 저장하지 않은 초안은 ZIP에 없습니다.\n\n입력 파일과 변환 결과는 각 보관 기간이 끝나면 삭제됩니다.",
   "rename": "이름 변경",
   "renameFile": "파일 이름 변경",
   "renderingEnvironment": "렌더링 환경",

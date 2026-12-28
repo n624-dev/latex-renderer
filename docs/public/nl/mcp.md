@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Deze site)
 description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestanden via Local MCP.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "3e0b26b9c6ca"
-translatedFrom: "fad72c6f277a"
+revision: "8647f212e327"
+translatedFrom: "441876e3cc40"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -51,6 +51,8 @@ Controleer met `get_project_draft` of er een gedeeld concept is. Zo ja, lees dan
 Geef de ontvangen waarde `draft.version` als `version` door aan `apply_project_changes`. Controleer de nieuwe versie met `render_project_draft` en sla die op met `save_project_draft`.
 
 Voer `render_project_revision` uit op de opgeslagen versie. Controleer ook bij succes `get_render_diagnostics` en alle pagina’s met `get_render_preview` (`pageCount` uit `get_render_artifacts`). Geef `projectId`, `revisionId`, `jobId` door aan `get_project_revision_downloads` voor de zip en de gecontroleerde pdf. Controleer SHA-256 en vervaltijd.
+
+`delete_project` — Na verwijdering kun je de ZIP-bestanden met bronbestanden van versies niet meer downloaden. Sla de benodigde bestanden eerst op.
 
 `get_render_status` kan maximaal `waitSeconds` seconden wachten (0–10). Controleer een lopende taak na `nextCheckSeconds` seconden opnieuw. Gebruik `compact: true` bij `get_render_status` of `get_render_diagnostics` om de bestandslijst of het logboek weg te laten. Wacht bij `gateway_busy` `retryAfterSeconds` seconden.
 

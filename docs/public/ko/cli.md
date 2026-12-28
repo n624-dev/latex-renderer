@@ -4,10 +4,10 @@ category: CLI
 title: CLI로 변환하고 결과 받기
 description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보기를 받습니다.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "9174273a2e00"
-translatedFrom: "0b99bd6f65cb"
+revision: "7693ea629b6b"
+translatedFrom: "1200e0c5d49f"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -219,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - `save`는 로컬 폴더나 ZIP을 소스로 준비해 지정한 프로젝트에 변경 불가능한 버전으로 저장합니다. `--svg`를 추가하면 처음 출력이 PDF와 SVG로 설정됩니다.
 - `render`는 저장된 버전에서 작업을 생성합니다. `--svg`를 지정한 경우에만 저장된 출력 설정을 재정의합니다. 제출 응답을 받지 못했다면 24시간 안에 같은 옵션과 오류에 표시된 `--idempotency-key`로 명령을 반복하세요. 새 작업을 요청할 때는 새 키를 사용합니다.
 - `list`, `get`, `jobs`는 `--cursor`로 다음 페이지를 가져올 수 있습니다.
-- `delete`는 목록에서 프로젝트를 숨깁니다. 기존 작업이 즉시 완전히 삭제되지는 않습니다.
+- `delete`는 목록에서 프로젝트를 숨깁니다. 기존 작업이 즉시 완전히 삭제되지는 않습니다. 삭제 후에는 버전별 원본 ZIP을 받을 수 없습니다. 필요한 버전은 먼저 저장하세요.
 
 ### 공유 초안 {#cli-draft}
 

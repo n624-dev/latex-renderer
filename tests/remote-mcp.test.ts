@@ -1,3 +1,4 @@
+import { icon } from "../apps/admin-web/src/assets/icons.js";
 import { defined } from "./helpers/assert-defined.js";
 import { previewResolutionLimits } from "../packages/contracts/src/preview-resolution-limits.js";
 import { execFile } from "node:child_process";
@@ -2299,11 +2300,22 @@ describe("Remote MCP HTTP server", () => {
       expect(consent.headers.get("Content-Security-Policy")).toBe(
         `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self' https:${loopbackSource}; frame-ancestors 'none'`,
       );
-      // The page uses a text brand, loads only its stylesheet and posts to itself.
+      // Only the shared local brand icon and stylesheet may load on this form.
       const html = await consent.text();
-      expect(html).toContain('<a class="brand" href="/">LaTeX Renderer</a>');
+      expect(html).toContain(
+        '<header class="top full"><a class="brand" href="/"><img src="/favicon.svg" width="22" height="22" alt="" referrerpolicy="no-referrer">LaTeX Renderer</a>',
+      );
       expect(html).toContain('method="post" action="/oauth/authorize"');
-      expect(html).not.toMatch(/<img\b/i);
+      expect(html.match(/<img\b[^>]*>/gi)).toEqual([
+        '<img src="/favicon.svg" width="22" height="22" alt="" referrerpolicy="no-referrer">',
+      ]);
+      expect(html).not.toMatch(
+        /<details|<summary|<code>|<picture|<source|srcset=/i,
+      );
+      expect(html).toContain(
+        `<div class="top-end consent-account">${icon("account")}<bdi>Remote User</bdi></div></header>`,
+      );
+      expect(html).not.toMatch(/access-jwt|access-subject|user@example.test/);
       expect(html.match(/<link\b[^>]*>/gi)).toEqual([
         '<link rel="stylesheet" href="/assets/styles.css">',
       ]);
@@ -2401,7 +2413,8 @@ describe("Remote MCP HTTP server", () => {
       const consentHtml = await consent.text();
       expect(consentHtml).toContain("Generic MCP compatibility");
       expect(consentHtml).toContain('href="/assets/styles.css"');
-      expect(consentHtml).toContain('class="top"');
+      expect(consentHtml).toContain('<header class="top full">');
+      expect(consentHtml).toContain("<bdi>Remote User</bdi>");
       expect(consentHtml).not.toContain("<style");
       const setCookie = consent.headers.get("Set-Cookie") as string,
         csrf = /oauth_csrf_([A-Za-z0-9_-]{32})=/.exec(setCookie)?.[1] as string,
@@ -6566,20 +6579,138 @@ describe("Remote MCP HTTP server", () => {
     ).toBe(401);
   });
 
+  it("distinguishes accepted cancellation from terminal status and keeps deletion explicit", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const created = await callTool(f.app, token, 1, "create_render", {
+      inlineSource: "test",
+    });
+    const jobId = String(structuredObject(created, "job").id);
+    f.database.raw
+      .prepare("UPDATE jobs SET status='running' WHERE id=?")
+      .run(jobId);
+    const reply = await callTool(f.app, token, 2, "cancel_render", { jobId });
+    expect(structuredObject(reply, "job").status).toBe("running");
+    expect(contentText(reply)).toContain("Cancellation request accepted.");
+    expect(contentText(reply)).not.toContain("Status: canceled");
+    expect(f.database.jobs.get(jobId)?.cancel_requested_at).toEqual(
+      expect.any(String),
+    );
+    f.database.raw
+      .prepare("UPDATE jobs SET status='failed' WHERE id=?")
+      .run(jobId);
+    const failed = await callTool(f.app, token, 3, "cancel_render", { jobId });
+    expect(failed.result.structuredContent).toMatchObject({
+      success: false,
+      error: { code: "JOB_NOT_CANCELABLE" },
+    });
+    expect(contentText(failed)).not.toContain("Cancellation request accepted.");
+    const saved = await callTool(f.app, token, 4, "create_project", {
+      displayName: "Check",
+      idempotencyKey: "project-delete-test-key",
+    });
+    const projectId = structuredObject(saved, "project").id;
+    const removed = await callTool(f.app, token, 5, "delete_project", {
+      projectId,
+    });
+    expect(structuredObject(removed, "project")).toEqual({
+      id: projectId,
+      deleted: true,
+    });
+    expect(contentText(removed)).toContain(
+      "Save any revision source ZIPs first. Deletion ends download access.",
+    );
+    const repeat = await callTool(f.app, token, 6, "delete_project", {
+      projectId,
+    });
+    expect(repeat.result).toMatchObject({
+      isError: true,
+      structuredContent: {
+        success: false,
+        error: { code: "PROJECT_NOT_FOUND" },
+      },
+    });
+    expect(contentText(repeat)).not.toContain("ZIP");
+  });
+
+  it("localizes confirmed preview holds without exposing Worker details", async () => {
+    const f = await createFixture();
+    f.database.users.setDisplayLocale("user_test", "ja");
+    const token = issueAccessToken(f.oauth);
+    const message =
+      "描画サービスが混雑しているため、新しい処理は開始を待っています。";
+    const jobId = `job_${"b".repeat(32)}`;
+    vi.spyOn(f.renders, "artifact").mockRejectedValue(
+      new AppError(
+        "PREVIEW_PENDING",
+        "The rendering service is busy. New work is waiting.",
+        503,
+        { retryAfterSeconds: 7, privateMeasurement: 123456 },
+      ),
+    );
+    const reply = await callTool(f.app, token, 1, "get_render_preview", {
+      jobId,
+      page: 1,
+    });
+    expect(reply.result.structuredContent).toEqual({
+      success: false,
+      operation: "get_render_preview",
+      error: {
+        code: "PREVIEW_PENDING",
+        status: 503,
+        message,
+        retryAfterSeconds: 7,
+      },
+    });
+    expect(contentText(reply)).toContain(message);
+    expect(JSON.stringify(reply)).not.toMatch(/privateMeasurement|123456/);
+    const resource = await mcpWire(f.app, token, {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "resources/read",
+      params: { uri: `latex-renderer://jobs/${jobId}/preview/1` },
+    });
+    expect(JSON.parse(resource) as unknown).toMatchObject({
+      error: {
+        message,
+        data: { code: "PREVIEW_PENDING", retryAfterSeconds: 7 },
+      },
+    });
+    expect(resource).not.toMatch(/privateMeasurement|123456/);
+  });
+
   it("uses safe field guidance in Remote MCP and defaults only the document check engine", async () => {
     const f = await createFixture();
     const token = issueAccessToken(f.oauth);
     const secret = "confidential-source";
+    const unknown = await mcpWire(f.app, token, {
+      jsonrpc: "2.0",
+      id: 100,
+      method: "tools/call",
+      params: { name: secret, arguments: {} },
+    });
+    expect(JSON.parse(unknown) as unknown).toMatchObject({
+      error: { code: -32602, message: "tools/list" },
+    });
+    expect(unknown).not.toContain(secret);
     const bad = await callTool(f.app, token, 1, "get_project_draft_file", {
       projectId: `project_${"a".repeat(32)}`,
       path: secret,
       offset: secret,
-      unexpected: secret,
+      [secret]: secret,
     });
     expect(bad.result).toMatchObject({ isError: true });
     expect(contentText(bad)).toMatch(
-      /Missing version.*Invalid offset.*Unknown field unexpected/,
+      /Missing version.*Invalid offset.*Unknown field \[field\]\. Remove it\./,
     );
+    const message = contentText(bad).slice(
+      contentText(bad).indexOf("Missing version"),
+    );
+    expect(bad.result.structuredContent).toEqual({
+      success: false,
+      operation: "get_project_draft_file",
+      error: { code: "INVALID_REQUEST", status: 400, message },
+    });
     expect(JSON.stringify(bad)).not.toContain(secret);
     const invalid = await callTool(
       f.app,

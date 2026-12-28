@@ -4,10 +4,10 @@ category: Prosjekter
 title: Klargjør TeX- og ZIP-filer
 description: Velg filene som skal sendes, kontroller grensene og sett opp maler og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "0d01d896bfd4"
-translatedFrom: "45363f2c639b"
+revision: "1ba3eb18d744"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -67,7 +67,7 @@ Dokumenter som konverteres i nettappen (`/app/`), lagres i prosjekter.
 
 - **Automatisk registrering av versjoner.** Hver nye kombinasjon av innhold, hoveddokument, motor og utdataformater lagres som en prosjektversjon. Tidligere versjoner blir liggende i historikken. Endrer du skriftvalget eller forfatterprofilen, opprettes det også en ny versjon.
 - **Konverter en eldre versjon.** Klikk på **Konverter på nytt** for å bruke det lagrede dokumentet og motoren. Hvis du endrer utdataformat her, legges resultatet til i konverteringshistorikken for samme versjon.
-- **Deling og sletting.** Nettappen, CLI, HTTP-API-et og MCP deler brukerens prosjekter og versjoner. Ved sletting skjules prosjektoppføringen. Eksisterende inn- og utdata ryddes etter lagringstiden. Kontakt administratoren hvis du trenger fullstendig, umiddelbar sletting. Inndata som aktive versjoner viser til, teller mot brukerkvoten. Se [Deling og lagring](/no/docs/reference/#保存プロジェクトの共有-保持).
+- **Deling og sletting.** Nettappen, CLI, HTTP-API-et og MCP deler brukerens prosjekter og versjoner. Ved sletting skjules prosjektoppføringen. Eksisterende inn- og utdata ryddes etter lagringstiden. Kontakt administratoren hvis du trenger fullstendig, umiddelbar sletting. Inndata som aktive versjoner viser til, teller mot brukerkvoten. Se [Deling og lagring](/no/docs/reference/#保存プロジェクトの共有-保持). Etter sletting kan du ikke laste ned ZIP-filer med kildefilene til versjonene. Lagre dem du trenger først.
 
 Åpne versjonsmenyen (…) for å se konverteringer og velge sluttversjon. Utkastet slettes med prosjektet. ZIP-filen for siste versjon utelater ulagrede endringer.
 

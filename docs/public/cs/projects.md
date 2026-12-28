@@ -4,10 +4,10 @@ category: Projekty
 title: Příprava souborů TeX a ZIP
 description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "0fe84319d8a3"
-translatedFrom: "45363f2c639b"
+revision: "9d756b509c08"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Struktura projektu {#構成}
@@ -67,7 +67,7 @@ Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 
 - **Automatické vytváření revizí.** Každá nová kombinace obsahu, hlavního dokumentu, enginu a výstupních formátů se uloží jako revize projektu. Předchozí revize zůstávají v historii. Změna výběru písem nebo autorského profilu také vytvoří novou revizi.
 - **Převod starší revize.** Klikněte na **Převést znovu** pro použití uloženého dokumentu a enginu. Pokud zde změníte výstupní formát, výsledek se přidá do historie převodů stejné revize.
-- **Sdílení a odstranění.** Webová aplikace, CLI, HTTP API a MCP sdílejí projekty a revize uživatele. Odstranění projektu skryje jeho záznam. Existující vstupy a výstupy se čistí podle doby uchování. Pokud potřebujete okamžité úplné vymazání, obraťte se na správce. Vstupy odkazované aktivními revizemi se započítávají do kvóty uživatele. Viz [Sdílení a uchování](/cs/docs/reference/#保存プロジェクトの共有-保持).
+- **Sdílení a odstranění.** Webová aplikace, CLI, HTTP API a MCP sdílejí projekty a revize uživatele. Odstranění projektu skryje jeho záznam. Existující vstupy a výstupy se čistí podle doby uchování. Pokud potřebujete okamžité úplné vymazání, obraťte se na správce. Vstupy odkazované aktivními revizemi se započítávají do kvóty uživatele. Viz [Sdílení a uchování](/cs/docs/reference/#保存プロジェクトの共有-保持). Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte.
 
 V nabídce revize (…) najdete převody a vyberete finální verzi. Smazání projektu odstraní i koncept. ZIP nejnovější revize neobsahuje neuložené změny.
 

@@ -4,10 +4,10 @@ category: ИИ и MCP
 title: Подключения к сервисам ИИ (Этот сайт)
 description: Подключите Remote MCP через OAuth или используйте Local MCP для работы непосредственно с локальными файлами.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "1f6a71748240"
-translatedFrom: "fad72c6f277a"
+revision: "580793920c91"
+translatedFrom: "441876e3cc40"
 ---
 
 Следуйте этим инструкциям, если у вас есть учётная запись на этом сайте. [Подключения к сервисам ИИ (Свой сервер)](/ru/docs/ai-connections/)
@@ -51,6 +51,8 @@ translatedFrom: "fad72c6f277a"
 Передайте полученное значение `draft.version` в параметре `version` вызова `apply_project_changes`. Проверьте новую версию с помощью `render_project_draft` и сохраните её с помощью `save_project_draft`.
 
 Вызовите `render_project_revision` для сохранённой версии. Даже при успехе проверьте `get_render_diagnostics` и все страницы через `get_render_preview` (`pageCount` из `get_render_artifacts`). Передайте `projectId`, `revisionId`, `jobId` в `get_project_revision_downloads` для получения ZIP и проверенного PDF. Сверьте SHA-256 и срок действия.
+
+`delete_project` — После удаления ZIP-архивы исходников версий будут недоступны. Заранее сохраните нужные архивы.
 
 `get_render_status` может ждать до `waitSeconds` секунд (0–10). Если задание ещё выполняется, повторите проверку через `nextCheckSeconds` секунд. Задайте `compact: true` для `get_render_status` или `get_render_diagnostics`, чтобы пропустить список файлов или журнал. При `gateway_busy` подождите `retryAfterSeconds` секунд.
 

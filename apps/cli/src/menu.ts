@@ -1,3 +1,5 @@
+import { operationMessages } from "@latex-renderer/shared/ai-messages";
+import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { readdir } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import {
@@ -745,7 +747,11 @@ export async function clientMenu(
           t.remove,
           async () => {
             const id = await project();
-            await confirm(t.remove, id);
+            await confirm(
+              t.remove,
+              id,
+              operationMessages[terminalDisplayLocale(process.env)].revisionZip,
+            );
             await run("projects delete", [id], ["--yes"]);
             delete last.Project;
             if (last.revision?.projectId === id) delete last.revision;

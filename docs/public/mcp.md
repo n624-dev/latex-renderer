@@ -4,9 +4,9 @@ category: AIとMCP
 title: AI連携（このサイト）
 description: OAuthで接続するRemote MCPと、ローカルファイルを扱うLocal MCPの使い分けです。
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "fad72c6f277a"
+revision: "441876e3cc40"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
@@ -50,6 +50,8 @@ Renderer の承認画面で、変換の中止と保存済みプロジェクト�
 編集前に `get_project_document_state` で確認した `conditions.version` を、`update_project_file` または `save_project_draft` の `conditionsVersion` に指定します。取得結果が `conditions: null` の場合は `conditionsVersion: null` を指定します。
 
 保存した最終版を `render_project_revision` で描画し、成功時も同じジョブで `get_render_diagnostics` を確認します。`get_render_artifacts` のPDFの `pageCount` を使い、`get_render_preview` で必要な物理ページを取得して全ページを確認します。保存したTeX ZIPと確認済みのPDFを取得するときは、`get_project_revision_downloads` に `projectId`、`revisionId`、確認した `jobId` を指定します。PDFのSHA-256と取得期限を結果で確認できます。
+
+`delete_project` — 削除後は版の原稿ZIPを取得できません。必要な版は先に保存してください。
 
 `get_render_status` は `waitSeconds` 秒（0〜10）まで待てます。未完了なら `nextCheckSeconds` 秒後に再確認します。`get_render_status` と `get_render_diagnostics` では `compact: true` でファイル一覧やログを省けます。`gateway_busy` の場合は `retryAfterSeconds` 秒待ちます。
 

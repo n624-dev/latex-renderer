@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Dette websted)
 description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "088618a6ef43"
-translatedFrom: "fad72c6f277a"
+revision: "7d87b09ed833"
+translatedFrom: "441876e3cc40"
 ---
 
 Følg disse trin, hvis du har en konto på dette websted. [AI-forbindelser (Egen server)](/da/docs/ai-connections/)
@@ -51,6 +51,8 @@ Tjek med `get_project_draft`, om der findes en delt kladde. Hvis der er en, så 
 Send den returnerede `draft.version` som `version` til `apply_project_changes`. Test den nye version med `render_project_draft`, og gem den med `save_project_draft`.
 
 Kør `render_project_revision` på den gemte version. Selv efter en vellykket kørsel skal du tjekke `get_render_diagnostics` og alle sider med `get_render_preview` (`pageCount` fra `get_render_artifacts`). Send `projectId`, `revisionId`, `jobId` til `get_project_revision_downloads` for TeX-arkivet og den kontrollerede PDF. Tjek SHA-256 og udløbstid.
+
+`delete_project` — Efter sletning kan du ikke hente ZIP-filer med versionernes kildefiler. Gem dem, du har brug for, først.
 
 `get_render_status` kan vente op til `waitSeconds` sekunder (0–10). Hvis jobbet fortsætter, så tjek igen efter `nextCheckSeconds` sekunder. Brug `compact: true` med `get_render_status` eller `get_render_diagnostics` for at udelade fillisten eller loggen. Vent `retryAfterSeconds` sekunder ved `gateway_busy`.
 

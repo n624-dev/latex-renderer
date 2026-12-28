@@ -175,7 +175,7 @@ paths:
             PREVIEW_FAILED with the cause in previewErrorCode, or PREVIEW_VARIANT_LIMIT when the Job
             already has 8 custom sizes for this page or 200 across all pages. Failed sizes count for one hour.
         "503":
-          description: LOCKDOWN during an emergency stop, PREVIEW_PENDING or bounded preview queue unavailable
+          description: LOCKDOWN during an emergency stop, PREVIEW_PENDING or bounded preview queue unavailable. PREVIEW_PENDING mentions service load only for a confirmed preview hold. Respect Retry-After.
           headers:
             X-Request-Id: { $ref: "#/components/headers/RequestId" }
             Retry-After:

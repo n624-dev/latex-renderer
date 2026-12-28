@@ -1,5 +1,6 @@
 import {
   aiMessages,
+  operationMessages,
   permissionList,
 } from "../packages/shared/src/ai-messages.js";
 import { cliCatalog } from "../apps/cli/src/messages.js";
@@ -198,6 +199,20 @@ describe("display locale", () => {
       expect(catalog.projectOutputMode).not.toMatch(/[0-9]/);
     }
   });
+
+  it.each(displayLocales)(
+    "warns about revision source ZIPs before deletion in %s",
+    (locale) => {
+      const warning = appCatalog(locale).removeThisProjectFromYourList;
+      expect(warning).not.toMatch(/[·・]/);
+      const paragraphs = warning.split("\n\n");
+      expect(paragraphs).toHaveLength(2);
+      expect(paragraphs[0]).toContain(operationMessages[locale].revisionZip);
+      expect(paragraphs[1]).toMatch(/\S/);
+      for (const message of Object.values(operationMessages[locale]))
+        expect(message).not.toMatch(/[·・]/);
+    },
+  );
 
   it.each(displayLocales)(
     "uses the connection page name throughout the web menus in %s",

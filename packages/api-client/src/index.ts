@@ -1453,7 +1453,7 @@ export class RendererClient {
           error.code,
           "message" in error && typeof error.message === "string"
             ? error.message
-            : waiting.message,
+            : "Preview is not ready; retry shortly",
           503,
         ),
         retryAfter,

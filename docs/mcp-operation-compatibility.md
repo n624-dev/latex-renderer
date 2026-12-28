@@ -74,7 +74,11 @@ Remote MCP と公開ゲートウェイの `tools/list` は、接続の権限で�
 
 3接続とも、既知のツールの引数が不正な場合は、足りない項目、未知の項目、型や範囲などの誤りと修正方法を最大5件まで返します。入力値は含めません。説明の言語は、Local MCP では端末の言語設定、直接 Remote MCP では利用者が保存した表示言語、公開ゲートウェイではリクエストの `Accept-Language` で決まります。対応する言語や訳がない場合は英語で表示します。
 
-公開ゲートウェイはエラーコード `invalid_operation` を返し、未知のツールの場合は `tools/list` を案内します。直接 Remote MCP と Local MCP は SDK のツールエラーに説明を含めます。
+v1.12 から引数検証の説明を `content` と `structuredContent.error.message` の両方に返します。未知の項目名は `[field]` で伏せます。公開ゲートウェイは `invalid_operation` を維持し、未知のツールの場合は `tools/list` を案内します。直接 Remote MCP と Local MCP は SDK の文章を維持し、検証エラーに `operation` と `error`（`code: INVALID_REQUEST`、`status: 400`、`message`）を加えます。成功時専用の `get_profile` スキーマは変更しません。旧版では `isError` と `content` も確認してください。
+
+`cancel_render` が成功しても `running` の間は中止依頼を受け付けた段階です。最終状態は `get_render_status` で確認します。Local の `requested: true` も受付を示します。`delete_project` の後は版の原稿ZIPを取得できません。必要な版は先に `get_project_revision_downloads` で保存してください。
+
+`PREVIEW_PENDING` は、プレビュー自身の開始判定で混雑を確認したときだけ、待機中のジョブと同じ案内を返します。再試行には `retryAfterSeconds` を使います。旧版や待ち理由を確認できない場合は混雑の案内がありません。
 
 MCP の `check_document_requirements` では `engine` を省略するとサーバーの既定値を使い、結果の `engine` に使用した値を返します。HTTP API では引き続き必須です。`get_project_draft_file` の `version` など競合確認に使う値は省略できません。
 

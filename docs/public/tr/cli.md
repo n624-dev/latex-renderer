@@ -4,10 +4,10 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "0e9c6959da00"
-translatedFrom: "0b99bd6f65cb"
+revision: "7bd00fd357e1"
+translatedFrom: "1200e0c5d49f"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -219,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** klasörü veya ZIP’i girdi olarak hazırlar ve projeye değişmez bir revizyon kaydeder. `--svg` ile revizyonun ilk çıktı biçimleri PDF ve SVG olur.
 - **`render`** kayıtlı bir revizyondan iş oluşturur. Yalnızca `--svg` çıktı ayarlarını geçersiz kılar. Gönderim yanıtı kaybolursa komutu 24 saat içinde aynı seçeneklerle ve hatada gösterilen `--idempotency-key` değeriyle yineleyin. Yeni bir iş istemek için yeni bir anahtar kullanın.
 - **`list`, `get` ve `jobs`** sonraki sayfayı almak için `--cursor` kabul eder.
-- **`delete`** projeyi listeden gizler. Mevcut işler hemen silinmez.
+- **`delete`** projeyi listeden gizler. Mevcut işler hemen silinmez. Silme işleminden sonra sürümlerin kaynak ZIP dosyalarını indiremezsiniz. Gerekenleri önce kaydedin.
 
 ### Paylaşılan taslak {#cli-draft}
 

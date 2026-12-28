@@ -39,7 +39,20 @@ it("explains local input errors before contacting the renderer", async () => {
     name: "get_render_status",
     arguments: { jobId: secret, waitSeconds: 11 },
   });
-  expect(result).toMatchObject({ isError: true });
+  expect(result).toMatchObject({
+    isError: true,
+    structuredContent: {
+      success: false,
+      operation: "get_render_status",
+      error: {
+        code: "INVALID_REQUEST",
+        status: 400,
+        message: expect.stringMatching(
+          /jobId.*tools\/list のパターン.*waitSeconds が正しくありません。10以下/,
+        ) as unknown,
+      },
+    },
+  });
   expect(JSON.stringify(result)).toMatch(/jobId.*tools\/list のパターン/);
   expect(JSON.stringify(result)).toContain(
     "waitSeconds が正しくありません。10以下",

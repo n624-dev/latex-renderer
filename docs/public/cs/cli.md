@@ -4,10 +4,10 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "7f5b51efb67c"
-translatedFrom: "0b99bd6f65cb"
+revision: "c1da387b969a"
+translatedFrom: "1200e0c5d49f"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -219,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** připraví složku nebo ZIP jako vstup a uloží do projektu neměnnou revizi. S `--svg` jsou počátečními výstupy revize PDF a SVG.
 - **`render`** vytvoří úlohu z uložené revize. Nastavení výstupů přepisuje pouze `--svg`. Pokud se odpověď na odeslání ztratí, do 24 hodin zopakujte příkaz se stejnými volbami a s `--idempotency-key` uvedeným v chybě. Pro novou úlohu použijte nový klíč.
 - **`list`, `get` a `jobs`** přijímají pro další stránku `--cursor`.
-- **`delete`** skryje projekt ze seznamu. Existující úlohy se neodstraní okamžitě.
+- **`delete`** skryje projekt ze seznamu. Existující úlohy se neodstraní okamžitě. Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte.
 
 ### Sdílený koncept {#cli-draft}
 

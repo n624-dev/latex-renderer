@@ -4,10 +4,10 @@ category: Projeler
 title: TeX ve ZIP dosyalarını hazırlama
 description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her motor için şablonları ve kaynakçayı ayarlayın.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "56b3bdda1736"
-translatedFrom: "45363f2c639b"
+revision: "39fb8c046532"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Proje yapısı {#構成}
@@ -67,7 +67,7 @@ Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
 
 - **Otomatik revizyon kaydı.** İçerik, ana belge, motor ve çıktı biçimlerinden oluşan her yeni bileşim proje revizyonu olarak kaydedilir. Öncekiler geçmişte kalır. Yazı tipi seçimini veya yazım profilini değiştirmek de yeni bir revizyon oluşturur.
 - **Önceki bir revizyonu dönüştürme.** Kayıtlı belge ve motoru kullanmak için **Yeniden dönüştür** düğmesine basın. Bu sırada çıktı biçimini değiştirirseniz sonuç aynı revizyonun dönüştürme geçmişine eklenir.
-- **Paylaşım ve silme.** Web uygulaması, CLI, HTTP API ve MCP kullanıcının projelerini ve revizyonlarını paylaşır. Proje silindiğinde kaydı gizlenir. Mevcut girdiler ve çıktılar saklama sürelerine göre temizlenir. Hemen ve tamamen silinmeleri gerekiyorsa yöneticiye başvurun. Etkin revizyonların başvurduğu girdiler kullanıcı kotasına dahildir. [Paylaşım ve saklama](/tr/docs/reference/#保存プロジェクトの共有-保持) bölümüne bakın.
+- **Paylaşım ve silme.** Web uygulaması, CLI, HTTP API ve MCP kullanıcının projelerini ve revizyonlarını paylaşır. Proje silindiğinde kaydı gizlenir. Mevcut girdiler ve çıktılar saklama sürelerine göre temizlenir. Hemen ve tamamen silinmeleri gerekiyorsa yöneticiye başvurun. Etkin revizyonların başvurduğu girdiler kullanıcı kotasına dahildir. [Paylaşım ve saklama](/tr/docs/reference/#保存プロジェクトの共有-保持) bölümüne bakın. Silme işleminden sonra sürümlerin kaynak ZIP dosyalarını indiremezsiniz. Gerekenleri önce kaydedin.
 
 Revizyon menüsünde (…) dönüşümleri görün ve son sürümü seçin. Projeyi silmek taslağı da siler. En yeni revizyonun ZIP dosyası kaydedilmemiş değişiklikleri içermez.
 

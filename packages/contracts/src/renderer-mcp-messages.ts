@@ -146,7 +146,7 @@ export const rendererMcpEnglishMessages = {
   getSavedProject: "Get saved Project",
   getStructuredRenderDiagnostics: "Get structured render diagnostics",
   hideASavedProjectAfterExplicit:
-    "Hide a saved Project after explicit user approval; Source and Job retention remains unchanged.",
+    "Hide a saved Project after explicit user approval; Source and Job retention remains unchanged. Save any revision source ZIPs first. Deletion ends download access.",
   humanWebResult: "Human Web result",
   importSourceAttachment: "Import ChatGPT attachments as a LaTeX Source",
   importSourceAttachmentDescription:

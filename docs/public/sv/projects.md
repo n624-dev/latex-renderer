@@ -4,10 +4,10 @@ category: Projekt
 title: Förbered TeX- och ZIP-filer
 description: Välj vilka filer som ska skickas, kontrollera gränserna och ställ in mallar och litteraturförteckningar för varje motor.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "aae82325b9d6"
-translatedFrom: "45363f2c639b"
+revision: "8fcd630db702"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projektets struktur {#構成}
@@ -67,7 +67,7 @@ Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
 
 - **Automatiska versioner.** Varje ny kombination av innehåll, huvuddokument, motor och utdataformat sparas som en projektversion. Äldre versioner finns kvar i historiken. En ändring av teckensnitt eller författarprofil skapar också en ny version.
 - **Konvertera en tidigare version.** Klicka på **Konvertera igen** för att använda det sparade dokumentet och dess motor. Om du väljer andra utdataformat här läggs resultatet till i samma versions konverteringshistorik.
-- **Delning och borttagning.** Webbappen, CLI, HTTP-API:t och MCP delar användarens projekt och versioner. När du tar bort ett projekt döljs posten. Befintliga in- och utdata rensas enligt lagringstiden. Kontakta administratören om du behöver fullständig omedelbar radering. Underlag som aktiva versioner hänvisar till räknas mot användarens kvot. Se [Delning och lagring](/sv/docs/reference/#保存プロジェクトの共有-保持).
+- **Delning och borttagning.** Webbappen, CLI, HTTP-API:t och MCP delar användarens projekt och versioner. När du tar bort ett projekt döljs posten. Befintliga in- och utdata rensas enligt lagringstiden. Kontakta administratören om du behöver fullständig omedelbar radering. Underlag som aktiva versioner hänvisar till räknas mot användarens kvot. Se [Delning och lagring](/sv/docs/reference/#保存プロジェクトの共有-保持). Efter borttagning kan du inte hämta versionernas ZIP-filer med källkod. Spara de du behöver först.
 
 Öppna versionsmenyn (…) för att se konverteringar och välja slutversion. När projektet raderas försvinner utkastet. ZIP-filen för senaste versionen saknar osparade ändringar.
 

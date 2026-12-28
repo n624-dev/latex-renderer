@@ -4,10 +4,10 @@ category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
 description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "60b72a30ab39"
-translatedFrom: "45363f2c639b"
+revision: "0ee71ae90c5f"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projektstruktur {#構成}
@@ -67,7 +67,7 @@ In der Webanwendung (`/app/`) umgewandelte Dokumente werden in Projekten gespeic
 
 - **Automatische Revisionen.** Jede neue Kombination aus Inhalt, Hauptdokument, Satzmotor und Ausgabeformaten wird als Projektrevision gespeichert. Frühere Revisionen bleiben im Verlauf. Auch eine andere Schriftauswahl oder ein anderes Autorenprofil erzeugt eine neue Revision.
 - **Frühere Revision umwandeln.** Klicken Sie auf **Erneut umwandeln**, um das gespeicherte Dokument und den gespeicherten Satzmotor zu verwenden. Ändern Sie hier die Ausgabeformate, erscheint das Ergebnis im Umwandlungsverlauf derselben Revision.
-- **Freigabe und Löschung.** Webanwendung, CLI, HTTP-API und MCP teilen die Projekte und Revisionen eines Benutzers. Das Löschen eines Projekts blendet seinen Eintrag aus. Vorhandene Eingaben und Ausgaben werden gemäß der Aufbewahrungsfrist bereinigt. Für eine sofortige vollständige Löschung wenden Sie sich an die Administration. Von aktiven Revisionen referenzierte Quellen zählen zum Benutzerkontingent. Siehe [Gemeinsame Nutzung und Aufbewahrung](/de/docs/reference/#保存プロジェクトの共有-保持).
+- **Freigabe und Löschung.** Webanwendung, CLI, HTTP-API und MCP teilen die Projekte und Revisionen eines Benutzers. Das Löschen eines Projekts blendet seinen Eintrag aus. Vorhandene Eingaben und Ausgaben werden gemäß der Aufbewahrungsfrist bereinigt. Für eine sofortige vollständige Löschung wenden Sie sich an die Administration. Von aktiven Revisionen referenzierte Quellen zählen zum Benutzerkontingent. Siehe [Gemeinsame Nutzung und Aufbewahrung](/de/docs/reference/#保存プロジェクトの共有-保持). Nach dem Löschen sind die Quell-ZIPs der Versionen nicht mehr verfügbar. Benötigte ZIPs vorher speichern.
 
 Im Revisionsmenü (…) finden Sie Konvertierungen und wählen die Endfassung. Beim Löschen des Projekts geht der Entwurf verloren. Die ZIP der neuesten Revision enthält keine ungespeicherten Änderungen.
 

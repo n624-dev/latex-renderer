@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The project deletion dialog now separates immediate, irreversible changes from file expiry. Connection screens use the site icon, and the approval header keeps the account visible on narrow screens.
+- Sign-in separates password and external login when both are available. The gateway shows both connection methods together. Renderer shows the signed-in account alongside the connection request and describes permissions in plain language.
+- MCP reports invalid arguments in both text and structured errors, explains confirmed preview delays and distinguishes accepted cancellation requests from completed cancellations. MCP, the web app and the CLI warn users to save revision source ZIPs before deleting a project.
 - Servers can save disk space by turning off `IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES` (on by default). If the original image is gone, new previews use the current image and may look different. Saved PDFs and existing previews stay unchanged.
 - The security guides, admin key screen and admin CLI explain how rendering keys grant access to input files and results independently of administrative download permission.
 - The admin usage and limits dialog keeps headings and units readable, stacks actions in a narrower column and switches to compact rows when space is limited.

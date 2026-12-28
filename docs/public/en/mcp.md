@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "2ec12ff87c53"
-translatedFrom: "fad72c6f277a"
+revision: "6775abcea792"
+translatedFrom: "441876e3cc40"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -51,6 +51,8 @@ Check for a shared draft with `get_project_draft`. If one exists, read the files
 Pass the returned `draft.version` as `version` to `apply_project_changes`. Use the updated `version` to preview with `render_project_draft` and save with `save_project_draft`.
 
 Render the final saved version with `render_project_revision`. Read `get_render_diagnostics` even on success. Use the PDF's `pageCount` from `get_render_artifacts` and retrieve the needed physical pages with `get_render_preview`. To deliver the PDF you checked with the saved TeX ZIP, pass `projectId`, `revisionId`, and the reviewed `jobId` to `get_project_revision_downloads` and compare the PDF SHA-256 with the artifact you inspected.
+
+`delete_project` — Save any revision source ZIPs first. Deletion ends download access.
 
 `get_render_status` can wait up to `waitSeconds` seconds (0–10). While the job runs, check again after `nextCheckSeconds` seconds. Use `compact: true` on `get_render_status` or `get_render_diagnostics` to omit file lists or logs. For `gateway_busy`, wait `retryAfterSeconds` seconds.
 

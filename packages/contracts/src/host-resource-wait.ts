@@ -14,6 +14,11 @@ export const hostResourceWaitReasons = [
 ] as const;
 export type HostResourceWaitReason = (typeof hostResourceWaitReasons)[number];
 
+export function isHostBusy(reason: unknown): boolean {
+  return reason === "memory_low" || reason === "memory_pressure" ||
+    reason === "io_pressure" || reason === "storage_low";
+}
+
 export interface HostResourceWait {
   reason: HostResourceWaitReason;
   /** Whether the Job has waited longer than the configured wait threshold. */
@@ -132,3 +137,10 @@ export const hostResourceWaitEnglish: Readonly<
   resourceWaitLong:
     "The Job has been waiting a long time, but waiting alone does not make it fail. You can cancel it if it is no longer needed.",
 };
+
+/** MCP never needs the raw Worker record, even from a legacy database. */
+export function mcpJobWait(job: { status?: unknown; errorCode?: unknown; errorMessage?: unknown }, busy: string) {
+  if (job.status !== "queued" || job.errorCode !== "HOST_RESOURCE_WAIT") return;
+  const wait = typeof job.errorMessage === "string" ? parseHostResourceWait(job.errorMessage) : undefined;
+  job.errorMessage = isHostBusy(wait?.reason) ? busy : null;
+}

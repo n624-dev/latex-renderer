@@ -93,7 +93,11 @@ import {
   rendererMcpEnglishText,
   type RendererMcpTranslate,
 } from "./renderer-mcp-messages.js";
-export { mcpInputError, withMcpInputErrors } from "./mcp-input-error.js";
+export {
+  installMcpInputReplies,
+  mcpInputError,
+  withMcpInputErrors,
+} from "./mcp-input-error.js";
 export {
   compactMcpInputJsonSchema,
   compactMcpSchema,

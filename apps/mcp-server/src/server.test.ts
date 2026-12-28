@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { AppError, sha256Hex } from "@latex-renderer/shared";
+import { AppError, sha256Hex, withRetryAfter } from "@latex-renderer/shared";
 import {
   MCP_TOOL_NAMES,
   createMcpOperations,
@@ -1081,19 +1081,165 @@ describe("local MCP v2", () => {
     }
   });
 
+  it("keeps Local action results unchanged and limits notices to successful requests", async () => {
+    const server = await connect(operations);
+    const cancel = asRecord(
+      await server.request("tools/call", {
+        name: "cancel_render",
+        arguments: { jobId },
+      }),
+    );
+    expect(cancel.structuredContent).toEqual({
+      success: true,
+      operation: "cancel_render",
+      result: { jobId, action: "cancel", requested: true },
+    });
+    expect(asRecordArray(cancel.content)[0]?.text).toContain(
+      "Cancellation request accepted.",
+    );
+    const removed = asRecord(
+      await server.request("tools/call", {
+        name: "delete_project",
+        arguments: { projectId },
+      }),
+    );
+    expect(removed.structuredContent).toEqual({
+      success: true,
+      operation: "delete_project",
+      result: { project: { id: projectId, deleted: true } },
+    });
+    const notice =
+      "Save any revision source ZIPs first. Deletion ends download access.";
+    expect(asRecordArray(removed.content)[0]?.text).toContain(notice);
+    const listing = asRecordArray(
+      asRecord(await server.request("tools/list", {})).tools,
+    );
+    expect(
+      listing.find((t) => t.name === "delete_project")?.description,
+    ).toContain(notice);
+    const deny = () =>
+      Promise.reject(new AppError("FORBIDDEN", "Permission denied", 403));
+    const blocked = await connect({
+      ...operations,
+      deleteProject: deny,
+      cancelRender: deny,
+    });
+    for (const [name, args] of [
+      ["cancel_render", { jobId }],
+      ["delete_project", { projectId }],
+    ] as const) {
+      const reply = asRecord(
+        await blocked.request("tools/call", { name, arguments: args }),
+      );
+      expect(reply.isError).toBe(true);
+      expect(reply.structuredContent).toMatchObject({
+        success: false,
+        operation: name,
+        error: { code: "FORBIDDEN" },
+      });
+      expect(JSON.stringify(reply)).not.toMatch(/accepted|ZIP/);
+    }
+  });
+
+  it("hides legacy host measurements in Local status replies", async () => {
+    const server = await connect({
+      ...operations,
+      getRenderStatus: () =>
+        Promise.resolve({
+          success: true,
+          operation: "get_render_status",
+          result: {
+            job: {
+              ...job,
+              status: "queued",
+              errorCode: "HOST_RESOURCE_WAIT",
+              errorMessage:
+                "Waiting for host resources (reason=io_pressure; availableMiB=345; requiredMiB=478; longWait=false). private-host",
+            },
+          },
+        }),
+    });
+    const reply = asRecord(
+      await server.request("tools/call", {
+        name: "get_render_status",
+        arguments: { jobId },
+      }),
+    );
+    expect(reply.structuredContent).toMatchObject({
+      result: {
+        job: {
+          status: "queued",
+          errorMessage: "The rendering service is busy. New work is waiting.",
+        },
+      },
+    });
+    expect(JSON.stringify(reply)).not.toMatch(/MiB|private-host/);
+  });
+
+  it("reports a confirmed preview hold with the original retry interval", async () => {
+    const message = "The rendering service is busy. New work is waiting.";
+    const server = await connect({
+      ...operations,
+      downloadRenderArtifacts: () =>
+        Promise.reject(
+          withRetryAfter(
+            new AppError("PREVIEW_PENDING", message, 503, { host: secret }),
+            "7",
+          ),
+        ),
+    });
+    const reply = asRecord(
+      await server.request("tools/call", {
+        name: "download_render_artifacts",
+        arguments: { jobId, previewPages: [1] },
+      }),
+    );
+    expect(reply.structuredContent).toEqual({
+      success: false,
+      operation: "download_render_artifacts",
+      error: {
+        code: "PREVIEW_PENDING",
+        message,
+        status: 503,
+        retryAfterSeconds: 7,
+      },
+    });
+    expect(asRecordArray(reply.content)[0]?.text).toContain(message);
+    expect(asRecordArray(reply.content)[0]?.text).toContain(
+      "Retry after seconds: 7.",
+    );
+    expect(JSON.stringify(reply)).not.toContain(secret);
+  });
+
   it("explains invalid Local MCP arguments without exposing values", async () => {
     const run = vi.fn<NonNullable<McpOperations["runAuthoringOperation"]>>();
     const server = await connect({ ...operations, runAuthoringOperation: run });
     const draft = asRecord(
       await server.request("tools/call", {
         name: "get_project_draft_file",
-        arguments: { projectId, path: secret, offset: secret, extra: secret },
+        arguments: {
+          projectId,
+          path: secret,
+          offset: secret,
+          confidentialKey: secret,
+        },
       }),
     );
     expect(draft.isError).toBe(true);
     expect(asRecordArray(draft.content)[0]?.text).toMatch(
-      /Missing version.*Invalid offset.*Unknown field extra/,
+      /Missing version.*Invalid offset.*Unknown field \[field\]\. Remove it\./,
     );
+    const text = String(asRecordArray(draft.content)[0]?.text);
+    expect(draft.structuredContent).toEqual({
+      success: false,
+      operation: "get_project_draft_file",
+      error: {
+        code: "INVALID_REQUEST",
+        status: 400,
+        message: text.slice(text.indexOf("Missing version")),
+      },
+    });
+    expect(JSON.stringify(draft)).not.toContain("confidentialKey");
     expect(JSON.stringify(draft)).not.toContain(secret);
     const many = asRecord(
       await server.request("tools/call", {
@@ -2687,6 +2833,19 @@ describe("local MCP v2", () => {
       expect(reply.isError).toBe(true);
       const message = asRecordArray(reply.content)[0]?.text;
       expect(message).toContain("bundle=true");
+      const structured = asRecord(reply.structuredContent);
+      const reason = asRecord(structured.error);
+      expect(structured).toEqual({
+        success: false,
+        operation: name,
+        error: {
+          code: "INVALID_REQUEST",
+          status: 400,
+          message: reason.message,
+        },
+      });
+      expect(reason.message).toContain("bundle=true");
+      expect(String(message).endsWith(String(reason.message))).toBe(true);
       expect(message).toContain("どれか1つだけを指定してください。");
     }
     expect(download).not.toHaveBeenCalled();

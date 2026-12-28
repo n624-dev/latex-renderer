@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Ta strona)
 description: Połącz Remote MCP przez OAuth lub skorzystaj z Local MCP, aby pracować bezpośrednio na plikach lokalnych.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "988e12b7f0bc"
-translatedFrom: "fad72c6f277a"
+revision: "6d1c42892267"
+translatedFrom: "441876e3cc40"
 ---
 
 Jeśli masz konto na tej stronie, wykonaj poniższe kroki. [Połączenia z usługami AI (Własny serwer)](/pl/docs/ai-connections/)
@@ -51,6 +51,8 @@ Sprawdź za pomocą `get_project_draft`, czy istnieje wspólny szkic. Jeśli tak
 Przekaż zwróconą wartość `draft.version` jako `version` do `apply_project_changes`. Sprawdź nową wersję za pomocą `render_project_draft` i zapisz ją za pomocą `save_project_draft`.
 
 Uruchom `render_project_revision` dla zapisanej wersji. Nawet po sukcesie sprawdź `get_render_diagnostics` i wszystkie strony przez `get_render_preview` (`pageCount` z `get_render_artifacts`). Przekaż `projectId`, `revisionId`, `jobId` do `get_project_revision_downloads`, aby pobrać ZIP i sprawdzony PDF. Sprawdź SHA-256 i termin ważności.
+
+`delete_project` — Po usunięciu nie pobierzesz archiwów ZIP ze źródłami wersji. Najpierw zapisz potrzebne archiwa.
 
 `get_render_status` może czekać do `waitSeconds` sekund (0–10). Jeśli zadanie trwa, sprawdź ponownie po `nextCheckSeconds` sekundach. Użyj `compact: true` w `get_render_status` lub `get_render_diagnostics`, aby pominąć listę plików lub dziennik. Po błędzie `gateway_busy` odczekaj `retryAfterSeconds` sekund.
 

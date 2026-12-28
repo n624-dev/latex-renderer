@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Visualizza le funzionalità e i limiti del renderer",
   "getSavedProject": "Visualizza un progetto salvato",
   "getStructuredRenderDiagnostics": "Visualizza la diagnostica strutturata del rendering",
-  "hideASavedProjectAfterExplicit": "Nasconde un progetto salvato solo dopo l’approvazione esplicita dell’utente. I tempi di conservazione delle sorgenti e dei processi restano invariati.",
+  "hideASavedProjectAfterExplicit": "Nasconde un progetto salvato solo dopo l’approvazione esplicita dell’utente. I tempi di conservazione delle sorgenti e dei processi restano invariati. Dopo l’eliminazione non potrai scaricare gli ZIP dei sorgenti delle versioni. Salva prima quelli che ti servono.",
   "humanWebResult": "risultato web per l’operatore",
   "jobIdValue": "ID del processo: {value}",
   "latexRendererRemoteMcpGuide": "Guida a Remote MCP di LaTeX Renderer",

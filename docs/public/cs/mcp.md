@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Tento web)
 description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte přímo s místními soubory.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "4ed574a7aa9d"
-translatedFrom: "fad72c6f277a"
+revision: "b855a6fd7a94"
+translatedFrom: "441876e3cc40"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -51,6 +51,8 @@ Pomocí `get_project_draft` zjistěte, zda existuje sdílený koncept. Pokud ano
 Předejte vrácenou hodnotu `draft.version` jako `version` do `apply_project_changes`. Novou verzi zkontrolujte pomocí `render_project_draft` a uložte pomocí `save_project_draft`.
 
 Spusťte `render_project_revision` pro uloženou verzi. I po úspěchu zkontrolujte `get_render_diagnostics` a všechny stránky přes `get_render_preview` (`pageCount` z `get_render_artifacts`). Pro ZIP a ověřené PDF předejte `projectId`, `revisionId`, `jobId` nástroji `get_project_revision_downloads`. Ověřte SHA-256 a platnost.
+
+`delete_project` — Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte.
 
 `get_render_status` může čekat až `waitSeconds` sekund (0–10). Pokud úloha pokračuje, ověřte stav po `nextCheckSeconds` sekundách. Volba `compact: true` u `get_render_status` nebo `get_render_diagnostics` vynechá seznam souborů nebo protokol. Při chybě `gateway_busy` počkejte `retryAfterSeconds` sekund.
 

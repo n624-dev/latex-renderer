@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (이 사이트)
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "a4cc179f1f0c"
-translatedFrom: "fad72c6f277a"
+revision: "5959ba1d3233"
+translatedFrom: "441876e3cc40"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -51,6 +51,8 @@ Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따�
 반환된 `draft.version` 값을 `apply_project_changes` 도구의 `version` 에 지정합니다. 변경된 버전을 `render_project_draft` 도구로 미리 보고 `save_project_draft` 도구로 저장합니다.
 
 저장한 버전에 `render_project_revision` 도구를 실행합니다. 성공해도 `get_render_diagnostics` 결과를 확인하고 `get_render_artifacts` 의 `pageCount` 에 따라 `get_render_preview` 도구로 모든 페이지를 검토합니다. `get_project_revision_downloads` 에 `projectId`, `revisionId`, `jobId` 값을 전달해 TeX ZIP과 검토한 PDF를 받습니다. SHA-256과 만료 시간을 확인하세요.
+
+`delete_project` — 삭제 후에는 버전별 원본 ZIP을 받을 수 없습니다. 필요한 버전은 먼저 저장하세요.
 
 `get_render_status` 도구는 `waitSeconds` 초(0–10)까지 기다립니다. 작업 중이면 `nextCheckSeconds` 초 후에 다시 확인하세요. `get_render_status` 또는 `get_render_diagnostics` 에서 `compact: true` 를 지정하면 파일 목록이나 로그가 생략됩니다. `gateway_busy` 가 나오면 `retryAfterSeconds` 초 기다리세요.
 

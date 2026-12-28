@@ -367,7 +367,7 @@
   "reconnecting": " — Genopretter forbindelse",
   "rejected": "Afvist",
   "reloadThePageToRefreshYour": "Genindlæs siden for at opdatere sessionen.",
-  "removeThisProjectFromYourList": "Du mister adgang til projektet og kladden permanent. Gem TeX først. ZIP udelader ikke-gemte ændringer. Input og resultater beholder deres frister. Ændringsbeskrivelser, noter til PDF-gennemgang og ubrugte dokumentkrav slettes også.",
+  "removeThisProjectFromYourList": "Projektet bliver utilgængeligt. Kladde, ændringsbeskrivelser, PDF-kontrolnoter og ubrugte dokumentvilkår slettes permanent. Efter sletning kan du ikke hente ZIP-filer med versionernes kildefiler. Gem dem, du har brug for, først. ZIP-filen udelader ugemte ændringer.\n\nInput og resultater slettes ved udløb.",
   "rename": "Omdøb",
   "renameFile": "Omdøb filen",
   "renderingEnvironment": "Gengivelsesmiljø",

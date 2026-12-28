@@ -367,7 +367,7 @@
   "reconnecting": " — Yhdistetään uudelleen",
   "rejected": "Hylätty",
   "reloadThePageToRefreshYour": "Päivitä istunto lataamalla sivu uudelleen.",
-  "removeThisProjectFromYourList": "Menetät projektin käyttöoikeuden ja luonnoksen pysyvästi. Tallenna TeX ensin. ZIP ei sisällä tallentamattomia muutoksia. Syötteiden ja tulosten määräajat säilyvät. Myös muutoskuvaukset, PDF-tarkistusmerkinnät ja käyttämättömät asiakirjan ehdot poistetaan.",
+  "removeThisProjectFromYourList": "Projektiin ei enää pääse. Luonnos, muutoskuvaukset, PDF-tarkistusmerkinnät ja käyttämättömät asiakirjaehdot poistuvat pysyvästi. Poiston jälkeen et voi ladata versioiden lähdetiedostoja ZIP-paketteina. Tallenna tarvittavat paketit ensin. Tallentamattomat muutokset jäävät pois.\n\nSyötteet ja tulokset poistuvat säilytysajan päätyttyä.",
   "rename": "Nimeä uudelleen",
   "renameFile": "Nimeä tiedosto uudelleen",
   "renderingEnvironment": "Renderöintiympäristö",

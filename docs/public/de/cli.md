@@ -4,10 +4,10 @@ category: CLI
 title: Dokumente mit der CLI umwandeln und Ergebnisse herunterladen
 description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und Vorschauen herunter.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "2448dc84fdb1"
-translatedFrom: "0b99bd6f65cb"
+revision: "cbc02091ee5a"
+translatedFrom: "1200e0c5d49f"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -219,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** bereitet Ordner oder ZIP als Eingabe vor und speichert eine unveränderliche Projektrevision. Mit `--svg` sind PDF und SVG die anfänglichen Ausgabeformate der Revision.
 - **`render`** erstellt einen Auftrag aus einer gespeicherten Revision. Nur `--svg` überschreibt die Ausgabeeinstellungen. Geht die Antwort auf das Absenden verloren, wiederholen Sie den Befehl innerhalb von 24 Stunden mit denselben Optionen und dem in der Fehlermeldung genannten `--idempotency-key`. Für einen neuen Auftrag verwenden Sie einen neuen Schlüssel.
 - **`list`, `get` und `jobs`** akzeptieren `--cursor` zum Abrufen der nächsten Seite.
-- **`delete`** blendet das Projekt aus der Liste aus. Vorhandene Aufträge werden nicht sofort gelöscht.
+- **`delete`** blendet das Projekt aus der Liste aus. Vorhandene Aufträge werden nicht sofort gelöscht. Nach dem Löschen sind die Quell-ZIPs der Versionen nicht mehr verfügbar. Benötigte ZIPs vorher speichern.
 
 ### Gemeinsamer Entwurf {#cli-draft}
 

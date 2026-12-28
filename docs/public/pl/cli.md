@@ -4,10 +4,10 @@ category: CLI
 title: Konwersja dokumentów i pobieranie wyników w CLI
 description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "62940dbff1d1"
-translatedFrom: "0b99bd6f65cb"
+revision: "3dc652e688a9"
+translatedFrom: "1200e0c5d49f"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -219,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** przygotowuje katalog lub ZIP jako dane wejściowe i zapisuje w projekcie niezmienną rewizję. Opcja `--svg` ustawia PDF i SVG jako początkowe formaty wyjściowe rewizji.
 - **`render`** tworzy zadanie z zapisanej rewizji. Tylko `--svg` nadpisuje ustawienia wyników. Jeśli odpowiedź na wysłanie nie dotrze, powtórz polecenie w ciągu 24 godzin z tymi samymi opcjami i wartością `--idempotency-key` podaną w błędzie. Aby zlecić nowe zadanie, użyj nowego klucza.
 - **`list`, `get` i `jobs`** przyjmują `--cursor`, aby pobrać kolejną stronę.
-- **`delete`** ukrywa projekt na liście. Istniejące zadania nie są natychmiast usuwane.
+- **`delete`** ukrywa projekt na liście. Istniejące zadania nie są natychmiast usuwane. Po usunięciu nie pobierzesz archiwów ZIP ze źródłami wersji. Najpierw zapisz potrzebne archiwa.
 
 ### Wspólny szkic {#cli-draft}
 

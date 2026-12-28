@@ -367,7 +367,7 @@
   "reconnecting": " — Verbinde neu",
   "rejected": "Abgelehnt",
   "reloadThePageToRefreshYour": "Bitte laden Sie die Sitzung neu.",
-  "removeThisProjectFromYourList": "Das Projekt wird unzugänglich und der Entwurf unwiderruflich gelöscht. TeX vorher sichern. Die ZIP enthält keine ungespeicherten Änderungen. Für Eingaben und Ergebnisse gelten die bisherigen Fristen. Auch Änderungsbeschreibungen, PDF-Prüfnotizen und ungenutzte Dokumentbedingungen werden gelöscht.",
+  "removeThisProjectFromYourList": "Der Projektzugriff endet. Entwurf, Änderungsbeschreibungen, PDF-Prüfnotizen und ungenutzte Dokumentbedingungen gehen endgültig verloren. Nach dem Löschen sind die Quell-ZIPs der Versionen nicht mehr verfügbar. Benötigte ZIPs vorher speichern. Das ZIP enthält nur gespeicherte Änderungen.\n\nEingaben und Ergebnisse werden bei Fristablauf gelöscht.",
   "rename": "Umbenennen",
   "renameFile": "Datei umbenennen",
   "renderingEnvironment": "Renderumgebung",

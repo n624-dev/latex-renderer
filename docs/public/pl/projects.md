@@ -4,10 +4,10 @@ category: Projekty
 title: Przygotowanie plików TeX i ZIP
 description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "bc01f07d1397"
-translatedFrom: "45363f2c639b"
+revision: "207128dcf74b"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Struktura projektu {#構成}
@@ -67,7 +67,7 @@ Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w proje
 
 - **Automatyczny zapis rewizji.** Każde nowe połączenie treści, dokumentu głównego, silnika i formatów wyjściowych zostaje zapisane jako rewizja projektu. Wcześniejsze rewizje pozostają w historii. Zmiana wybranych czcionek lub profilu tworzenia dokumentu również tworzy nową rewizję.
 - **Konwersja wcześniejszej rewizji.** Kliknij **Konwertuj ponownie**, aby użyć zapisanego dokumentu i silnika. Jeśli na tym etapie zmienisz format wyjściowy, wynik trafi do historii konwersji tej samej rewizji.
-- **Współdzielenie i usuwanie.** Aplikacja internetowa, CLI, API HTTP i MCP korzystają ze wspólnych projektów i rewizji użytkownika. Usunięcie projektu ukrywa jego wpis. Istniejące źródła i wyniki są usuwane zgodnie z okresem przechowywania. Aby usunąć je natychmiast i w całości, skontaktuj się z administratorem. Źródła wskazywane przez aktywne rewizje wliczają się do limitu użytkownika. Zobacz [Współdzielenie i przechowywanie](/pl/docs/reference/#保存プロジェクトの共有-保持).
+- **Współdzielenie i usuwanie.** Aplikacja internetowa, CLI, API HTTP i MCP korzystają ze wspólnych projektów i rewizji użytkownika. Usunięcie projektu ukrywa jego wpis. Istniejące źródła i wyniki są usuwane zgodnie z okresem przechowywania. Aby usunąć je natychmiast i w całości, skontaktuj się z administratorem. Źródła wskazywane przez aktywne rewizje wliczają się do limitu użytkownika. Zobacz [Współdzielenie i przechowywanie](/pl/docs/reference/#保存プロジェクトの共有-保持). Po usunięciu nie pobierzesz archiwów ZIP ze źródłami wersji. Najpierw zapisz potrzebne archiwa.
 
 W menu wersji (…) znajdziesz konwersje i wybierzesz wersję końcową. Usunięcie projektu usuwa szkic. ZIP najnowszej wersji pomija niezapisane zmiany.
 

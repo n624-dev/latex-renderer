@@ -1,7 +1,11 @@
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { artifactStoragePath, waitForPreview } from "@latex-renderer/database";
+import {
+  artifactStoragePath,
+  previewAdmissionPublisher,
+  waitForPreview,
+} from "@latex-renderer/database";
 import type { AppError } from "@latex-renderer/shared";
 import {
   sourcePipelineFixture,
@@ -155,6 +159,70 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
       }
     },
   );
+  it("only attributes a queued preview to a current preview admission hold", async () => {
+    const f = await fixture();
+    try {
+      const db = f.database;
+      const publish = previewAdmissionPublisher(db);
+      const pending = "Preview is not ready; retry shortly";
+      const busy = "The rendering service is busy. New work is waiting.";
+      db.settings.upsert(
+        "worker_admission",
+        { state: "memory_low", availableMiB: 1234 },
+        "system",
+        new Date().toISOString(),
+      );
+      db.previews.request(f.job.id, 2, new Date().toISOString());
+      const check = async (message: string) => {
+        await expect(
+          waitForPreview(db, f.job.id, 2, {}, { timeoutMs: 1 }),
+        ).rejects.toMatchObject({
+          code: "PREVIEW_PENDING",
+          message,
+          status: 503,
+          details: { retryAfterSeconds: 2 },
+        });
+      };
+      await check(pending);
+      for (const state of [
+        "memory_low",
+        "io_pressure",
+        "memory_pressure",
+        "storage_low",
+        "metrics_unavailable",
+        "storage_unavailable",
+        "ready",
+        "unknown",
+      ]) {
+        publish({ state, checkedAt: new Date().toISOString() });
+        await check(
+          [
+            "memory_low",
+            "io_pressure",
+            "memory_pressure",
+            "storage_low",
+          ].includes(state)
+            ? busy
+            : pending,
+        );
+      }
+      for (const delta of [-60000, 60000]) {
+        publish({
+          state: "memory_low",
+          checkedAt: new Date(Date.now() + delta).toISOString(),
+        });
+        await check(pending);
+      }
+      publish({ state: "io_pressure", checkedAt: new Date().toISOString() });
+      expect(db.previews.claim("worker", new Date().toISOString())?.page).toBe(
+        2,
+      );
+      await check(pending);
+    } finally {
+      await f.close();
+    }
+  });
+
   it("bounds waiting and does not extend retention or duplicate queue work", async () => {
     const f = await fixture();
     try {

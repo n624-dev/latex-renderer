@@ -382,7 +382,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       summary: Hide a saved Project; Source and Job retention remains independent
-      description: Requires the render:create scope and ownership of the Project.
+      description: Requires the render:create scope and ownership of the Project. Save any revision source ZIPs first. Deletion ends download access.
       security: [{ renderApiKey: [] }]
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }

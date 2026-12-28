@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Visa renderarens funktioner och gränser",
   "getSavedProject": "Visa ett sparat projekt",
   "getStructuredRenderDiagnostics": "Visa strukturerad renderingsdiagnostik",
-  "hideASavedProjectAfterExplicit": "Döljer ett sparat projekt först efter användarens uttryckliga godkännande. Lagringstiden för källor och jobb ändras inte.",
+  "hideASavedProjectAfterExplicit": "Döljer ett sparat projekt först efter användarens uttryckliga godkännande. Lagringstiden för källor och jobb ändras inte. Efter borttagning kan du inte hämta versionernas ZIP-filer med källkod. Spara de du behöver först.",
   "humanWebResult": "webbresultat för operatören",
   "jobIdValue": "Jobb-ID: {value}",
   "latexRendererRemoteMcpGuide": "Guide till Remote MCP för LaTeX Renderer",

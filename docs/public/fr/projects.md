@@ -4,10 +4,10 @@ category: Projets
 title: Préparer les fichiers TeX et ZIP
 description: Choisissez les fichiers à envoyer, vérifiez les limites et configurez les modèles et bibliographies pour chaque moteur.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "1321a5f00c91"
-translatedFrom: "45363f2c639b"
+revision: "48901db83386"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Structure du projet {#構成}
@@ -67,7 +67,7 @@ Les documents convertis dans l’application web (`/app/`) sont enregistrés dan
 
 - **Enregistrement automatique des révisions.** Chaque nouvelle combinaison du contenu, du document principal, du moteur et des formats de sortie est enregistrée comme révision du projet. Les révisions antérieures restent dans l’historique. Un changement de polices ou de profil de rédaction crée aussi une révision.
 - **Reconvertir une ancienne révision.** Cliquez sur **Convertir à nouveau** pour utiliser le document et le moteur enregistrés. Si vous changez ici le format de sortie, le résultat rejoint l’historique des conversions de la même révision.
-- **Partage et suppression.** L’application web, la CLI, l’API HTTP et MCP partagent les projets et révisions de l’utilisateur. La suppression d’un projet masque son enregistrement. Les entrées et sorties existantes sont nettoyées selon leur durée de conservation. Pour les effacer intégralement et immédiatement, contactez l’administrateur. Les sources référencées par des révisions actives comptent dans le quota de l’utilisateur. Consultez [Partage et conservation](/fr/docs/reference/#保存プロジェクトの共有-保持).
+- **Partage et suppression.** L’application web, la CLI, l’API HTTP et MCP partagent les projets et révisions de l’utilisateur. La suppression d’un projet masque son enregistrement. Les entrées et sorties existantes sont nettoyées selon leur durée de conservation. Pour les effacer intégralement et immédiatement, contactez l’administrateur. Les sources référencées par des révisions actives comptent dans le quota de l’utilisateur. Consultez [Partage et conservation](/fr/docs/reference/#保存プロジェクトの共有-保持). Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet.
 
 Le menu de la révision (…) affiche les conversions et permet de choisir la version finale. Supprimer le projet efface son brouillon. Le ZIP de la dernière révision exclut les modifications non enregistrées.
 

@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "查看渲染器的功能和限制",
   "getSavedProject": "查看已保存的项目",
   "getStructuredRenderDiagnostics": "查看结构化渲染诊断",
-  "hideASavedProjectAfterExplicit": "仅在用户明确同意后隐藏已保存项目。输入和任务的保留期限保持不变。",
+  "hideASavedProjectAfterExplicit": "仅在用户明确同意后隐藏已保存项目。输入和任务的保留期限保持不变。删除后将无法下载各版本的源文件 ZIP。请先保存所需的版本。",
   "humanWebResult": "供人查看的网页结果",
   "jobIdValue": "任务 ID：{value}",
   "latexRendererRemoteMcpGuide": "LaTeX Renderer Remote MCP 指南",

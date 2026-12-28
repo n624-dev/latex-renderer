@@ -367,7 +367,7 @@
   "reconnecting": " — Riconnessione",
   "rejected": "Rifiutato",
   "reloadThePageToRefreshYour": "Ricarica la pagina per aggiornare la sessione.",
-  "removeThisProjectFromYourList": "Perderai l’accesso al progetto e la bozza per sempre. Salva prima il TeX. Lo ZIP esclude le modifiche non salvate. Input e risultati mantengono le scadenze. Saranno eliminati anche le descrizioni delle modifiche, le note di revisione PDF e i requisiti inutilizzati del documento.",
+  "removeThisProjectFromYourList": "Perdi l’accesso al progetto. Bozza, descrizioni delle modifiche, note di revisione PDF e condizioni del documento inutilizzate vengono eliminate per sempre. Dopo l’eliminazione non potrai scaricare gli ZIP dei sorgenti delle versioni. Salva prima quelli che ti servono. Lo ZIP esclude modifiche non salvate.\n\nInput e risultati si eliminano alla scadenza.",
   "rename": "Rinomina",
   "renameFile": "Rinomina file",
   "renderingEnvironment": "Ambiente di rendering",

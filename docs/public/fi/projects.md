@@ -4,10 +4,10 @@ category: Projektit
 title: TeX- ja ZIP-tiedostojen valmisteleminen
 description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määritä mallipohjat ja lähdeluettelot kullekin moottorille.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "9a7a458d4f05"
-translatedFrom: "45363f2c639b"
+revision: "1991bb43f64c"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projektin rakenne {#構成}
@@ -67,7 +67,7 @@ Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
 
 - **Versioiden automaattinen tallennus.** Jokainen uusi sisällön, pääasiakirjan, moottorin ja tulostusmuotojen yhdistelmä tallentuu projektin versioksi. Aiemmat versiot säilyvät historiassa. Myös fonttivalinnan tai laatimisprofiilin muutos luo uuden version.
 - **Aiemman version muuntaminen.** Valitse **Muunna uudelleen**, niin käännös käyttää tallennettua asiakirjaa ja moottoria. Jos vaihdat tässä tulostusmuotoa, tulos lisätään saman version muunnoshistoriaan.
-- **Jakaminen ja poistaminen.** Verkkosovellus, komentorivityökalu, HTTP API ja MCP käyttävät samoja käyttäjäkohtaisia projekteja ja versioita. Projektin poistaminen piilottaa sen tietueen. Aiemmat syötteet ja tulokset siivotaan säilytysaikojen mukaisesti. Jos tarvitset heti täydellisen poiston, ota yhteys ylläpitäjään. Aktiivisten versioiden käyttämät syötteet lasketaan käyttäjän tallennuskiintiöön. Katso [jakaminen ja säilytys](/fi/docs/reference/#保存プロジェクトの共有-保持).
+- **Jakaminen ja poistaminen.** Verkkosovellus, komentorivityökalu, HTTP API ja MCP käyttävät samoja käyttäjäkohtaisia projekteja ja versioita. Projektin poistaminen piilottaa sen tietueen. Aiemmat syötteet ja tulokset siivotaan säilytysaikojen mukaisesti. Jos tarvitset heti täydellisen poiston, ota yhteys ylläpitäjään. Aktiivisten versioiden käyttämät syötteet lasketaan käyttäjän tallennuskiintiöön. Katso [jakaminen ja säilytys](/fi/docs/reference/#保存プロジェクトの共有-保持). Poiston jälkeen et voi ladata versioiden lähdetiedostoja ZIP-paketteina. Tallenna tarvittavat paketit ensin.
 
 Versiovalikosta (…) näet muunnokset ja voit valita lopullisen version. Projektin poisto poistaa myös luonnoksen. Uusimman version ZIP ei sisällä tallentamattomia muutoksia.
 

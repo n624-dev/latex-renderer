@@ -367,7 +367,7 @@
   "reconnecting": " — Reconectando",
   "rejected": "Rejeitado",
   "reloadThePageToRefreshYour": "Recarregue a página para atualizar a sessão.",
-  "removeThisProjectFromYourList": "Você perderá o acesso ao projeto e o rascunho para sempre. Salve o TeX antes. O ZIP exclui alterações não salvas. Entradas e resultados mantêm os prazos. As descrições de alterações, as notas de revisão do PDF e as condições do documento sem uso também serão excluídas.",
+  "removeThisProjectFromYourList": "O acesso ao projeto termina. Rascunho, descrições de alterações, notas de revisão do PDF e condições do documento sem uso são apagados em definitivo. Após a exclusão, não será possível baixar os arquivos ZIP de origem das versões. Salve antes os que precisar. O ZIP exclui mudanças não salvas.\n\nEntradas e resultados são apagados ao expirar.",
   "rename": "Renomear",
   "renameFile": "Renomear arquivo",
   "renderingEnvironment": "Ambiente de renderização",

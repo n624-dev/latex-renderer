@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Dette nettstedet)
 description: Koble til Remote MCP med OAuth eller arbeid direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "bbcd377519c4"
-translatedFrom: "fad72c6f277a"
+revision: "ed2b435091d9"
+translatedFrom: "441876e3cc40"
 ---
 
 Følg disse trinnene hvis du har en konto på dette nettstedet. [KI-tilkoblinger (Egen server)](/no/docs/ai-connections/)
@@ -51,6 +51,8 @@ Sjekk med `get_project_draft` om det finnes et delt utkast. Hvis det finnes, bru
 Send den returnerte verdien `draft.version` som `version` til `apply_project_changes`. Test den nye versjonen med `render_project_draft` og lagre den med `save_project_draft`.
 
 Kjør `render_project_revision` på den lagrede versjonen. Selv ved vellykket kjøring må du sjekke `get_render_diagnostics` og alle sider med `get_render_preview` (`pageCount` fra `get_render_artifacts`). Send `projectId`, `revisionId`, `jobId` til `get_project_revision_downloads` for TeX-arkivet og kontrollert PDF. Sjekk SHA-256 og utløpstid.
+
+`delete_project` — Etter sletting kan du ikke laste ned ZIP-filer med kildefilene til versjonene. Lagre dem du trenger først.
 
 `get_render_status` kan vente i opptil `waitSeconds` sekunder (0–10). Hvis jobben pågår, sjekk igjen etter `nextCheckSeconds` sekunder. Bruk `compact: true` med `get_render_status` eller `get_render_diagnostics` for å utelate fillisten eller loggen. Vent `retryAfterSeconds` sekunder ved `gateway_busy`.
 

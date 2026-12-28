@@ -367,7 +367,7 @@
   "reconnecting": " — Återansluter",
   "rejected": "Avvisad",
   "reloadThePageToRefreshYour": "Ladda om sidan för att uppdatera sessionen.",
-  "removeThisProjectFromYourList": "Du förlorar åtkomsten till projektet och utkastet permanent. Spara TeX först. ZIP saknar osparade ändringar. Indata och resultat behåller sina tidsgränser. Även ändringsbeskrivningar, anteckningar från PDF-granskning och oanvända dokumentvillkor raderas.",
+  "removeThisProjectFromYourList": "Projektet blir oåtkomligt. Utkast, ändringsbeskrivningar, PDF-granskningsnoter och oanvända dokumentvillkor raderas permanent. Efter borttagning kan du inte hämta versionernas ZIP-filer med källkod. Spara de du behöver först. ZIP saknar osparade ändringar.\n\nIndata och resultat raderas efter respektive lagringstid.",
   "rename": "Byt namn",
   "renameFile": "Byt namn på filen",
   "renderingEnvironment": "Renderingsmiljö",

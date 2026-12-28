@@ -4,10 +4,10 @@ category: CLI
 title: Konvertér dokumenter og hent resultater med CLI
 description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "3f0693f03e10"
-translatedFrom: "0b99bd6f65cb"
+revision: "115ab554b3fd"
+translatedFrom: "1200e0c5d49f"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
@@ -219,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** klargør en mappe eller et ZIP-arkiv som input og gemmer en uforanderlig version i projektet. Med `--svg` er versionens oprindelige output PDF og SVG.
 - **`render`** opretter et job ud fra en gemt version. Kun `--svg` tilsidesætter outputindstillingerne. Hvis svaret på indsendelsen går tabt, skal du inden for 24 timer gentage kommandoen med samme indstillinger og den `--idempotency-key`, som vises i fejlen. Brug en ny nøgle til et nyt job.
 - **`list`, `get` og `jobs`** tager imod `--cursor` for at hente næste side.
-- **`delete`** skjuler projektet på listen. Eksisterende job slettes ikke med det samme.
+- **`delete`** skjuler projektet på listen. Eksisterende job slettes ikke med det samme. Efter sletning kan du ikke hente ZIP-filer med versionernes kildefiler. Gem dem, du har brug for, først.
 
 ### Delt kladde {#cli-draft}
 

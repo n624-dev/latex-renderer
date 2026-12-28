@@ -367,7 +367,7 @@
   "reconnecting": " — Yeniden bağlanılıyor",
   "rejected": "Reddedildi",
   "reloadThePageToRefreshYour": "Oturumu yenilemek için sayfayı yeniden yükleyin.",
-  "removeThisProjectFromYourList": "Projeye erişimi ve taslağı kalıcı olarak kaybedersiniz. Önce TeX’i kaydedin. ZIP kaydedilmemiş değişiklikleri içermez. Girdi ve sonuç süreleri değişmez. Değişiklik açıklamaları, PDF inceleme notları ve kullanılmayan belge koşulları da silinir.",
+  "removeThisProjectFromYourList": "Projeye erişim biter. Taslak, değişiklik açıklamaları, PDF inceleme notları ve kullanılmayan belge koşulları kalıcı olarak silinir. Silme işleminden sonra sürümlerin kaynak ZIP dosyalarını indiremezsiniz. Gerekenleri önce kaydedin. Kaydedilmemiş değişiklikler ZIP’e girmez.\n\nSüresi dolan girdi ve sonuçlar silinir.",
   "rename": "Yeniden adlandır",
   "renameFile": "Dosyayı yeniden adlandır",
   "renderingEnvironment": "İşleme ortamı",

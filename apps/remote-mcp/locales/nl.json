@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Mogelijkheden en limieten van de renderer bekijken",
   "getSavedProject": "Opgeslagen project bekijken",
   "getStructuredRenderDiagnostics": "Gestructureerde renderdiagnostiek bekijken",
-  "hideASavedProjectAfterExplicit": "Verbergt een opgeslagen project alleen na uitdrukkelijke toestemming van de gebruiker. De bewaartermijnen voor bronnen en taken veranderen niet.",
+  "hideASavedProjectAfterExplicit": "Verbergt een opgeslagen project alleen na uitdrukkelijke toestemming van de gebruiker. De bewaartermijnen voor bronnen en taken veranderen niet. Na verwijdering kun je de ZIP-bestanden met bronbestanden van versies niet meer downloaden. Sla de benodigde bestanden eerst op.",
   "humanWebResult": "webresultaat voor de gebruiker",
   "jobIdValue": "Taak-ID: {value}",
   "latexRendererRemoteMcpGuide": "Handleiding voor Remote MCP van LaTeX Renderer",

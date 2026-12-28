@@ -367,7 +367,7 @@
   "reconnecting": " — 正在重连",
   "rejected": "已拒绝",
   "reloadThePageToRefreshYour": "请重新加载页面以刷新会话。",
-  "removeThisProjectFromYourList": "您将无法打开和编辑项目，草稿也会消失。此操作无法撤销。请先保存所需的 TeX。ZIP 不含未保存到历史记录的草稿。输入文件和转换结果将在各自的保留期结束后删除。更改说明、PDF 审阅备注以及未引用的文档条件也会被删除。",
+  "removeThisProjectFromYourList": "项目将无法打开，草稿、更改说明、PDF 审阅备注和未引用的文档条件将被删除。此操作无法撤销。删除后将无法下载各版本的源文件 ZIP。请先保存所需的版本。ZIP 不含未保存的草稿更改。\n\n输入文件和转换结果将在各自到期后删除。",
   "rename": "重命名",
   "renameFile": "重命名文件",
   "renderingEnvironment": "渲染环境",

@@ -1,3 +1,7 @@
+import {
+  isBusyNotice,
+  operationMessages,
+} from "@latex-renderer/shared/ai-messages";
 import { lstat, realpath } from "node:fs/promises";
 import {
   delimiter,
@@ -1071,6 +1075,13 @@ export function mcpFailure<
   // Translate the sentence before adding a cause. A direct AppError can
   // contain arbitrary text in details.cause, even for a connection failure.
   let message = redactSecrets(normalized.message);
+  if (normalized.code === "PREVIEW_PENDING") {
+    // Only the exact public notice counts as evidence. Older servers can
+    // supply arbitrary prose, including private diagnostic details.
+    if (isBusyNotice(message)) message = operationMessages.en.busy;
+    else if (message !== "Preview metadata is not available")
+      message = "Preview is not ready; retry shortly";
+  }
   if (diagnostic) {
     const translated = diagnostic(message);
     message =

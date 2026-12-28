@@ -367,7 +367,7 @@
   "reconnecting": " — Reconnexion",
   "rejected": "Refusé",
   "reloadThePageToRefreshYour": "Veuillez recharger la page pour actualiser la session.",
-  "removeThisProjectFromYourList": "Le projet deviendra inaccessible et le brouillon sera perdu définitivement. Sauvegardez le TeX avant. Le ZIP exclut les modifications non enregistrées. Les entrées et résultats conservent leurs échéances. Les descriptions des modifications, les notes de vérification du PDF et les conditions inutilisées du document seront aussi supprimées.",
+  "removeThisProjectFromYourList": "Vous perdez l’accès au projet. Brouillon, descriptions des changements, notes de relecture du PDF et conditions inutilisées du document sont effacés définitivement. Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet. Le ZIP exclut les modifications non enregistrées.\n\nLes entrées et résultats sont supprimés à leur expiration.",
   "rename": "Renommer",
   "renameFile": "Renommer le fichier",
   "renderingEnvironment": "Environnement de rendu",

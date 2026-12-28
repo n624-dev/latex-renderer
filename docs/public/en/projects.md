@@ -4,10 +4,10 @@ category: Projects
 title: Prepare TeX files and ZIP archives
 description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "548d984f1811"
-translatedFrom: "45363f2c639b"
+revision: "d1c0c5fe1062"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Project layout {#構成}
@@ -67,7 +67,7 @@ The web app (`/app/`) saves converted documents in projects.
 
 - **Automatic revisions.** A new combination of content, main document, engine, and output formats creates a new revision in the project. Existing revisions remain in its history. Changing the font selection or authoring profile also creates a new revision.
 - **Compile a previous revision.** Choose **Convert again** to use the saved document and engine. Changing the output formats at this point adds a result to the same revision’s conversion history.
-- **Sharing and deletion.** The web app, CLI, HTTP API, and MCP share saved projects and revisions for the same user. Deleting a project removes its listing. Existing input and output files are cleaned up according to their retention periods. Ask an administrator if you need immediate complete deletion. Inputs referenced by active revisions count toward your storage quota. See [Project sharing and retention](/en/docs/reference/#保存プロジェクトの共有-保持).
+- **Sharing and deletion.** The web app, CLI, HTTP API, and MCP share saved projects and revisions for the same user. Deleting a project removes its listing. Existing input and output files are cleaned up according to their retention periods. Ask an administrator if you need immediate complete deletion. Inputs referenced by active revisions count toward your storage quota. See [Project sharing and retention](/en/docs/reference/#保存プロジェクトの共有-保持). Save any revision source ZIPs first. Deletion ends download access.
 
 Open a revision’s menu (…) to view conversions and choose a final version. Deleting the project removes its draft. The latest revision ZIP excludes unsaved changes.
 

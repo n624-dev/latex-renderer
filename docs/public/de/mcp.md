@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Diese Website)
 description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MCP direkt mit lokalen Dateien.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "e4a0b2d07162"
-translatedFrom: "fad72c6f277a"
+revision: "4cd02d62f511"
+translatedFrom: "441876e3cc40"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -51,6 +51,8 @@ Prüfen Sie mit `get_project_draft`, ob ein gemeinsamer Entwurf vorliegt. Falls 
 Übergeben Sie den Rückgabewert `draft.version` als `version` an `apply_project_changes`. Prüfen Sie die neue Version mit `render_project_draft` und speichern Sie sie mit `save_project_draft`.
 
 Rendern Sie die gespeicherte Fassung mit `render_project_revision`. Prüfen Sie auch bei Erfolg `get_render_diagnostics` und alle Seiten mit `get_render_preview` (`pageCount` aus `get_render_artifacts`). Übergeben Sie `projectId`, `revisionId`, `jobId` an `get_project_revision_downloads` für TeX-ZIP und geprüftes PDF. Vergleichen Sie SHA-256 und prüfen Sie die Frist.
+
+`delete_project` — Nach dem Löschen sind die Quell-ZIPs der Versionen nicht mehr verfügbar. Benötigte ZIPs vorher speichern.
 
 `get_render_status` wartet bis zu `waitSeconds` Sekunden (0–10). Prüfen Sie laufende Aufträge nach `nextCheckSeconds` Sekunden erneut. Mit `compact: true` lassen `get_render_status` und `get_render_diagnostics` die Dateiliste bzw. das Protokoll weg. Warten Sie bei `gateway_busy` bitte `retryAfterSeconds` Sekunden.
 

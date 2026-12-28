@@ -6,7 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { RendererClient } from "../packages/api-client/src/index.js";
 import { downloadJobArtifacts } from "../packages/client-core/src/index.js";
-import { RendererDatabase, waitForPreview } from "@latex-renderer/database";
+import {
+  RendererDatabase,
+  previewAdmissionPublisher,
+  waitForPreview,
+} from "@latex-renderer/database";
 import { requestRenderPreviewPages } from "../packages/renderer-core/src/index.js";
 import { TicketService } from "@latex-renderer/ticket";
 import {
@@ -172,6 +176,10 @@ describe("PNG sizes over HTTP", () => {
       const prior = database.previews.get(jobId, 2, dpi300);
       expect(prior?.status).toBe(status);
       database.settings.upsert("preview_max_dpi", 250, "admin", now);
+      previewAdmissionPublisher(database)({
+        state: "memory_pressure",
+        checkedAt: new Date().toISOString(),
+      });
       const writes = database.raw.prepare("SELECT total_changes()");
       const before = writes.get();
       expect(pages(dpi300).pages).toMatchObject([
@@ -191,6 +199,10 @@ describe("PNG sizes over HTTP", () => {
         ),
       ).rejects.toMatchObject({
         code: "PREVIEW_PENDING",
+        message:
+          status === "queued"
+            ? "The rendering service is busy. New work is waiting."
+            : "Preview is not ready; retry shortly",
         status: 503,
         details: { retryAfterSeconds: 2 },
       });

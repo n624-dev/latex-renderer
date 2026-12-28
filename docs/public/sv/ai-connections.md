@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Egen server)
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "afc5e4352888"
-translatedFrom: "73262aaff6c1"
+revision: "29374dfe1c34"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
@@ -47,13 +47,13 @@ Kontrollera vem som begär åtkomst och vart webbläsaren återvänder. Om domä
 
 ### HTTPS {#https}
 
-Om administratören har aktiverat offentlig HTTPS på port 443 anger du ett värdnamn som `latex.example.com` under **Din adress till LaTeX Renderer** eller klistrar in sidans adress från webbläsaren. Välj **Fortsätt**, logga in i Renderer och godkänn åtkomsten.
+Om administratören har aktiverat offentlig HTTPS på port 443 anger du ett värdnamn som `latex.example.com` under **Din adress till LaTeX Renderer** eller klistrar in sidans adress från webbläsaren. Välj **Fortsätt**, logga in i Renderer. Kontrollera kontot uppe till höger innan du godkänner.
 
 ### Agent {#エージェント}
 
 Se till att du kan nå Renderer, till exempel via LAN eller VPN.
 
-1. För en privat server måste administratören registrera och starta en agent som ansluter till gatewayen. Välj **Min server kan inte nås från internet** → **Hämta en anslutningskod**.
+1. För en privat server måste administratören registrera och starta en agent som ansluter till gatewayen. Välj **Hämta en anslutningskod**.
 2. Logga in i Renderer och öppna **AI-anslutningar** i kontomenyn. Om alternativet saknas lägger du till `/oauth/relay` i slutet av serveradressen och öppnar den. Ange de åtta siffrorna under **Anslutningskod** och välj **Fortsätt**. Som standard har du fem minuter på dig att godkänna åtkomsten från det att du öppnar sidan för samtycke. Därefter upphör koden att gälla.
 3. Kontrollera app och behörigheter. Välj **Tillåt åtkomst** och sedan **Kontrollera godkännandet** i den ursprungliga webbläsaren.
 

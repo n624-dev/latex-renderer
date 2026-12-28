@@ -125,7 +125,11 @@ export {
   legacyArtifactRetentionHours,
 } from "./artifact-availability.js";
 export { previewResolutionOf } from "./repositories/previews.js";
-export { requestedPreviewResolution, waitForPreview } from "./preview-wait.js";
+export {
+  previewAdmissionPublisher,
+  requestedPreviewResolution,
+  waitForPreview,
+} from "./preview-wait.js";
 export {
   bindArtifactDownloadLeases,
   protectArtifactDownloadLeases,

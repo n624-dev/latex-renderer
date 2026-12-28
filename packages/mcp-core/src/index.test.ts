@@ -369,6 +369,27 @@ describe("MCP core", () => {
     ).toBe(true);
   });
 
+  it("does not infer a preview hold from an older server's message or details", () => {
+    const failure = mcpFailure(
+      "download_render_artifacts",
+      new AppError(
+        "PREVIEW_PENDING",
+        "private-host is busy, availableMiB=456",
+        503,
+        { host: "private-host" },
+      ),
+    );
+    expect(assertValidMcpOutput(failure)).toEqual({
+      success: false,
+      operation: "download_render_artifacts",
+      error: {
+        code: "PREVIEW_PENDING",
+        message: "Preview is not ready; retry shortly",
+        status: 503,
+      },
+    });
+  });
+
   it("redacts credentials from structured failures", () => {
     const secret = `lrk_${"a".repeat(32)}_${"B".repeat(43)}`;
     const result = mcpFailure(

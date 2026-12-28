@@ -4,10 +4,10 @@ category: Proyectos
 title: Preparar archivos TeX y ZIP
 description: Elige los archivos que vas a enviar, comprueba los límites y configura plantillas y bibliografías para cada motor.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "9e432bd39497"
-translatedFrom: "45363f2c639b"
+revision: "96b0623c0984"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -67,7 +67,7 @@ Los documentos convertidos en la aplicación web (`/app/`) se guardan en proyect
 
 - **Registro automático de revisiones.** Cada combinación nueva de contenido, documento principal, motor y formatos de salida se guarda como una revisión del proyecto. Las anteriores siguen en el historial. Cambiar las fuentes seleccionadas o el perfil de autoría también crea una revisión.
 - **Convertir una revisión anterior.** Pulsa **Convertir de nuevo** para usar el documento y el motor guardados. Si cambias aquí el formato de salida, el resultado se añade al historial de conversiones de la misma revisión.
-- **Uso compartido y eliminación.** La aplicación web, la CLI, la API HTTP y MCP comparten los proyectos y revisiones del usuario. Eliminar un proyecto oculta su registro. Las entradas y salidas existentes se limpian según su plazo de conservación. Contacta con el administrador si necesitas borrarlas por completo de inmediato. Las entradas referenciadas por revisiones activas cuentan para la cuota del usuario. Consulta [Uso compartido y conservación](/es/docs/reference/#保存プロジェクトの共有-保持).
+- **Uso compartido y eliminación.** La aplicación web, la CLI, la API HTTP y MCP comparten los proyectos y revisiones del usuario. Eliminar un proyecto oculta su registro. Las entradas y salidas existentes se limpian según su plazo de conservación. Contacta con el administrador si necesitas borrarlas por completo de inmediato. Las entradas referenciadas por revisiones activas cuentan para la cuota del usuario. Consulta [Uso compartido y conservación](/es/docs/reference/#保存プロジェクトの共有-保持). Tras borrar el proyecto, no podrás descargar los ZIP de origen de las versiones. Guarda antes los que necesites.
 
 El menú de la revisión (…) muestra las conversiones y permite elegir la versión final. Eliminar el proyecto borra el borrador. El ZIP de la última revisión excluye los cambios sin guardar.
 

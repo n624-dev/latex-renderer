@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Consulter les capacités et limites du moteur de rendu",
   "getSavedProject": "Consulter un projet enregistré",
   "getStructuredRenderDiagnostics": "Consulter les diagnostics structurés du rendu",
-  "hideASavedProjectAfterExplicit": "Ne masque un projet enregistré qu’après l’accord explicite de l’utilisateur. Les durées de conservation des sources et des tâches restent inchangées.",
+  "hideASavedProjectAfterExplicit": "Ne masque un projet enregistré qu’après l’accord explicite de l’utilisateur. Les durées de conservation des sources et des tâches restent inchangées. Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet.",
   "humanWebResult": "résultat web pour l’opérateur",
   "jobIdValue": "ID de la tâche : {value}",
   "latexRendererRemoteMcpGuide": "Guide Remote MCP de LaTeX Renderer",

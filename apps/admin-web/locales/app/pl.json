@@ -367,7 +367,7 @@
   "reconnecting": " — Ponowne łączenie",
   "rejected": "Odrzucono",
   "reloadThePageToRefreshYour": "Odśwież stronę, aby odnowić sesję.",
-  "removeThisProjectFromYourList": "Utracisz dostęp do projektu i szkic na zawsze. Najpierw zapisz TeX. ZIP pomija niezapisane zmiany. Terminy danych wejściowych i wyników pozostają bez zmian. Usunięte zostaną też opisy zmian, uwagi z weryfikacji PDF i nieużywane warunki dokumentu.",
+  "removeThisProjectFromYourList": "Utracisz dostęp do projektu. Szkic, opisy zmian, uwagi do PDF i nieużywane warunki dokumentu znikną bezpowrotnie. Po usunięciu nie pobierzesz archiwów ZIP ze źródłami wersji. Najpierw zapisz potrzebne archiwa. ZIP pomija niezapisane zmiany.\n\nPliki wejściowe i wyniki znikną po upływie ich terminów.",
   "rename": "Zmień nazwę",
   "renameFile": "Zmień nazwę pliku",
   "renderingEnvironment": "Środowisko renderowania",

@@ -367,7 +367,7 @@
   "reconnecting": " — Opnieuw verbinden",
   "rejected": "Geweigerd",
   "reloadThePageToRefreshYour": "Herlaad de pagina om uw sessie te vernieuwen.",
-  "removeThisProjectFromYourList": "Het project wordt ontoegankelijk en het concept gaat voorgoed verloren. Bewaar eerst de TeX. De ZIP bevat geen niet-opgeslagen wijzigingen. Invoer en resultaten behouden hun vervaldatum. Ook wijzigingsbeschrijvingen, notities bij de pdf-controle en ongebruikte documentvoorwaarden worden verwijderd.",
+  "removeThisProjectFromYourList": "Je verliest toegang tot het project. Het concept, wijzigingsbeschrijvingen, PDF-controlenotities en ongebruikte documentvoorwaarden verdwijnen voorgoed. Na verwijdering kun je de ZIP-bestanden met bronbestanden van versies niet meer downloaden. Sla de benodigde bestanden eerst op. De ZIP bevat alleen opgeslagen wijzigingen.\n\nInvoer en resultaten worden na hun bewaartermijn gewist.",
   "rename": "Naam wijzigen",
   "renameFile": "Bestand hernoemen",
   "renderingEnvironment": "Renderomgeving",

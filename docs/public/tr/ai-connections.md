@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Kendi sunucunuz)
 description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve erişimi yönetin.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "5e8d1910f1eb"
-translatedFrom: "73262aaff6c1"
+revision: "930f8da0771a"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -47,13 +47,13 @@ Kimin erişim istediğini ve tarayıcının hangi siteye döneceğini kontrol ed
 
 ### HTTPS {#https}
 
-Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini yapılandırdıysa **LaTeX Renderer adresiniz** alanına `latex.example.com` gibi bir ad girin veya tarayıcıdaki sayfa adresini yapıştırın. **Devam et** seçeneğiyle Renderer oturumunu açın ve erişimi onaylayın.
+Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini yapılandırdıysa **LaTeX Renderer adresiniz** alanına `latex.example.com` gibi bir ad girin veya tarayıcıdaki sayfa adresini yapıştırın. **Devam et** seçeneğiyle Renderer oturumunu açın. Onaylamadan önce sağ üstteki hesabı kontrol edin.
 
 ### Aracı {#エージェント}
 
 Örneğin yerel ağ veya VPN üzerinden Renderer’a erişebildiğinizi doğrulayın.
 
-1. Özel sunucuda yöneticinin ağ geçidine bağlanan bir aracı kaydetmesi ve başlatması gerekir. **Sunucuma internetten erişilemiyor** → **Bağlantı kodu al** seçeneğini kullanın.
+1. Özel sunucuda yöneticinin ağ geçidine bağlanan bir aracı kaydetmesi ve başlatması gerekir. **Bağlantı kodu al** seçeneğini kullanın.
 2. Renderer oturumunu açın ve hesap menüsünden **Yapay zekâ bağlantıları** bölümünü açın. Menüde yoksa sunucu adresinin sonuna `/oauth/relay` ekleyip bu adresi açın. **Bağlantı kodu** alanına sekiz rakamı girin ve **Devam et** seçeneğini kullanın. Varsayılan olarak onay sayfasını açtığınız andan itibaren erişimi onaylamak için beş dakikanız vardır. Süre dolduğunda kod da geçerliliğini yitirir.
 3. Uygulamayı ve izinleri kontrol edin. **Erişime izin ver** seçeneğini, ardından ilk tarayıcıda **Onayı kontrol et** seçeneğini kullanın.
 

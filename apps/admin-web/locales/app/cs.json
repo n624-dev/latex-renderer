@@ -367,7 +367,7 @@
   "reconnecting": " — Připojování",
   "rejected": "Odmítnuto",
   "reloadThePageToRefreshYour": "Obnovte stránku pro načtení relace.",
-  "removeThisProjectFromYourList": "Ztratíte přístup k projektu a koncept se nevratně smaže. Nejprve uložte TeX. ZIP neobsahuje neuložené změny. Lhůty vstupů a výsledků se nemění. Smažou se i popisy změn, poznámky ke kontrole PDF a nepoužité podmínky dokumentu.",
+  "removeThisProjectFromYourList": "K projektu ztratíte přístup. Koncept, popisy změn, poznámky ke kontrole PDF a nepoužité podmínky dokumentu se nevratně smažou. Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte. ZIP vynechá neuložené změny.\n\nPo vypršení lhůt se vstupy a výsledky smažou.",
   "rename": "Přejmenovat",
   "renameFile": "Přejmenovat soubor",
   "renderingEnvironment": "Prostředí vykreslování",

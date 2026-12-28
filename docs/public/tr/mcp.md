@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Bu site)
 description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğrudan çalışmak için Local MCP kullanın.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "58a5e1880c73"
-translatedFrom: "fad72c6f277a"
+revision: "47401df4794b"
+translatedFrom: "441876e3cc40"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -51,6 +51,8 @@ Bir izin seçmeniz istenirse geri dönüp birini seçin. Eski bir aracıyla kod 
 Dönen `draft.version` değerini `apply_project_changes` aracına `version` olarak iletin. Yeni sürümü `render_project_draft` ile önizleyin ve `save_project_draft` ile kaydedin.
 
 Kayıtlı sürümde `render_project_revision` çalıştırın. Başarılı olsa bile `get_render_diagnostics` sonucunu ve `get_render_preview` ile tüm sayfaları kontrol edin (`get_render_artifacts` içindeki `pageCount`). ZIP ve kontrol edilen PDF için `get_project_revision_downloads` aracına `projectId`, `revisionId`, `jobId` gönderin. SHA-256 ve süreyi denetleyin.
+
+`delete_project` — Silme işleminden sonra sürümlerin kaynak ZIP dosyalarını indiremezsiniz. Gerekenleri önce kaydedin.
 
 `get_render_status` en fazla `waitSeconds` saniye (0–10) bekler. İş sürüyorsa `nextCheckSeconds` saniye sonra tekrar kontrol edin. Dosya listesini veya günlüğü atlamak için `get_render_status` ya da `get_render_diagnostics` ile `compact: true` kullanın. `gateway_busy` durumunda `retryAfterSeconds` saniye bekleyin.
 

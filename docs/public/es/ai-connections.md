@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Tu propio servidor)
 description: Conecta ChatGPT o Claude a tu propio Renderer y gestiona el acceso.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "02b92450ccef"
-translatedFrom: "73262aaff6c1"
+revision: "d553476191f6"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Usa esta guía para conectarte a tu propio servidor a través de la pasarela pública. [Conexiones con IA (Este sitio)](/es/docs/mcp/)
@@ -47,13 +47,13 @@ Comprueba quién solicita acceso y adónde volverá el navegador. Si los dominio
 
 ### HTTPS {#https}
 
-Si el administrador configuró el acceso público por HTTPS en el puerto 443, introduce un nombre como `latex.example.com` en **Tu dirección de LaTeX Renderer** o pega la dirección de la página del navegador. Elige **Continuar**, inicia sesión en Renderer y autoriza el acceso.
+Si el administrador configuró el acceso público por HTTPS en el puerto 443, introduce un nombre como `latex.example.com` en **Tu dirección de LaTeX Renderer** o pega la dirección de la página del navegador. Elige **Continuar**, inicia sesión en Renderer. Antes de autorizar, comprueba la cuenta de la esquina superior derecha.
 
 ### Agente {#エージェント}
 
 Comprueba que puedes abrir Renderer, por ejemplo desde tu red local o una VPN.
 
-1. Para un servidor privado, el administrador debe registrar e iniciar un agente que se conecta a la pasarela. Elige **Mi servidor no es accesible desde Internet** → **Obtener un código de conexión**.
+1. Para un servidor privado, el administrador debe registrar e iniciar un agente que se conecta a la pasarela. Elige **Obtener un código de conexión**.
 2. Inicia sesión en Renderer y abre **Conexiones con IA** en el menú de tu cuenta. Si no aparece, añade `/oauth/relay` al final de la dirección del servidor y ábrela. Introduce las ocho cifras en **Código de conexión** y elige **Continuar**. Por defecto, tienes cinco minutos para autorizar el acceso desde que abres la página de consentimiento. Al terminar ese plazo, el código caduca.
 3. Revisa la aplicación y los permisos. Elige **Permitir el acceso** y vuelve al navegador original para seleccionar **Comprobar la aprobación**.
 

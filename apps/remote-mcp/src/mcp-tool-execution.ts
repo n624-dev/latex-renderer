@@ -1,3 +1,4 @@
+import { mcpJobWait } from "@latex-renderer/contracts/host-resource-wait";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
   previewFileName,
@@ -8,7 +9,10 @@ import {
   type PreviewResolutionInput,
 } from "@latex-renderer/contracts";
 import { requestedPreviewResolution } from "@latex-renderer/database";
-import { aiMessages } from "@latex-renderer/shared/ai-messages";
+import {
+  aiMessages,
+  operationMessages,
+} from "@latex-renderer/shared/ai-messages";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import {
   localizedDiagnostic,
@@ -67,6 +71,8 @@ export async function execute(
     renders.enforceRateLimit(identity.userId, operation, limit);
     const result = await action(),
       output = { success: true, operation, result };
+    if (typeof result.job === "object" && result.job !== null)
+      mcpJobWait(result.job, operationMessages[identity.locale].busy);
     renders.auditToolCall(identity, operation, "success");
     return {
       structuredContent: output,

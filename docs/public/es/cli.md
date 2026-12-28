@@ -4,10 +4,10 @@ category: CLI
 title: Convertir documentos y descargar resultados con la CLI
 description: Compila TeX en una terminal y descarga PDF, registros y vistas previas.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "12911db68ffd"
-translatedFrom: "0b99bd6f65cb"
+revision: "ffd17dc73ea3"
+translatedFrom: "1200e0c5d49f"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
@@ -219,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** prepara la carpeta o ZIP como entrada y guarda una revisión inmutable en el proyecto. Con `--svg` la salida inicial de la revisión es PDF y SVG.
 - **`render`** crea un trabajo a partir de una revisión guardada. Solo `--svg` sobrescribe la configuración de salida. Si se pierde la respuesta del envío, repite el comando antes de 24 horas con las mismas opciones y el valor de `--idempotency-key` que aparece en el error. Usa una clave nueva para solicitar otro trabajo.
 - **`list`, `get` y `jobs`** aceptan `--cursor` para recuperar la página siguiente.
-- **`delete`** oculta el proyecto en la lista. Los trabajos existentes no se eliminan de inmediato.
+- **`delete`** oculta el proyecto en la lista. Los trabajos existentes no se eliminan de inmediato. Tras borrar el proyecto, no podrás descargar los ZIP de origen de las versiones. Guarda antes los que necesites.
 
 ### Borrador compartido {#cli-draft}
 

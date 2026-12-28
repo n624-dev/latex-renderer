@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Tämä sivusto)
 description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedostoja paikallisen MCP:n avulla.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "9b3bc87a1ede"
-translatedFrom: "fad72c6f277a"
+revision: "7a169c2ae118"
+translatedFrom: "441876e3cc40"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -51,6 +51,8 @@ Tarkista toiminnolla `get_project_draft`, onko yhteinen luonnos jo olemassa. Jos
 Anna palautettu `draft.version` toiminnolle `apply_project_changes` parametrina `version`. Esikatsele uutta versiota toiminnolla `render_project_draft` ja tallenna se toiminnolla `save_project_draft`.
 
 Suorita `render_project_revision` tallennetulle versiolle. Tarkista myös onnistumisen jälkeen `get_render_diagnostics` ja kaikki sivut toiminnolla `get_render_preview` (`pageCount` tuloksesta `get_render_artifacts`). Anna `projectId`, `revisionId`, `jobId` toiminnolle `get_project_revision_downloads`, niin saat TeX-arkiston ja tarkistetun PDF:n. Tarkista SHA-256 ja voimassaolo.
+
+`delete_project` — Poiston jälkeen et voi ladata versioiden lähdetiedostoja ZIP-paketteina. Tallenna tarvittavat paketit ensin.
 
 `get_render_status` odottaa enintään `waitSeconds` sekuntia (0–10). Jos työ jatkuu, tarkista tila uudelleen `nextCheckSeconds` sekunnin kuluttua. Valinta `compact: true` jättää tiedostoluettelon pois työkalusta `get_render_status` ja lokin työkalusta `get_render_diagnostics`. Jos saat virheen `gateway_busy`, odota `retryAfterSeconds` sekuntia.
 

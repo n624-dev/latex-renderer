@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Egen server)
 description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adgang.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "9461115d7d7e"
-translatedFrom: "73262aaff6c1"
+revision: "015e334d2072"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Brug denne vejledning til at oprette forbindelse til din egen server via den offentlige gateway. [AI-forbindelser (Dette websted)](/da/docs/mcp/)
@@ -47,13 +47,13 @@ Kontrollér, hvem der beder om adgang, og hvor browseren vender tilbage til. Hvi
 
 ### HTTPS {#https}
 
-Hvis administratoren har konfigureret offentlig HTTPS på port 443, skal du angive et værtsnavn som `latex.example.com` under **Din adresse til LaTeX Renderer** eller indsætte sidens adresse fra browseren. Vælg **Fortsæt**, log ind på Renderer, og godkend adgangen.
+Hvis administratoren har konfigureret offentlig HTTPS på port 443, skal du angive et værtsnavn som `latex.example.com` under **Din adresse til LaTeX Renderer** eller indsætte sidens adresse fra browseren. Vælg **Fortsæt**, log ind på Renderer. Tjek kontoen øverst til højre, før du godkender.
 
 ### Agent {#エージェント}
 
 Tjek, at du kan åbne Renderer, f.eks. via lokalnettet eller VPN.
 
-1. Til en privat server skal administratoren registrere og starte en agent, som opretter forbindelse til gatewayen. Vælg **Min server kan ikke nås fra internettet** → **Hent en forbindelseskode**.
+1. Til en privat server skal administratoren registrere og starte en agent, som opretter forbindelse til gatewayen. Vælg **Hent en forbindelseskode**.
 2. Log ind på Renderer, og åbn **AI-forbindelser** i kontomenuen. Hvis punktet mangler, skal du tilføje `/oauth/relay` sidst i serveradressen og åbne den. Angiv de otte cifre under **Forbindelseskode**, og vælg **Fortsæt**. Som standard har du fem minutter til at godkende, fra du åbner godkendelsessiden. Derefter udløber koden.
 3. Kontrollér app og tilladelser. Vælg **Tillad adgang** og derefter **Tjek godkendelsen** i den oprindelige browser.
 

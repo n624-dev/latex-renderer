@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Este sitio)
 description: Conecta Remote MCP mediante OAuth o usa Local MCP para trabajar directamente con archivos locales.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "63554189c9e8"
-translatedFrom: "fad72c6f277a"
+revision: "deb37ff26d7c"
+translatedFrom: "441876e3cc40"
 ---
 
 Sigue estos pasos si tienes una cuenta en este sitio. [Conexiones con IA (Tu propio servidor)](/es/docs/ai-connections/)
@@ -51,6 +51,8 @@ Comprueba con `get_project_draft` si hay un borrador compartido. Si lo hay, lee 
 Pasa el valor `draft.version` obtenido como `version` a `apply_project_changes`. Revisa la nueva versión con `render_project_draft` y guárdala con `save_project_draft`.
 
 Ejecuta `render_project_revision` sobre la versión guardada. Incluso si termina bien, revisa `get_render_diagnostics` y todas las páginas con `get_render_preview` (`pageCount` de `get_render_artifacts`). Pasa `projectId`, `revisionId`, `jobId` a `get_project_revision_downloads` para obtener el ZIP y el PDF revisado. Comprueba SHA-256 y caducidad.
+
+`delete_project` — Tras borrar el proyecto, no podrás descargar los ZIP de origen de las versiones. Guarda antes los que necesites.
 
 `get_render_status` puede esperar hasta `waitSeconds` segundos (0–10). Si el trabajo sigue en curso, consulta de nuevo tras `nextCheckSeconds` segundos. Usa `compact: true` en `get_render_status` o `get_render_diagnostics` para omitir la lista de archivos o el registro. Si recibes `gateway_busy`, espera `retryAfterSeconds` segundos.
 

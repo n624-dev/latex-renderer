@@ -1109,15 +1109,16 @@ describe("public gateway wire", () => {
         projectId: f.seal(`project_${"a".repeat(32)}`),
         path: secret,
         offset: secret,
-        extra: secret,
+        [secret]: secret,
       });
       expect(draft.result.structuredContent.error).toEqual({
         code: "invalid_operation",
+        message: draft.result.content[0]?.text,
       });
       const text = draft.result.content[0]?.text;
       expect(text).toMatch(/Missing version.*Expected (number|integer)/);
       expect(text).toMatch(/Invalid offset.*Expected (number|integer)/);
-      expect(text).toContain("Unknown field extra");
+      expect(text).toContain("Unknown field [field]. Remove it.");
       expect(JSON.stringify(draft)).not.toContain(secret);
 
       const invalid = await f.call("check_document_requirements", {
@@ -1139,6 +1140,15 @@ describe("public gateway wire", () => {
       const badId = await f.call("get_render_status", { jobId: secret });
       expect(badId.result.content[0]?.text).toMatch(/jobId.*reference/);
       expect(JSON.stringify(badId)).not.toContain(secret);
+      const privateKey = await f.call("get_render_status", {
+        confidentialJobId: secret,
+      });
+      expect(privateKey.result.structuredContent.error).toEqual({
+        code: "invalid_reference",
+      });
+      expect(JSON.stringify(privateKey)).not.toMatch(
+        /confidentialJobId|private-document-data/,
+      );
       const combination = await f.call("check_document_requirements", {});
       expect(combination.result.content[0]?.text).toContain(
         "revision.inspectEntrypoint",
@@ -1156,6 +1166,10 @@ describe("public gateway wire", () => {
       expect(JSON.stringify(excess)).not.toContain(secret);
       const unknown = await f.call("missing_tool", { version: secret });
       expect(unknown.result.content[0]?.text).toContain("tools/list");
+      expect(unknown.result.structuredContent.error).toEqual({
+        code: "invalid_operation",
+        message: unknown.result.content[0]?.text,
+      });
       expect(JSON.stringify(unknown)).not.toContain(secret);
       expect(f.forward).not.toHaveBeenCalled();
     } finally {
@@ -1251,6 +1265,136 @@ describe("public gateway wire", () => {
     }
   });
 
+  it("keeps legacy result JSON first and adds notices only for confirmed outcomes", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const f = catalogFixture(store);
+      const args = { jobId: f.seal(jobId) };
+      for (const status of ["running", "canceled", "succeeded", "failed"]) {
+        const result = { job: { status } };
+        f.forward.mockResolvedValueOnce({
+          result: { structuredContent: { success: true, result } },
+        });
+        const reply = await f.call("cancel_render", args);
+        expect(reply.result.structuredContent).toEqual({
+          success: true,
+          result,
+        });
+        expect(reply.result.content).toEqual([
+          { type: "text", text: JSON.stringify(result) },
+          ...(status === "running"
+            ? [{ type: "text", text: "Cancellation request accepted." }]
+            : []),
+        ]);
+      }
+      for (const message of [
+        "The rendering service is busy. New work is waiting.",
+        "legacy pending with private-host",
+        undefined,
+      ]) {
+        const error = { code: "PREVIEW_PENDING", retryAfterSeconds: 7 };
+        f.forward.mockResolvedValueOnce({
+          result: {
+            isError: true,
+            structuredContent: {
+              success: false,
+              error: { ...error, message, availableMiB: 98765 },
+            },
+          },
+        });
+        const reply = await toolRequest<ToolReply>(
+          f.mcp,
+          origin,
+          f.token,
+          "tools/call",
+          { name: "get_render_preview", arguments: args },
+          "ja",
+        );
+        const expected = message?.startsWith("The rendering")
+          ? {
+              ...error,
+              message:
+                "描画サービスが混雑しているため、新しい処理は開始を待っています。",
+            }
+          : error;
+        expect(reply.result.structuredContent).toEqual({
+          success: false,
+          error: expected,
+        });
+        expect(reply.result.content).toEqual([
+          { type: "text", text: JSON.stringify(expected) },
+        ]);
+        expect(JSON.stringify(reply)).not.toMatch(/private-host|98765/);
+      }
+      const uri =
+        "latex-renderer://relay/" +
+        f.seal(`latex-renderer://jobs/${jobId}/preview/1`, "resource");
+      f.forward.mockResolvedValueOnce({
+        error: {
+          code: -32603,
+          message: "The rendering service is busy. New work is waiting.",
+          data: {
+            code: "PREVIEW_PENDING",
+            retryAfterSeconds: 7,
+            host: "private-host",
+          },
+        },
+      });
+      const resource = await publicRequest<unknown>(
+        f.mcp,
+        f.token,
+        "resources/read",
+        { uri },
+      );
+      expect(resource).toMatchObject({
+        error: {
+          message: "The rendering service is busy. New work is waiting.",
+          data: { code: "PREVIEW_PENDING", retryAfterSeconds: 7 },
+        },
+      });
+      expect(JSON.stringify(resource)).not.toContain("private-host");
+      const projectId = f.seal(`project_${"b".repeat(32)}`);
+      f.forward.mockResolvedValueOnce({
+        result: {
+          structuredContent: {
+            success: true,
+            result: { project: { deleted: true } },
+          },
+        },
+      });
+      const deleted = await f.call("delete_project", { projectId });
+      expect(deleted.result.content).toEqual([
+        { type: "text", text: '{"project":{"deleted":true}}' },
+        {
+          type: "text",
+          text: "Save any revision source ZIPs first. Deletion ends download access.",
+        },
+      ]);
+      for (const [name, input] of [
+        ["cancel_render", args],
+        ["delete_project", { projectId }],
+      ] as const) {
+        f.forward.mockResolvedValueOnce({
+          result: {
+            isError: true,
+            structuredContent: {
+              success: false,
+              error: { code: "FORBIDDEN", message: "secret" },
+            },
+          },
+        });
+        const failed = await f.call(name, input);
+        expect(failed.result.structuredContent).toEqual({
+          success: false,
+          error: { code: "FORBIDDEN" },
+        });
+        expect(JSON.stringify(failed)).not.toMatch(/accepted|ZIP|secret/);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
   it("adds next steps to bare gateway and Renderer errors", async () => {
     const store = new SqliteConnectionStore(":memory:");
     try {
@@ -1267,7 +1411,12 @@ describe("public gateway wire", () => {
       ] as const) {
         f.forward.mockRejectedValueOnce(new DispatchFailure(code));
         const reply = await f.call("get_renderer_capabilities", {});
-        expect(reply.result.structuredContent.error).toEqual({ code });
+        expect(reply.result.structuredContent.error).toEqual({
+          code,
+          ...(code === "invalid_operation" && {
+            message: reply.result.content[0]?.text,
+          }),
+        });
         expect(reply.result.content[0]?.text).toMatch(/\. .{12,}\.$/);
       }
       f.forward.mockResolvedValueOnce({
@@ -1711,6 +1860,13 @@ describe("public gateway wire", () => {
         arguments: { file: { ...file, size: "sensitive-size" } },
       });
       expect(malformed.result.isError).toBe(true);
+      expect(malformed.result.structuredContent).toEqual({
+        success: false,
+        error: {
+          code: "invalid_operation",
+          message: malformed.result.content[0]?.text,
+        },
+      });
       expect(malformed.result.content[0]?.text).toContain("file.size");
       expect(JSON.stringify(malformed)).not.toContain("sensitive-size");
       const invalidFiles = await rpc<ToolReply>(
@@ -1722,6 +1878,10 @@ describe("public gateway wire", () => {
         { language: "ja" },
       );
       const guidance = invalidFiles.result.content[0]?.text;
+      expect(invalidFiles.result.structuredContent).toEqual({
+        success: false,
+        error: { code: "invalid_operation", message: guidance },
+      });
       expect(guidance).toMatch(/files.*要素数が1以上の配列/);
       expect(guidance).toMatch(/paths\[0\].*文字数が1024以下の文字列/);
       expect(JSON.stringify(invalidFiles)).not.toContain("sensitive-path");
@@ -2851,9 +3011,12 @@ describe("public gateway wire", () => {
     ]) {
       expect(validate(args)).toBe(false);
       gateway.forward.mockClear();
-      expect(
-        (await gateway.call(name, args)).result.structuredContent.error,
-      ).toEqual({ code: "invalid_operation" });
+      const rejected = await gateway.call(name, args);
+      expect(rejected.result.content[0]?.text).toEqual(expect.any(String));
+      expect(rejected.result.structuredContent.error).toEqual({
+        code: "invalid_operation",
+        message: rejected.result.content[0]?.text,
+      });
       expect(gateway.forward).not.toHaveBeenCalled();
     }
   });
@@ -3503,6 +3666,46 @@ describe("public gateway wire", () => {
       ).toMatchObject({
         result: { state: "queued", comparison: { state: "queued" } },
       });
+    }
+  });
+
+  it("uses one public wait description for legacy Job records and blocked previews", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, direct, database, renders, userId } = fixture;
+    const job = await renders.createRender(
+      { userId, scopes: ["mcp:read", "mcp:render"] },
+      { inlineSource: "Waiting" },
+    );
+    const message = "The rendering service is busy. New work is waiting.";
+    for (const [reason, expected] of [
+      ["memory_low", message],
+      ["metrics_unavailable", null],
+      ["unknown", null],
+    ] as const) {
+      database.worker.setAdmissionReason(
+        true,
+        new Date().toISOString(),
+        job.id,
+        `Waiting for host resources (reason=${reason}; availableMiB=1234; requiredMiB=5678; longWait=false). private-host`,
+      );
+      for (const reply of [
+        await direct("get_render_status", { jobId: job.id }),
+        await gateway.call("get_render_status", {
+          jobId: gateway.seal(job.id),
+          compact: true,
+        }),
+      ]) {
+        expect(reply.result.structuredContent.result).toMatchObject({
+          job: {
+            status: "queued",
+            errorCode: "HOST_RESOURCE_WAIT",
+            errorMessage: expected,
+          },
+        });
+        expect(JSON.stringify(reply)).not.toMatch(
+          /availableMiB|requiredMiB|private-host/,
+        );
+      }
     }
   });
 
@@ -4407,9 +4610,12 @@ describe("public gateway wire", () => {
       if (!tool) throw new Error("Missing get_profile");
       const args = { unexpectedField: true };
       expect(new Ajv2020().compile(tool.inputSchema)(args)).toBe(false);
-      expect(
-        (await fixture.call(tool.name, args)).result.structuredContent.error,
-      ).toEqual({ code: "invalid_operation" });
+      const rejected = await fixture.call(tool.name, args);
+      expect(rejected.result.content[0]?.text).toEqual(expect.any(String));
+      expect(rejected.result.structuredContent.error).toEqual({
+        code: "invalid_operation",
+        message: rejected.result.content[0]?.text,
+      });
     } finally {
       store.close();
     }
@@ -4681,9 +4887,12 @@ describe("public gateway wire", () => {
         const [valid] = catalogInputs(fixture.seal)[name];
         if (!tool || !valid) throw new Error(`Missing fixture for ${name}`);
         const args = invalidInput(valid);
-        expect(
-          (await fixture.call(name, args)).result.structuredContent.error,
-        ).toEqual({ code: "invalid_operation" });
+        const rejected = await fixture.call(name, args);
+        expect(rejected.result.content[0]?.text).toEqual(expect.any(String));
+        expect(rejected.result.structuredContent.error).toEqual({
+          code: "invalid_operation",
+          message: rejected.result.content[0]?.text,
+        });
         expect(fixture.forward).not.toHaveBeenCalled();
         const ajv = new Ajv2020();
         addFormats.default(ajv);

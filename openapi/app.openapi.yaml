@@ -475,6 +475,7 @@ paths:
   /projects/{id}:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     delete:
+      description: Save any revision source ZIPs first. Deletion ends download access.
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:

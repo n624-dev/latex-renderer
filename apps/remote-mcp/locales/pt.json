@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Ver as capacidades e os limites do motor de renderização",
   "getSavedProject": "Ver um projeto guardado",
   "getStructuredRenderDiagnostics": "Ver o diagnóstico estruturado da renderização",
-  "hideASavedProjectAfterExplicit": "Oculta um projeto guardado apenas após aprovação explícita do utilizador. Os prazos de retenção das entradas e das tarefas mantêm-se.",
+  "hideASavedProjectAfterExplicit": "Oculta um projeto guardado apenas após aprovação explícita do utilizador. Os prazos de retenção das entradas e das tarefas mantêm-se. Após a exclusão, não será possível baixar os arquivos ZIP de origem das versões. Salve antes os que precisar.",
   "humanWebResult": "resultado web para o operador",
   "jobIdValue": "ID da tarefa: {value}",
   "latexRendererRemoteMcpGuide": "Guia do Remote MCP do LaTeX Renderer",

@@ -410,7 +410,7 @@ export const english = {
   rejected: "Rejected",
   reloadThePageToRefreshYour: "Reload the page to refresh your session.",
   removeThisProjectFromYourList:
-    "You will lose access to the project and its draft. This cannot be undone. Save the TeX first. The ZIP excludes unsaved draft changes. Inputs and results follow their existing expiry dates. Change descriptions, PDF review notes and unused document conditions will also be deleted.",
+    "You lose project access permanently. The draft, change descriptions, PDF review notes and unreferenced document conditions are erased. Save any revision source ZIPs first. Deletion ends download access. ZIPs omit unsaved changes.\n\nInputs and results are deleted after their respective expiry dates.",
   rename: "Rename",
   renameFile: "Rename file",
   renderingEnvironment: "Rendering environment",

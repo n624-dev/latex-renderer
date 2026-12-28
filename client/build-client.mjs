@@ -125,6 +125,10 @@ const workspaceAliases = {
     repository,
     "packages/shared/src/retention-labels.ts",
   ),
+  "@latex-renderer/shared/ai-messages": join(
+    repository,
+    "packages/shared/src/ai-messages.ts",
+  ),
   "@latex-renderer/shared/locale": join(
     repository,
     "packages/shared/src/locale.ts",

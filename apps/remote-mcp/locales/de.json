@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Funktionen und Grenzen des Renderers anzeigen",
   "getSavedProject": "Gespeichertes Projekt anzeigen",
   "getStructuredRenderDiagnostics": "Strukturierte Renderdiagnosen anzeigen",
-  "hideASavedProjectAfterExplicit": "Blendet ein gespeichertes Projekt nur nach ausdrücklicher Zustimmung des Benutzers aus. Die Aufbewahrungsfristen für Quellen und Aufträge bleiben unverändert.",
+  "hideASavedProjectAfterExplicit": "Blendet ein gespeichertes Projekt nur nach ausdrücklicher Zustimmung des Benutzers aus. Die Aufbewahrungsfristen für Quellen und Aufträge bleiben unverändert. Nach dem Löschen sind die Quell-ZIPs der Versionen nicht mehr verfügbar. Benötigte ZIPs vorher speichern.",
   "humanWebResult": "Web-Ergebnis für Bedienpersonal",
   "jobIdValue": "Auftrags-ID: {value}",
   "latexRendererRemoteMcpGuide": "Remote-MCP-Leitfaden für LaTeX Renderer",

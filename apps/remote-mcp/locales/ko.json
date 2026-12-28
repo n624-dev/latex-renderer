@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "렌더러 기능 및 제한 보기",
   "getSavedProject": "저장한 프로젝트 보기",
   "getStructuredRenderDiagnostics": "렌더링 구조화 진단 보기",
-  "hideASavedProjectAfterExplicit": "사용자가 명시적으로 승인한 경우에만 저장된 프로젝트를 숨깁니다. 입력과 작업의 보관 기한은 바뀌지 않습니다.",
+  "hideASavedProjectAfterExplicit": "사용자가 명시적으로 승인한 경우에만 저장된 프로젝트를 숨깁니다. 입력과 작업의 보관 기한은 바뀌지 않습니다. 삭제 후에는 버전별 원본 ZIP을 받을 수 없습니다. 필요한 버전은 먼저 저장하세요.",
   "humanWebResult": "사람이 보는 웹 결과",
   "jobIdValue": "작업 ID: {value}",
   "latexRendererRemoteMcpGuide": "LaTeX Renderer Remote MCP 가이드",

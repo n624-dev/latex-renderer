@@ -1,5 +1,8 @@
 import { claimAuxiliaryWork } from "./auxiliary-work.js";
-import type { RendererDatabase } from "@latex-renderer/database";
+import {
+  previewAdmissionPublisher,
+  type RendererDatabase,
+} from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
   rendererOutputMemory,
@@ -213,6 +216,7 @@ export async function runWorker(
     minimumMemory === undefined
       ? undefined
       : createWorkerResourceMonitor(database, config, readHostResources);
+  const publishPreviewAdmission = previewAdmissionPublisher(database);
   const publishAdmission = createAdmissionPublisher(
     database,
     {
@@ -631,6 +635,7 @@ export async function runWorker(
         admission === "ready" && database.worker.nextQueued() !== undefined;
       if (metrics && admission !== "ready" && database.worker.nextQueued())
         metrics.waitStarted();
+      let previewAssessment: ReturnType<typeof assessWork>;
       const auxiliaryAllowed = () => {
         if (pendingCleanup) return { allowPreview: false, allowProbe: false };
         if (minimumMemory === undefined)
@@ -638,12 +643,15 @@ export async function runWorker(
         const auxiliaryOutputMemory = config.outputDisk
           ? tmpfsOutputMemory(Math.min(config.maxOutputBytes, 10 * 1024 ** 2))
           : outputMemory;
-        const allowed = (memoryBytes: number) =>
-          assessWork(memoryBytes + auxiliaryOutputMemory, storageNeed.auxiliary)
-            ?.state === "ready";
+        const assess = (memoryBytes: number) =>
+          assessWork(
+            memoryBytes + auxiliaryOutputMemory,
+            storageNeed.auxiliary,
+          );
+        previewAssessment = assess(384 * 1024 * 1024);
         return {
-          allowPreview: allowed(384 * 1024 * 1024),
-          allowProbe: allowed(minimumMemory - outputMemory),
+          allowPreview: previewAssessment?.state === "ready",
+          allowProbe: assess(minimumMemory - outputMemory)?.state === "ready",
         };
       };
       let auxiliaryAdmission = auxiliaryAllowed();
@@ -652,6 +660,7 @@ export async function runWorker(
         monitor?.sample(1000)
       )
         auxiliaryAdmission = auxiliaryAllowed();
+      publishPreviewAdmission(previewAssessment);
       if (
         admission !== "ready" &&
         !auxiliaryAdmission.allowPreview &&

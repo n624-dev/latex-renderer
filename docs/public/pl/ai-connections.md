@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Własny serwer)
 description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządzaj dostępem.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "0de48465962f"
-translatedFrom: "73262aaff6c1"
+revision: "123b4c885d24"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
@@ -47,13 +47,13 @@ Sprawdź, kto prosi o dostęp i dokąd wróci przeglądarka. Jeśli domeny są t
 
 ### HTTPS {#https}
 
-Jeśli administrator włączył publiczny dostęp HTTPS na porcie 443, w polu **Adres Twojego serwera LaTeX Renderer** wpisz nazwę hosta, np. `latex.example.com`, lub wklej adres strony z przeglądarki. Wybierz **Dalej**, zaloguj się do Renderera i zatwierdź dostęp.
+Jeśli administrator włączył publiczny dostęp HTTPS na porcie 443, w polu **Adres Twojego serwera LaTeX Renderer** wpisz nazwę hosta, np. `latex.example.com`, lub wklej adres strony z przeglądarki. Wybierz **Dalej**, zaloguj się do Renderera. Przed zatwierdzeniem sprawdź konto w prawym górnym rogu.
 
 ### Agent {#エージェント}
 
 Upewnij się, że możesz otworzyć Renderer, np. w sieci lokalnej lub przez VPN.
 
-1. Na prywatnym serwerze administrator musi zarejestrować i uruchomić agenta, który łączy się z bramą. Wybierz **Mój serwer jest niedostępny z internetu** → **Pobierz kod połączenia**.
+1. Na prywatnym serwerze administrator musi zarejestrować i uruchomić agenta, który łączy się z bramą. Wybierz **Pobierz kod połączenia**.
 2. Zaloguj się do Renderera i otwórz **Połączenia z usługami AI** w menu konta. Jeśli nie ma takiej opcji, dodaj `/oauth/relay` na końcu adresu serwera i otwórz ten adres. Wpisz osiem cyfr w polu **Kod połączenia** i wybierz **Dalej**. Domyślnie masz pięć minut na zatwierdzenie dostępu od otwarcia strony zgody. Po tym czasie kod wygasa.
 3. Sprawdź aplikację i uprawnienia. Wybierz **Zezwól na dostęp**, a w pierwotnej przeglądarce **Sprawdź zatwierdzenie**.
 

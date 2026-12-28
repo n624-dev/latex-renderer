@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（本站）
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "eb19df351bb2"
-translatedFrom: "fad72c6f277a"
+revision: "e739973ce3da"
+translatedFrom: "441876e3cc40"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -51,6 +51,8 @@ translatedFrom: "fad72c6f277a"
 将返回的 `draft.version` 作为 `version` 传给 `apply_project_changes`。用 `render_project_draft` 预览修改后的版本，再用 `save_project_draft` 保存该版本。
 
 用 `render_project_revision` 渲染已保存的版本。即使成功也要查看 `get_render_diagnostics`，并按 `get_render_artifacts` 中的 `pageCount` 用 `get_render_preview` 检查所有页面。将 `projectId`, `revisionId`, `jobId` 传给 `get_project_revision_downloads` 获取 TeX ZIP 和已检查的 PDF。核对 SHA-256 和有效期。
+
+`delete_project` — 删除后将无法下载各版本的源文件 ZIP。请先保存所需的版本。
 
 `get_render_status` 最多等待 `waitSeconds` 秒（0–10）。若尚未完成，请在 `nextCheckSeconds` 秒后再次查询。对 `get_render_status` 或 `get_render_diagnostics` 使用 `compact: true` 可省略文件列表或日志。遇到 `gateway_busy` 时，请等待 `retryAfterSeconds` 秒。
 

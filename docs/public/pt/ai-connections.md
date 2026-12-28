@@ -4,10 +4,10 @@ category: IA e MCP
 title: Ligações a serviços de IA (O seu servidor)
 description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos acessos.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "aa117c13bdea"
-translatedFrom: "73262aaff6c1"
+revision: "78f373726414"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Use este guia para se ligar ao seu servidor através do gateway público. [Ligações a serviços de IA (Este site)](/pt/docs/mcp/)
@@ -47,13 +47,13 @@ Confira quem pede acesso e para onde o navegador regressa. Se os domínios coinc
 
 ### HTTPS {#https}
 
-Se o administrador configurou o acesso público por HTTPS na porta 443, introduza um nome como `latex.example.com` em **Endereço do seu LaTeX Renderer** ou cole o endereço da página do navegador. Escolha **Continuar**, inicie sessão no Renderer e autorize o acesso.
+Se o administrador configurou o acesso público por HTTPS na porta 443, introduza um nome como `latex.example.com` em **Endereço do seu LaTeX Renderer** ou cole o endereço da página do navegador. Escolha **Continuar**, inicie sessão no Renderer. Antes de autorizar, confirme a conta no canto superior direito.
 
 ### Agente {#エージェント}
 
 Confirme que consegue abrir o Renderer, por exemplo através da rede local ou de uma VPN.
 
-1. Num servidor privado, o administrador tem de registar e iniciar um agente que se liga ao gateway. Escolha **O meu servidor não está acessível pela Internet** → **Obter um código de ligação**.
+1. Num servidor privado, o administrador tem de registar e iniciar um agente que se liga ao gateway. Escolha **Obter um código de ligação**.
 2. Inicie sessão no Renderer e abra **Ligações a serviços de IA** no menu da conta. Se a opção não aparecer, acrescente `/oauth/relay` ao fim do endereço do servidor e abra esse endereço. Introduza os oito algarismos em **Código de ligação** e escolha **Continuar**. Por predefinição, dispõe de cinco minutos para autorizar o acesso a partir da abertura da página de consentimento. O código expira no fim desse prazo.
 3. Confira a aplicação e as permissões. Escolha **Autorizar acesso** e volte ao navegador inicial para selecionar **Verificar a aprovação**.
 

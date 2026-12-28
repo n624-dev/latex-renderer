@@ -4,10 +4,10 @@ category: Progetti
 title: Preparare i file TeX e ZIP
 description: Scegli i file da inviare, controlla i limiti e configura modelli e bibliografie per ciascun motore.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "3184397f143a"
-translatedFrom: "45363f2c639b"
+revision: "72284423b8c0"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Struttura del progetto {#構成}
@@ -67,7 +67,7 @@ I documenti convertiti nell’applicazione web (`/app/`) vengono salvati nei pro
 
 - **Registrazione automatica delle revisioni.** Ogni nuova combinazione di contenuto, documento principale, motore e formati di output viene salvata come revisione del progetto. Le revisioni precedenti restano nella cronologia. Anche la modifica dei caratteri selezionati o del profilo di creazione genera una nuova revisione.
 - **Convertire una revisione precedente.** Fai clic su **Converti di nuovo** per usare il documento e il motore salvati. Se cambi il formato di output in questa fase, il risultato viene aggiunto alla cronologia delle conversioni della stessa revisione.
-- **Condivisione ed eliminazione.** Applicazione web, CLI, API HTTP e MCP condividono progetti e revisioni dell’utente. Eliminare un progetto ne nasconde la registrazione. Gli input e gli output esistenti vengono rimossi secondo i tempi di conservazione. Per un’eliminazione completa e immediata contatta l’amministratore. Gli input referenziati da revisioni attive concorrono alla quota dell’utente. Consulta [Condivisione e conservazione](/it/docs/reference/#保存プロジェクトの共有-保持).
+- **Condivisione ed eliminazione.** Applicazione web, CLI, API HTTP e MCP condividono progetti e revisioni dell’utente. Eliminare un progetto ne nasconde la registrazione. Gli input e gli output esistenti vengono rimossi secondo i tempi di conservazione. Per un’eliminazione completa e immediata contatta l’amministratore. Gli input referenziati da revisioni attive concorrono alla quota dell’utente. Consulta [Condivisione e conservazione](/it/docs/reference/#保存プロジェクトの共有-保持). Dopo l’eliminazione non potrai scaricare gli ZIP dei sorgenti delle versioni. Salva prima quelli che ti servono.
 
 Dal menu della revisione (…) consulta le conversioni e scegli la versione finale. Eliminando il progetto perdi la bozza. Lo ZIP dell’ultima revisione esclude le modifiche non salvate.
 

@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Просмотреть возможности и ограничения рендерера",
   "getSavedProject": "Просмотреть сохранённый проект",
   "getStructuredRenderDiagnostics": "Просмотреть структурированную диагностику рендеринга",
-  "hideASavedProjectAfterExplicit": "Скрывает проект с явного согласия пользователя. Сроки хранения данных сохраняются.",
+  "hideASavedProjectAfterExplicit": "Скрывает проект с явного согласия пользователя. Сроки хранения данных сохраняются. После удаления ZIP-архивы исходников версий будут недоступны. Заранее сохраните нужные архивы.",
   "humanWebResult": "веб-результат для оператора",
   "jobIdValue": "ID задания: {value}",
   "latexRendererRemoteMcpGuide": "Руководство по Remote MCP для LaTeX Renderer",

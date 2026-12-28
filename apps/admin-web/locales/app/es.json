@@ -367,7 +367,7 @@
   "reconnecting": " — Reconectando",
   "rejected": "Rechazado",
   "reloadThePageToRefreshYour": "Recargue la página para actualizar la sesión.",
-  "removeThisProjectFromYourList": "Perderás el acceso al proyecto y el borrador para siempre. Guarda el TeX antes. El ZIP excluye cambios sin guardar. Las entradas y resultados mantienen sus plazos. También se borrarán las descripciones de cambios, las notas de revisión del PDF y las condiciones del documento sin usar.",
+  "removeThisProjectFromYourList": "Pierdes el acceso al proyecto. Se eliminan para siempre el borrador, las descripciones de cambios, las notas de revisión del PDF y las condiciones sin usar. Tras borrar el proyecto, no podrás descargar los ZIP de origen de las versiones. Guarda antes los que necesites. El ZIP omite cambios sin guardar.\n\nEntradas y resultados se borran al caducar.",
   "rename": "Cambiar nombre",
   "renameFile": "Cambiar el nombre del archivo",
   "renderingEnvironment": "Entorno de renderizado",

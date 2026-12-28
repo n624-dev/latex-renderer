@@ -4,10 +4,10 @@ category: Projecten
 title: TeX- en ZIP-bestanden voorbereiden
 description: Kies de bestanden die je verstuurt, controleer de limieten en stel sjablonen en bibliografieën per engine in.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "d923a9ef396c"
-translatedFrom: "45363f2c639b"
+revision: "824d9e1bf737"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projectstructuur {#構成}
@@ -67,7 +67,7 @@ Documenten die in de webapp (`/app/`) worden geconverteerd, worden in projecten 
 
 - **Automatische revisies.** Elke nieuwe combinatie van inhoud, hoofddocument, engine en uitvoerformaten wordt als projectrevisie opgeslagen. Eerdere revisies blijven in de geschiedenis staan. Ook als je de lettertypeselectie of het auteursprofiel wijzigt, ontstaat er een nieuwe revisie.
 - **Een eerdere revisie converteren.** Klik op **Opnieuw converteren** om het opgeslagen document met de opgeslagen engine te gebruiken. Kies je hier een ander uitvoerformaat, dan wordt het resultaat aan de conversiegeschiedenis van dezelfde revisie toegevoegd.
-- **Delen en verwijderen.** De webapp, CLI, HTTP-API en MCP delen de projecten en revisies van de gebruiker. Wanneer je een project verwijdert, wordt de vermelding verborgen. Bestaande invoer en uitvoer worden volgens de bewaartermijn opgeruimd. Vraag de beheerder om hulp als alles onmiddellijk volledig moet worden gewist. Invoer waarnaar actieve revisies verwijzen, telt mee voor je opslagquotum. Zie [Delen en bewaren](/nl/docs/reference/#保存プロジェクトの共有-保持).
+- **Delen en verwijderen.** De webapp, CLI, HTTP-API en MCP delen de projecten en revisies van de gebruiker. Wanneer je een project verwijdert, wordt de vermelding verborgen. Bestaande invoer en uitvoer worden volgens de bewaartermijn opgeruimd. Vraag de beheerder om hulp als alles onmiddellijk volledig moet worden gewist. Invoer waarnaar actieve revisies verwijzen, telt mee voor je opslagquotum. Zie [Delen en bewaren](/nl/docs/reference/#保存プロジェクトの共有-保持). Na verwijdering kun je de ZIP-bestanden met bronbestanden van versies niet meer downloaden. Sla de benodigde bestanden eerst op.
 
 In het revisiemenu (…) bekijkt u conversies en kiest u een eindversie. Het concept verdwijnt als u het project verwijdert. De ZIP van de laatste revisie bevat alleen opgeslagen wijzigingen.
 

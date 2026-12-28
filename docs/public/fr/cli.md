@@ -4,10 +4,10 @@ category: CLI
 title: Convertir des documents et télécharger les résultats avec la CLI
 description: Compilez du TeX dans un terminal et téléchargez le PDF, les journaux et les aperçus.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "726f7464c013"
-translatedFrom: "0b99bd6f65cb"
+revision: "23210f8d606e"
+translatedFrom: "1200e0c5d49f"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -219,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** prépare un dossier ou un ZIP comme jeu de sources et enregistre une révision immuable dans le projet. Avec `--svg`, les formats de sortie initiaux de la révision sont PDF et SVG.
 - **`render`** crée une tâche à partir d’une révision enregistrée. Seul `--svg` remplace les paramètres de sortie. Si la réponse à l’envoi est perdue, répétez la commande dans les 24 heures avec les mêmes options et la valeur `--idempotency-key` indiquée dans l’erreur. Utilisez une nouvelle clé pour demander une autre tâche.
 - **`list`, `get` et `jobs`** acceptent `--cursor` pour obtenir la page suivante.
-- **`delete`** masque le projet dans la liste. Les tâches existantes ne sont pas supprimées immédiatement.
+- **`delete`** masque le projet dans la liste. Les tâches existantes ne sont pas supprimées immédiatement. Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet.
 
 ### Brouillon partagé {#cli-draft}
 

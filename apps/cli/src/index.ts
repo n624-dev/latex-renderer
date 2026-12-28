@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { operationMessages } from "@latex-renderer/shared/ai-messages";
 import {
   documentExamples,
   documentHelp,
@@ -1269,7 +1270,10 @@ projects
 projects
   .command("delete")
   .argument("<id>")
-  .requiredOption("--yes")
+  .requiredOption(
+    "--yes",
+    operationMessages[terminalDisplayLocale(process.env)].revisionZip,
+  )
   .action(async (id: string) => {
     await (await configuredClient()).deleteProject(id);
     emitSuccess("projects.delete", { id, deleted: true }, () =>

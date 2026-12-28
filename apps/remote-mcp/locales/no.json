@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Vis gjengiverens funksjoner og grenser",
   "getSavedProject": "Vis et lagret prosjekt",
   "getStructuredRenderDiagnostics": "Vis strukturert gjengivelsesdiagnostikk",
-  "hideASavedProjectAfterExplicit": "Skjuler et lagret prosjekt bare etter uttrykkelig godkjenning fra brukeren. Oppbevaringstiden for kilder og jobber endres ikke.",
+  "hideASavedProjectAfterExplicit": "Skjuler et lagret prosjekt bare etter uttrykkelig godkjenning fra brukeren. Oppbevaringstiden for kilder og jobber endres ikke. Etter sletting kan du ikke laste ned ZIP-filer med kildefilene til versjonene. Lagre dem du trenger først.",
   "humanWebResult": "nettresultat for operatøren",
   "jobIdValue": "Jobb-ID: {value}",
   "latexRendererRemoteMcpGuide": "Veiledning for Remote MCP i LaTeX Renderer",

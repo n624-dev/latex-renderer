@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Egen server)
 description: Koble ChatGPT eller Claude til din egen Renderer og administrer tilgang.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "cbd6f9524d67"
-translatedFrom: "73262aaff6c1"
+revision: "06e91f2de925"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -47,13 +47,13 @@ Sjekk hvem som ber om tilgang og hvor nettleseren går tilbake. Hvis domenene er
 
 ### HTTPS {#https}
 
-Hvis administratoren har satt opp offentlig HTTPS på port 443, skriver du inn et vertsnavn som `latex.example.com` under **Adressen til din LaTeX Renderer** eller limer inn adressen til siden fra nettleseren. Velg **Fortsett**, logg på Renderer og godkjenn tilgangen.
+Hvis administratoren har satt opp offentlig HTTPS på port 443, skriver du inn et vertsnavn som `latex.example.com` under **Adressen til din LaTeX Renderer** eller limer inn adressen til siden fra nettleseren. Velg **Fortsett**, logg på Renderer. Sjekk kontoen øverst til høyre før du godkjenner.
 
 ### Agent {#エージェント}
 
 Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
-1. For en privat server må administratoren registrere og starte en agent som kobler seg til gatewayen. Velg **Serveren min er ikke tilgjengelig fra internett** → **Hent en tilkoblingskode**.
+1. For en privat server må administratoren registrere og starte en agent som kobler seg til gatewayen. Velg **Hent en tilkoblingskode**.
 2. Logg inn på Renderer og åpne **KI-tilkoblinger** i kontomenyen. Hvis valget mangler, legger du til `/oauth/relay` på slutten av serveradressen og åpner den. Oppgi de åtte sifrene under **Tilkoblingskode** og velg **Fortsett**. Som standard har du fem minutter på å godkjenne fra du åpner godkjenningssiden. Deretter utløper koden.
 3. Sjekk appen og tillatelsene. Velg **Tillat tilgang** og deretter **Sjekk godkjenningen** i den opprinnelige nettleseren.
 
