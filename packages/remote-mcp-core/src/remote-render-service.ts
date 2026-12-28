@@ -3,11 +3,12 @@ import { Readable } from "node:stream";
 import { finished } from "node:stream/promises";
 import { buffer } from "node:stream/consumers";
 import { staleJobArchiveDescriptor } from "@latex-renderer/contracts";
-import type {
-  RendererDatabase,
-  RenderRegistrationLimits,
-  RenderStorageLimits,
-  RevisionHistoryRequest,
+import {
+  retentionFor,
+  type RendererDatabase,
+  type RenderRegistrationLimits,
+  type RenderStorageLimits,
+  type RevisionHistoryRequest,
 } from "@latex-renderer/database";
 import {
   AppError,
@@ -1022,10 +1023,20 @@ export class RemoteRenderService {
       this.publicOrigin,
     );
     const inline = metadata.size <= this.maxInlineArtifactBytes;
+    // The metadata probe has released its lease. Report only ongoing transfers.
+    const retention = retentionFor(this.database, {
+      kind: "source",
+      id: sourceId,
+    });
     return {
       sourceId,
       ...(path === undefined ? {} : { path }),
-      ...metadata,
+      filename: metadata.filename,
+      size: metadata.size,
+      sha256: metadata.sha256,
+      mimeType: metadata.mimeType,
+      retention,
+      expiresAt: retention.deadline,
       availability: "available" as const,
       untrustedNamesAndPaths: true as const,
       inlineMaxBytes: this.maxInlineArtifactBytes,
@@ -1311,12 +1322,13 @@ export class RemoteRenderService {
 
   async rendererCapabilities(identity: RemoteMcpIdentity, version: string) {
     requireScope(identity.scopes, "mcp:read");
-    return rendererCapabilities(
+    const result = await rendererCapabilities(
       this.environment,
       version,
       this.hasAttachmentImport(),
       this.resourceLimits,
     );
+    return { ...result, previewLimits: this.database.settings.previewLimits() };
   }
 
   listAuthoringProfiles(identity: RemoteMcpIdentity) {

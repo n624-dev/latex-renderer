@@ -267,6 +267,9 @@ export class RendererSourceStore {
 
   /** Remove a reserved Source which was not published, files before the row. */
   async discardUnpublished(sourceId: string, archive: string): Promise<void> {
+    // A failed return from the publishing transaction can follow COMMIT.
+    // Only this writer's private reservation is safe to remove.
+    if (this.database.sources.get(sourceId)?.status !== "reserved") return;
     const directory = dirname(archive);
     try {
       await rm(directory, { recursive: true, force: true });

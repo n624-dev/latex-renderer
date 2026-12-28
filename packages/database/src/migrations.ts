@@ -6,7 +6,7 @@ const canonicalDirectory = new URL(
   "../../../deploy/migrations/",
   import.meta.url,
 );
-export const latestDatabaseMigration = 57;
+export const latestDatabaseMigration = 63;
 const numberedSqlFiles = readdirSync(canonicalDirectory)
   .filter((name) => name.endsWith(".sql"))
   .sort();

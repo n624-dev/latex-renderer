@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Eigener Server)
 description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe verwalten.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "5c9b33d7c479"
-translatedFrom: "eb4112a91497"
+revision: "0d6a97dec0cc"
+translatedFrom: "acc261bc6bd8"
 ---
 
 So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
@@ -47,13 +47,13 @@ Prüfen Sie, wer den Zugriff anfordert und wohin der Browser zurückkehrt. Stimm
 
 ### HTTPS {#https}
 
-Bei öffentlichem HTTPS mit Weiterleitung über Port 443 geben Sie unter **Ihre LaTeX Renderer-Adresse** einen Namen wie `latex.example.com` ein oder fügen Sie die Seitenadresse aus dem Browser ein. Wählen Sie **Weiter**, melden Sie sich am Renderer an und erlauben Sie den Zugriff.
+Bei öffentlichem HTTPS mit Weiterleitung über Port 443 geben Sie unter **Ihre LaTeX Renderer-Adresse** einen Namen wie `latex.example.com` ein oder fügen Sie die Seitenadresse aus dem Browser ein. Wählen Sie **Weiter**, melden Sie sich am Renderer an und prüfen Sie vor der Freigabe das Konto oben rechts.
 
 ### Agent {#エージェント}
 
 Stellen Sie sicher, dass Sie Renderer etwa über LAN oder VPN erreichen.
 
-1. Für private Server muss die Administration einen Agenten registrieren und starten, der das Gateway kontaktiert. Wählen Sie **Mein Server ist über das Internet nicht erreichbar** → **Verbindungscode anfordern**.
+1. Für private Server muss die Administration einen Agenten registrieren und starten, der das Gateway kontaktiert. Wählen Sie **Verbindungscode anfordern**.
 2. Melden Sie sich bei Renderer an und öffnen Sie **KI-Verbindungen** im Kontomenü. Fehlt der Eintrag, hängen Sie `/oauth/relay` an die Serveradresse an und öffnen Sie diese Adresse. Geben Sie unter **Verbindungscode** die acht Ziffern ein und wählen Sie **Weiter**. Ab dem Öffnen der Zustimmungsseite haben Sie standardmäßig fünf Minuten für die Freigabe. Dann verfällt der Code.
 3. Prüfen Sie App und Rechte. Wählen Sie **Zugriff erlauben** und im ursprünglichen Browser **Genehmigung prüfen**.
 
@@ -108,6 +108,10 @@ Das Gateway speichert Verbindungsdaten, Kontokennungen, gegebenenfalls die von R
 - Bei **In Wartung** oder `429` warten. Nach einer Unterbrechung vor dem erneuten Absenden den Auftrag prüfen.
 
 ## Serververwaltung {#管理者向けの操作}
+
+Öffnen Sie **HTTPS-Relay** in der Servereinrichtung, um die öffentliche Adresse zu prüfen. `/mcp` und `/.well-known/oauth-protected-resource/mcp` müssen über HTTPS auf Port 443 erreichbar sein.
+
+Auch `sudo n624-latex server ai https status --json` zeigt den Status. Prüfen Sie die Vorschau mit `sudo n624-latex server ai https enable` oder `sudo n624-latex server ai https disable` und bestätigen Sie mit demselben Befehl und `--approval ID`. Normalerweise startet Remote MCP neu. Ist der Dienst gestoppt oder ausgefallen, speichert das Setup die Deaktivierung, ohne ihn zu starten. Beim nächsten Start bleibt das Relay aus. Beim Ausschalten bleibt der gemeinsame Schlüssel für den Agenten erhalten.
 
 `server ai` akzeptiert weiterhin den alten Namen `server chatgpt`. `--skip` verschiebt die Einrichtung. Registrieren Sie den Agenten mit `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Richten Sie den Dienst separat ein und starten Sie ihn. Prüfen Sie ihn mit `sudo n624-latex server ai --status`.
 

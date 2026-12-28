@@ -4,13 +4,15 @@ category: CLI
 title: Convertir des documents et télécharger les résultats avec la CLI
 description: Compilez du TeX dans un terminal et téléchargez le PDF, les journaux et les aperçus.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "4fd2c66e1d49"
-translatedFrom: "a5b066c19a0d"
+revision: "23210f8d606e"
+translatedFrom: "1200e0c5d49f"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
+
+Pour lire l’aide dans la langue du terminal, lancez `n624-latex render --help` ou `n624-latex admin --help`. Sur le serveur, utilisez `sudo n624-latex server config --help --format text`. La configuration du serveur renvoie du JSON par défaut. Dans les scripts, ajoutez `--json` aux commandes de documents et d’administration.
 
 Dans un terminal, lancez `n624-latex` sans argument ou utilisez `n624-latex menu` (`latex-render menu`). Entrez un numéro. Échap ou Ctrl+C permet de revenir ou de quitter. La connexion choisie ne vaut que pour cette session. Appuyez sur Entrée pour refuser la suppression ou le remplacement. Le menu ne s’ouvre pas avec `--json` ou si l’entrée ou la sortie est redirigée.
 
@@ -217,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** prépare un dossier ou un ZIP comme jeu de sources et enregistre une révision immuable dans le projet. Avec `--svg`, les formats de sortie initiaux de la révision sont PDF et SVG.
 - **`render`** crée une tâche à partir d’une révision enregistrée. Seul `--svg` remplace les paramètres de sortie. Si la réponse à l’envoi est perdue, répétez la commande dans les 24 heures avec les mêmes options et la valeur `--idempotency-key` indiquée dans l’erreur. Utilisez une nouvelle clé pour demander une autre tâche.
 - **`list`, `get` et `jobs`** acceptent `--cursor` pour obtenir la page suivante.
-- **`delete`** masque le projet dans la liste. Les tâches existantes ne sont pas supprimées immédiatement.
+- **`delete`** masque le projet dans la liste. Les tâches existantes ne sont pas supprimées immédiatement. Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet.
 
 ### Brouillon partagé {#cli-draft}
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Modifier la conservation des résultats {#project-output-retention}
 
+`cleanup` — Supprimer les résultats non protégés. Confirmez chaque page dans les 15 minutes. Les résultats protégés sont conservés. Les autres deviennent immédiatement indisponibles. Le nettoyage libère de l’espace plus tard.
+
 `hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate.
 
 [Voir la conservation des résultats du projet](/fr/docs/projects/#project-output-retention). Vérifiez et expliquez les effets. Renvoyez avec `--plan-hash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. Activez `individual` avant `pin`. Vous pouvez utiliser `release` dans tous les modes.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

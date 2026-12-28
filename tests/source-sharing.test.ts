@@ -471,6 +471,23 @@ describe("immutable shared Sources", () => {
     },
   );
 
+  it.each(["source", "job-backed-source", "legacy-job"] as const)(
+    "does not acknowledge a replay after a committed %s archive disappears",
+    async (kind) => {
+      const f = await publicationFixture(kind);
+      expect(await f.upload()).toBe(204);
+      await f.expectPublished();
+      await rm(f.archivePath);
+      const { response } = await f.uploadResponse();
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        error: { code: "SOURCE_NOT_READY" },
+      });
+      expect(await f.files()).toEqual([]);
+      expect(f.state()[1]).toBe("consumed");
+    },
+  );
+
   it.each(["source", "job-backed-source"] as const)(
     "returns success and reclaims staging after a committed %s workspace removal fails",
     async (kind) => {
@@ -793,6 +810,14 @@ describe("immutable shared Sources", () => {
         expect(response.value).toMatchObject({
           sourceId,
           uploadRequired: false,
+          retention:
+            kind === "project"
+              ? { state: "none", deadline: null, reasons: ["revision"] }
+              : {
+                  state: "timed",
+                  deadline: response.value.expiresAt,
+                  reasons: ["host", "job"],
+                },
         });
       }
       const row = database.raw
@@ -1392,6 +1417,7 @@ async function publicationFixture(
   return {
     database,
     jobId,
+    archivePath: join(directory, "source.zip"),
     state,
     files,
     async workspaceFiles() {

@@ -36,7 +36,7 @@ export function responseContract(
     readOpenApi(`openapi/${name}.openapi.yaml`) as OpenApiDocument;
   const doc = read(surface);
   ajv.addSchema(doc, id(surface));
-  if (surface === "app") ajv.addSchema(read("gateway"), id("gateway"));
+  if (surface !== "gateway") ajv.addSchema(read("gateway"), id("gateway"));
   const pointerSegment = (segment: string) =>
     segment.replaceAll("~", "~0").replaceAll("/", "~1");
   function validator(pointer: string) {

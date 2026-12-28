@@ -6,8 +6,8 @@ description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3cdfa06e0cd4"
-translatedFrom: "bcc04dcf25b3"
+revision: "3692f06f37fb"
+translatedFrom: "29265f569c35"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -108,7 +108,7 @@ Wyniki oznaczone jako `not_checked` nie zostały zweryfikowane. Wyszukiwanie pak
 | `POST` | `/api/v1/pdf-inspections/compare` | Porównanie wyników inspekcji dwóch plików PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Odczyt lub zlecenie inspekcji wskazanego pliku PDF |
 
-Aby uzyskać szczegóły wykonania, wyślij nagłówek `Prefer: render-production-v2` w obu żądaniach.
+Użyj `Prefer: render-production-v1`, aby uzyskać szczegóły wykonania, lub `Prefer: render-production-v2`, aby otrzymać także informacje o czcionkach. Starsze serwery mogą zignorować nieobsługiwaną preferencję i zwrócić HTTP 200. Jeśli w odpowiedzi v2 brakuje pola `production` w manifeście lub `executionComparison` w porównaniu plików PDF, ponów to żądanie z v1.
 
 `fontEvidence` / `fontDiff` — Nazwy, osadzenie i podzbiory czcionek w PDF są porównywane oddzielnie od zarejestrowanych wersji przypiętych do każdego zadania. Nowa kontrola się nie rozpoczyna. Brakujące lub niepełne wpisy są pomijane.
 
@@ -134,7 +134,7 @@ Aby uzyskać szczegóły wykonania, wyślij nagłówek `Prefer: render-productio
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Zastąpienie warunków w oczekiwanej wersji |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Ustawienie lub usunięcie przyjętej rewizji |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Pokaż zasady przechowywania wyników projektu](/pl/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Usuń niechronione wyniki (`plan.cleanup`). Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Wersja końcowa projektu](/pl/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Wersja końcowa projektu](/pl/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lista lub zapis sprawdzeń PDF projektu |
@@ -171,6 +171,8 @@ Zamiast `date` podaj dwa znaczniki czasu UTC. Zakres obejmuje początek `created
 `skippedFileNameCount` — Każda strona podaje liczbę źródeł pominiętych przy wyszukiwaniu po nazwie z powodu braku listy plików.
 
 `retentionReason=project` — Przechowywane, dopóki projekt z tego korzysta. `retentionReason=job` — Przechowywane, dopóki zadanie z tego korzysta.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Przechowywane, dopóki projekt z tego korzysta. `retention.reasons=["job"]` — Przechowywane, dopóki zadanie z tego korzysta.
 
 Użyj klucza API do renderowania z uprawnieniem `render:read:own` i identyfikatora wejścia z rezerwacji, ze stanu zadania albo z wyniku `create_source` (`source.id`) przy bezpośrednim połączeniu Remote MCP. Gotowe wejście należące do Ciebie, które kwalifikuje się do pobrania jako wejście jednorazowe, można pobrać przez cały okres przechowywania, także bez zadania lub po jego niepowodzeniu. Kwalifikacja jest zapisywana przy tworzeniu. Wejścia powstałe przy edycji lub zapisie projektu pobieraj przez API projektów.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Trwa usuwanie, usunięto lub wygasło | W razie potrzeby utwórz nowe zadanie |
 
 ### Przechowywanie i ochrona trwającego pobierania {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Termin i powody przechowywania źródła lub wyniku. Link wygasa osobno. `none` = Bez terminu, `unknown` = Nieznane.
 
 Po automatycznym usunięciu jednorazowych wyników można ponowić zadanie, dopóki dostępne są Source i historia zadania.
 

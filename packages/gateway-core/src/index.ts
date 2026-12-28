@@ -1,4 +1,7 @@
-import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
+import {
+  storageDiagnosticsPreference,
+  storageLimitsPreference,
+} from "@latex-renderer/contracts/storage-diagnostics";
 import { maxDraftReplyBytes } from "@latex-renderer/contracts/draft-replies";
 import {
   fontUploadTimeoutMs,
@@ -279,6 +282,7 @@ export async function proxyGatewayJson(input: {
   const prefer = input.request.headers.get("Prefer");
   if (
     prefer === storageDiagnosticsPreference ||
+    prefer === storageLimitsPreference ||
     upstreamUrl.pathname === "/internal/v1/environment" ||
     upstreamUrl.pathname === "/internal/v1/environment/requirements/check" ||
     upstreamUrl.pathname === "/internal/v1/environment/requirements/probe" ||

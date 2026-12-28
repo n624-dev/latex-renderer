@@ -6,8 +6,8 @@ description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0519857ef6fe"
-translatedFrom: "bcc04dcf25b3"
+revision: "92721d642a88"
+translatedFrom: "29265f569c35"
 ---
 
 ## Workflow {#利用の流れ}
@@ -108,7 +108,7 @@ Results marked `not_checked` are unverified. Package searches may also match dis
 | `POST` | `/api/v1/pdf-inspections/compare` | Compare the inspection results of two PDFs |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Read or request an inspection for the specified PDF |
 
-To include execution details in either response, send the header `Prefer: render-production-v2`.
+Use `Prefer: render-production-v1` for execution details or `Prefer: render-production-v2` to include font information as well. Older servers can ignore an unsupported preference and return HTTP 200. If a v2 manifest lacks `production` or a v2 PDF comparison lacks `executionComparison`, repeat that request with v1.
 
 `fontEvidence` / `fontDiff` — Compare PDF font names, embedding and subsets separately from the registered versions pinned to each Job. No new inspection starts. Missing or partial records are skipped.
 
@@ -134,7 +134,7 @@ To include execution details in either response, send the header `Prefer: render
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Replace conditions at the expected version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Set or clear the adopted revision |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Delete unprotected results (`plan.cleanup`). Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | List or record PDF reviews for the project |
@@ -171,6 +171,8 @@ Instead of `date`, use both UTC timestamps. `createdFrom` is inclusive and `crea
 `skippedFileNameCount` — Each page shows how many sources the file name search skipped because they had no file list.
 
 `retentionReason=project` — Kept while a project uses it. `retentionReason=job` — Kept while a job uses it.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Kept while a project uses it. `retention.reasons=["job"]` — Kept while a job uses it.
 
 Use a render API key with `render:read:own` and the Source ID from a Source reservation, Job status, or the `create_source` result (`source.id`) from a direct Remote MCP connection. An owned ready Source eligible for one-off download can be retrieved without a Job or after its Job fails, as long as the Source is still retained. Eligibility is recorded at creation. Sources created by Project edits or saves use the Project APIs.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Being deleted, deleted, or expired | Create a new job if needed |
 
 ### Retention and active downloads {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Storage deadline and reasons for a Source or result. Link expiry is separate. `none` = No deadline, `unknown` = Unknown.
 
 After automatic cleanup of one-off outputs, retry is possible while the Source and Job history remain available.
 

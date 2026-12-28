@@ -4,7 +4,8 @@ import {
   readySourceSql,
   sourceArchivePresent,
   sourceProjectMatchSql,
-  downloadRetentionReasonSql,
+  sourceRetentionEvidenceSql,
+  type SourceRetentionEvidence,
   noSourceDownloadLeaseSql,
   sourceReferenceCountSql,
   projectSourceReferenceCountSql,
@@ -51,7 +52,7 @@ export interface SourceRow {
   deletion_next_attempt_at: string | null;
 }
 
-export interface SourceListRow extends SourceRow {
+export interface SourceListRow extends SourceRow, SourceRetentionEvidence {
   job_count: number;
   blocking_reference_count: number;
   latest_job_id: string | null;
@@ -169,15 +170,6 @@ export class SourcesRepository {
     );
   }
 
-  downloadRetentionReason(id: string) {
-    const row = this.db
-      .prepare(
-        `SELECT ${downloadRetentionReasonSql("s")} AS reason FROM sources s WHERE s.id=?`,
-      )
-      .get(id) as { reason: "project" | "job" | null } | undefined;
-    return row?.reason;
-  }
-
   isRetained(id: string): boolean {
     return (
       this.db
@@ -238,7 +230,7 @@ export class SourcesRepository {
            s.native_attachment,s.one_off_download,s.legacy_origin_unknown,s.deleted_at,
            s.upload_received_bytes,s.upload_lease_owner,s.upload_lease_expires_at,
            s.deletion_status,s.deletion_origin,s.deletion_attempts,s.deletion_error,s.deletion_next_attempt_at,
-           COUNT(j.id) AS job_count,
+           COUNT(j.id) AS job_count,s.render_origin,${sourceRetentionEvidenceSql("s")},
            ${sourceReferenceCountSql("s")} AS blocking_reference_count,
            (SELECT j2.id FROM jobs j2 WHERE j2.source_id=s.id AND ${userJobSql("j2")} AND j2.deleted_at IS NULL
              ORDER BY j2.created_at DESC,j2.id DESC LIMIT 1) AS latest_job_id,
@@ -252,7 +244,7 @@ export class SourcesRepository {
          GROUP BY s.id
          ORDER BY s.created_at DESC,s.id DESC LIMIT ?`,
       )
-      .all(...params) as unknown as SourceListRow[];
+      .all(new Date().toISOString(), ...params) as unknown as SourceListRow[];
     const filterConditions = conditions.filter(
         (condition) => !condition.startsWith("(s.created_at <"),
       ),
@@ -337,10 +329,8 @@ export class SourcesRepository {
            ${cursor === undefined ? "" : "AND (created_at,id)<(?,?)"}
          ORDER BY created_at DESC,id DESC LIMIT ?
        )
-       SELECT s.id,s.size,s.sha256,s.created_at,s.status,s.one_off_download,
-         s.expires_at,s.render_retained_until,
+       SELECT s.id,s.created_at,
          ${readySourceSql("s")} AS available,
-         ${downloadRetentionReasonSql("s")} AS retention_reason,
          ${project === undefined ? "1" : sourceProjectMatchSql("s")} AS matched,
          ${fileName === undefined ? "0" : "(s.paths_json IS NULL OR s.paths_json='[]')"} AS missing_paths,
          ${pathMatch} AS matched_path
@@ -357,23 +347,14 @@ export class SourcesRepository {
         windowSize + 1,
         timestamp,
         ...(fileName === undefined ? [] : [fileName]),
-      ) as unknown as (Pick<
-      SourceRow,
-      | "id"
-      | "size"
-      | "sha256"
-      | "created_at"
-      | "status"
-      | "one_off_download"
-      | "expires_at"
-      | "render_retained_until"
-    > & {
+      ) as {
+      id: string;
+      created_at: string;
       available: 0 | 1;
-      retention_reason: "project" | "job" | null;
       matched: number;
       missing_paths: number;
       matched_path: string | null;
-    })[];
+    }[];
     const matches = rows
       .slice(0, windowSize)
       .filter(
@@ -382,9 +363,32 @@ export class SourcesRepository {
           (fileName === undefined ||
             (row.available && row.matched_path !== null)),
       );
-    const items = matches.slice(0, limit);
+    const selected = matches.slice(0, limit);
+    // Only load retention evidence for the returned page, in the same snapshot.
+    const items =
+      selected.length === 0
+        ? []
+        : (this.db
+            .prepare(
+              `SELECT s.id,s.size,s.sha256,s.created_at,s.status,s.one_off_download,
+        s.expires_at,s.render_retained_until,s.render_origin,
+        json_extract(item.value,'$.available') available,
+        json_extract(item.value,'$.matched_path') matched_path,
+        ${sourceRetentionEvidenceSql("s")}
+       FROM json_each(?) item JOIN sources s ON s.id=json_extract(item.value,'$.id')
+       ORDER BY item.key`,
+            )
+            .all(timestamp, JSON.stringify(selected)) as unknown as (Pick<
+            SourceRow,
+            "id" | "size" | "sha256" | "created_at" | "one_off_download"
+          > &
+            SourceRetentionEvidence & {
+              available: 0 | 1;
+              matched_path: string | null;
+            })[]);
     const hasMore = matches.length > limit || rows.length > windowSize;
-    const last = matches.length > limit ? items.at(-1) : rows[windowSize - 1];
+    const last =
+      matches.length > limit ? selected.at(-1) : rows[windowSize - 1];
     // Count only the range consumed by this cursor, never the lookahead
     // or the tail that will be scanned again after a full page.
     const skippedFileNameCount =

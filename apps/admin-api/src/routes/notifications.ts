@@ -21,7 +21,14 @@ export function createNotificationsRouter(deps: AdminDependencies): Hono {
         deps.refreshNotifications(),
         delay(2000, undefined, { ref: false }),
       ]);
-    return c.json({ items: store.list(actor, query.all === "true") });
+    return c.json({
+      items: store.list(actor, query.all === "true"),
+      ...(actor.role === "owner" &&
+      query.all === "true" &&
+      deps.notificationDelivery
+        ? { delivery: deps.notificationDelivery.status() }
+        : {}),
+    });
   });
   router.get("/:id", async (c) => {
     const actor = await requireActor(deps, c, "admin:system:read");

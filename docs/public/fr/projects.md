@@ -4,10 +4,10 @@ category: Projets
 title: Préparer les fichiers TeX et ZIP
 description: Choisissez les fichiers à envoyer, vérifiez les limites et configurez les modèles et bibliographies pour chaque moteur.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "f2d6a00d4ef5"
-translatedFrom: "b40b428f880a"
+revision: "48901db83386"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Structure du projet {#構成}
@@ -67,7 +67,7 @@ Les documents convertis dans l’application web (`/app/`) sont enregistrés dan
 
 - **Enregistrement automatique des révisions.** Chaque nouvelle combinaison du contenu, du document principal, du moteur et des formats de sortie est enregistrée comme révision du projet. Les révisions antérieures restent dans l’historique. Un changement de polices ou de profil de rédaction crée aussi une révision.
 - **Reconvertir une ancienne révision.** Cliquez sur **Convertir à nouveau** pour utiliser le document et le moteur enregistrés. Si vous changez ici le format de sortie, le résultat rejoint l’historique des conversions de la même révision.
-- **Partage et suppression.** L’application web, la CLI, l’API HTTP et MCP partagent les projets et révisions de l’utilisateur. La suppression d’un projet masque son enregistrement. Les entrées et sorties existantes sont nettoyées selon leur durée de conservation. Pour les effacer intégralement et immédiatement, contactez l’administrateur. Les sources référencées par des révisions actives comptent dans le quota de l’utilisateur. Consultez [Partage et conservation](/fr/docs/reference/#保存プロジェクトの共有-保持).
+- **Partage et suppression.** L’application web, la CLI, l’API HTTP et MCP partagent les projets et révisions de l’utilisateur. La suppression d’un projet masque son enregistrement. Les entrées et sorties existantes sont nettoyées selon leur durée de conservation. Pour les effacer intégralement et immédiatement, contactez l’administrateur. Les sources référencées par des révisions actives comptent dans le quota de l’utilisateur. Consultez [Partage et conservation](/fr/docs/reference/#保存プロジェクトの共有-保持). Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet.
 
 Le menu de la révision (…) affiche les conversions et permet de choisir la version finale. Supprimer le projet efface son brouillon. Le ZIP de la dernière révision exclut les modifications non enregistrées.
 
@@ -76,6 +76,12 @@ Le menu de la révision (…) affiche les conversions et permet de choisir la ve
 Si nécessaire, choisissez un projet et supprimez ses anciennes révisions. Suppression immédiate et définitive. L’espace sera libéré après expiration et fin de la protection des sauvegardes.
 
 ### Modifier la conservation des résultats {#project-output-retention}
+
+**Supprimer les résultats non protégés** — Confirmez dans les 15 minutes. Seuls les résultats à supprimer sur cette page deviennent immédiatement indisponibles. Le nettoyage pourra libérer de l’espace plus tard. Chaque page indique jusqu’à quand vous pouvez appliquer les modifications. L’échéance de conservation de chaque résultat est indiquée séparément.
+
+**Page suivante sans supprimer** laisse cette page intacte. Le bouton de suppression indique le nombre de résultats à supprimer sur cette page uniquement. Après confirmation, vérifiez le nombre de résultats supprimés. Si une autre page est disponible, choisissez **Examiner les autres résultats**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate.
 
@@ -92,6 +98,8 @@ Le mode vaut pour les nouvelles tâches. Les résultats déjà protégés le res
 - `individual` — Activez `individual` avant `pin`. Vous pouvez utiliser `release` dans tous les modes.
 
 Si l’administrateur bloque les nouvelles conservations à long terme, le mode actuel reste visible. Vous pouvez passer à `timed` ou `final` et lever les protections existantes.
+
+Si le serveur ou le compte interdit la conservation illimitée, les résultats des nouveaux projets expirent quel que soit le réglage par défaut. Les résultats déjà conservés sans limite de durée le restent.
 
 Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée.
 

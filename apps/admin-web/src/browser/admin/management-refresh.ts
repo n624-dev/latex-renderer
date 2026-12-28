@@ -4,16 +4,25 @@ import {
   startRefresh,
   type RefreshEvent,
   type RefreshMode,
-  type RefreshSource,
 } from "@latex-renderer/client-core/browser-refresh";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { formatDate } from "../format.js";
-import { afterSignIn, type AdminView } from "./view.js";
+import {
+  reportInvalidReads,
+  afterSignIn,
+  type AdminRefreshSource,
+  type AdminView,
+} from "./view.js";
 
 export const adminSource = (
   path: string,
-  change: RefreshSource["change"],
-): RefreshSource => ({ url: "/admin/api/v1" + path, change });
+  change: AdminRefreshSource["change"],
+  showInvalid?: () => boolean,
+): AdminRefreshSource => ({
+  url: "/admin/api/v1" + path,
+  change,
+  ...(showInvalid && { showInvalid }),
+});
 
 export function invalidateDialog(view: AdminView) {
   const dialog = document.querySelector<HTMLDialogElement>(
@@ -51,7 +60,10 @@ function dialogConnection(message?: string) {
     delete dialog.dataset.stale;
     if (!dialog.dataset.changed) {
       error.textContent = "";
-      submit.disabled = disabled || dialog.dataset.busy === "true";
+      submit.disabled =
+        disabled ||
+        dialog.dataset.busy === "true" ||
+        dialog.dataset.blocked === "true";
     }
   }
 }
@@ -184,7 +196,8 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
     for (const button of paused)
       if (
         button.isConnected &&
-        !button.closest("[data-blocked]") &&
+        (!button.closest("[data-blocked]") ||
+          button.matches("button[type=button][data-retention-review]")) &&
         !button.matches("dialog[data-changed] button[type=submit]")
       )
         button.disabled = false;
@@ -207,7 +220,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
         (e.target.closest("dialog.admin-dialog") ||
           (button?.closest("#content") &&
             button.matches(
-              "[data-config],[data-maint],[data-worker],#ticket-revoke,[data-backup],#retention-edit,[data-tex-action],#tex-country,[data-update-action]",
+              "[data-config],[data-retention],[data-maint],[data-worker],#ticket-revoke,[data-backup],#retention-edit,[data-tex-action],#tex-country,[data-update-action]",
             )))) ||
       (e.target.closest("dialog[data-changed]") &&
         !button?.matches("[data-review]"))
@@ -228,19 +241,20 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
   const pause = () => controller?.stop();
   function watch(
     mode: RefreshMode,
-    sources: RefreshSource[],
+    sources: AdminRefreshSource[],
     onConnection?: (state: RefreshEvent["state"]) => void,
     initialSuccess?: number,
     timeoutMs = 30_000,
   ) {
     if (signal.aborted || locked) return;
     pause();
-    const unread = new Set(sources);
+    const checked = reportInvalidReads(out, t, sources);
+    const unread = new Set(checked);
 
     controller = startRefresh({
       mode,
       timeoutMs,
-      sources: sources.map((source) => ({
+      sources: checked.map((source) => ({
         ...source,
         change(value) {
           const before = controller;

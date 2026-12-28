@@ -1,3 +1,12 @@
+import { narrowLists } from "./responsive.js";
+
+const narrowSettings = `
+  /* The button keeps its own column, so a long translation never covers the name. */
+  .list.set tr { padding-inline-end: 0; } .list.set tr::after { content: ""; order: 2; flex: 1 1 100%; }
+  .list.set td { order: 3; } .list.set .main { order: 0; flex: 1 1 0; min-inline-size: 0; }
+  .list.set .act { position: static; order: 1; align-self: start; margin-block-start: -0.625rem; }
+`;
+
 export const management = `
 .lead-state { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.25rem 0.625rem; align-items: start; }
 .lead-state strong { font-weight: 600; font-size: var(--font-lg); line-height: 1.5; }
@@ -31,12 +40,18 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
   .pair, .cols { grid-template-columns: minmax(0, 1fr); }
   .ops li { grid-template-columns: minmax(0, 1fr); }
   .defs { grid-template-columns: minmax(0, 1fr); gap: 0; } .defs dd { margin-block-end: 0.75rem; }
-  /* The button keeps its own column, so a long translation never covers the name. */
-  .list.set tr { padding-inline-end: 0; } .list.set tr::after { content: ""; order: 2; flex: 1 1 100%; }
-  .list.set td { order: 3; } .list.set .main { order: 0; flex: 1 1 0; min-inline-size: 0; }
-  .list.set .act { position: static; order: 1; align-self: start; margin-block-start: -0.625rem; }
+  ${narrowSettings}
   .filter.audit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter.audit .field { max-inline-size: none; }
+}
+/* Zoom can leave a narrow settings column beside the desktop sidebar. */
+@media (min-width: 721px) {
+  .admin .sec:has(> .list.set) { container: settings / inline-size; }
+  @container settings (max-width: 40rem) {
+    ${narrowLists}
+    ${narrowSettings}
+    .list.set td { inline-size: auto; }
+  }
 }
 .outdated [data-icon=success]::before {color:var(--text-muted)}
 .outdated .continues {display:none}

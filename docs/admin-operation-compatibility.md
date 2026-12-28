@@ -1,5 +1,7 @@
 # 管理操作の対応表
 
+`n624-latex admin --help` と `sudo n624-latex server config --help --format text` は端末の言語で説明を表示します。対応する18言語以外では英語を使います。管理 CLI の `--json` とサーバー設定の既定の JSON 出力では、コマンド名、項目名、エラーコード、復旧用の ID は従来どおりです。
+
 関連Issueは [#381](https://github.com/n624-dev/latex-renderer/issues/381) と [#399](https://github.com/n624-dev/latex-renderer/issues/399) です。
 
 所有者は Web アプリ、公開 API、利用者 CLI で、成果物の自動削除後も保存期間内の履歴を確認できます。`jobs list --status expired` で絞り込めます。管理画面、管理 API、管理 CLI のジョブ一覧の表示範囲と権限は従来どおりです。
@@ -78,6 +80,7 @@
 - Draftプレビューの保持期間は、どの方法で設定しても `ARTIFACT_RETENTION_HOURS`（未設定なら24時間）が上限です。
 - systemdの `Environment=` と設定ファイルに同じキーがあれば、設定ファイルが優先です。Updaterは `update-manager.env` より `renderer.env` を優先します。ただし `UPDATE_DEPLOY_USER` は `update-manager.env` に書きます。
 - 現在の値と、どこで決まったかは `sudo n624-latex server config list` で確認できます。
+- `server config` で `--format text` を指定すると、長期保存の可否と新規プロジェクトの出力モードを設定画面と同じ言語で表示します。`--set` には英語の選択肢を使えます。JSON の値は数値のままです。
 
 直接編集するときは、1行に1つ `KEY=value` の形で書き、同じキーを重複させないでください。保存しただけでは反映されません。その値を使うサービスの再起動が必要です。`server config` は、入力の検査、差分の確認、再起動、失敗時の復旧まで行うため、通常はこちらを使います。
 
@@ -101,6 +104,7 @@
 | ダッシュボード・稼働状態                            |  ○   |    ○     |    ○    | `system status`。CLIは基礎データを表示。                                                                                                                            |
 | ユーザー一覧・検索・ページ送り                      |  ○   |    ○     |    ○    | `users list`。                                                                                                                                                      |
 | ユーザーの詳細・登録情報                            |  ○   |    ○     |    ○    | `users get`。Webは一覧に登録情報と操作を表示。                                                                                                                      |
+| 利用者別の使用量、上限を確認、変更、解除 | ○ | ○ | ○ | ユーザーの「使用量と上限」、`users get <id>`、`system config set` または `system config reset` に `--user <id>`。 |
 | 利用申請を確認・承認・却下 | ○ | ○ | ○ | `users requests list`、`users requests approve`、`users requests decline`。既存ユーザーへの紐付けはOwnerのみ。管理Webは名前・メールで選択し、CLIとAPIはIDを指定。紐付け先の全権限が付与されます。 |
 | 利用申請の技術情報 | × | × | ○ | 管理APIの `GET /users/requests/{id}` で個別に確認。端末の一覧には識別子を表示しません。 |
 | ユーザーを作成                                      |  ○   |    ○     |    ○    | `users create`。パスワードまたは外部認証。                                                                                                                          |
@@ -117,8 +121,8 @@
 | サービスアカウントの無効化と全キーの失効を一括実行  |  ○   |    ○     |    ○    | `service-accounts delete`。                                                                                                                                         |
 | APIキー一覧・ページ送り                             |  ○   |    ○     |    ○    | `api-keys list`。`--service-account-id` でサービスアカウントのキーに絞り込む。Webはサービスアカウントの詳細と削除確認で全キーを表示・集計。                         |
 | APIキーの登録情報・スコープを確認                   |  ○   |    ○     |    ○    | `api-keys get`。                                                                                                                                                    |
-| APIキーの発行・スコープ選択                         |  ○   |    ○     |    ○    | `api-keys create`。APIキーで認証した場合、発行できる管理スコープは呼び出し元キーが持つ管理スコープの範囲内。                                                        |
-| APIキーを交換                                     |  ○   |    ○     |    ○    | `api-keys rotate`。APIキーで認証した場合、管理スコープのキーは呼び出し元キーが持つ管理スコープの範囲内のものに限る。                                                |
+| APIキーの発行、スコープ選択                         |  ○   |    ○     |    ○    | `api-keys create`。OwnerのアカウントではOwnerのみ発行可能。APIキーで認証した場合、発行できる管理スコープは呼び出し元キーが持つ管理スコープの範囲内。                                                        |
+| APIキーを交換                                     |  ○   |    ○     |    ○    | `api-keys rotate`。OwnerのアカウントではOwnerのみ交換可能。APIキーで認証した場合、管理スコープのキーは呼び出し元キーが持つ管理スコープの範囲内のものに限る。                                                |
 | APIキーを失効                                       |  ○   |    ○     |    ○    | `api-keys revoke`。                                                                                                                                                 |
 | Job一覧・検索・状態フィルター                       |  ○   |    ○     |    ○    | `jobs list`。                                                                                                                                                       |
 | Job詳細と成果物メタデータ                           |  ○   |    ○     |    ○    | `jobs get`。ファイル本体の取得は別の行。                                                                                                                            |
@@ -131,6 +135,9 @@
 | Runtimeで利用できるTeXエンジンと出力形式を確認      |  ○   |    ○     |    ○    | `jobs render-capabilities`。Webの描画画面と同じRuntime検証結果を参照。                                                                                              |
 | TeXエンジンを選んで登録済みまたは新規のSourceを描画 |  ○   |    ○     |    ○    | `sources render <id> --engine xelatex`、または `sources create <path> --render --engine xelatex`。省略時はLuaLaTeX。                                                |
 | 管理画面から入力を登録して描画・描画先を選ぶ        |  ○   |    ○     |    ○    | `sources create <path> --key <apiKeyId> --yes` で所有者を選んで登録し、`--render` で描画。Webではジョブまたは入力ファイルから操作。                                 |
+| 他の利用者の入力ファイルの取得を許可、取り消し | ○ | × | ○ | オーナーのブラウザーセッションとCSRFトークンが必要。利用者と管理用APIキーを別々に指定。初期状態は許可なし。許可できるのは有効な管理者とオーナー。管理用キーの場合は、有効期限内で失効しておらず、その管理者またはオーナーのサービスアカウントが有効であることも必要。オーナーのセッションではキー一覧の `canReviewContentAccess` で操作の有無を、確認時の `canEnable` で許可の可否を判定。「入力ファイルの取得権限」で表示名またはキー名、ID、現在の許可状態を確認。取り消しの確認画面には、選んだ利用者の管理画面または指定したキーで取得できなくなる対象を表示。「許可の条件と制限」で詳細を確認。許可済みならキーの失効後も取り消し可能。取得許可を取り消してもキー自体は失効しない。`POST /content-access` で確認した `version` を変更時に `expectedVersion` として送信。許可後に取り消された場合も古い確認には409を返すため、画面を開き直して再確認。 |
+| 理由を記録して入力ZIP、個別ファイルを取得 | ○ | ○ | ○ | `sources download <id> --reason Support --output source.zip`。個別取得は `--file` にZIP内の相対パスを大文字・小文字も含めて正確に指定します。512文字を超えるパスも使えます。 |
+| 理由を記録して結果と入力のZIPを取得 | ○ | ○ | ○ | `jobs download <id> --include-source --reason Support --output job.zip`。入力のZIP、成果物、内容の一覧を同梱。成果物だけの取得やチケット発行に入力の取得許可と理由は不要。 |
 | 管理者としてPDF・SVG等の個別ファイルを取得          |  ○   |    ○     |    ○    | `jobs download <id> --artifact result.pdf --output result.pdf`。                                                                                                    |
 | 管理者として成果物の一括ZIPを取得                   |  ○   |    ○     |    ○    | `jobs download <id> --output artifacts.zip`。                                                                                                                       |
 | 管理者としてエラー詳細・描画ログ・PNGを確認         |  ○   |    ○     |    ○    | CLIは `jobs download` でファイルに保存。                                                                                                                            |
@@ -140,6 +147,7 @@
 | 既存Sourceの引き渡し用参照の発行                    |  ○   |    ○     |    ○    | `sources reference`。                                                                                                                                               |
 | Sourceを削除                                        |  ○   |    ○     |    ○    | `sources delete`。削除可能なSourceが対象。                                                                                                                          |
 | 実効値・設定元・ホスト既定値を表示                  |  ○   |    ○     |    ○    | `system config`。設定キーは下表。                                                                                                                                   |
+| 既存の単発成果物、使用済みソースの期限を短縮 | ○ | ○ | ○ | 設定画面、`system plan-retention` と `system apply-retention`（`POST /system/retention`）。全体または `--user` で指定。所有者のデータは所有者のみ変更可能。管理Webでは変更せずに次のページへ進むか、今のページの対象分だけ確定します。 |
 | 保持設定の変更・解除の影響を確認                    |  ○   |    ○     |    ○    | `system config preview <key> [value]` (`GET /system/config/preview`)。値を省略すると解除を確認。                                                                    |
 | 実効設定を上書き                                    |  ○   |    ○     |    ○    | `system config set`、または管理Webの「編集」。                                                                                                                      |
 | 上書きを解除してホスト既定値に戻す                  |  ○   |    ○     |    ○    | `system config reset <key> --reason <reason> --yes`、または管理Webの「ホスト既定値に戻す」。                                                                        |
@@ -147,8 +155,8 @@
 | Workerの状態・pause・resume・drain                  |  ○   |    ○     |    ○    | `worker status`、`worker pause`、`worker resume`、`worker drain`。                                                                                                  |
 | チケット署名鍵の一覧・失効                          |  ○   |    ○     |    ○    | `ticket-keys list`、`ticket-keys revoke`。管理画面の「システム」では、対象の旧鍵または失効記録がある場合のみ所有者に表示。                                                                                                                          |
 | 監査ログの表示・検索                                |  ○   |    ○     |    ○    | `audit list --format text` は管理画面と同じ操作単位で表示。`--outcome` で結果を絞り込む。JSON と API は全記録を保持し、`--result` は保存値に完全一致。`--view operations` で JSON も操作単位になる。                                                                                                                    |
-| 管理通知の一覧・詳細・既読                          |  ○   |    ○     |    ○    | `notifications list`、`notifications list --all`、`notifications get <id>`、`notifications seen <id> --yes`。管理Webの[通知](notifications.md)に未読数と履歴を表示。出力障害中はWorkerの通知を維持。空き容量の警告中は同じ障害の通知を追加しない。バックアップはOwnerのみ。既読は全員で共有。 |
-| 定期バックアップの状態・最終検証の表示              |  ○   |    ○     |    ○    | `backup status`。                                                                                                                                                   |
+| 管理通知の一覧、詳細、既読                          |  ○   |    ○     |    ○    | `notifications list`、`notifications list --all`、`notifications get <id>`、`notifications seen <id> --yes`。管理Webの[通知](notifications.md)に未読数と履歴を表示。出力障害中はWorkerの通知を維持。空き容量の警告中は同じ障害の通知を追加しない。バックアップ、フォント障害、外部送信の状態はOwnerのみ。既読は全員で共有。外部送信の設定とテストは「サーバーの設定」の表を参照。 |
+| 定期バックアップの状態、最終検証の表示              |  ○   |    ○     |    ○    | `backup status` と端末メニュー、`GET /backups/status` の省略可能な次回日時（nextRuns）でバックアップ、検証、システム整理の次回日時、予定なし、待機中を確認。                                                                                                                                                   |
 | バックアップ作成・検証を要求                        |  ○   |    ○     |    ○    | `backup create`、`backup verify`。                                                                                                                                  |
 | バックアップの保持日数・世代数・容量上限の確定      |  ○   |    ○     |    ○    | `backup retention set`、Admin API `POST /backups/retention`、または管理Webの「バックアップを残す期間と量」。確定時と以後のバックアップ成功時に整理。 |
 | バックアップの削除候補・容量予算・保持超過の確認    |  ○   |    ○     |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップを残す期間と量」。管理Webでは削除予定を日時で表示し、一覧に残す理由を表示。 |
@@ -168,6 +176,8 @@
 | アプリ更新の操作結果・ログを確認                    |  ○   |    ○     |    ○    | `update operation`。                                                                                                                                                |
 | 管理対象Node.jsとCorepackの版・候補・切替結果       |  ○   |    ○     |    ○    | `update status` のツールチェーン情報。適用は対応するAPT更新で自動実行。                                                                                             |
 
+管理Webで保存期限の変更時に `RETENTION_CHANGED` が返ったら、「最新の内容を確認」を押してください。同じ条件とカーソルでそのページを開き直し、入力した理由を引き継ぎます。新しい期限と対象件数を確認してから再度確定します。
+
 パッケージ検索（`tex packages`）では、通常は `.sty` と `.cls` を探します。実行環境の一覧を確認できない場合は、パッケージとフォントの検索に旧一覧を使い、`state: not_checked` を返します。旧一覧のパッケージ検索には、配布名や補助ファイルも含まれる場合があります。
 
 管理 CLI の各 HTTP 操作は [Admin OpenAPI](../openapi/admin.openapi.yaml) と
@@ -185,6 +195,7 @@
 
 ### 管理 Web でのジョブと API キーの操作
 
+- 理由を入力して取得する個別ファイル、入力ZIP、入力を含むジョブZIPは、対応ブラウザーでは保存先を選んで直接書き込みます。非対応の場合は1件32 MiBまでです。大きい場合は対応ブラウザーか、個別に取得を許可された管理キーで上記の `sources download` または `jobs download --include-source` を使ってください。
 - 管理 Web と `sources create` は、同じ所有者のZIPを再利用するときに保存先を確認します。原本がない場合やサイズが異なる場合は再利用の対象から外し、ほかに候補がなければ新しいSourceへのアップロードを求めます。
 - Source の予約（`POST /api/v1/source-tickets`）を同じ有効な `Idempotency-Key` で再送するとき、サイズまたは SHA-256 を変更すると `409 IDEMPOTENCY_CONFLICT` が返ります。両方が一致する場合の応答は Source の状態によって異なります。
   - 予約が有効で nonce が使用可能なら `200`（`uploadRequired: true`、`uploadTicket` 付き）。その後のアップロード（`PUT`）が成功すると `204` が返ります。
@@ -216,6 +227,11 @@
 | `renderer_memory_psi_limit_percent`            |  ○   |    ○     |    ○    | ○ `RENDERER_MEMORY_PSI_LIMIT_PERCENT`            |
 | `renderer_io_psi_limit_percent`                |  ○   |    ○     |    ○    | ○ `RENDERER_IO_PSI_LIMIT_PERCENT`                |
 | `resource_shortage_limit_minutes`              |  ○   |    ○     |    ○    | ○ `RESOURCE_SHORTAGE_LIMIT_MINUTES`              |
+| `preview_max_dpi`                              |  ○   |    ○     |    ○    | ×                                                |
+| `preview_max_edge_pixels`                      |  ○   |    ○     |    ○    | ×                                                |
+| `preview_max_pixels`                           |  ○   |    ○     |    ○    | ×                                                |
+| `preview_max_variants_per_page`                |  ○   |    ○     |    ○    | ×                                                |
+| `preview_max_variants_per_job`                 |  ○   |    ○     |    ○    | ×                                                |
 | `artifact_retention_hours`                     |  ○   |    ○     |    ○    | ○ `RENDER_ARTIFACT_RETENTION_HOURS`              |
 | `source_retention_hours`                       |  ○   |    ○     |    ○    | ○ `SOURCE_RETENTION_HOURS`                       |
 | `project_artifact_retention_hours`             |  ○   |    ○     |    ○    | ○ `PROJECT_ARTIFACT_RETENTION_HOURS`             |
@@ -224,11 +240,29 @@
 | `draft_preview_retention_hours`                |  ○   |    ○     |    ○    | ○ `DRAFT_PREVIEW_RETENTION_HOURS`                |
 | `draft_preview_keep_generations`               |  ○   |    ○     |    ○    | ○ `DRAFT_PREVIEW_KEEP_GENERATIONS`               |
 | `draft_preview_max_retained_bytes_per_project` |  ○   |    ○     |    ○    | ○ `DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT` |
+| `source_history_retention_days` | ○ | ○ | ○ | ○ `SOURCE_HISTORY_RETENTION_DAYS` |
+| `audit_log_retention_days` | ○ | ○ | ○ | ○ `AUDIT_LOG_RETENTION_DAYS` |
+| `allow_project_artifact_pinning` | ○ | ○ | ○ | ○ `ALLOW_PROJECT_ARTIFACT_PINNING` |
+| `project_output_mode` | ○ | ○ | ○ | ○ `PROJECT_OUTPUT_MODE` |
 | `job_history_retention_days`                   |  ○   |    ○     |    ○    | ○ `JOB_HISTORY_RETENTION_DAYS`                   |
 
-管理 CLI の `system config preview`、`set`、`reset` では `--user <id>`、同じ管理 API では `userId` で利用者を指定できます。対象は単発成果物・Source・Project 成果物・通常プレビュー・ログの時間です。利用者別の値にはサーバーの実効値が上限として適用されます。指定を解除するとサーバーの値を継承します。利用者別設定は管理 Web では未対応です。
+「PNG の上限」はサイズ指定時の解像度（150～1,200 DPI）、長辺（1～8,192 px）、画素数（1～16,000,000）、1ページのサイズ数（1～8）、1ジョブのサイズ数（1～200）です。各範囲の最大値が既定値です。たとえば `n624-latex admin system config set preview_max_dpi 300 --reason Capacity --yes` で変更できます。生成済みの画像と通常の150 DPIはそのままです。[測定と固定の制限](lazy-previews.md)も参照してください。
 
-`allow_project_artifact_pinning` は管理 CLI と管理 API で全体または利用者に設定できます。既定は 1 です。0 にすると新しい最終版・個別保存・自動保存を禁止します。受付時または公開時に禁止されているジョブの自動保存は行いません。禁止の解除には Owner 権限が必要です。既存の保存指定は解除されません。`system config preview allow_project_artifact_pinning --json` で現在値と解除後の値を確認できます。
+管理画面のジョブ詳細では、PNGの予定寸法を表示します。上限を超えると分かった場合は保存を無効にし、計算できればそのページの最大値を示します。ページ寸法の記録がない場合も保存を試せます。
+
+`GET /users/{id}` の `limits` で、保存容量（`max_user_storage_bytes`）と未完了ジョブ数（`max_user_active_jobs`）の使用量、実効値、設定元、サーバーの値を確認できます。`PATCH /system/config` と `POST /system/config/reset` に `userId` と理由を指定します。引き上げ（解除で上がる場合を含む）と Owner の変更は Owner のみ可能です。管理者が指定した上限はサーバーの値を超えません。既存の保存物や受付済みのジョブには影響しません。
+
+管理 CLI の `system config preview`、`set`、`reset` では `--user <id>`、同じ管理 API では `userId` で利用者を指定できます。対象は単発成果物、Source、Project 成果物、通常プレビュー、ログの時間です。利用者別の値にはサーバーの実効値が上限として適用されます。指定を解除するとサーバーの値を継承します。管理 Web の利用者別の上限画面でも変更、解除できます。
+
+`allow_project_artifact_pinning` は管理 Web、管理 CLI、管理 API で全体または利用者に設定できます。CLI では `allow`（既定）または `deny` を指定します。`deny` にすると新しい最終版、個別保存、自動保存を禁止します。受付時または公開時に禁止されているジョブの自動保存は行いません。禁止の解除には Owner 権限が必要です。既存の保存指定は解除されません。`system config preview allow_project_artifact_pinning --json` で現在値と解除後の値を確認できます。
+
+管理画面、管理 CLI、管理 API で `source_history_retention_days` と `audit_log_retention_days` に指定できる値は 1～36500 日です。次の整理から既存の履歴にも適用します。ホストの環境変数（`SOURCE_HISTORY_RETENTION_DAYS`、`AUDIT_LOG_RETENTION_DAYS`）に 36500 日を超える値が設定されている場合、管理設定の上書きを解除すると、その値に戻ります。解除を含む延長は Owner のみ可能です。
+
+新規プロジェクトの `project_output_mode` は `timed`（期限付き）、`final`（最終版のみ、既定）、`individual`（選んだ変換）、`latest`（成功した最新の変換）、`all`（成功した変換すべて）です。管理 API、JSON、環境変数では `deny=0`、`allow=1`、保存方式は順に 1～5 です。全体または利用者別のどちらかで期限なしの保存を禁止すると、既定の方式にかかわらず、その利用者の新規プロジェクトは `timed` で始まります。利用者別の許可で全体の禁止は解除できません。
+
+管理画面で既存データの期限を変更するときは、「変更するデータ」で変換結果か入力ファイルを選び、「適用範囲」で1人の利用者か全員を選びます。確定前に、データの種類と利用者の識別子または「全員」の表示を確認します。利用者別の上限画面では、保存容量と同時変換数だけに使用量を表示します。
+
+管理 API の Source とジョブの `retention` は、期限、設定元、保持理由を示します。参照先の名前と ID は含みません。既存データの整理では、ページごとに確認した変更を適用できる期限を `expiresAt` に示します。保存期限がある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。項目の `reasons` は整理を見送る理由です。
 
 `project_artifact_retention_hours` は新規ジョブの通常期限です。保存方式の変更と一括解除（`release-all`）はプロジェクト所有者が行います。管理設定の対象外です。一括解除でも最終版は保護されます。ほかの保存理由がない成果物はジョブに記録された期限に戻ります。すでに期限が過ぎていれば取得できません。
 
@@ -271,6 +305,7 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 | 初回のOIDC署名アルゴリズムを指定                       |  ○   |    ○     |       ○       | △ `OIDC_ALLOWED_ALGORITHMS`                                                                 | OIDCを有効にした場合にアルゴリズムを選択。                                                                                                            |
 | 既存Ownerの認証方法を準備・OIDC秘密を登録              |  ○   |    ○     |       ○       | ×                                                                                           | ウィザードで必要な場合に入力。コマンドは `server auth prepare-owner`。                                                                                |
 | 既存OIDCの署名アルゴリズムを変更                       |  ○   |    ○     |       ○       | △ `OIDC_ALLOWED_ALGORITHMS`                                                                 | OIDCを有効にした場合にアルゴリズムを選択。                                                                                                            |
+| 保存済みPDFのプレビュー用に以前の描画イメージを残す | ○ | ○ | ○ | ○ `IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES` | `operator.keepPreviewRuntimes` は既定でオン。オフにすると容量を節約できます。元のイメージがなければ未作成のページは現在のイメージで作るため、見た目が変わることがあります。 |
 | 既存サーバーのRuntimeビルダーを選択・確認 | ○ | ○ | ○ | ○ `RENDERER_MANAGER_BUILDER` | [事前準備](runtime-builder.md)後に `operator.managerBuilder` を変更。使用中のビルダーは `get activeRuntimeBuilder` で確認。既定はオフ。 |
 | 既存サーバーのRuntime制限20項目を変更                  |  ○   |    ○     |       ○       | ○ [次の表](#ホストの制限値)                                                                 | 対話ではカテゴリから変更する項目を選択。                                                                                                              |
 | Runtime制限の実効値・設定元を確認                      |  ○   |    ○     |       ○       | —                                                                                           | 上書き解除は管理CLIの `system config reset` または管理Web。                                                                                           |
@@ -287,6 +322,8 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 | セットアップの状態を確認・中断を復旧                   |  ○   |    ○     |       ○       | —                                                                                           | コマンドは `config status` と `config recover`。対話の復旧は初回・Ingressの `RECOVER`。                                                               |
 | サービス・資格情報・Ownerの準備状態をまとめて確認      |  ○   |    ○     |       ○       | —                                                                                           | `config status` の `diagnostics`。サービスは起動しない。                                                                                              |
 | 設定の適用・復旧を監査ログに記録                       |  ○   |    ○     |       ○       | —                                                                                           | 既存・Ingressが対象。コマンドは `config apply --reason` で理由を追加。                                                                                |
+| HTTPS リレーの確認、有効化、無効化 | ○ | ○ | ○ | — | `server ai https status`、`enable`、`disable`。JSON 出力は `--json`。変更はプレビュー後に `--approval ID` で確定。エージェントと同じ鍵を使用。Remote MCP の停止・失敗を確認できた場合は、起動せずに次回起動時の無効化を保存。 |
+| 通知の外部送信（Webhook、SMTP）の設定、停止、テスト | ○ | ○ | ○ | — | 導入後に「通知の送信」で設定。Webと対話では送信方法とIDを確認して保存済みの宛先にテスト送信。Webではその送信方法の変更を先に適用。Webと対話では確認中に同じ送信方法の宛先や通知の種類が変わると、設定・停止・テストには再確認が必要。コマンドは `server notifications status`、`set`、`test`、`disable`。[設定手順](notifications.md#外部送信)。 |
 | チケット署名鍵の確認・交換・削除 | ○ | ○ | ○ | △ `TICKET_SIGNING_KID` | 既存ホストの `server ticket-keys status`、`rotate`、`remove`。理由と承認 ID で確定。中断後は `server config recover`。 |
 | 定期バックアップの復元内容を確認・承認・中断後に復旧 | ○ | ○ | × | — | 既存ホストのみ。設定の対話メニューまたは `server restore preview` で登録フォントの置換有無と件数も確認。`restoreFonts: false` なら現在のフォントを残します。`apply --approval` で確定。中断後は `recover`。復元後は緊急停止。[復旧手順](public/backups.md)を参照。 |
 | アプリ更新による復旧状態を確認                         |  ○   |    ○     |       ○       | —                                                                                           | 別コマンドの `server recovery status`。                                                                                                               |
@@ -371,7 +408,7 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 | Projectの保存量とSourceの保持元を確認                 |  ○   |    ○     |    ○    | `projects storage`。公開Webは「保存容量と改訂の整理」で内訳と削除できない理由を表示。参照IDの一覧はCLIまたはApp APIで確認。 |
 | 保存容量の変換結果を並べ替え | × | × | ○ | 大きい順（既定）、新しい順、古い順。App API の `GET /app/api/v1/jobs` に `sort=size`、`sort=newest`、`sort=oldest` を指定。省略時は変換履歴。 |
 | 保存版の明示的な保護と、選択した保存版の計画・整理    |  ○   |    ○     |    ○    | `projects protect`、`unprotect`、`plan-cleanup`、`cleanup`、`cleanup-status`。CLIでは `planHash` と `--yes` が必要。Webでは選択後に削除内容を確認。 |
-| 一時的なSourceの一覧、詳細、期限、ファイル一覧        |  ○   |    ○     |    ○    | `source list`、`source get`。本人の検索は `source list --file-name … --project … --date YYYY-MM-DD`。APIの `date` とCLIの `--date` はUTC。代わりに `createdFrom` 以上 `createdBefore` 未満のUTC日時（CLIは `--created-from` と `--created-before`）を指定可能。公開Webの日付は端末のタイムゾーン。「保存容量」の入力ファイル一覧で作成日時と保存状況を確認。ファイル名で検索すると、一致したパスと、そのページでファイル一覧がなく検索できなかった件数を表示。 |
+| 一時的なSourceの一覧、詳細、期限、ファイル一覧        |  ○   |    ○     |    ○    | `source list`、`source get`。本人の検索は `source list --file-name … --project … --date YYYY-MM-DD`。APIの `date` とCLIの `--date` はUTC。代わりに `createdFrom` 以上 `createdBefore` 未満のUTC日時（CLIは `--created-from` と `--created-before`）を指定可能。公開Webの日付は端末のタイムゾーン。「保存容量」の入力ファイル一覧で作成日時と保存状況を確認。ファイル名で検索すると、一致したパスと、そのページでファイル一覧がなく検索できなかった件数を表示。Sourceの詳細で本人の変換履歴を新しい順に確認。App API は `GET /app/api/v1/jobs?sourceId=…`。 |
 | 一時的なSourceの元のZIP・単独ファイルを取得           |  ○   |    ○     |    ○    | `source download`、`--file`。                                                                                                                                          |
 | JobのSourceと成果物をまとめて取得                     |  ○   |    ○     |    ○    | `jobs download --include-source` は個別保存。`jobs download --bundle` は `manifest.json` 付きのZIP。Webでも単発Jobと保存版の結果から取得。保存版の原本には `render:project:read` も必要。下書きでは `omitted` に理由と取得方法を記載。HTTP APIは `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`。              |
 | 共有下書きの編集、保存、試し描画                      |  ○   |    ○     |    ○    | `draft show/open/get/put/save/render`。コマンドの `draft show` は `--page-size` と `--cursor` で一覧を分割取得できます。本文はUTF-8テキスト。対話では現在の版を表示して一括反映。試し描画後に状態、結果、エラーを確認。 |
@@ -404,6 +441,6 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 操作、選択肢、利用条件、設定キー、権限が変わる変更では、同じPRで該当行と確認基準を更新します。新設・削除されたコマンドや画面、設定は行も追加・削除します。列の名前は「対話」「コマンド」「設定ファイル」と各Webの名前にそろえます。**×** を **○** に変える場合は、「まだ×の項目」からも外し、対象経路で操作を確認します。
 
 - [管理CLI](../apps/admin-cli/src/index.ts), [管理Webの操作](../apps/admin-web/src/browser/admin/), [Admin API](../apps/admin-api/src/routes/)
-- [既存設定CUI](../deploy/scripts/server-setup-cui.mjs), [初回とIngressのCUI](../deploy/scripts/server-setup-initial-cui.mjs), [Webウィザード](../deploy/scripts/server-setup-browser.ts)
+- [既存設定CUI](../deploy/scripts/server-setup-cui.mjs), [初回、Ingress CUI](../deploy/scripts/server-setup-initial-cui.mjs), [Webウィザード](../deploy/scripts/server-setup-browser.ts)
 - [管理APIの設定キー](../packages/database/src/runtime-settings.ts), [サーバー構成の制限](../packages/server-setup-core/src/runtime-review.mjs)
 - [利用者CLI](../apps/cli/src/index.ts), [接続メニュー](../apps/cli/src/connection-menu.ts), [公開Web](../apps/admin-web/src/browser/app.ts)

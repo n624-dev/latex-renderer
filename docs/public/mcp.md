@@ -4,9 +4,9 @@ category: AIとMCP
 title: AI連携（このサイト）
 description: OAuthで接続するRemote MCPと、ローカルファイルを扱うLocal MCPの使い分けです。
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "1d7c6f14e05d"
+revision: "441876e3cc40"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
@@ -50,6 +50,8 @@ Renderer の承認画面で、変換の中止と保存済みプロジェクト�
 編集前に `get_project_document_state` で確認した `conditions.version` を、`update_project_file` または `save_project_draft` の `conditionsVersion` に指定します。取得結果が `conditions: null` の場合は `conditionsVersion: null` を指定します。
 
 保存した最終版を `render_project_revision` で描画し、成功時も同じジョブで `get_render_diagnostics` を確認します。`get_render_artifacts` のPDFの `pageCount` を使い、`get_render_preview` で必要な物理ページを取得して全ページを確認します。保存したTeX ZIPと確認済みのPDFを取得するときは、`get_project_revision_downloads` に `projectId`、`revisionId`、確認した `jobId` を指定します。PDFのSHA-256と取得期限を結果で確認できます。
+
+`delete_project` — 削除後は版の原稿ZIPを取得できません。必要な版は先に保存してください。
 
 `get_render_status` は `waitSeconds` 秒（0〜10）まで待てます。未完了なら `nextCheckSeconds` 秒後に再確認します。`get_render_status` と `get_render_diagnostics` では `compact: true` でファイル一覧やログを省けます。`gateway_busy` の場合は `retryAfterSeconds` 秒待ちます。
 
@@ -213,7 +215,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `apply_project_revision_cleanup`                                                                           | 利用者が確認した改訂の参照を外し、監査ログに記録する。 `render:project:delete` が必要。結果には対象の Source ZIP が残っている理由を表示する。計画の変更や保護指定で適用が拒否された場合は、残った改訂とその理由も表示する。同じ選択と `planHash` を24時間以内に再送すると、元の結果を取得できる。 |
 | `get_project_revision_cleanup_status`                                                                      | `projectId` と `planHash` で整理済みの改訂を確認する。 `render:project:read` が必要。結果は整理後24時間取得できる。 |
 | `get_project_output_retention` | [プロジェクトの成果物の保持設定を表示](/docs/projects/#project-output-retention)（`render:project:state:read`） |
-| `update_project_output_retention` | `hours` で新規ジョブの保持時間を設定し、`inherit` で現在の既定値に戻します。`target` で1件を変更する前に `plan.job` を確認してください。短縮するとすぐに失効する場合があります。 先に影響を確認し、了承を得てから `planHash` を付けて再送します。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
+| `update_project_output_retention` | `cleanup` — 保護されていない結果を削除 (`plan.cleanup`). `hours` で新規ジョブの保持時間を設定し、`inherit` で現在の既定値に戻します。`target` で1件を変更する前に `plan.job` を確認してください。短縮するとすぐに失効する場合があります。 先に影響を確認し、了承を得てから `planHash` を付けて再送します。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
 | `get_project_final_version` | Project の最終版と `selectionRevision` を確認する。 `render:project:state:read` が必要 |
 | `update_project_final_version` | [Project の最終版](/docs/projects/#project-final-version)（`render:project:state:write`） |
 | `get_project_draft` / `get_project_draft_file`                                                             | 共有下書きの版と本文を読む。`render:draft:read` が必要                                                                               |

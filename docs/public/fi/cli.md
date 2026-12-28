@@ -4,13 +4,15 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "a6627eb713f5"
-translatedFrom: "a5b066c19a0d"
+revision: "68aeb5072cfa"
+translatedFrom: "1200e0c5d49f"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
+
+Saat ohjeet päätteen kielellä komennolla `n624-latex render --help` tai `n624-latex admin --help`. Käytä palvelimella komentoa `sudo n624-latex server config --help --format text`. Palvelinasetusten oletustuloste on JSON. Lisää skripteissä asiakirja- ja hallintakomentoihin `--json`.
 
 Suorita päätteessä `n624-latex` ilman argumentteja tai käytä komentoa `n624-latex menu` (`latex-render menu`). Valitse numero. Esc tai Ctrl+C palaa takaisin tai sulkee valikon. Yhteys vaihtuu vain tämän istunnon ajaksi. Hylkää poistaminen tai korvaaminen painamalla Enter. Valikko ei avaudu, jos käytät valintaa `--json` tai ohjaat syötteen tai tulosteen muualle.
 
@@ -217,7 +219,7 @@ n624-latex projects delete <projectId> --yes
 - **`save`** valmistelee kansion tai ZIP-tiedoston syötteeksi ja tallentaa projektiin muuttumattoman version. Valitsimella `--svg` version alkuperäiset tulostusmuodot ovat PDF ja SVG.
 - **`render`** luo työn tallennetusta versiosta. Vain `--svg` ohittaa tallennetut tulostusasetukset. Jos lähetyksen vastaus katoaa, toista komento 24 tunnin kuluessa samoilla valitsimilla ja virheessä näkyvällä `--idempotency-key`-arvolla. Käytä uutta avainta, kun haluat uuden työn.
 - **`list`, `get` ja `jobs`** hyväksyvät valitsimen `--cursor` seuraavan sivun hakemiseen.
-- **`delete`** piilottaa projektin luettelosta. Olemassa olevia töitä ei poisteta heti.
+- **`delete`** piilottaa projektin luettelosta. Olemassa olevia töitä ei poisteta heti. Poiston jälkeen et voi ladata versioiden lähdetiedostoja ZIP-paketteina. Tallenna tarvittavat paketit ensin.
 
 ### Jaettu luonnos {#cli-draft}
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Muuta tulosten säilytysasetuksia {#project-output-retention}
 
+`cleanup` — Poista suojaamattomat tulokset. Vahvista kukin sivu 15 minuutin kuluessa. Suojatut tulokset säilyvät. Muut poistuvat käytöstä heti. Tilaa vapautuu siivouksen yhteydessä.
+
 `hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti.
 
 [Näytä projektin tulosten säilytysasetukset](/fi/docs/projects/#project-output-retention). Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `--plan-hash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. Ota `individual` käyttöön ennen toimintoa `pin`. Toiminto `release` toimii kaikissa tiloissa.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

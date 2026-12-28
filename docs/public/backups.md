@@ -6,7 +6,7 @@ description: 定期バックアップと更新時の復旧点の違い、確認�
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "738d1a09d59c"
+revision: "9d05a7a14185"
 ---
 
 ## 何が保存されるか
@@ -38,6 +38,8 @@ revision: "738d1a09d59c"
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+管理画面と端末には、systemd が予定するバックアップ、検証、システム整理の次回日時が表示されます。待機中は日時の代わりに待機状態が表示されます。検証は標準では手動です。
 
 作成が終わったら `n624-latex admin backup verify` を実行し、`n624-latex admin backup status` の `latestVerification` に対象のファイル名と検証時刻が載ることを確認します。バックアップはサーバーの `BACKUP_DIRECTORY` に保存します。既定値は `/var/lib/latex-renderer/backups` です。`backup` コマンドに未対応の版では上記の管理画面を使えます。
 

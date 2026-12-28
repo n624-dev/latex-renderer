@@ -1615,6 +1615,10 @@ describe("user Web application API", () => {
       id: rendered.jobId,
       status: "succeeded",
       retentionExpiresAt: null,
+      retention: expect.objectContaining({
+        state: "none",
+        reasons: ["hold"],
+      }) as unknown,
       expiredAt: null,
     };
     const keptDetail = await app.request("/app/api/v1/jobs/" + rendered.jobId, {
@@ -1754,6 +1758,9 @@ describe("user Web application API", () => {
       status: "succeeded",
       expiredAt: null,
       retentionExpiresAt: recentDeadline(720),
+      retention: { state: "timed", deadline: recentDeadline(720) },
+      previewRetention: { deadline: recentDeadline(24) },
+      logRetention: { deadline: recentDeadline(48) },
       previewExpiresAt: recentDeadline(24),
       logExpiresAt: recentDeadline(48),
     });

@@ -4,10 +4,10 @@ category: Solução de problemas e segurança
 title: Segurança de contas e documentos
 description: Proteja as credenciais e os arquivos enviados e conheça os limites de acesso do renderizador e da administração.
 navOrder: 71
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "78e1ecc7e1f5"
-translatedFrom: "695a644f6e6e"
+revision: "7efe9f959d22"
+translatedFrom: "395636dd5b7c"
 ---
 
 - Se uma chave de API vazar, peça ao administrador que a revogue imediatamente e emita outra.
@@ -24,6 +24,16 @@ translatedFrom: "695a644f6e6e"
 O sistema trata todas as fontes LaTeX e anexos como entradas não confiáveis. Links simbólicos, acesso do TeX ao shell, execução de comandos externos e conexões de rede para fora do contêiner ficam desativados. Respeite o isolamento, os tempos limite e os limites de arquivos.
 
 ## Áreas públicas e administrativas {#公開領域と管理領域}
+
+**Permissão para baixar arquivos de entrada** — Antes de permitir o download de arquivos de entrada de outros usuários, confira o nome de exibição ou o nome da chave, o ID e a permissão atual. Só proprietários podem dar acesso separado a administradores e chaves da API de administração. O acesso começa desativado, mesmo para `admin:*`. Cada download administrativo registra o motivo e o resultado. Se o acesso mudar antes da confirmação, abra a janela novamente e confira a configuração atual. Retirar a permissão não revoga a chave de API.
+
+Sem gravação direta no disco, pode transferir até 32 MiB. Para ficheiros maiores, use um navegador com gravação direta ou a CLI de administração com transferência em fluxo e uma chave autorizada em separado.
+
+Mesmo com permissão para baixar arquivos, quem tem o papel de Administrador não pode baixar arquivos de entrada de uma conta com o papel de Proprietário. Para baixar esses arquivos pela administração, o usuário que os analisa no navegador ou a conta associada à chave da API de administração também precisa ter o papel de Proprietário. O usuário conectado no navegador ou a chave usada precisa de uma permissão de download própria.
+
+Somente administradores e proprietários ativos podem receber acesso. A chave de administração deve ser válida e a conta de serviço deve estar ativa e pertencer a um desses usuários. Você pode revogar o acesso mesmo após a expiração da chave.
+
+Administradores podem emitir ou rotacionar chaves de renderização para contas de serviço de usuários sem o papel de Proprietário. Para contas de serviço de proprietários, só proprietários podem fazer isso. Com `render:read:own`, quem emite ou rotaciona a chave pode listar e ler os arquivos de entrada desse usuário e consultar seus resultados sem a permissão de download administrativo. O registro de auditoria inclui as emissões e rotações bem-sucedidas.
 
 A documentação e os downloads públicos, as páginas autenticadas (`/app/` e `/admin/`) e a API de renderização têm rotas separadas sob uma única origem HTTPS canônica.
 

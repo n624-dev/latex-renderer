@@ -399,6 +399,8 @@ export function mayUseRendererTool(
 
 export const localMcpCapabilitiesPreference = "renderer-mcp-capabilities";
 export const localMcpOperationAvailabilityPreference = "operation-availability";
+export const localMcpPreviewLimitsPreference =
+  "operation-availability, preview-limits";
 export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const localMcpManifestResourcesPreference = "render-manifest-resources";
 export const localMcpPdfDetailsPreference = "render-production-v3";
@@ -419,7 +421,10 @@ export const localMcpDocumentRequirementsPreference =
 export const localMcpExternalProcessingPreference =
   "document-requirements-external-processing";
 export const localMcpCleanupRetentionPreference = "revision-cleanup-retention";
-export { storageDiagnosticsPreference } from "./storage-diagnostics.js";
+export {
+  storageDiagnosticsPreference,
+  storageLimitsPreference,
+} from "./storage-diagnostics.js";
 export const maxPreviewPagesPerRequest = 8;
 export const maxPreviewSheetPages = 4;
 export const maxLocalPreviewDownloadPages = 100;
@@ -452,6 +457,26 @@ export const rendererMcpResourceUris = {
   "source-file": "latex-renderer://sources/{sourceId}/file/{sha256}{?path}",
 } as const;
 
+export const retentionSchema = z.strictObject({
+  deadline: z.string().nullable(),
+  state: z.enum(["timed", "none", "unknown"]),
+  origin: z.enum(["host", "user", "project", "unknown"]),
+  reasons: z.array(
+    z.enum([
+      "host",
+      "user",
+      "project",
+      "final",
+      "hold",
+      "job",
+      "revision",
+      "download",
+      "unknown",
+    ]),
+  ),
+});
+export type Retention = z.infer<typeof retentionSchema>;
+
 export const sourceDownloadIdSchema = z.string().regex(/^source_[a-f0-9]{32}$/);
 export const sourceDownloadPathSchema = z.string().min(1).max(2_560);
 export const sourceDownloadTargetSchema = z.strictObject({
@@ -476,6 +501,7 @@ export const sourceDownloadSummarySchema = z.object({
   expiresAt: z.string().nullable(),
   retentionReason: z.enum(["project", "job"]).optional(),
   matchedPath: z.string().optional(),
+  retention: retentionSchema.optional(),
 });
 export const sourceDownloadPageSchema = z.object({
   items: z.array(sourceDownloadSummarySchema),

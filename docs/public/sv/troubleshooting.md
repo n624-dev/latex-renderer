@@ -6,8 +6,8 @@ description: Hitta orsaken till problem med inloggning, installation, konverteri
 navOrder: 60
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ab8877414c85"
-translatedFrom: "84279398c65c"
+revision: "f126c0c507ed"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## Börja här {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "84279398c65c"
 Öppna [Aviseringar](/admin/notifications/) i administrationsmenyn för att se öppna problem och historik. Siffran visar antalet olästa öppna aviseringar. Följ länken i aviseringen för att undersöka problemet. Att markera den som läst för alla stänger inte problemet.
 
 Administratörer kan köra `n624-latex admin notifications list` eller välja `notifications` i menyn `n624-latex admin`. Lägg till `--all` för historik. `n624-latex admin notifications get ID` visar detaljer. `n624-latex admin notifications seen ID --yes` markerar aviseringen som läst för alla. Den stängs när problemet är löst. Bara ägare ser aviseringar om säkerhetskopior.
+
+[Skicka aviseringar](/sv/docs/server-setup/#notification-delivery) — Servern meddelar när ett problem uppstår och löses och gör upp till fem försök. Ägare kan kontrollera fel och kölängd, korrigera inställningarna och skicka ett test.
 
 ## Vanliga problem {#代表的な問題}
 

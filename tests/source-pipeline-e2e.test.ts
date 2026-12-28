@@ -5,6 +5,8 @@ import {
 } from "../apps/renderer-worker/src/pdf-inspection.js";
 import {
   DOCUMENT_CHECKER_VERSION,
+  plannedPreviewSize,
+  previewRelativePath,
   documentProbeSchema,
   type DocumentProbe,
   type PdfInspectionInput,
@@ -941,6 +943,30 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(pageInfo).toMatch(
           /Page\s+2 CropBox:\s+10\.00\s+10\.00\s+400\.00\s+550\.00/u,
         );
+        const document = defined(f.database.previews.document(target.jobId));
+        const sizes = defined(f.database.previews.pageSizes(document));
+        // Compare the same calculation used by both browser views with real
+        // PNG headers, including the rotated page with a smaller CropBox.
+        for (const [page, resolution] of [
+          [1, { mode: "dpi", value: 96 }],
+          [2, { mode: "widthPx", value: 801 }],
+          [3, { mode: "heightPx", value: 607 }],
+        ] as const) {
+          const planned = plannedPreviewSize(
+            defined(sizes[page - 1]),
+            resolution,
+          );
+          if (page === 2) expect(planned.width).toBeGreaterThan(planned.height);
+          const png = await f.withPreviewWorker(() =>
+            f.renders.artifact(
+              pdfTestIdentity,
+              target.jobId,
+              previewRelativePath(page, resolution),
+            ),
+          );
+          expect(png.bytes.readUInt32BE(16)).toBe(planned.width);
+          expect(png.bytes.readUInt32BE(20)).toBe(planned.height);
+        }
         const fontInfo = observation(report, "font-info");
         expect(fontInfo).toMatch(/HaranoAjiMincho/u);
         expect(fontInfo).toMatch(

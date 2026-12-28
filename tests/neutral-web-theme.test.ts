@@ -1,3 +1,7 @@
+import { icon } from "../apps/admin-web/src/assets/icons.js";
+import { favicon } from "../apps/admin-web/src/favicon.js";
+import { accountIcon } from "../apps/remote-mcp/src/consent-icon.js";
+import { productIcon } from "../apps/public-mcp-gateway/src/consent-icon.js";
 import { consentStyle as relay } from "../apps/remote-mcp/src/consent-style.js";
 import { consentStyle as gateway } from "../apps/public-mcp-gateway/src/consent-style.js";
 import { tokens } from "../apps/admin-web/src/assets/styles/tokens.js";
@@ -37,6 +41,15 @@ describe.each(stylesheets)("neutral theme: %s", (_name, css) => {
 
 it("ships matching offline components", () => {
   expect(relay).toBe(gateway);
+  expect(accountIcon).toBe(icon("account"));
+  expect(productIcon).toBe(
+    favicon.replace("<svg", '<svg width="22" height="22" aria-hidden="true"'),
+  );
+  for (const svg of [accountIcon, productIcon]) {
+    expect(svg).not.toMatch(
+      /<(?:script|style|image|foreignObject|use)\b|(?:href|src|on\w+|style)\s*=|url\((?!#)/i,
+    );
+  }
   expect(setupStyle).toBe(setupCss);
 });
 

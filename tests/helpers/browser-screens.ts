@@ -34,6 +34,7 @@ interface Screen {
 export const widths = { narrow: 390, wide: 1440 };
 export const height = 900;
 const editorPath = `/app/projects/${projectId}/edit/`;
+const fonts = { path: "/app/fonts/", ready: "#font-list [data-action=detail]" };
 const openDialog = (name: string) => async (page: Page) => {
   await page.locator("#editor-more summary").click();
   await page.locator(`[data-editor-dialog="${name}"]`).click();
@@ -161,7 +162,7 @@ export const screens: Record<string, Screen> = {
   },
   "app: source": {
     path: `/app/sources/${sourceId}/`,
-    ready: "#app-source-detail table",
+    ready: "#app-source-jobs[data-source-ready] [data-bundle]",
   },
   "app: projects": { path: "/app/projects/", ready: "#app-projects tbody tr" },
   "app: project": {
@@ -178,6 +179,14 @@ export const screens: Record<string, Screen> = {
   "app: revision cleanup": {
     path: `/app/projects/${projectId}/storage/`,
     ready: "#storage-rows tr",
+  },
+  "app: fonts": fonts,
+  "app: upload font": {
+    ...fonts,
+    prepare: async (page) => {
+      await page.locator("#font-upload").click();
+      await page.locator("dialog[open] input[type=file]").waitFor();
+    },
   },
   "app: environment": {
     path: "/app/environment/",

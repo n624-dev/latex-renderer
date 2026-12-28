@@ -4,10 +4,10 @@ category: Progetti
 title: Preparare i file TeX e ZIP
 description: Scegli i file da inviare, controlla i limiti e configura modelli e bibliografie per ciascun motore.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "aaeb55b1cabe"
-translatedFrom: "b40b428f880a"
+revision: "72284423b8c0"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Struttura del progetto {#構成}
@@ -67,7 +67,7 @@ I documenti convertiti nell’applicazione web (`/app/`) vengono salvati nei pro
 
 - **Registrazione automatica delle revisioni.** Ogni nuova combinazione di contenuto, documento principale, motore e formati di output viene salvata come revisione del progetto. Le revisioni precedenti restano nella cronologia. Anche la modifica dei caratteri selezionati o del profilo di creazione genera una nuova revisione.
 - **Convertire una revisione precedente.** Fai clic su **Converti di nuovo** per usare il documento e il motore salvati. Se cambi il formato di output in questa fase, il risultato viene aggiunto alla cronologia delle conversioni della stessa revisione.
-- **Condivisione ed eliminazione.** Applicazione web, CLI, API HTTP e MCP condividono progetti e revisioni dell’utente. Eliminare un progetto ne nasconde la registrazione. Gli input e gli output esistenti vengono rimossi secondo i tempi di conservazione. Per un’eliminazione completa e immediata contatta l’amministratore. Gli input referenziati da revisioni attive concorrono alla quota dell’utente. Consulta [Condivisione e conservazione](/it/docs/reference/#保存プロジェクトの共有-保持).
+- **Condivisione ed eliminazione.** Applicazione web, CLI, API HTTP e MCP condividono progetti e revisioni dell’utente. Eliminare un progetto ne nasconde la registrazione. Gli input e gli output esistenti vengono rimossi secondo i tempi di conservazione. Per un’eliminazione completa e immediata contatta l’amministratore. Gli input referenziati da revisioni attive concorrono alla quota dell’utente. Consulta [Condivisione e conservazione](/it/docs/reference/#保存プロジェクトの共有-保持). Dopo l’eliminazione non potrai scaricare gli ZIP dei sorgenti delle versioni. Salva prima quelli che ti servono.
 
 Dal menu della revisione (…) consulta le conversioni e scegli la versione finale. Eliminando il progetto perdi la bozza. Lo ZIP dell’ultima revisione esclude le modifiche non salvate.
 
@@ -76,6 +76,12 @@ Dal menu della revisione (…) consulta le conversioni e scegli la versione fina
 Se serve spazio, scegli un progetto e rimuovi le vecchie revisioni. Le revisioni spariscono subito e per sempre. Lo spazio si libera dopo la scadenza e la fine della protezione dei backup.
 
 ### Cambia la conservazione dei risultati {#project-output-retention}
+
+**Elimina risultati non protetti** — Conferma entro 15 minuti. Solo i risultati contrassegnati per l’eliminazione in questa pagina diventano subito inaccessibili. La pulizia può liberare spazio in seguito. Ogni pagina indica entro quando puoi applicare le modifiche. La scadenza di conservazione di ogni risultato è indicata separatamente.
+
+**Pagina successiva senza eliminare** lascia invariata questa pagina. Il pulsante di eliminazione mostra quanti risultati verranno eliminati solo da questa pagina. Dopo la conferma, verifica quanti ne sono stati eliminati. Se c’è un’altra pagina, scegli **Esamina i candidati rimanenti**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito.
 
@@ -92,6 +98,8 @@ La modalità vale per i nuovi lavori. I risultati protetti restano fino alla rim
 - `individual` — Applica `individual` prima di usare `pin`. Puoi usare `release` in qualsiasi modalità.
 
 Se l’amministratore blocca le nuove conservazioni a lungo termine, la modalità attuale resta visibile. Puoi passare a `timed` o `final` e revocare le conservazioni esistenti.
+
+Se il server o l’account vieta la conservazione senza scadenza, i risultati dei nuovi progetti scadono indipendentemente dall’opzione predefinita. I risultati già salvati senza scadenza restano tali.
 
 Controlla e spiega gli effetti. Ripeti con `planHash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta.
 

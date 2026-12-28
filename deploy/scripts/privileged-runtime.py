@@ -2910,10 +2910,10 @@ def launch_setup(pins, operation, expected, args):
         allowed = ["TERM"]
         image = r"sha256:[a-f0-9]{64}"
         match operation, args:
-            case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth", "ticket-keys", "restore"):
+            case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth", "ticket-keys", "notifications", "restore"):
                 entry = scripts + "n624-latex-server.mjs"
                 allowed += ["SUDO_USER", "SUDO_UID"]
-                if verb in ("setup", "ticket-keys", "restore"):
+                if verb in ("setup", "ticket-keys", "notifications", "restore", "ai", "chatgpt", "config", "auth"):
                     allowed.append("N624_SETUP_LOCALE")
                 args = caller_file_options(args)
             case "apply-published", []:
@@ -3075,7 +3075,7 @@ def legacy_unit(pins, command, checked=None):
             "RENDERER_ENVIRONMENT_ROOT", "RENDERER_WORKER_USER", "IMAGE_MANAGER_STATE_ROOT", "IMAGE_MANAGER_STATE_FILE",
             "ROOTLESS_DOCKER_WAIT_ATTEMPTS", "ROOTLESS_DOCKER_WAIT_SECONDS", "IMAGE_MANAGER_READY_ATTEMPTS",
             "ALLOW_ROOTFUL_DOCKER", "DATABASE_PATH", "IMAGE_CLEANUP_INTERVAL_HOURS", "IMAGE_CLEANUP_RETENTION_HOURS",
-            "IMAGE_BUILD_CACHE_MAX_GIB", "IMAGE_MANAGER_FETCH_TIMEOUT_MS", "IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS",
+            "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES", "IMAGE_BUILD_CACHE_MAX_GIB", "IMAGE_MANAGER_FETCH_TIMEOUT_MS", "IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS",
             "IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS", "IMAGE_MANAGER_MAX_OPERATION_LOG_BYTES", "TEXLIVE_IMAGE_REPOSITORY",
             "TEXLIVE_ARCHIVE_ROOT", "TEXLIVE_SNAPSHOT_LOOKBACK_DAYS", "TEXLIVE_CURL_CONNECT_TIMEOUT_SECONDS",
             "TEXLIVE_CURL_MAX_TIME_SECONDS", "TEXLIVE_PROFILE_CURL_MAX_TIME_SECONDS", "RUNTIME_FORMAT_JOBS",

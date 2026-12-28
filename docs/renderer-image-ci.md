@@ -337,7 +337,13 @@ requires an override when it would drop recorded CVE coverage. The operation
 records the advisory and CVE IDs, and the Admin request audit records the
 owner and reason.
 
-A deferred preview uses its pinned Runtime unless the pinned Base is known
+By default, cleanup keeps the Runtime recorded for each saved PDF.
+With `IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=false`, both manual and automatic
+cleanup still protect running previews. If Docker confirms that the recorded
+Runtime is gone, new pages use the current Runtime and may look different.
+A connection failure cannot trigger this switch.
+
+When the pinned Runtime exists, a deferred preview uses it unless its Base is known
 affected and the configured Runtime is a verified replacement. Replacement
 requires a confirmed, fresh checkpoint and signed coverage for every
 applicable CVE. When no verified replacement is available, conversion

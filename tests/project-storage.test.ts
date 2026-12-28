@@ -7,8 +7,10 @@ import {
   assertUserStorageQuota,
   ProjectDraftOperations,
   ProjectOperations,
+  ProjectOutputRetention,
   ProjectStorage,
   RendererDatabase,
+  retentionFor,
 } from "@latex-renderer/database";
 import { expectLegacyStorageOutput } from "./helpers/storage-diagnostics.js";
 
@@ -136,6 +138,43 @@ it("counts archives once while identifying owner-visible revisions and Drafts th
   ).toEqual(result);
 });
 
+it("charges retained bytes to the same account limit used for reservations and storage views", () => {
+  const storage = new ProjectStorage(db);
+  const project = new ProjectOperations(db).create(actor, "Storage").id;
+  const limit = 100 * 1024 ** 2;
+  addSource("1", limit + 1);
+  db.settings.setUserLimit(
+    actor.userId,
+    "max_user_storage_bytes",
+    limit,
+    false,
+  );
+  db.settings.setUserLimit(actor.userId, "max_user_active_jobs", 2, false);
+  const host = 2 * limit;
+  const quota = { quotaBytes: limit, quotaUsedBytes: limit + 1 };
+  expect(storage.account(actor, host, 0, undefined, 10)).toMatchObject({
+    ...quota,
+    activeJobs: { used: 0, limit: 2 },
+  });
+  expect(storage.usage(actor, project, host).user).toMatchObject(quota);
+  expect(storage.account(other, host, 0, undefined, 10)).toMatchObject({
+    quotaBytes: host,
+    quotaUsedBytes: 0,
+    activeJobs: { used: 0, limit: 20 },
+  });
+  expect(db.jobs.storageHeadroomForUser(actor.userId, host)).toBe(-1);
+  expect(() => assertUserStorageQuota(db, actor.userId, host, 1)).toThrow(
+    expect.objectContaining({ code: "USER_STORAGE_QUOTA" }),
+  );
+  db.settings.setUserLimit(
+    actor.userId,
+    "max_user_storage_bytes",
+    undefined,
+    false,
+  );
+  expect(db.jobs.storageHeadroomForUser(actor.userId, host)).toBe(limit - 1);
+});
+
 it("pages storage results through time ties and binds each cursor to its order", () => {
   const storage = new ProjectStorage(db);
   const earlier = "2026-11-28T00:00:00.000Z";
@@ -219,15 +258,67 @@ it("matches only the owner’s live revisions and draft references, once per Sou
       cursor,
     });
   const page = search("search");
-  expect(page.items).toMatchObject([
-    { id: draft, retention_reason: "project" },
-  ]);
+  expect(page.items).toMatchObject([{ id: draft }]);
+  expect(
+    page.items.map((evidence) =>
+      retentionFor(db, {
+        kind: "source",
+        id: evidence.id,
+        evidence,
+      }),
+    ),
+  ).toMatchObject([{ state: "none", deadline: null, reasons: ["revision"] }]);
   expect(search("search", page.nextCursor ?? "")).toMatchObject({
     items: [{ id: shared }],
     hasMore: false,
   });
   for (const query of [foreign, "private", removed, "deleted"])
     expect(search(query).items).toEqual([]);
+});
+
+it("freezes the default mode at creation and respects a per-user ban", () => {
+  const projects = new ProjectOperations(db),
+    retention = new ProjectOutputRetention(db);
+  const original = projects.create(actor, "Original").id;
+  db.settings.upsert("project_output_mode", 4, "test", timestamp);
+  const latest = projects.create(actor, "New").id;
+  expect(retention.get(actor, latest)).toMatchObject({
+    mode: "latest",
+    pinningAllowed: true,
+  });
+  db.settings.setUserRetention(
+    actor.userId,
+    "allow_project_artifact_pinning",
+    0,
+  );
+  const restricted = projects.create(actor, "Restricted").id;
+  db.settings.delete("project_output_mode");
+  expect(retention.get(actor, original).mode).toBe("final");
+  expect(retention.get(actor, latest)).toMatchObject({
+    mode: "latest",
+    pinningAllowed: false,
+  });
+  expect(retention.get(actor, restricted).mode).toBe("timed");
+});
+
+it("a user allowance cannot override a server ban at project creation", () => {
+  const projects = new ProjectOperations(db);
+  const retention = new ProjectOutputRetention(db);
+  const permission = "allow_project_artifact_pinning";
+  db.settings.upsert("project_output_mode", 3, "test", timestamp);
+  db.settings.setUserRetention(actor.userId, permission, 1);
+  const allowed = projects.create(actor, "Allowed").id;
+  expect(retention.get(actor, allowed)).toMatchObject({
+    mode: "individual",
+    pinningAllowed: true,
+  });
+  db.settings.upsert(permission, 0, "test", timestamp);
+  const blocked = projects.create(actor, "Server ban").id;
+  expect(retention.get(actor, blocked)).toMatchObject({
+    mode: "timed",
+    pinningAllowed: false,
+  });
+  expect(retention.get(actor, allowed).mode).toBe("individual");
 });
 
 it("counts missing path indexes only once across sparse pages and full result pages", () => {
@@ -523,7 +614,9 @@ it("separates artifact and reservation bytes while preserving account quota acco
     )
     .run(smokeServiceAccountId, smokeKeyId, manifest);
   db.raw
-    .prepare("INSERT INTO job_preview_documents VALUES (?,'pdf',?,2,'test',?)")
+    .prepare(
+      "INSERT INTO job_preview_documents(job_id,pdf_artifact_id,pdf_sha256,page_count,runtime_image,created_at) VALUES (?,'pdf',?,2,'test',?)",
+    )
     .run(completedJob, "1".repeat(64), timestamp);
   db.raw
     .prepare(

@@ -733,6 +733,25 @@ describe("non-interactive approval and secret channels", () => {
       ),
     ).toBe(2);
     expect(inspect).toHaveBeenCalledOnce();
+    expect(
+      wizardSettings({ scope: "existing-prepared-host", review: current }),
+    ).toContainEqual(
+      expect.objectContaining({
+        name: "operator.keepPreviewRuntimes",
+        label: "keepPreviewRuntimes",
+        description: "keepPreviewRuntimesHelp",
+        editable: true,
+        type: "boolean",
+        effective: true,
+      }),
+    );
+    expect(await run("--set", "operator.keepPreviewRuntimes=false")).toBe(0);
+    expect(output.mock.lastCall?.[0]).toMatchObject({
+      diff: [
+        { name: "operator.keepPreviewRuntimes", before: true, after: false },
+      ],
+    });
+    expect(await run("--set", "operator.keepPreviewRuntimes=unknown")).toBe(2);
     for (const [name, hours] of [
       ["operator.sourceRetentionHours", 336],
       ["operator.renderArtifactRetentionHours", 48],

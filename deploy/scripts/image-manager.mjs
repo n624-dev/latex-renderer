@@ -122,6 +122,7 @@ import {
   imageCleanupPolicy,
   imageCleanupProbeInterval,
   retainedPreviewRuntimeIds,
+  tryPreviewRuntimeLock,
 } from "./image-cleanup-policy.mjs";
 import {
   boundedIntegerEnvironment,
@@ -1129,6 +1130,12 @@ async function recoverPendingActivation(journal) {
     throw new Error(
       "Image activation journal does not identify the previous Runtime",
     );
+  if (
+    state.current &&
+    state.current.runtimeImageId !== oldImage &&
+    state.current.runtimeImageId !== journal.newImageId
+  )
+    throw new Error("Image activation recovery found unexpected Runtime state");
   // The process can stop after the env rename but before its directory sync.
   await syncParent(rendererEnv);
 
@@ -1147,14 +1154,16 @@ async function recoverPendingActivation(journal) {
       await verifyRendererConsumers(configured);
     }
     await recoverInterruptedOperation();
+    // A process restart can see a state rename whose parent was never synced.
+    // A finished operation causes recoverInterruptedOperation to skip writing.
+    await syncParent(statePath);
     await clearActivationJournal();
     return;
   }
 
   if (oldImage === emptyRuntimeImage) {
-    // The placeholder cannot be restored as a Runtime. If publication already
-    // happened, its gate ran before the env rename. Otherwise leave the
-    // placeholder in place and let the next attempt verify again.
+    // The placeholder cannot run. A visible candidate passed its gate before
+    // the env rename. A visible placeholder may be a half-finished rollback.
     if (configured === journal.newImageId) {
       await verifyWorkerCopy(intended.runtimeBuildProof, configured);
       await dockerCapture([
@@ -1173,6 +1182,15 @@ async function recoverPendingActivation(journal) {
         await restartRendererConsumers(true);
         await verifyRendererConsumers(configured);
       }
+    } else {
+      if (!coldRestore) stopInitialRuntimeConsumers();
+      // There is no derived inventory for an unconfigured installation.
+      await restoreInventory({});
+      state = {
+        ...journal.previousState,
+        securityCatalog: state.securityCatalog,
+      };
+      await persistState();
     }
     await recoverInterruptedOperation();
     await clearActivationJournal();
@@ -2466,6 +2484,11 @@ async function monitorRuntimeRecovery() {
     .unref();
 }
 
+function stopInitialRuntimeConsumers() {
+  for (const unit of [...runtimeHttpConsumers, "latex-renderer-worker.service"])
+    controlService("stop", unit);
+}
+
 async function restoreActivation(snapshot) {
   const failures = [];
   let envRestored = true;
@@ -2481,11 +2504,7 @@ async function restoreActivation(snapshot) {
     try {
       const oldImage = rendererImageFromEnv(snapshot.oldEnv);
       if (oldImage === emptyRuntimeImage) {
-        for (const unit of [
-          ...runtimeHttpConsumers,
-          "latex-renderer-worker.service",
-        ])
-          controlService("stop", unit);
+        stopInitialRuntimeConsumers();
       } else {
         await restartRendererConsumers();
         await verifyRendererConsumers(oldImage);
@@ -2993,33 +3012,53 @@ async function revalidate(op) {
 }
 
 async function cleanup(op, automatic = false) {
-  const protectedIds = new Set(
-    [
-      state.current?.runtimeImageId,
-      state.current?.baseImageId,
-      state.previous?.runtimeImageId,
-      state.previous?.baseImageId,
-    ].filter(Boolean),
-  );
+  const protectedIds = new Set();
+  for (const target of [state.current, state.previous]) {
+    if (target == null) continue;
+    // Legacy images can lack a separate Base. Never skip a malformed ID.
+    for (const id of [
+      target.runtimeImageId,
+      ...(target.baseImageId == null ? [] : [target.baseImageId]),
+    ]) {
+      if (typeof id !== "string" || !/^sha256:[a-f0-9]{64}$/.test(id))
+        throw new Error("Invalid protected image identity");
+      protectedIds.add(id);
+    }
+  }
   // Protect the actually configured renderer as well as persisted rollback state.
   const configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
   if (!configured)
     throw new Error("Cannot clean images without the configured renderer");
-  protectedIds.add(
-    (
-      await dockerCapture([
-        "image",
-        "inspect",
-        configured,
-        "--format",
-        "{{.Id}}",
-      ])
-    ).trim(),
-  );
+  const configuredId = (
+    await dockerCapture(["image", "inspect", configured, "--format", "{{.Id}}"])
+  ).trim();
+  if (
+    !/^sha256:[a-f0-9]{64}$/.test(configuredId) ||
+    (configured.startsWith("sha256:") && configuredId !== configured)
+  )
+    throw new Error("Cannot verify the configured renderer image ID");
+  protectedIds.add(configuredId);
   const previewDatabase =
     process.env.DATABASE_PATH ?? "/var/lib/latex-renderer/renderer.sqlite3";
-  for (const id of retainedPreviewRuntimeIds(previewDatabase))
-    protectedIds.add(id);
+  const previewPins = () =>
+    retainedPreviewRuntimeIds(
+      previewDatabase,
+      cleanupPolicy.keepPreviewRuntimes,
+    );
+  for (const id of previewPins()) protectedIds.add(id);
+  async function removeIfUnused(id, remove) {
+    // A claim committed before this lock is visible to the final query.
+    // A later claim must wait for image removal before selecting a Runtime.
+    const guard = cleanupPolicy.keepPreviewRuntimes
+      ? undefined
+      : await tryPreviewRuntimeLock(previewDatabase, "remove");
+    if (!cleanupPolicy.keepPreviewRuntimes && !guard) return;
+    try {
+      if (!previewPins().has(id)) await remove();
+    } finally {
+      await guard?.release();
+    }
+  }
   const ids = [
     ...new Set(
       (await dockerCapture(["image", "ls", "--all", "--no-trunc", "--quiet"]))
@@ -3043,6 +3082,7 @@ async function cleanup(op, automatic = false) {
       continue;
     }
     if (
+      info?.Id !== id ||
       !eligibleManagedImage(
         info,
         protectedIds,
@@ -3050,19 +3090,17 @@ async function cleanup(op, automatic = false) {
       )
     )
       continue;
-    // Recheck directly before deletion; do not rely on an earlier list while
-    // PDF publication/recovery may still be making progress.
-    if (retainedPreviewRuntimeIds(previewDatabase).has(id)) continue;
-    await dockerLogged(op, ["image", "rm", "--force", id])
-      .then(() => {
+    await removeIfUnused(id, async () => {
+      try {
+        await dockerLogged(op, ["image", "rm", "--force", id]);
         removed += 1;
-      })
-      .catch(async (error) => {
+      } catch (error) {
         await appendLog(
           op,
           `cleanup warning: ${error instanceof Error ? error.message : String(error)}\n`,
         );
-      });
+      }
+    });
   }
   await dockerLogged(op, [
     "builder",
@@ -3097,17 +3135,17 @@ async function cleanup(op, automatic = false) {
         if (!/^sha256:[a-f0-9]{64}$/.test(id) || protectedIds.has(id)) continue;
         const info = await inspectRuntimeImage(id, env);
         if (
+          info?.Id === id &&
           eligibleManagedImage(
             info,
             protectedIds,
             automatic ? cleanupPolicy.retentionHours : 0,
           )
         )
-          await runLogged(
-            op,
-            "/usr/bin/docker",
-            ["image", "rm", "--force", id],
-            { env },
+          await removeIfUnused(id, () =>
+            runLogged(op, "/usr/bin/docker", ["image", "rm", "--force", id], {
+              env,
+            }),
           );
       }
       await runLogged(

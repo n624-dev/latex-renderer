@@ -4,10 +4,10 @@ category: Web 和 CLI
 title: 获取 PDF、PNG 和 SVG
 description: 保存 PDF、获取整页图片，以及导出公式和 TikZ 图形的 SVG 或重试提取。
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "50fa97472089"
-translatedFrom: "530ed0095d34"
+revision: "b31241456e1c"
+translatedFrom: "5274f6fc75d9"
 ---
 
 ## 打开和保存 PDF {#pdf-を開く-保存する}
@@ -42,7 +42,11 @@ PNG 默认为 150 DPI。需要其他尺寸时，请只指定分辨率（DPI）�
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-最高可指定 1,200 DPI 或单边 8,192 px。单张图片最多 1,600 万像素、10 MiB，A4 页面约为 400 DPI。超出限制时会返回错误，不会改为较小的图片。PDF 不会重新编译。 每页最多 8 种自定义尺寸，每个作业共 200 个。失败的请求计入 1 小时。遇到 `PREVIEW_VARIANT_LIMIT` 时请选择已有尺寸。
+网页应用和管理界面会显示 PNG 的预计宽度和高度。如果尺寸超过已知上限，保存按钮会被禁用。请将数值调低至显示的上限或更低。如果缺少页面尺寸信息，无法估算 PNG 尺寸，您仍可尝试保存。
+
+管理员可调低分辨率、单边长度、像素总数以及每页和每个作业可保存的尺寸数量上限。每个 PNG 文件的大小上限固定为 10 MiB。当前上限见 API 或 CLI 任务详情中的 `previewLimits`，或 MCP 中的 `capabilities.connection.previewLimits`。
+
+默认上限为 1,200 DPI、单边 8,192 px、每张图片 1,600 万像素。按像素上限计算，A4 页面约为 400 DPI。超出限制时会返回错误，不会改为较小的图片。PDF 不会重新编译。 每页最多 8 种自定义尺寸，每个作业共 200 个。失败的请求计入 1 小时。遇到 `PREVIEW_VARIANT_LIMIT` 时请选择已有尺寸。
 
 ## 将公式和 TikZ 图形保存为 SVG {#数式と-tikz-を-svg-で保存する}
 

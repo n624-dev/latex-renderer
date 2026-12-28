@@ -4,10 +4,10 @@ category: 故障排查与安全
 title: 故障排查
 description: 诊断登录、安装、转换和下载问题。
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7d6012340bef"
-translatedFrom: "84279398c65c"
+revision: "cbf2dec51743"
+translatedFrom: "2692697dfa8b"
 ---
 
 ## 排查顺序 {#確認する順序}
@@ -19,6 +19,8 @@ translatedFrom: "84279398c65c"
 在管理菜单中打开[通知](/admin/notifications/)，查看未解决的问题和历史记录。数字表示未解决且未读的通知数。可通过每条通知中的链接排查问题。为所有人标为已读不会关闭问题。
 
 管理员可运行 `n624-latex admin notifications list` 或在 `n624-latex admin` 菜单中选择 `notifications` 查看未解决的通知。加上 `--all` 可查看历史记录。用 `n624-latex admin notifications get ID` 查看详情，用 `n624-latex admin notifications seen ID --yes` 为所有人标为已读。恢复后通知自动关闭。仅所有者可查看备份通知。
+
+[通知发送](/zh-CN/docs/server-setup/#notification-delivery) — 问题出现和解决时各发送一次，最多尝试五次。所有者可检查失败状态和排队数量，修正设置后发送测试。
 
 ## 常见问题 {#代表的な問題}
 

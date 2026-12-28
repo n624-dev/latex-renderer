@@ -6,8 +6,8 @@ description: Compile a TeX file or ZIP, edit project drafts, and download PDF an
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7aa077ef04f2"
-translatedFrom: "4cf884e4bd9d"
+revision: "fa82fe59f1bb"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ After a result expires, you can retry from History if the original input and job
 Each page shows how many sources the file name search skipped because they had no file list.
 
 Sign in as the Source owner. Open **Source details** from a one-off Job result or go to `/app/sources/<sourceId>/` with a known Source ID. The page shows availability and lets you download the original ZIP or an individual file while the Source is eligible and retained.
+
+Source details lists your conversions for this Source, newest first. Check the separate expiry dates for the Source and results. Choose a conversion by date and engine to open it or save the available PDF, SVG files or combined ZIP. Use the next page for older conversions.
 
 **Download Source and results as ZIP** on a one-off Job result puts the original `source.zip` and the available outputs in one ZIP. For a saved revision, download its Source ZIP from the project page.
 

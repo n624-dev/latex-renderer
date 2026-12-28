@@ -296,7 +296,7 @@ export async function stageServer(server, version) {
     } = JSON.parse(await readFile(join(catalogs, file), "utf8"));
     if (!completedSuccessfully || !updatePolicy || !applyAutomatically)
       throw new Error(`Missing automatic update policy labels in ${file}`);
-    const preflightAutomatic = `${completedSuccessfully} · ${updatePolicy} — ${applyAutomatically}`;
+    const preflightAutomatic = `${completedSuccessfully} ${updatePolicy} — ${applyAutomatically}`;
     messages[file.slice(0, -5)] = {
       policyPreflight,
       preflightNotifyOnly,

@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Oma palvelin)
 description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "b4bf818cfbf2"
-translatedFrom: "eb4112a91497"
+revision: "3be117db9f84"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -47,13 +47,13 @@ Tarkista, kuka pyytää käyttöoikeutta ja minne selain palaa. Jos verkkotunnus
 
 ### HTTPS {#https}
 
-Jos ylläpitäjä on määrittänyt julkisen HTTPS-yhteyden porttiin 443, kirjoita kenttään **LaTeX Rendererisi osoite** palvelimen nimi, esimerkiksi `latex.example.com`, tai liitä sivun osoite selaimesta. Valitse **Jatka**, kirjaudu Rendereriin ja hyväksy käyttöoikeudet.
+Jos ylläpitäjä on määrittänyt julkisen HTTPS-yhteyden porttiin 443, kirjoita kenttään **LaTeX Rendererisi osoite** palvelimen nimi, esimerkiksi `latex.example.com`, tai liitä sivun osoite selaimesta. Valitse **Jatka**, kirjaudu Rendereriin. Tarkista oikean yläkulman tili ennen hyväksymistä.
 
 ### Agentti {#エージェント}
 
 Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
 
-1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Palvelimeeni ei saa yhteyttä internetistä** → **Hae yhteyskoodi**.
+1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Hae yhteyskoodi**.
 2. Kirjaudu Rendereriin ja avaa tilivalikosta **Tekoäly-yhteydet**. Jos valinta puuttuu, lisää palvelimen osoitteen loppuun `/oauth/relay` ja avaa osoite. Syötä kahdeksan numeroa kohtaan **Yhteyskoodi** ja valitse **Jatka**. Hyväksymisaika on oletuksena viisi minuuttia hyväksymissivun avaamisesta. Sen jälkeen koodi vanhenee.
 3. Tarkista sovellus ja oikeudet. Valitse **Salli käyttö** ja alkuperäisessä selaimessa **Tarkista hyväksyntä**.
 
@@ -108,6 +108,10 @@ Yhdyskäytävä tallentaa yhteystiedot, tilien tunnisteet, mahdolliset Rendereri
 - Odota, jos näet ilmoituksen **Huolto käynnissä** tai `429`. Tarkista työn tila katkoksen jälkeen ennen uutta lähetystä.
 
 ## Palvelimen ylläpito {#管理者向けの操作}
+
+Avaa palvelimen asetuksista **HTTPS-välitys** ja tarkista julkinen osoite. Polkujen `/mcp` ja `/.well-known/oauth-protected-resource/mcp` on oltava käytettävissä HTTPS-portissa 443.
+
+Voit tarkistaa tilan myös komennolla `sudo n624-latex server ai https status --json`. Esikatsele muutos komennolla `sudo n624-latex server ai https enable` tai `sudo n624-latex server ai https disable` ja vahvista toistamalla komento lisäyksellä `--approval ID`. Tavallisesti Remote MCP käynnistyy uudelleen. Jos palvelu on pysäytetty tai se on kaatunut, asetus tallennetaan käynnistämättä palvelua. Välitys pysyy poissa käytöstä seuraavalla käynnistyskerralla. Välityksen poistaminen käytöstä säilyttää agentin kanssa yhteisen avaimen.
 
 `server ai` toimii myös vanhalla nimellä `server chatgpt`. Valinta `--skip` lykkää määritystä. Rekisteröi agentti komennolla `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Määritä ja käynnistä palvelu erikseen. Tarkista tila komennolla `sudo n624-latex server ai --status`.
 

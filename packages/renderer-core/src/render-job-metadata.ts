@@ -7,6 +7,7 @@ import type {
   RenderEngine,
 } from "@latex-renderer/contracts";
 import {
+  retentionFor,
   pinnedFontIds,
   artifactHoursForJob,
   artifactRetentionExpiresAt,
@@ -48,6 +49,7 @@ export interface RenderJobSummary {
   queuedAt: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  retention: import("@latex-renderer/contracts").Retention;
   retentionExpiresAt: string | null;
   exitCode: number | null;
   retryOf: string | null;
@@ -80,8 +82,11 @@ export function summarizeRenderJob(
   now = Date.now(),
 ): RenderJobSummary {
   const stages = database.outputStages.publicState(row.id);
-  const pdfPublished =
-    stages?.pdf.status === "succeeded" && stages.pdf.completedAt !== null;
+  const retention = retentionFor(
+    database,
+    { kind: "job", row, stages, hours: retentionHours },
+    new Date(now).toISOString(),
+  );
   const authoringProfile = database.projects.authoringProfile(
     row.project_revision_id,
   );
@@ -116,11 +121,8 @@ export function summarizeRenderJob(
     queuedAt: row.queued_at,
     startedAt: row.started_at,
     finishedAt: row.completed_at,
-    retentionExpiresAt:
-      !database.artifacts.hasKeptOutputs(row.id) &&
-      (pdfPublished || artifacts.length > 0 || row.completed_at !== null)
-        ? renderArtifactExpiry(database, row, retentionHours)
-        : null,
+    retention,
+    retentionExpiresAt: retention.deadline,
     exitCode: row.exit_code,
     retryOf: row.retry_of_job_id,
     errorCode: row.error_code,

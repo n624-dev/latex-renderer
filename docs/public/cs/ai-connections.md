@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Vlastní server)
 description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "2022704efc02"
-translatedFrom: "eb4112a91497"
+revision: "997fe101dc90"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -47,13 +47,13 @@ Zkontrolujte, kdo žádá o přístup a kam se prohlížeč vrátí. Pokud se do
 
 ### HTTPS {#https}
 
-Pokud správce nastavil veřejný přístup přes HTTPS na portu 443, do pole **Adresa vašeho LaTeX Rendereru** zadejte název hostitele, například `latex.example.com`, nebo vložte adresu stránky z prohlížeče. Zvolte **Pokračovat**, přihlaste se k Rendereru a povolte přístup.
+Pokud správce nastavil veřejný přístup přes HTTPS na portu 443, do pole **Adresa vašeho LaTeX Rendereru** zadejte název hostitele, například `latex.example.com`, nebo vložte adresu stránky z prohlížeče. Zvolte **Pokračovat**, přihlaste se k Rendereru. Před schválením zkontrolujte účet vpravo nahoře.
 
 ### Agent {#エージェント}
 
 Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
 
-1. Pro soukromý server musí správce zaregistrovat a spustit agenta, který se připojí k bráně. Zvolte **Můj server není dostupný z internetu** → **Získat kód připojení**.
+1. Pro soukromý server musí správce zaregistrovat a spustit agenta, který se připojí k bráně. Zvolte **Získat kód připojení**.
 2. Přihlaste se k Rendereru a v nabídce účtu otevřete **Připojení k AI**. Pokud položka chybí, přidejte na konec adresy serveru `/oauth/relay` a otevřete tuto adresu. Do pole **Kód připojení** zadejte osm číslic a zvolte **Pokračovat**. Na schválení máte standardně pět minut od otevření stránky se žádostí. Pak kód vyprší.
 3. Ověřte aplikaci a oprávnění. Zvolte **Povolit přístup** a v původním prohlížeči **Zkontrolovat schválení**.
 
@@ -108,6 +108,10 @@ Brána ukládá údaje o připojení, identifikátory účtů, případná zobra
 - Při **Probíhá údržba** nebo `429` počkejte. Po přerušení před opakováním zkontrolujte úlohu.
 
 ## Správa serveru {#管理者向けの操作}
+
+V nastavení serveru otevřete **Přenos přes HTTPS** a zkontrolujte veřejnou adresu. `/mcp` a `/.well-known/oauth-protected-resource/mcp` musí být dostupné přes HTTPS na portu 443.
+
+Stav zjistíte také příkazem `sudo n624-latex server ai https status --json`. Změnu zkontrolujte příkazem `sudo n624-latex server ai https enable` nebo `sudo n624-latex server ai https disable` a potvrďte zopakováním příkazu s `--approval ID`. Služba Remote MCP se obvykle restartuje. Pokud je zastavená nebo selhala, nastavení se uloží bez spuštění služby. Při příštím spuštění zůstane přenos vypnutý. Po vypnutí se klíč sdílený s agentem zachová.
 
 `server ai` funguje i pod starším názvem `server chatgpt`. Volba `--skip` odloží nastavení. Zaregistrujte agenta příkazem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Službu nastavte a spusťte zvlášť. Stav ověříte příkazem `sudo n624-latex server ai --status`.
 

@@ -4,10 +4,10 @@ category: Solución de problemas y seguridad
 title: Seguridad de cuentas y documentos
 description: Protege las credenciales y los archivos enviados y conoce los límites de acceso del renderizador y la administración.
 navOrder: 71
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "5585ed2fd83c"
-translatedFrom: "695a644f6e6e"
+revision: "219677a54575"
+translatedFrom: "395636dd5b7c"
 ---
 
 - Si se filtra una clave de API, pide de inmediato al administrador que la revoque y emita otra.
@@ -24,6 +24,16 @@ translatedFrom: "695a644f6e6e"
 El sistema trata todas las fuentes LaTeX y los adjuntos como entradas no fiables. Desactiva los enlaces simbólicos, el acceso al intérprete desde TeX, la ejecución de comandos externos y las conexiones de red fuera del contenedor. Respeta el aislamiento, los tiempos máximos y los límites de archivos.
 
 ## Áreas públicas y de administración {#公開領域と管理領域}
+
+**Permiso para descargar archivos de entrada** — Antes de permitir la descarga de archivos de entrada de otros usuarios, comprueba el nombre visible o el de la clave, el ID y el permiso actual. Solo los propietarios pueden dar acceso por separado a administradores y claves de API de administración. Está desactivado por defecto, incluso para `admin:*`. Se registran el motivo y el resultado de cada descarga administrativa. Si el acceso cambia antes de confirmar, vuelve a abrir el cuadro de diálogo y revisa la configuración actual. Retirar el permiso no revoca la clave de API.
+
+Sin guardado directo en disco, el límite de descarga es de 32 MiB. Para archivos mayores, use un navegador con guardado directo o la CLI de administración con descarga en flujo y una clave autorizada por separado.
+
+Un usuario con el rol de Administrador no puede descargar archivos de entrada de una cuenta con el rol de Propietario, aunque tenga permiso de descarga. Para descargarlos desde la administración, el usuario que los revisa en el navegador o la cuenta asociada a la clave de API de administración también debe tener el rol de Propietario. El usuario del navegador o la clave que se use debe tener su propio permiso de descarga.
+
+Solo los administradores y propietarios activos pueden recibir acceso. La clave de administración debe ser válida y su cuenta de servicio debe estar activa y pertenecer a uno de esos usuarios. Puedes retirar el acceso incluso después de que caduque la clave.
+
+Los administradores pueden emitir o rotar claves de renderizado para cuentas de servicio de usuarios sin el rol de Propietario. En las cuentas de servicio de propietarios, solo los propietarios pueden hacerlo. Con `render:read:own`, quien emita o rote la clave puede listar y leer los archivos de entrada de ese usuario y consultar sus resultados sin el permiso de descarga administrativa. El registro de auditoría recoge las emisiones y rotaciones correctas.
 
 La documentación y las descargas públicas, las páginas autenticadas (`/app/` y `/admin/`) y la API de renderizado tienen rutas separadas en un único origen HTTPS canónico.
 

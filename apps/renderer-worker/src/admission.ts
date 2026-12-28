@@ -75,6 +75,42 @@ export function createWorkerResourceMonitor(
   });
 }
 
+/** A deferred attempt can still grow to its hard limits. Admit one unrelated
+ * render only if fresh measurements cover both attempts, without relying on
+ * the ordinary admission policy's tolerance of unknown readings. */
+export function coversDeferredRender(
+  monitor: ReturnType<typeof createWorkerResourceMonitor>,
+  config: WorkerConfig,
+  memoryCeiling: number,
+  minimumMemory: number,
+) {
+  const needed =
+    2 *
+    (Math.max(memoryCeiling, minimumMemory) + (config.maximumSwapBytes ?? 0));
+  if (!Number.isSafeInteger(needed)) return false;
+  const { data, docker } = storageNeeds(config).render;
+  if (!data || !docker) return false;
+  monitor.sample(0);
+  const result = monitor.assess({
+    memoryBytes: needed,
+    storage: {
+      data: { bytes: 2 * data.bytes, inodes: 2 * data.inodes },
+      docker: { bytes: 2 * docker.bytes, inodes: 2 * docker.inodes },
+    },
+  });
+  return (
+    result.state === "ready" &&
+    result.cgroup.status === "ok" &&
+    result.cgroup.availableBytes !== null &&
+    result.cgroup.availableBytes >= needed &&
+    result.storage.some((s) => s.roles.includes("data")) &&
+    result.storage.some((s) => s.roles.includes("docker")) &&
+    result.storage.every(
+      (s) => s.result === "met" && s.availableInodes !== null,
+    )
+  );
+}
+
 /** Free space that one piece of work can use. It never exceeds the reserve
  * that was already required when the Job was accepted. */
 export function storageNeeds(config: WorkerConfig): {

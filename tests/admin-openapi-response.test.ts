@@ -499,6 +499,17 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   const detail = (await check("GET", "/users/{id}", 200, undefined, user)) as {
     identities: { id: string }[];
   };
+  const userLimit = {
+    userId: id,
+    key: "max_user_active_jobs",
+    reason: "Lab capacity",
+  };
+  expect(
+    await check("PATCH", "/system/config", 200, { ...userLimit, value: 4 }),
+  ).toMatchObject({ value: 4, source: "user", used: 0 });
+  expect(
+    await check("POST", "/system/config/reset", 200, userLimit),
+  ).toMatchObject({ source: "host", override: null });
   await check("PATCH", "/users/{id}", 200, { displayName: "Updated" }, user);
   await check("POST", "/users/{id}/disable", 200, undefined, user + "/disable");
   await check("POST", "/users/{id}/enable", 200, undefined, user + "/enable");
@@ -686,6 +697,26 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   });
   clock.mockRestore();
   await check("GET", "/system/config", 200);
+  const plan = (await check("POST", "/system/retention", 200, {
+    kind: "outputs",
+  })) as { planHash: string };
+  const apply = { kind: "outputs", planHash: plan.planHash, reason: "Space" };
+  const result = await check("POST", "/system/retention", 200, apply);
+  expect(result).toMatchObject({ applied: true, freedBytes: 0 });
+  expect(await check("POST", "/system/retention", 200, apply)).toEqual(result);
+  const jobAdmin = key("admin", ["admin:jobs:write"], "cleanup");
+  expect(
+    (
+      await call("POST", "/system/retention", jobAdmin, {
+        kind: "sources",
+        userId: "user_owner",
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await call("POST", "/system/retention", admin, { kind: "outputs" }))
+      .status,
+  ).toBe(403);
   const preview = await call(
     "GET",
     "/system/config/preview?key=source_retention_hours&value=336",
@@ -888,6 +919,9 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "GET /backups/retention",
     "POST /backups/retention",
     // admin-job-results.test.ts
+    "POST /content-access",
+    "POST /jobs/{id}/download",
+    "POST /sources/{id}/download",
     "GET /jobs/render-capabilities",
     "POST /jobs/render-tickets",
     "POST /jobs/source-tickets",

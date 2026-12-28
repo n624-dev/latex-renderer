@@ -4,9 +4,9 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザーから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.4.0"
-revision: "936a2a06cb60"
+revision: "2d7dc3f7b833"
 ---
 
 ## どの手順を使うか
@@ -96,6 +96,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [設定](/admin/settings/) → **最大キュー長** → **編集**。上書きを解除するときは「ホスト既定値に戻す」を選び、理由を入力して確定します。上書きと解除には管理APIの書き込み権限が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
 
+管理画面の「ユーザー」で対象者の「使用量と上限」を開くと、保存容量と未完了ジョブ数の使用量、上限、設定元を確認できます。引き上げには解除で上がる場合も含めて所有者権限が必要です。引き下げてもデータは削除されず、受付済みのジョブは続行します。自分の上限は保存容量の画面と `n624-latex projects storage <project-id>` で確認できます。
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### レンダリングの開始条件 {#start-conditions}
 
 Worker は開始前に、空き RAM、メモリ圧迫、ディスク I/O 圧迫、ストレージの空きを確認します。1 つでも条件を満たさない間、新しいジョブは待機し、条件を満たすと自動で始まります。実行中のジョブは継続します。この確認はメモリを予約せず、実行中のメモリ上限も変えません。
@@ -140,6 +148,14 @@ sudo n624-latex server config preview --set operator.managerBuilder=true
 sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
 ```
 
+### プレビュー用に以前の描画イメージを残す {#preview-runtimes}
+
+[`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true`](/docs/self-hosting/#自動容量整理) — オフにすると容量を節約できます。元のイメージがないときは現在のイメージでプレビューを作るため、見た目が変わることがあります。保存済みの PDF と作成済みのプレビューは変わりません。
+
+```bash
+sudo n624-latex server config preview --scope existing --set operator.keepPreviewRuntimes=false
+```
+
 ### 長い資源不足の間だけ新しいジョブを制限する {#shortage-limit}
 
 既定では、資源が不足している間もジョブを受け付け、待機させます。どのジョブも開始できない状態が指定した分数だけ続いたときに、新しいジョブの受付を止めることもできます。5〜1440 分を指定します。既定値の `0` は無効です。
@@ -155,12 +171,36 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### レンダリングと Source の保持 {#render-retention-controls}
 
-`--user` でサーバーの上限内で利用者別に制限できます。`allow_project_artifact_pinning` を 0 にすると新しい長期保存を禁止します。保存済みの成果物は残ります。禁止を解除できるのはオーナーだけです。
+**既存データに保持設定を適用** — `POST /system/retention`、`admin:jobs:write`
+
+- **変更するデータ** — 変換結果 (`outputs`) / 入力ファイル (`sources`)
+- **適用範囲** — 1人の利用者 (`--user <user-id>`) / 全員
+
+管理画面で「変更せず次のページへ」を選ぶと、今のページは変更されません。適用すると、このページの対象件数分だけ期限が短くなります。内容が変わった場合は「最新の内容を確認」で同じページを見直し、改めて確定してください。
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+利用者の上限画面で保持時間と長期保存の許可を変更できます。解除を含む履歴の延長はオーナーのみ可能です。
+
+- 次回の整理 — 入力履歴の保存期間 (`source_history_retention_days`), 監査ログの保存期間 (`audit_log_retention_days`).
+- 新規プロジェクト (`project_output_mode`) — 期限付き `timed`, 最終版のみ `final`, 選んだ変換 `individual`, 成功した最新の変換 `latest`, 成功した変換すべて `all`
+- 変換結果を期限なしで保存することを許可 (`allow_project_artifact_pinning`) — はい `allow`, いいえ `deny`
+
+全体または利用者別の設定で期限なしの保存を許可しない場合、既定の設定にかかわらず新規プロジェクトの結果は期限付きになります。すでに期限なしで保存した結果に期限は付きません。
+
+`--user` でサーバーの上限内で利用者別に制限できます。`allow_project_artifact_pinning` を `deny` にすると新しい長期保存を禁止します。保存済みの成果物は残ります。禁止を解除できるのはオーナーだけです。
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 [管理画面の設定](/admin/settings/)で現在の設定を確認し、変更の影響をプレビューできます。CLI では `n624-latex admin system config preview <key> [value]` を使用します。単発の成果物、Project の成果物、単発 Source の保持期間を個別に設定でき、新規ジョブに受付時の値が記録されます。下書きプレビューにも受付時の保持設定が記録されます。新たに受け付けるジョブに適用されます。保持設定が記録されていない古い項目は、ホストの既定値に従って整理されます。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
 
@@ -200,3 +240,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 復旧待ち：`sudo n624-latex server config recover`
+
+## 通知の送信 {#notification-delivery}
+
+既定では送信しません。導入後にサーバー所有者が Web または端末で送信先ごとに種類を選び、保存してテストします。HTTPS と32文字以上の HMAC 鍵、または SMTP を設定します。SMTP は接続時から TLS を使う方式（通常465番）か、STARTTLS で暗号化する方式（通常587番）を選びます。
+
+種類を選びます。宛先欄をすべて空にすると現在の宛先を維持します。変更または無効化すると送信待ちを削除します。宛先を変えない場合は、選択を外した種類の送信待ちだけを削除します。
+
+テストは保存済みの宛先に送ります。先にその送信方法の変更を適用し、確認画面で ID を確認してください。ID は宛先を変更すると変わります。アドレスは表示しません。
+
+送信待ちはテストの受け付けを示します。到着は宛先で確認してください。受け付けたか不明な場合は、再試行の前に管理 Web の通知画面で送信状況を確認してください。
+
+確認中にその送信方法の宛先や通知の種類が変わると、保存、停止、テストは中止されます。「通知の送信」を開き直し、最新の設定を確認してください。
+
+発生と解決を送信します。失敗時は最大5回まで試行します。所有者は送信待ち件数と失敗を確認し、設定を直してテストしてください。
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

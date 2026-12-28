@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { UserRow } from "./users.js";
 import { withWriteTransaction } from "../write-transaction.js";
 import {
   internalPrincipalLabelSql,
@@ -154,6 +155,23 @@ export class ServiceAccountsRepository {
     this.db
       .prepare("UPDATE service_accounts SET name=? WHERE id=?")
       .run(replacement, account.id);
+  }
+
+  ownersOfActiveAccounts(ids: string[]) {
+    type Owner = Pick<UserRow, "id" | "security_version" | "role" | "status">;
+    const owners = new Map<string, Owner>();
+    if (!ids.length) return owners;
+    const rows = this.db
+      .prepare(
+        `SELECT s.id AS account_id,u.id,u.security_version,u.role,u.status
+       FROM (SELECT id,owner_user_id FROM service_accounts
+             WHERE id IN (${ids.map(() => "?").join(",")})
+               AND status='active' AND purpose='user' AND ${external}) s
+       JOIN users u ON u.id=s.owner_user_id`,
+      )
+      .all(...ids) as unknown as (Owner & { account_id: string })[];
+    for (const row of rows) owners.set(row.account_id, row);
+    return owners;
   }
 
   activeExists(id: string): boolean {

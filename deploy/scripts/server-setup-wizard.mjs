@@ -1,4 +1,8 @@
 import {
+  retentionOptions,
+  retentionWord,
+} from "../../packages/server-setup-core/src/retention-options.mjs";
+import {
   setupSettingsDiff,
   setupSettingsView,
   serverRuntimeReviewEnvironment,
@@ -41,12 +45,21 @@ const definitions = {
     "web_PROJECT_ARTIFACT_RETENTION_HOURS",
   ],
   "operator.previewRetentionHours": ["web_PREVIEW_RETENTION_HOURS"],
+  "operator.keepPreviewRuntimes": [
+    "keepPreviewRuntimes",
+    "keepPreviewRuntimesHelp",
+  ],
   "operator.logRetentionHours": ["web_LOG_RETENTION_HOURS"],
   "operator.draftPreviewRetentionHours": ["web_DRAFT_PREVIEW_RETENTION_HOURS"],
   "operator.draftPreviewMaxRetainedBytesPerProject": [
     "web_DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT",
     "disableLimit",
   ],
+  "operator.allowProjectArtifactPinning": [
+    "pinningSetting",
+    "projectPinningHelp",
+  ],
+  "operator.projectOutputMode": ["projectOutputMode", "projectPinningHelp"],
   "operator.jobHistoryRetentionDays": ["web_JOB_HISTORY_RETENTION_DAYS"],
   "operator.draftPreviewKeepGenerations": [
     "web_DRAFT_PREVIEW_KEEP_GENERATIONS",
@@ -225,12 +238,19 @@ export function wizardSettings(state) {
     settings?.configuredEnvironment,
   ).map((item) => {
     const { name } = item;
+    const options = retentionOptions(name);
     const [label, description = ""] = definitions[name];
     const group = /^(backup|operator\.)/.test(name)
       ? "runtime"
       : name.split(".")[0];
     return {
       ...item,
+      ...(options && {
+        type: item.unit === "flag" ? "boolean" : "string",
+        values: options,
+        minimum: undefined,
+        maximum: undefined,
+      }),
       ...(name === "operator.managerBuilder"
         ? {
             activeBuilder:
@@ -262,7 +282,9 @@ export function wizardSettings(state) {
         : 1,
       unit: ["freeRam", "executionRam", "swapLimit"].includes(label)
         ? "MiB"
-        : item.unit,
+        : ["mode", "flag"].includes(item.unit)
+          ? undefined
+          : item.unit,
       overrideKey: Object.keys(keys).find(
         (key) => item.environment && keys[key].environment === item.environment,
       ),
@@ -378,6 +400,8 @@ export function canReuseWizardTls(state) {
 
 export function wizardValue(item, value, translate) {
   if (value === null || value === undefined) return translate("notSet");
+  const word = retentionWord(item?.name, value, translate);
+  if (word) return word;
   if (item?.name === "backupSchedule") return translate(value);
   if (item?.name === "runtime.outputMode")
     return translate(outputModeLabel(value));

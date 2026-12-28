@@ -1,3 +1,4 @@
+import { isOverview } from "./system-responses.js";
 import { serviceStatus } from "./health-status.js";
 import type { AdminMessage } from "../../admin-messages.js";
 import { dailyHeader, watchDaily, requireElement, busyField } from "./view.js";
@@ -34,14 +35,6 @@ function object(value: unknown): Data | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Data)
     : undefined;
-}
-
-function rows(value: unknown): Data[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item: unknown) => {
-    const row = object(item);
-    return row === undefined ? [] : [row];
-  });
 }
 
 const maintenanceLabels: Readonly<Record<string, AdminMessage>> = {
@@ -82,23 +75,35 @@ export function createDashboard(view: DashboardView) {
     dailyHeader(out);
     const read = (value: unknown) => {
       const page = object(value);
-      if (!page || !Array.isArray(page.items))
+      if (
+        !page ||
+        !Array.isArray(page.items) ||
+        !page.items.every((row) => object(row) !== undefined) ||
+        (page.total !== undefined && !Number.isSafeInteger(page.total))
+      )
         throw new Error(t("theServerReturnedAnInvalidResponse"));
       return {
         items: page.items as unknown[],
         count: typeof page.total === "number" ? page.total : page.items.length,
       };
     };
-    const jobs = read(jobsInput),
+    const readJobs = (value: unknown) => {
+      const page = read(value);
+      if (!page.items.every(isJobRow))
+        throw new Error(t("theServerReturnedAnInvalidResponse"));
+      return { items: page.items, count: page.count };
+    };
+    const jobs = readJobs(jobsInput),
       users = read(usersInput);
-    const recent = jobTable(t, jobs.items.filter(isJobRow), view.locale);
+    const recent = jobTable(t, jobs.items, view.locale);
     const names = jobNames(request, out);
     let lastStatus = statusInput,
       stale = "";
     function health(input: unknown) {
       const status = object(input);
-      if (!status) throw new Error(t("theServerReturnedAnInvalidResponse"));
-      const rendering = object(status.rendering);
+      if (!isOverview(status))
+        throw new Error(t("theServerReturnedAnInvalidResponse"));
+      const rendering = status.rendering;
       const workerState =
         typeof rendering?.state === "string" &&
         Object.hasOwn(workerLabels, rendering.state)
@@ -107,9 +112,9 @@ export function createDashboard(view: DashboardView) {
       const workerLabel =
         workerUnavailableLabel(rendering?.state, rendering?.reason, t) ??
         label(workerState, workerLabels);
-      const httpServices = object(status.httpServices);
+      const httpServices = status.httpServices;
       const count = (key: string) =>
-        rows(status.jobs).find((row) => row.status === key)?.count ?? 0;
+        status.jobs?.find((row) => row.status === key)?.count ?? 0;
       const proxy = reverseProxyWarning(view, status.reverseProxyWarning);
       const issues: [string, string][] = [];
       if (status.maintenance !== "normal")
@@ -117,8 +122,7 @@ export function createDashboard(view: DashboardView) {
           t("maintenance"),
           label(status.maintenance, maintenanceLabels),
         ]);
-      if (status.writeEnabled !== true)
-        issues.push([t("writes"), t("disabled")]);
+      if (!status.writeEnabled) issues.push([t("writes"), t("disabled")]);
       if (
         status.worker !== "running" ||
         rendering?.operational === false ||
@@ -134,12 +138,7 @@ export function createDashboard(view: DashboardView) {
               : workerLabel,
         ]);
       if (httpServices?.managed === true)
-        for (const service of rows(httpServices.services)) {
-          if (
-            typeof service.service !== "string" ||
-            typeof service.state !== "string"
-          )
-            continue;
+        for (const service of httpServices.services) {
           const { name, value, icon } = serviceStatus(
             t,
             service.service,
@@ -182,9 +181,9 @@ export function createDashboard(view: DashboardView) {
             url: "/admin/api/v1/jobs?pageSize=20",
             unchanged: () => void names(),
             change(value) {
-              const page = read(value);
+              const page = readJobs(value);
               jobs.count = page.count;
-              const applied = recent.update(page.items.filter(isJobRow));
+              const applied = recent.update(page.items);
               void names();
               return update() && applied;
             },

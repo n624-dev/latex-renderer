@@ -6,8 +6,8 @@ description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP e
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0e7da64e8d69"
-translatedFrom: "4cf884e4bd9d"
+revision: "a117a5530c90"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Après expiration du résultat, vous pouvez relancer la conversion depuis l’hi
 Chaque page indique combien de sources la recherche par nom a ignorées faute de liste de fichiers.
 
 Connectez-vous avec le compte propriétaire de la source. Ouvrez les détails de la source depuis le résultat d’une tâche ponctuelle ou accédez à `/app/sources/<sourceId>/` si vous connaissez son identifiant. La page indique sa disponibilité et permet de télécharger le ZIP d’origine ou un fichier tant que la source reste conservée et éligible.
+
+Les détails de la source affichent vos conversions de cette source, de la plus récente à la plus ancienne. La source et les résultats ont des dates d’expiration distinctes. Choisissez une conversion par date et par moteur pour l’ouvrir ou enregistrer le PDF, les fichiers SVG ou le ZIP complet selon leur disponibilité. La page suivante affiche les conversions plus anciennes.
 
 **Télécharger la source et les résultats en ZIP**, dans le résultat d’une tâche ponctuelle, réunit le `source.zip` d’origine et les résultats disponibles dans un seul ZIP. Le ZIP source d’une révision enregistrée se télécharge depuis la page du projet.
 

@@ -8,9 +8,9 @@ case "${0##*/}" in
       shift
       case "${1-}" in
         --help) [ "$#" -eq 1 ] || exit 64; set -- setup --help ;;
-        setup|ai|chatgpt|config|auth|ticket-keys|restore|recovery|update-preflight|updater-bootstrap) ;;
+        setup|ai|chatgpt|config|auth|ticket-keys|notifications|restore|recovery|update-preflight|updater-bootstrap) ;;
         *)
-          echo 'Usage: n624-latex server {setup|ai|config|auth|ticket-keys|restore|recovery|update-preflight|updater-bootstrap} ...' >&2
+          echo 'Usage: n624-latex server {setup|ai|config|auth|ticket-keys|notifications|restore|recovery|update-preflight|updater-bootstrap} ...' >&2
           exit 64
           ;;
       esac

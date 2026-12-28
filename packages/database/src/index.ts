@@ -1,3 +1,4 @@
+export { retentionFor } from "./retention.js";
 import { installAuditOutcomes } from "./audit-outcomes.js";
 export {
   assertDistinctFontFaces,
@@ -24,6 +25,7 @@ export {
 } from "./repositories/document-probes.js";
 import { DocumentProbesRepository } from "./repositories/document-probes.js";
 import { PdfInspectionsRepository } from "./repositories/pdf-inspections.js";
+export { reviewExistingRetention } from "./reviewed-retention.js";
 export { ProjectOutputRetention } from "./project-output-retention.js";
 export { ProjectStorage } from "./project-storage.js";
 export {
@@ -44,12 +46,15 @@ export {
   ordinaryUseAllowed,
   requestSignal,
   watchRequest,
+  guardResponse,
   assertRequestActive,
 } from "./maintenance.js";
 import { assertRequestActive } from "./maintenance.js";
 export {
   draftRetentionPolicyRevisionKey,
   pinningKey,
+  userLimitKeys,
+  type UserLimitKey,
   userRetentionKeys,
   type UserRetentionKey,
 } from "./repositories/settings.js";
@@ -120,7 +125,11 @@ export {
   legacyArtifactRetentionHours,
 } from "./artifact-availability.js";
 export { previewResolutionOf } from "./repositories/previews.js";
-export { requestedPreviewResolution, waitForPreview } from "./preview-wait.js";
+export {
+  previewAdmissionPublisher,
+  requestedPreviewResolution,
+  waitForPreview,
+} from "./preview-wait.js";
 export {
   bindArtifactDownloadLeases,
   protectArtifactDownloadLeases,
@@ -189,6 +198,7 @@ export class RendererDatabase {
     });
     this.raw.exec("PRAGMA busy_timeout=5000");
     if (options.readonly !== true) this.raw.exec("PRAGMA synchronous=FULL");
+    if (!options.readonly) this.installHostPinningRule();
     this.users = new UsersRepository(this.raw);
     this.serviceAccounts = new ServiceAccountsRepository(this.raw);
     this.apiKeys = new ApiKeysRepository(this.raw);
@@ -215,10 +225,34 @@ export class RendererDatabase {
     this.sourceTrees = new SourceTreesRepository(this.raw);
   }
 
+  // Host defaults are connection-local. Keep plain SQLite migrations and
+  // maintenance connections independent of application-defined functions.
+  private installHostPinningRule() {
+    if (
+      process.env.ALLOW_PROJECT_ARTIFACT_PINNING !== "0" ||
+      !this.raw
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_output_policies'",
+        )
+        .get()
+    )
+      return;
+    this.raw.exec(`
+      CREATE TEMP TRIGGER IF NOT EXISTS host_pin_admission AFTER INSERT ON main.job_output_policies
+      WHEN NOT EXISTS(SELECT 1 FROM system_settings WHERE key='allow_project_artifact_pinning')
+      BEGIN DELETE FROM job_output_policies WHERE job_id=NEW.job_id; END;
+      CREATE TEMP TRIGGER IF NOT EXISTS host_pin_publication BEFORE UPDATE OF status ON main.jobs
+      WHEN NEW.status='succeeded' AND NEW.project_revision_id IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM system_settings WHERE key='allow_project_artifact_pinning')
+      BEGIN DELETE FROM job_output_policies WHERE job_id=NEW.id; END;
+    `);
+  }
+
   migrate(): void {
     assertSupportedDatabaseVersion(this.raw);
     this.raw.exec(schemaSql);
     applyDatabaseMigrations(this.raw);
+    this.installHostPinningRule();
     installAuditOutcomes(this.raw);
   }
   close(): void {

@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: LaTeX Renderer’ı kendi sunucunuzda işletme
 description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve hizmeti güncelleme ve yedeklemeleriyle birlikte kurun.
 navOrder: 63
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.2.0"
-revision: "05ff76dba596"
-translatedFrom: "b6a31fc99c22"
+revision: "2e5040696a30"
+translatedFrom: "f29039b51758"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -223,14 +223,16 @@ Normal güncellemeler için `daily`, `weekly`, `monthly` veya `manual` seçin. H
 >
 > Image Manager varsayılan olarak kullanılmayan yönetilen imajları 24 saatte bir temizler. Etkin temel imaj ve çalışma ortamını, geri alma için öncekileri ve yapılandırmada başvurulan imajları korur. Diğerleri oluşturulduktan 24 saat sonra silinebilir. Kullanılmayan derleme önbelleği için 2 GiB hedeflenir, tüm Docker’a sınır konmaz.
 >
-> Değerleri `/etc/latex-renderer/renderer.env` içinde ayarlayıp TeX güncellemesi yapılmıyorken `sudo systemctl restart latex-renderer-image-manager.service` ile uygulayın.
+> Değerleri `/etc/latex-renderer/renderer.env` içinde ayarlayıp TeX güncellemesi yapılmıyorken `sudo systemctl restart latex-renderer-image-manager.service latex-renderer-worker.service` ile uygulayın.
 >
 > ```dotenv
 > IMAGE_CLEANUP_INTERVAL_HOURS=24
 > IMAGE_CLEANUP_RETENTION_HOURS=24
+> IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true
 > IMAGE_BUILD_CACHE_MAX_GIB=2
 > ```
 >
+> - [`IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES`](/docs/server-setup/#preview-runtimes) — Önizlemeler için eski işleme imajlarını sakla. Yer kazanmak için kapatın. İlk imaj yoksa yeni önizlemeler güncel imajla oluşturulur ve farklı görünebilir.
 > - `INTERVAL_HOURS` temizliği kapatmak için `0` veya `1` ile `720` saat arasında bir aralık kabul eder. Başlangıçtan 5 dakika sonra başlayarak her 5 dakikada bir temizlik zamanının gelip gelmediği denetlenir. Ortak kilit güncellemeler ve dağıtımlar sırasında temizliği erteler. Web veya CLI’den elle temizlik, saklama süresini beklemeden korunmayan öğeleri kaldırır.
 > - `RETENTION_HOURS` için `0` ile `8760` saat, `BUILD_CACHE_MAX_GIB` için `0` ile `1024` GiB kabul edilir.
 > - `1.3.4-rc.2` sürümünden itibaren rootless Docker’ın Buildx meta verileri root derlemeleriyle izin çakışmasını önlemek için işçinin ev dizininde `.docker/buildx-worker` altına ayrılmıştır. Otomatik temizlik eski yapılandırma imajlarını ve elle kurtarma dizinlerini atlar. Öğeleri gereksiz olduklarını doğrulamadan tek tek silmeyin. Docker veri dizinini doğrudan silmeyin.

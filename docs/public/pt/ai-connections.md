@@ -4,10 +4,10 @@ category: IA e MCP
 title: Ligações a serviços de IA (O seu servidor)
 description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos acessos.
 navOrder: 46
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.9.0"
-revision: "57b818d457ae"
-translatedFrom: "eb4112a91497"
+revision: "78f373726414"
+translatedFrom: "acc261bc6bd8"
 ---
 
 Use este guia para se ligar ao seu servidor através do gateway público. [Ligações a serviços de IA (Este site)](/pt/docs/mcp/)
@@ -47,13 +47,13 @@ Confira quem pede acesso e para onde o navegador regressa. Se os domínios coinc
 
 ### HTTPS {#https}
 
-Se o administrador configurou o acesso público por HTTPS na porta 443, introduza um nome como `latex.example.com` em **Endereço do seu LaTeX Renderer** ou cole o endereço da página do navegador. Escolha **Continuar**, inicie sessão no Renderer e autorize o acesso.
+Se o administrador configurou o acesso público por HTTPS na porta 443, introduza um nome como `latex.example.com` em **Endereço do seu LaTeX Renderer** ou cole o endereço da página do navegador. Escolha **Continuar**, inicie sessão no Renderer. Antes de autorizar, confirme a conta no canto superior direito.
 
 ### Agente {#エージェント}
 
 Confirme que consegue abrir o Renderer, por exemplo através da rede local ou de uma VPN.
 
-1. Num servidor privado, o administrador tem de registar e iniciar um agente que se liga ao gateway. Escolha **O meu servidor não está acessível pela Internet** → **Obter um código de ligação**.
+1. Num servidor privado, o administrador tem de registar e iniciar um agente que se liga ao gateway. Escolha **Obter um código de ligação**.
 2. Inicie sessão no Renderer e abra **Ligações a serviços de IA** no menu da conta. Se a opção não aparecer, acrescente `/oauth/relay` ao fim do endereço do servidor e abra esse endereço. Introduza os oito algarismos em **Código de ligação** e escolha **Continuar**. Por predefinição, dispõe de cinco minutos para autorizar o acesso a partir da abertura da página de consentimento. O código expira no fim desse prazo.
 3. Confira a aplicação e as permissões. Escolha **Autorizar acesso** e volte ao navegador inicial para selecionar **Verificar a aprovação**.
 
@@ -108,6 +108,10 @@ O gateway guarda dados de ligação, identificadores de conta, nomes de apresent
 - Com **Em manutenção** ou `429`, aguarde. Após uma interrupção, verifique a tarefa antes de a reenviar.
 
 ## Administração do servidor {#管理者向けの操作}
+
+Abra **Reencaminhamento HTTPS** na configuração do servidor para verificar o endereço público. `/mcp` e `/.well-known/oauth-protected-resource/mcp` têm de estar disponíveis por HTTPS na porta 443.
+
+Também pode consultar o estado com `sudo n624-latex server ai https status --json`. Reveja a alteração com `sudo n624-latex server ai https enable` ou `sudo n624-latex server ai https disable` e repita o comando com `--approval ID` para aprovar. Normalmente, o Remote MCP reinicia. Se estiver parado ou tiver falhado, a desativação é guardada sem iniciar o serviço. O reencaminhamento continuará desativado no próximo arranque. A desativação mantém a chave partilhada com o agente.
 
 `server ai` também aceita o nome anterior `server chatgpt`. Use `--skip` para adiar a configuração. Registe o agente com `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, configure e inicie o serviço separadamente. Verifique o estado com `sudo n624-latex server ai --status`.
 

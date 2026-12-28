@@ -6,8 +6,8 @@ description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d63e98f30cbf"
-translatedFrom: "bcc04dcf25b3"
+revision: "3f9b604fadbe"
+translatedFrom: "29265f569c35"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -108,7 +108,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `POST` | `/api/v1/pdf-inspections/compare` | 두 PDF의 검사 결과 비교 |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | 지정한 PDF의 검사 결과 읽기 또는 검사 요청 |
 
-다음 두 응답에 실행 정보를 포함하려면 요청 헤더에 `Prefer: render-production-v2`을 지정하세요.
+실행 정보만 필요하면 `Prefer: render-production-v1`을, 글꼴 정보도 필요하면 `Prefer: render-production-v2`를 사용하세요. 이전 서버는 지원하지 않는 설정을 무시하고 HTTP 200을 반환할 수 있습니다. v2로 요청한 매니페스트에 `production`이 없거나 PDF 비교 결과에 `executionComparison`이 없으면 해당 요청을 v1으로 다시 보내세요.
 
 `fontEvidence` / `fontDiff` — PDF 글꼴 이름, 포함 여부, 하위 집합 여부와 작업마다 고정한 등록 글꼴 버전을 따로 비교합니다. 새 검사는 시작하지 않습니다. 기록이 없거나 일부만 있으면 해당 항목을 건너뜁니다.
 
@@ -134,7 +134,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 예상한 버전에서 조건 교체 |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 채택한 버전 설정 또는 해제 |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [프로젝트 결과 보관 설정 보기](/ko/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 보호되지 않은 결과 삭제 (`plan.cleanup`). 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 프로젝트의 PDF 검토 목록 조회 또는 기록 |
@@ -171,6 +171,8 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 `skippedFileNameCount` — 파일 이름으로 검색할 때 파일 목록이 없어 건너뛴 입력 수가 페이지마다 표시됩니다.
 
 `retentionReason=project` — 프로젝트에서 사용하는 동안 보관합니다. `retentionReason=job` — 작업에서 사용하는 동안 보관합니다.
+
+`retention.state=none`, `retention.reasons=["revision"]` — 프로젝트에서 사용하는 동안 보관합니다. `retention.reasons=["job"]` — 작업에서 사용하는 동안 보관합니다.
 
 `render:read:own` 권한이 있는 렌더링 API 키와 소스 ID를 사용하세요. ID는 소스 예약, 작업 상태 또는 직접 연결한 Remote MCP의 `create_source` 결과(`source.id`)에서 얻을 수 있습니다. 본인 소유의 준비된 일회성 렌더링용 소스는 보관되는 동안 작업 없이도, 또는 작업이 실패한 후에도 다운로드할 수 있습니다. 다운로드 자격은 소스 생성 시 기록됩니다. 프로젝트를 편집하거나 저장하면서 생성된 소스는 프로젝트 API를 사용하세요.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | 삭제 중, 삭제됨 또는 만료됨 | 필요하면 새로 생성 |
 
 ### 결과 보관 기한과 전송 중 보호 {#render-retention}
+
+`retention.deadline`, `retention.reasons` — 입력 또는 결과의 보관 기한과 이유입니다. 링크 만료는 별도입니다. `none` = 기한 없음, `unknown` = 알 수 없음.
 
 일회성 작업의 결과물이 자동 삭제된 후에도 Source와 작업 기록이 남아 있으면 다시 실행할 수 있습니다.
 

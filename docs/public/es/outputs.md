@@ -4,10 +4,10 @@ category: Web y CLI
 title: Obtener PDF, PNG y SVG
 description: Guarda el PDF, descarga imágenes de páginas y exporta o vuelve a extraer las ecuaciones y los diagramas TikZ en SVG.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "8eeb983fb448"
-translatedFrom: "530ed0095d34"
+revision: "2d33f965bdfd"
+translatedFrom: "5274f6fc75d9"
 ---
 
 ## Abrir y guardar un PDF {#pdf-を開く-保存する}
@@ -42,7 +42,11 @@ Los PNG tienen 150 DPI de forma predeterminada. Para otro tamaño, indica un sol
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Se admiten hasta 1200 DPI u 8192 px por lado. Una imagen puede tener hasta 16 millones de píxeles y 10 MiB, unos 400 DPI en A4. Una solicitud mayor devuelve un error, nunca una imagen más pequeña. El PDF no se vuelve a compilar. Cada página admite 8 tamaños personalizados, hasta 200 por trabajo. Los intentos fallidos cuentan durante una hora. Si aparece `PREVIEW_VARIANT_LIMIT`, elige un tamaño existente.
+La web y el panel de administración muestran el ancho y el alto estimados del PNG. Si el tamaño supera un límite conocido, se desactiva el botón de guardar. Reduce el valor al máximo indicado o a uno menor. Si faltan las dimensiones de la página, puedes intentar guardar el PNG sin estimación.
+
+El administrador puede reducir los límites de resolución, longitud de cada lado, número de píxeles y cantidad de tamaños por página y por trabajo. El límite de 10 MiB por archivo PNG es fijo. Consulta los límites actuales en `previewLimits` en los detalles del trabajo de la API o la CLI, o en `capabilities.connection.previewLimits` en MCP.
+
+Los límites predeterminados son 1200 DPI, 8192 px por lado y 16 millones de píxeles por imagen. El límite de píxeles equivale a unos 400 DPI en A4. Una solicitud mayor devuelve un error, nunca una imagen más pequeña. El PDF no se vuelve a compilar. Cada página admite 8 tamaños personalizados, hasta 200 por trabajo. Los intentos fallidos cuentan durante una hora. Si aparece `PREVIEW_VARIANT_LIMIT`, elige un tamaño existente.
 
 ## Guardar ecuaciones y TikZ como SVG {#数式と-tikz-を-svg-で保存する}
 

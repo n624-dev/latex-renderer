@@ -25,6 +25,7 @@ import {
   localizedDiagnostic,
   localizedStorageQuotaDetails,
 } from "@latex-renderer/shared/diagnostic-locale";
+import { operationMessages } from "@latex-renderer/shared/ai-messages";
 import { getAuthoringGuide } from "./authoring-guide.js";
 import { sanitizeControls } from "./mcp-result-formatters.js";
 import type { LocalizedMcpIdentity } from "./mcp-tool-execution.js";
@@ -404,6 +405,19 @@ async function readResourceArtifact(
       code: safe.code,
       status: safe.status,
     });
+    if (
+      error instanceof AppError &&
+      safe.code === "PREVIEW_PENDING" &&
+      safe.message === operationMessages.en.busy
+    )
+      throw new ProtocolError(
+        ProtocolErrorCode.InternalError,
+        operationMessages[identity.locale].busy,
+        {
+          code: safe.code,
+          retryAfterSeconds: error.details?.retryAfterSeconds,
+        },
+      );
     const quota = localizedStorageQuotaDetails(error, identity.locale);
     if (quota)
       throw new ProtocolError(

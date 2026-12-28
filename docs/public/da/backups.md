@@ -6,8 +6,8 @@ description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved o
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "1699e4d65117"
-translatedFrom: "738d1a09d59c"
+revision: "d3c82d428c21"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}
@@ -39,6 +39,8 @@ Konfigurer en ejers Admin API-nøgle på din klient, og anmod derefter om sikker
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+Administrationssiden og terminalen viser tidspunkterne for næste sikkerhedskopiering, kontrol og systemoprydning fra systemd. Ventende opgaver viser status i stedet for tid. Som standard starter du kontrollen manuelt.
 
 Kør `n624-latex admin backup verify`, når kopien er oprettet. Brug `n624-latex admin backup status` til at kontrollere filnavn og tidspunkt i `latestVerification`. Serveren gemmer kopien i `BACKUP_DIRECTORY`, som standard `/var/lib/latex-renderer/backups`. På ældre klienter uden kommandoen `backup` skal du bruge administrationssiden ovenfor.
 

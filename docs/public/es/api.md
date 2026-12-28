@@ -6,8 +6,8 @@ description: Envía un ZIP por HTTP, consulta el estado de la conversión y desc
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "88467c9010e6"
-translatedFrom: "bcc04dcf25b3"
+revision: "1dd3ecae7980"
+translatedFrom: "29265f569c35"
 ---
 
 ## Flujo de trabajo {#利用の流れ}
@@ -108,7 +108,7 @@ Los resultados marcados como `not_checked` no están verificados. La búsqueda d
 | `POST` | `/api/v1/pdf-inspections/compare` | Comparar los resultados de inspección de dos PDF |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Leer o solicitar la inspección del PDF indicado |
 
-Para incluir los detalles de ejecución, envía la cabecera `Prefer: render-production-v2` en cada solicitud.
+Usa `Prefer: render-production-v1` para obtener los detalles de ejecución o `Prefer: render-production-v2` para incluir también información sobre las fuentes. Los servidores antiguos pueden ignorar una preferencia que no admiten y devolver HTTP 200. Si con v2 falta `production` en el manifiesto o `executionComparison` en la comparación de PDF, repite esa solicitud con v1.
 
 `fontEvidence` / `fontDiff` — Los nombres, la incrustación y los subconjuntos de fuentes del PDF se comparan por separado de las versiones registradas fijadas para cada tarea. No se inicia otra inspección. Se omiten los registros ausentes o incompletos.
 
@@ -134,7 +134,7 @@ Para incluir los detalles de ejecución, envía la cabecera `Prefer: render-prod
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Sustituir las condiciones en la versión esperada |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Establecer o quitar la revisión adoptada |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Ver la conservación de resultados del proyecto](/es/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Revisa y explica el efecto. Repite con `planHash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Eliminar resultados sin protección (`plan.cleanup`). Revisa y explica el efecto. Repite con `planHash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Versión final de un proyecto](/es/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Versión final de un proyecto](/es/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Listar o registrar revisiones de PDF del proyecto |
@@ -171,6 +171,8 @@ En lugar de `date`, indica dos horas en UTC. Se incluye el inicio `createdFrom` 
 `skippedFileNameCount` — Cada página indica cuántas fuentes se omitieron en la búsqueda por nombre por falta de una lista de archivos.
 
 `retentionReason=project` — Se conserva mientras un proyecto lo use. `retentionReason=job` — Se conserva mientras una tarea lo use.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Se conserva mientras un proyecto lo use. `retention.reasons=["job"]` — Se conserva mientras una tarea lo use.
 
 Usa una clave API de renderizado con el permiso `render:read:own` y el ID de la fuente, que puedes obtener de la reserva, del estado del trabajo o del resultado de `create_source` (`source.id`) en una conexión directa de Remote MCP. Puedes descargar una fuente propia ya preparada para un renderizado puntual mientras se conserve, incluso sin un trabajo asociado o tras un trabajo fallido. La posibilidad de descargarla se registra al crearla. Usa las API de proyectos para las fuentes creadas al editar o guardar un proyecto.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | En eliminación, eliminado o caducado | Crear otro si hace falta |
 
 ### Conservación y protección de descargas en curso {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Plazo y motivos de conservación de la entrada o del resultado. El enlace caduca por separado. `none` = Sin vencimiento, `unknown` = Desconocido.
 
 Tras la limpieza automática de resultados puntuales, puedes reintentar mientras estén disponibles el Source y el historial del trabajo.
 

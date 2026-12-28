@@ -6,8 +6,8 @@ description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "36833082978f"
-translatedFrom: "bcc04dcf25b3"
+revision: "b4b8b6dabc75"
+translatedFrom: "29265f569c35"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -108,7 +108,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `POST` | `/api/v1/pdf-inspections/compare` | 比较两个 PDF 的检查结果 |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | 读取或请求指定 PDF 的检查 |
 
-如需在以下任一响应中包含执行详情，请发送请求头 `Prefer: render-production-v2`。
+如需获取执行详情，请使用 `Prefer: render-production-v1`。如需同时获取字体信息，请改用 `Prefer: render-production-v2`。旧版服务器可能会忽略不支持的偏好设置并返回 HTTP 200。如果使用 v2 时清单中缺少 `production` 或 PDF 比较结果中缺少 `executionComparison`，请使用 v1 重新发送相应请求。
 
 `fontEvidence` / `fontDiff` — PDF 字体名称、嵌入和子集情况与每个任务固定的注册字体版本分开比较。不会启动新检查。缺失或不完整的记录不参与比较。
 
@@ -134,7 +134,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 在预期版本上替换条件 |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 设置或清除已采用的修订版 |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [查看项目输出保留设置](/zh-CN/docs/projects/#project-output-retention)（`render:project:state:read`） |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | 先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。（`render:project:state:write`） |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 删除未受保护的结果 (`plan.cleanup`). 先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。（`render:project:state:write`） |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [项目最终版本](/zh-CN/docs/projects/#project-final-version)（`render:project:state:read`） |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [项目最终版本](/zh-CN/docs/projects/#project-final-version)（`render:project:state:write`） |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 列出或记录项目的 PDF 审阅 |
@@ -171,6 +171,8 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 `skippedFileNameCount` — 按文件名搜索时，每页会显示因缺少文件列表而跳过的源文件包数量。
 
 `retentionReason=project` — 项目使用期间保留。 `retentionReason=job` — 任务使用期间保留。
+
+`retention.state=none`、`retention.reasons=["revision"]` — 项目使用期间保留。 `retention.reasons=["job"]` — 任务使用期间保留。
 
 使用具有 `render:read:own` 权限的渲染 API 密钥，并提供源文件 ID。该 ID 可从源文件预留、作业状态或直连 Remote MCP 的 `create_source` 结果（`source.id`）中获取。只要源文件仍被保留，便可下载自己拥有的、已就绪且符合单次渲染下载条件的源文件，即使尚未创建作业或作业已失败。系统会在创建时记录下载资格。编辑或保存项目时创建的源文件需通过项目 API 获取。
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | 删除中、已删除或已过期 | 必要时重新创建 |
 
 ### 输出保留期与下载保护 {#render-retention}
+
+`retention.deadline`, `retention.reasons` — 源文件或结果的保存期限和原因。链接单独到期。 `none` = 无期限, `unknown` = 未知.
 
 一次性任务的输出被自动清理后，只要 Source 和任务历史仍可用，就能重试。
 

@@ -4,10 +4,10 @@ category: Projekt
 title: Förbered TeX- och ZIP-filer
 description: Välj vilka filer som ska skickas, kontrollera gränserna och ställ in mallar och litteraturförteckningar för varje motor.
 navOrder: 50
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "fb7dccde1691"
-translatedFrom: "b40b428f880a"
+revision: "8fcd630db702"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projektets struktur {#構成}
@@ -67,7 +67,7 @@ Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
 
 - **Automatiska versioner.** Varje ny kombination av innehåll, huvuddokument, motor och utdataformat sparas som en projektversion. Äldre versioner finns kvar i historiken. En ändring av teckensnitt eller författarprofil skapar också en ny version.
 - **Konvertera en tidigare version.** Klicka på **Konvertera igen** för att använda det sparade dokumentet och dess motor. Om du väljer andra utdataformat här läggs resultatet till i samma versions konverteringshistorik.
-- **Delning och borttagning.** Webbappen, CLI, HTTP-API:t och MCP delar användarens projekt och versioner. När du tar bort ett projekt döljs posten. Befintliga in- och utdata rensas enligt lagringstiden. Kontakta administratören om du behöver fullständig omedelbar radering. Underlag som aktiva versioner hänvisar till räknas mot användarens kvot. Se [Delning och lagring](/sv/docs/reference/#保存プロジェクトの共有-保持).
+- **Delning och borttagning.** Webbappen, CLI, HTTP-API:t och MCP delar användarens projekt och versioner. När du tar bort ett projekt döljs posten. Befintliga in- och utdata rensas enligt lagringstiden. Kontakta administratören om du behöver fullständig omedelbar radering. Underlag som aktiva versioner hänvisar till räknas mot användarens kvot. Se [Delning och lagring](/sv/docs/reference/#保存プロジェクトの共有-保持). Efter borttagning kan du inte hämta versionernas ZIP-filer med källkod. Spara de du behöver först.
 
 Öppna versionsmenyn (…) för att se konverteringar och välja slutversion. När projektet raderas försvinner utkastet. ZIP-filen för senaste versionen saknar osparade ändringar.
 
@@ -76,6 +76,12 @@ Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
 Välj vid behov ett projekt och radera gamla versioner. Versioner raderas direkt och permanent. Utrymme frigörs när lagringstid och säkerhetskopieringsskydd löpt ut.
 
 ### Ändra hur resultat sparas {#project-output-retention}
+
+**Ta bort oskyddade resultat** — Bekräfta inom 15 minuter. Bara resultat som markerats för borttagning på den här sidan blir genast otillgängliga. Utrymme kan frigöras senare vid rensning. Varje sida visar hur länge du kan tillämpa ändringarna. Lagringstiden för varje resultat visas separat.
+
+**Nästa sida utan att ta bort** lämnar sidan oförändrad. Knappen för borttagning visar hur många resultat som tas bort enbart från den här sidan. Efter bekräftelsen ser du hur många som togs bort. Välj **Granska återstående kandidater** om det finns en sida till.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
 `hours` anger tiden för nya jobb. `inherit` återställer aktuellt standardvärde. Kontrollera `plan.job` innan du ändrar ett jobb med `target`. En kortare tid kan löpa ut direkt.
 
@@ -92,6 +98,8 @@ Läget gäller nya jobb. Befintligt skydd gäller tills du tar bort det. Slutver
 - `individual` — Aktivera `individual` före `pin`. Du kan använda `release` i alla lägen.
 
 Om administratören blockerar ny långtidslagring visas fortfarande det aktuella läget. Du kan byta till `timed` eller `final` och avsluta befintlig långtidslagring.
+
+Om servern eller kontot inte tillåter lagring utan tidsgräns får resultaten i nya projekt en tidsgräns oavsett standardval. Resultat som redan sparats utan tidsgräns finns kvar.
 
 Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad.
 

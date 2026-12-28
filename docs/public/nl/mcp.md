@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Deze site)
 description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestanden via Local MCP.
 navOrder: 45
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "cd9942a902bb"
-translatedFrom: "1d7c6f14e05d"
+revision: "8647f212e327"
+translatedFrom: "441876e3cc40"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -51,6 +51,8 @@ Controleer met `get_project_draft` of er een gedeeld concept is. Zo ja, lees dan
 Geef de ontvangen waarde `draft.version` als `version` door aan `apply_project_changes`. Controleer de nieuwe versie met `render_project_draft` en sla die op met `save_project_draft`.
 
 Voer `render_project_revision` uit op de opgeslagen versie. Controleer ook bij succes `get_render_diagnostics` en alle pagina’s met `get_render_preview` (`pageCount` uit `get_render_artifacts`). Geef `projectId`, `revisionId`, `jobId` door aan `get_project_revision_downloads` voor de zip en de gecontroleerde pdf. Controleer SHA-256 en vervaltijd.
+
+`delete_project` — Na verwijdering kun je de ZIP-bestanden met bronbestanden van versies niet meer downloaden. Sla de benodigde bestanden eerst op.
 
 `get_render_status` kan maximaal `waitSeconds` seconden wachten (0–10). Controleer een lopende taak na `nextCheckSeconds` seconden opnieuw. Gebruik `compact: true` bij `get_render_status` of `get_render_diagnostics` om de bestandslijst of het logboek weg te laten. Wacht bij `gateway_busy` `retryAfterSeconds` seconden.
 
@@ -207,7 +209,7 @@ Lees `get_authoring_guide`, `local`. Controleer diagnostiek en alle pagina’s (
 | `apply_project_revision_cleanup` | Bevestigde verwijzingen verwijderen en actie vastleggen. Redenen voor behoud controleren. Selectie en `planHash` binnen 24 uur herhalen (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Verwijderingen binnen 24 uur bekijken met `projectId` en `planHash` (`render:project:read`) |
 | `get_project_output_retention` | [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen. Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Onbeschermde resultaten verwijderen (`plan.cleanup`). `hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen. Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
 | `get_project_final_version` | Definitieve versie en `selectionRevision` lezen (`render:project:state:read`) |
 | `update_project_final_version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Gedeeld concept lezen (`render:draft:read`) |

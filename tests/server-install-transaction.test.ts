@@ -899,6 +899,13 @@ it("skips Ingress apply before preflight when only reviewed default bytes differ
 
 it.each([
   {
+    label: "allows old preview Runtimes to be cleaned up",
+    setting: "operator.keepPreviewRuntimes",
+    previousLine: "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=true\n",
+    value: false,
+    expectedLine: "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=false\n",
+  },
+  {
     label: "clears Draft retention",
     setting: "operator.draftPreviewRetentionHours",
     previousLine: "DRAFT_PREVIEW_RETENTION_HOURS=12\n",

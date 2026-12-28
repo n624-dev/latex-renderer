@@ -6,8 +6,8 @@ description: Узнайте, чем периодическая копия отл
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "c7364c30f509"
-translatedFrom: "738d1a09d59c"
+revision: "42d231a1b12c"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Что сохраняется {#何が保存されるか}
@@ -39,6 +39,8 @@ translatedFrom: "738d1a09d59c"
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+На странице администрирования и в терминале указано время следующего резервного копирования, проверки и очистки системы по данным systemd. Для ожидающих задач вместо времени показан статус. По умолчанию проверку запускают вручную.
 
 Когда копия создана, выполните `n624-latex admin backup verify`. С помощью `n624-latex admin backup status` проверьте имя файла и время в `latestVerification`. Сервер сохраняет копию в `BACKUP_DIRECTORY`, по умолчанию `/var/lib/latex-renderer/backups`. Если в старом клиенте нет команды `backup`, используйте указанную выше страницу администрирования.
 

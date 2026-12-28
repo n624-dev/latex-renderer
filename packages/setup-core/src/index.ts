@@ -1576,7 +1576,7 @@ async function inspectCredential(
       return {
         id: "credential",
         status: "pass",
-        message: `Renderer connection: ${selected.name ?? "LATEX_RENDER_API_KEY"} · ${selected.origin}`,
+        message: `Renderer connection: ${selected.name ?? "LATEX_RENDER_API_KEY"} ${selected.origin}`,
       };
     } catch (error) {
       if (!(error instanceof AppError)) throw error;

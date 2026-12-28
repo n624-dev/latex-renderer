@@ -6,8 +6,8 @@ description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de result
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9b842f716a2c"
-translatedFrom: "4cf884e4bd9d"
+revision: "b564be0f89dc"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Na het verlopen van een resultaat kunt u de conversie vanuit de geschiedenis opn
 Elke pagina vermeldt hoeveel bronnen bij het zoeken op bestandsnaam zijn overgeslagen omdat de bestandslijst ontbrak.
 
 Meld je aan als eigenaar van de bron. Open de brondetails vanuit het resultaat van een losse opdracht of ga naar `/app/sources/<sourceId>/` als je de ID kent. De pagina toont of de bron beschikbaar is en biedt het originele ZIP-bestand of een afzonderlijk bestand aan zolang de bron nog bewaard wordt en in aanmerking komt.
+
+De brondetails tonen je conversies van deze bron, de nieuwste eerst. De bron en de resultaten hebben elk een eigen vervaldatum. Kies een conversie op datum en engine om deze te openen of de beschikbare PDF, SVG-bestanden of gecombineerde ZIP op te slaan. Oudere conversies staan op de volgende pagina.
 
 **Bron en resultaten als ZIP downloaden** in het resultaat van een losse opdracht zet de originele `source.zip` en de beschikbare resultaten in één ZIP. De bron-ZIP van een opgeslagen revisie download je op de projectpagina.
 
