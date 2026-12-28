@@ -10,6 +10,7 @@ import {
   checkConsentLayout,
   checkLayout,
   checkOrDivider,
+  cssPixels,
 } from "../helpers/browser-layout.js";
 
 async function checkConnectionMethods(page: Page, locale: "ja" | "de") {
@@ -22,6 +23,7 @@ async function checkConnectionMethods(page: Page, locale: "ja" | "de") {
   const methods = page.locator(".connection-methods");
   const divider = methods.locator(".or");
   const input = page.locator("#renderer");
+  const normalDesktop = new Map<string, { y: number; gap: number }>();
   for (const error of [false, true]) {
     if (error) {
       await input.fill("http://invalid.test/");
@@ -77,7 +79,21 @@ async function checkConnectionMethods(page: Page, locale: "ja" | "de") {
           await checkOrDivider(divider, t.or);
         } else {
           expect(pair.x).toBeGreaterThan(next.x + next.width);
-          expect(pair.y).toBeCloseTo(next.y, 0);
+          const hint = await bounds(
+            ".connection-methods section:last-child > p",
+          );
+          const position = {
+            y: cssPixels(pair.y),
+            gap: cssPixels(pair.y - (hint.y + hint.height)),
+          };
+          if (error) {
+            expect(position).toEqual(normalDesktop.get(colorScheme));
+          } else {
+            const inputGap = cssPixels(next.y - (field.y + field.height));
+            expect(inputGap).toBeCloseTo(12, 1);
+            expect(position.gap).toBeCloseTo(inputGap, 1);
+            normalDesktop.set(colorScheme, position);
+          }
           expect(
             await divider.evaluate((el) => [
               getComputedStyle(el).borderLeftWidth,
