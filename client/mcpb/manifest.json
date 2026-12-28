@@ -36,19 +36,19 @@
     },
     {
       "name": "create_render_job",
-      "description": "Create one Job from a Source and explicit entrypoint."
+      "description": "Ask which document only if unclear. Create one Job from a Source and explicit entrypoint."
     },
     {
       "name": "render_project",
-      "description": "Render one explicitly selected local project."
+      "description": "Ask which document only if unclear. Render one explicitly selected local project."
     },
     {
       "name": "get_authoring_guide",
-      "description": "Read the bundled LaTeX authoring guide."
+      "description": "Read the bundled LaTeX authoring guide. Ask which document only if unclear. Renderer cannot publish to other sites. Offer a PDF download."
     },
     {
       "name": "list_projects",
-      "description": "List projects or owned Sources (sources=true). Use sourceId or jobId for Source details and files."
+      "description": "Ask which document only if unclear. For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true. Use sourceId or jobId for Source details and files."
     },
     {
       "name": "get_project",
@@ -76,7 +76,7 @@
     },
     {
       "name": "render_project_revision",
-      "description": "Queue a render for an exact saved revision."
+      "description": "Ask which document only if unclear. Queue a render for an exact saved revision."
     },
     {
       "name": "get_project_revision_downloads",
@@ -168,7 +168,7 @@
     },
     {
       "name": "render_project_draft",
-      "description": "Queue or reuse a PDF preview of a shared draft version with explicit rendering and draft editing permissions."
+      "description": "Ask which document only if unclear. Queue or reuse a PDF preview of a shared draft version with explicit rendering and draft editing permissions."
     },
     {
       "name": "save_project_draft",

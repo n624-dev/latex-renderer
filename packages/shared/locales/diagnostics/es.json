@@ -1,4 +1,6 @@
 {
+  "Accepted fields": "Campos admitidos",
+  "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "Para buscar proyectos, omite project y sources. Compara displayName y pasa nextCursor como cursor para continuar. project solo filtra fuentes con sources=true.",
   "Chunk does not match the accepted Source data or offset": "Los datos o el desplazamiento del bloque no coinciden con la fuente recibida",
   "Access requests are disabled": "Las solicitudes están desactivadas",
   "Access request is no longer pending": "La solicitud ya no está pendiente",

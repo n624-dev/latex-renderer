@@ -2791,12 +2791,19 @@ describe("Remote MCP HTTP server", () => {
           },
         });
       expect(initialized.result.protocolVersion).toBeDefined();
+      expect(initialized.result.instructions).toMatch(
+        /ask which document.*just one project.*without asking.*PDF download.*pending/,
+      );
       const listed = await mcpRequest(fixture.app, token, {
         jsonrpc: "2.0",
         id: 2,
         method: "tools/list",
         params: {},
       });
+      expect(
+        listed.result.tools?.find((tool) => tool.name === "list_projects")
+          ?.description,
+      ).toMatch(/omit project and sources.*displayName.*nextCursor as cursor/);
       expect(listed.result.tools?.map((tool) => tool.name)).toEqual([
         "get_authoring_guide",
         "list_authoring_profiles",
@@ -12691,7 +12698,12 @@ async function mcpWire(
 interface JsonRpcResponse {
   result: {
     protocolVersion?: unknown;
-    tools?: Array<{ name: string; _meta?: Record<string, unknown> }>;
+    instructions?: string;
+    tools?: Array<{
+      name: string;
+      description?: string;
+      _meta?: Record<string, unknown>;
+    }>;
     resources?: Array<{ uri: string }>;
     resourceTemplates?: Array<{ uriTemplate: string }>;
     structuredContent?: unknown;

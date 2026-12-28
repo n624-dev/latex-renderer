@@ -95,6 +95,7 @@ import {
 } from "./renderer-mcp-messages.js";
 export {
   installMcpInputReplies,
+  mcpParseOptions,
   mcpInputError,
   withMcpInputErrors,
 } from "./mcp-input-error.js";
@@ -906,11 +907,14 @@ export type DraftChangeResult = z.infer<typeof draftChangeResultSchema>;
 
 const authoringTopic = z.enum(authoringTopics);
 
+export const documentInstructions =
+  "If asked to compile, publish or edit and neither the request nor the conversation identifies the document, ask which document before starting a Job or choosing a saved project, even with just one project. Proceed without asking when clear. Renderer cannot publish to other sites. Offer a PDF download and never describe publication as pending.";
+
 export const authoringGuideToolDefinition = {
   _meta: oauthToolMeta("get_authoring_guide"),
   title: "Get the LaTeX authoring guide",
   description:
-    "Read one LaTeX authoring guide topic before creating or revising a document. Start with overview, then remote or local for this connection. Returns the full topic, guide version and topic names. Check the environment with renderer capabilities.",
+    "Read overview, then remote or local before creating or revising a document. Check renderer capabilities. Ask which document only when unclear. Renderer offers PDF downloads and cannot publish to other sites.",
   inputSchema: z.object({ topic: authoringTopic.default("overview") }).strict(),
   outputSchema: operationOutput(
     "get_authoring_guide",
@@ -3272,7 +3276,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("render_project_draft"),
       title: "Render a shared draft preview",
       description:
-        "Render a fixed shared draft version as a PDF preview. The draft stays editable and no saved revision is created. Check the returned Job with get_render_status.",
+        "Ask which document only if unclear. Render a fixed shared draft version as a PDF preview. The draft stays editable and no saved revision is created. Check the returned Job with get_render_status.",
       inputSchema: z.strictObject({
         projectId,
         version: draftVersion,

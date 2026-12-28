@@ -1,4 +1,6 @@
 {
+  "Accepted fields": "Tillåtna fält",
+  "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "Utelämna project och sources för projekt. Jämför displayName och ange nextCursor som cursor för nästa sida. project filtrerar källor endast med sources=true.",
   "Chunk does not match the accepted Source data or offset": "Blockets data eller position stämmer inte med den mottagna källan",
   "Access requests are disabled": "Åtkomstförfrågningar är avstängda",
   "Access request is no longer pending": "Begäran är inte längre öppen",

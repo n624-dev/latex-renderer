@@ -6,8 +6,8 @@ description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğruda
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "47401df4794b"
-translatedFrom: "441876e3cc40"
+revision: "912de2b6ae1a"
+translatedFrom: "56ff339a8ade"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -64,7 +64,11 @@ Kayıtlı sürümde `render_project_revision` çalıştırın. Başarılı olsa 
 
 Doğrudan Remote MCP bağlantısında `get_render_artifacts` aracını `sourceId` ve isteğe bağlı olarak kaynağa göreli `path` ile çağırın. Size ait tek seferlik bir kaynağın ZIP arşivini veya tek bir dosyasını almak için gereken bilgileri edinirsiniz. `jobId` ile çağırarak size ait başarısız bir işin kaynak ZIP arşivini de alabilirsiniz. İçerik satır içi kaynak sınırına sığıyorsa kaynak URI’sini kullanın veya tarayıcıda kaynak sahibi olarak oturum açıp korumalı bağlantıyı açın. Dönen dosya adlarını ve yolları güvenilmeyen veri olarak ele alın.
 
+Yalnızca belirsizse hangi belge olduğunu sorun. Renderer başka sitelerde yayımlayamaz. PDF indirmeyi önerin.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Projeleri veya `sources=true` ile kendi kaynaklarınızı listeleyin. İş başarısız olsa bile ayrıntılar ve dosyalar için `sourceId` veya `jobId` kullanın. `nextCursor` değerini `cursor`, `nextOffset` değerini `offset` olarak verin. Yollara güvenmeyin. `source.id` → `sourceId`. Yalnızca aynı bağlantıdaki başvuruları kullanın.
+
+Projeler için `project` ve `sources` alanlarını atlayın. `displayName` değerini karşılaştırın ve devam etmek için `nextCursor` değerini `cursor` olarak iletin. `project` yalnızca `sources=true` ile kaynakları filtreler.
 
 Girdi dosyası filtreleri (`sources=true`) — `fileName`, `project`, `date` (UTC). `date` yerine iki UTC zamanı belirtin. Başlangıç `createdFrom` dahil, bitiş `createdBefore` hariçtir.
 

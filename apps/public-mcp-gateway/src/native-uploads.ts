@@ -5,6 +5,7 @@ import { lockdownResponse } from "@latex-renderer/shared";
 import {
   compactMcpSchema,
   mcpInputError,
+  mcpParseOptions,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -220,7 +221,7 @@ export function createNativeUploads(options: {
     const messages = browserMessages[locale];
     const tool = definition(name);
     if (!tool) throw new DispatchFailure("invalid_operation");
-    const parsed = tool.schema.safeParse(args ?? {});
+    const parsed = tool.schema.safeParse(args ?? {}, mcpParseOptions);
     if (!parsed.success) {
       if (state !== undefined) invalidState(locale);
       return {

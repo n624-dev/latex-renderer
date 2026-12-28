@@ -4,6 +4,7 @@
 
 ## 1.12.0-rc.2 - 2026-12-29
 
+- MCP guidance clarifies when to ask which document to use, how to download a PDF for external publication and how to find projects by name. Unknown argument errors suggest accepted fields without echoing input.
 - In compact mode, changing whether to keep older images for previews now leaves the web interface and APIs available after they go idle.
 
 ## 1.12.0-rc.1 - 2026-12-28

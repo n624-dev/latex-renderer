@@ -1,4 +1,6 @@
 {
+  "Accepted fields": "可用字段",
+  "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "按项目名查找时，省略 project 和 sources，核对 displayName。将 nextCursor 作为 cursor 读取下一页。project 仅在 sources=true 时用于筛选源文件。",
   "Chunk does not match the accepted Source data or offset": "分块的数据或偏移量与已接收的源文件不符",
   "Access requests are disabled": "访问申请已关闭",
   "Access request is no longer pending": "该申请已处理或过期",

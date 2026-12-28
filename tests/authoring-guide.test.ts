@@ -33,6 +33,22 @@ function operations(markdown: string): string[] {
 }
 
 describe("authoring guide", () => {
+  it.each(["overview", "local", "remote"] as const)(
+    "clarifies ambiguous requests in %s",
+    async (topic) => {
+      const { body } = await getAuthoringGuide(topic);
+      expect(body).toContain(
+        "ask which document only if the conversation leaves it unclear",
+      );
+      expect(body).toContain(
+        "before choosing a saved project (even the only one) or starting a Job",
+      );
+      expect(body).toContain(
+        "Renderer cannot publish to other sites. Offer a PDF download. Never call publication pending.",
+      );
+    },
+  );
+
   it.each(Object.entries(guideFiles))(
     "keeps the %s topic within the delivery limit even on CRLF checkouts",
     (_topic, file) => {

@@ -8,6 +8,9 @@ export const inputErrorTexts: Readonly<
   Record<Exclude<DisplayLocale, "en">, Readonly<Record<string, string>>>
 > = {
   cs: {
+    "Accepted fields": "Povolená pole",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Pro projekty vynechte project a sources. Porovnejte displayName a pro pokračování předejte nextCursor jako cursor. project filtruje zdroje pouze při sources=true.",
     "a required value": "povinnou hodnotu",
     "a string": "řetězec",
     "a number": "číslo",
@@ -52,6 +55,9 @@ export const inputErrorTexts: Readonly<
       "Ořez musí být uvnitř zobrazené stránky.",
   },
   da: {
+    "Accepted fields": "Tilladte felter",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Udelad project og sources for projekter. Sammenlign displayName og angiv nextCursor som cursor for næste side. project filtrerer kun kilder med sources=true.",
     "a required value": "en påkrævet værdi",
     "a string": "en tekststreng",
     "a number": "et tal",
@@ -98,6 +104,9 @@ export const inputErrorTexts: Readonly<
       "Hold udsnittet inden for den viste side.",
   },
   de: {
+    "Accepted fields": "Zulässige Felder",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Für Projekte project und sources weglassen. displayName vergleichen und für weitere Seiten nextCursor als cursor übergeben. project filtert Quellen nur mit sources=true.",
     "a required value": "ein Pflichtwert",
     "a string": "eine Zeichenfolge",
     "a number": "eine Zahl",
@@ -148,6 +157,9 @@ export const inputErrorTexts: Readonly<
       "Der Ausschnitt muss innerhalb der angezeigten Seite liegen.",
   },
   es: {
+    "Accepted fields": "Campos admitidos",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Para buscar proyectos, omite project y sources. Compara displayName y pasa nextCursor como cursor para continuar. project solo filtra fuentes con sources=true.",
     "a required value": "un valor obligatorio",
     "a string": "una cadena de texto",
     "a number": "un número",
@@ -196,6 +208,9 @@ export const inputErrorTexts: Readonly<
       "Recorte dentro de la página mostrada.",
   },
   fi: {
+    "Accepted fields": "Sallitut kentät",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Jätä project ja sources pois projektien haussa. Vertaa displayName-arvoa ja jatka antamalla nextCursor parametrina cursor. project suodattaa lähteitä vain asetuksella sources=true.",
     "a required value": "pakollinen arvo",
     "a string": "merkkijono",
     "a number": "luku",
@@ -242,6 +257,9 @@ export const inputErrorTexts: Readonly<
       "Rajauksen pitää mahtua näytetylle sivulle.",
   },
   fr: {
+    "Accepted fields": "Champs acceptés",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Pour les projets, omettez project et sources. Comparez displayName et passez nextCursor comme cursor pour continuer. project filtre les sources uniquement avec sources=true.",
     "a required value": "une valeur obligatoire",
     "a string": "une chaîne de caractères",
     "a number": "un nombre",
@@ -289,6 +307,9 @@ export const inputErrorTexts: Readonly<
       "Limitez le recadrage à la page affichée.",
   },
   it: {
+    "Accepted fields": "Campi ammessi",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Per i progetti, ometti project e sources. Confronta displayName e passa nextCursor come cursor per continuare. project filtra i sorgenti solo con sources=true.",
     "a required value": "un valore obbligatorio",
     "a string": "una stringa",
     "a number": "un numero",
@@ -337,6 +358,9 @@ export const inputErrorTexts: Readonly<
       "Mantieni il ritaglio nella pagina visualizzata.",
   },
   ja: {
+    "Accepted fields": "指定できる項目",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "プロジェクト名で探すには project と sources を省き、displayName を照合します。続きは nextCursor を cursor に渡します。project は sources=true のときだけ使える入力の検索条件です。",
     "a required value": "必須の値",
     "a string": "文字列",
     "a number": "数値",
@@ -385,6 +409,9 @@ export const inputErrorTexts: Readonly<
       "表示中のページ内で範囲を指定してください。",
   },
   ko: {
+    "Accepted fields": "허용되는 필드",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "프로젝트 이름으로 찾으려면 project와 sources를 생략하고 displayName을 비교하세요. 다음 페이지는 nextCursor를 cursor로 전달하세요. project는 sources=true일 때만 소스를 필터링합니다.",
     "a required value": "필수 값",
     "a string": "문자열",
     "a number": "숫자",
@@ -432,6 +459,9 @@ export const inputErrorTexts: Readonly<
       "표시된 페이지 안에서 자르세요.",
   },
   nl: {
+    "Accepted fields": "Toegestane velden",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Laat project en sources weg voor projecten. Vergelijk displayName en geef nextCursor door als cursor voor de volgende pagina. project filtert bronnen alleen met sources=true.",
     "a required value": "een verplichte waarde",
     "a string": "een tekenreeks",
     "a number": "een getal",
@@ -481,6 +511,9 @@ export const inputErrorTexts: Readonly<
       "Houd de uitsnede binnen de weergegeven pagina.",
   },
   no: {
+    "Accepted fields": "Tillatte felt",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Utelat project og sources for prosjekter. Sammenlign displayName og angi nextCursor som cursor for neste side. project filtrerer bare kilder med sources=true.",
     "a required value": "en påkrevd verdi",
     "a string": "en tekststreng",
     "a number": "et tall",
@@ -526,6 +559,9 @@ export const inputErrorTexts: Readonly<
       "Hold utsnittet innenfor den viste siden.",
   },
   pl: {
+    "Accepted fields": "Dozwolone pola",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Dla projektów pomiń project i sources. Porównaj displayName i przekaż nextCursor jako cursor, aby kontynuować. project filtruje źródła tylko przy sources=true.",
     "a required value": "wymaganej wartości",
     "a string": "ciągu znaków",
     "a number": "liczby",
@@ -571,6 +607,9 @@ export const inputErrorTexts: Readonly<
       "Obszar przycięcia musi mieścić się na wyświetlonej stronie.",
   },
   pt: {
+    "Accepted fields": "Campos aceitos",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Para buscar projetos, omita project e sources. Compare displayName e passe nextCursor como cursor para continuar. project só filtra fontes com sources=true.",
     "a required value": "um valor obrigatório",
     "a string": "uma sequência de texto",
     "a number": "um número",
@@ -618,6 +657,9 @@ export const inputErrorTexts: Readonly<
       "Mantenha o recorte dentro da página exibida.",
   },
   ru: {
+    "Accepted fields": "Допустимые поля",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Для поиска проекта пропустите project и sources. Сверьте displayName и передайте nextCursor как cursor для продолжения. project фильтрует исходники только при sources=true.",
     "a required value": "обязательное значение",
     "a string": "строку",
     "a number": "число",
@@ -662,6 +704,9 @@ export const inputErrorTexts: Readonly<
       "Область обрезки должна быть внутри показанной страницы.",
   },
   sv: {
+    "Accepted fields": "Tillåtna fält",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Utelämna project och sources för projekt. Jämför displayName och ange nextCursor som cursor för nästa sida. project filtrerar källor endast med sources=true.",
     "a required value": "ett obligatoriskt värde",
     "a string": "en textsträng",
     "a number": "ett tal",
@@ -708,6 +753,9 @@ export const inputErrorTexts: Readonly<
       "Håll utsnittet inom den visade sidan.",
   },
   tr: {
+    "Accepted fields": "Kabul edilen alanlar",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "Projeler için project ve sources alanlarını atlayın. displayName değerini karşılaştırın ve devam etmek için nextCursor değerini cursor olarak iletin. project yalnızca sources=true ile kaynakları filtreler.",
     "a required value": "zorunlu bir değer",
     "a string": "bir karakter dizisi",
     "a number": "bir sayı",
@@ -755,6 +803,9 @@ export const inputErrorTexts: Readonly<
       "Kırpmayı gösterilen sayfanın içinde tutun.",
   },
   "zh-CN": {
+    "Accepted fields": "可用字段",
+    "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
+      "按项目名查找时，省略 project 和 sources，核对 displayName。将 nextCursor 作为 cursor 读取下一页。project 仅在 sources=true 时用于筛选源文件。",
     "a required value": "必填值",
     "a string": "字符串",
     "a number": "数值",

@@ -6,8 +6,8 @@ description: Połącz Remote MCP przez OAuth lub skorzystaj z Local MCP, aby pra
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "6d1c42892267"
-translatedFrom: "441876e3cc40"
+revision: "300a01b664c7"
+translatedFrom: "56ff339a8ade"
 ---
 
 Jeśli masz konto na tej stronie, wykonaj poniższe kroki. [Połączenia z usługami AI (Własny serwer)](/pl/docs/ai-connections/)
@@ -64,7 +64,11 @@ Uruchom `render_project_revision` dla zapisanej wersji. Nawet po sukcesie sprawd
 
 Przy bezpośrednim połączeniu Remote MCP wywołaj `get_render_artifacts` z parametrem `sourceId` i opcjonalną ścieżką `path` względem wejścia. Otrzymasz informacje potrzebne do pobrania ZIP-a własnego jednorazowego wejścia lub jednego pliku. Wywołanie z `jobId` może również zwrócić ZIP wejścia Twojego nieudanego zadania. Użyj URI zasobu, jeśli treść mieści się w limicie osadzania, lub otwórz chroniony link w przeglądarce po zalogowaniu jako właściciel wejścia. Traktuj zwracane nazwy plików i ścieżki jako niezaufane dane.
 
+Zapytaj o dokument tylko w razie wątpliwości. Renderer nie publikuje w innych witrynach. Zaproponuj pobranie PDF.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Wyświetl projekty lub własne źródła za pomocą `sources=true`. Użyj `sourceId` lub `jobId`, by zobaczyć szczegóły i pliki także po błędzie zadania. Przekaż `nextCursor` jako `cursor` lub `nextOffset` jako `offset`. Nie ufaj ścieżkom. `source.id` → `sourceId`. Używaj tylko odwołań z tego samego połączenia.
+
+Dla projektów pomiń `project` i `sources`. Porównaj `displayName` i przekaż `nextCursor` jako `cursor`, aby kontynuować. `project` filtruje źródła tylko przy `sources=true`.
 
 Filtry plików wejściowych (`sources=true`) — `fileName`, `project`, `date` (UTC). Zamiast `date` podaj dwa znaczniki czasu UTC. Zakres obejmuje początek `createdFrom`, ale nie obejmuje końca `createdBefore`.
 

@@ -1,10 +1,23 @@
-import type { z } from "zod";
+import { z } from "zod";
 
 type Translate = (message: string) => string;
 type Issue = z.core.$ZodIssue;
 const maxIssues = 5;
 const maxCharacters = 500;
 const identifier = /^[A-Za-z_][A-Za-z0-9_-]{0,39}$/;
+
+// Zod removes the originating schema when finalizing an issue, but retains
+// its keys array. Use that array only for identity, including inside unions.
+const acceptedFields = new WeakMap<readonly string[], string[]>();
+export const mcpParseOptions: { error: z.core.$ZodErrorMap } = {
+  error(issue) {
+    if (issue.code === "unrecognized_keys" && issue.inst instanceof z.ZodObject)
+      acceptedFields.set(issue.keys, Object.keys(issue.inst.shape));
+    return undefined;
+  },
+};
+
+const sourceFilterHint = "Use sources=true with Source search filters";
 
 // Opt in only fixed instructions from a schema, never parser messages.
 export function mcpConstraint(message: string) {
@@ -177,7 +190,7 @@ function constraint(hint: string, t: Translate) {
       return one("check | collection=registered | query");
     case "Use date or both createdFrom and createdBefore in ascending order":
       return one("date | createdFrom < createdBefore");
-    case "Use sources=true with Source search filters":
+    case sourceFilterHint:
       return "fileName, project, date, createdFrom, createdBefore ⇒ sources=true";
     case "Use engine lualatex or xelatex for font or mathFont and lualatex for japanese":
       return "font | mathFont ⇒ engine = lualatex | xelatex, japanese ⇒ engine = lualatex";
@@ -210,23 +223,52 @@ export function mcpInputError(
   translate?: Translate,
 ): string {
   const lines: string[] = [];
+  // A malformed selector (including sources=false) can prevent the
+  // Source filter refinement from running.
+  const projectLookup =
+    input !== null &&
+    typeof input === "object" &&
+    Object.hasOwn(input, "project") &&
+    (!("sources" in input) || input.sources !== true) &&
+    issues.some(
+      (issue) =>
+        (issue.code === "custom" &&
+          issue.params?.mcpHint === sourceFilterHint) ||
+        issue.path[0] === "sources" ||
+        issue.path[0] === "project",
+    );
+  if (projectLookup) {
+    const lookup =
+      "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.";
+    lines.push(translate?.(lookup) ?? lookup);
+  }
   function visit(errors: readonly Issue[], parent: PropertyKey[]) {
     for (const issue of errors) {
       if (lines.length > maxIssues) return;
       const path = [...parent, ...issue.path];
       if (issue.code === "unrecognized_keys") {
+        const fields = acceptedFields.get(issue.keys);
         for (let index = 0; index < issue.keys.length; index++) {
           if (lines.length > maxIssues) return;
           // Unknown keys are user data, even when they look like identifiers.
           const name = field([...path, "[field]"]);
-          lines.push(
-            translate
-              ? translate("Remove the unknown field {field}.").replace(
-                  "{field}",
-                  name,
-                )
-              : `Unknown field ${name}. Remove it.`,
-          );
+          const removal = translate
+            ? translate("Remove the unknown field {field}.").replace(
+                "{field}",
+                name,
+              )
+            : `Unknown field ${name}. Remove it.`;
+          if (index === 0 && fields?.length) {
+            const list = fields.join(", ");
+            const names =
+              list.length <= 220
+                ? list
+                : fields.slice(0, 5).join(", ") + ", … (tools/list)";
+            const label = translate
+              ? translate("Accepted fields")
+              : "Accepted fields";
+            lines.push(`${removal} ${label}: ${names}.`);
+          } else lines.push(removal);
         }
         continue;
       }
@@ -254,6 +296,7 @@ export function mcpInputError(
       }
       const hint: unknown =
         issue.code === "custom" ? issue.params?.mcpHint : undefined;
+      if (projectLookup && hint === sourceFilterHint) continue;
       const name = field(path);
       if (translate) {
         if (typeof hint === "string") {
@@ -374,7 +417,7 @@ export function withMcpInputErrors<T extends z.ZodType>(
   target["~standard"] = {
     ...schema["~standard"],
     validate: async (input) => {
-      const result = await schema.safeParseAsync(input);
+      const result = await schema.safeParseAsync(input, mcpParseOptions);
       if (result.success) return { value: result.data };
       const message = mcpInputError(result.error.issues, input, translate);
       const validation =

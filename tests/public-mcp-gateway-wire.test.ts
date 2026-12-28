@@ -242,7 +242,9 @@ function catalogFixture(
     open: (ref: string) => references.open(auth, "object", ref),
     catalog: () =>
       publicRequest<{
-        result: { tools: { name: string; inputSchema: object }[] };
+        result: {
+          tools: { name: string; description: string; inputSchema: object }[];
+        };
       }>(mcp, token, "tools/list", {}),
     call: (name: string, args: Record<string, unknown>, foreign = false) =>
       publicRequest<ToolReply>(
@@ -2847,6 +2849,71 @@ describe("public gateway wire", () => {
       (await gateway.call(name, input, true)).result.structuredContent,
     ).toMatchObject({ success: false });
     expect(gateway.forward).not.toHaveBeenCalled();
+  });
+
+  it("delivers document instructions and project lookup guidance through the gateway", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, direct, renders, userId } = fixture;
+    const initialized = await publicRequest<{
+      result: { instructions: string };
+    }>(gateway.mcp, gateway.token, "initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "fixture", version: "1" },
+    });
+    expect(initialized.result.instructions).toMatch(
+      /ask which document.*just one project.*without asking.*PDF download.*pending/,
+    );
+    const { result } = await gateway.catalog();
+    expect(
+      result.tools.find((tool) => tool.name === "list_projects")?.description,
+    ).toMatch(/omit project and sources.*displayName.*nextCursor as cursor/);
+    const owner = { userId, scopes: ["mcp:render"] as const };
+    for (const name of ["First", "Second"]) renders.createProject(owner, name);
+    for (const call of [direct, gateway.call]) {
+      const guide = await call("get_authoring_guide", { topic: "remote" });
+      expect(guide.result.structuredContent.result?.body).toContain(
+        "Renderer cannot publish to other sites",
+      );
+      const first = await call("list_projects", { pageSize: 1 });
+      const page = first.result.structuredContent.result?.page as {
+        items: { displayName: string }[];
+        nextCursor: string;
+      };
+      expect(page.nextCursor).toBeTruthy();
+      if (call === gateway.call) expect(page.nextCursor).toMatch(/^lrref_/);
+      const second = await call("list_projects", {
+        cursor: page.nextCursor,
+        pageSize: 1,
+      });
+      const last = second.result.structuredContent.result?.page as typeof page;
+      expect(last.nextCursor).toBeNull();
+      expect(
+        [...page.items, ...last.items].map((item) => item.displayName).sort(),
+      ).toEqual(["First", "Second"]);
+      const secret = "privateDocument";
+      for (const [name, args, pattern] of [
+        [
+          "list_projects",
+          { project: secret },
+          /omit project and sources.*displayName.*nextCursor as cursor.*sources=true/,
+        ],
+        [
+          "create_render",
+          { latex: secret, output: secret },
+          /\[field\].*inlineSource.*outputs.*\[field\]/,
+        ],
+      ] as const) {
+        const reply = await call(name, args);
+        expect(reply.result.isError).toBe(true);
+        const message = reply.result.structuredContent.error?.message;
+        expect(message).toMatch(pattern);
+        expect(reply.result.content[0]?.text).toContain(message);
+        expect(JSON.stringify(reply)).not.toMatch(
+          /privateDocument|\blatex\b|\boutput\b/,
+        );
+      }
+    }
   });
 
   it("binds Source pages, file details and failed Job lookups to one connection", async () => {
