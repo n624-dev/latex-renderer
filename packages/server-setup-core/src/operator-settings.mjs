@@ -349,13 +349,22 @@ export function importOperatorSettings(contents) {
     if (match) {
       const [, key, value] = match;
       if (
-        (key === trustKey || key === previewKey) &&
+        key === trustKey &&
         (continuation ||
           legacyContinuation ||
           (value !== "true" && value !== "false"))
       )
         throw new Error(
           `renderer.env requires ${key}=true or ${key}=false on its own line, without quotes, whitespace or escapes`,
+        );
+      if (
+        key === previewKey &&
+        (continuation ||
+          legacyContinuation ||
+          !/^(["']?)(?:true|false)\1$/.test(value))
+      )
+        throw new Error(
+          `renderer.env requires ${key}=true or ${key}=false on its own line, optionally quoted`,
         );
       values.set(key, value);
     }

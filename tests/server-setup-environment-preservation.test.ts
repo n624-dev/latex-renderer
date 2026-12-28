@@ -469,16 +469,43 @@ describe("effective setup environment inventory", () => {
 
   it("rejects invalid preview image settings instead of showing the default", () => {
     const key = "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES";
-    for (const value of ["0", "FALSE", "unknown", "", " true", "false "]) {
+    for (const value of [
+      "0",
+      "FALSE",
+      "unknown",
+      "",
+      " true",
+      "false ",
+      "'0'",
+      '"FALSE"',
+      "'false",
+      "\"true'",
+      '"false "',
+    ]) {
       expect(() =>
         importServerSetupReview(before + key + "=" + value + "\n"),
       ).toThrow(key);
     }
-    for (const value of [true, false]) {
-      expect(
-        importServerSetupReview(before + key + "=" + String(value) + "\n")
-          .operator?.keepPreviewRuntimes,
-      ).toBe(value);
+    expect(() =>
+      importServerSetupReview(
+        before + "OTHER=continued\\\n" + key + "=false\n",
+      ),
+    ).toThrow(key);
+  });
+
+  it("preserves quoted preview settings accepted by the cleanup policy", () => {
+    const key = "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES";
+    for (const quote of ["", "'", '"']) {
+      for (const value of [true, false]) {
+        const source =
+          before + key + "=" + quote + String(value) + quote + "\n";
+        const review = importServerSetupReview(source);
+        expect(review.operator?.keepPreviewRuntimes).toBe(value);
+        expect(parseEnv(source)[key]).toBe(String(value));
+        expect(
+          parseEnv(serverSetupChangeReview(source, review).after)[key],
+        ).toBe(String(value));
+      }
     }
   });
 

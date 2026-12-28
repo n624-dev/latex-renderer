@@ -3,13 +3,14 @@ import {
   imageManagerSource as source,
   workerBuildDeclarations,
 } from "./helpers/image-manager-vm.js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   eligibleManagedImage,
   retainedPreviewRuntimeIds,
@@ -302,7 +303,14 @@ describe("retained PDF Runtime lifetime", () => {
           '  ) 8< "$preview_dir"'.length,
       );
       expect(prune).toContain("rootless_docker image prune");
-      const run = () =>
+      const environment = {
+        PATH: process.env.PATH,
+        LATEX_RENDERER_DEPLOY_NODE: process.execPath,
+        tools_root: process.cwd(),
+        renderer_env: env,
+        DATABASE_PATH: f.path + ".wrong",
+      };
+      const run = (result = 0) =>
         execFileSync(
           "sh",
           [
@@ -310,11 +318,12 @@ describe("retained PDF Runtime lifetime", () => {
             `
         ${read}
         rootless_docker() {
-          [ "$1 $2 $3" = "image prune --force" ]
-          [ ! -e /proc/self/fd/8 ]
+          [ "$1 $2 $3" = "image prune --force" ] || return 99
+          [ ! -e /proc/self/fd/8 ] || return 99
           /usr/bin/flock -s -n -E 75 "$preview_dir" true && exit 99
-          [ "$?" = 75 ]
+          [ "$?" = 75 ] || return 99
           echo pruned
+          return ${result}
         }
         ${prune}
       `,
@@ -322,13 +331,7 @@ describe("retained PDF Runtime lifetime", () => {
           {
             encoding: "utf8",
             timeout: 10000,
-            env: {
-              PATH: process.env.PATH,
-              LATEX_RENDERER_DEPLOY_NODE: process.execPath,
-              tools_root: process.cwd(),
-              renderer_env: env,
-              DATABASE_PATH: f.path + ".wrong",
-            },
+            env: environment,
           },
         ).trim();
       const lock = await tryPreviewRuntimeLock(f.path, "preview");
@@ -339,6 +342,54 @@ describe("retained PDF Runtime lifetime", () => {
         await lock?.release();
       }
       expect(run()).toBe("pruned");
+      expect(() => run(1)).toThrow();
+
+      // Make the directly spawned shell the lock owner so the test can kill
+      // just that process, leaving the mock Docker client alive.
+      const owner = prune.replace("  (\n", "  {\n").replace("  ) 8<", "  } 8<");
+      const child = spawn(
+        "sh",
+        [
+          "-ec",
+          `
+        ${read}
+        rootless_docker() {
+          exec sh -ec '
+            [ ! -e /proc/self/fd/8 ]
+            echo started > "$renderer_env.started"
+            i=0
+            while [ ! -f "$renderer_env.done" ] && [ "$i" -lt 250 ]; do
+              sleep 0.02
+              i=$((i+1))
+            done
+          '
+        }
+        ${owner}
+      `,
+        ],
+        { env: environment, stdio: "ignore" },
+      );
+      const exited = once(child, "exit");
+      const probe = () =>
+        spawnSync(
+          "/usr/bin/flock",
+          ["-s", "-n", "-E", "75", dirname(f.path), "true"],
+          { timeout: 2000 },
+        ).status;
+      try {
+        await vi.waitFor(
+          async () => {
+            expect(await readFile(env + ".started", "utf8")).toBe("started\n");
+          },
+          { timeout: 3000 },
+        );
+        expect(child.kill("SIGKILL")).toBe(true);
+        expect(await exited).toEqual([null, "SIGKILL"]);
+        expect(probe()).toBe(75);
+      } finally {
+        await writeFile(env + ".done", "");
+      }
+      await vi.waitFor(() => expect(probe()).toBe(0));
       f.db.exec("INSERT INTO job_preview_requests VALUES ('job','running')");
       expect(run()).toBe("");
     } finally {

@@ -149,10 +149,22 @@ else
     }
     preview_runtimes=$(read_preview_runtimes --check-directory-fd=8) || exit 78
     if [ -z "$preview_runtimes" ]; then
-      # Only this shell holds the lock. Do not pass the descriptor to runuser.
-      rootless_docker image prune --force \
-        --filter 'label!=jp.n624.latex-renderer.renderer-runtime-fingerprint' \
-        --filter 'label!=jp.n624.latex-renderer.base-kind' 8<&-
+      # The output reader also holds fd 8 until the client closes stdout, even
+      # if the deployment shell dies. Never give runuser the directory handle.
+      # sh reports only the reader's status, so send the client status on fd 9.
+      exec 7>&1
+      prune_status=$(
+        {
+          {
+            result=0
+            rootless_docker image prune --force \
+              --filter 'label!=jp.n624.latex-renderer.renderer-runtime-fingerprint' \
+              --filter 'label!=jp.n624.latex-renderer.base-kind' 7>&- 8<&- 9>&- || result=$?
+            printf '%s' "$result" >&9
+          } | /usr/bin/tee --output-error=warn >&7 9>&-
+        } 9>&1
+      ) || exit 78
+      [ "$prune_status" = 0 ] || exit 78
     fi
   ) 8< "$preview_dir"
 fi
