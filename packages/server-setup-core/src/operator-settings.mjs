@@ -340,6 +340,7 @@ function environmentContinuation(
 
 export function importOperatorSettings(contents) {
   const trustKey = OPERATOR_SETTINGS.trustLoopbackProxy.environment;
+  const previewKey = OPERATOR_SETTINGS.keepPreviewRuntimes.environment;
   const values = new Map();
   let continuation = "";
   let legacyContinuation = "";
@@ -348,13 +349,13 @@ export function importOperatorSettings(contents) {
     if (match) {
       const [, key, value] = match;
       if (
-        key === trustKey &&
+        (key === trustKey || key === previewKey) &&
         (continuation ||
           legacyContinuation ||
           (value !== "true" && value !== "false"))
       )
         throw new Error(
-          `renderer.env requires ${trustKey}=true or ${trustKey}=false on its own line, without quotes, whitespace or escapes`,
+          `renderer.env requires ${key}=true or ${key}=false on its own line, without quotes, whitespace or escapes`,
         );
       values.set(key, value);
     }

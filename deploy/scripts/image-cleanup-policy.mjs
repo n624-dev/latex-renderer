@@ -1,7 +1,7 @@
 import { boundedIntegerEnvironment } from "./environment.mjs";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
-import { readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { fstatSync, lstatSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute } from "node:path";
 import { parseEnv } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -84,23 +84,49 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  const [, , command, fallback, file, check, ...extra] = process.argv;
+  const directoryOnly = command === "--preview-runtime-directory";
   if (
-    ![4, 5].includes(process.argv.length) ||
-    process.argv[2] !== "--retained-preview-runtimes"
+    (!directoryOnly && command !== "--retained-preview-runtimes") ||
+    !fallback ||
+    (check !== undefined &&
+      (directoryOnly || check !== "--check-directory-fd=8")) ||
+    extra.length
   )
     throw new Error(
-      "usage: image-cleanup-policy.mjs --retained-preview-runtimes DATABASE_PATH [RENDERER_ENV]",
+      "usage: image-cleanup-policy.mjs (--retained-preview-runtimes | --preview-runtime-directory) DATABASE_PATH [RENDERER_ENV [--check-directory-fd=8]]",
     );
-  const file = process.argv[4];
   const settings = file ? parseEnv(readFileSync(file, "utf8")) : process.env;
-  const database = file
-    ? (settings.DATABASE_PATH ?? process.argv[3])
-    : process.argv[3];
-  for (const id of retainedPreviewRuntimeIds(
-    database,
-    imageCleanupPolicy(settings).keepPreviewRuntimes,
-  ))
-    process.stdout.write(`${id}\n`);
+  const database = file ? (settings.DATABASE_PATH ?? fallback) : fallback;
+  const policy = imageCleanupPolicy(settings);
+  const directory = dirname(database);
+  if (directoryOnly) {
+    const info = lstatSync(directory);
+    if (
+      !isAbsolute(database) ||
+      /[\r\n]/.test(database) ||
+      !info.isDirectory() ||
+      info.mode & 0o002
+    )
+      throw new Error("Invalid preview Runtime directory");
+    process.stdout.write(directory);
+  } else {
+    if (check) {
+      const locked = fstatSync(8, { bigint: true });
+      const current = lstatSync(directory, { bigint: true });
+      if (
+        !current.isDirectory() ||
+        current.dev !== locked.dev ||
+        current.ino !== locked.ino
+      )
+        throw new Error("Preview Runtime directory changed during cleanup");
+    }
+    for (const id of retainedPreviewRuntimeIds(
+      database,
+      policy.keepPreviewRuntimes,
+    ))
+      process.stdout.write(`${id}\n`);
+  }
 }
 
 export function imageCleanupPolicy(environment) {

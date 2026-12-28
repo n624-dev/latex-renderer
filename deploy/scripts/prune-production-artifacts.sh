@@ -121,7 +121,7 @@ done
 tools_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 read_preview_runtimes() {
   "${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/image-cleanup-policy.mjs" \
-    --retained-preview-runtimes "${DATABASE_PATH:-/var/lib/latex-renderer/renderer.sqlite3}" "$renderer_env"
+    --retained-preview-runtimes "${DATABASE_PATH:-/var/lib/latex-renderer/renderer.sqlite3}" "$renderer_env" "$@"
 }
 preview_runtimes=$(read_preview_runtimes) || {
   echo "refusing cleanup: preview Runtime protection is unreadable" >&2
@@ -138,13 +138,23 @@ if [ "$managed_active" = true ] || [ "$managed_protected" = true ]; then
   # a managed previous target must stay available for the next rollback.
   echo "Skipped generic Docker prune: managed TeX runtime or rollback image is protected"
 else
-  preview_runtimes=$(read_preview_runtimes) || exit 78
-  if [ -z "$preview_runtimes" ]; then
-    # Even on legacy hosts, leave managed images to age-aware cleanup.
-    rootless_docker image prune --force \
-      --filter 'label!=jp.n624.latex-renderer.renderer-runtime-fingerprint' \
-      --filter 'label!=jp.n624.latex-renderer.base-kind'
-  fi
+  # Match the Image Manager's exclusive lock from the last read through prune.
+  preview_dir=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/image-cleanup-policy.mjs" \
+    --preview-runtime-directory "${DATABASE_PATH:-/var/lib/latex-renderer/renderer.sqlite3}" "$renderer_env") || exit 78
+  (
+    /usr/bin/flock --exclusive --nonblock --conflict-exit-code 75 8 || {
+      [ "$?" = 75 ] || exit 78
+      echo "Skipped generic Docker prune: preview Runtime lock is busy"
+      exit 0
+    }
+    preview_runtimes=$(read_preview_runtimes --check-directory-fd=8) || exit 78
+    if [ -z "$preview_runtimes" ]; then
+      # Only this shell holds the lock. Do not pass the descriptor to runuser.
+      rootless_docker image prune --force \
+        --filter 'label!=jp.n624.latex-renderer.renderer-runtime-fingerprint' \
+        --filter 'label!=jp.n624.latex-renderer.base-kind' 8<&-
+    fi
+  ) 8< "$preview_dir"
 fi
 rootless_docker image inspect "$configured_image" >/dev/null
 echo "Retained production release: $release_id"

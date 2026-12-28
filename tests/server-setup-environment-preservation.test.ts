@@ -467,6 +467,21 @@ describe("effective setup environment inventory", () => {
     );
   });
 
+  it("rejects invalid preview image settings instead of showing the default", () => {
+    const key = "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES";
+    for (const value of ["0", "FALSE", "unknown", "", " true", "false "]) {
+      expect(() =>
+        importServerSetupReview(before + key + "=" + value + "\n"),
+      ).toThrow(key);
+    }
+    for (const value of [true, false]) {
+      expect(
+        importServerSetupReview(before + key + "=" + String(value) + "\n")
+          .operator?.keepPreviewRuntimes,
+      ).toBe(value);
+    }
+  });
+
   it("round-trips a bounded multi-setting patch through all server scopes", () => {
     const current = importServerSetupReview(before);
     for (const scope of ["initial", "existing", "ingress"] as const) {

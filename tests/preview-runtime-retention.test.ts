@@ -280,6 +280,71 @@ describe("retained PDF Runtime lifetime", () => {
       }
     },
   );
+  it("holds the database directory exclusively during the legacy prune and skips a busy or running preview", async () => {
+    const f = await fixture();
+    try {
+      const env = f.path + ".env";
+      await writeFile(
+        env,
+        `DATABASE_PATH=${f.path}\nIMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES=false\n`,
+      );
+      const source = await readFile(
+        "deploy/scripts/prune-production-artifacts.sh",
+        "utf8",
+      );
+      const read = source.slice(
+        source.indexOf("read_preview_runtimes()"),
+        source.indexOf("preview_runtimes=$(read_preview_runtimes)"),
+      );
+      const prune = source.slice(
+        source.indexOf("  preview_dir=$("),
+        source.indexOf('  ) 8< "$preview_dir"') +
+          '  ) 8< "$preview_dir"'.length,
+      );
+      expect(prune).toContain("rootless_docker image prune");
+      const run = () =>
+        execFileSync(
+          "sh",
+          [
+            "-ec",
+            `
+        ${read}
+        rootless_docker() {
+          [ "$1 $2 $3" = "image prune --force" ]
+          [ ! -e /proc/self/fd/8 ]
+          /usr/bin/flock -s -n -E 75 "$preview_dir" true && exit 99
+          [ "$?" = 75 ]
+          echo pruned
+        }
+        ${prune}
+      `,
+          ],
+          {
+            encoding: "utf8",
+            timeout: 10000,
+            env: {
+              PATH: process.env.PATH,
+              LATEX_RENDERER_DEPLOY_NODE: process.execPath,
+              tools_root: process.cwd(),
+              renderer_env: env,
+              DATABASE_PATH: f.path + ".wrong",
+            },
+          },
+        ).trim();
+      const lock = await tryPreviewRuntimeLock(f.path, "preview");
+      expect(lock).toBeDefined();
+      try {
+        expect(run()).toContain("preview Runtime lock is busy");
+      } finally {
+        await lock?.release();
+      }
+      expect(run()).toBe("pruned");
+      f.db.exec("INSERT INTO job_preview_requests VALUES ('job','running')");
+      expect(run()).toBe("");
+    } finally {
+      f.db.close();
+    }
+  });
   it("routes update-time removal and generic prune through preview-aware cleanup", async () => {
     const restore = await readFile(
         "deploy/scripts/restore-managed-runtime.sh",
@@ -293,8 +358,11 @@ describe("retained PDF Runtime lifetime", () => {
     expect(prune).toContain('--retained-preview-runtimes "${DATABASE_PATH:');
     expect(prune).toContain('renderer.sqlite3}" "$renderer_env"');
     expect(
-      prune.match(/preview_runtimes=\$\(read_preview_runtimes\)/g),
-    ).toHaveLength(2);
+      prune.match(/preview_runtimes=\$\(read_preview_runtimes[^)]*\)/g),
+    ).toEqual([
+      "preview_runtimes=$(read_preview_runtimes)",
+      "preview_runtimes=$(read_preview_runtimes --check-directory-fd=8)",
+    ]);
     expect(prune).toContain(
       "label!=jp.n624.latex-renderer.renderer-runtime-fingerprint",
     );
