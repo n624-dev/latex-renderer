@@ -31,6 +31,7 @@ function missing(status?: string, code?: string | null): Reason {
     [
       "OUTPUT_LIMIT",
       "PREVIEW_PIXEL_LIMIT",
+      "PREVIEW_CONFIG_PIXEL_LIMIT",
       "PREVIEW_MEMORY_LIMIT",
       "PDF_INSPECTION_OUTPUT_LIMIT",
     ].includes(code)

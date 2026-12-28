@@ -4,10 +4,10 @@ category: Fehlerbehebung und Sicherheit
 title: Sicherheit von Konten und Dokumenten
 description: Schützen Sie Zugangsdaten und hochgeladene Dateien und lernen Sie die Zugriffsgrenzen für Renderer und Verwaltung kennen.
 navOrder: 71
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "dfaaf1f35b19"
-translatedFrom: "695a644f6e6e"
+revision: "00fb9a4c8b6d"
+translatedFrom: "0b1f8af4afb9"
 ---
 
 - Wurde ein API-Schlüssel offengelegt, lassen Sie ihn unverzüglich von der Administration widerrufen und ersetzen.
@@ -24,6 +24,16 @@ translatedFrom: "695a644f6e6e"
 Alle LaTeX-Quellen und Anhänge gelten als nicht vertrauenswürdige Eingaben. Symbolische Links, Shell-Zugriff aus TeX, externe Befehle und Netzwerkverbindungen aus dem Container heraus sind deaktiviert. Beachten Sie Isolation, Zeitgrenzen und Dateibeschränkungen.
 
 ## Öffentliche Bereiche und Verwaltung {#公開領域と管理領域}
+
+**Berechtigung zum Download von Eingabedateien** — Prüfen Sie den Anzeigenamen oder Schlüsselnamen, die ID und die aktuelle Berechtigung, bevor Sie den Download von Eingabedateien anderer Nutzer erlauben. Nur Eigentümer können Administratoren und Admin-API-Schlüssel einzeln berechtigen. Der Zugriff ist standardmäßig auch für `admin:*` deaktiviert. Grund und Ergebnis jedes Downloads über die Verwaltung werden protokolliert. Falls sich der Zugriff vor der Bestätigung ändert, öffnen Sie das Fenster erneut und prüfen Sie die aktuelle Einstellung. Der Entzug der Berechtigung widerruft den API-Schlüssel nicht.
+
+Ohne direktes Speichern auf dem Datenträger sind Downloads bis 32 MiB möglich. Nutzen Sie für größere Dateien einen Browser mit direkter Speicherung oder die Admin-CLI mit Streaming und einem separat freigegebenen Schlüssel.
+
+Wer die Rolle Administrator hat, kann auch mit Downloadberechtigung keine Eingabedateien eines Kontos mit der Rolle Eigentümer herunterladen. Für den Download über die Verwaltung muss auch der Nutzer, der die Dateien im Browser prüft, oder das Konto hinter dem Admin-API-Schlüssel die Rolle Eigentümer haben. Der Nutzer im Browser oder der verwendete Schlüssel benötigt eine eigene Downloadberechtigung.
+
+Nur aktive Administratoren und Eigentümer können Zugriff erhalten. Ein Administratorschlüssel muss gültig sein und zu einem aktiven Dienstkonto eines dieser Nutzer gehören. Sie können den Zugriff auch nach Ablauf des Schlüssels entziehen.
+
+Administratoren können Rendering-Schlüssel für Dienstkonten von Nutzern ohne die Rolle Eigentümer ausstellen oder rotieren. Bei Dienstkonten von Eigentümern dürfen das nur Eigentümer. Wer den Schlüssel mit `render:read:own` ausstellt oder rotiert, kann auch ohne Downloadberechtigung für die Verwaltung die Eingabedateien des jeweiligen Nutzers auflisten und lesen sowie dessen Ergebnisse lesen. Erfolgreiche Ausstellungen und Rotationen werden im Auditprotokoll erfasst.
 
 Öffentliche Dokumentation und Downloads, authentifizierte Seiten (`/app/` und `/admin/`) und die Render-API verwenden getrennte Routen unter demselben kanonischen HTTPS-Ursprung.
 

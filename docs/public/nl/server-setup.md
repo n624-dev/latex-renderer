@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "d180844cd3de"
-translatedFrom: "936a2a06cb60"
+revision: "e4cbc410bb3b"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Instellingen](/admin/settings/) → **Maximale wachtrijlengte** → **Bewerken**. Kies **Standaardwaarde van de host herstellen**, geef een reden op en bevestig om de aanpassing op te heffen. Instellen en opheffen vereist schrijftoegang tot de Admin API. Alleen een eigenaar kan een limiet verhogen.
 
+Open **Gebruik en limieten** onder Beheer → Gebruikers. U ziet de gebruikte opslag, openstaande taken, limieten en hun herkomst. Alleen eigenaren mogen limieten verhogen, ook bij het herstellen van de standaardwaarde. Bij verlaging blijven bestanden en geaccepteerde taken behouden. Gebruikers zien hun limieten onder Opslag of met `n624-latex projects storage <project-id>`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Voorwaarden om een rendering te starten {#start-conditions}
 
 Voor de start controleert de Worker het vrije RAM, de geheugendruk, de druk op schijf-I/O en de vrije opslagruimte. Zolang aan een voorwaarde niet is voldaan, blijven nieuwe taken in de wachtrij. Ze starten automatisch zodra aan alle voorwaarden is voldaan. Lopende taken gaan door. De controles reserveren geen geheugen en veranderen de geheugenlimiet van een lopende rendering niet.
@@ -156,12 +164,36 @@ De [pagina Systeem](/admin/system/) laat zien of de limiet actief is. Alleen een
 
 ### Bewaartermijnen voor resultaten en bronnen {#render-retention-controls}
 
-Gebruik `--user` voor een gebruikerslimiet binnen de serverlimiet. Met `allow_project_artifact_pinning` op 0 blokkeer je nieuwe langdurige opslag. Bestaande opslag blijft behouden. Alleen een eigenaar kan dit opheffen.
+**Bewaartermijn toepassen op bestaande gegevens** — `POST /system/retention`, `admin:jobs:write`
+
+- **Te wijzigen gegevens** — Resultaten (`outputs`) / Invoerbestanden (`sources`)
+- **Geldt voor** — Eén gebruiker (`--user <user-id>`) / Alle gebruikers
+
+In het beheer kunt u een pagina ongewijzigd overslaan. Alleen de meegetelde termijnen op deze pagina worden verkort. Als de gegevens veranderen, controleert u dezelfde pagina opnieuw en bevestigt u het nieuwe plan.
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Stel de uren en langdurige opslag in bij de gebruikerslimieten. Alleen de eigenaar kan de bewaartijd van de geschiedenis verlengen, ook bij herstel van de standaardwaarde.
+
+- Volgende opschoning — Bewaartermijn invoergeschiedenis (`source_history_retention_days`), Bewaartermijn auditlogboek (`audit_log_retention_days`).
+- Nieuwe projecten (`project_output_mode`) — Tijdelijk `timed`, Alleen eindversie `final`, Geselecteerde conversies `individual`, Laatste geslaagde conversie `latest`, Alle geslaagde conversies `all`
+- Conversieresultaten zonder vervaldatum laten bewaren (`allow_project_artifact_pinning`) — Ja `allow`, Nee `deny`
+
+Als de server of het account onbeperkte opslag verbiedt, verlopen de resultaten van nieuwe projecten ongeacht de standaardinstelling.
+
+Gebruik `--user` voor een gebruikerslimiet binnen de serverlimiet. Met `allow_project_artifact_pinning` op `deny` blokkeer je nieuwe langdurige opslag. Bestaande opslag blijft behouden. Alleen een eigenaar kan dit opheffen.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Via [Instellingen in het beheergedeelte](/admin/settings/) kun je de huidige instellingen en het effect van wijzigingen bekijken. Via de CLI kan dat met `n624-latex admin system config preview <key> [value]`. Stel de bewaartermijn apart in voor losse resultaten, projectresultaten en losse bronnen. Bij acceptatie worden de geldende bewaartermijnen vastgelegd voor nieuwe opdrachten en voorvertoningen van concepten. Geldt voor nieuw geaccepteerde taken. Bij het opruimen van oudere items zonder vastgelegde waarde geldt de standaardwaarde van de host. Zie [bewaartermijnen en bescherming van downloads](/nl/docs/api/#render-retention).
 
@@ -201,3 +233,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Herstel in afwachting — `sudo n624-latex server config recover`
+
+## Meldingen versturen {#notification-delivery}
+
+Versturen staat standaard uit. Na installatie kan de servereigenaar in de browser of terminal gebeurtenissen per doel kiezen, opslaan en een test versturen. Gebruik HTTPS met een HMAC-sleutel van minimaal 32 tekens of SMTP. Kies voor SMTP tussen TLS vanaf het begin (meestal poort 465) en STARTTLS (meestal poort 587).
+
+Kies gebeurtenissen. Laat alle doelvelden leeg om het doel te behouden. Wijzigen of uitschakelen wist wachtende berichten. Als je de bestemming behoudt, verdwijnen alleen berichten voor uitgevinkte gebeurtenissen uit de wachtrij.
+
+Tests gaan naar de opgeslagen bestemming. Pas eerst de wijzigingen voor dit kanaal toe. Controleer de ID voordat je bevestigt. De ID verandert als je de bestemming vervangt en geeft geen adres prijs.
+
+Als de test in de wachtrij staat, heeft de server deze geaccepteerd. Controleer de ontvangst op de bestemming. Is de acceptatie onzeker, controleer dan de bezorgstatus bij de meldingen in Admin Web voordat je het opnieuw probeert.
+
+Als de opgeslagen bestemming of de gekozen gebeurtenissen voor dit kanaal tijdens de controle veranderen, annuleert de wizard het opslaan, uitschakelen of testen. Open de instellingen voor het verzenden van meldingen opnieuw en controleer de huidige waarden.
+
+De server meldt het begin en einde van een probleem en doet maximaal vijf pogingen. Eigenaren kunnen fouten en de wachtrij controleren, de instellingen aanpassen en een test versturen.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

@@ -44,6 +44,10 @@ const retentionOperators = {
   draft_preview_keep_generations: "draftPreviewKeepGenerations",
   draft_preview_max_retained_bytes_per_project:
     "draftPreviewMaxRetainedBytesPerProject",
+  source_history_retention_days: "sourceHistoryRetentionDays",
+  audit_log_retention_days: "auditLogRetentionDays",
+  allow_project_artifact_pinning: "allowProjectArtifactPinning",
+  project_output_mode: "projectOutputMode",
   job_history_retention_days: "jobHistoryRetentionDays",
 };
 export const retentionSettingKeys = Object.freeze(
@@ -75,12 +79,17 @@ export function retentionSettingDefinitions(environment) {
       const maximum = draftAge
         ? Math.min(legacy, field.maximum)
         : field.maximum;
+      // Cleanup historically accepted longer Source and audit lifetimes from
+      // the host. Preserve them on reset while bounding new overrides.
+      const liveHistory =
+        name === "sourceHistoryRetentionDays" ||
+        name === "auditLogRetentionDays";
       const configured = boundedIntegerEnvironment(
         environment,
         field.environment,
         Math.min(inherited ?? legacy, field.maximum),
         minimum,
-        field.maximum,
+        liveHistory ? Number.MAX_SAFE_INTEGER : field.maximum,
       );
       return [
         key,
@@ -91,12 +100,28 @@ export function retentionSettingDefinitions(environment) {
           fallback: draftAge ? Math.min(configured, maximum) : configured,
           environment: field.environment,
           host,
-          appliesToNewJobs: true,
+          ...(!liveHistory &&
+            field.unit !== "flag" &&
+            field.unit !== "mode" && { appliesToNewJobs: true }),
         },
       ];
     }),
   );
 }
+
+// These settings have no host overrides. The measured defaults are also
+// the ceilings for the fixed conversion sandbox (docs/lazy-previews.md).
+function pngLimit(unit, maximum, minimum = 1) {
+  return { unit, minimum, maximum, fallback: maximum, environment: null };
+}
+
+export const previewSettingDefinitions = {
+  preview_max_dpi: pngLimit("DPI", 1200, 150),
+  preview_max_edge_pixels: pngLimit("px", 8192),
+  preview_max_pixels: pngLimit("px", 16_000_000),
+  preview_max_variants_per_page: pngLimit("PNG", 8),
+  preview_max_variants_per_job: pngLimit("PNG", 200),
+};
 
 export const runtimeSettingKeys = Object.freeze([
   "max_queue_length",
@@ -107,6 +132,7 @@ export const runtimeSettingKeys = Object.freeze([
   "renderer_memory_psi_limit_percent",
   "renderer_io_psi_limit_percent",
   "resource_shortage_limit_minutes",
+  ...Object.keys(previewSettingDefinitions),
   ...retentionSettingKeys,
 ]);
 
@@ -161,6 +187,7 @@ export const resourceShortageLimitMinutes = (environment) =>
 export function runtimeSettingDefinitions(limits, environment = process.env) {
   return {
     ...retentionSettingDefinitions(environment),
+    ...previewSettingDefinitions,
     max_queue_length: {
       unit: "jobs",
       minimum: 1,
@@ -221,7 +248,15 @@ export function resolveSettingDefinition(key, definition, row) {
     : typeof value === "number" &&
       Number.isSafeInteger(value) &&
       value >= Math.min(1, definition.minimum);
-  if (!valid) throw new Error("Current resource limit is invalid");
+  if (
+    !valid ||
+    ((Object.hasOwn(previewSettingDefinitions, key) ||
+      (row &&
+        retentionSettingKeys.includes(key) &&
+        !definition.appliesToNewJobs)) &&
+      (value < definition.minimum || value > definition.maximum))
+  )
+    throw new Error("Current resource limit is invalid");
   return {
     key,
     value:

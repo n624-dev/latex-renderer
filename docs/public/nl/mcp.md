@@ -6,8 +6,8 @@ description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestan
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "cd9942a902bb"
-translatedFrom: "1d7c6f14e05d"
+revision: "3e0b26b9c6ca"
+translatedFrom: "fad72c6f277a"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -207,7 +207,7 @@ Lees `get_authoring_guide`, `local`. Controleer diagnostiek en alle pagina’s (
 | `apply_project_revision_cleanup` | Bevestigde verwijzingen verwijderen en actie vastleggen. Redenen voor behoud controleren. Selectie en `planHash` binnen 24 uur herhalen (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Verwijderingen binnen 24 uur bekijken met `projectId` en `planHash` (`render:project:read`) |
 | `get_project_output_retention` | [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen. Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Onbeschermde resultaten verwijderen (`plan.cleanup`). `hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen. Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
 | `get_project_final_version` | Definitieve versie en `selectionRevision` lezen (`render:project:state:read`) |
 | `update_project_final_version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Gedeeld concept lezen (`render:draft:read`) |

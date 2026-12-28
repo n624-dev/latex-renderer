@@ -1,3 +1,4 @@
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import {
   splitWarnings,
   publicRenderMessage,
@@ -230,7 +231,7 @@ export async function showDiagnostics(
   if (row.logExpiresAt && logItem)
     tools.insertAdjacentHTML(
       "beforeend",
-      `<span class="small muted">${m("keptUntil", { date: formatDate(row.logExpiresAt, appLanguage()) })}</span>`,
+      `<span class="small muted">${m("keptUntil", { date: [formatDate(row.logExpiresAt, appLanguage()), retentionLabel(row.logRetention, appLanguage())].filter(Boolean).join(": ") })}</span>`,
     );
   logs.append(details);
   const hit = details.querySelector<HTMLElement>(".hit"),

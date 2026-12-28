@@ -6,8 +6,8 @@ description: 从浏览器或终端为已准备好的服务器配置身份验证�
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "7392ba5b9504"
-translatedFrom: "936a2a06cb60"
+revision: "4f5d74bbeab1"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [设置](/admin/settings/) → **队列长度上限** → **编辑**。要清除覆盖值，请选择**恢复主机默认值**，输入原因并确认。设置和清除覆盖值需要 Admin API 的写入权限。只有所有者可以提高上限。
 
+在管理页面的用户菜单中打开**用量和上限**，查看存储空间和未完成任务的用量、上限及设置来源。只有所有者可以提高上限，包括重置后上限变高的情况。降低上限会保留文件和已接受的任务。用户可在存储页面或通过 `n624-latex projects storage <project-id>` 查看自己的上限。
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### 渲染的启动条件 {#start-conditions}
 
 启动前，Worker 会检查可用内存、内存压力、磁盘 I/O 压力和可用存储空间。只要有一项不满足，新作业就会留在队列中，待所有条件满足后自动启动。正在运行的作业会继续。这些检查不会预留内存，也不会改变正在运行的渲染的内存上限。
@@ -156,12 +164,36 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 渲染结果和源文件保留 {#render-retention-controls}
 
-用 `--user` 在服务器上限内设置用户限制。将 `allow_project_artifact_pinning` 设为 0 可禁止新增长期保留。现有保留不变。只有所有者能解除禁令。
+**将保留设置应用于现有数据** — `POST /system/retention`、`admin:jobs:write`
+
+- **要更改的数据** — 转换结果 (`outputs`) / 输入文件 (`sources`)
+- **适用范围** — 一位用户 (`--user <user-id>`) / 所有用户
+
+在管理界面中跳过某一页，该页的数据将保持不变。应用更改时，只会缩短本页计入更改数量的项目的期限。如果数据发生变化，请重新查看同一页并确认新方案。
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+在用户限制中设置保留时间和长期保存权限。只有所有者可延长历史记录保留期，包括重置。
+
+- 下次清理 — 输入历史保留期 (`source_history_retention_days`), 审计日志保留期 (`audit_log_retention_days`).
+- 新项目 (`project_output_mode`) — 限时保留 `timed`, 仅最终版 `final`, 选定的转换 `individual`, 最近一次成功转换 `latest`, 所有成功转换 `all`
+- 允许无限期保留转换结果 (`allow_project_artifact_pinning`) — 是 `allow`, 否 `deny`
+
+如果服务器或用户设置不允许无限期保留，无论默认设置如何，新项目的转换结果都会到期。已设为无限期保留的结果不受影响。
+
+用 `--user` 在服务器上限内设置用户限制。将 `allow_project_artifact_pinning` 设为 `deny` 可禁止新增长期保留。现有保留不变。只有所有者能解除禁令。
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 在[管理端的设置页面](/admin/settings/)查看当前设置和更改影响，也可以使用 `n624-latex admin system config preview <key> [value]`。单次渲染结果、项目渲染结果和单次源文件的保留时长可分别设置，新任务在受理时记录这些值。草稿预览也会在受理时记录保留设置。适用于新接收的任务。清理未记录保留设置的旧条目时，使用主机的默认值。请参阅[输出保留期与下载保护](/zh-CN/docs/api/#render-retention)。
 
@@ -201,3 +233,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 等待恢复：`sudo n624-latex server config recover`
+
+## 通知发送 {#notification-delivery}
+
+默认不发送。安装后，服务器所有者可以在浏览器或终端中为每个目标选择事件，保存并发送测试。使用 HTTPS 和至少 32 个字符的 HMAC 密钥，或使用 SMTP。SMTP 可选择从连接开始使用 TLS（通常为端口 465），或使用 STARTTLS（通常为端口 587）。
+
+选择事件。所有地址字段留空可保留当前目标。更换或停用目标会清除待发消息。保留目标时，仅删除已取消选择的事件所对应的待发消息。
+
+测试通知会发往已保存的目标。请先应用此渠道的更改，确认前请核对 ID。替换目标时 ID 会改变，ID 不包含地址。
+
+已排队表示服务器已接受测试请求。请在目标端确认是否收到。如果无法确认请求是否已被接受，请先在管理网页的通知页面查看发送状态，再重试。
+
+如果在核对期间此渠道已保存的目标或所选事件发生变化，设置向导会取消保存、停用或测试操作。请重新打开通知发送设置，核对当前配置。
+
+问题出现和解决时各发送一次，最多尝试五次。所有者可检查失败状态和排队数量，修正设置后发送测试。
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

@@ -6,8 +6,8 @@ description: Conecte o Remote MCP por OAuth ou use o Local MCP para trabalhar di
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ab42b3696bfd"
-translatedFrom: "1d7c6f14e05d"
+revision: "33382ca48e7c"
+translatedFrom: "fad72c6f277a"
 ---
 
 Siga estes passos se tiver uma conta neste site. [Ligações a serviços de IA (O seu servidor)](/pt/docs/ai-connections/)
@@ -207,7 +207,7 @@ Consulte `get_authoring_guide`, `local`. Verifique diagnósticos e todas as pág
 | `apply_project_revision_cleanup` | Remover referências confirmadas e registar a ação. Verificar motivos de retenção. Repetir seleção e `planHash` em 24 h (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consultar remoções com `projectId` e `planHash` em 24 h (`render:project:read`) |
 | `get_project_output_retention` | [Ver a retenção de resultados do projeto](/pt/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata. Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Excluir resultados sem proteção (`plan.cleanup`). `hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata. Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
 | `get_project_final_version` | Consultar a versão final e `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Ler rascunho partilhado (`render:draft:read`) |

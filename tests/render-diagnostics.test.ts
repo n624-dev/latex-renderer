@@ -92,6 +92,47 @@ it("reads a small physical window around the first error even on a later page", 
   ).toContain("read_render_log");
 });
 
+it("keeps context for failed jobs with no recognizable error and omits it in compact replies", async () => {
+  const text = "Starting compilation\nWorker stopped before writing output";
+  const readLog = vi.fn(() => Promise.resolve({ text, startByte: 0 }));
+  const report = await renderDiagnostics({ ...options, readLog });
+  expect(readLog).toHaveBeenCalledWith({});
+  expect(report).toMatchObject({
+    logExcerpt: text,
+    coverage: { logStatus: "available", logExcerptTruncated: false },
+  });
+  readLog.mockClear();
+  const compact = await renderDiagnostics({
+    ...options,
+    readLog,
+    compact: true,
+  });
+  expect(compact.logExcerpt).toBe("");
+  expect(readLog).not.toHaveBeenCalled();
+});
+
+it("bounds the unmatched failure tail and skips internal markers", async () => {
+  const text = [
+    "earlier",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "x".repeat(1001),
+    "RENDERER_INTERNAL",
+  ].join("\n");
+  const report = await renderDiagnostics({
+    ...options,
+    errorsJson: JSON.stringify({ errors: [{ message: "Not in this window" }] }),
+    readLog: () => Promise.resolve({ text, startByte: 0 }),
+  });
+  expect(report.logExcerpt).toBe(
+    "one\ntwo\nthree\nfour\nfive\n" + "x".repeat(1000),
+  );
+  expect(report.coverage.logExcerptTruncated).toBe(true);
+});
+
 it("uses the selected stage and recognizes an SVG export error", async () => {
   const log = "renderer: SVG object limit exceeded\n";
   const stages = {

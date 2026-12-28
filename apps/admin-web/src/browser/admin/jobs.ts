@@ -1,7 +1,29 @@
 import {
+  isRetention,
+  record,
+  isString,
+  isBoolean,
+  optional,
+  nullable,
+  arrayOf,
+  strings,
+  isNumber,
+} from "./response-fields.js";
+import {
+  defaultPreviewDpi,
+  previewResolutionLimits,
+  previewResolutionModes,
+} from "@latex-renderer/contracts/preview-resolution-limits";
+import { retentionLabel } from "@latex-renderer/shared/retention-labels";
+import {
   splitWarnings,
   publicRenderMessage,
 } from "@latex-renderer/contracts/render-messages";
+import {
+  downloadPicker,
+  reviewedBufferLimit,
+  reviewedDownload,
+} from "./reviewed-download.js";
 import { browserFetch } from "../request-error.js";
 import { jobFailure } from "../job-failure.js";
 import { formatDate, formatEngine, formatBytes } from "../format.js";
@@ -11,6 +33,9 @@ import type {
   JobRetryResponse,
   JobStages,
   PreviewRecovery,
+  PreviewResolutionLimits,
+  PreviewSize,
+  PreviewVariant,
   RenderEngine,
   SourceRenderResponse,
   StructuredErrors,
@@ -46,10 +71,10 @@ import { formText, requireElement, required } from "./view.js";
 interface AdminArtifact {
   type: string;
   relative_path: string;
-  size: number;
+  size: number | string;
   sha256: string;
-  content_type: string;
-  download_url: string;
+  content_type?: string;
+  download_url?: string;
   open_url: string | null;
 }
 
@@ -70,9 +95,11 @@ export interface JobRow {
 }
 
 interface JobDetail extends JobRow {
+  contentAccess?: boolean;
   started_at: string | null;
   completed_at: string | null;
   duration_ms: number | null;
+  retention?: import("@latex-renderer/contracts").Retention;
   retention_expires_at: string | null;
   retry_of_job_id: string | null;
   retries: { id: string }[];
@@ -82,6 +109,9 @@ interface JobDetail extends JobRow {
   artifacts: AdminArtifact[];
   previews: (AdminArtifact & { open_url: string })[];
   preview_page_count?: number;
+  preview_page_sizes?: (PreviewSize | null)[];
+  preview_limits?: PreviewResolutionLimits;
+  preview_variants?: PreviewVariant[];
   preview_recovery?: PreviewRecovery & { retryUrl: string | null };
 }
 
@@ -92,14 +122,148 @@ interface SourceRow {
   entrypoints: string[];
   jobCount?: number;
   jobs?: unknown[];
+  retention?: import("@latex-renderer/contracts").Retention;
   expires_at: string | null;
 }
 
-export const isJobRow = (value: unknown): value is JobRow =>
-  hasText(value, "id", "status", "created_at");
-const isSourceRow = (value: unknown): value is SourceRow =>
-  hasText(value, "id", "status") &&
-  Array.isArray((value as Partial<SourceRow>).entrypoints);
+const stages = (s: unknown) =>
+  record(s) &&
+  hasText(s.pdf, "status") &&
+  record(s.svg) &&
+  isString(s.svg.status) &&
+  Number.isSafeInteger(s.svg.attempt);
+
+const artifact = (v: unknown) =>
+  record(v) &&
+  hasText(v, "type", "relative_path", "sha256") &&
+  (isNumber(v.size) ||
+    (isString(v.size) &&
+      /^\d+$/.test(v.size) &&
+      Number.isSafeInteger(Number(v.size)))) &&
+  nullable(v.open_url, isString) &&
+  optional(v.content_type, isString) &&
+  optional(v.download_url, isString) &&
+  (isString(v.download_url) || isString(v.open_url));
+const relatedJob = (v: unknown) =>
+  record(v) &&
+  hasText(v, "id", "status", "created_at") &&
+  nullable(v.entrypoint, isString) &&
+  nullable(v.engine, isString) &&
+  nullable(v.error_code, isString) &&
+  optional(v.stages, stages);
+export const isJobRow = (v: unknown): v is JobRow =>
+  record(v) &&
+  relatedJob(v) &&
+  nullable(v.user_id, isString) &&
+  nullable(v.user_display_name, isString) &&
+  nullable(v.source_id, isString) &&
+  optional(v.source_size, isNumber) &&
+  optional(v.artifacts_available, isBoolean) &&
+  optional(
+    v.artifacts,
+    arrayOf((x) => hasText(x, "relative_path")),
+  );
+export const isSourceRow = (v: unknown): v is SourceRow =>
+  record(v) &&
+  hasText(v, "id", "status") &&
+  strings(v.entrypoints) &&
+  isNumber(v.size) &&
+  optional(v.jobCount, isNumber) &&
+  optional(v.jobs, Array.isArray) &&
+  nullable(v.expires_at, isString) &&
+  optional(v.retention, isRetention);
+
+const resolution = (x: unknown) =>
+  record(x) &&
+  previewResolutionModes.some((mode) => mode === x.mode) &&
+  isNumber(x.value);
+export function isJobDetail(v: unknown): v is JobDetail {
+  return (
+    record(v) &&
+    isJobRow(v) &&
+    isNumber(v.source_size) &&
+    isBoolean(v.artifacts_available) &&
+    optional(v.contentAccess, isBoolean) &&
+    [
+      "started_at",
+      "completed_at",
+      "retention_expires_at",
+      "retry_of_job_id",
+      "error_message",
+    ].every((k) => nullable(v[k], isString)) &&
+    nullable(v.duration_ms, isNumber) &&
+    optional(v.retention, isRetention) &&
+    arrayOf((x) => hasText(x, "id"))(v.retries) &&
+    arrayOf(artifact)(v.artifacts) &&
+    arrayOf((x) => artifact(x) && hasText(x, "open_url"))(v.previews) &&
+    optional(
+      v.preview_page_count,
+      (n) => isNumber(n) && Number.isInteger(n) && n > 0 && n <= 100,
+    ) &&
+    optional(
+      v.preview_page_sizes,
+      arrayOf(
+        (x) =>
+          x === null ||
+          (record(x) &&
+            isNumber(x.width) &&
+            x.width > 0 &&
+            isNumber(x.height) &&
+            x.height > 0),
+      ),
+    ) &&
+    optional(
+      v.preview_limits,
+      (x) =>
+        record(x) &&
+        Object.entries(previewResolutionLimits).every(([key, maximum]) => {
+          const value = x[key];
+          return (
+            isNumber(value) &&
+            Number.isInteger(value) &&
+            value >= (key === "maxDpi" ? defaultPreviewDpi : 1) &&
+            value <= maximum
+          );
+        }),
+    ) &&
+    optional(
+      v.preview_variants,
+      arrayOf(
+        (x) =>
+          record(x) &&
+          isNumber(x.page) &&
+          isNumber(x.pixelWidth) &&
+          isNumber(x.pixelHeight) &&
+          resolution(x.resolution),
+      ),
+    ) &&
+    optional(
+      v.preview_recovery,
+      (x) =>
+        record(x) &&
+        x.page === 1 &&
+        (x.state === "missing" || x.state === "failed") &&
+        isBoolean(x.retryable) &&
+        (x.errorCode === null || isString(x.errorCode)) &&
+        (x.retryUrl === null || isString(x.retryUrl)),
+    )
+  );
+}
+export function isSourceDetail(v: unknown): v is SourceDetail {
+  return (
+    record(v) &&
+    isSourceRow(v) &&
+    optional(v.contentAccess, isBoolean) &&
+    optional(v.owner_user_id, isString) &&
+    isString(v.sha256) &&
+    optional(v.created_at, isString) &&
+    nullable(v.uploaded_at, isString) &&
+    strings(v.paths) &&
+    arrayOf(relatedJob)(v.jobs) &&
+    nullable(v.jobsNextCursor, isString) &&
+    isBoolean(v.deletable)
+  );
+}
 
 /** Names an input by its usual main file, so a book with many TeX files keeps
  * one short line. The detail page lists every file. */
@@ -118,6 +282,7 @@ function sourceName(
 }
 
 interface SourceDetail extends SourceRow {
+  contentAccess?: boolean;
   owner_user_id: string;
   sha256: string;
   created_at: string;
@@ -131,14 +296,22 @@ interface SourceDetail extends SourceRow {
   deletable: boolean;
 }
 
-interface RenderTarget {
-  apiKeyId: string;
-  apiKeyName: string;
-  userId: string;
-  serviceAccountName: string;
-  userLabel: string;
-}
+type RenderTarget = Omit<
+  import("../admin-render/api.js").AdminRenderTarget,
+  "serviceAccountId"
+>;
 
+export const isRenderTarget = (v: unknown): v is RenderTarget =>
+  hasText(
+    v,
+    "apiKeyId",
+    "apiKeyName",
+    "userId",
+    "serviceAccountName",
+    "userLabel",
+  ) &&
+  v.apiKeyId.length > 0 &&
+  v.userId.length > 0;
 export function adminJobLabel(
   adminMessage: AdminInput["adminMessage"],
   status: string,
@@ -304,11 +477,21 @@ export function createJobs({
   formDialog,
   jsonBody,
   nextPage,
+  openAdminDialog,
   out,
   request,
   section,
   table,
 }: AdminView) {
+  const invalid = adminMessage("theServerReturnedAnInvalidResponse");
+  function readJob(value: unknown, id: string) {
+    if (!isJobDetail(value) || value.id !== id) throw new Error(invalid);
+    return value;
+  }
+  function readSource(value: unknown, id: string) {
+    if (!isSourceDetail(value) || value.id !== id) throw new Error(invalid);
+    return value;
+  }
   const jobActive = new Set([
       "reserved",
       "uploading",
@@ -420,8 +603,6 @@ export function createJobs({
     a: AdminArtifact,
     data: Uint8Array<ArrayBuffer>,
   ) {
-    // Keep accepting JSON sizes that can be coerced to the declared size.
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-conversion
     if (Number(a.size) !== data.byteLength)
       throw new Error(adminMessage("artifactSizeMismatch"));
     const digest = [
@@ -435,9 +616,11 @@ export function createJobs({
   }
 
   async function fetchArtifact(a: AdminArtifact) {
+    const url = a.download_url ?? a.open_url;
+    if (!url) throw new Error(invalid);
     return verifyArtifact(
       a,
-      await readArtifact(await fetchArtifactResponse(a.download_url)),
+      await readArtifact(await fetchArtifactResponse(url)),
     );
   }
   function saveBytes(
@@ -445,7 +628,10 @@ export function createJobs({
     name: string,
     type = "application/octet-stream",
   ) {
-    const url = URL.createObjectURL(new Blob([data], { type })),
+    saveBlob(new Blob([data], { type }), name);
+  }
+  function saveBlob(blob: Blob, name: string) {
+    const url = URL.createObjectURL(blob),
       link = document.createElement("a");
     link.href = url;
     link.download = name;
@@ -453,6 +639,65 @@ export function createJobs({
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  function reviewDownload(
+    resource: "jobs" | "sources",
+    id: string,
+    name: string,
+    selection: Record<string, unknown>,
+    size?: number,
+  ) {
+    const filename = name.split("/").at(-1) ?? name;
+    const fallback = !downloadPicker();
+    // Job ZIPs also contain the manifest and ZIP headers. Individual Source
+    // entries have no size in the listing, even when the ZIP size is known.
+    const bundle = resource === "jobs";
+    const tooLarge =
+      fallback &&
+      size !== undefined &&
+      (bundle ? size >= reviewedBufferLimit : size > reviewedBufferLimit);
+    const amount =
+      size === undefined
+        ? adminMessage("unknown")
+        : (bundle ? "> " : "") +
+          (size % (1024 * 1024) === 0
+            ? bytes(size)
+            : size.toLocaleString(document.documentElement.lang || undefined) +
+              " B");
+    const summary =
+      `<p><code>${esc(id)}</code></p><p>${esc(name)}</p><p>${esc(adminMessage("size"))} ${esc(amount)}</p>` +
+      (fallback
+        ? `<p class="notice${tooLarge ? " warn" : ""}">${esc(adminMessage("reviewedDownloadLimit"))}</p>`
+        : "");
+    if (tooLarge) {
+      openAdminDialog(adminMessage("dailySizeLimit"), summary);
+      return;
+    }
+    confirmDialog({
+      title: adminMessage("download"),
+      summary,
+      reason: true,
+      reload: false,
+      submitLabel: adminMessage("download"),
+      onSubmit: (form) =>
+        reviewedDownload(
+          filename,
+          () =>
+            request(
+              "/" + resource + "/" + encodeURIComponent(id) + "/download",
+              {
+                method: "POST",
+                download: true,
+                redirect: "error",
+                ...jsonBody({ ...selection, reason: formText(form, "reason") }),
+              },
+            ),
+          adminMessage,
+        ),
+      afterSuccess: (blob) => {
+        if (blob) saveBlob(blob, filename);
+      },
+    });
   }
   async function downloadArtifact(a: AdminArtifact) {
     saveBytes(
@@ -516,9 +761,10 @@ export function createJobs({
     bindAction("[data-j-svg-retry]", async (b) => {
       const id = required(b.dataset.jSvgRetry, "SVG retry job ID");
       // The list has stage metadata only. Check retention before confirmation.
-      const details = (await request(
-        "/jobs/" + encodeURIComponent(id),
-      )) as JobDetail;
+      const details = readJob(
+        await request("/jobs/" + encodeURIComponent(id)),
+        id,
+      );
       if (!b.isConnected) return;
       if (!details.artifacts_available)
         throw new Error(adminMessage("artifactRetentionHasExpired"));
@@ -557,11 +803,11 @@ export function createJobs({
       });
     });
     bindAction("[data-j-svg-log]", async (b) => {
-      const job = (await request(
-          "/jobs/" +
-            encodeURIComponent(required(b.dataset.jSvgLog, "SVG log job ID")),
-        )) as Pick<JobDetail, "artifacts">,
-        log = job.artifacts.find((a) => a.relative_path === "svg/compile.log");
+      const id = required(b.dataset.jSvgLog, "SVG log job ID");
+      const job = readJob(await request("/jobs/" + encodeURIComponent(id)), id);
+      const log = job.artifacts.find(
+        (a) => a.relative_path === "svg/compile.log",
+      );
       if (!log) throw new Error(adminMessage("svgLogUnavailable"));
       saveBytes(await fetchArtifact(log), "svg-compile.log", log.content_type);
     });
@@ -663,14 +909,14 @@ export function createJobs({
     const cursor = params.get("cursor");
     if (cursor) api.set("cursor", cursor);
     const path = "/jobs" + (api.size ? "?" + api.toString() : "");
-    const parse = (value: unknown) =>
-      readPage(
-        value,
-        isJobRow,
-        adminMessage("theServerReturnedAnInvalidResponse"),
-      );
-    const raw = await request(path),
-      d = parse(raw);
+    const parse = (value: unknown) => {
+      const page = readPage(value, isJobRow, invalid);
+      const total = record(value) ? value.total : undefined;
+      if (total !== undefined && !isNumber(total)) throw new Error(invalid);
+      return { ...page, total };
+    };
+    const d = parse(await request(path));
+    const total = d.total;
     const filter = `<label class="field"><span>${esc(adminMessage("status"))}</span><select class="input" name="status"><option value="">${esc(adminMessage("all"))}</option>${[...jobActive, ...jobTerminal].map((v) => `<option value="${v}" ${status === v ? "selected" : ""}>${esc(jobLabel(v))}</option>`).join("")}</select></label>`;
     dailyHeader(
       out,
@@ -693,7 +939,6 @@ export function createJobs({
             jobActionButtons(job),
         ),
     );
-    const total = (raw as { total?: number }).total;
     out.innerHTML =
       searchForm(
         adminMessage,
@@ -810,7 +1055,7 @@ export function createJobs({
             );
             sync();
             void names();
-            const count = (value as { total?: number }).total;
+            const count = page.total;
             if (typeof count === "number") {
               const field = requireElement<HTMLElement>(out, "#jobs-total");
               if (busyField(field)) return false;
@@ -845,6 +1090,7 @@ export function createJobs({
   }
 
   let previewGeneration = 0;
+  let previewJob: JobDetail;
   function bindJobPreview(
     job: JobDetail,
     savedIndex: number,
@@ -858,6 +1104,7 @@ export function createJobs({
     const next = requireElement<HTMLButtonElement>(out, "#preview-next");
     const counter = requireElement<HTMLElement>(out, "#preview-count");
     const jobPath = "/jobs/" + encodeURIComponent(job.id);
+    previewJob = job;
     if (job.preview_page_count) {
       if (pngSize?.element.dataset.jobId !== job.id) {
         const image = () => out.querySelector<HTMLImageElement>("#job-preview");
@@ -866,7 +1113,11 @@ export function createJobs({
           fetcher: (...args) => browserFetch(...args),
           jobUrl: "/admin/api/v1" + jobPath,
           page: () => Number(image()?.dataset.page ?? 0) + 1,
-          pageSize: () => {
+          pageSize: () =>
+            previewJob.preview_page_sizes?.[Number(image()?.dataset.page ?? 0)],
+          limitsForJob: () => previewJob.preview_limits,
+          savedSizes: () => previewJob.preview_variants,
+          defaultSize: () => {
             const shown = image();
             return shown && !shown.hidden && shown.naturalWidth > 0
               ? { width: shown.naturalWidth, height: shown.naturalHeight }
@@ -983,12 +1234,12 @@ export function createJobs({
         }
         if (response.status === 409) {
           await response.body?.cancel();
-          const current = (await request(jobPath)) as JobDetail;
+          const current = readJob(await request(jobPath), job.id);
           if (isCurrent()) await jobDetail(job.id, current);
           return;
         }
         const data = await readArtifact(response);
-        const current = (await request(jobPath)) as JobDetail;
+        const current = readJob(await request(jobPath), job.id);
         const published = required(
           current.previews.find(
             (a) => a.relative_path === "previews/page-1.png",
@@ -1027,7 +1278,7 @@ export function createJobs({
     const slot = (id: string) => requireElement<HTMLElement>(out, "#" + id);
     const job =
         existing ||
-        ((await request("/jobs/" + encodeURIComponent(id))) as JobDetail),
+        readJob(await request("/jobs/" + encodeURIComponent(id)), id),
       pdf = job.artifacts.find((a) => a.type === "pdf"),
       log = job.artifacts.find((a) => a.type === "log"),
       errors = job.artifacts.find((a) => a.type === "errors"),
@@ -1053,6 +1304,15 @@ export function createJobs({
         '<button class="secondary" id="download-all">' +
           esc(adminMessage("downloadAllAsZip")) +
           "</button>",
+      );
+    if (
+      job.contentAccess &&
+      available &&
+      job.source_id &&
+      job.artifacts.length + job.previews.length
+    )
+      links.push(
+        `<button class="secondary" id="download-bundle">${esc(adminMessage("contentBundle"))}</button>`,
       );
     const relation =
       (job.retry_of_job_id
@@ -1110,6 +1370,9 @@ export function createJobs({
     const previewStamp = JSON.stringify([
       job.previews,
       job.preview_page_count,
+      job.preview_limits,
+      job.preview_variants,
+      job.preview_page_sizes,
       job.preview_recovery,
     ]);
     const logStamp = JSON.stringify([log, errors]);
@@ -1160,7 +1423,16 @@ export function createJobs({
         [adminMessage("started"), fmt(job.started_at)],
         [adminMessage("finished"), fmt(job.completed_at)],
         [adminMessage("duration"), duration(job.duration_ms)],
-        [adminMessage("retentionDeadline2"), fmt(job.retention_expires_at)],
+        [
+          adminMessage("retentionDeadline2"),
+          [
+            (!job.retention || job.retention.state === "timed") &&
+              fmt(job.retention_expires_at),
+            retentionLabel(job.retention, document.documentElement.lang),
+          ]
+            .filter(Boolean)
+            .join(": "),
+        ],
       ]
         .map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`)
         .join(""),
@@ -1201,7 +1473,7 @@ export function createJobs({
             [
               [adminMessage("file"), "relative_path"],
               [adminMessage("type"), "type"],
-              [adminMessage("size"), (x) => bytes(x.size)],
+              [adminMessage("size"), (x) => bytes(Number(x.size))],
               ["SHA-256", (x) => x.sha256.slice(0, 16) + "…"],
             ],
             (a) =>
@@ -1234,6 +1506,26 @@ export function createJobs({
         ),
       ),
     );
+    bindAction("#download-bundle", () => {
+      // jobArchiveResponse stores these entries without compression.
+      const payload = [
+        ...job.artifacts,
+        ...job.previews,
+        ...(job.preview_variants ?? []),
+      ].reduce((sum, entry) => {
+        const size = Number(entry.size);
+        return Number.isSafeInteger(size) && size > 0 ? sum + size : sum;
+      }, job.source_size);
+      reviewDownload(
+        "jobs",
+        job.id,
+        job.id + "-bundle.zip",
+        {
+          includeSource: true,
+        },
+        payload,
+      );
+    });
     const all = document.querySelector<HTMLButtonElement>("#download-all");
     if (all)
       all.onclick = () =>
@@ -1250,12 +1542,12 @@ export function createJobs({
     bindAction("[data-job-reference]", async (ref) => {
       const sourceId = required(ref.dataset.jobReference, "source");
       const [source, targets] = await Promise.all([
-        request(
-          "/sources/" + encodeURIComponent(sourceId),
-        ) as Promise<SourceDetail>,
-        request("/jobs/render-targets") as Promise<{ items: RenderTarget[] }>,
+        request("/sources/" + encodeURIComponent(sourceId)),
+        request("/jobs/render-targets"),
       ]);
       if (!ref.isConnected || document.querySelector("dialog[open]")) return;
+      if (!hasText(source, "id", "status", "owner_user_id"))
+        throw new Error(invalid);
       if (source.id !== sourceId || source.status !== "ready")
         throw new Error(adminMessage("dailyChanged"));
       const options = ownerTargets(source, targets);
@@ -1279,17 +1571,7 @@ export function createJobs({
             url: "/admin/api/v1/jobs/" + encodeURIComponent(id),
             unchanged: () => void names(),
             change(value) {
-              const next = value as JobDetail;
-              if (
-                !isJobRow(next) ||
-                next.id !== id ||
-                !Array.isArray(next.artifacts) ||
-                !Array.isArray(next.previews) ||
-                !Array.isArray(next.retries)
-              )
-                throw new Error(
-                  adminMessage("theServerReturnedAnInvalidResponse"),
-                );
+              const next = readJob(value, id);
               current = next;
               if (JSON.stringify(next) === displayedJob) {
                 void names();
@@ -1322,6 +1604,9 @@ export function createJobs({
                   JSON.stringify([
                     next.previews,
                     next.preview_page_count,
+                    next.preview_limits,
+                    next.preview_variants,
+                    next.preview_page_sizes,
                     next.preview_recovery,
                   ]) &&
                   (busyField(
@@ -1480,7 +1765,16 @@ export function createJobs({
         [
           adminMessage("retentionDeadline2"),
           "sub num named",
-          (x) => esc(listDate(x.expires_at)),
+          (x) =>
+            esc(
+              [
+                (!x.retention || x.retention.state === "timed") &&
+                  listDate(x.expires_at),
+                retentionLabel(x.retention, document.documentElement.lang),
+              ]
+                .filter(Boolean)
+                .join(": "),
+            ),
         ],
       ],
       { empty: adminMessage("dailyNoSources") },
@@ -1519,11 +1813,11 @@ export function createJobs({
     };
   }
   function ownerTargets(
-    source: SourceDetail,
-    targets: { items: RenderTarget[] },
+    source: Pick<SourceDetail, "owner_user_id">,
+    targets: unknown,
   ) {
-    return targets.items
-      .filter((x) => x.userId === source.owner_user_id)
+    return readPage(targets, isRenderTarget, invalid)
+      .items.filter((x) => x.userId === source.owner_user_id)
       .map(
         (x) =>
           '<option value="' +
@@ -1545,7 +1839,7 @@ export function createJobs({
   }
   function referenceDialog(
     ref: HTMLElement,
-    source: SourceDetail,
+    source: Pick<SourceDetail, "id">,
     targetOptions: string,
   ) {
     formDialog({
@@ -1583,17 +1877,15 @@ export function createJobs({
     const detailQuery = detailParams.size ? "?" + detailParams.toString() : "";
     dailyHeader(out, "", true);
     const path = "/sources/" + encodeURIComponent(id) + detailQuery;
-    const [source, targets] = await Promise.all([
-      request(
-        "/sources/" + encodeURIComponent(id) + detailQuery,
-      ) as Promise<SourceDetail>,
-      (
-        request("/jobs/render-targets") as Promise<{ items: RenderTarget[] }>
-      ).catch(() => {
+    const [raw, targets] = await Promise.all([
+      request(path),
+      request("/jobs/render-targets").catch((error: unknown) => {
+        if (error instanceof Error && error.message === invalid) throw error;
         err.textContent = adminMessage("couldNotLoadRenderTargets");
         return { items: [] };
       }),
     ]);
+    const source = readSource(raw, id);
     const targetOptions = ownerTargets(source, targets),
       entryOptions = source.entrypoints
         .map((x) => '<option value="' + esc(x) + '">' + esc(x) + "</option>")
@@ -1623,13 +1915,13 @@ export function createJobs({
       { newLabel: "dailyNewJobs", empty: adminMessage("dailyUnused") },
     );
     const meta = (x: SourceDetail) =>
-      `${statusBadge(x.status)}<span>${bytes(x.size)}</span><span>${esc(adminMessage("retentionDeadline2"))} ${esc(fmt(x.expires_at))}</span>`;
+      `${statusBadge(x.status)}<span>${bytes(x.size)}</span><span>${esc(adminMessage("retentionDeadline2"))} ${esc([(!x.retention || x.retention.state === "timed") && fmt(x.expires_at), retentionLabel(x.retention, document.documentElement.lang)].filter(Boolean).join(": "))}</span>`;
     out.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/admin/sources/">${esc(adminMessage("inputFiles"))}</a><h1>${esc(sourceName(adminMessage, source))}</h1><div class="meta" id="source-meta">${meta(source)}</div></div>
-    <div class="actions"><button class="primary" id="source-render" ${!entryOptions || !targetOptions ? "disabled" : ""}>${esc(adminMessage("convertThisInput"))}</button>
+    <div class="actions"><button hidden id="source-zip">${esc(adminMessage("download"))} ZIP</button><button class="primary" id="source-render" ${!entryOptions || !targetOptions ? "disabled" : ""}>${esc(adminMessage("convertThisInput"))}</button>
     <details class="menu"><summary class="btn">${esc(adminMessage("other"))}<span data-icon="expand"></span></summary><div><button class="item" id="source-ref" ${targetOptions ? "" : "disabled"}>${esc(adminMessage("issueAReferenceForAiIntegration"))}</button><button class="item danger" id="source-delete">${esc(adminMessage("delete"))}</button></div></details></div></div>
     ${!targetOptions ? `<p class="notice warn" data-icon="warning">${esc(adminMessage("noSourceOwnerKeys"))}</p>` : ""}
     <section class="sec"><h2>${esc(adminMessage("relatedConversions"))}</h2>${list.html}${nextPage(source.jobsNextCursor)}<p id="source-used">${esc(adminMessage("dailyInUse"))}</p></section>
-    <section class="sec"><h2>${esc(adminMessage("file"))} <span class="small muted">${source.paths.length}</span></h2><ul class="source-tree">${source.paths.map((x) => `<li><code>${esc(x)}</code></li>`).join("")}</ul></section>
+    <section class="sec"><h2>${esc(adminMessage("file"))} <span class="small muted">${source.paths.length}</span></h2><ul class="source-tree">${source.paths.map((x) => `<li><code>${esc(x)}</code> <button hidden class="secondary" data-source-file="${esc(x)}">${esc(adminMessage("download"))}</button></li>`).join("")}</ul></section>
     <details class="sec"><summary>${esc(adminMessage("technicalInformation"))}</summary><dl class="kv">${[
       [adminMessage("sourceId"), source.id],
       ["SHA-256", source.sha256],
@@ -1640,11 +1932,34 @@ export function createJobs({
       )
       .join("")}
     <dt>${esc(adminMessage("created"))}</dt><dd>${esc(fmt(source.created_at))}</dd><dt>${esc(adminMessage("uploadedAt"))}</dt><dd id="source-uploaded">${esc(fmt(source.uploaded_at))}</dd></dl></details>`;
+    bindAction("#source-zip", () =>
+      reviewDownload(
+        "sources",
+        source.id,
+        source.id + ".zip",
+        {
+          sha256: source.sha256,
+        },
+        source.size,
+      ),
+    );
+    bindAction("[data-source-file]", (b) => {
+      const file = required(b.dataset.sourceFile, "source file");
+      reviewDownload("sources", source.id, file, {
+        file,
+        sha256: source.sha256,
+      });
+    });
     bindAction("[data-copy-source]", (b) =>
       copyText(b, String(b.dataset.copySource), adminMessage),
     );
     function sync(x: SourceDetail) {
       const ready = x.status === "ready";
+      for (const button of out.querySelectorAll<HTMLButtonElement>(
+        "#source-zip,[data-source-file]",
+      ))
+        button.hidden =
+          !ready || !x.contentAccess || x.sha256 !== source.sha256;
       requireElement<HTMLButtonElement>(out, "#source-render").disabled =
         !ready || !entryOptions || !targetOptions;
       requireElement<HTMLButtonElement>(out, "#source-ref").disabled =
@@ -1661,15 +1976,7 @@ export function createJobs({
         {
           url: "/admin/api/v1" + path,
           change(value) {
-            const next = value as SourceDetail;
-            if (
-              !isSourceRow(next) ||
-              next.id !== source.id ||
-              !Array.isArray(next.jobs)
-            )
-              throw new Error(
-                adminMessage("theServerReturnedAnInvalidResponse"),
-              );
+            const next = readSource(value, source.id);
             const dialog =
               document.querySelector<HTMLDialogElement>("dialog[open]");
             if (dialog && previous !== JSON.stringify(next))

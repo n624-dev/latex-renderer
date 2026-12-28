@@ -57,7 +57,7 @@
   "showOutputRetention": "프로젝트 결과 보관 설정 보기",
   "listKeptOutputs": "보관 중인 작업을 표시합니다. 다음 페이지는 cursor에 nextCursor를 지정하세요.",
   "changeOutputRetention": "결과 보관 설정 변경",
-  "reviewOutputRetention": "먼저 영향을 설명하고 확인을 받은 뒤 planHash를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. release-all은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. hours로 새 작업의 보관 시간을 설정하고 inherit로 현재 기본값을 복원합니다. target으로 작업 하나를 변경하기 전에 plan.job을 확인하세요. 시간을 줄이면 즉시 만료될 수 있습니다.",
+  "reviewOutputRetention": "먼저 영향을 설명하고 확인을 받은 뒤 planHash를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. release-all은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. hours로 새 작업의 보관 시간을 설정하고 inherit로 현재 기본값을 복원합니다. target으로 작업 하나를 변경하기 전에 plan.job을 확인하세요. 시간을 줄이면 즉시 만료될 수 있습니다. cleanup은 보호되지 않은 결과를 삭제합니다.",
   "applyConfirmedRevisionCleanup": "소유자가 정확한 선택 항목을 확인하면 현재 planHash를 사용합니다. 변경되거나 보호된 버전이 하나라도 있으면 선택 전체의 정리가 중단됩니다. 24시간 이내에 같은 선택 항목과 planHash를 다시 보내면 원래 결과를 가져올 수 있습니다. 저장 공간은 기존 소스 정리 절차에서 나중에 확보됩니다.",
   "getRevisionCleanupStatus": "저장된 버전의 정리 상태 확인",
   "readRevisionCleanupResult": "이 프로젝트와 planHash에 해당하는 정리에서 제거된 버전을 확인합니다. 결과는 정리 후 24시간 동안 조회할 수 있습니다. null은 확인 결과를 가져올 수 없음을 나타냅니다.",

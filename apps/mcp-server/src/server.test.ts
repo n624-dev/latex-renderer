@@ -1035,7 +1035,7 @@ describe("local MCP v2", () => {
       connection: {
         operations: ["get_project_revision_file", "get_renderer_capabilities"],
         deliveryModes: ["local_file"],
-        previewLimits: {},
+        previewLimits: { maxDpi: 300 },
       },
     };
     const operationAvailability = {
@@ -1045,7 +1045,7 @@ describe("local MCP v2", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation((_url, init) => {
         expect(new Headers(init?.headers).get("Prefer")).toBe(
-          "operation-availability",
+          "operation-availability, preview-limits",
         );
         return Promise.resolve(
           Response.json({ capabilities, operationAvailability }),
@@ -1408,6 +1408,7 @@ describe("local MCP v2", () => {
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(Response.json(restricted))
+      .mockResolvedValueOnce(Response.json(legacy))
       .mockResolvedValueOnce(Response.json(legacy));
     try {
       const client = new RendererClient(
@@ -1431,14 +1432,20 @@ describe("local MCP v2", () => {
           },
         });
       }
-      for (const [url, options] of fetch.mock.calls) {
+      for (const [url] of fetch.mock.calls) {
         expect(url).toEqual(
           new URL("https://renderer.example.test/api/v1/environment"),
         );
-        expect(new Headers(options?.headers).get("Prefer")).toBe(
-          "operation-availability",
-        );
       }
+      expect(
+        fetch.mock.calls.map(([, options]) =>
+          new Headers(options?.headers).get("Prefer"),
+        ),
+      ).toEqual([
+        "operation-availability, preview-limits",
+        "operation-availability, preview-limits",
+        "operation-availability",
+      ]);
     } finally {
       fetch.mockRestore();
     }
@@ -1707,6 +1714,38 @@ describe("local MCP v2", () => {
           keptJobs: [],
           nextCursor: null,
           plan: null,
+        },
+      },
+      {
+        name: "update_project_output_retention",
+        input: { change: "cleanup", cursor: "job_1" },
+        method: "PATCH",
+        path: "/output-retention",
+        result: {
+          projectId,
+          mode: "final",
+          immediate: false,
+          keptJobs: [],
+          nextCursor: null,
+          plan: {
+            change: "cleanup",
+            immediate: false,
+            target: null,
+            planHash,
+            expiresOnRelease: false,
+            cleanup: {
+              planHash,
+              expiresAt: "2030-01-01T00:00:00Z",
+              changed: 0,
+              expiresNow: 0,
+              estimatedReleaseBytes: 0,
+              freedBytes: 0,
+              entries: [],
+              affectedUsers: [],
+              applied: false,
+              nextCursor: null,
+            },
+          },
         },
       },
       {

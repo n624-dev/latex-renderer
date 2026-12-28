@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "a718034735e4"
-translatedFrom: "936a2a06cb60"
+revision: "cde4e5cfb7c5"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Nastavení](/admin/settings/) → **Maximální délka fronty** → **Upravit**. Přepsání zrušíte volbou **Obnovit výchozí hodnotu hostitele**, zadáním důvodu a potvrzením. Nastavení i zrušení vyžaduje právo zápisu do Admin API. Limit může zvýšit pouze vlastník.
 
+Ve správě uživatelů otevřete **Využití a limity**. Uvidíte obsazené místo, nedokončené úlohy, limity a jejich zdroj. Limity smí zvýšit pouze vlastník, a to i návratem k výchozí hodnotě. Snížení zachová soubory i přijaté úlohy. Vlastní limity zjistíte v úložišti nebo příkazem `n624-latex projects storage <project-id>`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Podmínky pro spuštění vykreslování {#start-conditions}
 
 Před spuštěním Worker zkontroluje volnou RAM, tlak na paměť, tlak na diskové I/O a volné místo v úložišti. Dokud některá podmínka není splněna, nové úlohy čekají ve frontě. Po splnění všech podmínek se spustí automaticky. Běžící úlohy pokračují. Kontroly nerezervují paměť a nemění paměťový limit běžícího vykreslování.
@@ -156,12 +164,36 @@ Zda je omezení aktivní, ukazuje [stránka Systém](/admin/system/). Prodlouži
 
 ### Uchovávání výstupů a vstupů {#render-retention-controls}
 
-Pomocí `--user` nastavte limit uživatele v rámci limitu serveru. Hodnota 0 pro `allow_project_artifact_pinning` zablokuje nové dlouhodobé ukládání. Stávající soubory zůstanou zachovány. Zákaz může zrušit jen vlastník.
+**Použít dobu uchování na stávající data** — `POST /system/retention`, `admin:jobs:write`
+
+- **Měněná data** — Výsledky převodu (`outputs`) / Vstupní soubory (`sources`)
+- **Rozsah** — Jeden uživatel (`--user <user-id>`) / Všichni uživatelé
+
+Ve správě můžete stránku přeskočit beze změn. Zkrátí se jen lhůty započítané na této stránce. Pokud se údaje změní, znovu zkontrolujte stejnou stránku a potvrďte nový plán.
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Hodiny a dlouhodobé uložení nastavte v limitech uživatele. Dobu uchování historie může prodloužit jen vlastník, i při obnovení nastavení.
+
+- Příští čištění — Uchování historie vstupů (`source_history_retention_days`), Uchování protokolu auditu (`audit_log_retention_days`).
+- Nové projekty (`project_output_mode`) — Časově omezené `timed`, Jen finální verze `final`, Vybrané převody `individual`, Poslední úspěšný převod `latest`, Všechny úspěšné převody `all`
+- Povolit uchování výsledků převodu bez časového omezení (`allow_project_artifact_pinning`) — Ano `allow`, Ne `deny`
+
+Pokud server nebo účet nepovoluje časově neomezené uchování, výsledky nových projektů mají omezenou platnost bez ohledu na výchozí režim.
+
+Pomocí `--user` nastavte limit uživatele v rámci limitu serveru. Hodnota `deny` pro `allow_project_artifact_pinning` zablokuje nové dlouhodobé ukládání. Stávající soubory zůstanou zachovány. Zákaz může zrušit jen vlastník.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Na stránce [Nastavení ve správě](/admin/settings/) zkontrolujte platná nastavení a náhled dopadu změn, nebo použijte `n624-latex admin system config preview <key> [value]`. Nastavte zvlášť uchovávání jednorázových výstupů, výstupů projektu a jednorázových vstupů. Nové úlohy si hodnoty uloží při přijetí. Také u náhledů konceptů se nastavení ukládá při přijetí. Platí pro nově přijaté úlohy. Při úklidu starších položek bez uložené hodnoty se používá výchozí nastavení hostitele. Viz [uchovávání a ochrana probíhajícího stahování](/cs/docs/api/#render-retention).
 
@@ -201,3 +233,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Čeká se na obnovu — `sudo n624-latex server config recover`
+
+## Odesílání oznámení {#notification-delivery}
+
+Odesílání je ve výchozím nastavení vypnuté. Po instalaci může vlastník serveru v prohlížeči nebo terminálu vybrat události pro každý cíl, uložit nastavení a odeslat test. Použijte HTTPS s klíčem HMAC o délce alespoň 32 znaků nebo SMTP. Pro SMTP zvolte TLS od začátku spojení (obvykle port 465) nebo STARTTLS (obvykle port 587).
+
+Vyberte události. Chcete-li zachovat cíl, nechte všechna jeho pole prázdná. Změna nebo vypnutí cíle smaže čekající zprávy. Pokud cíl ponecháte, odstraní se pouze čekající zprávy pro události, jejichž výběr zrušíte.
+
+Test se odešle na uložený cíl. Nejprve použijte změny kanálu. Před potvrzením zkontrolujte ID. Při nahrazení cíle se změní a neobsahuje adresu.
+
+Zařazení do fronty znamená, že server test přijal. Doručení ověřte v cíli. Pokud přijetí není jisté, před dalším pokusem zkontrolujte stav doručení v oznámeních ve webové správě.
+
+Pokud se během kontroly změní uložený cíl nebo události tohoto kanálu, průvodce zruší ukládání, vypnutí nebo test. Znovu otevřete nastavení odesílání oznámení a zkontrolujte aktuální hodnoty.
+
+Server hlásí vznik i vyřešení problému a provede až pět pokusů. Vlastníci mohou zkontrolovat chyby a délku fronty, opravit nastavení a odeslat test.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

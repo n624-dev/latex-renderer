@@ -6,8 +6,8 @@ description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MC
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "789cd526d5f0"
-translatedFrom: "1d7c6f14e05d"
+revision: "e4a0b2d07162"
+translatedFrom: "fad72c6f277a"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -207,7 +207,7 @@ Lesen Sie `get_authoring_guide`, `local`. Prüfen Sie Diagnose und alle Seiten (
 | `apply_project_revision_cleanup` | Bestätigte Verweise entfernen und protokollieren. Verbleibende Daten und Gründe prüfen. Dieselbe Auswahl mit `planHash` binnen 24 Stunden erneut abrufen (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Entfernte Revisionen mit `projectId` und `planHash` binnen 24 Stunden prüfen (`render:project:read`) |
 | `get_project_output_retention` | [Aufbewahrung der Projektergebnisse anzeigen](/de/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen. Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Ungeschützte Ergebnisse löschen (`plan.cleanup`). `hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen. Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
 | `get_project_final_version` | Endfassung und `selectionRevision` lesen (`render:project:state:read`) |
 | `update_project_final_version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Gemeinsamen Entwurf lesen (`render:draft:read`) |

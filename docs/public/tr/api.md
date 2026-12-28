@@ -6,8 +6,8 @@ description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulay�
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0efda24c701f"
-translatedFrom: "bcc04dcf25b3"
+revision: "f39f061294be"
+translatedFrom: "29265f569c35"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -108,7 +108,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `POST` | `/api/v1/pdf-inspections/compare` | İki PDF’nin denetim sonuçlarını karşılaştırma |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Belirtilen PDF’nin denetimini okuma veya isteme |
 
-Çalıştırma ayrıntıları için her iki istekte de `Prefer: render-production-v2` başlığını gönderin.
+Yürütme ayrıntıları için `Prefer: render-production-v1`, yazı tipi bilgilerini de almak için `Prefer: render-production-v2` kullanın. Eski sunucular desteklemedikleri bir tercihi yok sayıp HTTP 200 döndürebilir. v2 ile aldığınız yanıtta bildirim dosyasında `production` veya PDF karşılaştırmasında `executionComparison` yoksa ilgili isteği v1 ile yineleyin.
 
 `fontEvidence` / `fontDiff` — PDF yazı tipi adları, gömülme durumu ve alt kümeler, her iş için sabitlenen kayıtlı sürümlerden ayrı karşılaştırılır. Yeni inceleme başlatılmaz. Eksik kayıtlar atlanır.
 
@@ -134,7 +134,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Beklenen sürümde koşulları değiştirme |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Benimsenen revizyonu ayarlama veya kaldırma |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Korunmayan sonuçları sil (`plan.cleanup`). Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Projenin PDF incelemelerini listeleme veya kaydetme |
@@ -171,6 +171,8 @@ Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır.
 `skippedFileNameCount` — Her sayfada, dosya listesi olmadığı için ada göre aramada atlanan kaynak sayısı gösterilir.
 
 `retentionReason=project` — Bir proje kullandığı sürece saklanır. `retentionReason=job` — Bir iş kullandığı sürece saklanır.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Bir proje kullandığı sürece saklanır. `retention.reasons=["job"]` — Bir iş kullandığı sürece saklanır.
 
 `render:read:own` yetkisine sahip bir render API anahtarı ve kaynak kimliğini kullanın. Kimliği kaynak rezervasyonundan, iş durumundan veya doğrudan Remote MCP bağlantısındaki `create_source` sonucundan (`source.id`) alabilirsiniz. Size ait, tek seferlik render için oluşturulan hazır bir kaynağı saklandığı sürece indirebilirsiniz. Bunun için bir iş olması veya işin başarılı olması gerekmez. İndirmeye uygunluk kaynak oluşturulurken kaydedilir. Proje düzenlenirken veya kaydedilirken oluşturulan kaynaklar için proje API’lerini kullanın.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Siliniyor, silinmiş veya süresi dolmuş | Gerekirse yeni iş oluşturun |
 
 ### Saklama ve devam eden indirmelerin korunması {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Girdi veya sonuç için saklama süresi ve nedenleri. Bağlantı ayrı bir zamanda sona erer. `none` = Süresiz, `unknown` = Bilinmiyor.
 
 Tek seferlik çıktılar otomatik olarak temizlendikten sonra Source ve iş geçmişi kullanılabildiği sürece işi tekrarlayabilirsiniz.
 

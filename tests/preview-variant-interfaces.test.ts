@@ -6,12 +6,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { RendererClient } from "../packages/api-client/src/index.js";
 import { downloadJobArtifacts } from "../packages/client-core/src/index.js";
-import { RendererDatabase } from "@latex-renderer/database";
+import { RendererDatabase, waitForPreview } from "@latex-renderer/database";
 import { requestRenderPreviewPages } from "../packages/renderer-core/src/index.js";
 import { TicketService } from "@latex-renderer/ticket";
 import {
   jobResponseSchema,
   previewRelativePath,
+  previewResolutionLimits,
   rendererRelayDownloadTargetSchema,
   type PreviewResolution,
 } from "../packages/contracts/src/index.js";
@@ -82,7 +83,34 @@ describe("PNG sizes over HTTP", () => {
         });
       }
 
+      f.database.settings.upsert("preview_max_dpi", 200, "admin", f.now);
+      f.database.settings.upsert("preview_max_pixels", 100, "admin", f.now);
+      const sizes = [null, { width: 72, height: 144 }];
+      f.database.raw
+        .prepare(
+          "UPDATE job_preview_documents SET page_sizes_json=? WHERE job_id=?",
+        )
+        .run(JSON.stringify(sizes), jobId);
       const job = (await (await get(base)).json()) as Record<string, unknown>;
+      expect(
+        job[kind === "Admin" ? "preview_limits" : "previewLimits"],
+      ).toEqual({ ...previewResolutionLimits, maxDpi: 200, maxPixels: 100 });
+      expect(
+        job[kind === "Admin" ? "preview_page_sizes" : "previewPageSizes"],
+      ).toEqual(sizes);
+      const nextPage = `${base}/previews/page-2.png`;
+      for (const [query, code] of [
+        ["dpi=201", "PREVIEW_RESOLUTION_INVALID"],
+        ["widthPx=10", "PREVIEW_PIXEL_LIMIT"],
+      ] as const) {
+        const rejected = await get(`${nextPage}?${query}`);
+        expect(rejected.status).toBe(400);
+        expect(await rejected.json()).toMatchObject({ error: { code } });
+      }
+      expect(
+        f.database.previews.get(jobId, 2, { mode: "dpi", value: 201 }),
+      ).toBeUndefined();
+      expect(await (await get(`${page}?dpi=300`)).text()).toBe("sized page");
       const listed =
         job[kind === "Admin" ? "preview_variants" : "previewVariants"];
       expect(listed).toEqual([
@@ -118,13 +146,12 @@ describe("PNG sizes over HTTP", () => {
     ).toBe(409);
   });
 
-  it("reports the state and recorded pixel size of selected pages", async () => {
-    const f = await fixture();
-    const job = f.database.jobs.get(jobId);
+  function pageRequest(database: RendererDatabase) {
+    const job = database.jobs.get(jobId);
     if (!job) throw new Error("Missing Job");
-    const pages = (resolution?: PreviewResolution) =>
+    return (resolution?: PreviewResolution) =>
       requestRenderPreviewPages(
-        f.database,
+        database,
         job,
         sha256(files["result.pdf"]),
         [1, 2],
@@ -132,6 +159,57 @@ describe("PNG sizes over HTTP", () => {
         1024,
         resolution,
       );
+  }
+
+  it.each(["queued", "running"] as const)(
+    "keeps a %s size pending without writes after the DPI limit drops",
+    async (status) => {
+      const { database, now } = await fixture();
+      const pages = pageRequest(database);
+      pages(dpi300);
+      if (status === "running")
+        database.transaction(() => database.previews.claim("worker", now));
+      const prior = database.previews.get(jobId, 2, dpi300);
+      expect(prior?.status).toBe(status);
+      database.settings.upsert("preview_max_dpi", 250, "admin", now);
+      const writes = database.raw.prepare("SELECT total_changes()");
+      const before = writes.get();
+      expect(pages(dpi300).pages).toMatchObject([
+        { page: 1, state: "ready", sha256: variant.sha256 },
+        { page: 2, state: "pending", errorCode: null, retryable: true },
+      ]);
+      await expect(
+        waitForPreview(
+          database,
+          jobId,
+          2,
+          {},
+          {
+            resolution: dpi300,
+            timeoutMs: 1,
+          },
+        ),
+      ).rejects.toMatchObject({
+        code: "PREVIEW_PENDING",
+        status: 503,
+        details: { retryAfterSeconds: 2 },
+      });
+      expect(database.previews.get(jobId, 2, dpi300)).toEqual(prior);
+      expect(writes.get()).toEqual(before);
+    },
+  );
+
+  it("reports the state and recorded pixel size of selected pages", async () => {
+    const f = await fixture();
+    const pages = pageRequest(f.database);
+    f.database.settings.upsert("preview_max_dpi", 250, "admin", f.now);
+    expect(pages(dpi300)).toMatchObject({
+      pages: [
+        { state: "ready" },
+        { state: "unavailable", errorCode: "PREVIEW_RESOLUTION_INVALID" },
+      ],
+    });
+    f.database.settings.delete("preview_max_dpi");
     expect(pages(dpi300)).toMatchObject({
       resolution: dpi300,
       pages: [
@@ -162,6 +240,22 @@ describe("PNG sizes over HTTP", () => {
 });
 
 describe("PNG sizes in clients", () => {
+  it("uses server settings before preparing a CLI or Local MCP size", async () => {
+    const { client, output, fetcher } = await wire(true, 200);
+    await expect(
+      downloadJobArtifacts(client, jobId, output, {
+        previewPages: [1],
+        previewResolution: { dpi: 201 },
+      }),
+    ).rejects.toMatchObject({ code: "PREVIEW_RESOLUTION_INVALID" });
+    expect(
+      fetcher.mock.calls
+        .map(
+          ([url]) => new URL(url instanceof Request ? url.url : url).pathname,
+        )
+        .join(" "),
+    ).not.toContain("previews/");
+  });
   it("saves a size next to the default page and keeps it on later downloads", async () => {
     const { client, output } = await wire(true);
     const sized = join(output, "previews/dpi-300/page-1.png");
@@ -266,7 +360,7 @@ describe("PNG sizes through the public relay", () => {
 });
 
 /** A client connected to a Renderer reply which may ignore the size. */
-async function wire(supported: boolean) {
+async function wire(supported: boolean, maxDpi?: number) {
   const root = await mkdtemp(join(tmpdir(), "preview-size-"));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const base = `/api/v1/jobs/${jobId}`;
@@ -300,6 +394,7 @@ async function wire(supported: boolean) {
       item("preview", "previews/page-1.png", `${base}/previews/page-1.png`),
     ],
     previewPageCount: 1,
+    ...(maxDpi && { previewLimits: { ...previewResolutionLimits, maxDpi } }),
   };
   let prepared = false;
   const fetcher = vi.fn((input: RequestInfo | URL) => {

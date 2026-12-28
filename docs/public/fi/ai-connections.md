@@ -6,8 +6,8 @@ description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöo
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "b4bf818cfbf2"
-translatedFrom: "eb4112a91497"
+revision: "1b89ff591eea"
+translatedFrom: "73262aaff6c1"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -108,6 +108,10 @@ Yhdyskäytävä tallentaa yhteystiedot, tilien tunnisteet, mahdolliset Rendereri
 - Odota, jos näet ilmoituksen **Huolto käynnissä** tai `429`. Tarkista työn tila katkoksen jälkeen ennen uutta lähetystä.
 
 ## Palvelimen ylläpito {#管理者向けの操作}
+
+Avaa palvelimen asetuksista **HTTPS-välitys** ja tarkista julkinen osoite. Polkujen `/mcp` ja `/.well-known/oauth-protected-resource/mcp` on oltava käytettävissä HTTPS-portissa 443.
+
+Voit tarkistaa tilan myös komennolla `sudo n624-latex server ai https status --json`. Esikatsele muutos komennolla `sudo n624-latex server ai https enable` tai `sudo n624-latex server ai https disable` ja vahvista toistamalla komento lisäyksellä `--approval ID`. Tavallisesti Remote MCP käynnistyy uudelleen. Jos palvelu on pysäytetty tai se on kaatunut, asetus tallennetaan käynnistämättä palvelua. Välitys pysyy poissa käytöstä seuraavalla käynnistyskerralla. Välityksen poistaminen käytöstä säilyttää agentin kanssa yhteisen avaimen.
 
 `server ai` toimii myös vanhalla nimellä `server chatgpt`. Valinta `--skip` lykkää määritystä. Rekisteröi agentti komennolla `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Määritä ja käynnistä palvelu erikseen. Tarkista tila komennolla `sudo n624-latex server ai --status`.
 

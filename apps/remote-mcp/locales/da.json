@@ -57,7 +57,7 @@
   "showOutputRetention": "Vis hvordan projektresultater gemmes",
   "listKeptOutputs": "Viser gemte job. Angiv nextCursor som cursor for at fortsætte.",
   "changeOutputRetention": "Skift hvordan resultater gemmes",
-  "reviewOutputRetention": "Gennemgå og forklar følgerne. Gentag først med planHash efter bekræftelse. Resultater kan udløbe straks efter frigivelse. release-all fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet. hours angiver tiden for nye job. inherit gendanner den aktuelle standard. Tjek plan.job, før du ændrer et job med target. En kortere frist kan udløbe straks.",
+  "reviewOutputRetention": "Gennemgå og forklar følgerne. Gentag først med planHash efter bekræftelse. Resultater kan udløbe straks efter frigivelse. release-all fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet. hours angiver tiden for nye job. inherit gendanner den aktuelle standard. Tjek plan.job, før du ændrer et job med target. En kortere frist kan udløbe straks. cleanup sletter ubeskyttede resultater.",
   "applyConfirmedRevisionCleanup": "Brug det aktuelle planHash, når ejeren har bekræftet det præcise udvalg. En ændret eller beskyttet revision blokerer hele udvalget. Send samme udvalg og planHash igen inden for 24 timer for at få det oprindelige resultat. Den eksisterende kildeoprydning frigør plads senere.",
   "getRevisionCleanupStatus": "Hent status for oprydning af gemte revisioner",
   "readRevisionCleanupResult": "Se, hvilke revisioner der blev fjernet for dette projekt og planHash. Resultatet er tilgængeligt i 24 timer efter oprydningen. null betyder, at der ikke er et bekræftelsesresultat.",

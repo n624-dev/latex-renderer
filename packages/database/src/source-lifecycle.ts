@@ -246,10 +246,28 @@ export function sourceProjectMatchSql(alias: SourceAlias): string {
   return anyReference(projectReferences(alias, true, true));
 }
 
-/** Only the owner's references that extend reuse beyond the deadline. */
-export function downloadRetentionReasonSql(alias: SourceAlias): string {
-  return `CASE WHEN ${anyReference(projectReferences(alias, true))} THEN 'project'
-    WHEN ${anyReference(jobReferences(alias, true, false))} THEN 'job' END`;
+export interface SourceRetentionEvidence {
+  status: SourceRow["status"];
+  expires_at: string;
+  render_retained_until?: string | null;
+  render_origin: string | null;
+  revision: number;
+  retained_job_reference: number;
+  active: number;
+  shared: number;
+  downloading: number;
+}
+
+/** Like isRetained, only legacy Jobs and saved inputs remove the time limit.
+ * Active Jobs also block physical cleanup until work finishes. */
+export function sourceRetentionEvidenceSql(alias: SourceAlias) {
+  const projects = projectReferences(alias, true);
+  const jobs = (active: boolean) => jobReferences(alias, true, active);
+  return `${anyReference(projects)} revision,
+         ${anyReference(jobs(false))} retained_job_reference,
+         ${anyReference(jobs(true))} active,
+         EXISTS(SELECT 1 FROM jobs j WHERE j.source_id=${alias}.id AND j.user_id=${alias}.owner_user_id AND j.queued_at IS NOT NULL LIMIT 1 OFFSET 1) shared,
+         NOT ${noSourceDownloadLeaseSql(alias, "?")} downloading`;
 }
 
 function sourceReferences(

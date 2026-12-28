@@ -6,11 +6,13 @@ description: Compila TeX en una terminal y descarga PDF, registros y vistas prev
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "cf9af5d21106"
-translatedFrom: "a5b066c19a0d"
+revision: "12911db68ffd"
+translatedFrom: "0b99bd6f65cb"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
+
+Para ver la ayuda en el idioma del terminal, ejecuta `n624-latex render --help` o `n624-latex admin --help`. En el servidor usa `sudo n624-latex server config --help --format text`. La configuración del servidor devuelve JSON por defecto. En scripts añade `--json` a los comandos de documentos y administración.
 
 En una terminal, ejecuta `n624-latex` sin argumentos o usa `n624-latex menu` (`latex-render menu`). Elige un número. Esc o Ctrl+C permite volver o salir. El cambio de conexión solo dura esta sesión. Pulsa Intro para rechazar el borrado o la sustitución. El menú no se abre con `--json` ni al redirigir la entrada o la salida.
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Cambiar la conservación de resultados {#project-output-retention}
 
+`cleanup` — Eliminar resultados sin protección. Confirma cada página en 15 minutos. Los resultados protegidos se conservan. Los demás dejan de estar disponibles de inmediato. La limpieza libera espacio después.
+
 `hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato.
 
 [Ver la conservación de resultados del proyecto](/es/docs/projects/#project-output-retention). Revisa y explica el efecto. Repite con `--plan-hash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida. Activa `individual` antes de usar `pin`. Puedes usar `release` en cualquier modo.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

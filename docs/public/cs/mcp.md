@@ -6,8 +6,8 @@ description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte p�
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "59d1bfde3855"
-translatedFrom: "1d7c6f14e05d"
+revision: "4ed574a7aa9d"
+translatedFrom: "fad72c6f277a"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -207,7 +207,7 @@ Přečtěte si `get_authoring_guide`, `local`. Ověřte diagnostiku a všechny s
 | `apply_project_revision_cleanup` | Odstranit potvrzené odkazy a zaznamenat akci. Ověřit důvody uchování. Zopakovat výběr a `planHash` do 24 hodin (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Ověřit odstranění přes `projectId` a `planHash` do 24 hodin (`render:project:read`) |
 | `get_project_output_retention` | [Zobrazit uchování výstupů projektu](/cs/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení. Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Smazat nechráněné výsledky (`plan.cleanup`). `hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení. Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
 | `get_project_final_version` | Přečíst finální verzi a `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Číst sdílený koncept (`render:draft:read`) |

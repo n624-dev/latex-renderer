@@ -6,8 +6,8 @@ description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PD
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0c00f65e5e12"
-translatedFrom: "bcc04dcf25b3"
+revision: "9a2c2551d428"
+translatedFrom: "29265f569c35"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -108,7 +108,7 @@ Os resultados com `not_checked` não foram verificados. A pesquisa de pacotes ta
 | `POST` | `/api/v1/pdf-inspections/compare` | Comparar os resultados de inspeção de dois PDFs |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Ler ou solicitar a inspeção do PDF indicado |
 
-Para incluir os detalhes da execução, envie o cabeçalho `Prefer: render-production-v2` em cada solicitação.
+Use `Prefer: render-production-v1` para obter os detalhes da execução ou `Prefer: render-production-v2` para incluir também informações sobre as fontes. Servidores antigos podem ignorar uma preferência não suportada e retornar HTTP 200. Se com v2 faltar `production` no manifesto ou `executionComparison` na comparação de PDFs, repita a solicitação correspondente com v1.
 
 `fontEvidence` / `fontDiff` — Os nomes, a incorporação e os subconjuntos das fontes do PDF são comparados separadamente das versões registradas fixadas para cada tarefa. Nenhuma nova inspeção é iniciada. Registros ausentes ou incompletos são ignorados.
 
@@ -134,7 +134,7 @@ Para incluir os detalhes da execução, envie o cabeçalho `Prefer: render-produ
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Substituir as condições na versão esperada |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Definir ou remover a revisão adotada |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Ver a retenção de resultados do projeto](/pt/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Excluir resultados sem proteção (`plan.cleanup`). Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Listar ou registrar revisões de PDF do projeto |
@@ -171,6 +171,8 @@ Em vez de `date`, indique dois instantes em UTC. Inclui-se o início `createdFro
 `skippedFileNameCount` — Cada página indica quantas fontes ficaram fora da pesquisa por nome por falta de uma lista de ficheiros.
 
 `retentionReason=project` — Guardado enquanto um projeto o utilizar. `retentionReason=job` — Guardado enquanto uma tarefa o utilizar.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Guardado enquanto um projeto o utilizar. `retention.reasons=["job"]` — Guardado enquanto uma tarefa o utilizar.
 
 Use uma chave da API de renderização com a permissão `render:read:own` e o ID da fonte, disponível na reserva, no status do trabalho ou no resultado de `create_source` (`source.id`) em uma conexão direta com o Remote MCP. Você pode baixar uma fonte de renderização avulsa que esteja pronta, seja sua e ainda esteja armazenada. Isso vale mesmo sem um trabalho associado ou após a falha de um trabalho. A elegibilidade é registrada na criação. Para fontes criadas ao editar ou salvar projetos, use as APIs de projetos.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Em exclusão, excluído ou expirado | Criar outro, se necessário |
 
 ### Retenção e proteção dos downloads em andamento {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Prazo e motivos de retenção da entrada ou do resultado. O link expira separadamente. `none` = Sem prazo, `unknown` = Desconhecido.
 
 Após a limpeza automática dos resultados avulsos, é possível tentar novamente enquanto o Source e o histórico do trabalho estiverem disponíveis.
 

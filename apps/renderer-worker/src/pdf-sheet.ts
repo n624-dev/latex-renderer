@@ -1,6 +1,7 @@
 import {
-  previewResolutionLimits,
+  fitsPreviewLimits,
   maxInspectionImageBytes,
+  type PreviewResolutionLimits,
   type PdfSheetQuery,
 } from "@latex-renderer/contracts";
 import { lstat, readFile } from "node:fs/promises";
@@ -13,20 +14,14 @@ const tilePadding = 4;
 
 export function sheetArguments(
   query: PdfSheetQuery,
-  limits: {
-    maxPixels: number;
-    maxEdgePixels: number;
-  } = previewResolutionLimits,
+  limits: PreviewResolutionLimits,
 ) {
   const edge = query.longEdgePx ?? defaultEdge;
   // Two columns, with four pixels of padding on each side of a tile.
   const cell = edge + tilePadding * 2;
   const width = cell * 2;
   const height = cell * Math.ceil(query.pages.length / 2);
-  if (
-    Math.max(width, height) > limits.maxEdgePixels ||
-    width * height > limits.maxPixels
-  )
+  if (!fitsPreviewLimits({ width, height }, limits))
     throw new AppError(
       "PREVIEW_PIXEL_LIMIT",
       "Sheet exceeds the preview pixel limit",

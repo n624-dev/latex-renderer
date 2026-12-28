@@ -1,4 +1,5 @@
 import { defined } from "./helpers/assert-defined.js";
+import { previewResolutionLimits } from "../packages/contracts/src/preview-resolution-limits.js";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -539,6 +540,7 @@ describe("Remote MCP HTTP server", () => {
           "protected_web_download",
         ],
         previewLimits: {
+          ...previewResolutionLimits,
           selectedPagesPerRequest: 8,
           sheetPagesPerRequest: 4,
           inspectionImageBytes: 40_000,
@@ -839,8 +841,16 @@ describe("Remote MCP HTTP server", () => {
     const browse = (args: Record<string, unknown>, access = token) =>
       callTool(f.app, access, 8, "list_projects", args);
     const listed = await browse({ sources: true });
+    const retainedUntil =
+      f.database.sources.get(sourceId)?.render_retained_until;
+    const retention = {
+      deadline: retainedUntil,
+      state: "timed",
+      origin: "host",
+      reasons: ["host"],
+    };
     expect(structuredObject(listed, "sources")).toMatchObject({
-      items: [{ id: sourceId }],
+      items: [{ id: sourceId, retention }],
       nextCursor: null,
     });
     expect(contentText(listed)).toContain(sourceId);
@@ -861,6 +871,7 @@ describe("Remote MCP HTTP server", () => {
         id: sourceId,
         sha256,
         availability: "ready",
+        retention,
         paths: expect.arrayContaining([path]) as unknown,
         nextOffset: null,
       });
@@ -878,14 +889,13 @@ describe("Remote MCP HTTP server", () => {
       status: "failed",
     });
     const zip = structuredObject(jobResult, "sourceDownload");
-    const retainedUntil =
-      f.database.sources.get(sourceId)?.render_retained_until;
     expect(retainedUntil).toEqual(expect.any(String));
     expect(zip).toMatchObject({
       sourceId,
       sha256,
       size: archive.length,
       mimeType: "application/zip",
+      retention,
       expiresAt: retainedUntil,
     });
     expect(JSON.parse(await read(String(zip.resourceUri)))).toMatchObject({
@@ -1353,9 +1363,20 @@ describe("Remote MCP HTTP server", () => {
         operation: operation.name,
         result: expected,
       });
+      const schema =
+        rendererMcpToolDefinitions(1).import_source_attachment.outputSchema;
+      const previous = schema.parse(
+        parseJsonRpcResponse(stdout).result.structuredContent,
+      );
+      expect(previous.result?.source).not.toHaveProperty("retention");
+      const current = parseJsonRpcResponse(await (await send()).text());
+      expect(structuredResult(current)).toEqual({ ...expected, nonUtf8Paths });
       expect(
-        structuredResult(parseJsonRpcResponse(await (await send()).text())),
-      ).toEqual({ ...expected, nonUtf8Paths });
+        schema.parse(current.result.structuredContent).result?.source.retention,
+      ).toMatchObject({
+        state: "timed",
+        reasons: ["host"],
+      });
       expect(f.database.sources.list().map(({ id }) => id)).toEqual([
         source.id,
       ]);
@@ -3446,6 +3467,7 @@ describe("Remote MCP HTTP server", () => {
           relativePath: "previews/page-1.png",
           availability: "available",
           expiresAt: previewExpiresAt,
+          retention: { state: "timed", deadline: previewExpiresAt },
         },
         {
           relativePath: "result.pdf",
@@ -3505,6 +3527,7 @@ describe("Remote MCP HTTP server", () => {
     vi.setSystemTime(new Date(pdfExpiresAt));
     expect(f.renders.jobArtifacts(identity, jobId, false)).toMatchObject({
       retentionExpiresAt: null,
+      retention: { state: "none", reasons: ["final"] },
       artifacts: [
         {
           relativePath: "result.pdf",
@@ -9991,6 +10014,11 @@ describe("Remote MCP HTTP server", () => {
       entrypoint: "main.tex",
       sourceZip: {
         expiresAt: null,
+        retention: {
+          state: "none",
+          deadline: null,
+          reasons: expect.arrayContaining(["revision"]) as unknown,
+        },
         inlineMaxBytes: null,
         deliveryModes: ["protected_web_download"],
         protectedFallback: { access: "renderer_sign_in" },
@@ -9998,6 +10026,7 @@ describe("Remote MCP HTTP server", () => {
       pdf: {
         availability: "available",
         size: limit + 1,
+        retention: { state: "timed", origin: "host" },
         inlineMaxBytes: limit,
         resourceUri: null,
         deliveryModes: ["protected_web_download"],

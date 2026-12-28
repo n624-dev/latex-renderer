@@ -1,4 +1,5 @@
 import {
+  retentionSchema,
   fontCheckSchema,
   fontReportSchema,
   fontIdsSchema,
@@ -78,6 +79,7 @@ import {
 } from "./renderer-mcp.js";
 import {
   previewDimensionFields,
+  previewLimitsSchema,
   previewResolutionFields,
   previewResolutionSchema,
 } from "./preview-resolution.js";
@@ -120,6 +122,7 @@ const deliveryModeSchema = z.enum([
 ]);
 
 const artifactDeliveryFields = {
+  retention: retentionSchema.optional(),
   expiresAt: z.string().nullable(),
   inlineMaxBytes: z.number().int().positive().nullable(),
   deliveryModes: z.array(deliveryModeSchema),
@@ -172,6 +175,7 @@ export const mcpConnectionCapabilitiesSchema = z.strictObject({
   deliveryModes: z.array(deliveryModeSchema),
   gatewayMaxDownloadBytes: z.int().positive().optional(),
   previewLimits: z.strictObject({
+    ...previewLimitsSchema.partial().shape,
     selectedPagesPerRequest: z.int().positive().optional(),
     sheetPagesPerRequest: z.int().positive().optional(),
     downloadPagesPerRequest: z.int().positive().optional(),
@@ -184,11 +188,13 @@ export function mcpConnectionCapabilities(
   deliveryModes: z.infer<
     typeof mcpConnectionCapabilitiesSchema
   >["deliveryModes"],
+  limits?: z.infer<typeof previewLimitsSchema>,
 ): z.infer<typeof mcpConnectionCapabilitiesSchema> {
   return {
     operations: operations.toSorted(),
     deliveryModes,
     previewLimits: {
+      ...limits,
       ...(operations.includes("get_render_preview_pages")
         ? { selectedPagesPerRequest: maxPreviewPagesPerRequest }
         : {}),
@@ -273,6 +279,7 @@ const sourceSchema = z
     paths: z.array(z.string()),
     createdAt: z.string(),
     expiresAt: z.string(),
+    retention: retentionSchema.optional(),
     revisionOf: sourceId.nullable(),
   })
   .strict();
@@ -309,6 +316,7 @@ const sourceUploadSchema = z
     expectedBytes: z.number().int().positive(),
     receivedBytes: z.number().int().nonnegative(),
     expiresAt: z.string(),
+    retention: retentionSchema.optional(),
     maxChunkBytes: z.number().int().positive(),
   })
   .strict();
@@ -446,6 +454,7 @@ const jobSchema = z
     queuedAt: z.string().nullable(),
     startedAt: z.string().nullable(),
     finishedAt: z.string().nullable(),
+    retention: retentionSchema.optional(),
     retentionExpiresAt: z.string().nullable(),
     exitCode: z.number().int().nullable(),
     retryOf: z.string().nullable(),
@@ -3343,7 +3352,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                     jobId,
                     status: jobStatus,
                     mimeType: z.string(),
-                    expiresAt: z.string(),
+                    expiresAt: z.string().nullable(),
                     inlineMaxBytes: z.number().int().positive(),
                     manifestResourceUri: z.string(),
                     downloadUrl: z.url(),

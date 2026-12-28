@@ -6,8 +6,8 @@ description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie f
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "02a593a73968"
-translatedFrom: "4cf884e4bd9d"
+revision: "bd796114fab6"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Nach Ablauf des Ergebnisses können Sie die Konvertierung im Verlauf wiederholen
 Jede Seite zeigt, wie viele Quellen die Dateinamensuche wegen fehlender Dateilisten übersprungen hat.
 
 Melden Sie sich als Eigentümer der Quelle an. Öffnen Sie die Quelldetails im Ergebnis eines einmaligen Auftrags oder rufen Sie `/app/sources/<sourceId>/` mit einer bekannten Quellen-ID auf. Die Seite zeigt, ob die Quelle verfügbar ist. Solange sie zum Download berechtigt und noch gespeichert ist, können Sie das Original-ZIP oder eine einzelne Datei herunterladen.
+
+Die Quelldetails zeigen Ihre Konvertierungen dieser Quelle mit der neuesten zuerst. Quelle und Ergebnisse haben eigene Ablauffristen. Wählen Sie nach Datum und Engine eine Konvertierung aus. Öffnen Sie sie oder speichern Sie die verfügbaren PDF- und SVG-Dateien oder das gemeinsame ZIP-Archiv. Ältere Konvertierungen finden Sie auf der nächsten Seite.
 
 **Quelle und Ergebnisse als ZIP herunterladen** im Ergebnis eines einmaligen Auftrags fasst die ursprüngliche `source.zip` und die verfügbaren Ausgaben in einem ZIP zusammen. Das Quell-ZIP einer gespeicherten Revision laden Sie auf der Projektseite herunter.
 

@@ -53,6 +53,7 @@ const functions = [
   "restoreInventory",
   "verifyRendererConsumers",
   "restoreInterruptedActivation",
+  "stopInitialRuntimeConsumers",
   "restoreActivation",
   "activateAndPersistState",
   "recordedBase",
@@ -300,6 +301,11 @@ function fixture(
           trace.push(`inspect ${args[2]}`);
         },
         collectInventory: inventory,
+        runtimeHttpConsumers: ["internal-api", "admin-api", "remote-mcp"],
+        controlService(action: string, unit: string) {
+          alive();
+          trace.push(`${action} ${unit}`);
+        },
         restartRendererConsumers() {
           alive();
           trace.push("restart consumers");
@@ -531,26 +537,68 @@ it("makes the first activation durable when recovery finds its env rename", asyn
   disk.expectConsistent(candidate);
 });
 
-it("makes a restored placeholder durable before clearing the journal", async () => {
-  const disk = fixture({ ...previousState, current: null }, placeholder);
+it.each([`${statePath}:rename`, stateSynced])(
+  "finishes first-install rollback after %s fails and the placeholder rename interrupts recovery",
+  async (at) => {
+    const disk = fixture({ ...previousState, current: null }, placeholder);
+    await expect(
+      (
+        await disk.manager(
+          { at, mode: "error" },
+          { at: `${rendererEnv}:rename`, mode: "cut" },
+        )
+      ).activate(),
+    ).rejects.toThrow();
+    expect(disk.contents(rendererEnv)).toBe(env(placeholder));
+    expect(disk.contents(inventoryPath)).toBe(candidate);
+    const manager = await disk.manager();
+    await manager.recover();
+    expect(manager.quiescing).toBe(false);
+    expect(disk.trace).toContain("stop latex-renderer-worker.service");
+    disk.powerLoss();
+    expect(disk.contents(rendererEnv)).toBe(env(placeholder));
+    expect(disk.contents(inventoryPath)).toBeUndefined();
+    expect(
+      disk.contents(join(environmentRoot, "runtime-image.txt")),
+    ).toBeUndefined();
+    expect(disk.contents(activationJournalPath)).toBeUndefined();
+    expect(JSON.parse(disk.contents(statePath) ?? "")).toMatchObject({
+      current: null,
+      desired: previousState.desired,
+    });
+  },
+);
+
+it("keeps the journal when the saved Runtime is outside both activation states", async () => {
+  const disk = fixture();
   await expect(
-    (
-      await disk.manager(
-        { at: `${statePath}:rename`, mode: "error" },
-        { at: `${rendererEnv}:rename`, mode: "cut" },
-      )
-    ).activate(),
+    (await disk.manager({ at: journalSynced, mode: "cut" })).activate(),
   ).rejects.toThrow();
-  expect(disk.contents(rendererEnv)).toBe(env(placeholder));
-  const manager = await disk.manager();
-  await manager.recover();
-  expect(manager.quiescing).toBe(false);
-  disk.powerLoss();
-  expect(disk.contents(rendererEnv)).toBe(env(placeholder));
-  expect(disk.contents(activationJournalPath)).toBeUndefined();
-  expect(JSON.parse(disk.contents(statePath) ?? "")).toMatchObject({
-    current: null,
+  const unrelated = JSON.stringify({
+    ...previousState,
+    current: { runtimeImageId: `sha256:${"3".repeat(64)}` },
   });
+  disk.seed(statePath, unrelated);
+  const manager = await disk.manager();
+  await expect(manager.recover()).rejects.toThrow("unexpected Runtime state");
+  expect(manager.quiescing).toBe(true);
+  expect(disk.contents(activationJournalPath)).toBeDefined();
+  expect(disk.contents(statePath)).toBe(unrelated);
+});
+
+it("persists a visible committed state before unlink even if the operation is already closed", async () => {
+  const disk = fixture();
+  await expect(
+    (await disk.manager({ at: `${statePath}:rename`, mode: "cut" })).activate(),
+  ).rejects.toThrow();
+  disk.seed(operationPath, JSON.stringify({ ...op, status: "failed" }));
+  await expect(
+    (await disk.manager({ at: journalRemoval, mode: "cut" })).recover(),
+  ).rejects.toThrow("Power cut");
+  expect(disk.trace.at(-2)).toBe(stateSynced);
+  disk.powerLoss();
+  await (await disk.manager()).recover();
+  disk.expectConsistent(candidate);
 });
 
 it("makes inventory removals durable before a rollback clears the journal", async () => {

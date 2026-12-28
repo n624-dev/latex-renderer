@@ -6,8 +6,8 @@ description: Scegli i file da inviare, controlla i limiti e configura modelli e 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "aaeb55b1cabe"
-translatedFrom: "b40b428f880a"
+revision: "3184397f143a"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Struttura del progetto {#構成}
@@ -77,6 +77,12 @@ Se serve spazio, scegli un progetto e rimuovi le vecchie revisioni. Le revisioni
 
 ### Cambia la conservazione dei risultati {#project-output-retention}
 
+**Elimina risultati non protetti** — Conferma entro 15 minuti. Solo i risultati contrassegnati per l’eliminazione in questa pagina diventano subito inaccessibili. La pulizia può liberare spazio in seguito. Ogni pagina indica entro quando puoi applicare le modifiche. La scadenza di conservazione di ogni risultato è indicata separatamente.
+
+**Pagina successiva senza eliminare** lascia invariata questa pagina. Il pulsante di eliminazione mostra quanti risultati verranno eliminati solo da questa pagina. Dopo la conferma, verifica quanti ne sono stati eliminati. Se c’è un’altra pagina, scegli **Esamina i candidati rimanenti**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito.
 
 ```json
@@ -92,6 +98,8 @@ La modalità vale per i nuovi lavori. I risultati protetti restano fino alla rim
 - `individual` — Applica `individual` prima di usare `pin`. Puoi usare `release` in qualsiasi modalità.
 
 Se l’amministratore blocca le nuove conservazioni a lungo termine, la modalità attuale resta visibile. Puoi passare a `timed` o `final` e revocare le conservazioni esistenti.
+
+Se il server o l’account vieta la conservazione senza scadenza, i risultati dei nuovi progetti scadono indipendentemente dall’opzione predefinita. I risultati già salvati senza scadenza restano tali.
 
 Controlla e spiega gli effetti. Ripeti con `planHash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta.
 

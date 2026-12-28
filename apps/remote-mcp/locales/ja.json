@@ -57,7 +57,7 @@
   "showOutputRetention": "プロジェクトの成果物の保持設定を表示",
   "listKeptOutputs": "保持中のジョブを表示します。続きは nextCursor を cursor に指定します。",
   "changeOutputRetention": "成果物の保持設定を変更",
-  "reviewOutputRetention": "先に影響を確認し、了承を得てから planHash を付けて再送します。解除するとすぐに期限切れになる場合があります。 release-all で保存指定を一括解除します。最終版は保護されます。 hours で新規ジョブの保持時間を設定し、inherit で現在の既定値に戻します。target で1件を変更する前に plan.job を確認してください。短縮するとすぐに失効する場合があります。",
+  "reviewOutputRetention": "先に影響を確認し、了承を得てから planHash を付けて再送します。解除するとすぐに期限切れになる場合があります。 release-all で保存指定を一括解除します。最終版は保護されます。 hours で新規ジョブの保持時間を設定し、inherit で現在の既定値に戻します。target で1件を変更する前に plan.job を確認してください。短縮するとすぐに失効する場合があります。 cleanup は保護されていない結果を削除します。",
   "applyConfirmedRevisionCleanup": "所有者が対象の保存版を確認したら、現在の planHash を使って整理します。変更された版や保護された版が一つでもある場合は、選択全体の整理を中止します。24時間以内に同じ選択と planHash を再送すると元の結果を取得できます。入力データの容量は既存のクリーンアップによって後で解放されます。",
   "getRevisionCleanupStatus": "保存版の整理状況を取得",
   "readRevisionCleanupResult": "このプロジェクトと planHash で整理された保存版を確認します。結果は整理後24時間取得できます。null は確認結果を取得できないことを示します。",

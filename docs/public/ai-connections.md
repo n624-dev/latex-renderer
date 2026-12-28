@@ -6,7 +6,7 @@ description: ChatGPT や Claude から自分の Renderer に接続し、権限�
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "eb4112a91497"
+revision: "73262aaff6c1"
 ---
 
 自分のサーバーに公開ゲートウェイ経由で接続する方の手順です。 [AI連携（このサイト）](/docs/mcp/)
@@ -107,6 +107,10 @@ Claude のカスタム接続だけではファイルを直接送受信できま�
 - **メンテナンス中** や `429` では待ってから再試行します。応答が途切れたら再送前にジョブを確認します。
 
 ## 管理者向けの操作
+
+サーバー設定で **HTTPS リレー** を開き、公開アドレスを確認します。HTTPS の 443 番ポートで `/mcp` と `/.well-known/oauth-protected-resource/mcp` が必要です。
+
+状態は `sudo n624-latex server ai https status --json` でも確認できます。`sudo n624-latex server ai https enable` または `sudo n624-latex server ai https disable` で変更内容を確認し、同じコマンドに `--approval ID` を付けて承認します。通常は Remote MCP が再起動します。障害などで停止している場合は、起動せずにリレーを無効にできます。次回起動時もリレーは無効です。無効にしてもエージェントと共用の鍵は残ります。
 
 `server ai` の旧名 `server chatgpt` も使えます。`--skip` で設定を見送れます。`sudo n624-latex server ai --connect https://latex-mcp.n624.jp` で登録し、サービスを別途設定して起動します。`sudo n624-latex server ai --status` で状態を確認します。
 

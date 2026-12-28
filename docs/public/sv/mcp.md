@@ -6,8 +6,8 @@ description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer vi
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b2e12afb099d"
-translatedFrom: "1d7c6f14e05d"
+revision: "61ccd35f8ed9"
+translatedFrom: "fad72c6f277a"
 ---
 
 Följ de här stegen om du har ett konto på den här webbplatsen. [AI-anslutningar (Egen server)](/sv/docs/ai-connections/)
@@ -207,7 +207,7 @@ Läs `get_authoring_guide`, `local`. Kontrollera diagnostik och alla sidor (`get
 | `apply_project_revision_cleanup` | Ta bort bekräftade referenser och logga åtgärden. Kontrollera varför data finns kvar. Upprepa urval och `planHash` inom 24 timmar (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Kontrollera borttagningar med `projectId` och `planHash` inom 24 timmar (`render:project:read`) |
 | `get_project_output_retention` | [Visa hur projektresultat sparas](/sv/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` anger tiden för nya jobb. `inherit` återställer aktuellt standardvärde. Kontrollera `plan.job` innan du ändrar ett jobb med `target`. En kortare tid kan löpa ut direkt. Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Ta bort oskyddade resultat (`plan.cleanup`). `hours` anger tiden för nya jobb. `inherit` återställer aktuellt standardvärde. Kontrollera `plan.job` innan du ändrar ett jobb med `target`. En kortare tid kan löpa ut direkt. Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. (`render:project:state:write`) |
 | `get_project_final_version` | Läs slutversionen och `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Slutversion av ett projekt](/sv/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Läs delat utkast (`render:draft:read`) |

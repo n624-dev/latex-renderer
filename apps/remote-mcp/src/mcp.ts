@@ -664,10 +664,8 @@ export function createRemoteMcpHandler(
             renders,
             60,
             async () => {
-              const { capabilities } = await renders.rendererCapabilities(
-                identity,
-                version,
-              );
+              const { capabilities, previewLimits } =
+                await renders.rendererCapabilities(identity, version);
               const configured: Partial<Record<RendererMcpTool, boolean>> = {
                 verify_attachment_delivery_origin: verifyAttachmentOrigin,
                 import_source_attachment: attachmentImport,
@@ -684,11 +682,15 @@ export function createRemoteMcpHandler(
               return {
                 capabilities: {
                   ...capabilities,
-                  connection: mcpConnectionCapabilities(operations, [
-                    "inline_image",
-                    "mcp_resource",
-                    ...(relayed ? [] : ["protected_web_download" as const]),
-                  ]),
+                  connection: mcpConnectionCapabilities(
+                    operations,
+                    [
+                      "inline_image",
+                      "mcp_resource",
+                      ...(relayed ? [] : ["protected_web_download" as const]),
+                    ],
+                    previewLimits,
+                  ),
                 },
               };
             },

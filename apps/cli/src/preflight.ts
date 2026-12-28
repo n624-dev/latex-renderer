@@ -1,3 +1,4 @@
+import { missingFilesHint } from "./terminal.js";
 import { AppError } from "@latex-renderer/shared";
 import type {
   ReviewFiles,
@@ -34,6 +35,7 @@ function describe(item: MissingReference) {
 export function reviewFiles(
   options: FileOptions,
   io?: MenuTerminal,
+  json = false,
 ): ReviewFiles | undefined {
   if (io)
     return async (items) => {
@@ -74,7 +76,9 @@ export function reviewFiles(
         humanText("invalidAuthoringInput"),
         400,
       );
-    if (items.length)
+    if (!items.length) return;
+    // Preserve the original diagnostic in JSON, including its file list.
+    if (json)
       throw new AppError(
         "MISSING_FILES",
         t.missing +
@@ -84,5 +88,18 @@ export function reviewFiles(
         400,
         { missingFiles: items },
       );
+    const files = items.map(({ path, source, line, existing, extensions }) =>
+      terminalText(
+        [`${path} (${source}:${line})`, existing, ...extensions]
+          .filter(Boolean)
+          .join(", "),
+      ),
+    );
+    throw new AppError(
+      "MISSING_FILES",
+      [missingFilesHint(), ...files].join("\n"),
+      400,
+      { missingFiles: items },
+    );
   };
 }

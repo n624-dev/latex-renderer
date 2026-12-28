@@ -335,7 +335,7 @@ console.log('1 1');`,
         );
         await executable(
           join(bin, "pdfinfo"),
-          "console.error('RENDERER_METRIC stage=compile elapsed_seconds=998'); console.log('Pages: ' + process.env.TEST_PAGE_COUNT);",
+          "console.error('RENDERER_METRIC stage=compile elapsed_seconds=998'); console.log('Pages: ' + process.env.TEST_PAGE_COUNT); if(process.env.TEST_PAGE_COUNT==='3') console.log('Page 1 rot: 0\\nPage 1 MediaBox: 10 20 605.28 861.89\\nPage 2 rot: 270\\nPage 2 MediaBox: 0 0 360 720');",
         );
         await executable(
           join(bin, "pdftoppm"),
@@ -463,9 +463,20 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
           JSON.parse(
             await readFile(join(work, "output/.preview-info.json"), "utf8"),
           ),
-          firstPreview === "deferred"
-            ? { schemaVersion: 2, pages, dpi: 150, firstPage: "on-demand" }
-            : { schemaVersion: 1, pages, dpi: 150 },
+          {
+            ...(firstPreview === "deferred"
+              ? { schemaVersion: 2, firstPage: "on-demand" }
+              : { schemaVersion: 1 }),
+            pages,
+            dpi: 150,
+            ...(pages === 3 && {
+              pageSizes: [
+                { width: 595.28, height: 841.89 },
+                { width: 720, height: 360 },
+                null,
+              ],
+            }),
+          },
         );
         if (outputs.includes("svg"))
           assert.equal(

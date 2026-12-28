@@ -6,11 +6,13 @@ description: Compila TeX nel terminale e scarica PDF, log e anteprime.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8eed85819745"
-translatedFrom: "a5b066c19a0d"
+revision: "207949f8b3fe"
+translatedFrom: "0b99bd6f65cb"
 ---
 
 Nella cartella che contiene `main.tex`, esegui `n624-latex main.tex` per salvare il PDF nella stessa cartella. Al primo utilizzo, [installa la CLI](/it/docs/client/) e configura la connessione.
+
+Per leggere la guida nella lingua del terminale, esegui `n624-latex render --help` o `n624-latex admin --help`. Sul server usa `sudo n624-latex server config --help --format text`. La configurazione del server restituisce JSON per impostazione predefinita. Negli script aggiungi `--json` ai comandi per i documenti e l’amministrazione.
 
 Nel terminale esegui `n624-latex` senza argomenti oppure usa `n624-latex menu` (`latex-render menu`). Digita un numero per scegliere. Esc o Ctrl+C torna indietro o esce. Il cambio di connessione vale solo per questa sessione. Premi Invio per rifiutare l’eliminazione o la sostituzione. Il menu non si apre con `--json` o se l’ingresso o l’uscita sono reindirizzati.
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Cambia la conservazione dei risultati {#project-output-retention}
 
+`cleanup` — Elimina risultati non protetti. Conferma ogni pagina entro 15 minuti. I risultati protetti restano disponibili. Gli altri diventano subito inaccessibili. Lo spazio si libera con la pulizia.
+
 `hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito.
 
 [Mostra la conservazione dei risultati del progetto](/it/docs/projects/#project-output-retention). Controlla e spiega gli effetti. Ripeti con `--plan-hash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta. Applica `individual` prima di usare `pin`. Puoi usare `release` in qualsiasi modalità.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

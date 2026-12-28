@@ -46,7 +46,7 @@ import {
 import { classifyRenderResult, documentFailure } from "./render-result.js";
 import { resolveRenderDate } from "./render-date.js";
 import { processStagedJob } from "./staged-job-processor.js";
-import { previewPageCount } from "./preview-metadata.js";
+import { previewMetadata } from "./preview-metadata.js";
 import { warnIfRunningAffectedImage } from "./preview-runtime-policy.js";
 import { rendererRuntimeDigest } from "./config.js";
 import {
@@ -453,9 +453,9 @@ async function runAttempt(
         result.status === "succeeded",
         result.status === "succeeded" && outputs.includes("svg"),
       );
-      const pageCount =
+      const metadataForPreview =
         result.status === "succeeded"
-          ? await previewPageCount(staging, artifacts, deferFirstPreview)
+          ? await previewMetadata(staging, artifacts, deferFirstPreview)
           : undefined;
       const publishBegan = performance.now();
       await publishArtifacts(staging, candidateOutput, artifacts);
@@ -571,12 +571,12 @@ async function runAttempt(
           });
           if (artifact.type === "pdf" && sourceMap !== undefined)
             sourceMapArtifactId = artifactId;
-          if (artifact.type === "pdf" && pageCount !== undefined)
+          if (artifact.type === "pdf" && metadataForPreview !== undefined)
             database.previews.register({
               job_id: job.id,
               pdf_artifact_id: artifactId,
               pdf_sha256: artifact.sha256,
-              page_count: pageCount,
+              ...metadataForPreview,
               runtime_image: config.image,
               created_at: timestamp,
             });
@@ -698,6 +698,14 @@ async function runAttempt(
     }
   }
   try {
+    // A late error can leave the committed generation selected in SQLite.
+    if (
+      needsOutputCleanup() &&
+      database.artifacts
+        .referencedGenerations(job.id)
+        .includes(job.lease_generation)
+    )
+      committed = true;
     if (needsOutputCleanup())
       await rm(output, { recursive: true, force: true });
     if (!attemptState.removed)

@@ -1,14 +1,26 @@
+import { contentAccess } from "../services/content-access.js";
+import { reviewedDownload } from "../services/content-download.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
+  adminMutationReasonRequestSchema,
   renderEngineSchema,
   renderOutputsSchema,
+  sourceDownloadPathSchema,
 } from "@latex-renderer/contracts";
 import { AppError, pageSize } from "@latex-renderer/shared";
 import { requireActor } from "../auth/actor.js";
 import { AdminSourcesService } from "../services/sources.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
+
+export const sourceDownloadSchema = adminMutationReasonRequestSchema.extend({
+  file: sourceDownloadPathSchema.optional(),
+  sha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+});
 
 export function createSourcesRouter(deps: AdminDependencies): Hono {
   const router = new Hono(),
@@ -27,13 +39,20 @@ export function createSourcesRouter(deps: AdminDependencies): Hono {
     );
   });
   router.get("/:id", async (c) => {
-    await requireActor(deps, c, "admin:jobs:read");
-    return c.json(
-      service.get(c.req.param("id"), {
-        cursor: c.req.query("cursor"),
-        limit: pageSize(c.req.query("pageSize")),
-      }),
-    );
+    const actor = await requireActor(deps, c, "admin:jobs:read");
+    const detail = service.get(c.req.param("id"), {
+      cursor: c.req.query("cursor"),
+      limit: pageSize(c.req.query("pageSize")),
+    });
+    return c.json({
+      ...detail,
+      contentAccess: !!contentAccess(deps, actor, detail.owner_user_id),
+    });
+  });
+  router.post("/:id/download", async (c) => {
+    const actor = await requireActor(deps, c, "admin:jobs:read");
+    const input = parse(sourceDownloadSchema, await readJson(c));
+    return reviewedDownload(deps, c, actor, "source", c.req.param("id"), input);
   });
   router.post("/:id/render", async (c) => {
     const actor = await requireActor(deps, c, "admin:jobs:write"),

@@ -6,8 +6,8 @@ description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "cc9d5a6d572a"
-translatedFrom: "bcc04dcf25b3"
+revision: "b03431ac6a60"
+translatedFrom: "29265f569c35"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -108,7 +108,7 @@ Merkintä `not_checked` tarkoittaa, ettei tulosta ole tarkistettu. Pakettihaku v
 | `POST` | `/api/v1/pdf-inspections/compare` | Vertaa kahden PDF:n tarkistustuloksia |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lue tai pyydä annetun PDF:n tarkistus |
 
-Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: render-production-v2`.
+Saat suoritustiedot otsakkeella `Prefer: render-production-v1`. Jos tarvitset myös fonttitiedot, käytä otsaketta `Prefer: render-production-v2`. Vanha palvelin voi ohittaa tuntemattoman asetuksen ja palauttaa HTTP 200 -vastauksen. Jos v2-vastauksen manifestista puuttuu `production` tai PDF-vertailusta `executionComparison`, lähetä kyseinen pyyntö uudelleen versiolla v1.
 
 `fontEvidence` / `fontDiff` — PDF:n fonttien nimiä, upotusta ja osajoukkoja verrataan erillään kuhunkin työhön kiinnitetyistä rekisteröidyistä versioista. Uutta tarkistusta ei aloiteta. Puuttuvat tai vajaat tiedot ohitetaan.
 
@@ -134,7 +134,7 @@ Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: rend
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Korvaa ehdot odotetussa versiossa |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Aseta tai poista hyväksytty versio |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Näytä projektin tulosten säilytysasetukset](/fi/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Poista suojaamattomat tulokset (`plan.cleanup`). Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Projektin lopullinen versio](/fi/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Projektin lopullinen versio](/fi/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Luettele tai kirjaa projektin PDF-tarkastuksia |
@@ -171,6 +171,8 @@ Anna kaksi UTC-aikaa arvon `date` sijaan. Alkuaika `createdFrom` sisältyy väli
 `skippedFileNameCount` — Jokaisella sivulla näkyy, kuinka monta lähdettä tiedostonimihaku ohitti puuttuvan tiedostoluettelon vuoksi.
 
 `retentionReason=project` — Säilytetään niin kauan kuin projekti käyttää lähdettä. `retentionReason=job` — Säilytetään niin kauan kuin työ käyttää lähdettä.
+
+`retention.state=none`, `retention.reasons=["revision"]` — Säilytetään niin kauan kuin projekti käyttää lähdettä. `retention.reasons=["job"]` — Säilytetään niin kauan kuin työ käyttää lähdettä.
 
 Käytä renderöinnin API-avainta, jolla on oikeus `render:read:own`. Syötteen tunnuksen saat varauksesta, työn tilasta tai suoran Remote MCP -yhteyden `create_source`-tuloksesta (`source.id`). Voit ladata omistamasi valmiin syötteen, joka täyttää kertatyön latausehdot, niin kauan kuin syöte on tallessa. Lataaminen onnistuu myös ilman työtä tai epäonnistuneen työn jälkeen. Latauskelpoisuus tallennetaan luonnin yhteydessä. Projektia muokattaessa tai tallennettaessa syntyneet syötteet ladataan projektien API:n kautta.
 
@@ -326,6 +328,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Poistettavana, poistettu tai vanhentunut | Luo tarvittaessa uusi työ |
 
 ### Säilytys ja käynnissä olevien latausten suojaus {#render-retention}
+
+`retention.deadline`, `retention.reasons` — Syötteen tai tuloksen säilytysaika ja syyt. Linkillä on oma voimassaoloaika. `none` = Ei määräaikaa, `unknown` = Tuntematon.
 
 Kun kertaluonteiset tulokset on poistettu automaattisesti, voit suorittaa työn uudelleen, jos Source ja työhistoria ovat yhä käytettävissä.
 

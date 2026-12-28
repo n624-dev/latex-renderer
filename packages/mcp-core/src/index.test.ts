@@ -1,3 +1,4 @@
+import { previewResolutionLimits } from "@latex-renderer/contracts";
 import {
   AppError,
   normalizeConnectionFailure,
@@ -109,6 +110,12 @@ describe("MCP core", () => {
         errorCode: null,
         errorMessage: null,
         retentionExpiresAt: null,
+        retention: {
+          state: "none",
+          deadline: null,
+          origin: "project",
+          reasons: ["final", "hold"],
+        },
         artifacts: [],
         previews: Array.from({ length: generated }, (_, i) => ({
           type: "preview",
@@ -118,6 +125,7 @@ describe("MCP core", () => {
           createdAt: "2026-10-22T00:00:00Z",
           downloadUrl: `/api/v1/jobs/${id}/previews/page-${i + 1}.png`,
         })),
+        previewLimits: { ...previewResolutionLimits, maxVariantsPerJob: 15 },
         ...(count === undefined ? {} : { previewPageCount: count }),
         ...(count === 1 && {
           previewRecovery: {
@@ -152,6 +160,8 @@ describe("MCP core", () => {
         throw new Error("Expected full status");
       expect(fullJob.observedAt).toBe(job.observedAt);
       expect(fullJob.previewPageCount).toBe(count);
+      expect(fullJob.retention).toEqual(job.retention);
+      expect(fullJob.previewLimits).toEqual(job.previewLimits);
       expect(fullJob.previews).toHaveLength(generated);
       expect(fullJob.previewRecovery).toEqual(
         count === 1

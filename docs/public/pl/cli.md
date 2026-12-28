@@ -6,11 +6,13 @@ description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ab348ecffd67"
-translatedFrom: "a5b066c19a0d"
+revision: "62940dbff1d1"
+translatedFrom: "0b99bd6f65cb"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
+
+Aby wyświetlić pomoc w języku terminala, uruchom `n624-latex render --help` lub `n624-latex admin --help`. Na serwerze użyj `sudo n624-latex server config --help --format text`. Konfiguracja serwera domyślnie zwraca JSON. W skryptach dodaj `--json` do poleceń obsługi dokumentów i administracji.
 
 W terminalu uruchom `n624-latex` bez argumentów lub użyj `n624-latex menu` (`latex-render menu`). Wpisz numer. Esc lub Ctrl+C pozwala wrócić lub wyjść. Połączenie zmienia się tylko na tę sesję. Naciśnij Enter, aby odmówić usunięcia lub zastąpienia. Menu nie otwiera się z opcją `--json` ani po przekierowaniu wejścia lub wyjścia.
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Zmień zasady przechowywania wyników {#project-output-retention}
 
+`cleanup` — Usuń niechronione wyniki. Potwierdź każdą stronę w ciągu 15 minut. Chronione wyniki pozostaną. Pozostałe od razu staną się niedostępne. Miejsce zostanie zwolnione podczas czyszczenia.
+
 `hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Przy użyciu `target` sprawdź `plan.job` przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie.
 
 [Pokaż zasady przechowywania wyników projektu](/pl/docs/projects/#project-output-retention). Sprawdź i wyjaśnij skutki. Powtórz z `--plan-hash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. Przed użyciem `pin` włącz tryb `individual`. Polecenie `release` działa w każdym trybie.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

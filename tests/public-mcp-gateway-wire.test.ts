@@ -566,6 +566,12 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
         target: { revisionId, jobId: job.jobId },
         planHash: sha256,
       },
+      {
+        ...project,
+        change: "cleanup",
+        cursor: seal("job_1", "cursor"),
+        planHash: sha256,
+      },
       { ...project, change: "release-all", planHash: sha256 },
     ],
     get_project_final_version: [project],
@@ -2285,6 +2291,12 @@ describe("public gateway wire", () => {
       publicMaxBytes,
     );
     const { database, direct, gateway, storage } = fixture;
+    database.settings.upsert(
+      "preview_max_pixels",
+      4000000,
+      "owner",
+      new Date().toISOString(),
+    );
     const capabilities = await direct("get_renderer_capabilities", {});
     const sourceLimits = {
       inlineBytes: 64 * 1024,
@@ -2309,6 +2321,11 @@ describe("public gateway wire", () => {
       "get_renderer_capabilities",
       {},
     );
+    for (const reply of [capabilities, publicCapabilities])
+      expect(reply).toHaveProperty(
+        `${capabilitiesPath}.connection.previewLimits.maxPixels`,
+        4000000,
+      );
     expect(publicCapabilities).toHaveProperty(
       `${capabilitiesPath}.sourceLimits`,
       sourceLimits,
@@ -3643,6 +3660,83 @@ describe("public gateway wire", () => {
       vi.useRealTimers();
     }
   });
+  it("round-trips Project cleanup cursors from preview and apply and rejects them on another Renderer", async () => {
+    await using fixture = await rendererFixture();
+    const { database, gateway, renders, userId } = fixture;
+    const owner = { userId, scopes: ["mcp:render", "mcp:read"] } as const;
+    const id = renders.createProject(owner, "Cleanup pages").id;
+    const source = await renders.createSource(owner, [
+      { path: "main.tex", text: "% example" },
+    ]);
+    const revision = renders.attachProjectRevision(owner, {
+      projectId: id,
+      sourceId: source.id,
+      entrypoint: "main.tex",
+      displayName: "Revision",
+      originalFilename: "files.zip",
+      outputs: ["pdf"],
+    });
+    const principal = database.webPrincipals.ensure(userId);
+    const jobId = (n: number) => `job_${n.toString(16).padStart(32, "0")}`;
+    // Queued Jobs stay protected, so applying the first page leaves both pages intact.
+    for (let n = 1; n <= 26; n++) {
+      database.jobs.insertQueued({
+        id: jobId(n),
+        userId,
+        serviceAccountId: principal.service_account_id,
+        apiKeyId: principal.api_key_id,
+        rendererVersion: "test",
+        sourceId: source.id,
+        entrypoint: "main.tex",
+        projectRevisionId: revision.id,
+        timestamp: new Date().toISOString(),
+        reservedOutputBytes: 0,
+      });
+    }
+    const name = "update_project_output_retention";
+    const input = { projectId: gateway.seal(id), change: "cleanup" };
+    const preview = await gateway.call(name, input);
+    const plan = preview.result.structuredContent.result?.plan;
+    if (
+      !isRecord(plan) ||
+      !isRecord(plan.cleanup) ||
+      typeof plan.planHash !== "string"
+    )
+      throw new Error("Missing cleanup plan");
+    const applied = await gateway.call(name, {
+      ...input,
+      planHash: plan.planHash,
+    });
+    const receipt = applied.result.structuredContent.result?.cleanup;
+    if (!isRecord(receipt)) throw new Error("Missing cleanup receipt");
+    expect(receipt.applied).toBe(true);
+    for (const reply of [preview, applied])
+      expect(JSON.stringify(reply)).not.toContain(jobId(25));
+    for (const cursor of [plan.cleanup.nextCursor, receipt.nextCursor]) {
+      expect(cursor).toMatch(/^lrref_/);
+      gateway.forward.mockClear();
+      const foreign = await gateway.call(
+        name,
+        { ...input, projectId: gateway.sealOther(id), cursor },
+        true,
+      );
+      expect(foreign.result.structuredContent.error).toEqual({
+        code: "invalid_reference",
+      });
+      expect(gateway.forward).not.toHaveBeenCalled();
+      const next = await gateway.call(name, { ...input, cursor });
+      expect(gateway.forward.mock.calls[0]?.[0].operation).toMatchObject({
+        name,
+        arguments: { projectId: id, cursor: jobId(25) },
+      });
+      expect(next.result.structuredContent.result).toMatchObject({
+        plan: {
+          cleanup: { nextCursor: null, entries: [{ reasons: ["job_lease"] }] },
+        },
+      });
+    }
+  });
+
   it("accepts a shared wire input fixture for every published tool at the dispatch boundary", async () => {
     const store = new SqliteConnectionStore(":memory:");
     try {

@@ -1,4 +1,16 @@
 import {
+  record,
+  isString,
+  isBoolean,
+  optional,
+  nullable,
+  arrayOf,
+  strings,
+  readResponseField,
+  isNumber,
+} from "./response-fields.js";
+import { hasText, readPage } from "./list-responses.js";
+import {
   managementRefresh,
   adminSource,
   updatePanel,
@@ -79,8 +91,8 @@ interface TexState {
   } | null;
   updatePolicy?: {
     effectiveNormalAutoUpdateMode: keyof typeof cadenceLabels;
-    securityAutoUpdateEnabled: boolean | null;
-    securityAutoUpdateStatus:
+    securityAutoUpdateEnabled?: boolean | null;
+    securityAutoUpdateStatus?:
       keyof typeof securityStatusLabels | "disabled" | "unconfigured";
     securityCheckedAt?: string;
     lastSecurityCheckStatus?: keyof typeof securityStatusLabels;
@@ -112,7 +124,7 @@ interface TexState {
 
 interface TexImages {
   registryUnavailable?: boolean;
-  repository?: string;
+  repository?: string | null;
   daily?: string[];
   digests?: string[];
   revisions?: string[];
@@ -145,6 +157,136 @@ interface TexInventory {
 type TexOperation = ProgressOperation & {
   updateReason?: keyof typeof reasonLabels;
 };
+
+const selector = (v: unknown) =>
+  record(v) && isString(v.mode) && nullable(v.value, isString);
+const selection = (v: Record<string, unknown>) =>
+  nullable(v.selector, selector) &&
+  nullable(v.periodSelector, selector) &&
+  optional(v.languages, strings);
+const advisory = (v: unknown) =>
+  record(v) && strings(v.advisoryIds) && strings(v.cves);
+const affected = (v: unknown) =>
+  record(v) &&
+  advisory(v) &&
+  nullable(v.retryAt, isString) &&
+  optional(
+    v.advisories,
+    arrayOf(
+      (a) =>
+        record(a) &&
+        isString(a.id) &&
+        isString(a.severity) &&
+        Object.hasOwn(severityLabels, a.severity) &&
+        nullable(a.fixedDigest, isString) &&
+        strings(a.cves),
+    ),
+  );
+const reason = (v: unknown) => isString(v) && Object.hasOwn(reasonLabels, v);
+const securityStatus = (v: unknown) =>
+  isString(v) && Object.hasOwn(securityStatusLabels, v);
+const runtime = (v: unknown) =>
+  record(v) &&
+  selection(v) &&
+  optional(v.effectiveLanguageCollections, strings) &&
+  [
+    "snapshotDate",
+    "debianSnapshot",
+    "debianImageDigest",
+    "appliedAt",
+    "baseDigest",
+  ].every((k) => nullable(v[k], isString)) &&
+  nullable(v.updateReason, reason) &&
+  nullable(v.securityUpdate, advisory);
+const pause = (v: unknown) => hasText(v, "releaseId", "pausedAt", "reason");
+export function isTexState(v: unknown): v is TexState {
+  return (
+    record(v) &&
+    nullable(v.current, runtime) &&
+    nullable(v.previous, runtime) &&
+    nullable(
+      v.desired,
+      (d) => record(d) && selection(d) && optional(d.autoUpdate, isBoolean),
+    ) &&
+    optional(
+      v.updatePolicy,
+      (p) =>
+        record(p) &&
+        isString(p.effectiveNormalAutoUpdateMode) &&
+        Object.hasOwn(cadenceLabels, p.effectiveNormalAutoUpdateMode) &&
+        nullable(p.securityAutoUpdateEnabled, isBoolean) &&
+        optional(
+          p.securityAutoUpdateStatus,
+          (x) => x === "disabled" || x === "unconfigured" || securityStatus(x),
+        ) &&
+        nullable(p.securityCheckedAt, isString) &&
+        nullable(p.lastSecurityCheckStatus, securityStatus),
+    ) &&
+    nullable(v.securityDowngradePause, pause) &&
+    nullable(
+      v.lastSecurityDowngradeCheck,
+      (c) =>
+        record(c) &&
+        pause(c) &&
+        isString(c.checkedAt) &&
+        securityStatus(c.status),
+    ) &&
+    nullable(v.runningAffectedImage, affected) &&
+    nullable(v.unresolvedAdvisoryApplicability, affected) &&
+    nullable(v.rollbackAffectedImage, advisory) &&
+    ["lastApplyError", "activeOperationId", "lastOperationId"].every((k) =>
+      nullable(v[k], isString),
+    )
+  );
+}
+export function isTexImages(v: unknown): v is TexImages {
+  return (
+    record(v) &&
+    optional(v.registryUnavailable, isBoolean) &&
+    nullable(v.repository, isString) &&
+    ["daily", "digests", "revisions", "weekly", "monthly"].every((k) =>
+      optional(v[k], strings),
+    )
+  );
+}
+export function isTexLanguages(v: unknown): v is TexLanguages {
+  return (
+    record(v) &&
+    arrayOf(
+      (x) =>
+        record(x) &&
+        isString(x.id) &&
+        optional(x.description, isString) &&
+        optional(x.name, isString) &&
+        optional(x.recommended, isBoolean),
+    )(v.items) &&
+    optional(v.catalogUnavailable, isBoolean) &&
+    ["countryOverride", "effectiveCountry", "detectedCountry"].every((k) =>
+      nullable(v[k], isString),
+    )
+  );
+}
+function isTexOperation(v: unknown): v is TexOperation {
+  return (
+    record(v) &&
+    hasText(v, "id", "status") &&
+    optional(v.type, isString) &&
+    nullable(v.startedAt, isString) &&
+    nullable(v.finishedAt, isString) &&
+    nullable(v.error, isString) &&
+    optional(v.log, isString) &&
+    nullable(v.updateReason, reason)
+  );
+}
+function isInventory(v: unknown): v is TexInventory {
+  return (
+    record(v) &&
+    isNumber(v.total) &&
+    optional(v.state, isString) &&
+    strings(v.items) &&
+    optional(v.truncated, isBoolean)
+  );
+}
 
 export function createTex(view: AdminView) {
   const {
@@ -286,19 +428,18 @@ export function createTex(view: AdminView) {
     const aborted = () => signal.aborted;
     const initialRead = { signal, retryInitialRead: true };
     const responses = await Promise.all([
-      request("/tex-environment/state", initialRead) as Promise<TexState>,
-      request("/tex-environment/images", initialRead) as Promise<TexImages>,
-      request(
-        "/tex-environment/languages",
-        initialRead,
-      ) as Promise<TexLanguages>,
+      request("/tex-environment/state", initialRead),
+      request("/tex-environment/images", initialRead),
+      request("/tex-environment/languages", initialRead),
     ]).catch((error: unknown) => {
       if (!signal.aborted) throw error;
       return undefined;
     });
     if (aborted() || responses === undefined) return;
-    const [initial, images, languages] = responses;
-    let state = initial;
+    const invalid = t("theServerReturnedAnInvalidResponse");
+    let state = readResponseField(responses[0], isTexState, invalid);
+    const images = readResponseField(responses[1], isTexImages, invalid);
+    const languages = readResponseField(responses[2], isTexLanguages, invalid);
     names = new Map(
       languages.items.map((item) => [item.id, texLanguageLabel(item)]),
     );
@@ -341,9 +482,7 @@ export function createTex(view: AdminView) {
         "system",
         [
           adminSource("/tex-environment/state", (value) => {
-            if (!value || typeof value !== "object")
-              throw new Error(t("theServerReturnedAnInvalidResponse"));
-            const next = value as TexState;
+            const next = readResponseField(value, isTexState, invalid);
             const target = (s: TexState) => [
               s.current,
               s.previous,
@@ -382,8 +521,8 @@ export function createTex(view: AdminView) {
           adminSource(
             "/tex-environment/operations/" + encodeURIComponent(id),
             (data) => {
-              const op = data as TexOperation | null;
-              if (!op || op.id !== id || typeof op.status !== "string")
+              const op = readResponseField(data, isTexOperation, invalid);
+              if (op.id !== id)
                 throw new Error(t("theServerReturnedAnInvalidResponse"));
               last = op;
               if (
@@ -691,9 +830,13 @@ export function createTex(view: AdminView) {
           loading = true;
           results.textContent = t("loading");
           try {
-            const { items } = (await request("/tex-environment/operations", {
-              signal,
-            })) as { items: TexOperation[] };
+            const { items } = readPage(
+              await request("/tex-environment/operations", {
+                signal,
+              }),
+              isTexOperation,
+              invalid,
+            );
             results.innerHTML = items.length
               ? '<ul class="attributes">' +
                 items
@@ -886,10 +1029,11 @@ export function createTex(view: AdminView) {
                 method: "POST",
                 ...jsonBody({ country }),
               });
-              const updated = (await request("/tex-environment/languages", {
+              const raw = await request("/tex-environment/languages", {
                 signal,
-              })) as TexLanguages;
+              });
               if (signal.aborted) return;
+              const updated = readResponseField(raw, isTexLanguages, invalid);
               Object.assign(languages, updated);
               requireElement<HTMLElement>(
                 out,
@@ -1098,17 +1242,16 @@ export function createTex(view: AdminView) {
           const form = new FormData(inventoryForm);
           const kind = formText(form, "kind");
           const query = formText(form, "query", "").trim();
-          const data = await (
-            request(
-              "/tex-environment/inventory/" +
-                kind +
-                (query ? "?q=" + encodeURIComponent(query) : ""),
-              { signal },
-            ) as Promise<TexInventory>
+          const raw = await request(
+            "/tex-environment/inventory/" +
+              kind +
+              (query ? "?q=" + encodeURIComponent(query) : ""),
+            { signal },
           ).catch((error: unknown) => {
             if (!signal.aborted) throw error;
           });
-          if (signal.aborted || data === undefined) return;
+          if (signal.aborted) return;
+          const data = readResponseField(raw, isInventory, invalid);
           const summary = document.createElement("p");
           summary.className = "muted";
           summary.textContent =

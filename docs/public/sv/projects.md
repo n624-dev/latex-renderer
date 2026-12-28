@@ -6,8 +6,8 @@ description: Välj vilka filer som ska skickas, kontrollera gränserna och stäl
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "fb7dccde1691"
-translatedFrom: "b40b428f880a"
+revision: "aae82325b9d6"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Projektets struktur {#構成}
@@ -77,6 +77,12 @@ Välj vid behov ett projekt och radera gamla versioner. Versioner raderas direkt
 
 ### Ändra hur resultat sparas {#project-output-retention}
 
+**Ta bort oskyddade resultat** — Bekräfta inom 15 minuter. Bara resultat som markerats för borttagning på den här sidan blir genast otillgängliga. Utrymme kan frigöras senare vid rensning. Varje sida visar hur länge du kan tillämpa ändringarna. Lagringstiden för varje resultat visas separat.
+
+**Nästa sida utan att ta bort** lämnar sidan oförändrad. Knappen för borttagning visar hur många resultat som tas bort enbart från den här sidan. Efter bekräftelsen ser du hur många som togs bort. Välj **Granska återstående kandidater** om det finns en sida till.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` anger tiden för nya jobb. `inherit` återställer aktuellt standardvärde. Kontrollera `plan.job` innan du ändrar ett jobb med `target`. En kortare tid kan löpa ut direkt.
 
 ```json
@@ -92,6 +98,8 @@ Läget gäller nya jobb. Befintligt skydd gäller tills du tar bort det. Slutver
 - `individual` — Aktivera `individual` före `pin`. Du kan använda `release` i alla lägen.
 
 Om administratören blockerar ny långtidslagring visas fortfarande det aktuella läget. Du kan byta till `timed` eller `final` och avsluta befintlig långtidslagring.
+
+Om servern eller kontot inte tillåter lagring utan tidsgräns får resultaten i nya projekt en tidsgräns oavsett standardval. Resultat som redan sparats utan tidsgräns finns kvar.
 
 Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad.
 

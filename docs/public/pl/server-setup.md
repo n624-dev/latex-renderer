@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "ec13fadb1b51"
-translatedFrom: "936a2a06cb60"
+revision: "1db8d20cf4c5"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Ustawienia](/admin/settings/) → **Maksymalna długość kolejki** → **Edytuj**. Aby usunąć zmianę, wybierz **Przywróć wartość domyślną hosta**, podaj powód i potwierdź. Ustawienie i usunięcie zmiany wymaga prawa zapisu w Admin API. Tylko właściciel może zwiększyć limit.
 
+W panelu administracyjnym w menu użytkownika wybierz **Wykorzystanie i limity**. Zobaczysz zajęte miejsce, niezakończone zadania, limity i ich źródło. Tylko właściciel może podnieść limit, również przez przywrócenie ustawień. Obniżenie limitu zachowuje pliki i przyjęte zadania. Własne limity można sprawdzić w widoku pamięci lub poleceniem `n624-latex projects storage <project-id>`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Warunki rozpoczęcia renderowania {#start-conditions}
 
 Przed rozpoczęciem Worker sprawdza wolną pamięć RAM, presję pamięci, presję we/wy dysku i wolne miejsce w pamięci masowej. Dopóki któryś warunek nie jest spełniony, nowe zadania pozostają w kolejce. Zaczynają się automatycznie po spełnieniu wszystkich warunków. Trwające zadania są kontynuowane. Te kontrole nie rezerwują pamięci ani nie zmieniają limitu pamięci trwającego renderowania.
@@ -156,12 +164,36 @@ Gdy ograniczenie jest aktywne, nowe zadania, nowe podglądy wersji roboczych i p
 
 ### Przechowywanie wyników i wejść {#render-retention-controls}
 
-Użyj `--user`, aby ustawić limit użytkownika w granicach limitu serwera. Ustawienie `allow_project_artifact_pinning` na 0 blokuje nowe zapisy długoterminowe. Dotychczasowe pozostają. Tylko właściciel może znieść blokadę.
+**Zastosuj okres przechowywania do istniejących danych** — `POST /system/retention`, `admin:jobs:write`
+
+- **Dane do zmiany** — Wyniki (`outputs`) / Pliki wejściowe (`sources`)
+- **Zakres** — Jeden użytkownik (`--user <user-id>`) / Wszyscy użytkownicy
+
+W panelu administracyjnym możesz pominąć stronę bez wprowadzania zmian. Skrócone zostaną tylko terminy uwzględnione w liczniku na tej stronie. Jeśli dane się zmienią, sprawdź tę samą stronę ponownie i zatwierdź nowy plan.
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Ustaw godziny i zgodę na długie przechowywanie w limitach użytkownika. Tylko właściciel może wydłużyć okres historii, także przy resetowaniu.
+
+- Następne czyszczenie — Przechowywanie historii danych wejściowych (`source_history_retention_days`), Przechowywanie dziennika audytu (`audit_log_retention_days`).
+- Nowe projekty (`project_output_mode`) — Czasowo `timed`, Tylko wersja końcowa `final`, Wybrane konwersje `individual`, Ostatnia udana konwersja `latest`, Wszystkie udane konwersje `all`
+- Zezwól na bezterminowe przechowywanie wyników konwersji (`allow_project_artifact_pinning`) — Tak `allow`, Nie `deny`
+
+Jeśli serwer lub konto nie pozwala na bezterminowe przechowywanie, wyniki nowych projektów wygasają niezależnie od ustawień domyślnych.
+
+Użyj `--user`, aby ustawić limit użytkownika w granicach limitu serwera. Ustawienie `allow_project_artifact_pinning` na `deny` blokuje nowe zapisy długoterminowe. Dotychczasowe pozostają. Tylko właściciel może znieść blokadę.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 W [sekcji Ustawienia panelu administracyjnego](/admin/settings/) sprawdź bieżące ustawienia i wpływ zmian. W terminalu użyj `n624-latex admin system config preview <key> [value]`. Ustaw osobne okresy dla jednorazowych wyników, wyników projektów i jednorazowych wejść. Nowe zadania zapisują je przy przyjęciu. Ustawienia są też zapisywane przy przyjęciu podglądu szkicu. Dotyczy nowo przyjętych zadań. Przy czyszczeniu starszych pozycji bez zapisanej wartości obowiązuje wartość domyślna hosta. Zobacz [przechowywanie i ochronę trwających pobrań](/pl/docs/api/#render-retention).
 
@@ -201,3 +233,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Oczekujące odzyskiwanie — `sudo n624-latex server config recover`
+
+## Wysyłanie powiadomień {#notification-delivery}
+
+Wysyłanie jest domyślnie wyłączone. Po instalacji właściciel serwera może w przeglądarce lub terminalu wybrać zdarzenia dla każdego celu, zapisać ustawienia i wysłać test. Użyj HTTPS z kluczem HMAC o długości co najmniej 32 znaków lub SMTP. Dla SMTP wybierz TLS od początku połączenia (zwykle port 465) lub STARTTLS (zwykle port 587).
+
+Wybierz zdarzenia. Pozostaw wszystkie pola celu puste, aby go zachować. Zmiana lub wyłączenie celu usuwa oczekujące wiadomości. Jeśli zachowasz cel, usunięte zostaną tylko oczekujące wiadomości dotyczące odznaczonych zdarzeń.
+
+Test trafia do zapisanego celu. Najpierw zastosuj zmiany kanału. Przed potwierdzeniem sprawdź identyfikator. Zmienia się po zastąpieniu celu i nie ujawnia adresu.
+
+Test w kolejce oznacza, że serwer go przyjął. Sprawdź odbiór u adresata. Jeśli przyjęcie testu jest niepewne, przed ponowną próbą sprawdź stan dostarczenia w powiadomieniach panelu administracyjnego.
+
+Jeśli podczas sprawdzania zmieni się zapisany cel lub wybór zdarzeń dla tego kanału, kreator anuluje zapis, wyłączenie lub test. Otwórz ponownie ustawienia wysyłania powiadomień i sprawdź aktualne wartości.
+
+Serwer zgłasza wystąpienie i rozwiązanie problemu, podejmując do pięciu prób. Właściciele mogą sprawdzić błędy i długość kolejki, poprawić ustawienia i wysłać test.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

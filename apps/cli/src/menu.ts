@@ -596,11 +596,11 @@ export async function clientMenu(
     const prefix = "renderer " + resource;
     environment.push(
       [
-        label + " / " + t.search,
+        label + " " + t.search,
         async () => list(prefix + " search", [await ask(t.search)]),
       ],
       [
-        label + " / " + t.check,
+        label + " " + t.check,
         async () => {
           const result = (await run(prefix + " check", [
             await ask(t.name),

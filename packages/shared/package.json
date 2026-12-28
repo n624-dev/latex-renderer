@@ -31,6 +31,10 @@
       "types": "./dist/request-diagnostics.d.ts",
       "import": "./dist/request-diagnostics.js"
     },
+    "./retention-labels": {
+      "types": "./dist/retention-labels.d.ts",
+      "import": "./dist/retention-labels.js"
+    },
     "./locale": {
       "types": "./dist/locale.d.ts",
       "import": "./dist/locale.js"

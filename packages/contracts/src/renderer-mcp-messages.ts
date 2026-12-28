@@ -53,7 +53,7 @@ export const rendererMcpEnglishMessages = {
   showOutputRetention: "Show Project output retention",
   listKeptOutputs: "List retained Jobs. Pass nextCursor as cursor for more.",
   changeOutputRetention: "Change Project output retention",
-  reviewOutputRetention: "Preview first. Explain the effect and repeat with planHash only after confirmation. Release can expire outputs immediately. release-all removes all separate holds. The final version stays protected. hours sets the lifetime for new Jobs. inherit restores the current default. With target, check plan.job before changing one Job. A shorter lifetime can expire it immediately.",
+  reviewOutputRetention: "Preview first. Explain the effect and repeat with planHash only after confirmation. Release can expire outputs immediately. release-all removes all separate holds. The final version stays protected. hours sets the lifetime for new Jobs. inherit restores the current default. With target, check plan.job before changing one Job. A shorter lifetime can expire it immediately. cleanup deletes unprotected results.",
   applyConfirmedRevisionCleanup:
     "After the owner confirms the exact selection, apply its current planHash. Any changed or protected revision blocks the entire selection. Replay the same selection and planHash within 24 hours to recover the original result. Existing Source cleanup handles later reclamation.",
   getRevisionCleanupStatus: "Get saved revision cleanup status",

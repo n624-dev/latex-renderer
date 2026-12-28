@@ -4,10 +4,10 @@ category: Rozwiązywanie problemów i bezpieczeństwo
 title: Bezpieczeństwo kont i dokumentów
 description: Jak chronić dane dostępowe i przesyłane pliki oraz jak ograniczony jest dostęp do renderera i panelu administracyjnego.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "f1ab7809f6fe"
-translatedFrom: "695a644f6e6e"
+revision: "295481dcc513"
+translatedFrom: "0b1f8af4afb9"
 ---
 
 - Jeśli klucz API wycieknie, natychmiast poproś administratora o jego unieważnienie i wydanie nowego.
@@ -24,6 +24,16 @@ translatedFrom: "695a644f6e6e"
 System traktuje źródła LaTeX i załączniki jako niezaufane dane wejściowe. Blokuje dowiązania symboliczne, dostęp TeX do powłoki, uruchamianie zewnętrznych poleceń i połączenia sieciowe poza kontener. Przestrzegaj zasad izolacji, limitów czasu i ograniczeń dotyczących plików.
 
 ## Część publiczna i administracyjna {#公開領域と管理領域}
+
+**Uprawnienie do pobierania plików wejściowych** — Przed zezwoleniem na pobieranie plików wejściowych innych użytkowników sprawdź wyświetlaną nazwę użytkownika lub nazwę klucza, identyfikator i bieżące uprawnienie. Tylko właściciele mogą osobno upoważniać administratorów i klucze API administracji. Dostęp jest domyślnie wyłączony nawet dla `admin:*`. Powód i wynik każdego pobrania w ramach administracji są zapisywane. Jeśli dostęp zmieni się przed potwierdzeniem, otwórz okno ponownie i sprawdź bieżące ustawienie. Odebranie uprawnienia nie unieważnia klucza API.
+
+Bez bezpośredniego zapisu na dysku można pobrać do 32 MiB. W przypadku większych plików użyj przeglądarki z bezpośrednim zapisem lub CLI administratora z zapisem strumieniowym i osobno zatwierdzonym kluczem.
+
+Użytkownik z rolą Administrator nie może pobrać plików wejściowych z konta z rolą Właściciel, nawet jeśli ma uprawnienie do pobierania. Przy pobieraniu za pomocą funkcji administracyjnych rolę Właściciel musi mieć również użytkownik sprawdzający pliki w przeglądarce lub konto powiązane z kluczem API administracji. Użytkownik zalogowany w przeglądarce lub używany klucz musi mieć osobne uprawnienie do pobierania.
+
+Dostęp mogą uzyskać tylko aktywni administratorzy i właściciele. Klucz administracyjny musi być ważny, a powiązane konto usługi musi być aktywne i należeć do jednej z tych osób. Dostęp można odebrać nawet po wygaśnięciu klucza.
+
+Administratorzy mogą wydawać lub rotować klucze renderowania dla kont usług należących do użytkowników bez roli Właściciel. W przypadku kont usług właścicieli mogą to robić tylko właściciele. Dzięki `render:read:own` osoba wydająca lub rotująca klucz może wyświetlić listę plików wejściowych danego użytkownika oraz odczytać te pliki i wyniki bez uprawnienia do pobierania w ramach administracji. Dziennik audytu rejestruje udane wydania i rotacje kluczy.
 
 Publiczna dokumentacja i pliki do pobrania, strony wymagające uwierzytelnienia (`/app/` i `/admin/`) oraz API renderowania mają osobne ścieżki pod jednym kanonicznym adresem HTTPS.
 

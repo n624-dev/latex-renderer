@@ -540,12 +540,12 @@ function diagnosticLogExcerpt(
         line,
       ),
     );
-  if (match < 0) return { text: "", truncated: text.length > 0 };
-  const start = Math.max(0, match - 1);
-  const end = Math.min(lines.length, match + 5);
-  const context = lines
-    .slice(start, end)
-    .filter((line) => !line.startsWith("RENDERER_"))
+  // A worker can stop without a recognizable TeX error. Keep the last
+  // visible lines of the same bounded log window in that case.
+  const selected =
+    match < 0 ? lines : lines.slice(Math.max(0, match - 1), match + 5);
+  const visible = selected.filter((line) => !line.startsWith("RENDERER_"));
+  const context = (match < 0 ? visible.slice(-6) : visible)
     .map((line) => line.slice(0, 1000))
     .join("\n");
   return { text: context, truncated: context.length < text.length };

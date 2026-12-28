@@ -57,7 +57,7 @@
   "showOutputRetention": "Visa hur projektresultat sparas",
   "listKeptOutputs": "Visar sparade jobb. Ange nextCursor som cursor för att fortsätta.",
   "changeOutputRetention": "Ändra hur resultat sparas",
-  "reviewOutputRetention": "Granska och förklara följderna. Upprepa med planHash först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. release-all tar bort allt extra skydd. Slutversionen är fortfarande skyddad. hours anger tiden för nya jobb. inherit återställer aktuellt standardvärde. Kontrollera plan.job innan du ändrar ett jobb med target. En kortare tid kan löpa ut direkt.",
+  "reviewOutputRetention": "Granska och förklara följderna. Upprepa med planHash först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. release-all tar bort allt extra skydd. Slutversionen är fortfarande skyddad. hours anger tiden för nya jobb. inherit återställer aktuellt standardvärde. Kontrollera plan.job innan du ändrar ett jobb med target. En kortare tid kan löpa ut direkt. cleanup tar bort oskyddade resultat.",
   "applyConfirmedRevisionCleanup": "Använd aktuellt planHash när ägaren har bekräftat det exakta urvalet. En ändrad eller skyddad revision blockerar hela urvalet. Skicka samma urval och planHash igen inom 24 timmar för att hämta det ursprungliga resultatet. Den befintliga källrensningen frigör utrymmet senare.",
   "getRevisionCleanupStatus": "Hämta status för rensning av sparade revisioner",
   "readRevisionCleanupResult": "Se vilka revisioner som togs bort för det här projektet och planHash. Resultatet är tillgängligt i 24 timmar efter rensningen. null betyder att bekräftelseresultatet saknas.",

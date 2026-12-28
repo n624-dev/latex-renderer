@@ -6,8 +6,8 @@ description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony 
 navOrder: 50
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ff353f766283"
-translatedFrom: "b40b428f880a"
+revision: "bc01f07d1397"
+translatedFrom: "45363f2c639b"
 ---
 
 ## Struktura projektu {#構成}
@@ -77,6 +77,12 @@ W razie potrzeby wybierz projekt i usuń stare wersje. Wersje znikną natychmias
 
 ### Zmień zasady przechowywania wyników {#project-output-retention}
 
+**Usuń niechronione wyniki** — Potwierdź w ciągu 15 minut. Tylko wyniki oznaczone do usunięcia na tej stronie od razu staną się niedostępne. Miejsce może się zwolnić później podczas czyszczenia. Na każdej stronie widać termin zastosowania zmian. Termin przechowywania każdego wyniku jest wyświetlany osobno.
+
+Opcja **Następna strona bez usuwania** pozostawia tę stronę bez zmian. Przycisk usuwania pokazuje liczbę wyników do usunięcia tylko z tej strony. Po potwierdzeniu sprawdź, ile wyników usunięto. Jeśli jest kolejna strona, wybierz **Sprawdź pozostałe wyniki**.
+
+`{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
+
 `hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Przy użyciu `target` sprawdź `plan.job` przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie.
 
 ```json
@@ -92,6 +98,8 @@ Tryb dotyczy nowych zadań. Dotychczasowa ochrona trwa do jej zdjęcia. Wersja k
 - `individual` — Przed użyciem `pin` włącz tryb `individual`. Polecenie `release` działa w każdym trybie.
 
 Jeśli administrator zablokuje długoterminowe przechowywanie nowych wyników, bieżący tryb pozostanie widoczny. Możesz wybrać `timed` lub `final` i wyłączyć ochronę zapisanych wyników.
+
+Jeśli serwer lub konto nie pozwala na bezterminowe przechowywanie, wyniki nowych projektów wygasają niezależnie od ustawień domyślnych. Wyniki już zapisane bezterminowo pozostają bez zmian.
 
 Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona.
 

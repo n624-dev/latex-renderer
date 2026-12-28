@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-27"
 since: "v1.4.0"
-revision: "3cdb97d1e5fa"
-translatedFrom: "936a2a06cb60"
+revision: "d744b093abb2"
+translatedFrom: "dc768de2a42e"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -97,6 +97,14 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 [Asetukset](/admin/settings/) → **Jonon enimmäispituus** → **Muokkaa**. Poista ohitus valitsemalla **Palauta isännän oletusarvo**, antamalla syy ja vahvistamalla. Ohituksen asettaminen ja poistaminen edellyttävät Admin API:n kirjoitusoikeutta. Vain omistaja voi nostaa rajaa.
 
+Avaa hallinnan käyttäjävalikosta **Käyttö ja rajat**. Näet käytetyn tallennustilan, keskeneräiset työt, rajat ja niiden lähteet. Vain omistaja voi nostaa rajaa, myös oletusarvon palauttamisen yhteydessä. Rajan laskeminen säilyttää tiedostot ja hyväksytyt työt. Käyttäjät näkevät omat rajansa tallennustilanäkymässä tai komennolla `n624-latex projects storage <project-id>`.
+
+```sh
+n624-latex admin users get user_example --format text
+n624-latex admin system config set max_user_active_jobs 3 --user user_example --reason "Queue capacity" --yes
+n624-latex admin system config reset max_user_storage_bytes --user user_example --reason "Host policy" --yes
+```
+
 ### Renderöinnin aloitusehdot {#start-conditions}
 
 Ennen aloitusta Worker tarkistaa vapaan RAM-muistin, muistipaineen, levyn I/O-paineen ja vapaan tallennustilan. Jos jokin ehto ei täyty, uudet työt odottavat jonossa. Ne alkavat automaattisesti, kun kaikki ehdot täyttyvät. Käynnissä olevat työt jatkuvat. Tarkistukset eivät varaa muistia eivätkä muuta käynnissä olevan renderöinnin muistirajaa.
@@ -156,12 +164,36 @@ Kun rajoitus on käynnissä, uudet työt, uudet luonnosten esikatselut ja uudell
 
 ### Tulosteiden ja syötteiden säilytys {#render-retention-controls}
 
-Aseta käyttäjäkohtainen raja palvelimen rajan puitteissa valinnalla `--user`. Arvo 0 asetukselle `allow_project_artifact_pinning` estää uuden pitkäaikaissäilytyksen. Aiemmat tallenteet säilyvät. Vain omistaja voi poistaa eston.
+**Käytä säilytysaikaa nykyisiin tietoihin** — `POST /system/retention`, `admin:jobs:write`
+
+- **Muutettavat tiedot** — Tulokset (`outputs`) / Syötetiedostot (`sources`)
+- **Kohde** — Yksi käyttäjä (`--user <user-id>`) / Kaikki käyttäjät
+
+Hallinnassa voit ohittaa sivun tekemättä muutoksia. Vain tämän sivun lukumäärään sisältyviä määräaikoja lyhennetään. Jos tiedot muuttuvat, tarkista sama sivu uudelleen ja vahvista uusi suunnitelma.
+
+```sh
+n624-latex admin system plan-retention outputs --user <user-id> --json
+n624-latex admin system apply-retention outputs --user <user-id> --plan-hash <planHash> --reason <reason> --yes
+```
+
+Aseta tunnit ja pitkäaikaissäilytys käyttäjärajoissa. Vain omistaja voi pidentää historian säilytystä myös asetuksia palautettaessa.
+
+- Seuraava siivous — Syötehistorian säilytysaika (`source_history_retention_days`), Tarkastuslokin säilytysaika (`audit_log_retention_days`).
+- Uudet projektit (`project_output_mode`) — Määräaikainen `timed`, Vain lopullinen versio `final`, Valitut muunnokset `individual`, Uusin onnistunut muunnos `latest`, Kaikki onnistuneet muunnokset `all`
+- Salli muunnostulosten säilytys ilman aikarajaa (`allow_project_artifact_pinning`) — Kyllä `allow`, Ei `deny`
+
+Jos palvelimen tai käyttäjän asetukset estävät pysyvän säilytyksen, uusien projektien tulokset vanhenevat oletusasetuksesta riippumatta.
+
+Aseta käyttäjäkohtainen raja palvelimen rajan puitteissa valinnalla `--user`. Arvo `deny` asetukselle `allow_project_artifact_pinning` estää uuden pitkäaikaissäilytyksen. Aiemmat tallenteet säilyvät. Vain omistaja voi poistaa eston.
 
 ```sh
 n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
-n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+n624-latex admin system config preview allow_project_artifact_pinning deny
+n624-latex admin system config preview project_output_mode final
+n624-latex server config preview --set operator.allowProjectArtifactPinning=allow --set operator.projectOutputMode=final --format text
 ```
+
+API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Tarkista voimassa olevat asetukset ja esikatsele muutoksia [ylläpidon Asetukset-sivulla](/admin/settings/) tai komennolla `n624-latex admin system config preview <key> [value]`. Määritä erilliset säilytysajat kertatöiden tulosteille, projektien tulosteille ja kertatöiden syötteille. Arvot tallennetaan, kun uusi työ otetaan vastaan. Myös luonnosten esikatselujen asetukset tallennetaan, kun esikatselupyyntö otetaan vastaan. Koskee uusia hyväksyttyjä töitä. Vanhojen tallentamatonta arvoa käyttävien tietueiden siivous noudattaa palvelimen oletusasetusta. Katso [säilytys ja käynnissä olevien latausten suojaus](/fi/docs/api/#render-retention).
 
@@ -201,3 +233,24 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
 Palautus odottaa — `sudo n624-latex server config recover`
+
+## Ilmoitusten lähetys {#notification-delivery}
+
+Lähetys on oletuksena pois käytöstä. Asennuksen jälkeen palvelimen omistaja voi valita tapahtumat kohteittain selaimessa tai päätteessä, tallentaa asetukset ja lähettää testin. Käytä HTTPS-yhteyttä ja vähintään 32 merkin HMAC-avainta tai SMTP-yhteyttä. Valitse SMTP-yhteydelle TLS heti alusta (yleensä portti 465) tai STARTTLS (yleensä portti 587).
+
+Valitse tapahtumat. Säilytä kohde jättämällä kaikki kohdekentät tyhjiksi. Kohteen vaihtaminen tai poistaminen käytöstä tyhjentää jonon. Jos säilytät kohteen, jonosta poistetaan vain niiden tapahtumien viestit, joiden valinnan poistat.
+
+Testi lähetetään tallennettuun kohteeseen. Ota ensin kanavan muutokset käyttöön. Tarkista tunnus ennen vahvistamista. Tunnus vaihtuu, kun korvaat kohteen, eikä se paljasta osoitetta.
+
+Jonossa oleva testi on hyväksytty palvelimella. Tarkista perillemeno kohteesta. Jos hyväksyntä on epäselvä, tarkista toimituksen tila hallintasivun ilmoituksista ennen uutta yritystä.
+
+Jos kanavan tallennettu kohde tai valitut tapahtumat muuttuvat tarkistuksen aikana, tallennus, käytöstä poisto tai testi peruuntuu. Avaa ilmoitusten lähetysasetukset uudelleen ja tarkista nykyiset asetukset.
+
+Palvelin ilmoittaa ongelman alkamisesta ja ratkeamisesta ja yrittää lähetystä enintään viisi kertaa. Omistajat voivat tarkistaa virheet ja jonon pituuden, korjata asetukset ja lähettää testin.
+
+```sh
+sudo n624-latex server notifications status
+sudo n624-latex server notifications test webhook
+sudo n624-latex server notifications test smtp
+sudo n624-latex server notifications --help
+```

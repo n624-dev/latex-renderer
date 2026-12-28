@@ -57,7 +57,7 @@
   "showOutputRetention": "Pokaż zasady przechowywania wyników projektu",
   "listKeptOutputs": "Wyświetla zachowane zadania. Aby kontynuować, podaj nextCursor jako cursor.",
   "changeOutputRetention": "Zmień zasady przechowywania wyników",
-  "reviewOutputRetention": "Sprawdź i wyjaśnij skutki. Powtórz z planHash dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. release-all usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. hours ustawia czas dla nowych zadań. inherit przywraca bieżącą wartość domyślną. Przy użyciu target sprawdź plan.job przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie.",
+  "reviewOutputRetention": "Sprawdź i wyjaśnij skutki. Powtórz z planHash dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. release-all usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. hours ustawia czas dla nowych zadań. inherit przywraca bieżącą wartość domyślną. Przy użyciu target sprawdź plan.job przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie. cleanup usuwa niechronione wyniki.",
   "applyConfirmedRevisionCleanup": "Po potwierdzeniu dokładnego wyboru przez właściciela użyj bieżącego planHash. Zmieniona lub chroniona wersja blokuje cały wybór. Wyślij ponownie ten sam wybór i planHash w ciągu 24 godzin, aby odzyskać pierwotny wynik. Miejsce zostanie zwolnione później przez istniejący proces czyszczenia źródeł.",
   "getRevisionCleanupStatus": "Sprawdź stan czyszczenia zapisanych wersji",
   "readRevisionCleanupResult": "Sprawdź, które wersje usunięto dla tego projektu i planHash. Wynik jest dostępny przez 24 godziny po czyszczeniu. null oznacza, że wynik potwierdzenia jest niedostępny.",

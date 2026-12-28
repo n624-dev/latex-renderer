@@ -4,10 +4,10 @@ category: Sorun giderme ve güvenlik
 title: Hesap ve belge güvenliği
 description: Kimlik bilgilerini ve yüklenen dosyaları koruyun, işleyici ile yönetim arayüzünün erişim sınırlarını öğrenin.
 navOrder: 71
-updated: "2026-12-27"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "0f22f0e927eb"
-translatedFrom: "695a644f6e6e"
+revision: "63a6f6f65051"
+translatedFrom: "0b1f8af4afb9"
 ---
 
 - API anahtarı açığa çıkarsa yöneticiden anahtarı derhal iptal etmesini ve yenisini vermesini isteyin.
@@ -24,6 +24,16 @@ translatedFrom: "695a644f6e6e"
 Tüm LaTeX kaynakları ve ekler güvenilmeyen girdi olarak değerlendirilir. Sembolik bağlantılar, TeX’ten kabuk erişimi, dış komut yürütme ve kapsayıcı dışına ağ bağlantıları devre dışıdır. Yalıtıma, zaman aşımlarına ve dosya sınırlarına uyun.
 
 ## Herkese açık alanlar ve yönetim {#公開領域と管理領域}
+
+**Girdi dosyalarını indirme izni** — Diğer kullanıcıların girdi dosyalarını indirmeye izin vermeden önce görünen adı veya anahtar adını, kimliği ve mevcut izin durumunu kontrol edin. Yalnızca sahipler yöneticilere ve yönetim API anahtarlarına ayrı ayrı izin verebilir. Erişim `admin:*` için bile varsayılan olarak kapalıdır. Yönetim üzerinden yapılan her indirmenin nedeni ve sonucu kaydedilir. Onaylamadan önce erişim değişirse pencereyi yeniden açıp geçerli ayarı kontrol edin. İzni kaldırmak API anahtarını iptal etmez.
+
+Doğrudan diske kaydetmeden en fazla 32 MiB indirebilirsiniz. Daha büyük dosyalar için doğrudan kaydeden bir tarayıcı veya akışla kaydeden yönetici CLI’sini ayrı olarak yetkilendirilmiş bir anahtarla kullanın.
+
+Yönetici rolündeki bir kullanıcı, indirme izni olsa bile Sahip rolündeki bir hesabın girdi dosyalarını indiremez. Bu dosyaları yönetim araçlarıyla indirmek için tarayıcıda dosyaları inceleyen kullanıcının veya yönetim API anahtarına bağlı hesabın da Sahip rolünde olması gerekir. Ayrıca tarayıcıda oturum açan kullanıcıya veya kullanılan anahtara ayrı indirme izni verilmiş olmalıdır.
+
+Yalnızca etkin yöneticilere ve sahiplere erişim verilebilir. Yönetici anahtarı geçerli olmalı ve etkin bir hizmet hesabına bağlı olmalıdır. Hesap bu kullanıcılardan birine ait olmalıdır. Anahtarın süresi dolduktan sonra da erişimi kaldırabilirsiniz.
+
+Yöneticiler, Sahip rolü olmayan kullanıcıların hizmet hesapları için işleme anahtarları oluşturabilir veya yenileyebilir. Sahiplerin hizmet hesaplarında bunu yalnızca sahipler yapabilir. `render:read:own` kapsamlı anahtarı oluşturan veya yenileyen kişi, yönetim üzerinden indirme izni olmasa da ilgili kullanıcının girdi dosyalarını listeleyip okuyabilir ve sonuçlarını görebilir. Başarılı anahtar oluşturma ve yenileme işlemleri denetim günlüğüne kaydedilir.
 
 Herkese açık belgeler ve indirmeler, kimlik doğrulamalı sayfalar (`/app/` ve `/admin/`) ve işleme API’si tek bir asıl HTTPS kaynağında farklı yollar kullanır.
 

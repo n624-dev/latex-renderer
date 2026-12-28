@@ -6,8 +6,8 @@ description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönü�
 navOrder: 12
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0577685d8907"
-translatedFrom: "4cf884e4bd9d"
+revision: "f0db83f3dde2"
+translatedFrom: "c5350b2aeec2"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -81,6 +81,8 @@ Sonucun süresi dolduktan sonra ilk girdi ve iş hâlâ mevcutsa ve dönüştür
 Her sayfada, dosya listesi olmadığı için ada göre aramada atlanan kaynak sayısı gösterilir.
 
 Kaynağın sahibi olarak oturum açın. Tek seferlik işin sonucundan kaynak ayrıntılarını açın veya kaynak kimliğini biliyorsanız `/app/sources/<sourceId>/` adresine gidin. Kaynak saklandığı ve indirmeye uygun olduğu sürece sayfadan özgün ZIP’i veya tek bir dosyayı indirebilirsiniz.
+
+Kaynak ayrıntılarında bu kaynakla yaptığınız dönüşümler en yeniden en eskiye doğru sıralanır. Kaynağın ve sonuçların saklama süreleri ayrıdır. Tarihe ve motora göre bir dönüşüm seçip açın veya mevcut PDF, SVG ya da kaynak ve sonuçları içeren ZIP dosyasını kaydedin. Eski dönüşümler için sonraki sayfaya geçin.
 
 Tek seferlik işin sonucundaki **Kaynak ve sonuçları ZIP olarak indir** bağlantısı, özgün `source.zip` dosyasını ve kullanılabilir çıktıları tek bir ZIP’te toplar. Kayıtlı bir revizyonun kaynak ZIP’ini proje sayfasından indirebilirsiniz.
 

@@ -6,8 +6,8 @@ description: Collega Remote MCP con OAuth o usa Local MCP per lavorare direttame
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f6d96ab32d28"
-translatedFrom: "1d7c6f14e05d"
+revision: "3eb5b7c59eba"
+translatedFrom: "fad72c6f277a"
 ---
 
 Segui questi passaggi se hai un account su questo sito. [Connessioni ai servizi di IA (Il tuo server)](/it/docs/ai-connections/)
@@ -207,7 +207,7 @@ Consulta `get_authoring_guide`, `local`. Controlla diagnostica e tutte le pagine
 | `apply_project_revision_cleanup` | Rimuovere i riferimenti confermati e registrare l’azione. Verificare i motivi della conservazione. Ripetere selezione e `planHash` entro 24 ore (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consultare le rimozioni con `projectId` e `planHash` entro 24 ore (`render:project:read`) |
 | `get_project_output_retention` | [Mostra la conservazione dei risultati del progetto](/it/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito. Controlla e spiega gli effetti. Ripeti con `planHash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Elimina risultati non protetti (`plan.cleanup`). `hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito. Controlla e spiega gli effetti. Ripeti con `planHash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta. (`render:project:state:write`) |
 | `get_project_final_version` | Leggere la versione finale e `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Versione finale di un progetto](/it/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Leggere la bozza condivisa (`render:draft:read`) |

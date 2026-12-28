@@ -16,6 +16,8 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  reviewExistingRetention,
+  retentionFor,
   ProjectDraftOperations,
   ProjectOperations,
   ProjectStorage,
@@ -167,6 +169,328 @@ describe("scheduled cleanup", () => {
       });
     } finally {
       f.db.close();
+    }
+  });
+
+  it("rechecks leases and policy, replays one page and audits only durable removals after interruption", async () => {
+    const { db, now, storageRoot, lastJob, lastSource, runProcess, run } =
+      await cleanupBacklogFixture(1);
+    const admin = { type: "user", userId: "user", id: "user" };
+    const hour = 3600000;
+    const time = (h: number) => new Date(now + h * hour).toISOString();
+    const review = (
+      kind: "outputs" | "sources",
+      planHash?: string,
+      reason = "Capacity",
+    ) =>
+      reviewExistingRetention(
+        db,
+        admin,
+        { role: "owner", kind, reason, planHash },
+        storageRoot,
+      );
+    try {
+      db.raw
+        .prepare(
+          "UPDATE jobs SET artifact_retention_hours=168,source_retention_hours=168,queued_at=?,source_id=?",
+        )
+        .run(time(-48), lastSource.id);
+      db.raw
+        .prepare("UPDATE sources SET render_retained_until=?,uploaded_at=?")
+        .run(time(120), time(-48));
+      db.raw
+        .prepare(
+          "INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at) VALUES ('pdf',?,'pdf','result.pdf',1,?,?)",
+        )
+        .run(lastJob.id, "a".repeat(64), time(-48));
+      db.settings.upsert("artifact_retention_hours", 24, "user", time(0));
+      db.settings.upsert("source_retention_hours", 24, "user", time(0));
+      const first = await review("outputs");
+      expect(first).toMatchObject({
+        changed: 1,
+        expiresNow: 1,
+        freedBytes: 0,
+        estimatedReleaseBytes: 1,
+        affectedUsers: ["user"],
+      });
+      db.settings.setUserRetention("user", "artifact_retention_hours", 12);
+      await expect(review("outputs", first.planHash)).rejects.toMatchObject({
+        code: "RETENTION_CHANGED",
+      });
+      const output = await review("outputs");
+      expect(output.entries[0]).toMatchObject({
+        currentRetention: { deadline: time(120), origin: "unknown" },
+        proposedExpiresAt: time(-36),
+        proposedRetention: {
+          deadline: time(-36),
+          origin: "user",
+          reasons: ["user"],
+        },
+      });
+      const source = await review("sources");
+      db.raw
+        .prepare("INSERT INTO source_download_leases VALUES('lease',?,?)")
+        .run(lastSource.id, time(1));
+      await expect(review("sources", source.planHash)).rejects.toMatchObject({
+        code: "RETENTION_CHANGED",
+      });
+      expect((await review("sources")).entries[0]?.reasons).toContain(
+        "download_lease",
+      );
+      db.raw.exec("DELETE FROM source_download_leases");
+      const next = await review("sources");
+      expect(next).toMatchObject({ changed: 1, estimatedReleaseBytes: 1 });
+      const applied = await review("outputs", output.planHash);
+      expect(await review("outputs", output.planHash)).toEqual(applied);
+      const job = db.jobs.get(lastJob.id);
+      if (!job) throw new Error("Missing reviewed job");
+      expect(
+        retentionFor(db, {
+          kind: "job",
+          row: job,
+          stages: undefined,
+          hours: 24,
+        }),
+      ).toEqual(output.entries[0]?.proposedRetention);
+      await expect(
+        review("outputs", output.planHash, "Changed"),
+      ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+      const sourceResult = await review("sources", next.planHash);
+      expect(sourceResult.entries[0]).toMatchObject({
+        proposedExpiresAt: time(-24),
+        proposedRetention: {
+          deadline: time(-24),
+          origin: "host",
+          reasons: ["host"],
+        },
+      });
+      expect(retentionFor(db, { kind: "source", id: lastSource.id })).toEqual(
+        sourceResult.entries[0]?.proposedRetention,
+      );
+      const collected = () =>
+        db.raw
+          .prepare(
+            "SELECT target_type,json_extract(metadata_json,'$.freedBytes') bytes,json_extract(metadata_json,'$.reason') reason FROM audit_logs WHERE action='retention.collected' ORDER BY target_type",
+          )
+          .all();
+      expect((await runProcess({ stopDuring: "jobs" })).signal).toBe("SIGKILL");
+      expect(collected()).toEqual([]);
+      expect(db.raw.prepare("SELECT id FROM artifacts").get()).toBeDefined();
+      // A reference acquired after apply still blocks the collector on restart.
+      db.raw
+        .prepare("INSERT INTO source_refs VALUES ('late',?,'user',?,?,NULL)")
+        .run(lastSource.id, time(0), time(1));
+      await run();
+      expect(collected()).toEqual([
+        { target_type: "job", bytes: 1, reason: "Capacity" },
+      ]);
+      expect(await readFile(lastSource.path, "utf8")).toBe("x");
+      db.raw
+        .prepare("UPDATE source_refs SET revoked_at=? WHERE id='late'")
+        .run(time(0));
+      await run();
+      expect(collected()).toEqual(
+        ["job", "source"].map((target_type) => ({
+          target_type,
+          bytes: 1,
+          reason: "Capacity",
+        })),
+      );
+      expect(await review("sources", next.planHash)).toEqual(sourceResult);
+      await expect(stat(lastSource.path)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(stat(lastJob.path)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  it.each(["user", "host"] as const)(
+    "keeps the winning %s origin when shortening a shared Source",
+    async (origin) => {
+      const { db, lastSource, storageRoot, addJob, now } =
+        await cleanupBacklogFixture(1);
+      const time = (hours: number) =>
+        new Date(now + hours * 3600000).toISOString();
+      const actor = { type: "user", id: "user", userId: "user" };
+      const review = (planHash?: string) =>
+        reviewExistingRetention(
+          db,
+          actor,
+          { kind: "sources", role: "owner", reason: "Space", planHash },
+          storageRoot,
+        );
+      try {
+        db.raw
+          .prepare(
+            "UPDATE jobs SET source_id=?,queued_at=?,source_retention_hours=168,source_origin='host'",
+          )
+          .run(lastSource.id, time(-48));
+        db.raw
+          .prepare(
+            "UPDATE sources SET render_retained_until=?,render_origin='host'",
+          )
+          .run(time(120));
+        // A newer, shorter admission can outlast the revised older one.
+        if (origin === "host") {
+          const recent = await addJob(2, time(-1));
+          db.raw
+            .prepare(
+              "UPDATE jobs SET source_id=?,queued_at=?,source_retention_hours=12,source_origin='host' WHERE id=?",
+            )
+            .run(lastSource.id, time(-1), recent.id);
+        }
+        db.settings.setUserRetention("user", "source_retention_hours", 24);
+        const plan = await review();
+        const deadline = time(origin === "user" ? -24 : 11);
+        expect(plan.entries[0]).toMatchObject({
+          currentRetention: { deadline: time(120), origin: "host" },
+          proposedRetention: { deadline, origin },
+          reasons: [],
+        });
+        await review(plan.planHash);
+        expect(
+          retentionFor(db, { kind: "source", id: lastSource.id }),
+        ).toMatchObject({ deadline, origin });
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+  it("uses the latest shared admission and refuses a new draft, revision or worker reference", async () => {
+    const { db, lastSource, addJob, storageRoot, now } =
+      await cleanupBacklogFixture(1);
+    const admin = { type: "user", userId: "user", id: "user" };
+    const time = (hours: number) =>
+      new Date(now + hours * 3600000).toISOString();
+    const review = (planHash?: string) =>
+      reviewExistingRetention(
+        db,
+        admin,
+        {
+          kind: "sources",
+          role: "owner",
+          userId: "user",
+          planHash,
+          reason: "Space",
+        },
+        storageRoot,
+      );
+    try {
+      const newer = await addJob(2, time(-1));
+      db.raw
+        .prepare(
+          "UPDATE jobs SET source_id=?,queued_at=completed_at,source_retention_hours=168",
+        )
+        .run(lastSource.id);
+      db.raw
+        .prepare(
+          "UPDATE sources SET render_retained_until=?,uploaded_at=?,paths_json=?",
+        )
+        .run(time(167), time(-48), '["main.tex"]');
+      db.settings.setUserRetention("user", "source_retention_hours", 24);
+      const plan = await review();
+      expect(plan.entries[0]?.proposedExpiresAt).toBe(time(23));
+      expect(plan.estimatedReleaseBytes).toBe(0);
+      db.raw
+        .prepare("UPDATE jobs SET status='running' WHERE id=?")
+        .run(newer.id);
+      await expect(review(plan.planHash)).rejects.toMatchObject({
+        code: "RETENTION_CHANGED",
+      });
+      expect((await review()).entries[0]?.reasons).toEqual(
+        expect.arrayContaining(["job_reference", "job_lease"]),
+      );
+      db.raw
+        .prepare("UPDATE jobs SET status='succeeded' WHERE id=?")
+        .run(newer.id);
+      const projects = new ProjectOperations(db);
+      const { id } = projects.create(admin, "Shared");
+      const before = await review();
+      projects.attachRevision(admin, {
+        projectId: id,
+        sourceId: lastSource.id,
+        entrypoint: "main.tex",
+        displayName: "Saved",
+        originalFilename: "source.zip",
+        outputs: ["pdf"],
+      });
+      db.raw
+        .prepare(
+          `INSERT INTO project_drafts(project_id,version,entrypoint,engine,outputs_json,created_at,updated_at)
+        VALUES (?,1,'main.tex','lualatex','["pdf"]',?,?)`,
+        )
+        .run(id, time(0), time(0));
+      db.raw
+        .prepare(
+          "INSERT INTO project_draft_files(project_id,path,source_id,source_path) VALUES (?,'main.tex',?,'main.tex')",
+        )
+        .run(id, lastSource.id);
+      await expect(review(before.planHash)).rejects.toMatchObject({
+        code: "RETENTION_CHANGED",
+      });
+      expect((await review()).entries[0]?.reasons).toEqual([
+        "revision_reference",
+        "draft_reference",
+      ]);
+      expect(db.sources.get(lastSource.id)?.render_retained_until).toBe(
+        time(167),
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  it("requires a fresh plan for each bounded page, skips owner data and refuses expired plans", async () => {
+    const { db, storageRoot } = await cleanupBacklogFixture(27);
+    const actor = { type: "user", userId: "admin", id: "admin" };
+    try {
+      db.users.insertInvitation({
+        id: "admin",
+        displayName: "Admin",
+        role: "admin",
+        createdBy: "user",
+        timestamp: new Date().toISOString(),
+      });
+      db.raw.exec("UPDATE sources SET render_retained_until=expires_at");
+      const scope = { kind: "sources", role: "admin" } as const;
+      const first = await reviewExistingRetention(
+        db,
+        actor,
+        scope,
+        storageRoot,
+      );
+      expect(first.entries).toHaveLength(25);
+      expect(first.entries[0]?.reasons).toContain("owner_required");
+      expect(first.changed).toBe(0);
+      if (!first.nextCursor) throw new Error("Missing cursor");
+      const next = await reviewExistingRetention(
+        db,
+        actor,
+        { ...scope, cursor: first.nextCursor },
+        storageRoot,
+      );
+      expect(next.entries).toHaveLength(2);
+      expect(next.nextCursor).toBeNull();
+      db.raw
+        .prepare(
+          "UPDATE idempotency_records SET expires_at='2000-01-01T00:00:00.000Z' WHERE key_hash=?",
+        )
+        .run(first.planHash);
+      await expect(
+        reviewExistingRetention(
+          db,
+          actor,
+          { ...scope, planHash: first.planHash, reason: "Capacity" },
+          storageRoot,
+        ),
+      ).rejects.toMatchObject({ code: "RETENTION_CHANGED" });
+    } finally {
+      db.close();
     }
   });
 
@@ -3086,6 +3410,7 @@ describe("scheduled cleanup", () => {
          metadata_json,created_at
        ) VALUES (?,'system','test','test.action','test','test','success','{}',?)`,
     );
+    database.settings.upsert("audit_log_retention_days", 365, "test", recent);
     insert.run("audit_old", old);
     insert.run("audit_recent", recent);
     const state = readAuditDatabaseState(database.raw);
@@ -3111,7 +3436,7 @@ describe("scheduled cleanup", () => {
           DATABASE_PATH: databasePath,
           STORAGE_ROOT: storageRoot,
           AUDIT_EXPORT_CHECKPOINT: checkpointPath,
-          AUDIT_LOG_RETENTION_DAYS: "365",
+          AUDIT_LOG_RETENTION_DAYS: "36500",
         },
       },
     );
@@ -3309,6 +3634,12 @@ describe("scheduled cleanup", () => {
     const db = new RendererDatabase(databasePath);
     try {
       db.migrate();
+      db.settings.upsert(
+        "source_history_retention_days",
+        30,
+        "test",
+        timestamp,
+      );
       db.users.insertInvitation({
         id: ownerUserId,
         displayName: "Owner",
@@ -3368,7 +3699,7 @@ describe("scheduled cleanup", () => {
           ...process.env,
           DATABASE_PATH: databasePath,
           STORAGE_ROOT: storageRoot,
-          SOURCE_HISTORY_RETENTION_DAYS: "30",
+          SOURCE_HISTORY_RETENTION_DAYS: "90",
         },
       },
     );

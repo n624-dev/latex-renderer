@@ -215,7 +215,7 @@ without touching another tool's browser cache.
 
 `tests/browser/accessibility.browser.ts` checks the main screens with axe and
 fails on serious or critical violations. For a new screen, add an entry to
-`screens` in that file and its API answers to
+`screens` in `tests/helpers/browser-screens.ts` and its API answers to
 `tests/fixtures/accessibility-answers.ts`. Fix a violation instead of excluding
 it. If this is not possible, for example inside a third-party component, add an
 entry to `exceptions` of that screen with the rule, the selector of the element

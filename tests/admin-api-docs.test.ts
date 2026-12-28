@@ -28,6 +28,7 @@ const spec = readOpenApi(filename) as {
   paths: Record<string, Record<string, Operation>>;
   components: {
     schemas: {
+      Retention: unknown;
       CreateApiKey: { properties: { scopes: { items: { enum: string[] } } } };
     };
   };
@@ -49,6 +50,33 @@ function command(name: string) {
   }
   return current;
 }
+
+it("resolves every reference within the downloaded Admin OpenAPI document", () => {
+  function visit(value: unknown) {
+    if (!value || typeof value !== "object") return;
+    if ("$ref" in value) {
+      const ref = value.$ref;
+      if (typeof ref !== "string" || !ref.startsWith("#/"))
+        throw new Error(`Expected a local Admin reference: ${String(ref)}`);
+      const path = decodeURIComponent(ref.slice(2))
+        .split("/")
+        .map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"));
+      expect(spec, ref).toHaveProperty(path);
+    }
+    Object.values(value).forEach(visit);
+  }
+  visit(spec);
+});
+
+it("keeps the Admin Retention schema identical to Gateway's", () => {
+  const gateway = readOpenApi("openapi/gateway.openapi.yaml") as {
+    components: { schemas: { Retention: unknown } };
+  };
+  expect(spec.components.schemas.Retention).toBeDefined();
+  expect(spec.components.schemas.Retention).toStrictEqual(
+    gateway.components.schemas.Retention,
+  );
+});
 
 it("requires explicit translations before catalogue fallback and real CLI commands", () => {
   expect(validateAdminCatalogs()).toEqual([]);

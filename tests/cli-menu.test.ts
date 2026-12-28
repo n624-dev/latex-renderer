@@ -749,6 +749,7 @@ it("shows readable storage, Draft and list results and stops paging on Back", as
       switch (name) {
         case "projects storage":
           return {
+            activeJobs: { used: 4, limit: 3 },
             measuredAt: createdAt,
             project: {
               sourceBytes: 6,
@@ -817,6 +818,7 @@ it("shows readable storage, Draft and list results and stops paging on Back", as
   ]);
   for (const text of [
     "Account: 25 / 100 B",
+    "Jobs: 4 / 3",
     "Reserved: 9 B",
     "linked-job",
     "chapter.tex",
@@ -970,11 +972,9 @@ it.skipIf(process.platform === "win32")(
       ["11", "3", "10", "1", "0", "11", "1", "10", "1", "0", "0"],
       env,
     );
+    expect(stdout).toContain("Renderer connection: work https://work.example");
     expect(stdout).toContain(
-      "Renderer connection: work · https://work.example",
-    );
-    expect(stdout).toContain(
-      "Renderer connection: standard · https://standard.example",
+      "Renderer connection: standard https://standard.example",
     );
     expect(stdout).not.toContain(key);
     expect(await store.list()).toEqual(before);

@@ -6,11 +6,13 @@ description: Compileer TeX vanuit de terminal en download PDF's, logboeken en vo
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3fa013d18dc2"
-translatedFrom: "a5b066c19a0d"
+revision: "219264630a88"
+translatedFrom: "0b99bd6f65cb"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
+
+Gebruik `n624-latex render --help` of `n624-latex admin --help` voor hulp in de taal van de terminal. Gebruik op de server `sudo n624-latex server config --help --format text`. De serverconfiguratie geeft standaard JSON terug. Voeg in scripts `--json` toe aan opdrachten voor documenten en beheer.
 
 Voer in een terminal `n624-latex` zonder argumenten of `n624-latex menu` (`latex-render menu`) uit. Kies een nummer. Met Esc of Ctrl+C gaat u terug of sluit u af. De verbinding wijzigt alleen voor deze sessie. Druk op Enter om verwijderen of vervangen te weigeren. Het menu blijft gesloten met `--json` of bij omgeleide invoer of uitvoer.
 
@@ -263,6 +265,8 @@ n624-latex renderer fonts check <name...>
 
 ### Bewaarinstellingen wijzigen {#project-output-retention}
 
+`cleanup` — Onbeschermde resultaten verwijderen. Bevestig elke pagina binnen 15 minuten. Beschermde resultaten blijven behouden. De overige zijn direct niet meer beschikbaar. Er komt later ruimte vrij bij het opschonen.
+
 `hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen.
 
 [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention). Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `--plan-hash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. Activeer `individual` vóór `pin`. Je kunt `release` in elke modus gebruiken.
@@ -273,6 +277,8 @@ n624-latex projects set-retention <project-id> <timed|final|all>
 n624-latex projects set-retention <project-id> hours --hours 48
 n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
 n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>]
+n624-latex projects set-retention <project-id> cleanup [--cursor <nextCursor>] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> latest [--immediate]
 n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
 n624-latex projects set-retention <project-id> individual

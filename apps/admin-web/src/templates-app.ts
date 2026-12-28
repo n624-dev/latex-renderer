@@ -190,7 +190,8 @@ export function appSourcePage(locale: DisplayLocale = "ja"): string {
   return shell(
     "source",
     t("sourceDetails"),
-    `<div id="app-source-detail"><div class="head"><div><h1>${escapeHtml(t("inputs"))}</h1><div class="meta">${loadingStatus(t("loading"))}</div></div><div class="actions"></div></div></div>`,
+    `<div id="app-source-detail"><div class="head"><div><h1>${escapeHtml(t("inputs"))}</h1><div class="meta">${loadingStatus(t("loading"))}</div></div><div class="actions"></div></div></div>
+    <section class="sec"><h2>${escapeHtml(t("conversionHistory"))}</h2><p class="small muted">${escapeHtml(t("deletedConversionsOmitted"))}</p><div id="app-source-jobs">${loadingStatus(t("loading"))}</div></section>`,
     locale,
   );
 }

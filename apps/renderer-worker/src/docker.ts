@@ -465,8 +465,10 @@ export function rendererRunArguments(
   const script = inspectionScript ?? stage?.variant?.script;
   const maximum = config.maximumMemoryBytes ?? RENDER_MEMORY_MAX;
   const memory = rendererWorkingMemory(config);
-  const swap = config.maximumSwapBytes ?? 0;
-  const outputMemory = rendererOutputMemory(config);
+  // Custom PNG dimensions were measured with tmpfs inside the memory
+  // budget and no swap, independently of the compile settings.
+  const swap = stage?.variant ? 0 : (config.maximumSwapBytes ?? 0);
+  const outputMemory = stage?.variant ? 0 : rendererOutputMemory(config);
   if (
     !Number.isSafeInteger(memory) ||
     memory < 128 * MIB ||

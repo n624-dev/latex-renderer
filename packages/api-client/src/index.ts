@@ -23,6 +23,7 @@ import {
   jobResponseSchema,
   publicRenderMessage,
   localMcpOperationAvailabilityPreference,
+  localMcpPreviewLimitsPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
   fontDiagnosticsPreference,
@@ -39,6 +40,7 @@ import {
   localMcpExternalProcessingPreference,
   localMcpCleanupRetentionPreference,
   storageDiagnosticsPreference,
+  storageLimitsPreference,
   projectPageSchema,
   projectDetailSchema,
   projectFinalVersionSchema,
@@ -593,7 +595,7 @@ export class RendererClient {
   async runAuthoringOperation(
     operation: RendererApiAuthoringTool,
     input: Readonly<Record<string, unknown>>,
-    options: RendererRequestOptions = {},
+    options: RendererRequestOptions & { includeUserLimits?: boolean } = {},
   ): Promise<unknown> {
     if (operation === "search_fonts" && input.check) {
       const report = await this.checkFonts(
@@ -682,25 +684,31 @@ export class RendererClient {
       }
     const hasBody = route.method !== "GET";
     const evidence =
-      operation === "get_render_manifest"
+      operation === "get_project_storage_usage" && options.includeUserLimits
         ? {
-            prefer: localMcpManifestStageDatesPreference,
-            fallback: localMcpManifestResourcesPreference,
-            field: "pdfFontResources",
+            prefer: storageLimitsPreference,
+            fallback: storageDiagnosticsPreference,
+            field: "activeJobs",
           }
-        : operation === "compare_render_quality"
+        : operation === "get_render_manifest"
           ? {
-              prefer: localMcpPdfComparisonDatesPreference,
-              fallback: localMcpSplitPdfComparisonPreference,
-              field: "pageInfo",
+              prefer: localMcpManifestStageDatesPreference,
+              fallback: localMcpManifestResourcesPreference,
+              field: "pdfFontResources",
             }
-          : operation === "check_document_requirements"
+          : operation === "compare_render_quality"
             ? {
-                prefer: localMcpExternalProcessingPreference,
-                fallback: localMcpDocumentRequirementsPreference,
-                field: "checkerVersion",
+                prefer: localMcpPdfComparisonDatesPreference,
+                fallback: localMcpSplitPdfComparisonPreference,
+                field: "pageInfo",
               }
-            : undefined;
+            : operation === "check_document_requirements"
+              ? {
+                  prefer: localMcpExternalProcessingPreference,
+                  fallback: localMcpDocumentRequirementsPreference,
+                  field: "checkerVersion",
+                }
+              : undefined;
     const request = (prefer?: string, details = false) => {
       const target = new URL(url);
       if (!hasBody && details) target.searchParams.set("details", "v2");
@@ -711,7 +719,7 @@ export class RendererClient {
             ...(hasBody ? { "Content-Type": "application/json" } : {}),
             ...(prefer ? { Prefer: prefer } : {}),
             ...(operation === "get_renderer_capabilities"
-              ? { Prefer: localMcpOperationAvailabilityPreference }
+              ? { Prefer: prefer ?? localMcpOperationAvailabilityPreference }
               : {}),
             ...(operation === "get_render_diagnostics"
               ? {
@@ -760,6 +768,20 @@ export class RendererClient {
     }
     // An older server ignores unknown preferences and returns its legacy shape.
     // Negotiate the older strict shapes only when the new fields are absent.
+    if (operation === "get_renderer_capabilities") {
+      const modern = await request(localMcpPreviewLimitsPreference);
+      // An older server may require render:create for an unknown preference.
+      if (modern.status === 403) await modern.body?.cancel();
+      else {
+        const result = await authoringResponse(modern);
+        if (
+          typeof result === "object" &&
+          result &&
+          "operationAvailability" in result
+        )
+          return result;
+      }
+    }
     const productionField =
       operation === "get_render_manifest"
         ? "production"

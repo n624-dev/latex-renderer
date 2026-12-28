@@ -68,7 +68,10 @@ export function adminDocsContent(
           code(op.request) +
             (op.retry ? "<br>" + code("Idempotency-Key") : "") +
             (op.etag ? "<br>" + code("ETag") : ""),
-          [op.permission].flat().map(code).join("<br>"),
+          [op.permission].flat().map(code).join("<br>") +
+            (op.purpose === "contentAccess"
+              ? "<br>" + text("contentReview")
+              : ""),
           op.owner ? text(op.owner) : "—",
         ]);
       if (!rows.length) return "";
@@ -87,7 +90,7 @@ export function adminDocsContent(
     [...renderScopes, ...adminScopes].map(([permission, label]) => [
       code(permission),
       permission === "admin:*"
-        ? `<strong>${text("docsEmergency")}</strong>`
+        ? `<strong>${text("docsEmergency")}</strong> ${text("contentReview")}`
         : permission === "render:read:own"
           ? text("docsOwnJobs")
           : escapeHtml(label),

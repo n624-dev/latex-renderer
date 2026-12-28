@@ -68,6 +68,12 @@ describe("renderer job status artifacts", () => {
     const response = service(database).status(jobId);
 
     expect(jobResponseSchema.parse(response)).toEqual(response);
+    expect(response.retention).toEqual({
+      deadline: response.retentionExpiresAt,
+      state: "timed",
+      origin: "unknown",
+      reasons: ["unknown"],
+    });
     expect(response.retentionExpiresAt).toBe("2026-08-11T03:00:00.000Z");
     expect(response.artifacts).toEqual([
       artifact(

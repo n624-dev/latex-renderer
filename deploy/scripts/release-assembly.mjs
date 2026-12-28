@@ -129,6 +129,7 @@ export const requiredProductionBuildOutputs = [
   "apps/remote-mcp/dist/server.js",
   "apps/public-mcp-agent/dist/server.js",
   "apps/public-mcp-agent/dist/setup.js",
+  "apps/public-mcp-agent/dist/instance.js",
   "apps/public-mcp-gateway/dist/server.js",
   "apps/public-mcp-gateway/dist/backup-cli.js",
   "apps/renderer-api/dist/server.js",

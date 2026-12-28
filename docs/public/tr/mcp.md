@@ -6,8 +6,8 @@ description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğruda
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0b52cc7e72ec"
-translatedFrom: "1d7c6f14e05d"
+revision: "58a5e1880c73"
+translatedFrom: "fad72c6f277a"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -207,7 +207,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `apply_project_revision_cleanup` | Onaylı başvuruları kaldırma ve günlüğe yazma. Saklama nedenlerini inceleyin. Seçimi ve `planHash` değerini 24 saat içinde yineleyin (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Kaldırılanları `projectId` ve `planHash` ile 24 saat içinde kontrol etme (`render:project:read`) |
 | `get_project_output_retention` | [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir. Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Korunmayan sonuçları sil (`plan.cleanup`). `hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir. Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
 | `get_project_final_version` | Son sürümü ve `selectionRevision` değerini okuma (`render:project:state:read`) |
 | `update_project_final_version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Ortak taslağı okuma (`render:draft:read`) |

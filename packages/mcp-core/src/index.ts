@@ -30,6 +30,7 @@ import {
 } from "@latex-renderer/client-core";
 import {
   maxLocalPreviewDownloadPages,
+  retentionSchema,
   jobStatuses,
   type ProjectBrowseInput,
   projectBrowseResultSchema,
@@ -44,6 +45,7 @@ import {
   renderRecoverySchema,
   jobStagesSchema,
   previewRecoverySchema,
+  previewLimitsSchema,
   previewResolutionFields,
   storageQuotaDiagnosticSchema,
   sourceDownloadTargetSchema,
@@ -217,9 +219,11 @@ const jobSchema = z
     updatedAt: z.string(),
     errorCode: z.string().nullable(),
     errorMessage: z.string().nullable(),
+    retention: retentionSchema.optional(),
     retentionExpiresAt: z.string().nullable(),
     artifacts: z.array(artifactSchema),
     previews: z.array(artifactSchema),
+    previewLimits: previewLimitsSchema.optional(),
     previewPageCount: z.number().int().nonnegative().optional(),
     previewRecovery: previewRecoverySchema
       .extend({ retryTool: z.literal("download_render_artifacts").nullable() })
@@ -1130,9 +1134,11 @@ function summarizeJob(job: JobResponse): z.infer<typeof jobSchema> {
     errorCode: job.errorCode,
     errorMessage:
       job.errorMessage === null ? null : redactSecrets(job.errorMessage),
+    ...(job.retention && { retention: job.retention }),
     retentionExpiresAt: job.retentionExpiresAt,
     artifacts: job.artifacts.map(summarizeArtifact),
     previews: job.previews.map(summarizeArtifact),
+    ...(job.previewLimits && { previewLimits: job.previewLimits }),
     ...(job.previewPageCount === undefined
       ? {}
       : { previewPageCount: job.previewPageCount }),

@@ -57,7 +57,7 @@
   "showOutputRetention": "查看项目输出保留设置",
   "listKeptOutputs": "列出保留的任务。将 nextCursor 传给 cursor 查看下一页。",
   "changeOutputRetention": "更改输出保留设置",
-  "reviewOutputRetention": "先预览并说明影响，确认后再带上 planHash 重发。取消保留可能导致输出立即过期。 release-all 取消所有单独保留。最终版本仍受保护。 hours 设置新任务的保留时间，inherit 恢复当前默认值。用 target 更改单个任务前，请检查 plan.job。缩短时间可能导致立即过期。",
+  "reviewOutputRetention": "先预览并说明影响，确认后再带上 planHash 重发。取消保留可能导致输出立即过期。 release-all 取消所有单独保留。最终版本仍受保护。 hours 设置新任务的保留时间，inherit 恢复当前默认值。用 target 更改单个任务前，请检查 plan.job。缩短时间可能导致立即过期。 cleanup 会删除未受保护的结果。",
   "applyConfirmedRevisionCleanup": "所有者确认准确的选择后，使用当前的 planHash 执行清理。如果任何修订版已更改或受到保护，则拒绝清理整个选择。请在 24 小时内重新发送相同的选择和 planHash，以获取原始结果。现有的源文件清理流程会在之后回收空间。",
   "getRevisionCleanupStatus": "获取已保存修订版的清理状态",
   "readRevisionCleanupResult": "查看此项目和 planHash 对应的清理移除了哪些修订版。清理结果可在清理完成后的 24 小时内查询。null 表示没有可用的确认结果。",

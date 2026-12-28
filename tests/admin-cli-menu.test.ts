@@ -1,4 +1,4 @@
-import { auditMenuOptions } from "../apps/admin-cli/src/audit.js";
+import { auditMenuOptions, auditText } from "../apps/admin-cli/src/audit.js";
 import { Readable } from "node:stream";
 import { createRequire } from "node:module";
 import { expect, it, vi } from "vitest";
@@ -9,6 +9,8 @@ import {
   runAdminCli,
 } from "../apps/admin-cli/src/index.js";
 import { chooseAdminInvocation } from "../apps/admin-cli/src/menu.js";
+import { locale } from "../apps/admin-cli/src/terminal.js";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { defined } from "./helpers/assert-defined.js";
 
 type MenuCommand = Parameters<typeof chooseAdminInvocation>[0];
@@ -29,6 +31,42 @@ function terminal(answers: string[]) {
     }),
   };
 }
+
+it("shows server limits before changing a PNG setting through system config", async () => {
+  const root = new Command();
+  root
+    .command("system")
+    .command("config")
+    .command("set")
+    .argument("<key>")
+    .argument("<value>")
+    .requiredOption("--reason <reason>")
+    .requiredOption("--yes");
+  const io = terminal([
+    "1",
+    "1",
+    "1",
+    "preview_max_dpi",
+    "300",
+    "Capacity",
+    "y",
+  ]);
+  const limits = "preview_max_dpi 150–1200 DPI";
+  const result = await chooseAdminInvocation(root, io, false, undefined, () =>
+    Promise.resolve(limits),
+  );
+  expect(io.write).toHaveBeenCalledWith(limits);
+  expect(result?.args).toEqual([
+    "system",
+    "config",
+    "set",
+    "--reason=Capacity",
+    "--yes",
+    "--",
+    "preview_max_dpi",
+    "300",
+  ]);
+});
 
 it("offers only the verified Runtime engines and rejects unlisted menu choices", async () => {
   const sources = program.commands.find(
@@ -129,6 +167,30 @@ it("keeps secrets out of command arguments and requires explicit confirmation", 
     throw new Error("Expected a selected operation");
   await program.parseAsync(invocation.args, { from: "user" });
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it("explains render:read:own in issuance help and the existing scope prompt", async () => {
+  const keys = defined(program.commands.find((c) => c.name() === "api-keys"));
+  const create = defined(keys.commands.find((c) => c.name() === "create"));
+  const io = terminal([
+    String(program.commands.indexOf(keys) + 1),
+    String(keys.commands.indexOf(create) + 1),
+    "n",
+    "account",
+    "example",
+    "render:create",
+    "n",
+  ]);
+  await chooseAdminInvocation(program, io, false);
+  const prompt = io.ask.mock.calls.find(([label]) =>
+    label.startsWith("--scope"),
+  );
+  const note = adminCatalog(locale).renderReadOwnNote;
+  for (const text of [defined(prompt)[0], create.helpInformation()]) {
+    expect(text).toContain("render:read:own");
+    expect(text.replace(/\s/g, "")).toContain(note.replace(/\s/g, ""));
+  }
+  expect(io.ask).toHaveBeenCalledTimes(7);
 });
 
 it("passes variadic fields, literal arguments, and confirmed changes to Commander", async () => {
@@ -297,6 +359,50 @@ it.each(["=value", "-value", "--", "--json"])(
     expect(program.opts()).toEqual({});
   },
 );
+
+it("shows upcoming runs in the backup status menu", async () => {
+  const origin = "https://menu.example.test";
+  vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+  vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+  vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", "fixture-key");
+  vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+  vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json({
+        nextRuns: {
+          backup: "waiting",
+          verification: null,
+          cleanup: "2030-01-01T03:02:00.000Z",
+        },
+      }),
+    ),
+  );
+  const original = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const open = vi
+    .spyOn(menu, "openAdminMenu")
+    .mockResolvedValue({ args: ["backup", "status"] });
+  try {
+    Object.defineProperty(process.stdout, "isTTY", {
+      value: true,
+      configurable: true,
+    });
+    const input = Object.assign(Readable.from([]), { isTTY: true });
+    expect(await runAdminCli(["node", "admin"], input)).toBe(0);
+    const printed = stdout.mock.calls.map(([value]) => String(value)).join("");
+    expect(printed).toContain("Next backup: Waiting for other work to finish");
+    expect(printed).toContain("Next backup verification: Not scheduled");
+    expect(printed).toContain("Next system cleanup: 2030-01-01T03:02:00.000Z");
+  } finally {
+    if (original) Object.defineProperty(process.stdout, "isTTY", original);
+    else Reflect.deleteProperty(process.stdout, "isTTY");
+    open.mockRestore();
+    stdout.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
 
 it("runs backup retention status, preview and confirmed limits from the menu", async () => {
   const backup = program.commands.find(
@@ -547,6 +653,229 @@ it("offers a parent with positional arguments only through its subcommands", asy
   expect(io.write).not.toHaveBeenCalledWith(
     expect.stringContaining("Run this command"),
   );
+});
+
+it.each(["set", "reset"])(
+  "asks for the user before confirming a %s of a per-user limit",
+  async (action) => {
+    const choices: string[] = [];
+    let command: MenuCommand = program;
+    for (const name of ["system", "config", action]) {
+      const child: MenuCommand = defined(
+        command.commands.find((c) => c.name() === name),
+      );
+      choices.push(String(command.commands.indexOf(child) + 1));
+      command = child;
+    }
+    const args = ["max_user_active_jobs", ...(action === "set" ? ["3"] : [])];
+    const io = terminal([...choices, ...args, "Review", "user_target", "y"]);
+    expect(await chooseAdminInvocation(program, io, false)).toEqual({
+      args: [
+        "system",
+        "config",
+        action,
+        "--reason=Review",
+        "--user=user_target",
+        "--yes",
+        "--",
+        ...args,
+      ],
+    });
+  },
+);
+
+it("confirms an existing retention page with its user, cursor and review key", async () => {
+  const choices: string[] = [];
+  let command: MenuCommand = program;
+  for (const name of ["system", "apply-retention"]) {
+    const child: MenuCommand = defined(
+      command.commands.find((c) => c.name() === name),
+    );
+    choices.push(String(command.commands.indexOf(child) + 1));
+    command = child;
+  }
+  const hash = "a".repeat(64);
+  const io = terminal([
+    ...choices,
+    "outputs",
+    "y",
+    "user_target",
+    "job_1",
+    hash,
+    "Capacity",
+    "y",
+  ]);
+  expect((await chooseAdminInvocation(program, io, false))?.args).toEqual([
+    "system",
+    "apply-retention",
+    "--user=user_target",
+    "--cursor=job_1",
+    "--plan-hash=" + hash,
+    "--reason=Capacity",
+    "--yes",
+    "--",
+    "outputs",
+  ]);
+});
+
+function mockSettingRequest(response: unknown) {
+  const origin = "https://menu.example.test";
+  vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+  vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+  vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", "fixture-key");
+  vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+  vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+  const fetch = vi.fn<typeof globalThis.fetch>(() =>
+    Promise.resolve(Response.json(response)),
+  );
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+const namedSettings = [
+  ["project_output_mode", "latest", 4],
+  ["allow_project_artifact_pinning", "deny", 0],
+] as const;
+
+it.each(namedSettings)(
+  "preserves numeric JSON and displays names with --format text for %s",
+  async (key, word, value) => {
+    const fetch = mockSettingRequest({});
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const confirm = ["--reason", "Review", "--yes"];
+    const setting = {
+      key,
+      value,
+      minimum: key === "project_output_mode" ? 1 : 0,
+    };
+    const preview = { key, currentValue: 1, proposedValue: value };
+    try {
+      for (const [args, response, field] of [
+        [["set", key, word, ...confirm], setting, "value"],
+        [["reset", key, ...confirm], setting, "value"],
+        [["preview", key, word], preview, "proposedValue"],
+        [["preview", key], preview, "proposedValue"],
+      ] as const) {
+        for (const flags of [
+          [],
+          ["--json"],
+          ["--format", "json"],
+          ["--format", "text"],
+        ]) {
+          stdout.mockClear();
+          fetch.mockResolvedValueOnce(Response.json(response));
+          const argv = ["node", "admin", "system", "config", ...args, ...flags];
+          expect(await runAdminCli(argv, Readable.from([]))).toBe(0);
+          const output = stdout.mock.calls
+            .map(([chunk]) => String(chunk))
+            .join("");
+          if (flags.includes("text")) {
+            expect(output).toContain(field + ": " + word);
+          } else {
+            expect(JSON.parse(output)).toEqual(response);
+          }
+        }
+      }
+      expect(fetch).toHaveBeenCalledTimes(16);
+    } finally {
+      stdout.mockRestore();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it.each(namedSettings)(
+  "selects %s by word and sends its stored value",
+  async (key, word, value) => {
+    const choices: string[] = [];
+    let command: MenuCommand = program;
+    for (const name of ["system", "config", "set"]) {
+      const child: MenuCommand = defined(
+        command.commands.find((c) => c.name() === name),
+      );
+      choices.push(String(command.commands.indexOf(child) + 1));
+      command = child;
+    }
+    const io = terminal([
+      ...choices,
+      key,
+      word,
+      ...(word === "deny" ? ["Review", "user_target"] : ["", "Review"]),
+      "y",
+    ]);
+    const invocation = defined(await chooseAdminInvocation(program, io, false));
+    expect(invocation.args.slice(-2)).toEqual([key, word]);
+    expect(io.write).toHaveBeenCalledWith(expect.stringContaining(" " + word));
+    const fetch = mockSettingRequest({ key, value });
+    const stdout = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation(() => true);
+    const original = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+    const open = vi.spyOn(menu, "openAdminMenu").mockResolvedValue(invocation);
+    try {
+      Object.defineProperty(process.stdout, "isTTY", {
+        value: true,
+        configurable: true,
+      });
+      const input = Object.assign(Readable.from([]), { isTTY: true });
+      expect(await runAdminCli(["node", "admin"], input)).toBe(0);
+      expect(
+        JSON.parse(fetch.mock.calls[0]?.[1]?.body as string),
+      ).toMatchObject({
+        key,
+        value,
+      });
+      expect(stdout).toHaveBeenCalledWith(
+        expect.stringContaining("value: " + word),
+      );
+      await program.parseAsync(["system", "config", "preview", key, word], {
+        from: "user",
+      });
+      const target = fetch.mock.calls[1]?.[0];
+      expect(target instanceof Request ? target.url : String(target)).toContain(
+        `value=${value}`,
+      );
+    } finally {
+      if (original) Object.defineProperty(process.stdout, "isTTY", original);
+      else Reflect.deleteProperty(process.stdout, "isTTY");
+      open.mockRestore();
+      stdout.mockRestore();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it("reads stored system, user and setup choice changes in audit history", () => {
+  const entry = {
+    id: "event",
+    action: "system.config_updated",
+    actor_type: "system",
+    target_type: "system_setting",
+    target_id: "project_output_mode",
+    created_at: "2026-12-24",
+    result: "success",
+  };
+  const items = [
+    { ...entry, metadata_json: '{"oldValue":2,"newValue":5}' },
+    {
+      ...entry,
+      target_id: "allow_project_artifact_pinning",
+      metadata_json: '{"currentValue":1,"proposedValue":0}',
+    },
+    {
+      ...entry,
+      action: "server.settings.applied",
+      target_id: "server-settings",
+      metadata_json:
+        '{"changes":[{"name":"operator.projectOutputMode","before":1,"after":3}]}',
+    },
+  ];
+  const text = auditText({ items, page: 1, pageSize: 50, total: 3 }, "en");
+  expect(text).toContain("final → all");
+  expect(text).toContain("allow → deny");
+  expect(text).toContain("timed → individual");
 });
 
 it("runs the system configuration overview from the menu", async () => {

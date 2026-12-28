@@ -62,3 +62,21 @@ it("keeps middle dots out of web labels, templates and joined values", () => {
   }
   expect(unexpected).toEqual([]);
 });
+
+it("keeps middle dots out of CLI and MCP text joins", () => {
+  for (const dir of [
+    "apps/cli/src",
+    "apps/admin-cli/src",
+    "apps/mcp-server/src",
+    "apps/remote-mcp/src",
+  ]) {
+    for (const file of readdirSync(dir, {
+      recursive: true,
+      encoding: "utf8",
+    })) {
+      if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
+      const path = join(dir, file);
+      expect(readFileSync(path, "utf8"), path).not.toContain(" · ");
+    }
+  }
+});

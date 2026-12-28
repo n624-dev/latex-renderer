@@ -6,8 +6,8 @@ description: Połącz Remote MCP przez OAuth lub skorzystaj z Local MCP, aby pra
 navOrder: 45
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3a9b0ef7e76b"
-translatedFrom: "1d7c6f14e05d"
+revision: "988e12b7f0bc"
+translatedFrom: "fad72c6f277a"
 ---
 
 Jeśli masz konto na tej stronie, wykonaj poniższe kroki. [Połączenia z usługami AI (Własny serwer)](/pl/docs/ai-connections/)
@@ -207,7 +207,7 @@ Przeczytaj `get_authoring_guide`, `local`. Sprawdź diagnostykę i wszystkie str
 | `apply_project_revision_cleanup` | Usunięcie zatwierdzonych odwołań z wpisem w dzienniku. Sprawdź powody zachowania danych. Powtórz wybór i `planHash` w ciągu 24 godzin (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Sprawdzenie usunięć przez `projectId` i `planHash` w ciągu 24 godzin (`render:project:read`) |
 | `get_project_output_retention` | [Pokaż zasady przechowywania wyników projektu](/pl/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Przy użyciu `target` sprawdź `plan.job` przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie. Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Usuń niechronione wyniki (`plan.cleanup`). `hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Przy użyciu `target` sprawdź `plan.job` przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie. Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. (`render:project:state:write`) |
 | `get_project_final_version` | Odczyt wersji końcowej i `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Wersja końcowa projektu](/pl/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Odczyt wspólnego szkicu (`render:draft:read`) |

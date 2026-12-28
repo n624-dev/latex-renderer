@@ -6,8 +6,8 @@ description: Czym różnią się kopie okresowe od punktów odzyskiwania aktuali
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "440c9187e00c"
-translatedFrom: "738d1a09d59c"
+revision: "f21bc689082b"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
@@ -39,6 +39,8 @@ Skonfiguruj w kliencie klucz Admin API właściciela, a następnie zleć utworze
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+Strona administracyjna i terminal pokazują terminy następnej kopii, weryfikacji i czyszczenia systemu według systemd. Przy oczekujących zadaniach zamiast godziny widać stan. Domyślnie weryfikację uruchamia się ręcznie.
 
 Po utworzeniu kopii uruchom `n624-latex admin backup verify`. Poleceniem `n624-latex admin backup status` sprawdź nazwę pliku i czas w `latestVerification`. Serwer zapisuje kopię w `BACKUP_DIRECTORY`, domyślnie `/var/lib/latex-renderer/backups`. W starszych klientach bez polecenia `backup` użyj opisanej wyżej strony administracyjnej.
 

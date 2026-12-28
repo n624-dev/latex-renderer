@@ -798,7 +798,10 @@ export async function processPdfInspection(
         ...(sheet === null
           ? {}
           : {
-              inspectionArguments: sheetArguments(sheet),
+              inspectionArguments: sheetArguments(
+                sheet,
+                db.settings.previewLimits(),
+              ),
             }),
         ...(sync === null ? {} : { inspectionArguments: syncArguments(sync) }),
         ...(paged

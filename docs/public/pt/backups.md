@@ -6,8 +6,8 @@ description: Conheça as diferenças entre backups periódicos e pontos de recup
 navOrder: 69
 updated: "2026-12-27"
 since: "v1.3.6"
-revision: "835e18a210e3"
-translatedFrom: "738d1a09d59c"
+revision: "dc50c77a1d4c"
+translatedFrom: "9d05a7a14185"
 ---
 
 ## O que é salvo {#何が保存されるか}
@@ -39,6 +39,8 @@ Configure no cliente a chave Admin API de um proprietário e solicite o backup.
 n624-latex admin backup create
 n624-latex admin backup status
 ```
+
+A página de administração e o terminal mostram os horários do próximo backup, da verificação e da limpeza do sistema definidos pelo systemd. Tarefas em espera mostram o estado em vez do horário. Por padrão, a verificação é manual.
 
 Ao terminar, execute `n624-latex admin backup verify`. Com `n624-latex admin backup status`, confira o nome do arquivo e a hora em `latestVerification`. O servidor salva o backup em `BACKUP_DIRECTORY`, por padrão `/var/lib/latex-renderer/backups`. Em clientes antigos sem o comando `backup`, use a página de administração acima.
 
