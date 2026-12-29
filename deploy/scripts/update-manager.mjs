@@ -25,9 +25,11 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setInterval } from "node:timers";
 import { acquireMutationLock } from "./mutation-lock.mjs";
-import { ensureHostMutationReady, optionalStat, policyRoot } from "./host-mutation-boot.mjs";
+import { ensureHostMutationReady, optionalStat, policyRoot, readHostToolBundle } from "./host-mutation-boot.mjs";
 import {
   applyPreparationExitCode,
+  ingressStatusRelay,
+  observeHelper,
   waitPrivilegedProcess,
 } from "./privileged-process-output.mjs";
 import { githubJson as readGitHubJson } from "./github-json.mjs";
@@ -618,6 +620,7 @@ async function callPrivilegedHelper(request, onOutput) {
   });
   child.stdin.on("error", () => {}); // A refused sudo/helper request is reported by close.
   child.stdin.end(`${JSON.stringify(request)}\n`);
+  if (request.verb === "ingress-status") return observeHelper(child, onOutput);
   const { code, stderr, logError } = await waitPrivilegedProcess(child, onOutput);
   if (code !== 0) {
     const detail = redact(stderr.trim());
@@ -1613,6 +1616,21 @@ function send(response, status, value) {
   response.end(body);
 }
 
+const observeIngress = ingressStatusRelay(
+  () => activationPending || activeOperationId() !== null || !!persistenceError(),
+  async (signal) => {
+    // An older guard could perform normal lock maintenance before its
+    // legacy dispatcher rejects an unknown verb. Never send it a probe.
+    const [installed, tools] = await Promise.all([
+      readFile("/usr/local/libexec/privileged-runtime.py", {signal}),
+      readHostToolBundle(new globalThis.URL("./host-tools.mjs", import.meta.url).pathname),
+    ]);
+    const slot = Buffer.from(tools["privileged-runtime.py"]);
+    return installed.equals(slot) && slot.includes("def _observe_ingress_status(");
+  },
+  callPrivilegedHelper,
+);
+
 const server = createServer(
   activity.track(async (request, response) => {
     try {
@@ -1628,6 +1646,15 @@ const server = createServer(
         );
       }
       const url = new globalThis.URL(request.url ?? "/", "http://localhost");
+      if (url.pathname === "/v1/ingress-status") {
+        const result = await observeIngress(request);
+        response.writeHead(result ? 200 : 503, {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json",
+          "Content-Length": result?.length ?? 0,
+        });
+        return response.end(result ?? "");
+      }
       // Cutover needs only the in-memory operation completion barrier. Avoid
       // repeatedly hashing complete slots on this latency-sensitive path.
       if (request.method === "GET" && url.pathname === "/v1/activation-state") {

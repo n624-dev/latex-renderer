@@ -6,8 +6,8 @@ description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie f
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "3d08c30b50ee"
-translatedFrom: "ec47bc64b753"
+revision: "893d4ed2b0d0"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Wählen Sie einen Ordner oder eine ZIP-Datei und dann **Ohne Konvertierung hochl
 Aufträge mit unbekanntem Status zählen zum Limit von drei Aufträgen. Wenn Dokumente warten, wählen Sie nach dem Wiederverbinden **Erneut senden**. Der Browser prüft den Status angenommener Aufträge weiter.
 
 Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Ziel und Ausgabeoptionen → Engine**. Die [Render-Umgebung](/app/environment/) zeigt verfügbare Motoren und die Prüfergebnisse für PDF, SVG und SVG-Positionen. pLaTeX und upLaTeX erfordern die japanische Sammlung auf dem Server.
+
+**Schriften prüfen** Öffnen Sie die hochgeladene Quelle oder das Menü einer gespeicherten Revision. Die Prüfung verwendet die gewählte Engine und Schriftauswahl. Sie lädt keine Schriften herunter und ersetzt keine. Speichern Sie Änderungen als neue Revision. **Beispieltext (optional, bis zu 32 UTF-16-Einheiten)** — Nur einzeln stehende Zeichen werden bei eindeutigem Schriftschnitt in der Laufzeitumgebung geprüft. Ungeprüfte Zeichen können verfügbar sein. Die Registrierung allein bestätigt weder das Laden noch die Formung der Zeichen oder die Einbettung ins PDF. Prüfen Sie Protokoll und PDF.
 
 **[Zusätzliche Schriften](/app/fonts/)** — Version, Lizenzname und Volltext beim Hochladen angeben. Schriften in den Konvertierungsoptionen oder beim Speichern einer Revision im Editor auswählen. Nur Administratoren dürfen Schriften teilen. Erfordert LuaLaTeX oder XeLaTeX. Variable Schriften nur mit LuaLaTeX. Bis zu 16 Dateien, insgesamt 64 MiB. Revision speichern, um die Schriften in der nächsten Vorschau zu verwenden. Bestehende Jobs behalten diese Version. Deaktivieren sperrt neue Konvertierungen. Verwendete Versionen lassen sich erst löschen, wenn kein Job und keine Revision mehr darauf verweist.
 

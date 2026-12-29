@@ -1594,11 +1594,20 @@ if (fds) {
 }
 const result = execFileSync('/usr/bin/id', ['-u','root'], {encoding:'utf8'});
 assert.equal(result.trim(), '0');
+// The real helper receives a complete request before admission. Keep its
+// lifetime barrier independent of the request stream.
+if (fds) {
+  const input = [];
+  for await (const chunk of process.stdin) input.push(chunk);
+  assert.equal(Buffer.concat(input).toString(), JSON.stringify({verb:"prepare-host-mutation"}) + String.fromCharCode(10));
+  const deadline = setTimeout(() => process.exit(1), 30000);
+  process.once("SIGUSR2", () => clearTimeout(deadline));
+}
 const listen = process.env.LISTEN_PID;
 if (listen) assert.equal(process.env.LISTEN_FDNAMES, 'manager');
 console.log(JSON.stringify([process.pid, process.execPath, process.argv[1],
   listen, listen && fstatSync(3).ino]));
-for await (const chunk of process.stdin) break;
+if (!fds) for await (const chunk of process.stdin) break;
 """
         # Root runners exercise setgroups/setgid/setuid to nobody. A normal
         # developer checkout already executes the controller as a non-root UID.
@@ -1615,6 +1624,10 @@ for await (const chunk of process.stdin) break;
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(sock.fileno(),),
                 ) as child:
                     try:
+                        if mode == "helper":
+                            child.stdin.write(json.dumps({"verb": "prepare-host-mutation"}, separators=(",", ":")).encode() + b"\n")
+                            child.stdin.close()
+                            child.stdin = None
                         import select
                         self.assertTrue(select.select([child.stdout], [], [], 10)[0])
                         line = child.stdout.readline()
@@ -1641,7 +1654,11 @@ await rm(slot, {recursive:true});
 """, self.root, slot], check=True)
                         self.assertTrue(node.exists() and slot.exists())
                     finally:
-                        _, stderr = child.communicate(input=b"x", timeout=10)
+                        if mode == "helper":
+                            child.send_signal(signal.SIGUSR2)
+                            _, stderr = child.communicate(timeout=10)
+                        else:
+                            _, stderr = child.communicate(input=b"x", timeout=10)
                     self.assertEqual(child.returncode, 0, stderr[-1000:])
                     for lock in (self.root / "generation-locks").glob("*.lock"):
                         subprocess.run(["/usr/bin/flock", "--timeout", "3", str(lock), "/usr/bin/true"], check=True)

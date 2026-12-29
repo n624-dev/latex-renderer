@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "f951402c8e3a"
-translatedFrom: "92e2316d6fcf"
+revision: "46356a3258c0"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -54,7 +54,7 @@ Hvis veiviseren varsler om at den ikke kunne skrive til revisjonsloggen, må du 
 
 [Admin Web](/admin/system/) — **Administrasjon av HTTPS-oppsett**
 
-Admin kan ikke kontrollere reglene og kravene for automatiske oppdateringer eller behovet for gjenoppretting. Fortsett å administrere din egen proxy separat.
+`n624-latex admin system status --json` viser status for HTTPS-administrasjon. Hvis oppdateringstjenesten ikke kan bekrefte gjeldende status, vises `unavailable`. `managed` alene tillater ikke automatiske oppdateringer. Fortsett å administrere din egen proxy separat.
 
 - Sjekk reglene på serveren — `sudo n624-latex server config ingress-policy status --format text`
 - Sjekk etter avbrutt oppsett — `sudo n624-latex server config status`

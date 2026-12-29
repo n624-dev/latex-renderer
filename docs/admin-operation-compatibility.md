@@ -97,7 +97,7 @@
 
 対話は `n624-latex admin` で開きます。補足のコマンドには `n624-latex admin` を前置します。利用者が自分のデータを扱う操作は、[手元のPCと公開Web](#手元のpcと公開web)の表にあります。
 
-Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/status`（`admin:system:read`）で HTTPS の経路を表示します。`system status --json` でも同じ情報を確認できます。`httpsManagement` の方針、更新対象かどうか、復旧の要否はすべて `unavailable` です。管理 API から HTTPS 設定の変更や復旧はできません。[サーバー上での確認と復旧](public/server-setup.md)には sudo が必要です。
+Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/status`（`admin:system:read`）で HTTPS の経路と管理状態を別々に表示します。`system status --json` の `httpsManagement` で方針、更新できない理由、復旧記録の有無を示します。既存の認証済み更新ソケットを通じて更新ヘルパーに読み取り専用の照会を行います。更新中、旧版のヘルパー、設定の不一致などで確認できない場合は `unavailable` です。Cloudflare ではこの項目を返しません。`--format text` でも[サーバー上での確認方法](public/server-setup.md)を案内します。管理 API から HTTPS 設定の変更や復旧はできません。
 
 以前のログイン設定や保管済みの OIDC シークレットへの復帰は、サーバーの root 専用です。記録されない非公開の端末で `sudo n624-latex server auth return` を実行します。OIDC ではエッジのログ設定と公開先の HTTPS ホスト、ポートを確認してから `/login/recovery/` でペアリングし、認証先のアドレスを確認して本人確認に進みます。ペアリングではログインも復帰の承認もできません。[復帰手順](authentication-cutover.md#return-to-a-previous-sign-in-method)を参照してください。
 

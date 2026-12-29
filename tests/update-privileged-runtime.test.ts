@@ -6,7 +6,7 @@ function runFixtures(...suites: string[]) {
     "/usr/bin/python3",
     ["-I", "-B", "-S", "tests/privileged-runtime-fixtures.py", ...suites],
     {
-      stdio: "inherit",
+      stdio: ["ignore", "inherit", "inherit"],
       timeout: 290_000,
       env: { ...process.env, FIXTURE_NODE: process.execPath },
     },

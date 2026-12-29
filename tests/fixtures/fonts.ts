@@ -1,3 +1,5 @@
+import { fontCheckResponseSchema } from "../../packages/contracts/src/index.js";
+
 export const own = {
   id: "font_" + "a".repeat(32),
   filename: "Sample.ttf",
@@ -25,3 +27,73 @@ export const fontPage = {
   hasMore: false,
   nextCursor: null,
 };
+
+export function fontCheckFixture() {
+  const item = {
+    path: "main.tex",
+    command: "\\setmainfont",
+    line: 2,
+    name: "Example",
+    candidates: [],
+    status: "available",
+    runtime: "installed",
+  };
+  return fontCheckResponseSchema.parse({
+    engine: "lualatex",
+    truncated: false,
+    unavailable: [],
+    selectionIssues: [],
+    items: [
+      item,
+      {
+        ...item,
+        line: 3,
+        name: "Sample",
+        status: "ambiguous",
+        candidates: [0],
+      },
+      {
+        ...item,
+        line: 4,
+        command: "\\setmathfont",
+        name: "Math",
+        runtime: "not_found",
+        status: "missing",
+      },
+    ],
+    candidates: [
+      {
+        ...own,
+        selected: true,
+        origin: "private-origin",
+        sha256: "a".repeat(64),
+        face: {
+          ...own.faces[0],
+          postScriptName: "Sample-Bold",
+          weight: 700,
+          version: "2",
+          fsType: 0,
+          outlines: "truetype",
+        },
+      },
+    ],
+    diagnosis: {
+      truncated: false,
+      items: [
+        {
+          state: "missing_glyphs",
+          coverage: {
+            checked: 2,
+            missingCodePoints: ["U+5B57"],
+            uncheckedCodePoints: ["U+0065", "U+0301"],
+          },
+        },
+        { state: "ambiguous", guidance: { action: "choose" } },
+        {
+          state: "tex_environment",
+          guidance: { action: "tex_environment", packageId: "unicode-math" },
+        },
+      ],
+    },
+  });
+}

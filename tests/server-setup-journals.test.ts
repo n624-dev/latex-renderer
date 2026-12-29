@@ -243,3 +243,40 @@ it("accepts controlled absence before first installation and an idle protected d
     refused,
   );
 });
+
+it("reports only protected transaction presence without opening either journal", async () => {
+  expect(await installationJournal.pendingTransaction()).toBe("none");
+  for (const path of [setup, ingress]) {
+    entries.set(path, file);
+    expect(await installationJournal.pendingTransaction()).toBe(
+      path === setup ? "setup-pending" : "reload-pending",
+    );
+    await expect(
+      installationJournal.checkSetupJournals(),
+    ).rejects.toMatchObject(refused);
+    for (const bad of [
+      { nlink: 2 },
+      { mode: 0o644 },
+      { size: 0 },
+      { size: 4 * 1024 ** 2 },
+      { uid: 901 },
+      { isFile: () => false },
+    ]) {
+      entries.set(path, { ...file, ...bad });
+      await expect(
+        installationJournal.pendingTransaction(),
+      ).rejects.toMatchObject(refused);
+    }
+    entries.delete(path);
+    entries.set(path + staged, file);
+    await expect(
+      installationJournal.pendingTransaction(),
+    ).rejects.toMatchObject(refused);
+    entries.delete(path + staged);
+  }
+  entries.set(setup, file);
+  entries.set(ingress, file);
+  await expect(installationJournal.pendingTransaction()).rejects.toMatchObject(
+    refused,
+  );
+});

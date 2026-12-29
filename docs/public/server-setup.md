@@ -6,7 +6,7 @@ description: 準備済みサーバーで端末またはブラウザーから認�
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "92e2316d6fcf"
+revision: "0c4b176dd757"
 ---
 
 ## どの手順を使うか
@@ -53,7 +53,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 [Admin Web](/admin/system/) — **HTTPS 設定の管理**
 
-管理画面では自動更新の方針、対象かどうか、復旧の要否を確認できません。独自のプロキシは引き続き運用者が管理してください。
+`n624-latex admin system status --json` は HTTPS の管理状態を表示します。更新ヘルパーが最新の状態を確認できない場合は `unavailable` です。`managed` でも自動更新できるとは限りません。独自のプロキシは引き続き運用者が管理してください。
 
 - サーバーで方針を確認 — `sudo n624-latex server config ingress-policy status --format text`
 - セットアップ中断後の確認 — `sudo n624-latex server config status`

@@ -8,6 +8,11 @@ export {
   selectableFont,
 } from "./font-selection.js";
 export { FontUpdates } from "./font-updates.js";
+export { registrationBlobs } from "./font-evidence.js";
+export {
+  verifyFontLoad,
+  type FontUpdateWorker,
+} from "./font-update-readiness.js";
 import { FontsRepository } from "./repositories/fonts.js";
 export type {
   FontFace,

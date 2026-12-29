@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { expect, it } from "vitest";
 import { stageServer } from "../deploy/apt/build-package.mjs";
-import { ingressModules } from "../deploy/apt/server-files.mjs";
+import { ingressModules, statusModules } from "../deploy/apt/server-files.mjs";
 import { packagedServer } from "./fixtures/apt-server.js";
 import { installation, pendingReturn } from "./fixtures/installation-return.js";
 
@@ -262,8 +262,18 @@ it("ships every server import or loads it from a verified release", async () => 
     expect(closure).toEqual(
       new Set(ingressModules.map((file) => join(root, file))),
     );
+    const status = reachable(
+      join(root, "deploy/scripts/ingress-status-entry.mjs"),
+    );
+    const additions = new Set(statusModules.map((file) => join(root, file)));
+    expect(new Set([...status].filter((file) => !closure.has(file)))).toEqual(
+      additions,
+    );
+    expect([...status].filter((file) => processImports.has(file))).toEqual([
+      join(root, "deploy/scripts/ingress-status-host.mjs"),
+    ]);
     for (const [file, imports] of graph) {
-      if (closure.has(file)) continue;
+      if (closure.has(file) || additions.has(file)) continue;
       for (const path of imports)
         expect(
           path.startsWith(join(root, "deploy/scripts/ingress-")),

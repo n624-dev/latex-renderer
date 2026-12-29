@@ -6,8 +6,8 @@ description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS �
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "229bb5d95dd6"
-translatedFrom: "92e2316d6fcf"
+revision: "04adb0be6eac"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -54,7 +54,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 [Admin Web](/admin/system/) — **HTTPS 설정 관리**
 
-관리 화면에서는 자동 업데이트 정책과 적용 대상 여부, 복구 필요 여부를 확인할 수 없습니다. 직접 운영하는 프록시는 계속 별도로 관리하세요.
+`n624-latex admin system status --json` 명령은 HTTPS 관리 상태를 표시합니다. 업데이트 도우미가 현재 상태를 확인할 수 없으면 `unavailable`이 표시됩니다. `managed` 상태만으로는 자동 업데이트 가능 여부를 알 수 없습니다. 직접 운영하는 프록시는 계속 별도로 관리하세요.
 
 - 서버에서 정책 확인 — `sudo n624-latex server config ingress-policy status --format text`
 - 설정 중단 후 확인 — `sudo n624-latex server config status`

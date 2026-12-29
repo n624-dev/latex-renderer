@@ -14,6 +14,13 @@ it.runIf(process.platform === "linux" && existsSync(dpkgDeb))(
       const { contents, server, check } = await serverArchive(root);
       for (const [path, from, to] of [
         ["deploy/scripts/ingress-preload.mjs", "root/root", "user/user"],
+        ["deploy/scripts/ingress-status-entry.mjs", "root/root", "user/user"],
+        ["deploy/scripts/ingress-status-host.mjs", "-rw-r--r--", "-rw-rw-r--"],
+        [
+          "packages/server-setup-core/src/ingress-generation.mjs",
+          "root/root",
+          "user/user",
+        ],
         ["deploy/scripts/ingress-runtime-host.mjs", "-rw-r--r--", "-rwxr-xr-x"],
         ["deploy/lan-https/", "drwxr-xr-x", "drwxrwxr-x"],
         [

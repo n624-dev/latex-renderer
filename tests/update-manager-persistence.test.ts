@@ -13,7 +13,8 @@ import * as fs from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, PassThrough } from "node:stream";
+import { EventEmitter } from "node:events";
 import { expect, it, vi } from "vitest";
 import {
   helperProgressPath,
@@ -93,6 +94,11 @@ async function managerFixture(installed = version) {
   const sync = vi.fn((_path: string, perform: () => Promise<void>) =>
     perform(),
   );
+  const observer = {
+    enabled: false,
+    compatible: true,
+    requests: [] as string[],
+  };
   vi.doMock("node:fs/promises", () => ({
     ...fs,
     chmod: (path: string, mode: number) => fs.chmod(local(path), mode),
@@ -101,8 +107,18 @@ async function managerFixture(installed = version) {
       fs.mkdir(local(path), options),
     readdir: (path: string, options: Parameters<typeof fs.readdir>[1]) =>
       fs.readdir(local(path), options),
-    readFile: (path: string, encoding: BufferEncoding) =>
-      fs.readFile(local(path), encoding),
+    readFile: (path: string, encoding: BufferEncoding) => {
+      if (
+        observer.enabled &&
+        path === "/usr/local/libexec/privileged-runtime.py"
+      )
+        return Promise.resolve(
+          Buffer.from(
+            !observer.compatible ? "legacy" : "def _observe_ingress_status(",
+          ),
+        );
+      return fs.readFile(local(path), encoding);
+    },
     readlink: (path: string) => fs.readlink(local(path)),
     realpath: async (path: string) => {
       const mapped = local(path);
@@ -176,6 +192,13 @@ async function managerFixture(installed = version) {
   }));
   vi.doMock("../deploy/scripts/host-mutation-boot.mjs", () => ({
     policyRoot,
+    readHostToolBundle: (path: string) => {
+      if (!path.endsWith("/deploy/scripts/host-tools.mjs"))
+        throw new Error("Unexpected slot bundle");
+      return Promise.resolve({
+        "privileged-runtime.py": "def _observe_ingress_status(",
+      });
+    },
     optionalStat: (path: string) => optionalStat(local(path)),
     ensureHostMutationReady: () => Promise.resolve(),
   }));
@@ -192,6 +215,39 @@ async function managerFixture(installed = version) {
     spawn: (command: string, args: string[], options: object) => {
       if (command !== "/usr/bin/sudo")
         return childProcess.spawn(command, args, options);
+      if (observer.enabled) {
+        expect(args).toEqual([
+          "-n",
+          "--",
+          "/usr/local/libexec/latex-renderer-update-helper",
+        ]);
+        const child = Object.assign(new EventEmitter(), {
+          stdin: new PassThrough(),
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+        });
+        child.stdin.on("data", (data: Buffer) => {
+          observer.requests.push(data.toString());
+          const { nonce } = JSON.parse(data.toString()) as { nonce: string };
+          queueMicrotask(() => {
+            child.stdout.write(
+              JSON.stringify({
+                version: 1,
+                nonce,
+                generation: "e".repeat(64),
+                checkedAt: Date.now(),
+                status: {
+                  policy: "disabled",
+                  eligibility: "disabled",
+                  recovery: "none",
+                },
+              }),
+            );
+            child.emit("close", 0);
+          });
+        });
+        return child;
+      }
       return childProcess.spawn(process.execPath, [
         "-e",
         `process.stdin.on("data", data => process.exit(JSON.parse(data).verb === "check-policy-recovery" && ${!recovery.pending} ? 0 : 1))`,
@@ -260,6 +316,7 @@ async function managerFixture(installed = version) {
   };
   return {
     root,
+    observer,
     owner,
     expectedUpdater,
     recovery,
@@ -316,13 +373,13 @@ async function managerFixture(installed = version) {
         unknown
       >;
     },
-    request(path: string, data?: unknown) {
+    request(path: string, data?: unknown, bearer = token) {
       const input = Object.assign(
         Readable.from(data === undefined ? [] : [JSON.stringify(data)]),
         {
           method: data === undefined ? "GET" : "POST",
           url: `/v1/${path}`,
-          headers: { authorization: `Bearer ${token}` },
+          headers: { authorization: `Bearer ${bearer}` },
         },
       );
       return new Promise<Reply>((resolve) => {
@@ -332,7 +389,10 @@ async function managerFixture(installed = version) {
             status = code;
           },
           end: (body: string) =>
-            resolve({ status, body: JSON.parse(body) as unknown }),
+            resolve({
+              status,
+              body: body ? (JSON.parse(body) as unknown) : null,
+            }),
         });
       });
     },
@@ -1335,3 +1395,43 @@ it("ignores malformed, unknown, oversized, linked and wrongly owned receipts", a
     await f.close();
   }
 });
+
+it.each([true, false])(
+  "authenticates a read without policy, journal or log changes (matching guard %s)",
+  async (compatible) => {
+    const f = await managerFixture();
+    try {
+      await f.start();
+      f.observer.enabled = true;
+      f.observer.compatible = compatible;
+      const nonce = "b".repeat(32);
+      const route = "ingress-status?nonce=" + nonce;
+      const before = await f.disk();
+      const files = await fs.readdir(f.root, { recursive: true });
+      f.rename.mockClear();
+      expect((await f.request(route, undefined, "bad")).status).toBe(401);
+      expect((await f.request(route, {})).status).toBe(503);
+      expect((await f.request(route + "&path=/private")).status).toBe(503);
+      expect(f.observer.requests).toEqual([]);
+      const reply = await f.request(route);
+      if (compatible) {
+        expect(reply).toMatchObject({
+          status: 200,
+          body: { nonce, status: { policy: "disabled" } },
+        });
+        expect(f.observer.requests).toEqual([
+          JSON.stringify({ verb: "ingress-status", nonce }) + "\n",
+        ]);
+      } else {
+        expect(reply).toEqual({ status: 503, body: null });
+        expect(f.observer.requests).toEqual([]);
+      }
+      expect(await f.request(route)).toEqual({ status: 503, body: null });
+      expect(f.rename).not.toHaveBeenCalled();
+      expect(await f.disk()).toEqual(before);
+      expect(await fs.readdir(f.root, { recursive: true })).toEqual(files);
+    } finally {
+      await f.close();
+    }
+  },
+);

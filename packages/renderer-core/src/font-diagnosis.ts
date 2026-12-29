@@ -4,11 +4,12 @@ import {
   assertSourceWritable,
   brokenFontReferences,
   openStorageDirectory,
-  verifyStorageFile,
   selectableFont,
   type RendererDatabase,
 } from "@latex-renderer/database";
 import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
+import type { FontRepair } from "./font-repair.js";
+import { diagnoseFile } from "./font-repair-storage.js";
 
 export async function diagnoseFonts(
   db: RendererDatabase,
@@ -16,8 +17,24 @@ export async function diagnoseFonts(
   repair: string | undefined,
   authorize: () => void,
   audit: (id: string) => void,
+  scoped?: { userId: string; minimumFree: number; target: FontRepair },
 ) {
   authorize();
+  // A scoped plan can never authorize the inventory's expired-upload
+  // cleanup, or vice versa. No route constructs this internal capability.
+  if (scoped) {
+    const { diagnoseRegistration } = await import("./font-repair.js");
+    return diagnoseRegistration(
+      db,
+      root,
+      repair,
+      authorize,
+      audit,
+      scoped.userId,
+      scoped.minimumFree,
+      scoped.target,
+    );
+  }
   const now = nowIso();
   const findings: { kind: string; id: string }[] = [];
   const limit = 500;
@@ -63,21 +80,8 @@ export async function diagnoseFonts(
       }
       continue;
     }
-    try {
-      await verifyStorageFile(
-        root,
-        "fonts/" + sha256,
-        { size: Number(row.size), sha256 },
-        "Font",
-      );
-    } catch (err) {
-      report(
-        (err as NodeJS.ErrnoException).code === "ENOENT"
-          ? "missing"
-          : "damaged",
-        id,
-      );
-    }
+    const issue = await diagnoseFile(root, { size: Number(row.size), sha256 });
+    if (issue) report(issue, id);
   }
   const directory = await openStorageDirectory(root, ["fonts"]).catch(
     (err: unknown) => {

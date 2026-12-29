@@ -176,10 +176,35 @@ it("checks the session and CSRF before upload, limits streams and hides private 
     headers: mutation("user"),
     body: JSON.stringify({ projectId, revisionId: created.revisionId }),
   });
-  expect(await check.json()).toMatchObject({
-    unavailable: [],
-    truncated: true,
+  const legacy = (await check.json()) as Record<string, unknown>;
+  expect(legacy).toMatchObject({ unavailable: [], truncated: true });
+  expect(legacy).not.toHaveProperty("diagnosis");
+  const diagnose = (headers: Record<string, string>, extra = {}) =>
+    app.request(path + "/check", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        projectId,
+        revisionId: created.revisionId,
+        diagnosis: { characters: "字" },
+        ...extra,
+      }),
+    });
+  expect((await diagnose(headers)).status).toBe(403);
+  const hidden = await diagnose(mutation("other"));
+  expect(hidden.status).toBe(404);
+  expect(await hidden.text()).not.toContain(id);
+  expect((await diagnose(mutation("user"), { fontIds: [] })).status).toBe(400);
+  const extended = await responseContract("app")(
+    "POST /fonts/check",
+    await diagnose(mutation("user")),
+    200,
+  );
+  expect(extended).toEqual({
+    ...legacy,
+    diagnosis: { truncated: true, items: [] },
   });
+  expect(revisionFontIds(database, created.revisionId)).toEqual([id]);
   const denied = await app.request(path + "/diagnose", {
     method: "POST",
     headers: mutation("user"),

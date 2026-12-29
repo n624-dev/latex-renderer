@@ -6,8 +6,8 @@ description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele a
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "19349c30eb59"
-translatedFrom: "ec47bc64b753"
+revision: "fe745e32b603"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Valitse kansio tai ZIP ja paina **Lähetä muuntamatta**. Tilapäinen Source tal
 Kolmen työn rajaan lasketaan myös työt, joiden tilaa ei tiedetä. Jos asiakirjoja on odottamassa, valitse yhteyden palattua **Lähetä uudelleen**. Selain jatkaa hyväksyttyjen töiden tilan tarkistamista.
 
 Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohdasta **Kohde ja tulostusasetukset → Ladontamoottori**. [Renderöintiympäristöstä](/app/environment/) näet käytettävissä olevat moottorit ja sen, onko PDF, SVG ja SVG-kuvien sijainti tarkistettu. pLaTeX ja upLaTeX tarvitsevat palvelimelle japanin kielikokoelman.
+
+**Tarkista fontit** Avaa ladattu lähde tai tallennetun version valikko. Tarkistus käyttää valittua moottoria ja fontteja. Se ei lataa eikä korvaa fontteja. Tallenna muutokset uutena versiona. **Näyteteksti (valinnainen, enintään 32 UTF-16-yksikköä)** — Vain erilliset merkit tarkistetaan, jos suoritusympäristössä tunnistetaan yksi kirjasinleikkaus. Tarkistamattomiakin merkkejä saatetaan tukea. Pelkkä rekisteröinti ei vahvista latausta, merkkien muotoilua tai upotusta PDF-tiedostoon. Tarkista loki ja PDF.
 
 **[Lisäfontit](/app/fonts/)** — Anna lähetyksen yhteydessä versio, lisenssin nimi ja koko lisenssiteksti. Valitse fontit muunnosasetuksissa tai tallentaessasi versiota editorissa. Vain ylläpitäjät voivat jakaa fontteja. Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB. Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa. Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset. Työn tai tallennetun version käyttämää fonttia ei voi poistaa.
 

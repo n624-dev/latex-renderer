@@ -6,8 +6,8 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "c392ce11f211"
-translatedFrom: "ec47bc64b753"
+revision: "71b4a80df4d3"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Velg en mappe eller ZIP og trykk på **Last opp uten å konvertere** for å lagr
 Jobber med ukjent status teller med i grensen på tre. Hvis dokumenter venter, velger du **Send på nytt** når forbindelsen er tilbake. Nettleseren fortsetter å sjekke statusen til godkjente jobber.
 
 Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utdatavalg → Motor**. I [renderingsmiljøet](/app/environment/) ser du hvilke motorer som finnes, og om PDF, SVG og SVG-plassering er verifisert. pLaTeX og upLaTeX krever den japanske språksamlingen på serveren.
+
+**Sjekk skrifter** Åpne den opplastede kilden eller menyen for en lagret versjon. Kontrollen bruker valgt motor og valgte skrifter. Ingen skrifter lastes ned eller erstattes. Lagre endringene som en ny versjon. **Eksempeltekst (valgfritt, opptil 32 UTF-16-enheter)** — Bare frittstående tegn kontrolleres når én skriftvariant kan identifiseres i kjøremiljøet. Ukontrollerte tegn kan være støttet. Registrering alene bekrefter ikke innlasting, tegnforming eller innbygging i PDF-filen. Kontroller loggen og PDF-filen.
 
 **[Ekstra skrifter](/app/fonts/)** — Oppgi versjon, lisensnavn og hele lisensen når du laster opp. Velg skrifter i konverteringsvalgene eller når du lagrer en versjon i redigeringsverktøyet. Bare administratorer kan dele skrifter. Krever LuaLaTeX eller XeLaTeX. Variable skrifter krever LuaLaTeX. Maks 16 filer og 64 MiB totalt. Lagre versjonen for å bruke skriftene i neste forhåndsvisning. Eksisterende jobber beholder versjonen. Deaktivering hindrer nye konverteringer. Versjoner som brukes av jobber eller versjoner kan ikke slettes.
 

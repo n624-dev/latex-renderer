@@ -1,3 +1,4 @@
+import { fontCheckFixture, own } from "../fixtures/fonts.js";
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type {
@@ -53,7 +54,7 @@ function selection(number: number, jobId: string | null): ProjectFinalVersion {
   };
 }
 
-it("sets, replaces and clears the Project final version only after showing the effect", async () => {
+async function projectPage(fontIds?: string[]) {
   const page = await newTestPage(browser, { locale: "en" });
   const updates: ProjectFinalVersionUpdate[] = [];
   let current: ProjectFinalVersion = {
@@ -80,6 +81,7 @@ it("sets, replaces and clears the Project final version only after showing the e
           revisions: [
             {
               id: revisionId,
+              fontIds,
               revisionNumber: 4,
               displayName: "Submission",
               originalFilename: "main.tex",
@@ -129,6 +131,56 @@ it("sets, replaces and clears the Project final version only after showing the e
     });
   });
   await page.goto(`${origin}/app/projects/${projectId}/`);
+  return {
+    page,
+    updates,
+    changeElsewhere: () => {
+      conflict = true;
+    },
+  };
+}
+
+it("checks saved fonts using only the revision identity and sample", async ({
+  annotate,
+}) => {
+  const { page, updates } = await projectPage([own.id]);
+  try {
+    const calls: unknown[] = [];
+    await page.route("**/app/api/v1/fonts/check", async (route) => {
+      calls.push(route.request().postDataJSON());
+      await route.fulfill({ json: fontCheckFixture() });
+    });
+    await page.locator("#app-project-detail tbody summary").click();
+    await page.locator("[data-font-check]").press("Enter");
+    const dialog = page.locator("dialog[open]");
+    await dialog.locator(".pinned-fonts").waitFor();
+    expect(calls).toEqual([]);
+    const sample = dialog.locator(".font-check input");
+    await sample.fill("A字e\u0301");
+    await sample.press("Enter");
+    await dialog.getByText(text.fontChoose).waitFor();
+    expect(calls).toEqual([
+      { projectId, revisionId, diagnosis: { characters: "A字e\u0301" } },
+    ]);
+    expect(await dialog.innerText()).toContain(text.fontSelected);
+    expect(
+      await dialog.locator("a[href*='edit/']").getAttribute("href"),
+    ).toContain("?revision=" + revisionId);
+    if (process.env.CI)
+      await annotate("Saved revision font check", {
+        contentType: "image/png",
+        body: await page.screenshot(),
+      });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    expect(updates).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+it("sets, replaces and clears the Project final version only after showing the effect", async () => {
+  const { page, updates, changeElsewhere } = await projectPage();
   const detail = page.locator("#app-project-detail"),
     section = detail.locator(".fin");
   const status = page.locator("#app-project-status");
@@ -177,7 +229,7 @@ it("sets, replaces and clears the Project final version only after showing the e
   await dialog.locator("button[type=submit]").click();
   await expect.poll(() => status.textContent()).toBe(text.finalVersionCleared);
   await section.waitFor({ state: "hidden" });
-  conflict = true;
+  changeElsewhere();
   await history();
   await button(jobs.second).click();
   await expect

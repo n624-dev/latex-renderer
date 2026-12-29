@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "7045d0a8299b"
-translatedFrom: "92e2316d6fcf"
+revision: "7342b4250ec3"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -54,7 +54,7 @@ Kurulu bağımsız sunucuda tarayıcının genel bakış sayfasından veya termi
 
 [Admin Web](/admin/system/) — **HTTPS yapılandırma yönetimi**
 
-Yönetim paneli otomatik güncelleme ilkesini, uygunluğu veya kurtarma gerekip gerekmediğini doğrulayamıyor. Kendi proxy sunucunuzu ayrı yönetmeye devam edin.
+`n624-latex admin system status --json` HTTPS yönetim durumunu gösterir. Güncelleme yardımcısı geçerli durumu doğrulayamazsa `unavailable` görünür. `managed` tek başına otomatik güncellemelere izin vermez. Kendi proxy sunucunuzu ayrı yönetmeye devam edin.
 
 - Sunucuda ilkeyi kontrol edin — `sudo n624-latex server config ingress-policy status --format text`
 - Kurulum kesildiyse kontrol edin — `sudo n624-latex server config status`

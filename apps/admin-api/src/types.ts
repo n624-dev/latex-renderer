@@ -37,6 +37,7 @@ export interface HttpServices {
 }
 
 export interface AdminDependencies extends RenderStorageLimits {
+  httpsStatusSource?: import("./services/https-management.js").HttpsStatusSource;
   hostnameEvidence?: ReturnType<
     typeof import("./services/hostname-evidence.js").hostnameEvidence
   >;

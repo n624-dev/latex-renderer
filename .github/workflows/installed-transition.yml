@@ -120,6 +120,14 @@ jobs:
           path: ${{ runner.temp }}/transition.jsonl
           retention-days: 7
           if-no-files-found: error
+      - name: Retain restricted font evidence after branch recovery
+        if: contains(github.workflow_ref, '/server-update-validation.yml@refs/heads/') && !inputs.ingress_rehearsal && matrix.image == 'debian' && matrix.mode == 'classic' && matrix.baseline == 'earliest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: font-proof-${{ inputs.commit }}-${{ matrix.architecture }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/font-proof/
+          retention-days: 7
+          if-no-files-found: error
       - name: Classify failed hosted cell
         if: failure()
         env:

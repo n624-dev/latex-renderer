@@ -549,6 +549,7 @@ describe("admin API cleanup", () => {
   );
 
   it("awaits asynchronous Worker and HTTP service readers in admin status and rendering health", async () => {
+    const generation = vi.fn(() => Promise.resolve("f".repeat(64)));
     const services = {
       managed: true,
       services: [
@@ -563,6 +564,7 @@ describe("admin API cleanup", () => {
       undefined,
       () => Promise.resolve({ operational: true, state: "idle" }),
       () => Promise.resolve(services),
+      { generation, read: vi.fn(() => Promise.resolve(null)) },
     );
     const status = await app.request("/admin/api/v1/system/status", {
       headers: { "Cf-Access-Jwt-Assertion": "test" },
@@ -570,6 +572,7 @@ describe("admin API cleanup", () => {
     expect(status.status).toBe(200);
     const body: unknown = await status.json();
     expect(body).not.toHaveProperty("httpsManagement");
+    expect(generation).not.toHaveBeenCalled();
     expect(body).toMatchObject({
       reverseProxyWarning: null,
       rendering: { operational: true, state: "idle" },
@@ -1116,6 +1119,7 @@ function adminApp(
   storageRoot = "/nonexistent",
   workerStatus?: AdminDependencies["workerStatus"],
   httpServices?: AdminDependencies["httpServices"],
+  httpsStatusSource?: AdminDependencies["httpsStatusSource"],
 ) {
   const database = new RendererDatabase(":memory:");
   databases.push(database);
@@ -1169,6 +1173,7 @@ function adminApp(
     database,
     ...(workerStatus && { workerStatus }),
     ...(httpServices && { httpServices }),
+    ...(httpsStatusSource && { httpsStatusSource }),
     apiKeys,
     renderTickets: { tickets, rendererPublicUrl: "https://latex.example.com" },
     browserAuth: legacyTestBrowserAuth(database, access),

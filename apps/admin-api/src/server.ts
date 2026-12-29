@@ -30,6 +30,7 @@ import { NotificationDelivery } from "./services/notification-delivery.js";
 import { createNotificationMonitor } from "./services/notification-monitor.js";
 import { ImageManagerClient } from "./services/image-manager.js";
 import { UpdateManagerClient } from "./services/update-manager.js";
+import { environmentIngressGeneration } from "../../../packages/server-setup-core/src/ingress-generation.mjs";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -100,7 +101,17 @@ const deps: AdminDependencies = {
   storageRoot: required("STORAGE_ROOT"),
   rendererVersion: required("RENDERER_IMAGE"),
   ...(imageManager ? { imageManager } : {}),
-  ...(updateManager ? { updateManager } : {}),
+  ...(updateManager
+    ? {
+        updateManager,
+        httpsStatusSource: {
+          generation: () =>
+            Promise.resolve(environmentIngressGeneration(process.env)),
+          read: (nonce: string, signal: AbortSignal) =>
+            updateManager.ingressStatus(nonce, signal),
+        },
+      }
+    : {}),
   ...loadResourceLimits(process.env),
   maxOutputBytes: positiveBytesEnvironment(
     process.env,

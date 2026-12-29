@@ -120,4 +120,14 @@ elif [[ $ingress == true ]]; then
 else
     jq -se --arg sha "$SOURCE_COMMIT" --arg digest "sha256:${digest%% *}" --arg mode "$mode" \
         --arg arch "$CI_ARCHITECTURE" --arg baseline "${TRANSITION_BASELINE:-earliest}" -f "$fixture_dir/transition-evidence.jq" "$evidence"
+    # Spend only unused phase time, after the five restore records pass.
+    if [[ ${#ref[@]} == 1 && $label == debian && $mode == classic && ${TRANSITION_BASELINE:-earliest} == earliest ]]; then
+        stage=font-inspection
+        (( spare > 90 ))
+        budget=$((spare > 3630 ? 3600 : spare - 30))
+        run_docker "${budget}s" "${driver[@]}" -e SOURCE_COMMIT -e CI_ARCHITECTURE -e GITHUB_RUN_ATTEMPT \
+            "$name" /bin/bash deploy/ci/test-hosts/font-guest.sh "sha256:${digest%% *}"
+        run_docker 20s cp "$name:/var/lib/font-proof" "$RUNNER_TEMP/font-proof"
+        test -s "$RUNNER_TEMP/font-proof/result.json"
+    fi
 fi

@@ -6,8 +6,8 @@ description: Configure autenticação, HTTPS e limites de execução em um servi
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "206c45dfc8bd"
-translatedFrom: "92e2316d6fcf"
+revision: "50c2a4ac6b19"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -54,7 +54,7 @@ Em um servidor independente já instalado, abra **Atualizar a configuração HTT
 
 [Admin Web](/admin/system/) — **Gestão da configuração HTTPS**
 
-O painel não consegue verificar a política e os requisitos de atualização automática nem a necessidade de recuperação. Continue gerenciando seu próprio proxy separadamente.
+`n624-latex admin system status --json` mostra o estado da gestão de HTTPS. Se o serviço de atualização não puder verificar o estado atual, aparece `unavailable`. `managed` por si só não autoriza atualizações automáticas. Continue gerenciando seu próprio proxy separadamente.
 
 - Consultar a política no servidor — `sudo n624-latex server config ingress-policy status --format text`
 - Verificar após interrupção da configuração — `sudo n624-latex server config status`

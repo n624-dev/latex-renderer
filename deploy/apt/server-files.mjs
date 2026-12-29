@@ -4,6 +4,18 @@ import { URL } from "node:url";
 
 // Only the host side of the two snapshots. The release supplies its own
 // entry, observer, unit templates, LAN manifest and executable.
+export const statusScripts = [
+  "ingress-status-entry.mjs",
+  "ingress-status-host.mjs",
+  "ingress-status.mjs",
+];
+export const statusModules = [
+  ...statusScripts.map((name) => "deploy/scripts/" + name),
+  ...["https-management", "ingress-generation"].map(
+    (name) => "packages/server-setup-core/src/" + name + ".mjs",
+  ),
+];
+
 export const ingressScripts = [
   "ingress-preload.mjs",
   "ingress-runtime.mjs",
@@ -78,6 +90,7 @@ export async function checkServerFiles(server, contents, tools) {
   const files = [
     ...tools.map((name) => "deploy/scripts/" + name),
     ...ingressModules,
+    ...statusModules,
   ];
   function metadata(relative, mode) {
     const path = " ./usr/lib/n624-latex/server/" + relative;
@@ -109,7 +122,9 @@ export async function checkServerFiles(server, contents, tools) {
   }
   for (const name of await readdir(join(server, "deploy/scripts")))
     if (
-      (name.startsWith("ingress-") && !ingressScripts.includes(name)) ||
+      (name.startsWith("ingress-") &&
+        !ingressScripts.includes(name) &&
+        !statusScripts.includes(name)) ||
       name.startsWith("public-address-return")
     )
       throw new Error(`Unexpected packaged ingress script ${name}`);

@@ -305,7 +305,15 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
       checkedAt: "2026-12-24T01:00:00.000Z",
     },
   ];
+  const generation = "f".repeat(64);
+  const readHttps = vi
+    .fn<(nonce: string) => Promise<string | null>>()
+    .mockResolvedValue(null);
   const app = createAdminApp({
+    httpsStatusSource: {
+      generation: () => Promise.resolve(generation),
+      read: readHttps,
+    },
     healthComponents: () =>
       Promise.resolve({
         checkedAt: "2026-11-27T00:00:00.000Z",
@@ -622,6 +630,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     403,
   );
   expect(proxy).not.toHaveBeenCalled();
+  expect(readHttps).not.toHaveBeenCalled();
   let monotonicTime = 0;
   const clock = vi
     .spyOn(performance, "now")
@@ -708,6 +717,49 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
     reverseProxyWarning: null,
   });
+  const reader = key("admin", ["admin:system:read"], "https-reader");
+  for (const status of [
+    { policy: "managed", eligibility: "host-unproven", recovery: "none" },
+    {
+      policy: "confirmation-required",
+      eligibility: "management-unconfirmed",
+      recovery: "none",
+    },
+    { policy: "disabled", eligibility: "disabled", recovery: "none" },
+    {
+      policy: "unmanaged",
+      eligibility: "configuration-changed",
+      recovery: "none",
+    },
+    { ...httpsManagement, recovery: "setup-pending" },
+    { ...httpsManagement, recovery: "reload-pending" },
+  ]) {
+    readHttps.mockImplementationOnce((nonce) =>
+      Promise.resolve(
+        JSON.stringify({
+          version: 1,
+          nonce,
+          generation,
+          checkedAt: Date.now(),
+          status,
+        }),
+      ),
+    );
+    const result = await conform(
+      "GET /system/status",
+      await call("GET", "/system/status", reader),
+      200,
+    );
+    expect(result).toMatchObject({
+      httpsManagement: status,
+      reverseProxyWarning: null,
+    });
+    expect(JSON.stringify(result)).not.toContain(generation);
+  }
+  readHttps.mockRejectedValueOnce(new Error("/private/record"));
+  const lost = await check("GET", "/system/status", 200);
+  expect(lost).toMatchObject({ httpsManagement, reverseProxyWarning: null });
+  expect(JSON.stringify(lost)).not.toContain("/private/record");
   clock.mockRestore();
   await check("GET", "/system/config", 200);
   const plan = (await check("POST", "/system/retention", 200, {

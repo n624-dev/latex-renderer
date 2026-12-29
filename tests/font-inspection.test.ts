@@ -710,3 +710,59 @@ it("requires the mounted Brotli version and a distinct WOFF2 output", () => {
     plan.verify(compressed, reply(receipt, identity(compressed), compressed)),
   ).toThrow();
 });
+
+it("binds the transformed recipe to the signed snapshot, review and exact output", () => {
+  const { review, compressed, output, reply, prefix, face, glyph } = webReply();
+  review.entry.filename = "Demo.woff2";
+  const plan = prepareFontSupply(review, compressed);
+  const hash = "b".repeat(64);
+  // Synthetic package versions, independent of the architecture under test.
+  const decoder = "glyf+loca+hmtx 20261224T235959Z 1.2-3 4.5-6 " + hash;
+  const receipt = prefix
+    .replace("1 woff ", "2 woff2 ")
+    .replace(
+      " " + process.versions.zlib + " ",
+      " " + defined(process.versions.brotli) + " ",
+    )
+    .replace("ttf ", "ttf " + decoder + " ");
+  const result = plan.verify(compressed, reply(receipt));
+  expect(result.provenance).toEqual(review);
+  expect(result.inspection).toMatchObject({
+    original: review.entry.original,
+    output: review.output,
+    unpack: {
+      format: "woff2",
+      tool: { name: "sfnt-unpack", version: "2" },
+      options: identity(defined(result.optionsBytes)),
+    },
+  });
+  expect(JSON.parse(defined(result.optionsBytes).toString())).toMatchObject({
+    transforms: "glyf+loca+hmtx",
+    decoder: {
+      name: "woff2-reader",
+      version: "1",
+      sha256: hash,
+      libwoff1: "1.2-3",
+      libbrotli1: "4.5-6",
+      snapshot: "20261224T235959Z",
+    },
+    maxSfntBytes: 32 * 1024 ** 2,
+    rejectGarbageAfterEnd: true,
+  });
+  const other = Buffer.alloc(output.length);
+  for (const frame of [
+    reply(receipt.replace(decoder + " ", "")),
+    reply(receipt.replace("2 woff2", "1 woff2")),
+    reply(receipt.replace("20261224", "20261223")),
+    reply(receipt.replace("glyf+loca+hmtx", "glyf")),
+    reply(receipt.replace("1.2-3", "../tool")),
+    reply(receipt.replace(hash, hash.slice(1))),
+    reply(receipt.replace("ttf", "otf"), { format: "otf" }),
+    reply(receipt.replace(glyph, "")),
+    reply(receipt, identity(other), other),
+    reply(receipt, { faces: [{ ...face, family: "Other" }] }),
+    reply(receipt, { faces: [{ ...face, variable: true }] }),
+    reply(receipt, { faces: [{ ...face, fsType: 2 }] }),
+  ])
+    expect(() => plan.verify(compressed, frame)).toThrow();
+});

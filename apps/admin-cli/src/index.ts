@@ -62,6 +62,7 @@ import { formatTerminal } from "../../../packages/server-setup-core/src/terminal
 import { locale as terminalLocale, words } from "./terminal.js";
 import { configureAdminHelp } from "./help.js";
 import { auditText } from "./audit.js";
+import { systemStatusOutput } from "./system-status.js";
 import { openAdminMenu } from "./menu.js";
 import {
   pollUpdateOperation,
@@ -856,9 +857,15 @@ sources
     print({ id, accepted: true });
   });
 const system = program.command("system");
-system
-  .command("status")
-  .action(async () => print(await request("GET", "/system/status")));
+system.command("status").action(async () => {
+  const value = await request("GET", "/system/status");
+  const text =
+    !jsonOutput() &&
+    (inMenu || program.opts<{ format?: string }>().format === "text");
+  const status = systemStatusOutput(value, text);
+  if (text && status) process.stdout.write(textView(status));
+  else print(status ?? value);
+});
 type EffectiveSetting = {
   key: string;
   value: number | "off";

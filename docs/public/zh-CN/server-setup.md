@@ -6,8 +6,8 @@ description: 从浏览器或终端为已准备好的服务器配置身份验证�
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "e73e78866415"
-translatedFrom: "92e2316d6fcf"
+revision: "97b18d7b5535"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -54,7 +54,7 @@ Access 默认开启，OIDC 默认关闭。 `authentication.accessRequestsEnabled
 
 [Admin Web](/admin/system/) — **HTTPS 配置管理**
 
-管理界面无法核实自动更新策略、是否符合更新条件以及是否需要恢复。请继续单独管理自有代理。
+`n624-latex admin system status --json` 显示 HTTPS 管理状态。更新助手无法验证当前状态时，显示 `unavailable`。`managed` 本身并不表示可以自动更新。请继续单独管理自有代理。
 
 - 在服务器上检查策略 — `sudo n624-latex server config ingress-policy status --format text`
 - 设置中断后检查 — `sudo n624-latex server config status`

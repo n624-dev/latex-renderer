@@ -21,6 +21,7 @@ interface CacheTarget {
 
 interface CacheInput extends CacheTarget {
   inputSha256: string;
+  challenge?: string;
   fonts: { inspection: FontInspection; bytes: Buffer }[];
 }
 
@@ -113,7 +114,40 @@ async function prepareCache(
     inspections.push(checkedInspection(file, target.engine, result));
   }
   assertDistinctFontFaces(inspections);
-  const inputSha256 = sha256Hex(JSON.stringify({ ...target, inspections }));
+  const { bytes, cache, inputSha256 } = await generateVerifiedCache(
+    target,
+    inspections,
+    (hash) => copyBlob(staged.blobs, hash),
+    generateAndLoad,
+    signal,
+    check,
+  );
+  return {
+    blobs: staged.blobs,
+    bytes,
+    metadata: {
+      ...target,
+      inputSha256,
+      cache,
+      inspections,
+      releases: staged.releases,
+      plan: staged.plan,
+    },
+  };
+}
+
+export async function generateVerifiedCache(
+  target: CacheTarget,
+  inspections: FontInspection[],
+  read: (hash: string) => Buffer,
+  generateAndLoad: FontPackPreparation["generateAndLoad"],
+  signal: AbortSignal,
+  check: () => void,
+  challenge?: string,
+) {
+  const inputSha256 = sha256Hex(
+    JSON.stringify({ ...target, inspections, challenge }),
+  );
   const expected = inspections.flatMap(({ output, faces }) =>
     faces.map(({ index }) => ({ sha256: output.sha256, faceIndex: index })),
   );
@@ -122,9 +156,10 @@ async function prepareCache(
     {
       ...target,
       inputSha256,
+      ...(challenge !== undefined && { challenge }),
       fonts: inspections.map((inspection) => ({
         inspection: structuredClone(inspection),
-        bytes: copyBlob(staged.blobs, inspection.output.sha256),
+        bytes: read(inspection.output.sha256),
       })),
     },
     signal,
@@ -148,18 +183,7 @@ async function prepareCache(
   const bytes = copy(result.bytes);
   if (sha256Hex(bytes) !== cache.sha256)
     throw new Error("Damaged generated font cache");
-  return {
-    blobs: staged.blobs,
-    bytes,
-    metadata: {
-      ...target,
-      inputSha256,
-      cache,
-      inspections,
-      releases: staged.releases,
-      plan: staged.plan,
-    },
-  };
+  return { bytes, cache, inputSha256 };
 }
 
 type Generation = Awaited<ReturnType<typeof prepareCache>>;

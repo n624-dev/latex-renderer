@@ -6,8 +6,8 @@ description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fr
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "786c9aaa5751"
-translatedFrom: "ec47bc64b753"
+revision: "dd518083ba55"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Vælg en mappe eller ZIP, og tryk på **Upload uden konvertering** for at gemme 
 Job med ukendt status tæller med i grænsen på tre. Hvis dokumenter venter, skal du vælge **Send igen**, når forbindelsen er tilbage. Browseren genoptager kontrollen af accepterede job.
 
 Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination og outputindstillinger → Motor**. I [renderingsmiljøet](/app/environment/) kan du se de tilgængelige motorer, og om PDF, SVG og SVG-placering er verificeret. pLaTeX og upLaTeX kræver den japanske sprogsamling på serveren.
+
+**Tjek skrifttyper** Åbn den uploadede kilde eller menuen for en gemt version. Kontrollen bruger den valgte motor og de valgte skrifttyper. Ingen skrifttyper hentes eller erstattes. Gem ændringerne som en ny version. **Eksempeltekst (valgfri, højst 32 UTF-16-enheder)** — Kun enkeltstående tegn kontrolleres, når én skriftvariant kan identificeres i kørselsmiljøet. Ukontrollerede tegn kan være understøttet. Registrering alene bekræfter ikke indlæsning, tegnformning eller indlejring i PDF-filen. Kontrollér loggen og PDF-filen.
 
 **[Ekstra skrifttyper](/app/fonts/)** — Angiv version, licensnavn og hele licensteksten ved upload. Vælg skrifttyper under konvertering eller når du gemmer en version i editoren. Kun administratorer kan dele dem. Kræver LuaLaTeX eller XeLaTeX. Variable skrifttyper kræver LuaLaTeX. Højst 16 filer og 64 MiB i alt. Gem versionen for at bruge skrifttyperne i næste forhåndsvisning. Eksisterende job beholder versionen. Deaktivering blokerer nye konverteringer. Versioner i brug af job eller versioner kan ikke slettes.
 

@@ -211,7 +211,17 @@ export function localFontCatalogue(snapshot: {
       if (resolve(entry.source) !== row) throw unavailable();
       return { bytes, ...structuredClone({ entry, member, output }) };
     }
-    return { matches, reviewed, acquire };
+    // Keep the exact reviewed destination and member in the confirmation
+    // digest without exposing either path to the preparation interface.
+    function repairBinding(pin: FontSource) {
+      const row = resolve(pin);
+      if (row)
+        return {
+          review: sha256Hex(JSON.stringify(row)),
+          member: sha256Hex(JSON.stringify(row.member)),
+        };
+    }
+    return { matches, reviewed, acquire, repairBinding };
   };
 }
 

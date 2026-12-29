@@ -107,6 +107,7 @@ export async function ingressInstallationEvidence(
   manualOverride,
   { run, read },
   beforeStart,
+  shippedUnit,
 ) {
   try {
     if (manualOverride !== false) throw new Error("Ingress policy override");
@@ -124,7 +125,10 @@ export async function ingressInstallationEvidence(
       gid: 0,
       maximum: 65536,
     });
-    if (installed !== (await readFile(shipped, "utf8")))
+    if (
+      !installed ||
+      installed !== (shippedUnit ?? (await readFile(shipped, "utf8")))
+    )
       throw new Error("Changed ingress unit");
 
     // A successful ServerInstallStore.read proves these invariants. Only

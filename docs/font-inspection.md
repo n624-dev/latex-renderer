@@ -52,21 +52,28 @@ evidence, or the direct B6 acquisition fields `entry`, `member: null` and
 `output` alongside the bytes. The [Worker](../apps/renderer-worker/src/font-supply-inspection.ts)
 snapshots the record and verifies the original before Docker. For a review,
 the artifact must match that original and the output must match its pin,
-ordered faces and engine eligibility. Archive members await B5 verification.
+ordered faces and engine eligibility. Archive members use the B5 path below.
 Only an explicit unpack grant permits opening either web format.
 
 - [WOFF](https://www.w3.org/TR/WOFF/) accepts stored and zlib tables.
   [WOFF2](https://www.w3.org/TR/WOFF2/#table_dir_format) accepts one Brotli
-  stream with null transforms only. The mounted Node supplies both codecs.
-  Transformed `glyf`, `loca` and `hmtx` require a pinned WOFF2 table decoder
-  inside the reader with bounded reconstruction and independent preservation
-  checks. They stay disabled. Wrapped collections, signatures, optional
-  metadata and private blocks are also outside this profile.
+  stream. The mounted Node supplies both codecs. Wrapped collections,
+  signatures, optional metadata and private blocks stay outside this profile.
 - Require at most 128 tables, exact declared and computed lengths, bounded
   decompression with no trailing stream data, and at most 32 MiB of SFNT.
-  Restore the same outline format and table bytes, rebuilding the directory,
-  zero padding and whole-file checksum adjustment. WOFF uses physical order
-  and WOFF2 uses directory order. Keep the entire original separately.
+  WOFF and null-transform WOFF2 rebuild the directory, padding and checksum
+  adjustment in physical and directory order respectively.
+- For TrueType transforms, check the paired `glyf` and `loca` flags, glyph
+  stream sizes and `hmtx` bearing flags. Cap the expanded stream separately
+  at 32 MiB. Only inside the restricted reader, pass the original to the
+  [Debian decoder](../renderer/PROVENANCE.md#woff2-inspection) by pipe.
+  Its fixed memory sink allows 32 MiB, independent of the declared SFNT
+  size. The subprocess has 30 seconds within the existing outer deadline
+  and shares the container memory limit. Both file size limits must be zero.
+  Missing tools and abnormal exits fail closed. No scratch files are needed.
+  Glyph encoding and padding can change. Compare every unchanged table
+  byte for byte except the checksum adjustment, inspect the complete output
+  like a direct TTF and retain the entire original separately.
 - OTC uses the existing TTC checks on the same bytes. Only the TeX filename
   ends in `.ttc`. The original name stays in `provenance`. There is no
   second payload or unpack record.
@@ -75,7 +82,10 @@ The reader sends a space-separated ASCII receipt (4 KiB maximum), LF,
 the usual output frame (512 KiB maximum), LF and the exact web font output
 bytes. Receipt fields are recipe version, input format, length, SHA-256,
 Node version, codec version (a dash for OTC), output format and one
-`glyphCount:cmapSha256` per face in order. The host checks the receipt
+`glyphCount:cmapSha256` per face in order. Only transformed WOFF2 uses
+recipe 2. Between the output format and the single glyph record it adds
+the transform set, signed snapshot timestamp, Debian versions of `libwoff1`
+and `libbrotli1`, and the adapter SHA-256. The host checks the receipt
 and rehashes the payload. Retain `originalBytes`, `bytes`, the exact
 `optionsBytes` when present, `provenance`, `inspection` and `glyphs` together.
 The count includes unmapped glyphs. A character-map digest identifies the
@@ -85,8 +95,98 @@ Before publication, B3 must bind these results and the supporting files
 to the registration, account for every blob and recheck authorization,
 rights and quota. Do not pass the extended frame through the legacy slot.
 The [restricted fixtures](../tests/font-inspection-restricted.test.ts)
-compare every reconstructed byte with the geometric input, including
-variation, substitution and character-map data.
+compare null-transform outputs byte for byte and repeat transformed
+decodes, checking metrics, variation, character maps and face evidence.
+
+## B5 archive inspection
+
+Call [inspectFontArchiveIsolated](../apps/renderer-worker/src/font-inspection.ts)
+under the same admission, lease, journal and cancellation rules. One restricted
+invocation shares the existing 60-second and 512 MiB ceilings across the archive
+and every font. This internal path has no production caller.
+
+- For manual ZIP, supply a trusted declaration with a simple `.zip` filename,
+  version, `original` for the whole ZIP and licence evidence applying to every
+  font. No member selector is accepted. All font files must pass. Basenames
+  must meet the usual filename rules and the resulting TeX names must be
+  distinct even across directories.
+- For [B6](font-supply-contract.md#b6-local-catalogue-and-source-boundary),
+  pass the bytes and the exact remaining fields of the authorized acquisition.
+  Only `github-releases` selects reviewed ZIP and only `debian-main` selects
+  Debian. Never construct a review from a client request. B7–9 still own
+  publisher, signature, expiry and source policy checks.
+- Both require explicit unpack permission. The [Worker verifier](../apps/renderer-worker/src/font-archive-inspection.ts)
+  snapshots the declaration or review and checks the outer size and SHA-256
+  before Docker. A binary stdin prefix contains that digest and, for a review,
+  SHA-256 of the exact UTF-8 member spelling, original digest and four-byte
+  original length. Only mode and outer length reach the command line.
+  The [reader](../packages/renderer-core/src/font-archive.ts) verifies the
+  artifact again, scans all entries and binds exactly one reviewed regular
+  member by name digest, size and hash before any WOFF decoding. The Worker
+  compares the returned spelling literally and rechecks original and output
+  bytes, faces and engines against the review.
+
+### Accepted archives
+
+- The [ZIP reader](../packages/renderer-core/src/font-zip.ts) accepts classic
+  single-disk stored or raw DEFLATE entries, optional signed data descriptors
+  and extended timestamps. Require directory order to cover every local
+  record exactly. Check headers, names, attributes, lengths, compressed stream
+  end and CRC even on unselected entries. Reject comments, other extra fields,
+  encryption, split and ZIP64 records. Cap the artifact and individual files
+  at 32 MiB, expanded bytes at 64 MiB, entries including directories at 64
+  and manual fonts at 16. Each inflation is capped by the verified remaining
+  budget and its entry length. Count actual bytes and separately cap the
+  inspected batch at 64 MiB.
+- [Debian](../packages/renderer-core/src/font-debian.ts) accepts the fixed
+  three-member ar envelope with `debian-binary` version 2.0. Skip the bounded
+  control member as opaque bytes, including maintainer scripts. Only the
+  internal data member can use plain TAR, simple gzip or XZ. The local image
+  already supplies `/usr/bin/xz` from `xz-utils`. Run it by pipe with fixed
+  arguments, an empty environment, one thread, 64 MiB decoder memory and a
+  30-second deadline. Cap actual data including headers and padding at 64 MiB.
+  Allow up to 256 short GNU or ustar regular files and directories with valid
+  checksums and zero padding. A consistent leading `./` is package framing.
+  Review the exact spelling after that prefix. Reject mixed forms, links,
+  extensions, sparse entries, Zstandard and trailing records. No standalone
+  TAR input, filesystem extraction, shell, package manager or script execution.
+- Only Debian data may also contain opaque `changelog.Debian.gz` and
+  `changelog.gz` directly under `usr/share/doc/<package>/`. The single
+  package component must match `[a-z0-9][a-z0-9+.-]{1,254}`. Each must be
+  a regular non-executable file of 20 bytes to 256 KiB with the gzip magic,
+  DEFLATE method and zero flags. The usual path, duplicate, TAR checksum,
+  padding, entry count and aggregate byte checks still apply. Skip these
+  files before font selection. Never inflate them, trust their claimed
+  expanded size or return them as members. Both ZIP modes reject them.
+- Both walks reuse the Source path and collision checks, including implicit
+  parents, depth 10 and Unicode normalization. Refuse backslashes, ambiguous
+  names, executable files, nested archives and special files. Apart from the
+  Debian exception, admit only supported font signatures and small UTF-8
+  accompanying texts such as licences and README files. Check each proposed
+  artifact for unsupported metadata or links before enabling its review.
+
+### Hosted isolation handoff
+
+Keep the three existing mounts. Archive modes also need the read-only
+compiled files `font-archive.js`, `font-zip.js` and `font-debian.js` from
+`packages/renderer-core/dist` and `source-path.js` from `packages/shared/dist`,
+all from the same release under `/work`. Check release assembly, service
+visibility, XZ and B4 decoder availability, effective limits and cleanup
+on both architectures. Run the [archive fixtures](../tests/font-archive-restricted.test.ts)
+separately from the other restricted suite on each exclusive daemon using
+the same disposable CI prerequisites below. The [frame fixtures](../tests/font-archive-inspection.test.ts)
+use opaque data and need no daemon.
+
+The reply starts with a one-byte count. Each record has big-endian lengths
+for member name (2 bytes), original (4) and inspection response (4), then
+32 digest bytes, UTF-8 name, original and unchanged B3 or B4 response.
+Budget for a manual reply of up to 137 MiB on the Worker plus private
+input and result snapshots. Measure peak memory and latency before admission.
+Keep `artifactBytes` and outer `provenance` private alongside each verified
+`files` result, including member spelling, per-file provenance, original,
+output and any B4 options and glyph evidence. Never expose a shared artifact.
+Discard the entire batch on failure. Do not send this frame through the
+legacy slot. Publication, evidence reservation and retention remain separate.
 
 ## Store and Worker handoff
 
@@ -145,7 +245,7 @@ and unsigned imports. No failure can select the legacy parser.
   readable and pinned on both architectures. Check Node linkage, cgroup
   delegation, actual memory use and worst-case transfer latency. Coordinate
   enabling both sides together. Registry references alone cannot satisfy
-  the local image ID check. No permission or image changes are included.
+  the local image ID check. Transformed WOFF2 requires the decoder image.
 - Keep evidence writes disabled until publication reserves and verifies
   all [registration files](font-supply-contract.md) before commit. The handoff itself needs no schema
   change or durable queue. Exclude temporary slots and local container
@@ -159,15 +259,22 @@ use an unprivileged disposable Linux runner with the normal compiled workspace,
 a compatible Node executable, existing rootless Docker and an already loaded
 validation Runtime. Set `DOCKER_HOST` to the runner's
 `unix:///run/user/<uid>/docker.sock`, leave `DOCKER_CONTEXT` unset and supply
-the local `sha256:…` image ID in `FONT_INSPECTION_TEST_IMAGE`. The suite skips
-only when the latter is absent. No existing workflow enables it. A successful
-run requires the effective sandbox checks, full fixture metadata, hostile
-input rejection and confirmed removal.
+the local `sha256:…` image ID in `FONT_INSPECTION_TEST_IMAGE`. Ordinary unit
+runs without that ID skip the Docker fixtures. In the
+[installed rehearsal](../deploy/ci/test-hosts/transition.md#restricted-font-inspection),
+`FONT_INSPECTION_REQUIRED=1` requires a verified local ID and the complete
+suite. A separate run of the packaged Node records effective cgroup, identity,
+privilege, mount, network and process limits. Each real reader also enforces
+its own checks before input. Require both transformed fixtures to repeat
+byte for byte, with unchanged originals, matching image pins, rejection of
+hostile inputs and verified cleanup.
 
 [Handoff fixtures](../tests/font-handoff.test.ts) use local intake slots and
 SQLite with a simulated reader and wake hint. Run on unprivileged Linux
-with procfs and flock. Before enabling production, also exercise distinct
-service accounts in a disposable installation, including idle activation,
-lost wakeups, Runtime refresh, termination between create and start, failed
-cleanup and restart with an occupied name. Run the restricted suite separately
-on amd64 and arm64 with an exclusive daemon per runner.
+with procfs and flock. The separate [guest handoff](../deploy/ci/test-hosts/font-handoff.mjs)
+uses the installed API and Worker accounts, compiled store and request
+processor, a private database and a direct TTF. The API has no Docker
+environment. The extended supply frame remains outside B3. Before enabling
+production, exercise both actual service units, normal admission, idle
+activation, lost wakeups, Runtime refresh, termination between create and
+start, failed cleanup and restart with an occupied name.

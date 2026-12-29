@@ -2324,6 +2324,168 @@ class UpdateHost(InheritedFixture):
               patch.dict(os.environ, INGRESS_REHEARSAL="true")):
             self.assertEqual(runtime._ingress_update_profile(), "host-unproven")
 
+    def test_packaged_status_worker_with_fixed_private_input(self):
+        # Exercise the real snapshot loader, worker pipe, classifier and
+        # encoder. Substitute only protected reads and service queries.
+        package = self.root / "packaged"
+        shutil.copytree(os.environ["FIXTURE_APT_SERVER"], package)
+        entry = package / "deploy/scripts/ingress-status-entry.mjs"
+        fixture = json.loads(os.environ["FIXTURE_INSTALLATION"])
+        fixture["properties"].update(ActiveState="active", SubState="running", MainPID=123, InvocationID=[1]*16)
+        sample = dict(checkedAt=1800000000000, nonce="d"*32, recovery="none", reason="host-unproven",
+                      shippedUnit=fixture["files"]["/etc/systemd/system/latex-renderer-ingress.service"])
+        entry.write_text("const fixture = " + self.encode(fixture) + ";\n" + """
+import cp from "node:child_process";
+import {syncBuiltinESMExports} from "node:module";
+import {ServerInstallStore} from "./server-install-store.mjs";
+Date.now = () => 1800000000000;
+ServerInstallStore.prototype.pendingTransaction = async () => "none";
+ServerInstallStore.prototype.read = async ({path}) => {
+  if (!Object.hasOwn(fixture.files,path)) throw new Error("Unexpected read");
+  return fixture.files[path];
+};
+cp.execFileSync = (file, args) => {
+  if (file === "/usr/bin/getent") return "latex-renderer:x:901:\\n";
+  if (file !== "/usr/bin/busctl") throw new Error("Unexpected command");
+  return JSON.stringify({data:fixture.properties[args.at(-1)]});
+};
+syncBuiltinESMExports();
+""" + entry.read_text())
+        with patch.object(runtime, "SERVER", str(package)), open(os.environ["FIXTURE_NODE"], "rb") as node:
+            tree = runtime.check_code_tree(str(package))
+            raw = runtime._status_worker(tree, node.fileno(), sample)
+            expected = dict(version=1, nonce=sample["nonce"],
+                            generation=json.loads(fixture["journal"]["after"]["ingressManagement"])["inputSha256"],
+                            checkedAt=sample["checkedAt"],
+                            status=dict(policy="managed", eligibility="host-unproven", recovery="none"))
+            self.assertEqual(raw, self.encode(expected).encode())
+            with self.assertRaises(ValueError):
+                runtime._status_worker(tree, node.fileno(), dict(sample, reason="eligible"))
+
+    def test_exact_status_request_precedes_mutating_admission(self):
+        nonce = "d"*32
+        raw = self.encode(dict(verb="ingress-status", nonce=nonce)).encode() + b"\n"
+        output = io.BytesIO()
+        with (patch.object(runtime, "_observe_ingress_status", return_value=b"bounded") as observe,
+              patch.object(runtime.sys, "stdout", SimpleNamespace(buffer=output)),
+              patch.object(runtime, "admission_locks") as ordinary,
+              patch.object(runtime, "dispatch") as dispatch,
+              patch.object(runtime.signal, "setitimer") as timer):
+            with patch.object(runtime.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(raw))):
+                runtime.main(["updater-helper"])
+            observe.assert_called_once_with(nonce)
+            self.assertEqual(output.getvalue(), b"bounded")
+            self.assertEqual([call.args[1] for call in timer.call_args_list], [0.75, 0])
+            for data in (raw[:-1], raw + raw, b" " + raw, raw.replace(b"{", b'{"path":"/etc",'),
+                         raw.replace(b"{", b'{"nonce":"other",'), raw.replace(nonce.encode(), b"A"*32),
+                         raw.replace(nonce.encode(), b"d"*31), raw.replace(nonce.encode(), b"d"*33)):
+                with self.subTest(data=data), self.assertRaises(SystemExit):
+                    runtime._status_request(data)
+            observe.assert_called_once()
+            observe.side_effect = TimeoutError("private")
+            with self.assertRaises(SystemExit) as error:
+                runtime._status_request(raw)
+            self.assertEqual(error.exception.code, os.EX_TEMPFAIL)
+            self.assertEqual(output.getvalue(), b"bounded")
+            ordinary.assert_not_called()
+            dispatch.assert_not_called()
+            self.assertFalse(runtime._status_request(b'{"verb":"apply-locked"}\n'))
+
+    def test_status_admission_never_waits_or_maintains_locks(self):
+        nonce = "d"*32
+        with (patch.object(runtime.grp, "getgrnam", return_value=SimpleNamespace(gr_gid=901)),
+              patch.object(runtime, "lock_helper") as serial,
+              patch.object(runtime, "generation_lock") as pin,
+              patch.object(runtime.time, "sleep") as sleep,
+              patch.object(self.host, "getppid", return_value=2)):
+            with self.assertRaises(runtime.GenerationBusy):
+                runtime._status_sample(nonce)
+            self.assert_owner()
+            fcntl.flock(self.owner, fcntl.LOCK_UN)
+            before = self.state()
+            helper = self.root / "update-staging/update-helper.lock"
+            runtime._status_sample(nonce)
+            self.assertFalse(helper.exists())
+            self.write(helper, mode=0o600)
+            with helper.open() as running:
+                fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with self.assertRaises(runtime.GenerationBusy):
+                    runtime._status_sample(nonce)
+            with patch.object(runtime, "updater_state", return_value={"pending": {}}):
+                with self.assertRaises(runtime.GenerationBusy):
+                    runtime._status_sample(nonce)
+            binding, reason, recovery = runtime._status_sample(nonce)
+            self.assertEqual((reason, recovery), ("unsupported-sandbox", "none"))
+            self.assertEqual(before, self.state())
+            self.write("runtime/bin/node", "node", 0o755)
+            self.write(self.release / "deploy/systemd/latex-renderer-ingress.service", "unit")
+
+            def observe(tree, node, sample):
+                with self.lock.open() as mutator:
+                    fcntl.flock(mutator, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.assertEqual(sample["nonce"], nonce)
+                self.assertEqual(sample["reason"], reason)
+                self.assertEqual(sample["shippedUnit"], "unit")
+                return b"response"
+
+            with patch.object(runtime, "_status_worker", side_effect=observe):
+                self.assertEqual(runtime._observe_ingress_status(nonce), b"response")
+            with patch.object(runtime, "_status_worker", side_effect=lambda *_: self.nginx.touch()):
+                with self.assertRaises(ValueError):
+                    runtime._observe_ingress_status(nonce)
+            self.assertNotEqual(binding, runtime._status_sample(nonce)[0])
+            for name, expected in (("journal.json", "setup-pending"), ("ingress-reload.json", "reload-pending")):
+                entry = self.write(self.journal.parent / name, "private", 0o600)
+                self.assertEqual(runtime._status_sample(nonce)[1:], (None, expected))
+                staged = self.write(str(entry) + ".server-setup-tmp", "private", 0o600)
+                with self.assertRaises(ValueError):
+                    runtime._status_sample(nonce)
+                staged.unlink()
+                entry.unlink()
+            for path in (self.settings / "authentication-transaction/journal.json",
+                         self.settings / ".authentication-env.tmp", self.root / "restore-state/pending.json"):
+                entry = self.write(path, "private", 0o600)
+                with self.assertRaises(runtime.GenerationBusy):
+                    runtime._status_sample(nonce)
+                entry.unlink()
+            sleep.assert_not_called()
+            serial.assert_not_called()
+            pin.assert_not_called()
+
+    def test_status_uses_the_helper_refusal_without_dispatch_or_paths(self):
+        nonce, generation = "a"*32, "b"*64
+
+        def status(read=lambda: generation):
+            return runtime._ingress_status_qualification(self.pins, nonce, read)
+
+        with (patch.object(runtime.time, "time_ns", return_value=1_800_000_000_000_000_000),
+              patch.object(runtime, "launch_updater") as launch,
+              patch.object(runtime, "_run_nested_ingress") as apply,
+              patch.object(self.host, "getppid", return_value=2)):
+            self.assertEqual(status(), dict(nonce=nonce, generation=generation,
+                                            checkedAt=1_800_000_000_000, reason="unsupported-sandbox"))
+            with self.lock.open("rb") as other, patch.object(self.pins, "admission", (other.fileno(), 3)):
+                self.assertIsNone(status())
+            self.assertIsNone(status(iter([generation, "c"*64]).__next__))
+            for name in ("journal.json", "ingress-reload.json"):
+                for suffix in ("", ".server-setup-tmp"):
+                    entry = self.write(self.journal.parent / (name + suffix), "pending", 0o600)
+                    self.assertIsNone(status())
+                    entry.unlink()
+            with patch.object(runtime, "_ingress_update_profile", return_value=None):
+                self.assertIsNone(status())
+            with patch.object(runtime, "_ingress_update_profile", side_effect=["host-unproven", "runtime-unconfirmed"]):
+                self.assertIsNone(status())
+            self.nginx.write_text("# manual\n")
+            self.assertEqual(status()["reason"], "configuration-changed")
+            self.record.unlink()
+            self.assertEqual(status()["reason"], "management-unconfirmed")
+            self.nginx.unlink()
+            self.assertIsNone(status())
+            launch.assert_not_called()
+            apply.assert_not_called()
+        self.assert_owner()
+
     def test_conflicting_handoff_or_staging_keeps_both_owners_out(self):
         with patch.object(runtime, "launch_updater") as ordinary, patch.object(runtime, "_run_nested_ingress") as apply:
             for name in ("journal.json", "ingress-reload.json"):

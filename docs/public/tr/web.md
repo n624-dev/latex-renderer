@@ -6,8 +6,8 @@ description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönü�
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "a73755fd8aa4"
-translatedFrom: "ec47bc64b753"
+revision: "031873a72b70"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Bir klasör veya ZIP seçin ve **Dönüştürmeden yükle** düğmesine basın. 
 Durumu bilinmeyen işler de üç iş sınırına dahildir. Bekleyen belgeler varsa bağlantı geri geldiğinde **Tekrar gönder** seçeneğini kullanın. Tarayıcı kabul edilen işleri izlemeye devam eder.
 
 LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF, SVG, SVG konumları için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
+
+**Yazı tiplerini kontrol et** Yüklenen kaynağı veya kayıtlı bir sürümün menüsünü açın. Denetim seçilen motoru ve yazı tiplerini kullanır. Yazı tiplerini indirmez veya değiştirmez. Değişiklikleri yeni bir sürüm olarak kaydedin. **Örnek metin (isteğe bağlı, en çok 32 UTF-16 birimi)** — Çalışma ortamında tek bir yazı tipi çeşidi belirlenebilirse yalnızca tek başına duran karakterler denetlenir. Denetlenmeyen karakterler desteklenebilir. Kayıt tek başına yüklemeyi, glif biçimlendirmeyi veya PDF’ye gömmeyi doğrulamaz. Günlüğü ve PDF’yi kontrol edin.
 
 **[Ek yazı tipleri](/app/fonts/)** — Yüklerken sürümü, lisans adını ve tam metni girin. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. Yalnızca yöneticiler paylaşabilir. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 dosya ve toplam 64 MiB. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez.
 

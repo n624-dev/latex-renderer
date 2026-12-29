@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "a4789d264bfa"
-translatedFrom: "92e2316d6fcf"
+revision: "779a39ccaf1a"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -54,7 +54,7 @@ Na działającym serwerze autonomicznym otwórz **Aktualizuj konfigurację HTTPS
 
 [Admin Web](/admin/system/) — **Zarządzanie konfiguracją HTTPS**
 
-Panel nie może sprawdzić zasad i warunków automatycznych aktualizacji ani potrzeby odzyskiwania. Nadal zarządzaj własnym serwerem proxy oddzielnie.
+`n624-latex admin system status --json` pokazuje stan zarządzania HTTPS. Jeśli usługa aktualizacji nie może potwierdzić bieżącego stanu, pojawia się `unavailable`. Sam stan `managed` nie zezwala na automatyczne aktualizacje. Nadal zarządzaj własnym serwerem proxy oddzielnie.
 
 - Sprawdź zasady na serwerze — `sudo n624-latex server config ingress-policy status --format text`
 - Sprawdź po przerwaniu konfiguracji — `sudo n624-latex server config status`

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, readSync } from "node:fs";
 import { brotliDecompressSync, inflateSync } from "node:zlib";
@@ -117,6 +118,7 @@ type Table = {
   length: number;
   stored: number;
   sum?: number;
+  transformed?: boolean;
 };
 
 function decode(input: Buffer, size: number, brotli: boolean) {
@@ -199,15 +201,133 @@ function woff2Directory(data: Buffer, count: number) {
       tag = data.toString("latin1", at, at + 4);
       at += 4;
     }
-    // Only null transforms. Brotli cannot reconstruct transformed tables.
-    valid(flags >> 6 === (tag === "glyf" || tag === "loca" ? 3 : 0));
+    const version = flags >> 6;
+    const outlines = tag === "glyf" || tag === "loca";
+    valid(
+      version === 0 ||
+        (outlines ? version === 3 : tag === "hmtx" && version === 1),
+    );
+    const transformed = outlines ? version === 0 : version === 1;
     const length = base128();
-    tables.push({ tag, offset: size, length, stored: length });
-    size += length;
+    const stored = transformed ? base128() : length;
+    valid(transformed && tag === "loca" ? stored === 0 : stored > 0);
+    tables.push({ tag, offset: size, length, stored, transformed });
+    size += stored;
+    valid(size <= maxFontBytes);
   }
   const end = at + data.readUInt32BE(20);
   padding(data, end, data.length);
   return { tables, compressed: data.subarray(at, end), size };
+}
+
+// The native library may choose a different glyph encoding and padding.
+// Check the expanded directory and untouched tables against our own bounded
+// Brotli stream. inspectStructure still checks spans, checksums and faces.
+function reconstruct(data: Buffer, tables: Table[], source: Buffer) {
+  const table = (tag: string, minimum: number) => {
+    const record = tables.find((entry) => entry.tag === tag);
+    valid(record && record.stored >= minimum);
+    return source.subarray(record.offset, record.offset + record.stored);
+  };
+  const glyf = tables.findIndex((entry) => entry.tag === "glyf");
+  const loca = tables.findIndex((entry) => entry.tag === "loca");
+  const metrics = tables.find((entry) => entry.tag === "hmtx")?.transformed;
+  valid(data.readUInt32BE(4) === 65536 && glyf >= 0 && loca > glyf);
+  valid(tables[glyf]?.transformed === tables[loca]?.transformed);
+  const count = table("maxp", 6).readUInt16BE(4);
+  const index = table("head", 54).readUInt16BE(50);
+  valid(
+    count &&
+      index <= 1 &&
+      tables[loca]?.length === (count + 1) * (index ? 4 : 2),
+  );
+  if (tables[glyf]?.transformed) {
+    const raw = table("glyf", 36);
+    const options = raw.readUInt16BE(2);
+    valid(
+      !raw.readUInt16BE() &&
+        options <= 1 &&
+        raw.readUInt16BE(4) === count &&
+        raw.readUInt16BE(6) === index &&
+        raw.readUInt32BE(8) === 2 * count,
+    );
+    let end = 36 + (options ? Math.ceil(count / 8) : 0);
+    for (let at = 8; at < 36; at += 4) end += raw.readUInt32BE(at);
+    valid(
+      end === raw.length && raw.readUInt32BE(28) >= 4 * Math.ceil(count / 32),
+    );
+  }
+  if (metrics) {
+    const raw = table("hmtx", 1);
+    const flags = raw.readUInt8();
+    const widths = table("hhea", 36).readUInt16BE(34);
+    valid(
+      flags >= 1 &&
+        flags <= 3 &&
+        widths &&
+        widths <= count &&
+        raw.length ===
+          1 +
+            2 *
+              (widths +
+                (flags & 1 ? 0 : widths) +
+                (flags & 2 ? 0 : count - widths)) &&
+        tables.find((entry) => entry.tag === "hmtx")?.length ===
+          2 * (widths + count),
+    );
+  }
+
+  const helper = "/opt/renderer/woff2-reader";
+  const pin = readFileSync(helper + ".pin", "ascii").trimEnd();
+  if (pin.length > 400 || !pin.endsWith(" " + hash(readFileSync(helper))))
+    throw new Error("Unverified decoder");
+  const result = spawnSync(helper, [], {
+    input: data,
+    env: {},
+    maxBuffer: maxFontBytes,
+    timeout: 30000,
+    killSignal: "SIGKILL",
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  if (result.error || result.signal || result.status === null)
+    throw new Error("Decoder unavailable");
+  valid(result.status !== 65);
+  if (result.status !== 0) throw new Error("Decoder failed");
+  const output = result.stdout;
+  valid(
+    output.length >= 12 + tables.length * 16 &&
+      output.length <= maxFontBytes &&
+      output.readUInt32BE() === 65536 &&
+      output.readUInt16BE(4) === tables.length,
+  );
+  const expected = new Map(tables.map((entry) => [entry.tag, entry]));
+  for (let i = 0; i < tables.length; i++) {
+    const at = 12 + 16 * i;
+    const tag = output.toString("latin1", at, at + 4);
+    const entry = expected.get(tag);
+    valid(entry);
+    expected.delete(tag);
+    const start = output.readUInt32BE(at + 8);
+    const length = output.readUInt32BE(at + 12);
+    valid(start + length <= output.length);
+    if (entry.transformed && tag === "glyf") continue;
+    valid(length === entry.length);
+    if (entry.transformed) continue;
+    const original = source.subarray(entry.offset, entry.offset + length);
+    const actual = output.subarray(start, start + length);
+    valid(
+      tag === "head"
+        ? original.subarray(0, 8).equals(actual.subarray(0, 8)) &&
+            original.subarray(12).equals(actual.subarray(12))
+        : original.equals(actual),
+    );
+  }
+  const transforms = tables[glyf]?.transformed
+    ? metrics
+      ? "glyf+loca+hmtx"
+      : "glyf+loca"
+    : "hmtx";
+  return { output, ext: "ttf", decoder: transforms + " " + pin };
 }
 
 function unpack(data: Buffer, brotli: boolean) {
@@ -240,6 +360,8 @@ function unpack(data: Buffer, brotli: boolean) {
   }
   valid(required === total && seen.has("head"));
   const source = stream ? decode(stream.compressed, stream.size, true) : data;
+  if (stream && tables.some((entry) => entry.transformed))
+    return reconstruct(data, tables, source);
   const output = Buffer.alloc(total);
   output.writeUInt32BE(flavor);
   output.writeUInt16BE(count, 4);
@@ -271,10 +393,10 @@ function unpack(data: Buffer, brotli: boolean) {
     (0xb1b0afba - checksum(output, false)) >>> 0,
     adjustment,
   );
-  return { output, ext: flavor === 65536 ? "ttf" : "otf" };
+  return { output, ext: flavor === 65536 ? "ttf" : "otf", decoder: undefined };
 }
 
-function inspect() {
+async function inspect() {
   const format = process.argv[2];
   const size = Number(process.argv[3]);
   if (
@@ -285,20 +407,54 @@ function inspect() {
     size > maxFontBytes
   )
     throw new Error("Invalid inspection environment");
-  const buffer = Buffer.alloc(size + 1);
+  const prefix =
+    format === "zip"
+      ? 32
+      : format === "reviewed-zip" || format === "debian-main"
+        ? 100
+        : 0;
+  const buffer = Buffer.alloc(prefix + size + 1);
   let received = 0;
-  while (received <= size) {
+  while (received <= prefix + size) {
     const count = readSync(0, buffer, received, buffer.length - received, null);
     if (!count) break;
     received += count;
   }
-  if (received !== size) throw new Error("Invalid input length");
+  if (received !== prefix + size) throw new Error("Invalid input length");
+  if (prefix) {
+    const { archiveFonts, writeArchive } = await import("./font-archive.js");
+    // Fixed, read-only mount of the same shared path policy used by B6.
+    const paths = (await import(
+      new URL("./source-path.js", import.meta.url).href
+    )) as typeof import("@latex-renderer/shared/source-path");
+    const files = archiveFonts(
+      format,
+      buffer.subarray(0, prefix),
+      buffer.subarray(prefix, received),
+      paths,
+    );
+    writeArchive(files, inspectFile);
+    return;
+  }
   const bytes = buffer.subarray(0, size);
+  const { frame, payload } = inspectFile(format, bytes);
+  process.stdout.write(frame);
+  if (payload) process.stdout.write(payload);
+}
+
+function inspectFile(
+  format: string,
+  bytes: Buffer,
+): { frame: Buffer; payload?: Buffer } {
   const extended = ["woff", "woff2", "otc"].includes(format);
-  const { output, ext } =
+  const { output, ext, decoder } =
     extended && format !== "otc"
       ? unpack(bytes, format === "woff2")
-      : { output: bytes, ext: format === "otc" ? "ttc" : format };
+      : {
+          output: bytes,
+          ext: format === "otc" ? "ttc" : format,
+          decoder: undefined,
+        };
   const glyphs: string[] = [];
   const faces = inspectStructure(
     ext,
@@ -317,10 +473,7 @@ function inspect() {
     faceCount: faces.length,
     faces,
   });
-  if (!extended) {
-    process.stdout.write(frame);
-    return;
-  }
+  if (!extended) return { frame: Buffer.from(frame) };
   const codec =
     format === "woff2"
       ? process.versions.brotli
@@ -328,26 +481,29 @@ function inspect() {
         ? process.versions.zlib
         : "-";
   if (!codec) throw new Error("Missing codec");
-  process.stdout.write(
+  const receipt = Buffer.from(
     [
-      "1",
+      decoder ? "2" : "1",
       format,
-      size,
+      bytes.length,
       hash(bytes),
       process.versions.node,
       codec,
       ext,
+      ...(decoder ? [decoder] : []),
       ...glyphs,
     ].join(" ") +
       "\n" +
       frame +
       "\n",
   );
-  if (format !== "otc") process.stdout.write(output);
+  return format === "otc"
+    ? { frame: receipt }
+    : { frame: receipt, payload: output };
 }
 
 try {
-  inspect();
+  await inspect();
 } catch (error) {
   // Keep parser details, names and host diagnostics off both streams.
   process.exitCode = error instanceof InvalidFont ? 65 : 70;

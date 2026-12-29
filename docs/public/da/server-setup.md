@@ -6,8 +6,8 @@ description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort 
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "81d3d9c43308"
-translatedFrom: "92e2316d6fcf"
+revision: "ccd2b4eaea59"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -54,7 +54,7 @@ Hvis guiden advarer om, at den ikke kunne skrive til revisionsloggen, skal du ko
 
 [Admin Web](/admin/system/) — **Administration af HTTPS-konfiguration**
 
-Admin kan ikke kontrollere politikken og kravene til automatiske opdateringer eller behovet for gendannelse. Fortsæt med at administrere din egen proxy separat.
+`n624-latex admin system status --json` viser status for HTTPS-administration. Hvis opdateringstjenesten ikke kan bekræfte den aktuelle status, vises `unavailable`. `managed` alene tillader ikke automatiske opdateringer. Fortsæt med at administrere din egen proxy separat.
 
 - Kontrollér politikken på serveren — `sudo n624-latex server config ingress-policy status --format text`
 - Kontrollér efter afbrudt opsætning — `sudo n624-latex server config status`

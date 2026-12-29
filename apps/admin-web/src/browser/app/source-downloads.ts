@@ -24,7 +24,7 @@ export function loadSourceDownloads(
   panel: HTMLElement,
   sourceId: string | null,
   resultPage = false,
-  onReady?: (archive: string | null) => void,
+  onReady?: (archive: string | null, paths?: string[]) => void,
   revisionZip?: string,
   projectId?: string | null,
 ) {
@@ -61,6 +61,7 @@ export function loadSourceDownloads(
     : "";
   let previous = "";
   let archive: string | null = null;
+  let paths: string[] = [];
   status.textContent = appMessage("loading");
   function apply(raw: unknown) {
     const source = raw as {
@@ -73,9 +74,10 @@ export function loadSourceDownloads(
     const signature = JSON.stringify([availability, source.paths]);
     const ready = availability === "ready";
     const nextArchive = ready ? base + "/archive" : null;
-    if (archive !== nextArchive || !previous) {
+    if (signature !== previous) {
       archive = nextArchive;
-      onReady?.(archive);
+      paths = ready ? source.paths : [];
+      onReady?.(archive, paths);
     }
     const text =
       availability === "not_eligible" && saved
@@ -163,6 +165,7 @@ export function loadSourceDownloads(
       event(e) {
         onReady?.(
           e.state === "fresh" || e.state === "recovered" ? archive : null,
+          paths,
         );
         if (!e.lastSuccess)
           status.textContent = appMessage("sourceDownloadUnavailable");

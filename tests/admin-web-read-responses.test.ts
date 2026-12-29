@@ -102,6 +102,27 @@ it("checks services, controls, audit entries and sign-in requests before display
     { httpsManagement: { policy: "managed" } },
     {
       httpsManagement: {
+        policy: "managed",
+        eligibility: "eligible",
+        recovery: "none",
+      },
+    },
+    {
+      httpsManagement: {
+        policy: "managed",
+        eligibility: "disabled",
+        recovery: "none",
+      },
+    },
+    {
+      httpsManagement: {
+        policy: "managed",
+        eligibility: "host-unproven",
+        recovery: "reload-pending",
+      },
+    },
+    {
+      httpsManagement: {
         policy: "disabled",
         eligibility: "unavailable",
         recovery: "unavailable",

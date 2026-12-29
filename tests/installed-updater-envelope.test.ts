@@ -40,11 +40,22 @@ it("selects and installs the complete modern controller on a staged first instal
   expect((await slots.state()).current).toBe(id);
   const installed = await slots.verify(id);
   const file = "deploy/scripts/host-tools.mjs";
+  expect(installed.envelope.files).toHaveProperty([
+    "deploy/scripts/privileged-process-output.mjs",
+  ]);
+  expect(
+    Object.keys(installed.envelope.files).some((name) =>
+      name.includes("ingress-status"),
+    ),
+  ).toBe(false);
   expect(Object.keys(installed.envelope.files)).toHaveLength(64);
   const contents = await readFile(join(installed.root, file), "utf8");
   const tools = JSON.parse(
     contents.slice("export default ".length, -2),
   ) as Record<string, string>;
+  expect(tools["privileged-runtime.py"]).toContain(
+    "def _observe_ingress_status(",
+  );
   for (const name of ["privileged-runtime.py", "install-github-cli.py"])
     expect(tools[name]).toBe(
       await readFile(join(source, "deploy/scripts", name), "utf8"),

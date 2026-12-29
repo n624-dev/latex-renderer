@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "8b08d736c2d2"
-translatedFrom: "92e2316d6fcf"
+revision: "c9e402ab6142"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -54,7 +54,7 @@ On an existing standalone server, open **Update setup-managed HTTPS configuratio
 
 [Admin Web](/admin/system/) — **HTTPS configuration management**
 
-Admin cannot verify the automatic update policy, eligibility or whether recovery is needed. Keep managing your own proxy separately.
+`n624-latex admin system status --json` shows HTTPS management status. If the update helper cannot verify the current state, the result is `unavailable`. A `managed` policy alone does not authorize automatic updates. Keep managing your own proxy separately.
 
 - Check policy on the server — `sudo n624-latex server config ingress-policy status --format text`
 - Check after setup stops unexpectedly — `sudo n624-latex server config status`

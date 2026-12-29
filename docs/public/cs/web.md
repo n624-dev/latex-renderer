@@ -6,8 +6,8 @@ description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky 
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "6176b26b77ef"
-translatedFrom: "ec47bc64b753"
+revision: "92f624471b44"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Vyberte složku nebo ZIP a zvolte **Nahrát bez převodu**. Dočasný Source se 
 Do limitu tří úloh se počítají i úlohy s neznámým stavem. Pokud dokumenty čekají, po obnovení připojení zvolte **Odeslat znovu**. Prohlížeč obnoví kontrolu přijatých úloh.
 
 Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a možnosti výstupu → Sázecí nástroj**. V [prostředí vykreslování](/app/environment/) najdete dostupné enginy i informaci, zda byly ověřeny výstupy PDF, SVG a souřadnice SVG. pLaTeX a upLaTeX vyžadují na serveru japonskou jazykovou kolekci.
+
+**Ověřit písma** Otevřete nahraný zdroj nebo nabídku uložené revize. Kontrola používá vybraný engine a písma. Písma nestahuje ani nenahrazuje. Změny uložte jako novou revizi. **Ukázkový text (volitelný, nejvýše 32 jednotek UTF-16)** — Ověřují se jen samostatné znaky při jednoznačném určení řezu písma v Runtime. Neověřené znaky mohou být dostupné. Samotná registrace nepotvrzuje načtení, tvarování glyfů ani vložení do PDF. Zkontrolujte protokol a PDF.
 
 **[Další písma](/app/fonts/)** — Při nahrávání uveďte verzi, název a celé znění licence. Písma vyberte v možnostech převodu nebo při ukládání revize v editoru. Sdílet je mohou jen správci. Vyžaduje LuaLaTeX nebo XeLaTeX. Variabilní písma jen s LuaLaTeXem. Nejvýše 16 souborů, celkem 64 MiB. Uložte revizi pro použití písem v dalším náhledu. Stávající úlohy si verzi ponechají. Zákaz zabrání novým převodům. Verzi používanou úlohou nebo revizí nelze smazat.
 

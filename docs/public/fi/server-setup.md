@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "83e9354da31f"
-translatedFrom: "92e2316d6fcf"
+revision: "06c2960fff21"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -54,7 +54,7 @@ Avaa aiemmin asennetulla erillispalvelimella **Päivitä ohjatun asennuksen hall
 
 [Admin Web](/admin/system/) — **HTTPS-asetusten hallinta**
 
-Hallintanäkymä ei voi tarkistaa automaattisten päivitysten käytäntöä ja edellytyksiä eikä palautustarvetta. Hallitse omaa välityspalvelinta edelleen erikseen.
+`n624-latex admin system status --json` näyttää HTTPS-hallinnan tilan. Jos päivityspalvelu ei voi vahvistaa nykyistä tilaa, tulos on `unavailable`. Pelkkä `managed` ei salli automaattisia päivityksiä. Hallitse omaa välityspalvelinta edelleen erikseen.
 
 - Tarkista käytäntö palvelimella — `sudo n624-latex server config ingress-policy status --format text`
 - Tarkista keskeytyneen määrityksen jälkeen — `sudo n624-latex server config status`

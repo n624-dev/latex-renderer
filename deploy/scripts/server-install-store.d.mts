@@ -34,6 +34,7 @@ export class ServerInstallStore implements InstallationStore {
     options?: { exclusive?: boolean },
   ): Promise<void>;
   checkSetupJournals(options?: { allowSetup?: boolean }): Promise<boolean>;
+  pendingTransaction(): Promise<"none" | "setup-pending" | "reload-pending">;
   journal(options?: {
     forSetup?: boolean;
   }): Promise<InstallationJournal | null>;

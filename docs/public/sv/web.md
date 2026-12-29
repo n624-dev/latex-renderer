@@ -6,8 +6,8 @@ description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från ti
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "6cbe3c74e7ae"
-translatedFrom: "ec47bc64b753"
+revision: "7851e344f050"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Välj en mapp eller ZIP och tryck på **Ladda upp utan att konvertera** för att
 Jobb med okänd status räknas in i gränsen på tre. Om dokument väntar väljer du **Skicka igen** när anslutningen är tillbaka. Webbläsaren fortsätter att kontrollera de godkända jobben.
 
 Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF, SVG och SVG-positioner har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
+
+**Kontrollera typsnitt** Öppna den uppladdade källan eller menyn för en sparad version. Kontrollen använder vald motor och valda typsnitt. Inga typsnitt hämtas eller ersätts. Spara ändringarna som en ny version. **Exempeltext (valfritt, högst 32 UTF-16-enheter)** — Endast fristående tecken kontrolleras om en enda typsnittsvariant kan identifieras i körmiljön. Okontrollerade tecken kan ha stöd. Registreringen i sig bekräftar inte inläsning, teckenformning eller inbäddning i PDF-filen. Kontrollera loggen och PDF-filen.
 
 **[Extra teckensnitt](/app/fonts/)** — Ange version, licensnamn och hela licenstexten vid uppladdning. Välj teckensnitt i konverteringsalternativen eller när du sparar en version i redigeraren. Bara administratörer kan dela dem. Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB. Spara versionen för att använda teckensnitten i nästa förhandsvisning. Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar. Det går inte att ta bort en version som används av jobb eller sparade versioner.
 

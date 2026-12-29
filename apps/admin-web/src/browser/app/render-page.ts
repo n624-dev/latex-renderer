@@ -1,3 +1,4 @@
+import { fontCheck } from "./font-check.js";
 import { fontChoice } from "../font-choice.js";
 import { required } from "../admin/view.js";
 import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
@@ -269,6 +270,7 @@ export function installRender(
         updateStart();
       });
       if (!updated || !isCurrent()) return;
+      check?.dispose();
 
       const names = updated.names.sort();
       for (const task of tasks) {
@@ -298,10 +300,12 @@ export function installRender(
       checkFiles();
     },
   );
+  let check: ReturnType<typeof fontCheck> | undefined;
   const checkFiles = () => {
     void warnings.check(tasks.filter((task) => task.selected));
   };
   const beginSelection = () => {
+    check?.dispose();
     warnings.clear();
     const status = document.querySelector("#app-file-added");
     if (status) status.textContent = "";
@@ -688,6 +692,7 @@ export function installRender(
       message.innerHTML = `${m("uploading")} <span class="small muted">${formatBytes(bytes.length)}</span>`;
       card.append(message);
       results.querySelector("#app-render-status")?.replaceChildren();
+      check?.dispose();
       items.replaceChildren(card);
       results.hidden = false;
       try {
@@ -696,7 +701,32 @@ export function installRender(
         const downloads = document.createElement("section");
         downloads.dataset.source = "";
         card.append(downloads);
-        loadSourceDownloads(fetcher, downloads, id, true);
+        loadSourceDownloads(fetcher, downloads, id, true, (archive, paths) => {
+          if (
+            !archive ||
+            !engineSelect ||
+            !picker ||
+            !fonts ||
+            singleArchive() !== bytes ||
+            !card.isConnected
+          )
+            return;
+          const entries = tasks
+            .filter((task) => paths?.includes(task.entrypoint))
+            .map((task) => task.entrypoint);
+          if (!entries.length) return;
+          check = fontCheck(fetcher, {
+            sourceId: id,
+            paths: entries,
+            render: {
+              engine: engineSelect,
+              picker,
+              options: options ?? null,
+              fonts,
+            },
+          });
+          card.append(check.root);
+        });
       } catch (error) {
         results.hidden = true;
         showError(error);
@@ -736,6 +766,7 @@ export function installRender(
       engine = engineSelect?.value ?? "lualatex",
       outputs =
         svgOutput.checked && !svgOutput.disabled ? ["pdf", "svg"] : ["pdf"];
+    check?.dispose();
     busy = true;
 
     document.querySelector("#app-error")?.replaceChildren();

@@ -1387,3 +1387,40 @@ it("shows grouped audit text in the terminal locale and keeps raw JSON", async (
     (_call, res) => send(res, data),
   );
 });
+
+it("keeps HTTPS status JSON stable and shows localized read-only guidance in text", async () => {
+  const httpsManagement = {
+    policy: "managed",
+    eligibility: "host-unproven",
+    recovery: "none",
+  };
+  let status: object = { ...response, httpsManagement };
+  await fixture(
+    async (env, _path, requests) => {
+      const command = ["system", "status"];
+      const json = await run([...command, "--json"], env);
+      expect(JSON.parse(json.stdout)).toEqual(status);
+      const text = await run([...command, "--format", "text"], {
+        ...env,
+        LC_ALL: "ja_JP.UTF-8",
+      });
+      expect(text.stdout).toContain("eligibility: host-unproven");
+      expect(text.stdout).toContain("自動更新は停止中です");
+      expect(text.stdout).toContain(
+        "sudo n624-latex server config ingress-policy status --format text",
+      );
+      expect(text.stdout).toContain("REVERSE_PROXY_OUTDATED");
+      status = {
+        httpsManagement: { ...httpsManagement, raw: "/private/record" },
+      };
+      const invalid = await run([...command, "--format", "text"], env);
+      expect(invalid.stdout).toContain("policy: unavailable");
+      expect(invalid.stdout).not.toContain("/private/record");
+      status = response;
+      const older = await run([...command, "--format", "text"], env);
+      expect(older.stdout).not.toContain("ingress-policy");
+      expect(requests).toEqual(Array<string>(4).fill("GET /system/status"));
+    },
+    (_call, res) => send(res, status),
+  );
+});

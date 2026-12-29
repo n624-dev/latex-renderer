@@ -11,6 +11,7 @@ import {
 } from "./response-fields.js";
 import { hasText } from "./list-responses.js";
 import { isSystemStatus } from "./system-responses.js";
+import { httpsStatusMessages } from "../../../../../packages/server-setup-core/src/https-management.mjs";
 import {
   retentionWord,
   retentionCode,
@@ -699,6 +700,15 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         causes.push(t("outputProtection") + " " + t("failed"));
       else if (output?.warning || output?.effectiveMode === "monitoring")
         causes.push(t("outputProtection"));
+      const recovery = status.httpsManagement?.recovery;
+      if (recovery === "setup-pending" || recovery === "reload-pending")
+        causes.push(
+          t(
+            recovery === "setup-pending"
+              ? "httpsSetupPending"
+              : "httpsReloadPending",
+          ),
+        );
       const problems = Boolean(causes.length || status.reverseProxyWarning);
       const count = status.jobs?.reduce(
         (n, row) =>
@@ -773,7 +783,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       status.httpsManagement
         ? panel(
             "httpsManagement",
-            `<p>${status.reverseProxyWarning === null ? label("httpsDirect") + " " : ""}${label("httpsUnavailable")} ${label("httpsOperator")}</p>
+            `<p>${status.reverseProxyWarning === null ? label("httpsDirect") + " " : ""}${httpsStatusMessages(status.httpsManagement).map(label).join(" ")} ${label("httpsOperator")}</p>
       <p>${label("httpsRoot")}</p>
       <dl class="defs"><dt>${label("httpsInspect")}</dt><dd><code>n624-latex server config ingress-policy status --format text</code></dd>
       <dt>${label("httpsInterrupted")}</dt><dd><code>n624-latex server config status</code></dd>

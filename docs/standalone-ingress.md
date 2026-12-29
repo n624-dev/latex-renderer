@@ -984,8 +984,8 @@ current pair. `verification-failed` requires review and `recovery-required`
 leaves the journal or staging evidence in place. These results cannot
 turn a completed application deployment into a request for automatic code
 rollback. Retain both release generations and their recovery points until
-the decision is resolved. Admin eligibility and recovery reporting remain
-separate work.
+the decision is resolved. The update log is historical and cannot supply
+current [Admin status](#admin-status-and-recovery).
 
 ## Admin status and recovery
 
@@ -996,13 +996,13 @@ A forwarding warning takes precedence over an inconclusive probe.
 These results can be cached for 15 seconds. They establish neither ownership
 nor consent. Cloudflare skips the probe and omits `httpsManagement`.
 
-The health socket, HTTP service state and route probes carry no verified
-policy, eligibility or recovery evidence. All three `httpsManagement` fields
-therefore report `unavailable`, including for independent proxies. Admin has
-no connection to the privileged setup classifier or reload recovery checks.
-Reporting actual states requires a privileged producer to export a bounded,
-read-only summary with freshness checks. Keep protected records, paths and
-error text on the host.
+Admin requests a fresh observation from the update helper. Matching
+installations can show policy, the reason updates are blocked and whether
+local review is pending. A busy server, an older helper or a failed check
+returns `unavailable`. Independent proxies remain under operator control.
+Older servers can omit the object. Use `--format text`
+for local guidance. An unavailable result gives no assurance about pending
+work. Keep protected records, paths and error text on the host.
 
 1. Run `sudo n624-latex server config ingress-policy status --format text`
    locally and [interpret the policy](#control-automatic-https-configuration-updates).
@@ -1014,6 +1014,105 @@ error text on the host.
    the files for local review. Setup recovery cannot clear reload journals.
    The stopped and online reload routines are internal. There is no supported
    Admin or public CLI command to run them.
+
+### Read-only status contract
+
+The producer in `deploy/scripts/ingress-status.mjs` uses
+`ingressInstallationEvidence` and the setup classifier. It compares two
+observations including the active invocation, PID and exact file pair.
+The helper's internal `_ingress_status_qualification` shares the update
+decision with `_update_helper`. It can supply only a refusal. No status
+result enables an update or authorizes a repair.
+
+| Policy | Eligibility | Recovery |
+| --- | --- | --- |
+| `managed` | `host-unproven`, `runtime-unconfirmed` or `unsupported-sandbox` | `none` |
+| `confirmation-required` | `management-unconfirmed` | `none` |
+| `disabled` | `disabled` | `none` |
+| `unmanaged` with a verified record and changed bytes | `configuration-changed` | `none` |
+| `unavailable` | `unavailable` | `setup-pending`, `reload-pending` or `unavailable` |
+
+The installation store checks the protected directory chain and both
+journals and their staging entries before and after observation. A single
+protected journal indicates pending review only. Its contents, phase and
+continuity remain private and unverified by status. This includes retained
+boot evidence. `none` means verified absence of those four entries only.
+Staging, conflict, unsafe metadata, unsupported evidence or a changed
+observation invalidates the whole report.
+
+The configuration generation is SHA-256 of the canonical standalone ingress
+review, the same input as setup's `inputSha256`. Admin derives it from its
+loaded environment before and after the request. The helper derives it
+independently from the protected settings. A change may require restarting
+Admin before these match. The helper separately checks the mutation lock,
+release selection, runtime selectors, package, settings, file identities
+and journals around the observation. Pending restore, authentication or
+bootstrap work prevents a report. No prior sample is reused.
+
+The canonical version 1 JSON reply contains only `version`, `nonce`,
+`generation`, `checkedAt` (Unix milliseconds) and `status` (the three
+enumerations above). The controller and Admin bound receipt to 512 bytes,
+reject noncanonical encodings and check the nonce and request interval.
+Admin checks the generation, limits the whole read to one second and
+exposes only the three states. The nonce and digest bind the observation
+to this request. Authentication still relies on the protected socket,
+service identities and existing bearer credential.
+
+Upgrade the Admin readers before enabling a producer. Earlier System pages
+that recognize this object accept only the three `unavailable` values.
+The current readers also accept an omitted object from older servers.
+
+### Production permission decision
+
+The shipped [Admin API unit](../deploy/systemd/latex-renderer-admin-api.service)
+runs as `latex-renderer` with `NoNewPrivileges=true`. It can see the
+group-readable Nginx configuration. The management record is root-only
+`0600` and the transaction directory is root-only `0700`. The public
+passive health responder uses the same unprivileged account. Its socket
+is mode `0666`. HTTP service snapshots supply neither consent nor recovery.
+
+The [update controller](../deploy/systemd/latex-renderer-update-manager.service)
+drops to `latex-renderer-update`. Its authenticated socket serves update
+state. Its fixed sudo launcher starts a separate transient root helper only
+for admitted operations. A completed operation cannot attest to later setup,
+opt-out, manual edits or a reboot. The root authentication oneshot runs
+before ingress. The [completion timer](../deploy/systemd/latex-renderer-ingress-completion.timer)
+runs once per boot and the completion service can write only in the private
+transaction directory. Neither owner provides an ongoing status feed.
+
+The root Image Manager's [state handler](../deploy/scripts/image-manager.mjs)
+serves TeX state. Its setup journal veto runs during offline initial
+preparation. Its loopback bearer credential authenticates the caller and
+does not prove the updater's execution context. The backup control socket
+accepts only [backup operations](../deploy/scripts/backup-control.mjs).
+Neither manager state scope nor backup authority grants ingress inspection.
+
+**Approved authority change (#555).** The holder of the existing update
+socket credential can request one additional observation. Admin uses
+`GET /v1/ingress-status?nonce=<32 lowercase hex digits>` with a new random
+128-bit value, no body and no other parameters. The controller admits one
+request at a time, at most once per ten seconds per controller process,
+with a 900 ms deadline. It skips active work and pending activation.
+It compares the installed guard with its verified slot bundle (`host-tools.mjs`) before using the
+unchanged argument-free sudo launcher. The only new stdin form is
+`{"verb":"ingress-status","nonce":"<same value>"}` followed by one LF.
+An older dispatcher rejects this unknown verb. Failure has no retry or
+fallback to an update action.
+
+The existing transient update helper handles the request before ordinary
+lock maintenance. It has 750 ms, samples the existing mutation lock
+and any existing helper lock nonblockingly, then releases both before the slower inspection. It never
+creates a lock, pins a generation, writes a journal or controls a service.
+The sealed server package must match the installed Python guard. Its
+packaged Node runtime runs the checked observer against the selected
+release's unit template. Only the existing group lookup and dedicated
+ingress systemd property reads are admitted, each limited to 100 ms.
+The separate package inventory keeps these modules out of ordinary
+recovery and the updater slot. Admin rights, groups, file access, unit
+sandboxes, sudo rules, workflow permissions and update command filters
+stay unchanged. This grants no new action to public health, MCP, backup
+or Image Manager clients. Automatic application remains off on all
+unproven profiles.
 
 ## Application updates and older Nginx routes
 

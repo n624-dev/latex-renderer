@@ -1,3 +1,4 @@
+import { fontCheckFixture, fontPage, own } from "../fixtures/fonts.js";
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -25,6 +26,7 @@ import { previewResolutionLimits } from "../../packages/contracts/src/preview-re
 import { previewPng } from "../fixtures/preview-png.js";
 import {
   browserSettings,
+  holdResponse,
   triggerRefreshAndWaitForBody,
   launchTestBrowser,
   newTestPage,
@@ -1789,6 +1791,128 @@ describe("Owned Job detail actions in the selected browser", () => {
 });
 
 describe("Independent Source upload", () => {
+  it("checks the uploaded Source with explicit choices and clears findings on changes", async ({
+    annotate,
+  }) => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const calls: unknown[] = [];
+    await page.route("**/app/api/v1/fonts?*", (route) =>
+      route.fulfill({ json: fontPage }),
+    );
+    await page.route("**/app/api/v1/fonts/check", async (route) => {
+      const request = route.request();
+      calls.push([
+        request.method(),
+        request.headers()["x-csrf-token"],
+        request.postDataJSON(),
+      ]);
+      await route.fulfill({ json: fontCheckFixture() });
+    });
+    await page.locator("#app-files").setInputFiles(tex("local.tex"));
+    await ready(page);
+    await page.locator("#app-render-options > summary").click();
+    await page.locator("#app-render-fonts summary").click();
+    const choice = page.locator("#app-render-fonts input").first();
+    await choice.check();
+    await page.locator("#app-upload-source").click();
+    const panel = page.locator(".font-check");
+    const sample = panel.locator("input");
+    await sample.fill("A字e\u0301");
+    expect(calls).toEqual([]);
+    await panel.getByRole("button", { name: "Check fonts" }).click();
+    await panel.getByText(/U\+5B57/).waitFor();
+    expect(calls).toEqual([
+      [
+        "POST",
+        "test-csrf",
+        {
+          sourceId: "source_" + "1".padStart(32, "0"),
+          entrypoint: "main.tex",
+          engine: "lualatex",
+          fontIds: [own.id],
+          diagnosis: { characters: "A字e\u0301" },
+        },
+      ],
+    ]);
+    expect(await panel.innerText()).toContain("U+0065, U+0301");
+    expect(await panel.innerText()).toContain("unicode-math");
+    if (process.env.CI)
+      await annotate("Uploaded Source font check, phone", {
+        contentType: "image/png",
+        body: await panel.screenshot(),
+      });
+    expect(await choice.isChecked()).toBe(true);
+    await choice.uncheck();
+    expect(await panel.locator("[role=status]").textContent()).toBe("");
+    expect(state.requests).toEqual([]);
+    expect(state.projects).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+  it("drops stale results and keeps errors, samples and names out of links and stored data", async () => {
+    const { page, errors } = await fixture(undefined, "en");
+    const sourceId = "source_" + "e".repeat(32);
+    await page.goto(new URL("/app/sources/" + sourceId + "/", page.url()).href);
+    const panel = page.locator(".font-check");
+    const sample = panel.locator("input[maxlength]");
+    const button = panel.getByRole("button", { name: "Check fonts" });
+    const status = panel.locator(":scope > [role=status]");
+    const calls: unknown[] = [];
+    const gate = holdResponse();
+    await page.route("**/app/api/v1/fonts/check", async (route) => {
+      calls.push(route.request().postDataJSON());
+      if (calls.length === 1) {
+        await gate.wait;
+        await route.fulfill({ json: fontCheckFixture() }).catch(() => {});
+      } else if (calls.length === 2)
+        await route.fulfill({
+          status: 403,
+          json: { error: { message: "private-error" } },
+        });
+      else
+        await route.fulfill({
+          json: { ...fontCheckFixture(), diagnosis: undefined },
+        });
+    });
+    await sample.fill("A字e\u0301");
+    await button.click();
+    await expect.poll(() => calls.length).toBe(1);
+    await sample.fill("private-sample");
+    await button.click();
+    await expect.poll(() => status.innerText()).toBe("Unavailable");
+    gate.release();
+    await sample.fill("");
+    await button.click();
+    await expect.poll(() => status.innerText()).toContain("no diagnosis");
+    expect(calls[2]).toEqual({
+      sourceId,
+      entrypoint: "main.tex",
+      engine: "lualatex",
+      diagnosis: {},
+    });
+    expect(await panel.innerText()).not.toMatch(
+      /private-error|Sample Bold|unicode-math/,
+    );
+    const path = "/app/api/v1/sources/" + sourceId;
+    await page.route("**" + path, (route) =>
+      route.fulfill({
+        json: { availability: "expired", paths: [], expiresAt },
+      }),
+    );
+    await triggerRefreshAndWaitForBody(page, path, "visibilitychange");
+    await panel.waitFor({ state: "detached" });
+    expect(
+      await page.evaluate(() =>
+        JSON.stringify([
+          location.href,
+          localStorage,
+          sessionStorage,
+          Array.from(document.links, (a) => a.href),
+        ]),
+      ),
+    ).not.toMatch(/private-sample|private-error|unicode-math/);
+    expect(errors).toEqual([]);
+  });
   it("uploads one ZIP without selecting an entrypoint or creating a Project or Job", async () => {
     const { page, state, errors } = await fixture(undefined, "en");
     const archive = Buffer.from(

@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "1857e1971128"
-translatedFrom: "92e2316d6fcf"
+revision: "a2a0afae1007"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -54,7 +54,7 @@ Na již nainstalovaném samostatném serveru otevřete v přehledu v prohlíže�
 
 [Admin Web](/admin/system/) — **Správa konfigurace HTTPS**
 
-Správa nemůže ověřit zásady a podmínky automatických aktualizací ani potřebu obnovy. Vlastní proxy nadále spravujte samostatně.
+`n624-latex admin system status --json` zobrazí stav správy HTTPS. Pokud ho pomocný program aktualizací nemůže ověřit, výsledkem je `unavailable`. Samotný stav `managed` nepovoluje automatické aktualizace. Vlastní proxy nadále spravujte samostatně.
 
 - Ověřit zásady na serveru — `sudo n624-latex server config ingress-policy status --format text`
 - Kontrola po přerušení nastavení — `sudo n624-latex server config status`

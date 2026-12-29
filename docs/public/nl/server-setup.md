@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "165d54f6ee0c"
-translatedFrom: "92e2316d6fcf"
+revision: "e62626beba66"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -54,7 +54,7 @@ Open op een bestaande zelfstandige server **De HTTPS-configuratie van de install
 
 [Admin Web](/admin/system/) — **Beheer van HTTPS-configuratie**
 
-Het beheerpaneel kan het beleid en de voorwaarden voor automatische updates en de noodzaak van herstel niet controleren. Blijf uw eigen proxy afzonderlijk beheren.
+`n624-latex admin system status --json` toont de status van het HTTPS-beheer. Als de updateservice de huidige status niet kan controleren, verschijnt `unavailable`. `managed` alleen geeft geen toestemming voor automatische updates. Blijf uw eigen proxy afzonderlijk beheren.
 
 - Beleid op de server controleren — `sudo n624-latex server config ingress-policy status --format text`
 - Controleren na onderbroken installatie — `sudo n624-latex server config status`

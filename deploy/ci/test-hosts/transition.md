@@ -58,6 +58,37 @@ by injected tests in `update-helper-github-cli.test.ts` and
 `update-manager-deployment.test.ts`. Installed verifier-specific refusal and
 successful application-only rollback to v1.7.4 remain unproven with this schema.
 
+## Restricted font inspection
+
+Use the branch transition with `ingress_rehearsal=false`
+and `transition_cell=all`, or select `debian-amd64-classic` and
+`debian-arm64-classic` separately at one commit. Only the earliest baseline
+in those two cells runs [the fixture](font-guest.sh). It follows the final
+boot and validation of all five restore records. It uses up to 60 minutes
+of unused phase time inside the existing deadline. Exhaustion fails the
+cell. Release, compact, latest, Ubuntu and both ingress guests keep their
+existing assertions and execution paths.
+
+The final boot runs the predecessor. The fixture checks the candidate
+package's Node against the guest executable, builds a separate frozen
+workspace from the same archived checkout and stops the restored Worker.
+The [disposable image build](font-images.mjs) uses its native rootless
+engine. Build acquisition ends before the [restricted suite](../../../tests/font-inspection-restricted.test.ts).
+The installed services receive no test settings. The guest and volumes
+must be discarded. No image is selected for rendering or pushed.
+
+Require a successful job and the separate seven-day artifact
+`font-proof-<commit>-<architecture>-<attempt>` for **each** architecture.
+Record the workflow run, attempt and artifact digest. Check `images.json`
+against the commit and archive in `transition.jsonl` and verify the file
+hashes. Check `result.json` against the image record digest and candidate ID.
+It contains passing test names, effective limit observations, two transformed
+receipts, the distinct service IDs, shared group and cleanup result. Missing,
+partial or skipped evidence cannot establish isolation. The measurements
+cover [Debian-stage images](../../../renderer/PROVENANCE.md#disposable-image-measurements)
+and a [direct handoff](../../../docs/font-inspection.md#disposable-ci).
+Full release, service-unit and production load evidence remain outstanding.
+
 ## Restricted ingress rehearsal
 
 All cells below still require hosted results. Use the same reviewed branch

@@ -6,8 +6,8 @@ description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resulta
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "d5eaf9679b39"
-translatedFrom: "ec47bc64b753"
+revision: "44b8aef6c45a"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Elige una carpeta o ZIP y pulsa **Subir sin convertir** para guardar un Source t
 Los trabajos con estado desconocido cuentan para el límite de tres. Si quedan documentos en espera, pulsa **Reenviar** cuando vuelva la conexión. El navegador reanudará la consulta de los trabajos aceptados.
 
 Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones de salida → Motor**. El [entorno de renderizado](/app/environment/) indica qué motores están disponibles y si se han verificado las salidas PDF, SVG y la posición de los SVG. pLaTeX y upLaTeX requieren la colección de japonés en el servidor.
+
+**Comprobar fuentes** Abre el original subido o el menú de una revisión guardada. La comprobación usa el motor y las fuentes seleccionados. No descarga ni sustituye fuentes. Guarda los cambios en una nueva revisión. **Texto de muestra (opcional, hasta 32 unidades UTF-16)** — Solo se comprueban caracteres aislados si se identifica una única variante en Runtime. Los caracteres sin comprobar podrían estar disponibles. El registro por sí solo no confirma la carga, la composición de glifos ni la incrustación en el PDF. Revisa el registro de compilación y el PDF.
 
 **[Fuentes adicionales](/app/fonts/)** — Indica la versión, el nombre y el texto completo de la licencia al subir la fuente. Elígela en las opciones de conversión o al guardar una revisión en el editor. Solo los administradores pueden compartir fuentes. Se requiere LuaLaTeX o XeLaTeX. Las fuentes variables requieren LuaLaTeX. Hasta 16 archivos y 64 MiB en total. Guarda la revisión para usar estas fuentes en la próxima vista previa. Los trabajos existentes conservan esta versión. Desactivarla impide nuevas conversiones. No se puede borrar si la usa un trabajo o revisión.
 

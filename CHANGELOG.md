@@ -2,13 +2,19 @@
 
 ## Unreleased
 
+- Added internal single-Worker font repair with quarantine, exact-hash recovery and verified cache regeneration. Automatic repair remains disabled. Lost manual originals require the same bytes from a backup.
+
+- Added restricted Worker extraction and inspection for manual font ZIPs and reviewed ZIP and Debian members. The reader skips bounded Debian package changelogs without opening them. Production intake and external acquisition remain disabled for archives.
+
 - Internal font updates keep candidates hidden until a fresh Worker check succeeds for every face. Switching and rollback preserve saved Job and revision selections. Production updates remain disabled.
 
 - Added internal font update records and checks that protect referenced registrations during cleanup, backup and restore. External intake and automatic updates remain disabled.
 
+- Web users can check fonts on uploaded Sources and saved revisions. The check shows conflicts, TeX guidance and optional sample results without changing font selections or starting a Job.
+
 - CLI `fonts check --diagnosis` adds read-only TeX guidance for Sources and saved revisions. Use `--characters` for an optional glyph sample. Default reports and Job diagnostics are unchanged.
 
-- Added restricted Worker inspection for WOFF, untransformed WOFF2 and unchanged OTC collections. Production uploads remain unchanged.
+- Added restricted Worker inspection for WOFF, WOFF2 including transformed TrueType tables, and unchanged OTC collections. Production uploads remain unchanged.
 
 - Backups and restore checks now cover font registration evidence, including original files, unpack options, licences and supporting documents. Cleanup preserves files shared by registrations or held by a backup.
 
@@ -42,7 +48,7 @@
 
 - Stopped ingress recovery now records its decision in the protected reload journal. A separate internal check rejects copied records and changes to the release, confirmed runtime, host package or boot lock. Automatic scheduling remains disabled.
 
-- Standalone Admin Web now separates HTTPS routing checks from unavailable management and recovery information. System shows local inspection and setup recovery commands.
+- Standalone Admin Web and CLI now separate HTTPS route checks from policy, update eligibility and recovery. The authenticated update socket now supports one read-only check with the existing helper. Older helpers and unverifiable results show unavailable. System shows local inspection and setup recovery commands.
 
 - Startup can now recover interrupted managed ingress file changes before HTTPS starts. Conflicting transactions block startup. The journal remains available for post-start verification, which is not yet scheduled automatically.
 

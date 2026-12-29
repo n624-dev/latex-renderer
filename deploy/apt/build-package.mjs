@@ -21,7 +21,11 @@ import { fileURLToPath, URL } from "node:url";
 import { isMainModule } from "../scripts/is-main-module.mjs";
 import { upstream } from "../scripts/github-cli.mjs";
 import { stageLegacyUnitPolicy } from "../scripts/host-mutation-policy.mjs";
-import { ingressScripts, ingressSupport } from "./server-files.mjs";
+import {
+  ingressScripts,
+  ingressSupport,
+  statusScripts,
+} from "./server-files.mjs";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -242,6 +246,7 @@ export async function stageServer(server, version) {
     "server-install-transaction.mjs",
     "server-setup-units.mjs",
     ...ingressScripts,
+    ...statusScripts,
     "setup-resource-review.mjs",
     "host-resources.mjs",
     "n624-setup-version.mjs",

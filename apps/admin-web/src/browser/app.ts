@@ -1,6 +1,7 @@
 import { requestError } from "./request-error.js";
 import { finishSignOut } from "./login-link.js";
 import { installDialogTriggers } from "./dialogs.js";
+import { fontCheck } from "./app/font-check.js";
 import { installFonts } from "./app/fonts-page.js";
 import { installStorage } from "./app/storage-page.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
@@ -136,8 +137,18 @@ export function installApp(
           )?.[1];
         const history = document.querySelector<HTMLElement>("#app-source-jobs");
         if (panel && id) {
-          loadSourceDownloads(fetcher, panel, id, false, (archive) => {
+          let check: ReturnType<typeof fontCheck> | undefined;
+          let shown: string[] | undefined;
+          loadSourceDownloads(fetcher, panel, id, false, (archive, paths) => {
             history?.toggleAttribute("data-source-ready", !!archive);
+            if (archive && shown === paths) return;
+            check?.dispose();
+            shown = archive ? paths : undefined;
+            const tex = shown?.filter((path) => /\.tex$/i.test(path));
+            if (tex?.length) {
+              check = fontCheck(fetcher, { sourceId: id, paths: tex });
+              panel.after(check.root);
+            }
           });
           if (history) void loadJobs(fetcher, history, 10, id);
         }

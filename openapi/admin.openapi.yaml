@@ -2211,13 +2211,39 @@ components:
         downloadUrl: { type: string }
     HttpsManagement:
       type: object
-      description: Host evidence is unavailable to Admin. Inspect locally on the server.
+      description: >-
+        Read-only standalone snapshot. No live profile is qualified. Without a
+        fresh matching update helper response all fields are
+        unavailable. A pending journal indicates local review, not permission
+        to recover. None means both installation journals and staging entries
+        were absent. Older servers can omit this object.
       additionalProperties: false
       required: [policy, eligibility, recovery]
       properties:
-        policy: { type: string, enum: [unavailable] }
-        eligibility: { type: string, enum: [unavailable] }
-        recovery: { type: string, enum: [unavailable] }
+        policy: { type: string, enum: [unavailable, managed, confirmation-required, disabled, unmanaged] }
+        eligibility: { type: string, enum: [unavailable, host-unproven, runtime-unconfirmed, unsupported-sandbox, management-unconfirmed, disabled, configuration-changed] }
+        recovery: { type: string, enum: [unavailable, none, setup-pending, reload-pending] }
+      oneOf:
+        - properties:
+            policy: { const: unavailable }
+            eligibility: { const: unavailable }
+            recovery: { enum: [unavailable, setup-pending, reload-pending] }
+        - properties:
+            policy: { const: managed }
+            eligibility: { enum: [host-unproven, runtime-unconfirmed, unsupported-sandbox] }
+            recovery: { const: none }
+        - properties:
+            policy: { const: confirmation-required }
+            eligibility: { const: management-unconfirmed }
+            recovery: { const: none }
+        - properties:
+            policy: { const: disabled }
+            eligibility: { const: disabled }
+            recovery: { const: none }
+        - properties:
+            policy: { const: unmanaged }
+            eligibility: { const: configuration-changed }
+            recovery: { const: none }
     ReverseProxyWarning:
       oneOf:
         - type: "null"

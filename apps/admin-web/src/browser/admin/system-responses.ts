@@ -1,4 +1,8 @@
 import type { MaintenanceMode } from "@latex-renderer/contracts";
+import {
+  isHttpsManagement,
+  type HttpsManagement,
+} from "../../../../../packages/server-setup-core/src/https-management.mjs";
 import type { RendererOutputStatus } from "../../../../../deploy/scripts/renderer-output-settings.mjs";
 import type {
   HealthComponents,
@@ -26,11 +30,7 @@ interface SystemStatus {
   worker: string;
   writeEnabled: boolean;
   reverseProxyWarning?: unknown;
-  httpsManagement?: {
-    policy: "unavailable";
-    eligibility: "unavailable";
-    recovery: "unavailable";
-  };
+  httpsManagement?: HttpsManagement;
   rendering?:
     | (Partial<Pick<WorkerHealth, "state" | "reason" | "operational">> & {
         output?: RendererOutputStatus;
@@ -165,15 +165,7 @@ export function isOverview(
 export function isSystemStatus(v: unknown): v is SystemStatus {
   return (
     isOverview(v) &&
-    optional(
-      v.httpsManagement,
-      (m) =>
-        record(m) &&
-        Object.keys(m).length === 3 &&
-        m.policy === "unavailable" &&
-        m.eligibility === "unavailable" &&
-        m.recovery === "unavailable",
-    ) &&
+    optional(v.httpsManagement, isHttpsManagement) &&
     optional(v.revokedTicketKids, strings) &&
     nullable(v.health, health) &&
     optional(

@@ -6,8 +6,8 @@ description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "48bb96dbfc33"
-translatedFrom: "ec47bc64b753"
+revision: "a160a40a3a89"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Escolha uma pasta ou ZIP e selecione **Enviar sem converter** para salvar um Sou
 As tarefas com estado desconhecido contam para o limite de três. Se houver documentos em espera, clique em **Reenviar** quando a ligação for restabelecida. O navegador retoma a verificação das tarefas aceites.
 
 Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída** e selecione **Motor**. O [ambiente de renderização](/app/environment/) mostra os mecanismos disponíveis e a verificação de PDF, SVG e posicionamento dos SVGs. O pLaTeX e o upLaTeX exigem a coleção de japonês no servidor.
+
+**Verificar fontes** Abra o original enviado ou o menu de uma revisão salva. A verificação usa o mecanismo e as fontes selecionados. Nenhuma fonte é baixada ou substituída. Salve as alterações em uma nova revisão. **Texto de exemplo (opcional, até 32 unidades UTF-16)** — Só são verificados caracteres isolados quando há uma única variante identificada no Runtime. Caracteres não verificados podem estar disponíveis. O cadastro por si só não confirma o carregamento, a composição dos glifos ou a incorporação no PDF. Confira o log e o PDF.
 
 **[Fontes adicionais](/app/fonts/)** — Informe a versão, o nome e o texto completo da licença ao enviar. Escolha as fontes nas opções de conversão ou ao salvar uma revisão no editor. Só administradores podem compartilhá-las. Requer LuaLaTeX ou XeLaTeX. Fontes variáveis exigem LuaLaTeX. Até 16 arquivos e 64 MiB no total. Salve a revisão para usar as fontes na próxima prévia. Os trabalhos existentes mantêm esta versão. Desativá-la impede novas conversões. Não é possível excluir se um trabalho ou revisão a utiliza.
 

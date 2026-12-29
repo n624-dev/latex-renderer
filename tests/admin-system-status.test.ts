@@ -408,7 +408,15 @@ it.each([
 ] as const)(
   "shows Worker reason %s on both admin views",
   async (reason, label) => {
+    const pending = reason === "unknown";
     const status = {
+      httpsManagement: pending
+        ? {
+            policy: "unavailable",
+            eligibility: "unavailable",
+            recovery: "reload-pending",
+          }
+        : { policy: "managed", eligibility: "host-unproven", recovery: "none" },
       maintenance: "normal",
       worker: "running",
       writeEnabled: true,
@@ -461,6 +469,16 @@ it.each([
     out.innerHTML = "";
     await createSystem(view).system();
     expect(out.innerHTML).toContain(`>${label}</span>`);
+    expect(out.innerHTML).toContain(
+      japaneseAdminMessage(pending ? "httpsReloadPending" : "httpsManaged"),
+    );
+    expect(out.innerHTML.includes(japaneseAdminMessage("httpsHost"))).toBe(
+      !pending,
+    );
+    expect(out.innerHTML).toContain(japaneseAdminMessage("httpsConflict"));
+    expect(out.innerHTML).not.toContain(
+      japaneseAdminMessage("httpsUnavailable"),
+    );
     expect(out.innerHTML.includes("server setup --web --ingress")).toBe(
       reason === "activation_wait",
     );

@@ -18,6 +18,7 @@ import {
   SOURCE_PATH_LIMITS,
   SourcePathIndex,
   sourcePathIssue,
+  zipEntryTypeIssue,
   type SourcePathIssue,
   type SourcePathLimits,
 } from "@latex-renderer/shared/source-path";
@@ -581,18 +582,18 @@ function normalizeEntry(
 }
 
 function assertEntryType(entry: Entry, normalized: string): void {
-  if ((entry.generalPurposeBitFlag & 0x1) !== 0)
+  const issue = zipEntryTypeIssue(
+    entry.generalPurposeBitFlag,
+    entry.externalFileAttributes,
+    normalized.endsWith("/"),
+  );
+  if (issue === "ZIP_ENCRYPTED")
     throw new AppError(
       "ZIP_ENCRYPTED",
       "Encrypted ZIP entries are not allowed",
       422,
     );
-  const mode = (entry.externalFileAttributes >>> 16) & 0xffff;
-  const type = mode & 0o170000;
-  const directory = normalized.endsWith("/");
-  if (type === 0) return;
-  if (directory && type === 0o040000) return;
-  if (!directory && type === 0o100000) return;
+  if (!issue) return;
   throw new AppError(
     "ZIP_SPECIAL_FILE",
     "Links and special files are not allowed",

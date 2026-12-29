@@ -6,8 +6,8 @@ description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conve
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "8fdd9dcc54dc"
-translatedFrom: "ec47bc64b753"
+revision: "71150abfb784"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Scegli una cartella o uno ZIP e premi **Carica senza convertire** per salvare un
 Il limite di tre processi include quelli con stato sconosciuto. Se ci sono documenti in attesa, scegli **Invia di nuovo** al ripristino della connessione. Il browser riprende a controllare i processi accettati.
 
 Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni di output → Motore**. L’[ambiente di rendering](/app/environment/) mostra i motori disponibili e le verifiche di PDF, SVG e posizioni degli SVG. pLaTeX e upLaTeX richiedono la collezione giapponese sul server.
+
+**Verifica font** Apri il sorgente caricato o il menu di una revisione salvata. La verifica usa il motore e i font selezionati. Non scarica né sostituisce font. Salva le modifiche in una nuova revisione. **Testo di esempio (facoltativo, fino a 32 unità UTF-16)** — Si verificano solo caratteri isolati se il Runtime identifica una sola variante. Anche i caratteri non verificati potrebbero essere disponibili. La sola registrazione non conferma il caricamento, la composizione dei glifi o l’incorporamento nel PDF. Controlla il log e il PDF.
 
 **[Font aggiuntivi](/app/fonts/)** — Indica versione, nome e testo completo della licenza al caricamento. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Solo gli amministratori possono condividerli. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Fino a 16 file e 64 MiB in totale. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa.
 

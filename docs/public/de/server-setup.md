@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "28b3d040e4fd"
-translatedFrom: "92e2316d6fcf"
+revision: "a224fbc1a758"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -54,7 +54,7 @@ Wenn der Assistent meldet, dass er nicht ins Auditprotokoll schreiben konnte, pr
 
 [Admin Web](/admin/system/) — **HTTPS-Konfiguration verwalten**
 
-Die Verwaltung kann weder die Richtlinie und Voraussetzungen für automatische Updates noch den Wiederherstellungsbedarf prüfen. Verwalten Sie eigene Proxys weiterhin separat.
+`n624-latex admin system status --json` zeigt den Status der HTTPS-Verwaltung. Kann der Update-Dienst den aktuellen Stand nicht prüfen, erscheint `unavailable`. `managed` allein erlaubt keine automatischen Updates. Verwalten Sie eigene Proxys weiterhin separat.
 
 - Richtlinie auf dem Server prüfen — `sudo n624-latex server config ingress-policy status --format text`
 - Nach abgebrochener Einrichtung prüfen — `sudo n624-latex server config status`

@@ -71,7 +71,7 @@ cleanup() {
     run_docker 10s rm -f "$name" >/dev/null 2>&1 || removed=false
     run_docker 30s volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || removed=false
     run_docker 10s image rm "$image" >/dev/null 2>&1 || true
-    if [[ ${HOSTNAME_ACCEPTANCE:-false} == true && $removed == false ]]; then
+    if [[ (${HOSTNAME_ACCEPTANCE:-false} == true || $stage == font-inspection) && $removed == false ]]; then
         echo '{"phase":"failed","stage":"destroy","status":1}' >> "$RUNNER_TEMP/transition.jsonl"
         exit 1
     fi

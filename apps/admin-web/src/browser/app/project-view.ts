@@ -53,7 +53,12 @@ export function projectDialog(
   content: string,
   action?: string,
   submit?: (form: HTMLFormElement) => Promise<void> | void,
-  options: { editing?: boolean; danger?: boolean; trigger?: HTMLElement } = {},
+  options: {
+    editing?: boolean;
+    danger?: boolean;
+    trigger?: HTMLElement;
+    immediate?: boolean;
+  } = {},
 ) {
   const dialog = document.createElement("dialog");
   const titleId =
@@ -92,6 +97,7 @@ export function projectDialog(
   };
   openDialog(dialog, {
     initial: options.editing ? "input" : "button",
+    immediate: options.immediate ?? false,
     ...(options.trigger ? { trigger: options.trigger } : {}),
   });
   return dialog;
@@ -101,6 +107,10 @@ export function invalidate(
   message = appMessage("cleanupChanged"),
 ) {
   if (!dialog?.open) return;
+  if (dialog.querySelector(".font-check")) {
+    dialog.close();
+    return;
+  }
   dialog.dataset.changed = "true";
   for (const action of dialog.querySelectorAll<HTMLButtonElement>(
     "[type=submit],[data-final-job]",
@@ -141,7 +151,10 @@ export function watchProjects(
     if (state === "signed-out" || state === "forbidden") {
       clearCsrfToken();
       const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
-      if (dialog && !dialog.querySelector("input"))
+      if (
+        dialog &&
+        (!dialog.querySelector("input") || dialog.querySelector(".font-check"))
+      )
         invalidate(dialog, appMessage("projectSignIn"));
       for (const button of document.querySelectorAll<HTMLButtonElement>(
         "main button:not(dialog button),dialog [type=submit]",

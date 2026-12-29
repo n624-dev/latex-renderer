@@ -283,6 +283,32 @@ export function validateFontUpdates(db: DatabaseSync) {
 export class FontUpdates {
   constructor(private readonly db: DatabaseSync) {}
 
+  // Only an active provider registration can be repaired from B6. A pack
+  // would also need its independently authenticated release and membership.
+  repairBinding(id: string) {
+    const op = this.db
+      .prepare(
+        `SELECT o.* FROM font_update_registrations r
+       LEFT JOIN font_update_operations o ON o.id=r.operation_id
+       WHERE r.font_id=?`,
+      )
+      .get(id) as unknown as Operation | undefined;
+    if (!op) return null;
+    check(op.role === "active" && op.status === "succeeded");
+    const target = this.target(op.target_id);
+    validateOperation(target, op);
+    check(
+      target.enabled &&
+        target.provider !== "official-pack" &&
+        (!target.pin_json || target.pin_json === op.pin_json),
+    );
+    check(
+      binding(this.db, target, op, savedIds(this.db, op.id), true) ===
+        op.registrations_sha256,
+    );
+    return { target, op };
+  }
+
   create(owner: string, provider: Provider, itemId: string) {
     fontSourceSchema.shape.itemId.parse(itemId);
     const result = this.db

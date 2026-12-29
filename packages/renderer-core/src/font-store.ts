@@ -66,6 +66,7 @@ import type {
 } from "@latex-renderer/contracts/font-supply";
 import { unpack, packHeader, maxHeader, invalidPack } from "./font-pack.js";
 import { diagnoseFonts } from "./font-diagnosis.js";
+import type { FontRepair } from "./font-repair.js";
 import { inspectFont, maxFontBytes } from "./font-parser.js";
 
 // Stores are request-scoped. Keep the slot until the verified bytes have
@@ -167,13 +168,14 @@ export class RendererFontStore {
       throw new AppError("FORBIDDEN", "Administrator required", 403);
   }
 
-  diagnose(userId: string, repair?: string) {
+  diagnose(userId: string, repair?: string, target?: FontRepair) {
     return diagnoseFonts(
       this.db,
       this.root,
       repair,
       () => this.administrator(userId),
       (id) => this.audit(userId, id, "repair"),
+      target && { userId, minimumFree: this.minFreeStorageBytes, target },
     );
   }
 

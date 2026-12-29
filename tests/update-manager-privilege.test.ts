@@ -8,6 +8,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 describe("application updater privilege boundary", () => {
   it.each([
     "legacy",
+    "unknown-status",
     "old-protocol",
     "stale",
     "activating",
@@ -49,7 +50,12 @@ describe("application updater privilege boundary", () => {
           applyPreparationExitCode,
           process: helperProcess,
           redact: (text: string) => text,
-          readRequest: () => Promise.resolve(request),
+          readRequest: () =>
+            Promise.resolve(
+              scenario === "unknown-status"
+                ? { verb: "ingress-status", nonce: "a".repeat(32) }
+                : request,
+            ),
           helperMutationLock: null,
           recordStep: () => {},
           createHelperProgress: () => () => {},
@@ -90,6 +96,9 @@ describe("application updater privilege boundary", () => {
         await run;
         expect(events).toEqual(["locked", "apply", "released"]);
         expect(helperProcess.exitCode).toBe(0);
+      } else if (scenario === "unknown-status") {
+        await expect(run).rejects.toThrow("Update helper verb is not allowed");
+        expect(events).toEqual([]);
       } else if (scenario === "legacy") {
         await expect(run).rejects.toThrow(
           "Legacy unlocked helper request refused",

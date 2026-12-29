@@ -6,8 +6,8 @@ description: Compile a TeX file or ZIP, edit project drafts, and download PDF an
 navOrder: 12
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "34adaa84470e"
-translatedFrom: "ec47bc64b753"
+revision: "d937f27cc2ee"
+translatedFrom: "f62e1d84895e"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -29,6 +29,8 @@ Choose a folder or ZIP and select **Upload without converting** to save a tempor
 The browser counts jobs with unknown status toward the limit of three. If documents are waiting, choose **Send again** when the connection returns. The browser resumes checking accepted jobs.
 
 To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF output, SVG output, and SVG placement. pLaTeX and upLaTeX require the Japanese collection on the server.
+
+**Check fonts** Open the uploaded Source or the menu for a saved revision. A check uses the selected engine and fonts. It never downloads or replaces fonts. Save changes as a new revision. **Sample text (optional, up to 32 UTF-16 units)** — Only isolated characters in a unique Runtime face can be checked. Unchecked characters may still be supported. Registration alone cannot confirm loading, shaping or PDF embedding. Check the log and PDF.
 
 **[Additional fonts](/app/fonts/)** — Upload with the version, licence name and full text. Select fonts in conversion options or when saving a revision in the editor. Only administrators can share fonts. Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total. Save the revision to use these fonts in the next preview. Existing Jobs keep this version. Disabling blocks new conversions. Jobs and revisions that use it prevent deletion.
 

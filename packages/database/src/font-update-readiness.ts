@@ -48,13 +48,15 @@ function requireFresh(value: unknown): asserts value {
   if (!value) throw new Error("Invalid or stale font Worker evidence");
 }
 
-export async function verifyFontUpdate(
+// A repair loads private candidate bytes before replacing any storage file.
+// Switching an update also requires the published-file checks below.
+export async function verifyFontLoad(
   db: DatabaseSync,
-  root: string,
   operationId: string,
   revision: number,
   ids: string[],
   worker: FontUpdateWorker,
+  caller?: AbortSignal,
 ) {
   const lease = structuredClone(worker.current());
   requireFresh(
@@ -69,9 +71,10 @@ export async function verifyFontUpdate(
   const timeout = 300_000;
   const started = Date.now();
   const deadline = performance.now() + timeout;
-  const signal = AbortSignal.timeout(
+  const expiry = AbortSignal.timeout(
     Math.min(timeout, Math.max(0, expiresAt - started)),
   );
+  const signal = caller ? AbortSignal.any([caller, expiry]) : expiry;
   const check = () => {
     const current = worker.current();
     const now = Date.now();
@@ -142,6 +145,36 @@ export async function verifyFontUpdate(
     );
   }
 
+  const confirm = () => {
+    for (const { id, scope, faceIndex } of expected)
+      if (faceIndex === 0)
+        requireFresh(
+          db
+            .prepare(
+              "SELECT 1 FROM font_versions WHERE id=? AND state='ready' AND scope=?",
+            )
+            .get(id, scope),
+        );
+    check();
+  };
+  return { check, confirm };
+}
+
+export async function verifyFontUpdate(
+  db: DatabaseSync,
+  root: string,
+  operationId: string,
+  revision: number,
+  ids: string[],
+  worker: FontUpdateWorker,
+) {
+  const { check, confirm } = await verifyFontLoad(
+    db,
+    operationId,
+    revision,
+    ids,
+    worker,
+  );
   // Recheck durable inputs after the asynchronous load. Never keep a SQLite
   // cursor or write lock open across storage or Worker I/O.
   const blobs = new Map<string, number>();
@@ -154,16 +187,5 @@ export async function verifyFontUpdate(
     check();
     await verifyStorageFile(root, "fonts/" + sha256, { sha256, size }, "Font");
   }
-  return () => {
-    for (const { id, scope, faceIndex } of expected)
-      if (faceIndex === 0)
-        requireFresh(
-          db
-            .prepare(
-              "SELECT 1 FROM font_versions WHERE id=? AND state='ready' AND scope=?",
-            )
-            .get(id, scope),
-        );
-    check();
-  };
+  return confirm;
 }

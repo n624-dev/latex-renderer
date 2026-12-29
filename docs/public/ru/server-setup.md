@@ -6,8 +6,8 @@ description: Настройте аутентификацию, HTTPS и огра�
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "d49e4a74c434"
-translatedFrom: "92e2316d6fcf"
+revision: "77c483fb49fd"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Выбор способа настройки {#どの手順を使うか}
@@ -54,7 +54,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 [Admin Web](/admin/system/) — **Управление настройками HTTPS**
 
-Панель не может проверить политику и условия автоматического обновления или необходимость восстановления. Продолжайте управлять своим прокси отдельно.
+`n624-latex admin system status --json` показывает состояние управления HTTPS. Если служба обновлений не может проверить текущее состояние, выводится `unavailable`. Одного статуса `managed` недостаточно для автоматических обновлений. Продолжайте управлять своим прокси отдельно.
 
 - Проверить политику на сервере — `sudo n624-latex server config ingress-policy status --format text`
 - Проверить после прерывания настройки — `sudo n624-latex server config status`

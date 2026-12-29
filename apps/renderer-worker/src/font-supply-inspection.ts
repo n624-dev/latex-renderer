@@ -1,3 +1,4 @@
+import { maxFontFilenameBytes } from "@latex-renderer/contracts";
 import {
   fontCatalogueEntrySchema,
   fontInspectionSchema,
@@ -29,6 +30,13 @@ const reviewed = reviewedFontRecordSchema.pick({
 });
 
 const supply = manual.or(reviewed);
+const archive = manual
+  .extend({
+    filename: reviewedFontRecordSchema.shape.path
+      .max(maxFontFilenameBytes)
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*\.zip$/i),
+  })
+  .or(reviewed);
 export type FontSupplyInput =
   | {
       filename: string;
@@ -40,6 +48,7 @@ export type FontSupplyInput =
 
 const headerLimit = 4096;
 const maxOutput = 32 * 1024 ** 2;
+export const maxSupplyMetadata = headerLimit + maxInspectionResponseBytes + 2;
 const invalid = () =>
   new AppError("INVALID_FONT", "Invalid or unsupported font", 400);
 const badReply = () =>
@@ -82,12 +91,88 @@ function glyphRecord(record: string, index: number) {
   return { index, count: Number(match[1]), cmapSha256: match[2] };
 }
 
+// A new signed Debian snapshot needs a matching review of the decoder.
+function decoderReceipt(fields: string[]) {
+  const [transforms, snapshot, woff, brotli, sha256] = fields;
+  const version = /^[0-9][A-Za-z0-9.+:~-]{0,127}$/;
+  if (
+    !transforms ||
+    !["glyf+loca", "glyf+loca+hmtx", "hmtx"].includes(transforms) ||
+    snapshot !== "20261224T235959Z" ||
+    !woff ||
+    !version.test(woff) ||
+    !brotli ||
+    !version.test(brotli) ||
+    !sha256 ||
+    !/^[a-f0-9]{64}$/.test(sha256)
+  )
+    throw badReply();
+  return {
+    transforms,
+    decoder: {
+      name: "woff2-reader",
+      version: "1",
+      sha256,
+      snapshot,
+      libwoff1: woff,
+      libbrotli1: brotli,
+    },
+  };
+}
+
 // Only trusted declarations and resolved B6 records. Archive members need
 // the separate extraction boundary before they can be admitted here.
 export function prepareFontSupply(input: FontSupplyInput, data: Buffer) {
   const parsed = supply.safeParse(input);
   if (!parsed.success || !Buffer.isBuffer(data)) throw invalid();
   const provenance = parsed.data;
+  if (
+    "entry" in provenance &&
+    (provenance.member !== null ||
+      !matches(provenance.entry.source.artifact, provenance.entry.original))
+  )
+    throw invalid();
+  return prepareExtended(provenance, data);
+}
+
+export function parseArchiveSupply(input: FontSupplyInput): FontSupplyInput {
+  const parsed = archive.safeParse(input);
+  if (!parsed.success) throw invalid();
+  return parsed.data;
+}
+
+// B5 has already checked the artifact, exact member and original digest.
+export function verifyArchiveFile(
+  provenance: FontSupplyInput,
+  bytes: Buffer,
+  response: Buffer,
+) {
+  if (!("entry" in provenance)) {
+    const parsed = manual.safeParse(provenance);
+    if (!parsed.success) throw invalid();
+    provenance = parsed.data;
+  }
+  const { filename } = "entry" in provenance ? provenance.entry : provenance;
+  if (/\.(woff2?|otc)$/i.test(filename))
+    return prepareExtended(provenance, bytes).verify(bytes, response);
+  const result = verifyFontInspection(filename, bytes, response);
+  if (
+    "entry" in provenance &&
+    (!matches(result.inspection.output, provenance.output) ||
+      !matchesReview(provenance.entry, result.inspection.faces, result.engines))
+  )
+    throw invalid();
+  return {
+    provenance,
+    originalBytes: bytes,
+    bytes,
+    optionsBytes: null,
+    glyphs: null,
+    ...result,
+  };
+}
+
+function prepareExtended(provenance: FontSupplyInput, data: Buffer) {
   const review = "entry" in provenance ? provenance : undefined;
   const { filename, original, license } =
     "entry" in provenance ? provenance.entry : provenance;
@@ -98,11 +183,9 @@ export function prepareFontSupply(input: FontSupplyInput, data: Buffer) {
     !license ||
     license.basis !== (review ? "review" : "declaration") ||
     (review &&
-      (review.member !== null ||
-        !matches(review.entry.source.artifact, original) ||
-        (format === "otc"
-          ? !matches(review.output, original)
-          : review.output.sha256 === original.sha256)))
+      (format === "otc"
+        ? !matches(review.output, original)
+        : review.output.sha256 === original.sha256))
   )
     throw invalid();
   if (format !== "otc" && license.rights.unpack !== "allow")
@@ -115,36 +198,10 @@ export function prepareFontSupply(input: FontSupplyInput, data: Buffer) {
         : "-";
   if (!codec)
     throw new AppError("FONT_UNAVAILABLE", "Font inspection unavailable", 503);
-  const optionsBytes =
-    format === "otc"
-      ? null
-      : Buffer.from(
-          JSON.stringify({
-            format,
-            codec: format === "woff" ? "zlib" : "brotli",
-            codecVersion: codec,
-            node: process.versions.node,
-            transforms: "none",
-            order: format === "woff" ? "physical" : "directory",
-            checksumAdjustment: "recompute",
-            maxSfntBytes: maxOutput,
-            maxOutputLength:
-              format === "woff" ? "tableLength" : "sumOfTableLengths",
-            rejectGarbageAfterEnd: true,
-          }),
-        );
-  const unpack =
-    format === "otc" || !optionsBytes
-      ? null
-      : {
-          format,
-          tool: { name: "sfnt-unpack", version: "1" },
-          options: blob(optionsBytes),
-        };
   const outputLimit = format === "otc" ? 0 : (review?.output.size ?? maxOutput);
   return {
     format,
-    limit: headerLimit + maxInspectionResponseBytes + 2 + outputLimit,
+    limit: maxSupplyMetadata + outputLimit,
     checkInput(bytes: Buffer) {
       if (!matches(blob(bytes), original)) throw invalid();
     },
@@ -161,8 +218,9 @@ export function prepareFontSupply(input: FontSupplyInput, data: Buffer) {
       )
         throw badReply();
       const receipt = response.toString("latin1", 0, first);
+      const recipe = format === "woff2" && receipt.startsWith("2 ") ? "2" : "1";
       const prefix = [
-        "1",
+        recipe,
         format,
         original.size,
         original.sha256,
@@ -173,12 +231,48 @@ export function prepareFontSupply(input: FontSupplyInput, data: Buffer) {
       if (!receipt.startsWith(prefix)) throw badReply();
       const [ext, ...records] = receipt.slice(prefix.length).split(" ");
       if (!ext) throw badReply();
+      const decoder =
+        recipe === "2" ? decoderReceipt(records.splice(0, 5)) : undefined;
+      if (decoder && (ext !== "ttf" || records.length !== 1)) throw badReply();
       if (
         (format === "otc" ? ext !== "ttc" : ext !== "ttf" && ext !== "otf") ||
         records.length > 32
       )
         throw badReply();
       const glyphs = records.map(glyphRecord);
+      const optionsBytes =
+        format === "otc"
+          ? null
+          : Buffer.from(
+              JSON.stringify({
+                format,
+                codec: format === "woff" ? "zlib" : "brotli",
+                codecVersion: codec,
+                node: process.versions.node,
+                ...(decoder ?? { transforms: "none" }),
+                order: decoder
+                  ? "libwoff1"
+                  : format === "woff"
+                    ? "physical"
+                    : "directory",
+                checksumAdjustment: "recompute",
+                maxSfntBytes: maxOutput,
+                maxOutputLength: decoder
+                  ? "sumOfStoredLengths"
+                  : format === "woff"
+                    ? "tableLength"
+                    : "sumOfTableLengths",
+                rejectGarbageAfterEnd: true,
+              }),
+            );
+      const unpack =
+        format === "otc" || !optionsBytes
+          ? null
+          : {
+              format,
+              tool: { name: "sfnt-unpack", version: recipe },
+              options: blob(optionsBytes),
+            };
       const bytes =
         format === "otc"
           ? originalBytes

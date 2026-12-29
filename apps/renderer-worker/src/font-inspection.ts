@@ -18,6 +18,7 @@ import {
   verifyFontInspection,
 } from "./font-inspection-result.js";
 import { MIB } from "./memory-plan.js";
+import { prepareFontArchive } from "./font-archive-inspection.js";
 import {
   prepareFontSupply,
   type FontSupplyInput,
@@ -138,6 +139,24 @@ function createArguments(
       ),
       "font-structure.js",
     ),
+    ...(["zip", "reviewed-zip", "debian-main"].includes(format)
+      ? [
+          ...["font-archive", "font-zip", "font-debian"].flatMap((name) =>
+            mount(
+              fileURLToPath(
+                new URL(`packages/renderer-core/dist/${name}.js`, release),
+              ),
+              name + ".js",
+            ),
+          ),
+          ...mount(
+            fileURLToPath(
+              new URL("packages/shared/dist/source-path.js", release),
+            ),
+            "source-path.js",
+          ),
+        ]
+      : []),
     "--entrypoint",
     "/usr/bin/timeout",
     image,
@@ -180,6 +199,7 @@ function exchange(
   bytes: Buffer,
   signal: AbortSignal,
   limit: number,
+  prefix?: Buffer,
 ) {
   signal.throwIfAborted();
   return new Promise<Buffer>((resolve, reject) => {
@@ -221,6 +241,7 @@ function exchange(
       else if (code !== 0) reject(unavailable());
       else resolve(response.subarray(0, size));
     });
+    if (prefix) child.stdin.write(prefix);
     child.stdin.end(bytes);
   });
 }
@@ -318,6 +339,23 @@ export async function inspectFontSupplyIsolated(
   );
 }
 
+export async function inspectFontArchiveIsolated(
+  config: InspectionConfig,
+  supply: FontSupplyInput,
+  input: Buffer,
+  signal: AbortSignal,
+  journal?: Journal,
+) {
+  signal.throwIfAborted();
+  return runInspection(
+    config,
+    input,
+    signal,
+    journal,
+    prepareFontArchive(supply, input),
+  );
+}
+
 // Worker only, after normal Runtime and resource admission. No API-side
 // Docker access. A successful result owns the exact bytes it describes.
 async function runInspection<T>(
@@ -330,9 +368,11 @@ async function runInspection<T>(
     limit,
     verify,
     checkInput,
+    prefix,
   }: {
     format: string;
     limit: number;
+    prefix?: Buffer;
     checkInput?: (bytes: Buffer) => void;
     verify: (bytes: Buffer, response: Buffer) => T;
   },
@@ -372,7 +412,7 @@ async function runInspection<T>(
       if (!/^[a-f0-9]{64}$/.test(created)) throw unavailable();
       id = created;
       remaining();
-      response = await exchange(id, bytes, active, limit);
+      response = await exchange(id, bytes, active, limit, prefix);
     } finally {
       await cleanup(id, label);
       await journal?.clear();

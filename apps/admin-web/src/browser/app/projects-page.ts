@@ -1,3 +1,4 @@
+import { fontCheck } from "./font-check.js";
 import { showPinnedFonts } from "./pinned-fonts.js";
 import { installRetention } from "./output-retention.js";
 import { required } from "../admin/view.js";
@@ -226,7 +227,7 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
     return `<td class="main">${job ? `<a href="${link(job.id)}">${label}</a>` : label}</td><td class="latest">${job ? badge(job) : t("noConversionHistory")}</td><td class="sub when">${escape(date(revision.createdAt))}</td><td class="act">${menu(
       msg("actions") + ": " + revisionName(revision),
       `<a class="item" href="${url}edit/?revision=${rid}">${t("editFromThisRevision")}</a>
-   <button class="item" data-rerender="default">${t("convertAgain")}</button><button class="item" data-rerender="pdf">${t("convertAgain")} (PDF)</button><button class="item" data-rerender="svg">${t("projectSvg")}</button>
+   <button class="item" data-font-check>${t("checkFonts")}</button><button class="item" data-rerender="default">${t("convertAgain")}</button><button class="item" data-rerender="pdf">${t("convertAgain")} (PDF)</button><button class="item" data-rerender="svg">${t("projectSvg")}</button>
    <a class="item" href="${zip(revision)}" download>${t("projectRevisionZip")}</a><hr><button class="item" data-history ${selection ? "" : "disabled"}>${t("projectHistory")}</button>`,
     )}</td>`;
   };
@@ -466,6 +467,32 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
     else if (button.id === "app-final-version-clear") release();
     const revision = jobs.get(button.closest("tr")?.dataset.id ?? "");
     if (!revision) return;
+    if (button.hasAttribute("data-font-check")) {
+      const view = projectDialog(
+        msg("checkFonts"),
+        `<p>${escape(revisionName(revision))}</p>`,
+        undefined,
+        undefined,
+        { immediate: true },
+      );
+      dialog = view;
+      const check = fontCheck(fetcher, {
+        projectId: id,
+        revisionId: revision.id,
+        engine: revision.engine ?? "lualatex",
+      });
+      required(view.querySelector(".dialog-error"), "dialog").before(
+        check.root,
+      );
+      showPinnedFonts(fetcher, check.root, revision.fontIds);
+      const edit = document.createElement("a");
+      edit.href = url + "edit/?revision=" + encodeURIComponent(revision.id);
+      edit.textContent = msg("editFromThisRevision");
+      check.root.after(edit);
+      view.addEventListener("close", check.dispose, { once: true });
+      check.root.querySelector("input")?.focus();
+      return;
+    }
     if (button.hasAttribute("data-history")) history(revision);
     const choice = button.dataset.rerender;
     if (choice && !renders.has(revision.id)) {

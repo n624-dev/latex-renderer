@@ -110,10 +110,21 @@ export class UpdateManagerClient {
     return this.request("GET", `/v1/operations/${encodeURIComponent(id)}`);
   }
 
+  async ingressStatus(nonce: string, signal: AbortSignal): Promise<unknown> {
+    if (!/^[a-f0-9]{32}$/.test(nonce)) return null;
+    return this.request(
+      "GET",
+      "/v1/ingress-status?nonce=" + nonce,
+      undefined,
+      signal,
+    );
+  }
+
   private request(
     method: "GET" | "POST",
     path: string,
     body?: unknown,
+    observation?: AbortSignal,
   ): Promise<unknown> {
     const serialized = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((resolve, reject) => {
@@ -131,7 +142,9 @@ export class UpdateManagerClient {
                 "Content-Length": Buffer.byteLength(serialized),
               }),
         },
-        timeout: 30_000,
+        ...(observation
+          ? { signal: observation, timeout: 1000, agent: false as const }
+          : { timeout: 30_000 }),
       });
       request.on("timeout", () =>
         request.destroy(
@@ -148,7 +161,7 @@ export class UpdateManagerClient {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => {
           size += chunk.length;
-          if (size > 256 * 1024)
+          if (size > (observation ? 512 : 256 * 1024))
             response.destroy(new Error("Update Manager response is too large"));
           else chunks.push(chunk);
         });
@@ -156,6 +169,12 @@ export class UpdateManagerClient {
           reject(updateManagerTransportError(error)),
         );
         response.on("end", () => {
+          if (observation)
+            return resolve(
+              response.statusCode === 200 && response.complete && size <= 512
+                ? Buffer.concat(chunks).toString("utf8")
+                : null,
+            );
           let value: unknown;
           try {
             value = JSON.parse(Buffer.concat(chunks).toString("utf8"));

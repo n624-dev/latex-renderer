@@ -6,8 +6,8 @@ description: Ställ in autentisering, HTTPS och körningsgränser på en förber
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "6fe55a814002"
-translatedFrom: "92e2316d6fcf"
+revision: "ea3cbb5fcb1a"
+translatedFrom: "0c4b176dd757"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -54,7 +54,7 @@ På en befintlig fristående server öppnar du **Uppdatera HTTPS-konfigurationen
 
 [Admin Web](/admin/system/) — **Hantering av HTTPS-inställningar**
 
-Admin kan inte kontrollera policyn och kraven för automatiska uppdateringar eller behovet av återställning. Fortsätt att hantera din egen proxy separat.
+`n624-latex admin system status --json` visar status för HTTPS-hanteringen. Om uppdateringstjänsten inte kan verifiera aktuell status visas `unavailable`. Enbart `managed` tillåter inte automatiska uppdateringar. Fortsätt att hantera din egen proxy separat.
 
 - Kontrollera policyn på servern — `sudo n624-latex server config ingress-policy status --format text`
 - Kontrollera efter avbruten konfiguration — `sudo n624-latex server config status`

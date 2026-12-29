@@ -42,14 +42,14 @@ function recoveryRequired() {
   );
 }
 
+async function pendingJournal(path) {
+  if (await journalEntry(path + ".server-setup-tmp")) throw recoveryRequired();
+  return journalEntry(path);
+}
+
 async function requireIngressIdle(root) {
-  const path = root + "/ingress-reload.json";
   try {
-    if (
-      !(await journalEntry(path)) &&
-      !(await journalEntry(path + ".server-setup-tmp"))
-    )
-      return;
+    if (!(await pendingJournal(root + "/ingress-reload.json"))) return;
   } catch {
     // Missing evidence is also a veto. Keep filesystem details private.
   }
@@ -345,6 +345,13 @@ export class ServerInstallStore {
   // setup resume/recovery may proceed to the normal protected journal reader.
   // A staged file by itself cannot prove which transaction should own it.
   async checkSetupJournals({ allowSetup = false } = {}) {
+    const pending = await this.pendingTransaction();
+    if (pending === "none") return false;
+    if (allowSetup && pending === "setup-pending") return true;
+    throw recoveryRequired();
+  }
+  // Presence only. Never open either journal or infer a recoverable phase.
+  async pendingTransaction() {
     try {
       const slot = this.journalSlot();
       const directories = async () => {
@@ -368,15 +375,16 @@ export class ServerInstallStore {
         return { present, identity: observed.join("/") };
       };
       const before = await directories();
-      let pending = false;
+      let pending = "none";
       if (before.present) {
-        await requireIngressIdle(this.root);
-        if (await journalEntry(slot.path + ".server-setup-tmp"))
-          throw new Error();
-        const entry = await journalEntry(slot.path);
-        if (entry) {
+        for (const [path, maximum, state] of [
+          [this.root + "/ingress-reload.json", 192 * 1024, "reload-pending"],
+          [slot.path, slot.maximum, "setup-pending"],
+        ]) {
+          const entry = await pendingJournal(path);
+          if (!entry) continue;
           if (
-            !allowSetup ||
+            pending !== "none" ||
             !entry.isFile() ||
             entry.nlink !== 1 ||
             entry.uid !== this.uid ||
@@ -384,10 +392,10 @@ export class ServerInstallStore {
             (entry.mode & 0o7777) !== 0o600 ||
             !Number.isSafeInteger(entry.size) ||
             entry.size <= 0 ||
-            entry.size > slot.maximum
+            entry.size > maximum
           )
             throw new Error();
-          pending = true;
+          pending = state;
         }
       }
       const after = await directories();

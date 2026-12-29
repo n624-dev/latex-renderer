@@ -25,7 +25,7 @@ a database copy, WAL-consistent backup and restore rehearsal. Keep
 - Resolve `(source, itemId, version, artifact.sha256)` through reviewed records for Google Fonts commits, signed Debian main metadata, vetted official GitHub release assets or Fontsource versions with known subsets. No user URLs or external name searches.
 - For ZIP and Debian packages, assign a separate opaque `itemId` to each font member. The reviewed server record binds the full pin to one exact internal member name and its expected `original` hash and size. Verify the outer artifact first. Require exactly one matching regular member and verify its bytes before unpacking WOFF. Reject missing, duplicate or ambiguous matches. Neither caller paths nor the display filename select a member.
 - Catalogue and signed faces carry only index, family, style, PostScript name and weight. Keep the complete `inspectFont` face list for registration and run `fontEngines` over the entire list. Any colour face excludes both engines, and variable fonts require LuaLaTeX. Validate zero `fsType` on every face.
-- Keep the structural parser and legacy handoff limited to TTF, OTF and TTC. The separate [B4 Worker path](font-inspection.md#web-fonts-and-otc) accepts unchanged OTC under a TTC name and lossless WOFF or null-transform WOFF2 with explicit unpack rights. Bind both hashes, tool, options and the original review or declaration to the result.
+- Keep the structural parser and legacy handoff limited to TTF, OTF and TTC. The separate [B4 Worker path](font-inspection.md#web-fonts-and-otc) accepts unchanged OTC under a TTC name and lossless WOFF or WOFF2 unpacking with explicit unpack rights. Transformed WOFF2 retains its own decoder recipe and still requires the exact reviewed output when supplied. Bind both hashes, tool, options and the original review or declaration to the result.
 - Deduplicate bytes only. Charge the owner and bind declarations, evidence, rights and scope to each registration. Review terms, exceptions, reserved names and notices per version. Unknown rights grant no new use. Require backup and restore for new persistent registrations. Sharing also requires server use, third-party rendering, shared use and original distribution. Apply restrictions to outputs too. Preserve legacy selections and declarations.
 - F2 stages new IDs. Registered `ready` becomes `usable` per Runtime digest, engine and face after access, integrity, cache and Worker load checks. Switch new selections atomically. Protect the last good set, `font_versions`, `job_fonts` and `revision_fonts` pins. Repair only identical hashes.
 - F3 keeps `fontReportSchema` unchanged. `select.candidate` indexes visible candidates, `acquire` names one catalogue face and `tex_environment` gives local guidance. Conflicts require a choice. Dynamic or log-only evidence cannot trigger acquisition. External access starts disabled, then defaults to confirmation. No substitution. Pin only new Jobs or revisions. Keep PDF observations separate.
@@ -229,8 +229,9 @@ file or backup changes. The [fixtures](../tests/font-pack-cache.test.ts)
 simulate Worker replies. Pack preparation still needs to use the restricted
 handoff and a real cache and load adapter. B16 requires a fresh load for
 the actual registration IDs after publication to the hidden set.
-Confirm memory limits with both generations and Worker copies present. B17
-owns repair in place and B19 owns durable retention and restore.
+Confirm memory limits with both generations and Worker copies present. See
+[single-Worker repair](font-repair.md) for B17. B19 owns durable retention
+and restore.
 
 ## Registration evidence and recovery
 

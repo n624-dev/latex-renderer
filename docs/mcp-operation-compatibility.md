@@ -4,6 +4,8 @@
 
 HTTPS リレーの状態確認と有効化、無効化は、サーバーの設定ウィザードか `server ai https` で行います。Remote MCP が停止中でも、次回起動時の無効化を設定できます。MCP には公開しません。
 
+Standalone の HTTPS 設定の管理状態は管理 Web、管理 CLI、Admin API で確認します。MCP には管理状態の照会も設定変更や復旧の操作も公開しません。
+
 チケット署名鍵の交換と削除はサーバーの設定ウィザードか `server ticket-keys` で行います。鍵の失効を含め、MCP には公開しません。
 
 [以前のログイン設定や保管済み OIDC シークレットへの復帰](authentication-cutover.md#return-to-a-previous-sign-in-method)は、サーバーの root が非公開の端末で `server auth return` を使って承認します。MCP からは開始も承認もできません。

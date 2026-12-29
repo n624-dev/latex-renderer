@@ -281,9 +281,13 @@ fault. Optional Prometheus metrics are off by default and only available to
 administrators of the host. See [operating states and metrics](docs/health-and-metrics.md).
 
 On standalone servers, **System → HTTPS configuration management** shows
-how to check automatic updates locally. Direct Gateway routes only confirm
-the paths tested. Admin cannot tell who manages the proxy or whether a
-reload needs recovery. Follow the [local checks](docs/standalone-ingress.md#admin-status-and-recovery)
+how to check automatic updates locally. With `admin:system:read`, use
+`n624-latex admin system status --format text` for the same guidance or
+read `httpsManagement` in JSON. The update helper checks policy, eligibility
+and pending recovery. A busy or older helper, a settings mismatch or a
+timeout gives `unavailable`. Wait at least ten seconds before retrying. Direct Gateway
+routes only confirm the paths tested. A managed policy alone cannot
+qualify the host for updates. Follow the [local checks](docs/standalone-ingress.md#admin-status-and-recovery)
 before changing setup. Continue managing independent proxies separately.
 
 ## Backups
