@@ -382,7 +382,9 @@ it.each(displayLocales)(
       localCatalog(locale).hideASavedProjectOnlyAfter,
     );
     expect(tools.delete_project.description).toContain("ZIP");
-    expect(tools.delete_project.description).not.toContain(messages.revisionZip);
+    expect(tools.delete_project.description).not.toContain(
+      messages.revisionZip,
+    );
     expect(
       JSON.stringify(
         modelReadableContent(locale, "delete_project", {

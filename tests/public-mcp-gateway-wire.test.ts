@@ -231,7 +231,11 @@ function catalogFixture(
     input.operation.name === "check_renderer_availability"
       ? probe(input)
       : forward(input);
-  const dispatch = new RendererDispatch(store, { https: relay, agent: relay }, 2);
+  const dispatch = new RendererDispatch(
+    store,
+    { https: relay, agent: relay },
+    2,
+  );
   const mcp = createPublicMcp({
     version: "test",
     tokens,
@@ -5530,9 +5534,9 @@ describe("public gateway wire", () => {
         properties: {
           projectId: { type: "string" },
           revisionId: {
-            anyOf: [{ $ref: expect.any(String) }, { type: "null" }],
+            anyOf: [{ $ref: expect.any(String) as unknown }, { type: "null" }],
           },
-          expectedRevisionId: { anyOf: expect.any(Array) },
+          expectedRevisionId: { anyOf: expect.any(Array) as unknown },
         },
       });
       expect(adoption.inputSchema).not.toHaveProperty("$schema");

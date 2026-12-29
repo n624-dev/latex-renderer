@@ -1117,9 +1117,7 @@ describe("local MCP v2", () => {
     const listing = asRecordArray(
       asRecord(await server.request("tools/list", {})).tools,
     );
-    expect(
-      listing.find((t) => t.name === "delete_project")?.description,
-    ).toBe(
+    expect(listing.find((t) => t.name === "delete_project")?.description).toBe(
       "Hides a saved Project and ends access to revision Source ZIP downloads. Source and Job retention is unchanged.",
     );
     const deny = () =>
