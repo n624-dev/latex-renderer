@@ -655,7 +655,7 @@ it("frees a shared socket when the last blocked call ends and detaches replaced 
   expect(other.paused).toBe(false);
   done?.();
   expect(shared.paused).toBe(false);
-  const continuation = files.track(budget.open("a", "continuation"));
+  const continuation = files.track(budget.open("a", buffer));
   expect(shared.paused).toBe(false);
   continuation?.();
   buffer.release();
@@ -686,18 +686,194 @@ it("lets another profile read HTTPS and enter dispatch while one share is full",
     second = slots.replies.open("b");
   const read = first.read(200000, 24 * MiB, signal);
   expect(read).toBeInstanceOf(Promise);
-  await second.read(200000, 24 * MiB, signal);
+  const blocked = second.read(200000, 24 * MiB, signal);
+  expect(second.charged).toBe(false);
+  expect(slots.replies.used).toBe(24 * MiB + 400000);
+  // Both parked prefixes now count. Another profile can use the exact balance.
+  const fitting = slots.replies.open("c");
+  await fitting.read(200000, 24 * MiB - 400000, signal);
+  expect(fitting.charged).toBe(true);
+  expect(slots.replies.used).toBe(48 * MiB);
   expect(first.charged).toBe(false);
-  expect(second.charged).toBe(true);
-  second.complete(300000);
+  expect(second.charged).toBe(false);
+  fitting.release();
   a.release();
-  await read;
+  await Promise.all([read, blocked]);
+  expect(second.charged).toBe(true);
+  expect(slots.replies.used).toBe(48 * MiB);
+  second.complete(300000);
   first.complete(300000);
   (await waiting).release();
   (await other).release();
   first.release();
   second.release();
   expect(slots.replies.used).toBe(0);
+});
+
+it.each([
+  ["global", "b", 25],
+  ["profile", "a", 1],
+] as const)(
+  "counts stream-only pressure against the %s limit for HTTPS and cached reads",
+  async (_, owner, size) => {
+    const budget = new DispatchCapacity(limits()).replies;
+    const stream = budget.stream(owner);
+    stream.resize(size * MiB);
+    const cached = budget.open("a");
+    const waiting = cached.read("cached", 24 * MiB, signal);
+    const live = budget.open("a");
+    const read = live.read(200000, 24 * MiB, signal);
+    expect(cached.charged || live.charged).toBe(false);
+    expect(budget.used).toBe(size * MiB + 200000);
+    // Only the live reader can replace its own prefix at the exact limit.
+    stream.resize((size - 1) * MiB);
+    await read;
+    expect(live.charged).toBe(true);
+    expect(cached.charged).toBe(false);
+    live.release();
+    await waiting;
+    expect(cached.charged).toBe(true);
+    cached.release();
+    stream.release();
+    expect(budget.used).toBe(0);
+  },
+);
+
+it("wakes a cached reader when another profile aborts its parked read", async () => {
+  const budget = new DispatchCapacity(limits()).replies;
+  const stream = budget.stream("a");
+  stream.resize(24 * MiB);
+  const stop = new AbortController();
+  const live = budget.open("a");
+  const rejected = expect(
+    live.read(200000, 24 * MiB, stop.signal),
+  ).rejects.toMatchObject({ code: "operation_expired" });
+  const cached = budget.open("b");
+  const waiting = cached.read("cached", 24 * MiB, signal);
+  expect(cached.charged).toBe(false);
+  stop.abort();
+  await rejected;
+  await waiting;
+  expect(budget.used).toBe(48 * MiB);
+  live.release();
+  cached.release();
+  stream.release();
+  expect(budget.used).toBe(0);
+});
+
+it("prefers fitting reads then drains mutually blocked prefixes one at a time at budget R", async () => {
+  const R = 24 * MiB;
+  const budget = new DispatchCapacity(
+    limits({ GATEWAY_LARGE_BUDGET_BYTES: String(R) }),
+  ).replies;
+  const owner = budget.open("owner");
+  owner.complete(R);
+  const cached = budget.open("a");
+  const receipt = cached.read("cached", R, signal);
+  const readers = Array.from({ length: 32 }, (_, i) => {
+    const reply = budget.open(i < 16 ? "a" : "b");
+    const read = reply.read(200000, R, signal);
+    if (!(read instanceof Promise)) throw new Error("Expected a parked reader");
+    return { reply, read };
+  });
+  const small = budget.open("a");
+  const fitting = small.read(200000, MiB, signal);
+  owner.release();
+  await fitting;
+  expect(budget.used).toBe(MiB + 32 * 200000);
+  small.release();
+  for (let remaining = readers.length; remaining; remaining--) {
+    const ready = readers.filter(({ reply }) => reply.charged);
+    expect(ready.map(({ reply }) => reply.profile)).toEqual([
+      remaining % 2 ? "a" : "b",
+    ]);
+    expect(cached.charged).toBe(false);
+    expect(budget.used).toBe(R + (remaining - 1) * 200000);
+    ready[0]?.reply.release();
+  }
+  await Promise.all(readers.map(({ read }) => read));
+  await receipt;
+  expect(cached.charged).toBe(true);
+  cached.release();
+  expect(budget.used).toBe(0);
+});
+
+it("wakes a transfer check when its own input arrives during a parked HTTPS read", async () => {
+  const R = 24 * MiB;
+  const arrived = gate();
+  const f = fixture(
+    { GATEWAY_LARGE_BUDGET_BYTES: String(R) },
+    async ({ reply, signal }) => {
+      const read = reply?.read(200000, R, signal);
+      arrived.open();
+      await read;
+      return { available: true };
+    },
+  );
+  f.route.endpoint = { kind: "https", mcpUrl: "https://renderer.example/mcp" };
+  const other = f.dispatch.streamBuffer(f.a.profileId);
+  other.resize(MiB);
+  const input = f.dispatch.streamBuffer(f.a.profileId);
+  const watch = f.dispatch.watch(f.a, signal, vi.fn(), input);
+  const pending = watch.check();
+  await arrived.wait;
+  expect(f.dispatch.responseBytes).toBe(MiB + 200000);
+  input.resize(MiB);
+  expect(f.dispatch.responseBytes).toBe(R + 2 * MiB);
+  await pending;
+  watch.close();
+  input.release();
+  other.release();
+  expect(f.dispatch.responseBytes).toBe(0);
+});
+
+it("lets only an active transfer break a cycle with parked HTTPS and a paused file socket", async () => {
+  const R = 24 * MiB;
+  const slots = new DispatchCapacity(
+    limits({ GATEWAY_LARGE_BUDGET_BYTES: String(R) }),
+  );
+  const budget = slots.replies;
+  const stream = budget.stream("a");
+  stream.resize(R - 200000);
+  const ws = socketGate();
+  const flow = agentFlow(ws, budget);
+  const live = budget.open("b");
+  const read = live.read(200000, R, signal);
+  expect(ws.paused).toBe(true);
+  const idle = budget.stream("a");
+  const unrelated = budget.open("a", idle);
+  flow.track(unrelated);
+  const attachment = budget.open("a");
+  flow.track(attachment, true);
+  expect(ws.paused).toBe(true);
+  const buffer = attachment.streamBuffer();
+  buffer.resize(1);
+  expect(ws.paused).toBe(false);
+  buffer.release();
+  expect(ws.paused).toBe(true);
+  const lease = slots.acquire("a", stream, signal, performance.now() + 59000);
+  expect(lease).not.toBeInstanceOf(Promise);
+  const next = budget.open("a", stream);
+  const untrack = flow.track(next);
+  expect(ws.paused).toBe(false);
+  untrack?.();
+  expect(ws.paused).toBe(true);
+  await next.read(200000, R, signal);
+  expect(next.charged).toBe(true);
+  expect(live.charged).toBe(false);
+  next.release();
+  (await lease).release();
+  expect(live.charged).toBe(false);
+  stream.release();
+  await read;
+  expect(live.charged).toBe(true);
+  live.release();
+  expect(ws.paused).toBe(false);
+  unrelated.release();
+  idle.release();
+  attachment.release();
+  flow.close();
+  expect(budget.used).toBe(0);
 });
 
 it("applies a custom 32 MiB profile share to calls, HTTPS reads and file sockets", async () => {
@@ -747,6 +923,184 @@ it("holds twenty 300 KiB replies together until delivery", async () => {
   expect(f.dispatch.responseBytes).toBe(20 * 300 * 1024);
   await Promise.all(replies.map((response) => response.text()));
   expect(f.dispatch.responseBytes).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(["ordinary", "cached"])(
+  "bounds stalled %s HTTP replies without charging response bytes",
+  async (kind) => {
+    const outgoing = new ServerResponse(new IncomingMessage(new Socket()));
+    const f = fixture({
+      GATEWAY_MAX_OPERATIONS: "1",
+      GATEWAY_REPLY_DELIVERY_MS: "25",
+    });
+    const response = await withGatewayRequestId(
+      "small",
+      () =>
+        f.dispatch.serve(f.a, signal, async () =>
+          Response.json(
+            kind === "cached"
+              ? await f.dispatch.cached(f.a, signal, () => true, 4)
+              : await f.call(),
+          ),
+        ),
+      {},
+      outgoing,
+    );
+    await response.text();
+    expect(vi.getTimerCount()).toBe(1);
+    const waiting = f.call(f.b);
+    await vi.advanceTimersByTimeAsync(24);
+    expect(outgoing.destroyed).toBe(false);
+    // The cached path only calls the agent for the availability probe.
+    expect(f.agent).toHaveBeenCalledOnce();
+    expect(f.dispatch.responseBytes).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outgoing.destroyed).toBe(true);
+    await expect(waiting).resolves.toBe(true);
+    expect(f.agent).toHaveBeenCalledTimes(2);
+    expect(f.dispatch.responseBytes).toBe(0);
+    expect(outgoing.listenerCount("close")).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it("clears the ordinary reply deadline on HTTP finish", async () => {
+  const outgoing = new ServerResponse(new IncomingMessage(new Socket()));
+  const f = fixture({ GATEWAY_REPLY_DELIVERY_MS: "25" });
+  const response = await withGatewayRequestId(
+    "small",
+    () =>
+      f.dispatch.serve(f.a, signal, async () => Response.json(await f.call())),
+    {},
+    outgoing,
+  );
+  await response.text();
+  expect(vi.getTimerCount()).toBe(1);
+  outgoing.emit("finish");
+  expect(vi.getTimerCount()).toBe(0);
+  await vi.advanceTimersByTimeAsync(25);
+  expect(outgoing.destroyed).toBe(false);
+});
+
+it("times a retained status wait only after polling returns its last running observation", async () => {
+  const f = fixture(
+    { GATEWAY_MAX_OPERATIONS: "1", GATEWAY_REPLY_DELIVERY_MS: "25" },
+    () =>
+      Promise.resolve({
+        result: {
+          structuredContent: {
+            success: true,
+            result: { job: { status: "running" } },
+          },
+        },
+      }),
+  );
+  const poll = () =>
+    f.dispatch.call(
+      f.a,
+      {
+        method: "tools/call",
+        name: "get_render_status",
+        arguments: { waitSeconds: 1 },
+      },
+      signal,
+    );
+  const serving = f.dispatch.serve(f.a, signal, async () =>
+    Response.json(await poll()),
+  );
+  await vi.advanceTimersByTimeAsync(1000);
+  const response = await serving;
+  expect(f.agent).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(1);
+  await vi.advanceTimersByTimeAsync(24);
+  await expect(poll()).rejects.toMatchObject({ code: "gateway_busy" });
+  await f.call();
+  expect(f.dispatch.responseBytes).toBe(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(response.text()).rejects.toThrow("delivery timed out");
+  const next = poll();
+  await vi.advanceTimersByTimeAsync(1000);
+  await expect(next).resolves.toBeDefined();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([false, true])(
+  "bounds a retained request body without a dispatch lease (SSE %s)",
+  async (sse) => {
+    const f = fixture({ GATEWAY_REPLY_DELIVERY_MS: "25" });
+    const outgoing = new ServerResponse(new IncomingMessage(new Socket()));
+    const bodies = new RequestBodies(
+      limits({
+        GATEWAY_SMALL_BODY_BYTES: "1024",
+        GATEWAY_BODY_BUDGET_BYTES: String(8 * MiB),
+      }),
+    );
+    const run = () =>
+      f.dispatch.serve(f.a, signal, (hold) =>
+        bodies.run(
+          new Request("https://gateway.example/mcp", {
+            method: "POST",
+            body: new Uint8Array(5 * MiB),
+          }),
+          async (input) => {
+            await input.arrayBuffer();
+            return sse
+              ? new Response(
+                  new ReadableStream({
+                    start(controller) {
+                      end = () => controller.close();
+                    },
+                  }),
+                  { headers: { "Content-Type": "text/event-stream" } },
+                )
+              : Response.json(true);
+          },
+          hold,
+        ),
+      );
+    let end!: () => void;
+    const response = await withGatewayRequestId("local", run, {}, outgoing);
+    if (sse) {
+      await vi.advanceTimersByTimeAsync(100);
+      expect(outgoing.destroyed).toBe(false);
+      end();
+    }
+    await response.text();
+    await vi.advanceTimersByTimeAsync(24);
+    expect((await run()).status).toBe(503);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outgoing.destroyed).toBe(true);
+    const next = await run();
+    expect(next.status).toBe(200);
+    await next.body?.cancel();
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it("releases a held body when the SSE stream fails before the first pull", async () => {
+  const f = fixture({});
+  const released = vi.fn();
+  let fail!: () => void;
+  const response = await f.dispatch.serve(f.a, signal, (hold) => {
+    hold(released);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        fail = () => controller.error(new Error("stream failed"));
+      },
+    });
+    return Promise.resolve(
+      new Response(stream, {
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    );
+  });
+  expect(released).not.toHaveBeenCalled();
+  fail();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(released).toHaveBeenCalledOnce();
+  await expect(response.text()).rejects.toThrow("stream failed");
+  expect(released).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -827,15 +1181,19 @@ it("ends a stalled handler and cancels a response produced after delivery expiry
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it.each([false, true])(
-  "cancels stalled in-process delivery from reply readiness (early SSE %s)",
-  async (early) => {
+it.each([
+  { early: false, bytes: 200000 },
+  { early: true, bytes: 200000 },
+  { early: true, bytes: 0 },
+])(
+  "cancels stalled in-process delivery from reply readiness (early SSE $early, charge $bytes)",
+  async ({ early, bytes }) => {
     const g = gate();
     const f = fixture(
       { GATEWAY_REPLY_DELIVERY_MS: "20", GATEWAY_MAX_OPERATIONS: "1" },
       async ({ reply }) => {
         await g.wait;
-        reply?.complete(200000);
+        reply?.complete(bytes || 4);
         return true;
       },
     );
@@ -859,7 +1217,7 @@ it.each([false, true])(
     const waiting = f.call(f.b);
     expect(f.agent).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(19);
-    expect(f.dispatch.responseBytes).toBe(200000);
+    expect(f.dispatch.responseBytes).toBe(bytes);
     await vi.advanceTimersByTimeAsync(1);
     await expect(response.text()).rejects.toThrow("delivery timed out");
     await waiting;
@@ -1108,18 +1466,30 @@ it("refunds a cached completion and a held reply on shutdown", async () => {
 
 it("drops a queued call if the client cancels an early stream response", async () => {
   const g = gate();
-  const f = fixture({ GATEWAY_MAX_OPERATIONS: "1" }, () => g.wait);
+  const f = fixture(
+    { GATEWAY_MAX_OPERATIONS: "1", GATEWAY_REPLY_DELIVERY_MS: "25" },
+    () => g.wait,
+  );
   const first = f.call();
   let queued!: Promise<unknown>;
-  const response = await f.dispatch.serve(f.b, signal, () => {
+  const released = vi.fn();
+  const response = await f.dispatch.serve(f.b, signal, (hold) => {
+    hold(released);
     queued = f.call(f.b, "delete_render");
-    return Promise.resolve(new Response("stream"));
+    return Promise.resolve(
+      new Response("stream", {
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    );
   });
   const rejected = expect(queued).rejects.toMatchObject({
     code: "operation_expired",
   });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(released).not.toHaveBeenCalled();
   await response.body?.cancel();
   await rejected;
+  expect(released).toHaveBeenCalledOnce();
   g.open();
   await first;
   expect(f.agent).toHaveBeenCalledOnce();

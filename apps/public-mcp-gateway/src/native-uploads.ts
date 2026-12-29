@@ -612,7 +612,7 @@ export function createNativeUploads(options: {
             },
           },
           signal,
-          "continuation",
+          buffers,
         ),
       );
       buffers.resize(chunk.length + inputBytes);
@@ -628,8 +628,11 @@ export function createNativeUploads(options: {
       used = 0;
     }
 
-    const watch = options.dispatch.watch(authorization, signal, () =>
-      stop.abort(),
+    const watch = options.dispatch.watch(
+      authorization,
+      signal,
+      () => stop.abort(),
+      buffers,
     );
     try {
       await watch.check();

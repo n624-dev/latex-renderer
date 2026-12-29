@@ -153,11 +153,16 @@ export function createDownloads(options: {
       stopped: boolean;
       output?: ReadableStreamDefaultController<Uint8Array>;
     } = { stopped: false };
-    const watch = options.dispatch?.watch(auth, signal, () => {
-      stream.stopped = true;
-      release();
-      stream.output?.error(new Error("Renderer download stopped"));
-    });
+    const watch = options.dispatch?.watch(
+      auth,
+      signal,
+      () => {
+        stream.stopped = true;
+        release();
+        stream.output?.error(new Error("Renderer download stopped"));
+      },
+      output,
+    );
     // The Renderer holds one Source lease for all chunks of this transfer.
     const transferId =
       target.kind === "one_off_source" || target.kind === "job_archive"

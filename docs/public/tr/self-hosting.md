@@ -6,8 +6,8 @@ description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "9d701139a65f"
-translatedFrom: "365ee5860db3"
+revision: "d4d2e3ab9877"
+translatedFrom: "d4e91e101993"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -143,7 +143,7 @@ Dışarıya bağlanan aracıda dosyaları ağ geçidi alır. `GATEWAY_FILE_ORIGI
 
 - Çağrılar `GATEWAY_MAX_OPERATIONS` (süreç başına 256) ve `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (genellikle profil başına 32) sınırlarını paylaşır. `0` ilgili sınırı kaldırır. İki çağrıyı aşmak için eski `GATEWAY_MAX_OPERATIONS=2` ayarını artırın veya kaldırın.
 - `GATEWAY_QUEUE_WAIT_MS` genellikle 10000 ms beklemeye izin verir. `0` hemen reddeder. `GATEWAY_MAX_QUEUED` (toplam 16) ve `GATEWAY_MAX_QUEUED_PER_PROFILE` (genellikle profil başına 4) kuyruğu sınırlar. Kuyruk dolduğunda veya bekleme süresi sona erdiğinde ağ geçidi `gateway_busy` döndürür.
-- `GATEWAY_ORDINARY_RESPONSE_BYTES` (varsayılan 160 KiB) üzerindeki yanıtların tamamı `GATEWAY_LARGE_BUDGET_BYTES` (varsayılan 48 MiB) sınırına sayılır. `GATEWAY_MAX_RESPONSE_BYTES` her yanıtı sınırlar (örnekte 24 MiB). Genel sınıra veya profil sınırına (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) ulaşıldığında yeni çağrılar ve HTTPS ile aracı dosya kanalı üzerinden yapılan okumalar bekler. İptal işlemleri devam eder. Büyük yanıtlar için varsayılan teslim süresi 60 saniyedir (`GATEWAY_REPLY_DELIVERY_MS`). [Hizmetlerin bellek sınırlarını](#service-memory-limits) ve [tüm ayarları](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md) inceleyin.
+- `GATEWAY_ORDINARY_RESPONSE_BYTES` (varsayılan 160 KiB) üzerindeki yanıtların tamamı `GATEWAY_LARGE_BUDGET_BYTES` (varsayılan 48 MiB) sınırına sayılır. `GATEWAY_MAX_RESPONSE_BYTES` her yanıtı sınırlar (örnekte 24 MiB). Genel sınıra veya profil sınırına (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) ulaşıldığında yeni çağrılar ve HTTPS ile aracı dosya kanalı üzerinden yapılan okumalar bekler. İptal işlemleri devam eder. Yer veya bellek ayıran yanıtlar için boyuttan bağımsız olarak varsayılan teslim süresi, yanıt hazır olduğunda başlayan 60 saniyedir (`GATEWAY_REPLY_DELIVERY_MS`). [Hizmetlerin bellek sınırlarını](#service-memory-limits) ve [tüm ayarları](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md) inceleyin.
 
 `GATEWAY_NATIVE_UPLOADS=off` doğrudan yüklemeyi varsayılan olarak gizler. `test` listedeki profillere, `on` tüm profillere yükleme sunar. İkisi de `mcp:render` gerektirir. Tam yetkiyle varsayılan olarak 74, yükleme açıkken 77 araç sunulur. İndirmeler ve URL’den içe aktarma bağımsızdır.
 

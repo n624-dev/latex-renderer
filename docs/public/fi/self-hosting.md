@@ -6,8 +6,8 @@ description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön p
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "8c7ffd4d7edb"
-translatedFrom: "365ee5860db3"
+revision: "7a09202a9dc2"
+translatedFrom: "d4e91e101993"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -143,7 +143,7 @@ Kun agentti muodostaa yhteyden ulospäin, yhdyskäytävä hakee tiedostot. Jos `
 
 - Kutsuilla on yhteiset rajat `GATEWAY_MAX_OPERATIONS` (256 prosessia kohti) ja `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (yleensä 32 profiilia kohti). `0` poistaa kyseisen rajan. Suurenna aiempaa arvoa `GATEWAY_MAX_OPERATIONS=2` tai poista rivi, jos tarvitset yli kaksi kutsua.
 - `GATEWAY_QUEUE_WAIT_MS` sallii yleensä 10000 ms odotusta. `0` hylkää heti. Jonon rajat ovat `GATEWAY_MAX_QUEUED` (yhteensä 16) ja `GATEWAY_MAX_QUEUED_PER_PROFILE` (yleensä 4 profiilia kohti). Kun jono on täynnä tai odotusaika päättyy, yhdyskäytävä palauttaa virheen `gateway_busy`.
-- Rajan `GATEWAY_ORDINARY_RESPONSE_BYTES` (oletus 160 KiB) ylittävät vastaukset lasketaan kokonaan kiintiöön `GATEWAY_LARGE_BUDGET_BYTES` (oletus 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` rajoittaa yhtä vastausta (esimerkissä 24 MiB). Kun yleinen tai profiilikohtainen raja (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) täyttyy, uudet kutsut ja lukeminen HTTPS-yhteyden ja agentin tiedostokanavan kautta odottavat. Toimintoja voi yhä perua. Suurten vastausten toimitusaika on oletuksena enintään 60 sekuntia (`GATEWAY_REPLY_DELIVERY_MS`). Katso [palvelujen muistirajat](#service-memory-limits) ja [kaikki asetukset](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+- Rajan `GATEWAY_ORDINARY_RESPONSE_BYTES` (oletus 160 KiB) ylittävät vastaukset lasketaan kokonaan kiintiöön `GATEWAY_LARGE_BUDGET_BYTES` (oletus 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` rajoittaa yhtä vastausta (esimerkissä 24 MiB). Kun yleinen tai profiilikohtainen raja (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) täyttyy, uudet kutsut ja lukeminen HTTPS-yhteyden ja agentin tiedostokanavan kautta odottavat. Toimintoja voi yhä perua. Jos vastaus varaa suorituspaikan tai muistia, sen toimittamiseen on koosta riippumatta oletuksena 60 sekuntia siitä, kun se on valmis (`GATEWAY_REPLY_DELIVERY_MS`). Katso [palvelujen muistirajat](#service-memory-limits) ja [kaikki asetukset](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` piilottaa suorat lähetykset oletuksena. `test` sallii ne luetelluille profiileille ja `on` kaikille. Molemmat vaativat oikeuden `mcp:render`. Täysillä oikeuksilla työkaluja on oletuksena 74 ja lähetykset käytössä 77. Lataukset ja URL-tuonti ovat erillisiä.
 

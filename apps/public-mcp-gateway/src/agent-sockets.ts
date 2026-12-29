@@ -34,20 +34,21 @@ export function agentFlow(
   ws: Pick<WebSocket, "pause" | "resume" | "ping">,
   budget?: ResponseBudget,
 ) {
-  const pending = new Set<{ profile: string; continuation: boolean }>();
+  const pending = new Set<{ reply: ReplyAccount; attachment: boolean }>();
   let paused = false;
   let alive = true;
   let closed = false;
   function refresh() {
     if (closed || !budget) return;
     // An active transfer may need another frame to release its own buffers.
-    const continuing = new Set<string>();
-    for (const call of pending)
-      if (call.continuation) continuing.add(call.profile);
+    const calls = [...pending];
     const stop =
-      budget.full(undefined, continuing.size > 0) ||
-      [...pending].some(({ profile }) =>
-        budget.profileFull(profile, continuing.has(profile)),
+      (budget.full() ||
+        calls.some(({ reply }) => budget.profileFull(reply.profile))) &&
+      !calls.some(
+        ({ reply, attachment }) =>
+          (reply.continuation || (attachment && reply.buffering)) &&
+          budget.canContinue(reply.profile),
       );
     if (paused === stop) return;
     paused = stop;
@@ -61,10 +62,7 @@ export function agentFlow(
   return {
     track(reply?: ReplyAccount, attachment = false) {
       if (!budget || !reply || closed) return;
-      const call = {
-        profile: reply.profile,
-        continuation: attachment || reply.continuation,
-      };
+      const call = { reply, attachment };
       pending.add(call);
       refresh();
       return () => {

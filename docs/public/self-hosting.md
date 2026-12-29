@@ -6,7 +6,7 @@ description: 対応するサーバー構成、導入前の準備、初期設定�
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "365ee5860db3"
+revision: "d4e91e101993"
 ---
 
 ## 現在の提供状況
@@ -142,7 +142,7 @@ OpenAI は配信ホストを公表していません。配信元が変わると�
 
 - 通常の呼び出しの同時実行数は `GATEWAY_MAX_OPERATIONS`（プロセスあたり 256 件）、`GATEWAY_MAX_OPERATIONS_PER_PROFILE`（通常はプロファイルあたり 32 件）までです。各上限は `0` で解除できます。以前の `GATEWAY_MAX_OPERATIONS=2` が残っていると 2 件までなので、値を増やすか行を削除します。
 - `GATEWAY_QUEUE_WAIT_MS` は通常 10000 ミリ秒で、`0` なら即座に拒否します。待機件数は `GATEWAY_MAX_QUEUED`（全体で 16 件）、`GATEWAY_MAX_QUEUED_PER_PROFILE`（通常はプロファイルあたり 4 件）で制限します。待機枠が埋まっているか待ち時間を過ぎると `gateway_busy` が返ります。
-- `GATEWAY_ORDINARY_RESPONSE_BYTES`（既定 160 KiB）を超える応答は全体を `GATEWAY_LARGE_BUDGET_BYTES`（既定 48 MiB）に計上します。`GATEWAY_MAX_RESPONSE_BYTES`（設定例 24 MiB）は応答ごとの上限です。全体またはプロファイル別の上限（`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`）に達すると、新しい呼び出しと HTTPS およびエージェントのファイル通信の読み取りが待機します。キャンセルは可能です。大きな応答の送信期限（`GATEWAY_REPLY_DELIVERY_MS`）は既定で 60 秒です。[サービスのメモリ上限](#service-memory-limits)と[設定一覧](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)も確認してください。
+- `GATEWAY_ORDINARY_RESPONSE_BYTES`（既定 160 KiB）を超える応答は全体を `GATEWAY_LARGE_BUDGET_BYTES`（既定 48 MiB）に計上します。`GATEWAY_MAX_RESPONSE_BYTES`（設定例 24 MiB）は応答ごとの上限です。全体またはプロファイル別の上限（`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`）に達すると、新しい呼び出しと HTTPS およびエージェントのファイル通信の読み取りが待機します。キャンセルは可能です。実行枠や待機枠、メモリを確保している応答は、サイズにかかわらず、送信準備が整ってから既定で 60 秒以内に送信を終える必要があります（`GATEWAY_REPLY_DELIVERY_MS`）。[サービスのメモリ上限](#service-memory-limits)と[設定一覧](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)も確認してください。
 
 既定の `GATEWAY_NATIVE_UPLOADS=off` では直接アップロードを表示しません。`test` は指定したプロファイル、`on` は全プロファイルが対象で、いずれも `mcp:render` が必要です。全権限があれば既定で 74 個、有効時は 77 個のツールが使えます。ダウンロードと URL からの取り込みには影響しません。
 

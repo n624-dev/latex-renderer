@@ -147,9 +147,14 @@ export function dispatchLimits(
 }
 export type DispatchLimits = ReturnType<typeof dispatchLimits>;
 
+function isContinuation(mode: DispatchMode | "stream") {
+  return typeof mode === "object" && mode.buffered;
+}
+
 interface Reader {
   buffered: number;
   bound: number;
+  readonly continuation: boolean;
   grant(): void;
 }
 
@@ -172,20 +177,25 @@ export class ResponseBudget {
     return this.#total.committed + this.#total.parked + this.#total.streams;
   }
 
+  canContinue(profile: string) {
+    return !this.#total.committed && !!this.#profiles.get(profile)?.streams;
+  }
+
   full(profile?: string, continuation = false) {
-    const discount =
-      continuation && !this.#total.committed ? this.#total.streams : 0;
+    if (continuation && profile !== undefined && this.canContinue(profile))
+      return false;
     return (
-      this.used - discount >= this.limits.budget ||
-      (profile !== undefined && this.profileFull(profile, continuation))
+      this.used >= this.limits.budget ||
+      (profile !== undefined && this.profileFull(profile))
     );
   }
 
-  profileFull(profile: string, continuation: boolean) {
+  profileFull(profile: string) {
     const own = this.#profiles.get(profile);
     if (!own) return false;
-    const streams = continuation && !own.committed ? 0 : own.streams;
-    return own.committed + own.parked + streams >= this.limits.profileBudget;
+    return (
+      own.committed + own.parked + own.streams >= this.limits.profileBudget
+    );
   }
 
   subscribe(refresh: () => void) {
@@ -225,11 +235,16 @@ export class ResponseBudget {
       const delta = bytes - held;
       held = bytes;
       this.#change(profile, "streams", delta);
-      if (delta > 0) this.#notify();
-      if (delta < 0) this.#drain();
+      // An in-flight transfer check can become a continuation on first input.
+      if (delta < 0 || (delta > 0 && delta === bytes && this.#waiting.size))
+        this.#drain();
+      else if (delta > 0) this.#notify();
     };
     return {
       resize,
+      get buffered() {
+        return held > 0;
+      },
       release: () => {
         resize(0);
         closed = true;
@@ -243,6 +258,7 @@ export class ResponseBudget {
     let held = 0;
     let closed = false;
     let cancel: (() => void) | undefined;
+    let buffers: TransferBuffer[] | undefined;
     const chunk = mode === "stream" ? this.stream(profile) : undefined;
     const threshold = this.limits.ordinaryBytes;
     const complete = (bytes: number) => {
@@ -258,8 +274,17 @@ export class ResponseBudget {
     return {
       complete,
       profile,
-      continuation: mode === "continuation",
-      streamBuffer: () => this.stream(profile),
+      get continuation() {
+        return isContinuation(mode);
+      },
+      streamBuffer: () => {
+        const buffer = this.stream(profile);
+        (buffers ??= []).push(buffer);
+        return buffer;
+      },
+      get buffering() {
+        return buffers?.some((buffer) => buffer.buffered);
+      },
       get charged() {
         return held > 0;
       },
@@ -300,6 +325,9 @@ export class ResponseBudget {
           const reader: Reader = {
             buffered,
             bound,
+            get continuation() {
+              return isContinuation(mode);
+            },
             grant: () => {
               remove();
               complete(bound);
@@ -329,37 +357,45 @@ export class ResponseBudget {
 
   #fits(profile: string, bound: number, buffered: number) {
     const own = this.#profiles.get(profile);
-    // A parked prefix cannot be released until its reader runs. Do not let
-    // one profile's line consume the remaining share of a different one.
-    const total = this.#total;
+    const used = own ? own.committed + own.parked + own.streams : 0;
     return (
-      (!total.committed ||
-        total.committed + total.streams + bound <= this.limits.budget) &&
-      (!own?.committed ||
-        own.committed + own.parked - buffered + own.streams + bound <=
-          this.limits.profileBudget)
+      this.used - buffered + bound <= this.limits.budget &&
+      used - buffered + bound <= this.limits.profileBudget
     );
   }
 
   #drain() {
-    // Count parked prefixes against admission. If only prefixes and transfer
-    // buffers remain, one reader must be able to finish even at budget == R.
     while (this.#waiting.size) {
       const profiles = [...this.#waiting.keys()];
       if (profiles.length > 1 && profiles[0] === this.#last)
         profiles.push(...profiles.splice(0, 1));
-      const profile = profiles.find((id) => {
-        const head = this.#waiting.get(id)?.[0];
-        return head && this.#fits(id, head.bound, head.buffered);
+      // Try every fitting reader before breaking a cycle. A cached copy
+      // holds no prefix, so it can neither break a cycle nor block a later read.
+      const grant = (eligible: (profile: string, reader: Reader) => boolean) =>
+        profiles.some((profile) => {
+          const line = this.#waiting.get(profile);
+          const reader = line?.find((candidate) =>
+            eligible(profile, candidate),
+          );
+          if (!line || !reader) return false;
+          this.#last = profile;
+          reader.grant();
+          this.#waiting.delete(profile);
+          if (line.length) this.#waiting.set(profile, line);
+          return true;
+        });
+      // With no committed reply to drain, let one prefix finish at budget == R,
+      // or let an active transfer advance to release its buffers.
+      if (grant((id, reader) => this.#fits(id, reader.bound, reader.buffered)))
+        continue;
+      if (this.#total.committed) break;
+      const advanced = grant((id, reader) => {
+        if (!reader.buffered) return false;
+        if (this.#total.streams)
+          return reader.continuation && this.canContinue(id);
+        return this.#total.parked > reader.buffered;
       });
-      if (profile === undefined) break;
-      const line = this.#waiting.get(profile);
-      const reader = line?.[0];
-      if (!line || !reader) break;
-      this.#last = profile;
-      reader.grant();
-      this.#waiting.delete(profile);
-      if (line.length) this.#waiting.set(profile, line);
+      if (!advanced) break;
     }
     this.#notify();
     this.wake();
@@ -367,7 +403,8 @@ export class ResponseBudget {
 }
 export type ReplyAccount = ReturnType<ResponseBudget["open"]>;
 
-export type DispatchMode = "work" | "cancel" | "continuation";
+export type TransferBuffer = { readonly buffered: boolean };
+export type DispatchMode = "work" | "cancel" | TransferBuffer;
 interface Lease {
   release: () => void;
 }
@@ -394,7 +431,7 @@ export class DispatchCapacity {
     const { total, perProfile } = this.limits;
     if (
       (total && this.#active.size >= total) ||
-      this.replies.full(profile, mode === "continuation")
+      this.replies.full(profile, isContinuation(mode))
     )
       return false;
     if (!perProfile) return true;

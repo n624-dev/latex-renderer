@@ -6,8 +6,8 @@ description: Choose a supported server configuration, prepare the host, and set 
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "7a93bdc958dc"
-translatedFrom: "365ee5860db3"
+revision: "020abef9ce58"
+translatedFrom: "d4e91e101993"
 ---
 
 ## Installation options {#現在の提供状況}
@@ -143,7 +143,7 @@ With an outbound agent, the gateway fetches files. If you omit `GATEWAY_FILE_ORI
 
 - Regular calls share `GATEWAY_MAX_OPERATIONS` (256 per process) and `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normally 32 per profile). Set either to `0` to remove that count. Raise or remove an old `GATEWAY_MAX_OPERATIONS=2` to exceed two calls.
 - `GATEWAY_QUEUE_WAIT_MS` normally allows 10000 ms. Use `0` for immediate refusal. `GATEWAY_MAX_QUEUED` (16 total) and `GATEWAY_MAX_QUEUED_PER_PROFILE` (normally 4 per profile) limit waiting calls. The gateway reports `gateway_busy` if the queue is full or the wait expires.
-- Replies above `GATEWAY_ORDINARY_RESPONSE_BYTES` (default 160 KiB) count in full toward `GATEWAY_LARGE_BUDGET_BYTES` (default 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` limits each reply (24 MiB in the example). At the global or per-profile limit (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), new calls and reads over HTTPS and agent file sockets wait. Cancellation stays available. Large replies have a default delivery deadline of 60 seconds (`GATEWAY_REPLY_DELIVERY_MS`). Review [service memory limits](#service-memory-limits) and the [full settings table](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+- Replies above `GATEWAY_ORDINARY_RESPONSE_BYTES` (default 160 KiB) count in full toward `GATEWAY_LARGE_BUDGET_BYTES` (default 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` limits each reply (24 MiB in the example). At the global or per-profile limit (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), new calls and reads over HTTPS and agent file sockets wait. Cancellation stays available. Replies that hold a slot or memory have 60 seconds by default for delivery once ready, regardless of size (`GATEWAY_REPLY_DELIVERY_MS`). Review [service memory limits](#service-memory-limits) and the [full settings table](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` hides native uploads. Use `test` for listed profiles or `on` for all. Both require `mcp:render`. With full permissions you get 74 tools by default and 77 with uploads. Downloads and URL imports are independent.
 

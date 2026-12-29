@@ -28,6 +28,7 @@ import {
   dispatchLimits,
   type ReplyAccount,
   type DispatchMode,
+  type TransferBuffer,
   type DispatchLimits,
 } from "./dispatch-capacity.js";
 import { handoff, recordCapacity, replyDelivery } from "./request-context.js";
@@ -203,7 +204,21 @@ export class RendererDispatch {
           (await this.#request.run(state, () =>
             this.availability(token, signal),
           )) === "stopped";
-      if (!state.stopped) return handoff(response, signal, release, delivery);
+      if (!state.stopped) {
+        // A local reply can retain just the request body. SSE headers may
+        // precede dispatch, so wait for the final event in that case.
+        const streaming = response.headers
+          .get("content-type")
+          ?.startsWith("text/event-stream");
+        if (releases.size && !streaming) delivery.ready();
+        return handoff(
+          response,
+          signal,
+          release,
+          delivery,
+          streaming && releases.size > 0,
+        );
+      }
       void response.body?.cancel().catch(() => {});
       release();
       return lockdownResponse();
@@ -238,6 +253,7 @@ export class RendererDispatch {
   private async availability(
     token: ConnectionAuthorization,
     signal: AbortSignal,
+    transfer?: TransferBuffer,
   ) {
     try {
       const result = await this.call(
@@ -248,6 +264,7 @@ export class RendererDispatch {
           arguments: {},
         },
         signal,
+        transfer,
       );
       if (
         result &&
@@ -286,12 +303,17 @@ export class RendererDispatch {
   }
 
   // A slow peer can leave a stream open without asking for another chunk.
-  watch(token: ConnectionAuthorization, signal: AbortSignal, stop: () => void) {
+  watch(
+    token: ConnectionAuthorization,
+    signal: AbortSignal,
+    stop: () => void,
+    transfer?: TransferBuffer,
+  ) {
     let generation: string | undefined;
     let pending: Promise<void> | undefined;
     let closed = false;
     const poll = async () => {
-      const result = await this.availability(token, signal);
+      const result = await this.availability(token, signal, transfer);
       if (closed || signal.aborted || !result) return;
       if (result === "stopped") return stop();
       generation ??= result.generation;
@@ -326,7 +348,7 @@ export class RendererDispatch {
     token: ConnectionAuthorization,
     operation: RendererRelayOperation,
     signal: AbortSignal,
-    mode?: "advisory" | { charged: boolean } | "continuation",
+    mode?: "advisory" | { charged: boolean } | TransferBuffer,
   ): Promise<unknown> {
     const request = this.#request.getStore();
     if (request) request.dispatched = true;
@@ -390,8 +412,11 @@ export class RendererDispatch {
               if (left) this.#statusWaits.set(token.profileId, left);
               else this.#statusWaits.delete(token.profileId);
             };
-            if (request && !signal.aborted) request.releases.add(release);
-            else release();
+            if (request && !signal.aborted) {
+              // A wait can return its last running observation without a lease.
+              request.releases.add(release);
+              request.delivery.ready();
+            } else release();
           }
         }
       }
@@ -414,8 +439,8 @@ export class RendererDispatch {
     const type =
       tool === "cancel_render"
         ? "cancel"
-        : mode === "continuation"
-          ? "continuation"
+        : typeof mode === "object" && "buffered" in mode
+          ? mode
           : "work";
 
     return this.#run(
@@ -444,7 +469,8 @@ export class RendererDispatch {
           )
             return await send();
           const result = await abortable(signal, send);
-          if (typeof mode === "object") mode.charged = reply.charged;
+          if (typeof mode === "object" && "charged" in mode)
+            mode.charged = reply.charged;
           return result;
         } catch (error) {
           if (error instanceof DispatchFailure) {
@@ -466,7 +492,7 @@ export class RendererDispatch {
         // Tool failures are reduced to fixed public recovery fields. An
         // expired attachment can then probe peer support without nesting.
         if (tool && failedTool.safeParse(reply).success) return false;
-        if (typeof mode !== "object") return true;
+        if (typeof mode !== "object" || !("charged" in mode)) return true;
         const status = this.#pollStatus(reply);
         return !status || terminalJobStatuses.has(status);
       },
@@ -622,7 +648,7 @@ export class RendererDispatch {
         retain?.(reply, account.charged)
       ) {
         request.releases.add(release);
-        if (account.charged) request.delivery.ready();
+        request.delivery.ready();
         held = true;
       }
       return reply;

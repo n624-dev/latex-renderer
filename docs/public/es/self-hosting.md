@@ -6,8 +6,8 @@ description: Elige una configuración compatible, prepara el host e instala el s
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "a2ff99b2cc7b"
-translatedFrom: "365ee5860db3"
+revision: "3642247bc828"
+translatedFrom: "d4e91e101993"
 ---
 
 ## Opciones de instalación {#現在の提供状況}
@@ -143,7 +143,7 @@ Con un agente saliente, la pasarela obtiene los archivos. Si falta `GATEWAY_FILE
 
 - Las llamadas habituales comparten `GATEWAY_MAX_OPERATIONS` (256 por proceso) y `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normalmente 32 por perfil). `0` quita el límite correspondiente. Aumenta o elimina el antiguo `GATEWAY_MAX_OPERATIONS=2` para superar las dos llamadas.
 - `GATEWAY_QUEUE_WAIT_MS` suele permitir 10000 ms de espera. `0` rechaza de inmediato. `GATEWAY_MAX_QUEUED` (16 en total) y `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalmente 4 por perfil) limitan la cola. Si la cola está llena o se agota el tiempo de espera, la pasarela devuelve `gateway_busy`.
-- Las respuestas que superan `GATEWAY_ORDINARY_RESPONSE_BYTES` (160 KiB por defecto) cuentan por completo para `GATEWAY_LARGE_BUDGET_BYTES` (48 MiB por defecto). `GATEWAY_MAX_RESPONSE_BYTES` limita cada respuesta (24 MiB en el ejemplo). Al alcanzar el límite global o por perfil (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), esperan las nuevas llamadas y las lecturas por HTTPS y por el canal de archivos del agente. Se puede seguir cancelando. El plazo de entrega de respuestas grandes es de 60 segundos por defecto (`GATEWAY_REPLY_DELIVERY_MS`). Consulta los [límites de memoria de los servicios](#service-memory-limits) y la [tabla completa de ajustes](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+- Las respuestas que superan `GATEWAY_ORDINARY_RESPONSE_BYTES` (160 KiB por defecto) cuentan por completo para `GATEWAY_LARGE_BUDGET_BYTES` (48 MiB por defecto). `GATEWAY_MAX_RESPONSE_BYTES` limita cada respuesta (24 MiB en el ejemplo). Al alcanzar el límite global o por perfil (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), esperan las nuevas llamadas y las lecturas por HTTPS y por el canal de archivos del agente. Se puede seguir cancelando. Si la respuesta ocupa una plaza o memoria, el plazo de entrega predeterminado es de 60 segundos desde que está lista, sin importar su tamaño (`GATEWAY_REPLY_DELIVERY_MS`). Consulta los [límites de memoria de los servicios](#service-memory-limits) y la [tabla completa de ajustes](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` oculta las subidas nativas por defecto. `test` las ofrece a los perfiles indicados y `on` a todos. Ambos requieren `mcp:render`. Con todos los permisos hay 74 herramientas por defecto y 77 con subidas. Las descargas y la importación por URL son independientes.
 

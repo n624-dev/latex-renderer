@@ -6,8 +6,8 @@ description: Выберите поддерживаемую конфигурац�
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "628a5972225a"
-translatedFrom: "365ee5860db3"
+revision: "7c5cf7fae889"
+translatedFrom: "d4e91e101993"
 ---
 
 ## Варианты установки {#現在の提供状況}
@@ -143,7 +143,7 @@ OpenAI не указывает хосты доставки. Если они из
 
 - Общие лимиты вызовов задают `GATEWAY_MAX_OPERATIONS` (256 на процесс) и `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (обычно 32 на профиль). `0` снимает соответствующее ограничение. Чтобы разрешить больше двух вызовов, увеличьте или удалите старое значение `GATEWAY_MAX_OPERATIONS=2`.
 - `GATEWAY_QUEUE_WAIT_MS` обычно позволяет ждать 10000 мс. `0` означает немедленный отказ. Очередь ограничивают `GATEWAY_MAX_QUEUED` (16 всего) и `GATEWAY_MAX_QUEUED_PER_PROFILE` (обычно 4 на профиль). Если очередь заполнена или время ожидания истекло, шлюз возвращает `gateway_busy`.
-- Ответы больше `GATEWAY_ORDINARY_RESPONSE_BYTES` (по умолчанию 160 KiB) целиком учитываются в `GATEWAY_LARGE_BUDGET_BYTES` (по умолчанию 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` ограничивает каждый ответ (в примере 24 MiB). При достижении общего лимита или лимита профиля (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) новые вызовы и чтение по HTTPS и файловому каналу агента приостанавливаются. Отмена остаётся доступной. На доставку больших ответов по умолчанию отводится 60 секунд (`GATEWAY_REPLY_DELIVERY_MS`). См. [ограничения памяти служб](#service-memory-limits) и [полную таблицу настроек](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+- Ответы больше `GATEWAY_ORDINARY_RESPONSE_BYTES` (по умолчанию 160 KiB) целиком учитываются в `GATEWAY_LARGE_BUDGET_BYTES` (по умолчанию 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` ограничивает каждый ответ (в примере 24 MiB). При достижении общего лимита или лимита профиля (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) новые вызовы и чтение по HTTPS и файловому каналу агента приостанавливаются. Отмена остаётся доступной. Если ответ занимает слот или память, на доставку по умолчанию отводится 60 секунд с момента готовности независимо от размера ответа (`GATEWAY_REPLY_DELIVERY_MS`). См. [ограничения памяти служб](#service-memory-limits) и [полную таблицу настроек](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` по умолчанию скрывает прямую загрузку. `test` открывает её указанным профилям, `on` всем профилям. Оба режима требуют `mcp:render`. С полными правами по умолчанию доступны 74 инструмента, с загрузкой 77. Скачивание и импорт по URL работают независимо.
 

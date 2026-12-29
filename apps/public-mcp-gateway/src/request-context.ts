@@ -55,7 +55,7 @@ export function withGatewayRequestId<T>(
   return context.run({ requestId, capacity, outgoing, mcp }, action);
 }
 
-// A legacy SSE response may have returned before the first charge. Capture
+// A legacy SSE response may have returned before dispatch. Capture
 // the HTTP destination here and arm only when a reply is ready to deliver.
 export function replyDelivery(ms: number) {
   const outgoing = context.getStore()?.outgoing;
@@ -87,6 +87,7 @@ export function handoff(
   signal: AbortSignal,
   release: () => void,
   delivery?: ReturnType<typeof replyDelivery>,
+  readyOnStreamEnd = false,
 ) {
   const outgoing = context.getStore()?.outgoing;
   let finished = false;
@@ -117,6 +118,11 @@ export function handoff(
     finish();
     return response;
   }
+  // The last SSE write may still be buffered by HTTP when the SDK closes.
+  if (readyOnStreamEnd)
+    void reader.closed.then(() => {
+      if (!finished) delivery?.ready();
+    }, finish);
   signal.addEventListener("abort", stop, { once: true });
   outgoing?.once("finish", stop);
   outgoing?.once("close", stop);

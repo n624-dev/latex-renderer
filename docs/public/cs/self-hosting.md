@@ -6,8 +6,8 @@ description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstaluj
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "b07bc0321453"
-translatedFrom: "365ee5860db3"
+revision: "e571f9952cb1"
+translatedFrom: "d4e91e101993"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -143,7 +143,7 @@ U agenta s odchozím připojením soubory načítá brána. Pokud `GATEWAY_FILE_
 
 - Volání sdílejí limity `GATEWAY_MAX_OPERATIONS` (256 na proces) a `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (obvykle 32 na profil). `0` příslušný limit zruší. Pro více než dvě volání zvyšte nebo odstraňte staré nastavení `GATEWAY_MAX_OPERATIONS=2`.
 - `GATEWAY_QUEUE_WAIT_MS` běžně umožňuje čekat 10000 ms. `0` znamená okamžité odmítnutí. Frontu omezují `GATEWAY_MAX_QUEUED` (16 celkem) a `GATEWAY_MAX_QUEUED_PER_PROFILE` (obvykle 4 na profil). Při plné frontě nebo po vypršení doby čekání vrátí brána `gateway_busy`.
-- Odpovědi nad `GATEWAY_ORDINARY_RESPONSE_BYTES` (výchozí hodnota 160 KiB) se celé započítají do `GATEWAY_LARGE_BUDGET_BYTES` (výchozí hodnota 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` omezuje každou odpověď (v příkladu 24 MiB). Při dosažení celkového limitu nebo limitu profilu (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) čekají nová volání i čtení přes HTTPS a souborový kanál agenta. Operace lze stále zrušit. Výchozí lhůta pro doručení velké odpovědi je 60 sekund (`GATEWAY_REPLY_DELIVERY_MS`). Viz [paměťové limity služeb](#service-memory-limits) a [úplná tabulka nastavení](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+- Odpovědi nad `GATEWAY_ORDINARY_RESPONSE_BYTES` (výchozí hodnota 160 KiB) se celé započítají do `GATEWAY_LARGE_BUDGET_BYTES` (výchozí hodnota 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` omezuje každou odpověď (v příkladu 24 MiB). Při dosažení celkového limitu nebo limitu profilu (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) čekají nová volání i čtení přes HTTPS a souborový kanál agenta. Operace lze stále zrušit. Pokud odpověď drží místo nebo paměť, je na její doručení od okamžiku, kdy je připravena, standardně 60 sekund bez ohledu na velikost (`GATEWAY_REPLY_DELIVERY_MS`). Viz [paměťové limity služeb](#service-memory-limits) a [úplná tabulka nastavení](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` ve výchozím stavu skrývá přímé nahrávání. `test` je nabízí uvedeným profilům a `on` všem. Obě možnosti vyžadují `mcp:render`. S plnými právy máte standardně 74 nástrojů, s nahráváním 77. Na stahování ani import z URL to nemá vliv.
 

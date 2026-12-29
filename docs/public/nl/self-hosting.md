@@ -6,8 +6,8 @@ description: Kies een ondersteunde configuratie, bereid de host voor en installe
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "dcd71e013324"
-translatedFrom: "365ee5860db3"
+revision: "015ca35024ef"
+translatedFrom: "d4e91e101993"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -143,7 +143,7 @@ Bij een uitgaande agent haalt de gateway de bestanden op. Zonder `GATEWAY_FILE_O
 
 - Aanroepen delen `GATEWAY_MAX_OPERATIONS` (256 per proces) en `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (doorgaans 32 per profiel). `0` schakelt de bijbehorende limiet uit. Verhoog of verwijder de oude instelling `GATEWAY_MAX_OPERATIONS=2` om meer dan twee aanroepen toe te staan.
 - `GATEWAY_QUEUE_WAIT_MS` geeft doorgaans 10000 ms wachttijd. `0` weigert meteen. `GATEWAY_MAX_QUEUED` (16 in totaal) en `GATEWAY_MAX_QUEUED_PER_PROFILE` (doorgaans 4 per profiel) begrenzen de wachtrij. Als de wachtrij vol is of de wachttijd verstrijkt, meldt de gateway `gateway_busy`.
-- Antwoorden boven `GATEWAY_ORDINARY_RESPONSE_BYTES` (standaard 160 KiB) tellen volledig mee voor `GATEWAY_LARGE_BUDGET_BYTES` (standaard 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begrenst elk antwoord (24 MiB in het voorbeeld). Bij de algemene limiet of de profiellimiet (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) wachten nieuwe aanroepen en leesacties via HTTPS en het bestandskanaal van de agent. Annuleren blijft mogelijk. Voor grote antwoorden geldt standaard een levertijd van maximaal 60 seconden (`GATEWAY_REPLY_DELIVERY_MS`). Bekijk de [geheugenlimieten van de diensten](#service-memory-limits) en de [volledige instellingentabel](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+- Antwoorden boven `GATEWAY_ORDINARY_RESPONSE_BYTES` (standaard 160 KiB) tellen volledig mee voor `GATEWAY_LARGE_BUDGET_BYTES` (standaard 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begrenst elk antwoord (24 MiB in het voorbeeld). Bij de algemene limiet of de profiellimiet (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) wachten nieuwe aanroepen en leesacties via HTTPS en het bestandskanaal van de agent. Annuleren blijft mogelijk. Voor antwoorden die een plek of geheugen bezet houden, geldt ongeacht de grootte standaard een leveringstermijn van 60 seconden vanaf het moment dat ze klaar zijn (`GATEWAY_REPLY_DELIVERY_MS`). Bekijk de [geheugenlimieten van de diensten](#service-memory-limits) en de [volledige instellingentabel](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` verbergt rechtstreekse uploads standaard. `test` biedt ze aan de vermelde profielen aan en `on` aan alle profielen. Beide vereisen `mcp:render`. Met alle rechten krijg je standaard 74 tools en met uploads 77. Downloads en URL-import staan hier los van.
 
