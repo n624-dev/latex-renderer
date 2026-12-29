@@ -516,6 +516,10 @@ Migration 063 adds a nullable `jobs.requeued_at` and a queue index. Existing Job
 
 The [font evidence migration](docs/font-supply-contract.md#registration-evidence-and-recovery) adds an empty table and a view. Existing declarations, shares, charges and pins stay in place. Upgrade the services together after a verified backup, restore rehearsal and private-copy preflight. Earlier releases reject this schema. Keep `rollbackCompatible` false and restore the matching pre-upgrade release, database and storage together.
 
+## Migration 065: Font update references
+
+The [font update migration](docs/font-supply-contract.md#font-update-records) adds empty target, operation and registration reference tables. It enables no updates and changes no saved selections. Upgrade the application, cleanup, backup and restore tools together after a verified backup, restore rehearsal and private-copy preflight. Retry interrupted startup on the same release. Earlier binaries reject the new schema. Restore the verified pre-upgrade release, database and storage together to return.
+
 ## Migration 056: Sign-in requests
 
 Migration 056 adds `sign_in_requests` and `sign_in_limits`, both empty, and a

@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（本站）
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ec0ad1bd9c4a"
-translatedFrom: "392debb88518"
+revision: "dbdc400072c8"
+translatedFrom: "cf490665e9b1"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -273,6 +273,8 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 - Local / Remote：`attach_project_revision`, `save_project_draft`
 
 要检查字体，请使用 `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` 或 `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` 调用 `search_fonts`，然后查看 `report`。
+
+在 `check` 中加入 `"diagnosis":{"characters":"A字"}`，即可在 `report.diagnosis.items` 中按原顺序查看诊断结果。示例文本可省略，最多 32 个 UTF-16 代码单元。看到 `tex_environment` 时请检查 TeX 环境。此操作不会下载或选择字体。`check_fonts` 仅检查已安装的字体名称。
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

@@ -6,8 +6,8 @@ description: Compila TeX en una terminal y descarga PDF, registros y vistas prev
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "aa351ee4ae05"
-translatedFrom: "21af4adbbae7"
+revision: "f168afc8f16d"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
@@ -417,6 +417,9 @@ Puedes usar archivos Regular y Bold de la misma familia. Usa nombres de archivo 
 - `render:fonts:share` — Compartir con todos (solo administradores)
 
 - Comprobar fuentes necesarias (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnóstico de solo lectura de un archivo fuente o revisión — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Con `--diagnosis`, indica una sola muestra de 1 a 32 unidades de código UTF-16. Solo se comprueban caracteres aislados si se identifica una única variante en Runtime. Los caracteres sin comprobar podrían estar disponibles.
+  - `tex_environment` — Pide al administrador que revise los paquetes de TeX y el soporte de idiomas y vuelve a intentarlo.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Solo administradores (`render:fonts:write` + `render:fonts:share`)
   - Exportar un paquete de fuentes — `fonts export pack.bin <id> [ids...]`

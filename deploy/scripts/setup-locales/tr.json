@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Önceki ana makine adına dön",
+  "hostnameSaved": "Önceki ana makine adı kayıtlı.",
+  "hostnameEmpty": "Kayıtlı bir önceki ad yok.",
+  "hostnameUnproven": "Değişiklik ve geri dönüş kullanılamıyor. Etkin oturum açma yöntemlerinin bu birleşimiyle ad değişikliği doğrulanmadı.",
+  "hostnameScope": "Özel sertifikalı bağımsız HTTPS gerektirir.",
+  "hostnameMachine": "Sunucu kimliği",
+  "hostnameRecord": "Önceki ana makine adı kaydı",
+  "hostnameInterrupted": "Ana makine adı işlemi kesildi. Sunucu terminalinde root olarak kurtarma işlemini başlatın.",
+  "hostnameTerminal": "Sunucu terminalinde root olarak inceleyin.",
   "trustProxyHelp": "Yalnızca tüm yerel proxy sunucuları X-Latex-Renderer-Client-IP değerini gerçek istemci adresiyle değiştiriyorsa etkinleştirin.",
   "disableLimit": "Sınırı kapatmak için 0 girin.",
   "outputLiveMonitoring": "Depolama sınırları işi zamanında durduramayabileceği için işleyici çıktıyı izler.",

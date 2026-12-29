@@ -864,7 +864,7 @@ export async function resumeTransition({
     );
     await stage("ingress-fixture");
     const { rehearseIngress } = await import("./ingress-fixture.mjs");
-    return rehearseIngress(baselineRoot, stage);
+    return rehearseIngress(baselineRoot, stage, fixture.owner.id);
   }
   if (idleBackup) await verifyIdleBackup(run);
   await stage("recovery-point");

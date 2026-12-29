@@ -1,5 +1,6 @@
 export function terminalMessages(locale: string): Readonly<{
   hostnameInput: string;
+  hostnameUnproven: string;
   hostnamePlan: string;
   hostnamePrevious: string;
   hostnameOwner: string;

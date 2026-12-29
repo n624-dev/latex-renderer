@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "Ajoittaa oman päättyneen Remote MCP -työn poistamisen.",
   "searchAvailableLatexPackages": "Hae paketteja ja luokkia",
   "fontSelection": "Tarkista tarvittavat fontit (check → report). Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto- ja tyylinimiä. Vahvuuden, kallistuksen tai leveyden on erottava. Valitse muuttuva fontti perheensä ainoaksi fontiksi.",
-  "searchInstalledFontFamilyNamesIn": "Hakee nimiä enintään 50 sivua kohti: asennetut fonttiperheet Saat fontIds-tunnukset käyttämällä asetusta collection=registered ilman query-parametria. Saat tiedot antamalla saman yhteyden tunnuksen kentässä fontId. Käytä muuttuviin fontteihin LuaLaTeXia. Värifontteja ei tueta. Merkintä not_checked tarkoittaa, ettei tulosta ole tarkistettu.",
+  "searchInstalledFontFamilyNamesIn": "Saat TeX-ohjeita valinnalla check.diagnosis. Hakee nimiä enintään 50 sivua kohti: asennetut fonttiperheet Saat fontIds-tunnukset käyttämällä asetusta collection=registered ilman query-parametria. Saat tiedot antamalla saman yhteyden tunnuksen kentässä fontId. Käytä muuttuviin fontteihin LuaLaTeXia. Värifontteja ei tueta. Merkintä not_checked tarkoittaa, ettei tulosta ole tarkistettu.",
   "searchInstalledFonts": "Hae asennettuja fontteja",
   "searchPackageAndImportNamesIn": "Hakee asennettuja paketteja ja luokkia kirjainkoosta riippumatta, enintään 50 sivulla. Merkintä not_checked tarkoittaa, ettei tulosta ole tarkistettu. Pakettihaku voi löytää myös jakeluiden nimiä ja aputiedostoja.",
   "selectedAuthoringProfileValue": "Valittu asiakirjan luontiprofiili: {value}",

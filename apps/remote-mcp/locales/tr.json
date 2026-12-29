@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "Sahibine ait sonlanmış bir Remote MCP işini silinmek üzere planlar.",
   "searchAvailableLatexPackages": "Paket ve sınıf ara",
   "fontSelection": "Gerekli yazı tiplerini denetle (check → report). Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve stil adları farklı olmalıdır. Kalınlık, eğim veya genişlik farklı olmalıdır. Değişken yazı tipini ailesinden tek başına seçin.",
-  "searchInstalledFontFamilyNamesIn": "Adları sayfa başına en çok 50 sonuçla arar: kurulu yazı tipi aileleri fontIds için kimlikleri listelemek üzere query olmadan collection=registered kullanın. Ayrıntılar için aynı bağlantıdan alınan kimliği fontId alanına girin. Değişken yazı tipleri için LuaLaTeX kullanın. Renkli yazı tipleri desteklenmez. not_checked işaretli sonuçlar doğrulanmamıştır.",
+  "searchInstalledFontFamilyNamesIn": "TeX önerileri için check.diagnosis kullanın. Adları sayfa başına en çok 50 sonuçla arar: kurulu yazı tipi aileleri fontIds için kimlikleri listelemek üzere query olmadan collection=registered kullanın. Ayrıntılar için aynı bağlantıdan alınan kimliği fontId alanına girin. Değişken yazı tipleri için LuaLaTeX kullanın. Renkli yazı tipleri desteklenmez. not_checked işaretli sonuçlar doğrulanmamıştır.",
   "searchInstalledFonts": "Yüklü yazı tiplerini ara",
   "searchPackageAndImportNamesIn": "Yüklü paket ve sınıfları büyük küçük harf ayrımı yapmadan arar. Sayfada en fazla 50 sonuç gösterir. not_checked işaretli sonuçlar doğrulanmamıştır. Paket araması dağıtım adlarını ve yardımcı dosyaları da bulabilir.",
   "selectedAuthoringProfileValue": "Seçilen belge oluşturma profili: {value}",

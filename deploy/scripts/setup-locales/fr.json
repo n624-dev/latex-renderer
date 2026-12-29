@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Rétablir le nom d’hôte",
+  "hostnameSaved": "Un ancien nom d’hôte est enregistré.",
+  "hostnameEmpty": "Aucun ancien nom d’hôte enregistré.",
+  "hostnameUnproven": "Modification et retour indisponibles. Le changement de nom avec les méthodes de connexion actives combinées n’a pas été vérifié.",
+  "hostnameScope": "Nécessite un serveur HTTPS autonome avec un certificat personnalisé.",
+  "hostnameMachine": "Identité du serveur",
+  "hostnameRecord": "Enregistrement de l’ancien nom d’hôte",
+  "hostnameInterrupted": "L’opération sur le nom d’hôte a été interrompue. Lancez la récupération en tant que root dans le terminal du serveur.",
+  "hostnameTerminal": "Vérifiez en tant que root dans le terminal du serveur.",
   "trustProxyHelp": "Activez uniquement si tous les proxys locaux remplacent X-Latex-Renderer-Client-IP par l’adresse réelle du client.",
   "disableLimit": "Saisissez 0 pour désactiver cette limite.",
   "outputLiveMonitoring": "Le processus surveille la sortie, car les limites de stockage risquent de ne pas arrêter la tâche à temps.",

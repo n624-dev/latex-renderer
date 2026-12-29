@@ -6,6 +6,22 @@ import subprocess
 import sys
 
 
+# This collector is streamed to the guest in isolation. Never copy a
+# property value, child diagnostic or arbitrary observer label into stage.
+INGRESS_STAGE = re.compile(
+    r"ingress-(?:fixture|listener|access|helper|stopped|expired-(?:before|after)"
+    r"|(?:timer|service|observer)-(?:fragment|dropins|stale|loaded|bytes)"
+    r"|(?:timer|service)-(?:manual|requires|wants|before)"
+    r"|timer-(?:link|elapsed|trigger|order)"
+    r"|service-(?:user|group|protectsystem|nonewprivileges|readwritepaths|refusal)"
+    r"|observer(?:-(?:runtime|cat|profile|create|reload|inactive|start|access|result|record))?"
+    r"|(?:before|after)-(?:user|group|protectsystem|protecthome|readwritepaths|privatenetwork|privatetmp"
+    r"|protectproc|procsubset|capabilityboundingset|nonewprivileges)"
+    r"|access-(?:guest|imports|lock|idle|configuration|runtime|modules|account|service|exec-start|interface|workers"
+    r"|cgroup|signals|io|tcp|file|compare-service|compare-sample|final-idle|release))"
+)
+
+
 def output(*args):
     try:
         return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -23,9 +39,12 @@ def redact(line):
 
 def collect(stage, status):
     marker = Path("/run/transition-stage")
-    if stage in ("pause", "apply", "recovered") and marker.is_file():
+    if stage in ("pause", "apply", "recovered", "ingress-expiry") and marker.is_file():
         detail = marker.read_text().strip()
-        if re.fullmatch("[a-z-]{1,48}", detail):
+        if detail.startswith("ingress-") or stage == "ingress-expiry":
+            if INGRESS_STAGE.fullmatch(detail):
+                stage += "/" + detail
+        elif re.fullmatch("[a-z-]{1,48}", detail):
             stage += "/" + detail
     record = dict(phase="failed", stage=stage, status=status, units=[], journal=[])
     units = output("systemctl", "show", "--all", "--no-pager",

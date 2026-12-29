@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Hostnaam herstellen",
+  "hostnameSaved": "Er is een eerdere hostnaam opgeslagen.",
+  "hostnameEmpty": "Er is geen eerdere hostnaam opgeslagen.",
+  "hostnameUnproven": "Wijzigen en herstellen zijn niet beschikbaar. Een wijziging met de huidige combinatie van aanmeldmethoden is nog niet getest.",
+  "hostnameScope": "Vereist zelfstandige HTTPS met een eigen certificaat.",
+  "hostnameMachine": "Serveridentiteit",
+  "hostnameRecord": "Registratie van de vorige hostnaam",
+  "hostnameInterrupted": "De bewerking voor de hostnaam is onderbroken. Herstel deze als root in de serverterminal.",
+  "hostnameTerminal": "Controleer als root in de serverterminal.",
   "trustProxyHelp": "Schakel dit alleen in als alle lokale proxy’s X-Latex-Renderer-Client-IP vervangen door het werkelijke clientadres.",
   "disableLimit": "Stel 0 in om deze limiet uit te schakelen.",
   "outputLiveMonitoring": "Het werkproces bewaakt de uitvoer omdat opslaglimieten de taak mogelijk te laat stoppen.",

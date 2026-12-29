@@ -51,7 +51,10 @@ export async function openStorageDirectory(
   }
 }
 
-async function openDirectoryFile(directory: FileHandle, filename: string) {
+export async function openDirectoryFile(
+  directory: FileHandle,
+  filename: string,
+) {
   if (!validStoragePathPart(filename))
     throw new Error("Backup file path is invalid");
   const file = await open(

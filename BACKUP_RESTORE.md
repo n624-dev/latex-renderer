@@ -84,9 +84,13 @@ status 1. The server stores the last run beside the verification receipt at
 
 ## Off-host copies and recovery
 
-Scheduled backups include private, shared and disabled registered fonts. Guided
-`server restore` checks their sizes and SHA-256 hashes against the database
-and shows the file count in `fontFiles`. When `restoreFonts` is true, it saves
+Scheduled backups include private, shared and disabled registered fonts.
+When a registration has evidence, the backup also includes its original,
+unpack options, licence text, supporting documents and evidence files. Guided
+`server restore` checks saved selections, file sizes and SHA-256 hashes against
+the database. It also checks [internal font update references](docs/font-supply-contract.md#font-update-records)
+when present. The `fontFiles` count includes each distinct file once.
+When `restoreFonts` is true, it saves
 the previous `storage/fonts/` and installs the verified directory with storage
 ownership and permissions. A backup without font entries shows
 `restoreFonts: false` and leaves the current directory untouched. The same

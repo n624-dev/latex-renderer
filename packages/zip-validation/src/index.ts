@@ -23,6 +23,7 @@ import {
 } from "@latex-renderer/shared/source-path";
 export { writeUploadBody } from "./upload-body.js";
 export {
+  intakeSlots,
   withBufferedIntake,
   reclaimZipIntake,
   withZipIntake,

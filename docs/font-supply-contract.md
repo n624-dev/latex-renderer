@@ -1,8 +1,8 @@
 # Internal font contract for v1.13
 
 The schemas in [@latex-renderer/contracts/font-supply](../packages/contracts/src/font-supply.ts)
-define the handoffs below. Local diagnosis, the [restricted reader](font-inspection.md)
-and pack verification use them internally. Product intake still uses the existing store.
+define the handoffs below. Local diagnosis, the [restricted reader and store handoff](font-inspection.md)
+and pack verification use them internally. Production cutover is pending validation.
 The HTTP font check projects a bounded subset of the local findings.
 
 ## Ownership and migration order
@@ -25,7 +25,7 @@ a database copy, WAL-consistent backup and restore rehearsal. Keep
 - Resolve `(source, itemId, version, artifact.sha256)` through reviewed records for Google Fonts commits, signed Debian main metadata, vetted official GitHub release assets or Fontsource versions with known subsets. No user URLs or external name searches.
 - For ZIP and Debian packages, assign a separate opaque `itemId` to each font member. The reviewed server record binds the full pin to one exact internal member name and its expected `original` hash and size. Verify the outer artifact first. Require exactly one matching regular member and verify its bytes before unpacking WOFF. Reject missing, duplicate or ambiguous matches. Neither caller paths nor the display filename select a member.
 - Catalogue and signed faces carry only index, family, style, PostScript name and weight. Keep the complete `inspectFont` face list for registration and run `fontEngines` over the entire list. Any colour face excludes both engines, and variable fonts require LuaLaTeX. Validate zero `fsType` on every face.
-- Move in-process inspection into the existing networkless sandbox. The parser and Worker accept TTF, OTF and TTC only. Rename OTC to TTC unchanged. Only lossless WOFF/WOFF2 unpacking may change bytes. Keep tool, options and both hashes. The host validates sizes, hashes and reported metadata.
+- Keep the structural parser and legacy handoff limited to TTF, OTF and TTC. The separate [B4 Worker path](font-inspection.md#web-fonts-and-otc) accepts unchanged OTC under a TTC name and lossless WOFF or null-transform WOFF2 with explicit unpack rights. Bind both hashes, tool, options and the original review or declaration to the result.
 - Deduplicate bytes only. Charge the owner and bind declarations, evidence, rights and scope to each registration. Review terms, exceptions, reserved names and notices per version. Unknown rights grant no new use. Require backup and restore for new persistent registrations. Sharing also requires server use, third-party rendering, shared use and original distribution. Apply restrictions to outputs too. Preserve legacy selections and declarations.
 - F2 stages new IDs. Registered `ready` becomes `usable` per Runtime digest, engine and face after access, integrity, cache and Worker load checks. Switch new selections atomically. Protect the last good set, `font_versions`, `job_fonts` and `revision_fonts` pins. Repair only identical hashes.
 - F3 keeps `fontReportSchema` unchanged. `select.candidate` indexes visible candidates, `acquire` names one catalogue face and `tex_environment` gives local guidance. Conflicts require a choice. Dynamic or log-only evidence cannot trigger acquisition. External access starts disabled, then defaults to confirmation. No substitution. Pin only new Jobs or revisions. Keep PDF observations separate.
@@ -70,13 +70,13 @@ Measure the complete serialized UTF-8 tool catalogue in every locale against
 the [existing headroom check](../tests/remote-mcp-catalog.test.ts) and bound
 individual replies separately. Do not inline these internal types into MCP.
 
-## B21 read-only HTTP check
+## B21 read-only HTTP and MCP checks
 
 Web, internal and public `POST /fonts/check` accept an optional `diagnosis`
 object on either existing input. Omit it for the original report. The API
-client accepts both forms of response. The MCP input and output schemas
-remain unchanged. Browser session and CSRF checks, both API read scopes,
-Source and revision ownership, and registration visibility still apply.
+client accepts both forms of response. Browser session and CSRF checks,
+both API read scopes, Source and revision ownership, and registration
+visibility still apply.
 
 - `diagnosis: {}` requests findings in the same order as `items`. The
   extension contains no paths, requested font names, licence records,
@@ -97,6 +97,16 @@ Source and revision ownership, and registration visibility still apply.
   readiness maps are absent. Registration alone gives no load assurance.
   The read-only projection excludes acquisition and selection actions.
   Preparation, confirmation and any network access remain disabled here.
+
+Local, direct Remote and public MCP use the same extension under
+`search_fonts.check` and return `report.diagnosis`. Omission keeps the old
+result. `check_fonts` still looks up installed names only. Local uses the
+existing API key and both read scopes. Direct and relayed checks run as the
+authorized OAuth user with `mcp:read`. The gateway opens Source, Project,
+revision and font references on the selected connection and seals report IDs
+before producing public text. A TeX `packageId` is a package name.
+Repeat calls recheck access and current local observations. They never
+consume a confirmation or start preparation.
 
 ## B11 offline preparation
 
@@ -216,9 +226,9 @@ Overlapping attempts on the slot fail. Handed-out snapshots keep their own
 generation alive, so release them promptly. Process loss drops disposable
 state. Retry from verified storage. No registration, active selection, retained
 file or backup changes. The [fixtures](../tests/font-pack-cache.test.ts)
-simulate Worker replies. B3 still needs the restricted handoff and real cache
-and load adapter. B15–16 must enforce cross-process exclusion, resource admission,
-fresh access and rights checks, registration through F1 and atomic activation.
+simulate Worker replies. Pack preparation still needs to use the restricted
+handoff and a real cache and load adapter. B16 requires a fresh load for
+the actual registration IDs after publication to the hidden set.
 Confirm memory limits with both generations and Worker copies present. B17
 owns repair in place and B19 owns durable retention and restore.
 
@@ -248,36 +258,173 @@ transfer of an owned original in `font-pack-v1` carries no rights to the new ID.
   the original. The same limits apply to the unpacked file. Only an explicit
   review can clear redistribution in an official pack. These checks do not
   establish legal validity, permission to act as a user or Worker readiness.
-- B3 must verify all bytes and bind each declaration or review to the exact
-  input before publication. Keep reservation, total quota checks and failure
+- B3 binds each declaration to the exact transfer and checks every file
+  before publication. Keep reservation, total quota checks and failure
   handling under the existing store lock. The reservation adds the encoded
   record and distinct additional local blobs to the usual charge per owner
   and registration. Recheck quota including that increment before commit.
-  Keep production evidence writes off until F2 protects these blobs.
+  Production writes remain off pending B3 publication and recovery checks.
 
 ### F2 backup and retention handoff
 
-Join `font_registration_blobs(font_id,role,sha256,size)` to the snapshot's
-registrations. It includes every output (also legacy), plus original, options,
-license, evidence and document references when present. Multiple roles or IDs
-can point to one blob. Preserve all registration records and deduplicate only
-the file list after checking sizes. The source artifact pin alone does not
-require a local file. Use the old query for snapshots without the view.
-Keep staging references during publication. Before collecting a registration,
-save its blob list under the write lock. Deleting the parent cascades to its
-evidence. Check every remaining role, retained ID, pack and backup lease under
-the same guard before unlinking any digest, including a legacy output.
+The [backup boundary](../deploy/scripts/backup-boundary.mjs) uses the same
+inventory for capacity, snapshot leases, copying and restore verification.
+For ready and disabled IDs it checks saved selections, the stored declaration
+and each `font_registration_blobs` role against the registration. Original,
+output, unpack options, licence text, supporting documents and evidence use
+`fonts/<sha256>`. The upstream artifact pin alone requires no local bytes.
+Keep each registration and its rights in SQLite. Only files with matching
+hashes and sizes share a manifest entry. Verification rejects missing or
+changed files. Older schemas use the output query. An absent font list still
+leaves live font storage untouched when the snapshot requires no files.
+
+B3 must reserve all references before publishing the first file and keep the
+registration in staging until all files are durable and verified. Unfinished
+and deleting rows can have missing files and do not add files to a backup.
+[Collection](../packages/database/src/font-cleanup.ts) defers the whole ID
+for a lease on any role or a Job or revision pin. Under the snapshot guard
+and SQLite write lock it captures the references before the cascade, checks
+all remaining registrations in every state and syncs the directory before
+commit. A retry reads the references again, tolerating files already removed.
 
 After interruption, retry startup on the same release. Earlier binaries reject
 the new schema. Return only by stopping writers and restoring the verified
 pre-upgrade release, database and storage together. Keep the migration ledger
 intact and repeat the normal integrity, foreign key and storage checks.
 
-[Backup enumeration](../deploy/scripts/backup-boundary.mjs) covers only ready
-and disabled registration hashes. [Cleanup](../packages/database/src/font-cleanup.ts)
-checks only registration references before unlinking. Before enabling new
-writes, extend snapshot protection, enumeration, cleanup and restore verification
-together for retained originals, outputs, options, evidence, documents, inventory,
-manifests and proofs. Reuse `fonts/<sha256>` for stored blobs. Preserve old snapshots
-including absent font lists. Check references and hashes after restore, then
-rebuild disposable indexes and caches and repeat load checks before use.
+### Font update records
+
+[FontUpdates](../packages/database/src/font-updates.ts) has no production
+writer. The migration creates empty tables. A target belongs to one owner
+and one reviewed provider item or official pack. External intake, normal
+updates and security updates each start disabled. No source-wide wildcard,
+manual registration or unsigned transfer qualifies. An optional hold fixes
+the entire source or pack pin, including the digest. Security requests
+always fail until a verifier can authenticate a signed link between a
+specific issue, affected version and fix. Pack provenance alone cannot do so.
+
+- Pass the Update Manager's `updop_` ID and `apply` or `automatic-apply`
+  type. Use its daily scheduled refresh. Normal automatic admission consumes
+  one week from the start of an attempt, even on failure. No second timer,
+  host lock or privileged operation is installed. SQLite serializes policy
+  changes and admission by target revision and permits one running font
+  operation. History shows the latest 50 operations per target.
+- Pin the exact version at admission. For a pack supply B14's ordered file
+  plan. A conflicting version, changed membership or reuse of a successful
+  version fails. See the [operation fixtures](../tests/font-updates.test.ts).
+
+### Hidden registration and selection (B16)
+
+1. Pass 1–16 restricted inspection results, reviewed sources and licences,
+   a local blob reader, cancellation and a current authorization check to
+   [RendererFontStore.stageUpdate](../packages/renderer-core/src/font-store.ts).
+   Only internal callers can supply these inputs. The store generates private
+   IDs. `FontUpdates.stage` reserves them with their evidence and binds the
+   ordered set to the running operation in one transaction. Existing IDs
+   cannot be adopted. Quota includes the additional evidence and files.
+2. The store writes and verifies every distinct local blob through the
+   existing publication path. `finishStage` commits the complete set as
+   `ready` under the staged role. Backup includes these files. Incomplete
+   reservations remain in staging and may have missing files. The operation
+   protects both states from collection. On interruption the Manager must
+   reconcile the running ID under its mutation lock, record `interrupted`
+   and retry with fresh IDs and revision. Failure unbinds and marks the set
+   for backup-aware cleanup in one commit.
+3. Only an active success is available for new selections. Ordinary list,
+   lookup, diagnosis, sharing and export enforce the same rule. Registrations
+   outside updates keep their existing behaviour. Saved Job and revision
+   pins, retries and inherited selections may refer to earlier successes.
+   The existing disabled checks still apply. Switching never copies a scope,
+   re-enables a font or rewrites a pin.
+4. `switchSelection` requires the operation, target revision, expected active
+   operation and a trusted [Worker adapter](../packages/database/src/font-update-readiness.ts).
+   Its synchronous `current` check must cover authorization, live lease and
+   verified cache for the requested Runtime and engine. The adapter must
+   authenticate a fresh challenge and load each exact registration and face
+   in order. Check the nonce, lease, cache digest, ID, scope, output hash and
+   size, face, Runtime digest and engine. The earlier of lease expiry and five
+   minutes ends the attempt. Recheck every durable blob outside the write
+   lock. Revalidate the operation, owner, rights, active set and lease inside
+   the same write transaction that rotates visibility. No load result is
+   persisted or reconstructed from a backup.
+5. Rollback requires the exact last good operation and another verified load.
+   The replaced success remains retained for pins. Its registration digest
+   becomes SHA-256 of `rolled-back:` followed by the original lowercase digest.
+   Validation recomputes both values to skip that generation when restoring
+   the previous good order. Rollback advances the target revision. The
+   [switch fixtures](../tests/font-update-switch.test.ts) simulate Worker
+   replies and interleave separate SQLite connections.
+
+### Before enabling writes
+
+1. Connect the Manager's existing schedule, mutation lock, journal and
+   restart recovery to an authorized unprivileged writer. Recheck the
+   source allowlist, actor, quota, rights and target revision under lock.
+   Keep confirmation as the default for enabled sources. The Manager has
+   no new database, font storage or Worker permissions.
+2. Supply an authenticated restricted Worker adapter with a non-reusable
+   lease and a verified cache bound to the admitted plan. Confirm the lease
+   authority, timeout and supported Runtime and engine combinations. Recheck
+   each combination before reporting usable faces. The active pointer alone
+   cannot establish current availability after a restart or Runtime change.
+3. Persist and verify manifests, release pins, inventories, proofs and
+   dependencies. Include those files in inventory, leases, restore and
+   collection under the same locks. The stored plan digest cannot replace
+   those bytes. Invalidate restored readiness, rebuild disposable caches
+   and repeat access, integrity and Worker checks before use.
+4. B19 must track when the final reference disappears before applying the
+   30-day grace period. Keep older successes protected until that accounting
+   and interrupted cleanup are covered. Always preserve last good, Job,
+   revision and backup pins.
+
+## B6 local catalogue and source boundary
+
+[Local catalogue](../packages/renderer-core/src/font-catalogue.ts) is an
+internal in-memory snapshot. There is no production registry, scheduler,
+network route or durable cache. Missing enablement disables every source.
+Only trusted adapter code may supply a complete snapshot of
+`ReviewedFontRecord` values. The schema validates shape. It cannot establish
+who published an asset, who reviewed it or whether its licence permits a use.
+
+- B7–9 must independently approve publishers, paths, versions, evidence and
+  expected results. Keep immutable reviews across refreshes. Never repoint
+  an existing item and version, including its archive member. Reject a
+  conflicting refresh and keep the last verified snapshot. Bound input
+  before decoding. The index accepts up to 4096 rows and 8 MiB of encoded
+  records. A duplicate pin, inconsistent size, conflicting destination,
+  ambiguous archive path or invalid row invalidates the snapshot.
+- Reviewed relative paths use Google Fonts under the pinned commit in
+  `google/fonts`, Debian under `deb.debian.org/debian/pool/main/`, or the
+  exact vetted GitHub owner, repository, release tag and asset. GitHub
+  also requires the reviewed relative asset path at
+  `release-assets.githubusercontent.com`. Only a single 302 or 307 there
+  may carry a transient query. Fontsource provisionally uses versioned
+  `@fontsource` or `@fontsource-variable` files under `cdn.jsdelivr.net/npm/`.
+  Confirm that delivery origin and the GitHub path format before enabling.
+  Official metadata, signed Debian indexes and expiry, publisher checks,
+  licence documents and subset verification remain adapter responsibilities.
+- F3 constructs a fresh actor view with `localFontCatalogue(snapshot)(authorize)`.
+  Bind authorization to the authenticated principal, scopes, live source
+  policy, intended uses and operation. Return `hidden`, `read`, `acquire`
+  or undefined for an unresolved decision. Pass `matches(item.name)` as
+  request catalogue evidence and `reviewed` as the preparation lookup.
+  Matching uses the same filename, family and PostScript aliases as diagnosis.
+  Keep all visible versions, faces and engine conflicts. Uncertain reads or
+  over 64 visible entries return an empty incomplete page. Never serialize
+  internal reviews or share views between actors. Recheck the full charge
+  under the store lock, including options, metadata and evidence.
+- Only a claimed, authorized operation may call `acquire(pin, signal)`.
+  Bind its authorizer to the current plan and cancellation. This returns
+  verified outer bytes, exact member or null, entry and expected output
+  for isolated intake. B5 must enforce one regular member, exact spelling,
+  original size and digest, then verify the inspection output. Never expose
+  a shared archive to the requester. No host parsing or extraction occurs.
+- F2 keeps independent retention and operation records. Use the same full
+  pin for repair. A verified download establishes neither registration nor
+  Worker readiness. The process allows one active transfer, 24 starts per
+  rolling minute including redirects and retries, 30 seconds total and
+  32 MiB per artifact. A 502, 503 or 504 permits one retry after one second.
+  Retry-After on those responses or a 429 imposes an origin cooldown instead.
+  Only the last verified direct response with a strong ETag can satisfy a
+  matching conditional request. Recheck cached bytes. Do not rely on this
+  volatile cache for recovery, retention or proof.

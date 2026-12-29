@@ -16,6 +16,9 @@ import { AppError } from "@latex-renderer/shared";
 import type { ZipLimits } from "./index.js";
 
 const maxConcurrent = 3;
+export const intakeSlots = Array.from({ length: maxConcurrent }, (_, i) =>
+  String(i),
+);
 const maxConcurrentPerUser = 2;
 const maxAdmissionChecks = 2 * maxConcurrent;
 const maxTemporaryBytes = 512n * 1024n ** 2n;

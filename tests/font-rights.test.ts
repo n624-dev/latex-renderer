@@ -4,7 +4,7 @@ import {
   fontRightsSchema,
   type FontRights,
 } from "../packages/contracts/src/font-supply.js";
-import { blob, evidenceFor } from "./helpers/font-evidence.js";
+import { blob, evidenceFor, registration } from "./helpers/font-evidence.js";
 import { defined } from "./helpers/assert-defined.js";
 
 function fixture() {
@@ -20,37 +20,6 @@ function fixture() {
       timestamp: "2026-01-01T00:00:00Z",
     });
   return db;
-}
-
-function registration(digit = "1", userId = "alice") {
-  return {
-    id: "font_" + digit.repeat(32),
-    userId,
-    version: "1",
-    filename: "Test.ttf",
-    licenseName: "OFL",
-    licenseText: "Licence\n",
-    ...blob("output"),
-    charge: 500,
-    faces: JSON.stringify([
-      {
-        index: 0,
-        family: "Test",
-        style: "Regular",
-        postScriptName: "Test-Regular",
-        version: "1",
-        weight: 400,
-        width: 5,
-        slant: "upright",
-        variable: false,
-        colorTables: [],
-        math: false,
-        verticalMetrics: false,
-        fsType: 0,
-        outlines: "truetype",
-      },
-    ]),
-  };
 }
 
 function register(

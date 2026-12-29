@@ -6,8 +6,8 @@ description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und V
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "5b1f8d7942c1"
-translatedFrom: "21af4adbbae7"
+revision: "122c9a574e99"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -417,6 +417,9 @@ Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- u
 - `render:fonts:share` — Für alle freigeben (nur Administratoren)
 
 - Benötigte Schriften prüfen (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Quelle oder Revision schreibgeschützt prüfen — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Mit `--diagnosis` genau eine Probe mit 1 bis 32 UTF-16-Codeeinheiten angeben. Nur einzeln stehende Zeichen werden bei eindeutigem Schriftschnitt in der Laufzeitumgebung geprüft. Ungeprüfte Zeichen können verfügbar sein.
+  - `tex_environment` — Lassen Sie TeX-Pakete und Sprachunterstützung von der Administration prüfen und versuchen Sie es erneut.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Nur für Administratoren (`render:fonts:write` + `render:fonts:share`)
   - Schriftpaket exportieren — `fonts export pack.bin <id> [ids...]`

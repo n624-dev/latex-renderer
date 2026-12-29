@@ -291,7 +291,14 @@ export class ProjectDraftOperations {
       const fontIds = row.base_revision_id
         ? revisionFontIds(this.db, row.base_revision_id)
         : [];
-      validateFontSelection(this.db, actor.userId, row.engine, fontIds);
+      validateFontSelection(
+        this.db,
+        actor.userId,
+        row.engine,
+        fontIds,
+        false,
+        true,
+      );
       const existing = this.db.drafts.pendingRender(
         projectId,
         version,
@@ -349,12 +356,16 @@ export class ProjectDraftOperations {
         timestamp,
         reservedOutputBytes: options.maxOutputBytes,
       });
-      pinRenderFonts(this.db, {
-        id: jobId,
-        userId: actor.userId,
-        engine: row.engine,
-        fontIds,
-      });
+      pinRenderFonts(
+        this.db,
+        {
+          id: jobId,
+          userId: actor.userId,
+          engine: row.engine,
+          fontIds,
+        },
+        row.base_revision_id ? { id: row.base_revision_id } : undefined,
+      );
       this.db.drafts.attachRender(jobId, projectId, version, options.runtime);
       this.db.audit({
         actorType: actor.type,

@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Gendan værtsnavn",
+  "hostnameSaved": "Et tidligere værtsnavn er gemt.",
+  "hostnameEmpty": "Intet tidligere værtsnavn er gemt.",
+  "hostnameUnproven": "Ændring og gendannelse er ikke tilgængelige. Navneændringer er ikke testet med de aktive loginmetoder i kombination.",
+  "hostnameScope": "Kræver en selvstændig HTTPS-server med eget certifikat.",
+  "hostnameMachine": "Serveridentitet",
+  "hostnameRecord": "Registrering af tidligere værtsnavn",
+  "hostnameInterrupted": "Handlingen med værtsnavnet blev afbrudt. Genoptag den som root i serverens terminal.",
+  "hostnameTerminal": "Gennemgå som root i serverens terminal.",
   "trustProxyHelp": "Aktivér kun, hvis alle lokale proxyer erstatter X-Latex-Renderer-Client-IP med klientens faktiske adresse.",
   "disableLimit": "Sæt til 0 for at slå grænsen fra.",
   "outputLiveMonitoring": "Arbejdsprocessen overvåger output, da lagergrænserne måske ikke stopper jobbet i tide.",

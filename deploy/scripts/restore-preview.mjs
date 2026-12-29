@@ -8,6 +8,7 @@ import { authenticationOwnerReadiness } from "./authentication-owner-readiness.m
 import { archivePattern } from "./backup-retention.mjs";
 import {
   assertBackupDatabase,
+  fontBackupRows,
   projectSourceRows,
   projectSourceStorageKey,
   readBackupApplicationIdentity,
@@ -518,6 +519,12 @@ export async function verifyInstalled(host, { files, expected }) {
   readSetupDatabase(backup, (db) => {
     checkSchema(db, "main", host.version);
     requireRestore(mode(db) === "lockdown");
+    requireRestore(
+      isDeepStrictEqual(
+        fontBackupRows(db),
+        files.filter(({ storagePath }) => storagePath.startsWith("fonts/")),
+      ),
+    );
   });
   for (const file of files)
     await verifyStorageFile(

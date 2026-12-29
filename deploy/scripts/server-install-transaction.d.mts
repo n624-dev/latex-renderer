@@ -199,6 +199,7 @@ export function recoverInstallation(
   host: InstallationHost,
   beforeStart?: boolean,
   activationOnly?: boolean,
+  expected?: InstallationJournal | null,
 ): Promise<{
   recovered: boolean;
   committed?: boolean;

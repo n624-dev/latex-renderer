@@ -1,10 +1,10 @@
 # Public address return
 
 This is an internal transaction contract. The local root terminal connects
-the installed ingress transaction to gate A. Web status and mandatory
-disposable release acceptance in both directions are pending. Keep this
-out of public guides, help and release notes until B passes. The
-authentication return CLI remains separate.
+the installed ingress transaction to gate A. Mandatory disposable release
+acceptance in both directions is pending. Keep this out of public guides,
+help and release notes until B passes. The authentication return CLI
+remains separate.
 
 `deploy/scripts/public-address-return.mjs` only plans a hostname change on
 standalone custom HTTPS. It imports private setup snapshots through
@@ -544,6 +544,16 @@ pending and supply no proof for an individual production installation.
 
 ## Local root terminal
 
+No active sign-in combination has hosted proof yet. New live changes
+and returns refuse with `HOSTNAME_METHODS_UNPROVEN` before mutation.
+Review each exact method combination independently. Interrupted hostname
+recovery and authentication return remain separate.
+
+The [disposable rehearsal](../deploy/ci/test-hosts/transition.md#disposable-hostname-acceptance)
+requires the sealed branch validation manifest, matching run and boot
+markers and the fixed private test pair. The installed terminal and all
+gate A checks still apply. No operator option selects this path.
+
 The installed `server config` dispatcher recognizes three internal forms.
 It requires Linux root, a controlling terminal and the current sealed
 application under the existing generation pin. Package continuations,
@@ -597,7 +607,25 @@ the permission once at the guarded rename after the final evidence
 checks and staged-file read. The original five-minute limit includes
 provisional activation. Interrupts, terminal loss and unsolicited input
 cancel the decision. Ordinary setup and sign-in return cannot supply it.
-Future Web work is limited to status and the local command.
+
+## Local Web status
+
+The authenticated loopback setup overview reads the protected installation
+journal, machine identity, installed environment and hostname slot. It reports
+whether a previous name is saved and identifies evidence it cannot verify.
+It never returns the previous origin, record bytes, generation or approval.
+The browser clears guidance on stale reads and session loss.
+
+Only the production `hostnameMethodsProven` check can allow change or return
+guidance. A verified interrupted hostname intent and compatible slot can
+still show local root recovery. Each Web session, including the network
+section, binds the restricted recovery method. The prepared host sends
+the source over its private pipe. Missing or unknown sources fail closed.
+Web recovery requires the existing protected mutation lock and never
+provisions it. Under that lock it rejects hostname intents and checks
+the same journal again at transaction dispatch, including expected absence.
+Authentication recovery stays separate. These observations grant no
+authority. The terminal repeats its own checks under lock.
 
 ## Strict installation journal readers
 

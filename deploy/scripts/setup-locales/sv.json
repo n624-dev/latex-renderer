@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Återställ värdnamn",
+  "hostnameSaved": "Ett tidigare värdnamn har sparats.",
+  "hostnameEmpty": "Inget tidigare värdnamn har sparats.",
+  "hostnameUnproven": "Ändring och återställning är inte tillgängliga. Namnbyte med den aktiva kombinationen av inloggningsmetoder har inte verifierats.",
+  "hostnameScope": "Kräver fristående HTTPS med eget certifikat.",
+  "hostnameMachine": "Serveridentitet",
+  "hostnameRecord": "Post för tidigare värdnamn",
+  "hostnameInterrupted": "Åtgärden för värdnamnet avbröts. Kör återställningen som root i serverterminalen.",
+  "hostnameTerminal": "Granska som root i serverterminalen.",
   "trustProxyHelp": "Aktivera bara om alla lokala proxyservrar ersätter X-Latex-Renderer-Client-IP med klientens faktiska adress.",
   "disableLimit": "Ange 0 för att stänga av gränsen.",
   "outputLiveMonitoring": "Arbetsprocessen övervakar utdata eftersom lagringsgränserna kanske inte stoppar jobbet i tid.",

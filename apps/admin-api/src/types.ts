@@ -40,6 +40,7 @@ export interface AdminDependencies extends RenderStorageLimits {
   hostnameEvidence?: ReturnType<
     typeof import("./services/hostname-evidence.js").hostnameEvidence
   >;
+  fontInspection?: { workerUid: number };
   backupControls?: ReturnType<typeof createBackupControls>;
   notificationDelivery?: import("./services/notification-delivery.js").NotificationDelivery;
   refreshNotifications?: () => Promise<void>;

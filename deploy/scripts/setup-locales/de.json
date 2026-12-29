@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Früheren Hostnamen wiederherstellen",
+  "hostnameSaved": "Ein früherer Hostname ist gespeichert.",
+  "hostnameEmpty": "Kein früherer Hostname ist gespeichert.",
+  "hostnameUnproven": "Änderung und Rückkehr sind nicht verfügbar. Ein Wechsel mit den aktiven Anmeldemethoden in dieser Kombination wurde noch nicht geprüft.",
+  "hostnameScope": "Erfordert eigenständiges HTTPS mit eigenem Zertifikat.",
+  "hostnameMachine": "Serveridentität",
+  "hostnameRecord": "Eintrag zum früheren Hostnamen",
+  "hostnameInterrupted": "Der Vorgang für den Hostnamen wurde unterbrochen. Setzen Sie ihn als root im Serverterminal fort.",
+  "hostnameTerminal": "Prüfen Sie den Vorgang als root im Serverterminal.",
   "trustProxyHelp": "Nur aktivieren, wenn alle lokalen Proxys X-Latex-Renderer-Client-IP durch die tatsächliche Clientadresse ersetzen.",
   "disableLimit": "Mit 0 deaktivieren Sie diese Grenze.",
   "outputLiveMonitoring": "Der Worker überwacht die Ausgabe, da Speichergrenzen den Auftrag möglicherweise zu spät stoppen.",

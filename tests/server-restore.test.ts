@@ -25,6 +25,8 @@ import {
 } from "../packages/server-setup-core/src/index.mjs";
 import { guardHostMutation } from "../deploy/scripts/mutation-lock.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
+import { blob, unpackedRegistration } from "./helpers/font-evidence.js";
+import { FontUpdates } from "../packages/database/src/font-updates.js";
 
 const ownerCredential = {
   user_id: "user_owner",
@@ -623,6 +625,119 @@ describe.skipIf(!enabled)(
         writeFileSync(file, JSON.stringify(manifest));
       });
     }
+    it.each([
+      "complete",
+      "omitted document",
+      "staged update",
+      "lost update reference",
+    ])(
+      "restores registration evidence only from a complete archive (%s)",
+      (variant) => {
+        const { row, record, contents } = unpackedRegistration("user_owner");
+        editArchive((work) => {
+          const path = join(work, database);
+          const db = new RendererDatabase(path);
+          try {
+            if (
+              variant === "staged update" ||
+              variant === "lost update reference"
+            ) {
+              const pin = record.source;
+              if (!pin) throw new Error("Missing source pin");
+              const updates = new FontUpdates(db.raw);
+              const target = updates.create(row.userId, pin.source, pin.itemId);
+              updates.configure(target, 0, {
+                enabled: true,
+                normal: false,
+                security: false,
+                pin,
+              });
+              updates.start(target, 1, {
+                id: "updop_restore",
+                type: "apply",
+                priority: "normal",
+                pin,
+              });
+              updates.stage("updop_restore", [{ row, record }]);
+              if (variant === "lost update reference")
+                db.raw.exec("DELETE FROM font_update_registrations");
+            } else db.fonts.reserve(row, record);
+            db.fonts.finish(row.id, "ready");
+          } finally {
+            db.close();
+          }
+          const file = join(work, "manifest.json");
+          const manifest = JSON.parse(readFileSync(file, "utf8")) as {
+            database: { size: number; sha256: string };
+            fonts: { sha256: string; size: number; storagePath: string }[];
+          };
+          const bytes = readFileSync(path);
+          manifest.database.size = bytes.length;
+          manifest.database.sha256 = createHash("sha256")
+            .update(bytes)
+            .digest("hex");
+          for (const text of contents) {
+            if (variant === "omitted document" && text === "Terms") continue;
+            const storagePath = "fonts/" + blob(text).sha256;
+            writeFileSync(join(work, storagePath), text);
+            manifest.fonts.push({ ...blob(text), storagePath });
+          }
+          manifest.fonts.sort((a, b) => a.sha256.localeCompare(b.sha256));
+          writeFileSync(file, JSON.stringify(manifest));
+        });
+        if (
+          variant === "omitted document" ||
+          variant === "lost update reference"
+        ) {
+          run("invalid");
+          expect(existsSync(join(dir, "stopped"))).toBe(false);
+          check(false);
+          return;
+        }
+        const plan = preview();
+        expect(plan).toMatchObject({ fontFiles: contents.length + 1 });
+        run("apply", plan.approval);
+        const restored = new RendererDatabase(join(data(), database));
+        try {
+          if (variant === "staged update") {
+            expect(() => restored.fonts.inspect(row.userId, row.id)).toThrow(
+              /unavailable/,
+            );
+            expect(
+              restored.raw
+                .prepare(
+                  "SELECT status,role,font_id FROM font_update_operations o JOIN font_update_registrations r ON r.operation_id=o.id",
+                )
+                .all(),
+            ).toEqual([{ status: "running", role: "staged", font_id: row.id }]);
+            expect(
+              JSON.parse(
+                String(
+                  restored.raw
+                    .prepare(
+                      "SELECT record_json FROM font_registration_evidence WHERE font_id=?",
+                    )
+                    .get(row.id)?.record_json,
+                ),
+              ),
+            ).toEqual(record);
+          } else
+            expect(restored.fonts.rights(row.userId, row.id).record).toEqual(
+              record,
+            );
+          for (const text of contents)
+            expect(
+              readFileSync(
+                join(data(), "storage/fonts", blob(text).sha256),
+                "utf8",
+              ),
+            ).toBe(text);
+        } finally {
+          restored.close();
+        }
+      },
+    );
+
     it("refuses an archive with an active owner but no credentials even when the live owner is ready", () => {
       editDatabase((db) => db.exec("DELETE FROM local_credentials"));
       run("ownerMissing");

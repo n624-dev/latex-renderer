@@ -44,6 +44,12 @@ if [[ $GITHUB_WORKFLOW_REF == */server-update-validation.yml@refs/heads/* ]]; th
     ref=("$GITHUB_REF")
 fi
 ingress=${INGRESS_REHEARSAL:-false}
+hostname_acceptance=${HOSTNAME_ACCEPTANCE:-false}
+if [[ $hostname_acceptance == true ]]; then
+    [[ $ingress == true && ${#ref[@]} == 1 ]]
+else
+    [[ $hostname_acceptance == false ]]
+fi
 if [[ $ingress == true ]]; then
     [[ ${#ref[@]} == 1 ]]
     for script in ingress_evidence.py ingress-access.mjs; do
@@ -60,9 +66,13 @@ for phase in pause apply recovered; do
     stage=$phase
     limit=$((85 * 60 + spare))
     if [[ $phase == recovered ]]; then limit=$((15 * 60 + spare)); fi
+    if [[ $hostname_acceptance == true && $phase == apply ]]; then
+        bridge=$(run_docker 10s inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}} {{.NetworkSettings.Networks.bridge.Gateway}}' "$name")
+        driver+=(-e "HOSTNAME_BRIDGE=$bridge")
+    fi
     started=$SECONDS
     run_docker "${limit}s" "${driver[@]}" -e CI_UPDATE_BASELINE=transition \
-        -e "TRANSITION_PHASE_SECONDS=$limit" -e "INGRESS_REHEARSAL=$ingress" \
+        -e "TRANSITION_PHASE_SECONDS=$limit" -e "INGRESS_REHEARSAL=$ingress" -e "HOSTNAME_ACCEPTANCE=$hostname_acceptance" \
         -e "TRANSITION_PHASE=$phase" -e "TRANSITION_MODE=$mode" \
         -e "TRANSITION_BASELINE=${TRANSITION_BASELINE:-earliest}" \
         "$name" /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \
@@ -70,6 +80,15 @@ for phase in pause apply recovered; do
         /assets/PROVENANCE.jsonl "${ref[@]}"
     spare=$((limit - (SECONDS - started)))
     copy_evidence
+    if [[ $hostname_acceptance == true && $phase == apply ]]; then
+        stage=hostname
+        packages=("$RUNNER_TEMP"/transition-repo/*.deb)
+        [[ ${#packages[@]} == 1 ]]
+        package_digest=$(sha256sum "${packages[0]}")
+        timeout --kill-after=20s "$((900 + spare))s" /usr/bin/python3 -I -B -S \
+            "$fixture_dir/hostname_acceptance.py" "$name" "${package_digest%% *}" >> "$evidence"
+        break
+    fi
     if [[ $phase == recovered ]]; then break; fi
     stage=restart-after-$phase
     guest touch /run/transition
@@ -88,7 +107,13 @@ for phase in pause apply recovered; do
     fi
 done
 stage=evidence
-if [[ $ingress == true ]]; then
+if [[ $hostname_acceptance == true ]]; then
+    (( $(wc -c < "$evidence") <= 16384 ))
+    jq -se --arg sha "$SOURCE_COMMIT" --arg digest "sha256:${digest%% *}" --arg mode "$mode" \
+        --arg arch "$CI_ARCHITECTURE" --arg baseline "${TRANSITION_BASELINE:-earliest}" \
+        --arg image "$label" --arg package "${package_digest%% *}" --arg tag "$RELEASE_TAG" \
+        --arg run "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" -f "$fixture_dir/hostname-evidence.jq" "$evidence"
+elif [[ $ingress == true ]]; then
     jq -se --arg sha "$SOURCE_COMMIT" --arg digest "sha256:${digest%% *}" --arg mode "$mode" \
         --arg arch "$CI_ARCHITECTURE" --arg baseline "${TRANSITION_BASELINE:-earliest}" \
         --arg image "$label" -f "$fixture_dir/ingress-evidence.jq" "$evidence"

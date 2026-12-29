@@ -62,7 +62,7 @@ export function rehearsalJournal(
   return { environment, journal };
 }
 
-export async function rehearseIngress(rollback, stage) {
+export async function rehearseIngress(rollback, stage, ownerId) {
   try {
     assert(
       process.getuid() === 0 &&
@@ -91,7 +91,7 @@ export async function rehearseIngress(rollback, stage) {
         await lock.release();
       }
     };
-    let journal;
+    let journal, hostname;
     await locked(async () => {
       const ledger = validateLedger(
         JSON.parse(
@@ -114,25 +114,30 @@ export async function rehearseIngress(rollback, stage) {
           (await realpath("/opt/latex-renderer/current")),
       );
       const original = await setup.read(setup.slot("environment"));
-      const certificate = await readFile(ciCertificate, "utf8");
+      if (process.env.HOSTNAME_ACCEPTANCE === "true") {
+        await stage("hostname-setup");
+        hostname = await import("./hostname-fixture.mjs");
+      }
+      const initial = hostname && (await hostname.preparePair(original, run));
+      const certificate = await readFile(
+        initial?.cert ?? ciCertificate,
+        "utf8",
+      );
       const privateKey = await setup.read({
-        path: ciPrivateKey,
+        path: initial?.key ?? ciPrivateKey,
         mode: 0o600,
         gid: 0,
         maximum: 16384,
       });
       assert(privateKey);
-      const fixture = rehearsalJournal(
-        original,
-        rendererGid,
-        certificate,
-        privateKey,
-      );
+      const fixture =
+        initial ??
+        rehearsalJournal(original, rendererGid, certificate, privateKey);
       journal = fixture.journal;
       const files = {
         certificate,
         privateKey,
-        ...journal.after,
+        ...(initial?.pair ?? journal.after),
         environment: fixture.environment,
       };
       async function check(name) {
@@ -164,7 +169,12 @@ export async function rehearseIngress(rollback, stage) {
           { exclusive: true },
         );
     });
+    if (hostname) {
+      await stage("hostname-listener");
+      return await hostname.startPair(ownerId, run);
+    }
     await stage("ingress-listener");
+    run("/usr/bin/python3", "-I", "-B", "-S", python, "prepare-observer");
     run("/usr/bin/systemctl", "start", unit);
     await stage("ingress-access");
     run("/usr/bin/python3", "-I", "-B", "-S", python, "access", rollback);

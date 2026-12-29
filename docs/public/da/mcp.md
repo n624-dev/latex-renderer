@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Dette websted)
 description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ee6b2a4a69f3"
-translatedFrom: "392debb88518"
+revision: "dd52fbadb89d"
+translatedFrom: "cf490665e9b1"
 ---
 
 Følg disse trin, hvis du har en konto på dette websted. [AI-forbindelser (Egen server)](/da/docs/ai-connections/)
@@ -273,6 +273,8 @@ Regular og Bold i samme familie kan have hver sin fil. Brug entydige filnavne og
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Kontrollér skrifttyper ved at kalde `search_fonts` med `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` eller `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` og læse `report`.
+
+Tilføj `"diagnosis":{"characters":"A字"}` i `check`. Resultaterne vises i samme rækkefølge i `report.diagnosis.items`. Eksempelteksten er valgfri (højst 32 UTF-16-kodeenheder). Tjek TeX-miljøet, hvis du ser `tex_environment`. Ingen skrifttyper hentes eller vælges. `check_fonts` tjekker kun navnene på installerede skrifttyper.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

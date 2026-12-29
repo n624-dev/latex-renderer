@@ -273,6 +273,56 @@ describe("compact tool schemas", () => {
     }
   });
 
+  it("advertises bounded diagnosis only inside search_fonts.check", () => {
+    const { inputSchema, outputSchema, annotations } = definitions.search_fonts;
+    expect(annotations).toMatchObject({
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    const input = inputSchema["~standard"].jsonSchema.input(options);
+    const accepts = new Ajv2020().compile(input);
+    for (const check of [
+      {
+        sourceId: "source_" + "a".repeat(32),
+        engine: "lualatex",
+        entrypoint: "main.tex",
+      },
+      {
+        projectId: "project_" + "b".repeat(32),
+        revisionId: "revision_" + "c".repeat(32),
+      },
+    ]) {
+      expect(accepts({ check })).toBe(true);
+      expect(
+        accepts({
+          check: { ...check, diagnosis: { characters: "字".repeat(32) } },
+        }),
+      ).toBe(true);
+      expect(
+        accepts({
+          check: { ...check, diagnosis: { characters: "字".repeat(33) } },
+        }),
+      ).toBe(false);
+      expect(
+        accepts({ check: { ...check, diagnosis: { evidence: {} } } }),
+      ).toBe(false);
+    }
+    expect(
+      JSON.stringify(
+        definitions.check_fonts.inputSchema["~standard"].jsonSchema.input(
+          options,
+        ),
+      ),
+    ).not.toContain("diagnosis");
+    const output = JSON.stringify(
+      outputSchema["~standard"].jsonSchema.output(options),
+    );
+    expect(output).toContain("diagnosis");
+    expect(output).toContain("packageId");
+    expect(output).not.toMatch(/catalogue|readiness|artifact|originalSha256/);
+  });
+
   it("advertises the engine default only for checks", () => {
     const check =
       definitions.check_document_requirements.inputSchema[

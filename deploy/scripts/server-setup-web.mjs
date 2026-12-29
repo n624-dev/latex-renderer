@@ -160,7 +160,19 @@ export async function startServerSetupWeb(host, options = {}) {
         }
       };
     return createServerSetupSession(
-      { ...adapter, preview: wrap("preview"), apply: wrap("apply") },
+      {
+        ...adapter,
+        // Bind the restricted recovery for every host, including section
+        // replacements. No request field can select terminal recovery.
+        // Legacy adapters without hostname support retain their own recovery.
+        recover:
+          adapter.recoverWeb ??
+          (dashboard?.setupHostname || dashboard?.requireWebRecovery
+            ? undefined
+            : adapter.recover),
+        preview: wrap("preview"),
+        apply: wrap("apply"),
+      },
       { lifetimeMs },
     );
   }
@@ -445,6 +457,11 @@ export async function startServerSetupWeb(host, options = {}) {
             review,
             ...(dashboard ? await dashboard.setupOverview(review) : {}),
           };
+          if (!lan && !initial && dashboard?.setupHostname)
+            snapshot.hostname = await dashboard.setupHostname(
+              review,
+              snapshot.recovery,
+            );
         }
         const tag = readTag([sessionToken, path], JSON.stringify(snapshot));
         response.setHeader("ETag", tag);
@@ -815,6 +832,7 @@ export async function startServerSetupWeb(host, options = {}) {
         applying = true;
         clearTimeout(idle);
         try {
+          if (!initial) await dashboard?.requireWebRecovery?.();
           const result = await session.recover();
           if (result.phase === "complete") {
             completed = true;

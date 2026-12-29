@@ -4,10 +4,10 @@ category: ИИ и MCP
 title: Подключения к сервисам ИИ (Этот сайт)
 description: Подключите Remote MCP через OAuth или используйте Local MCP для работы непосредственно с локальными файлами.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "e969730c5b7f"
-translatedFrom: "392debb88518"
+revision: "ae17a801974a"
+translatedFrom: "cf490665e9b1"
 ---
 
 Следуйте этим инструкциям, если у вас есть учётная запись на этом сайте. [Подключения к сервисам ИИ (Свой сервер)](/ru/docs/ai-connections/)
@@ -273,6 +273,8 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Для проверки шрифтов вызовите `search_fonts` с параметрами `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` или `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` и проверьте `report`.
+
+Добавьте `"diagnosis":{"characters":"A字"}` в `check`. Результаты появятся в `report.diagnosis.items` в том же порядке. Пример текста необязателен (до 32 кодовых единиц UTF-16). При `tex_environment` проверьте окружение TeX. Шрифты не загружаются и не выбираются. `check_fonts` проверяет только названия установленных шрифтов.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

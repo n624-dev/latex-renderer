@@ -1,7 +1,8 @@
 import { fontPackManifestSchema as manifest } from "@latex-renderer/contracts";
+import { maxFontHeaderBytes as maxHeader } from "@latex-renderer/contracts/font-upload";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
 
-export const maxHeader = 400 * 1024;
+export { maxHeader };
 export const invalidPack = () =>
   new AppError("FONT_DECLARATION", "Invalid font pack", 400);
 

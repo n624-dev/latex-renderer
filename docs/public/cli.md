@@ -6,7 +6,7 @@ description: ターミナルでTeXを変換し、PDF、ログ、プレビュー�
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "21af4adbbae7"
+revision: "ca9cf22eac4c"
 ---
 
 `main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -416,6 +416,9 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 - `render:fonts:share`：全員と共有（管理者のみ）
 
 - 必要なフォントを確認 (`render:fonts:read` + `render:project:read`)：`fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Source または保存済みリビジョンを読み取り専用で診断 — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — `--diagnosis` と一緒に、UTF-16 で1～32コード単位の文字列を1つ指定します。 Runtime の書体を1つに絞れる場合に単独の文字だけを調べます。未確認の文字も使える場合があります。
+  - `tex_environment` — 管理者に TeX パッケージと言語対応の確認を依頼し、再試行してください。
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - 管理者のみ (`render:fonts:write` + `render:fonts:share`)
   - フォントパックを書き出す：`fonts export pack.bin <id> [ids...]`

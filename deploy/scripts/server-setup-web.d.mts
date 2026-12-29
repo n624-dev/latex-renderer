@@ -28,6 +28,8 @@ export function startServerSetupWeb(
       section: string,
     ) => ServerSetupSessionHost | Promise<ServerSetupSessionHost>;
     dashboard?: {
+      setupHostname?: typeof import("./server-setup-hostname.mjs").setupHostname;
+      requireWebRecovery?: () => Promise<void>;
       setupOverview(review: unknown): Promise<Record<string, unknown>>;
       setupOwners(): unknown[] | Promise<unknown[]>;
       setupPoints(): Promise<unknown>;

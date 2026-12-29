@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Isäntänimen palautus",
+  "hostnameSaved": "Aiempi isäntänimi on tallennettu.",
+  "hostnameEmpty": "Aiempaa isäntänimeä ei ole tallennettu.",
+  "hostnameUnproven": "Nimeä ei voi vaihtaa tai palauttaa. Vaihtoa ei ole vahvistettu nykyisellä kirjautumistapojen yhdistelmällä.",
+  "hostnameScope": "Edellyttää itsenäistä HTTPS-palvelinta ja omaa varmennetta.",
+  "hostnameMachine": "Palvelimen tunnistetiedot",
+  "hostnameRecord": "Aiemman isäntänimen tietue",
+  "hostnameInterrupted": "Isäntänimen käsittely keskeytyi. Tee palautus palvelimen päätteessä root-käyttäjänä.",
+  "hostnameTerminal": "Tarkista palvelimen päätteessä root-käyttäjänä.",
   "trustProxyHelp": "Ota käyttöön vain, jos kaikki paikalliset välityspalvelimet korvaavat X-Latex-Renderer-Client-IP-arvon asiakkaan todellisella osoitteella.",
   "disableLimit": "Poista raja käytöstä arvolla 0.",
   "outputLiveMonitoring": "Työprosessi valvoo tulostetta, koska tallennusrajat eivät välttämättä pysäytä työtä ajoissa.",

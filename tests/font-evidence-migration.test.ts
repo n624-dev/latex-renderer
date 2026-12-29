@@ -19,6 +19,7 @@ import { sha256Hex } from "@latex-renderer/shared";
 import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 import { defined } from "./helpers/assert-defined.js";
+import { unpackedRegistration } from "./helpers/font-evidence.js";
 
 const migration = defined(
   readdirSync("deploy/migrations").find((name) =>
@@ -78,6 +79,56 @@ function snapshot(db: RendererDatabase) {
   };
 }
 
+it("reads an output-only fixture without a migration ledger", () => {
+  const db = new RendererDatabase(":memory:");
+  onTestFinished(() => db.close());
+  db.raw.exec(
+    "CREATE TABLE font_versions(sha256 TEXT,size INTEGER,state TEXT)",
+  );
+  db.raw
+    .prepare("INSERT INTO font_versions VALUES (?,?,'ready')")
+    .run(digest, bytes.length);
+  expect(fontBackupRows(db.raw)).toEqual([
+    { sha256: digest, size: bytes.length, storagePath: `fonts/${digest}` },
+  ]);
+});
+
+it("accepts a genuine output-only snapshot but rejects the same objects after evidence migration", () => {
+  const db = previousDatabase();
+  expect(fontBackupRows(db.raw)).toEqual([
+    { sha256: digest, size: bytes.length, storagePath: `fonts/${digest}` },
+  ]);
+  db.migrate();
+  db.raw.exec(`
+    DROP VIEW font_registration_blobs;
+    DROP TABLE font_registration_evidence;
+  `);
+  expect(
+    db.raw
+      .prepare("SELECT 1 FROM schema_migrations WHERE version=?")
+      .get(previous + 1),
+  ).toBeDefined();
+  expect(() => fontBackupRows(db.raw)).toThrow(/Incomplete font backup schema/);
+});
+
+it("allows a pre-font snapshot but rejects loss of all font objects after migration", () => {
+  const db = new RendererDatabase(":memory:");
+  onTestFinished(() => db.close());
+  expect(fontBackupRows(db.raw)).toEqual([]);
+  applyMigrationsThrough(db, 42);
+  expect(fontBackupRows(db.raw)).toEqual([]);
+  db.migrate();
+  expect(fontBackupRows(db.raw)).toEqual([]);
+  db.raw.exec(`
+    DROP VIEW font_registration_blobs;
+    DROP TABLE font_registration_evidence;
+    DROP TABLE revision_fonts;
+    DROP TABLE job_fonts;
+    DROP TABLE font_versions;
+  `);
+  expect(() => fontBackupRows(db.raw)).toThrow(/Incomplete font backup schema/);
+});
+
 it.each(["numbered", "startup", "interrupted"])(
   "preserves the previous registrations, retention and pins through %s migration",
   (mode) => {
@@ -132,6 +183,16 @@ it.each(["numbered", "startup", "interrupted"])(
   },
 );
 
+it.each(["job_fonts", "revision_fonts"])(
+  "rejects a lost %s pin even when the output hash remains registered",
+  (table) => {
+    const db = previousDatabase();
+    db.migrate();
+    db.raw.exec(`DELETE FROM ${table}`);
+    expect(() => fontBackupRows(db.raw)).toThrow(/selection/);
+  },
+);
+
 it("returns using the pre-upgrade database and its matching storage, then upgrades the recovered copy", () => {
   expect(
     JSON.parse(readFileSync("deploy/release-policy.json", "utf8")),
@@ -157,6 +218,14 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
         ?.v,
     ),
   ).toBeGreaterThan(previous);
+  const { row, record, contents } = unpackedRegistration("owner");
+  live.fonts.reserve(row, record);
+  for (const text of contents)
+    writeFileSync(join(storage, sha256Hex(text)), text);
+  live.fonts.finish(row.id, "ready");
+  expect(fontBackupRows(live.raw)).toHaveLength(
+    before.files.length + contents.length,
+  );
   live.raw.exec("UPDATE font_versions SET state='disabled'");
   writeFileSync(join(storage, digest), "changed");
   const restored = new RendererDatabase(saved);
@@ -167,15 +236,25 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
       .get()?.v,
   ).toBe(previous);
   expect(snapshot(restored)).toEqual(before);
+  const recovered = join(root, "recovered");
+  mkdirSync(join(recovered, "fonts"), { recursive: true });
   for (const file of fontBackupRows(restored.raw)) {
     copyFileSync(
       join(root, "saved-" + file.sha256),
-      join(root, file.storagePath),
+      join(recovered, file.storagePath),
     );
-    const data = readFileSync(join(root, file.storagePath));
+    const data = readFileSync(join(recovered, file.storagePath));
     expect(data.length).toBe(file.size);
     expect(sha256Hex(data)).toBe(file.sha256);
   }
+  expect(readdirSync(join(recovered, "fonts"))).toEqual([digest]);
+  expect(
+    restored.raw.prepare("PRAGMA integrity_check").get()?.integrity_check,
+  ).toBe("ok");
+  expect(restored.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   restored.migrate();
   expect(snapshot(restored)).toEqual(before);
+  expect(
+    restored.raw.prepare("SELECT * FROM font_registration_evidence").all(),
+  ).toEqual([]);
 });

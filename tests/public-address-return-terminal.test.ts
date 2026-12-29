@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runServerConfigCommand } from "../deploy/scripts/server-config-cli.mjs";
 import {
   hostnameAddresses,
+  hostnameMethodsProven,
   hostnameOrigin,
 } from "../deploy/scripts/public-address-return-host.mjs";
 import {
@@ -47,6 +48,10 @@ function fixture(operation = "change", fault = "", replay = "") {
   const committed = vi.fn();
   const run = vi.fn<HostnameTerminalHost["runInstalledHostname"]>(
     async (command, terminal) => {
+      if (fault === "unproven")
+        throw Object.assign(new Error("private provider credential"), {
+          code: "HOSTNAME_METHODS_UNPROVEN",
+        });
       if (fault === "private") throw new Error("private provider credential");
       if (command.operation === "recover" && fault === "rollback")
         return { recovered: true, rolledBack: true };
@@ -183,6 +188,36 @@ function fixture(operation = "change", fault = "", replay = "") {
     state,
   };
 }
+
+it("keeps every live method combination closed pending hosted evidence", () => {
+  for (const [passwordEnabled, oidcEnabled] of [
+    [true, false],
+    [false, true],
+    [true, true],
+  ] as const)
+    expect(
+      hostnameMethodsProven({
+        backend: "native",
+        passwordEnabled,
+        oidcEnabled,
+      }),
+    ).toBe(false);
+  expect(hostnameMethodsProven({ backend: "cloudflare-access" })).toBe(false);
+});
+
+it.each(["change", "return"])(
+  "reports unavailable %s before either approval",
+  async (operation) => {
+    const f = fixture(operation, "unproven");
+    expect(await f.dispatch()).toBe(3);
+    expect(f.answers).toEqual([]);
+    expect(f.committed).not.toHaveBeenCalled();
+    expect(f.results[0]?.error).toEqual({
+      code: "HOSTNAME_METHODS_UNPROVEN",
+      message: terminalMessages("en").hostnameUnproven,
+    });
+  },
+);
 
 it.each(["change", "return"])(
   "dispatches %s with two private, distinct decisions",
@@ -347,6 +382,11 @@ it.each(displayLocales)(
   "explains owner sign-in and confirmation in %s",
   (locale) => {
     const t = terminalMessages(locale);
+    expect(t.hostnameUnproven.trim()).not.toBe("");
+    if (locale !== "en")
+      expect(t.hostnameUnproven).not.toBe(
+        terminalMessages("en").hostnameUnproven,
+      );
     expect(t.hostnameOwner).toContain("{origin}");
     expect(t.hostnameOwner).toContain("{time}");
     expect(t.hostnameType).toContain("{word}");

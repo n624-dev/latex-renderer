@@ -1,4 +1,4 @@
-import { allowNextFontShare } from "./helpers/font-evidence.js";
+import { allowNextFontShare, blob } from "./helpers/font-evidence.js";
 import { execFileSync } from "node:child_process";
 import {
   mkdtempSync,
@@ -122,13 +122,22 @@ it("deduplicates concurrent uploads without sharing access or quota, protects di
   await clean();
   expect(store.list("user")).toEqual([]);
   expect(db.jobs.storageUsageForUser("user")).toBe(0);
+  const supporting = [
+    declaration.licenseText,
+    "Declaration for " + a.id,
+    "Notice",
+  ];
+  for (const text of supporting)
+    writeFileSync(join(root, "fonts", blob(text).sha256), text);
   const lease = await protectBackupFiles(
     root,
     () => fontBackupRows(db.raw),
     (rows) => rows.map((row) => "font_" + row.sha256),
   );
   try {
-    expect(lease.files).toHaveLength(1);
+    expect(lease.files.map((file) => file.sha256)).toEqual(
+      [a.sha256, ...supporting.map((text) => blob(text).sha256)].sort(),
+    );
     store.change("admin", a.id, "delete");
     await clean();
     expect(readFileSync(join(root, "fonts", a.sha256)).equals(bytes)).toBe(

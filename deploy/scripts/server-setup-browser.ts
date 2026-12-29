@@ -102,6 +102,7 @@ type Status = Pick<
   backupRetention?: boolean;
 };
 type Overview = {
+  hostname?: import("./server-setup-hostname.mjs").HostnameStatus;
   review: ServerSetupReview;
   expiresAt?: string | null;
   proxy?: string | null;
@@ -523,6 +524,8 @@ function installSetup() {
   function expire(message: string) {
     if (expired) return;
     expired = true;
+    latest = undefined;
+    showHostname();
     hideSecrets();
     refresh?.stop();
     activity.cancel();
@@ -650,6 +653,8 @@ function installSetup() {
     refresh?.stop();
     open("connection", false);
     if (page === "delivery") clearDelivery();
+    if (name === "overview") latest = undefined;
+    showHostname();
     page = name;
     for (const id of [
       "overview",
@@ -1017,7 +1022,59 @@ function installSetup() {
     ?.addEventListener("toggle", () => {
       if (latest && page === "overview") overview(latest);
     });
+  function showHostname(data?: Overview) {
+    const box = el("hostname-return");
+    const info = data?.hostname;
+    const key = serialized([info, data?.recovery, disconnected, language]);
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.replaceChildren();
+    box.hidden = !info;
+    if (!data || !info) return;
+    add(box, "h2", t("hostnameReturn"));
+    if (disconnected) {
+      add(box, "p", t("couldNotVerify"));
+      return;
+    }
+    if (info.status === "unsupported") {
+      add(box, "p", t("hostnameScope"));
+      return;
+    }
+    if (info.status === "other") {
+      add(box, "p", t("RECOVERY_REQUIRED"));
+      return;
+    }
+    if (info.status === "recover" && data.recovery === "ingress") {
+      add(box, "p", t("hostnameInterrupted"));
+      command(box, "sudo n624-latex server config hostname recover");
+      return;
+    }
+    if (
+      (info.status === "review" || info.status === "unproven") &&
+      typeof info.record === "boolean" &&
+      data.recovery === false
+    ) {
+      add(box, "p", t(info.record ? "hostnameSaved" : "hostnameEmpty"));
+      if (info.status === "review") {
+        add(box, "p", t("hostnameTerminal"));
+        command(box, "sudo n624-latex server config hostname change");
+        if (info.record)
+          command(box, "sudo n624-latex server config hostname return");
+        return;
+      }
+    } else if (info.status === "unavailable")
+      labelRow(add(box, "dl"), t(info.evidence), t("couldNotVerify"));
+    else add(box, "p", t("couldNotVerify"));
+    if (
+      info.status === "unproven" ||
+      (info.status === "unavailable" && info.unproven)
+    )
+      add(box, "p", t("hostnameUnproven"));
+  }
   function overview(data: Overview) {
+    const previous = latest;
+    latest = data;
+    showHostname(data);
     const {
       diagnostics: diag,
       backup,
@@ -1235,7 +1292,13 @@ function installSetup() {
     for (const row of checks.querySelectorAll<HTMLElement>("[id]"))
       if (!services.has(row.id.slice(5)))
         ok = update(checks, row.id.slice(5), unknown, "info") && ok;
-    open("recover", pending);
+    open(
+      "recover",
+      pending &&
+        (recovery !== "ingress" ||
+          !data.hostname ||
+          data.hostname.status === "other"),
+    );
     el("recover").disabled = disconnected;
     const issueKey = serialized([
       attention,
@@ -1257,7 +1320,11 @@ function installSetup() {
         issues.contains(document.activeElement) ||
         getSelection()?.containsNode(issues, true)
       ) {
-        if (dialog.open && latest && serialized(latest) !== serialized(data)) {
+        if (
+          dialog.open &&
+          previous &&
+          serialized(previous) !== serialized(data)
+        ) {
           el("confirm").setAttribute("disabled", "");
           add(el("impact"), "p", msg("SETTINGS_CHANGED"));
         }
@@ -1299,7 +1366,6 @@ function installSetup() {
         link.rel = "noreferrer";
       }
     }
-    latest = data;
     return ok;
   }
   async function rebuild() {

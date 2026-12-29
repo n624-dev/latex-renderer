@@ -6,8 +6,8 @@ description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "af17b719fe03"
-translatedFrom: "21af4adbbae7"
+revision: "6b9126c4dfc3"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -417,6 +417,9 @@ V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy soubor�
 - `render:fonts:share` — Sdílet se všemi (jen správci)
 
 - Zkontrolovat potřebná písma (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnostika zdroje nebo revize pouze pro čtení — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — S `--diagnosis` zadejte jeden vzorek o délce 1–32 kódových jednotek UTF-16. Ověřují se jen samostatné znaky při jednoznačném určení řezu písma v Runtime. Neověřené znaky mohou být dostupné.
+  - `tex_environment` — Požádejte správce o kontrolu balíčků TeX a jazykové podpory a zkuste to znovu.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Pouze správci (`render:fonts:write` + `render:fonts:share`)
   - Exportovat balíček písem — `fonts export pack.bin <id> [ids...]`

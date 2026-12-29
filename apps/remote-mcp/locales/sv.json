@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "Schemalägger borttagning av ett eget avslutat Remote MCP-jobb.",
   "searchAvailableLatexPackages": "Sök paket och klasser",
   "fontSelection": "Kontrollera nödvändiga teckensnitt (check → report). Regular och Bold i samma familj kan ha separata filer. Använd unika filnamn och stilnamn. Vikt, lutning eller bredd måste skilja sig åt. Välj ett variabelt typsnitt som det enda i sin familj.",
-  "searchInstalledFontFamilyNamesIn": "Söker namn med högst 50 per sida: installerade teckensnittsfamiljer Använd collection=registered utan query för att lista ID:n för fontIds. Ange ID från samma anslutning i fontId för mer information. Använd LuaLaTeX för variabla teckensnitt. Färgteckensnitt stöds inte. Resultat med not_checked har inte verifierats.",
+  "searchInstalledFontFamilyNamesIn": "Använd check.diagnosis för råd om TeX. Söker namn med högst 50 per sida: installerade teckensnittsfamiljer Använd collection=registered utan query för att lista ID:n för fontIds. Ange ID från samma anslutning i fontId för mer information. Använd LuaLaTeX för variabla teckensnitt. Färgteckensnitt stöds inte. Resultat med not_checked har inte verifierats.",
   "searchInstalledFonts": "Sök efter installerade typsnitt",
   "searchPackageAndImportNamesIn": "Söker installerade paket och klasser oavsett stora och små bokstäver, högst 50 per sida. Resultat med not_checked har inte verifierats. Paketsökningen kan även hitta distributionsnamn och hjälpfiler.",
   "selectedAuthoringProfileValue": "Vald dokumentprofil: {value}",

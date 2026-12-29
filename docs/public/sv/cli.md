@@ -6,8 +6,8 @@ description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhan
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "cb66144a2d96"
-translatedFrom: "21af4adbbae7"
+revision: "dec064abb829"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -417,6 +417,9 @@ Regular och Bold i samma familj kan ha separata filer. Använd unika filnamn och
 - `render:fonts:share` — Dela med alla (endast administratörer)
 
 - Kontrollera nödvändiga teckensnitt (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnos av källa eller revision utan ändringar — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Ange ett enda prov på 1–32 UTF-16-kodenheter med `--diagnosis`. Endast fristående tecken kontrolleras om en enda typsnittsvariant kan identifieras i körmiljön. Okontrollerade tecken kan ha stöd.
+  - `tex_environment` — Be administratören kontrollera TeX-paket och språkstöd och försök igen.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Endast administratörer (`render:fonts:write` + `render:fonts:share`)
   - Exportera teckensnittspaket — `fonts export pack.bin <id> [ids...]`

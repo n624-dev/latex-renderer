@@ -6,8 +6,8 @@ description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "10214ff13993"
-translatedFrom: "21af4adbbae7"
+revision: "ae8dbceff8e0"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -417,6 +417,9 @@ Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve st
 - `render:fonts:share` — Herkesle paylaş (yalnızca yöneticiler)
 
 - Gerekli yazı tiplerini denetle (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Kaynağı veya revizyonu salt okunur olarak incele — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — `--diagnosis` ile 1–32 UTF-16 kod biriminden oluşan tek bir örnek girin. Çalışma ortamında tek bir yazı tipi çeşidi belirlenebilirse yalnızca tek başına duran karakterler denetlenir. Denetlenmeyen karakterler desteklenebilir.
+  - `tex_environment` — Yöneticiden TeX paketlerini ve dil desteğini denetlemesini isteyip yeniden deneyin.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Yalnızca yöneticiler (`render:fonts:write` + `render:fonts:share`)
   - Yazı tipi paketini dışa aktar — `fonts export pack.bin <id> [ids...]`

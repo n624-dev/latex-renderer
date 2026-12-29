@@ -644,16 +644,54 @@ function selectFont(id: string, ids: string[] = []) {
 }
 
 const fonts = program.command("fonts").description(humanText("manageFonts"));
-function fontResult(action: string, result: unknown) {
-  emitSuccess("fonts." + action, result, () =>
-    process.stdout.write(JSON.stringify(result, null, 2) + "\n"),
+function invalidFontSample(): never {
+  throw new AppError(
+    "CLI_USAGE_ERROR",
+    `--characters — ${humanText("fontSample")}`,
+    400,
   );
+}
+
+function explainFontCheck(
+  report: Awaited<ReturnType<RendererClient["checkFonts"]>>,
+  sampled: boolean,
+) {
+  if (!report.diagnosis) {
+    process.stderr.write(humanText("fontNoDiagnosis") + "\n");
+    return;
+  }
+  report.diagnosis.items.forEach(({ state, guidance }, index) => {
+    if (state !== "tex_environment") return;
+    const hint =
+      guidance?.action === "tex_environment" ? ` (${guidance.packageId})` : "";
+    process.stderr.write(
+      `diagnosis.items[${index}]${hint} — ${humanText("fontTexAdvice")}\n`,
+    );
+  });
+  if (sampled) process.stderr.write(humanText("fontCoverage") + "\n");
+}
+
+function fontResult(action: string, result: unknown, explain?: () => void) {
+  emitSuccess("fonts." + action, result, () => {
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    explain?.();
+  });
 }
 fonts
   .command("check")
   .description(humanText("checkFonts"))
   .argument("<source-project-or-job>")
   .argument("[revision]")
+  .option("--diagnosis", humanText("fontDiagnosis"))
+  .option(
+    "--characters <text>",
+    humanText("fontSample"),
+    (value: string, previous?: string) => {
+      if (previous !== undefined || !value.length || value.length > 32)
+        invalidFontSample();
+      return value;
+    },
+  )
   .option("--entrypoint <path>", humanText("texEntrypoint"))
   .addOption(
     new Option(
@@ -666,9 +704,26 @@ fonts
     async (
       id: string,
       revisionId: string | undefined,
-      options: { entrypoint?: string; engine?: string; font?: string[] },
+      options: {
+        entrypoint?: string;
+        engine?: string;
+        font?: string[];
+        diagnosis?: boolean;
+        characters?: string;
+      },
     ) => {
-      if (/^job_[a-f0-9]{32}$/.test(id) && !revisionId) {
+      const sourceOptions =
+        options.engine !== undefined ||
+        options.entrypoint !== undefined ||
+        options.font !== undefined;
+      if (/^job_[a-f0-9]{32}$/.test(id)) {
+        if (
+          revisionId !== undefined ||
+          sourceOptions ||
+          options.diagnosis ||
+          options.characters !== undefined
+        )
+          throw new AppError("CLI_USAGE_ERROR", humanText("fontJobOnly"), 400);
         const result = await (
           await configuredClient()
         ).runAuthoringOperation("get_render_diagnostics", {
@@ -677,17 +732,45 @@ fonts
         });
         return fontResult("check", result);
       }
-      if (revisionId && (options.engine || options.entrypoint || options.font))
-        throw new AppError("FONT_REVISION", humanText("fontConflict"), 400);
-      const input = revisionId
-        ? { projectId: id, revisionId }
-        : {
-            sourceId: id,
-            entrypoint: options.entrypoint ?? "main.tex",
-            engine: renderEngineSchema.parse(options.engine ?? "lualatex"),
-            fontIds: options.font,
-          };
-      fontResult("check", await (await configuredClient()).checkFonts(input));
+      if (revisionId !== undefined && sourceOptions)
+        throw new AppError("FONT_REVISION", humanText("fontSourceOnly"), 400);
+      const { characters, diagnosis } = options;
+      if (characters !== undefined && !diagnosis) invalidFontSample();
+      if (
+        (id.startsWith("project_") && !revisionId) ||
+        (id.startsWith("source_") && revisionId !== undefined)
+      )
+        throw new AppError(
+          "CLI_USAGE_ERROR",
+          `${humanText("checkFonts")} — fonts check <sourceId> | fonts check <projectId> <revisionId>`,
+          400,
+        );
+      const input =
+        revisionId !== undefined
+          ? { projectId: id, revisionId }
+          : {
+              sourceId: id,
+              entrypoint: options.entrypoint ?? "main.tex",
+              engine: renderEngineSchema.parse(options.engine ?? "lualatex"),
+              fontIds: options.font,
+            };
+      const report = await (
+        await configuredClient()
+      ).checkFonts(
+        diagnosis
+          ? {
+              ...input,
+              diagnosis: characters === undefined ? {} : { characters },
+            }
+          : input,
+      );
+      fontResult(
+        "check",
+        report,
+        diagnosis
+          ? () => explainFontCheck(report, characters !== undefined)
+          : undefined,
+      );
     },
   );
 fonts

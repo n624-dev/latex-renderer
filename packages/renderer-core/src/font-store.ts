@@ -12,14 +12,31 @@ import {
   writeUploadBody,
 } from "@latex-renderer/zip-validation";
 import { mkdir, open, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import {
+  fontUploadTimeoutMs,
+  maxFontUploadBytes,
+} from "@latex-renderer/contracts/font-upload";
+import {
+  directoryPath,
+  openFontWorkspace,
+  readOwnedFile,
+  requestLimit,
+  replyLimit,
+  unavailable,
+} from "@latex-renderer/database/font-handoff";
+import { dispatchFonts } from "./font-dispatch.js";
 import {
   assertDistinctFontFaces,
   assertMinimumFreeStorage,
   assertSourceWritable,
   assertUserStorageQuota,
+  lockdownGeneration,
+  requestSignal,
   openStorageDirectory,
   verifyStorageFile,
+  selectableFont,
+  FontUpdates,
   type RendererDatabase,
   type FontDeclaration,
   type FontVersion,
@@ -41,6 +58,12 @@ import {
   registeredFontDetail,
   registeredFontSearch,
 } from "@latex-renderer/contracts";
+import type {
+  FontBlob,
+  FontInspection,
+  FontRegistrationEvidence,
+  FontSource,
+} from "@latex-renderer/contracts/font-supply";
 import { unpack, packHeader, maxHeader, invalidPack } from "./font-pack.js";
 import { diagnoseFonts } from "./font-diagnosis.js";
 import { inspectFont, maxFontBytes } from "./font-parser.js";
@@ -72,6 +95,43 @@ function validate(value: string, max: number) {
   return value;
 }
 
+function reservation(
+  userId: string,
+  declaration: FontDeclaration,
+  inspected: FontVersion["faces"],
+  output: FontBlob,
+) {
+  const filename = declaration.filename;
+  const declaredVersion = validate(declaration.version, 256);
+  const licenseName = validate(declaration.licenseName, 256);
+  const licenseText = validate(declaration.licenseText, 65536);
+  const faces = JSON.stringify(inspected);
+
+  const id = newId("font");
+  const charge =
+    output.size +
+    Buffer.byteLength(
+      faces + filename + licenseName + licenseText + declaredVersion,
+    );
+  return {
+    id,
+    userId,
+    version: declaredVersion,
+    licenseName,
+    licenseText,
+    filename,
+    faces,
+    sha256: output.sha256,
+    size: output.size,
+    charge,
+  };
+}
+
+interface StoredBlob extends FontBlob {
+  id: string;
+  read: () => Buffer;
+}
+
 // The caller supplies the authenticated user. Only the owner
 // of a registration can publish it, after a fresh check of the admin role.
 export class RendererFontStore {
@@ -81,6 +141,7 @@ export class RendererFontStore {
     private readonly maxUserStorageBytes: number,
     private readonly minFreeStorageBytes: number,
     private readonly actorInfo?: { type: string; id: string },
+    private readonly fontInspection?: { workerUid: number },
   ) {}
 
   private actor(userId: string) {
@@ -188,7 +249,7 @@ export class RendererFontStore {
 
   private async buildPack(userId: string, ids: string[], signal?: AbortSignal) {
     const owned = this.db.raw.prepare(
-      "SELECT 1 FROM font_versions WHERE id=? AND owner_user_id=? AND state='ready'",
+      `SELECT 1 FROM font_versions WHERE id=? AND owner_user_id=? AND state='ready' AND ${selectableFont()}`,
     );
     const requireOwned = (id: string) => {
       if (!owned.get(id, userId))
@@ -266,8 +327,26 @@ export class RendererFontStore {
     authorize?: () => void,
   ) {
     const securityVersion = this.actor(userId).security_version;
+    const isolated = this.fontInspection;
+    const expires = Date.now() + fontUploadTimeoutMs;
+    const deadline = performance.now() + fontUploadTimeoutMs;
+    const generation = lockdownGeneration(this.db);
+    const signal = isolated
+      ? AbortSignal.any([
+          requestSignal(request.signal),
+          AbortSignal.timeout(fontUploadTimeoutMs),
+        ])
+      : request.signal;
     const checkWritable = () => {
-      request.signal.throwIfAborted();
+      signal.throwIfAborted();
+      if (
+        isolated &&
+        (Date.now() >= expires ||
+          performance.now() >= deadline ||
+          generation === undefined ||
+          generation !== lockdownGeneration(this.db))
+      )
+        throw unavailable();
       authorize?.();
       if (pack) this.administrator(userId);
       assertSourceWritable(this.db);
@@ -290,7 +369,7 @@ export class RendererFontStore {
         415,
       );
     const length = request.headers.get("content-length");
-    const limit = maxFontBytes + maxHeader + 1;
+    const limit = maxFontUploadBytes;
     const large = () =>
       new AppError("FONT_TOO_LARGE", "Font exceeds 32 MiB", 413);
     if (length !== null && !/^\d{1,10}$/.test(length)) throw invalid();
@@ -298,9 +377,12 @@ export class RendererFontStore {
     if (bytes > limit) throw large();
     const body = request.body;
     if (!body || !bytes) throw invalid();
+    const overhead = isolated
+      ? requestLimit + replyLimit(pack ? 16 : 1) + 36
+      : 0;
     const footprint = {
-      bytes,
-      inodes: 1,
+      bytes: bytes + overhead,
+      inodes: isolated ? 4 : 1,
       destination: {
         directory: join(this.root, "fonts"),
         bytes: Math.min(bytes, maxFontBytes),
@@ -314,7 +396,10 @@ export class RendererFontStore {
         footprint,
         async (workspace) => {
           checkWritable();
-          assertMinimumFreeStorage(this.root, this.minFreeStorageBytes + bytes);
+          assertMinimumFreeStorage(
+            this.root,
+            this.minFreeStorageBytes + footprint.bytes,
+          );
           // The exact metadata charge is checked atomically when publishing.
           assertUserStorageQuota(
             this.db,
@@ -322,58 +407,107 @@ export class RendererFontStore {
             this.maxUserStorageBytes,
             length === null ? 1 : Math.max(1, bytes - maxHeader - 1),
           );
-          const path = join(workspace, "upload");
-          const { received, sha256 } = await writeUploadBody(
-            body,
-            request.signal,
-            path,
-            {
-              maxBytes: bytes,
-              ...(length !== null && { claimedSize: bytes }),
-              maxIntervals: 3,
-              checkWritable,
-              tooLarge: () => (bytes === limit ? large() : invalid()),
-            },
-          );
-          checkWritable();
-          if (length !== null && received !== bytes) throw invalid();
-          const data = await readFile(path, { signal: request.signal });
-          if (data.length !== received || sha256Hex(data) !== sha256)
-            throw invalid();
-          const lf = data.subarray(0, maxHeader + 1).indexOf(10);
-          if (lf < 0) throw invalid();
-          const font = data.subarray(lf + 1);
-          if (font.length > maxFontBytes) throw large();
-          if (pack)
-            return this.publish(
-              userId,
-              unpack(data, lf),
-              request.signal,
-              true,
-              checkWritable,
-            );
-          let declaration: FontDeclaration;
+          const apiUid = process.geteuid?.() ?? 0;
+          const directory = isolated
+            ? await openFontWorkspace(
+                this.root,
+                basename(dirname(workspace)),
+                apiUid,
+              )
+            : undefined;
           try {
-            declaration = fontDeclarationSchema.parse(
-              JSON.parse(
-                new TextDecoder("utf8", { fatal: true }).decode(
-                  data.subarray(0, lf),
-                ),
-              ),
+            const path = join(
+              directory ? directoryPath(directory) : workspace,
+              "upload",
             );
-          } catch {
-            throw invalid();
+            const { received, sha256 } = await writeUploadBody(
+              body,
+              signal,
+              path,
+              {
+                maxBytes: bytes,
+                ...(length !== null && { claimedSize: bytes }),
+                maxIntervals: 3,
+                readOnlyGroup: !!isolated,
+                checkWritable,
+                tooLarge: () => (bytes === limit ? large() : invalid()),
+              },
+            );
+            checkWritable();
+            if (!received || (length !== null && received !== bytes))
+              throw invalid();
+            const read = () =>
+              directory
+                ? readOwnedFile(directory, "upload", apiUid, received)
+                : readFile(path, { signal });
+            const data = await read();
+            if (data.length !== received || sha256Hex(data) !== sha256)
+              throw invalid();
+            const lf = data.subarray(0, maxHeader + 1).indexOf(10);
+            if (lf < 0) throw invalid();
+            const font = data.subarray(lf + 1);
+            if (font.length > maxFontBytes) throw large();
+            const manual = () => {
+              let declaration: FontDeclaration;
+              try {
+                declaration = fontDeclarationSchema.parse(
+                  JSON.parse(
+                    new TextDecoder("utf8", { fatal: true }).decode(
+                      data.subarray(0, lf),
+                    ),
+                  ),
+                );
+              } catch {
+                throw invalid();
+              }
+              return [{ declaration, bytes: font }];
+            };
+            const inputs = pack ? unpack(data, lf) : manual();
+            if (isolated) {
+              if (!directory || !isolated.workerUid) throw unavailable();
+              checkWritable();
+              assertUserStorageQuota(
+                this.db,
+                userId,
+                this.maxUserStorageBytes,
+                font.length,
+              );
+              const faces = await dispatchFonts(
+                directory,
+                isolated.workerUid,
+                inputs,
+                sha256,
+                expires,
+                signal,
+                checkWritable,
+              );
+              if (sha256Hex(await read()) !== sha256) throw unavailable();
+              return await this.publish(
+                userId,
+                inputs,
+                signal,
+                pack,
+                checkWritable,
+                faces,
+              );
+            }
+            return await this.publish(
+              userId,
+              inputs,
+              signal,
+              pack,
+              checkWritable,
+            );
+          } finally {
+            await directory?.close();
           }
-          return this.publish(
-            userId,
-            [{ declaration, bytes: font }],
-            request.signal,
-            false,
-            checkWritable,
-          );
         },
       );
     } catch (error) {
+      if (isolated && signal.aborted) {
+        request.signal.throwIfAborted();
+        throw unavailable();
+      }
       if (error instanceof AppError && error.code === "ZIP_INTAKE_BUSY")
         throw new AppError(
           "FONT_UPLOAD_BUSY",
@@ -390,11 +524,129 @@ export class RendererFontStore {
   async upload(userId: string, declaration: FontDeclaration, input: Buffer) {
     if (input.length > maxFontBytes)
       throw new AppError("FONT_TOO_LARGE", "Font exceeds 32 MiB", 413);
+    if (this.fontInspection) {
+      const header = Buffer.from(
+        JSON.stringify(fontDeclarationSchema.parse(declaration)) + "\n",
+      );
+      return this.uploadStream(
+        userId,
+        new Request("http://localhost/fonts", {
+          method: "POST",
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(header.length + input.length),
+          },
+          body: Buffer.concat([header, input]),
+        }),
+      );
+    }
     const [font] = await this.publish(userId, [
       { declaration, bytes: Buffer.from(input) },
     ]);
     if (!font) throw invalidPack();
     return font;
+  }
+
+  // Internal handoff only. Intake supplies verified inspections and reviewed
+  // source records. No request or unsigned transfer can supply these fields.
+  async stageUpdate(
+    userId: string,
+    operationId: string,
+    inputs: readonly {
+      inspection: FontInspection;
+      version: string;
+      license: FontRegistrationEvidence["license"];
+      source: FontSource;
+    }[],
+    readBlob: (sha256: string) => Buffer,
+    signal: AbortSignal,
+    isCurrent: () => boolean,
+  ) {
+    const updates = new FontUpdates(this.db.raw);
+    const securityVersion = this.actor(userId).security_version;
+    const checkWritable = () => {
+      signal.throwIfAborted();
+      assertSourceWritable(this.db);
+      if (
+        this.actor(userId).security_version !== securityVersion ||
+        !Object.is(isCurrent(), true)
+      )
+        throw unavailable();
+    };
+    checkWritable();
+    if (!inputs.length || inputs.length > 16) throw invalidPack();
+    const candidates = inputs.map(
+      ({ inspection, version, license, source }) => {
+        const { original, output, unpack, faces, filename } = inspection;
+        validate(filename, maxFontFilenameBytes);
+        const licenseText = new TextDecoder("utf8", {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(readBlob(license.licenseText.sha256));
+        const row = {
+          ...reservation(
+            userId,
+            {
+              filename,
+              version,
+              licenseText,
+              licenseName: license.licenseName,
+            },
+            faces,
+            output,
+          ),
+          origin: source.source,
+        };
+        const record = {
+          fontId: row.id,
+          ownerUserId: userId,
+          version,
+          origin: source.source,
+          source,
+          original,
+          output,
+          unpack,
+          license,
+        };
+        return { row, record };
+      },
+    );
+    return this.storeFiles(
+      signal,
+      checkWritable,
+      () => {
+        const blobs = updates.stage(operationId, candidates);
+        assertUserStorageQuota(this.db, userId, this.maxUserStorageBytes, 0);
+        assertMinimumFreeStorage(
+          this.root,
+          this.minFreeStorageBytes + this.db.fonts.pendingBytes(),
+        );
+        const distinct = new Map<string, StoredBlob>();
+        for (const { id, sha256, size } of blobs) {
+          if (distinct.has(sha256) && distinct.get(sha256)?.size !== size)
+            throw invalidPack();
+          distinct.set(sha256, {
+            id,
+            sha256,
+            size,
+            read: () => {
+              const bytes = readBlob(sha256);
+              if (bytes.length !== size || sha256Hex(bytes) !== sha256)
+                throw invalidPack();
+              return bytes;
+            },
+          });
+        }
+        return [...distinct.values()];
+      },
+      () => {
+        assertUserStorageQuota(this.db, userId, this.maxUserStorageBytes, 0);
+        const ids = candidates.map(({ row }) => row.id);
+        updates.finishStage(operationId, ids);
+        return ids;
+      },
+      () => updates.fail(operationId, "preparation"),
+    );
   }
 
   private async publish(
@@ -408,46 +660,29 @@ export class RendererFontStore {
       if (pack) this.administrator(userId);
       else this.actor(userId);
     },
+    verified?: FontVersion["faces"][],
   ) {
     checkWritable();
-    const files = inputs.map(({ declaration, bytes }) => {
+    const files = inputs.map(({ declaration, bytes }, index) => {
       const filename = validate(declaration.filename, maxFontFilenameBytes);
-      const declaredVersion = validate(declaration.version, 256);
-      const licenseName = validate(declaration.licenseName, 256);
-      const licenseText = validate(declaration.licenseText, 65536);
-      const faces = JSON.stringify(inspectFont(filename, bytes));
-      const sha256 = sha256Hex(bytes);
-      const id = newId("font");
-      const charge =
-        bytes.length +
-        Buffer.byteLength(
-          faces + filename + licenseName + licenseText + declaredVersion,
-        );
+      const inspected = this.fontInspection
+        ? verified?.[index]
+        : inspectFont(filename, bytes);
+      if (!inspected) throw unavailable();
+      const row = reservation(userId, declaration, inspected, {
+        sha256: sha256Hex(bytes),
+        size: bytes.length,
+      });
       return {
         bytes,
-        row: {
-          id,
-          userId,
-          version: declaredVersion,
-          licenseName,
-          licenseText,
-          filename,
-          faces,
-          sha256,
-          size: bytes.length,
-          charge,
-          ...(pack && { origin: "offline-pack" }),
-        },
+        row: { ...row, ...(pack && { origin: "offline-pack" }) },
       };
     });
     const charge = files.reduce((sum, file) => sum + file.row.charge, 0);
-    const directory = join(this.root, "fonts");
-    await mkdir(directory, { recursive: true, mode: 0o770 });
-    const handle = await openStorageDirectory(this.root, ["fonts"]);
-    const path = `/proc/self/fd/${handle.fd}/`;
-    try {
-      this.db.transaction(() => {
-        checkWritable();
+    return this.storeFiles(
+      signal,
+      checkWritable,
+      () => {
         assertUserStorageQuota(
           this.db,
           userId,
@@ -459,11 +694,51 @@ export class RendererFontStore {
           this.minFreeStorageBytes + this.db.fonts.pendingBytes() + charge,
         );
         for (const { row } of files) this.db.fonts.reserve(row);
+        return files.map(({ row: { id, sha256, size }, bytes }) => ({
+          id,
+          sha256,
+          size,
+          read: () => bytes,
+        }));
+      },
+      () => {
+        // Staging rows are already charged, including the serialized faces.
+        if (this.fontInspection)
+          assertUserStorageQuota(this.db, userId, this.maxUserStorageBytes, 0);
+        return files.map(({ row: { id } }) => {
+          this.db.fonts.requireStaging(id);
+          this.db.fonts.finish(id, "ready");
+          this.audit(userId, id, pack ? "import" : "upload");
+          return this.inspect(userId, id);
+        });
+      },
+      () => {
+        for (const { row } of files) this.db.fonts.finish(row.id, "deleting");
+      },
+    );
+  }
+
+  private async storeFiles<T>(
+    signal: AbortSignal | undefined,
+    checkWritable: () => void,
+    reserve: () => StoredBlob[],
+    finish: () => T,
+    abandon: () => void,
+  ) {
+    const directory = join(this.root, "fonts");
+    await mkdir(directory, { recursive: true, mode: 0o770 });
+    const handle = await openStorageDirectory(this.root, ["fonts"]);
+    const path = `/proc/self/fd/${handle.fd}/`;
+    let reserved = false;
+    try {
+      const blobs = this.db.transaction(() => {
+        checkWritable();
+        return reserve();
       });
-      for (const {
-        bytes,
-        row: { id, sha256 },
-      } of files) {
+      reserved = true;
+      for (const { id, sha256, size, read } of blobs) {
+        checkWritable();
+        const bytes = read();
         // Create the empty file while cleanup is fenced. Bulk I/O runs outside the lock.
         this.db.transaction(() => {
           this.db.fonts.requireStaging(id);
@@ -499,23 +774,16 @@ export class RendererFontStore {
         await verifyStorageFile(
           this.root,
           `fonts/${sha256}`,
-          { size: bytes.length, sha256 },
+          { size, sha256 },
           "Font",
         );
       }
       return this.db.transaction(() => {
         checkWritable();
-        return files.map(({ row: { id } }) => {
-          this.db.fonts.requireStaging(id);
-          this.db.fonts.finish(id, "ready");
-          this.audit(userId, id, pack ? "import" : "upload");
-          return this.inspect(userId, id);
-        });
+        return finish();
       });
     } catch (error) {
-      this.db.cleanupTransaction(() => {
-        for (const { row } of files) this.db.fonts.finish(row.id, "deleting");
-      });
+      if (reserved) this.db.cleanupTransaction(abandon);
       throw error;
     } finally {
       await handle.close();
@@ -593,6 +861,7 @@ export function fontStoreForRequest(
     storageRoot?: string | undefined;
     maxUserStorageBytes: number;
     minFreeStorageBytes?: number | undefined;
+    fontInspection?: { workerUid: number };
   },
   actor: { userId: string; type: string; id: string },
   action: "read" | "write" | "upload",
@@ -616,6 +885,7 @@ export function fontStoreForRequest(
     deps.maxUserStorageBytes,
     deps.minFreeStorageBytes ?? 0,
     actor,
+    deps.fontInspection,
   );
 }
 

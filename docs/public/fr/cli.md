@@ -6,8 +6,8 @@ description: Compilez du TeX dans un terminal et téléchargez le PDF, les journ
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "4bab92bdbb20"
-translatedFrom: "21af4adbbae7"
+revision: "adfea2e02634"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -417,6 +417,9 @@ Une famille peut avoir des fichiers Regular et Bold séparés. Utilisez des noms
 - `render:fonts:share` — Partager avec tous (administrateurs uniquement)
 
 - Vérifier les polices requises (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnostic en lecture seule d’une source ou révision — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Avec `--diagnosis`, indiquez un seul échantillon de 1 à 32 unités de code UTF-16. Seuls les caractères isolés sont vérifiés si une seule variante est identifiée dans le Runtime. Les caractères non vérifiés peuvent être disponibles.
+  - `tex_environment` — Demandez à l’administrateur de vérifier les paquets TeX et la prise en charge des langues, puis réessayez.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Administrateurs uniquement (`render:fonts:write` + `render:fonts:share`)
   - Exporter un lot de polices — `fonts export pack.bin <id> [ids...]`

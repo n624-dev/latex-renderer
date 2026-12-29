@@ -1,3 +1,5 @@
+import type { HostnameStatus } from "../../deploy/scripts/server-setup-hostname.mjs";
+import { publish } from "../fixtures/installation-return.js";
 import { checkScreenSpacing } from "../helpers/browser-layout.js";
 import type { Browser, Page } from "playwright";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
@@ -3181,3 +3183,103 @@ it("warns at the absolute deadline even after interaction and erases entered sec
     setupTexts("ja").SESSION_CLOSED,
   );
 });
+
+for (const [locale, width] of [
+  ["ja", 390],
+  ["en", 1200],
+] as const) {
+  it(`shows only current local hostname guidance in ${locale}`, async ({
+    annotate,
+  }) => {
+    let interrupted = false;
+    let missing = false;
+    const current = importServerSetupReview(publish.after);
+    const apply = vi.fn(),
+      recover = vi.fn();
+    const web = await startServerSetupWeb(
+      { current: () => current, preview: vi.fn(), apply, recover },
+      {
+        dashboard: {
+          setupOverview: () =>
+            Promise.resolve({
+              recovery: interrupted ? "ingress" : false,
+            }),
+          setupHostname: () =>
+            Promise.resolve<HostnameStatus>(
+              missing
+                ? {
+                    status: "unavailable",
+                    evidence: "hostnameRecord",
+                    unproven: true,
+                  }
+                : interrupted
+                  ? { status: "recover" }
+                  : { status: "unproven", record: true },
+            ),
+          setupOwners: () => [],
+          setupPoints: () => Promise.resolve({}),
+          setupTerms: () => Promise.resolve(""),
+          setupAction: vi.fn(),
+        },
+      },
+    );
+    const page = await newTestPage(browser, {
+      locale,
+      viewport: { width, height: 850 },
+    });
+    fixtures.push({ web, page });
+    await openSetup(page, web);
+    const box = page.locator("#hostname-return");
+    const text = setupTexts(locale);
+    const capture = async (state: string) => {
+      if (process.env.CI === "true" || process.env.CI === "1")
+        await annotate(`hostname-${state}-${locale}-${width}`, {
+          contentType: "image/png",
+          body: await box.screenshot(),
+        });
+    };
+    await box.waitFor();
+    expect(await box.textContent()).toContain(text.hostnameUnproven);
+    expect(await box.textContent()).toContain(text.hostnameSaved);
+    expect(await box.locator("code,button").count()).toBe(0);
+    await capture("unproven");
+    const refresh = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+    missing = true;
+    await refresh();
+    await box.locator("dt").waitFor();
+    expect(await box.textContent()).toContain(text.hostnameRecord);
+    expect(await box.textContent()).not.toContain(text.hostnameSaved);
+    expect(await box.locator("code").count()).toBe(0);
+    await capture("unavailable");
+    missing = false;
+    interrupted = true;
+    await refresh();
+    const code = box.locator("code");
+    await code.waitFor();
+    expect(await code.allTextContents()).toEqual([
+      "sudo n624-latex server config hostname recover",
+    ]);
+    expect(await page.locator("#recover").isVisible()).toBe(false);
+    expect(
+      await box.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+    await capture("interrupted");
+    let status = 503;
+    await page.route(web.origin + "/api/overview", (route) =>
+      route.fulfill({ status, body: "{}" }),
+    );
+    await refresh();
+    await page.locator("#overview.stale").waitFor();
+    expect(await code.count()).toBe(0);
+    await capture("stale");
+    status = 403;
+    await refresh();
+    await page.locator("#overview").waitFor({ state: "hidden" });
+    expect(await box.textContent()).toBe("");
+    expect(apply).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
+  });
+}

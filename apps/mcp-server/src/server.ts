@@ -11,6 +11,7 @@ import {
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import { AppError } from "@latex-renderer/shared";
 import {
+  fontDiagnosisText,
   projectDisplayNameSchema,
   projectBrowseInputSchema,
   type JobStages,
@@ -548,6 +549,11 @@ function registerAuthoringTools(
               : structuredContent.operation === "get_render_preview_sheet"
                 ? JSON.stringify(structuredContent.result)
                 : undefined;
+          const fontDiagnosis =
+            structuredContent.operation === "search_fonts" &&
+            structuredContent.result?.report?.diagnosis
+              ? fontDiagnosisText(structuredContent.result.report.diagnosis)
+              : undefined;
           const pageStates =
             structuredContent.operation === "get_render_preview_pages"
               ? structuredContent.result?.pages
@@ -671,6 +677,7 @@ function registerAuthoringTools(
                           diff.text,
                         ].join("\n")
                       : (inspection ??
+                        fontDiagnosis ??
                         pageStates ??
                         diagnostics ??
                         renderLog ??

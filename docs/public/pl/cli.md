@@ -6,8 +6,8 @@ description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "1f64f67ca702"
-translatedFrom: "21af4adbbae7"
+revision: "f51709d137f6"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -417,6 +417,9 @@ Można użyć osobnych plików Regular i Bold z jednej rodziny. Nazwy plików i 
 - `render:fonts:share` — Udostępnij wszystkim (tylko administratorzy)
 
 - Sprawdź wymagane czcionki (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnostyka źródła lub rewizji tylko do odczytu — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Z `--diagnosis` podaj jedną próbkę o długości 1–32 jednostek kodowych UTF-16. Sprawdzane są tylko pojedyncze znaki przy jednoznacznym rozpoznaniu odmiany kroju w Runtime. Niesprawdzone znaki mogą być dostępne.
+  - `tex_environment` — Poproś administratora o sprawdzenie pakietów TeX i obsługi języków, potem spróbuj ponownie.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Tylko administratorzy (`render:fonts:write` + `render:fonts:share`)
   - Eksportuj pakiet czcionek — `fonts export pack.bin <id> [ids...]`

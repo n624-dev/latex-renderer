@@ -6,8 +6,8 @@ description: Компилируйте TeX в терминале и скачив�
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "d11af6b831bb"
-translatedFrom: "21af4adbbae7"
+revision: "fdc4045d6bbf"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 В папке с файлом `main.tex` выполните `n624-latex main.tex`, чтобы сохранить там же PDF. При первом использовании [установите CLI](/ru/docs/client/) и настройте подключение.
@@ -417,6 +417,9 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 - `render:fonts:share` — Открыть доступ всем (только администраторы)
 
 - Проверить необходимые шрифты (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Диагностика исходника или ревизии без изменений — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — С `--diagnosis` укажите один образец длиной от 1 до 32 кодовых единиц UTF-16. Проверяются лишь отдельные символы при однозначном выборе начертания в Runtime. Непроверенные символы могут поддерживаться.
+  - `tex_environment` — Попросите администратора проверить пакеты TeX и поддержку языков, затем повторите попытку.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Только для администраторов (`render:fonts:write` + `render:fonts:share`)
   - Экспортировать пакет шрифтов — `fonts export pack.bin <id> [ids...]`

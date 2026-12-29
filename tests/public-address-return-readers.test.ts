@@ -88,6 +88,7 @@ const paths = [
     "setup-recovery-activation",
     "n624-latex-server",
     "server-setup",
+    "server-setup-web",
     "server-setup-operations",
     "server-setup-prepare",
     "validate-production-profile",
@@ -234,6 +235,11 @@ async function installed(fault = "") {
       await put(
         join(source, "deploy/scripts/server-config-cli.mjs"),
         "throw new Error('old');\n",
+      );
+    if (fault === "old Web recovery" && id === priorId)
+      await put(
+        join(source, "deploy/scripts/server-setup-web.mjs"),
+        "// generic session recovery only\n",
       );
     if (fault === "old foreground")
       await put(
@@ -579,6 +585,7 @@ it.each([
   "old fallback",
   "old active",
   "old foreground",
+  "old Web recovery",
   "old gate",
   "substituted socket verifier",
   "substituted installation observer",

@@ -270,3 +270,8 @@ The [font registration evidence migration](../../docs/font-supply-contract.md#re
 leaves existing registrations and pins unchanged. Earlier releases reject the
 schema. Keep `rollbackCompatible: false` and restore the matching pre-upgrade
 release, database and storage together.
+
+The [font update migration](../../docs/font-supply-contract.md#font-update-records)
+creates empty targets, operations and registration references. Deploy the
+matching cleanup and backup tools. Retry interrupted migration on this release.
+For an earlier release restore its verified database and storage together.

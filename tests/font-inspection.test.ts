@@ -5,12 +5,19 @@ import { Writable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import { sha256Hex } from "@latex-renderer/shared";
 import * as docker from "../apps/renderer-worker/src/docker.js";
-import { inspectFontIsolated } from "../apps/renderer-worker/src/font-inspection.js";
+import {
+  inspectFontIsolated,
+  inspectFontSupplyIsolated,
+  recoverFontContainer,
+} from "../apps/renderer-worker/src/font-inspection.js";
 import {
   maxInspectionResponseBytes,
   verifyFontInspection,
 } from "../apps/renderer-worker/src/font-inspection-result.js";
 import { defined } from "./helpers/assert-defined.js";
+import { declaration, identity } from "./helpers/web-font.js";
+import { prepareFontSupply } from "../apps/renderer-worker/src/font-supply-inspection.js";
+import type { FontCatalogueEntry } from "@latex-renderer/contracts/font-supply";
 
 const start = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", async (original) => ({
@@ -265,7 +272,14 @@ it("starts only the pinned, restricted reader and returns a private snapshot aft
 
 it("refuses unsupported inputs, paths, privilege and mutable images before invoking Docker", async () => {
   const f = fixture();
-  for (const filename of ["../A.ttf", "A.otc", "A.woff", "A.zip", "--A.ttf"])
+  for (const filename of [
+    "../A.ttf",
+    "A.otc",
+    "A.woff",
+    "A.woff2",
+    "A.zip",
+    "--A.ttf",
+  ])
     await expect(
       inspectFontIsolated(config, filename, bytes, f.controller.signal),
     ).rejects.toMatchObject({ code: "INVALID_FONT" });
@@ -393,4 +407,306 @@ it("removes an unstarted container on cancellation during create", async () => {
   await expect(f.run()).rejects.toMatchObject({ name: "AbortError" });
   expect(f.cleanup).toHaveBeenCalledWith(id, true);
   expect(start).not.toHaveBeenCalled();
+});
+
+it("recovers a stopped create only by exact name, receipt label and full ID", async () => {
+  const f = fixture();
+  const attempt = "12345678-1234-4234-8234-123456789abc";
+  await expect(recoverFontContainer(config, "foreign")).rejects.toMatchObject({
+    code: "FONT_UNAVAILABLE",
+  });
+  expect(f.command).not.toHaveBeenCalled();
+  await recoverFontContainer(config, attempt);
+  expect(f.command).toHaveBeenLastCalledWith(
+    [
+      "ps",
+      "-aq",
+      "--no-trunc",
+      "--filter",
+      "name=^/latex-render-font-inspection-g0$",
+      "--filter",
+      "label=latex-renderer.font-inspection=" + attempt,
+    ],
+    2000,
+  );
+  expect(f.cleanup).toHaveBeenCalledWith(id, true);
+  f.command.mockResolvedValueOnce(info).mockResolvedValueOnce("");
+  await recoverFontContainer(config, attempt);
+  f.command.mockResolvedValueOnce(info).mockResolvedValueOnce(id + "\n" + id);
+  await expect(recoverFontContainer(config, attempt)).rejects.toMatchObject({
+    code: "FONT_UNAVAILABLE",
+  });
+  expect(f.cleanup).toHaveBeenCalledOnce();
+  expect(start).not.toHaveBeenCalled();
+});
+
+it("persists ownership before create and leaves it recoverable on failed removal", async () => {
+  const f = fixture();
+  const clear = vi.fn(() => Promise.resolve());
+  const record = vi
+    .fn<(attempt: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
+  f.stdin.once("finish", () => {
+    f.stdout.emit("data", wire());
+    f.close(0);
+  });
+  f.cleanup.mockRejectedValueOnce(new Error("daemon unavailable"));
+  await expect(
+    inspectFontIsolated(config, "Pair.ttc", bytes, f.controller.signal, {
+      record,
+      clear,
+    }),
+  ).rejects.toMatchObject({ code: "FONT_UNAVAILABLE" });
+  expect(defined(record.mock.invocationCallOrder[0])).toBeLessThan(
+    defined(f.command.mock.invocationCallOrder[1]),
+  );
+  expect(defined(f.command.mock.calls[1])[0]).toContain(
+    "latex-renderer.font-inspection=" + defined(record.mock.calls[0])[0],
+  );
+  expect(clear).not.toHaveBeenCalled();
+});
+
+// Synthetic reader output exercises framing without decoding on the host.
+function webReply() {
+  const compressed = Buffer.from("opaque input");
+  const output = Buffer.from("opaque output");
+  const { original, license, filename, version } = declaration(
+    "Demo.woff",
+    compressed,
+  );
+  license.basis = "review";
+  const face = defined(faces[0]);
+  const { index, family, style, postScriptName, weight } = face;
+  const entry: FontCatalogueEntry = {
+    original,
+    license,
+    filename,
+    version,
+    faces: [{ index, family, style, postScriptName, weight }],
+    source: {
+      source: "fontsource",
+      itemId: "demo",
+      version: "1.0.0",
+      artifact: original,
+    },
+    engines: ["lualatex", "xelatex"],
+  };
+  const review = { entry, output: identity(output), member: null };
+  const glyph = "7:" + "e".repeat(64);
+  const prefix = [
+    "1",
+    "woff",
+    compressed.length,
+    original.sha256,
+    process.versions.node,
+    process.versions.zlib,
+    "ttf",
+    glyph,
+  ].join(" ");
+  const reply = (receipt = prefix, changes: object = {}, payload = output) =>
+    Buffer.concat([
+      Buffer.from(receipt + "\n"),
+      wire({
+        format: "ttf",
+        ...identity(output),
+        faceCount: 1,
+        faces: [face],
+        ...changes,
+      }),
+      Buffer.from("\n"),
+      payload,
+    ]);
+  return { review, compressed, output, reply, prefix, glyph, face };
+}
+
+it("keeps the exact reviewed pin, rights, original, output and decoder options through cleanup", async () => {
+  const f = fixture();
+  const { review, compressed, output, reply } = webReply();
+  const expected = structuredClone(review);
+  const input = Buffer.from(compressed);
+  f.stdin.once("finish", () => {
+    const frame = reply();
+    f.stdout.emit("data", frame.subarray(0, -2));
+    f.stdout.emit("data", frame.subarray(-2));
+    f.close(0);
+  });
+  const attempt = inspectFontSupplyIsolated(
+    config,
+    review,
+    input,
+    f.controller.signal,
+  );
+  review.entry.source.version = "other";
+  input.fill(0);
+  const result = await attempt;
+  expect(result.provenance).toEqual(expected);
+  expect(result.originalBytes).toEqual(compressed);
+  expect(result.bytes).toEqual(output);
+  const options = defined(result.optionsBytes);
+  expect(JSON.parse(options.toString())).toMatchObject({
+    node: process.versions.node,
+    codec: "zlib",
+    codecVersion: process.versions.zlib,
+    transforms: "none",
+    rejectGarbageAfterEnd: true,
+  });
+  expect(result.inspection).toMatchObject({
+    filename: "Demo.ttf",
+    original: identity(compressed),
+    output: identity(output),
+    unpack: {
+      format: "woff",
+      tool: { name: "sfnt-unpack", version: "1" },
+      options: identity(options),
+    },
+  });
+  expect(result.glyphs).toEqual([
+    { index: 0, count: 7, cmapSha256: "e".repeat(64) },
+  ]);
+  expect(f.cleanup).toHaveBeenCalledWith(id, true);
+  expect(defined(f.command.mock.calls[1])[0].slice(-2)).toEqual([
+    "woff",
+    String(compressed.length),
+  ]);
+});
+
+it("rejects missing unpack permission, archive claims and changed originals before starting the reader", async () => {
+  const f = fixture();
+  const { review, compressed } = webReply();
+  const run = (value: Parameters<typeof inspectFontSupplyIsolated>[1]) =>
+    inspectFontSupplyIsolated(config, value, compressed, f.controller.signal);
+  for (const format of ["woff", "woff2"]) {
+    for (const right of ["unknown", "deny"] as const) {
+      const claim = declaration("Demo." + format, compressed);
+      claim.license.rights.unpack = right;
+      claim.license.rights.convert = "allow";
+      await expect(run(claim)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+  }
+  await expect(run({ ...review, member: "font.woff" })).rejects.toMatchObject({
+    code: "INVALID_FONT",
+  });
+  await expect(
+    run({ ...review, output: review.entry.original }),
+  ).rejects.toMatchObject({ code: "INVALID_FONT" });
+  await expect(
+    run(declaration("../Demo.otc", compressed)),
+  ).rejects.toMatchObject({ code: "INVALID_FONT" });
+  await expect(
+    run({ ...review, entry: { ...review.entry, license: null } }),
+  ).rejects.toMatchObject({ code: "INVALID_FONT" });
+  const other = structuredClone(review);
+  other.entry.source.artifact.sha256 = "0".repeat(64);
+  await expect(run(other)).rejects.toMatchObject({ code: "INVALID_FONT" });
+  compressed.fill(0);
+  await expect(run(review)).rejects.toMatchObject({ code: "INVALID_FONT" });
+  expect(f.command).not.toHaveBeenCalled();
+});
+
+it("rejects unbound receipts, substituted outputs, missing glyph evidence and catalogue drift", () => {
+  const { review, compressed, reply, prefix, glyph, face, output } = webReply();
+  const plan = prepareFontSupply(review, compressed);
+  const other = Buffer.alloc(output.length);
+  for (const frame of [
+    reply(prefix.replace("1 woff", "2 woff")),
+    reply(prefix.replace(review.entry.original.sha256, "0".repeat(64))),
+    reply(prefix.replace("ttf", "ttc")),
+    reply(prefix.replace("ttf", "")),
+    reply(prefix.replace(glyph, "")),
+    reply(prefix + " " + glyph),
+    reply(prefix.replace("7:", "65536:")),
+    reply(prefix, { faces: [{ ...face, fsType: 2 }] }),
+    reply(prefix, { faces: [{ ...face, family: "Other" }] }),
+    reply(prefix, { faces: [{ ...face, colorTables: ["COLR"] }] }),
+    reply(prefix, identity(other), other),
+    reply().subarray(0, -1),
+    Buffer.concat([reply(), Buffer.from([0])]),
+    Buffer.concat([Buffer.alloc(4097), reply()]),
+  ])
+    expect(() => plan.verify(compressed, frame)).toThrow();
+});
+
+it("kills a timed out web font reader with a partial binary result", async () => {
+  const f = fixture();
+  const { review, compressed, reply } = webReply();
+  const timer = new AbortController();
+  vi.spyOn(AbortSignal, "timeout").mockReturnValue(timer.signal);
+  f.stdin.once("finish", () => {
+    f.stdout.emit("data", reply().subarray(0, -1));
+    timer.abort();
+  });
+  await expect(
+    inspectFontSupplyIsolated(config, review, compressed, f.controller.signal),
+  ).rejects.toMatchObject({ code: "FONT_UNAVAILABLE" });
+  expect(f.kill).toHaveBeenCalledWith("SIGKILL");
+  expect(f.cleanup).toHaveBeenCalledWith(id, true);
+});
+
+it("accepts OTC only as unchanged TTC bytes with one glyph record per face", () => {
+  const claim = declaration("Pair.OTC", bytes);
+  claim.license.rights.unpack = "deny";
+  const plan = prepareFontSupply(claim, bytes);
+  const glyph = "7:" + "e".repeat(64);
+  const frame = (records: string[], body = wire()) =>
+    Buffer.concat([
+      Buffer.from(
+        [
+          "1",
+          "otc",
+          bytes.length,
+          report.sha256,
+          process.versions.node,
+          "-",
+          "ttc",
+          ...records,
+        ].join(" ") + "\n",
+      ),
+      body,
+      Buffer.from("\n"),
+    ]);
+  const valid = frame([glyph, glyph]);
+  expect(plan.verify(bytes, valid)).toEqual({
+    provenance: claim,
+    originalBytes: bytes,
+    bytes,
+    optionsBytes: null,
+    ...verify(wire()),
+    glyphs: [0, 1].map((index) => ({
+      index,
+      count: 7,
+      cmapSha256: "e".repeat(64),
+    })),
+  });
+  expect(() => plan.verify(bytes, frame([glyph]))).toThrow();
+  expect(() => plan.verify(bytes, Buffer.concat([valid, bytes]))).toThrow();
+  expect(() =>
+    plan.verify(
+      bytes,
+      frame(
+        [glyph, glyph],
+        wire({ faces: [faces[0], { ...faces[1], fsType: 4 }] }),
+      ),
+    ),
+  ).toThrow();
+});
+
+it("requires the mounted Brotli version and a distinct WOFF2 output", () => {
+  const { compressed, reply, prefix } = webReply();
+  const claim = declaration("Subset.WOFF2", compressed);
+  const plan = prepareFontSupply(claim, compressed);
+  const receipt = prefix
+    .replace(" woff ", " woff2 ")
+    .replace(
+      " " + process.versions.zlib + " ",
+      " " + defined(process.versions.brotli) + " ",
+    );
+  expect(
+    plan.verify(compressed, reply(receipt)).inspection.unpack?.format,
+  ).toBe("woff2");
+  expect(() =>
+    plan.verify(compressed, reply(receipt.replace(" woff2 ", " woff2 other "))),
+  ).toThrow();
+  expect(() =>
+    plan.verify(compressed, reply(receipt, identity(compressed), compressed)),
+  ).toThrow();
 });

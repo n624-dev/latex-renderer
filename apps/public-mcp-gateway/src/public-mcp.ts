@@ -30,6 +30,7 @@ import {
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   attachmentRelayVersion,
+  fontSearchResult,
   publicMcpDefaultScopes,
   mayUseRendererTool,
   rendererMcpToolPolicies,
@@ -221,6 +222,10 @@ export function createPublicMcp(options: {
         try {
           if (!mayUseRendererTool(name, authorization.scopes))
             throw new DispatchFailure("insufficient_scope");
+          const fontDiagnosis =
+            name === "search_fonts" &&
+            isRecord(request.params.arguments?.check) &&
+            request.params.arguments.check.diagnosis !== undefined;
           const formatReply = (reply: unknown): CallToolResult => {
             if (!isRecord(reply) || !isRecord(reply.result))
               return failure("renderer_unavailable");
@@ -288,6 +293,29 @@ export function createPublicMcp(options: {
             }
             if (!isRecord(result.structuredContent))
               return failure("renderer_unavailable");
+            // Validate the read-only projection before sealing IDs or producing text.
+            let rendererContent = result.structuredContent;
+            if (fontDiagnosis) {
+              const parsed =
+                definitions.search_fonts.outputSchema.safeParse(
+                  rendererContent,
+                );
+              if (!parsed.success) return failure("renderer_unavailable");
+              const report = parsed.data.result?.report;
+              if (!report?.diagnosis)
+                return failure("renderer_upgrade_required");
+              if (
+                !parsed.data.success ||
+                report.diagnosis.items.length !== report.items.length ||
+                report.candidates.length > 64
+              )
+                return failure("renderer_unavailable");
+              rendererContent = {
+                success: true,
+                operation: name,
+                result: fontSearchResult(report),
+              };
+            }
             const links: GatewayDownload[] = [];
             const browserLinks = new Map<
               Record<string, unknown>,
@@ -304,7 +332,7 @@ export function createPublicMcp(options: {
                   true);
             const structuredContent = options.references.result(
               authorization,
-              result.structuredContent,
+              rendererContent,
               (target, file) => {
                 if (revisionDownloads || jobArtifacts) {
                   if (target.kind === "production" && !supportsProduction)
@@ -631,6 +659,7 @@ export function createPublicMcp(options: {
           // so its reply has no structured result.
           if (
             (bundle ||
+              fontDiagnosis ||
               (name === "list_projects" &&
                 ("fileName" in validation.data ||
                   "project" in validation.data ||

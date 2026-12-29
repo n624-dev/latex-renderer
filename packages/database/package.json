@@ -7,6 +7,10 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
+    "./font-handoff": {
+      "types": "./dist/font-handoff.d.ts",
+      "import": "./dist/font-handoff.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

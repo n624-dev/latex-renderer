@@ -254,7 +254,7 @@ export const rendererMcpEnglishMessages = {
   searchAvailableLatexPackages: "Search packages and classes",
   fontSelection: "Check font dependencies (check → report). One family can use separate Regular and Bold files. Use unique filenames and style names. Weight, slant or width must differ. Choose a variable font alone within its family.",
   searchInstalledFontFamilyNamesIn:
-    "Search installed font family names in pages of at most 50. Use collection=registered without query to list IDs for fontIds. Add fontId for details. Use the ID from the same connection. Use LuaLaTeX for variable fonts. Colour fonts are unsupported. Results marked not_checked are unverified.",
+    "Optional TeX guidance via check.diagnosis. Search installed font family names in pages of at most 50. Use collection=registered without query to list IDs for fontIds. Add fontId for details. Use the ID from the same connection. Use LuaLaTeX for variable fonts. Colour fonts are unsupported. Results marked not_checked are unverified.",
   searchInstalledFonts: "Search installed fonts",
   searchPackageAndImportNamesIn:
     "Search installed packages and classes without regard to case, 50 per page. Results marked not_checked are unverified. Package searches may also match distribution names and helper files.",

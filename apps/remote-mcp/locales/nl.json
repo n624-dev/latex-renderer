@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "Plant de verwijdering van een eigen beëindigde Remote MCP-taak.",
   "searchAvailableLatexPackages": "Pakketten en klassen zoeken",
   "fontSelection": "Vereiste lettertypen controleren (check → report). Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies unieke bestandsnamen en stijlnamen. Gewicht, helling of breedte moet verschillen. Kies een variabel lettertype als enige uit zijn familie.",
-  "searchInstalledFontFamilyNamesIn": "Zoekt naar namen met maximaal 50 per pagina: geïnstalleerde lettertypefamilies Gebruik collection=registered zonder query voor de ID’s voor fontIds. Geef voor details in fontId de ID van dezelfde verbinding op. Gebruik LuaLaTeX voor variabele lettertypen. Kleurenlettertypen worden niet ondersteund. Resultaten met not_checked zijn niet geverifieerd.",
+  "searchInstalledFontFamilyNamesIn": "Gebruik check.diagnosis voor advies over TeX. Zoekt naar namen met maximaal 50 per pagina: geïnstalleerde lettertypefamilies Gebruik collection=registered zonder query voor de ID’s voor fontIds. Geef voor details in fontId de ID van dezelfde verbinding op. Gebruik LuaLaTeX voor variabele lettertypen. Kleurenlettertypen worden niet ondersteund. Resultaten met not_checked zijn niet geverifieerd.",
   "searchInstalledFonts": "Geïnstalleerde lettertypen doorzoeken",
   "searchPackageAndImportNamesIn": "Zoekt geïnstalleerde pakketten en klassen zonder onderscheid tussen hoofdletters en kleine letters, maximaal 50 per pagina. Resultaten met not_checked zijn niet geverifieerd. Bij het zoeken naar pakketten kunt u ook namen van distributies en hulpbestanden vinden.",
   "selectedAuthoringProfileValue": "Geselecteerd auteursprofiel: {value}",

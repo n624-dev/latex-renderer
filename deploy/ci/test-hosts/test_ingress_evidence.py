@@ -4,15 +4,26 @@ from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 import ingress_evidence as ci
+import transition_failure
 
 
 class RestrictedIngressTest(unittest.TestCase):
+    def setUp(self):
+        self.marker = self.enterContext(patch.object(ci, "STAGE"))
+
+    def last_stage(self):
+        detail = self.marker.write_text.call_args.args[0]
+        self.assertIsNotNone(transition_failure.INGRESS_STAGE.fullmatch(detail), detail)
+        return detail
+
     def test_observer_keeps_service_drop_ins_and_refuses_other_boot_commands(self):
         unit = (Path(__file__).parents[2] / "systemd" / ci.AUTH).read_text()
         extra = "ReadWritePaths=/opt/latex-renderer/generation-locks"
@@ -52,16 +63,152 @@ class RestrictedIngressTest(unittest.TestCase):
               patch.object(ci.os, "readlink", return_value="../" + ci.TIMER) as link):
             ci.installed_profile(guard)
             link.assert_called_once_with(root + "timers.target.wants/" + ci.TIMER)
-            for unit, key, value in (
-                    (ci.TIMER, "FragmentPath", "/run/" + ci.TIMER), (ci.ONLINE, "DropInPaths", "override.conf"),
-                    (ci.TIMER, "NeedDaemonReload", "yes"), (ci.ONLINE, "RefuseManualStart", "no"),
-                    (ci.ONLINE, "ReadWritePaths", ci.SETTINGS), (ci.TIMER, "Requires", ci.ONLINE),
-                    (ci.ONLINE, "Wants", "latex-renderer-lan.service"), (ci.ONLINE, "Before", "multi-user.target")):
+            for unit, key, value, detail in (
+                    (ci.TIMER, "FragmentPath", "/run/" + ci.TIMER, "timer-fragment"),
+                    (ci.ONLINE, "DropInPaths", "override.conf", "service-dropins"),
+                    (ci.TIMER, "NeedDaemonReload", "yes", "timer-stale"),
+                    (ci.ONLINE, "RefuseManualStart", "no", "service-manual"),
+                    (ci.ONLINE, "ReadWritePaths", ci.SETTINGS, "service-readwritepaths"),
+                    (ci.TIMER, "Requires", ci.ONLINE, "timer-requires"),
+                    (ci.ONLINE, "Wants", "latex-renderer-lan.service", "service-wants"),
+                    (ci.ONLINE, "Before", "multi-user.target", "service-before")):
                 with patch.dict(props[unit], {key: value}), self.assertRaises(ValueError):
                     ci.installed_profile(guard)
+                self.assertEqual(self.last_stage(), "ingress-" + detail)
+            with patch.object(guard, "sha256", return_value="changed"), self.assertRaises(ValueError):
+                ci.installed_profile(guard)
+            self.assertEqual(self.last_stage(), "ingress-timer-bytes")
             link.return_value = "../" + ci.ONLINE
             with self.assertRaises(ValueError):
                 ci.installed_profile(guard)
+            self.assertEqual(self.last_stage(), "ingress-timer-link")
+
+    def observer(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        unit = Path(directory, ci.OBSERVER.name)
+        self.enterContext(patch.object(ci, "OBSERVER", unit))
+        source = Path(__file__).parents[2] / "systemd"
+        service = dict(User="root", Group="latex-renderer", ProtectSystem="strict", ProtectHome="yes",
+                       ReadWritePaths="-" + ci.SETTINGS + "installation-transaction", PrivateNetwork="no",
+                       PrivateTmp="yes", ProtectProc="default", ProcSubset="all",
+                       CapabilityBoundingSet="cap_chown cap_sys_ptrace", NoNewPrivileges="yes")
+        self.assertEqual(set(service), set(ci.PROFILE_PROPERTIES))
+        copy = dict(service, FragmentPath=str(unit), DropInPaths="", LoadState="loaded", NeedDaemonReload="no",
+                    ActiveState="inactive", Result="success", ExecMainCode="1", ExecMainStatus="0")
+        self.enterContext(patch.object(ci, "show", side_effect=lambda name, key:
+                                       (copy if name == unit.name else service)[key]))
+        events = []
+
+        def systemctl(file, action, *args):
+            self.assertEqual(file, "/usr/bin/systemctl")
+            if action == "cat":
+                return (source / args[0]).read_text()
+            events.append(action)
+            if action == "daemon-reload":
+                self.assertTrue(unit.is_file())
+                return
+            self.assertEqual((action, args), ("start", (unit.name,)))
+            if copy["Result"] != "success":
+                raise subprocess.CalledProcessError(1, file, output="private")
+            copy.update(ActiveState="active", SubState="exited")
+
+        self.enterContext(patch.object(ci, "run", side_effect=systemctl))
+        return service, copy, events
+
+    def prepare(self):
+        guard = Mock()
+        guard.GenerationPins.return_value = nullcontext(Mock())
+        guard.active_node.return_value = ("/node", None)
+        with patch.object(ci, "installed_profile") as installed:
+            ci.prepare_observer(guard)
+            installed.assert_called_once_with(guard)
+        return ci.observer_command("/node")
+
+    def test_no_manager_reload_during_listener_observation_or_stale_success(self):
+        _, props, events = self.observer()
+        command = self.prepare()
+        self.assertEqual(events, ["daemon-reload"])
+        self.assertEqual(self.last_stage(), "ingress-listener")
+        driver = Path(__file__).with_name("ingress-fixture.mjs").read_text()
+        self.assertLess(driver.index('python, "prepare-observer"'), driver.index('"start", unit'))
+        self.assertLess(driver.index('"start", unit'), driver.index('python, "access", rollback'))
+        events.append("listener")
+        ci.sandbox(command, ci.ONLINE)
+        self.assertEqual(events, ["daemon-reload", "listener", "start"])
+        self.assertIn("StandardOutput=null\nStandardError=null", ci.OBSERVER.read_text())
+        with self.assertRaises(ValueError):
+            ci.sandbox(command, ci.ONLINE)
+        self.assertEqual(self.last_stage(), "ingress-observer-inactive")
+        props["ActiveState"] = "inactive"
+        for override, detail in ((dict(DropInPaths="unexpected"), "dropins"), (dict(NeedDaemonReload="yes"), "stale"),
+                                 (dict(FragmentPath="other"), "fragment"), (dict(LoadState="not-found"), "loaded")):
+            with patch.dict(props, override), self.assertRaises(ValueError):
+                ci.sandbox(command, ci.ONLINE)
+            self.assertEqual(self.last_stage(), "ingress-observer-" + detail)
+        with self.assertRaises(ValueError):
+            ci.sandbox(ci.observer_command("/different"), ci.ONLINE)
+        self.assertEqual(self.last_stage(), "ingress-observer-bytes")
+        self.assertEqual(events, ["daemon-reload", "listener", "start"])
+
+    def test_each_effective_property_is_required_before_and_after_start(self):
+        service, props, events = self.observer()
+        command = self.prepare()
+        for key in service:
+            with patch.dict(props, {key: "changed"}), self.assertRaises(ValueError):
+                ci.sandbox(command, ci.ONLINE)
+            self.assertEqual(self.last_stage(), "ingress-before-" + key.lower())
+            with (patch.dict(service, {key: ""}), patch.dict(props, {key: ""}), self.assertRaises(ValueError)):
+                ci.sandbox(command, ci.ONLINE)
+        self.assertEqual(events, ["daemon-reload"])
+        with patch.object(ci, "show", side_effect=lambda name, key:
+                          "changed" if props["ActiveState"] == "active" and name == ci.ONLINE and key == "PrivateTmp"
+                          else (props if name == ci.OBSERVER.name else service)[key]):
+            with self.assertRaises(ValueError):
+                ci.sandbox(command, ci.ONLINE)
+        self.assertEqual(self.last_stage(), "ingress-after-privatetmp")
+        self.assertEqual(events, ["daemon-reload", "start"])
+
+    def test_observer_start_and_access_failures_only_report_fixed_stages(self):
+        _, props, _ = self.observer()
+        command = self.prepare()
+        script = Path(__file__).with_name("ingress-access.mjs").read_text()
+        self.assertEqual(set(re.findall(r'(?:stage|service)\("([a-z-]+)"\)', script)), set(ci.ACCESS_STAGES))
+        self.assertIn(",".join(ci.ACCESS_STAGES), command)
+        props.update(Result="exit-code")
+        for code, stage in enumerate(ci.ACCESS_STAGES, ci.ACCESS_BASE):
+            props.update(ExecMainStatus=str(code))
+            with self.assertRaises(subprocess.CalledProcessError):
+                ci.sandbox(command, ci.ONLINE)
+            self.assertEqual(self.last_stage(), "ingress-access-" + stage)
+        for status, result, detail in (("203", "exit-code", "start"), ("1", "exit-code", "access"),
+                                       ("40", "signal", "start"), ("private", "exit-code", "start")):
+            props.update(ExecMainStatus=status, Result=result)
+            with self.assertRaises(subprocess.CalledProcessError):
+                ci.sandbox(command, ci.ONLINE)
+            self.assertEqual(self.last_stage(), "ingress-observer-" + detail)
+
+    def test_auth_diagnostic_prepares_its_own_copy_only_on_the_new_boot(self):
+        _, _, events = self.observer()
+        ci.sandbox("diagnostic")
+        self.assertEqual(events, ["daemon-reload", "start"])
+        self.assertIn("ExecStart=\nExecStart=diagnostic", ci.OBSERVER.read_text())
+        with self.assertRaises(FileExistsError):
+            ci.sandbox("diagnostic")
+        self.assertEqual(self.last_stage(), "ingress-observer-create")
+        self.assertEqual(events, ["daemon-reload", "start"])
+
+    def test_collector_restricts_ingress_failure_detail_on_both_boots(self):
+        with (patch.object(transition_failure, "Path", return_value=self.marker),
+              patch.object(transition_failure, "output", return_value="")):
+            for phase in ("apply", "ingress-expiry"):
+                for detail in ("ingress-service-fragment", "ingress-after-capabilityboundingset",
+                               "ingress-observer-start", "ingress-access-compare-sample"):
+                    self.marker.read_text.return_value = detail
+                    record = json.loads(transition_failure.collect(phase, 1))
+                    self.assertEqual(record["stage"], phase + "/" + detail)
+                for detail in ("ingress-access-private", "ingress-observer-/home", "ingress-secret"):
+                    self.marker.read_text.return_value = detail
+                    self.assertEqual(json.loads(transition_failure.collect(phase, 1))["stage"], phase)
 
     def test_requires_real_timer_after_boot_and_specific_handoff_refusal(self):
         props = {(ci.ONLINE, "ActiveState"): "failed", (ci.ONLINE, "Result"): "exit-code",

@@ -20,6 +20,7 @@ export async function writeUploadBody(
     tooLarge: () => AppError;
     checkWritable?: () => void;
     maxIntervals?: number;
+    readOnlyGroup?: boolean;
   },
 ) {
   const intervalsAllowed = options.maxIntervals ?? maxBodyIntervals;
@@ -71,7 +72,10 @@ export async function writeUploadBody(
         body as unknown as Parameters<typeof Readable.fromWeb>[0],
       ),
       meter,
-      createWriteStream(path, { flags: "wx", mode: 0o660 }),
+      createWriteStream(path, {
+        flags: "wx",
+        mode: options.readOnlyGroup ? 0o640 : 0o660,
+      }),
       { signal },
     );
   } finally {

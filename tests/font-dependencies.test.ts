@@ -1,4 +1,8 @@
-import { allowNextFontShare } from "./helpers/font-evidence.js";
+import { FontUpdates } from "@latex-renderer/database";
+import {
+  allowNextFontShare,
+  unpackedRegistration,
+} from "./helpers/font-evidence.js";
 import {
   fontCheckResponseSchema,
   fontReportSchema,
@@ -13,6 +17,7 @@ import {
 import { renderDiagnostics } from "../packages/renderer-core/src/render-diagnostics.js";
 import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { sourcePipelineFixture } from "./helpers/source-pipeline.js";
+import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { cli } from "./helpers/cli.js";
 
 import { fontFile as file } from "./helpers/fonts.js";
@@ -111,6 +116,50 @@ it("finds a dynamic font in a failed compile log", async () => {
   ).toMatchObject({ missingFonts: ["Lost Face"] });
 });
 
+it("keeps a pending registration out of diagnosis even for the owner with its ID", async () => {
+  const f = await sourcePipelineFixture({}, { authoringScopes: scopes });
+  onTestFinished(f.close);
+  const item = unpackedRegistration(actor.userId);
+  const pin = item.record.source;
+  if (!pin) throw new Error("Missing source pin");
+  const updates = new FontUpdates(f.database.raw);
+  const target = updates.create(actor.userId, pin.source, pin.itemId);
+  updates.configure(target, 0, {
+    enabled: true,
+    normal: false,
+    security: false,
+    pin,
+  });
+  updates.start(target, 1, {
+    id: "updop_check",
+    type: "apply",
+    priority: "normal",
+    pin,
+  });
+  updates.stage("updop_check", [item]);
+  updates.finishStage("updop_check", [item.row.id]);
+  const source = await f.renders.createSource(actor, [
+    { path: "main.tex", text: String.raw`\setmainfont{Test}` },
+  ]);
+  const input = {
+    sourceId: source.id,
+    entrypoint: "main.tex",
+    engine: "lualatex",
+    diagnosis: {},
+  } as const;
+  const report = await f.client.checkFonts(input);
+  expect(report.candidates).toEqual([]);
+  expect(JSON.stringify(report)).not.toContain(item.row.id);
+  const direct = await f.client.checkFonts({
+    ...input,
+    fontIds: [item.row.id],
+  });
+  expect(direct.candidates).toEqual([]);
+  expect(direct.selectionIssues).toEqual([
+    { id: item.row.id, reason: "missing_or_inaccessible" },
+  ]);
+});
+
 it("checks owned includes, versions and saved pins over HTTP and MCP", async () => {
   const f = await sourcePipelineFixture({}, { authoringScopes: scopes });
   onTestFinished(f.close);
@@ -193,11 +242,32 @@ it("checks owned includes, versions and saved pins over HTTP and MCP", async () 
     state: "ambiguous",
     guidance: { action: "choose" },
   });
+  const tools = rendererApiAuthoringTools();
+  const schema = tools.search_fonts.inputSchema;
+  expect(schema.parse({ check: optIn })).toEqual({ check: optIn });
+  const atLimit = { ...input, diagnosis: { characters: "😀".repeat(16) } };
+  expect(schema.parse({ check: atLimit })).toEqual({ check: atLimit });
+  for (const diagnosis of [
+    true,
+    { characters: "😀".repeat(17) },
+    { readiness: [] },
+    { catalogue: [] },
+    { action: "acquire" },
+    { actor },
+  ])
+    expect(schema.safeParse({ check: { ...input, diagnosis } }).success).toBe(
+      false,
+    );
   expect(
-    rendererApiAuthoringTools().search_fonts.inputSchema.safeParse({
-      check: optIn,
-    }).success,
+    tools.check_fonts.inputSchema.safeParse({ names: ["Latin"], diagnosis: {} })
+      .success,
   ).toBe(false);
+  expect(() =>
+    renders.fontDependencies({ ...actor, scopes: ["mcp:render"] }, optIn),
+  ).toThrow(/mcp:read/);
+  await expect(
+    renders.fontDependencies({ ...actor, userId: "pipeline_other" }, optIn),
+  ).rejects.toMatchObject({ code: "SOURCE_NOT_FOUND" });
   await expect(outsider.checkFonts(optIn)).rejects.toMatchObject({
     code: "SOURCE_NOT_FOUND",
   });
@@ -228,6 +298,17 @@ it("checks owned includes, versions and saved pins over HTTP and MCP", async () 
   }).id;
   const check = { projectId, revisionId };
   const saved = { ...check, diagnosis: {} };
+  const local = createMcpOperations({
+    clientFactory: () => Promise.resolve(client),
+  });
+  await expect(
+    local.runAuthoringOperation?.("search_fonts", { check: saved }),
+  ).resolves.toMatchObject({
+    report: await client.checkFonts(saved),
+  });
+  await expect(
+    renders.fontDependencies({ ...actor, userId: "pipeline_other" }, saved),
+  ).rejects.toMatchObject({ code: "PROJECT_REVISION_NOT_FOUND" });
   await expect(outsider.checkFonts(saved)).rejects.toMatchObject({
     code: "PROJECT_REVISION_NOT_FOUND",
   });
@@ -412,6 +493,22 @@ it("keeps sample coverage, unresolved evidence and explicit TeX imports local to
   const legacy = await f.client.checkFonts(input);
   const response = await f.client.checkFonts(request);
   expect(fontReportSchema.parse(response)).toEqual(legacy);
+  const local = createMcpOperations({
+    clientFactory: () => Promise.resolve(f.client),
+  });
+  const search = (check: object) =>
+    local.runAuthoringOperation?.("search_fonts", { check });
+  expect(await search(input)).not.toHaveProperty("report.diagnosis");
+  expect(await search(request)).toMatchObject({ report: response });
+  f.database.raw.exec(
+    "UPDATE service_accounts SET purpose='production-smoke' WHERE id='pipeline_account_1'",
+  );
+  const sibling = createMcpOperations({
+    clientFactory: () => Promise.resolve(f.sibling),
+  });
+  await expect(
+    sibling.runAuthoringOperation?.("search_fonts", { check: request }),
+  ).rejects.toMatchObject({ code: "SOURCE_NOT_FOUND" });
   const coverage = {
     checked: 2,
     missingCodePoints: ["U+5B57"],
@@ -447,8 +544,14 @@ it("keeps sample coverage, unresolved evidence and explicit TeX imports local to
     items: Array.from({ length: 64 }, () => unchecked),
   });
   expect(Buffer.byteLength(JSON.stringify(limited))).toBeLessThan(1024 * 1024);
+  const bounded = await search({ ...request, sourceId: many.id });
+  expect(bounded).toMatchObject({ report: limited });
+  expect(Buffer.byteLength(JSON.stringify(bounded))).toBeLessThan(64 * 1024);
   writeInventory("sha256:" + "b".repeat(64));
   expect((await f.client.checkFonts(request)).diagnosis).toEqual(unavailable);
+  expect(await search(request)).toMatchObject({
+    report: { diagnosis: unavailable },
+  });
 });
 
 it.each(["render:fonts:read", "render:project:read"] as const)(

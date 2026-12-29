@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "572db0737b10"
-translatedFrom: "392debb88518"
+revision: "730a4c87c28f"
+translatedFrom: "cf490665e9b1"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -281,6 +281,8 @@ One family can use separate Regular and Bold files. Use unique filenames and sty
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 To check fonts, call `search_fonts` with `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` or `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` and read `report`.
+
+Add `"diagnosis":{"characters":"A字"}` to `check` for results in the same order in `report.diagnosis.items`. The sample is optional (up to 32 UTF-16 code units). `tex_environment` suggests checking the TeX environment. No fonts are fetched or selected. `check_fonts` checks installed names only.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

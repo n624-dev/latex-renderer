@@ -6,8 +6,8 @@ description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "2b8a00451dd9"
-translatedFrom: "21af4adbbae7"
+revision: "6534474eec2f"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -417,6 +417,9 @@ One family can use separate Regular and Bold files. Use unique filenames and sty
 - `render:fonts:share` — Share with everyone (administrators only)
 
 - Check font dependencies (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Read-only diagnosis for a Source or revision — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — With `--diagnosis`, supply one sample of 1–32 UTF-16 code units. Only isolated characters in a unique Runtime face can be checked. Unchecked characters may still be supported.
+  - `tex_environment` — Ask the administrator to check TeX packages and language support, then retry.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Administrators only (`render:fonts:write` + `render:fonts:share`)
   - Export a font pack — `fonts export pack.bin <id> [ids...]`

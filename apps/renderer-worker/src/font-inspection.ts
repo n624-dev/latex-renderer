@@ -18,6 +18,10 @@ import {
   verifyFontInspection,
 } from "./font-inspection-result.js";
 import { MIB } from "./memory-plan.js";
+import {
+  prepareFontSupply,
+  type FontSupplyInput,
+} from "./font-supply-inspection.js";
 
 type InspectionConfig = Pick<
   WorkerConfig,
@@ -31,6 +35,8 @@ type InspectionConfig = Pick<
   | "apparmorProfile"
 >;
 const release = new URL("../../../", import.meta.url);
+const readerName = "latex-render-font-inspection-g0";
+const labelPrefix = "latex-renderer.font-inspection=";
 const unavailable = () =>
   new AppError("FONT_UNAVAILABLE", "Font inspection unavailable", 503);
 
@@ -42,13 +48,7 @@ function mount(source: string, destination: string) {
   ];
 }
 
-function createArguments(
-  config: InspectionConfig,
-  label: string,
-  format: string,
-  size: number,
-  timeout: number,
-) {
+function inspectionMemory(config: InspectionConfig) {
   const { image, seccompProfile, containerUid, containerGid, apparmorProfile } =
     config;
   const uid = process.getuid?.();
@@ -76,6 +76,19 @@ function createArguments(
     ].includes(seccompProfile)
   )
     throw unavailable();
+  return memory;
+}
+
+function createArguments(
+  config: InspectionConfig,
+  label: string,
+  format: string,
+  size: number,
+  timeout: number,
+) {
+  const memory = inspectionMemory(config);
+  const { image, seccompProfile, containerUid, containerGid, apparmorProfile } =
+    config;
 
   // Docker reserves this name atomically across processes. Only clean up our
   // own ID, even on cancellation or an ambiguous create acknowledgment.
@@ -87,7 +100,7 @@ function createArguments(
     "--pull",
     "never",
     "--name",
-    "latex-render-font-inspection-g0",
+    readerName,
     "--label",
     label,
     "--no-healthcheck",
@@ -162,14 +175,19 @@ async function assertEngine(timeout: number) {
   validateDockerMemoryLimits(limits);
 }
 
-function exchange(id: string, bytes: Buffer, signal: AbortSignal) {
+function exchange(
+  id: string,
+  bytes: Buffer,
+  signal: AbortSignal,
+  limit: number,
+) {
   signal.throwIfAborted();
   return new Promise<Buffer>((resolve, reject) => {
     const child = spawn("docker", ["start", "--attach", "--interactive", id], {
       env: dockerEnvironment(),
       stdio: ["pipe", "pipe", "pipe"],
     });
-    const response = Buffer.alloc(maxInspectionResponseBytes);
+    const response = Buffer.alloc(limit);
     let size = 0,
       diagnostics = 0,
       failed = false;
@@ -223,13 +241,101 @@ async function cleanup(id: string | undefined, label: string) {
 
 let busy = false;
 
-// Worker only, after normal Runtime and resource admission. No API-side
-// Docker access. A successful result owns the exact bytes it describes.
+// Called under the same exclusive Worker lock as create. The fixed name
+// alone is never proof of ownership, including for a stopped container.
+export async function recoverFontContainer(
+  config: InspectionConfig,
+  attempt: string,
+) {
+  if (
+    busy ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+      attempt,
+    )
+  )
+    throw unavailable();
+  const label = labelPrefix + attempt;
+  inspectionMemory(config);
+  await assertEngine(5000);
+  const owned = (
+    await runDocker(
+      [
+        "ps",
+        "-aq",
+        "--no-trunc",
+        "--filter",
+        "name=^/" + readerName + "$",
+        "--filter",
+        "label=" + label,
+      ],
+      2000,
+    )
+  ).trim();
+  if (!owned) return;
+  if (!/^[a-f0-9]{64}$/.test(owned)) throw unavailable();
+  await dockerStopVerified(owned, true);
+}
+
+type Journal = {
+  record(attempt: string): Promise<void>;
+  clear(): Promise<void>;
+};
+
 export async function inspectFontIsolated(
   config: InspectionConfig,
   filename: string,
   input: Buffer,
   signal: AbortSignal,
+  journal?: Journal,
+) {
+  signal.throwIfAborted();
+  const format = fontInputFormat(filename, input);
+  return runInspection(config, input, signal, journal, {
+    format,
+    limit: maxInspectionResponseBytes,
+    verify: (bytes, response) => ({
+      bytes,
+      ...verifyFontInspection(filename, bytes, response),
+    }),
+  });
+}
+
+// Separate from the unchanged upload and unsigned pack protocol.
+export async function inspectFontSupplyIsolated(
+  config: InspectionConfig,
+  supply: FontSupplyInput,
+  input: Buffer,
+  signal: AbortSignal,
+  journal?: Journal,
+) {
+  signal.throwIfAborted();
+  return runInspection(
+    config,
+    input,
+    signal,
+    journal,
+    prepareFontSupply(supply, input),
+  );
+}
+
+// Worker only, after normal Runtime and resource admission. No API-side
+// Docker access. A successful result owns the exact bytes it describes.
+async function runInspection<T>(
+  config: InspectionConfig,
+  input: Buffer,
+  signal: AbortSignal,
+  journal: Journal | undefined,
+  {
+    format,
+    limit,
+    verify,
+    checkInput,
+  }: {
+    format: string;
+    limit: number;
+    checkInput?: (bytes: Buffer) => void;
+    verify: (bytes: Buffer, response: Buffer) => T;
+  },
 ) {
   signal.throwIfAborted();
   if (busy)
@@ -238,8 +344,8 @@ export async function inspectFontIsolated(
       "Font uploads are busy. Retry shortly.",
       503,
     );
-  const format = fontInputFormat(filename, input);
-  const label = "latex-renderer.font-inspection=" + randomUUID();
+  const attempt = randomUUID();
+  const label = labelPrefix + attempt;
   if (!Number.isSafeInteger(config.jobTimeoutMs) || config.jobTimeoutMs < 1)
     throw unavailable();
   const timeout = Math.min(60_000, config.jobTimeoutMs);
@@ -255,7 +361,9 @@ export async function inspectFontIsolated(
   busy = true;
   try {
     const bytes = Buffer.from(input);
+    checkInput?.(bytes);
     await assertEngine(remaining());
+    await journal?.record(attempt);
     let id: string | undefined;
     let response: Buffer;
     const createTimeout = remaining();
@@ -264,14 +372,15 @@ export async function inspectFontIsolated(
       if (!/^[a-f0-9]{64}$/.test(created)) throw unavailable();
       id = created;
       remaining();
-      response = await exchange(id, bytes, active);
+      response = await exchange(id, bytes, active, limit);
     } finally {
       await cleanup(id, label);
+      await journal?.clear();
     }
     remaining();
-    const verified = verifyFontInspection(filename, bytes, response);
+    const verified = verify(bytes, response);
     remaining();
-    return { bytes, ...verified };
+    return verified;
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof AppError && error.code === "INVALID_FONT") throw error;

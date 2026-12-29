@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Diese Website)
 description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MCP direkt mit lokalen Dateien.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ffbaae154fda"
-translatedFrom: "392debb88518"
+revision: "9642fe4cebd0"
+translatedFrom: "cf490665e9b1"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -273,6 +273,8 @@ Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- u
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Rufen Sie zur Schriftprüfung `search_fonts` mit `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` oder `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` auf und lesen Sie `report`.
+
+Ergänzen Sie `check` um `"diagnosis":{"characters":"A字"}`. Die Ergebnisse stehen in derselben Reihenfolge in `report.diagnosis.items`. Der Beispieltext ist optional (maximal 32 UTF-16-Codeeinheiten). Prüfen Sie bei `tex_environment` die TeX-Umgebung. Es werden keine Schriften heruntergeladen oder ausgewählt. `check_fonts` prüft nur die Namen installierter Schriften.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

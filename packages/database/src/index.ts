@@ -2,9 +2,12 @@ export { retentionFor } from "./retention.js";
 import { installAuditOutcomes } from "./audit-outcomes.js";
 export {
   assertDistinctFontFaces,
+  brokenFontReferences,
   pinnedFontIds,
   revisionFontIds,
+  selectableFont,
 } from "./font-selection.js";
+export { FontUpdates } from "./font-updates.js";
 import { FontsRepository } from "./repositories/fonts.js";
 export type {
   FontFace,

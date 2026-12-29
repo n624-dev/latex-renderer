@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (이 사이트)
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "6fab8d0650cd"
-translatedFrom: "392debb88518"
+revision: "2d9921d27cbf"
+translatedFrom: "cf490665e9b1"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -273,6 +273,8 @@ Source 렌더링과 버전 저장 시 `fontIds`를 지정하세요. 편집과 �
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 글꼴을 확인하려면 `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` 또는 `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}`으로 `search_fonts`을 호출하고 `report`를 확인합니다.
+
+`check`에 `"diagnosis":{"characters":"A字"}`을 추가하면 `report.diagnosis.items`에 같은 순서로 진단 결과가 나옵니다. 예시 문자열은 선택 사항이며 최대 32 UTF-16 코드 단위입니다. `tex_environment`이 표시되면 TeX 환경을 확인하세요. 글꼴을 가져오거나 선택하지 않습니다. `check_fonts`는 설치된 글꼴 이름만 확인합니다.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

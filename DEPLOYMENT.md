@@ -50,9 +50,12 @@ Migration 061 records the policy behind new Job and Source deadlines.
 Migration 062 adds separate administrative Source grants, initially empty.
 Migration 063 records when a recovered Job returns to the queue.
 Migration 064 records licence evidence and rights for individual font registrations.
+Migration 065 adds empty tables for font update targets, operations and
+registration references. Automatic updates remain disabled. See the
+[font update migration notes](MIGRATIONS.md#migration-065-font-update-references).
 Existing registrations and saved selections remain unchanged.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 64 after
+application services and scheduled cleanup together. Verify schema 65 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),

@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Tämä sivusto)
 description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedostoja paikallisen MCP:n avulla.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "24e6be7ddf16"
-translatedFrom: "392debb88518"
+revision: "8dff826d1445"
+translatedFrom: "cf490665e9b1"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -273,6 +273,8 @@ Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Tarkista fontit kutsumalla työkalua `search_fonts` arvolla `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` tai `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` ja lue `report`.
+
+Lisää kenttään `check` asetus `"diagnosis":{"characters":"A字"}`. Tulokset näkyvät samassa järjestyksessä kentässä `report.diagnosis.items`. Näyteteksti on valinnainen (enintään 32 UTF-16-koodiyksikköä). Jos näet tilan `tex_environment`, tarkista TeX-ympäristö. Fontteja ei ladata eikä valita. `check_fonts` tarkistaa vain asennettujen fonttien nimet.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

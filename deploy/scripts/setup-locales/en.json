@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Hostname return",
+  "hostnameSaved": "A previous hostname is saved.",
+  "hostnameEmpty": "No previous hostname is saved.",
+  "hostnameUnproven": "Change and return are unavailable. Hostname changes have not been verified with the current sign-in methods.",
+  "hostnameScope": "Requires standalone HTTPS with a custom certificate.",
+  "hostnameMachine": "Server identity",
+  "hostnameRecord": "Previous hostname record",
+  "hostnameInterrupted": "A hostname operation was interrupted. Recover it as root in the server terminal.",
+  "hostnameTerminal": "Review as root in the server terminal.",
   "trustProxyHelp": "Enable only if every local proxy replaces X-Latex-Renderer-Client-IP with the actual client address.",
   "disableLimit": "Set to 0 to disable this limit.",
   "outputLiveMonitoring": "The worker monitors output because storage limits may not stop a job in time.",

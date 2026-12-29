@@ -41,6 +41,11 @@ copy_evidence() {
 
 transition_failure() {
     local status=$1 evidence="$RUNNER_TEMP/transition.jsonl" failure
+    if [[ ${HOSTNAME_ACCEPTANCE:-false} == true && ($stage == hostname || $stage == evidence) ]]; then
+        # Never relay the terminal, journal, HTTP data or guest logs after sign-in.
+        jq -cn --arg stage "$stage" --argjson status "$status" '{phase:"failed",$stage,$status}' >> "$evidence"
+        return
+    fi
     guest cat /run/ci-release-failure > "$RUNNER_TEMP/ci-release-failure" 2>/dev/null || true
     copy_evidence 2>/dev/null || true
     rm -f "$evidence.next"
@@ -62,9 +67,14 @@ cleanup() {
         run_docker 10s logs --tail 80 "$name" >&2 || true
         guest journalctl -b -u stage0-prepare -u stage0-record --no-pager -n 40 >&2 || true
     fi
-    run_docker 10s rm -f "$name" >/dev/null 2>&1 || true
-    run_docker 10s volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || true
+    local removed=true
+    run_docker 10s rm -f "$name" >/dev/null 2>&1 || removed=false
+    run_docker 30s volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || removed=false
     run_docker 10s image rm "$image" >/dev/null 2>&1 || true
+    if [[ ${HOSTNAME_ACCEPTANCE:-false} == true && $removed == false ]]; then
+        echo '{"phase":"failed","stage":"destroy","status":1}' >> "$RUNNER_TEMP/transition.jsonl"
+        exit 1
+    fi
 }
 trap cleanup EXIT
 if [[ -n $mode ]]; then trap 'exit 124' TERM; fi

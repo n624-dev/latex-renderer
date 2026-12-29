@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "Pianifica l’eliminazione di un proprio processo Remote MCP terminato.",
   "searchAvailableLatexPackages": "Cerca pacchetti e classi",
   "fontSelection": "Verifica i font richiesti (check → report). Puoi usare file Regular e Bold della stessa famiglia. Usa nomi di file e di stili distinti. Deve cambiare il peso, l’inclinazione o la larghezza. Scegli un font variabile da solo nella sua famiglia.",
-  "searchInstalledFontFamilyNamesIn": "Cerca nomi, fino a 50 per pagina: famiglie di caratteri installate Usa collection=registered senza query per elencare gli ID per fontIds. Per i dettagli usa in fontId l’ID della stessa connessione. Usa LuaLaTeX per i font variabili. I font a colori non sono supportati. I risultati con not_checked non sono verificati.",
+  "searchInstalledFontFamilyNamesIn": "Usa check.diagnosis per indicazioni su TeX. Cerca nomi, fino a 50 per pagina: famiglie di caratteri installate Usa collection=registered senza query per elencare gli ID per fontIds. Per i dettagli usa in fontId l’ID della stessa connessione. Usa LuaLaTeX per i font variabili. I font a colori non sono supportati. I risultati con not_checked non sono verificati.",
   "searchInstalledFonts": "Cerca caratteri installati",
   "searchPackageAndImportNamesIn": "Cerca pacchetti e classi installati senza distinguere maiuscole e minuscole, fino a 50 per pagina. I risultati con not_checked non sono verificati. La ricerca dei pacchetti può includere anche nomi di distribuzioni e file ausiliari.",
   "selectedAuthoringProfileValue": "Profilo di creazione selezionato: {value}",

@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "自分が所有する終了済みのRemote MCPジョブを削除予定にします。",
   "searchAvailableLatexPackages": "パッケージとクラスを検索",
   "fontSelection": "必要なフォントを確認 (check → report). 同じファミリーの Regular と Bold を別ファイルで使えます。ファイル名とスタイル名を分け、太さ、傾き、幅のいずれかが異なるものを選んでください。可変フォントは同じファミリーの他の書体と併用できません。",
-  "searchInstalledFontFamilyNamesIn": "名称を検索します（1ページ最大50件）：インストール済みフォントファミリー query を省き collection=registered を指定すると fontIds 用の ID を一覧できます。 詳細には同じ接続で得た ID を fontId に指定します。 可変フォントには LuaLaTeX を使います。カラーフォントは未対応です。 not_checked の検索結果は未確認です。",
+  "searchInstalledFontFamilyNamesIn": "check.diagnosis で TeX 環境の案内も確認できます。 名称を検索します（1ページ最大50件）：インストール済みフォントファミリー query を省き collection=registered を指定すると fontIds 用の ID を一覧できます。 詳細には同じ接続で得た ID を fontId に指定します。 可変フォントには LuaLaTeX を使います。カラーフォントは未対応です。 not_checked の検索結果は未確認です。",
   "searchInstalledFonts": "インストール済みフォントを検索",
   "searchPackageAndImportNamesIn": "インストール済みのパッケージとクラスを大文字と小文字を区別せずに検索します。1ページ最大50件です。 not_checked の検索結果は未確認です。 パッケージ検索には配布名や補助ファイルも含まれる場合があります。",
   "selectedAuthoringProfileValue": "選択した制作プロファイル：{value}",

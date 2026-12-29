@@ -95,6 +95,9 @@
         "./packages/contracts/src/storage-diagnostics.ts"
       ],
       "@latex-renderer/database": ["./packages/database/src/index.ts"],
+      "@latex-renderer/database/font-handoff": [
+        "./packages/database/src/font-handoff.ts"
+      ],
       "@latex-renderer/auth": ["./packages/auth/src/index.ts"],
       "@latex-renderer/ticket": ["./packages/ticket/src/index.ts"],
       "@latex-renderer/zip-validation": [

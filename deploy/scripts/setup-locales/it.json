@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Ripristino del nome host",
+  "hostnameSaved": "È salvato un nome host precedente.",
+  "hostnameEmpty": "Nessun nome host precedente salvato.",
+  "hostnameUnproven": "Modifica e ripristino non disponibili. La modifica con la combinazione attuale di metodi di accesso non è stata verificata.",
+  "hostnameScope": "Richiede HTTPS autonomo con certificato personalizzato.",
+  "hostnameMachine": "Identità del server",
+  "hostnameRecord": "Record del nome host precedente",
+  "hostnameInterrupted": "Operazione sul nome host interrotta. Avvia il recupero come root nel terminale del server.",
+  "hostnameTerminal": "Verifica come root nel terminale del server.",
   "trustProxyHelp": "Attiva solo se tutti i proxy locali sostituiscono X-Latex-Renderer-Client-IP con il vero indirizzo del client.",
   "disableLimit": "Imposta 0 per disattivare il limite.",
   "outputLiveMonitoring": "Il processo controlla l’output perché i limiti di archiviazione potrebbero non fermare il lavoro in tempo.",

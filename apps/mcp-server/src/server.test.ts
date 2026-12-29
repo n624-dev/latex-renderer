@@ -525,6 +525,67 @@ describe("local MCP v2", () => {
     expect(asRecordArray(reply.content)[0]?.text).toContain("shell escape");
   });
 
+  it("keeps ordered TeX guidance in the Local font check", async () => {
+    const check = {
+      sourceId,
+      engine: "xelatex",
+      entrypoint: "main.tex",
+      diagnosis: {},
+    };
+    const diagnosis = {
+      truncated: false,
+      items: [
+        {
+          state: "tex_environment",
+          guidance: { action: "tex_environment", packageId: "fontspec" },
+        },
+      ],
+    };
+    const server = await connect({
+      ...operations,
+      runAuthoringOperation: (name, input) => {
+        expect(name).toBe("search_fonts");
+        expect(input).toEqual({ check });
+        return Promise.resolve({
+          report: {
+            engine: check.engine,
+            truncated: false,
+            unavailable: [],
+            selectionIssues: [],
+            candidates: [],
+            diagnosis,
+            items: [
+              {
+                path: check.entrypoint,
+                line: 2,
+                command: "\\setmainfont",
+                name: "Family",
+                runtime: "not_found",
+                candidates: [],
+                status: "missing",
+              },
+            ],
+          },
+          search: {
+            query: "check",
+            matches: ["Family missing"],
+            nextCursor: null,
+          },
+        });
+      },
+    });
+    const reply = asRecord(
+      await server.request("tools/call", {
+        name: "search_fonts",
+        arguments: { check },
+      }),
+    );
+    expect(reply.structuredContent).toMatchObject({
+      result: { report: { diagnosis } },
+    });
+    expect(asRecordArray(reply.content)[0]?.text).toContain("fontspec");
+  });
+
   it("identifies the bundled authoring guide and treats user-controlled tool output as data", async () => {
     const { initialization } = await connect(operations);
     const { instructions } = asRecord(initialization);

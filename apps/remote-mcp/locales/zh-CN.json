@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "将自有且已结束的 Remote MCP 任务安排删除。",
   "searchAvailableLatexPackages": "搜索宏包和文档类",
   "fontSelection": "检查字体依赖 (check → report). 同一字体系列的 Regular 和 Bold 可使用不同文件。文件名和样式名不能重复，字重、倾斜或宽度至少有一项不同。可变字体不能与同系列其他字体混用。",
-  "searchInstalledFontFamilyNamesIn": "按名称搜索，每页最多 50 个：已安装的字体系列 使用 collection=registered 并省略 query 可列出用于 fontIds 的 ID。 用同一连接返回的 ID 指定 fontId 查看详情。 可变字体请用 LuaLaTeX。不支持彩色字体。 标有 not_checked 的搜索结果未经验证。",
+  "searchInstalledFontFamilyNamesIn": "用 check.diagnosis 查看 TeX 环境建议。 按名称搜索，每页最多 50 个：已安装的字体系列 使用 collection=registered 并省略 query 可列出用于 fontIds 的 ID。 用同一连接返回的 ID 指定 fontId 查看详情。 可变字体请用 LuaLaTeX。不支持彩色字体。 标有 not_checked 的搜索结果未经验证。",
   "searchInstalledFonts": "搜索已安装的字体",
   "searchPackageAndImportNamesIn": "搜索已安装的宏包和文档类，不区分大小写，每页最多 50 个。 标有 not_checked 的搜索结果未经验证。 宏包搜索还可能匹配发行包名称和辅助文件。",
   "selectedAuthoringProfileValue": "所选文档制作配置：{value}",

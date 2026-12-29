@@ -59,10 +59,11 @@ const protocolFiles = [
   "setup-recovery-activation.mjs",
   "server-setup-operations.mjs",
   "server-setup.mjs",
+  "server-setup-web.mjs",
   "authentication-owner-readiness.mjs",
 ];
 const protocolDigest =
-  "d05322e3580aca40b525bbca7631abd3410af41f104df36e91fa7c4968abbc2f";
+  "d97ad4350cb8b18588b1d0449136cf221dcaedb4db99640a58e131d1a3ec16fc";
 // The independently installed helper, not controller state, enforces the
 // schema veto and checks both journals after acquiring its own lock.
 const switchFiles = [

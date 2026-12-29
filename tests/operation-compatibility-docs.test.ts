@@ -113,6 +113,8 @@ it("documents each MCP tool and its connection support", () => {
     const guide = read(path);
     expect(guide, path).toContain("`search_fonts.registered`");
     expect(guide, path).toContain("`search_fonts.check`");
+    expect(guide, path).toContain("`report.diagnosis.items`");
+    expect(guide, path).toContain("`tex_environment`");
   }
   for (const guide of guides) {
     const table = read(guide)

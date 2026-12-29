@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "Planuje usunięcie własnego zakończonego zadania Remote MCP.",
   "searchAvailableLatexPackages": "Szukaj pakietów i klas",
   "fontSelection": "Sprawdź wymagane czcionki (check → report). Można użyć osobnych plików Regular i Bold z jednej rodziny. Nazwy plików i stylów muszą być różne. Musi się różnić grubość, pochylenie lub szerokość. Czcionkę zmienną wybierz bez innych czcionek z tej rodziny.",
-  "searchInstalledFontFamilyNamesIn": "Wyszukuje nazwy, do 50 na stronę: zainstalowane rodziny czcionek Użyj collection=registered bez query, aby uzyskać ID do fontIds. Aby zobaczyć szczegóły, podaj w fontId identyfikator z tego samego połączenia. Do fontów zmiennych użyj LuaLaTeX. Fonty kolorowe nie są obsługiwane. Wyniki oznaczone jako not_checked nie zostały zweryfikowane.",
+  "searchInstalledFontFamilyNamesIn": "Użyj check.diagnosis, aby uzyskać wskazówki dotyczące TeX. Wyszukuje nazwy, do 50 na stronę: zainstalowane rodziny czcionek Użyj collection=registered bez query, aby uzyskać ID do fontIds. Aby zobaczyć szczegóły, podaj w fontId identyfikator z tego samego połączenia. Do fontów zmiennych użyj LuaLaTeX. Fonty kolorowe nie są obsługiwane. Wyniki oznaczone jako not_checked nie zostały zweryfikowane.",
   "searchInstalledFonts": "Wyszukaj zainstalowane czcionki",
   "searchPackageAndImportNamesIn": "Wyszukuje zainstalowane pakiety i klasy bez rozróżniania wielkości liter, do 50 na stronę. Wyniki oznaczone jako not_checked nie zostały zweryfikowane. Wyszukiwanie pakietów może też zwrócić nazwy dystrybucji i pliki pomocnicze.",
   "selectedAuthoringProfileValue": "Wybrany profil tworzenia dokumentu: {value}",

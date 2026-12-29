@@ -6,8 +6,8 @@ description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보�
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "01256201af98"
-translatedFrom: "21af4adbbae7"
+revision: "974f4682cb33"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -417,6 +417,9 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 - `render:fonts:share` — 모두와 공유(관리자 전용)
 
 - 글꼴 의존성 확인 (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - 소스 또는 저장 버전 읽기 전용 진단 — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — `--diagnosis`와 함께 UTF-16 코드 단위 1~32개의 표본 하나를 지정하세요. 런타임에서 글꼴을 하나로 특정할 때만 단독 문자를 확인합니다. 미확인 문자도 지원될 수 있습니다.
+  - `tex_environment` — 관리자에게 TeX 패키지와 언어 지원 확인을 요청한 뒤 다시 시도하세요.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - 관리자 전용 (`render:fonts:write` + `render:fonts:share`)
   - 글꼴 팩 내보내기 — `fonts export pack.bin <id> [ids...]`

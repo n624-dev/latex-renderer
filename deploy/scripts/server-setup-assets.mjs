@@ -58,6 +58,7 @@ export function serverSetupHtml(locale, deliveryAvailable = true) {
 <div id="health"></div><div id="issues"></div>
 <section><h2>${label("currentStatus")}</h2><dl id="readings"></dl>
 <details><summary><span aria-hidden="true">${disclosureIcon}</span>${label("serviceChecks")}</summary><div id="checks"></div></details></section>
+<section id="hostname-return" hidden></section>
 <section><h2>${label("settings")}</h2>
 <div class="line" id="https-policy" hidden><strong>${label("httpsUpdates")}</strong><button type="button" id="open-httpsUpdates">${label("open")}</button></div>
 ${["network", "authentication", "runtime", "idle", "relayHttps", "agent", "points", "ticketKeys", "delivery"].map((key) => `<div class="line"${key === "delivery" && !deliveryAvailable ? " hidden" : ""}><div><strong>${label(key === "agent" ? "optionalChatGptConnection" : key === "authentication" ? "signInMethod" : key)}</strong><small id="hint-${key}"></small></div><button type="button" id="open-${key}">${label(["relayHttps", "agent", "points", "ticketKeys"].includes(key) ? "open" : "change")}</button></div>`).join("")}

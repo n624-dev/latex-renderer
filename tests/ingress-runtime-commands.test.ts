@@ -105,13 +105,19 @@ it.each(["recover-stopped", "recover-online", "apply"])(
     const run = ingressCommandRunner((file, args, options) =>
       io.run(file, check(file, args, options)),
     );
-    expect(
+    const inspect = () =>
       ingressService(
         (file: string, args: string[]) => run(file, args, { timeout: 5000 }),
         snapshot(custom).config.path,
         stopped,
-      ),
-    ).toMatchObject({ pid: stopped ? 0 : 123 });
+      );
+    expect(inspect()).toMatchObject({ pid: stopped ? 0 : 123 });
+    if (!stopped) {
+      // An active listener and unchanged argv cannot replace the command PID.
+      const [start] = values.ExecStartEx as [unknown[]];
+      start[7] = 0;
+      expect(inspect()).toBe(false);
+    }
 
     for (const args of [
       id.map((arg) => arg.replace("2dingress", "2dapi")),

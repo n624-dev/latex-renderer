@@ -1,4 +1,6 @@
 import { claimAuxiliaryWork } from "./auxiliary-work.js";
+import { nextFontRequest, processFontRequest } from "./font-intake.js";
+import { recoverFontLease } from "./font-recovery.js";
 import {
   previewAdmissionPublisher,
   type RendererDatabase,
@@ -425,6 +427,22 @@ export async function runWorker(
       metrics?.waitEnded();
       await recoverExpiredLeases(recoverNow);
       recoverNow = false;
+      if (config.fontInspection) {
+        try {
+          await recoverFontLease(config);
+        } catch {
+          diagnostic({ event: "renderer_worker.font_cleanup_deferred" });
+          await idleDelay();
+          continue;
+        }
+      }
+      const font = config.fontInspection
+        ? await nextFontRequest(
+            config.storageRoot,
+            config.fontInspection.apiUid,
+          )
+        : undefined;
+      if (font) maintenanceOnly = false;
       if (Date.now() >= nextSourceTreeCollection) {
         const starting = nextSourceTreeCollection === 0;
         try {
@@ -478,7 +496,7 @@ export async function runWorker(
         nextPreviewRecovery = Date.now() + 10_000;
       }
       if (isShuttingDown()) break;
-      if (idle && workerHasDemand(database.raw)) {
+      if (idle && (font || workerHasDemand(database.raw))) {
         lastWork = clock();
         maintenanceOnly = false;
       } else if (
@@ -550,6 +568,7 @@ export async function runWorker(
       }
       if (
         (config.hostRuntimeRoot !== undefined &&
+          !font &&
           !workerHasDemand(database.raw, { includeMaintenance: false })) ||
         !(await canClaim())
       ) {
@@ -671,6 +690,7 @@ export async function runWorker(
       }
       const work =
         config.hostRuntimeRoot === undefined ||
+        font ||
         workerHasDemand(database.raw, { includeMaintenance: false })
           ? await withHostRuntimeAdmission(config.hostRuntimeRoot, async () => {
               if (
@@ -722,10 +742,42 @@ export async function runWorker(
                 ...auxiliaryAdmission,
               });
               if (auxiliary) return { auxiliary };
+              // Keep the shared host Runtime lock across all reader mounts.
+              // Require a fresh auxiliary assessment including host buffers.
+              if (
+                font &&
+                !pendingCleanup &&
+                auxiliaryAdmission.allowProbe &&
+                monitor &&
+                !preferRender &&
+                workerClaimsAllowed(database)
+              ) {
+                monitor.sample(0);
+                if (
+                  assessWork(
+                    Math.max(minimumMemory ?? 0, 640 * 1024 ** 2),
+                    storageNeed.auxiliary,
+                  )?.state === "ready"
+                )
+                  return {
+                    font: await processFontRequest(
+                      database,
+                      config,
+                      font,
+                      signal,
+                    ),
+                  };
+              }
               if (!preferRender && admission === "ready")
                 return { job: claimRender() };
             })
           : undefined;
+      if (work?.font !== undefined) {
+        if (!work.font) await idleDelay();
+        lastClaimWasAuxiliary = true;
+        lastWork = clock();
+        continue;
+      }
       const { auxiliary, job } = work ?? {};
       if (auxiliary) {
         lastClaimWasAuxiliary = true;

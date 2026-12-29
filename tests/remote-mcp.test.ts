@@ -483,6 +483,9 @@ describe("Remote MCP HTTP server", () => {
       const reply = parseJsonRpcResponse(wire);
       assertCatalogHeadroom(reply, wire);
       const { result } = reply;
+      const fonts = result.tools?.find(({ name }) => name === "search_fonts");
+      expect(JSON.stringify(fonts)).toContain("check.diagnosis");
+      expect(JSON.stringify(fonts)).toContain("missingCodePoints");
       expect(result.tools?.map(({ name }) => name).sort()).toEqual(
         Object.keys(rendererMcpToolPolicies).sort(),
       );

@@ -1903,3 +1903,107 @@ it("reads the selected issuer's HTTPS terms without enrollment or credentials", 
     read("https://user:password@legal.example.test/terms"),
   ).rejects.toThrow();
 });
+
+it("binds hostname state to authorized overview reads and refuses hostname recovery in Web", async () => {
+  const setupHostname = vi.fn(() =>
+    Promise.resolve({
+      status: "unproven",
+      record: false,
+    }),
+  );
+  const recover = vi.fn();
+  const f = await webFixture(
+    {
+      dashboard: {
+        setupOverview: () => Promise.resolve({ recovery: false }),
+        setupHostname,
+        requireWebRecovery: () =>
+          Promise.reject(new Error("private journal canary")),
+      },
+    },
+    { ...fixture().host, recover },
+  );
+  const url = f.web.origin + "/api/overview";
+  const headers = {
+    Origin: f.web.origin,
+    ...f.headers,
+    "X-Background-Refresh": "1",
+  };
+  expect(
+    (await fetch(url, { headers: { ...headers, "X-CSRF-Token": "" } })).status,
+  ).toBe(403);
+  expect(setupHostname).not.toHaveBeenCalled();
+  const first = await fetch(url, { headers });
+  expect(await first.json()).toMatchObject({
+    hostname: { status: "unproven", record: false },
+  });
+  const tag = first.headers.get("ETag");
+  if (!tag) throw new Error("Missing ETag");
+  setupHostname.mockResolvedValue({ status: "unproven", record: true });
+  const next = await fetch(url, {
+    headers: { ...headers, "If-None-Match": tag },
+  });
+  expect(next.status).toBe(200);
+  expect(await next.json()).toMatchObject({
+    hostname: { status: "unproven", record: true },
+  });
+  const refused = await f.post(
+    "/api/recover",
+    { confirmation: "RECOVER" },
+    f.headers,
+  );
+  expect(refused.ok).toBe(false);
+  expect(await refused.text()).not.toContain("canary");
+  expect(recover).not.toHaveBeenCalled();
+});
+
+it("binds Web recovery on both the prepared host and the replacement network session", async () => {
+  const recover = vi.fn();
+  const prepared = vi.fn(() => Promise.resolve({ committed: false }));
+  const network = vi.fn(() => Promise.resolve({ committed: false }));
+  const base = { ...fixture().host, recover };
+  const f = await webFixture(
+    {
+      openHost: () => ({
+        ...base,
+        scope: "ingress-prepared-host",
+        recoverWeb: network,
+      }),
+    },
+    { ...base, recoverWeb: prepared },
+  );
+  const request = () =>
+    f.post("/api/recover", { confirmation: "RECOVER" }, f.headers);
+  expect(
+    (
+      await f.post(
+        "/api/recover",
+        { confirmation: "RECOVER", source: "terminal" },
+        f.headers,
+      )
+    ).ok,
+  ).toBe(false);
+  expect((await request()).ok).toBe(true);
+  expect(
+    (await f.post("/api/section", { section: "network" }, f.headers)).ok,
+  ).toBe(true);
+  expect((await request()).ok).toBe(true);
+  expect(prepared).toHaveBeenCalledExactlyOnceWith();
+  expect(network).toHaveBeenCalledExactlyOnceWith();
+  expect(recover).not.toHaveBeenCalled();
+});
+
+it("does not substitute terminal recovery when an installed Web adapter lacks the restricted method", async () => {
+  const recover = vi.fn();
+  const f = await webFixture(
+    { dashboard: { requireWebRecovery: () => Promise.resolve() } },
+    { ...fixture().host, recover },
+  );
+  const result = await f.post(
+    "/api/recover",
+    { confirmation: "RECOVER" },
+    f.headers,
+  );
+  expect(result.ok).toBe(false);
+  expect(recover).not.toHaveBeenCalled();
+});

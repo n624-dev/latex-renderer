@@ -53,6 +53,7 @@ function outputStatus(api, runtime) {
 }
 
 const errorClasses = {
+  HOSTNAME_METHODS_UNPROVEN: [3, serverLanguage().t.hostnameUnproven],
   RETURN_TERMINAL_REQUIRED: [2, returnError("RETURN_TERMINAL_REQUIRED")],
   RETURN_CANCELLED: [2, returnError("RETURN_CANCELLED")],
   OIDC_TERMINAL_REQUIRED: [
@@ -923,7 +924,7 @@ async function execute(parsed, context, { input, terminal }, phase) {
         status: result.status,
         ...(result.audit === "failed" ? { audit: "failed" } : {}),
       };
-    } catch {
+    } catch (error) {
       if (dispatched) {
         let pending;
         try {
@@ -932,6 +933,11 @@ async function execute(parsed, context, { input, terminal }, phase) {
           fail("RECOVERY_REQUIRED");
         }
         if (pending !== false) fail("RECOVERY_REQUIRED");
+        if (
+          parsed.operation !== "recover" &&
+          error?.code === "HOSTNAME_METHODS_UNPROVEN"
+        )
+          fail("HOSTNAME_METHODS_UNPROVEN");
       }
       fail("OPERATION_FAILED");
     }
@@ -1437,6 +1443,7 @@ export function publishedInitialResult(result) {
 
 function hostnameError(code) {
   const { t } = serverLanguage();
+  if (code === "HOSTNAME_METHODS_UNPROVEN") return t.hostnameUnproven;
   const status = "server config status";
   if (code === "RETURN_TERMINAL_REQUIRED")
     return formatTerminal(t.terminal, { option: status });

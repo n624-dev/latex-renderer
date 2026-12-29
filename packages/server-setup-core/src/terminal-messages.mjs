@@ -1,6 +1,8 @@
 // Construct only the selected catalog, including in single-file client bundles.
 const catalogs = {
   en: () => ({
+    hostnameUnproven:
+      "Hostname changes and returns are unavailable. The active sign-in methods have not been verified together.",
     hostnameInput:
       "Enter the new HTTPS origin including any nondefault port. Input is hidden.",
     hostnamePlan:
@@ -372,6 +374,8 @@ const catalogs = {
       "Set {field} to 5–1440 minutes, or 0 to disable it. New jobs are rejected if resource shortages prevent all jobs from starting for that long.",
   }),
   ja: () => ({
+    hostnameUnproven:
+      "現在のログイン方法の構成では動作が未確認のため、ホスト名の変更と復帰はできません。",
     hostnameInput:
       "新しい HTTPS オリジンを入力してください。標準以外のポートも含めます。入力は表示されません。",
     hostnamePlan:
@@ -773,6 +777,7 @@ const catalogs = {
       "{field} には 5～1440 分を指定します。資源不足でどのジョブも開始できない状態がその時間続くと新規ジョブを拒否しますが、0 を指定するとこの制限を無効にできます。",
   }),
   "zh-CN": () => ({
+    hostnameUnproven: "当前登录方式的组合尚未验证，无法更改或还原主机名。",
     hostnameInput: "输入新的 HTTPS 源地址，包括非默认端口。输入内容不显示。",
     hostnamePlan:
       "从 {current} 切换到 {target}。检查两个域名的 DNS、证书及适用的 OIDC 回调。",
@@ -1092,6 +1097,8 @@ const catalogs = {
       "请将 {field} 设为 5 至 1440 分钟，设为 0 可关闭限制。如果资源不足导致所有作业在这段时间内都无法启动，服务器将拒绝新作业。",
   }),
   ko: () => ({
+    hostnameUnproven:
+      "현재 로그인 방식 구성이 검증되지 않아 호스트 이름을 변경하거나 복원할 수 없습니다.",
     hostnameInput:
       "새 HTTPS 출처와 기본값이 아닌 포트를 입력하세요. 입력은 표시되지 않습니다.",
     hostnamePlan:
@@ -1473,6 +1480,8 @@ const catalogs = {
       "{field} 값은 5분에서 1440분 사이로 설정하며 0으로 설정하면 제한이 해제됩니다. 자원 부족으로 이 시간 동안 어떤 작업도 시작하지 못하면 새 작업을 거부합니다.",
   }),
   es: () => ({
+    hostnameUnproven:
+      "No se puede cambiar ni restaurar el nombre del servidor. Falta verificar la configuración de inicio de sesión actual.",
     hostnameInput:
       "Introduzca el nuevo origen HTTPS con el puerto si no es el predeterminado. La entrada se oculta.",
     hostnamePlan:
@@ -1870,6 +1879,8 @@ const catalogs = {
       "Configura {field} entre 5 y 1440 minutos, o usa 0 para desactivarlo. Se rechazan los trabajos nuevos si la falta de recursos impide iniciar cualquier trabajo durante ese tiempo.",
   }),
   pt: () => ({
+    hostnameUnproven:
+      "Não é possível alterar ou restaurar o nome do servidor. A configuração de login atual ainda não foi verificada.",
     hostnameInput:
       "Insira a nova origem HTTPS com a porta se não for a padrão. A entrada fica oculta.",
     hostnamePlan:
@@ -2261,6 +2272,8 @@ const catalogs = {
       "Defina {field} entre 5 e 1440 minutos ou use 0 para desativar o limite. Novos trabalhos serão recusados se a falta de recursos impedir o início de qualquer trabalho durante esse período.",
   }),
   fr: () => ({
+    hostnameUnproven:
+      "Impossible de modifier ou de rétablir le nom d’hôte. La configuration de connexion actuelle reste à vérifier.",
     hostnameInput:
       "Saisissez la nouvelle origine HTTPS avec le port si nécessaire. La saisie est masquée.",
     hostnamePlan:
@@ -2678,6 +2691,8 @@ const catalogs = {
       "Réglez {field} entre 5 et 1440 minutes, ou sur 0 pour désactiver la limite. Les nouvelles tâches sont refusées si le manque de ressources empêche toute tâche de démarrer pendant cette durée.",
   }),
   de: () => ({
+    hostnameUnproven:
+      "Der Hostname kann weder geändert noch wiederhergestellt werden. Die aktuellen Anmeldeverfahren wurden in dieser Kombination noch nicht geprüft.",
     hostnameInput:
       "Neuen HTTPS-Ursprung mit abweichendem Port eingeben. Die Eingabe bleibt verborgen.",
     hostnamePlan:
@@ -3110,6 +3125,8 @@ const catalogs = {
       "Setzen Sie {field} auf 5 bis 1440 Minuten oder zum Deaktivieren auf 0. Kann wegen Ressourcenmangels so lange kein Auftrag starten, werden neue Aufträge abgelehnt.",
   }),
   it: () => ({
+    hostnameUnproven:
+      "Impossibile cambiare o ripristinare il nome host. La configurazione di accesso attuale non è ancora stata verificata.",
     hostnameInput:
       "Inserisci la nuova origine HTTPS con la porta se diversa da quella predefinita. Il testo è nascosto.",
     hostnamePlan:
@@ -3504,6 +3521,8 @@ const catalogs = {
       "Imposta {field} tra 5 e 1440 minuti o su 0 per disattivare il limite. Se per tutto questo tempo nessun processo può avviarsi per mancanza di risorse, i nuovi processi vengono rifiutati.",
   }),
   ru: () => ({
+    hostnameUnproven:
+      "Изменить или вернуть имя хоста нельзя. Текущий набор способов входа ещё не проверен.",
     hostnameInput:
       "Введите новый HTTPS-адрес с портом, если он нестандартный. Ввод скрыт.",
     hostnamePlan:
@@ -3899,6 +3918,8 @@ const catalogs = {
       "Укажите для {field} от 5 до 1440 минут или 0 для отключения. Если за это время из-за нехватки ресурсов не удастся запустить ни одного задания, новые задания будут отклоняться.",
   }),
   tr: () => ({
+    hostnameUnproven:
+      "Geçerli oturum açma yöntemleri birlikte doğrulanmadığı için ana bilgisayar adı değiştirilemez veya geri alınamaz.",
     hostnameInput:
       "Yeni HTTPS kaynağını ve standart dışıysa bağlantı noktasını girin. Giriş gizlidir.",
     hostnamePlan:
@@ -4285,6 +4306,8 @@ const catalogs = {
       "{field} değerini 5 ile 1440 dakika arasında ayarlayın veya kapatmak için 0 girin. Kaynak yetersizliği yüzünden bu süre boyunca hiçbir iş başlayamazsa yeni işler reddedilir.",
   }),
   pl: () => ({
+    hostnameUnproven:
+      "Nie można zmienić ani przywrócić nazwy hosta. Obecny zestaw metod logowania nie został jeszcze sprawdzony.",
     hostnameInput:
       "Podaj nowy adres HTTPS z portem, jeśli jest niestandardowy. Wpis jest ukryty.",
     hostnamePlan:
@@ -4671,6 +4694,8 @@ const catalogs = {
       "Ustaw {field} na 5–1440 minut lub 0, aby wyłączyć limit. Nowe zadania są odrzucane, jeśli przez ten czas z braku zasobów nie można uruchomić żadnego zadania.",
   }),
   cs: () => ({
+    hostnameUnproven:
+      "Název hostitele nelze změnit ani obnovit. Aktuální sada způsobů přihlášení zatím nebyla ověřena.",
     hostnameInput:
       "Zadejte novou adresu HTTPS včetně nestandardního portu. Vstup je skrytý.",
     hostnamePlan:
@@ -5049,6 +5074,8 @@ const catalogs = {
       "Nastavte {field} na 5 až 1440 minut nebo na 0 pro vypnutí limitu. Nové úlohy se odmítnou, pokud kvůli nedostatku prostředků po tuto dobu nelze spustit žádnou úlohu.",
   }),
   nl: () => ({
+    hostnameUnproven:
+      "De hostnaam kan niet worden gewijzigd of hersteld. De huidige combinatie van aanmeldmethoden is nog niet getest.",
     hostnameInput:
       "Voer de nieuwe HTTPS-oorsprong in met een eventuele afwijkende poort. Invoer blijft verborgen.",
     hostnamePlan:
@@ -5451,6 +5478,8 @@ const catalogs = {
       "Stel {field} in op 5 tot 1440 minuten of op 0 om de limiet uit te schakelen. Nieuwe taken worden geweigerd als er door een gebrek aan middelen zo lang geen taak kan starten.",
   }),
   sv: () => ({
+    hostnameUnproven:
+      "Värdnamnet kan inte ändras eller återställas. Den aktuella kombinationen av inloggningsmetoder har inte verifierats.",
     hostnameInput:
       "Ange det nya HTTPS-ursprunget med eventuell avvikande port. Inmatningen döljs.",
     hostnamePlan:
@@ -5838,6 +5867,8 @@ const catalogs = {
       "Ange 5–1440 minuter för {field} eller 0 för att stänga av gränsen. Nya jobb nekas om resursbrist hindrar alla jobb från att starta under hela den tiden.",
   }),
   no: () => ({
+    hostnameUnproven:
+      "Vertsnavnet kan ikke endres eller gjenopprettes. Den gjeldende kombinasjonen av påloggingsmetoder er ikke verifisert.",
     hostnameInput:
       "Angi det nye HTTPS-opphavet med eventuell avvikende port. Inndata skjules.",
     hostnamePlan:
@@ -6221,6 +6252,8 @@ const catalogs = {
       "Sett {field} til 5–1440 minutter eller 0 for å slå av grensen. Nye jobber avvises hvis ressursmangel hindrer alle jobber i å starte så lenge.",
   }),
   da: () => ({
+    hostnameUnproven:
+      "Værtsnavnet kan ikke ændres eller gendannes. Den aktuelle kombination af loginmetoder er endnu ikke bekræftet.",
     hostnameInput:
       "Angiv den nye HTTPS-oprindelse med en eventuel anden port. Indtastningen skjules.",
     hostnamePlan:
@@ -6601,6 +6634,8 @@ const catalogs = {
       "Sæt {field} til 5–1440 minutter eller 0 for at slå grænsen fra. Nye job afvises, hvis ressourcemangel i hele perioden forhindrer alle job i at starte.",
   }),
   fi: () => ({
+    hostnameUnproven:
+      "Isäntänimeä ei voi vaihtaa tai palauttaa. Nykyistä kirjautumistapojen yhdistelmää ei ole vielä tarkistettu.",
     hostnameInput:
       "Anna uusi HTTPS-osoite ja mahdollinen poikkeava portti. Syöte piilotetaan.",
     hostnamePlan:

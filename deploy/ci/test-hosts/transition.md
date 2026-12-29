@@ -64,7 +64,8 @@ All cells below still require hosted results. Use the same reviewed branch
 and record its full commit, run ID, attempt and artifact digest. Substitute
 the branch name for `BRANCH`. The `host_test` relay has one ingress flag.
 With `baseline=transition`, `ingress_rehearsal=true` requires the passive
-diagnostics and installed scheduler together. Start with one cell, then
+diagnostics and installed scheduler together, plus a separate guest for
+the hostname checks below. Start with one cell, then
 cover all ten. Use `false` (the default) separately for ordinary restore.
 The last command runs independent hardening contracts, four container
 cells and the supplementary KVM job.
@@ -112,11 +113,19 @@ restore keeps its separate `transition-evidence.jq` contract.
    service exercises exclusive candidate creation, syntax and foreground
    launch, listener ownership and cleanup. The callback sends no requests.
    **ingress-observer** repeats the passive service, procfs and cgroup checks
-   in a CI-only unit. It copies the installed completion profile for this
-   passive step and records `completion-copy`. This cannot prove dispatch. Both
+   in a CI-only unit. The guest loads this copy of the installed completion
+   profile before starting the listener. Both probes require the original
+   `ExecStartEx` PID to match the live master, so the fixture avoids a
+   manager reload between probes. It checks the copy's bytes and compares
+   effective properties before and after the probe. A successful
+   `completion-copy` record cannot prove scheduler dispatch. Both
    probes use the installed command policy. The guest keeps its predecessor
    proxy and uses the CI leaf and key for a dedicated listener on
    `127.0.0.1:8443`. No PEM or raw command output goes into these records.
+   On failure, the last stage identifies the timer or service check,
+   observer setup or start, access check, or property compared before or
+   after execution. For example, `ingress-access-exec-start` identifies
+   the command lookup or validation. It does not identify which field failed.
 3. **ingress-retained** requires a verified commit handoff from the real
    stopped authentication service. The historical hosts use registered
    tools. Only after the helper checks, the fixture exclusively creates
@@ -149,3 +158,59 @@ Repeat the installed matrix with a valid same-boot handoff, both TLS paths and
 a compatible rollback pair before activation. See the
 [restricted runtime review](../../../docs/standalone-ingress.md#restricted-runtime-review-before-activation)
 for the required permissions and exclusions.
+
+## Disposable hostname acceptance
+
+The same branch relay selection runs two jobs per cell, including the
+two additional baselines for `all`. Allow up to 720 runner-minutes per
+selected cell. The second job adds `-hostname` to the artifact name.
+It starts from its own applied candidate because the first guest must
+retain the expired C4 handoff. Neither job supplies restore evidence.
+
+The second job prepares a managed custom HTTPS listener on the guest
+bridge address at port 8443. Only the guest and runner bridge addresses
+are allowed. Both test names resolve directly inside the guest. The
+runner uses the inspected address, verifies the name and pins the same
+disposable TLS leaf on every connection. No port is published.
+
+Require `hostname-evidence.jq` to accept the three transition records
+followed by all six hostname records in order.
+
+1. `hostname-change` and `hostname-return` exercise the password owner.
+2. The guest then links two separate owners to its disposable HTTPS
+   issuer on port 9443. The runner follows the normal OIDC authorization
+   code flow and callback with a separate cookie jar. The issuer accepts
+   only the two registered callbacks and one-use login tickets. Admin
+   verifies the signed ID token through discovery, PKCE and the issuer's
+   public key. No external provider or stored workflow secret is used.
+3. `dual-wrong-owner` requires successful password and OIDC sign-ins
+   as different owners. A commit prompt fails this check. `dual-expired`
+   signs in as the same owner twice and leaves the commit prompt unanswered.
+   Both checks wait for the actual deadline and require terminal failure,
+   unchanged files and return slot, restored HTTPS, provisional hostname
+   refusal and rejection of both revoked sessions.
+4. `dual-change` and `dual-return` require both methods as the same owner
+   in separate sessions, the authenticated Admin read and timely approval.
+
+After each of the four commits the runner checks
+the protected return slot, the retired name's refusal and a fresh OAuth
+authorization with PKCE for each permission set. A read-only grant must
+fail to create the Job with `INSUFFICIENT_SCOPE`. A read and render grant
+must create it. The read-only grant must retrieve its PDF. The runner
+checks the bytes and extracts the exact random text with `pdftotext`.
+The installed database repositories revoke the disposable owners' grants
+and sessions even on a lost response. Check rejection over HTTPS before
+continuing. The guest retires the issuer, identities, client credential
+and password before disposal.
+
+Keep the commit, archive and native package digests, run and attempt,
+configuration digests and all six results together. Require successful
+cleanup and artifact upload. Repeat after any change. Missing results,
+partial runs and failures leave B unproven and block acceptance.
+The branch workflow does not authorize publication or attest to a live
+installation.
+
+This lane covers password alone and password with OIDC. OIDC alone
+requires independent proof. The isolated fixtures in `test_hostname_acceptance.py`
+run through `tests/ci-ingress-rehearsal.test.ts` and hardening discovery.
+They cannot produce hosted results.

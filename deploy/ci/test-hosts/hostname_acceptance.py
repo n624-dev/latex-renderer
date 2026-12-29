@@ -1,0 +1,362 @@
+"""Hosted runner driver. The guest is a separate network namespace and PID 1."""
+from contextlib import contextmanager
+from datetime import datetime
+import errno
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import ssl
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hostname_client import AFTER, BEFORE, ISSUER, ME, Client, digest, render, require
+
+DOCKER = "/usr/bin/docker"
+FIXTURE = "/home/runner/work/transition/deploy/ci/test-hosts/hostname-fixture.mjs"
+ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TERM": "dumb"}
+STAGE = "guard"
+
+
+class Terminal:
+    def __init__(self, fd):
+        self.fd = fd
+        self.pending = b""
+        self.deadline = time.monotonic() + 300
+
+    def line(self):
+        while b"\n" not in self.pending:
+            remaining = self.deadline - time.monotonic()
+            require(remaining > 0 and select.select([self.fd], [], [], remaining)[0])
+            chunk = os.read(self.fd, 4096)
+            require(chunk and len(self.pending) + len(chunk) <= 8192)
+            self.pending += chunk
+        line, self.pending = self.pending.split(b"\n", 1)
+        return line.rstrip(b"\r").decode("ascii")
+
+    def answer(self, phrase):
+        require(not self.pending and time.monotonic() < self.deadline)
+        data = phrase.encode("ascii") + b"\r"
+        require(os.write(self.fd, data) == len(data))
+
+    def finished(self):
+        require(not self.pending)
+        try:
+            require(not os.read(self.fd, 1))
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+
+
+@contextmanager
+def terminal(name, operation, refusal):
+    # Docker allocates a controlling terminal in the guest. Give its client
+    # a private PTY too, so no prompt or answer reaches workflow stdio.
+    require(operation in ("change", "return"))
+    master, slave = os.openpty()
+    try:
+        with subprocess.Popen([DOCKER, "exec", "-it", "--user", "0", name, "/usr/bin/env", "-i",
+                               "LANG=en_US.UTF-8", "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+                               "/usr/bin/n624-latex", "server", "config", "hostname", operation],
+                              stdin=slave, stdout=slave, stderr=slave, env=ENV) as process:
+            os.close(slave)
+            slave = None
+            try:
+                tty = Terminal(master)
+                yield tty
+                require(process.wait(timeout=30) == (4 if refusal else 0))
+                tty.finished()
+            finally:
+                if process.poll() is None:
+                    process.kill()
+    finally:
+        if slave is not None:
+            os.close(slave)
+        os.close(master)
+
+
+def decide(tty, operation, sign_in, seen, dual=False, refusal=None):
+    global STAGE
+    require(refusal is None or (dual and operation == "change" and refusal in ("wrong-owner", "expired")))
+    target, current = (AFTER, BEFORE) if operation == "change" else (BEFORE, AFTER)
+    plan = f"Switch from {current} to {target}. Check DNS, the certificate and any OIDC callbacks for both names."
+
+    def expect(text):
+        require(tty.line() == text)
+
+    def approve(verb, answer=True):
+        prefix = f"To approve, type {verb} {target} "
+        match = re.fullmatch(re.escape(prefix) + "([a-f0-9]{12})", tty.line())
+        require(match and match[1] not in seen)
+        seen.add(match[1])
+        if answer:
+            tty.answer(f"{verb} {target} {match[1]}")
+
+    STAGE = operation + "-plan"
+    if operation == "change":
+        expect("Enter the new HTTPS origin including any nondefault port. Input is hidden.")
+        tty.answer(target)
+    expect(plan)
+    expect("Network exposure  lan")
+    generation = re.fullmatch(r"The operation ID is ([a-f0-9]{48})\.", tty.line())
+    require(generation and generation[1] not in seen)
+    seen.add(generation[1])
+    if operation == "return":
+        expect(f"Saved origin {target} will be replaced or removed.")
+    expect("Apply stops the fixed service set, validates existing credentials/owner and recovers failures. "
+           "No credentials are collected here.")
+    started = time.monotonic_ns()
+    approve(operation.upper())
+    STAGE = operation + "-activation"
+    armed = tty.line()
+    match = re.fullmatch(r"By (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z), open " + re.escape(target) +
+                         r" from the intended network\. Sign in as the same owner with each method in separate "
+                         r"private sessions\. Then open the GET address\.", armed)
+    require(match)
+    expires = datetime.fromisoformat(match[1]).timestamp()
+    remaining = expires - time.time()
+    require(0 < remaining <= 300)
+    tty.deadline = min(tty.deadline, time.monotonic() + remaining)
+    expect("Password  " + target + "/login/")
+    if dual:
+        expect("OIDC  " + target + "/auth/oidc/start")
+    expect("GET " + target + ME)
+    STAGE = operation + "-owner"
+    sign_in()
+    STAGE = operation + "-confirmation"
+    def rollback():
+        # Only observation of a failed command may outlive the decision.
+        # Never send a terminal answer after the deadline.
+        tty.deadline = time.monotonic() + max(0, expires - time.time()) + 180
+        result = json.loads(tty.line())
+        require(time.time() >= expires and result["format"] == 1 and result["ok"] is False and
+                result["error"]["code"] == "OPERATION_FAILED")
+        return generation[1], None
+
+    if refusal == "wrong-owner":
+        return rollback()  # Even a confirmation prompt must fail this case.
+    expect(plan)
+    expect("Network exposure  lan")
+    expect(generation[0])
+    methods = "password, oidc" if dual else "password"
+    expect("Sign-in and owner  " + methods + "  GET " + target + ME + "  200")
+    require(time.time() < expires)
+    if refusal == "expired":
+        approve("COMMIT", answer=False)
+        return rollback()
+    approve("COMMIT")
+    elapsed = (time.monotonic_ns() - started) // 1_000_000
+    require(0 <= elapsed < 300_000 and time.time() < expires)
+    expect("Changes applied. Sign in and test a render.")
+    status = "changed" if operation == "change" else "returned"
+    require(json.loads(tty.line()) == dict(format=1, ok=True, status=status))
+    return generation[1], elapsed
+
+
+def docker(*args):
+    return subprocess.run([DOCKER, *args], check=True, env=ENV, stdin=subprocess.DEVNULL,
+                          capture_output=True, timeout=100).stdout.decode().strip()
+
+
+def guard(env, name):
+    require(env["RUNNER_ENVIRONMENT"] == "github-hosted" and env["GITHUB_ACTIONS"] == "true" and
+            env["INGRESS_REHEARSAL"] == env["HOSTNAME_ACCEPTANCE"] == "true" and
+            env["GITHUB_REF"].startswith("refs/heads/") and
+            env["GITHUB_WORKFLOW_REF"].endswith("/server-update-validation.yml@" + env["GITHUB_REF"]) and
+            re.fullmatch(r"stage0-host-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", name) and
+            re.fullmatch(r"[1-9]\d*", env["GITHUB_RUN_ID"]) and
+            re.fullmatch(r"[1-9]\d*", env["GITHUB_RUN_ATTEMPT"]))
+
+
+@contextmanager
+def credentials(action, client, password_session=None, refusal=None, restored=None):
+    # Revoke from the guest even if the terminal, exchange or transport
+    # failed before the client learned which credentials were issued.
+    try:
+        yield
+    finally:
+        revoked = action("revoke")
+    require(revoked["grants"] == (0 if refusal else 2) and revoked["sessions"] >= (2 if password_session else 1))
+    if password_session:
+        require(revoked["otherSessions"] == (1 if refusal == "wrong-owner" else 0))
+        # Test both retired sessions against the active Admin endpoint on
+        # this same pinned installation, including after failed activation.
+        for session in (client, password_session):
+            session.verify_session_revoked(restored or client)
+    if not refusal:
+        client.verify_revoked()
+
+
+@contextmanager
+def provider(cid, bridge, issuer):
+    source = Path(__file__).with_name("hostname-provider.mjs").read_bytes()
+    args = [DOCKER, "exec", "-i", "--user", "latex-renderer", "--workdir", "/opt/latex-renderer/current",
+            cid, "/usr/local/bin/node", "--input-type=module", "-", *bridge.split()]
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          env=ENV) as process:
+        try:
+            process.stdin.write(source)
+            process.stdin.close()
+            require(select.select([process.stdout], [], [], 20)[0])
+            ready = json.loads(process.stdout.readline(512))
+            tickets = ready["tickets"]
+            require(len(tickets) == 4 and len(set(tickets + [ready["stop"]])) == 5)
+            try:
+                yield iter(tickets)
+            finally:
+                issuer.request("/close", 204, data={}, headers={"Authorization": "Bearer " + ready["stop"]})
+                require(process.wait(timeout=10) == 0)
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+def run(name, package):
+    global STAGE
+    env = os.environ
+    guard(env, name)
+    require(os.geteuid() != 0 and sys.flags.isolated and sys.flags.no_site)
+    require(re.fullmatch("[0-9a-f]{64}", package))
+    cid = docker("inspect", "--format", "{{.Id}}", name)
+    require(re.fullmatch("[0-9a-f]{64}", cid))
+    network = json.loads(docker("inspect", "--format", "{{json .NetworkSettings.Networks}}", cid))
+    require(list(network) == ["bridge"])
+    bridge = network["bridge"]["IPAddress"] + " " + network["bridge"]["Gateway"]
+    for value in bridge.split():
+        ip = ipaddress.IPv4Address(value)
+        require(ip.is_private and not ip.is_loopback and not ip.is_link_local)
+    run_id = env["GITHUB_RUN_ID"]
+    tag = env["RELEASE_TAG"]
+    version = tag[1:]
+    commit = env["SOURCE_COMMIT"]
+    launcher = digest((Path(__file__).resolve().parents[2] / "apt/launcher.sh").read_bytes())
+
+    def guest(*args):
+        return docker("exec", cid, *args)
+
+    def action(command):
+        return json.loads(docker("exec", "-e", "GITHUB_RUN_ID=" + run_id, cid,
+                                 "/usr/local/bin/node", FIXTURE, command))
+
+    def inspect():
+        value = action("inspect")
+        require(value["bridge"] == bridge and value["mode"] == env["TRANSITION_MODE"] and
+                value["commit"] == commit and value["version"] == version and
+                value["release"] == "/opt/latex-renderer/releases/" + tag + "-" + commit[:12] and
+                guest("sha256sum", "/usr/bin/n624-latex").split()[0] == launcher and
+                guest("dpkg-query", "-W", "-f=${db:Status-Status} ${Architecture} ${Version}", "n624-latex") ==
+                "installed " + env["CI_ARCHITECTURE"] + " " + version.replace("-rc.", "~rc.") and
+                guest("sh", "-ec", 'set -- /repo/*.deb; test "$#" = 1; sha256sum "$1"').split()[0] == package)
+        return value
+
+    STAGE = "installation"
+    records = []
+    try:
+        initial = inspect()
+        require(initial["origin"] == BEFORE and initial["prior"] is None)
+        applied = json.loads(guest("tail", "-n", "1", "/var/lib/transition.jsonl"))
+        require(applied["phase"] == "applied" and applied["commit"] == commit and
+                re.fullmatch("sha256:[a-f0-9]{64}", applied["digest"]) and
+                re.fullmatch("[a-f0-9]{64}", applied["slot"]) and applied["slot"] == initial["slot"] and
+                re.fullmatch("[a-f0-9]{32}", applied["boot"]) and
+                guest("systemctl", "show", "--property=InvocationID", "--value", "stage0-record.service") ==
+                applied["boot"])
+        leaf = initial["leaf"]
+        pem = guest("cat", "/etc/latex-renderer/secrets/https-cert.pem")
+        require(digest(ssl.PEM_cert_to_DER_cert(pem)) == leaf)
+        password = guest("cat", "/etc/latex-renderer/ci/password")
+        require(re.fullmatch(r"[a-zA-Z0-9_-]{43}", password))
+        seen = set()
+        issuer = Client(ISSUER, bridge, pem, leaf)
+        owner = initial["ownerId"]
+
+        def pair(base, tickets=None, other_owner=None):
+            global STAGE
+            dual = tickets is not None
+            require(base["origin"] == BEFORE and base["prior"] is None and base["oidcEnabled"] is dual and
+                    all(base[k] == initial[k] for k in ("leaf", "ownerId", "slot")))
+            restored = Client(BEFORE, bridge, pem, leaf, dual)
+            restored.check_origin()
+            methods = ["password", "oidc"] if dual else ["password"]
+            cases = ["wrong-owner", "expired"] if dual else []
+            for case in cases + ["change", "return"]:
+                refusal = case if case in cases else None
+                operation = "return" if case == "return" else "change"
+                target = BEFORE if operation == "return" else AFTER
+                client = Client(target, bridge, pem, leaf, dual)
+                password_session = Client(target, bridge, pem, leaf, dual) if dual else None
+
+                def login():
+                    (password_session or client).sign_in(owner, password)
+                    if dual:
+                        who = other_owner if case == "wrong-owner" else owner
+                        client.sign_in_oidc(issuer, next(tickets), who)
+                        require(client.cookie != password_session.cookie)
+                        password_session.read_owner(owner)
+
+                with credentials(action, client, password_session, refusal, restored if refusal else None):
+                    with terminal(cid, operation, refusal) as tty:
+                        generation, elapsed = decide(tty, operation, login, seen, dual, refusal)
+                    STAGE = case + "-installed"
+                    installed = inspect()
+                    origin = BEFORE if refusal else target
+                    require(installed["origin"] == origin and
+                            all(installed[k] == base[k] for k in ("leaf", "ownerId", "policy", "slot", "oidcEnabled")))
+                    inactive = BEFORE if origin == AFTER else AFTER
+                    Client(inactive, bridge, pem, leaf, dual).request("/auth/config", 421)
+                    if refusal:
+                        require(installed == base and elapsed is None)
+                        restored.check_origin()
+                        result = dict(rolledBack=True)
+                    else:
+                        if operation == "change":
+                            require(installed["prior"]["previousOrigin"] == BEFORE and
+                                    installed["prior"]["generation"] == generation)
+                        else:
+                            require(installed["prior"] is None)
+                        STAGE = case + "-remote"
+                        result = dict(confirmationMs=elapsed, authorized="create_render", denied="INSUFFICIENT_SCOPE",
+                                      **render(client, version))
+                    require(inspect() == installed)
+                    STAGE = case + "-revocation"
+                phase = ("dual-" if dual else "hostname-") + case
+                records.append(dict(phase=phase, origin=origin, generation=digest(generation.encode()),
+                                    commit=commit, tag=tag, digest=applied["digest"], package=package,
+                                    boot=applied["boot"], slot=applied["slot"], image=env["HOST_LABEL"],
+                                    mode=env["TRANSITION_MODE"], architecture=env["CI_ARCHITECTURE"],
+                                    run=run_id + "/" + env["GITHUB_RUN_ATTEMPT"], leaf=leaf, policy=installed["policy"],
+                                    configuration=installed["configuration"], scope="lan", methods=methods,
+                                    callback=target + "/auth/oidc/callback" if dual else None,
+                                    admin=200, revoked=True, **result))
+
+        pair(initial)
+        STAGE = "provision-issuer"
+        other = action("dual")["other"]
+        require(other != owner and re.fullmatch("user_[a-f0-9]{32}", other))
+        with provider(cid, bridge, issuer) as tickets:
+            require(action("activate") == {"activated": True})
+            pair(inspect(), tickets, other)
+        for field in ("job", "source", "output", "configuration"):
+            require(len({record[field] for record in records if "job" in record}) == 4)
+        STAGE = "retirement"
+    finally:
+        require(action("retire") == dict(grants=0, sessions=0, otherSessions=0))
+    for record in records:
+        print(json.dumps(record, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    def interrupted(*_):
+        raise InterruptedError()
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        run(*sys.argv[1:])
+    except BaseException:
+        # Exceptions may contain terminal answers, cookies or HTTP bodies.
+        print("Disposable hostname acceptance failed at " + STAGE, file=sys.stderr)
+        sys.exit(1)

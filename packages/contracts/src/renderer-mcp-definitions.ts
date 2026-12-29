@@ -1,7 +1,7 @@
 import {
   retentionSchema,
-  fontCheckSchema,
-  fontReportSchema,
+  fontCheckRequestSchema,
+  fontCheckResponseSchema,
   fontIdsSchema,
   fontIdSchema,
   fontDetailSchema,
@@ -2659,7 +2659,7 @@ function rendererMcpEnvironmentToolDefinitions(
         translate("fontSelection"),
       inputSchema: z
         .strictObject({
-          check: fontCheckSchema.optional(),
+          check: fontCheckRequestSchema.optional(),
           collection: z.literal("registered").optional(),
           fontId: fontIdSchema.optional(),
           pageSize: z.int().min(1).max(50).optional(),
@@ -2690,7 +2690,7 @@ function rendererMcpEnvironmentToolDefinitions(
         "search_fonts",
         z
           .object({
-            report: fontReportSchema.optional(),
+            report: fontCheckResponseSchema.optional(),
             search: searchResult.extend({ font: fontDetailSchema.optional() }),
           })
           .strict(),

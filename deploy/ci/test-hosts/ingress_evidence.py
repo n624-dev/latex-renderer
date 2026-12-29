@@ -26,6 +26,15 @@ EVIDENCE = Path("/var/lib/transition.jsonl")
 SOURCE = Path("/home/runner/work/transition/deploy/scripts")
 PYTHON = ["/usr/bin/python3", "-I", "-B", "-S"]
 ACCESS = "/usr/local/lib/ingress-access.mjs"
+STAGE = Path("/run/transition-stage")
+OBSERVER = Path("/run/systemd/system/stage0-ingress-check.service")
+PROFILE_PROPERTIES = ("User", "Group", "ProtectSystem", "ProtectHome", "ReadWritePaths", "PrivateNetwork",
+                      "PrivateTmp", "ProtectProc", "ProcSubset", "CapabilityBoundingSet", "NoNewPrivileges")
+# The service reports only an exit status. Reserve 39 for an unknown check.
+ACCESS_BASE = 40
+ACCESS_STAGES = ("guest", "imports", "lock", "idle", "configuration", "runtime", "modules", "account",
+                 "service", "exec-start", "interface", "workers", "cgroup", "signals", "io", "tcp", "file",
+                 "compare-service", "compare-sample", "final-idle", "release")
 GUARDS = ("refresh-host-runtime.mjs", "server-install-files.mjs", "server-install-store.mjs",
           "release-retention.mjs", "host-mutation-policy.mjs", "inherited-mutation-lock.mjs",
           "mutation-lock.mjs", "host-runtime-generation.mjs", "host-mutation-boot.mjs",
@@ -35,6 +44,10 @@ GUARDS = ("refresh-host-runtime.mjs", "server-install-files.mjs", "server-instal
 def require(condition):
     if not condition:
         raise ValueError("Missing restricted ingress evidence")
+
+
+def stage(detail):
+    STAGE.write_text("ingress-" + detail)
 
 
 def runtime():
@@ -147,39 +160,114 @@ def observer_profile(contents, profile=AUTH):
     return lines
 
 
-def sandbox(command, profile=AUTH):
-    lines = observer_profile(run("/usr/bin/systemctl", "cat", profile), profile)
-    name = "stage0-ingress-check.service"
-    with Path("/run/systemd/system", name).open("x") as unit:
-        unit.write("\n".join([*lines, "[Service]", "ExecStart=", "ExecStart=" + command,
-                              "RemainAfterExit=yes", "StandardOutput=null", "StandardError=null", ""]))
+def observer_command(node):
+    stages = ",".join(ACCESS_STAGES)
+    return (f"""{node} --input-type=module -e "import {{onlineAccess}} from '{ACCESS}'; """
+            f"""await onlineAccess().catch(e => {{ process.exitCode = {ACCESS_BASE} + '{stages}'.split(',').indexOf(e.stage) }})" """)
+
+
+def observer_unit(command, profile):
+    stage("observer-cat")
+    contents = run("/usr/bin/systemctl", "cat", profile)
+    stage("observer-profile")
+    lines = observer_profile(contents, profile)
+    return "\n".join([*lines, "[Service]", "ExecStart=", "ExecStart=" + command,
+                      "RemainAfterExit=yes", "StandardOutput=null", "StandardError=null", ""])
+
+
+def install_observer(contents):
+    stage("observer-create")
+    with OBSERVER.open("x") as unit:
+        unit.write(contents)
+    stage("observer-reload")
     run("/usr/bin/systemctl", "daemon-reload")
-    run("/usr/bin/systemctl", "start", name)
-    for key in ("User", "Group", "ProtectSystem", "ProtectHome", "ReadWritePaths", "PrivateNetwork",
-                "PrivateTmp", "ProtectProc", "ProcSubset", "CapabilityBoundingSet", "NoNewPrivileges"):
-        value = show(name, key)
+
+
+def prepare_observer(guard):
+    # Both probes require the live listener's ExecStartEx PID. Never reload
+    # the manager between starting that listener and sampling its commands.
+    installed_profile(guard)
+    stage("observer-runtime")
+    with guard.GenerationPins() as pins:
+        require(guard.independent_runtime())
+        node, _ = guard.active_node(pins)
+        install_observer(observer_unit(observer_command(node), ONLINE))
+    stage("listener")
+
+
+def compare_profile(profile, when):
+    for key in PROFILE_PROPERTIES:
+        stage(when + "-" + key.lower())
+        value = show(OBSERVER.name, key)
         require(value and value == show(profile, key))
+
+
+def check_fragment(unit, path, prefix):
+    stage(prefix + "fragment")
+    require(show(unit, "FragmentPath") == path)
+    stage(prefix + "dropins")
+    require(not show(unit, "DropInPaths"))
+    stage(prefix + "stale")
+    require(show(unit, "NeedDaemonReload") == "no")
+    stage(prefix + "loaded")
+    require(show(unit, "LoadState") == "loaded")
+
+
+def sandbox(command, profile=AUTH):
+    contents = observer_unit(command, profile)
+    if profile == AUTH:
+        # This boot's real scheduler result has already been checked.
+        install_observer(contents)
+    name = OBSERVER.name
+    check_fragment(name, str(OBSERVER), "observer-")
+    stage("observer-bytes")
+    require(OBSERVER.read_bytes() == contents.encode())
+    stage("observer-inactive")
+    require(show(name, "ActiveState") == "inactive")
+    compare_profile(profile, "before")
+    stage("observer-start")
+    try:
+        run("/usr/bin/systemctl", "start", name)
+    except subprocess.CalledProcessError:
+        if show(name, "Result") == "exit-code" and show(name, "ExecMainCode") == "1":
+            status = show(name, "ExecMainStatus")
+            codes = {str(i): step for i, step in enumerate(ACCESS_STAGES, ACCESS_BASE)}
+            if profile == ONLINE and status in codes:
+                stage("access-" + codes[status])
+            elif status in ("1", str(ACCESS_BASE - 1)):
+                stage("observer-access")
+        raise
+    compare_profile(profile, "after")
+    stage("observer-result")
     require(show(name, "Result") == "success" and show(name, "ActiveState") == "active")
+    require(show(name, "SubState") == "exited" and show(name, "ExecMainStatus") == "0")
 
 
 def installed_profile(guard):
     root = "/etc/systemd/system/"
-    for unit in (TIMER, ONLINE):
+    units = ((TIMER, "timer-"), (ONLINE, "service-"))
+    for unit, prefix in units:
         path = root + unit
-        require(show(unit, "FragmentPath") == path and not show(unit, "DropInPaths"))
-        require(show(unit, "NeedDaemonReload") == "no" and show(unit, "LoadState") == "loaded")
+        check_fragment(unit, path, prefix)
+        stage(prefix + "manual")
         require(show(unit, "RefuseManualStart") == "yes")
+        stage(prefix + "bytes")
         with guard.open_sealed(path) as (_, fd):
             require(guard.sha256(fd) == hashlib.sha256((SOURCE.parent / "systemd" / unit).read_bytes()).hexdigest())
+    stage("timer-link")
     require(os.readlink(root + "timers.target.wants/" + TIMER) == "../" + TIMER)
-    for unit in (TIMER, ONLINE):
+    for unit, prefix in units:
         for key in ("Requires", "Wants", "Before"):
+            stage(prefix + key.lower())
             edges = set(show(unit, key).split())
             if unit == TIMER and key == "Before":
                 edges.discard(ONLINE)  # implicit timer ordering
             require(not any(edge.startswith("latex-renderer-") or edge == "multi-user.target" for edge in edges))
-    require(show(ONLINE, "User") == "root" and show(ONLINE, "Group") == "latex-renderer")
-    require(show(ONLINE, "ProtectSystem") == "strict" and show(ONLINE, "NoNewPrivileges") == "yes")
+    for key, expected in (("User", "root"), ("Group", "latex-renderer"), ("ProtectSystem", "strict"),
+                          ("NoNewPrivileges", "yes")):
+        stage("service-" + key.lower())
+        require(show(ONLINE, key) == expected)
+    stage("service-readwritepaths")
     require(show(ONLINE, "ReadWritePaths").removeprefix("-") == SETTINGS + "installation-transaction")
 
 
@@ -192,13 +280,17 @@ def scheduled_refusal(guard):
         require(time.monotonic() < deadline)
         time.sleep(1)
     installed_profile(guard)
+    stage("timer-elapsed")
     require(show(TIMER, "ActiveState") == "active" and show(TIMER, "SubState") == "elapsed")
+    stage("timer-trigger")
     require(show(TIMER, "Triggers") == ONLINE and show(ONLINE, "TriggeredBy") == TIMER)
     require({"multi-user.target", AUTH} <= set(show(ONLINE, "After").split()))
+    stage("timer-order")
     trigger = int(show(TIMER, "LastTriggerUSecMonotonic"))
     ready = int(show("multi-user.target", "ActiveEnterTimestampMonotonic"))
     start = int(show(ONLINE, "ExecMainStartTimestampMonotonic"))
     require(0 < trigger <= start and 0 < ready <= start)
+    stage("service-refusal")
     require(show(ONLINE, "Result") == "exit-code" and show(ONLINE, "ExecMainStatus") == str(os.EX_CONFIG))
     return dict(timer=TIMER, service=ONLINE, afterTarget=True, status=os.EX_CONFIG)
 
@@ -228,15 +320,14 @@ def access(guard, rollback):
         previous.revalidate()
         require(guard.independent_runtime())
         node, _ = guard.active_node(pins)
-    Path("/run/transition-stage").write_text("ingress-helper")
+    stage("helper")
     run(*command)
     record("ingress-helper", image=freedesktop_os_release()["ID"], selected=True, rollback=rollback_ok,
            controller="strict", runtime="registered", updateRefusal="rollback-incompatible",
            candidate=True, proc=True, cgroup=True)
-    Path("/run/transition-stage").write_text("ingress-observer")
     installed_profile(guard)
-    sandbox(f"""{node} --input-type=module -e "import {{onlineAccess}} from '{ACCESS}'; await onlineAccess()" """,
-            ONLINE)
+    sandbox(observer_command(node), ONLINE)
+    stage("observer-record")
     record("ingress-observer", profile="completion-copy", proc=True, cgroup=True)
 
 
@@ -306,9 +397,11 @@ def expired(guard):
     require(show(AUTH, "ExecMainStatus") == "1")
     # Observe PID 1's result before the diagnostic unit reloads the manager.
     result = scheduled_refusal(guard)
+    stage("expired-before")
     before = handoff(guard, expired=True)
     require(before["lock"] != retained["lock"] and before["files"] == retained["files"])
     sandbox(" ".join(PYTHON) + f""" -c "import runpy; runpy.run_path('{HERE}')['refuse_expired']()" """)
+    stage("expired-after")
     require(handoff(guard, expired=True) == before)
     record("ingress-expired", stoppedRefused=True, onlineRefused=True, diagnosticRefused=True, **before, **result)
 
@@ -320,6 +413,8 @@ if __name__ == "__main__":
         elif sys.argv[1:] == ["retained"]:
             require(show(AUTH, "Result") == "success" and show(AUTH, "ActiveState") == "active")
             record("ingress-retained", runtime="confirmed-fixture", **handoff(runtime()))
+        elif sys.argv[1:] == ["prepare-observer"]:
+            prepare_observer(runtime())
         elif len(sys.argv) == 3 and sys.argv[1] == "access":
             access(runtime(), sys.argv[2])
         else:

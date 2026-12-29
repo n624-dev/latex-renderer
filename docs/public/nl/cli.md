@@ -6,8 +6,8 @@ description: Compileer TeX vanuit de terminal en download PDF's, logboeken en vo
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "f3b494cc2253"
-translatedFrom: "21af4adbbae7"
+revision: "4c7f19f37627"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -417,6 +417,9 @@ Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies uni
 - `render:fonts:share` — Delen met iedereen (alleen beheerders)
 
 - Vereiste lettertypen controleren (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Bron of revisie onderzoeken zonder wijzigingen — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Geef met `--diagnosis` één voorbeeld van 1–32 UTF-16-code-eenheden op. Alleen losse tekens worden gecontroleerd als de Runtime één lettertypevariant herkent. Ongecontroleerde tekens kunnen beschikbaar zijn.
+  - `tex_environment` — Vraag de beheerder de TeX-pakketten en taalondersteuning te controleren en probeer het opnieuw.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Alleen beheerders (`render:fonts:write` + `render:fonts:share`)
   - Lettertypepakket exporteren — `fonts export pack.bin <id> [ids...]`

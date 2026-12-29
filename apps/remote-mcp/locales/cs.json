@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "Naplánuje odstranění vlastní ukončené úlohy Remote MCP.",
   "searchAvailableLatexPackages": "Hledat balíčky a třídy",
   "fontSelection": "Zkontrolovat potřebná písma (check → report). V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy souborů a stylů musí být různé. Musí se lišit tloušťka, sklon nebo šířka. Variabilní písmo vyberte jako jediné z dané rodiny.",
-  "searchInstalledFontFamilyNamesIn": "Vyhledá názvy po nejvýše 50 na stránku: nainstalované rodiny písem Pomocí collection=registered bez query získáte ID pro fontIds. Pro podrobnosti zadejte do fontId ID ze stejného připojení. Pro variabilní písma použijte LuaLaTeX. Barevná písma nejsou podporována. Výsledky označené jako not_checked nejsou ověřené.",
+  "searchInstalledFontFamilyNamesIn": "Tipy k prostředí TeX získáte pomocí check.diagnosis. Vyhledá názvy po nejvýše 50 na stránku: nainstalované rodiny písem Pomocí collection=registered bez query získáte ID pro fontIds. Pro podrobnosti zadejte do fontId ID ze stejného připojení. Pro variabilní písma použijte LuaLaTeX. Barevná písma nejsou podporována. Výsledky označené jako not_checked nejsou ověřené.",
   "searchInstalledFonts": "Vyhledat nainstalovaná písma",
   "searchPackageAndImportNamesIn": "Hledá nainstalované balíčky a třídy bez rozlišení velikosti písmen, až 50 na stránku. Výsledky označené jako not_checked nejsou ověřené. Při hledání balíčků se mohou zobrazit také názvy distribucí a pomocné soubory.",
   "selectedAuthoringProfileValue": "Vybraný profil pro tvorbu: {value}",

@@ -685,17 +685,217 @@ describe("public gateway wire", () => {
     };
     const checked = await gateway.call("search_fonts", { check });
     expect(JSON.stringify(checked)).not.toContain(font.id);
-    const report = checked.result.structuredContent.result?.report as {
-      unavailable: string[];
-      candidates: { id: string }[];
-      selectionIssues: { id: string }[];
+    expect(checked.result.structuredContent.result).not.toHaveProperty(
+      "report.diagnosis",
+    );
+    const optIn = { ...check, diagnosis: {} };
+    gateway.forward.mockClear();
+    for (const fontId of [font.id, gateway.sealOther(font.id)]) {
+      const refused = await gateway.call("search_fonts", {
+        check: { ...optIn, fontIds: [fontId] },
+      });
+      expect(refused.result.structuredContent.error?.code).toBe(
+        "invalid_reference",
+      );
+      expect(JSON.stringify(refused)).not.toContain(font.id);
+    }
+    expect(gateway.forward).not.toHaveBeenCalled();
+    const diagnosed = await gateway.call("search_fonts", { check: optIn });
+    expect(JSON.stringify(diagnosed)).not.toContain(font.id);
+    expect(diagnosed.result.structuredContent.result).toHaveProperty(
+      "report.diagnosis.items",
+    );
+    for (const reply of [checked, diagnosed]) {
+      const report = reply.result.structuredContent.result?.report as {
+        unavailable: string[];
+        candidates: { id: string }[];
+        selectionIssues: { id: string }[];
+      };
+      for (const id of [
+        report.unavailable[0],
+        report.candidates[0]?.id,
+        report.selectionIssues[0]?.id,
+      ])
+        expect(gateway.open(id ?? "")).toBe(font.id);
+    }
+  });
+
+  it("rechecks the same Source and saved revision on direct and public read-only calls", async () => {
+    await using fixture = await rendererFixture();
+    const { storage, renders, gateway, direct, userId } = fixture;
+    const root = join(storage, "environment");
+    await mkdir(root, { recursive: true });
+    await writeFile(
+      join(root, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: "renderer:test",
+        entries:
+          "package\tamsmath\nfont\tMath\tRegular\t41\nfont\tLatin\tRegular\t41\n",
+      }),
+    );
+    const owner = { userId, scopes: ["mcp:render", "mcp:read"] } as const;
+    const entrypoint = "main.tex";
+    const sourceId = (
+      await renders.createSource(owner, [
+        {
+          path: entrypoint,
+          text: "\\usepackage{unicode-math}\n\\setmathfont{Math}\n\\setmainfont{Latin}",
+        },
+      ])
+    ).id;
+    const projectId = renders.createProject(owner, "Fonts").id;
+    const engine = "xelatex";
+    const revisionId = renders.attachProjectRevision(owner, {
+      sourceId,
+      projectId,
+      entrypoint,
+      engine,
+      displayName: "Fonts",
+      originalFilename: "files.zip",
+      outputs: ["pdf"],
+    }).id;
+    const diagnosis = { characters: "A字" };
+    const expected = {
+      truncated: false,
+      items: [
+        {
+          state: "tex_environment",
+          guidance: { action: "tex_environment", packageId: "unicode-math" },
+        },
+        {
+          state: "missing_glyphs",
+          coverage: {
+            checked: 2,
+            missingCodePoints: ["U+5B57"],
+            uncheckedCodePoints: [],
+          },
+        },
+      ],
     };
-    for (const id of [
-      report.unavailable[0],
-      report.candidates[0]?.id,
-      report.selectionIssues[0]?.id,
-    ])
-      expect(gateway.open(id ?? "")).toBe(font.id);
+    const name = "search_fonts";
+    const listing = await gateway.catalog();
+    assertCatalogHeadroom(listing);
+    const tool = listing.result.tools.find((item) => item.name === name);
+    if (!tool) throw new Error("Missing font search");
+    const accepts = new Ajv2020().compile(tool.inputSchema);
+    for (const [raw, check] of [
+      [
+        { sourceId, entrypoint, engine, diagnosis },
+        { sourceId: gateway.seal(sourceId), entrypoint, engine, diagnosis },
+      ],
+      [
+        { projectId, revisionId, diagnosis },
+        {
+          projectId: gateway.seal(projectId),
+          revisionId: gateway.seal(revisionId),
+          diagnosis,
+        },
+      ],
+    ] as const) {
+      expect(accepts({ check })).toBe(true);
+      expect(accepts({ check: raw })).toBe(false);
+      const reply = await direct(name, { check: raw });
+      expect(reply.result.structuredContent.result).toMatchObject({
+        report: { diagnosis: expected },
+      });
+      expect(reply.result.content[0]?.text).toContain("unicode-math");
+      gateway.forward.mockClear();
+      for (const refused of [
+        await gateway.call(name, { check: raw }),
+        await gateway.call(name, { check }, true),
+      ])
+        expect(refused.result.structuredContent.error?.code).toBe(
+          "invalid_reference",
+        );
+      expect(gateway.forward).not.toHaveBeenCalled();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await gateway.call(name, { check });
+        expect(result.result.structuredContent.result).toEqual(
+          reply.result.structuredContent.result,
+        );
+        const wire = JSON.stringify(result);
+        expect(wire).not.toMatch(
+          /(?:source|project|revision|font)_[a-f0-9]{32}|A字|amsmath|renderer:test/,
+        );
+        expect(Buffer.byteLength(wire)).toBeLessThan(16 * 1024);
+      }
+      expect(gateway.forward).toHaveBeenCalledTimes(2);
+      expect(gateway.forward.mock.lastCall?.[0].operation).toMatchObject({
+        name,
+        arguments: { check: raw },
+      });
+    }
+    const invalid = await gateway.call(name, {
+      check: {
+        projectId: gateway.seal(projectId),
+        revisionId: gateway.seal(revisionId),
+        diagnosis: { characters: "private".repeat(5) },
+      },
+    });
+    expect(invalid.result.isError).toBe(true);
+    expect(JSON.stringify(invalid)).not.toContain("private");
+  });
+
+  it("refuses private evidence and reports older renderers without retrying a different check", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const gateway = catalogFixture(store);
+      const check = {
+        projectId: gateway.seal("project_" + "a".repeat(32)),
+        revisionId: gateway.seal("revision_" + "b".repeat(32)),
+        diagnosis: {},
+      };
+      const report = {
+        engine: "xelatex",
+        items: [],
+        candidates: [],
+        unavailable: [],
+        selectionIssues: [],
+        truncated: false,
+      };
+      for (const [extension, code] of [
+        [{}, "renderer_upgrade_required"],
+        [
+          {
+            diagnosis: {
+              items: [],
+              truncated: false,
+              evidence: "private-evidence",
+            },
+          },
+          "renderer_unavailable",
+        ],
+        [
+          {
+            diagnosis: {
+              items: Array.from({ length: 65 }, () => ({ state: "missing" })),
+              truncated: true,
+            },
+          },
+          "renderer_unavailable",
+        ],
+      ] as const) {
+        gateway.forward.mockResolvedValueOnce({
+          result: {
+            structuredContent: {
+              success: true,
+              operation: "search_fonts",
+              result: {
+                report: { ...report, ...extension },
+                search: { query: "check", matches: [], nextCursor: null },
+              },
+            },
+          },
+        });
+        const reply = await gateway.call("search_fonts", { check });
+        expect(reply.result.structuredContent.error?.code).toBe(code);
+        expect(JSON.stringify(reply)).not.toContain("private-evidence");
+      }
+      expect(gateway.forward).toHaveBeenCalledTimes(3);
+    } finally {
+      store.close();
+    }
   });
 
   it("shares references across grants for one client without sharing permissions", async () => {

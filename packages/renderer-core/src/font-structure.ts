@@ -75,7 +75,7 @@ function names(data: Buffer) {
 
 // SFNT checksums use zero padding and a zeroed head.checkSumAdjustment.
 // Each distinct span is visited once, including for shared collection tables.
-function checksum(bytes: Buffer, head: boolean) {
+export function checksum(bytes: Buffer, head: boolean) {
   let sum = 0;
   for (let i = 0; i < bytes.length; i += 4) {
     if (head && i === 8) continue;
@@ -190,11 +190,14 @@ function checkRanges(
   check(format !== 4 || previous === 0xffff, "Unterminated character map");
 }
 
+type GlyphObserver = (count: number, cmap: Buffer) => void;
+
 function inspectFace(
   index: number,
   tables: Map<string, Buffer>,
   cff: boolean,
   budget: { records: number },
+  observeGlyphs?: GlyphObserver,
 ): FontFace {
   function required(tag: string, minimum: number) {
     const bytes = tables.get(tag);
@@ -314,6 +317,7 @@ function inspectFace(
     "Invalid font width or weight",
   );
   check(!oblique || !(selection & 1), "Conflicting font slant");
+  observeGlyphs?.(count, cmap);
   return {
     index,
     ...names(required("name", 6)),
@@ -331,7 +335,11 @@ function inspectFace(
 }
 
 // This reads structure and names only. Glyph programs are never interpreted here.
-export function inspectStructure(ext: string, data: Buffer): FontFace[] {
+export function inspectStructure(
+  ext: string,
+  data: Buffer,
+  observeGlyphs?: GlyphObserver,
+): FontFace[] {
   check(
     process.getuid?.() !== 0 && process.geteuid?.() !== 0,
     "Privileged font inspection",
@@ -408,7 +416,7 @@ export function inspectStructure(ext: string, data: Buffer): FontFace[] {
       else spans.set(start, { end: start + length, tag, sum });
       tables.set(tag, slice(data, start, length));
     }
-    return inspectFace(index, tables, cff, budget);
+    return inspectFace(index, tables, cff, budget, observeGlyphs);
   });
   let previous = 0;
   for (const [start, { end, tag, sum }] of [...spans].sort(

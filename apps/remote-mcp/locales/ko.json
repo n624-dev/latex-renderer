@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "본인 소유의 종료된 Remote MCP 작업을 삭제 예약합니다.",
   "searchAvailableLatexPackages": "패키지 및 클래스 검색",
   "fontSelection": "글꼴 의존성 확인 (check → report). 같은 글꼴 모음의 Regular와 Bold를 별도 파일로 쓸 수 있습니다. 파일 이름과 스타일 이름이 달라야 하며 굵기, 기울기 또는 너비도 달라야 합니다. 가변 글꼴은 같은 글꼴 모음에서 단독으로 선택하세요.",
-  "searchInstalledFontFamilyNamesIn": "이름 검색(페이지당 최대 50개): 설치된 글꼴 모음 query 없이 collection=registered를 사용하면 fontIds에 쓸 ID를 볼 수 있습니다. 자세한 내용은 같은 연결에서 받은 ID를 fontId에 지정하세요. 가변 글꼴에는 LuaLaTeX를 사용하세요. 컬러 글꼴은 지원하지 않습니다. not_checked로 표시된 검색 결과는 확인되지 않았습니다.",
+  "searchInstalledFontFamilyNamesIn": "check.diagnosis로 TeX 환경 안내를 확인하세요. 이름 검색(페이지당 최대 50개): 설치된 글꼴 모음 query 없이 collection=registered를 사용하면 fontIds에 쓸 ID를 볼 수 있습니다. 자세한 내용은 같은 연결에서 받은 ID를 fontId에 지정하세요. 가변 글꼴에는 LuaLaTeX를 사용하세요. 컬러 글꼴은 지원하지 않습니다. not_checked로 표시된 검색 결과는 확인되지 않았습니다.",
   "searchInstalledFonts": "설치된 글꼴 검색",
   "searchPackageAndImportNamesIn": "설치된 패키지와 클래스를 대소문자 구분 없이 페이지당 최대 50개 검색합니다. not_checked로 표시된 검색 결과는 확인되지 않았습니다. 패키지 검색에는 배포판 이름과 보조 파일도 포함될 수 있습니다.",
   "selectedAuthoringProfileValue": "선택한 문서 작성 프로필: {value}",

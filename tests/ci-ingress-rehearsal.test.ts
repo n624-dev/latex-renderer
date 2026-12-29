@@ -1,15 +1,203 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { OidcClient } from "@latex-renderer/auth";
+import { importServerSetupReview } from "../packages/server-setup-core/src/index.mjs";
+import {
+  rehearsalPair,
+  requireHostnameAdmission,
+} from "../deploy/scripts/public-address-return-host.mjs";
+import { installationStore } from "../deploy/scripts/server-install-files.mjs";
+import { provider } from "../deploy/ci/test-hosts/hostname-provider.mjs";
 import {
   checkMembers,
   helperAccess,
   onlineAccess,
 } from "../deploy/ci/test-hosts/ingress-access.mjs";
 import { rehearsalJournal } from "../deploy/ci/test-hosts/ingress-fixture.mjs";
+import {
+  hostnamePair,
+  dualEnvironment,
+} from "../deploy/ci/test-hosts/hostname-fixture.mjs";
+import { hostnameCandidate } from "../deploy/scripts/public-address-return.mjs";
+import { prepareCiCertificate } from "../deploy/ci/standalone-https.mjs";
 import { validateIngressReloadJournal } from "../deploy/scripts/ingress-reload.mjs";
 import { standaloneEnvironment } from "../deploy/ci/standalone-fixture.mjs";
+
+it("gives the hostname terminal only a managed private bridge and two covered names", () => {
+  const original = standaloneEnvironment(readFileSync(".env.example", "utf8"));
+  const bridge = "172.17.0.2 172.17.0.1";
+  const { environment, pair } = hostnamePair(original, bridge);
+  expect(pair.nginx).toContain("listen 172.17.0.2:8443 ssl");
+  expect(pair.nginx).toContain("server_name before.renderer.test;");
+  const destination = "https://after.renderer.test:8443";
+  const validation = {
+    validationOnly: true,
+    repository: "n624-dev/latex-renderer",
+  };
+  for (const input of [environment, dualEnvironment(environment)]) {
+    const { deployment } = importServerSetupReview(input);
+    expect(rehearsalPair(validation, deployment, destination, bridge)).toBe(
+      true,
+    );
+    expect(
+      rehearsalPair(
+        validation,
+        hostnameCandidate(input, destination).deployment,
+        "https://before.renderer.test:8443",
+        bridge,
+      ),
+    ).toBe(true);
+    for (const wrong of [
+      {},
+      { ...validation, validationOnly: "true" },
+      { ...validation, validationOnly: false },
+      { ...validation, repository: "other" },
+    ])
+      expect(rehearsalPair(wrong, deployment, destination, bridge)).toBe(false);
+    expect(
+      rehearsalPair(validation, deployment, destination + "0", bridge),
+    ).toBe(false);
+    expect(
+      rehearsalPair(validation, deployment, destination, bridge + "0"),
+    ).toBe(false);
+  }
+  const dual = dualEnvironment(environment);
+  for (const other of [
+    dual.replace("issuer.renderer.test", "external.invalid"),
+    dual.replace("AUTH_PASSWORD_ENABLED=true", "AUTH_PASSWORD_ENABLED=false"),
+  ])
+    expect(
+      rehearsalPair(
+        validation,
+        importServerSetupReview(other).deployment,
+        destination,
+        bridge,
+      ),
+    ).toBe(false);
+  expect(
+    hostnameCandidate(environment, destination).deployment.ingress,
+  ).toEqual({
+    format: 1,
+    mode: "standalone",
+    accessScope: "lan",
+    tlsProvider: "custom",
+    publicOrigin: destination,
+    listenAddress: "172.17.0.2",
+    allowedNetworks: ["172.17.0.2/32", "172.17.0.1/32"],
+  });
+  for (const bad of [
+    "127.0.0.1 172.17.0.1",
+    "172.17.0.2 172.17.0.2",
+    bridge + " extra",
+    "172.17.0.2 8.8.8.8",
+  ])
+    expect(() => hostnamePair(original, bad)).toThrow();
+  for (const invalid of [
+    environment,
+    original.replace("ADMIN_API_ENABLED=true", "ADMIN_API_ENABLED=false"),
+  ])
+    expect(() => hostnamePair(invalid, bridge)).toThrow();
+  const calls: string[][] = [];
+  for (const aliases of [undefined, ["after.renderer.test"]])
+    prepareCiCertificate(
+      (_command, args) => calls.push(args),
+      "before.renderer.test",
+      "test-key",
+      "test-cert",
+      aliases,
+    );
+  expect(calls[0]).toContain("subjectAltName=DNS:before.renderer.test");
+  expect(calls[1]).toContain(
+    "subjectAltName=DNS:before.renderer.test,DNS:after.renderer.test",
+  );
+});
+
+it("refuses an ordinary checkout before any hostname write, even for the reserved pair", async () => {
+  const { environment } = hostnamePair(
+    standaloneEnvironment(readFileSync(".env.example", "utf8")),
+    "172.17.0.2 172.17.0.1",
+  );
+  const store = installationStore(901);
+  const read = vi.spyOn(store, "read");
+  const write = vi
+    .spyOn(store, "write")
+    .mockRejectedValue(new Error("Unexpected write"));
+  const dual = dualEnvironment(environment);
+  for (const input of [
+    environment,
+    dual,
+    dual.replace("AUTH_PASSWORD_ENABLED=true", "AUTH_PASSWORD_ENABLED=false"),
+  ]) {
+    read.mockResolvedValue(input);
+    for (const command of [
+      {
+        operation: "publish",
+        publicOrigin: "https://after.renderer.test:8443",
+      },
+      { operation: "consume" },
+    ] as const)
+      await expect(
+        requireHostnameAdmission(store, process.cwd(), command),
+      ).rejects.toMatchObject({ code: "HOSTNAME_METHODS_UNPROVEN" });
+  }
+  expect(write).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(6);
+});
+
+it("binds one-use issuer tickets and signed ID tokens to the real OIDC client flow", async () => {
+  const secret = "disposable-client-credential";
+  const issuer = "https://issuer.renderer.test:9443";
+  const fixture = provider(secret);
+  const fetchImpl: typeof fetch = (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    if (url === issuer + "/.well-known/openid-configuration")
+      return Promise.resolve(Response.json(fixture.metadata));
+    if (url === issuer + "/keys")
+      return Promise.resolve(Response.json({ keys: fixture.keys }));
+    if (url !== issuer + "/token" || !(init?.body instanceof URLSearchParams))
+      throw new Error("Unexpected request");
+    const authorization = new Headers(init.headers).get("authorization");
+    const result = fixture.exchange(init.body, authorization);
+    expect(() => fixture.exchange(init.body, authorization)).toThrow();
+    return Promise.resolve(Response.json(result));
+  };
+  for (const [index, ticket] of fixture.tickets.entries()) {
+    const publicOrigin =
+      index === 3
+        ? "https://before.renderer.test:8443"
+        : "https://after.renderer.test:8443";
+    const client = new OidcClient({
+      issuer,
+      clientId: "hostname-review",
+      clientSecret: secret,
+      publicOrigin,
+      fetchImpl,
+      algorithms: ["ES256"],
+    });
+    const { authorizationUrl, state } = await client.begin();
+    const request = new URL(authorizationUrl);
+    const fields = request.searchParams;
+    const wrong = new URLSearchParams(fields);
+    wrong.set("redirect_uri", publicOrigin + "/wrong");
+    expect(() => fixture.authorize(wrong, "Bearer " + ticket)).toThrow();
+    expect(() => fixture.authorize(fields, "Bearer invalid")).toThrow();
+    const redirect = new URL(fixture.authorize(fields, "Bearer " + ticket));
+    expect(redirect.origin + redirect.pathname).toBe(
+      publicOrigin + "/auth/oidc/callback",
+    );
+    expect(redirect.searchParams.get("state")).toBe(state);
+    const login = await client.callback({
+      state,
+      stateCookie: state,
+      code: redirect.searchParams.get("code") ?? "",
+    });
+    expect(login.identity.subject).toBe(index === 0 ? "other" : "primary");
+    expect(() => fixture.authorize(fields, "Bearer " + ticket)).toThrow();
+  }
+  expect(fixture.complete()).toBe(true);
+});
 
 it("seeds a recognized historical pair without including fixture secrets", () => {
   const original = standaloneEnvironment(readFileSync(".env.example", "utf8"));
@@ -78,7 +266,9 @@ it("requires exact two-way service membership and readable cross-user procfs", (
 
 it("keeps fixture execution out of source checkouts and release dispatch", async () => {
   await expect(helperAccess()).rejects.toThrow();
-  await expect(onlineAccess()).rejects.toThrow();
+  const denied = onlineAccess();
+  await expect(denied).rejects.toThrow(/^Restricted ingress access failed$/);
+  await expect(denied).rejects.toMatchObject({ stage: "guest" });
   const workflow = (name: string) =>
     readFileSync(".github/workflows/" + name + ".yml", "utf8");
   expect(workflow("server-release")).not.toContain("ingress_rehearsal");
@@ -89,6 +279,19 @@ it("keeps fixture execution out of source checkouts and release dispatch", async
   expect(workflow("installed-transition")).toContain(
     "INGRESS_REHEARSAL: ${{ inputs.ingress_rehearsal }}",
   );
+  const installed = workflow("installed-transition");
+  expect(installed).toContain(
+    "fromJSON(inputs.ingress_rehearsal && '[false,true]' || '[false]')",
+  );
+  expect(installed).toContain(
+    "HOSTNAME_ACCEPTANCE: ${{ matrix.hostname || false }}",
+  );
+  expect(installed).toContain("matrix.hostname && '-hostname' || ''");
+  for (const hostname of ["true", "false"])
+    expect(
+      installed.split(`"baseline":"latest","hostname":${hostname}`),
+    ).toHaveLength(3);
+  expect(installed).not.toMatch(/: write|continue-on-error/);
   expect(workflow("installed-transition")).toMatch(
     /ingress_rehearsal:\s+type: boolean\s+default: false/,
   );
@@ -164,7 +367,11 @@ it("requires expiry on branch rehearsal and keeps ordinary restore when false", 
 it.skipIf(!process.env.CI || process.platform !== "linux")(
   "checks the disposable host evidence contracts without starting a guest",
   () => {
-    for (const pattern of ["test_ingress_evidence.py", "test_transition.py"]) {
+    for (const pattern of [
+      "test_ingress_evidence.py",
+      "test_transition.py",
+      "test_hostname_acceptance.py",
+    ]) {
       const result = spawnSync(
         "python3",
         [

@@ -3,6 +3,7 @@ import { fontEngines } from "@latex-renderer/contracts";
 import type { FontRegistrationEvidence } from "@latex-renderer/contracts/font-supply";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import { prepareFontEvidence, registrationRights } from "../font-evidence.js";
+import { selectableFont } from "../font-selection.js";
 import { withWriteTransaction } from "../write-transaction.js";
 import type { UserRow } from "./users.js";
 export interface FontFace {
@@ -54,8 +55,9 @@ export interface FontVersion extends FontDeclaration {
 const fields = `id,origin,version,filename,scope,state,sha256,size,created_at AS createdAt,
   license_name AS licenseName,license_text AS licenseText,faces_json`;
 // Any administrator can manage a shared font, so it stays manageable when its uploader leaves.
-const visible = `(owner_user_id=? OR (scope='shared' AND (state='ready'
+const accessible = `(owner_user_id=? OR (scope='shared' AND (state='ready'
   OR EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'user')))) AND state IN ('ready','disabled')`;
+const visible = `${accessible} AND ${selectableFont()}`;
 function version(row: unknown): FontVersion {
   const { faces_json, ...record } = row as Omit<FontVersion, "faces"> & {
     faces_json: string;
@@ -136,6 +138,7 @@ export class FontsRepository {
       );
   }
   rights(userId: string, id: string) {
+    this.inspect(userId, id);
     return registrationRights(this.db, userId, id);
   }
   pendingBytes() {
@@ -178,7 +181,7 @@ export class FontsRepository {
     const rows = this.db
       .prepare(
         `SELECT jf.font_id, f.filename, f.version FROM job_fonts jf
-      LEFT JOIN (SELECT id,filename,version FROM font_versions WHERE ${visible}) f ON f.id=jf.font_id
+      LEFT JOIN (SELECT id,filename,version FROM font_versions WHERE ${accessible} AND ${selectableFont(true)}) f ON f.id=jf.font_id
       WHERE jf.job_id=? ORDER BY jf.font_id LIMIT 17`,
       )
       .all(userId, userId, jobId);
@@ -265,7 +268,7 @@ export class FontsRepository {
     const row = this.db
       .prepare(
         `SELECT scope,state FROM font_versions WHERE (owner_user_id=? OR (scope='shared' AND ?))
-          AND id=? AND state IN ('ready','disabled')`,
+          AND id=? AND state IN ('ready','disabled') AND ${selectableFont()}`,
       )
       .get(user.id, administrator ? 1 : 0, id);
     if (!row)
@@ -284,6 +287,13 @@ export class FontsRepository {
       this.rights(user.id, id).share !== "allow"
     )
       throw new AppError("FORBIDDEN", "Font use is not permitted", 403);
+    if (
+      action === "delete" &&
+      this.db
+        .prepare("SELECT 1 FROM font_update_registrations WHERE font_id=?")
+        .get(id)
+    )
+      throw new AppError("FONT_IN_USE", "A font update uses this font", 409);
     if (
       action === "delete" &&
       this.db

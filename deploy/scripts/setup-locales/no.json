@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Gjenopprett vertsnavn",
+  "hostnameSaved": "Et tidligere vertsnavn er lagret.",
+  "hostnameEmpty": "Ingen tidligere vertsnavn er lagret.",
+  "hostnameUnproven": "Endring og gjenoppretting er ikke tilgjengelig. Navneendring med den aktive kombinasjonen av påloggingsmetoder er ikke bekreftet.",
+  "hostnameScope": "Krever frittstående HTTPS med eget sertifikat.",
+  "hostnameMachine": "Serveridentitet",
+  "hostnameRecord": "Oppføring for tidligere vertsnavn",
+  "hostnameInterrupted": "Handlingen for vertsnavnet ble avbrutt. Gjenopprett som root i serverterminalen.",
+  "hostnameTerminal": "Kontroller som root i serverterminalen.",
   "trustProxyHelp": "Aktiver bare hvis alle lokale proxyer erstatter X-Latex-Renderer-Client-IP med klientens faktiske adresse.",
   "disableLimit": "Sett til 0 for å slå av grensen.",
   "outputLiveMonitoring": "Arbeidsprosessen overvåker utdata fordi lagringsgrensene kanskje ikke stopper jobben i tide.",

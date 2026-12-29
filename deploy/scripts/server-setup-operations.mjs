@@ -238,10 +238,16 @@ export async function requireSetupIdle({ allowInitialRetry = false } = {}) {
 }
 
 export async function recoverSetupOperation() {
+  return recoverOperation(false);
+}
+
+async function recoverOperation(web) {
   const { installation, authentication } = await setupOperationStatus();
   if (installation) {
-    await prepareServerSetupMutationLock();
-    return (await createInitialServerSetupHost("auto")).recover();
+    // Provisioning can rewrite ACLs. Web must use an already prepared lock.
+    if (!web) await prepareServerSetupMutationLock();
+    const host = await createInitialServerSetupHost("auto");
+    return web ? host.recoverWeb() : host.recover();
   }
   if (authentication)
     return withHostMutationLock(async () => {
@@ -576,6 +582,7 @@ export function createExistingSetupWizardHost(
       }
     },
     recover: recoverSetupOperation,
+    recoverWeb: () => recoverOperation(true),
   });
 }
 

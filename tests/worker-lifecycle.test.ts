@@ -14,6 +14,8 @@ import * as queue from "../apps/renderer-worker/src/queue.js";
 import * as admission from "../apps/renderer-worker/src/admission.js";
 import * as sourceTrees from "../apps/renderer-worker/src/source-tree-cache.js";
 import * as inspections from "../apps/renderer-worker/src/pdf-inspection.js";
+import * as fonts from "../apps/renderer-worker/src/font-intake.js";
+import * as fontRecovery from "../apps/renderer-worker/src/font-recovery.js";
 import * as previews from "../apps/renderer-worker/src/preview-processor.js";
 import { documentProbeSchema } from "../packages/contracts/src/index.js";
 import { parseHostResourceWait } from "../packages/contracts/src/host-resource-wait.js";
@@ -773,6 +775,48 @@ describe("worker stop and orphan-recovery lifecycle", () => {
       expect(f.stopped).toHaveBeenCalledTimes(2);
     },
   );
+
+  it("admits live font demand only after recovery, a fresh resource reading and Runtime admission", async () => {
+    const f = fixture();
+    f.config.fontInspection = { apiUid: 123 };
+    f.config.minimumAvailableMemoryBytes = 128 * MIB;
+    f.claimed.mockReturnValue(undefined);
+    vi.spyOn(sourceTrees, "collectSourceTrees").mockResolvedValue();
+    vi.spyOn(sourceTrees, "recoverSourceTreeReaders").mockResolvedValue();
+    vi.spyOn(fontRecovery, "recoverFontLease")
+      .mockRejectedValueOnce(new Error("pending"))
+      .mockResolvedValue();
+    vi.spyOn(fonts, "nextFontRequest").mockResolvedValue({
+      slot: "0",
+      expires: Date.now() + 60000,
+      digest: "1".repeat(64),
+    });
+    const resources = vi
+      .spyOn(admission, "readHostResources")
+      .mockReturnValue(hostResources(512 * MIB));
+    const dispatch = vi
+      .spyOn(fonts, "processFontRequest")
+      .mockImplementation(() => {
+        f.abort.abort();
+        return Promise.resolve(true);
+      });
+    let turns = 0;
+    await runWorker(f.database, f.config, f.abort.signal, {
+      idle: { initialMaintenance: true, timeoutMs: 30000 },
+      idleDelay: () => {
+        turns++;
+        if (turns === 1)
+          expect(docker.assertDockerIsolation).not.toHaveBeenCalled();
+        if (turns === 2) resources.mockReturnValue(hostResources(2048 * MIB));
+        if (turns > 6) throw new Error("Missed font demand");
+        return Promise.resolve();
+      },
+    });
+    expect(turns).toBeGreaterThanOrEqual(2);
+    expect(docker.assertRendererAdmission).toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(f.processed).not.toHaveBeenCalled();
+  });
 
   it("keeps the renderer engine asleep during a maintenance-only activation", async () => {
     const f = schedulingFixture();

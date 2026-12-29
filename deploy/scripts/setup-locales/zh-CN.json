@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "恢复主机名",
+  "hostnameSaved": "已保存之前的主机名。",
+  "hostnameEmpty": "未保存之前的主机名。",
+  "hostnameUnproven": "尚未验证当前登录方式组合下的主机名更改，因此无法更改或恢复主机名。",
+  "hostnameScope": "需要使用自定义证书的独立 HTTPS 服务。",
+  "hostnameMachine": "服务器标识",
+  "hostnameRecord": "之前的主机名记录",
+  "hostnameInterrupted": "主机名操作已中断。请在服务器终端中以 root 身份执行恢复操作。",
+  "hostnameTerminal": "请在服务器终端中以 root 身份检查。",
   "trustProxyHelp": "仅当所有本地代理都将 X-Latex-Renderer-Client-IP 替换为客户端的实际地址时才启用。",
   "disableLimit": "设为 0 可停用此限制。",
   "outputLiveMonitoring": "存储限制可能无法及时停止任务，因此工作进程会监控输出。",

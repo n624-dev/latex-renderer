@@ -4,10 +4,10 @@ category: IA e MCP
 title: Connessioni ai servizi di IA (Questo sito)
 description: Collega Remote MCP con OAuth o usa Local MCP per lavorare direttamente con i file locali.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "4e77f330996e"
-translatedFrom: "392debb88518"
+revision: "8ee9a0616c00"
+translatedFrom: "cf490665e9b1"
 ---
 
 Segui questi passaggi se hai un account su questo sito. [Connessioni ai servizi di IA (Il tuo server)](/it/docs/ai-connections/)
@@ -273,6 +273,8 @@ Puoi usare file Regular e Bold della stessa famiglia. Usa nomi di file e di stil
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Per controllare i caratteri, chiama `search_fonts` con `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` o `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` e consulta `report`.
+
+Aggiungi `"diagnosis":{"characters":"A字"}` a `check` per leggere i risultati nello stesso ordine in `report.diagnosis.items`. Il campione è facoltativo (massimo 32 unità di codice UTF-16). Se compare `tex_environment`, controlla l’ambiente TeX. Nessun carattere viene scaricato o selezionato. `check_fonts` verifica solo i nomi dei caratteri installati.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

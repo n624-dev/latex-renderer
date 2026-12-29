@@ -36,6 +36,8 @@ export interface ServerSetupSessionHost {
     credentials?: ServerInitialCredentials | ServerIngressCredentials,
   ): unknown | Promise<unknown>;
   recover?(this: void): SetupHostRecovery | Promise<SetupHostRecovery>;
+  /** Installed hosts restrict Web recovery under the mutation lock. */
+  recoverWeb?(this: void): Promise<SetupHostRecovery>;
 }
 export interface ServerInitialCredentials {
   deploymentUser?: string;

@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "Planlægger sletning af et afsluttet Remote MCP-job tilhørende ejeren.",
   "searchAvailableLatexPackages": "Søg efter pakker og klasser",
   "fontSelection": "Kontrollér nødvendige skrifttyper (check → report). Regular og Bold i samme familie kan have hver sin fil. Brug entydige filnavne og stilnavne. Vægt, hældning eller bredde skal være forskellig. Vælg en variabel skrifttype som den eneste i sin familie.",
-  "searchInstalledFontFamilyNamesIn": "Søger efter navne med højst 50 pr. side: installerede skrifttypefamilier Brug collection=registered uden query for at se ID’er til fontIds. Angiv ID fra samme forbindelse i fontId for at se detaljer. Brug LuaLaTeX til variable skrifttyper. Farveskrifttyper understøttes ikke. Resultater mærket not_checked er ikke bekræftet.",
+  "searchInstalledFontFamilyNamesIn": "Brug check.diagnosis til at få råd om TeX. Søger efter navne med højst 50 pr. side: installerede skrifttypefamilier Brug collection=registered uden query for at se ID’er til fontIds. Angiv ID fra samme forbindelse i fontId for at se detaljer. Brug LuaLaTeX til variable skrifttyper. Farveskrifttyper understøttes ikke. Resultater mærket not_checked er ikke bekræftet.",
   "searchInstalledFonts": "Søg efter installerede skrifttyper",
   "searchPackageAndImportNamesIn": "Søger efter installerede pakker og klasser uanset store og små bogstaver, op til 50 pr. side. Resultater mærket not_checked er ikke bekræftet. Pakkesøgning kan også finde distributionsnavne og hjælpefiler.",
   "selectedAuthoringProfileValue": "Valgt dokumentprofil: {value}",

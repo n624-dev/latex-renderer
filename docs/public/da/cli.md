@@ -6,8 +6,8 @@ description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhånd
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "e71e47761b7f"
-translatedFrom: "21af4adbbae7"
+revision: "e6117f7020da"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
@@ -417,6 +417,9 @@ Regular og Bold i samme familie kan have hver sin fil. Brug entydige filnavne og
 - `render:fonts:share` — Del med alle (kun administratorer)
 
 - Kontrollér nødvendige skrifttyper (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnose af kilde eller revision uden ændringer — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Angiv én prøve på 1–32 UTF-16-kodeenheder med `--diagnosis`. Kun enkeltstående tegn kontrolleres, når én skriftvariant kan identificeres i kørselsmiljøet. Ukontrollerede tegn kan være understøttet.
+  - `tex_environment` — Bed administratoren kontrollere TeX-pakker og sprogunderstøttelse, og prøv igen.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Kun administratorer (`render:fonts:write` + `render:fonts:share`)
   - Eksportér skrifttypepakke — `fonts export pack.bin <id> [ids...]`

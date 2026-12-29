@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Bu site)
 description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğrudan çalışmak için Local MCP kullanın.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "c080aa2cbd6a"
-translatedFrom: "392debb88518"
+revision: "0f3382ed1de1"
+translatedFrom: "cf490665e9b1"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -273,6 +273,8 @@ Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve st
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Yazı tiplerini denetlemek için `search_fonts` aracını `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` veya `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` ile çağırıp `report` alanını okuyun.
+
+`check` içine `"diagnosis":{"characters":"A字"}` ekleyin. Sonuçlar `report.diagnosis.items` içinde aynı sırayla görünür. Örnek metin isteğe bağlıdır (en fazla 32 UTF-16 kod birimi). `tex_environment` görünürse TeX ortamını kontrol edin. Yazı tipi indirilmez veya seçilmez. `check_fonts` yalnızca yüklü yazı tipi adlarını kontrol eder.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

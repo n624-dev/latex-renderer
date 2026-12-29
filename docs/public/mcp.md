@@ -4,9 +4,9 @@ category: AIとMCP
 title: AI連携（このサイト）
 description: OAuthで接続するRemote MCPと、ローカルファイルを扱うLocal MCPの使い分けです。
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "392debb88518"
+revision: "cf490665e9b1"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
@@ -279,6 +279,8 @@ Source の描画と改訂の作成に `fontIds` を指定します。編集や�
 - Local / Remote：`attach_project_revision`, `save_project_draft`
 
 必要なフォントを調べるには、`{"check":{"projectId":"project_…","revisionId":"revision_…"}}`か`{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}`を指定して`search_fonts`を呼び出し、`report`を確認します。
+
+`check` に `"diagnosis":{"characters":"A字"}` を加えると、`report.diagnosis.items` に同じ順序で診断結果が返ります。文字列は任意で、最大32 UTF-16コード単位です。`tex_environment` が出たら TeX 環境を確認してください。フォントの取得や選択は行いません。`check_fonts` は環境内の書体名だけを確認します。
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

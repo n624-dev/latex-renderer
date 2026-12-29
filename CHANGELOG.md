@@ -2,9 +2,25 @@
 
 ## Unreleased
 
+- Internal font updates keep candidates hidden until a fresh Worker check succeeds for every face. Switching and rollback preserve saved Job and revision selections. Production updates remain disabled.
+
+- Added internal font update records and checks that protect referenced registrations during cleanup, backup and restore. External intake and automatic updates remain disabled.
+
+- CLI `fonts check --diagnosis` adds read-only TeX guidance for Sources and saved revisions. Use `--characters` for an optional glyph sample. Default reports and Job diagnostics are unchanged.
+
+- Added restricted Worker inspection for WOFF, untransformed WOFF2 and unchanged OTC collections. Production uploads remain unchanged.
+
+- Backups and restore checks now cover font registration evidence, including original files, unpack options, licences and supporting documents. Cleanup preserves files shared by registrations or held by a backup.
+
+- Added an internal local catalogue and bounded retrieval for reviewed font artifacts. External acquisition stays disabled.
+
+- Added an internal Worker handoff for isolated font uploads and unsigned imports. Production intake stays unchanged pending host validation.
+
 - New font sharing requires recorded rights for that registration, including distribution of the original. Current uploads and unsigned imports stay private. Existing shares and saved font selections are unchanged.
 
 - Added an isolated worker reader for TTF, OTF and TTC files. Uploads and unsigned pack imports still follow their existing registration path.
+
+- Local, direct Remote and public MCP now accept optional `check.diagnosis` in `search_fonts` for read-only TeX guidance and sample glyph checks. Omit it for the previous report.
 
 - Added optional local TeX and glyph diagnostics to Web and public API font checks. Existing requests keep their original reports.
 

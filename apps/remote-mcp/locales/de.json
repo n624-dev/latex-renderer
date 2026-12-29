@@ -205,7 +205,7 @@
   "scheduleDeletionOfAnOwnedTerminal": "Plant die Löschung eines eigenen beendeten Remote-MCP-Auftrags.",
   "searchAvailableLatexPackages": "Pakete und Klassen suchen",
   "fontSelection": "Benötigte Schriften prüfen (check → report). Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- und Stilnamen müssen eindeutig sein. Stärke, Neigung oder Breite müssen sich unterscheiden. Wählen Sie eine variable Schrift als einzige ihrer Familie.",
-  "searchInstalledFontFamilyNamesIn": "Sucht nach Namen, höchstens 50 pro Seite: installierte Schriftfamilien Mit collection=registered ohne query erhalten Sie IDs für fontIds. Geben Sie für Details in fontId die ID aus derselben Verbindung an. Verwenden Sie LuaLaTeX für variable Schriften. Farbschriften werden nicht unterstützt. Ergebnisse mit not_checked sind ungeprüft.",
+  "searchInstalledFontFamilyNamesIn": "check.diagnosis gibt Hinweise zur TeX-Umgebung. Sucht nach Namen, höchstens 50 pro Seite: installierte Schriftfamilien Mit collection=registered ohne query erhalten Sie IDs für fontIds. Geben Sie für Details in fontId die ID aus derselben Verbindung an. Verwenden Sie LuaLaTeX für variable Schriften. Farbschriften werden nicht unterstützt. Ergebnisse mit not_checked sind ungeprüft.",
   "searchInstalledFonts": "Installierte Schriftarten durchsuchen",
   "searchPackageAndImportNamesIn": "Sucht installierte Pakete und Klassen unabhängig von der Groß- und Kleinschreibung, bis zu 50 pro Seite. Ergebnisse mit not_checked sind ungeprüft. Die Paketsuche kann auch Namen von Distributionen und Hilfsdateien finden.",
   "selectedAuthoringProfileValue": "Ausgewähltes Autorenprofil: {value}",

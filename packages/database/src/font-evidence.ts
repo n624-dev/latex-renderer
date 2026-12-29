@@ -1,12 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  fontBlobSchema,
   fontInspectionSchema,
   fontRegistrationEvidenceSchema,
   fontRightsSchema,
+  fontSourceSchema,
   type FontRegistrationEvidence,
   type FontRights,
 } from "@latex-renderer/contracts/font-supply";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
+import { brokenFontReferences } from "./font-selection.js";
 import type { FontReservation } from "./repositories/fonts.js";
 
 type Decision = FontRights[keyof FontRights];
@@ -61,8 +64,8 @@ function invalid() {
   );
 }
 
-// Called only for trusted intake records. The caller verifies all referenced
-// bytes before publication. A digest match cannot supply a missing review.
+// Intake and recovery use the same registration checks. The caller verifies
+// the bytes separately. A digest match cannot supply a missing review.
 export function prepareFontEvidence(row: Registration, input: unknown) {
   const parsed = fontRegistrationEvidenceSchema.safeParse(input);
   if (!parsed.success) throw invalid();
@@ -103,14 +106,15 @@ export function prepareFontEvidence(row: Registration, input: unknown) {
   // artifact may be remote and the output is already charged by the store.
   const sizes = new Map([[output.sha256, output.size]]);
   let extraBytes = 0;
-  for (const blob of [
-    original,
-    unpack?.options,
-    license.licenseText,
-    license.evidence,
-    ...license.documents.map((doc) => doc.blob),
-  ]) {
-    if (!blob) continue;
+  const blobs = [
+    { role: "output", ...output },
+    { role: "original", ...original },
+    ...(unpack ? [{ role: "options", ...unpack.options }] : []),
+    { role: "license", ...license.licenseText },
+    { role: "evidence", ...license.evidence },
+    ...license.documents.map(({ blob }) => ({ role: "document", ...blob })),
+  ];
+  for (const blob of blobs) {
     const size = sizes.get(blob.sha256);
     if (size !== undefined && size !== blob.size) throw invalid();
     if (size === undefined) extraBytes += blob.size;
@@ -123,29 +127,86 @@ export function prepareFontEvidence(row: Registration, input: unknown) {
   )
     throw invalid();
   const json = JSON.stringify(record);
-  return { result, json, extraBytes: extraBytes + Buffer.byteLength(json) };
+  return {
+    result,
+    json,
+    blobs,
+    extraBytes: extraBytes + Buffer.byteLength(json),
+  };
+}
+
+const registrationSql = `
+    SELECT f.id,f.owner_user_id AS userId,f.origin,f.version,f.filename,
+      f.license_name AS licenseName,f.license_text AS licenseText,
+      f.sha256,f.size,f.faces_json AS faces,e.record_json
+    FROM font_versions f LEFT JOIN font_registration_evidence e ON e.font_id=f.id`;
+type StoredRegistration = Registration & { record_json: string | null };
+
+function readEvidence(row: StoredRegistration) {
+  if (row.record_json === null) return null;
+  const prepared = prepareFontEvidence(row, JSON.parse(row.record_json));
+  if (prepared.json !== row.record_json) throw invalid();
+  return prepared;
 }
 
 export function registrationRights(
   db: DatabaseSync,
   userId: string,
   id: string,
+  includeReservation = false,
 ) {
   const row = db
     .prepare(
-      `
-    SELECT f.id,f.owner_user_id AS userId,f.origin,f.version,f.filename,
-      f.license_name AS licenseName,f.license_text AS licenseText,
-      f.sha256,f.size,f.faces_json AS faces,e.record_json
-    FROM font_versions f LEFT JOIN font_registration_evidence e ON e.font_id=f.id
-    WHERE f.owner_user_id=? AND f.id=? AND f.state IN ('ready','disabled')`,
+      `${registrationSql}
+    WHERE f.owner_user_id=? AND f.id=? AND (f.state IN ('ready','disabled') OR (? AND f.state='staging'))`,
     )
-    .get(userId, id) as
-    (Registration & { record_json: string | null }) | undefined;
+    .get(userId, id, Number(includeReservation)) as
+    StoredRegistration | undefined;
   if (!row)
     throw new AppError("FONT_NOT_FOUND", "Font is missing or unavailable", 404);
-  if (row.record_json === null) return decisions(null);
-  const prepared = prepareFontEvidence(row, JSON.parse(row.record_json));
-  if (prepared.json !== row.record_json) throw invalid();
-  return prepared.result;
+  return readEvidence(row)?.result ?? decisions(null);
+}
+
+// Backups select published registrations only. Collection supplies the exact
+// pending ID under the write lock, before its evidence cascades away.
+export function* registrationBlobs(db: DatabaseSync, pendingId?: string) {
+  if (pendingId === undefined && brokenFontReferences(db).length)
+    throw new Error("Invalid saved font selection");
+  const registrations =
+    pendingId === undefined
+      ? db
+          .prepare(`${registrationSql} WHERE f.state IN ('ready','disabled')`)
+          .iterate()
+      : db.prepare(`${registrationSql} WHERE f.id=?`).iterate(pendingId);
+  const references = db.prepare(
+    "SELECT role,sha256,size FROM font_registration_blobs WHERE font_id=?",
+  );
+  for (const registration of registrations) {
+    const row = registration as unknown as StoredRegistration;
+    const evidence = readEvidence(row);
+    if (
+      !evidence &&
+      fontSourceSchema.shape.source.safeParse(row.origin).success
+    )
+      throw invalid();
+    const expected = evidence?.blobs ?? [
+      {
+        role: "output",
+        ...fontBlobSchema.parse({ sha256: row.sha256, size: row.size }),
+      },
+    ];
+    // Match every occurrence before collapsing shared digests. The view
+    // alone can silently omit malformed optional JSON objects.
+    for (const { role, sha256, size } of references.iterate(row.id)) {
+      const index = expected.findIndex(
+        (blob) =>
+          blob.role === role && blob.sha256 === sha256 && blob.size === size,
+      );
+      if (index < 0) throw invalid();
+      const [blob] = expected.splice(index, 1);
+      if (!blob) throw invalid();
+      yield blob;
+    }
+    if (expected.length) throw invalid();
+  }
 }

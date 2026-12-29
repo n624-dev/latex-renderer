@@ -8,7 +8,6 @@ import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-q
 import {
   type fontDeclarationSchema,
   fontSearchResult,
-  fontCheckSchema,
   fontCheckRequestSchema,
   fontCheckResponseSchema,
   fontExportSchema,
@@ -604,7 +603,7 @@ export class RendererClient {
   ): Promise<unknown> {
     if (operation === "search_fonts" && input.check) {
       const report = await this.checkFonts(
-        fontCheckSchema.parse(input.check),
+        fontCheckRequestSchema.parse(input.check),
         options.signal,
       );
       return fontSearchResult(report);

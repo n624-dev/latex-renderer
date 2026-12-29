@@ -33,7 +33,8 @@ export function checkMembers(io, pid, worker) {
   return [info.dev, info.ino];
 }
 
-async function inspect(runtime, setup, gid, ingress) {
+async function inspect(runtime, setup, gid, ingress, stage) {
+  stage("modules");
   const { ingressCommandRunner } = await release("ingress-reload-entry");
   const { ingressGroup, ingressService } = await load("ingress-installation");
   const { ingressIdentity } = await load("ingress-candidate-host");
@@ -45,14 +46,27 @@ async function inspect(runtime, setup, gid, ingress) {
   const config = setup.slot("nginx");
   const execute = ingressCommandRunner(runtime.execFileSync);
   const run = (file, args) => execute(file, args, { timeout: 5000 });
+  stage("account");
   assert(ingressGroup(run) === gid);
   const account = ingressIdentity(run, gid);
-  const service = () => ingressService(run, config.path, false);
-  const identity = service();
+  const service = (check) =>
+    ingressService(
+      (file, args) => {
+        // Keep the installed reader as the sole judge of the command PID.
+        if (args.at(-1) === "ExecStartEx") stage("exec-start");
+        else stage(check);
+        return run(file, args);
+      },
+      config.path,
+      false,
+    );
+  const identity = service("service");
   assert(identity);
+  stage("interface");
   verifyIngressInterface(ingress, networkInterfaces());
   const sample = () => {
     const { pid } = identity;
+    stage("workers");
     const workers = serving(
       fs,
       {
@@ -63,11 +77,15 @@ async function inspect(runtime, setup, gid, ingress) {
       false,
     );
     assert(workers.length === 1);
+    stage("cgroup");
     const cgroup = checkMembers(fs, pid, workers[0].worker);
+    stage("signals");
     checkMasterSignals(fs, pid, false);
+    stage("io");
     assert(
       /^rchar: +\d+$/m.test(fs.readFileSync("/proc/" + pid + "/io", "utf8")),
     );
+    stage("tcp");
     const table = fs.openSync(
       "/proc/net/tcp6",
       fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
@@ -80,20 +98,25 @@ async function inspect(runtime, setup, gid, ingress) {
     } finally {
       fs.closeSync(table);
     }
+    stage("file");
     return { workers, cgroup, file: legacyFileIdentity(fs, pid, config.path) };
   };
   const first = sample();
-  assert.deepEqual(service(), identity);
-  assert.deepEqual(sample(), first);
+  assert.deepEqual(service("compare-service"), identity);
+  const second = sample();
+  stage("compare-sample");
+  assert.deepEqual(second, first);
 }
 
-async function probe(applying) {
+async function probe(applying, stage = () => {}) {
+  stage("guest");
   assert(
     import.meta.url === "file:///usr/local/lib/ingress-access.mjs" &&
       process.getuid() === 0,
   );
   assert(fs.lstatSync("/.dockerenv").isFile());
   assert(fs.lstatSync("/etc/latex-renderer-ci-host.json").uid === 0);
+  stage("imports");
   const { acquireMutationLock, readMutationIdentity } =
     await load("mutation-lock");
   const { ingressRuntimeChecks } = await load("ingress-runtime-checks");
@@ -103,8 +126,11 @@ async function probe(applying) {
   const { validateInstallationLanFiles } = await load(
     "ingress-lan-configuration",
   );
+  stage("lock");
   const handle = await acquireMutationLock();
+  let completed = false;
   try {
+    stage("idle");
     const { checks, ready } = ingressRuntimeChecks(handle);
     const gid = fs.fstatSync(handle.fd).gid;
     const setup = installationStore(gid);
@@ -117,6 +143,7 @@ async function probe(applying) {
       assert((await store.journal()) === null);
     }
     await idle();
+    stage("configuration");
     const ingress = validateInstallationLanFiles({
       environment: await setup.read(setup.slot("environment")),
       lanConfig: await setup.read(setup.slot("lanConfig")),
@@ -162,7 +189,7 @@ async function probe(applying) {
         },
         async (runtime) => ({
           async apply() {
-            await inspect(runtime, setup, gid, ingress);
+            await inspect(runtime, setup, gid, ingress, stage);
             await runtime.checkIngressCandidate(ingress);
             assert(directory);
             assert.throws(() => fs.lstatSync(directory), { code: "ENOENT" });
@@ -171,26 +198,44 @@ async function probe(applying) {
         }),
       );
     } else {
+      stage("runtime");
       await runIngressRuntime(
         "recover-online",
         { automatic: false },
         host,
         async (runtime) => ({
           async recover() {
-            await inspect(runtime, setup, gid, ingress);
+            await inspect(runtime, setup, gid, ingress, stage);
+            stage("runtime");
             return "idle";
           },
         }),
       );
     }
+    stage("final-idle");
     await idle();
+    completed = true;
   } finally {
+    if (completed) stage("release");
     await handle.release();
   }
 }
 
 export const helperAccess = () => probe(true);
-export const onlineAccess = () => probe(false);
+export async function onlineAccess() {
+  // The runtime deliberately discards exception details. Keep only the
+  // current check so the parent can decode a fixed nonzero exit status.
+  let stage;
+  try {
+    await probe(false, (step) => {
+      stage = step;
+    });
+  } catch {
+    throw Object.assign(new Error("Restricted ingress access failed"), {
+      stage,
+    });
+  }
+}
 
 // The parent holds the exclusive mutation lock and the checked generations.
 // Read the actual retained record independently of the nested child's exit.

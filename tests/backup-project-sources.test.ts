@@ -64,6 +64,7 @@ import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 import { previewPng } from "./fixtures/preview-png.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
+import { blob, unpackedRegistration } from "./helpers/font-evidence.js";
 import { fontDeclaration, fontFile } from "./helpers/fonts.js";
 
 const roots: string[] = [];
@@ -400,6 +401,92 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         projectFinalArtifactCount: 0,
       });
       expect(report.migrations.at(-1)?.version).toBe(42);
+    });
+
+    it("leases and restores a disabled registration with its evidence and both saved selections", async () => {
+      const fixture = backupFixture();
+      const { databasePath, storageRoot, revisionId } = fixture;
+      const { row, record, contents } = unpackedRegistration(
+        backupActor.userId,
+      );
+      const coordination = join(fixture.root, "coordination");
+      mkdirSync(coordination);
+      mkdirSync(join(storageRoot, "fonts"));
+      for (const text of contents)
+        writeFileSync(join(storageRoot, "fonts", blob(text).sha256), text);
+      const db = new RendererDatabase(databasePath);
+      let jobId: string;
+      try {
+        db.fonts.reserve(row, record);
+        db.fonts.finish(row.id, "ready");
+        jobId = addBackupJob(fixture, db, []);
+        db.raw
+          .prepare("UPDATE font_versions SET state='disabled' WHERE id=?")
+          .run(row.id);
+        db.raw
+          .prepare("UPDATE project_revisions SET font_selection=? WHERE id=?")
+          .run(row.id, revisionId);
+        db.raw
+          .prepare("INSERT INTO revision_fonts VALUES (?,?)")
+          .run(revisionId, row.id);
+        db.raw.prepare("INSERT INTO job_fonts VALUES (?,?)").run(jobId, row.id);
+      } finally {
+        db.close();
+      }
+      const paused = startPausedBackup(fixture, coordination);
+      try {
+        await paused.waitUntilCopying();
+        const lease = readdirSync(coordination).find((name) =>
+          name.startsWith("lease-"),
+        );
+        expect(
+          JSON.parse(
+            readFileSync(join(coordination, lease ?? "missing"), "utf8"),
+          ),
+        ).toEqual(
+          expect.arrayContaining(
+            contents.map((text) => "font_" + blob(text).sha256),
+          ),
+        );
+        await paused.finish();
+      } finally {
+        await paused.stop();
+      }
+      const restored = runRestore(fixture, backupArchive(fixture));
+      expect(restored.status, restored.stderr).toBe(0);
+      const work = decryptBackup(fixture);
+      expect(readdirSync(join(work, "fonts")).sort()).toEqual(
+        contents.map((text) => blob(text).sha256).sort(),
+      );
+      for (const text of contents)
+        expect(
+          readFileSync(join(work, "fonts", blob(text).sha256), "utf8"),
+        ).toBe(text);
+      const copy = new RendererDatabase(join(work, "renderer.sqlite3"));
+      try {
+        expect(copy.fonts.rights(row.userId, row.id).record).toEqual(record);
+        expect(copy.fonts.forJob(jobId)).toMatchObject([
+          { sha256: row.sha256 },
+        ]);
+        expect(copy.raw.prepare("SELECT * FROM revision_fonts").all()).toEqual([
+          { revision_id: revisionId, font_id: row.id },
+        ]);
+      } finally {
+        copy.close();
+      }
+      writeFileSync(join(work, "fonts", blob("Terms").sha256), "terms");
+      const corrupt = runRestore(fixture, encryptBackup(fixture, work));
+      expect(corrupt.status).not.toBe(0);
+      expect(corrupt.stderr).toContain("Font backup file is invalid");
+      rmSync(join(storageRoot, "fonts", record.license.evidence.sha256));
+      const missing = runBackup(fixture);
+      expect(missing.status).not.toBe(0);
+      expect(missing.stderr).toMatch(/ENOENT|missing/);
+      expect(
+        readdirSync(fixture.backupDirectory).filter((name) =>
+          name.endsWith(".age"),
+        ),
+      ).toHaveLength(1);
     });
 
     it("collects a Source lease after its backup process is killed", async () => {

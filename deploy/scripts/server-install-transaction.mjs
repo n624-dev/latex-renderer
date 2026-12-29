@@ -386,8 +386,12 @@ export async function recoverInstallation(
   host,
   beforeStart = false,
   activationOnly = false,
+  expected,
 ) {
-  const journal = await store.journal({ forSetup: true });
+  const journal =
+    expected === undefined
+      ? await store.journal({ forSetup: true })
+      : await requireSameJournal(store, expected);
   return recoverJournal(store, host, journal, beforeStart, activationOnly);
 }
 
@@ -543,6 +547,7 @@ async function requireSameJournal(store, expected) {
     throw Object.assign(new Error("Installation recovery state changed"), {
       code: "RECOVERY_REQUIRED",
     });
+  return current;
 }
 
 export async function applyInstallation(

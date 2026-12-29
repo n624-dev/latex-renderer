@@ -119,6 +119,17 @@ export const fontCatalogueEntrySchema = sourceFile.extend({
 });
 export type FontCatalogueEntry = z.infer<typeof fontCatalogueEntrySchema>;
 
+// Server-side review only. Paths never appear in a catalogue result.
+export const reviewedFontRecordSchema = z.strictObject({
+  entry: fontCatalogueEntrySchema,
+  output: fontBlobSchema,
+  chargedBytes: z.int().positive(),
+  path: z.string().min(1).max(512),
+  releaseAssetPath: z.string().min(1).max(256).nullable(),
+  member: z.string().min(1).max(512).nullable(),
+});
+export type ReviewedFontRecord = z.infer<typeof reviewedFontRecordSchema>;
+
 // inspectFont reads at most 1024 UTF-16BE bytes per name and signed 16.16 axes.
 const fontName = boundedLabel(512);
 const coordinate = z
@@ -346,3 +357,20 @@ export const fontPackAttestationSchema = z.strictObject({
   bundle: fontBlobSchema,
 });
 export type FontPackAttestation = z.infer<typeof fontPackAttestationSchema>;
+
+// Ephemeral, local dispatch only. The digest covers the entire LF-framed
+// transfer including private declarations, which stay with the store.
+export const fontDispatchSchema = z.strictObject({
+  attempt: z.uuidv4(),
+  expires: z.int().positive(),
+  transfer: sha256,
+  files: z
+    .array(
+      fontBlobSchema.extend({
+        filename: filename.refine(isFontFilename),
+      }),
+    )
+    .min(1)
+    .max(16),
+});
+export type FontDispatch = z.infer<typeof fontDispatchSchema>;

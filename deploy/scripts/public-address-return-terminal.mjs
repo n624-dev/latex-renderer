@@ -16,7 +16,11 @@ const local = {
 };
 const interrupts = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
 function requireLocal(ok) {
-  if (!ok) throw new Error("Hostname operation failed");
+  if (!ok) throw failure();
+}
+
+function failure() {
+  return new Error("Hostname operation failed");
 }
 
 // Only the controlling terminal sees the review. No approval IDs or
@@ -32,9 +36,13 @@ export async function runHostnameTerminal(operation, host = local) {
     } finally {
       terminal.close();
     }
-  } catch {
+  } catch (error) {
     // Loader, terminal and transaction failures may contain private data.
-    throw new Error("Hostname operation failed");
+    if (operation !== "recover" && error?.code === "HOSTNAME_METHODS_UNPROVEN")
+      throw Object.assign(new Error("Hostname operation unavailable"), {
+        code: "HOSTNAME_METHODS_UNPROVEN",
+      });
+    throw failure();
   }
 }
 

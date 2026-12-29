@@ -92,6 +92,10 @@ MCP の `check_document_requirements` では `engine` を省略するとサー�
 
 `search_fonts` の `check` に Source とメインファイル・エンジン、または Project と保存版の ID を渡すと、`report` に要求、候補と選択状態を返します。Local には `render:fonts:read` と `render:project:read`、Remote 系には `mcp:read` が必要です。失敗時は `get_render_diagnostics` の `missingFonts` を確認します。パックの入出力と修復は MCP の対象外です。
 
+3接続とも `search_fonts` の `check` に `"diagnosis":{}` を加えると、`report.diagnosis.items` に要求順で最大64件の診断が返ります。省略時は従来の応答です。`diagnosis.characters` は任意で最大32 UTF-16コード単位です。`tex_environment` は TeX 環境の確認を促します。関連するパッケージの不足を確認できた場合だけ `guidance.packageId` に名前を返します。`check_fonts` は引き続き環境内の書体名の確認専用です。
+
+公開 MCP では Source、Project、保存版、フォントに同じ接続の参照を使います。再送時も権限と現在の環境を確認します。診断による取得、登録、置換、保存版の変更はありません。旧版で診断に対応していない場合は `diagnosis` を省いてください。
+
 ## 保存容量の応答形式
 
 すべての接続方法で、利用者別の保存容量と未完了ジョブ数の実効上限を適用します。`get_project_storage_usage` の `user.quotaBytes` は個別設定を反映します。上限を下げても既存のデータは削除されません。上限の変更は管理画面、管理 CLI、管理 API で行います。CLI の `projects storage` は HTTP の `Prefer: storage-diagnostics-v2, user-limits` でジョブ数と上限も取得します。MCP の応答形式は従来どおりです。
@@ -133,7 +137,7 @@ Jobの操作では読み取り専用の状態確認だけを再試行します�
 | `check_packages`              | パッケージとクラスの有無                   |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
 | `search_packages`             | パッケージとクラスの検索                         |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
 | `check_fonts`                 | 指定フォントの有無                     |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
-| `search_fonts`                | フォント検索・登録一覧・詳細・依存検査                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`（検索）、`render:fonts:read`（一覧・詳細）、依存検査にはさらに `render:project:read`                              |
+| `search_fonts`                | フォント検索・登録一覧・詳細・依存検査と診断                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`（検索）、`render:fonts:read`（一覧・詳細）、依存検査にはさらに `render:project:read`                              |
 | `check_document_requirements` | クラス・パッケージ・フォントの要件確認 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`。Localの `renderedPdf` には `render:pdf:inspect` も必要。旧サーバーは `renderedPdf` を受け付けず、`externalProcessing` を返さない |
 | `probe_document_requirements` | 検証用文書を描画して要件確認           |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`                            |
 

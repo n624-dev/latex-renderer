@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "호스트 이름 복원",
+  "hostnameSaved": "이전 호스트 이름이 저장되어 있습니다.",
+  "hostnameEmpty": "저장된 이전 호스트 이름이 없습니다.",
+  "hostnameUnproven": "현재 로그인 방식 조합에서 호스트 이름 변경이 검증되지 않아 변경하거나 복원할 수 없습니다.",
+  "hostnameScope": "사용자 지정 인증서를 사용하는 독립형 HTTPS가 필요합니다.",
+  "hostnameMachine": "서버 식별 정보",
+  "hostnameRecord": "이전 호스트 이름 기록",
+  "hostnameInterrupted": "호스트 이름 작업이 중단되었습니다. 서버 터미널에서 root 권한으로 복구하세요.",
+  "hostnameTerminal": "서버 터미널에서 root 권한으로 검토하세요.",
   "trustProxyHelp": "모든 로컬 프록시가 X-Latex-Renderer-Client-IP를 실제 클라이언트 주소로 바꾸는 경우에만 켜세요.",
   "disableLimit": "0으로 설정하면 이 제한이 해제됩니다.",
   "outputLiveMonitoring": "저장 한도만으로는 작업을 제때 중지하지 못할 수 있어 작업자가 출력을 감시합니다.",

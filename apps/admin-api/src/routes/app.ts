@@ -201,10 +201,33 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const input = parse(fontCheckRequestSchema, await readJson(c));
     return c.json(await checkFonts(deps, sources, owner, input));
   });
+  function fontAuthorization(request: Request, owner: AppActor) {
+    if (!deps.fontInspection) return;
+    // Revalidate the original session without extending its idle deadline.
+    const session = new Request(request.url, {
+      headers: {
+        Cookie: request.headers.get("Cookie") ?? "",
+        "X-Background-Refresh": "1",
+      },
+    });
+    return () => {
+      if (
+        deps.browserAuth.authenticateSession(session)?.user.id !== owner.userId
+      )
+        throw new AppError("FORBIDDEN", "Active account required", 403);
+    };
+  }
   router.post("/fonts/import", async (c) => {
     const owner = await requireAppActor(deps, c);
     const store = fontStoreForRequest(deps, owner, "upload");
-    return c.json(await store.importPack(owner.userId, c.req.raw), 201);
+    return c.json(
+      await store.importPack(
+        owner.userId,
+        c.req.raw,
+        fontAuthorization(c.req.raw, owner),
+      ),
+      201,
+    );
   });
   router.post("/fonts/export", async (c) => {
     const owner = await requireAppActor(deps, c);
@@ -248,7 +271,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/fonts", async (c) => {
     const owner = await requireAppActor(deps, c);
     const store = fontStoreForRequest(deps, owner, "upload");
-    return c.json(await store.uploadStream(owner.userId, c.req.raw), 201);
+    return c.json(
+      await store.uploadStream(
+        owner.userId,
+        c.req.raw,
+        fontAuthorization(c.req.raw, owner),
+      ),
+      201,
+    );
   });
   for (const action of ["share", "disable", "delete"] as const) {
     const method = action === "delete" ? "DELETE" : "POST";

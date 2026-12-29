@@ -30,6 +30,8 @@ import {
 } from "@latex-renderer/shared";
 
 export interface WorkerConfig extends ResourceLimits {
+  // Trusted wiring only. No production setting enables this during validation.
+  fontInspection?: { apiUid: number };
   renderFonts?: readonly RenderFont[];
   reproducibilityEpoch?: number;
   databasePath: string;

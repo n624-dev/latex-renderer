@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Tento web)
 description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte přímo s místními soubory.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "c48ca421fe95"
-translatedFrom: "392debb88518"
+revision: "ab3f0d2d6c04"
+translatedFrom: "cf490665e9b1"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -273,6 +273,8 @@ V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy soubor�
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Pro kontrolu písem zavolejte `search_fonts` s `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` nebo `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` a přečtěte `report`.
+
+Do `check` přidejte `"diagnosis":{"characters":"A字"}`. Výsledky najdete ve stejném pořadí v `report.diagnosis.items`. Ukázkový text je volitelný (nejvýše 32 kódových jednotek UTF-16). Při `tex_environment` zkontrolujte prostředí TeX. Písma se nestahují ani nevybírají. `check_fonts` ověřuje pouze názvy nainstalovaných písem.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

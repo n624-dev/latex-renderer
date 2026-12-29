@@ -6,8 +6,8 @@ description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "e79e264d7d72"
-translatedFrom: "21af4adbbae7"
+revision: "ce043fe94fa7"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -417,6 +417,9 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 - `render:fonts:share`：与所有人共享（仅管理员）
 
 - 检查字体依赖 (`render:fonts:read` + `render:project:read`)：`fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - 只读诊断源文件或修订版 — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — 配合 `--diagnosis` 指定一个含 1–32 个 UTF-16 代码单元的样本。 仅在运行环境中能确定唯一字体时检查单个字符。未检查的字符也可能受支持。
+  - `tex_environment` — 请管理员检查 TeX 宏包和语言支持后重试。
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - 仅限管理员 (`render:fonts:write` + `render:fonts:share`)
   - 导出字体包：`fonts export pack.bin <id> [ids...]`

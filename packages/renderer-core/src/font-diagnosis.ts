@@ -2,8 +2,10 @@ import { lstatSync, unlinkSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import {
   assertSourceWritable,
+  brokenFontReferences,
   openStorageDirectory,
   verifyStorageFile,
+  selectableFont,
   type RendererDatabase,
 } from "@latex-renderer/database";
 import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
@@ -22,44 +24,37 @@ export async function diagnoseFonts(
   function report(kind: string, id: string) {
     if (findings.length <= limit) findings.push({ kind, id });
   }
-  const broken = db.raw
-    .prepare(
-      `
-    SELECT jf.job_id AS id FROM job_fonts jf LEFT JOIN jobs j ON j.id=jf.job_id
-    LEFT JOIN font_versions f ON f.id=jf.font_id
-    WHERE j.id IS NULL OR f.id IS NULL OR f.state NOT IN ('ready','disabled')
-      OR (f.scope='private' AND f.owner_user_id<>j.user_id)
-    UNION
-    SELECT rf.revision_id FROM revision_fonts rf LEFT JOIN project_revisions r ON r.id=rf.revision_id
-    LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN font_versions f ON f.id=rf.font_id
-    WHERE p.id IS NULL OR f.id IS NULL OR f.state NOT IN ('ready','disabled')
-      OR (f.scope='private' AND f.owner_user_id<>p.owner_user_id)
-    UNION
-    SELECT j.id FROM jobs j JOIN project_revisions r ON r.id=j.project_revision_id
-    WHERE r.font_selection<>coalesce((
-      SELECT group_concat(font_id,',' ORDER BY font_id) FROM job_fonts WHERE job_id=j.id),'')
-    UNION
-    SELECT id FROM project_revisions r WHERE font_selection<>coalesce((
-      SELECT group_concat(font_id,',' ORDER BY font_id) FROM revision_fonts WHERE revision_id=r.id),'')
-    ORDER BY 1 LIMIT 501`,
-    )
-    .all();
+  const broken = brokenFontReferences(db.raw);
   for (const row of broken) report("broken_reference", String(row.id));
   const rows = db.raw
     .prepare(
-      "SELECT id,state,sha256,size,expires_at FROM font_versions ORDER BY id",
+      `SELECT id,state,origin,sha256,size,expires_at,${selectableFont()} AS visible FROM font_versions ORDER BY id`,
     )
     .all();
   const expected = new Set<string>();
+  // Additional registration files share the output directory. Even pending
+  // registrations can already have published one or more of their blobs.
+  for (const row of db.raw
+    .prepare("SELECT sha256 FROM font_registration_blobs WHERE role<>'output'")
+    .iterate())
+    expected.add(String(row.sha256));
   const expired: string[] = [];
   for (const row of rows) {
     const id = String(row.id);
     const sha256 = String(row.sha256);
     expected.add(sha256);
+    if (!row.visible) {
+      expected.add(id);
+      continue;
+    }
     if (row.state === "staging" || row.state === "deleting") {
       expected.add(id);
-      if (row.state === "deleting") report("pending_cleanup", id);
-      else if (
+      if (row.state === "deleting") {
+        // Failed reviewed candidates have already released their operation
+        // reference. Keep cleanup diagnostics for the two public intake paths.
+        if (row.origin === "manual" || row.origin === "offline-pack")
+          report("pending_cleanup", id);
+      } else if (
         String(row.expires_at) <= now &&
         /^font_[a-f0-9]{32}$/.test(id)
       ) {
@@ -94,7 +89,17 @@ export async function diagnoseFonts(
   try {
     const path = directory ? "/proc/self/fd/" + String(directory.fd) + "/" : "";
     if (directory) {
-      for (const name of (await readdir(path)).sort())
+      const names = (await readdir(path)).sort();
+      // A reservation can publish while the scan awaits I/O. Never report
+      // its temporary ID or newly written evidence as an orphan.
+      if (names.some((name) => !expected.has(name)))
+        for (const row of db.raw
+          .prepare("SELECT font_id,sha256 FROM font_registration_blobs")
+          .iterate()) {
+          expected.add(String(row.font_id));
+          expected.add(String(row.sha256));
+        }
+      for (const name of names)
         if (!expected.has(name)) report("leftover", name);
     }
     authorize();
@@ -116,6 +121,7 @@ export async function diagnoseFonts(
             !db.raw
               .prepare(
                 `SELECT 1 FROM font_versions WHERE state='staging' AND expires_at<=? AND id=?
+            AND ${selectableFont()}
             AND NOT EXISTS (SELECT 1 FROM job_fonts WHERE font_id=?)
             AND NOT EXISTS (SELECT 1 FROM revision_fonts WHERE font_id=?)`,
               )

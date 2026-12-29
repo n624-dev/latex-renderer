@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "Przywracanie nazwy hosta",
+  "hostnameSaved": "Zapisano poprzednią nazwę hosta.",
+  "hostnameEmpty": "Nie zapisano poprzedniej nazwy hosta.",
+  "hostnameUnproven": "Zmiana i przywracanie są niedostępne. Nie sprawdzono zmiany nazwy przy obecnej kombinacji metod logowania.",
+  "hostnameScope": "Wymaga samodzielnego serwera HTTPS z własnym certyfikatem.",
+  "hostnameMachine": "Tożsamość serwera",
+  "hostnameRecord": "Wpis poprzedniej nazwy hosta",
+  "hostnameInterrupted": "Operacja dotycząca nazwy hosta została przerwana. Uruchom odzyskiwanie jako root w terminalu serwera.",
+  "hostnameTerminal": "Sprawdź jako root w terminalu serwera.",
   "trustProxyHelp": "Włącz tylko wtedy, gdy wszystkie lokalne serwery proxy zastępują X-Latex-Renderer-Client-IP rzeczywistym adresem klienta.",
   "disableLimit": "Wpisz 0, aby wyłączyć limit.",
   "outputLiveMonitoring": "Proces monitoruje dane wyjściowe, bo limity magazynu mogą nie zatrzymać zadania na czas.",

@@ -490,11 +490,15 @@ export const fontCheckSchema = z.union([
   }),
 ]);
 export type FontCheck = z.infer<typeof fontCheckSchema>;
-// HTTP opt-in only. Keep the strict MCP input and legacy report independent.
+// Keep the original input and report usable independently of the opt-in extension.
 const fontCheckOptions = {
   diagnosis: z
     .strictObject({
-      characters: documentProbeFontFaceSchema.shape.characters,
+      // Zod maxLength counts code points. Diagnosis also bounds UTF-16 units.
+      characters: documentProbeFontFaceSchema.shape.characters
+        .unwrap()
+        .refine((sample) => sample.length <= 32)
+        .optional(),
     })
     .optional(),
 };
@@ -588,7 +592,22 @@ export const fontCheckResponseSchema = fontReportSchema.extend({
   diagnosis: fontCheckDiagnosisSchema.optional(),
 });
 
-export function fontSearchResult(report: z.infer<typeof fontReportSchema>) {
+// Text-only clients get ordered hints. Keep the code point lists in structuredContent.
+export function fontDiagnosisText(value: unknown) {
+  const diagnosis = fontCheckDiagnosisSchema.safeParse(value);
+  if (!diagnosis.success) return undefined;
+  return JSON.stringify({
+    truncated: diagnosis.data.truncated,
+    items: diagnosis.data.items.map(({ state, guidance }) => ({
+      state,
+      guidance,
+    })),
+  });
+}
+
+export function fontSearchResult(
+  report: z.infer<typeof fontCheckResponseSchema>,
+) {
   return {
     report,
     search: {

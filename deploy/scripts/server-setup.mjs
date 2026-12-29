@@ -163,7 +163,8 @@ export async function createPreparedServerSetupHost({
     preview: (candidate, preparation) =>
       run("--inspect", { candidate, preparation }),
     apply: (review) => run("--setup-apply", review),
-    recover: () => run("--recover"),
+    recover: () => run("--recover", "terminal"),
+    recoverWeb: () => run("--recover", "web"),
   });
 }
 
@@ -176,18 +177,24 @@ async function runPreparedHostOperation(action) {
   const host = createExistingSetupWizardHost(release);
   let result;
   try {
+    // All prepared operations use the bounded private pipe. A missing
+    // recovery source must never fall back to terminal privileges.
+    if (action === "--recover" && process.stdin.isTTY)
+      throw new Error("Prepared recovery requires the private pipe");
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of process.stdin) {
+      length += chunk.length;
+      if (length > maxPreparedHostMessageBytes)
+        throw new Error("Setup request too large");
+      chunks.push(chunk);
+    }
+    const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (action === "--recover") {
-      result = await host.recover();
+      if (input !== "web" && input !== "terminal")
+        throw new Error("Invalid setup recovery source");
+      result = await (input === "web" ? host.recoverWeb() : host.recover());
     } else {
-      const chunks = [];
-      let length = 0;
-      for await (const chunk of process.stdin) {
-        length += chunk.length;
-        if (length > maxPreparedHostMessageBytes)
-          throw new Error("Setup request too large");
-        chunks.push(chunk);
-      }
-      const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       result =
         action === "--inspect"
           ? await host.preview(input.candidate, input.preparation)

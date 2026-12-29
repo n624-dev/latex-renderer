@@ -1,4 +1,13 @@
 {
+  "hostnameReturn": "ホスト名を元に戻す",
+  "hostnameSaved": "以前のホスト名が保存されています。",
+  "hostnameEmpty": "以前のホスト名は保存されていません。",
+  "hostnameUnproven": "現在のログイン方法でホスト名を変更できることが確認されていないため、変更も元に戻す操作もできません。",
+  "hostnameScope": "独自の証明書を使うスタンドアロン HTTPS が必要です。",
+  "hostnameMachine": "サーバーの識別情報",
+  "hostnameRecord": "以前のホスト名の記録",
+  "hostnameInterrupted": "ホスト名の操作が中断されました。サーバーの端末で root として復旧してください。",
+  "hostnameTerminal": "サーバーの端末で root として確認してください。",
   "trustProxyHelp": "すべてのローカルプロキシが X-Latex-Renderer-Client-IP を実際の接続元アドレスに置き換える場合だけ有効にしてください。",
   "disableLimit": "0 にするとこの制限は無効になります。",
   "outputLiveMonitoring": "保存先の上限だけでは停止が遅れる場合があるため、ワーカーが出力を監視します。",

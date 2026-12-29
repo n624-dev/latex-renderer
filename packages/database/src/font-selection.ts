@@ -1,6 +1,17 @@
+import type { DatabaseSync } from "node:sqlite";
 import { fontEngines } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import type { FontFace, RendererDatabase } from "./index.js";
+
+// Evaluate inside the query (including before pagination). An existing pin
+// may follow a previous success, never a pending or incomplete operation.
+export function selectableFont(pinned = false) {
+  return `NOT EXISTS (
+    SELECT 1 FROM font_update_registrations ur
+    LEFT JOIN font_update_operations u ON u.id=ur.operation_id
+    WHERE ur.font_id=font_versions.id AND
+      (u.status IS NOT 'succeeded'${pinned ? "" : " OR u.role IS NOT 'active'"}))`;
+}
 
 interface Selection {
   id: string;
@@ -54,7 +65,14 @@ export function pinRenderFonts(
       "Font selection differs from the saved revision",
       409,
     );
-  validateFontSelection(db, job.userId, job.engine, ids, retry);
+  validateFontSelection(
+    db,
+    job.userId,
+    job.engine,
+    ids,
+    retry,
+    !!revision || retry,
+  );
   for (const id of ids)
     db.raw
       .prepare("INSERT INTO job_fonts(job_id,font_id) VALUES (?,?)")
@@ -67,6 +85,7 @@ export function validateFontSelection(
   engine: string,
   ids: readonly string[],
   allowDisabled = false,
+  pinned = allowDisabled,
 ) {
   if (!ids.length) return;
   if (!db.raw.isTransaction)
@@ -85,7 +104,7 @@ export function validateFontSelection(
     const row = db.raw
       .prepare(
         `SELECT filename,faces_json,size,state FROM font_versions
-      WHERE id=? AND state IN ('ready','disabled') AND (owner_user_id=? OR scope='shared')`,
+      WHERE id=? AND state IN ('ready','disabled') AND (owner_user_id=? OR scope='shared') AND ${selectableFont(pinned)}`,
       )
       .get(id, userId);
     if (!row)
@@ -185,4 +204,29 @@ export function assertDistinctFontFaces(fonts: readonly SelectedFont[]) {
       }
     }
   }
+}
+
+export function brokenFontReferences(db: DatabaseSync) {
+  return db
+    .prepare(
+      `
+    SELECT jf.job_id AS id FROM job_fonts jf LEFT JOIN jobs j ON j.id=jf.job_id
+    LEFT JOIN font_versions f ON f.id=jf.font_id
+    WHERE j.id IS NULL OR f.id IS NULL OR f.state NOT IN ('ready','disabled')
+      OR (f.scope='private' AND f.owner_user_id<>j.user_id)
+    UNION
+    SELECT rf.revision_id FROM revision_fonts rf LEFT JOIN project_revisions r ON r.id=rf.revision_id
+    LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN font_versions f ON f.id=rf.font_id
+    WHERE p.id IS NULL OR f.id IS NULL OR f.state NOT IN ('ready','disabled')
+      OR (f.scope='private' AND f.owner_user_id<>p.owner_user_id)
+    UNION
+    SELECT j.id FROM jobs j JOIN project_revisions r ON r.id=j.project_revision_id
+    WHERE r.font_selection<>coalesce((
+      SELECT group_concat(font_id,',' ORDER BY font_id) FROM job_fonts WHERE job_id=j.id),'')
+    UNION
+    SELECT id FROM project_revisions r WHERE font_selection<>coalesce((
+      SELECT group_concat(font_id,',' ORDER BY font_id) FROM revision_fonts WHERE revision_id=r.id),'')
+    ORDER BY 1 LIMIT 501`,
+    )
+    .all();
 }

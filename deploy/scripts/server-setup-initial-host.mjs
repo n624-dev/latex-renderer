@@ -2115,13 +2115,14 @@ async function createInitialServerSetupHost(
   };
   // A file on disk alone cannot prove this installation committed.
   let initialComplete = false;
-  async function locked(operation, recovery = false) {
+  async function locked(operation, recovery = false, web = false) {
     const lock = await acquireMutationLock();
     try {
       const pending = await store.journal({ forSetup: true });
       if (
         pending &&
         (pending.kind !== kind ||
+          (web && Object.hasOwn(pending, "publicAddressReturn")) ||
           (!recovery && (kind !== "initial" || pending.phase !== "pending")))
       )
         throw Object.assign(
@@ -2135,6 +2136,7 @@ async function createInitialServerSetupHost(
           uid: rendererUid,
           gid,
         }),
+        pending,
       );
       if (kind === "initial" && (result.installed || result.committed))
         initialComplete = true;
@@ -2144,7 +2146,7 @@ async function createInitialServerSetupHost(
     }
   }
   if (hostname) {
-    const { hostnameOperation } =
+    const { hostnameOperation, requireHostnameAdmission } =
       await import("./public-address-return-host.mjs");
     const identity = { uid: rendererUid, gid, databasePath, release };
     const provider = hostnameOperation(store, identity, hostname.terminal);
@@ -2163,6 +2165,10 @@ async function createInitialServerSetupHost(
       locked(async (host) => {
         checkRelease();
         hostname.terminal.check();
+        if (!recovery) {
+          await host.assertReturnLock(store);
+          await requireHostnameAdmission(store, release, command);
+        }
         provider.bind(host);
         return operation(host);
       }, recovery);
@@ -2175,6 +2181,9 @@ async function createInitialServerSetupHost(
         return auditSetupRecovery(kind, () => recoverInstallation(store, host));
       }, true);
     }
+    // Reject unsupported sign-in policies before even acquiring the mutation
+    // lock. Admission is repeated against the locked installation above.
+    await requireHostnameAdmission(store, release, command);
     return installationConfirmation(
       store,
       adapter,
@@ -2255,41 +2264,60 @@ async function createInitialServerSetupHost(
             }),
         }),
     applyConfirmed,
-    recover: async (beforeStart = false, activationOnly = false) => {
-      try {
-        return await locked((lockedHost) => {
+    recover,
+    recoverWeb: () => recover(false, false, true),
+  });
+
+  async function recover(
+    beforeStart = false,
+    activationOnly = false,
+    web = false,
+  ) {
+    try {
+      return await locked(
+        (lockedHost, pending) => {
+          // Bind the transaction read to the journal admitted under this lock,
+          // including a verified absence.
           const operation = () =>
-            recoverInstallation(store, lockedHost, beforeStart, activationOnly);
+            recoverInstallation(
+              store,
+              lockedHost,
+              beforeStart,
+              activationOnly,
+              web ? pending : undefined,
+            );
           // Boot recovery runs before the application and does not write to it.
           return kind === "ingress" && !beforeStart && !activationOnly
             ? auditSetupRecovery(kind, operation)
             : operation();
-        }, true);
-      } catch (error) {
-        // Reactivating a failed boot guard during initial apply must not acquire
-        // its parent's live lock or start consumers recursively. Only verify
-        // the exact owner-ready published state; keep journal until health.
-        if (
-          beforeStart &&
-          error.code === "MUTATION_LOCK_BUSY" &&
-          (await installationReadyForConsumerStart(store, adapter))
-        ) {
-          const journal = await store.journal({ forSetup: true });
-          const review = importServerSetupReview(journal.after.environment);
-          if (review.deployment.ingress.mode === "standalone")
-            verifyProductionIngressTls(review.deployment.ingress, gid);
-          for (const name of [
-            "api-key-pepper",
-            "auth-password-pepper",
-            "image-manager-token",
-            "update-manager-token",
-          ])
-            (await keys.read(name)).fill(0);
-          (await tickets.read("v1.key")).fill(0);
-          return { recovered: true, pendingHealth: true };
-        }
-        throw error;
+        },
+        true,
+        web,
+      );
+    } catch (error) {
+      // Reactivating a failed boot guard during initial apply must not acquire
+      // its parent's live lock or start consumers recursively. Only verify
+      // the exact owner-ready published state; keep journal until health.
+      if (
+        beforeStart &&
+        error.code === "MUTATION_LOCK_BUSY" &&
+        (await installationReadyForConsumerStart(store, adapter))
+      ) {
+        const journal = await store.journal({ forSetup: true });
+        const review = importServerSetupReview(journal.after.environment);
+        if (review.deployment.ingress.mode === "standalone")
+          verifyProductionIngressTls(review.deployment.ingress, gid);
+        for (const name of [
+          "api-key-pepper",
+          "auth-password-pepper",
+          "image-manager-token",
+          "update-manager-token",
+        ])
+          (await keys.read(name)).fill(0);
+        (await tickets.read("v1.key")).fill(0);
+        return { recovered: true, pendingHealth: true };
       }
-    },
-  });
+      throw error;
+    }
+  }
 }

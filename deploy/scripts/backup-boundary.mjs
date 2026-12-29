@@ -1,5 +1,8 @@
 import { spawn } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createInterface } from "node:readline";
+import { URL } from "node:url";
 export { openStorageFile as openBackupFile } from "../../packages/database/src/storage-file.ts";
 
 const finalOutputPath =
@@ -26,31 +29,101 @@ export function availableUnbackedArtifactSql(database) {
   }`;
 }
 
-export function fontBackupRows(database) {
+function fontStoragePath(sha256, size) {
   if (
-    !database
-      .prepare(
-        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='font_versions'",
-      )
-      .get()
+    typeof sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(sha256) ||
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    size > 32 * 1024 ** 2
   )
-    return [];
-  return database
+    throw new Error("Font backup metadata is invalid");
+  return `fonts/${sha256}`;
+}
+
+export function fontBackupRows(database) {
+  const objects = database
     .prepare(
-      `SELECT DISTINCT sha256,size FROM font_versions
-    WHERE state IN ('ready','disabled') ORDER BY sha256`,
+      `SELECT name,type FROM sqlite_schema WHERE name IN
+      ('schema_migrations','font_versions','font_registration_evidence','font_registration_blobs',
+       'font_update_targets','font_update_operations','font_update_registrations',
+       'idx_font_update_running','idx_font_update_slot',
+       'immutable_font_update_request','retain_font_update_registration')`,
     )
-    .all()
-    .map(({ sha256, size }) => {
-      if (
-        typeof sha256 !== "string" ||
-        !/^[a-f0-9]{64}$/.test(sha256) ||
-        !Number.isSafeInteger(size) ||
-        size <= 0
-      )
-        throw new Error("Font backup metadata is invalid");
-      return { sha256, size, storagePath: `fonts/${sha256}` };
-    });
+    .all();
+  const schema = new Map(objects.map(({ name, type }) => [name, type]));
+  const hasStore = schema.has("font_versions");
+  const hasEvidence =
+    schema.has("font_registration_evidence") ||
+    schema.has("font_registration_blobs");
+  const updates = [
+    "font_update_targets",
+    "font_update_operations",
+    "font_update_registrations",
+  ];
+  const hasUpdates = updates.some((name) => schema.has(name));
+  if (
+    hasUpdates &&
+    (!hasEvidence ||
+      updates.some((name) => schema.get(name) !== "table") ||
+      schema.get("idx_font_update_running") !== "index" ||
+      schema.get("idx_font_update_slot") !== "index" ||
+      schema.get("immutable_font_update_request") !== "trigger" ||
+      schema.get("retain_font_update_registration") !== "trigger")
+  )
+    throw new Error("Incomplete font backup schema");
+  // Check the first absent migration before accepting a legacy shape.
+  if (!hasUpdates && schema.has("schema_migrations")) {
+    const missing = !hasStore
+      ? "_font_store.sql"
+      : !hasEvidence
+        ? "_font_registration_evidence.sql"
+        : "_font_updates.sql";
+    const migrations = readdirSync(
+      new URL("../migrations/", import.meta.url),
+    ).filter((name) => /^\d{3}_/.test(name) && name.slice(3) === missing);
+    if (
+      schema.get("schema_migrations") !== "table" ||
+      migrations.length !== 1 ||
+      database
+        .prepare("SELECT 1 FROM schema_migrations WHERE version>=? LIMIT 1")
+        .get(Number(migrations[0].slice(0, 3)))
+    )
+      throw new Error("Incomplete font backup schema");
+  }
+  if (!hasStore && !hasEvidence) return [];
+  if (
+    schema.get("font_versions") !== "table" ||
+    (hasEvidence &&
+      (schema.get("font_registration_evidence") !== "table" ||
+        schema.get("font_registration_blobs") !== "view"))
+  )
+    throw new Error("Incomplete font backup schema");
+
+  // Setup also imports this boundary before the application is built.
+  // Load the store's validator only for snapshots with registration evidence.
+  if (hasUpdates)
+    createRequire(import.meta.url)(
+      "../../packages/database/dist/font-updates.js",
+    ).validateFontUpdates(database);
+  const rows = schema.has("font_registration_blobs")
+    ? createRequire(import.meta.url)(
+        "../../packages/database/dist/font-evidence.js",
+      ).registrationBlobs(database)
+    : database
+        .prepare(
+          "SELECT sha256,size FROM font_versions WHERE state IN ('ready','disabled')",
+        )
+        .iterate();
+  const files = new Map();
+  for (const { sha256, size } of rows) {
+    const storagePath = fontStoragePath(sha256, size);
+    const previous = files.get(sha256);
+    if (previous && previous.size !== size)
+      throw new Error("Font backup metadata is invalid");
+    if (!previous) files.set(sha256, { sha256, size, storagePath });
+  }
+  return [...files.keys()].sort().map((sha256) => files.get(sha256));
 }
 
 export function projectFinalArtifactRows(database) {
@@ -248,7 +321,11 @@ function expectedBackupEntries(manifest) {
   }
   const fonts = manifest.fonts ?? [];
   if (!Array.isArray(fonts)) throw new Error("Font backup manifest is invalid");
-  for (const font of fonts) add(font?.storagePath, font?.size);
+  for (const font of fonts) {
+    if (fontStoragePath(font?.sha256, font?.size) !== font.storagePath)
+      throw new Error("Font backup manifest is invalid");
+    add(font.storagePath, font.size);
+  }
   const artifacts = manifest.projectFinalArtifacts ?? [];
   if (!Array.isArray(artifacts))
     throw new Error("Project final artifact manifest is invalid");

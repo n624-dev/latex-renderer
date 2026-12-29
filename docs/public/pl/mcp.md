@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Ta strona)
 description: Połącz Remote MCP przez OAuth lub skorzystaj z Local MCP, aby pracować bezpośrednio na plikach lokalnych.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "1d4ca1af90b8"
-translatedFrom: "392debb88518"
+revision: "8bbb0da1e44b"
+translatedFrom: "cf490665e9b1"
 ---
 
 Jeśli masz konto na tej stronie, wykonaj poniższe kroki. [Połączenia z usługami AI (Własny serwer)](/pl/docs/ai-connections/)
@@ -273,6 +273,8 @@ Można użyć osobnych plików Regular i Bold z jednej rodziny. Nazwy plików i 
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Aby sprawdzić czcionki, wywołaj `search_fonts` z `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` lub `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` i odczytaj `report`.
+
+Dodaj `"diagnosis":{"characters":"A字"}` do `check`. Wyniki pojawią się w `report.diagnosis.items` w tej samej kolejności. Próbka jest opcjonalna (do 32 jednostek kodowych UTF-16). Jeśli widzisz `tex_environment`, sprawdź środowisko TeX. Czcionki nie są pobierane ani wybierane. `check_fonts` sprawdza tylko nazwy zainstalowanych czcionek.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

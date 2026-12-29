@@ -6,8 +6,8 @@ description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esi
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "e55c11a06cfa"
-translatedFrom: "21af4adbbae7"
+revision: "ba658c460866"
+translatedFrom: "ca9cf22eac4c"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -417,6 +417,9 @@ Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto
 - `render:fonts:share` — Jaa kaikille (vain ylläpitäjät)
 
 - Tarkista tarvittavat fontit (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Lähteen tai version tarkistus ilman muutoksia — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Anna valitsimen `--diagnosis` kanssa yksi 1–32 UTF-16-koodiyksikön näyte. Vain erilliset merkit tarkistetaan, jos suoritusympäristössä tunnistetaan yksi kirjasinleikkaus. Tarkistamattomiakin merkkejä saatetaan tukea.
+  - `tex_environment` — Pyydä ylläpitäjää tarkistamaan TeX-paketit ja kielituki ja yritä uudelleen.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Vain ylläpitäjille (`render:fonts:write` + `render:fonts:share`)
   - Vie fonttipaketti — `fonts export pack.bin <id> [ids...]`
