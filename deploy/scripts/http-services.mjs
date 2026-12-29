@@ -264,9 +264,14 @@ export function controlService(
     source,
     values,
     enabled = activationEnabledFor(unit, { source, values }),
+    selectedOnly = false,
   } = {},
 ) {
-  if (action === "stop" && unit === "latex-renderer-web.service") {
+  if (
+    !selectedOnly &&
+    action === "stop" &&
+    unit === "latex-renderer-web.service"
+  ) {
     for (const name of [unit, "latex-renderer-admin-web.service"]) {
       const listener = httpSocketUnit(name);
       if (properties(listener, run).LoadState === "loaded")
@@ -276,7 +281,7 @@ export function controlService(
       if (properties(name, run).LoadState === "loaded") run("stop", name);
     return "";
   }
-  if (action !== "stop") unit = selectedUnit(unit, run);
+  if (!selectedOnly && action !== "stop") unit = selectedUnit(unit, run);
   const socket = httpSocketUnit(unit);
   if (!socket) return run(action, unit);
   const loaded = properties(socket, run).LoadState === "loaded";
@@ -386,7 +391,12 @@ export function refreshTimerGuard(run, settingsRoot = "/etc/latex-renderer") {
     }
   }
   return {
-    pause(units = managerUnits) {
+    pause(units = managerUnits, selectedOnly = false) {
+      const timers = selectedOnly
+        ? refreshTimers.filter((timer) =>
+            units.includes(timer.replace("-refresh.timer", "-manager.service")),
+          )
+        : refreshTimers;
       if (!units.some((unit) => managerUnits.includes(unit))) return;
       const boot = readFileSync(
         "/proc/sys/kernel/random/boot_id",
@@ -394,7 +404,7 @@ export function refreshTimerGuard(run, settingsRoot = "/etc/latex-renderer") {
       ).trim();
       if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(boot))
         throw new Error("Invalid boot identity");
-      for (const timer of refreshTimers) {
+      for (const timer of timers) {
         const marker = join(settingsRoot, ".resume-" + timer);
         const { ActiveState } = properties(timer, run);
         const running = ["active", "activating", "reloading"].includes(
@@ -414,7 +424,7 @@ export function refreshTimerGuard(run, settingsRoot = "/etc/latex-renderer") {
       }
       // These oneshots are clients. The managers own the actual operations
       // under the same lock. Synchronous stop also cancels queued starts.
-      for (const timer of refreshTimers) {
+      for (const timer of timers) {
         const service = timer.replace(/\.timer$/, ".service");
         if (properties(service, run).LoadState === "loaded") stop(service);
       }

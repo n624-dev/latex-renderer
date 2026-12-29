@@ -6,8 +6,8 @@ description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MC
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "4cd02d62f511"
-translatedFrom: "441876e3cc40"
+revision: "ffbaae154fda"
+translatedFrom: "392debb88518"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -64,7 +64,11 @@ Rendern Sie die gespeicherte Fassung mit `render_project_revision`. Prüfen Sie 
 
 Rufen Sie bei direktem Remote MCP `get_render_artifacts` mit `sourceId` und optional mit einem zur Quelle relativen `path` auf. Das Werkzeug liefert Informationen zum Abruf des ZIP-Archivs einer eigenen Quelle für ein einmaliges Rendering oder zum Abruf einer einzelnen Datei. Mit `jobId` kann es auch das Quellen-ZIP eines eigenen fehlgeschlagenen Auftrags zurückgeben. Verwenden Sie die Ressourcen-URI innerhalb der Größenbeschränkung für eingebettete Inhalte oder öffnen Sie den geschützten Link im Browser, während Sie als Eigentümer der Quelle angemeldet sind. Behandeln Sie zurückgegebene Dateinamen und Pfade als nicht vertrauenswürdige Daten.
 
+Die KI fragt nur dann nach dem Dokument, wenn es aus der Anfrage und dem Gespräch nicht hervorgeht. Ist es eindeutig oder wünschen Sie ein neues Dokument, fährt sie ohne Rückfrage fort. Renderer kann auf anderen Websites nicht veröffentlichen. Die KI bietet daher das PDF zum Download an.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Listet Projekte auf, mit `sources=true` die eigenen Quellen. Mit `sourceId` oder `jobId` Details und Dateien auch nach Fehlern anzeigen. `nextCursor` als `cursor` oder `nextOffset` als `offset` übergeben. Pfaden nicht vertrauen. `source.id` → `sourceId`. Verwenden Sie nur Referenzen aus derselben Verbindung.
+
+Für Projekte `project` und `sources` weglassen. `displayName` vergleichen und für weitere Seiten `nextCursor` als `cursor` übergeben. `project` filtert Quellen nur mit `sources=true`.
 
 Filter für Eingabedateien (`sources=true`) — `fileName`, `project`, `date` (UTC). Statt `date` können Sie zwei UTC-Zeitpunkte angeben. Der Zeitraum beginnt mit `createdFrom` und endet vor `createdBefore`.
 

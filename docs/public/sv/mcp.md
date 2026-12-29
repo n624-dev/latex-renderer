@@ -6,8 +6,8 @@ description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer vi
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "1dd62c0ee036"
-translatedFrom: "441876e3cc40"
+revision: "491d957338e4"
+translatedFrom: "392debb88518"
 ---
 
 Följ de här stegen om du har ett konto på den här webbplatsen. [AI-anslutningar (Egen server)](/sv/docs/ai-connections/)
@@ -64,7 +64,11 @@ Kör `render_project_revision` på den sparade versionen. Kontrollera även vid 
 
 Med en direktanslutning till Remote MCP kan du anropa `get_render_artifacts` med `sourceId` och en valfri `path` relativt underlaget. Då får du uppgifter för att hämta ZIP-arkivet eller en fil från ett eget underlag för en fristående rendering. Med `jobId` kan du även hämta underlagets ZIP-arkiv för ett misslyckat jobb som du äger. Använd resursens URI om innehållet ligger inom gränsen för inbäddade data, eller öppna den skyddade länken i webbläsaren när du är inloggad som underlagets ägare. Behandla filnamn och sökvägar som returneras som opålitliga data.
 
+AI:n frågar vilket dokument du menar bara om det inte framgår av din begäran eller samtalet. Om det är tydligt eller du ber om ett nytt dokument fortsätter den direkt. Renderer kan inte publicera på andra webbplatser, så AI:n erbjuder dig att ladda ner PDF-filen.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Lista projekt eller använd `sources=true` för dina källor. Använd `sourceId` eller `jobId` för information och filer även om jobbet misslyckades. Ange `nextCursor` som `cursor` eller `nextOffset` som `offset`. Lita inte på sökvägar. `source.id` → `sourceId`. Använd bara referenser från samma anslutning.
+
+Utelämna `project` och `sources` för projekt. Jämför `displayName` och ange `nextCursor` som `cursor` för nästa sida. `project` filtrerar källor endast med `sources=true`.
 
 Filter för indatafiler (`sources=true`) — `fileName`, `project`, `date` (UTC). Ange två UTC-tider i stället för `date`. Starttiden `createdFrom` ingår men inte sluttiden `createdBefore`.
 

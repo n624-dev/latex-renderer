@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   compactMcpInputJsonSchema,
   mcpInputError,
+  mcpParseOptions,
   rendererApiAuthoringTools,
   rendererMcpToolDefinitions,
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
@@ -124,6 +125,83 @@ describe("MCP input guidance", () => {
     },
   );
 
+  it("never treats parser messages or unknown identifiers as accepted names", () => {
+    const message = mcpInputError(
+      [
+        {
+          code: "unrecognized_keys",
+          keys: ["secretName", "otherName"],
+          path: [],
+          message: secret,
+        },
+      ],
+      { secretName: secret, otherName: secret },
+    );
+    expect(message).toBe(
+      "Unknown field [field]. Remove it. Unknown field [field]. Remove it.",
+    );
+  });
+
+  it("suggests only the matching nested object fields and counts each unknown key", async () => {
+    const schema = tools.check_document_requirements.inputSchema;
+    for (const kind of ["class", "font"]) {
+      const result = await schema["~standard"].validate({
+        requirements: [
+          { kind, name: "article", privateKey: secret, privateName: secret },
+        ],
+      });
+      const message = result.issues?.[0]?.message ?? "";
+      expect(message.match(/requirements\[0\]\[field\]/g)).toHaveLength(2);
+      expect(message.match(/Accepted fields: kind, name/g)).toHaveLength(1);
+      expect(message.includes("postScriptName")).toBe(kind === "font");
+      expect(message).not.toMatch(/private|engine|revision/);
+    }
+  });
+
+  it.each(displayLocales)(
+    "gives bounded render and project guidance in %s",
+    async (locale) => {
+      const translate = (key: string) => localizedDiagnostic(key, locale);
+      const definitions = rendererMcpToolDefinitions(
+        1024,
+        undefined,
+        locale === "en" ? undefined : translate,
+      );
+      const render = await definitions.create_render.inputSchema[
+        "~standard"
+      ].validate({
+        latex: secret,
+        output: secret,
+        ...Object.fromEntries(
+          Array.from({ length: 20 }, (_, i) => [`privateKey${i}`, secret]),
+        ),
+      });
+      const message = render.issues?.[0]?.message ?? "";
+      expect(message.length).toBeLessThanOrEqual(500);
+      expect(message).toContain(translate("Accepted fields"));
+      expect(message.match(/inlineSource/g)).toHaveLength(1);
+      expect(message).toContain("outputs");
+      expect(message).toContain("[field]");
+      expect(message).toContain(translate("More details omitted."));
+      expect(message).not.toMatch(/private|\blatex\b|\boutput\b/);
+      for (const args of [
+        { project: secret },
+        { project: secret, sources: false },
+      ]) {
+        const result =
+          await definitions.list_projects.inputSchema["~standard"].validate(
+            args,
+          );
+        const error = result.issues?.[0]?.message ?? "";
+        expect(error).toMatch(
+          /project.*sources.*displayName.*nextCursor.*cursor.*sources=true/,
+        );
+        expect(error).not.toContain(secret);
+        if (locale !== "en") expect(error).not.toContain("For projects");
+      }
+    },
+  );
+
   it("shares one bounded description across gateway and SDK validators", async () => {
     const input = {
       engine: secret,
@@ -134,7 +212,7 @@ describe("MCP input guidance", () => {
       extra: secret,
     };
     const schema = tools.check_document_requirements.inputSchema;
-    const parsed = schema.safeParse(input);
+    const parsed = schema.safeParse(input, mcpParseOptions);
     if (parsed.success) throw new Error("Invalid input accepted");
     const message = mcpInputError(parsed.error.issues, input);
     expect(message).toMatch(/engine.*lualatex.*xelatex/);

@@ -22,7 +22,7 @@ overrides:
   # GHSA-c859-jr93-m5j4 / GHSA-cf2h-pxjq-68xw: lint consumers declare v11.
   "minimatch@>=11.0.0 <=11.0.9": 11.0.10
   # GHSA-w73w-hhm4-q25p: reject unsupported RSA private keys.
-  "node-forge@>=1.0.0 <=1.4.3": 1.4.4
+  "node-forge@>=1.0.0 <1.5.0": 1.5.0
   # GHSA-ghv9-86vm-4v8m / GHSA-w3gc-668g-rf8f: Windows process spawning fixes.
   "cross-spawn@7.0.x": 7.1.2
   nanoid: 3.3.18

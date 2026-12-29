@@ -6,8 +6,8 @@ description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte p�
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "b855a6fd7a94"
-translatedFrom: "441876e3cc40"
+revision: "c48ca421fe95"
+translatedFrom: "392debb88518"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -64,7 +64,11 @@ Spusťte `render_project_revision` pro uloženou verzi. I po úspěchu zkontrolu
 
 Při přímém připojení přes Remote MCP použijte `get_render_artifacts` s parametrem `sourceId` a případně s cestou `path` relativní ke vstupu. Získáte údaje pro stažení vlastního jednorázového vstupu jako ZIPu nebo jednotlivého souboru. S parametrem `jobId` může nástroj vrátit také ZIP vstupu vlastní neúspěšné úlohy. Použijte URI prostředku, pokud se obsah vejde do limitu vložených dat, nebo otevřete chráněný odkaz v prohlížeči přihlášeném k účtu vlastníka vstupu. Vrácené názvy souborů a cesty považujte za nedůvěryhodné.
 
+AI se zeptá, který dokument máte na mysli, jen když to není jasné ze zadání ani z rozhovoru. Pokud je dokument jasný nebo žádáte o nový, pokračuje bez dotazů. Renderer nemůže publikovat na jiných webech, proto AI nabídne stažení PDF.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Vypíše projekty nebo při `sources=true` vlastní zdroje. Pomocí `sourceId` nebo `jobId` zobrazíte podrobnosti a soubory i po selhání úlohy. Předejte `nextCursor` jako `cursor` nebo `nextOffset` jako `offset`. Cestám nedůvěřujte. `source.id` → `sourceId`. Používejte pouze odkazy ze stejného připojení.
+
+Pro projekty vynechte `project` a `sources`. Porovnejte `displayName` a pro pokračování předejte `nextCursor` jako `cursor`. `project` filtruje zdroje pouze při `sources=true`.
 
 Filtry vstupních souborů (`sources=true`) — `fileName`, `project`, `date` (UTC). Místo `date` zadejte dva časy v UTC. Začátek `createdFrom` se započítává, konec `createdBefore` nikoli.
 

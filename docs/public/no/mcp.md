@@ -6,8 +6,8 @@ description: Koble til Remote MCP med OAuth eller arbeid direkte med lokale file
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "ed2b435091d9"
-translatedFrom: "441876e3cc40"
+revision: "1744b0a62308"
+translatedFrom: "392debb88518"
 ---
 
 Følg disse trinnene hvis du har en konto på dette nettstedet. [KI-tilkoblinger (Egen server)](/no/docs/ai-connections/)
@@ -64,7 +64,11 @@ Kjør `render_project_revision` på den lagrede versjonen. Selv ved vellykket kj
 
 Med en direkte Remote MCP-tilkobling kan du bruke `get_render_artifacts` med `sourceId` og eventuelt en `path` relativ til inndataene. Da får du opplysninger for å hente din egen enkeltstående ZIP-fil med inndata eller en enkelt fil. Med `jobId` kan du også hente ZIP-filen med inndataene til en mislykket jobb du eier. Bruk ressurs-URI-en dersom innholdet er innenfor grensen for innebygde data, eller åpne den beskyttede lenken i nettleseren mens du er logget på som eier av inndataene. Behandle returnerte filnavn og stier som upålitelige data.
 
+KI-en spør bare hvilket dokument du mener hvis det ikke går frem av forespørselen eller samtalen. Hvis det er klart eller du ber om et nytt dokument, fortsetter den uten å spørre. Renderer kan ikke publisere på andre nettsteder, så KI-en tilbyr deg å laste ned PDF-filen.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Vis prosjekter eller bruk `sources=true` for egne kilder. Bruk `sourceId` eller `jobId` for detaljer og filer selv om jobben mislyktes. Bruk `nextCursor` som `cursor` eller `nextOffset` som `offset`. Ikke stol på stier. `source.id` → `sourceId`. Bruk bare referanser fra samme tilkobling.
+
+Utelat `project` og `sources` for prosjekter. Sammenlign `displayName` og angi `nextCursor` som `cursor` for neste side. `project` filtrerer bare kilder med `sources=true`.
 
 Filtre for inndatafiler (`sources=true`) — `fileName`, `project`, `date` (UTC). Angi to UTC-tidspunkter i stedet for `date`. Starten `createdFrom` er med, men ikke slutten `createdBefore`.
 

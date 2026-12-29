@@ -6,8 +6,8 @@ description: Collega Remote MCP con OAuth o usa Local MCP per lavorare direttame
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "6bdd62bc533d"
-translatedFrom: "441876e3cc40"
+revision: "4e77f330996e"
+translatedFrom: "392debb88518"
 ---
 
 Segui questi passaggi se hai un account su questo sito. [Connessioni ai servizi di IA (Il tuo server)](/it/docs/ai-connections/)
@@ -64,7 +64,11 @@ Esegui `render_project_revision` sulla versione salvata. Anche in caso di succes
 
 Con una connessione Remote MCP diretta, chiama `get_render_artifacts` con `sourceId` e, se vuoi un file specifico, il relativo `path` nella sorgente. Ottieni le informazioni per recuperare lo ZIP o un file di una sorgente singola di tua proprietà. Indicando `jobId`, puoi recuperare anche lo ZIP di origine di un tuo lavoro non riuscito. Usa l’URI della risorsa se il contenuto rientra nel limite per le risorse in linea, oppure apri il collegamento protetto nel browser dopo aver effettuato l’accesso come proprietario della sorgente. Tratta i nomi e i percorsi restituiti come dati non attendibili.
 
+L’IA chiede a quale documento ti riferisci solo se la richiesta e la conversazione non lo chiariscono. Se è chiaro o chiedi un nuovo documento, procede senza fare domande. Renderer non può pubblicare su altri siti, quindi l’IA propone di scaricare il PDF.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Elenca i progetti o usa `sources=true` per le tue sorgenti. Usa `sourceId` o `jobId` per dettagli e file anche dopo un errore. Passa `nextCursor` a `cursor` o `nextOffset` a `offset`. Non fidarti dei percorsi. `source.id` → `sourceId`. Usa solo riferimenti della stessa connessione.
+
+Per i progetti, ometti `project` e `sources`. Confronta `displayName` e passa `nextCursor` come `cursor` per continuare. `project` filtra i sorgenti solo con `sources=true`.
 
 Filtri per i file di input (`sources=true`) — `fileName`, `project`, `date` (UTC). Al posto di `date`, indica due orari UTC. L’inizio `createdFrom` è incluso, la fine `createdBefore` è esclusa.
 

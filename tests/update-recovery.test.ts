@@ -380,6 +380,7 @@ it("restores predecessor ingress, systemd configuration and active units, client
   const pathUnit = "latex-renderer-host-runtime-refresh.path";
   const service = "latex-renderer-worker.service";
   const transient = "latex-renderer-updater-cutover-123.timer";
+  const collected = "latex-renderer-job-456.service";
   const connection = "latex-renderer-status@1.service";
   const candidateTimer = "latex-renderer-cleanup-follow-up.timer";
   const journal = join(systemdPath, "journald@latex-renderer-mcp-gateway.conf");
@@ -419,9 +420,15 @@ it("restores predecessor ingress, systemd configuration and active units, client
     pathUnit,
     service,
     transient,
+    collected,
     connection,
     "latex-renderer-output-quota@5-10-994.service",
     "latex-renderer-output-quota.socket",
+  ]);
+  const vanished = "LoadState=not-found\nTransient=no\n";
+  const properties = new Map<string, string | Error>([
+    [transient, "LoadState=loaded\nTransient=yes\n"],
+    [collected, vanished],
   ]);
   let unitsStart = false;
   const run = vi.fn(
@@ -435,8 +442,17 @@ it("restores predecessor ingress, systemd configuration and active units, client
           return [...active]
             .map((unit) => `${unit} loaded active running description\n`)
             .join("");
-        if (args[0] === "show")
-          return args.at(-1) === transient ? "yes\n" : "no\n";
+        if (args[0] === "show") {
+          const unit = args.at(-1) ?? "";
+          expect(args).toEqual([
+            "show",
+            "--property=LoadState,Transient",
+            unit,
+          ]);
+          const response = properties.get(unit);
+          if (response instanceof Error) throw response;
+          return response ?? "Transient=no\nLoadState=loaded\n";
+        }
         expect(args[0]).toBe("start");
         if (unitsStart) for (const unit of args.slice(1)) active.add(unit);
       } else if (command === "/bin/sh") {
@@ -472,7 +488,40 @@ it("restores predecessor ingress, systemd configuration and active units, client
     );
     active.add(requiredUnit);
   }
+  properties.set(timer, vanished);
+  await expect(capturePredecessorHost(hostOptions)).rejects.toThrow(
+    `Required baseline units are inactive: ${timer}`,
+  );
+  properties.delete(timer);
+  for (const response of [
+    "LoadState=masked\nTransient=no\n",
+    "LoadState=error\nTransient=yes\n",
+    "LoadState=unknown\nTransient=no\n",
+    "Transient=no\n",
+    "LoadState=not-found\n",
+    "LoadState=loaded\nTransient=invalid\n",
+    "LoadState=loaded\nTransient=no\nTransient=yes\n",
+    "",
+  ]) {
+    properties.set(service, response);
+    await expect(capturePredecessorHost(hostOptions)).rejects.toThrow(
+      `Unexpected systemctl show response for ${service}`,
+    );
+  }
+  properties.set(service, new Error("systemctl show failed"));
+  await expect(capturePredecessorHost(hostOptions)).rejects.toThrow(
+    "systemctl show failed",
+  );
+  properties.delete(service);
+  run.mockClear();
   const host = await capturePredecessorHost(hostOptions);
+  for (const unit of [collected, transient, service]) {
+    expect(
+      run.mock.calls.filter(
+        ([, args]) => args[0] === "show" && args.at(-1) === unit,
+      ),
+    ).toHaveLength(1);
+  }
   const quota = "latex-renderer-output-quota.socket";
   expect(host.activeUnits).toEqual([socket, pathUnit, quota, timer, service]);
   const options = { ...hostOptions, host };

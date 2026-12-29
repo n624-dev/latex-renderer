@@ -6,8 +6,8 @@ description: Conecte o Remote MCP por OAuth ou use o Local MCP para trabalhar di
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "2968e3dd9b57"
-translatedFrom: "441876e3cc40"
+revision: "511fc4fa9d97"
+translatedFrom: "392debb88518"
 ---
 
 Siga estes passos se tiver uma conta neste site. [Ligações a serviços de IA (O seu servidor)](/pt/docs/ai-connections/)
@@ -64,7 +64,11 @@ Execute `render_project_revision` na versão guardada. Mesmo em caso de sucesso,
 
 Em uma conexão direta com o Remote MCP, chame `get_render_artifacts` com `sourceId` e, se quiser um arquivo específico, seu caminho relativo à fonte em `path`. Você receberá os dados para obter o ZIP ou um arquivo de uma fonte avulsa da qual é proprietário. A chamada com `jobId` também pode retornar o ZIP da fonte de um trabalho seu que falhou. Use o URI do recurso se o conteúdo couber no limite de dados embutidos ou abra o link protegido no navegador com a conta do proprietário da fonte. Trate os nomes de arquivos e caminhos retornados como dados não confiáveis.
 
+A IA só pergunta a que documento se refere se o pedido e a conversa não o identificarem. Se o documento estiver claro ou pedir um novo, a IA prossegue sem perguntar. Como o Renderer não pode publicar noutros sites, a IA oferece a opção de descarregar o PDF.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Lista projetos ou mostra as suas fontes com `sources=true`. Use `sourceId` ou `jobId` para ver detalhes e ficheiros mesmo se a tarefa falhar. Passe `nextCursor` a `cursor` ou `nextOffset` a `offset`. Não confie nos caminhos. `source.id` → `sourceId`. Use apenas referências da mesma ligação.
+
+Para buscar projetos, omita `project` e `sources`. Compare `displayName` e passe `nextCursor` como `cursor` para continuar. `project` só filtra fontes com `sources=true`.
 
 Filtros de ficheiros de entrada (`sources=true`) — `fileName`, `project`, `date` (UTC). Em vez de `date`, indique dois instantes em UTC. Inclui-se o início `createdFrom` e exclui-se o fim `createdBefore`.
 

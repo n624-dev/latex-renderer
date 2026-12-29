@@ -16,6 +16,7 @@ import {
   operationMessages,
 } from "@latex-renderer/shared/ai-messages";
 import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
+import { catalog as localCatalog } from "../apps/mcp-server/src/mcp-messages.js";
 import {
   assertCatalogHeadroom,
   assertCompleteWireCatalog,
@@ -175,6 +176,29 @@ it.each(displayLocales)(
     const tools = rendererMcpToolDefinitions(1024, (key, values) =>
       mcpText(locale, key, values),
     );
+    expect(tools.list_projects.description).toBe(
+      localCatalog(locale).listOwnerScopedSavedProjectsShared,
+    );
+    expect(tools.list_projects.description).toMatch(
+      /project.*sources.*displayName.*nextCursor.*cursor.*sources=true/,
+    );
+    expect(tools.create_render.description).toContain("PDF");
+    for (const tool of [tools.get_authoring_guide, tools.list_projects])
+      expect(tool.description).not.toMatch(/\bask\b/i);
+    if (locale === "en") {
+      const local = localCatalog(locale);
+      for (const text of [
+        local.createOneRenderJobFromAn,
+        local.packageAndSecurelyRenderALocal,
+        local.queueAJobForAnExact,
+        tools.create_render.description,
+        tools.render_project_revision.description,
+        tools.render_project_draft.description,
+      ])
+        expect(text).toMatch(
+          /^(Create|Package|Queue|Render) .*If the document is unclear, ask first\./,
+        );
+    }
     expect(tools.delete_project.description).toContain(messages.revisionZip);
     expect(
       JSON.stringify(

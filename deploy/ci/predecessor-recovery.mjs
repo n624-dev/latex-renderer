@@ -367,6 +367,24 @@ function activeRendererUnits(run) {
     .sort();
 }
 
+function canRestoreUnit(run, unit) {
+  // A --collect job can disappear after list-units and then report Transient=no.
+  const output = run(
+    "/usr/bin/systemctl",
+    ["show", "--property=LoadState,Transient", unit],
+    systemctlOutput,
+  );
+  const fields = output.replace(/\n$/, "").split("\n");
+  assert(
+    fields.length === 2 &&
+      (fields.includes("LoadState=loaded") ||
+        fields.includes("LoadState=not-found")) &&
+      (fields.includes("Transient=yes") || fields.includes("Transient=no")),
+    `Unexpected systemctl show response for ${unit}: ${JSON.stringify(output)}`,
+  );
+  return fields.includes("LoadState=loaded") && fields.includes("Transient=no");
+}
+
 function missingUnits(expected, active) {
   const activeSet = new Set(active);
   return expected.filter((unit) => !activeSet.has(unit));
@@ -428,11 +446,7 @@ export async function capturePredecessorHost({
   const activeUnits = activeRendererUnits(run).filter(
     (unit) =>
       !/^latex-renderer-(?:status|backup-control|output-quota)@/.test(unit) &&
-      run(
-        "/usr/bin/systemctl",
-        ["show", "--property=Transient", "--value", unit],
-        systemctlOutput,
-      ).trim() === "no",
+      canRestoreUnit(run, unit),
   );
   if (pinnedBaseline) {
     const missing = missingUnits(requiredPredecessorUnits, activeUnits);

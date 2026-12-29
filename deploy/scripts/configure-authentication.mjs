@@ -48,6 +48,7 @@ import {
   serverSetupUnits,
   serverSetupConsumerUnits,
   serverSetupManagerUnits,
+  setupSockets,
 } from "./authentication-change.mjs";
 
 const diagnosticPhases = Object.freeze([
@@ -240,6 +241,79 @@ export async function authenticationChangeStatus() {
   return journal ? { format: journal.format, phase: journal.phase } : null;
 }
 
+// Existing settings with unchanged activation need no unit publication,
+// daemon reload, engine reconfiguration or changes to persistent enablement.
+export function existingSettingsActivation(
+  units,
+  contents,
+  { source, run },
+  prepareOutput = prepareRendererOutputIfChanged,
+) {
+  const values = runtimeEnvironment(contents);
+  const worker = units.includes("latex-renderer-worker.service");
+  const quota = "latex-renderer-output-quota.socket";
+  const web = "latex-renderer-web.service";
+  // Resolve once while the live listener still identifies the installed alias.
+  const selectedWeb = units.includes(web)
+    ? httpServiceStatus(web, { run }).service
+    : web;
+  function listening(socket) {
+    const state = httpUnitProperties(socket, run);
+    if (state.LoadState === "not-found") return false;
+    if (!state.LoadState || !state.ActiveState)
+      throw new Error("Missing socket state");
+    if (
+      state.LoadState !== "loaded" ||
+      state.ActiveState !== "active" ||
+      !["listening", "running"].includes(state.SubState) ||
+      (state.Result && state.Result !== "success")
+    )
+      return false;
+    // Accept=yes sockets use per-connection services. For the other sockets,
+    // skip compatibility aliases that have no installed backend.
+    if (
+      socket === quota ||
+      socket === "latex-renderer-status.socket" ||
+      socket === "latex-renderer-backup-control.socket"
+    )
+      return true;
+    const backend = httpUnitProperties(
+      socket.replace(/\.socket$/, ".service"),
+      run,
+    );
+    return (
+      backend.LoadState === "loaded" &&
+      ["active", "activating", "inactive", "reloading"].includes(
+        backend.ActiveState,
+      ) &&
+      (!backend.Result || backend.Result === "success") &&
+      (state.SubState === "listening" ||
+        ["active", "activating", "reloading"].includes(backend.ActiveState))
+    );
+  }
+  return {
+    openSockets: () => setupSockets.filter(listening),
+    prepareServices(_units, environment, beforeStart) {
+      if (worker && !beforeStart) prepareOutput(parseEnv(environment));
+    },
+    run(action, unit) {
+      failurePhase = action === "stop" ? "service-stop" : "service-start";
+      controlService(action, unit === web ? selectedWeb : unit, {
+        source,
+        run,
+        values,
+        selectedOnly: true,
+      });
+    },
+    restoreWorkerSocket(previous) {
+      // PartOf=worker.service stops this static socket too. Starting only
+      // worker.socket does not pull in the worker service's Wants= dependency.
+      if (worker && previous.includes(quota) && !listening(quota))
+        run("start", quota);
+    },
+  };
+}
+
 export function createAuthenticationChangeHost(setupOperation = true) {
   failurePhase = "service-group";
   const gid = Number(
@@ -258,6 +332,8 @@ export function createAuthenticationChangeHost(setupOperation = true) {
     : "/opt/latex-renderer/current";
   const services = { source, run: systemctl };
   const host = {
+    existingActivation: (units, contents) =>
+      existingSettingsActivation(units, contents, services),
     refreshTimers: refreshTimerGuard(systemctl),
     prepareBackupSchedule: (contents) =>
       prepareBackupSchedule(contents, systemctl),

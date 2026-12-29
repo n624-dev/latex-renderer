@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
+import { runServerConfigCommand } from "../deploy/scripts/server-config-cli.mjs";
 import { parseEnv } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
@@ -25,14 +27,20 @@ import {
   applyAuthenticationChange,
   recoverAuthenticationChange,
   serverSetupChangeReview,
+  serverSetupChangeUnits,
   serverSetupUnits,
   serverSetupConsumerUnits,
   type AuthenticationChangeHost,
 } from "../deploy/scripts/authentication-change.mjs";
 import {
+  existingSettingsActivation,
   checkAuthenticationHealth,
   requireServerSetupRecoveryOrdering,
 } from "../deploy/scripts/configure-authentication.mjs";
+import {
+  httpServiceStatus,
+  refreshTimerGuard,
+} from "../deploy/scripts/http-services.mjs";
 import { prepareBackupSchedule } from "../deploy/scripts/backup-schedule.mjs";
 import { prepareRendererOutputIfChanged } from "../deploy/scripts/prepare-renderer-output.mjs";
 import * as outputSettings from "../deploy/scripts/renderer-output-settings.mjs";
@@ -125,6 +133,366 @@ async function fixture() {
     ...serverSetupChangeReview(before, candidate()),
   };
 }
+
+describe("existing settings with compact socket activation", () => {
+  const unit = (role: string, kind = "service") =>
+    `latex-renderer-${role}.${kind}`;
+  const socket = (role: string) => unit(role, "socket");
+  const compact =
+    before + "RENDERER_RUNTIME_MODE=compact\nWORKER_IDLE_ENABLED=true\n";
+  const affected = [
+    "image-manager",
+    "remote-mcp",
+    "standalone-gateway",
+    "internal-api",
+    "worker",
+  ];
+  async function setup(alias = "admin-web") {
+    const f = await fixture();
+    await writeFile(f.environmentPath, compact);
+    const other = alias === "web" ? "admin-web" : "web";
+    const roles = [
+      ...affected,
+      "api",
+      alias,
+      "admin-api",
+      "update-manager",
+      "status",
+      "backup-control",
+      "output-quota",
+    ];
+    const initial = roles.map(socket);
+    const live = new Set([
+      ...initial,
+      unit("api"),
+      unit(alias),
+      unit("worker"),
+      unit("update-refresh"),
+      unit("update-refresh", "timer"),
+    ]);
+    const enabled = new Set(
+      initial.filter((s) => s !== socket("output-quota")),
+    );
+    const mutations: string[] = [];
+    const broken = new Set<string>();
+    const run = (...args: string[]) => {
+      const name = args.at(-1) ?? "";
+      const action = args[0] ?? "";
+      if (action === "show") {
+        if (name === unit(other) || name === unit("image-refresh", "timer"))
+          return "LoadState=not-found\nActiveState=inactive";
+        const active = live.has(name);
+        const backend = name.replace(/\.socket$/, ".service");
+        const sub = !active
+          ? "dead"
+          : broken.has(name)
+            ? "failed"
+            : name.endsWith(".socket") && !live.has(backend)
+              ? "listening"
+              : "running";
+        return `LoadState=loaded\nActiveState=${active ? "active" : "inactive"}\nSubState=${sub}\nUnitFileState=${enabled.has(name) ? "enabled" : "disabled"}\nResult=success`;
+      }
+      mutations.push(`${action}:${name}`);
+      if (action === "stop") {
+        live.delete(name);
+        if (name === unit("worker")) live.delete(socket("output-quota"));
+      } else if (action === "start") live.add(name);
+      else throw new Error("Unexpected unit reconfiguration");
+      return "";
+    };
+    const output = vi.fn();
+    const host: AuthenticationChangeHost = {
+      ...f.host,
+      refreshTimers: refreshTimerGuard(run, f.directory),
+      existingActivation: (units, contents) =>
+        existingSettingsActivation(
+          units,
+          contents,
+          { source: process.cwd(), run },
+          output,
+        ),
+      active: (name) => httpServiceStatus(name, { run }).active,
+      operational: (name) => httpServiceStatus(name, { run }).operational,
+      prepareServices: () => {
+        throw new Error("Unexpected global activation");
+      },
+      activateEngine: () => {
+        throw new Error("Unexpected engine configuration");
+      },
+      finishServices: () => {
+        throw new Error("Unexpected global activation");
+      },
+    };
+    const change = (
+      contents: string,
+      keep: boolean,
+      extra: Record<string, boolean | number> = {},
+    ) =>
+      serverSetupChangeReview(
+        contents,
+        patchServerSetupReview(
+          importServerSetupReview(contents),
+          { "operator.keepPreviewRuntimes": keep, ...extra },
+          "existing",
+        ),
+      );
+    function check(expected = affected) {
+      expect([...live].filter((s) => s.endsWith(".socket")).sort()).toEqual(
+        [...initial].sort(),
+      );
+      const allowed = new Set([
+        ...expected.flatMap((role) => [unit(role), socket(role)]),
+        unit("image-refresh"),
+        socket("output-quota"),
+      ]);
+      expect(
+        mutations.filter((m) => !allowed.has(m.slice(m.indexOf(":") + 1))),
+      ).toEqual([]);
+      expect(mutations).not.toContain("stop:" + socket("output-quota"));
+      expect(live.has(unit("update-refresh"))).toBe(true);
+    }
+    return {
+      ...f,
+      host,
+      initial,
+      live,
+      mutations,
+      broken,
+      output,
+      change,
+      check,
+    };
+  }
+
+  it.each(["web", "admin-web"])(
+    "keeps %s and every unrelated listener open through both changes",
+    async (alias) => {
+      const f = await setup(alias);
+      for (const keep of [false, true]) {
+        const contents = await f.store.environment();
+        const review = f.change(contents, keep);
+        const targets = serverSetupChangeUnits(contents, review.after);
+        expect(targets).toEqual(affected.map((role) => unit(role)));
+        await applyServerSetupChange(f.store, f.host, review.envelope);
+        expect(await f.store.environment()).toBe(review.after);
+        f.check();
+        expect(
+          f.mutations
+            .filter(
+              (m) =>
+                m.startsWith("stop:") &&
+                m.endsWith(".service") &&
+                !m.includes("refresh"),
+            )
+            .map((m) => m.slice(5))
+            .sort(),
+        ).toEqual([...targets].sort());
+        expect(f.live.has(unit(alias))).toBe(true);
+        f.mutations.length = 0;
+      }
+    },
+  );
+  it("reports the same service targets in CLI preview and apply for combined operator changes", async () => {
+    const f = await setup();
+    const current = importServerSetupReview(compact);
+    const output = vi.fn();
+    const status = await runServerConfigCommand(
+      [
+        "config",
+        "preview",
+        "--scope",
+        "existing",
+        "--set",
+        "operator.keepPreviewRuntimes=false",
+        "--set",
+        "operator.adminApiWriteEnabled=false",
+      ],
+      {
+        authorized: true,
+        invokingUid: 0,
+        machineIdentity: () => "1".repeat(32),
+        state: () => ({
+          configured: true,
+          release: "fixture",
+          preparation: null,
+        }),
+        installed: () => ({
+          requireSetupIdle: vi.fn(),
+          readSetupHost: () => ({ current }),
+          setupApprovalKey: () => Buffer.alloc(32, 11),
+          inspectSetupOperation: (_scope: string, candidate: unknown) => {
+            const review = serverSetupChangeReview(compact, candidate);
+            return {
+              current,
+              binding: {},
+              unchanged: review.unchanged,
+              units: serverSetupChangeUnits(compact, review.after),
+            };
+          },
+        }),
+      },
+      { input: Readable.from([]), output },
+    );
+    expect(status).toBe(0);
+    const review = f.change(compact, false, {
+      "operator.adminApiWriteEnabled": false,
+    });
+    await applyServerSetupChange(f.store, f.host, review.envelope);
+    const services = serverSetupChangeUnits(compact, review.after);
+    expect(output.mock.lastCall?.[0]).toMatchObject({ impact: { services } });
+    expect(services).toContain(unit("admin-api"));
+    for (const name of services) expect(f.mutations).toContain("stop:" + name);
+    f.check([...affected, "admin-api"]);
+  });
+
+  it("uses the combined impact list and resolves the installed Web alias", async () => {
+    const f = await setup();
+    const review = f.change(compact, false, { "runtime.maxQueueLength": 42 });
+    const targets = serverSetupChangeUnits(compact, review.after);
+    expect(targets).toEqual([unit("image-manager"), ...serverSetupUnits]);
+    await applyServerSetupChange(f.store, f.host, review.envelope);
+    f.check([...affected, "admin-web", "admin-api", "api"]);
+    expect(f.mutations).toContain("stop:" + socket("admin-web"));
+    expect(f.mutations).not.toContain("stop:" + socket("web"));
+  });
+  it("leaves the standalone gateway alone on a Cloudflare host", async () => {
+    const f = await setup();
+    const contents = compact.replace(
+      "DEPLOYMENT_MODE=standalone",
+      "DEPLOYMENT_MODE=cloudflare",
+    );
+    await f.store.replaceEnvironment(contents);
+    const review = f.change(contents, false);
+    await applyServerSetupChange(f.store, f.host, review.envelope);
+    f.check(affected.filter((role) => role !== "standalone-gateway"));
+  });
+
+  it("only cycles the Worker when switching off the manager builder", async () => {
+    const f = await setup();
+    const contents = compact + "RENDERER_MANAGER_BUILDER=true\n";
+    await f.store.replaceEnvironment(contents);
+    const review = serverSetupChangeReview(
+      contents,
+      patchServerSetupReview(
+        importServerSetupReview(contents),
+        { "operator.managerBuilder": false },
+        "existing",
+      ),
+    );
+    expect(serverSetupChangeUnits(contents, review.after)).toEqual([
+      unit("worker"),
+    ]);
+    await applyServerSetupChange(f.store, f.host, review.envelope);
+    f.check(["worker"]);
+    expect(f.mutations).not.toContain("stop:" + unit("image-refresh"));
+  });
+
+  it("restores every listener on failure after publication", async () => {
+    const f = await setup();
+    f.output.mockImplementationOnce(() => {
+      throw new Error("Output preparation failed");
+    });
+    await expect(
+      applyServerSetupChange(
+        f.store,
+        f.host,
+        f.change(compact, false).envelope,
+      ),
+    ).rejects.toThrow("recovery completed");
+    expect(await f.store.environment()).toBe(compact);
+    expect(await f.store.journal()).toBeNull();
+    f.check();
+  });
+  it.each([
+    ["api", "inactive"],
+    ["api", "failed"],
+    ["admin-web", "inactive"],
+    ["admin-api", "inactive"],
+    ["update-manager", "inactive"],
+    ["status", "inactive"],
+    ["backup-control", "inactive"],
+  ])(
+    "refuses success when the %s listener becomes %s",
+    async (role, failure) => {
+      const listener = socket(role);
+      const f = await setup();
+      f.host.health = (contents) => {
+        if (contents !== compact) {
+          if (failure === "inactive") f.live.delete(listener);
+          else f.broken.add(listener);
+        }
+      };
+      await expect(
+        applyServerSetupChange(
+          f.store,
+          f.host,
+          f.change(compact, false).envelope,
+        ),
+      ).rejects.toThrow("recovery incomplete");
+      expect(await f.store.environment()).toBe(compact);
+      expect((await f.store.journal())?.openSockets).toContain(listener);
+      f.live.add(listener);
+      f.broken.clear();
+      await recoverAuthenticationChange(f.store, f.host);
+      expect(await f.store.journal()).toBeNull();
+      f.check();
+    },
+  );
+  it("recovers a previous journal without enabling an unused quota socket", async () => {
+    const f = await setup();
+    const { after } = f.change(compact, false);
+    await f.store.initialize();
+    await f.store.saveJournal({
+      format: 2,
+      phase: "pending",
+      before: compact,
+      after,
+    });
+    await f.store.replaceEnvironment(after);
+    f.live.delete(unit("worker"));
+    f.live.delete(socket("output-quota"));
+    await recoverAuthenticationChange(f.store, f.host);
+    expect(f.live.has(socket("output-quota"))).toBe(false);
+    expect(f.mutations).not.toContain("start:" + socket("output-quota"));
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("protects listeners through boot preparation, activation failure and retry", async () => {
+    const f = await setup();
+    const { after } = f.change(compact, false);
+    await f.store.initialize();
+    await f.store.saveJournal({
+      format: 2,
+      phase: "pending",
+      before: compact,
+      after,
+      openSockets: f.initial,
+    });
+    await f.store.replaceEnvironment(after);
+    for (const role of affected) {
+      f.live.delete(unit(role));
+      f.live.delete(socket(role));
+    }
+    f.live.delete(socket("output-quota"));
+    // Boot-ordered sockets may still be waiting for the guard.
+    f.live.delete(socket("admin-api"));
+    await recoverAuthenticationChange(f.store, f.host, true);
+    expect(f.mutations).toEqual(["stop:" + unit("image-refresh")]);
+    expect(f.output).not.toHaveBeenCalled();
+    expect(await f.store.environment()).toBe(compact);
+    expect(await f.store.journal()).toMatchObject({
+      phase: "restoring-activation",
+    });
+    await expect(
+      recoverAuthenticationChange(f.store, f.host, false, true),
+    ).rejects.toThrow(/socket/);
+    expect(await f.store.journal()).not.toBeNull();
+    f.live.add(socket("admin-api"));
+    await recoverAuthenticationChange(f.store, f.host, false, true);
+    expect(await f.store.journal()).toBeNull();
+    f.check();
+  });
+});
 
 describe("server setup runtime review", () => {
   it("restores the previous configuration when the explicit output backend is unavailable", async () => {

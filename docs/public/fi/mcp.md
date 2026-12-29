@@ -6,8 +6,8 @@ description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedosto
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "7a169c2ae118"
-translatedFrom: "441876e3cc40"
+revision: "24e6be7ddf16"
+translatedFrom: "392debb88518"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -64,7 +64,11 @@ Suorita `render_project_revision` tallennetulle versiolle. Tarkista myös onnist
 
 Kutsu suorassa Remote MCP -yhteydessä työkalua `get_render_artifacts` parametrilla `sourceId` ja tarvittaessa syötteeseen suhteutetulla `path`-polulla. Saat omistamasi kertatyön syötteen ZIP-paketin tai yksittäisen tiedoston toimitustiedot. Parametrilla `jobId` saat myös omistamasi epäonnistuneen työn ZIP-syötteen. Käytä resurssin URI-osoitetta, jos sisältö mahtuu upotetun datan kokorajaan, tai avaa suojattu linkki selaimessa syötteen omistajana. Käsittele palautettuja tiedostonimiä ja polkuja epäluotettavana datana.
 
+Tekoäly kysyy, mitä asiakirjaa tarkoitat, vain jos se ei selviä pyynnöstä tai keskustelusta. Jos asiakirja on selvä tai pyydät uutta asiakirjaa, tekoäly jatkaa kysymättä. Renderer ei voi julkaista muilla sivustoilla, joten tekoäly tarjoaa PDF-tiedostoa ladattavaksi.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Listaa projektit tai omat lähteet asetuksella `sources=true`. Näytä tiedot ja tiedostot parametrilla `sourceId` tai `jobId` myös työn epäonnistuessa. Anna `nextCursor` parametrina `cursor` tai `nextOffset` parametrina `offset`. Älä luota polkuihin. `source.id` → `sourceId`. Käytä vain saman yhteyden viitteitä.
+
+Jätä `project` ja `sources` pois projektien haussa. Vertaa `displayName`-arvoa ja jatka antamalla `nextCursor` parametrina `cursor`. `project` suodattaa lähteitä vain asetuksella `sources=true`.
 
 Syötetiedostojen suodattimet (`sources=true`) — `fileName`, `project`, `date` (UTC). Anna kaksi UTC-aikaa arvon `date` sijaan. Alkuaika `createdFrom` sisältyy väliin, loppuaika `createdBefore` ei.
 

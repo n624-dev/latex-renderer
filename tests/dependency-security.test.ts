@@ -17,6 +17,7 @@ const forgeSetup = `
   const acme = createRequire(root.resolve("acme-client"));
   // Resolve through the real ACME dependency, not a test-only direct copy.
   const forge = acme("node-forge");
+  assert.equal(acme("node-forge/package.json").version, "1.5.0");
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
     modulusLength: 1024, publicExponent: 3
   });
@@ -48,9 +49,9 @@ const forgeSetup = `
 it("uses the upstream RSA fixes and removes every locked sprintf-js copy", () => {
   const workspace = readFileSync("pnpm-workspace.yaml", "utf8");
   const lock = readFileSync("pnpm-lock.yaml", "utf8");
-  expect(workspace).toContain('"node-forge@>=1.0.0 <=1.4.3": 1.4.4');
-  expect(lock).toContain("node-forge@1.4.4:");
-  expect(lock).not.toMatch(/node-forge@1\.4\.[0-3](?:[:(]|$)/m);
+  expect(workspace).toContain('"node-forge@>=1.0.0 <1.5.0": 1.5.0');
+  expect(lock).toContain("node-forge@1.5.0:");
+  expect(lock).not.toMatch(/node-forge@(?!1\.5\.0:)\d/);
   expect(lock).not.toMatch(/^ {2}sprintf-js@/m);
   expect(lock).not.toMatch(
     /^ {2}(?:['"]?@anthropic-ai\/mcpb@|zod@3\.|zod-to-json-schema@)/m,

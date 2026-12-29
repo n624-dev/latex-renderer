@@ -3,7 +3,7 @@
   "manifest_version": "0.4",
   "name": "latex-renderer-local",
   "display_name": "LaTeX Renderer Local",
-  "version": "1.12.0-rc.1",
+  "version": "1.12.0-rc.2",
   "description": "Render local LaTeX projects through LaTeX Renderer from Claude Desktop.",
   "long_description": "A local stdio MCP server for explicitly selected LaTeX files, directories, and ZIP projects. The server uploads source through the existing sandboxed renderer and downloads artifacts to the local machine.",
   "author": {
@@ -36,19 +36,19 @@
     },
     {
       "name": "create_render_job",
-      "description": "Create one Job from a Source and explicit entrypoint."
+      "description": "Create one Job from a Source and explicit entrypoint. If the document is unclear, ask first."
     },
     {
       "name": "render_project",
-      "description": "Render one explicitly selected local project."
+      "description": "Render one explicitly selected local project. If the document is unclear, ask first."
     },
     {
       "name": "get_authoring_guide",
-      "description": "Read the bundled LaTeX authoring guide."
+      "description": "Read the bundled LaTeX authoring guide. Renderer cannot publish to other sites. Offer a PDF download."
     },
     {
       "name": "list_projects",
-      "description": "List projects or owned Sources (sources=true). Use sourceId or jobId for Source details and files."
+      "description": "List projects, or set sources=true for your Sources. To find a project by name, omit project and sources. Match displayName and pass nextCursor as cursor for more. Use project only to filter Sources with sources=true. Use sourceId or jobId for Source details and files."
     },
     {
       "name": "get_project",
@@ -76,7 +76,7 @@
     },
     {
       "name": "render_project_revision",
-      "description": "Queue a render for an exact saved revision."
+      "description": "Queue a render for an exact saved revision. If the document is unclear, ask first."
     },
     {
       "name": "get_project_revision_downloads",
@@ -168,7 +168,7 @@
     },
     {
       "name": "render_project_draft",
-      "description": "Queue or reuse a PDF preview of a shared draft version with explicit rendering and draft editing permissions."
+      "description": "Queue or reuse a PDF preview of a shared draft version with explicit rendering and draft editing permissions. If the document is unclear, ask first."
     },
     {
       "name": "save_project_draft",

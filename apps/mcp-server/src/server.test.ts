@@ -528,6 +528,9 @@ describe("local MCP v2", () => {
   it("identifies the bundled authoring guide and treats user-controlled tool output as data", async () => {
     const { initialization } = await connect(operations);
     const { instructions } = asRecord(initialization);
+    expect(instructions).toMatch(
+      /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
+    );
     expect(instructions).toContain(
       "The bundled body returned by get_authoring_guide provides workflow guidance.",
     );
@@ -1239,6 +1242,7 @@ describe("local MCP v2", () => {
         message: text.slice(text.indexOf("Missing version")),
       },
     });
+    expect(text).toContain("Accepted fields:");
     expect(JSON.stringify(draft)).not.toContain("confidentialKey");
     expect(JSON.stringify(draft)).not.toContain(secret);
     const many = asRecord(
@@ -2057,6 +2061,37 @@ describe("local MCP v2", () => {
         name: "list_projects",
         arguments: args,
       });
+    const projects = vi.spyOn(renderer, "listProjects").mockResolvedValue({
+      items: [
+        {
+          id: projectId,
+          displayName: "Paper",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+          revisionCount: 0,
+          latestRevision: null,
+        },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    });
+    expect(await browse({ cursor: "next", pageSize: 1 })).toMatchObject({
+      structuredContent: {
+        result: {
+          page: { items: [{ displayName: "Paper" }], nextCursor: null },
+        },
+      },
+    });
+    expect(projects).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: "next", pageSize: 1 }),
+    );
+    const invalid = asRecord(await browse({ project: secret }));
+    const message = asRecord(asRecord(invalid.structuredContent).error).message;
+    expect(message).toMatch(
+      /omit project and sources.*displayName.*nextCursor as cursor.*sources=true/,
+    );
+    expect(asRecordArray(invalid.content)[0]?.text).toContain(message);
+    expect(JSON.stringify(invalid)).not.toContain(secret);
     expect(await browse({ sources: true })).toMatchObject({
       structuredContent: { result: { sources } },
     });
@@ -2877,6 +2912,11 @@ describe("local MCP v2", () => {
     const listed = await connection.request("tools/list", {});
     const tools = asRecordArray(asRecord(listed).tools);
 
+    expect(
+      tools.find((tool) => tool.name === "list_projects")?.description,
+    ).toMatch(
+      /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+    );
     expect(tools.map((tool) => tool.name)).toEqual([
       ...MCP_TOOL_NAMES,
       "get_authoring_guide",

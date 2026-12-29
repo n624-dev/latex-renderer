@@ -151,7 +151,11 @@ describe("ChatGPT plugin package", () => {
     const listing = openAi(manifest);
     const source = JSON.parse(
       await readFile("integrations/listing/openai.json", "utf8"),
-    ) as { description: string; interface: Json };
+    ) as {
+      description: string;
+      interface: Json;
+      review: { test_cases: { negative: unknown[] } };
+    };
     expect(manifest.description).toBe(source.description);
     expect(listing.interface).toMatchObject({
       longDescription: source.interface.longDescription,
@@ -169,6 +173,9 @@ describe("ChatGPT plugin package", () => {
     expect(manifest.author).not.toHaveProperty("email");
     expect(listing.review.test_cases.positive).toHaveLength(5);
     expect(listing.review.test_cases.negative).toHaveLength(3);
+    expect(listing.review.test_cases.negative).toEqual(
+      source.review.test_cases.negative,
+    );
     expect(Object.keys(listing.publication.translations).sort()).toEqual(
       [...listingTranslationLocales].sort(),
     );

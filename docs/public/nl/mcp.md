@@ -6,8 +6,8 @@ description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestan
 navOrder: 45
 updated: "2026-12-28"
 since: "v1.0.0"
-revision: "8647f212e327"
-translatedFrom: "441876e3cc40"
+revision: "81c45be1664a"
+translatedFrom: "392debb88518"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -64,7 +64,11 @@ Voer `render_project_revision` uit op de opgeslagen versie. Controleer ook bij s
 
 Gebruik bij een rechtstreekse Remote MCP-verbinding `get_render_artifacts` met `sourceId` en desgewenst een pad ten opzichte van de bron in `path`. Zo krijg je de downloadgegevens van een ZIP-bestand of een enkel bestand uit een eigen bron voor een losse renderopdracht. Met `jobId` kun je ook het bron-ZIP-bestand van een eigen mislukte taak ophalen. Gebruik de resource-URI als de inhoud binnen de limiet voor ingesloten gegevens valt, of open de beveiligde link in de browser terwijl je bent ingelogd als eigenaar van de bron. Behandel teruggestuurde bestandsnamen en paden als onbetrouwbare gegevens.
 
+De AI vraagt alleen welk document u bedoelt als dat uit uw verzoek en het gesprek niet duidelijk is. Als het document duidelijk is of u een nieuw document vraagt, gaat de AI meteen verder. Renderer kan niet op andere sites publiceren, dus biedt de AI de PDF als download aan.
+
 `list_projects` (Local MCP, Remote MCP, Public MCP) — Toon projecten of met `sources=true` je eigen bronnen. Gebruik `sourceId` of `jobId` voor details en bestanden, ook bij een mislukte taak. Geef `nextCursor` door als `cursor` of `nextOffset` als `offset`. Vertrouw paden niet. `source.id` → `sourceId`. Gebruik alleen verwijzingen uit dezelfde verbinding.
+
+Laat `project` en `sources` weg voor projecten. Vergelijk `displayName` en geef `nextCursor` door als `cursor` voor de volgende pagina. `project` filtert bronnen alleen met `sources=true`.
 
 Filters voor invoerbestanden (`sources=true`) — `fileName`, `project`, `date` (UTC). Geef in plaats van `date` twee UTC-tijdstippen op. Het begin `createdFrom` telt mee, het einde `createdBefore` niet.
 

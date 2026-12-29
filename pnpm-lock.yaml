@@ -11,7 +11,7 @@ overrides:
   gray-matter>js-yaml: 3.15.2
   js-yaml@3.15.2>argparse: 3.0.3
   minimatch@>=11.0.0 <=11.0.9: 11.0.10
-  node-forge@>=1.0.0 <=1.4.3: 1.4.4
+  node-forge@>=1.0.0 <1.5.0: 1.5.0
   cross-spawn@7.0.x: 7.1.2
   nanoid: 3.3.18
   tmp: 0.2.7
@@ -2169,8 +2169,8 @@ packages:
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
 
-  node-forge@1.4.4:
-    resolution: {integrity: sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==}
+  node-forge@1.5.0:
+    resolution: {integrity: sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ==}
     engines: {node: '>= 6.13.0'}
 
   obug@3.0.0:
@@ -3357,7 +3357,7 @@ snapshots:
       asn1js: 3.1.0
       axios: 1.23.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
-      node-forge: 1.4.4
+      node-forge: 1.5.0
     transitivePeerDependencies:
       - supports-color
 
@@ -3842,7 +3842,7 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  node-forge@1.4.4: {}
+  node-forge@1.5.0: {}
 
   obug@3.0.0: {}
 

@@ -122,6 +122,23 @@ describe("Markdown public documentation", () => {
   };
 
   it.each(displayLocales)(
+    "explains document selection and PDF delivery to readers in %s",
+    (locale) => {
+      const direct = getPublicDocs(locale).find(({ slug }) => slug === "mcp");
+      const guidance = direct?.markdown
+        .split(/\r?\n\r?\n`list_projects` \(/)[0]
+        ?.split(/\r?\n\r?\n/)
+        .at(-1);
+      expect(guidance).toContain("Renderer");
+      expect(guidance).toContain("PDF");
+      if (locale === "en")
+        expect(guidance).toMatch(
+          /^The AI asks which document.*only if.*without asking.*new one.*cannot publish.*PDF download/,
+        );
+    },
+  );
+
+  it.each(displayLocales)(
     "distinguishes the two gateway setup tables from the personal server address in %s",
     (locale) => {
       const guide = getPublicDocs(locale).find(

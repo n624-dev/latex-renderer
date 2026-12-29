@@ -1445,16 +1445,8 @@ async function runUpdate() {
   // Match the wizard's root-controlled /etc input boundary, not the unrelated
   // release-build staging tree. Do not repair parent permissions to pass review.
   settingsRoot = await mkdtemp("/etc/latex-renderer/ci/settings-");
-  for (const maxQueueLength of [originalQueue + 1, originalQueue]) {
-    const contents = await readFile(environmentPath, "utf8");
-    const review = importServerSetupReview(contents);
-    const model = {
-      ...review,
-      runtime: {
-        ...review.runtime,
-        limits: { ...review.runtime.limits, maxQueueLength },
-      },
-    };
+  async function applyExistingSettings(contents, model) {
+    const { maxQueueLength } = model.runtime.limits;
     const { envelope } = serverSetupChangeReview(contents, model);
     const modelPath = join(settingsRoot, "existing-settings-model.json");
     await writeFile(modelPath, JSON.stringify(model), { mode: 0o600 });
@@ -1529,6 +1521,18 @@ async function runUpdate() {
       );
       throw error;
     }
+  }
+  for (const maxQueueLength of [originalQueue + 1, originalQueue]) {
+    const contents = await readFile(environmentPath, "utf8");
+    const review = importServerSetupReview(contents);
+    const model = {
+      ...review,
+      runtime: {
+        ...review.runtime,
+        limits: { ...review.runtime.limits, maxQueueLength },
+      },
+    };
+    await applyExistingSettings(contents, model);
     await maintenance.pause();
     const gateway = execFileSync(
       "/usr/bin/systemctl",
@@ -1827,7 +1831,19 @@ async function runUpdate() {
   const { verifyCompactApplicationIdle } = await import(
     pathToFileURL(join(candidate, "deploy/ci/compact-application-idle.mjs"))
   );
-  await verifyCompactApplicationIdle();
+  await verifyCompactApplicationIdle(async (keepPreviewRuntimes) => {
+    const contents = await readFile(environmentPath, "utf8");
+    const review = importServerSetupReview(contents);
+    await applyExistingSettings(contents, {
+      ...review,
+      operator: { ...review.operator, keepPreviewRuntimes },
+    });
+    assert.equal(
+      importServerSetupReview(await readFile(environmentPath, "utf8")).operator
+        ?.keepPreviewRuntimes,
+      keepPreviewRuntimes,
+    );
+  });
   await maintenance.pause();
   run("/usr/bin/env", smokeArgs);
   // Historical controllers require Node 24 exactly. Migrate their controller

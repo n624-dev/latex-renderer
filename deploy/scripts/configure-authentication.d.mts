@@ -2,9 +2,16 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ProductionAuthenticationPlan } from "../../packages/server-setup-core/src/index.mjs";
 import type {
   AuthenticationChangeHost,
+  ExistingActivation,
   AuthenticationChangeStore,
   AuthenticationJournal,
 } from "./authentication-change.mjs";
+export function existingSettingsActivation(
+  units: readonly string[],
+  contents: string,
+  services: { source: string; run: (...args: string[]) => string },
+  prepareOutput?: (env: Record<string, string>) => void,
+): ExistingActivation;
 export function createAuthenticationChangeHost(setupOperation?: boolean): {
   store: AuthenticationChangeStore;
   host: AuthenticationChangeHost;
