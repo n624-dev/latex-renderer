@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 1.12.1 - 2026-12-30
+
+- Operators can now set `REMOTE_MCP_FILE_ORIGINS` (direct or HTTPS) or `GATEWAY_FILE_ORIGINS` (outbound agent) to `*` alone for attachments from changing public HTTPS hosts on port 443. Exact lists and defaults remain available. Mixing `*` with other entries prevents startup.
+- The public MCP gateway hides native upload tools by default. Set `GATEWAY_NATIVE_UPLOADS` to `test` for selected profiles or `on` for everyone with render permission. Downloads and host-URL imports are unchanged by this setting. Gateway errors now explain attachment support, SVG retry requirements and retention conflicts.
+- The public MCP gateway now defaults to 256 simultaneous calls (`GATEWAY_MAX_OPERATIONS`) and 32 per profile (`GATEWAY_MAX_OPERATIONS_PER_PROFILE`). Existing limits still apply. Calls can wait up to 10 seconds by default (`GATEWAY_QUEUE_WAIT_MS`). Cancellation has separate capacity.
+- `GATEWAY_LARGE_BUDGET_BYTES` and `GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE` control the shared and per-profile budgets for large replies and transfer buffers. The gateway counts paused HTTPS reads and pauses agent reads at the limits. `GATEWAY_REPLY_DELIVERY_MS` limits delivery time for replies holding capacity, including small and cached replies. The default is 60 seconds from readiness.
+- The public MCP gateway accepts `none` or `private_key_jwt` when the client explicitly offers both. A pinned key still requires a signature. Refresh tokens keep the method used for the code exchange. Gateway logs now give a short reason for refused token requests and HTTP errors on `/mcp`.
+- The public plugin declares the full MCP URL as its OAuth resource. The listings include updated review cases, English policy links and clearer connection instructions.
+- MCP now flags changes to a project’s name, document conditions, adopted revision or revision protection as destructive. Preview requests are marked as writes because they can queue work.
+- Cancelling a staged MCP import before publication stops Source creation from individual files or the PDF inspection request. You can retry with the same uploaded files until they expire.
+- The AI connections, self-hosting and MCP guides in all 18 languages now group connection steps, operator settings and file transfer troubleshooting by task.
+
+- 添付ファイルの配布元が変わる場合、直接接続と HTTPS 接続では `REMOTE_MCP_FILE_ORIGINS`、外向きエージェントでは `GATEWAY_FILE_ORIGINS` に `*` だけを指定すると、公開 HTTPS サイト（ポート 443）から取り込めます。従来の配布元リストと既定値も引き続き使えます。`*` と他の項目を混在させると起動できません。
+- 公開 MCP ゲートウェイでは、直接アップロード用のツールを既定で非表示にしました。`GATEWAY_NATIVE_UPLOADS` を `test` にすると指定したプロファイルに、`on` にすると全員に表示します。いずれもレンダリング権限が必要です。この設定はダウンロードとホスト URL からの取り込みには影響しません。添付の受付設定、SVG の再試行条件、保存設定の競合についてエラー時の案内を改善しました。
+- 公開 MCP ゲートウェイの同時実行数は、既定で全体が 256 件（`GATEWAY_MAX_OPERATIONS`）、プロファイルごとに 32 件（`GATEWAY_MAX_OPERATIONS_PER_PROFILE`）です。設定済みの上限は引き続き有効です。空きが出るまで既定で最大 10 秒待ちます（`GATEWAY_QUEUE_WAIT_MS`）。キャンセルには専用の実行枠があります。
+- 大きな応答と転送用バッファの容量は、全体を `GATEWAY_LARGE_BUDGET_BYTES`、プロファイルごとの上限を `GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE` で設定できます。読み取りを一時停止した HTTPS 応答も容量に含め、上限に達するとエージェントからの読み取りを一時停止します。実行枠や待機枠、メモリを確保したままの応答は、小さな応答やキャッシュ済みの結果も含め、送信準備が整ってから `GATEWAY_REPLY_DELIVERY_MS`（既定で 60 秒）以内に送信が終わらないと接続を閉じます。
+- 公開 MCP ゲートウェイは、クライアントが署名あり（`private_key_jwt`）と署名なし（`none`）の両方に対応すると明示している場合、どちらの方法でも接続できるようになりました。鍵の URL を指定したクライアントには引き続き署名が必要です。トークンの更新には認可コードの交換時と同じ認証方法を使います。トークン要求の拒否や `/mcp` の HTTP エラーの理由もログに記録します。
+- 公開プラグインの OAuth 設定に MCP の完全な URL を指定しました。掲載情報では審査用のテストケースと英語のポリシーへのリンクを更新し、接続手順を明確にしました。
+- プロジェクト名、文書の条件、採用する改訂、改訂の保護設定を変更する MCP ツールに、既存の設定を書き換えることを示す注釈を付けました。プレビューの要求は生成処理がキューに入る場合があるため、書き込みを伴う操作として示すようにしました。
+- MCP でアップロード済みのファイルの取り込みを確定前にキャンセルすると、個別ファイルからの Source の作成や PDF の検査依頼も止まります。有効期限内なら、同じファイルで再試行できます。
+- AI 接続、セルフホスティング、MCP のガイドを全 18 言語で整理し、接続手順、管理者向けの設定、ファイル転送で困ったときの対処法を目的別にまとめました。
+
 ## 1.12.1-rc.1 - 2026-12-29
 
 - Operators can now set `REMOTE_MCP_FILE_ORIGINS` (direct or HTTPS) or `GATEWAY_FILE_ORIGINS` (outbound agent) to `*` alone for attachments from changing public HTTPS hosts on port 443. Exact lists and defaults remain available. Mixing `*` with other entries prevents startup.
