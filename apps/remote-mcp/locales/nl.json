@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Mogelijkheden en limieten van de renderer bekijken",
   "getSavedProject": "Opgeslagen project bekijken",
   "getStructuredRenderDiagnostics": "Gestructureerde renderdiagnostiek bekijken",
-  "hideASavedProjectAfterExplicit": "Verbergt het project en blokkeert downloads van bron-ZIP’s van revisies. De bewaartermijn van bronnen en taken blijft gelijk.",
+  "hideASavedProjectAfterExplicit": "Verbergt het project en blokkeert downloads van bron-ZIP’s van revisies. Het concept, de wijzigingsbeschrijvingen en de notities van de pdf-controle worden definitief verwijderd. De bewaartermijn van bronnen en taken blijft gelijk.",
   "humanWebResult": "webresultaat voor de gebruiker",
   "jobIdValue": "Taak-ID: {value}",
   "latexRendererRemoteMcpGuide": "Handleiding voor Remote MCP van LaTeX Renderer",

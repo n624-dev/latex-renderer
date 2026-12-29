@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "レンダラーの機能と制限を参照",
   "getSavedProject": "保存済みプロジェクトを参照",
   "getStructuredRenderDiagnostics": "レンダリングの構造化診断を参照",
-  "hideASavedProjectAfterExplicit": "保存済みプロジェクトを非表示にし、各版の原稿ZIPをダウンロードできなくします。入力とジョブの保持期間は変わりません。",
+  "hideASavedProjectAfterExplicit": "保存済みプロジェクトを非表示にし、各版の原稿ZIPをダウンロードできなくします。下書き、変更の説明、PDF確認のメモは完全に削除されます。入力とジョブの保持期間は変わりません。",
   "humanWebResult": "利用者向けWeb結果",
   "jobIdValue": "ジョブID：{value}",
   "latexRendererRemoteMcpGuide": "LaTeX Renderer Remote MCPガイド",

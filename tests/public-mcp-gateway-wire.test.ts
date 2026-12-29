@@ -3151,7 +3151,7 @@ describe("public gateway wire", () => {
       /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
     );
     expect(initialized.result.instructions).toMatch(
-      /Read a file completely, following nextOffset until it is null, before replacing it.*Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*deleting a Project, offer to save any revision Source ZIPs.*replacing a draft and discarding its edits.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
+      /Read a file completely, following nextOffset until it is null, before replacing it.*Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*deleting a Project, explain that its draft.*permanently deleted, and offer to save any revision Source ZIPs.*replacing a draft and discarding its edits.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
     );
     const { result } = await gateway.catalog();
     expect(

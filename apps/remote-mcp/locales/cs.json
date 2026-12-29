@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Zobrazit možnosti a limity vykreslovače",
   "getSavedProject": "Zobrazit uložený projekt",
   "getStructuredRenderDiagnostics": "Zobrazit strukturovanou diagnostiku vykreslování",
-  "hideASavedProjectAfterExplicit": "Skryje projekt a znemožní stažení zdrojových ZIP archivů verzí. Doba uchování zdrojů a úloh se nemění.",
+  "hideASavedProjectAfterExplicit": "Skryje projekt a znemožní stažení zdrojových ZIP archivů verzí. Koncept, popisy změn a poznámky z kontroly PDF budou trvale smazány. Doba uchování zdrojů a úloh se nemění.",
   "humanWebResult": "webový výsledek pro obsluhu",
   "jobIdValue": "ID úlohy: {value}",
   "latexRendererRemoteMcpGuide": "Příručka k Remote MCP pro LaTeX Renderer",

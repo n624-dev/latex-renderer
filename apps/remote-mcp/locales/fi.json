@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Näytä renderöintiohjelman ominaisuudet ja rajat",
   "getSavedProject": "Näytä tallennettu projekti",
   "getStructuredRenderDiagnostics": "Näytä renderöinnin rakenteinen diagnostiikka",
-  "hideASavedProjectAfterExplicit": "Piilottaa projektin ja estää versioiden lähdepakettien lataamisen ZIP-muodossa. Lähteiden ja töiden säilytysaika ei muutu.",
+  "hideASavedProjectAfterExplicit": "Piilottaa projektin ja estää versioiden lähdepakettien lataamisen ZIP-muodossa. Luonnos, muutosten kuvaukset ja PDF-tarkistuksen muistiinpanot poistetaan pysyvästi. Lähteiden ja töiden säilytysaika ei muutu.",
   "humanWebResult": "verkkotulos käyttäjälle",
   "jobIdValue": "Työn tunniste: {value}",
   "latexRendererRemoteMcpGuide": "LaTeX Rendererin Remote MCP -opas",

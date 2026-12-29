@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Işleyicinin yeteneklerini ve sınırlarını görüntüle",
   "getSavedProject": "Kayıtlı projeyi görüntüle",
   "getStructuredRenderDiagnostics": "Yapılandırılmış işleme tanılamasını görüntüle",
-  "hideASavedProjectAfterExplicit": "Projeyi gizler ve sürümlerin kaynak ZIP dosyalarının indirilmesini engeller. Kaynak ve iş saklama süreleri değişmez.",
+  "hideASavedProjectAfterExplicit": "Projeyi gizler ve sürümlerin kaynak ZIP dosyalarının indirilmesini engeller. Taslak, değişiklik açıklamaları ve PDF inceleme notları kalıcı olarak silinir. Kaynak ve iş saklama süreleri değişmez.",
   "humanWebResult": "kullanıcı için web sonucu",
   "jobIdValue": "İş kimliği: {value}",
   "latexRendererRemoteMcpGuide": "LaTeX Renderer Remote MCP kılavuzu",

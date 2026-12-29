@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Ver las capacidades y los límites del renderizador",
   "getSavedProject": "Ver un proyecto guardado",
   "getStructuredRenderDiagnostics": "Ver el diagnóstico estructurado del renderizado",
-  "hideASavedProjectAfterExplicit": "Oculta el proyecto e impide descargar los ZIP de origen de sus revisiones. No cambia la conservación de fuentes ni trabajos.",
+  "hideASavedProjectAfterExplicit": "Oculta el proyecto e impide descargar los ZIP de origen de sus revisiones. Borra para siempre el borrador, las descripciones de cambios y las notas de revisión del PDF. No cambia la conservación de fuentes ni trabajos.",
   "humanWebResult": "resultado web para el operador",
   "jobIdValue": "ID del trabajo: {value}",
   "latexRendererRemoteMcpGuide": "Guía de Remote MCP de LaTeX Renderer",

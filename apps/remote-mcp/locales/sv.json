@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Visa renderarens funktioner och gränser",
   "getSavedProject": "Visa ett sparat projekt",
   "getStructuredRenderDiagnostics": "Visa strukturerad renderingsdiagnostik",
-  "hideASavedProjectAfterExplicit": "Döljer projektet och stoppar hämtning av versionernas källfiler i ZIP-format. Lagringstiden för källor och jobb ändras inte.",
+  "hideASavedProjectAfterExplicit": "Döljer projektet och stoppar hämtning av versionernas källfiler i ZIP-format. Utkastet, ändringsbeskrivningarna och anteckningarna från PDF-granskningen raderas permanent. Lagringstiden för källor och jobb ändras inte.",
   "humanWebResult": "webbresultat för operatören",
   "jobIdValue": "Jobb-ID: {value}",
   "latexRendererRemoteMcpGuide": "Guide till Remote MCP för LaTeX Renderer",

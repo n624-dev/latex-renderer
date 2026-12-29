@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Vis gjengiverens funksjoner og grenser",
   "getSavedProject": "Vis et lagret prosjekt",
   "getStructuredRenderDiagnostics": "Vis strukturert gjengivelsesdiagnostikk",
-  "hideASavedProjectAfterExplicit": "Skjuler prosjektet og stanser nedlasting av versjonenes kildefiler i ZIP-format. Lagringstiden for kilder og jobber er uendret.",
+  "hideASavedProjectAfterExplicit": "Skjuler prosjektet og stanser nedlasting av versjonenes kildefiler i ZIP-format. Utkastet, endringsbeskrivelsene og notatene fra PDF-kontrollen slettes permanent. Lagringstiden for kilder og jobber er uendret.",
   "humanWebResult": "nettresultat for operatøren",
   "jobIdValue": "Jobb-ID: {value}",
   "latexRendererRemoteMcpGuide": "Veiledning for Remote MCP i LaTeX Renderer",

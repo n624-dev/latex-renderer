@@ -68,7 +68,7 @@
     },
     {
       "name": "delete_project",
-      "description": "Hides an owned project and ends revision ZIP downloads. Source and Job retention is unchanged."
+      "description": "Hides an owned project, permanently deletes its draft and review notes, and ends revision ZIP downloads. Source and Job retention is unchanged."
     },
     {
       "name": "attach_project_revision",

@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Visualizza le funzionalità e i limiti del renderer",
   "getSavedProject": "Visualizza un progetto salvato",
   "getStructuredRenderDiagnostics": "Visualizza la diagnostica strutturata del rendering",
-  "hideASavedProjectAfterExplicit": "Nasconde il progetto e blocca il download degli ZIP sorgente delle revisioni. La conservazione di sorgenti e processi non cambia.",
+  "hideASavedProjectAfterExplicit": "Nasconde il progetto e blocca il download degli ZIP sorgente delle revisioni. Elimina definitivamente la bozza, le descrizioni delle modifiche e le note di revisione del PDF. La conservazione di sorgenti e processi non cambia.",
   "humanWebResult": "risultato web per l’operatore",
   "jobIdValue": "ID del processo: {value}",
   "latexRendererRemoteMcpGuide": "Guida a Remote MCP di LaTeX Renderer",

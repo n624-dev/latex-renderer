@@ -133,7 +133,7 @@
   "getRendererCapabilitiesAndLimits": "Consulter les capacités et limites du moteur de rendu",
   "getSavedProject": "Consulter un projet enregistré",
   "getStructuredRenderDiagnostics": "Consulter les diagnostics structurés du rendu",
-  "hideASavedProjectAfterExplicit": "Masque le projet et bloque le téléchargement des ZIP sources des versions. La conservation des sources et des tâches reste inchangée.",
+  "hideASavedProjectAfterExplicit": "Masque le projet et bloque le téléchargement des ZIP sources des versions. Efface définitivement le brouillon, les descriptions des modifications et les notes de vérification du PDF. La conservation des sources et des tâches reste inchangée.",
   "humanWebResult": "résultat web pour l’opérateur",
   "jobIdValue": "ID de la tâche : {value}",
   "latexRendererRemoteMcpGuide": "Guide Remote MCP de LaTeX Renderer",

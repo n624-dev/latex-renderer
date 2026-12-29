@@ -532,7 +532,7 @@ describe("local MCP v2", () => {
       /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
     );
     expect(instructions).toMatch(
-      /Read a file completely, following nextOffset until it is null, before replacing it.*Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*deleting a Project, offer to save any revision Source ZIPs.*replacing a draft and discarding its edits.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
+      /Read a file completely, following nextOffset until it is null, before replacing it.*Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*deleting a Project, explain that its draft.*permanently deleted, and offer to save any revision Source ZIPs.*replacing a draft and discarding its edits.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
     );
     expect(instructions).toContain(
       "The bundled body returned by get_authoring_guide provides workflow guidance.",
@@ -1121,7 +1121,7 @@ describe("local MCP v2", () => {
       asRecord(await server.request("tools/list", {})).tools,
     );
     expect(listing.find((t) => t.name === "delete_project")?.description).toBe(
-      "Hides a saved Project and ends access to revision Source ZIP downloads. Source and Job retention is unchanged.",
+      "Hides a saved Project and ends access to revision Source ZIP downloads. Its draft, change descriptions and PDF review notes are permanently deleted. Source and Job retention is unchanged.",
     );
     const deny = () =>
       Promise.reject(new AppError("FORBIDDEN", "Permission denied", 403));

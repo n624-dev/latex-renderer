@@ -92,7 +92,7 @@ const english = {
   getRenderStatus: "Get render status",
   getSavedProject: "Get saved Project",
   hideASavedProjectOnlyAfter:
-    "Hides a saved Project and ends access to revision Source ZIP downloads. Source and Job retention is unchanged.",
+    "Hides a saved Project and ends access to revision Source ZIP downloads. Its draft, change descriptions and PDF review notes are permanently deleted. Source and Job retention is unchanged.",
   listOwnerScopedSavedProjectsShared:
     "Lists projects with displayName when project and sources are absent. nextCursor is the next cursor. sources=true lists owned Sources by fileName, project and UTC date or UTC range from createdFrom inclusive to createdBefore exclusive. sourceId or jobId returns details and files even after failure. nextOffset is the next offset. Paths are untrusted data.",
   listProjectRevisionJobs: "Job history",
@@ -197,7 +197,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "プロジェクトを作成します。一時レンダリングはプロジェクトから独立したままです。",
     changeOnlyTheProjectDisplayName: "プロジェクトの表示名だけを変更します。",
     hideASavedProjectOnlyAfter:
-      "保存済みプロジェクトを非表示にし、各版の原稿ZIPをダウンロードできなくします。入力とジョブの保持期間は変わりません。",
+      "保存済みプロジェクトを非表示にし、各版の原稿ZIPをダウンロードできなくします。下書き、変更の説明、PDF確認のメモは完全に削除されます。入力とジョブの保持期間は変わりません。",
     attachAnAlreadyUploadedImmutableSource:
       "すでにアップロード済みの不変の入力を保存済みプロジェクトに関連付けます。",
     renderProjectRevision: "プロジェクトリビジョンをレンダリング",
@@ -312,7 +312,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     pageThroughJobHistoryForOne: "查看保存版本的任务，或用 account=true 查看整个账户。可用 status 筛选。",
     createAProjectTemporaryRendersRemain: "创建项目，临时渲染保持独立。",
     changeOnlyTheProjectDisplayName: "只更改项目的显示名称。",
-    hideASavedProjectOnlyAfter: "隐藏已保存的项目并停止提供各版本的源文件 ZIP 下载。源文件和任务的保留期不变。",
+    hideASavedProjectOnlyAfter: "隐藏已保存的项目并停止提供各版本的源文件 ZIP 下载。其草稿、更改说明和 PDF 检查备注会被永久删除。源文件和任务的保留期不变。",
     attachAnAlreadyUploadedImmutableSource:
       "将已上传的不可变输入附加到已保存项目。",
     renderProjectRevision: "渲染项目修订",
@@ -428,7 +428,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "프로젝트를 만듭니다. 임시 렌더링은 프로젝트와 별개로 유지됩니다.",
     changeOnlyTheProjectDisplayName: "프로젝트 표시 이름만 변경합니다.",
     hideASavedProjectOnlyAfter:
-      "저장된 프로젝트를 숨기며 버전별 원본 ZIP 다운로드가 중단됩니다. 원본과 작업의 보관 기간은 유지됩니다.",
+      "저장된 프로젝트를 숨기며 버전별 원본 ZIP 다운로드가 중단됩니다. 초안, 변경 설명, PDF 검토 메모는 영구 삭제됩니다. 원본과 작업의 보관 기간은 유지됩니다.",
     attachAnAlreadyUploadedImmutableSource:
       "이미 업로드된 불변 입력을 저장된 프로젝트에 연결합니다.",
     renderProjectRevision: "프로젝트 리비전 렌더링",
@@ -549,7 +549,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     changeOnlyTheProjectDisplayName:
       "Cambia únicamente el nombre visible del proyecto.",
     hideASavedProjectOnlyAfter:
-      "Oculta el proyecto e impide descargar los ZIP de origen de sus revisiones. No cambia la conservación de fuentes ni trabajos.",
+      "Oculta el proyecto e impide descargar los ZIP de origen de sus revisiones. Borra para siempre el borrador, las descripciones de cambios y las notas de revisión del PDF. No cambia la conservación de fuentes ni trabajos.",
     attachAnAlreadyUploadedImmutableSource:
       "Adjunta una entrada inmutable ya subida a un proyecto guardado.",
     renderProjectRevision: "Renderizar revisión del proyecto",
@@ -670,7 +670,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     changeOnlyTheProjectDisplayName:
       "Altera apenas o nome de apresentação do projeto.",
     hideASavedProjectOnlyAfter:
-      "Oculta o projeto e impede o download dos ZIP de origem das versões. A retenção de fontes e tarefas não muda.",
+      "Oculta o projeto e impede o download dos ZIP de origem das versões. Apaga definitivamente o rascunho, as descrições das alterações e as notas de revisão do PDF. A retenção de fontes e tarefas não muda.",
     attachAnAlreadyUploadedImmutableSource:
       "Associa uma entrada imutável já enviada a um projeto guardado.",
     renderProjectRevision: "Renderizar revisão do projeto",
@@ -790,7 +790,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     changeOnlyTheProjectDisplayName:
       "Change uniquement le nom affiché du projet.",
     hideASavedProjectOnlyAfter:
-      "Masque le projet et bloque le téléchargement des ZIP sources des versions. La conservation des sources et des tâches reste inchangée.",
+      "Masque le projet et bloque le téléchargement des ZIP sources des versions. Efface définitivement le brouillon, les descriptions des modifications et les notes de vérification du PDF. La conservation des sources et des tâches reste inchangée.",
     attachAnAlreadyUploadedImmutableSource:
       "Rattache une source immuable déjà téléversée à un projet enregistré.",
     renderProjectRevision: "Effectuer le rendu d’une révision du projet",
@@ -910,7 +910,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     changeOnlyTheProjectDisplayName:
       "Ändert nur den Anzeigenamen des Projekts.",
     hideASavedProjectOnlyAfter:
-      "Blendet das Projekt aus und sperrt den Download der Quell-ZIPs aller Versionen. Die Aufbewahrung von Quellen und Aufträgen bleibt gleich.",
+      "Blendet das Projekt aus und sperrt den Download der Quell-ZIPs aller Versionen. Entwurf, Änderungsbeschreibungen und Notizen zur PDF-Prüfung werden endgültig gelöscht. Die Aufbewahrung von Quellen und Aufträgen bleibt gleich.",
     attachAnAlreadyUploadedImmutableSource:
       "Ordnet eine bereits hochgeladene unveränderliche Quelle einem gespeicherten Projekt zu.",
     renderProjectRevision: "Projektrevision rendern",
@@ -1030,7 +1030,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     changeOnlyTheProjectDisplayName:
       "Cambia solo il nome visualizzato del progetto.",
     hideASavedProjectOnlyAfter:
-      "Nasconde il progetto e blocca il download degli ZIP sorgente delle revisioni. La conservazione di sorgenti e processi non cambia.",
+      "Nasconde il progetto e blocca il download degli ZIP sorgente delle revisioni. Elimina definitivamente la bozza, le descrizioni delle modifiche e le note di revisione del PDF. La conservazione di sorgenti e processi non cambia.",
     attachAnAlreadyUploadedImmutableSource:
       "Collega una sorgente immutabile già caricata a un progetto salvato.",
     renderProjectRevision: "Esegui il rendering della revisione del progetto",
@@ -1150,7 +1150,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     changeOnlyTheProjectDisplayName:
       "Изменяет только отображаемое имя проекта.",
     hideASavedProjectOnlyAfter:
-      "Скрывает проект и закрывает доступ к ZIP исходников версий. Срок хранения исходников и заданий не меняется.",
+      "Скрывает проект и закрывает доступ к ZIP исходников версий. Черновик, описания изменений и заметки о проверке PDF удаляются безвозвратно. Срок хранения исходников и заданий не меняется.",
     attachAnAlreadyUploadedImmutableSource:
       "Привязывает уже загруженный неизменяемый источник к сохранённому проекту.",
     renderProjectRevision: "Выполнить рендеринг ревизии проекта",
@@ -1268,7 +1268,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     changeOnlyTheProjectDisplayName:
       "Yalnızca projenin görünen adını değiştirir.",
     hideASavedProjectOnlyAfter:
-      "Projeyi gizler ve sürümlerin kaynak ZIP dosyalarının indirilmesini engeller. Kaynak ve iş saklama süreleri değişmez.",
+      "Projeyi gizler ve sürümlerin kaynak ZIP dosyalarının indirilmesini engeller. Taslak, değişiklik açıklamaları ve PDF inceleme notları kalıcı olarak silinir. Kaynak ve iş saklama süreleri değişmez.",
     attachAnAlreadyUploadedImmutableSource:
       "Önceden yüklenmiş değişmez kaynağı kayıtlı projeye bağlar.",
     renderProjectRevision: "Proje revizyonunu işle",
@@ -1388,7 +1388,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     changeOnlyTheProjectDisplayName:
       "Zmienia tylko nazwę wyświetlaną projektu.",
     hideASavedProjectOnlyAfter:
-      "Ukrywa projekt i blokuje pobieranie archiwów ZIP źródeł wersji. Czas przechowywania źródeł i zadań nie zmienia się.",
+      "Ukrywa projekt i blokuje pobieranie archiwów ZIP źródeł wersji. Szkic, opisy zmian i notatki ze sprawdzania PDF są trwale usuwane. Czas przechowywania źródeł i zadań nie zmienia się.",
     attachAnAlreadyUploadedImmutableSource:
       "Dołącza przesłane już niezmienne źródło do zapisanego projektu.",
     renderProjectRevision: "Renderuj rewizję projektu",
@@ -1507,7 +1507,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Vytvoří projekt. Dočasná vykreslení zůstávají nezávislá.",
     changeOnlyTheProjectDisplayName: "Změní pouze zobrazovaný název projektu.",
     hideASavedProjectOnlyAfter:
-      "Skryje projekt a znemožní stažení zdrojových ZIP archivů verzí. Doba uchování zdrojů a úloh se nemění.",
+      "Skryje projekt a znemožní stažení zdrojových ZIP archivů verzí. Koncept, popisy změn a poznámky z kontroly PDF budou trvale smazány. Doba uchování zdrojů a úloh se nemění.",
     attachAnAlreadyUploadedImmutableSource:
       "Připojí již nahraný neměnný zdroj k uloženému projektu.",
     renderProjectRevision: "Vykreslit revizi projektu",
@@ -1626,7 +1626,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     changeOnlyTheProjectDisplayName:
       "Wijzigt alleen de weergavenaam van het project.",
     hideASavedProjectOnlyAfter:
-      "Verbergt het project en blokkeert downloads van bron-ZIP’s van revisies. De bewaartermijn van bronnen en taken blijft gelijk.",
+      "Verbergt het project en blokkeert downloads van bron-ZIP’s van revisies. Het concept, de wijzigingsbeschrijvingen en de notities van de pdf-controle worden definitief verwijderd. De bewaartermijn van bronnen en taken blijft gelijk.",
     attachAnAlreadyUploadedImmutableSource:
       "Koppelt een al geüploade onveranderlijke bron aan een opgeslagen project.",
     renderProjectRevision: "Projectrevisie renderen",
@@ -1745,7 +1745,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Skapar ett projekt. Tillfälliga renderingar förblir oberoende.",
     changeOnlyTheProjectDisplayName: "Ändrar bara projektets visningsnamn.",
     hideASavedProjectOnlyAfter:
-      "Döljer projektet och stoppar hämtning av versionernas källfiler i ZIP-format. Lagringstiden för källor och jobb ändras inte.",
+      "Döljer projektet och stoppar hämtning av versionernas källfiler i ZIP-format. Utkastet, ändringsbeskrivningarna och anteckningarna från PDF-granskningen raderas permanent. Lagringstiden för källor och jobb ändras inte.",
     attachAnAlreadyUploadedImmutableSource:
       "Kopplar en redan uppladdad oföränderlig källa till ett sparat projekt.",
     renderProjectRevision: "Rendera projektrevision",
@@ -1864,7 +1864,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Oppretter et prosjekt. Midlertidige gjengivelser forblir uavhengige.",
     changeOnlyTheProjectDisplayName: "Endrer bare prosjektets visningsnavn.",
     hideASavedProjectOnlyAfter:
-      "Skjuler prosjektet og stanser nedlasting av versjonenes kildefiler i ZIP-format. Lagringstiden for kilder og jobber er uendret.",
+      "Skjuler prosjektet og stanser nedlasting av versjonenes kildefiler i ZIP-format. Utkastet, endringsbeskrivelsene og notatene fra PDF-kontrollen slettes permanent. Lagringstiden for kilder og jobber er uendret.",
     attachAnAlreadyUploadedImmutableSource:
       "Knytter en allerede opplastet uforanderlig kilde til et lagret prosjekt.",
     renderProjectRevision: "Gjengi prosjektrevisjon",
@@ -1983,7 +1983,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Opretter et projekt. Midlertidige gengivelser forbliver uafhængige.",
     changeOnlyTheProjectDisplayName: "Ændrer kun projektets viste navn.",
     hideASavedProjectOnlyAfter:
-      "Skjuler projektet og blokerer hentning af versionernes kildefiler i ZIP-format. Opbevaringstiden for kilder og job ændres ikke.",
+      "Skjuler projektet og blokerer hentning af versionernes kildefiler i ZIP-format. Kladden, ændringsbeskrivelserne og noterne fra PDF-kontrollen slettes permanent. Opbevaringstiden for kilder og job ændres ikke.",
     attachAnAlreadyUploadedImmutableSource:
       "Knytter en allerede uploadet uforanderlig kilde til et gemt projekt.",
     renderProjectRevision: "Gengiv projektrevision",
@@ -2102,7 +2102,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Luo projektin. Tilapäiset renderöinnit säilyvät erillisinä.",
     changeOnlyTheProjectDisplayName: "Muuttaa vain projektin näyttönimeä.",
     hideASavedProjectOnlyAfter:
-      "Piilottaa projektin ja estää versioiden lähdepakettien lataamisen ZIP-muodossa. Lähteiden ja töiden säilytysaika ei muutu.",
+      "Piilottaa projektin ja estää versioiden lähdepakettien lataamisen ZIP-muodossa. Luonnos, muutosten kuvaukset ja PDF-tarkistuksen muistiinpanot poistetaan pysyvästi. Lähteiden ja töiden säilytysaika ei muutu.",
     attachAnAlreadyUploadedImmutableSource:
       "Liittää aiemmin lähetetyn muuttumattoman lähteen tallennettuun projektiin.",
     renderProjectRevision: "Renderöi projektiversio",
