@@ -6,8 +6,8 @@ description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğruda
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "9cc92d64061c"
-translatedFrom: "a08af4395158"
+revision: "e9b59c736ee1"
+translatedFrom: "fd38db02caa7"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -27,16 +27,16 @@ ChatGPT veya Claude’u (web ya da masaüstü) sunucuya bağlamak için **Remote
 4. Tarayıcı LaTeX Renderer girişini açtığında yöneticinin belirttiği şekilde giriş yapın, izinleri inceleyip bağlantıyı onaylayın.
 5. Yapay zekâ istemcisine dönün, bağlanan uygulamayı seçin ve “LaTeX Renderer ile kısa bir örnek belgeyi PDF’ye dönüştür ve sonucu söyle” gibi bir istek deneyin.
 
-Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin.
+Varsayılan izinler `mcp:read` ve `mcp:render` seçenekleridir.
 
 - **Belgeleri ve sonuçları görüntüleme** (`mcp:read`) — Uygulama günlükleri ve ayarları da okuyabilir, dosyaları indirebilir.
 - **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Belgeye dosya da ekleyebilir ve belgeden dosya silebilir.
 - **Dönüştürmeleri durdurmaya izin ver** (`mcp:cancel`) — Sırada bekleyen ve devam eden dönüştürmeleri durdurabilir.
 - **Projelerin ve dönüştürme sonuçlarının silinmesine izin ver** (`mcp:delete`) — Revizyonları da silebilir, sonuçların saklama süresini ve son sürümü değiştirebilir.
 
-Eski Renderer sürümlerine HTTPS ile bağlanırken ağ geçidi yalnızca uygulama isterse işaretlenmemiş iptal kutusunu gösterir. Silme için açık bir istek ve önceden verilmiş okuma veya işleme izni gerekir.
+Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin. Bir izin seçmeniz istenirse geri dönüp birini seçin.
 
-Bir izin seçmeniz istenirse geri dönüp birini seçin. Eski bir aracıyla kod üzerinden bağlandığınızda Renderer, iptal kutusunu yalnızca uygulama isterse gösterir. Kutu başlangıçta işaretli değildir. Bu yolla silme izni veremezsiniz.
+[Yapay zekâ bağlantıları (Kendi sunucunuz) — İzinler](/tr/docs/ai-connections/#権限)
 
 ### Kayıtlı TeX belgesini düzenlemeye devam etme {#保存したtexを続けて編集する}
 
@@ -54,7 +54,7 @@ Kayıtlı sürümde `render_project_revision` çalıştırın. Başarılı olsa 
 
 `delete_project` — Silme işleminden sonra sürümlerin kaynak ZIP dosyalarını indiremezsiniz. Gerekenleri önce kaydedin.
 
-`get_render_status` en fazla `waitSeconds` saniye (0–10) bekler. İş sürüyorsa `nextCheckSeconds` saniye sonra tekrar kontrol edin. Dosya listesini veya günlüğü atlamak için `get_render_status` ya da `get_render_diagnostics` ile `compact: true` kullanın. `gateway_busy` durumunda `retryAfterSeconds` saniye bekleyin.
+`get_render_status` en fazla `waitSeconds` saniye (0–10) bekler. İş sürüyorsa `nextCheckSeconds` saniye sonra tekrar kontrol edin. Dosya listesini veya günlüğü atlamak için `get_render_status` ya da `get_render_diagnostics` ile `compact: true` kullanın.
 
 `job.observedAt` durumun okunduğu zamanı gösterir. İşlem başarısız olursa ilk hata çevresindeki satırlarla gösterilir. Günlük için `read_render_log`, önceki uyarılar için `includeEarlierPasses: true` kullanın. Yeniden denemeden önce `retryReason`, paket kısıtlamaları için `externalProcessing` alanına bakın.
 
@@ -85,7 +85,27 @@ Ortak ağ geçidi üzerinden de `get_render_artifacts` aracına aynı `sourceId`
 
 Kayıtlı projelerde ZIP, işte kullanılan sürümün `source.zip` dosyasını içerir. Taslaklar için `omitted` alanında `unsaved_draft` ve dosyaları alma adımları yer alır. Sürüm hâlâ güncelse revizyon olarak kaydedip indirin.
 
+### ZIP dosyasını parçalar hâlinde yükleme {#chunked-upload}
+
+[Ekler ve indirmeler](/tr/docs/ai-connections/#添付とダウンロード) / [ChatGPT ekleri](/tr/docs/self-hosting/#chatgpt-attachments)
+
+Birden fazla dosyalı küçük girdiler için `create_source` aracını metin veya base64 ile çağırın. Sınır toplam 4 MiB, dosya başına 1 MiB ve 100 dosyadır. Sunucu sınırı daha düşükse o geçerlidir. Son ZIP de denetlenir.
+
+Varsayılan sınırlar ZIP başına 20 MiB, açıldıktan sonra toplam 100 MiB, 500 dosya ve dosya başına 20 MiB’dir. Tamamlanmamış yüklemeler 10 dakikada sona erer. `get_renderer_capabilities` aracından doğrudan gönderim sınırlarını (`directBytes`, `directFiles`, `directFileBytes`) ve ZIP sınırlarını (`uploadBytes`, `files`, `fileBytes`) öğrenebilirsiniz.
+
+Daha büyük ZIP için `begin_source_upload` (`expectedBytes`, `sha256`) ile yer ayırın, en fazla 512 KiB’lik base64 parçalarını `upload_source_chunk` ile konum sırasına göre gönderip `finalize_source_upload` ile bitirin.
+
+Kesinti sonrası `uploadId` ile `get_source_upload_status` çağrısı yapın. Yalnızca durum `uploading` ise `receivedBytes` konumundan devam edin.
+
+Bir revizyondaki dosya güncellemesi boyut sınırını aşarsa hata, sınırı bayt olarak belirtir ve parçalı yüklemeye yönlendirir. `finalize_source_upload` bir sınırı aşan ZIP dosyasını reddederse rezervasyon ve yüklenen parçalar hemen silinir.
+
+`update_source_file` ve `delete_source_file` önceki girdiyi koruyup yeni bir değişmez revizyon döndürür. Remote MCP’de oluşturulan girdiler `sourceId` ile doğrudan işlenebilir. Yalnızca erişimi aynı sahibin başka bir arayüzüne 15 dakika için devredecekseniz `create_source_ref` ile bir `sourceRef` oluşturun.
+
 ### Ek içe aktarma sonucunu alma {#添付の取り込み結果を確認する}
+
+`import_source_attachment` çağrısında ZIP için `entrypoint` belirtmeyin. Birden çok ayrı TeX dosyası için belirtin.
+
+`archiveReceipt` ZIP adını (yoksa `null`) ve SHA-256 değerini, `source.paths` yolları gösterir. `receipts` her ayrı dosyanın adını, yolunu ve SHA-256 değerini verir. `nonUtf8Paths` geçersiz UTF-8 metinlerini listeler. Alan yoksa kontrol kaydı yoktur. Baytlar korunur. `nonUtf8Paths` boşsa kontrol edilen tüm metinler geçerli UTF-8 biçimindedir.
 
 Barındırma URL’siyle yapılan `import_source_attachment` isteğinin yanıtı kaybolursa veya URL’nin süresi dolarsa ilk `idempotencyKey` ile `get_source_attachment_status` aracını çağırın. Sorgu ek dosya gerektirmez ve kaynak kullanılabilir olduğu sürece kabul edilen kaynağı ve varsa dosyaların yerleşim kayıtlarını döndürür. İçe aktarmadakiyle aynı hesabı ve `mcp:render` yetkisini kullanın. Public MCP’de bağlı Renderer sorguyu desteklemelidir. Aksi hâlde ağ geçidi `renderer_upgrade_required` döndürür.
 
@@ -93,7 +113,11 @@ Alındı kaydı, istek kabul edildikten sonra 24 saat boyunca erişilebilir. Yak
 
 ### ChatGPT’ye eklenen PDF’yi inceleme {#chatgptに添付したpdfを検査する}
 
-İçe aktarma açıksa PDF’yi ekleyip sayfa boyutlarının, yazı tiplerinin, metnin, yer imlerinin ve yapının incelenmesini isteyin. Büyütmek için sayfa ve bölge belirtin. SHA-256, kapsam ve kesilen sonuçları kontrol edin. Asıl dosya ve rapora kabulden sonra bir saat erişilebilir. Dosyalar otomatik silinir. Eklenen PDF’den kayıtlı bir proje oluşturulmaz.
+İçe aktarma açıksa PDF’yi ekleyip sayfa boyutlarının, yazı tiplerinin, metnin, yer imlerinin ve yapının incelenmesini isteyin.
+
+`request_attached_pdf_inspection` aracına bir PDF (en fazla 20 MiB) ve `idempotencyKey` gönderin. Dönen `uploadId` ve `pdfSha256` değerleriyle `get_attached_pdf_inspection` üzerinden sonucu kontrol edin.
+
+Büyütmek için sayfa ve bölge belirtin. SHA-256, kapsam ve kesilen sonuçları kontrol edin. Asıl dosya ve rapora kabulden sonra bir saat erişilebilir. Dosyalar otomatik silinir. Eklenen PDF’den kayıtlı bir proje oluşturulmaz.
 
 ## ChatGPT veya başka bir istemciden bağlantıyı denetleme {#chatgptなどの接続を確認する}
 
@@ -130,12 +154,6 @@ PDF ve SVG üretmek, hataları incelemek, sayfaları görmek ve kullanılabilir 
 > | Ortam            | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Kimlik ve izinler.** `get_profile` yalnızca giriş yapan kullanıcının sabit, içeriği anlam taşımayan kimliğini döndürür. Belirteç yenilenince veya yeniden bağlanılınca değişmez, e-posta ve görünen adı içermez. Her araç OAuth kapsamlarını listede bildirir ve çağrıldığında denetler.
-> - **Girdi oluşturma ve sınırlar**
->   - Birden fazla dosyalı küçük girdiler için `create_source` aracını metin veya base64 ile çağırın. Sınır toplam 4 MiB, dosya başına 1 MiB ve 100 dosyadır. Sunucu sınırı daha düşükse o geçerlidir. Son ZIP de denetlenir.
->   - `import_source_attachment` — `archiveReceipt` ZIP adını (yoksa `null`) ve SHA-256 değerini, `source.paths` yolları gösterir. `receipts` her ayrı dosyanın adını, yolunu ve SHA-256 değerini verir. `nonUtf8Paths` geçersiz UTF-8 metinlerini listeler. Alan yoksa kontrol kaydı yoktur. Baytlar korunur.
->   - Daha büyük ZIP için `begin_source_upload` ile yer ayırın, en fazla 512 KiB’lik base64 parçalarını `upload_source_chunk` ile konum sırasına göre gönderip `finalize_source_upload` ile bitirin. Varsayılan sınırlar ZIP başına 20 MiB, açıldıktan sonra toplam 100 MiB, 500 dosya ve dosya başına 20 MiB’dir. Tamamlanmamış yüklemeler 10 dakikada sona erer. `get_renderer_capabilities` aracından doğrudan gönderim sınırlarını (`directBytes`, `directFiles`, `directFileBytes`) ve ZIP sınırlarını (`uploadBytes`, `files`, `fileBytes`) öğrenebilirsiniz.
->   - Bir revizyondaki dosya güncellemesi boyut sınırını aşarsa hata, sınırı bayt olarak belirtir ve parçalı yüklemeye yönlendirir. `finalize_source_upload` bir sınırı aşan ZIP dosyasını reddederse rezervasyon ve yüklenen parçalar hemen silinir.
->   - `update_source_file` ve `delete_source_file` önceki girdiyi koruyup yeni bir değişmez revizyon döndürür. Remote MCP’de oluşturulan girdiler `sourceId` ile doğrudan işlenebilir. Yalnızca erişimi aynı sahibin başka bir arayüzüne 15 dakika için devredecekseniz `create_source_ref` ile bir `sourceRef` oluşturun.
 > - **Projeler ve revizyonlar.** Hedefi `create_project` ile oluşturun ve hazırlanmış girdiyi `attach_project_revision` ile sabit revizyon olarak kaydedin. `update_project_file` veya `delete_project_file` ile düzenleyerek önceki revizyonu koruyup yeni girdiyle revizyonu birlikte kaydedin. `render_project_revision` geçmişe bağlanan dönüştürme işini oluşturur. Kullanıcının projeleri web, CLI ve genel API ile ortaktır. Bu akışı geçici girdiler ve işlerle birlikte kullanabilirsiniz. Yalnızca kullanıcı açıkça isterse silin.
 > - **Erken PDF ve SVG’yi yeniden deneme.** PDF kesinleştiğinde indirin. `stages.pdf` ve `stages.svg` aşamaları, iş durumu da genel sonucu bildirir. Yalnızca SVG başarısızsa `retry_svg_render` PDF’yi, iş kimliğini ve girdiyi koruyarak çıkarmayı yineler. Bir isteği yeniden gönderirken aynı `idempotencyKey`, yeni bir denemede farklı bir değer kullanın. İlk deneme dahil en fazla 8 deneme yapılabilir, PDF’nin saklama süresi uzamaz. Denetim noktası olmayan eski işler için `retry_render` kullanın. `get_render_diagnostics` içinde `stage` değerini `pdf` veya `svg` yaparak her aşamanın günlüğünü okuyun. Belirtilmezse SVG hatası önceliklidir.
 > - `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` için aynı girdileri ve `idempotencyKey` değerini 24 saat içinde yineleyerek sonucu alın. Ardından yedinci güne kadar `IDEMPOTENCY_EXPIRED` döner. Yeni işlem için yeni anahtar kullanın. Kaynak duruyorsa `retry_render` süresi dolmuş işlerde de çalışır. `STORAGE_PRESSURE` (`503`) durumunda yer açın.

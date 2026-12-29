@@ -21,7 +21,7 @@ export async function validateUploadedPdf(path: string, maxBytes: number) {
       );
     const prefix = Buffer.alloc(5);
     const { bytesRead } = await handle.read(prefix, 0, prefix.length, 0);
-    if (bytesRead !== prefix.length || prefix.toString("ascii") !== "%PDF-")
+    if (bytesRead !== prefix.length || !prefix.equals(Buffer.from("%PDF-")))
       throw new AppError(
         "PDF_UPLOAD_INVALID",
         "The attachment does not have a PDF header",

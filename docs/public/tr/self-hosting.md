@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: LaTeX Renderer’ı kendi sunucunuzda işletme
 description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve hizmeti güncelleme ve yedeklemeleriyle birlikte kurun.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.2.0"
-revision: "2e5040696a30"
-translatedFrom: "f29039b51758"
+revision: "eaedda9a2d18"
+translatedFrom: "5df9d74c31b4"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -99,6 +99,55 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 `/admin/` içinde **API anahtarları** bölümünü açın ve anahtarı adına ve önekine göre bulun. **Ayrıntılar** altında anahtar kimliğini, hizmet hesabını ve izinleri doğrulayın. O satırda **İptal et** düğmesine tıklayıp onaylayın. Ardından **API anahtarını ver** seçeneğini açın, hizmet hesabını, anahtar türünü ve gereken izinleri seçin, bir ad girin ve **Ver** düğmesine tıklayın. **Kopyala** düğmesine tıklayın, anahtarı güvenli bir yere kaydedin ve **Kapat** düğmesine tıklayın. Anahtar yalnızca bir kez gösterilir. Güvenli bir kanaldan iletin.
+
+## Renderer’ı genel ağ geçidine bağlama {#ai-relay}
+
+Yöneticinin HTTPS aktarım hizmetini veya aracıyı bir kez etkinleştirmesi gerekir.
+
+**HTTPS**
+
+Genel adresi kontrol etmek için sunucu ayarlarında **HTTPS aktarma** bölümünü açın. `/mcp` ve `/.well-known/oauth-protected-resource/mcp` yollarına 443 numaralı bağlantı noktasından HTTPS ile erişilebilmelidir.
+
+Durumu `sudo n624-latex server ai https status --json` ile de kontrol edebilirsiniz. Değişikliği `sudo n624-latex server ai https enable` veya `sudo n624-latex server ai https disable` ile inceleyin ve onaylamak için komutu `--approval ID` ekleyerek tekrarlayın. Normalde Remote MCP yeniden başlar. Hizmet durdurulmuşsa veya hata nedeniyle durmuşsa kapatma ayarı hizmet başlatılmadan kaydedilir. Sonraki başlatmada aktarım kapalı kalır. Aktarımı kapattığınızda aracıyla paylaşılan anahtar korunur.
+
+**Aracı**
+
+`server ai` için eski `server chatgpt` adı da geçerlidir. `--skip` ile kurulumu erteleyin. Aracıyı `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` ile kaydedin. Hizmeti ayrıca yapılandırıp başlatın ve `sudo n624-latex server ai --status` ile kontrol edin.
+
+`--stop` hizmeti durdurur ve devre dışı bırakır. `--retire-key` önce anahtarı iptal eder, ardından hizmeti durdurur ve devre dışı bırakır. Anahtarı yenilemek için kayıt komutuna `--rotate-agent-key` ekleyin. Anahtar başarıyla yenilendikten sonra aracı hizmetini yeniden başlatın. `--retire-key` sonrasında yeniden kaydolursanız bunun yerine `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` komutunu çalıştırın.
+
+[Uygulamayı ekleme](/tr/docs/ai-connections/#アプリを追加する)
+
+### ChatGPT ekleri {#chatgpt-attachments}
+
+Doğrudan Remote MCP ve HTTPS aktarımında dosyaları Renderer alır. `REMOTE_MCP_FILE_ORIGINS` tanımsız veya boşsa içe aktarma kapalıdır. Aracı için [ağ geçidi ayarlarına](#public-mcp-gateway) bakın.
+
+OpenAI dosya dağıtım sunucularını belirtmez. Sunucular değişirse sabit liste çalışmayabilir (`ATTACHMENT_ORIGIN_INVALID`). ChatGPT için `/etc/latex-renderer/renderer.env` dosyasında `REMOTE_MCP_FILE_ORIGINS=*` kullanmak pratiktir.
+
+> [!WARNING]
+> `*` tek başına kullanılmalıdır. Karma liste başlatmayı engeller. Böylece oturum açmış ve `mcp:render` yetkisi olan kullanıcılar, hizmetin süre, boyut ve eşzamanlılık sınırları içinde 443 numaralı bağlantı noktasından genel HTTPS URL’lerine erişmesini sağlayabilir.
+>
+> Her iki seçenek de kimlik bilgilerini, URL parçalarını, yönlendirmeleri, doğrudan yazılan IP adreslerini, özel ağ adreslerini ve bilinen Renderer ve ağ geçidi adlarını reddeder. Bilinmeyen diğer adlar gözden kaçabilir. İmzalı URL’leri ve sunucu adlarını günlüğe yazmayın.
+
+`sudo systemctl restart latex-renderer-remote-mcp.service` komutunu çalıştırın. ChatGPT araçlarını yenileyin, `get_renderer_capabilities` ile `attachmentImport` değerini kontrol edin ve ZIP içe aktarmayı ve PDF incelemeyi deneyin. Kapatmak için `REMOTE_MCP_FILE_ORIGINS` değerini temizleyin, hizmeti yeniden başlatın ve araçları yenileyin.
+
+Yalnızca kesin bir liste için doğrudan Remote MCP’ye bağlı test hesabıyla `get_profile` çağrısı yapın. Hesap kimliğini `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` olarak ayarlayın, hizmeti yeniden başlatın ve araçları yenileyin. ChatGPT’ye örnek dosya ekleyip `verify_attachment_delivery_origin` aracını çağırın. Araç dosyayı indirmeden yalnızca HTTPS kaynağını döndürür. Genel ağ geçidi bu aracı sunmaz.
+
+Doğrulanmış HTTPS kaynaklarını (DNS adları, bağlantı noktası 443) `REMOTE_MCP_FILE_ORIGINS` alanına virgülle ayırarak yazın. `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` ayarını kaldırın, hizmeti yeniden başlatın ve araçları yenileyin.
+
+### Kendi genel ağ geçidinizi yönetme {#public-mcp-gateway}
+
+`/etc/latex-renderer-mcp-gateway/gateway.env` dosyasını düzenleyin. Yeni yüklemeleri duraklatın. Ağ geçidini yeniden başlatmadan önce çağrıların, yüklemelerin ve yeniden tamamlama denemelerinin aynı süreçte bitmesini bekleyin.
+
+Dışarıya bağlanan aracıda dosyaları ağ geçidi alır. `GATEWAY_FILE_ORIGINS` tanımsızsa yalnızca `https://files.oaiusercontent.com` kabul edilir. Boş değer içe aktarmayı kapatır. Doğrulanmış kaynakları virgülle ayırın veya ChatGPT için `GATEWAY_FILE_ORIGINS=*` kullanın. Aynı [erişim kuralları ve istisnalar](#chatgpt-attachments) geçerlidir. Yeniden başlattıktan sonra araçları yenileyip ZIP ve PDF’yi deneyin.
+
+- Normal ve büyük çağrılar `GATEWAY_MAX_OPERATIONS` (süreç başına 256) ve `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (genellikle profil başına 32) sınırlarını paylaşır. `0` ilgili sınırı kaldırır. İki çağrıyı aşmak için eski `GATEWAY_MAX_OPERATIONS=2` ayarını artırın veya kaldırın.
+- `GATEWAY_QUEUE_WAIT_MS` genellikle 10000 ms beklemeye izin verir. `0` hemen reddeder. `GATEWAY_MAX_QUEUED` (toplam 16) ve `GATEWAY_MAX_QUEUED_PER_PROFILE` (genellikle profil başına 4) kuyruğu sınırlar. Kuyruk dolduğunda veya bekleme süresi sona erdiğinde ağ geçidi `gateway_busy` döndürür.
+- `GATEWAY_LARGE_BUDGET_BYTES` belirtilmese de geçerlidir. 48 MiB ile yanıt başına 24 MiB ayrıldığında aynı anda iki büyük çağrı yapılabilir, profil başına bir çağrı düşer (`GATEWAY_MAX_LARGE_PER_PROFILE`). Yalnızca aktarılan baytlar sayılır. [Hizmetlerin bellek sınırlarını](#service-memory-limits) ve [tüm ayarları](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md) inceleyin.
+
+`GATEWAY_NATIVE_UPLOADS=off` doğrudan yüklemeyi varsayılan olarak gizler. `test` listedeki profillere, `on` tüm profillere yükleme sunar. İkisi de `mcp:render` gerektirir. Tam yetkiyle varsayılan olarak 74, yükleme açıkken 77 araç sunulur. İndirmeler ve URL’den içe aktarma bağımsızdır.
+
+`test` için her hesapla ağ geçidi üzerinden `get_profile` çağrısı yapın. Her `structuredContent.id` değerini `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` alanına kopyalayın (bir veya daha çok farklı kimlik, boşluksuz ve virgülle ayrılmış). `off` ve `on` için listeyi boş bırakın.
 
 ## Güncelleme ve geri alma {#更新とロールバック}
 

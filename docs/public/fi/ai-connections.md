@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Oma palvelin)
 description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.9.0"
-revision: "3be117db9f84"
-translatedFrom: "acc261bc6bd8"
+revision: "c52b3c34e4e5"
+translatedFrom: "51219c030024"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -16,34 +16,23 @@ Yhteinen yhdyskäytävä välittää pyynnöt. Asiakirjojen käsittelyyn tarvits
 
 ## Lisää sovellus {#アプリを追加する}
 
-Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerran. Molempien taulukoiden osoite kuuluu **julkiselle yhdyskäytävälle**.
+Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerran. Käytä kummassakin sovelluksessa julkisen yhdyskäytävän URL-osoitetta. Anna HTTPS-yhteyden palvelinosoite vasta yhdyskäytävän sivulla.
 
-**ChatGPT** — Ota kehittäjätila käyttöön verkkoversion sovellusasetuksissa ja luo sovellus.
-
-| Kenttä | Arvo |
-| --- | --- |
-| Nimi | Nimi, jota et ole aiemmin käyttänyt |
-| MCP-palvelimen URL-osoite | `https://latex-mcp.n624.jp/mcp` |
-| Todennus | OAuth |
-| Asiakastunnus ja asiakkaan salaisuus | Jätä molemmat kentät tyhjiksi |
-
-**Claude** — Avaa lisäosien lisäysvalikko ja valitse mukautettu yhdistin.
-
-| Kenttä | Arvo |
-| --- | --- |
-| Palvelimen URL-osoite | `https://latex-mcp.n624.jp/mcp` |
-| Nimi | Vapaavalintainen nimi |
-| Kirjautumistapa | OAuth (tunnistetaan automaattisesti) |
-| OAuth-asiakas | `Claude's OAuth client (CIMD)` |
-| Lisäotsakkeet | Ei mitään |
+| Kenttä | ChatGPT | Claude |
+| --- | --- | --- |
+| Ensimmäinen vaihe | Ota kehittäjätila käyttöön verkkoversion sovellusasetuksissa ja luo sovellus. | Avaa lisäosien lisäysvalikko ja valitse mukautettu yhdistin. |
+| Nimi | Nimi, jota et ole aiemmin käyttänyt | Vapaavalintainen nimi |
+| MCP-palvelimen URL-osoite | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| Todennus | OAuth | OAuth (tunnistetaan automaattisesti) |
+| Asiakastunnus ja asiakkaan salaisuus | Jätä molemmat kentät tyhjiksi | — |
+| OAuth-asiakas | — | `Claude's OAuth client (CIMD)` |
+| Lisäotsakkeet | — | Ei mitään |
 
 Integraatiota ei vielä ole kummassakaan hakemistossa. Tarkista tilauksesi ja työtilan asetukset.
 
-Kummassakin sovelluksessa yhdyskäytävä kysyy seuraavaksi **oman LaTeX Rendererisi osoitetta**, esimerkiksi `latex.example.com`. Kirjaudu LaTeX Renderer -tililläsi. Käytä yksityiselle palvelimelle yhteyskoodia.
+## Valitse yhteystapa {#renderer-への接続方式を選ぶ}
 
 Tarkista, kuka pyytää käyttöoikeutta ja minne selain palaa. Jos verkkotunnus on sama, se näkyy vain kerran. Älä luota pelkkään nimeen (**Sovelluksen ilmoittama nimi (ei vahvistettu)**). Valitse **Peruuta**, jos pyyntö tai paluu paikalliseen sovellukseen on odottamaton.
-
-## Valitse yhteystapa {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
@@ -59,12 +48,14 @@ Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
 
 ### Käyttöoikeudet {#権限}
 
-Oletukset ovat `mcp:read` ja `mcp:render`. Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa.
+Oletukset ovat `mcp:read` ja `mcp:render`.
 
 - **Asiakirjojen ja tulosten katselu** (`mcp:read`) — Sovellus voi myös lukea lokeja ja asetuksia sekä ladata tiedostoja.
 - **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi myös lisätä tiedostoja asiakirjaan ja poistaa niitä siitä.
 - **Salli muunnosten keskeyttäminen** (`mcp:cancel`) — Sovellus voi pysäyttää jonossa olevat ja käynnissä olevat muunnokset.
 - **Salli projektien ja muunnostulosten poistaminen** (`mcp:delete`) — Sovellus voi myös poistaa muokkausversioita, muuttaa tulosten säilytysaikaa ja valita lopullisen version.
+
+Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa.
 
 Kun käytät vanhempaa Rendereriä HTTPS-yhteydellä, yhdyskäytävä näyttää tyhjän peruutusvalintaruudun vain sovelluksen pyynnöstä. Poistaminen edellyttää nimenomaista pyyntöä ja aiemmin myönnettyä luku- tai hahmonnusoikeutta.
 
@@ -78,13 +69,19 @@ Tarkista yhdyskäytävässä **Palvelin**, **Tili** ja **Käyttöoikeudet**. Val
 
 ## Liitteet ja lataukset {#添付とダウンロード}
 
-Jos tuonti ChatGPT:stä on käytössä, liitä yksi TeX-ZIP-arkisto, 2–100 erillistä tiedostoa tai yksi tarkastettava PDF (enintään 20 MiB). PDF ja raportti ovat käytettävissä tunnin hyväksymisestä.
+**ChatGPT** tarvitsee tuonnin tiedostojen URL-osoitteista. HTTPS-yhteydellä liitteet hakee Renderer, agenttiyhteydellä yhdyskäytävä.
+
+Liitä yksi TeX-ZIP-arkisto, 2–100 erillistä tiedostoa tai yksi tarkastettava PDF (enintään 20 MiB). PDF ja raportti ovat käytettävissä tunnin hyväksymisestä.
+
+[Liitetuonnin tuloksen palauttaminen](/fi/docs/mcp/#添付の取り込み結果を確認する) / [Tarkista PDF-liite ChatGPT:ssä](/fi/docs/mcp/#chatgptに添付したpdfを検査する)
+
+**Clauden** oma tiedostonsiirto edellyttää hakemistomerkintää, hyväksyttyä palvelinta ja sopivaa tiliä. Pelkkä mukautettu yhdistin ei riitä. Ota tiedostonsiirto käyttöön Claudessa. Suora lähetys on oletuksena pois käytöstä. Se vaatii yhdyskäytävän hyväksymän profiilin, jolla on `mcp:render`.
+
+Kun siirto on käytössä, Claude hyväksyy kerralla yhden ZIP-arkiston, 1–10 tiedostoa, joissa on sisältöä, tai yhden tarkastettavan PDF:n. Vastauksesta voi ladata enintään kymmenen tiedostoa.
+
+Jos et voi liittää tiedostoja, lähetä ZIP-arkisto [Rendererin verkkosovelluksessa](/fi/docs/web/) tai [osissa](/fi/docs/mcp/#chunked-upload).
 
 Rendererin oletusraja on 20 MiB ZIP-arkistoa kohti ja purettuna yhteensä 100 MiB ja enintään 500 tiedostoa.
-
-HTTPS-yhteydellä liitteet hakee Renderer, agenttiyhteydellä yhdyskäytävä.
-
-Clauden oma tiedostonsiirto edellyttää hakemistomerkintää, hyväksyttyä palvelinta ja sopivaa tiliä. Kun siirto on käytössä, Claude hyväksyy kerralla yhden ZIP-arkiston, 1–10 tiedostoa, joissa on sisältöä, tai yhden tarkastettavan PDF:n. Vastauksesta voi ladata enintään kymmenen tiedostoa.
 
 Esimerkkiasetuksilla agentin kautta voi tuoda kerralla yhteensä 20 MiB ja ladata enintään 200 MiB tiedostoa kohti. Myös sovelluksen ja palvelimen rajat pätevät. Avaa suojatut PDF- ja ZIP-linkit hyväksyntään käyttämässäsi selaimessa. Älä jaa niitä. Pyydä uusi linkki vanhentuneen tilalle (oletusaika kymmenen minuuttia). Käytä suurille tiedostoille Rendererin verkkosovellusta.
 
@@ -102,17 +99,18 @@ Yhdyskäytävä tallentaa yhteystiedot, tilien tunnisteet, mahdolliset Rendereri
 
 - **Yhteyttä Rendereriin ei voitu vahvistaa** — Tarkista julkinen HTTPS-osoite, Renderer-versio ja välitysasetukset ja yritä uudelleen.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Pyydä ylläpitäjää päivittämään agentti ja Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Pyydä ylläpitäjää tarkistamaan tuontiasetukset. Jos linkki on vanhentunut, tarkista tuonnin onnistuminen ennen kuin liität samat tiedostot uudelleen.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Tuonti on poissa käytöstä. Pyydä ylläpitäjää ottamaan se käyttöön. [ChatGPT:n liitteet](/fi/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — Tarkista, onko tiedoston alkuperä sallittu. [ChatGPT:n liitteet](/fi/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — Jos linkki on vanhentunut, tarkista tuonnin onnistuminen ennen kuin liität samat tiedostot uudelleen. [Liitetuonnin tuloksen palauttaminen](/fi/docs/mcp/#添付の取り込み結果を確認する)
+- Jos saat virheen `gateway_busy`, odota `retryAfterSeconds` sekuntia. Jos vastausta ei tule, tarkista tulos ennen kuin toistat kirjoituksen.
+- `SVG_NOT_RETRYABLE` — Yritä SVG:n luontia uudelleen vain, jos PDF onnistui ja SVG epäonnistui.
+- `RETENTION_CONFLICT` — Tarkista tallennustapa ja voimassa olevat suojaukset. Vain suojaamattoman tuloksen voi kiinnittää yksilöllisessä tilassa. Poista vain olemassa oleva suojaus. Muuta vanhenemisaikaa vain, jos tulos on saatavilla, suojaamaton eikä enää käytössä.
 - Jos saat virheen `invalid_client`, tarkista osoite ja rekisteröi sovellus uudelleen.
 - Jos koodi ei kelpaa, aloita alusta. Jos näet tilan **Ei verkkoyhteyttä**, pyydä ylläpitäjää tarkistamaan agentti.
 - Odota, jos näet ilmoituksen **Huolto käynnissä** tai `429`. Tarkista työn tila katkoksen jälkeen ennen uutta lähetystä.
 
 ## Palvelimen ylläpito {#管理者向けの操作}
 
-Avaa palvelimen asetuksista **HTTPS-välitys** ja tarkista julkinen osoite. Polkujen `/mcp` ja `/.well-known/oauth-protected-resource/mcp` on oltava käytettävissä HTTPS-portissa 443.
-
-Voit tarkistaa tilan myös komennolla `sudo n624-latex server ai https status --json`. Esikatsele muutos komennolla `sudo n624-latex server ai https enable` tai `sudo n624-latex server ai https disable` ja vahvista toistamalla komento lisäyksellä `--approval ID`. Tavallisesti Remote MCP käynnistyy uudelleen. Jos palvelu on pysäytetty tai se on kaatunut, asetus tallennetaan käynnistämättä palvelua. Välitys pysyy poissa käytöstä seuraavalla käynnistyskerralla. Välityksen poistaminen käytöstä säilyttää agentin kanssa yhteisen avaimen.
-
-`server ai` toimii myös vanhalla nimellä `server chatgpt`. Valinta `--skip` lykkää määritystä. Rekisteröi agentti komennolla `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Määritä ja käynnistä palvelu erikseen. Tarkista tila komennolla `sudo n624-latex server ai --status`.
-
-`--stop` pysäyttää palvelun ja poistaa sen käytöstä. `--retire-key` mitätöi ensin avaimen ja sen jälkeen pysäyttää palvelun ja poistaa sen käytöstä. Vaihda avain lisäämällä rekisteröintikomentoon `--rotate-agent-key`. Kun avaimen vaihto on onnistunut, käynnistä agenttipalvelu uudelleen. Jos rekisteröit uudelleen `--retire-key`-valinnan jälkeen, suorita sen sijaan `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+- [Rendererin yhdistäminen julkiseen yhdyskäytävään](/fi/docs/self-hosting/#ai-relay)
+- [ChatGPT:n liitteet](/fi/docs/self-hosting/#chatgpt-attachments)
+- [Oman julkisen yhdyskäytävän ylläpito](/fi/docs/self-hosting/#public-mcp-gateway)

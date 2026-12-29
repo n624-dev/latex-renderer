@@ -172,6 +172,7 @@ export class RemoteRenderService {
       storageRoot,
       sourceStore,
       resourceLimits,
+      publicOrigin,
     );
     this.projects = new RemoteProjects(
       database,
@@ -334,6 +335,7 @@ export class RemoteRenderService {
     idempotencyKey: string,
     staged = false,
     relay?: ReadRelayedAttachment,
+    signal?: AbortSignal,
   ) {
     return this.completeAttachments(
       identity,
@@ -345,6 +347,7 @@ export class RemoteRenderService {
           idempotencyKey,
           readStaged,
           relay,
+          signal,
         ),
     );
   }
@@ -383,6 +386,7 @@ export class RemoteRenderService {
     idempotencyKey: string,
     staged = false,
     relay?: ReadRelayedAttachment,
+    signal?: AbortSignal,
   ) {
     return this.completeAttachments(
       identity,
@@ -394,6 +398,7 @@ export class RemoteRenderService {
           idempotencyKey,
           readStaged,
           relay,
+          signal,
         ),
     );
   }

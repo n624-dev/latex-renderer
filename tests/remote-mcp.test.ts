@@ -1243,6 +1243,46 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("offers host imports directly with * and keeps verification restricted", async () => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "*");
+    vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "");
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth, "user_test", "mcp:render");
+    const listed = await mcpRequest(f.app, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+    });
+    const names = listed.result.tools?.map(({ name }) => name);
+    expect(names).toContain("import_source_attachment");
+    expect(names).toContain("request_attached_pdf_inspection");
+    expect(names).not.toContain("verify_attachment_delivery_origin");
+    const pdf = Buffer.from("%PDF-1.7\n%%EOF\n");
+    const download = vi
+      .spyOn(attachmentDownload, "downloadAttachment")
+      .mockImplementation((_url, _origins, destination) =>
+        writeFile(destination, pdf),
+      );
+    const response = await callTool(
+      f.app,
+      token,
+      2,
+      "request_attached_pdf_inspection",
+      {
+        idempotencyKey: randomUUID(),
+        file: {
+          file_id: "file-test",
+          download_url: "https://rotating.example.test/doc?sig=private",
+        },
+      },
+    );
+    expect(structuredResult(response)).toMatchObject({
+      pdfSha256: digest(pdf),
+    });
+    expect(download.mock.calls[0]?.[1]).toEqual(new Set(["*"]));
+    expect(JSON.stringify(response)).not.toContain("sig=private");
+  });
+
   it("reports attached ZIP provenance and non-UTF-8 paths through MCP", async () => {
     vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
     const path = "章/分割.TEX";

@@ -40,8 +40,9 @@ export class AttachmentRelay {
     private readonly capacity: number,
     private readonly maxBytes: number,
     origins = defaultAttachmentOrigin,
+    private readonly gatewayOrigin?: string,
   ) {
-    this.#origins = attachmentOrigins(origins);
+    this.#origins = attachmentOrigins(origins, "GATEWAY_FILE_ORIGINS");
   }
 
   get enabled() {
@@ -138,13 +139,16 @@ export class AttachmentRelay {
 
       reading = true;
       const abort = () => stop.abort();
-      cancel.addEventListener("abort", abort, { once: true });
+      if (cancel.aborted) abort();
+      else cancel.addEventListener("abort", abort, { once: true });
       try {
         deadline ??= AbortSignal.any([
           signal,
           stop.signal,
           AbortSignal.timeout(attachmentTimeoutMs),
         ]);
+        // Validate and claim the single reader before waiting for output.
+        await drain();
         deadline.throwIfAborted();
         if (!current) {
           const source = sources.get(handle);
@@ -160,6 +164,10 @@ export class AttachmentRelay {
             (pending) => {
               pendingLookup = pending;
             },
+            [
+              ...(this.gatewayOrigin ? [this.gatewayOrigin] : []),
+              ...this.store.rendererUrls(authorization.instanceId),
+            ],
           );
           current = {
             handle,

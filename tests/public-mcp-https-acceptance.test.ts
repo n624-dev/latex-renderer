@@ -252,3 +252,44 @@ describe("HTTPS token errors", () => {
     },
   );
 });
+
+it.each(["boundary", "declared", "chunked"])(
+  "checks ordinary HTTPS bytes before buffering (%s)",
+  async (scenario) => {
+    upstream.pin.mockResolvedValue({ hostname: "93.184.215.14" });
+    const destroy = vi.fn();
+    const cap = 163840;
+    upstream.request.mockImplementation((_, reply) => {
+      const response = Object.assign(new EventEmitter(), {
+        statusCode: 200,
+        headers: {
+          "content-type": "application/json",
+          ...(scenario === "declared" && { "content-length": String(cap + 1) }),
+        },
+        destroy,
+      });
+      reply(response);
+      if (scenario === "declared") expect(destroy).toHaveBeenCalledOnce();
+      return Object.assign(new EventEmitter(), {
+        end: () => {
+          if (scenario === "declared") return;
+          response.emit("data", Buffer.from('"é"'.padEnd(cap - 1)));
+          expect(destroy).not.toHaveBeenCalled();
+          if (scenario === "chunked") response.emit("data", Buffer.from(" "));
+          else response.emit("end");
+        },
+      });
+    });
+    const reply = requestHttpsJson({
+      url: new URL(rendererRelayOperationPath, origin),
+      trustedOrigin: origin,
+      signal: new AbortController().signal,
+      maxResponseBytes: cap,
+    });
+    if (scenario === "boundary") await expect(reply).resolves.toBe("é");
+    else {
+      await expect(reply).rejects.toThrow();
+      expect(destroy).toHaveBeenCalledOnce();
+    }
+  },
+);

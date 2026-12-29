@@ -6,8 +6,8 @@ description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MC
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "92cdc710aa75"
-translatedFrom: "a08af4395158"
+revision: "a4248ba570f9"
+translatedFrom: "fd38db02caa7"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -27,16 +27,16 @@ Mit **Remote MCP** verbinden Sie ChatGPT oder Claude (Web oder Desktop) mit dem 
 4. Öffnet der Browser die Anmeldung von LaTeX Renderer, melden Sie sich nach Vorgabe der Administration an, prüfen Sie die Berechtigungen und genehmigen Sie die Verbindung.
 5. Wechseln Sie zum KI-Client, wählen Sie die verbundene App und versuchen Sie beispielsweise: „Wandle mit LaTeX Renderer ein kleines Beispieldokument in PDF um und teile mir das Ergebnis mit.“
 
-In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App.
+Voreingestellt sind `mcp:read` und `mcp:render`.
 
 - **Dokumente und Ergebnisse ansehen** (`mcp:read`) — Die App kann auch Protokolle und Einstellungen lesen und Dateien herunterladen.
 - **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann auch Dateien im Dokument hinzufügen und entfernen.
 - **Abbrechen von Konvertierungen erlauben** (`mcp:cancel`) — Die App kann wartende und laufende Konvertierungen abbrechen.
 - **Löschen von Projekten und Konvertierungsergebnissen erlauben** (`mcp:delete`) — Die App kann auch Revisionen löschen, die Aufbewahrungsdauer der Ergebnisse ändern und die endgültige Version festlegen.
 
-Bei älteren Renderern über HTTPS zeigt das Gateway das leere Kontrollkästchen zum Abbrechen nur auf Anfrage der App an. Löschen erfordert eine ausdrückliche Anfrage und bereits erteilte Lese- oder Renderrechte.
+In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App. Wenn Sie eine Berechtigung auswählen sollen, gehen Sie zurück und wählen Sie eine aus.
 
-Wenn Sie eine Berechtigung auswählen sollen, gehen Sie zurück und wählen Sie eine aus. Bei einer Verbindung per Code über einen älteren Agenten zeigt Renderer das leere Kästchen zum Abbrechen nur auf Anfrage der App an. Löschen können Sie so nicht erlauben.
+[KI-Verbindungen (Eigener Server) — Berechtigungen](/de/docs/ai-connections/#権限)
 
 ### Gespeichertes TeX weiterbearbeiten {#保存したtexを続けて編集する}
 
@@ -54,7 +54,7 @@ Rendern Sie die gespeicherte Fassung mit `render_project_revision`. Prüfen Sie 
 
 `delete_project` — Nach dem Löschen sind die Quell-ZIPs der Versionen nicht mehr verfügbar. Benötigte ZIPs vorher speichern.
 
-`get_render_status` wartet bis zu `waitSeconds` Sekunden (0–10). Prüfen Sie laufende Aufträge nach `nextCheckSeconds` Sekunden erneut. Mit `compact: true` lassen `get_render_status` und `get_render_diagnostics` die Dateiliste bzw. das Protokoll weg. Warten Sie bei `gateway_busy` bitte `retryAfterSeconds` Sekunden.
+`get_render_status` wartet bis zu `waitSeconds` Sekunden (0–10). Prüfen Sie laufende Aufträge nach `nextCheckSeconds` Sekunden erneut. Mit `compact: true` lassen `get_render_status` und `get_render_diagnostics` die Dateiliste bzw. das Protokoll weg.
 
 `job.observedAt` gibt den Zeitpunkt der Statusabfrage an. Bei einem Fehler sehen Sie die erste Meldung im Kontext. Mit `read_render_log` lesen Sie das Protokoll, mit `includeEarlierPasses: true` sehen Sie frühere Warnungen. Prüfen Sie vor einem neuen Versuch `retryReason` und für Pakete `externalProcessing`.
 
@@ -85,7 +85,27 @@ Filter für Eingabedateien (`sources=true`) — `fileName`, `project`, `date` (U
 
 Bei gespeicherten Projekten enthält das ZIP die `source.zip` der für den Auftrag verwendeten Revision. Bei Entwürfen enthält `omitted` den Grund `unsaved_draft` und Hinweise zum Abruf. Ist die Version noch aktuell, speichern Sie sie als Revision und laden Sie diese herunter.
 
+### ZIP-Datei in Blöcken hochladen {#chunked-upload}
+
+[Anhänge und Downloads](/de/docs/ai-connections/#添付とダウンロード) / [Anhänge in ChatGPT](/de/docs/self-hosting/#chatgpt-attachments)
+
+Rufen Sie für kleine Eingaben mit mehreren Dateien `create_source` mit Text oder Base64 auf. Die Grenzen betragen 4 MiB insgesamt, 1 MiB pro Datei und 100 Dateien. Niedrigere Servergrenzen haben Vorrang. Auch das fertige ZIP wird geprüft.
+
+Standard sind 20 MiB pro ZIP, 100 MiB entpackt, 500 Dateien und 20 MiB pro Datei. Unvollständige Uploads verfallen nach 10 Minuten. `get_renderer_capabilities` nennt die Direktgrenzen `directBytes`, `directFiles`, `directFileBytes` sowie die ZIP-Grenzen `uploadBytes`, `files`, `fileBytes`.
+
+Reservieren Sie ein größeres ZIP mit `begin_source_upload` (`expectedBytes`, `sha256`), senden Sie Base64-Blöcke von höchstens 512 KiB mit `upload_source_chunk` in der Reihenfolge ihrer Offsets und schließen Sie mit `finalize_source_upload` ab.
+
+Fragen Sie nach einer Unterbrechung `get_source_upload_status` mit `uploadId` ab. Fahren Sie nur bei `uploading` an der Position `receivedBytes` fort.
+
+Überschreitet eine Dateiänderung in einer Revision das Größenlimit, nennt die Fehlermeldung das Limit in Byte und verweist auf den Upload in Blöcken. Lehnt `finalize_source_upload` eine ZIP-Datei wegen eines überschrittenen Limits ab, werden die Reservierung und die hochgeladenen Blöcke sofort entfernt.
+
+`update_source_file` und `delete_source_file` behalten die bisherigen Quellen bei und liefern eine neue unveränderliche Revision. Mit Remote MCP erzeugte Quellen lassen sich unmittelbar mit `sourceId` rendern. Erstellen Sie mit `create_source_ref` nur dann ein `sourceRef`, wenn Sie den Zugriff für 15 Minuten an eine andere Oberfläche desselben Eigentümers übertragen möchten.
+
 ### Ergebnis eines Anhangimports abrufen {#添付の取り込み結果を確認する}
+
+Lassen Sie bei `import_source_attachment` für ZIP-Dateien `entrypoint` weg. Geben Sie es bei mehreren einzelnen TeX-Dateien an.
+
+`archiveReceipt` nennt ZIP-Name (`null` ohne Angabe) und SHA-256, `source.paths` die Pfade. `receipts` nennt für einzelne Dateien Name, Pfad und SHA-256. `nonUtf8Paths` zeigt Textdateien mit ungültigem UTF-8. Fehlt das Feld, ist keine Prüfung dokumentiert. Die Bytes bleiben erhalten. Eine leere Liste in `nonUtf8Paths` bedeutet, dass alle geprüften Texte gültiges UTF-8 enthalten.
 
 Wenn die Antwort auf einen `import_source_attachment`-Aufruf mit Host-URL ausbleibt oder die URL abläuft, rufen Sie `get_source_attachment_status` mit dem ursprünglichen `idempotencyKey` auf. Die Abfrage benötigt keinen Anhang. Solange die Quelle verfügbar ist, liefert sie die angenommene Quelle und vorhandene Angaben zur Dateizuordnung. Verwenden Sie dasselbe Konto und die Berechtigung `mcp:render` wie beim Import. Bei Public MCP muss der verbundene Renderer die Abfrage unterstützen. Andernfalls gibt das Gateway `renderer_upgrade_required` zurück.
 
@@ -93,7 +113,11 @@ Der Importbeleg ist ab der Annahme 24 Stunden verfügbar. Wenn für einen kürzl
 
 ### PDF aus ChatGPT prüfen {#chatgptに添付したpdfを検査する}
 
-Bei aktiviertem Import können Sie ein PDF anhängen und Seitengröße, Schriften, Text, Lesezeichen und Struktur prüfen lassen. Fordern Sie Ausschnitte nach Seite und Bereich an. Prüfen Sie SHA-256, Abdeckung und Kürzungen. Original und Bericht sind ab Annahme eine Stunde verfügbar und werden automatisch entfernt. Aus einem angehängten PDF entsteht kein gespeichertes Projekt.
+Bei aktiviertem Import können Sie ein PDF anhängen und Seitengröße, Schriften, Text, Lesezeichen und Struktur prüfen lassen.
+
+Übergeben Sie `request_attached_pdf_inspection` ein PDF (bis 20 MiB) und `idempotencyKey`. Fragen Sie mit den zurückgegebenen Werten `uploadId` und `pdfSha256` über `get_attached_pdf_inspection` das Ergebnis ab.
+
+Fordern Sie Ausschnitte nach Seite und Bereich an. Prüfen Sie SHA-256, Abdeckung und Kürzungen. Original und Bericht sind ab Annahme eine Stunde verfügbar und werden automatisch entfernt. Aus einem angehängten PDF entsteht kein gespeichertes Projekt.
 
 ## Verbindung aus ChatGPT oder einem anderen Client prüfen {#chatgptなどの接続を確認する}
 
@@ -130,12 +154,6 @@ Teilen Sie der Administration bei Rückfragen mit, ob Registrierung, Anmeldung, 
 > | Umgebung              | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identität und Berechtigungen.** `get_profile` gibt nur eine stabile, undurchsichtige Benutzerkennung zurück. Sie bleibt nach Tokenerneuerung oder Neuverbindung erhalten und enthält weder E-Mail-Adresse noch Anzeigenamen. Jedes Werkzeug gibt seine OAuth-Berechtigungsbereiche in der Auflistung an und prüft sie bei der Ausführung.
-> - **Quellen erstellen und Grenzen**
->   - Rufen Sie für kleine Eingaben mit mehreren Dateien `create_source` mit Text oder Base64 auf. Die Grenzen betragen 4 MiB insgesamt, 1 MiB pro Datei und 100 Dateien. Niedrigere Servergrenzen haben Vorrang. Auch das fertige ZIP wird geprüft.
->   - `import_source_attachment` — `archiveReceipt` nennt ZIP-Name (`null` ohne Angabe) und SHA-256, `source.paths` die Pfade. `receipts` nennt für einzelne Dateien Name, Pfad und SHA-256. `nonUtf8Paths` zeigt Textdateien mit ungültigem UTF-8. Fehlt das Feld, ist keine Prüfung dokumentiert. Die Bytes bleiben erhalten.
->   - Reservieren Sie ein größeres ZIP mit `begin_source_upload`, senden Sie Base64-Blöcke von höchstens 512 KiB mit `upload_source_chunk` in der Reihenfolge ihrer Offsets und schließen Sie mit `finalize_source_upload` ab. Standard sind 20 MiB pro ZIP, 100 MiB entpackt, 500 Dateien und 20 MiB pro Datei. Unvollständige Uploads verfallen nach 10 Minuten. `get_renderer_capabilities` nennt die Direktgrenzen `directBytes`, `directFiles`, `directFileBytes` sowie die ZIP-Grenzen `uploadBytes`, `files`, `fileBytes`.
->   - Überschreitet eine Dateiänderung in einer Revision das Größenlimit, nennt die Fehlermeldung das Limit in Byte und verweist auf den Upload in Blöcken. Lehnt `finalize_source_upload` eine ZIP-Datei wegen eines überschrittenen Limits ab, werden die Reservierung und die hochgeladenen Blöcke sofort entfernt.
->   - `update_source_file` und `delete_source_file` behalten die bisherigen Quellen bei und liefern eine neue unveränderliche Revision. Mit Remote MCP erzeugte Quellen lassen sich unmittelbar mit `sourceId` rendern. Erstellen Sie mit `create_source_ref` nur dann ein `sourceRef`, wenn Sie den Zugriff für 15 Minuten an eine andere Oberfläche desselben Eigentümers übertragen möchten.
 > - **Projekte und Revisionen.** Erstellen Sie das Ziel mit `create_project` und speichern Sie die vorbereiteten Quellen mit `attach_project_revision` als feste Revision. Überarbeiten Sie diese mit `update_project_file` oder `delete_project_file`, um neue Quellen und Revision gemeinsam zu speichern und die vorige Revision zu behalten. `render_project_revision` erstellt die Umwandlung mit Verknüpfung zum Verlauf. Web, CLI und öffentliche API teilen die Projekte des Benutzers. Der Ablauf ist mit temporären Quellen und Aufträgen kombinierbar. Löschen Sie nur auf ausdrücklichen Benutzerwunsch.
 > - **Frühes PDF und SVG-Wiederholungen.** Laden Sie das PDF herunter, sobald es fertiggestellt ist. `stages.pdf` und `stages.svg` zeigen die Ergebnisse der einzelnen Phasen, der Auftragsstatus das Gesamtergebnis. Scheitert nur SVG, wiederholt `retry_svg_render` die Extraktion mit unverändertem PDF, Auftrag und Quellen. Verwenden Sie dieselbe `idempotencyKey` zum erneuten Senden derselben Anfrage und eine neue für einen weiteren Versuch. Es sind höchstens 8 Versuche einschließlich des ersten möglich, ohne die PDF-Aufbewahrung zu verlängern. Bei älteren Aufträgen ohne Kontrollpunkt verwenden Sie `retry_render`. Geben Sie in `get_render_diagnostics` für `stage` den Wert `pdf` oder `svg` an, um das Protokoll der jeweiligen Phase zu lesen. Ohne Angabe hat der SVG-Fehler Vorrang.
 > - Bei `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` stellen gleiche Eingaben und derselbe `idempotencyKey` binnen 24 Stunden das Ergebnis wieder her. Danach gilt bis Tag sieben `IDEMPOTENCY_EXPIRED`. Für neue Vorgänge neue Schlüssel verwenden. `retry_render` funktioniert bei abgelaufenem Auftrag mit verfügbarer Quelle. Bei `STORAGE_PRESSURE` (`503`) Speicher freigeben.

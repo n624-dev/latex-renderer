@@ -17,10 +17,13 @@ import {
 } from "./oauth-http.js";
 import type { ClientMetadataFetcher } from "./client-metadata.js";
 import { GatewayOAuthTokens } from "./oauth-tokens.js";
+import { mcpFailureFields, type McpRequestLog } from "./mcp-request-log.js";
 import { createPublicMcp } from "./public-mcp.js";
 import { RelayReferences } from "./relay-references.js";
+import { dispatchLimits, type DispatchLimits } from "./dispatch-capacity.js";
 import { RendererDispatch } from "./renderer-dispatch.js";
 import {
+  type CapacityLog,
   bodyWithGatewayRequestId,
   gatewayRouteLabel,
   newGatewayRequestId,
@@ -36,6 +39,7 @@ export interface GatewayLimits {
   maxDownloadBytes: number;
   maxSockets: number;
   concurrency: number;
+  capacity?: DispatchLimits;
   registrations: number;
   /** Unfinished consent requests one caller address may hold at a time. */
   pendingPerPeer?: number;
@@ -57,6 +61,7 @@ export function createGateway(options: {
   origin: string;
   version: string;
   limits: GatewayLimits;
+  nativeUploadsAllowed?: (profileId: string) => boolean;
   fileOrigins?: string | undefined;
   secrets: {
     refresh: Uint8Array;
@@ -89,6 +94,14 @@ export function createGateway(options: {
     Date.now,
     limits.pairingLifetimeMs,
   );
+  const capacity =
+    limits.capacity ??
+    dispatchLimits(
+      { GATEWAY_MAX_OPERATIONS: String(limits.concurrency) },
+      limits.maxResponseBytes,
+      limits.timeoutMs,
+      limits.maxBodyBytes,
+    );
   const agent = createGatewayAgentSockets({
     origin,
     store,
@@ -96,7 +109,9 @@ export function createGateway(options: {
     maxFrameBytes: limits.maxResponseBytes,
     maxSourceBytes: limits.maxSourceBytes,
     fileOrigins: options.fileOrigins,
-    capacity: limits.concurrency,
+    capacity: capacity.total || Number.MAX_SAFE_INTEGER,
+    attachmentCapacity: Math.min(capacity.large, capacity.total || Infinity),
+    cancellations: capacity.cancellations,
     timeoutMs: limits.timeoutMs,
     heartbeatMs: 30_000,
     maxSockets: limits.maxSockets,
@@ -104,13 +119,14 @@ export function createGateway(options: {
   const https = createHttpsDispatch({
     store,
     keys: secrets.https,
+    ordinaryBytes: capacity.ordinaryBytes,
     maxResponseBytes: limits.maxResponseBytes,
     timeoutMs: limits.timeoutMs,
   });
   const dispatch = new RendererDispatch(
     store,
     { https: (input) => https.dispatch(input), agent: agent.dispatch },
-    limits.concurrency,
+    capacity,
   );
   const references = new RelayReferences(secrets.references);
   const browser = createBrowserConsent({
@@ -170,7 +186,7 @@ export function createGateway(options: {
     references,
     store,
     maxBytes: limits.maxDownloadBytes,
-    capacity: limits.concurrency,
+    capacity: capacity.transfers,
     approveBrowser: browser.managedAuthorization,
     ...(limits.downloadLinkLifetimeMs === undefined
       ? {}
@@ -187,7 +203,8 @@ export function createGateway(options: {
     maxBytes: limits.maxSourceBytes,
     maxFrameBytes: limits.maxResponseBytes,
     pending: limits.pending,
-    concurrency: limits.concurrency,
+    concurrency: capacity.transfers,
+    cacheBytes: capacity.cacheBytes,
   });
   const mcp = createPublicMcp({
     version: options.version,
@@ -195,6 +212,7 @@ export function createGateway(options: {
     dispatch,
     references,
     maxRequestBytes: limits.maxBodyBytes,
+    capacity,
     maxResponseBytes: limits.maxResponseBytes,
     maxSourceBytes: limits.maxSourceBytes,
     maxDownloadBytes: limits.maxDownloadBytes,
@@ -206,6 +224,9 @@ export function createGateway(options: {
     download: downloads.link,
     browserDownload: downloads.browserLink,
     uploads,
+    ...(options.nativeUploadsAllowed && {
+      nativeUploadsAllowed: options.nativeUploadsAllowed,
+    }),
   });
 
   let lastCleanup: CleanupStatus | undefined;
@@ -239,33 +260,60 @@ export function createGateway(options: {
     const requestId = newGatewayRequestId();
     const startedAt = performance.now();
     const oauthLog: OAuthRequestLog = {};
-    const response = await withGatewayRequestId(requestId, () =>
-      handle(incoming, oauthLog),
+    const capacityLog: CapacityLog = {};
+    const mcpLog: McpRequestLog = {};
+    const response = await withGatewayRequestId(
+      requestId,
+      () => handle(incoming, oauthLog),
+      capacityLog,
+      outgoing,
+      mcpLog,
     );
     const headers = new Headers(response.headers);
     headers.set("X-Request-Id", requestId);
     const routeLabel = gatewayRouteLabel(new URL(incoming.url).pathname);
-    // Only fixed OAuth reasons. Never include a query, header, body or exception.
-    if (routeLabel !== "/health" || !response.ok)
-      console.info(
-        JSON.stringify({
-          event: "public_mcp_gateway.request",
-          requestId,
-          method: ["GET", "HEAD", "POST", "DELETE", "OPTIONS"].includes(
-            incoming.method,
-          )
-            ? incoming.method
-            : "other",
-          route: routeLabel,
-          status: response.status,
-          oauthReason: oauthLog.oauthReason,
-          durationMs: Math.round(performance.now() - startedAt),
-        }),
-      );
+    // Only fixed reason labels. Never include a query, header, body or exception.
+    let logged = false;
+    const log = () => {
+      if (logged) return;
+      logged = true;
+      if (routeLabel !== "/health" || !response.ok)
+        console.info(
+          JSON.stringify({
+            event: "public_mcp_gateway.request",
+            requestId,
+            method: ["GET", "HEAD", "POST", "DELETE", "OPTIONS"].includes(
+              incoming.method,
+            )
+              ? incoming.method
+              : "other",
+            route: routeLabel,
+            status: response.status,
+            oauthReason: oauthLog.oauthReason,
+            ...(routeLabel === "/mcp" &&
+              response.status >= 400 &&
+              mcpFailureFields(incoming, response.status, mcpLog)),
+            ...capacityLog,
+            durationMs: Math.round(performance.now() - startedAt),
+          }),
+        );
+    };
+    const streamed =
+      response.body &&
+      (routeLabel.endsWith("downloads/*") ||
+        headers.get("Content-Type")?.startsWith("text/event-stream"));
+    if (!streamed || outgoing?.destroyed) log();
+    else outgoing?.once("close", log);
     return new Response(
       response.body === null
         ? null
-        : bodyWithGatewayRequestId(requestId, response.body, outgoing),
+        : bodyWithGatewayRequestId(
+            requestId,
+            response.body,
+            outgoing,
+            capacityLog,
+            streamed ? log : undefined,
+          ),
       { status: response.status, statusText: response.statusText, headers },
     );
   }

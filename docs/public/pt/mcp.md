@@ -6,8 +6,8 @@ description: Conecte o Remote MCP por OAuth ou use o Local MCP para trabalhar di
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "8817126a8fb7"
-translatedFrom: "a08af4395158"
+revision: "839dbc5d4e07"
+translatedFrom: "fd38db02caa7"
 ---
 
 Siga estes passos se tiver uma conta neste site. [Ligações a serviços de IA (O seu servidor)](/pt/docs/ai-connections/)
@@ -27,16 +27,16 @@ Use o **Remote MCP** para conectar o ChatGPT ou o Claude (web ou desktop) ao ser
 4. Quando o navegador abrir o login do LaTeX Renderer, entre conforme as instruções do administrador, confira as permissões e aprove a conexão.
 5. Volte ao cliente de IA, selecione a aplicação conectada e experimente pedir “Converta um pequeno documento de exemplo para PDF com o LaTeX Renderer e me diga o resultado”.
 
-No Renderer, escolha separadamente se permite cancelar tarefas ou eliminar projetos guardados e resultados. Ambas as opções estão desativadas por predefinição. A eliminação exige acesso de leitura ou renderização, que pode conceder ao mesmo tempo. Volte a ligar para adicionar permissões. Só aparecem as ferramentas permitidas. Se a lista estiver desatualizada, atualize-a na aplicação.
+As permissões predefinidas são `mcp:read` e `mcp:render`.
 
 - **Ver documentos e resultados** (`mcp:read`) — A aplicação também pode consultar registos e definições e descarregar ficheiros.
 - **Criar, editar e converter documentos** (`mcp:render`) — Também pode adicionar e remover ficheiros do documento.
 - **Permitir parar conversões** (`mcp:cancel`) — Pode parar as conversões em espera e em curso.
 - **Permitir eliminar projetos e resultados de conversão** (`mcp:delete`) — Também pode eliminar revisões, mudar o prazo de conservação dos resultados e escolher a versão final.
 
-Com versões anteriores do Renderer por HTTPS, o gateway só mostra a caixa de cancelamento desmarcada se a aplicação pedir essa permissão. A eliminação exige um pedido explícito e acesso prévio de leitura ou renderização.
+No Renderer, escolha separadamente se permite cancelar tarefas ou eliminar projetos guardados e resultados. Ambas as opções estão desativadas por predefinição. A eliminação exige acesso de leitura ou renderização, que pode conceder ao mesmo tempo. Volte a ligar para adicionar permissões. Só aparecem as ferramentas permitidas. Se a lista estiver desatualizada, atualize-a na aplicação. Se lhe for pedido que escolha uma permissão, volte atrás e selecione uma.
 
-Se lhe for pedido que escolha uma permissão, volte atrás e selecione uma. Ao ligar por código com um agente antigo, o Renderer só mostra a caixa de cancelamento se a aplicação o pedir. A caixa começa desmarcada. Não pode permitir a eliminação por esta via.
+[Ligações a serviços de IA (O seu servidor) — Permissões](/pt/docs/ai-connections/#権限)
 
 ### Continuar a editar TeX guardado {#保存したtexを続けて編集する}
 
@@ -54,7 +54,7 @@ Execute `render_project_revision` na versão guardada. Mesmo em caso de sucesso,
 
 `delete_project` — Após a exclusão, não será possível baixar os arquivos ZIP de origem das versões. Salve antes os que precisar.
 
-`get_render_status` pode aguardar até `waitSeconds` segundos (0–10). Se o trabalho continuar, consulte novamente após `nextCheckSeconds` segundos. Use `compact: true` em `get_render_status` ou `get_render_diagnostics` para omitir a lista de ficheiros ou o registo. Se receber `gateway_busy`, aguarde `retryAfterSeconds` segundos.
+`get_render_status` pode aguardar até `waitSeconds` segundos (0–10). Se o trabalho continuar, consulte novamente após `nextCheckSeconds` segundos. Use `compact: true` em `get_render_status` ou `get_render_diagnostics` para omitir a lista de ficheiros ou o registo.
 
 `job.observedAt` indica quando o estado foi lido. Em caso de falha, aparece o primeiro erro em contexto. Use `read_render_log` para ver o log e `includeEarlierPasses: true` para avisos anteriores. Consulte `retryReason` antes de tentar novamente e `externalProcessing` para as limitações dos pacotes.
 
@@ -85,7 +85,27 @@ Pelo gateway público, `get_render_artifacts` aceita os mesmos `sourceId` e `pat
 
 Nos projetos guardados, o ZIP inclui o `source.zip` da revisão usada na tarefa. Nos rascunhos, `omitted` indica `unsaved_draft` e como obter os ficheiros. Se a versão ainda for a atual, guarde-a como revisão e descarregue-a.
 
+### Enviar um ZIP por partes {#chunked-upload}
+
+[Anexos e transferências](/pt/docs/ai-connections/#添付とダウンロード) / [Anexos do ChatGPT](/pt/docs/self-hosting/#chatgpt-attachments)
+
+Para entradas pequenas com vários arquivos, chame `create_source` com texto ou base64. Os limites são 4 MiB no total, 1 MiB por arquivo e 100 arquivos. Prevalecem os limites do servidor se forem menores. O ZIP final também é verificado.
+
+Os limites padrão são 20 MiB por ZIP, 100 MiB descompactados, 500 arquivos e 20 MiB por arquivo. Envios incompletos expiram em 10 minutos. Consulte `get_renderer_capabilities` para os limites diretos `directBytes`, `directFiles`, `directFileBytes` e os limites de ZIP `uploadBytes`, `files`, `fileBytes`.
+
+Reserve um ZIP maior com `begin_source_upload` (`expectedBytes`, `sha256`), envie fragmentos base64 de até 512 KiB com `upload_source_chunk` em ordem de deslocamento e finalize com `finalize_source_upload`.
+
+Após uma interrupção, invoque `get_source_upload_status` com `uploadId`. Retome em `receivedBytes` apenas se o estado for `uploading`.
+
+Se a atualização de um arquivo em uma revisão exceder o limite de tamanho, o erro informa o limite em bytes e indica o envio em fragmentos. Se `finalize_source_upload` rejeitar um ZIP que excede um limite, a reserva e os fragmentos são removidos imediatamente.
+
+`update_source_file` e `delete_source_file` preservam a entrada anterior e retornam uma nova revisão imutável. Entradas criadas no Remote MCP podem ser renderizadas diretamente com `sourceId`. Use `create_source_ref` para criar um `sourceRef` somente se precisar transferir o acesso a outra interface do mesmo proprietário durante 15 minutos.
+
 ### Recuperar o resultado da importação de um anexo {#添付の取り込み結果を確認する}
+
+Com `import_source_attachment`, omita `entrypoint` para um ZIP. Indique-o para vários ficheiros TeX avulsos.
+
+`archiveReceipt` indica o nome do ZIP (`null` se ausente) e SHA-256, e `source.paths` os caminhos. `receipts` indica nome, caminho e SHA-256 por ficheiro avulso. `nonUtf8Paths` lista textos com UTF-8 inválido. Sem este campo não há registo da verificação. Os bytes são preservados. Se `nonUtf8Paths` estiver vazio, todos os textos verificados têm codificação UTF-8 válida.
 
 Se a resposta de `import_source_attachment` com uma URL do host se perder ou se essa URL expirar, chame `get_source_attachment_status` com a `idempotencyKey` original. A consulta dispensa anexos e retorna a fonte aceita e os recibos de localização dos arquivos, se houver, enquanto a fonte estiver disponível. Use a mesma conta e a permissão `mcp:render` da importação. No Public MCP, o Renderer conectado precisa oferecer suporte à consulta. Caso contrário, o gateway retorna `renderer_upgrade_required`.
 
@@ -93,7 +113,11 @@ O recibo fica disponível por 24 horas após a aceitação. Se a consulta de uma
 
 ### Analisar um PDF anexo no ChatGPT {#chatgptに添付したpdfを検査する}
 
-Se a importação estiver ativa, anexe o PDF e peça a análise das dimensões, tipos de letra, texto, marcadores e estrutura. Indique a página e a zona a ampliar. Confira o SHA-256, a cobertura e os cortes no relatório. O original e o relatório ficam disponíveis uma hora após a aceitação e são eliminados automaticamente. Um PDF anexado não cria um projeto salvo.
+Se a importação estiver ativa, anexe o PDF e peça a análise das dimensões, tipos de letra, texto, marcadores e estrutura.
+
+Envie um PDF (até 20 MiB) e uma chave `idempotencyKey` para `request_attached_pdf_inspection`. Consulte o resultado com `get_attached_pdf_inspection`, usando os valores `uploadId` e `pdfSha256` recebidos.
+
+Indique a página e a zona a ampliar. Confira o SHA-256, a cobertura e os cortes no relatório. O original e o relatório ficam disponíveis uma hora após a aceitação e são eliminados automaticamente. Um PDF anexado não cria um projeto salvo.
 
 ## Verificar a conexão pelo ChatGPT ou por outro cliente {#chatgptなどの接続を確認する}
 
@@ -130,12 +154,6 @@ Envie o texto ao assistente para gerar PDF e SVG, diagnosticar erros, visualizar
 > | Ambiente        | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identidade e permissões.** `get_profile` retorna apenas um ID opaco e estável do usuário autenticado. Ele é mantido ao renovar tokens ou reconectar e omite e-mail e nome de exibição. Cada ferramenta declara seus escopos OAuth na listagem e os verifica durante a execução.
-> - **Criação de entradas e limites**
->   - Para entradas pequenas com vários arquivos, chame `create_source` com texto ou base64. Os limites são 4 MiB no total, 1 MiB por arquivo e 100 arquivos. Prevalecem os limites do servidor se forem menores. O ZIP final também é verificado.
->   - `import_source_attachment` — `archiveReceipt` indica o nome do ZIP (`null` se ausente) e SHA-256, e `source.paths` os caminhos. `receipts` indica nome, caminho e SHA-256 por ficheiro avulso. `nonUtf8Paths` lista textos com UTF-8 inválido. Sem este campo não há registo da verificação. Os bytes são preservados.
->   - Reserve um ZIP maior com `begin_source_upload`, envie fragmentos base64 de até 512 KiB com `upload_source_chunk` em ordem de deslocamento e finalize com `finalize_source_upload`. Os limites padrão são 20 MiB por ZIP, 100 MiB descompactados, 500 arquivos e 20 MiB por arquivo. Envios incompletos expiram em 10 minutos. Consulte `get_renderer_capabilities` para os limites diretos `directBytes`, `directFiles`, `directFileBytes` e os limites de ZIP `uploadBytes`, `files`, `fileBytes`.
->   - Se a atualização de um arquivo em uma revisão exceder o limite de tamanho, o erro informa o limite em bytes e indica o envio em fragmentos. Se `finalize_source_upload` rejeitar um ZIP que excede um limite, a reserva e os fragmentos são removidos imediatamente.
->   - `update_source_file` e `delete_source_file` preservam a entrada anterior e retornam uma nova revisão imutável. Entradas criadas no Remote MCP podem ser renderizadas diretamente com `sourceId`. Use `create_source_ref` para criar um `sourceRef` somente se precisar transferir o acesso a outra interface do mesmo proprietário durante 15 minutos.
 > - **Projetos e revisões.** Crie o destino com `create_project` e salve a entrada preparada como revisão fixa com `attach_project_revision`. Edite com `update_project_file` ou `delete_project_file` para registrar juntos uma entrada e uma revisão novas, preservando a anterior. `render_project_revision` cria uma conversão vinculada ao histórico. Os projetos do usuário são compartilhados com a web, a CLI e a API pública. Esse fluxo pode ser combinado com entradas e trabalhos temporários. Exclua somente a pedido explícito do usuário.
 > - **PDF antecipado e novas tentativas de SVG.** Baixe o PDF assim que estiver finalizado. `stages.pdf` e `stages.svg` informam o resultado de cada etapa e o estado do trabalho indica o resultado geral. Se apenas o SVG falhar, `retry_svg_render` repete a extração preservando o PDF, o ID do trabalho e a entrada. Use a mesma `idempotencyKey` para retransmitir uma solicitação e uma diferente para uma nova tentativa. O limite é de 8 tentativas, incluindo a inicial, sem prolongar a retenção do PDF. Para trabalhos antigos sem ponto de controle, use `retry_render`. Em `get_render_diagnostics`, informe `stage` como `pdf` ou `svg` para consultar o registro de cada etapa. Quando omitido, a falha de SVG tem prioridade.
 > - Para `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft`, repita os dados e `idempotencyKey` em 24 h para recuperar o resultado. Depois recebe `IDEMPOTENCY_EXPIRED` até ao sétimo dia. Use outra chave para uma nova operação. `retry_render` aceita tarefas expiradas com origem disponível. Liberte espaço em caso de `STORAGE_PRESSURE` (`503`).

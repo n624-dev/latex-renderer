@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Egen server)
 description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adgang.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.9.0"
-revision: "015e334d2072"
-translatedFrom: "acc261bc6bd8"
+revision: "aa4ac7f20502"
+translatedFrom: "51219c030024"
 ---
 
 Brug denne vejledning til at oprette forbindelse til din egen server via den offentlige gateway. [AI-forbindelser (Dette websted)](/da/docs/mcp/)
@@ -16,34 +16,23 @@ Den centrale gateway videresender forespørgsler. Dokumenterne behandles på din
 
 ## Tilføj appen {#アプリを追加する}
 
-Administratoren skal kun aktivere HTTPS-relæet eller agenten én gang. Adressen i begge tabeller tilhører **den offentlige gateway**.
+Administratoren skal kun aktivere HTTPS-relæet eller agenten én gang. Brug den offentlige gateways URL i begge apps. Ved HTTPS angiver du din egen serveradresse på gatewayens side bagefter.
 
-**ChatGPT** — Slå udviklertilstand til i appindstillingerne på nettet, og opret en app.
-
-| Felt | Værdi |
-| --- | --- |
-| Navn | Et navn, du ikke har brugt før |
-| MCP-serverens URL | `https://latex-mcp.n624.jp/mcp` |
-| Godkendelse | OAuth |
-| Klient-id og klienthemmelighed | Lad begge felter stå tomme |
-
-**Claude** — Åbn menuen for at tilføje en udvidelse, og vælg en brugerdefineret forbindelse.
-
-| Felt | Værdi |
-| --- | --- |
-| Serverens URL | `https://latex-mcp.n624.jp/mcp` |
-| Navn | Valgfrit navn |
-| Loginmetode | OAuth (registreres automatisk) |
-| OAuth-klient | `Claude's OAuth client (CIMD)` |
-| Ekstra HTTP-headere | Ingen |
+| Felt | ChatGPT | Claude |
+| --- | --- | --- |
+| Første trin | Slå udviklertilstand til i appindstillingerne på nettet, og opret en app. | Åbn menuen for at tilføje en udvidelse, og vælg en brugerdefineret forbindelse. |
+| Navn | Et navn, du ikke har brugt før | Valgfrit navn |
+| MCP-serverens URL | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| Godkendelse | OAuth | OAuth (registreres automatisk) |
+| Klient-id og klienthemmelighed | Lad begge felter stå tomme | — |
+| OAuth-klient | — | `Claude's OAuth client (CIMD)` |
+| Ekstra HTTP-headere | — | Ingen |
 
 Integrationen står endnu ikke i nogen af katalogerne. Tjek abonnementet og arbejdsområdets indstillinger.
 
-For begge apps skal du derefter angive **adressen på din egen LaTeX Renderer** på gatewayens side, f.eks. `latex.example.com`. Log ind med din LaTeX Renderer-konto. Brug en forbindelseskode til en privat server.
+## Vælg forbindelsesmetode {#renderer-への接続方式を選ぶ}
 
 Kontrollér, hvem der beder om adgang, og hvor browseren vender tilbage til. Hvis domænerne er ens, vises domænet kun én gang. Stol ikke alene på **Navn oplyst af appen (ikke verificeret)**. Vælg **Annuller** ved en uventet anmodning eller en uventet omdirigering til en lokal app.
-
-## Vælg forbindelsesmetode {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
@@ -59,12 +48,14 @@ Tjek, at du kan åbne Renderer, f.eks. via lokalnettet eller VPN.
 
 ### Tilladelser {#権限}
 
-Standardvalgene er `mcp:read` og `mcp:render`. Vælg separat i Renderer, om appen må annullere job eller slette gemte projekter og resultater. Begge valg er slået fra som standard. Sletning kræver adgang til læsning eller rendering, som du kan give samtidig. Opret forbindelse igen for at tilføje tilladelser. Kun tilladte værktøjer vises. Opdater listen i appen, hvis den er forældet.
+Standardvalgene er `mcp:read` og `mcp:render`.
 
 - **Se dokumenter og resultater** (`mcp:read`) — Appen kan også læse logfiler og indstillinger og hente filer.
 - **Opret, rediger og konverter dokumenter** (`mcp:render`) — Appen kan også tilføje og fjerne filer i dokumentet.
 - **Tillad at stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe både ventende og igangværende konverteringer.
 - **Tillad sletning af projekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisioner, ændre hvor længe resultaterne gemmes og vælge den endelige version.
+
+Vælg separat i Renderer, om appen må annullere job eller slette gemte projekter og resultater. Begge valg er slået fra som standard. Sletning kræver adgang til læsning eller rendering, som du kan give samtidig. Opret forbindelse igen for at tilføje tilladelser. Kun tilladte værktøjer vises. Opdater listen i appen, hvis den er forældet.
 
 Med ældre Renderer via HTTPS viser gatewayen kun et tomt afkrydsningsfelt til annullering, hvis appen beder om det. Sletning kræver en udtrykkelig anmodning og tidligere læse- eller gengivelsesadgang.
 
@@ -78,13 +69,19 @@ Kontrollér **Server**, **Konto** og **Tilladelser** på gatewayen. Vælg **Bekr
 
 ## Vedhæftede filer og downloads {#添付とダウンロード}
 
-Hvis import fra ChatGPT er aktiveret, kan du vedhæfte ét TeX-arkiv i ZIP-format, 2–100 enkeltfiler eller én PDF til kontrol (højst 20 MiB). PDF og rapport er tilgængelige i en time fra godkendt import.
+**ChatGPT** kræver import via filernes URL’er. Med HTTPS henter Renderer filerne. Med agenten gør gatewayen det.
+
+Vedhæft ét TeX-arkiv i ZIP-format, 2–100 enkeltfiler eller én PDF til kontrol (højst 20 MiB). PDF og rapport er tilgængelige i en time fra godkendt import.
+
+[Find resultatet af import af vedhæftninger](/da/docs/mcp/#添付の取り込み結果を確認する) / [Kontrollér en PDF i ChatGPT](/da/docs/mcp/#chatgptに添付したpdfを検査する)
+
+Indbygget filoverførsel i **Claude** kræver optagelse i kataloget, en godkendt vært og en berettiget konto. En brugerdefineret forbindelse er ikke nok. Slå filoverførsel til i Claude. Direkte upload er som standard slået fra og kræver en profil med `mcp:render`, som gatewayen har godkendt.
+
+Når overførsel er aktiveret, accepterer Claude ét ZIP-arkiv, 1–10 filer med indhold eller én PDF til kontrol pr. upload. Du kan hente op til ti filer pr. svar.
+
+Kan du ikke vedhæfte filer, kan du uploade et ZIP-arkiv i [Renderers webapp](/da/docs/web/) eller [sende det i dele](/da/docs/mcp/#chunked-upload).
 
 Som standard tillader Renderer 20 MiB pr. ZIP og i alt 100 MiB for højst 500 udpakkede filer.
-
-Med HTTPS henter Renderer filerne. Med agenten gør gatewayen det.
-
-Indbygget filoverførsel i Claude kræver optagelse i kataloget, en godkendt vært og en berettiget konto. Når overførsel er aktiveret, accepterer Claude ét ZIP-arkiv, 1–10 filer med indhold eller én PDF til kontrol pr. upload. Du kan hente op til ti filer pr. svar.
 
 Eksempelopsætningen tillader i alt 20 MiB pr. import via agenten og 200 MiB pr. download. Klientens og serverens grænser gælder også. Åbn beskyttede PDF- og ZIP-links i den browser, du brugte til godkendelse. Del dem ikke. Bed om et nyt link ved udløb (normalt ti minutter). Brug Renderers webapp til store filer.
 
@@ -102,17 +99,18 @@ Gatewayen gemmer forbindelsesdata, konto-id’er, eventuelle visningsnavne fra R
 
 - **Forbindelsen til Renderer kunne ikke verificeres** — Kontrollér den offentlige HTTPS-adresse, Renderer-versionen og indstillingerne for videresendelse, og prøv igen.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Bed administratoren opdatere agenten og Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Bed administratoren tjekke importindstillingerne. Hvis et link er udløbet, så tjek, om importen lykkedes, før du vedhæfter de samme filer igen.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Import er slået fra. Bed administratoren slå den til. [Vedhæftede filer i ChatGPT](/da/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — Tjek, om filens oprindelse er tilladt. [Vedhæftede filer i ChatGPT](/da/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — Hvis et link er udløbet, så tjek, om importen lykkedes, før du vedhæfter de samme filer igen. [Find resultatet af import af vedhæftninger](/da/docs/mcp/#添付の取り込み結果を確認する)
+- Vent `retryAfterSeconds` sekunder ved `gateway_busy`. Hvis svaret udebliver, så tjek resultatet, før du gentager en skrivehandling.
+- `SVG_NOT_RETRYABLE` — Prøv kun SVG igen, hvis PDF’en blev oprettet, og SVG mislykkedes.
+- `RETENTION_CONFLICT` — Tjek lagringstilstanden og den aktuelle beskyttelse. Fastgør kun ubeskyttede resultater i individuel tilstand. Fjern kun eksisterende beskyttelse. Skift kun udløb for tilgængelige, ubeskyttede resultater, der ikke længere er i brug.
 - Ved `invalid_client` skal du tjekke adressen og registrere appen igen.
 - Start forfra ved ugyldig kode. Bed administratoren kontrollere agenten ved **Offline**.
 - Vent ved **Under vedligeholdelse** eller `429`. Tjek jobbet efter en afbrydelse, inden du sender det igen.
 
 ## Serveradministration {#管理者向けの操作}
 
-Åbn **HTTPS-relæ** i serveropsætningen for at kontrollere den offentlige adresse. `/mcp` og `/.well-known/oauth-protected-resource/mcp` skal være tilgængelige via HTTPS på port 443.
-
-Du kan også se status med `sudo n624-latex server ai https status --json`. Gennemse ændringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable`, og gentag kommandoen med `--approval ID` for at godkende. Normalt genstarter Remote MCP. Hvis tjenesten er stoppet eller gået ned, gemmes indstillingen uden at starte tjenesten. Relæet er stadig slået fra ved næste start. Den fælles nøgle til agenten bevares, når du slår relæet fra.
-
-`server ai` accepterer også det gamle navn `server chatgpt`. Udskyd opsætningen med `--skip`. Registrer agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, konfigurer og start tjenesten separat. Tjek status med `sudo n624-latex server ai --status`.
-
-`--stop` stopper og deaktiverer tjenesten. `--retire-key` tilbagekalder først nøglen og stopper og deaktiverer derefter tjenesten. Føj `--rotate-agent-key` til registreringskommandoen for at rotere nøglen. Genstart agenttjenesten, når nøglen er roteret. Hvis du registrerer igen efter `--retire-key`, skal du i stedet køre `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+- [Forbind Renderer med den offentlige gateway](/da/docs/self-hosting/#ai-relay)
+- [Vedhæftede filer i ChatGPT](/da/docs/self-hosting/#chatgpt-attachments)
+- [Drift af din egen offentlige gateway](/da/docs/self-hosting/#public-mcp-gateway)

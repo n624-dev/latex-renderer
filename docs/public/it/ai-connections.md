@@ -4,10 +4,10 @@ category: IA e MCP
 title: Connessioni ai servizi di IA (Il tuo server)
 description: Collega ChatGPT o Claude al tuo Renderer e gestisci gli accessi.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.9.0"
-revision: "f2ed37d167cb"
-translatedFrom: "acc261bc6bd8"
+revision: "a224c88377c4"
+translatedFrom: "51219c030024"
 ---
 
 Usa questa guida per connetterti al tuo server tramite il gateway pubblico. [Connessioni ai servizi di IA (Questo sito)](/it/docs/mcp/)
@@ -16,34 +16,23 @@ Il gateway ospitato inoltra le richieste. Per elaborare i documenti serve un acc
 
 ## Aggiungere l’app {#アプリを追加する}
 
-L’amministratore deve attivare una sola volta il relay HTTPS o l’agente. L’URL di entrambe le tabelle è quello del **gateway pubblico**.
+L’amministratore deve attivare una sola volta il relay HTTPS o l’agente. Usa l’URL del gateway pubblico in entrambe le app. Per HTTPS inserisci poi l’indirizzo del tuo server nella pagina del gateway.
 
-**ChatGPT** — Nelle impostazioni delle app sul Web, attiva la modalità sviluppatore e crea un’app.
-
-| Campo | Valore |
-| --- | --- |
-| Nome | Un nome che non hai ancora usato |
-| URL del server MCP | `https://latex-mcp.n624.jp/mcp` |
-| Autenticazione | OAuth |
-| ID e segreto del client | Lascia vuoti entrambi i campi |
-
-**Claude** — Nella sezione dei plugin, apri il menu per aggiungerne uno e scegli un connettore personalizzato.
-
-| Campo | Valore |
-| --- | --- |
-| URL del server | `https://latex-mcp.n624.jp/mcp` |
-| Nome | Un nome a scelta |
-| Metodo di accesso | OAuth (rilevamento automatico) |
-| Client OAuth | `Claude's OAuth client (CIMD)` |
-| Intestazioni aggiuntive | Nessuna |
+| Campo | ChatGPT | Claude |
+| --- | --- | --- |
+| Primo passo | Nelle impostazioni delle app sul Web, attiva la modalità sviluppatore e crea un’app. | Nella sezione dei plugin, apri il menu per aggiungerne uno e scegli un connettore personalizzato. |
+| Nome | Un nome che non hai ancora usato | Un nome a scelta |
+| URL del server MCP | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| Autenticazione | OAuth | OAuth (rilevamento automatico) |
+| ID e segreto del client | Lascia vuoti entrambi i campi | — |
+| Client OAuth | — | `Claude's OAuth client (CIMD)` |
+| Intestazioni aggiuntive | — | Nessuna |
 
 L’integrazione non è ancora presente nei due cataloghi. Controlla il piano e le impostazioni dell’area di lavoro.
 
-Per entrambe le app, il gateway chiede poi **l’indirizzo del tuo LaTeX Renderer**, ad esempio `latex.example.com`. Accedi con il tuo account LaTeX Renderer. Per un server privato usa un codice di connessione.
+## Scegliere come raggiungere Renderer {#renderer-への接続方式を選ぶ}
 
 Verifica chi richiede l’accesso e dove tornerà il browser. Se i domini coincidono, il dominio compare una sola volta. Non basarti solo su **Nome dichiarato dall’app (non verificato)**. Scegli **Annulla** se non ti aspettavi la richiesta o il ritorno a un’app locale.
-
-## Scegliere come raggiungere Renderer {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
@@ -59,12 +48,14 @@ Verifica di poter accedere a Renderer, ad esempio dalla rete locale o tramite VP
 
 ### Autorizzazioni {#権限}
 
-I permessi predefiniti sono `mcp:read` e `mcp:render`. In Renderer puoi autorizzare separatamente l’annullamento dei processi e l’eliminazione di progetti salvati e risultati. Entrambe le opzioni sono disattivate inizialmente. Per eliminare serve il permesso di lettura o rendering, che puoi concedere nello stesso momento. Riconnettiti per aggiungere permessi. Sono elencati solo gli strumenti consentiti. Se l’elenco è vecchio, aggiornalo nell’app.
+I permessi predefiniti sono `mcp:read` e `mcp:render`.
 
 - **Visualizzare documenti e risultati** (`mcp:read`) — L’app può anche consultare i registri e le impostazioni e scaricare file.
 - **Creare, modificare e convertire documenti** (`mcp:render`) — L’app può anche aggiungere e rimuovere file dal documento.
 - **Consenti di interrompere le conversioni** (`mcp:cancel`) — Può interrompere le conversioni in coda e in corso.
 - **Consenti di eliminare progetti e risultati delle conversioni** (`mcp:delete`) — Può anche eliminare revisioni, cambiare il periodo di conservazione dei risultati e scegliere la versione finale.
+
+In Renderer puoi autorizzare separatamente l’annullamento dei processi e l’eliminazione di progetti salvati e risultati. Entrambe le opzioni sono disattivate inizialmente. Per eliminare serve il permesso di lettura o rendering, che puoi concedere nello stesso momento. Riconnettiti per aggiungere permessi. Sono elencati solo gli strumenti consentiti. Se l’elenco è vecchio, aggiornalo nell’app.
 
 Con le versioni precedenti di Renderer via HTTPS, il gateway mostra la casella di annullamento non selezionata solo se l’app lo richiede. Per eliminare servono una richiesta esplicita e un permesso di lettura o rendering già concesso.
 
@@ -78,13 +69,19 @@ Sul gateway verifica **Server**, **Account** e **Autorizzazioni**. Scegli **Conf
 
 ## Allegati e download {#添付とダウンロード}
 
-Se l’importazione da ChatGPT è attiva, allega un archivio ZIP TeX, da 2 a 100 file singoli o un PDF da esaminare (massimo 20 MiB). Il PDF e il rapporto restano accessibili per un’ora dall’accettazione.
+**ChatGPT** richiede l’importazione tramite URL dei file. Con HTTPS è Renderer a recuperare gli allegati. Con l’agente se ne occupa il gateway.
+
+Allega un archivio ZIP TeX, da 2 a 100 file singoli o un PDF da esaminare (massimo 20 MiB). Il PDF e il rapporto restano accessibili per un’ora dall’accettazione.
+
+[Recuperare il risultato dell’importazione di un allegato](/it/docs/mcp/#添付の取り込み結果を確認する) / [Esaminare un PDF allegato in ChatGPT](/it/docs/mcp/#chatgptに添付したpdfを検査する)
+
+I trasferimenti nativi di **Claude** richiedono la pubblicazione nel catalogo, l’approvazione dell’host e un account idoneo. Un connettore personalizzato da solo non basta. Attiva il trasferimento di file in Claude. I caricamenti nativi sono disattivati per impostazione predefinita e richiedono un profilo abilitato dal gateway con `mcp:render`.
+
+Se abilitato, Claude accetta per invio uno ZIP, da 1 a 10 file non vuoti o un PDF da esaminare e offre fino a dieci download per risposta.
+
+Se non puoi allegare file, carica uno ZIP [nell’app web di Renderer](/it/docs/web/) o [invialo a blocchi](/it/docs/mcp/#chunked-upload).
 
 Per impostazione predefinita Renderer accetta 20 MiB per ZIP e 100 MiB totali dopo l’estrazione di un massimo di 500 file.
-
-Con HTTPS è Renderer a recuperare gli allegati. Con l’agente se ne occupa il gateway.
-
-I trasferimenti nativi di Claude richiedono la pubblicazione nel catalogo, l’approvazione dell’host e un account idoneo. Se abilitato, Claude accetta per invio uno ZIP, da 1 a 10 file non vuoti o un PDF da esaminare e offre fino a dieci download per risposta.
 
 La configurazione di esempio consente 20 MiB totali per importazione tramite agente e 200 MiB per download. Valgono anche i limiti del client e del server. Apri i link protetti a PDF o ZIP nel browser usato per l’autorizzazione e non condividerli. Alla scadenza (dieci minuti per impostazione predefinita), chiedi un nuovo link. Per file grandi usa l’interfaccia web di Renderer.
 
@@ -102,17 +99,18 @@ Il gateway conserva dati di connessione, identificativi degli account, nomi visu
 
 - **Impossibile verificare la connessione a Renderer** — Controlla l’URL HTTPS pubblico, la versione di Renderer e le impostazioni del relay, poi riprova.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Chiedi all’amministratore di aggiornare l’agente e Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Chiedi all’amministratore di controllare le impostazioni di importazione. Se un link scade, verifica se i file sono già stati importati prima di allegarli di nuovo.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — L’importazione è disattivata. Chiedi all’amministratore di attivarla. [Allegati di ChatGPT](/it/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — Verifica che l’origine del file sia consentita. [Allegati di ChatGPT](/it/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — Se un link scade, verifica se i file sono già stati importati prima di allegarli di nuovo. [Recuperare il risultato dell’importazione di un allegato](/it/docs/mcp/#添付の取り込み結果を確認する)
+- In caso di `gateway_busy`, attendi `retryAfterSeconds` secondi. Se manca la risposta, controlla il risultato prima di ripetere una scrittura.
+- `SVG_NOT_RETRYABLE` — Riprova a generare l’SVG solo se il PDF è riuscito e l’SVG è fallito.
+- `RETENTION_CONFLICT` — Controlla modalità di conservazione e protezioni attive. Puoi fissare solo risultati non protetti in modalità individuale e rimuovere solo protezioni esistenti. Modifica la scadenza solo per risultati disponibili, non protetti e non più in uso.
 - Per `invalid_client`, controlla l’indirizzo e registra nuovamente l’app.
 - Se il codice non è valido, ricomincia. Se compare **Offline**, fai controllare l’agente.
 - Con **In manutenzione** o `429`, attendi. Dopo un’interruzione, verifica il lavoro prima di inviarlo di nuovo.
 
 ## Amministrazione del server {#管理者向けの操作}
 
-Apri **Inoltro HTTPS** nella configurazione del server per verificare l’indirizzo pubblico. `/mcp` e `/.well-known/oauth-protected-resource/mcp` devono essere accessibili via HTTPS sulla porta 443.
-
-Puoi anche verificare lo stato con `sudo n624-latex server ai https status --json`. Controlla l’anteprima con `sudo n624-latex server ai https enable` o `sudo n624-latex server ai https disable` e ripeti il comando con `--approval ID` per confermare. Di norma Remote MCP si riavvia. Se il servizio è fermo o si è arrestato per un errore, la disattivazione viene salvata senza avviarlo. Al prossimo avvio il relay resterà disattivato. La disattivazione conserva la chiave condivisa con l’agente.
-
-`server ai` accetta anche il nome precedente `server chatgpt`. Usa `--skip` per rimandare la configurazione. Registra l’agente con `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, poi configura e avvia il servizio separatamente. Verifica lo stato con `sudo n624-latex server ai --status`.
-
-`--stop` arresta e disabilita il servizio. `--retire-key` revoca prima la chiave, poi arresta e disabilita il servizio. Per ruotare la chiave aggiungi `--rotate-agent-key` al comando di registrazione. Una volta ruotata la chiave, riavvia il servizio dell’agente. Se ripeti la registrazione dopo `--retire-key`, esegui invece `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+- [Collegare Renderer al gateway pubblico](/it/docs/self-hosting/#ai-relay)
+- [Allegati di ChatGPT](/it/docs/self-hosting/#chatgpt-attachments)
+- [Gestire un gateway pubblico proprio](/it/docs/self-hosting/#public-mcp-gateway)

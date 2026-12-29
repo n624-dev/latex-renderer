@@ -3,6 +3,7 @@ import {
   isBusyNotice,
   operationMessages,
 } from "@latex-renderer/shared/ai-messages";
+import { attachmentOriginForVerification } from "@latex-renderer/shared/attachment-download";
 import { mcpJobWait } from "@latex-renderer/contracts/host-resource-wait";
 import {
   Server,
@@ -49,6 +50,8 @@ import {
   preferredDisplayLanguages,
   resolveDisplayLocale,
 } from "@latex-renderer/shared/locale";
+import { observeMcpResponse, recordMcpCheck } from "./mcp-request-log.js";
+import { RequestBodies, type DispatchLimits } from "./dispatch-capacity.js";
 import { browserMessages } from "./browser-messages.js";
 import { nextStatusCheck } from "@latex-renderer/shared";
 import type {
@@ -89,9 +92,11 @@ export function createPublicMcp(options: {
   dispatch: RendererDispatch;
   references: RelayReferences;
   maxRequestBytes: number;
+  capacity?: DispatchLimits;
   maxResponseBytes: number;
   maxSourceBytes: number;
   maxDownloadBytes?: number;
+  nativeUploadsAllowed?: (profileId: string) => boolean;
   uploads?: ReturnType<typeof createNativeUploads>;
   transport: (id: string) => ConnectionTransport | undefined;
   agentSupportsAttachments?: (transportId: string) => boolean;
@@ -107,6 +112,7 @@ export function createPublicMcp(options: {
     target: RendererRelayDownloadTarget,
   ) => BrowserDownloadLink | undefined;
 }) {
+  const bodies = options.capacity && new RequestBodies(options.capacity);
   const definitions = publicToolDefinitions(options.maxSourceBytes);
   const tools: Tool[] = Object.entries(definitions).flatMap(
     ([name, definition]) => {
@@ -151,7 +157,7 @@ export function createPublicMcp(options: {
     tools.map((tool) => [tool.name, schemaFields(tool.inputSchema)]),
   );
   const mcp = createMcpHandler(
-    (context) => {
+    async (context) => {
       const token = context.authInfo?.token;
       // The SDK can derive its signal from a copy of the request.
       const caller = context.authInfo?.extra?.signal;
@@ -161,18 +167,39 @@ export function createPublicMcp(options: {
           : signal;
       const authorization = token && options.tokens.authenticate(token);
       if (!authorization) throw new Error("Invalid public MCP authorization");
+      const canUpload =
+        !!options.uploads && authorization.scopes.includes("mcp:render");
+      const eligible =
+        canUpload &&
+        options.nativeUploadsAllowed?.(authorization.profileId) === true;
+      const offersUploads = (scopes: readonly string[]) =>
+        eligible && scopes.includes("mcp:render");
+      // The SDK builds discovery itself. Probe on that request only, so other
+      // methods can use their own checks without a second round trip.
+      const http = context.requestInfo;
+      const advertiseUploads =
+        context.era === "modern" &&
+        eligible &&
+        (http?.headers.get("Mcp-Method") !== "server/discover" ||
+          offersUploads(
+            await options.dispatch.toolScopes(
+              authorization,
+              abortSignal(http.signal),
+            ),
+          ));
       // The gateway publishes transformed JSON Schemas and reconciles multiple Renderers.
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       const server = new Server(
         { name: "latex-renderer-gateway", version: options.version },
         {
+          cacheHints: { "tools/list": { cacheScope: "private", ttlMs: 0 } },
           capabilities: {
             tools: {},
             resources: {},
-            ...(options.download || options.uploads
+            ...(options.download || advertiseUploads
               ? {
                   extensions: {
-                    [filesExtension]: options.uploads ? { upload: {} } : {},
+                    [filesExtension]: advertiseUploads ? { upload: {} } : {},
                   },
                 }
               : {}),
@@ -189,11 +216,10 @@ export function createPublicMcp(options: {
           abortSignal(ctx.mcpReq.signal),
         );
         return {
-          tools: tools.filter((tool) =>
-            mayUseRendererTool(
-              options.uploads?.definition(tool.name)?.operation ?? tool.name,
-              scopes,
-            ),
+          tools: tools.filter(({ name }) =>
+            options.uploads?.definition(name)
+              ? offersUploads(scopes)
+              : mayUseRendererTool(name, scopes),
           ),
         };
       });
@@ -203,14 +229,38 @@ export function createPublicMcp(options: {
         ),
       });
       server.setRequestHandler("tools/call", async (request, ctx) => {
-        const native = options.uploads?.definition(request.params.name);
+        const requestState = ctx.mcpReq.requestState();
+        const candidate = options.uploads?.definition(request.params.name);
+        // Only the process holding the original reservation can recognize it.
+        const resume =
+          candidate &&
+          canUpload &&
+          !eligible &&
+          options.uploads?.canResume(
+            requestState,
+            authorization,
+            request.params.name,
+            request.params.arguments,
+          );
+        const scopes =
+          resume ||
+          (eligible &&
+            (candidate || request.params.name === "get_renderer_capabilities"))
+            ? await options.dispatch.toolScopes(
+                authorization,
+                abortSignal(ctx.mcpReq.signal),
+              )
+            : authorization.scopes;
+        const native =
+          (eligible || resume) && scopes.includes("mcp:render")
+            ? candidate
+            : undefined;
         const name = native?.operation ?? asRendererTool(request.params.name);
         const messages = browserMessages[locale];
         const diagnostic =
           locale === "en"
             ? undefined
             : (message: string) => localizedDiagnostic(message, locale);
-        const requestState = ctx.mcpReq.requestState();
         if (
           requestState !== undefined &&
           (!native || typeof requestState !== "string")
@@ -232,7 +282,8 @@ export function createPublicMcp(options: {
               const code =
                 isRecord(body.error) &&
                 typeof body.error.code === "string" &&
-                /^[A-Z0-9_]{1,64}$/.test(body.error.code)
+                (/^[A-Z0-9_]{1,64}$/.test(body.error.code) ||
+                  fixedAdvice(body.error.code, messages) !== undefined)
                   ? body.error.code
                   : "renderer_operation_failed";
               if (
@@ -477,32 +528,38 @@ export function createPublicMcp(options: {
                   options.transport(transportId)?.endpoint.kind === "agent"
                     ? reply.attachmentRelay === attachmentRelayVersion &&
                       options.agentSupportsAttachments(transportId) &&
-                      authorization.scopes.includes("mcp:render")
+                      scopes.includes("mcp:render")
                     : undefined;
                 if (enabled !== undefined)
                   body.capabilities.attachmentImport = enabled;
-                const parsed = mcpConnectionCapabilitiesSchema.safeParse(
-                  body.capabilities.connection,
-                );
-                if (parsed.success) {
-                  const connection = parsed.data;
-                  connection.operations = connection.operations.filter(
-                    (operation) =>
+                // A peer with different delivery or preview fields can still
+                // supply an operation list. Only the gateway adds native names.
+                const peer = body.capabilities.connection;
+                if (isRecord(peer) && Array.isArray(peer.operations)) {
+                  let operations = peer.operations.filter(
+                    (operation): operation is string =>
+                      typeof operation === "string" &&
                       asRendererTool(operation) !== undefined &&
-                      mayUseRendererTool(operation, authorization.scopes),
+                      mayUseRendererTool(operation, scopes),
                   );
                   if (enabled !== undefined) {
                     for (const tool of [
                       "import_source_attachment",
                       "request_attached_pdf_inspection",
                     ]) {
-                      connection.operations = connection.operations.filter(
-                        (name) => name !== tool,
-                      );
-                      if (enabled) connection.operations.push(tool);
+                      operations = operations.filter((name) => name !== tool);
+                      if (enabled) operations.push(tool);
                     }
-                    connection.operations.sort();
                   }
+                  if (offersUploads(scopes) && options.uploads)
+                    operations.push(
+                      ...options.uploads.tools.map((tool) => tool.name),
+                    );
+                  peer.operations = operations.sort();
+                }
+                const parsed = mcpConnectionCapabilitiesSchema.safeParse(peer);
+                if (parsed.success) {
+                  const connection = parsed.data;
                   connection.deliveryModes = connection.deliveryModes.filter(
                     (mode) => mode !== "protected_web_download",
                   );
@@ -622,6 +679,28 @@ export function createPublicMcp(options: {
             ) === false
           )
             return sourceUpgradeRequired(messages);
+          // A queued call can switch transports. Check the gateway name on
+          // both routes. The downloader also checks its own configured names.
+          if (
+            name === "import_source_attachment" ||
+            name === "request_attached_pdf_inspection"
+          ) {
+            const endpoint = options.transport(
+              authorization.transportId,
+            )?.endpoint;
+            const ownUrls = [options.tokens.issuer];
+            if (endpoint?.kind === "https") ownUrls.push(endpoint.mcpUrl);
+            const { file, files }: Record<string, unknown> = validation.data;
+            for (const item of Array.isArray(files) ? files : [file]) {
+              if (!isRecord(item) || typeof item.download_url !== "string")
+                return failure("invalid_operation");
+              try {
+                attachmentOriginForVerification(item.download_url, ownUrls);
+              } catch {
+                return failure("ATTACHMENT_ORIGIN_INVALID");
+              }
+            }
+          }
           const rendererReply = await options.dispatch.call(
             authorization,
             { method: "tools/call", name, arguments: validation.data },
@@ -874,7 +953,7 @@ export function createPublicMcp(options: {
       responseMode: "json",
       legacy: "stateless",
       maxRequestBodySize: options.maxRequestBytes,
-      onerror: () => undefined,
+      onerror: recordMcpCheck,
     },
   );
 
@@ -897,17 +976,24 @@ export function createPublicMcp(options: {
       );
     if (!options.transport(access.transportId))
       return new Response(null, { status: 403 });
-    return options.dispatch.serve(access, request.signal, async () =>
-      mcp.fetch(request, {
-        authInfo: {
-          token,
-          clientId: access.profileId,
-          scopes: [...access.scopes],
-          resource: new URL(options.tokens.resource),
-          expiresAt: Math.floor(access.expiresAt / 1000),
-          extra: { signal: request.signal },
-        },
-      }),
+    const handle = (input: Request) =>
+      mcp
+        .fetch(input, {
+          authInfo: {
+            token,
+            clientId: access.profileId,
+            scopes: [...access.scopes],
+            resource: new URL(options.tokens.resource),
+            expiresAt: Math.floor(access.expiresAt / 1000),
+            extra: { signal: request.signal },
+          },
+        })
+        .then(observeMcpResponse);
+    return options.dispatch.serve(
+      access,
+      request.signal,
+      (hold) => (bodies ? bodies.run(request, handle, hold) : handle(request)),
+      () => options.tokens.authenticate(token),
     );
   };
 }
@@ -931,6 +1017,7 @@ async function supportsAttachmentRecovery(
         arguments: {},
       },
       signal,
+      "advisory", // Advisory capability lookup must not queue ahead of the real call.
     )
     .catch(() => undefined);
   if (!isRecord(reply) || !isRecord(reply.result)) return undefined;
@@ -1306,6 +1393,21 @@ function describeRevisionDownloads(
 
 type Messages = typeof browserMessages.en;
 
+function fixedAdvice(code: string, messages: Messages) {
+  switch (code) {
+    case "attachment_unsupported":
+    case "ATTACHMENT_UNSUPPORTED":
+      return messages.enableAttachments;
+    case "svg_not_retryable":
+    case "SVG_NOT_RETRYABLE":
+      return messages.svgRetry;
+    case "retention_conflict":
+    case "RETENTION_CONFLICT":
+      return messages.retentionConflict;
+  }
+  return undefined;
+}
+
 function nextAction(code: string, messages: Messages): string {
   switch (code) {
     case "connection_revoked":
@@ -1319,8 +1421,6 @@ function nextAction(code: string, messages: Messages): string {
       return messages.checkPermissions;
     case "renderer_upgrade_required":
       return messages.updateHint;
-    case "attachment_unsupported":
-      return messages.enableAttachments;
     case "invalid_reference":
       return messages.refreshReference;
     case "invalid_operation":
@@ -1355,6 +1455,13 @@ function gatewayFailure(
     return invalidOperation(
       `LaTeX Renderer: ${code}. ${nextAction(code, messages)}`,
     );
+  const advice = fixedAdvice(code, messages);
+  if (advice)
+    return {
+      isError: true,
+      structuredContent: { success: false, error: { code, message: advice } },
+      content: [{ type: "text", text: advice }],
+    };
   const error = {
     code,
     ...recovery,

@@ -6,8 +6,8 @@ description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일�
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "9bcfce786434"
-translatedFrom: "a08af4395158"
+revision: "2a9bac92f365"
+translatedFrom: "fd38db02caa7"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -27,16 +27,16 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 4. 브라우저에 LaTeX Renderer 로그인 화면이 열리면 관리자가 안내한 방식으로 로그인한 뒤 요청된 권한을 검토하고 연결을 승인합니다.
 5. AI 클라이언트로 돌아가 연결된 앱을 선택합니다. “LaTeX Renderer로 간단한 예제 문서를 PDF로 변환하고 결과를 알려 줘”라고 요청해 확인합니다.
 
-Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따로 허용할 수 있습니다. 기본적으로 둘 다 꺼져 있습니다. 삭제하려면 읽기 또는 렌더링 권한이 필요하며 함께 허용할 수 있습니다. 권한을 추가하려면 다시 연결하세요. 허용된 도구만 표시됩니다. 앱에 이전 목록이 보이면 새로 고치세요.
+기본 권한은 `mcp:read` 및 `mcp:render` 입니다.
 
 - **문서와 결과 보기** (`mcp:read`) — 로그와 설정을 확인하고 파일을 내려받을 수도 있습니다.
 - **문서 작성, 편집 및 변환** (`mcp:render`) — 문서에 파일을 추가하거나 문서에서 삭제할 수도 있습니다.
 - **변환 중지 허용** (`mcp:cancel`) — 대기 중이거나 진행 중인 변환을 중지할 수 있습니다.
 - **프로젝트 및 변환 결과 삭제 허용** (`mcp:delete`) — 개정판도 삭제할 수 있습니다. 결과 보관 기간과 최종 버전도 변경할 수 있습니다.
 
-이전 Renderer에 HTTPS로 연결하면 앱에서 중지 권한을 요청한 경우에만 게이트웨이에 선택하지 않은 체크박스가 표시됩니다. 삭제하려면 앱의 명시적인 요청과 기존 읽기 또는 렌더링 권한이 필요합니다.
+Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따로 허용할 수 있습니다. 기본적으로 둘 다 꺼져 있습니다. 삭제하려면 읽기 또는 렌더링 권한이 필요하며 함께 허용할 수 있습니다. 권한을 추가하려면 다시 연결하세요. 허용된 도구만 표시됩니다. 앱에 이전 목록이 보이면 새로 고치세요. 권한을 선택하라는 안내가 나오면 이전 화면으로 돌아가 선택하세요.
 
-권한을 선택하라는 안내가 나오면 이전 화면으로 돌아가 선택하세요. 이전 버전의 에이전트로 연결 코드를 사용할 때는 앱에서 요청한 경우에만 Renderer에 중지 옵션이 표시됩니다. 기본값은 꺼짐이며 삭제 권한은 부여할 수 없습니다.
+[AI 연동 (자체 서버) — 권한](/ko/docs/ai-connections/#権限)
 
 ### 저장한 TeX 이어서 편집하기 {#保存したtexを続けて編集する}
 
@@ -54,7 +54,7 @@ Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따�
 
 `delete_project` — 삭제 후에는 버전별 원본 ZIP을 받을 수 없습니다. 필요한 버전은 먼저 저장하세요.
 
-`get_render_status` 도구는 `waitSeconds` 초(0–10)까지 기다립니다. 작업 중이면 `nextCheckSeconds` 초 후에 다시 확인하세요. `get_render_status` 또는 `get_render_diagnostics` 에서 `compact: true` 를 지정하면 파일 목록이나 로그가 생략됩니다. `gateway_busy` 가 나오면 `retryAfterSeconds` 초 기다리세요.
+`get_render_status` 도구는 `waitSeconds` 초(0–10)까지 기다립니다. 작업 중이면 `nextCheckSeconds` 초 후에 다시 확인하세요. `get_render_status` 또는 `get_render_diagnostics` 에서 `compact: true` 를 지정하면 파일 목록이나 로그가 생략됩니다.
 
 `job.observedAt`은 상태를 읽은 시각입니다. 실패하면 첫 오류와 앞뒤 내용을 표시합니다. 로그는 `read_render_log`로, 이전 경고는 `includeEarlierPasses: true`로 확인하세요. 재시도 전에는 `retryReason`을, 패키지 제한은 `externalProcessing`을 확인하세요.
 
@@ -85,7 +85,27 @@ AI는 요청과 대화에서 어떤 문서인지 알 수 없을 때만 물어봅
 
 저장된 프로젝트의 ZIP에는 작업에 사용한 리비전의 `source.zip` 이 들어 있습니다. 초안은 `omitted` 에 `unsaved_draft` 와 받는 방법이 표시됩니다. 같은 버전이 남아 있으면 리비전으로 저장한 후 다운로드하세요.
 
+### ZIP 나눠서 올리기 {#chunked-upload}
+
+[첨부 파일과 다운로드](/ko/docs/ai-connections/#添付とダウンロード) / [ChatGPT 첨부 파일](/ko/docs/self-hosting/#chatgpt-attachments)
+
+작은 다중 파일 소스는 텍스트나 base64를 포함하는 `create_source`로 직접 생성합니다. 합계 4 MiB, 파일당 1 MiB, 최대 100개 파일까지입니다. 서버 설정이 더 작으면 그 제한이 적용되며 완성된 ZIP도 서버 제한으로 검증합니다.
+
+기본 한도는 ZIP 20 MiB, 압축 해제 후 100 MiB, 최대 500개 파일, 파일당 20 MiB입니다. 미완료 업로드는 10분 후 만료됩니다. `get_renderer_capabilities`에서 직접 생성 제한은 `directBytes`, `directFiles`, `directFileBytes`로, ZIP 업로드 제한은 `uploadBytes`, `files`, `fileBytes`로 확인합니다.
+
+큰 ZIP은 `begin_source_upload` (`expectedBytes`, `sha256`)로 예약한 후 최대 512 KiB의 base64 청크를 오프셋 순서대로 `upload_source_chunk`로 전송하고 `finalize_source_upload`를 호출합니다.
+
+전송이 끊기면 `uploadId` 로 `get_source_upload_status` 를 호출합니다. 상태가 `uploading` 일 때만 `receivedBytes` 위치에서 재개합니다.
+
+버전의 파일을 갱신하다 크기 제한을 초과하면 오류에 바이트 단위의 한도와 청크 업로드 방법이 표시됩니다. `finalize_source_upload`가 한도 초과로 ZIP을 거부하면 예약과 전송된 청크가 즉시 삭제됩니다.
+
+`update_source_file`과 `delete_source_file`은 원본을 유지하고 변경 불가능한 새 소스 버전을 반환합니다. Remote MCP에서 만든 소스는 `sourceId`로 바로 렌더링할 수 있습니다. 다른 인터페이스로 넘길 때만 `create_source_ref`로 15분간 유효한 소유자 전용 `sourceRef`를 만듭니다.
+
 ### 첨부 파일 가져오기 결과 복구 {#添付の取り込み結果を確認する}
+
+`import_source_attachment` 호출 시 ZIP에는 `entrypoint` 를 생략하고 개별 TeX 파일이 여러 개면 지정합니다.
+
+`archiveReceipt` 항목에는 ZIP 원래 이름(없으면 `null`)과 SHA-256이, `source.paths` 항목에는 경로가 표시됩니다. `receipts` 항목에서 개별 파일 이름, 경로, SHA-256을 확인합니다. `nonUtf8Paths` 항목은 UTF-8 오류가 있는 텍스트 목록입니다. 필드가 없으면 검사 기록이 없습니다. 원본 바이트는 유지됩니다. `nonUtf8Paths` 목록이 비어 있으면 검사한 모든 텍스트가 UTF-8 검사를 통과한 것입니다.
 
 호스트 URL을 사용한 `import_source_attachment`의 응답을 받지 못했거나 URL이 만료되면 처음 사용한 `idempotencyKey`로 `get_source_attachment_status`를 호출하세요. 조회에는 첨부 파일이 필요하지 않으며 소스가 남아 있는 동안 접수된 소스와 파일 배치 내역을 반환합니다. 가져올 때와 동일한 계정과 `mcp:render` 권한이 필요합니다. Public MCP에서는 연결된 Renderer가 조회를 지원해야 합니다. 지원하지 않으면 게이트웨이가 `renderer_upgrade_required`를 반환합니다.
 
@@ -93,7 +113,11 @@ AI는 요청과 대화에서 어떤 문서인지 알 수 없을 때만 물어봅
 
 ### ChatGPT에 첨부한 PDF 검사하기 {#chatgptに添付したpdfを検査する}
 
-가져오기가 활성화되어 있으면 PDF를 첨부하고 페이지 크기, 글꼴, 텍스트, 책갈피와 구조 검사를 요청합니다. 확대할 페이지와 영역을 지정하세요. SHA-256과 검사 범위, 잘린 결과를 확인합니다. 접수 후 한 시간 동안 원본과 보고서에 접근할 수 있으며 파일은 자동 삭제됩니다. 첨부한 PDF로 저장된 프로젝트가 만들어지지는 않습니다.
+가져오기가 활성화되어 있으면 PDF를 첨부하고 페이지 크기, 글꼴, 텍스트, 책갈피와 구조 검사를 요청합니다.
+
+`request_attached_pdf_inspection` 에 PDF 한 개(최대 20 MiB)와 `idempotencyKey` 를 전달합니다. 반환된 `uploadId` 와 `pdfSha256` 로 `get_attached_pdf_inspection` 를 호출해 결과를 확인합니다.
+
+확대할 페이지와 영역을 지정하세요. SHA-256과 검사 범위, 잘린 결과를 확인합니다. 접수 후 한 시간 동안 원본과 보고서에 접근할 수 있으며 파일은 자동 삭제됩니다. 첨부한 PDF로 저장된 프로젝트가 만들어지지는 않습니다.
 
 ## ChatGPT 등 클라이언트 연결 확인 {#chatgptなどの接続を確認する}
 
@@ -130,12 +154,6 @@ AI는 요청과 대화에서 어떤 문서인지 알 수 없을 때만 물어봅
 > | 환경          | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **사용자 식별과 범위.** `get_profile`은 인증된 사용자를 식별하는 불투명한 고정 ID만 반환합니다. 토큰 갱신이나 재연결 후에도 같으며 이메일과 표시 이름은 반환하지 않습니다. 각 도구는 필요한 OAuth 범위를 도구 목록에 선언하고 실행 시 검사합니다.
-> - **소스 생성 및 제한**
->   - 작은 다중 파일 소스는 텍스트나 base64를 포함하는 `create_source`로 직접 생성합니다. 합계 4 MiB, 파일당 1 MiB, 최대 100개 파일까지입니다. 서버 설정이 더 작으면 그 제한이 적용되며 완성된 ZIP도 서버 제한으로 검증합니다.
->   - `import_source_attachment` — `archiveReceipt` 항목에는 ZIP 원래 이름(없으면 `null`)과 SHA-256이, `source.paths` 항목에는 경로가 표시됩니다. `receipts` 항목에서 개별 파일 이름, 경로, SHA-256을 확인합니다. `nonUtf8Paths` 항목은 UTF-8 오류가 있는 텍스트 목록입니다. 필드가 없으면 검사 기록이 없습니다. 원본 바이트는 유지됩니다.
->   - 큰 ZIP은 `begin_source_upload`로 예약한 후 최대 512 KiB의 base64 청크를 오프셋 순서대로 `upload_source_chunk`로 전송하고 `finalize_source_upload`를 호출합니다. 기본 한도는 ZIP 20 MiB, 압축 해제 후 100 MiB, 최대 500개 파일, 파일당 20 MiB입니다. 미완료 업로드는 10분 후 만료됩니다. `get_renderer_capabilities`에서 직접 생성 제한은 `directBytes`, `directFiles`, `directFileBytes`로, ZIP 업로드 제한은 `uploadBytes`, `files`, `fileBytes`로 확인합니다.
->   - 버전의 파일을 갱신하다 크기 제한을 초과하면 오류에 바이트 단위의 한도와 청크 업로드 방법이 표시됩니다. `finalize_source_upload`가 한도 초과로 ZIP을 거부하면 예약과 전송된 청크가 즉시 삭제됩니다.
->   - `update_source_file`과 `delete_source_file`은 원본을 유지하고 변경 불가능한 새 소스 버전을 반환합니다. Remote MCP에서 만든 소스는 `sourceId`로 바로 렌더링할 수 있습니다. 다른 인터페이스로 넘길 때만 `create_source_ref`로 15분간 유효한 소유자 전용 `sourceRef`를 만듭니다.
 > - **저장 프로젝트와 버전.** 계속 사용할 문서는 `create_project`로 프로젝트를 만들고 `attach_project_revision`로 준비된 소스를 고정 버전으로 저장합니다. `update_project_file` 또는 `delete_project_file`로 편집하면 기존 버전을 유지하며 새 소스와 버전을 함께 등록합니다. `render_project_revision`으로 렌더링하면 작업이 기록에 연결됩니다. 웹, CLI, 공개 API와 같은 사용자 소유 프로젝트를 공유합니다. 임시 소스와 작업도 사용할 수 있습니다. 사용자가 명시적으로 요청한 경우에만 삭제합니다.
 > - **PDF 먼저 받기 및 SVG 재시도.** PDF 확정 후 먼저 다운로드할 수 있습니다. `stages.pdf`와 `stages.svg`는 개별 상태를, 작업 상태는 전체 결과를 나타냅니다. SVG만 실패하면 `retry_svg_render`로 같은 확정 PDF, 작업 ID, 소스를 유지하며 SVG만 재시도합니다. 같은 요청 재전송에는 동일한 `idempotencyKey`를, 별도 시도에는 새 키를 사용합니다. 처음을 포함해 최대 8회이며 PDF 보관 기한은 늘어나지 않습니다. 이전 버전의 완료 작업에는 별도 재시도 체크포인트가 없으므로 `retry_render`를 사용하세요. `get_render_diagnostics`의 `stage`에 `pdf` 또는 `svg`를 지정하면 단계별 로그를 확인할 수 있습니다. 생략하면 SVG 실패를 우선합니다.
 > - `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` 호출은 같은 입력과 `idempotencyKey` 값으로 24시간 안에 반복하면 결과를 복구할 수 있습니다. 이후 7일째까지 `IDEMPOTENCY_EXPIRED` 오류가 반환됩니다. 새 작업에는 새 키를 사용합니다. 원본이 있으면 `retry_render` 도구로 만료된 작업도 재시도합니다. `STORAGE_PRESSURE` (`503`) 오류에는 저장 공간을 확보하세요.

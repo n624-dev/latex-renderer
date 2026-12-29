@@ -4,10 +4,10 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.2.0"
-revision: "c9d3c9b77430"
-translatedFrom: "f29039b51758"
+revision: "13ea1c1af68d"
+translatedFrom: "5df9d74c31b4"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -99,6 +99,55 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 Avaa osoitteessa `/admin/` kohta **API-avaimet** ja etsi avain nimen ja etuliitteen perusteella. Tarkista kohdasta **Tiedot** avaimen tunnus, palvelutili ja oikeudet. Valitse kyseisellä rivillä **Mitätöi** ja vahvista. Valitse sitten **Myönnä API-avain**, palvelutili, avaimen tyyppi ja tarkoitetut oikeudet, anna nimi ja valitse **Myönnä**. Valitse **Kopioi**, tallenna avain turvallisesti ja valitse **Sulje**. Avain näytetään vain kerran. Toimita se turvallista kanavaa pitkin.
+
+## Rendererin yhdistäminen julkiseen yhdyskäytävään {#ai-relay}
+
+Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerran.
+
+**HTTPS**
+
+Avaa palvelimen asetuksista **HTTPS-välitys** ja tarkista julkinen osoite. Polkujen `/mcp` ja `/.well-known/oauth-protected-resource/mcp` on oltava käytettävissä HTTPS-portissa 443.
+
+Voit tarkistaa tilan myös komennolla `sudo n624-latex server ai https status --json`. Esikatsele muutos komennolla `sudo n624-latex server ai https enable` tai `sudo n624-latex server ai https disable` ja vahvista toistamalla komento lisäyksellä `--approval ID`. Tavallisesti Remote MCP käynnistyy uudelleen. Jos palvelu on pysäytetty tai se on kaatunut, asetus tallennetaan käynnistämättä palvelua. Välitys pysyy poissa käytöstä seuraavalla käynnistyskerralla. Välityksen poistaminen käytöstä säilyttää agentin kanssa yhteisen avaimen.
+
+**Agentti**
+
+`server ai` toimii myös vanhalla nimellä `server chatgpt`. Valinta `--skip` lykkää määritystä. Rekisteröi agentti komennolla `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Määritä ja käynnistä palvelu erikseen. Tarkista tila komennolla `sudo n624-latex server ai --status`.
+
+`--stop` pysäyttää palvelun ja poistaa sen käytöstä. `--retire-key` mitätöi ensin avaimen ja sen jälkeen pysäyttää palvelun ja poistaa sen käytöstä. Vaihda avain lisäämällä rekisteröintikomentoon `--rotate-agent-key`. Kun avaimen vaihto on onnistunut, käynnistä agenttipalvelu uudelleen. Jos rekisteröit uudelleen `--retire-key`-valinnan jälkeen, suorita sen sijaan `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+
+[Lisää sovellus](/fi/docs/ai-connections/#アプリを追加する)
+
+### ChatGPT:n liitteet {#chatgpt-attachments}
+
+Suorassa Remote MCP -yhteydessä ja HTTPS-välityksessä Renderer hakee tiedostot. Jos `REMOTE_MCP_FILE_ORIGINS` puuttuu tai on tyhjä, tuonti on pois käytöstä. Katso agenttia varten [yhdyskäytävän asetukset](#public-mcp-gateway).
+
+OpenAI ei ilmoita tiedostoja toimittavia palvelimia. Niiden vaihtuessa kiinteä luettelo voi estää tuonnin (`ATTACHMENT_ORIGIN_INVALID`). ChatGPT:tä varten kannattaa asettaa `REMOTE_MCP_FILE_ORIGINS=*` tiedostoon `/etc/latex-renderer/renderer.env`.
+
+> [!WARNING]
+> Käytä merkkiä `*` yksinään. Sekaluettelo estää käynnistyksen. Kirjautunut käyttäjä, jolla on `mcp:render`, voi tällöin pyytää palvelua hakemaan julkisia HTTPS-osoitteita portista 443 ajan, koon ja samanaikaisten kutsujen rajoissa.
+>
+> Molemmat vaihtoehdot estävät tunnistetiedot, fragmentit, uudelleenohjaukset, suorat IP-osoitteet, muut kuin julkiset osoitteet sekä Rendererin ja yhdyskäytävän tunnetut nimet. Tuntematon rinnakkaisnimi voi jäädä huomaamatta. Älä kirjaa allekirjoitettuja URL-osoitteita tai palvelinnimiä lokiin.
+
+Suorita `sudo systemctl restart latex-renderer-remote-mcp.service`. Päivitä ChatGPT:n työkalut, tarkista `attachmentImport` työkalulla `get_renderer_capabilities` ja kokeile ZIP-tuontia ja PDF-tarkastusta. Poista tuonti käytöstä tyhjentämällä `REMOTE_MCP_FILE_ORIGINS`, käynnistämällä palvelu uudelleen ja päivittämällä työkalut.
+
+Vain tarkkaa luetteloa varten kutsu työkalua `get_profile` suoran Remote MCP -yhteyden testitilillä. Aseta tilin tunniste kohtaan `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, käynnistä palvelu uudelleen ja päivitä työkalut. Liitä esimerkki ChatGPT:hen ja kutsu työkalua `verify_attachment_delivery_origin`. Se palauttaa vain HTTPS-alkuperän hakematta tiedostoa. Julkinen yhdyskäytävä ei tarjoa työkalua.
+
+Anna tarkistetut HTTPS-alkuperät (DNS-nimet, portti 443) pilkuilla erotettuina kohdassa `REMOTE_MCP_FILE_ORIGINS`. Poista `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, käynnistä palvelu uudelleen ja päivitä työkalut.
+
+### Oman julkisen yhdyskäytävän ylläpito {#public-mcp-gateway}
+
+Muokkaa tiedostoa `/etc/latex-renderer-mcp-gateway/gateway.env`. Keskeytä uudet lähetykset. Anna kutsujen, lähetysten ja viimeistelyn uusintayritysten päättyä samassa prosessissa ennen yhdyskäytävän uudelleenkäynnistystä.
+
+Kun agentti muodostaa yhteyden ulospäin, yhdyskäytävä hakee tiedostot. Jos `GATEWAY_FILE_ORIGINS` puuttuu, vain `https://files.oaiusercontent.com` sallitaan. Tyhjä arvo estää tuonnin. Anna tarkistetut alkuperät pilkuilla erotettuina tai käytä ChatGPT:lle asetusta `GATEWAY_FILE_ORIGINS=*`. Samat [käyttörajat ja estot](#chatgpt-attachments) pätevät. Päivitä työkalut käynnistyksen jälkeen ja kokeile ZIP- ja PDF-tiedostoja.
+
+- Tavallisilla ja suurilla kutsuilla on yhteiset rajat `GATEWAY_MAX_OPERATIONS` (256 prosessia kohti) ja `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (yleensä 32 profiilia kohti). `0` poistaa kyseisen rajan. Suurenna aiempaa arvoa `GATEWAY_MAX_OPERATIONS=2` tai poista rivi, jos tarvitset yli kaksi kutsua.
+- `GATEWAY_QUEUE_WAIT_MS` sallii yleensä 10000 ms odotusta. `0` hylkää heti. Jonon rajat ovat `GATEWAY_MAX_QUEUED` (yhteensä 16) ja `GATEWAY_MAX_QUEUED_PER_PROFILE` (yleensä 4 profiilia kohti). Kun jono on täynnä tai odotusaika päättyy, yhdyskäytävä palauttaa virheen `gateway_busy`.
+- `GATEWAY_LARGE_BUDGET_BYTES` on voimassa myös ilman asetusta. Kun tilaa on 48 MiB ja vastaus vie 24 MiB, suuria kutsuja mahtuu kerralla kaksi, yksi profiilia kohti (`GATEWAY_MAX_LARGE_PER_PROFILE`). Vain siirrettävät tavut lasketaan. Katso [palvelujen muistirajat](#service-memory-limits) ja [kaikki asetukset](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+
+`GATEWAY_NATIVE_UPLOADS=off` piilottaa suorat lähetykset oletuksena. `test` sallii ne luetelluille profiileille ja `on` kaikille. Molemmat vaativat oikeuden `mcp:render`. Täysillä oikeuksilla työkaluja on oletuksena 74 ja lähetykset käytössä 77. Lataukset ja URL-tuonti ovat erillisiä.
+
+Kun käytät asetusta `test`, kutsu työkalua `get_profile` yhdyskäytävän kautta kullakin tilillä. Kopioi `structuredContent.id` kohtaan `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` (vähintään yksi yksilöllinen tunniste, pilkut ilman välilyöntejä). Jätä luettelo tyhjäksi asetuksilla `off` ja `on`.
 
 ## Päivitykset ja palauttaminen {#更新とロールバック}
 

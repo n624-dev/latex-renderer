@@ -110,7 +110,13 @@ function looseZipError() {
   );
 }
 
+function attachmentDeadline(caller?: AbortSignal) {
+  const deadline = AbortSignal.timeout(attachmentTimeoutMs);
+  return requestSignal(caller ? AbortSignal.any([deadline, caller]) : deadline);
+}
+
 function attachmentDelivery(
+  ownUrls: readonly string[],
   readStaged?: ReadStagedAttachment,
   relay?: ReadRelayedAttachment,
 ) {
@@ -122,20 +128,19 @@ function attachmentDelivery(
       "Attachment import is not configured for this connection",
       501,
     );
-  return origins;
+  return { origins, ownUrls };
 }
 
 async function receiveAttachment(
   file: Attachment,
-  delivery: ReadonlySet<string> | ReadRelayedAttachment,
+  delivery: ReturnType<typeof attachmentDelivery>,
   path: string,
   maxBytes: number,
   format: AttachmentFormat,
-  signal: AbortSignal | undefined,
+  signal: AbortSignal,
   readStaged: ReadStagedAttachment | undefined,
   onPendingLookup: (pending: Promise<unknown>) => void,
 ) {
-  signal = requestSignal(signal ?? AbortSignal.timeout(attachmentTimeoutMs));
   if (readStaged) return readStaged(file.file_id, path, maxBytes);
   try {
     if (!file.download_url) throw new Error("Missing attachment URL");
@@ -143,12 +148,13 @@ async function receiveAttachment(
       return await delivery(file.download_url, path, maxBytes, signal);
     await downloadAttachment(
       file.download_url,
-      delivery,
+      delivery.origins,
       path,
       maxBytes,
       format,
       signal,
       onPendingLookup,
+      delivery.ownUrls,
     );
   } catch (error) {
     if (error instanceof AppError) throw error;
@@ -188,7 +194,14 @@ export class RemoteAttachments {
     private readonly storageRoot: string,
     private readonly sources: RendererSourceStore,
     private readonly resourceLimits: Readonly<ResourceLimits>,
-  ) {}
+    publicOrigin?: string,
+  ) {
+    // Fail at service startup, including when attachment tools are never listed.
+    attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
+    this.ownUrls = publicOrigin ? [publicOrigin] : [];
+  }
+
+  private readonly ownUrls: readonly string[];
 
   /** The OS resolver keeps working on a lookup after its import has timed out.
    * It takes over the place of that import until it ends. */
@@ -217,7 +230,9 @@ export class RemoteAttachments {
         "Attachment verification is disabled",
         404,
       );
-    return { origin: attachmentOriginForVerification(downloadUrl) };
+    return {
+      origin: attachmentOriginForVerification(downloadUrl, this.ownUrls),
+    };
   }
 
   sourceAttachmentStatus(identity: RemoteMcpIdentity, idempotencyKey: string) {
@@ -256,9 +271,10 @@ export class RemoteAttachments {
     idempotencyKey: string,
     readStaged?: ReadStagedAttachment,
     relay?: ReadRelayedAttachment,
+    caller?: AbortSignal,
   ): Promise<SourceAttachmentResult> {
     requireScope(identity.scopes, "mcp:render");
-    const delivery = attachmentDelivery(readStaged, relay);
+    const delivery = attachmentDelivery(this.ownUrls, readStaged, relay);
     // Native retries have the same upload IDs even after the chunks are gone.
     const stagedRequest =
       readStaged &&
@@ -348,6 +364,7 @@ export class RemoteAttachments {
                   delivery,
                   root,
                   archive,
+                  attachmentDeadline(caller),
                   readStaged,
                 )
               : undefined;
@@ -358,7 +375,7 @@ export class RemoteAttachments {
               archive,
               this.resourceLimits.maxUploadBytes,
               "ZIP",
-              undefined,
+              attachmentDeadline(caller),
               undefined,
               this.holdForLookup,
             );
@@ -529,9 +546,10 @@ export class RemoteAttachments {
 
   private async assembleLooseAttachments(
     { files = [], paths, entrypoint }: SourceAttachmentInput,
-    delivery: ReadonlySet<string> | ReadRelayedAttachment,
+    delivery: ReturnType<typeof attachmentDelivery>,
     root: string,
     archive: string,
+    signal: AbortSignal,
     readStaged?: ReadStagedAttachment,
   ): Promise<LooseAttachmentPlacement> {
     const limits = this.sources.zipLimits();
@@ -582,7 +600,6 @@ export class RemoteAttachments {
     const validatedEntrypoint = validateEntrypointPath(selected, limits);
 
     let remaining = limits.maxExtractedBytes;
-    const signal = AbortSignal.timeout(attachmentTimeoutMs);
     const entries: { path: string; absolutePath: string; size: number }[] = [];
     const receipts: LooseAttachmentPlacement["receipts"] = [];
     for (const { file, originalName, path } of placements) {
@@ -630,9 +647,10 @@ export class RemoteAttachments {
     idempotencyKey: string,
     readStaged?: ReadStagedAttachment,
     relay?: ReadRelayedAttachment,
+    caller?: AbortSignal,
   ) {
     requireScope(identity.scopes, "mcp:render");
-    const delivery = attachmentDelivery(readStaged, relay);
+    const delivery = attachmentDelivery(this.ownUrls, readStaged, relay);
     assertSourceWritable(this.database);
     if (this.attachmentImportsInFlight >= 2)
       throw new AppError(
@@ -686,7 +704,7 @@ export class RemoteAttachments {
         path,
         maxBytes,
         "PDF",
-        undefined,
+        attachmentDeadline(caller),
         readStaged,
         this.holdForLookup,
       );

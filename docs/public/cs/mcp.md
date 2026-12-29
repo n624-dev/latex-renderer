@@ -6,8 +6,8 @@ description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte p�
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "5d4b6107a666"
-translatedFrom: "a08af4395158"
+revision: "9ad00fd212d1"
+translatedFrom: "fd38db02caa7"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -27,16 +27,16 @@ Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Př
 4. Jakmile prohlížeč otevře přihlášení LaTeX Renderer, přihlaste se podle pokynů správce, zkontrolujte oprávnění a spojení schvalte.
 5. Vraťte se do klienta AI, vyberte připojenou aplikaci a zkuste „Převeď malý ukázkový dokument do PDF pomocí LaTeX Renderer a sděl mi výsledek.“
 
-V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci.
+Výchozí oprávnění jsou `mcp:read` a `mcp:render`.
 
 - **Zobrazení dokumentů a výsledků** (`mcp:read`) — Aplikace může také číst protokoly a nastavení a stahovat soubory.
 - **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Aplikace může v dokumentu také přidávat a odebírat soubory.
 - **Povolit zastavení převodů** (`mcp:cancel`) — Může zastavit čekající i probíhající převody.
 - **Povolit mazání projektů a výsledků převodu** (`mcp:delete`) — Může také mazat revize, měnit dobu uchování výsledků a vybírat konečnou verzi.
 
-Při připojení ke staršímu Rendereru přes HTTPS zobrazí brána nezaškrtnuté políčko pro rušení úloh jen na žádost aplikace. Mazání vyžaduje výslovnou žádost a dříve udělené právo číst nebo vykreslovat.
+V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci. Pokud se zobrazí výzva k výběru oprávnění, vraťte se a jedno vyberte.
 
-Pokud se zobrazí výzva k výběru oprávnění, vraťte se a jedno vyberte. Při připojení kódem přes staršího agenta zobrazí Renderer nezaškrtnuté políčko pro rušení pouze na žádost aplikace. Mazání takto povolit nelze.
+[Připojení k AI (Vlastní server) — Oprávnění](/cs/docs/ai-connections/#権限)
 
 ### Další úpravy uloženého TeXu {#保存したtexを続けて編集する}
 
@@ -54,7 +54,7 @@ Spusťte `render_project_revision` pro uloženou verzi. I po úspěchu zkontrolu
 
 `delete_project` — Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte.
 
-`get_render_status` může čekat až `waitSeconds` sekund (0–10). Pokud úloha pokračuje, ověřte stav po `nextCheckSeconds` sekundách. Volba `compact: true` u `get_render_status` nebo `get_render_diagnostics` vynechá seznam souborů nebo protokol. Při chybě `gateway_busy` počkejte `retryAfterSeconds` sekund.
+`get_render_status` může čekat až `waitSeconds` sekund (0–10). Pokud úloha pokračuje, ověřte stav po `nextCheckSeconds` sekundách. Volba `compact: true` u `get_render_status` nebo `get_render_diagnostics` vynechá seznam souborů nebo protokol.
 
 `job.observedAt` udává čas načtení stavu. Při selhání se zobrazí první chyba s okolními řádky. Protokol otevřete pomocí `read_render_log` a starší varování zobrazíte volbou `includeEarlierPasses: true`. Před opakováním zkontrolujte `retryReason`, omezení balíčků najdete v `externalProcessing`.
 
@@ -85,7 +85,27 @@ Také přes veřejnou bránu přijímá `get_render_artifacts` parametr `sourceI
 
 U uložených projektů obsahuje ZIP soubor `source.zip` z revize použité pro úlohu. U konceptů uvádí `omitted` důvod `unsaved_draft` a postup získání souborů. Pokud je verze stále aktuální, uložte ji jako revizi a stáhněte ji.
 
+### Nahrání ZIP po částech {#chunked-upload}
+
+[Přílohy a stahování](/cs/docs/ai-connections/#添付とダウンロード) / [Přílohy v ChatGPT](/cs/docs/self-hosting/#chatgpt-attachments)
+
+Pro malý vstup s více soubory zavolejte `create_source` s textem nebo base64. Platí nejvýše 4 MiB celkem, 1 MiB na soubor a 100 souborů. Jsou-li limity serveru přísnější, mají přednost. Kontroluje se i výsledný ZIP.
+
+Výchozí limity jsou 20 MiB na ZIP, 100 MiB po rozbalení, 500 souborů a 20 MiB na soubor. Nedokončené nahrávání vyprší po 10 minutách. V `get_renderer_capabilities` zjistíte přímé limity `directBytes`, `directFiles`, `directFileBytes` a limity ZIP `uploadBytes`, `files`, `fileBytes`.
+
+Větší ZIP rezervujte přes `begin_source_upload` (`expectedBytes`, `sha256`), posílejte části v base64 do 512 KiB pomocí `upload_source_chunk` v pořadí posunů a nahrání dokončete přes `finalize_source_upload`.
+
+Po přerušení zavolejte `get_source_upload_status` s `uploadId`. Pokračujte od `receivedBytes` jen při stavu `uploading`.
+
+Při překročení limitu velikosti souboru v revizi chyba uvede limit v bajtech a odkáže na nahrávání po částech. Pokud `finalize_source_upload` odmítne ZIP kvůli překročení limitu, rezervace i nahrané části se ihned odstraní.
+
+`update_source_file` a `delete_source_file` ponechají původní vstup a vrátí novou neměnnou revizi. Vstupy vytvořené v Remote MCP lze rovnou vykreslit pomocí `sourceId`. Přes `create_source_ref` vytvořte `sourceRef` pouze tehdy, když potřebujete na 15 minut předat přístup jinému rozhraní v rámci stejného vlastníka.
+
 ### Obnovení výsledku importu přílohy {#添付の取り込み結果を確認する}
+
+U `import_source_attachment` pro ZIP vynechte `entrypoint`. U více samostatných souborů TeX jej zadejte.
+
+`archiveReceipt` uvádí název ZIP (`null` bez názvu) a SHA-256, `source.paths` uvádí cesty. `receipts` uvádí název, cestu a SHA-256 jednotlivých souborů. `nonUtf8Paths` vypisuje texty s neplatným UTF-8. Bez pole není kontrola doložena. Bajty se nemění. Prázdný seznam `nonUtf8Paths` znamená, že všechny kontrolované texty mají platné kódování UTF-8.
 
 Pokud se ztratí odpověď na `import_source_attachment` přes adresu URL hostitele nebo tato adresa vyprší, zavolejte `get_source_attachment_status` s původním klíčem `idempotencyKey`. Přílohu nemusíte posílat znovu. Dokud je vstup dostupný, dotaz vrací přijatý vstup i případné záznamy o umístění souborů. Použijte stejný účet a oprávnění `mcp:render` jako při importu. V Public MCP musí dotaz podporovat připojený Renderer, jinak brána vrátí `renderer_upgrade_required`.
 
@@ -93,7 +113,11 @@ Záznam je dostupný 24 hodin od přijetí. Pokud u nedávného požadavku dotaz
 
 ### Kontrola PDF přiloženého v ChatGPT {#chatgptに添付したpdfを検査する}
 
-Je-li import povolen, přiložte PDF a požádejte o kontrolu rozměrů stránek, písem, textu, záložek a struktury. Pro zvětšení uveďte stránku a oblast. Ověřte SHA-256, rozsah kontroly a zkrácení výsledků. Originál a zpráva jsou přístupné hodinu od přijetí a automaticky se odstraní. Z přiloženého PDF se nevytváří uložený projekt.
+Je-li import povolen, přiložte PDF a požádejte o kontrolu rozměrů stránek, písem, textu, záložek a struktury.
+
+Předejte nástroji `request_attached_pdf_inspection` jedno PDF (nejvýše 20 MiB) a `idempotencyKey`. S vrácenými údaji `uploadId` a `pdfSha256` kontrolujte výsledek přes `get_attached_pdf_inspection`.
+
+Pro zvětšení uveďte stránku a oblast. Ověřte SHA-256, rozsah kontroly a zkrácení výsledků. Originál a zpráva jsou přístupné hodinu od přijetí a automaticky se odstraní. Z přiloženého PDF se nevytváří uložený projekt.
 
 ## Kontrola připojení z ChatGPT nebo jiného klienta {#chatgptなどの接続を確認する}
 
@@ -130,12 +154,6 @@ Předejte asistentovi text dokumentu pro vytvoření PDF a SVG, diagnostiku chyb
 > | Prostředí        | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identita a oprávnění.** `get_profile` vrací pouze neprůhledné stabilní ID ověřeného uživatele. Zůstává stejné při obnovení tokenů i opětovném připojení. E-mail a zobrazované jméno se nevracejí. Každý nástroj v seznamu uvádí své rozsahy OAuth a ověřuje je při spuštění.
-> - **Vytváření vstupů a limity**
->   - Pro malý vstup s více soubory zavolejte `create_source` s textem nebo base64. Platí nejvýše 4 MiB celkem, 1 MiB na soubor a 100 souborů. Jsou-li limity serveru přísnější, mají přednost. Kontroluje se i výsledný ZIP.
->   - `import_source_attachment` — `archiveReceipt` uvádí název ZIP (`null` bez názvu) a SHA-256, `source.paths` uvádí cesty. `receipts` uvádí název, cestu a SHA-256 jednotlivých souborů. `nonUtf8Paths` vypisuje texty s neplatným UTF-8. Bez pole není kontrola doložena. Bajty se nemění.
->   - Větší ZIP rezervujte přes `begin_source_upload`, posílejte části v base64 do 512 KiB pomocí `upload_source_chunk` v pořadí posunů a nahrání dokončete přes `finalize_source_upload`. Výchozí limity jsou 20 MiB na ZIP, 100 MiB po rozbalení, 500 souborů a 20 MiB na soubor. Nedokončené nahrávání vyprší po 10 minutách. V `get_renderer_capabilities` zjistíte přímé limity `directBytes`, `directFiles`, `directFileBytes` a limity ZIP `uploadBytes`, `files`, `fileBytes`.
->   - Při překročení limitu velikosti souboru v revizi chyba uvede limit v bajtech a odkáže na nahrávání po částech. Pokud `finalize_source_upload` odmítne ZIP kvůli překročení limitu, rezervace i nahrané části se ihned odstraní.
->   - `update_source_file` a `delete_source_file` ponechají původní vstup a vrátí novou neměnnou revizi. Vstupy vytvořené v Remote MCP lze rovnou vykreslit pomocí `sourceId`. Přes `create_source_ref` vytvořte `sourceRef` pouze tehdy, když potřebujete na 15 minut předat přístup jinému rozhraní v rámci stejného vlastníka.
 > - **Projekty a revize.** Vytvořte cílový projekt přes `create_project` a připravený vstup uložte jako pevnou revizi přes `attach_project_revision`. Úpravou pomocí `update_project_file` nebo `delete_project_file` společně vytvoříte nový vstup a revizi a původní zachováte. `render_project_revision` vytvoří převod spojený s historií. Projekty daného uživatele sdílí web, CLI i veřejné API. Tyto operace lze kombinovat s dočasnými vstupy a úlohami. Mažte jen na výslovnou žádost uživatele.
 > - **Včasné PDF a opakování SVG.** Stáhněte PDF, jakmile je definitivní. `stages.pdf` a `stages.svg` popisují jednotlivé fáze, stav úlohy celkový výsledek. Selže-li jen SVG, `retry_svg_render` zopakuje extrakci se zachováním PDF, ID úlohy a vstupu. Pro opětovné odeslání stejného požadavku použijte stejné `idempotencyKey`, pro další pokus jiné. Nejvýše 8 pokusů včetně prvního neprodlužuje dobu uchování PDF. U starých úloh bez kontrolního bodu použijte `retry_render`. V `get_render_diagnostics` nastavte `stage` na `pdf` nebo `svg` pro načtení protokolu příslušné fáze. Při vynechání má přednost selhání SVG.
 > - Pro `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` zopakujte do 24 hodin stejné vstupy a `idempotencyKey` pro získání výsledku. Poté se do sedmého dne vrací `IDEMPOTENCY_EXPIRED`. Pro novou akci použijte nový klíč. `retry_render` funguje u prošlé úlohy s dostupným zdrojem. Při `STORAGE_PRESSURE` (`503`) uvolněte místo.

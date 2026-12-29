@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  isAttachmentCall,
   rendererMcpToolPolicies,
   type RendererMcpScope,
   type RendererMcpTool,
@@ -88,6 +89,7 @@ export async function dispatchRelayOperation(options: {
         extra: {
           userId: options.userId,
           relay: true,
+          ...(isAttachmentCall(operation) && { signal: options.signal }),
           attachments: options.attachments,
         },
       },

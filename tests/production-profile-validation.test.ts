@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { productionAuthenticationPlan } from "../packages/server-setup-core/src/index.mjs";
 import {
   parseEnvironmentFile,
   validateProfileValues,
@@ -11,6 +12,49 @@ const base = [
 ];
 
 describe("production profile validation", () => {
+  it.each(["REMOTE_MCP_FILE_ORIGINS", "GATEWAY_FILE_ORIGINS"])(
+    "checks %s before deployment without publishing the setting",
+    (setting) => {
+      const profile = (value: string) =>
+        parseEnvironmentFile(
+          [
+            ...base,
+            "DEPLOYMENT_MODE=standalone",
+            "AUTH_MODE=password",
+            `${setting}=${value}`,
+          ].join("\n"),
+        );
+      const exact = "https://files.example.test";
+      for (const value of [
+        "",
+        "*",
+        exact,
+        exact + ", https://other.example.test:443/",
+      ]) {
+        expect(productionAuthenticationPlan(profile(value))).toEqual(
+          productionAuthenticationPlan(profile("")),
+        );
+      }
+      for (const value of [
+        `*,${exact}`,
+        `${exact}, *`,
+        "*,*",
+        "https://*.example.test",
+        exact + ":444",
+        exact + "/private?token=signed",
+      ]) {
+        const message = new RegExp(`${setting}.*\\* alone.*exact HTTPS`);
+        expect(() => validateProfileValues(profile(value))).toThrow(message);
+        expect(() => productionAuthenticationPlan(profile(value))).toThrow(
+          message,
+        );
+        expect(() => productionAuthenticationPlan(profile(value))).not.toThrow(
+          /files\.example|private|signed/,
+        );
+      }
+    },
+  );
+
   it("accepts strict standalone password and OIDC profiles", () => {
     expect(
       validateProfileValues(

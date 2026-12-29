@@ -23,7 +23,7 @@ The gateway and direct endpoint use the same annotations for shared tools. Chang
 
 `update_project_file` and `save_project_draft` set `destructiveHint` to `false`. They save a new revision and leave earlier revisions intact. `retry_svg_render` also sets it to `false` because it retries a failed SVG export and keeps the PDF.
 
-A missing preview can queue work, so `get_render_preview` has `readOnlyHint: false`. Only the two tools that fetch attachments by host URL set `openWorldHint`. The three native upload tools accept files through the gateway and only add sources or inspection requests. Annotations do not change OAuth scopes.
+A missing preview can queue work, so `get_render_preview` has `readOnlyHint: false`. Only the two tools that fetch attachments by host URL set `openWorldHint`. When enabled, the three native upload tools accept files through the gateway and only add sources or inspection requests. Annotations do not change OAuth scopes.
 
 ## OAuth clients
 
@@ -104,16 +104,38 @@ The gateway adds optional `switch_pairings` and `switch_https_revocations` table
 
 A ChatGPT import accepts one TeX ZIP or 2–100 loose files. For loose files, specify `entrypoint` when several are TeX files. For a ZIP, omit `entrypoint`. A separate inspection request takes one PDF up to 20 MiB. The Renderer may enforce lower limits. The ten-file limit for native uploads below applies to a different transfer method.
 
-An HTTPS installation retrieves attachments directly using `REMOTE_MCP_FILE_ORIGINS`. For an outbound agent connection, the gateway retrieves the file. Set `GATEWAY_FILE_ORIGINS` on the gateway to a comma-separated list of exact HTTPS DNS origins on port 443. An empty value disables agent imports. An unset value permits only `https://files.oaiusercontent.com`. Confirm the delivery origin with a test attachment before rollout. If it differs, verify the exact service origin before changing the list and restarting the gateway. Keep signed URLs out of logs.
+| Connection | Fetching service and setting | Unset | Empty |
+| --- | --- | --- | --- |
+| Direct Remote MCP or gateway over HTTPS | Renderer, `REMOTE_MCP_FILE_ORIGINS` | Disabled | Disabled |
+| Outbound agent | Gateway, `GATEWAY_FILE_ORIGINS` | Only `https://files.oaiusercontent.com` | Disabled |
+
+OpenAI does not document stable file delivery hosts. They can change, so an exact list can stop working with `ATTACHMENT_ORIGIN_INVALID`. For ChatGPT the practical choice is `GATEWAY_FILE_ORIGINS=*` for the agent or `REMOTE_MCP_FILE_ORIGINS=*` for HTTPS. With `*`, an authorized signed-in user can cause the fetching service to retrieve public HTTPS URLs within the limits below.
+
+Use `*` alone or a comma-separated list of exact HTTPS DNS origins on port 443. A mixed list prevents startup. Restart the fetching service after changes and test both a ZIP import and a PDF inspection. The [verification tool](../DEPLOYMENT.md#attachment-imports-from-host-urls) `verify_attachment_delivery_origin` is available only on a direct connection and is unnecessary for `*`. Keep signed URLs and attachment hostnames out of logs.
+
+Both modes reject IP literals, credentials, fragments, non-public addresses and known Renderer and gateway names. The gateway checks its own public name before forwarding HTTPS imports. For agent imports it also checks stored HTTPS routes for the same installation. An agent alone does not advertise a Renderer hostname. If services run separately, set `RENDERER_PUBLIC_URL` on the gateway or `GATEWAY_PUBLIC_ORIGIN` on the Renderer to exclude a public name otherwise unknown there. The Renderer also checks `PUBLIC_ORIGIN` and any configured `RENDERER_RELAY_GATEWAY_ORIGIN`. Name checks cannot identify unconfigured aliases.
 
 The agent signs the optional `attachmentRelay: 1` capability on the existing file socket. The gateway returns `agent_upgrade_required` for an older agent. An updated agent returns `GATEWAY_UPDATE_REQUIRED` for an older gateway. Upgrade the agent and its local Renderer together. Other operations, including native uploads, retain their existing protocol.
 
 Only an authenticated `import_source_attachment` or `request_attached_pdf_inspection` call with `mcp:render` can allocate handles. The gateway replaces each supplied URL with a random handle tied to that call and socket. The local Renderer checks the grant and file limits before requesting bytes. The gateway checks the active authorization on each read. The first read starts a single HTTPS request to a pinned public address with certificate verification against the original host. Redirects, range responses, encoded bodies and incomplete HTTP framing are refused. ZIP and PDF responses may omit the media type or use a generic octet stream. Explicit types must match the requested format. The Renderer validates the actual file contents.
 
-- One attachment call runs per agent transport. `GATEWAY_MAX_OPERATIONS` bounds simultaneous calls across all transports (two in the example). A cancelled DNS lookup retains its slot until resolution finishes. Busy calls return `gateway_busy`.
+- One attachment call runs per agent transport. It uses the shared large budget. A cancelled DNS lookup keeps its attachment slot until resolution finishes. Busy calls return `gateway_busy`.
 - `GATEWAY_MAX_SOURCE_BYTES` limits the combined bytes in one call (20 MiB in the example). The Renderer's own ZIP, individual file, extraction and PDF limits also apply. A batch of loose files shares a single 30-second retrieval deadline. ZIP and PDF retrieval each have the same deadline. `GATEWAY_TIMEOUT_MS` and the agent operation timeout also bound the complete call.
 - The Renderer pulls sequential chunks of up to 128 KiB, one at a time. Allow at least 176 KiB for a base64 reply with framing in both socket limits. While a write is pending the gateway stops reading beyond bounded stream and socket buffers. It keeps no file, database record, body log or retry cache. Cancellation, a socket change or the end of the tool call releases the handles and stops retrieval.
 - A separate final reply carries the total length and SHA-256. The Renderer checks both before publishing a Source or accepting a PDF for inspection. An expired link returns `ATTACHMENT_EXPIRED`. Check `get_source_attachment_status` with the original idempotency key before repeating an uncertain Source import.
+
+## Native upload visibility
+
+The gateway reads these settings once at startup. Invalid combinations prevent startup.
+
+- `GATEWAY_NATIVE_UPLOADS` accepts `off` (default), `test` or `on`. Use `off` to hide native intake, `test` to offer it only to listed gateway profiles and `on` to offer it to all profiles. Every mode still requires `mcp:render` for uploads.
+- `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` defaults to empty and must stay empty for `off` and `on`. For `test`, enter one or more distinct IDs separated by commas without spaces. Each ID starts with `profile_` followed by 32 lowercase hexadecimal digits. Call `get_profile` over the authenticated gateway connection for each test account and copy `structuredContent.id`. Direct connections return a different ID. Display names and client-supplied fields cannot grant access.
+
+Only `import_attached_source_files`, `import_attached_tex_zip` and `inspect_attached_pdf` depend on this setting. With all permissions the gateway currently lists 74 tools by default and 77 with native intake. Check the actual `tools/list` for each connection. On MCP 2026-07-28 its cache scope is private with a zero lifetime. The gateway also filters the files upload capability and the operation list in `get_renderer_capabilities`. Hidden tools respond like unknown names. Native downloads and the host-URL tools `import_source_attachment` and `request_attached_pdf_inspection` keep their own requirements. Hosted file transfers require directory publication, file host approval and an eligible account even in test mode.
+
+Before a restart, pause new reservations and let pending PUTs and completion retries finish on the same process. Allow up to 20 minutes for one file or 75 minutes for several, plus five minutes for completion after the target expires. Wait for active calls to finish. In-memory state cannot move between processes or survive a restart. While the process lives, a previously accepted transfer can finish with the same active authorization, arguments and request state even if the profile is no longer eligible. After an interruption check for an accepted result before starting again.
+
+For `ATTACHMENT_UNSUPPORTED`, ask the server administrator to enable attachments. For `SVG_NOT_RETRYABLE`, check that PDF generation succeeded and SVG generation failed. For `RETENTION_CONFLICT`, check the rule and current holds. Pinning needs individual mode and an unheld result. Release requires an existing hold. To change a result’s expiry, choose an available, unprotected result that is no longer in use.
 
 ## Backups and deployment
 
@@ -186,6 +208,23 @@ The gateway request log includes a request ID, method category, fixed route labe
 
 For OAuth errors the `public_mcp_gateway.request` event includes a fixed `oauthReason`. `assertion_required` means the document or a key pin requires signing. `invalid_assertion` covers failed verification. `unsupported_credentials` indicates a disallowed credential. `redirect_mismatch`, `code_rejected` and `refresh_rejected` identify the failed grant check. Other refusals use the OAuth error name. The reason adds no client values or exception text to the log and does not change the HTTP response.
 
+For HTTP 4xx and 5xx on `/mcp`, the same request event includes `mcpReason`. Use the gateway `requestId` to correlate it with the response. A JSON-RPC error returned with HTTP 200 does not add these fields.
+
+| `mcpReason` | Meaning |
+| --- | --- |
+| `header_mismatch` | A required header was absent, malformed or disagreed with the body. When the SDK identifies the check, `mcpHeader` is `MCP-Protocol-Version`, `Mcp-Method` or `Mcp-Name`. |
+| `unsupported_protocol_version` | The requested protocol revision failed the version check. |
+| `missing_envelope_key` | The SDK reported a missing request envelope field. `mcpEnvelopeKey` identifies the first reported key if it is `_meta`, `io.modelcontextprotocol/protocolVersion` or `io.modelcontextprotocol/clientCapabilities`. |
+| `missing_client_capability` | The call requires a capability the client did not declare (`-32021`). This can produce HTTP 400 before any Renderer operation. |
+| `body_too_large`, `unreadable_body`, `invalid_json` | The request exceeded the size limit, could not be read or could not be parsed as JSON, respectively. |
+| `invalid_message`, `invalid_params` | The JSON-RPC message or parameters failed validation. |
+| `unauthorized`, `forbidden`, `method_not_allowed`, `not_acceptable`, `unsupported_media_type` | HTTP 401, 403, 405, 406 or 415, respectively. |
+| `request_rejected`, `server_error` | Other HTTP 4xx or 5xx, including failures outside the SDK. Check any existing `capacityRefusal` on the same event. |
+
+`mcpErrorCode` is the numeric JSON-RPC response code when recognized (`-32700`, `-32600` through `-32603`, `-32000`, `-32001`, `-32020`, `-32021`, `-32022`). SDK errors can bypass the error callback. The gateway checks only the first chunk of an SDK JSON error response, up to 16 KiB. Split, oversized or unrecognized errors can leave only HTTP details.
+
+`mcpMethod` and `mcpProtocolVersion` describe recognized **request headers**. On a mismatch the body may differ. The method labels cover `initialize`, `notifications/initialized`, `notifications/cancelled`, `ping`, `server/discover`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `resources/subscribe`, `resources/unsubscribe`, `prompts/list`, `prompts/get`, `completion/complete`, `logging/setLevel` and `subscriptions/listen`. Revision labels are `2024-10-07`, `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28`. Unknown or unavailable labels are omitted. The gateway never logs raw header values, SDK error text, tool arguments or client identifiers.
+
 Cleanup runs at startup and hourly. Each run writes one JSON log entry with the event `public_mcp_gateway.cleanup`, its `startedAt` timestamp and a `status` of `ok` or `failed`. `GET /health` is reachable from the internet, so it reports only readiness; read cleanup results from the log.
 
 On success, `expiredRecordsRemoved` counts expired credential and related records deleted directly by cleanup, and `expiredConnectionsRemoved` counts connection authorizations removed after their retention period. `dcrRegistrationsReclaimed` counts DCR clients deleted by this run. `dcrRegistrationsUsed` and `dcrRegistrationCapacityRemaining` report occupied and free DCR slots at the end of the cleanup transaction, based on `GATEWAY_MAX_REGISTRATIONS`. Registration can also reclaim expired clients between cleanup runs. A failed run reports its timestamp and status.
@@ -243,11 +282,58 @@ Both transports appear under `/oauth/connection` in the browser that approved th
 
 When `GATEWAY_MAX_SOURCE_BYTES` is lower than the Renderer's `sourceLimits.uploadBytes`, Public MCP also returns `capabilities.transportLimits.maxChunkedUploadBytes`. This is the gateway's maximum compressed ZIP size in bytes for `begin_source_upload`. `GATEWAY_MAX_BODY_BYTES` applies separately to each HTTP request, including its JSON and base64 encoding.
 
+## Dispatch capacity
+
+Edit `gateway.env` and restart the gateway. An existing `GATEWAY_MAX_OPERATIONS=2` still caps the whole process at two regular calls. Remove the line or raise it to 256 to use the new default. Explicit totals of 1 and 2 work with the other new settings omitted. Reduce or omit dependent settings when lowering a limit. Only the two active counts and the wait can be disabled. Use decimal integers. N is 9007199254740991.
+
+| Setting | Default | Inclusive range | Purpose and memory cost |
+| --- | --- | --- | --- |
+| `GATEWAY_MAX_RESPONSE_BYTES` (R) | Required, example 25165824 | 1–2147483647 | Maximum upstream JSON or whole socket message, including framing. Larger messages require larger buffers. |
+| `GATEWAY_MAX_BODY_BYTES` (B) | Required, example 8388608 | 1–N | Maximum individual MCP body including JSON. Parsed data can be larger. |
+| `GATEWAY_TIMEOUT_MS` | 60000 | 1–2147483647 | Longer timeouts can retain more work. Dispatch uses at most 59000 ms to leave time for the SDK. |
+| `GATEWAY_MAX_OPERATIONS` | 256 | 0–N | Both classes combined. Each active call may hold input and a reply. Zero removes the total count. |
+| `GATEWAY_MAX_OPERATIONS_PER_PROFILE` | 32, capped at max(1, total − 1) when enabled | 0–enabled total or N | Limits one profile's share of active memory across grants. Zero removes only this count. |
+| `GATEWAY_QUEUE_WAIT_MS` | 10000, clipped to range | 0–half the dispatch timeout, rounded down | Waiting retains input. Zero refuses immediately. Each admission also uses at most half the remaining time. |
+| `GATEWAY_MAX_QUEUED` | 16 | 1–N | Waiting operations, including parsed inputs and transfer chunks. |
+| `GATEWAY_MAX_QUEUED_PER_PROFILE` | 4, capped at max(1, queue length − 1) | 1–total queue length | Limits retained inputs for one profile. |
+| `GATEWAY_ORDINARY_RESPONSE_BYTES` | min(163840, R) | min(163840, R)–R | Per ordinary wire reply, credential refresh and sleeping status observation. Raising it multiplies memory across all three. |
+| `GATEWAY_LARGE_BUDGET_BYTES` | max(50331648, R) | R–N | Mandatory even with both counts off. Divide by R and round down for simultaneous large calls. |
+| `GATEWAY_MAX_LARGE_PER_PROFILE` | 1 | 1–minimum of large slots and enabled active counts | Caps one profile's use of the large buffers. |
+| `GATEWAY_MAX_CANCELLATIONS` | 1 | 1–N | Separate capacity for cancellation even under full load. Each can return a full Job costing another R. |
+| `GATEWAY_MAX_TRANSFERS` | 2 | 1–N | Independent limits of this size on open downloads, receiving native PUTs and unfinished native reservations per profile. Each stream adds chunk buffers. |
+| `GATEWAY_UPLOAD_CACHE_BYTES` | max(50331648, R) | R–N | RAM for serialized native completion receipts. Reserve R before forwarding each completion. |
+| `GATEWAY_SMALL_BODY_BYTES` | min(8192, B) | 1–B | Exempts small bodies, including typical cancellation requests, from the shared body pool. This allowance adds up across callers. |
+| `GATEWAY_BODY_BUDGET_BYTES` | max(16777216, B) | B–N | Aggregate wire bytes of larger MCP inputs, charged in full during reading, waiting, execution and delivery. |
+| `GATEWAY_MAX_AGENT_SOCKETS` | Required, example 4 | 1–N | Each socket can buffer a whole R-byte message and pending writes. Each connected installation normally uses two sockets. |
+
+The queue rotates among eligible profiles, skipping blocked work within a profile. A download pull or upload chunk takes one turn. Idle streams keep their buffer allowance. Probes and best-effort closes never join the queue. Status sleeps use separate counts with the same global and profile settings. A status larger than the ordinary cap returns immediately to avoid retaining it during sleep. A queued operation is unsent. On admission the gateway checks the current authorization, route and scopes again. Disconnect and shutdown end waits. Body or stream exhaustion can return HTTP 503 before dispatch. The request log records `capacityWait=queued` and a fixed `capacityRefusal` reason when applicable, without profile IDs, tool arguments or payloads.
+
+### Reply classification
+
+The cap covers the upstream UTF-8 JSON, including `structuredContent`, text, JSON-RPC and the agent envelope. The gateway can expand the public reply when it seals references, adds links or generates new text. The ordinary allowlist follows the actual producers in addition to `packages/contracts/src/renderer-mcp-definitions.ts`. Each escaped UTF-16 code unit costs at most six bytes. In `apps/remote-mcp/src/mcp-tool-output.ts` the ordinary tools using `textContent` contribute at most 12000 units (72000 bytes). The structured result is a separate copy.
+
+- `check_fonts` takes at most 50 names of 200 units each. `RendererEnvironment.checkFonts` returns one trimmed name and boolean per input. Allow 60000 bytes for names and under 2048 for row syntax.
+- `get_authoring_guide` checks 8192 UTF-8 bytes per topic in `packages/contracts/src/authoring-guide.ts`. Allow 49152 escaped bytes plus a 64-digit hash and the fixed topic list. `list_authoring_profiles` returns one bundled profile, fixed state fields and hashes in `RendererDocumentEnvironment`. Its evidence file is never returned.
+- `read_render_log` has its own formatter. `renderLogSchema` and `RendererArtifactReads` bound text to 8192 units and the cursor to 192. `renderLogText` replaces controls without expansion. Two copies cost at most 100608 bytes plus fixed labels, Job ID, digest and numeric fields.
+- `delete_render` returns a 36-character Job ID and literal acceptance in `packages/remote-mcp-core/src/jobs.ts`. The internal availability probe has a boolean, up to four scopes and an empty, omitted or generated stop ID.
+
+Even 72000 + 60000 + 2048 bytes leaves over 28 KiB for fixed keys, tool names, two UUID envelopes and metadata. Failure replaces success. The generic error schema permits strings of arbitrary length, so the producer matters. These operations use fixed scope, rate, inventory, ownership, deletion protection and log range errors, numeric retry details and fixed translations. They return no compiler data, inventory contents, paths or quota reports on failure. `safeError` hides unexpected exceptions. `toolFailure` adds bounded text and, for missing scope, a challenge built from the Renderer origin. Relay input has already passed the gateway tool schema. Non-success HTTPS statuses are handled without reading the operation body. Unknown tools, capabilities with unrestricted image names, Job status with artifacts and error strings, imports, images, previews, sheets, crops, resources and file operations all default to large.
+
+HTTPS checks declared length and each chunk before retaining it. Agent replies arrive whole. An oversized ordinary frame must immediately fit both large limits before its result is handed off. Otherwise reads return `renderer_unavailable` and writes return `outcome_unknown` without automatic replay. Agent-side `RENDERER_RELAY_MAX_OPERATIONS` is independent per socket (two in the agent example). Older peers can still refuse before execution. There is no capacity negotiation. Cancellation uses the control socket and may still encounter a busy peer.
+
+### Memory planning
+
+With the example settings, two 24 MiB large replies, one additional 24 MiB cancellation and up to 40 MiB of ordinary replies can overlap. Successful MCP replies keep capacity through HTTP finish or disconnect. Add up to 40 MiB of sleeping observations, 16 MiB of larger bodies, roughly 4.2 MiB of small bodies for 256 active calls, 256 sleepers and 16 waiters, and 48 MiB of upload receipts. New completions can be refused until receipts expire. If public formatting takes a receipt over R, the original caller gets the result and a repeat reports uncertainty without repeating the write.
+
+Downloads and PUTs use up to 512 KiB per chunk plus base64 (about 683 KiB), stream read-ahead, HTTP buffers and the current input chunk. Attachments pull 128 KiB sequentially and wait for socket writes. The byte budgets count wire payloads. Chunks, concatenation, decoded strings, parsed objects, transformed references, serialized JSON and outgoing buffers can coexist. Four copies of just the two large replies would take 192 MiB. There is no fixed multiplier or RSS guarantee. Pending ingress, local tool discovery, slow clients, allocation overhead and garbage collection also consume memory. Credential refresh is shared per credential and can outlive its caller. Refresh replies use the ordinary cap. The Renderer returns two 32-byte random values with short prefixes, a token type, an expiry and up to four scopes in a JSON object under 1 KiB. Removing counts increases exposure.
+
+A socket can accumulate a complete message before classification, including during handshake or after cancellation. The four example sockets can hold 96 MiB before parsing at 24 MiB each. With the previous 32 sockets that is **768 MiB inbound alone**, before UTF-8 conversion, parsing or pending writes. Several messages can also arrive together. A shared host with 500 MiB free cannot safely absorb that worst case. Size the socket limit for trusted installations, measure peak RSS with representative concurrency and leave headroom before raising limits.
+
 ## Interrupted operations
 
 A `gateway_busy` response includes `error.retryAfterSeconds`. The two-second delay is a suggestion. A concurrent upload completion may already be running. An interrupted operation with an unknown outcome needs the recovery steps below.
 
-For `get_render_status`, `waitSeconds` accepts 0–10 whole seconds. The gateway makes short authorized reads and releases both gateway and agent capacity between them. Each read counts toward the Renderer rate limit. Automatic follow-ups use increasing delays (about 1, 3 and 7 seconds from the start of a 10-second wait). Within each gateway process, all connections for the same Renderer profile share a limit of five follow-ups. One becomes available again every three seconds. If none is available, the gateway returns the latest status from that request. Initial reads always use the ordinary Renderer limits. Disconnecting ends the wait and leaves the Job running. The 10-second cap leaves room within the SDK's 60-second request timeout, the example 60-second gateway and agent relay timeouts, and the example proxy timeouts (60 seconds for direct MCP, 120 seconds for the gateway). Shorter custom deadlines can interrupt a wait.
+For `get_render_status`, `waitSeconds` accepts 0–10 whole seconds. The gateway makes short authorized reads and releases both gateway and agent capacity between them. Each read counts toward the Renderer rate limit. Automatic follow-ups use increasing delays (about 1, 3 and 7 seconds from the start of a 10-second wait). Within each gateway process, all connections for the same Renderer profile share a limit of five follow-ups. One becomes available again every three seconds. If none is available, the gateway returns the latest status from that request. Initial reads still count toward the Renderer rate limit. Disconnecting ends the wait and leaves the Job running. The 10-second cap leaves room within the SDK's 60-second request timeout, the example 60-second gateway and agent relay timeouts, and the example proxy timeouts (60 seconds for direct MCP, 120 seconds for the gateway). Shorter custom deadlines can interrupt a wait.
 
 | Operation                                                      | After a lost response                                                          |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -273,4 +359,4 @@ Central download links expire after ten minutes by default. A link permits only 
 
 ## Verification scope
 
-The example configuration uses a small concurrency limit and should be sized on the target server. Production proxy disk behavior, updates and rollback with the units installed, and enrollment and rendering from ChatGPT on real devices require acceptance testing.
+Size the dispatch and socket limits on the target server. Production proxy disk behavior, updates and rollback with the units installed, and enrollment and rendering from ChatGPT on real devices require acceptance testing.

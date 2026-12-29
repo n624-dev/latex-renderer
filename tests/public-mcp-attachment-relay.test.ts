@@ -19,10 +19,12 @@ import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { RendererDatabase } from "@latex-renderer/database";
+import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
 import { safeError, sha256Hex } from "@latex-renderer/shared";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { createAgent } from "../apps/public-mcp-agent/src/agent.js";
 import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollment.js";
+import { dispatchLimits } from "../apps/public-mcp-gateway/src/dispatch-capacity.js";
 import { createGateway } from "../apps/public-mcp-gateway/src/gateway.js";
 import { AttachmentRelay } from "../apps/public-mcp-gateway/src/attachment-relay.js";
 import { browserMessages } from "../apps/public-mcp-gateway/src/browser-messages.js";
@@ -101,8 +103,10 @@ async function fixture(
     origins?: string;
     agentFrame?: number;
     gatewayFrame?: number;
+    nativeUploads?: boolean;
     concurrency?: number;
     agentCapacity?: number;
+    largePerProfile?: number;
     agent?: typeof createAgent;
     gateway?: typeof createGateway;
     renderer?: typeof createLocalRelay;
@@ -114,7 +118,9 @@ async function fixture(
   dns.mockReset().mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
   const root = await mkdtemp(join(tmpdir(), "attachment-test-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
-  const tls = ingressTlsFixture({ subjectAltName: `IP:127.0.0.1,DNS:${host}` });
+  const tls = ingressTlsFixture({
+    subjectAltName: `IP:127.0.0.1,DNS:${host},DNS:rotating.example.test`,
+  });
   onTestFinished(tls.cleanup);
   const trust = getCACertificates("default");
   setDefaultCACertificates([...trust, tls.certificate.toString()]);
@@ -139,6 +145,7 @@ async function fixture(
     store,
     version: "test",
     fileOrigins: options.origins,
+    ...(options.nativeUploads && { nativeUploadsAllowed: () => true }),
     secrets: {
       refresh: key,
       pairing: key,
@@ -154,6 +161,22 @@ async function fixture(
       registrations: 16,
       maxSockets: 12,
       concurrency: options.concurrency ?? 2,
+      // Exercise the peer and file-channel limits with the original immediate
+      // refusal behavior, including two simultaneous transfers on one route.
+      capacity: dispatchLimits(
+        {
+          GATEWAY_MAX_OPERATIONS: String(options.concurrency ?? 2),
+          GATEWAY_MAX_OPERATIONS_PER_PROFILE: String(options.concurrency ?? 2),
+          GATEWAY_MAX_LARGE_PER_PROFILE: String(
+            options.largePerProfile ?? options.concurrency ?? 2,
+          ),
+          GATEWAY_MAX_TRANSFERS: String(options.concurrency ?? 2),
+          GATEWAY_QUEUE_WAIT_MS: "0",
+        },
+        options.gatewayFrame ?? 1024 ** 2,
+        options.timeoutMs ?? 10_000,
+        1024 ** 2,
+      ),
       timeoutMs: options.timeoutMs ?? 10_000,
       attempts: { perInstance: 2, perTransport: 2, total: 4 },
     },
@@ -411,6 +434,7 @@ it("imports ZIP, loose files and PDF through the authenticated file socket witho
       res.end(marker);
     else res.end(zip);
   });
+  await checkCapabilities(f, true);
   const reply = await f.call("sample-archive.zip?temporary=example");
   expect(reply.result).toMatchObject({
     archiveReceipt: {
@@ -701,6 +725,270 @@ it("requires tool authorization, a current local grant and a matching live file 
   expect(dns).not.toHaveBeenCalled();
 });
 
+it("validates attachment settings during service construction", () => {
+  const database = new RendererDatabase(":memory:");
+  const store = new SqliteConnectionStore(":memory:");
+  try {
+    database.migrate();
+    const renderer = () =>
+      new RemoteRenderService(
+        database,
+        "unused",
+        "test",
+        "https://renderer.example.test",
+      );
+    const relay = (setting?: string) =>
+      new AttachmentRelay(
+        store,
+        1,
+        128,
+        setting,
+        "https://gateway.example.test",
+      );
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", undefined);
+    expect(renderer().hasAttachmentImport()).toBe(false);
+    expect(relay().enabled).toBe(true);
+    for (const value of ["", " , ", "*", "https://cdn.example.test"]) {
+      vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", value);
+      const enabled = value === "*" || value.startsWith("https:");
+      expect(renderer().hasAttachmentImport()).toBe(enabled);
+      expect(relay(value).enabled).toBe(enabled);
+    }
+    for (const value of [
+      "*, https://cdn.example.test",
+      "https://cdn.example.test,*",
+      "*,*",
+      "https://cdn.example.test:8443",
+    ]) {
+      vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", value);
+      expect(renderer).toThrow(
+        /REMOTE_MCP_FILE_ORIGINS.*\* alone.*exact HTTPS/,
+      );
+      expect(() => relay(value)).toThrow(
+        /GATEWAY_FILE_ORIGINS.*\* alone.*exact HTTPS/,
+      );
+    }
+  } finally {
+    store.close();
+    database.close();
+  }
+});
+
+it.each(["https", "agent"])(
+  "checks actual wildcard attachment bytes and safe failures over %s",
+  async (mode) => {
+    const pdf = Buffer.from("%PDF-test");
+    let received = 0;
+    const f = await fixture(
+      (req, res) => {
+        received++;
+        if (req.url?.startsWith("/bad.pdf"))
+          return res.end(Buffer.from([0xa5, 0x50, 0x44, 0x46, 0x2d]));
+        if (req.url?.startsWith("/bad.zip")) return res.end("not an archive");
+        if (req.url?.startsWith("/doc.pdf")) return res.end(pdf);
+        if (req.url?.startsWith("/main.tex")) return res.end("Hello");
+        if (req.url?.startsWith("/extra.sty")) return res.end("style");
+        res.end(zip);
+      },
+      { origins: mode === "agent" ? "*" : "" },
+    );
+    if (mode === "https") vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "*");
+    else
+      f.store.addTransport(f.auth.instanceId, {
+        kind: "https",
+        mcpUrl: "https://renderer.example.test/mcp",
+      });
+    const source = (path: string, name = "rotating.example.test") => ({
+      ...file(path),
+      download_url: `https://${name}/${path}?sig=private`,
+    });
+    const call = async (name: string, input: Record<string, unknown>) => {
+      const args = { idempotencyKey: randomUUID(), ...input };
+      if (mode === "agent") return f.invoke(name, args);
+      const reply = await dispatchRelayOperation({
+        handler: f.mcp,
+        publicOrigin: "https://renderer.example.test",
+        userId: "user",
+        clientId: "test",
+        scopes: ["mcp:render"],
+        operation: { method: "tools/call", name, arguments: args },
+        signal: new AbortController().signal,
+      });
+      const body = (await reply.json()) as {
+        result: {
+          structuredContent: {
+            error?: { code: string };
+            result?: Record<string, unknown>;
+          };
+        };
+      };
+      return body.result.structuredContent;
+    };
+    const inspect = (path: string, name?: string) =>
+      call("request_attached_pdf_inspection", { file: source(path, name) });
+    const own = await inspect("doc.pdf", "RENDERER%2eexample.test.:443");
+    expect(own.error?.code).toBe("ATTACHMENT_ORIGIN_INVALID");
+    expect(dns).not.toHaveBeenCalled();
+    dns.mockRejectedValueOnce(
+      new Error("rotating.example.test?sig=private ECONNRESET"),
+    );
+    const unavailable = await inspect("doc.pdf");
+    expect(unavailable.error?.code).toBe("ATTACHMENT_UNAVAILABLE");
+    expect(destination.requests).toHaveLength(0);
+    const wrongCertificate = await inspect("doc.pdf", "untrusted.example.test");
+    expect(wrongCertificate.error?.code).toBe("ATTACHMENT_UNAVAILABLE");
+    // The mock records https.get options before the TLS handshake. The
+    // certificate mismatch must stop that attempt before HTTP delivery.
+    expect(destination.requests).toHaveLength(1);
+    expect(received).toBe(0);
+    expect(JSON.stringify([own, unavailable, wrongCertificate])).not.toMatch(
+      /example.test|sig=|ECONNRESET|CERT/,
+    );
+    expect((await inspect("doc.pdf")).result).toMatchObject({
+      pdfSha256: sha256Hex(pdf),
+    });
+    expect(received).toBe(1);
+    expect((await inspect("bad.pdf")).error?.code).toBe("PDF_UPLOAD_INVALID");
+    const upload = (input: Record<string, unknown>) =>
+      call("import_source_attachment", input);
+    expect((await upload({ file: source("bad.zip") })).error?.code).toBe(
+      "INVALID_ZIP",
+    );
+    expect(
+      (await upload({ files: [source("hidden.tex"), source("extra.sty")] }))
+        .error?.code,
+    ).toBe("SOURCE_ATTACHMENT_ZIP");
+    expect(
+      (await upload({ files: [source("main.tex"), source("extra.sty")] }))
+        .result,
+    ).toMatchObject({ entrypoint: "main.tex" });
+    expect((await upload({ file: source("good.zip") })).result).toMatchObject({
+      archiveReceipt: { sha256: sha256Hex(zip) },
+    });
+    for (const [index, request] of destination.requests.entries()) {
+      const expectedHost =
+        index === 0 ? "untrusted.example.test" : "rotating.example.test";
+      expect(request.servername).toBe(expectedHost);
+      expect(request.rejectUnauthorized).toBe(true);
+      expect(request.headers).toEqual({
+        Host: expectedHost,
+        "Accept-Encoding": "identity",
+      });
+      expect(request.auth).toBeUndefined();
+    }
+    if (mode === "agent")
+      expect(JSON.stringify(f.localFetch.mock.calls)).not.toContain(
+        "sig=private",
+      );
+  },
+);
+
+it("keeps both direct import slots during cancelled lookups and accepts a fresh PDF afterwards", async () => {
+  const pdf = Buffer.from("%PDF-test");
+  const f = await fixture((_req, res) => res.end(pdf), { origins: "" });
+  vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "*");
+  const events = new EventEmitter();
+  const pending = once(events, "finish").then(() => []);
+  const start = (signal?: AbortSignal) =>
+    f.renders.requestAttachedPdfInspection(
+      { userId: "user", scopes: ["mcp:render"] },
+      file("check.pdf"),
+      randomUUID(),
+      false,
+      undefined,
+      signal,
+    );
+  for (let i = 0; i < 2; ++i) {
+    const controller = new AbortController();
+    const started = once(events, "started");
+    dns.mockImplementationOnce(() => {
+      events.emit("started");
+      return pending;
+    });
+    const result = start(controller.signal);
+    await started;
+    controller.abort();
+    await expect(result).rejects.toMatchObject({
+      code: "ATTACHMENT_UNAVAILABLE",
+    });
+  }
+  await expect(start()).rejects.toMatchObject({
+    code: "ATTACHMENT_IMPORT_BUSY",
+  });
+  expect(destination.requests).toHaveLength(0);
+  events.emit("finish");
+  await pending;
+  await expect(start()).resolves.toMatchObject({ pdfSha256: sha256Hex(pdf) });
+});
+
+it("checks the gateway name and retains agent capacity until a cancelled lookup finishes", async () => {
+  const f = await fixture((_req, res) => res.end(zip));
+  const relay = new AttachmentRelay(
+    f.store,
+    1,
+    128,
+    "*",
+    "https://gateway.example.test",
+  );
+  const rpc = new RelayRpc(
+    () => {},
+    1024,
+    1,
+    () => Promise.resolve(),
+  );
+  const begin = (download_url: string) => {
+    const controller = new AbortController();
+    const transfer = relay.begin(
+      f.auth,
+      rpc,
+      {
+        method: "tools/call",
+        name: "import_source_attachment",
+        arguments: { file: { ...file("test.zip"), download_url } },
+      },
+      controller.signal,
+    );
+    const handle = (
+      transfer.operation.arguments as { file: { download_url: string } }
+    ).file.download_url;
+    const read = () =>
+      relay.read(
+        f.auth.transportId,
+        rpc,
+        { handle, offset: 0, maxBytes: 128 },
+        controller.signal,
+        () => Promise.resolve(),
+      );
+    return { controller, transfer, read };
+  };
+  const own = begin("https://GATEWAY.example.test.:443/private");
+  await expect(own.read()).resolves.toEqual({
+    error: "ATTACHMENT_ORIGIN_INVALID",
+  });
+  own.transfer.close();
+  expect(dns).not.toHaveBeenCalled();
+
+  const events = new EventEmitter();
+  const started = once(events, "started");
+  const pending = once(events, "finish").then(() => []);
+  dns.mockImplementationOnce(() => {
+    events.emit("started");
+    return pending;
+  });
+  const source = "https://rotating.example.test/slow";
+  const active = begin(source);
+  const read = active.read();
+  await started;
+  active.controller.abort();
+  active.transfer.close();
+  await expect(read).resolves.toEqual({ error: "ATTACHMENT_UNAVAILABLE" });
+  expect(() => begin(source)).toThrow("gateway_busy");
+  expect(destination.requests).toHaveLength(0);
+  events.emit("finish");
+  await pending;
+  begin(source).transfer.close();
+});
+
 it("checks the exact origin and public address before fetching", async () => {
   const f = await fixture((_req, res) => res.end(zip));
 
@@ -772,6 +1060,46 @@ it("requires a matching final length and digest before publication", async () =>
       "ATTACHMENT_UNAVAILABLE",
     );
     expect(f.database.sources.list()).toHaveLength(0);
+  }
+});
+
+it("keeps ordinary calls on the file socket and refuses oversized replies at the profile share", async () => {
+  const f = await fixture((_req, res) => res.end(), {
+    concurrency: 4,
+    agentCapacity: 4,
+    largePerProfile: 1,
+  });
+  const events = new EventEmitter();
+  const started = once(events, "started");
+  f.localFetch.mockClear().mockImplementationOnce(async () => {
+    events.emit("started");
+    await once(events, "release");
+    return Response.json({
+      result: { structuredContent: { success: true, result: {} } },
+    });
+  });
+  const held = f.invoke("get_renderer_capabilities", {});
+  await started;
+  try {
+    const read = () => f.invoke("check_fonts", { names: ["Test"] });
+    const answer = (length: number) =>
+      Response.json({
+        result: {
+          structuredContent: {
+            success: true,
+            result: { value: "x".repeat(length) },
+          },
+        },
+      });
+    f.localFetch
+      .mockResolvedValueOnce(answer(10))
+      .mockResolvedValueOnce(answer(200000));
+    expect((await read()).result?.value).toBe("x".repeat(10));
+    expect((await read()).error?.code).toBe("renderer_unavailable");
+    expect(f.localFetch).toHaveBeenCalledTimes(3);
+  } finally {
+    events.emit("release");
+    await held;
   }
 });
 
@@ -954,7 +1282,11 @@ it("bounds buffering while the Renderer pauses and limits handles to their file 
 
 it("keeps the Renderer HTTPS path direct when agent imports are disabled", async () => {
   const f = await fixture((_req, res) => res.end(zip), { origins: "" });
-  expect((await f.call("test.zip")).error?.code).toBe("attachment_unsupported");
+  expect((await f.call("test.zip")).error).toMatchObject({
+    code: "attachment_unsupported",
+    message:
+      "This server does not accept attachments. Ask the administrator to enable them.",
+  });
   expect(destination.requests).toHaveLength(0);
   const response = await direct(f.mcp, "test.zip");
   expect(await response.json()).toMatchObject({
@@ -1107,6 +1439,7 @@ it.each([
 async function checkCapabilities(
   f: Awaited<ReturnType<typeof fixture>>,
   enabled: boolean,
+  native = false,
 ) {
   const reply = await f.invoke("get_renderer_capabilities", {});
   const capabilities = reply.result?.capabilities as {
@@ -1114,6 +1447,12 @@ async function checkCapabilities(
     connection: { operations: string[] };
   };
   expect(capabilities.attachmentImport).toBe(enabled);
+  for (const name of [
+    "import_attached_source_files",
+    "import_attached_tex_zip",
+    "inspect_attached_pdf",
+  ])
+    expect(capabilities.connection.operations.includes(name)).toBe(native);
   for (const tool of [
     "import_source_attachment",
     "request_attached_pdf_inspection",
@@ -1358,8 +1697,9 @@ it("keeps the first native upload running when the second exceeds the file chann
   const f = await fixture((_req, res) => res.end(zip), {
     gatewayFrame: frame,
     agentFrame: frame,
+    nativeUploads: true,
   });
-  await checkCapabilities(f, true);
+  await checkCapabilities(f, true, true);
   const data = new Uint8Array(188 * 1024);
   const { reserve, put } = nativeUploads(f, data);
   const first = await reserve();
@@ -1405,6 +1745,7 @@ it.each(["before", "during"])(
       {
         gatewayFrame: frame,
         agentFrame: frame,
+        nativeUploads: true,
         relayFetch: async (url, init) => {
           if (
             order === "before" &&
@@ -1802,6 +2143,8 @@ it("limits one-off Source delivery to the connected user and current access", as
   const started = await f.get(url);
   f.grants.revoke(f.grant);
   await expect(started.arrayBuffer()).rejects.toThrow();
+  expect((await f.get(url)).status).toBe(404);
+  expect(f.store.authorization(f.auth.id)?.reauthRequired).toBe(true);
   expect((await f.get(url)).status).toBe(404);
 });
 

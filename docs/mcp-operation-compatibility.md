@@ -72,6 +72,10 @@ Remote MCP と公開ゲートウェイの `tools/list` は、接続の権限で�
 
 個別選択に未対応の旧RendererとのHTTPS接続では、アプリが要求した場合だけ、公開ゲートウェイの確認画面で中止を選べます（既定はオフ）。削除にはアプリの要求と、同じアカウントへの既存の読み取りまたは描画権限が必要です。
 
+ホスト URL からの取り込みには、直接 Remote MCP と HTTPS 接続では Renderer の `REMOTE_MCP_FILE_ORIGINS`、外向きエージェントではゲートウェイの `GATEWAY_FILE_ORIGINS` を使います。配布元を限定する場合は HTTPS オリジンを列挙します。公開 HTTPS サイト（ポート 443）を許可する場合は `*` だけを指定します。`verify_attachment_delivery_origin` は直接接続でのみ利用でき、`*` の場合は不要です。
+
+公開ゲートウェイ専用の `import_attached_source_files`、`import_attached_tex_zip`、`inspect_attached_pdf` は既定で無効です。`GATEWAY_NATIVE_UPLOADS` が `on`、または `test` で対象のプロファイルに含まれ、かつ `mcp:render` がある場合にだけ一覧と接続の操作に表示します。ファイルの送信には MCP 2026-07-28 のアップロード機能が必要です。ダウンロードとホスト URL からの取り込みにはこの設定は影響しません。
+
 `tools/list` の入力と出力はそれぞれ独立した JSON Schema です。`$ref` は同じスキーマの `$defs` を参照します。公開ゲートウェイでは、ID を公開用の参照に置き換えてから重複をまとめます。
 
 直接 Remote MCP と Local MCP の共通ツールでは、`outputSchema` で応答の最上位の必須項目と操作名を検証できます。`result` と `error` の中は項目名と説明、オブジェクトや配列の構造を示します。入れ子のオブジェクトは `properties` だけで示すことがあり、各項目や配列要素の型も一部省略します。必須項目、型、列挙値や範囲はサーバーで検証します。入力の制約、権限、実際の応答は変わりません。

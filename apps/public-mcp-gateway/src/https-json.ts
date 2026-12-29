@@ -6,7 +6,7 @@ import {
   rendererRelayMaintenanceHeader,
 } from "@latex-renderer/contracts";
 import { pinPublicHttps } from "@latex-renderer/shared/public-https";
-import { currentGatewayRequestId } from "./request-context.js";
+import { currentGatewayRequestId, recordCapacity } from "./request-context.js";
 
 export interface HttpsJsonRequest {
   url: URL;
@@ -147,6 +147,11 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
               "identity" ||
             Number(response.headers["content-length"] ?? 0) > maxResponseBytes
           ) {
+            if (
+              acceptance &&
+              Number(response.headers["content-length"]) > maxResponseBytes
+            )
+              recordCapacity({ capacityRefusal: "oversize" });
             response.destroy();
             reject(
               failure ??
@@ -159,6 +164,7 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
           response.on("data", (chunk: Buffer) => {
             size += chunk.length;
             if (size > maxResponseBytes) {
+              if (acceptance) recordCapacity({ capacityRefusal: "oversize" });
               reject(
                 failure ??
                   new InvalidJsonResponse(

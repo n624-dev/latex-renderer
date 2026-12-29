@@ -109,6 +109,12 @@ export function createRemoteMcpHandler(
         relayed && attachments instanceof RelayAttachmentReader
           ? attachments.read
           : undefined;
+      const callerSignal = (signal: AbortSignal) => {
+        const caller = context.authInfo?.extra?.signal;
+        return caller instanceof AbortSignal
+          ? AbortSignal.any([signal, caller])
+          : signal;
+      };
       const attachmentImport = Boolean(relay) || renders.hasAttachmentImport();
       const verifyAttachmentOrigin =
         !relayed && renders.canVerifyAttachmentOrigin(identity);
@@ -219,12 +225,15 @@ export function createRemoteMcpHandler(
                 )
               : definition.inputSchema,
           },
-          ({
-            idempotencyKey,
-            ...input
-          }:
-            | z.output<typeof definition.inputSchema>
-            | z.output<typeof stagedSource>) =>
+          (
+            {
+              idempotencyKey,
+              ...input
+            }:
+              | z.output<typeof definition.inputSchema>
+              | z.output<typeof stagedSource>,
+            { mcpReq: { signal } }: ServerContext,
+          ) =>
             execute("import_source_attachment", identity, renders, 8, () =>
               "stagedFiles" in input
                 ? renders.importSourceAttachment(
@@ -243,6 +252,7 @@ export function createRemoteMcpHandler(
                     idempotencyKey,
                     false,
                     relay,
+                    callerSignal(signal),
                   ),
             ),
         );
@@ -400,14 +410,11 @@ export function createRemoteMcpHandler(
         definitions.get_render_status,
         ({ jobId: id, waitSeconds, compact }, { mcpReq: { signal } }) =>
           execute("get_render_status", identity, renders, 60, async () => {
-            const caller = context.authInfo?.extra?.signal;
             const job = await waitForJobStatus(
               () => Promise.resolve(renders.job(identity, id)),
               (job) => job.status,
               waitSeconds,
-              caller instanceof AbortSignal
-                ? AbortSignal.any([signal, caller])
-                : signal,
+              callerSignal(signal),
             );
             return {
               job: compact ? compactJob(job) : job,
@@ -473,6 +480,7 @@ export function createRemoteMcpHandler(
             input:
               | z.output<typeof definition.inputSchema>
               | z.output<typeof stagedPdf>,
+            { mcpReq: { signal } }: ServerContext,
           ) =>
             execute(
               "request_attached_pdf_inspection",
@@ -486,6 +494,7 @@ export function createRemoteMcpHandler(
                   input.idempotencyKey,
                   "stagedFile" in input,
                   relay,
+                  callerSignal(signal),
                 ),
             ),
         );

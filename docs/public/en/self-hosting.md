@@ -4,10 +4,10 @@ category: Self-hosting
 title: Run LaTeX Renderer on your own server
 description: Choose a supported server configuration, prepare the host, and set up updates and backups.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.2.0"
-revision: "b7af5266f5c1"
-translatedFrom: "f29039b51758"
+revision: "17a08e504ec2"
+translatedFrom: "5df9d74c31b4"
 ---
 
 ## Installation options {#現在の提供状況}
@@ -99,6 +99,55 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 In `/admin/`, open **API keys** and find the issued key by name and prefix. Open **Details** to verify the key ID, service account, and scopes. Click **Revoke** on that row and confirm with **Revoke**. Then choose **Issue API key**, select the service account, key type, and intended scopes, enter a name, and click **Issue**. Select **Copy**, save the key securely, then select **Close**. You can only view it once. Send it through a secure channel.
+
+## Connect Renderer to the public gateway {#ai-relay}
+
+An administrator needs to enable the HTTPS relay or the agent once.
+
+**HTTPS**
+
+Open **HTTPS relay** in server setup to check your public address. HTTPS on port 443 must serve `/mcp` and `/.well-known/oauth-protected-resource/mcp`.
+
+You can also check with `sudo n624-latex server ai https status --json`. Preview with `sudo n624-latex server ai https enable` or `sudo n624-latex server ai https disable`, then repeat the command with `--approval ID` to approve. Remote MCP normally restarts. If Remote MCP has stopped or failed, you can turn the relay off without starting the service. The relay stays off at the next start. The agent keeps its shared key.
+
+**Agent**
+
+`server ai` also accepts its earlier name `server chatgpt`. Use `--skip` to defer setup. Register with `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, then configure and start the service separately. Check it with `sudo n624-latex server ai --status`.
+
+`--stop` stops and disables the service. `--retire-key` revokes the key first, then stops and disables the service. To rotate the key, add `--rotate-agent-key` to the registration command. After rotation succeeds, restart the agent service. If you register again after `--retire-key`, run `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` instead.
+
+[Add the app](/en/docs/ai-connections/#アプリを追加する)
+
+### ChatGPT attachments {#chatgpt-attachments}
+
+For direct Remote MCP and HTTPS relay connections, Renderer fetches the files. Imports are off when `REMOTE_MCP_FILE_ORIGINS` is unset or empty. For an agent, use the [gateway settings](#public-mcp-gateway).
+
+OpenAI does not specify delivery hosts. They may change and break an exact list (`ATTACHMENT_ORIGIN_INVALID`). For ChatGPT, the practical choice is `REMOTE_MCP_FILE_ORIGINS=*` in `/etc/latex-renderer/renderer.env`.
+
+> [!WARNING]
+> Use `*` alone. Mixing it with origins prevents startup. Signed-in users with `mcp:render` can then have the service fetch public HTTPS URLs on port 443 within time, size and concurrency limits.
+>
+> Both modes reject credentials, fragments, redirects, IP literals, nonpublic addresses and known Renderer and gateway names. Unknown aliases may escape these checks. Keep signed URLs and hostnames out of logs.
+
+Run `sudo systemctl restart latex-renderer-remote-mcp.service`. Refresh ChatGPT’s tools, check `attachmentImport` in `get_renderer_capabilities` and try a ZIP import and a PDF inspection. To disable imports, clear `REMOTE_MCP_FILE_ORIGINS`, restart and refresh again.
+
+Skip verification with `*`. To allow only specific origins, call `get_profile` with a direct Remote MCP test account. Set `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` to its ID, restart and refresh. Attach a sample in ChatGPT and call `verify_attachment_delivery_origin`. It returns only the HTTPS origin without fetching the file. The public gateway has no such tool.
+
+Check each origin before listing exact HTTPS DNS origins on port 443 in `REMOTE_MCP_FILE_ORIGINS`, separated by commas. Remove `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, restart and refresh.
+
+### Operating your own public gateway {#public-mcp-gateway}
+
+Edit `/etc/latex-renderer-mcp-gateway/gateway.env`. Pause new uploads and let active calls, uploads and completion retries finish on the same process before restarting the gateway.
+
+With an outbound agent, the gateway fetches files. If you omit `GATEWAY_FILE_ORIGINS`, it allows only `https://files.oaiusercontent.com`. An empty value disables imports. Use verified origins separated by commas or `GATEWAY_FILE_ORIGINS=*` for ChatGPT. The same [access and exclusions](#chatgpt-attachments) apply. Refresh tools and test ZIP and PDF after restart.
+
+- Ordinary and large calls share `GATEWAY_MAX_OPERATIONS` (256 per process) and `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normally 32 per profile). Set either to `0` to remove that count. Raise or remove an old `GATEWAY_MAX_OPERATIONS=2` to exceed two calls.
+- `GATEWAY_QUEUE_WAIT_MS` normally allows 10000 ms. Use `0` for immediate refusal. `GATEWAY_MAX_QUEUED` (16 total) and `GATEWAY_MAX_QUEUED_PER_PROFILE` (normally 4 per profile) limit waiting calls. The gateway reports `gateway_busy` if the queue is full or the wait expires.
+- `GATEWAY_LARGE_BUDGET_BYTES` always applies, even when omitted. The default 48 MiB allows two simultaneous large calls at 24 MiB per reply, one per profile (`GATEWAY_MAX_LARGE_PER_PROFILE`). The process needs additional memory beyond these wire bytes. Review [service memory limits](#service-memory-limits) and the [full settings table](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+
+`GATEWAY_NATIVE_UPLOADS=off` hides native uploads. Use `test` for listed profiles or `on` for all. Both require `mcp:render`. With full permissions you get 74 tools by default and 77 with uploads. Downloads and URL imports are independent.
+
+For `test`, call `get_profile` through the gateway for each account. Copy the returned `structuredContent.id` values into `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` (one or more distinct IDs, comma-separated without spaces). Leave it empty for `off` and `on`.
 
 ## Updates and rollback {#更新とロールバック}
 

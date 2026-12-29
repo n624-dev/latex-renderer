@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 자체 서버에서 운영하기
 description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 설정, 업데이트 및 백업을 수행합니다.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.2.0"
-revision: "bc76c726611a"
-translatedFrom: "f29039b51758"
+revision: "5e638910d3f3"
+translatedFrom: "5df9d74c31b4"
 ---
 
 ## 설치 옵션 {#現在の提供状況}
@@ -99,6 +99,55 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 `/admin/`에서 **API 키**를 열고 이름과 접두사로 키를 찾습니다. **상세 정보**에서 키 ID, 서비스 계정, 권한을 확인합니다. 해당 행에서 **폐기**를 누르고 확인하세요. 그런 다음 **API 키 발급**을 선택해 서비스 계정, 키 종류, 필요한 권한을 고르고 이름을 입력한 뒤 **발급**을 누릅니다. **복사**를 눌러 키를 안전한 곳에 저장한 다음 **닫기**를 누릅니다. 키는 한 번만 표시됩니다. 안전한 경로로 전달하세요.
+
+## Renderer를 공개 게이트웨이에 연결하기 {#ai-relay}
+
+관리자가 처음 한 번만 HTTPS 릴레이나 에이전트를 활성화하면 됩니다.
+
+**HTTPS**
+
+서버 설정에서 **HTTPS 릴레이** 항목을 열고 공개 주소를 확인하세요. HTTPS 포트 443에서 `/mcp` 및 `/.well-known/oauth-protected-resource/mcp` 경로에 접근할 수 있어야 합니다.
+
+`sudo n624-latex server ai https status --json` 명령으로도 상태를 확인할 수 있습니다. `sudo n624-latex server ai https enable` 또는 `sudo n624-latex server ai https disable` 명령으로 변경 내용을 확인하고 같은 명령에 `--approval ID` 옵션을 추가하여 승인하세요. 일반적으로 Remote MCP가 다시 시작됩니다. 서비스가 중지되었거나 오류로 종료된 경우에는 서비스를 시작하지 않고 릴레이 끄기 설정을 저장합니다. 다음에 시작해도 릴레이는 꺼진 상태로 유지됩니다. 릴레이를 꺼도 에이전트와 공유하는 키는 유지됩니다.
+
+**에이전트**
+
+`server ai` 의 이전 이름인 `server chatgpt` 도 사용할 수 있습니다. `--skip` 옵션으로 설정을 미룰 수 있습니다. `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 명령으로 등록한 후 서비스를 별도로 설정하고 시작합니다. `sudo n624-latex server ai --status` 명령으로 상태를 확인합니다.
+
+`--stop` 옵션은 서비스를 중지하고 비활성화합니다. `--retire-key` 옵션은 먼저 키를 폐기한 다음 서비스를 중지하고 비활성화합니다. 키를 교체하려면 등록 명령에 `--rotate-agent-key` 옵션을 추가합니다. 키 교체에 성공하면 에이전트 서비스를 다시 시작합니다. `--retire-key` 실행 후 다시 등록한 경우에는 대신 `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` 명령을 실행합니다.
+
+[앱 추가](/ko/docs/ai-connections/#アプリを追加する)
+
+### ChatGPT 첨부 파일 {#chatgpt-attachments}
+
+Remote MCP 직접 연결과 HTTPS 릴레이에서는 Renderer가 파일을 가져옵니다. `REMOTE_MCP_FILE_ORIGINS` 설정이 없거나 비어 있으면 가져오기가 꺼집니다. 에이전트는 [게이트웨이 설정](#public-mcp-gateway)을 따릅니다.
+
+OpenAI는 파일 전송 호스트를 명시하지 않습니다. 호스트가 바뀌면 고정 목록으로는 가져오지 못할 수 있습니다(`ATTACHMENT_ORIGIN_INVALID`). ChatGPT에는 `/etc/latex-renderer/renderer.env` 파일에 `REMOTE_MCP_FILE_ORIGINS=*` 설정을 사용하는 것이 편리합니다.
+
+> [!WARNING]
+> `*` 는 단독으로 사용하세요. 다른 출처와 섞으면 시작할 수 없습니다. 로그인한 사용자가 `mcp:render` 권한이 있으면 시간, 크기, 동시 호출 수 제한 내에서 서비스가 공개 HTTPS URL(포트 443)에 접근해 파일을 가져오도록 요청할 수 있습니다.
+>
+> 두 방식 모두 인증 정보나 프래그먼트가 있는 URL, 리디렉션, 직접 입력한 IP 주소, 비공개 주소, 알려진 Renderer 및 게이트웨이 이름을 거부합니다. 등록되지 않은 별칭은 걸러지지 않을 수 있습니다. 서명된 URL이나 호스트 이름은 로그에 남기지 마세요.
+
+`sudo systemctl restart latex-renderer-remote-mcp.service` 명령을 실행합니다. ChatGPT에서 도구를 새로 고치고 `get_renderer_capabilities` 의 `attachmentImport` 값을 확인한 뒤 ZIP 가져오기와 PDF 검사를 시도합니다. 끄려면 `REMOTE_MCP_FILE_ORIGINS` 값을 비우고 서비스를 다시 시작한 후 도구를 새로 고칩니다.
+
+출처를 개별 지정할 때만 Remote MCP에 직접 연결한 테스트 계정으로 `get_profile` 을 호출합니다. 해당 ID를 `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` 에 설정하고 다시 시작한 후 도구를 새로 고칩니다. ChatGPT에 샘플을 첨부하고 `verify_attachment_delivery_origin` 을 호출하면 파일을 받지 않고 HTTPS 출처만 반환합니다. 공개 게이트웨이에서는 이 도구를 제공하지 않습니다.
+
+검증한 HTTPS 출처(DNS 이름, 포트 443)를 쉼표로 구분해 `REMOTE_MCP_FILE_ORIGINS` 에 입력합니다. `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` 설정을 삭제하고 다시 시작한 후 도구를 새로 고칩니다.
+
+### 공개 게이트웨이를 직접 운영하는 경우 {#public-mcp-gateway}
+
+`/etc/latex-renderer-mcp-gateway/gateway.env` 파일을 편집합니다. 새 업로드를 일시 중지하고 진행 중인 호출과 업로드, 완료 요청 재시도가 같은 프로세스에서 끝날 때까지 기다린 뒤 게이트웨이를 다시 시작합니다.
+
+외부로 연결하는 에이전트에서는 게이트웨이가 파일을 가져옵니다. `GATEWAY_FILE_ORIGINS` 설정이 없으면 `https://files.oaiusercontent.com` 만 허용하고, 값이 비어 있으면 가져오기를 끕니다. 검증한 출처를 쉼표로 구분해 지정하거나 ChatGPT에는 `GATEWAY_FILE_ORIGINS=*` 를 사용합니다. 같은 [접근 규칙과 제외 조건](#chatgpt-attachments)이 적용됩니다. 다시 시작한 뒤 도구를 새로 고치고 ZIP과 PDF로 확인합니다.
+
+- 일반 호출과 대용량 호출은 `GATEWAY_MAX_OPERATIONS` (프로세스당 256건)과 `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (보통 프로필당 32건) 한도를 공유합니다. 각각 `0` 으로 제한을 해제할 수 있습니다. 기존 `GATEWAY_MAX_OPERATIONS=2` 설정이 있으면 값을 높이거나 삭제해야 두 건을 넘길 수 있습니다.
+- `GATEWAY_QUEUE_WAIT_MS` 는 보통 10000밀리초까지 대기하며 `0` 이면 즉시 거부합니다. 대기 건수는 `GATEWAY_MAX_QUEUED` (전체 16건)와 `GATEWAY_MAX_QUEUED_PER_PROFILE` (보통 프로필당 4건)로 제한합니다. 대기열이 가득 차거나 대기 시간이 지나면 게이트웨이가 `gateway_busy`를 반환합니다.
+- `GATEWAY_LARGE_BUDGET_BYTES` 는 생략해도 적용됩니다. 기본 48 MiB에서 응답당 24 MiB를 사용하면 동시에 두 건, 프로필당 한 건(`GATEWAY_MAX_LARGE_PER_PROFILE`)이 가능합니다. 전송 바이트만 계산합니다. [서비스 메모리 한도](#service-memory-limits)와 [전체 설정표](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)를 확인하세요.
+
+기본값 `GATEWAY_NATIVE_UPLOADS=off` 에서는 직접 업로드를 숨깁니다. `test` 는 목록의 프로필에, `on` 은 모든 프로필에 제공하며 두 경우 모두 `mcp:render` 권한이 필요합니다. 모든 권한을 부여하면 기본 74개, 업로드 허용 시 77개 도구를 사용할 수 있습니다. 다운로드와 URL 가져오기는 별개입니다.
+
+`test` 에서는 각 계정으로 게이트웨이를 통해 `get_profile` 을 호출합니다. `structuredContent.id` 값을 `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` 에 복사합니다. 서로 다른 ID를 하나 이상 공백 없이 쉼표로 구분합니다. `off` 와 `on` 에서는 목록을 비워 둡니다.
 
 ## 업데이트와 롤백 {#更新とロールバック}
 

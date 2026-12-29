@@ -19,6 +19,7 @@ export async function downloadAttachment(
   format: AttachmentFormat = "ZIP",
   signal = AbortSignal.timeout(attachmentTimeoutMs),
   onPendingLookup?: (pending: Promise<unknown>) => void,
+  ownUrls?: readonly string[],
 ): Promise<void> {
   const chunks = await openAttachment(
     source,
@@ -28,6 +29,7 @@ export async function downloadAttachment(
     signal,
     "direct",
     onPendingLookup,
+    ownUrls,
   );
   await pipeline(
     chunks,

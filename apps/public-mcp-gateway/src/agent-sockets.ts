@@ -16,6 +16,7 @@ import {
 import { RelayRpc, RelayRpcError } from "@latex-renderer/shared/relay-rpc";
 import { registeredClientLabel } from "./oauth-clients.js";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
+import { recordCapacity } from "./request-context.js";
 import { AttachmentRelay } from "./attachment-relay.js";
 import { ConnectedAgents } from "./agent-channels.js";
 import type { ApprovedPairing, GatewayAgentPairing } from "./agent-pairing.js";
@@ -62,15 +63,18 @@ export function createGatewayAgentSockets(options: {
   maxSourceBytes?: number;
   fileOrigins?: string | undefined;
   capacity: number;
+  attachmentCapacity?: number;
+  cancellations?: number;
   maxSockets: number;
   timeoutMs: number;
   heartbeatMs: number;
 }) {
   const attachments = new AttachmentRelay(
     options.store,
-    options.capacity,
+    options.attachmentCapacity ?? options.capacity,
     options.maxSourceBytes ?? DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
     options.fileOrigins,
+    options.origin,
   );
   const fitsAttachment = options.maxFrameBytes >= attachmentFrameBytes;
   const agents = new ConnectedAgents<Channel, Channel>(options.store);
@@ -192,6 +196,8 @@ export function createGatewayAgentSockets(options: {
               ws.bufferedAmount + Buffer.byteLength(message) >
                 options.maxFrameBytes
             ) {
+              if (ws.readyState === WebSocket.OPEN)
+                recordCapacity({ capacityRefusal: "transport" });
               if (channel.attachmentRelay && replyTo === "attachment.read.v1")
                 ws.terminate();
               throw new Error("Relay output is full");
@@ -205,14 +211,16 @@ export function createGatewayAgentSockets(options: {
             }).catch(() => channel.close());
           },
           options.maxFrameBytes,
-          options.capacity,
+          // The control socket also carries one serial revocation loop.
+          kind === "control"
+            ? Math.max((options.cancellations ?? 0) + 1, options.capacity)
+            : options.capacity,
           async (method, payload, signal) => {
             if (
               method === "attachment.read.v1" &&
               channel.attachmentRelay &&
               fileChannel(transport.id) === channel
             ) {
-              await drain();
               signal.throwIfAborted();
               return attachments.read(
                 transport.id,
@@ -378,6 +386,7 @@ export function createGatewayAgentSockets(options: {
     transport,
     operation,
     signal,
+    acceptReply,
   }) => {
     const channel =
       operation.method === "tools/call" && operation.name === "cancel_render"
@@ -409,9 +418,12 @@ export function createGatewayAgentSockets(options: {
         },
         deadline,
         Boolean(transfer),
+        acceptReply,
       )
       .finally(() => transfer?.close())
       .catch((error: unknown) => {
+        if (error instanceof RelayRpcError && error.code === "reply_refused")
+          recordCapacity({ capacityRefusal: "oversize" });
         if (error instanceof RelayRpcError && error.code === "busy")
           throw new DispatchFailure("gateway_busy");
         if (
@@ -520,11 +532,17 @@ export function createGatewayAgentSockets(options: {
         (request.target.kind === "one_off_source" && !files.sourceDownloads)
       )
         throw new DispatchFailure("renderer_upgrade_required");
-      return files.rpc.call(
-        "renderer.download",
-        request,
-        AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]),
-      );
+      return files.rpc
+        .call(
+          "renderer.download",
+          request,
+          AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]),
+        )
+        .catch((error: unknown) => {
+          if (error instanceof RelayRpcError && error.code === "busy")
+            recordCapacity({ capacityRefusal: "transport" });
+          throw error;
+        });
     },
     close() {
       for (const client of sockets.clients) client.terminate();
@@ -535,6 +553,10 @@ export function createGatewayAgentSockets(options: {
 
 function wireText(data: WebSocket.RawData): string {
   return (
-    Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as Uint8Array)
+    Array.isArray(data)
+      ? Buffer.concat(data)
+      : Buffer.isBuffer(data)
+        ? data
+        : Buffer.from(data)
   ).toString("utf8");
 }

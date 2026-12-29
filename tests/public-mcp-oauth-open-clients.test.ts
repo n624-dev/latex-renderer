@@ -1277,14 +1277,21 @@ describe("restricted and open modes", () => {
         );
         if (!client) throw new Error("Missing DCR client");
         registration = client.id;
+        const exchanges = vi.spyOn(initial.tokens, "exchangeCode");
         for (const id of [registration, signedId, publicId]) {
           const redirect = id === registration ? claudeRedirect : callback;
+          exchanges.mockClear();
           const exchange = await initial.token({
             ...(await initial.grant(id, redirect)),
             ...(id === signedId ? await signed(id) : {}),
           });
           expect(exchange.status).toBe(200);
-          grants.set(id, exchange.body.refresh_token ?? "");
+          // Check the HTTP response against the grant issued by the token service.
+          expect(exchanges).toHaveBeenCalledOnce();
+          const issued = exchanges.mock.results[0];
+          if (issued?.type !== "return") throw new Error("Missing token pair");
+          expect(exchange.body).toEqual(issued.value);
+          grants.set(id, issued.value.refresh_token);
           pending.set(id, await initial.grant(id, redirect));
         }
       }
@@ -1298,13 +1305,17 @@ describe("restricted and open modes", () => {
               .digest("hex");
           expect(
             before
-              .prepare("SELECT 1 FROM oauth_tokens WHERE refresh_hash = ?")
-              .get(legacyHash(token)),
+              .prepare(
+                "SELECT 1 FROM oauth_tokens JOIN oauth_families USING (authorization_id) WHERE client_id = ? AND refresh_hash = ?",
+              )
+              .get(id, legacyHash(token)),
           ).toBeDefined();
           expect(
             before
-              .prepare("SELECT 1 FROM oauth_codes WHERE hash = ?")
-              .get(legacyHash(pending.get(id)?.code ?? "")),
+              .prepare(
+                "SELECT 1 FROM oauth_codes WHERE client_id = ? AND hash = ?",
+              )
+              .get(id, legacyHash(pending.get(id)?.code ?? "")),
           ).toBeDefined();
         }
       } finally {
@@ -1360,7 +1371,8 @@ describe("restricted and open modes", () => {
             ...(id === signedId ? await signed(id) : {}),
           });
           expect(reply.status).toBe(200);
-          grants.set(id, reply.body.refresh_token ?? "");
+          expect(reply.body.refresh_token).toBeTruthy();
+          expect(reply.body.refresh_token).not.toBe(grants.get(id));
         }
       }
       const db = new DatabaseSync(database, { readOnly: true });

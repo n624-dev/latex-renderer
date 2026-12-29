@@ -139,7 +139,7 @@ describe("Markdown public documentation", () => {
   );
 
   it.each(displayLocales)(
-    "distinguishes the two gateway setup tables from the personal server address in %s",
+    "compares gateway registration before asking for the personal server address in %s",
     (locale) => {
       const guide = getPublicDocs(locale).find(
         ({ slug }) => slug === "ai-connections",
@@ -181,25 +181,205 @@ describe("Markdown public documentation", () => {
       const tables = markdown
         .split("\n\n")
         .filter((block) => block.startsWith("| "));
-      expect(tables).toHaveLength(2);
-      expect(guide?.html.match(/<table\b/g)).toHaveLength(2);
-      for (const table of tables) {
-        expect(table).toContain("`https://latex-mcp.n624.jp/mcp`");
-        expect(table).toContain("| OAuth");
-        expect(table).not.toContain("`latex.example.com`");
+      const html = guide?.html ?? "";
+      const rendered = html.match(/<table\b[^>]*>[\s\S]*?<\/table>/g) ?? [];
+      expect(tables).toHaveLength(1);
+      expect(rendered).toHaveLength(1);
+      const table = tables[0] ?? "";
+      const markup = rendered[0] ?? "";
+      const gateway = "https://latex-mcp.n624.jp/mcp";
+      const address = "latex.example.com";
+      for (const [page, comparison] of [
+        [markdown, table],
+        [html, markup],
+      ] as const) {
+        expect(comparison).not.toContain(address);
+        expect(page.indexOf(address)).toBeGreaterThan(
+          page.indexOf(comparison) + comparison.length,
+        );
+        expect(page.indexOf(address)).toBeGreaterThan(
+          page.lastIndexOf(gateway),
+        );
       }
-      expect(tables[1]).toContain("`Claude's OAuth client (CIMD)`");
-      expect(markdown.indexOf("`latex.example.com`")).toBeGreaterThan(
-        markdown.lastIndexOf("`https://latex-mcp.n624.jp/mcp`"),
+      expect(table).toContain("`Claude's OAuth client (CIMD)`");
+      expect(table).toContain("`" + gateway + "` | `" + gateway + "`");
+      expect(markdown).toContain("`latex.example.com`");
+      const rows = table
+        .split("\n")
+        .filter((_, i) => i !== 1)
+        .map((row) =>
+          row
+            .split("|")
+            .slice(1, -1)
+            .map((cell) => cell.trim().replaceAll(/`|\*\*/g, "")),
+        );
+      const htmlRows = Array.from(
+        markup.matchAll(/<tr>([\s\S]*?)<\/tr>/g),
+        ([, row]) =>
+          Array.from(
+            (row ?? "").matchAll(/<t[hd]>(.*?)<\/t[hd]>/g),
+            ([, cell]) =>
+              (cell ?? "").replaceAll(/<[^>]+>/g, "").replaceAll("&#39;", "'"),
+          ),
       );
+      expect(htmlRows).toEqual(rows);
+      const [empty, none] = {
+        ja: ["両方とも空欄", "なし"],
+        en: ["Leave both empty", "None"],
+        cs: ["Obě pole nechte prázdná", "Žádné"],
+        da: ["Lad begge felter stå tomme", "Ingen"],
+        de: ["Beide Felder leer lassen", "Keine"],
+        es: ["Deja ambos en blanco", "Ninguna"],
+        fi: ["Jätä molemmat kentät tyhjiksi", "Ei mitään"],
+        fr: ["Laissez les deux champs vides", "Aucun"],
+        it: ["Lascia vuoti entrambi i campi", "Nessuna"],
+        ko: ["둘 다 비워 둠", "없음"],
+        nl: ["Laat beide velden leeg", "Geen"],
+        no: ["La begge feltene stå tomme", "Ingen"],
+        pl: ["Pozostaw oba pola puste", "Brak"],
+        pt: ["Deixe ambos em branco", "Nenhum"],
+        ru: ["Оставьте оба поля пустыми", "Не нужны"],
+        sv: ["Lämna båda fälten tomma", "Inga"],
+        tr: ["İkisini de boş bırakın", "Yok"],
+        "zh-CN": ["两项都留空", "无"],
+      }[locale];
+      expect(rows.map((row) => row.slice(1))).toEqual([
+        ["ChatGPT", "Claude"],
+        [expect.stringMatching(/\S/), expect.stringMatching(/\S/)],
+        [expect.stringMatching(/\S/), expect.stringMatching(/\S/)],
+        [gateway, gateway],
+        ["OAuth", expect.stringMatching(/^OAuth.+/)],
+        [empty, "—"],
+        ["—", "Claude's OAuth client (CIMD)"],
+        ["—", none],
+      ]);
       expect(markdown).toMatch(/^> .*LuaLaTeX.*TikZ/m);
       if (locale === "en") {
-        expect(tables[0]).toContain("Client ID and secret | Leave both empty");
-        expect(tables[1]).toContain("Extra headers | None");
+        expect(rows[1]?.[1]).toContain("developer mode");
+        expect(rows[1]?.[2]).toContain("custom connector");
+        expect(rows[2]?.slice(1)).toEqual([
+          "Any name you haven’t used yet",
+          "Any name",
+        ]);
+        expect(rows[4]?.[2]).toBe("OAuth (detected automatically)");
+        expect(table).toContain("Client ID and secret | Leave both empty");
+        expect(table).toContain("Extra headers | — | None");
         expect(markdown).toContain(
           "Can I use LuaLaTeX and TikZ on this server? Please check before compiling anything.",
         );
       }
+    },
+  );
+
+  it.each(displayLocales)(
+    "keeps transfer recovery and operator instructions reachable in %s",
+    (locale) => {
+      const pages = getPublicDocs(locale);
+      const root = locale === "ja" ? "/docs/" : `/${locale}/docs/`;
+      const page = (slug: string) => {
+        const found = pages.find((doc) => doc.slug === slug);
+        if (!found) throw new Error(`Missing ${root}${slug}/`);
+        return found;
+      };
+      const guide = page("ai-connections");
+      const direct = page("mcp");
+      const host = page("self-hosting");
+      const linked = (from: typeof guide, to: typeof guide, id: string) => {
+        expect(from.markdown).toContain(`](${root}${to.slug}/#${id})`);
+        expect(to.html).toContain(`id="${id}"`);
+      };
+      linked(host, guide, "アプリを追加する");
+      linked(direct, guide, "権限");
+      linked(direct, guide, "添付とダウンロード");
+      linked(direct, host, "chatgpt-attachments");
+      for (const id of [
+        "ai-relay",
+        "chatgpt-attachments",
+        "public-mcp-gateway",
+      ])
+        linked(guide, host, id);
+      for (const id of [
+        "chunked-upload",
+        "添付の取り込み結果を確認する",
+        "chatgptに添付したpdfを検査する",
+      ])
+        linked(guide, direct, id);
+      expect(guide.html).toContain('id="管理者向けの操作"');
+      expect(guide.markdown).toContain(`](${root}web/)`);
+      expect(guide.markdown).toMatch(
+        /ATTACHMENT_UNSUPPORTED.*attachment_unsupported.*#chatgpt-attachments/,
+      );
+      expect(guide.markdown).toMatch(
+        /ATTACHMENT_EXPIRED.*#添付の取り込み結果を確認する/,
+      );
+      expect(guide.markdown).toMatch(
+        /gateway_busy.*retryAfterSeconds|retryAfterSeconds.*gateway_busy/,
+      );
+      expect(guide.markdown).not.toContain("sudo n624-latex server ai");
+      const transfers = direct.markdown
+        .split("{#chunked-upload}")[1]
+        ?.split("\n## ")[0];
+      expect(transfers).toMatch(
+        /begin_source_upload.*upload_source_chunk.*finalize_source_upload/,
+      );
+      expect(transfers).toMatch(/get_source_upload_status.*receivedBytes/);
+      expect(transfers).toMatch(
+        /archiveReceipt.*source\.paths.*receipts.*nonUtf8Paths/,
+      );
+      expect(transfers).toMatch(/request_attached_pdf_inspection.*pdfSha256/);
+      for (const field of [
+        "get_source_attachment_status",
+        "idempotencyKey",
+        "unknown",
+        "unavailable",
+      ])
+        expect(transfers).toContain("`" + field + "`");
+
+      const [renderer = "", gateway = ""] = host.markdown.split(
+        "{#public-mcp-gateway}",
+      );
+      expect(renderer).toContain(
+        "sudo n624-latex server ai https status --json",
+      );
+      expect(renderer).toContain("--rotate-agent-key");
+      expect(renderer).toContain("REMOTE_MCP_FILE_ORIGINS=*");
+      expect(renderer).toContain("ATTACHMENT_ORIGIN_INVALID");
+      expect(renderer).toContain("](#public-mcp-gateway)");
+      expect(gateway).toContain("](#chatgpt-attachments)");
+      expect(gateway).toContain("`https://files.oaiusercontent.com`");
+      expect(renderer).toContain(
+        "sudo systemctl restart latex-renderer-remote-mcp.service",
+      );
+      expect(renderer).toContain("attachmentImport");
+      expect(renderer).toMatch(
+        /get_profile.*REMOTE_MCP_ATTACHMENT_VERIFICATION_USER.*verify_attachment_delivery_origin/,
+      );
+      expect(gateway).not.toContain("verify_attachment_delivery_origin");
+      for (const setting of [
+        "GATEWAY_FILE_ORIGINS=*",
+        "GATEWAY_MAX_OPERATIONS=2",
+        "GATEWAY_MAX_OPERATIONS_PER_PROFILE",
+        "GATEWAY_QUEUE_WAIT_MS",
+        "GATEWAY_MAX_QUEUED",
+        "GATEWAY_MAX_QUEUED_PER_PROFILE",
+        "GATEWAY_LARGE_BUDGET_BYTES",
+        "GATEWAY_MAX_LARGE_PER_PROFILE",
+        "GATEWAY_NATIVE_UPLOADS=off",
+        "GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS",
+      ])
+        expect(gateway).toContain("`" + setting + "`");
+      expect(gateway).toMatch(
+        /GATEWAY_MAX_OPERATIONS`.*256.*GATEWAY_MAX_OPERATIONS_PER_PROFILE.*32/,
+      );
+      expect(gateway).toMatch(/GATEWAY_QUEUE_WAIT_MS.*10000.*gateway_busy/);
+      expect(gateway).toMatch(/GATEWAY_LARGE_BUDGET_BYTES.*48 MiB.*24 MiB/);
+      expect(gateway).toMatch(
+        /GATEWAY_NATIVE_UPLOADS=off.*`test`.*`on`.*`mcp:render`.*74.*77/,
+      );
+      expect(gateway).toContain("](#service-memory-limits)");
+      expect(gateway).toContain(
+        "https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md",
+      );
     },
   );
 

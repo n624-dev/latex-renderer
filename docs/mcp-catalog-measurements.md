@@ -1,6 +1,6 @@
 # MCP catalogue measurements
 
-These figures describe the schema compaction change in isolation. Later tool changes affect the release totals.
+These figures describe the schema compaction change in isolation. Later tool changes affect the release totals. The gateway rows show full permissions. The 74-tool row corresponds to the default. The 77-tool row includes the three optional native uploads for eligible profiles. Use `tools/list` for the actual connection.
 
 The largest direct reply fell by 29,658 bytes (15.43%). Russian was largest both times. The gateway uses English and publishes output schemas only for `get_profile` and `get_render_artifacts`.
 
