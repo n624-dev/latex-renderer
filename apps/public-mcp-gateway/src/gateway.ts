@@ -20,7 +20,12 @@ import { GatewayOAuthTokens } from "./oauth-tokens.js";
 import { mcpFailureFields, type McpRequestLog } from "./mcp-request-log.js";
 import { createPublicMcp } from "./public-mcp.js";
 import { RelayReferences } from "./relay-references.js";
-import { dispatchLimits, type DispatchLimits } from "./dispatch-capacity.js";
+import {
+  DispatchCapacity,
+  defaultThreshold,
+  dispatchLimits,
+  type DispatchLimits,
+} from "./dispatch-capacity.js";
 import { RendererDispatch } from "./renderer-dispatch.js";
 import {
   type CapacityLog,
@@ -102,7 +107,9 @@ export function createGateway(options: {
       limits.timeoutMs,
       limits.maxBodyBytes,
     );
+  const slots = new DispatchCapacity(capacity);
   const agent = createGatewayAgentSockets({
+    replies: slots.replies,
     origin,
     store,
     pairing,
@@ -110,7 +117,10 @@ export function createGateway(options: {
     maxSourceBytes: limits.maxSourceBytes,
     fileOrigins: options.fileOrigins,
     capacity: capacity.total || Number.MAX_SAFE_INTEGER,
-    attachmentCapacity: Math.min(capacity.large, capacity.total || Infinity),
+    attachmentCapacity: Math.min(
+      capacity.transfers,
+      capacity.total || Infinity,
+    ),
     cancellations: capacity.cancellations,
     timeoutMs: limits.timeoutMs,
     heartbeatMs: 30_000,
@@ -119,14 +129,14 @@ export function createGateway(options: {
   const https = createHttpsDispatch({
     store,
     keys: secrets.https,
-    ordinaryBytes: capacity.ordinaryBytes,
+    ordinaryBytes: Math.min(defaultThreshold, limits.maxResponseBytes),
     maxResponseBytes: limits.maxResponseBytes,
     timeoutMs: limits.timeoutMs,
   });
   const dispatch = new RendererDispatch(
     store,
     { https: (input) => https.dispatch(input), agent: agent.dispatch },
-    capacity,
+    slots,
   );
   const references = new RelayReferences(secrets.references);
   const browser = createBrowserConsent({
@@ -191,10 +201,10 @@ export function createGateway(options: {
     ...(limits.downloadLinkLifetimeMs === undefined
       ? {}
       : { lifetimeMs: limits.downloadLinkLifetimeMs }),
-    pull: (authorization, transport, input, signal) =>
+    pull: (authorization, transport, input, signal, reply) =>
       transport.endpoint.kind === "https"
-        ? https.download(authorization.id, transport, input, signal)
-        : agent.download(transport.id, input, signal),
+        ? https.download(authorization.id, transport, input, signal, reply)
+        : agent.download(transport.id, input, signal, reply),
   });
   const uploads = createNativeUploads({
     origin,
@@ -277,6 +287,7 @@ export function createGateway(options: {
     const log = () => {
       if (logged) return;
       logged = true;
+      outgoing?.off("close", log);
       if (routeLabel !== "/health" || !response.ok)
         console.info(
           JSON.stringify({

@@ -6,7 +6,7 @@ description: 対応するサーバー構成、導入前の準備、初期設定�
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "5df9d74c31b4"
+revision: "365ee5860db3"
 ---
 
 ## 現在の提供状況
@@ -140,9 +140,9 @@ OpenAI は配信ホストを公表していません。配信元が変わると�
 
 外向きのエージェントではゲートウェイが取得します。`GATEWAY_FILE_ORIGINS` が未設定なら `https://files.oaiusercontent.com` だけを許可し、空なら取り込みを無効にします。確認済みのオリジンをカンマ区切りで指定します。ChatGPT には `GATEWAY_FILE_ORIGINS=*` が実用的です。[取得できる範囲と除外条件](#chatgpt-attachments)は共通です。再起動後にツールを再読み込みし、ZIP と PDF で試します。
 
-- 通常の呼び出しと大きな応答を返す呼び出しの合計は `GATEWAY_MAX_OPERATIONS`（プロセスあたり 256 件）、`GATEWAY_MAX_OPERATIONS_PER_PROFILE`（通常はプロファイルあたり 32 件）までです。各上限は `0` で解除できます。以前の `GATEWAY_MAX_OPERATIONS=2` が残っていると 2 件までなので、値を増やすか行を削除します。
+- 通常の呼び出しの同時実行数は `GATEWAY_MAX_OPERATIONS`（プロセスあたり 256 件）、`GATEWAY_MAX_OPERATIONS_PER_PROFILE`（通常はプロファイルあたり 32 件）までです。各上限は `0` で解除できます。以前の `GATEWAY_MAX_OPERATIONS=2` が残っていると 2 件までなので、値を増やすか行を削除します。
 - `GATEWAY_QUEUE_WAIT_MS` は通常 10000 ミリ秒で、`0` なら即座に拒否します。待機件数は `GATEWAY_MAX_QUEUED`（全体で 16 件）、`GATEWAY_MAX_QUEUED_PER_PROFILE`（通常はプロファイルあたり 4 件）で制限します。待機枠が埋まっているか待ち時間を過ぎると `gateway_busy` が返ります。
-- `GATEWAY_LARGE_BUDGET_BYTES` は省略しても有効です。既定の 48 MiB では応答あたり 24 MiB で同時に 2 件、プロファイルあたり 1 件（`GATEWAY_MAX_LARGE_PER_PROFILE`）です。この枠で数えるのは応答の転送サイズだけです。[サービスのメモリ上限](#service-memory-limits)と[設定一覧](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)も確認してください。
+- `GATEWAY_ORDINARY_RESPONSE_BYTES`（既定 160 KiB）を超える応答は全体を `GATEWAY_LARGE_BUDGET_BYTES`（既定 48 MiB）に計上します。`GATEWAY_MAX_RESPONSE_BYTES`（設定例 24 MiB）は応答ごとの上限です。全体またはプロファイル別の上限（`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`）に達すると、新しい呼び出しと HTTPS およびエージェントのファイル通信の読み取りが待機します。キャンセルは可能です。大きな応答の送信期限（`GATEWAY_REPLY_DELIVERY_MS`）は既定で 60 秒です。[サービスのメモリ上限](#service-memory-limits)と[設定一覧](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)も確認してください。
 
 既定の `GATEWAY_NATIVE_UPLOADS=off` では直接アップロードを表示しません。`test` は指定したプロファイル、`on` は全プロファイルが対象で、いずれも `mcp:render` が必要です。全権限があれば既定で 74 個、有効時は 77 個のツールが使えます。ダウンロードと URL からの取り込みには影響しません。
 

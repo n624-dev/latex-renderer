@@ -28,20 +28,8 @@ export function busy(reason: NonNullable<CapacityLog["capacityRefusal"]>) {
   return new DispatchFailure("gateway_busy");
 }
 
-// Six bytes per escaped UTF-16 unit in both content and structuredContent.
-// See the producer bounds and failure paths in docs/public-mcp-gateway.md.
-const ordinaryMinimum = 160 * 1024;
+export const defaultThreshold = 160 * 1024;
 const defaultTimeoutMs = 60_000;
-export function ordinaryTool(name: string) {
-  return (
-    name === "check_renderer_availability" ||
-    name === "get_authoring_guide" ||
-    name === "list_authoring_profiles" ||
-    name === "check_fonts" ||
-    name === "read_render_log" ||
-    name === "delete_render"
-  );
-}
 
 function settings(env: NodeJS.ProcessEnv) {
   return function (
@@ -102,8 +90,7 @@ export function dispatchLimits(
     Math.max(maxResponseBytes, 48 * 1024 ** 2),
     maxResponseBytes,
   );
-  const large = Math.floor(budget / maxResponseBytes);
-  const minimum = Math.min(ordinaryMinimum, maxResponseBytes);
+  const threshold = Math.min(defaultThreshold, maxResponseBytes);
   // Leave time for the SDK to deliver the reply.
   const deadline = Math.min(timeoutMs, 59_000);
   const maxWait = Math.floor(deadline / 2);
@@ -120,16 +107,22 @@ export function dispatchLimits(
     waitMs: setting("QUEUE_WAIT_MS", Math.min(maxWait, 10_000), 0, maxWait),
     ordinaryBytes: setting(
       "ORDINARY_RESPONSE_BYTES",
-      minimum,
-      minimum,
+      threshold,
+      1,
       maxResponseBytes,
     ),
-    large,
-    largePerProfile: setting(
-      "MAX_LARGE_PER_PROFILE",
+    budget,
+    profileBudget: setting(
+      "LARGE_BUDGET_BYTES_PER_PROFILE",
+      Math.max(maxResponseBytes, Math.floor(budget / 2)),
+      maxResponseBytes,
+      budget,
+    ),
+    deliveryMs: setting(
+      "REPLY_DELIVERY_MS",
+      defaultTimeoutMs,
       1,
-      1,
-      Math.min(large, total || Infinity, perProfile || Infinity),
+      2_147_483_647,
     ),
     transfers: setting("MAX_TRANSFERS", 2, 1),
     cacheBytes: setting(
@@ -154,69 +147,274 @@ export function dispatchLimits(
 }
 export type DispatchLimits = ReturnType<typeof dispatchLimits>;
 
-type Mode = "ordinary" | "large" | "cancel";
+interface Reader {
+  buffered: number;
+  bound: number;
+  grant(): void;
+}
+
+export class ResponseBudget {
+  readonly #total = { committed: 0, parked: 0, streams: 0 };
+  readonly #profiles = new Map<
+    string,
+    { committed: number; parked: number; streams: number }
+  >();
+  readonly #listeners = new Set<() => void>();
+  readonly #waiting = new Map<string, Reader[]>();
+  #last?: string;
+
+  constructor(
+    private readonly limits: DispatchLimits,
+    private readonly wake: () => void,
+  ) {}
+
+  get used() {
+    return this.#total.committed + this.#total.parked + this.#total.streams;
+  }
+
+  full(profile?: string, continuation = false) {
+    const discount =
+      continuation && !this.#total.committed ? this.#total.streams : 0;
+    return (
+      this.used - discount >= this.limits.budget ||
+      (profile !== undefined && this.profileFull(profile, continuation))
+    );
+  }
+
+  profileFull(profile: string, continuation: boolean) {
+    const own = this.#profiles.get(profile);
+    if (!own) return false;
+    const streams = continuation && !own.committed ? 0 : own.streams;
+    return own.committed + own.parked + streams >= this.limits.profileBudget;
+  }
+
+  subscribe(refresh: () => void) {
+    this.#listeners.add(refresh);
+    refresh();
+    return () => this.#listeners.delete(refresh);
+  }
+
+  #change(
+    profile: string,
+    kind: "committed" | "parked" | "streams",
+    delta: number,
+  ) {
+    if (!delta) return;
+    const own = this.#profiles.get(profile) ?? {
+      committed: 0,
+      parked: 0,
+      streams: 0,
+    };
+    this.#total[kind] += delta;
+    own[kind] += delta;
+    if (own.committed || own.parked || own.streams)
+      this.#profiles.set(profile, own);
+    else this.#profiles.delete(profile);
+  }
+
+  #notify() {
+    for (const refresh of this.#listeners) refresh();
+  }
+
+  // Each owner replaces its own byte count. A late callback cannot revive it.
+  stream(profile: string) {
+    let held = 0;
+    let closed = false;
+    const resize = (bytes: number) => {
+      if (closed) return;
+      const delta = bytes - held;
+      held = bytes;
+      this.#change(profile, "streams", delta);
+      if (delta > 0) this.#notify();
+      if (delta < 0) this.#drain();
+    };
+    return {
+      resize,
+      release: () => {
+        resize(0);
+        closed = true;
+      },
+    };
+  }
+
+  // Each dispatch owns one account. Stream pulls report incremental wire
+  // lengths. Other HTTPS calls wait once, then settle at the final length.
+  open(profile: string, mode: DispatchMode | "stream" = "work") {
+    let held = 0;
+    let closed = false;
+    let cancel: (() => void) | undefined;
+    const chunk = mode === "stream" ? this.stream(profile) : undefined;
+    const threshold = this.limits.ordinaryBytes;
+    const complete = (bytes: number) => {
+      if (closed) return;
+      if (chunk) return chunk.resize(bytes);
+      const next = bytes > threshold ? bytes : 0;
+      const delta = next - held;
+      held = next;
+      this.#change(profile, "committed", delta);
+      if (delta > 0) this.#notify();
+      if (delta < 0) this.#drain();
+    };
+    return {
+      complete,
+      profile,
+      continuation: mode === "continuation",
+      streamBuffer: () => this.stream(profile),
+      get charged() {
+        return held > 0;
+      },
+      read: (
+        received: number | "cached",
+        bound: number,
+        signal: AbortSignal,
+      ) => {
+        // A cached receipt has a known size but no new bytes in memory until
+        // the reader is admitted and decodes its own copy.
+        const buffered = received === "cached" ? 0 : received;
+        if (chunk) return chunk.resize(buffered);
+        const size = received === "cached" ? bound : received;
+        if (closed || size <= threshold || held) return;
+        signal.throwIfAborted();
+        // The separate cancellation limit covers up to one full reply
+        // per slot, even when the operation being cancelled holds the budget.
+        if (mode === "cancel") return complete(bound);
+        if (!this.#waiting.size && this.#fits(profile, bound, 0)) {
+          this.#last = profile;
+          complete(bound);
+          return;
+        }
+        return new Promise<void>((resolve, reject) => {
+          const line = this.#waiting.get(profile) ?? [];
+          const remove = () => {
+            signal.removeEventListener("abort", abort);
+            cancel = undefined;
+            this.#change(profile, "parked", -buffered);
+            line.splice(line.indexOf(reader), 1);
+            if (!line.length) this.#waiting.delete(profile);
+          };
+          const abort = () => {
+            remove();
+            reject(new DispatchFailure("operation_expired"));
+            this.#drain();
+          };
+          const reader: Reader = {
+            buffered,
+            bound,
+            grant: () => {
+              remove();
+              complete(bound);
+              resolve();
+            },
+          };
+          cancel = abort;
+          signal.addEventListener("abort", abort, { once: true });
+          this.#change(profile, "parked", buffered);
+          line.push(reader);
+          this.#waiting.set(profile, line);
+          this.#drain();
+          if (!held) recordCapacity({ capacityWait: "queued" });
+        });
+      },
+      release: () => {
+        if (closed) return;
+        closed = true;
+        cancel?.();
+        chunk?.release();
+        this.#change(profile, "committed", -held);
+        held = 0;
+        this.#drain();
+      },
+    };
+  }
+
+  #fits(profile: string, bound: number, buffered: number) {
+    const own = this.#profiles.get(profile);
+    // A parked prefix cannot be released until its reader runs. Do not let
+    // one profile's line consume the remaining share of a different one.
+    const total = this.#total;
+    return (
+      (!total.committed ||
+        total.committed + total.streams + bound <= this.limits.budget) &&
+      (!own?.committed ||
+        own.committed + own.parked - buffered + own.streams + bound <=
+          this.limits.profileBudget)
+    );
+  }
+
+  #drain() {
+    // Count parked prefixes against admission. If only prefixes and transfer
+    // buffers remain, one reader must be able to finish even at budget == R.
+    while (this.#waiting.size) {
+      const profiles = [...this.#waiting.keys()];
+      if (profiles.length > 1 && profiles[0] === this.#last)
+        profiles.push(...profiles.splice(0, 1));
+      const profile = profiles.find((id) => {
+        const head = this.#waiting.get(id)?.[0];
+        return head && this.#fits(id, head.bound, head.buffered);
+      });
+      if (profile === undefined) break;
+      const line = this.#waiting.get(profile);
+      const reader = line?.[0];
+      if (!line || !reader) break;
+      this.#last = profile;
+      reader.grant();
+      this.#waiting.delete(profile);
+      if (line.length) this.#waiting.set(profile, line);
+    }
+    this.#notify();
+    this.wake();
+  }
+}
+export type ReplyAccount = ReturnType<ResponseBudget["open"]>;
+
+export type DispatchMode = "work" | "cancel" | "continuation";
 interface Lease {
   release: () => void;
-  promote: () => boolean;
 }
 interface Waiter {
-  mode: Mode;
+  mode: DispatchMode;
   admit(lease: Lease): void;
   expires: number;
   expire: () => void;
 }
 
 export class DispatchCapacity {
-  readonly #active = new Set<{ profile: string; mode: Mode }>();
+  readonly #active = new Set<{ profile: string }>();
   readonly #waiting = new Map<string, Waiter[]>();
   #lastProfile?: string;
   #queued = 0;
   #cancelling = 0;
 
-  constructor(readonly limits: DispatchLimits) {}
+  readonly replies: ResponseBudget;
+  constructor(readonly limits: DispatchLimits) {
+    this.replies = new ResponseBudget(limits, () => this.#drain());
+  }
 
-  #fits(profile: string, mode: Mode) {
-    const { total, perProfile, large, largePerProfile } = this.limits;
-    if (total && this.#active.size >= total) return false;
-    if (!perProfile && mode === "ordinary") return true;
-    let same = 0,
-      heavy = 0,
-      sameHeavy = 0;
-    for (const slot of this.#active) {
-      if (perProfile && slot.profile === profile && ++same >= perProfile)
-        return false;
-      if (mode === "large" && slot.mode === "large") {
-        if (
-          ++heavy >= large ||
-          (slot.profile === profile && ++sameHeavy >= largePerProfile)
-        )
-          return false;
-      }
-    }
+  #fits(profile: string, mode: DispatchMode) {
+    const { total, perProfile } = this.limits;
+    if (
+      (total && this.#active.size >= total) ||
+      this.replies.full(profile, mode === "continuation")
+    )
+      return false;
+    if (!perProfile) return true;
+    let same = 0;
+    for (const slot of this.#active)
+      if (slot.profile === profile && ++same >= perProfile) return false;
     return true;
   }
 
-  #take(profile: string, mode: Mode): Lease {
-    const slot = { profile, mode };
+  #take(profile: string): Lease {
+    const slot = { profile };
     this.#active.add(slot);
     this.#lastProfile = profile;
     return {
       release: () => {
         if (this.#active.delete(slot)) this.#drain();
       },
-      // A complete agent frame cannot wait. Replace this call's own count.
-      promote: () => {
-        if (!this.#active.delete(slot)) return false;
-        const fits = this.#fits(profile, "large");
-        if (fits) slot.mode = "large";
-        this.#active.add(slot);
-        return fits;
-      },
     };
   }
 
-  // Rotate profiles after service. Skip ineligible work even within a
-  // profile so an occupied large slot cannot block an ordinary read.
   #drain() {
     for (;;) {
       const profiles = [...this.#waiting.keys()];
@@ -231,7 +429,7 @@ export class DispatchCapacity {
             return true;
           }
           if (!this.#fits(profile, waiter.mode)) continue;
-          waiter.admit(this.#take(profile, waiter.mode));
+          waiter.admit(this.#take(profile));
           this.#waiting.delete(profile);
           if (line.length) this.#waiting.set(profile, line);
           return true;
@@ -244,7 +442,7 @@ export class DispatchCapacity {
 
   acquire(
     profile: string,
-    mode: Mode,
+    mode: DispatchMode,
     signal: AbortSignal,
     deadline: number,
     advisory = false,
@@ -259,10 +457,9 @@ export class DispatchCapacity {
           if (!released) this.#cancelling--;
           released = true;
         },
-        promote: () => true,
       };
     }
-    if (this.#fits(profile, mode)) return this.#take(profile, mode);
+    if (this.#fits(profile, mode)) return this.#take(profile);
     if (advisory) throw new DispatchFailure("gateway_busy");
     const { waitMs, queued, queuedPerProfile } = this.limits;
     if (!waitMs) throw busy("full");

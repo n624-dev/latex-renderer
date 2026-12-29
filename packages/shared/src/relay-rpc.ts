@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 type Failure =
   | "busy"
-  | "reply_refused"
   | "operation_failed"
   | "disconnected"
   | "send_failed"
@@ -12,7 +11,7 @@ interface PendingReply {
   reject: (error: RelayRpcError) => void;
   signal: AbortSignal;
   onAbort: () => void;
-  acceptReply: ((bytes: number) => boolean) | undefined;
+  onReply: ((bytes: number) => void) | undefined;
 }
 
 export class RelayRpcError extends Error {
@@ -47,7 +46,7 @@ export class RelayRpc {
     payload: unknown,
     signal: AbortSignal,
     cancellable = false,
-    acceptReply?: (bytes: number) => boolean,
+    onReply?: (bytes: number) => void,
   ): Promise<unknown> {
     if (this.#closed) throw new RelayRpcError("disconnected");
     if (this.#pending.size >= this.capacity) throw new RelayRpcError("busy");
@@ -64,7 +63,7 @@ export class RelayRpc {
           }
         }
       };
-      this.#pending.set(id, { resolve, reject, signal, onAbort, acceptReply });
+      this.#pending.set(id, { resolve, reject, signal, onAbort, onReply });
       signal.addEventListener("abort", onAbort, { once: true });
       try {
         this.#write({ id, method, payload });
@@ -94,11 +93,9 @@ export class RelayRpc {
         this.#incoming.get(id)?.abort();
         return;
       }
-      // The whole frame is already resident. Check its original wire size
-      // before handing the result to the caller, without serializing it again.
-      if (this.#pending.get(id)?.acceptReply?.(bytes) === false)
-        this.#settle(id, undefined, "reply_refused");
-      else if ("error" in frame)
+      // The entire frame is resident, including the UTF-8 envelope.
+      this.#pending.get(id)?.onReply?.(bytes);
+      if ("error" in frame)
         this.#settle(
           id,
           undefined,

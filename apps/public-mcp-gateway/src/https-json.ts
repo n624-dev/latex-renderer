@@ -1,3 +1,4 @@
+import type { ReplyAccount } from "./dispatch-capacity.js";
 import { DispatchFailure } from "./renderer-dispatch.js";
 import { request as httpsRequest } from "node:https";
 import {
@@ -13,6 +14,7 @@ export interface HttpsJsonRequest {
   trustedOrigin: string;
   signal: AbortSignal;
   maxResponseBytes: number;
+  reply?: ReplyAccount | undefined;
   accept?: string;
   protocolVersion?: string;
   acceptance?: { before: number; remainingMs: () => number };
@@ -160,10 +162,24 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             return;
           }
           const chunks: Buffer[] = [];
+          const declared = Number(
+            response.headers["content-length"] ?? maxResponseBytes,
+          );
+          const bound =
+            Number.isSafeInteger(declared) && declared > 0
+              ? declared
+              : maxResponseBytes;
           let size = 0;
+          let waiting: Promise<void> | undefined;
+          const fail = (error: unknown) => {
+            reject(
+              error instanceof Error ? error : new HttpsUnavailableError(),
+            );
+            response.destroy();
+          };
           response.on("data", (chunk: Buffer) => {
             size += chunk.length;
-            if (size > maxResponseBytes) {
+            if (size > bound) {
               if (acceptance) recordCapacity({ capacityRefusal: "oversize" });
               reject(
                 failure ??
@@ -175,10 +191,26 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
               return;
             }
             chunks.push(chunk);
+            if (!options.reply) return;
+            try {
+              signal.throwIfAborted();
+              const ready = options.reply.read(size, bound, signal);
+              if (ready) {
+                response.pause();
+                waiting = ready.then(() => {
+                  signal.throwIfAborted();
+                  if (!response.destroyed) response.resume();
+                });
+                void waiting.catch(fail);
+              }
+            } catch (error) {
+              fail(error);
+            }
           });
           response.once("error", reject);
-          response.once("end", () => {
+          const finish = () => {
             try {
+              options.reply?.complete(size);
               const text = Buffer.concat(chunks, size).toString("utf8");
               const payload = mcpEventStream
                 ? parseMcpEventStream(text)
@@ -203,6 +235,11 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
                   new InvalidJsonResponse("Malformed upstream JSON response"),
               );
             }
+          };
+          // Node can emit end for the last chunk while reads are paused.
+          response.once("end", () => {
+            if (waiting) void waiting.then(finish, fail);
+            else finish();
           });
         },
       );

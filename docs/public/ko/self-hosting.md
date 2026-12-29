@@ -6,8 +6,8 @@ description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "5e638910d3f3"
-translatedFrom: "5df9d74c31b4"
+revision: "e43c5750cb0c"
+translatedFrom: "365ee5860db3"
 ---
 
 ## 설치 옵션 {#現在の提供状況}
@@ -141,9 +141,9 @@ OpenAI는 파일 전송 호스트를 명시하지 않습니다. 호스트가 바
 
 외부로 연결하는 에이전트에서는 게이트웨이가 파일을 가져옵니다. `GATEWAY_FILE_ORIGINS` 설정이 없으면 `https://files.oaiusercontent.com` 만 허용하고, 값이 비어 있으면 가져오기를 끕니다. 검증한 출처를 쉼표로 구분해 지정하거나 ChatGPT에는 `GATEWAY_FILE_ORIGINS=*` 를 사용합니다. 같은 [접근 규칙과 제외 조건](#chatgpt-attachments)이 적용됩니다. 다시 시작한 뒤 도구를 새로 고치고 ZIP과 PDF로 확인합니다.
 
-- 일반 호출과 대용량 호출은 `GATEWAY_MAX_OPERATIONS` (프로세스당 256건)과 `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (보통 프로필당 32건) 한도를 공유합니다. 각각 `0` 으로 제한을 해제할 수 있습니다. 기존 `GATEWAY_MAX_OPERATIONS=2` 설정이 있으면 값을 높이거나 삭제해야 두 건을 넘길 수 있습니다.
+- 일반 호출은 `GATEWAY_MAX_OPERATIONS` (프로세스당 256건)과 `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (보통 프로필당 32건) 한도를 공유합니다. 각각 `0` 으로 제한을 해제할 수 있습니다. 기존 `GATEWAY_MAX_OPERATIONS=2` 설정이 있으면 값을 높이거나 삭제해야 두 건을 넘길 수 있습니다.
 - `GATEWAY_QUEUE_WAIT_MS` 는 보통 10000밀리초까지 대기하며 `0` 이면 즉시 거부합니다. 대기 건수는 `GATEWAY_MAX_QUEUED` (전체 16건)와 `GATEWAY_MAX_QUEUED_PER_PROFILE` (보통 프로필당 4건)로 제한합니다. 대기열이 가득 차거나 대기 시간이 지나면 게이트웨이가 `gateway_busy`를 반환합니다.
-- `GATEWAY_LARGE_BUDGET_BYTES` 는 생략해도 적용됩니다. 기본 48 MiB에서 응답당 24 MiB를 사용하면 동시에 두 건, 프로필당 한 건(`GATEWAY_MAX_LARGE_PER_PROFILE`)이 가능합니다. 전송 바이트만 계산합니다. [서비스 메모리 한도](#service-memory-limits)와 [전체 설정표](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)를 확인하세요.
+- `GATEWAY_ORDINARY_RESPONSE_BYTES`(기본 160 KiB)를 넘는 응답은 전체 크기를 `GATEWAY_LARGE_BUDGET_BYTES`(기본 48 MiB)에 포함합니다. `GATEWAY_MAX_RESPONSE_BYTES`는 응답 하나의 한도입니다(예시 24 MiB). 전체 한도 또는 프로필별 한도(`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`)에 도달하면 새 호출과 HTTPS 및 에이전트 파일 채널의 읽기가 대기합니다. 취소는 계속 가능합니다. 큰 응답의 전송 제한 시간(`GATEWAY_REPLY_DELIVERY_MS`)은 기본 60초입니다. [서비스 메모리 한도](#service-memory-limits)와 [전체 설정표](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)를 확인하세요.
 
 기본값 `GATEWAY_NATIVE_UPLOADS=off` 에서는 직접 업로드를 숨깁니다. `test` 는 목록의 프로필에, `on` 은 모든 프로필에 제공하며 두 경우 모두 `mcp:render` 권한이 필요합니다. 모든 권한을 부여하면 기본 74개, 업로드 허용 시 77개 도구를 사용할 수 있습니다. 다운로드와 URL 가져오기는 별개입니다.
 

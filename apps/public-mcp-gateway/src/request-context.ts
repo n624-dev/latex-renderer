@@ -55,52 +55,100 @@ export function withGatewayRequestId<T>(
   return context.run({ requestId, capacity, outgoing, mcp }, action);
 }
 
+// A legacy SSE response may have returned before the first charge. Capture
+// the HTTP destination here and arm only when a reply is ready to deliver.
+export function replyDelivery(ms: number) {
+  const outgoing = context.getStore()?.outgoing;
+  const expiry = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  function expire() {
+    if (!timer) return;
+    outgoing?.destroy();
+    expiry.abort(new Error("Reply delivery timed out"));
+  }
+  return {
+    signal: expiry.signal,
+    expire,
+    ready() {
+      if (timer || expiry.signal.aborted) return;
+      timer = setTimeout(expire, ms).unref();
+    },
+    clear() {
+      clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
+
 // Node may buffer the last write after the response stream closes.
 // In-process callers own the bytes once they consume or cancel the body.
 export function handoff(
   response: Response,
   signal: AbortSignal,
   release: () => void,
+  delivery?: ReturnType<typeof replyDelivery>,
 ) {
   const outgoing = context.getStore()?.outgoing;
+  let finished = false;
+  let ended = false;
+  let output: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const reader = response.body?.getReader();
   function finish() {
-    signal.removeEventListener("abort", finish);
-    outgoing?.off("finish", finish);
-    outgoing?.off("close", finish);
+    if (finished) return;
+    finished = true;
+    signal.removeEventListener("abort", stop);
+    outgoing?.off("finish", stop);
+    outgoing?.off("close", stop);
+    delivery?.clear();
     release();
   }
-  if (
-    !response.body ||
-    signal.aborted ||
-    outgoing?.destroyed ||
-    outgoing?.writableFinished
-  ) {
+  function stop() {
+    finish();
+    if (ended) return;
+    ended = true;
+    // A normal end would make an interrupted download look complete.
+    if (delivery?.signal.aborted) output?.error(delivery.signal.reason);
+    else if (signal.aborted)
+      output?.error(new Error("Response delivery interrupted"));
+    else output?.close();
+    void reader?.cancel().catch(() => {});
+  }
+  if (!reader) {
     finish();
     return response;
   }
-  signal.addEventListener("abort", finish, { once: true });
-  if (outgoing) {
-    outgoing.once("finish", finish);
-    outgoing.once("close", finish);
-    return response;
-  }
-  const reader = response.body.getReader();
+  signal.addEventListener("abort", stop, { once: true });
+  outgoing?.once("finish", stop);
+  outgoing?.once("close", stop);
   return new Response(
     new ReadableStream<Uint8Array>(
       {
+        start(controller) {
+          output = controller;
+          if (
+            signal.aborted ||
+            outgoing?.destroyed ||
+            outgoing?.writableFinished
+          )
+            stop();
+        },
         async pull(controller) {
           try {
             const { done, value } = await reader.read();
+            if (ended) return;
             if (done) {
-              finish();
+              ended = true;
+              if (!outgoing) finish();
               controller.close();
             } else controller.enqueue(value);
           } catch (error) {
+            ended = true;
             finish();
             controller.error(error);
           }
         },
         cancel(reason) {
+          ended = true;
           finish();
           return reader.cancel(reason);
         },
@@ -136,10 +184,20 @@ export function bodyWithGatewayRequestId(
     console.error(failure);
   }
   // The reader can close while the final write is still buffered.
-  outgoing?.once("close", () => {
-    if (!outgoing.writableFinished) reportFailure();
-  });
-  if (outgoing?.destroyed && !outgoing.writableFinished) reportFailure();
+  if (outgoing && !outgoing.writableFinished) {
+    const closed = () => {
+      outgoing.off("finish", sent);
+      if (!outgoing.writableFinished) reportFailure();
+    };
+    const sent = () => {
+      outgoing.off("close", closed);
+    };
+    if (outgoing.destroyed) reportFailure();
+    else {
+      outgoing.once("finish", sent);
+      outgoing.once("close", closed);
+    }
+  }
   return new ReadableStream<Uint8Array>(
     {
       pull: (controller) =>

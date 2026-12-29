@@ -225,7 +225,7 @@ export function createHttpsDispatch(options: {
       transport,
       operation,
       signal,
-      ordinaryBytes,
+      reply,
       remainingMs = options.timeoutMs,
     }: Parameters<DispatchTransport>[0]) {
       if (transport.endpoint.kind !== "https")
@@ -285,10 +285,8 @@ export function createHttpsDispatch(options: {
           url: new URL(rendererRelayOperationPath, connection.issuer),
           trustedOrigin: connection.issuer,
           bearer: current.accessToken,
-          maxResponseBytes: Math.min(
-            ordinaryBytes ?? Infinity,
-            options.maxResponseBytes,
-          ),
+          maxResponseBytes: options.maxResponseBytes,
+          reply,
           acceptance,
           signal: requestSignal,
           onMaintenance: (active) => {
@@ -360,6 +358,7 @@ export function createHttpsDispatch(options: {
       transport: ConnectionTransport,
       input: RendererRelayDownloadRequest,
       signal: AbortSignal,
+      reply?: Parameters<DispatchTransport>[0]["reply"],
     ) {
       if (transport.endpoint.kind !== "https")
         throw new DispatchFailure("invalid_operation");
@@ -387,6 +386,7 @@ export function createHttpsDispatch(options: {
           trustedOrigin: connection.issuer,
           bearer: current.accessToken,
           maxResponseBytes: options.maxResponseBytes,
+          reply,
           signal: requestSignal,
           onMaintenance: (active) => {
             maintenance = active;

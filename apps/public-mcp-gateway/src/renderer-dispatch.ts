@@ -26,10 +26,11 @@ import {
   DispatchCapacity,
   DispatchFailure,
   dispatchLimits,
-  ordinaryTool,
+  type ReplyAccount,
+  type DispatchMode,
   type DispatchLimits,
 } from "./dispatch-capacity.js";
-import { handoff, recordCapacity } from "./request-context.js";
+import { handoff, recordCapacity, replyDelivery } from "./request-context.js";
 
 export function invalidOperation(message: string) {
   return {
@@ -50,8 +51,7 @@ interface DestinationRequest {
   operation: RendererRelayOperation;
   signal: AbortSignal;
   remainingMs?: number;
-  ordinaryBytes?: number;
-  acceptReply?: (bytes: number) => boolean;
+  reply?: ReplyAccount;
 }
 
 export type DispatchTransport = (
@@ -91,6 +91,7 @@ export class RendererDispatch {
   readonly #request = new AsyncLocalStorage<{
     deadline: number;
     releases: Set<() => void>;
+    delivery: ReturnType<typeof replyDelivery>;
     end: AbortController;
     authenticate: (() => ConnectionAuthorization | undefined) | undefined;
     dispatched: boolean;
@@ -134,14 +135,29 @@ export class RendererDispatch {
       https: DispatchTransport;
       agent: DispatchTransport;
     },
-    capacity: number | DispatchLimits,
+    capacity: number | DispatchLimits | DispatchCapacity,
     private readonly clock = Date.now,
   ) {
-    this.#slots = new DispatchCapacity(
-      typeof capacity === "number"
-        ? dispatchLimits({ GATEWAY_MAX_OPERATIONS: String(capacity) })
-        : capacity,
-    );
+    this.#slots =
+      capacity instanceof DispatchCapacity
+        ? capacity
+        : new DispatchCapacity(
+            typeof capacity === "number"
+              ? dispatchLimits({ GATEWAY_MAX_OPERATIONS: String(capacity) })
+              : capacity,
+          );
+  }
+
+  get responseBytes() {
+    return this.#slots.replies.used;
+  }
+
+  streamBuffer(profile: string) {
+    return this.#slots.replies.stream(profile);
+  }
+
+  delivery() {
+    return replyDelivery(this.#slots.limits.deliveryMs);
   }
 
   async serve(
@@ -150,10 +166,12 @@ export class RendererDispatch {
     action: (hold: (release: () => void) => void) => Promise<Response>,
     authenticate?: () => ConnectionAuthorization | undefined,
   ): Promise<Response> {
-    signal = AbortSignal.any([signal, this.shutdownSignal]);
+    const delivery = this.delivery();
+    signal = AbortSignal.any([signal, this.shutdownSignal, delivery.signal]);
     signal.throwIfAborted();
     const releases = new Set<() => void>();
     const state = {
+      delivery,
       authenticate,
       deadline: performance.now() + this.#slots.limits.timeoutMs,
       dispatched: false,
@@ -162,6 +180,7 @@ export class RendererDispatch {
       end: new AbortController(),
     };
     const release = () => {
+      delivery.clear();
       state.end.abort();
       for (const done of releases) done();
       releases.clear();
@@ -173,14 +192,18 @@ export class RendererDispatch {
     signal.addEventListener("abort", release, { once: true });
     try {
       // Legacy SSE can return headers before the tool has even been admitted.
-      const response = await this.#request.run(state, action, hold);
+      const response = await abortable(delivery.signal, async () => {
+        const result = await this.#request.run(state, action, hold);
+        if (delivery.signal.aborted) void result.body?.cancel().catch(() => {});
+        return result;
+      });
       // Discovery, profile and cached replies can be answered entirely here.
       if (!state.dispatched && response.ok)
         state.stopped =
           (await this.#request.run(state, () =>
             this.availability(token, signal),
           )) === "stopped";
-      if (!state.stopped) return handoff(response, signal, release);
+      if (!state.stopped) return handoff(response, signal, release, delivery);
       void response.body?.cancel().catch(() => {});
       release();
       return lockdownResponse();
@@ -303,7 +326,7 @@ export class RendererDispatch {
     token: ConnectionAuthorization,
     operation: RendererRelayOperation,
     signal: AbortSignal,
-    mode?: "advisory" | "poll",
+    mode?: "advisory" | { charged: boolean } | "continuation",
   ): Promise<unknown> {
     const request = this.#request.getStore();
     if (request) request.dispatched = true;
@@ -335,6 +358,7 @@ export class RendererDispatch {
           this.#statusWaits.set(token.profileId, count + 1);
         }
         try {
+          const poll = { charged: false };
           let delayMs = waitSeconds === 1 ? 500 : 1000;
           return await waitForJobStatus(
             (readSignal) =>
@@ -342,9 +366,9 @@ export class RendererDispatch {
                 token,
                 { ...operation, arguments: args },
                 readSignal,
-                waiting ? "poll" : undefined,
+                waiting ? poll : undefined,
               ),
-            (reply) => this.#pollStatus(reply),
+            (reply) => (poll.charged ? undefined : this.#pollStatus(reply)),
             waitSeconds,
             AbortSignal.any([
               signal,
@@ -387,11 +411,13 @@ export class RendererDispatch {
       throw new DispatchFailure("invalid_operation");
     const scope = tool ? rendererMcpToolPolicies[tool].scope : "mcp:read";
     const optional = probe || mode === "advisory";
-    const ordinary =
-      operation.method === "tools/call" && ordinaryTool(operation.name);
     const type =
-      tool === "cancel_render" ? "cancel" : ordinary ? "ordinary" : "large";
-    const { ordinaryBytes } = this.#slots.limits;
+      tool === "cancel_render"
+        ? "cancel"
+        : mode === "continuation"
+          ? "continuation"
+          : "work";
+
     return this.#run(
       token,
       probe ? null : scope,
@@ -399,7 +425,7 @@ export class RendererDispatch {
       signal,
       deadline,
       optional,
-      async ({ authorization, transport }, signal, remainingMs, promote) => {
+      async ({ authorization, transport }, signal, remainingMs, reply) => {
         try {
           const send = () =>
             this.transports[transport.endpoint.kind]({
@@ -408,11 +434,7 @@ export class RendererDispatch {
               operation,
               signal,
               remainingMs,
-              ...(ordinary && {
-                ordinaryBytes,
-                acceptReply: (bytes: number) =>
-                  bytes <= ordinaryBytes || promote(),
-              }),
+              reply,
             });
           // The attachment relay knows whether the final digest was sent.
           // Let it distinguish an interrupted intake from an uncertain write.
@@ -421,7 +443,9 @@ export class RendererDispatch {
             isAttachmentCall(operation)
           )
             return await send();
-          return await abortable(signal, send);
+          const result = await abortable(signal, send);
+          if (typeof mode === "object") mode.charged = reply.charged;
+          return result;
         } catch (error) {
           if (error instanceof DispatchFailure) {
             if (request && error.code === "LOCKDOWN") request.stopped = true;
@@ -436,12 +460,13 @@ export class RendererDispatch {
           );
         }
       },
-      (reply) => {
+      (reply, charged) => {
         if (optional || !request) return false;
+        if (charged) return true;
         // Tool failures are reduced to fixed public recovery fields. An
         // expired attachment can then probe peer support without nesting.
         if (tool && failedTool.safeParse(reply).success) return false;
-        if (mode !== "poll") return true;
+        if (typeof mode !== "object") return true;
         const status = this.#pollStatus(reply);
         return !status || terminalJobStatuses.has(status);
       },
@@ -468,6 +493,7 @@ export class RendererDispatch {
     token: ConnectionAuthorization,
     signal: AbortSignal,
     read: () => T,
+    bytes: number,
   ) {
     const request = this.#request.getStore();
     if (request) {
@@ -478,11 +504,24 @@ export class RendererDispatch {
     return this.#run(
       token,
       "mcp:render",
-      "large",
+      "work",
       AbortSignal.any([signal, request?.end.signal ?? this.shutdownSignal]),
       request?.deadline ?? performance.now() + this.#slots.limits.timeoutMs,
       false,
-      () => Promise.resolve(read()),
+      async (_route, timed, _remaining, account) => {
+        const waiting = account.read("cached", bytes, timed);
+        if (waiting) {
+          await waiting;
+          timed.throwIfAborted();
+          const current = request?.authenticate
+            ? request.authenticate()
+            : token;
+          if (!current || current.id !== token.id)
+            throw new DispatchFailure("connection_revoked");
+          this.#destination(current, "mcp:render");
+        }
+        return read();
+      },
       () => true,
     );
   }
@@ -495,25 +534,30 @@ export class RendererDispatch {
       current: ConnectionAuthorization,
       transport: ConnectionTransport,
       signal: AbortSignal,
+      account: ReplyAccount,
     ) => Promise<T>,
     close = false,
   ) {
     return this.#run(
       token,
       "mcp:read",
-      "large",
+      "work",
       AbortSignal.any([signal, this.shutdownSignal]),
       performance.now() + this.#slots.limits.timeoutMs,
       close,
-      ({ authorization, transport }, signal) =>
-        abortable(signal, () => pull(authorization, transport, signal)),
+      ({ authorization, transport }, signal, _remaining, account) =>
+        abortable(signal, () =>
+          pull(authorization, transport, signal, account),
+        ),
+      undefined,
+      true,
     );
   }
 
   async #run<T>(
     token: ConnectionAuthorization,
     scope: RendererMcpScope | null,
-    type: "ordinary" | "large" | "cancel",
+    type: DispatchMode,
     signal: AbortSignal,
     deadline: number,
     advisory: boolean,
@@ -524,9 +568,10 @@ export class RendererDispatch {
       },
       signal: AbortSignal,
       remainingMs: number,
-      promote: () => boolean,
+      account: ReplyAccount,
     ) => Promise<T>,
-    retain?: (reply: unknown) => boolean,
+    retain?: (reply: unknown, charged: boolean) => boolean,
+    stream = false,
   ) {
     let route = this.#destination(token, scope);
     const admission = this.#slots.acquire(
@@ -537,6 +582,14 @@ export class RendererDispatch {
       advisory,
     );
     const lease = admission instanceof Promise ? await admission : admission;
+    const account = this.#slots.replies.open(
+      token.profileId,
+      stream ? "stream" : type,
+    );
+    const release = () => {
+      account.release();
+      lease.release();
+    };
     let held = false;
     try {
       if (admission instanceof Promise) {
@@ -561,15 +614,20 @@ export class RendererDispatch {
       if (remainingMs <= 0 || signal.aborted)
         throw new DispatchFailure("operation_expired");
       const timed = AbortSignal.any([signal, AbortSignal.timeout(remainingMs)]);
-      const reply = await send(route, timed, remainingMs, lease.promote);
+      const reply = await send(route, timed, remainingMs, account);
       const request = this.#request.getStore();
-      if (request && !request.end.signal.aborted && retain?.(reply)) {
-        request.releases.add(lease.release);
+      if (
+        request &&
+        !request.end.signal.aborted &&
+        retain?.(reply, account.charged)
+      ) {
+        request.releases.add(release);
+        if (account.charged) request.delivery.ready();
         held = true;
       }
       return reply;
     } finally {
-      if (!held) lease.release();
+      if (!held) release();
     }
   }
 

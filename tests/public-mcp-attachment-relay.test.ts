@@ -106,7 +106,6 @@ async function fixture(
     nativeUploads?: boolean;
     concurrency?: number;
     agentCapacity?: number;
-    largePerProfile?: number;
     agent?: typeof createAgent;
     gateway?: typeof createGateway;
     renderer?: typeof createLocalRelay;
@@ -167,9 +166,6 @@ async function fixture(
         {
           GATEWAY_MAX_OPERATIONS: String(options.concurrency ?? 2),
           GATEWAY_MAX_OPERATIONS_PER_PROFILE: String(options.concurrency ?? 2),
-          GATEWAY_MAX_LARGE_PER_PROFILE: String(
-            options.largePerProfile ?? options.concurrency ?? 2,
-          ),
           GATEWAY_MAX_TRANSFERS: String(options.concurrency ?? 2),
           GATEWAY_QUEUE_WAIT_MS: "0",
         },
@@ -1063,11 +1059,122 @@ it("requires a matching final length and digest before publication", async () =>
   }
 });
 
-it("keeps ordinary calls on the file socket and refuses oversized replies at the profile share", async () => {
+it("starts twenty capability calls on one profile before any agent reply", async () => {
+  const f = await fixture((_req, res) => res.end(), {
+    concurrency: 20,
+    agentCapacity: 20,
+  });
+  const events = new EventEmitter();
+  const started = once(events, "started");
+  const release = once(events, "release");
+  let active = 0;
+  f.localFetch.mockClear().mockImplementation(async () => {
+    if (++active === 20) events.emit("started");
+    await release;
+    return Response.json({
+      result: { structuredContent: { success: true, result: { ready: true } } },
+    });
+  });
+  const calls = Array.from({ length: 20 }, () =>
+    f.invoke("get_renderer_capabilities", {}),
+  );
+  try {
+    await Promise.race([started, ...calls]);
+    expect(active).toBe(20);
+  } finally {
+    events.emit("release");
+  }
+  const results = await Promise.all(calls);
+  expect(f.localFetch).toHaveBeenCalledTimes(20);
+  for (const result of results) {
+    expect(result.error).toBeUndefined();
+    expect(result.result?.ready).toBe(true);
+  }
+});
+
+it("pauses actual file reads at the byte limit until HTTP delivery releases space", async () => {
   const f = await fixture((_req, res) => res.end(), {
     concurrency: 4,
     agentCapacity: 4,
-    largePerProfile: 1,
+    gateway: (options) =>
+      createGateway({
+        ...options,
+        limits: {
+          ...options.limits,
+          capacity: dispatchLimits(
+            {
+              GATEWAY_LARGE_BUDGET_BYTES: String(1024 ** 2),
+              GATEWAY_MAX_OPERATIONS: "4",
+              GATEWAY_MAX_OPERATIONS_PER_PROFILE: "4",
+            },
+            1024 ** 2,
+          ),
+        },
+      }),
+  });
+  const pause = vi.spyOn(prototype, "pause");
+  const resume = vi.spyOn(prototype, "resume");
+  const events = new EventEmitter();
+  const started = once(events, "started");
+  let count = 0;
+  const value = "x".repeat(600 * 1024);
+  f.localFetch.mockClear().mockImplementation(async () => {
+    const release = once(events, `release${count++}`);
+    if (count === 4) events.emit("started");
+    await release;
+    return Response.json({
+      result: { structuredContent: { success: true, result: { value } } },
+    });
+  });
+  const fetch = f.gateway.fetch;
+  const outgoing = Array.from(
+    { length: 4 },
+    () => new ServerResponse(new IncomingMessage(new Socket())),
+  );
+  const spy = vi.spyOn(f.gateway, "fetch");
+  for (const response of outgoing)
+    spy.mockImplementationOnce((request) => fetch(request, response));
+  const calls = outgoing.map((response) =>
+    f
+      .invoke("check_fonts", { names: ["Test"] })
+      .then((reply) => ({ response, reply })),
+  );
+  try {
+    await Promise.race([started, ...calls]);
+    expect(count).toBe(4);
+    // Gate writes separately so the agent's send limit cannot win the race.
+    events.emit("release0");
+    const remaining = new Set(calls);
+    for (let i = 0; i < 4; i++) {
+      const { call, answer } = await Promise.race(
+        [...remaining].map(async (call) => ({ call, answer: await call })),
+      );
+      remaining.delete(call);
+      expect(answer.reply.result?.value).toBe(value);
+      if (i === 0) {
+        // Keep the first response charged while another frame arrives.
+        events.emit("release1");
+        const second = await Promise.race(remaining);
+        expect(second.reply.result?.value).toBe(value);
+        expect(pause).toHaveBeenCalledOnce();
+        expect(resume).not.toHaveBeenCalled();
+      }
+      answer.response.emit("finish");
+      if (i === 0) expect(resume).toHaveBeenCalledOnce();
+      if (i === 1 || i === 2) events.emit(`release${i + 1}`);
+    }
+    expect(f.localFetch).toHaveBeenCalledTimes(4);
+  } finally {
+    for (let i = 0; i < 4; i++) events.emit(`release${i}`);
+    for (const response of outgoing) response.emit("close");
+    await Promise.allSettled(calls);
+  }
+});
+
+it("delivers small and above-threshold replies on the same busy file socket", async () => {
+  const f = await fixture((_req, res) => res.end(), {
+    concurrency: 4,
+    agentCapacity: 4,
   });
   const events = new EventEmitter();
   const started = once(events, "started");
@@ -1095,7 +1202,7 @@ it("keeps ordinary calls on the file socket and refuses oversized replies at the
       .mockResolvedValueOnce(answer(10))
       .mockResolvedValueOnce(answer(200000));
     expect((await read()).result?.value).toBe("x".repeat(10));
-    expect((await read()).error?.code).toBe("renderer_unavailable");
+    expect((await read()).result?.value).toBe("x".repeat(200000));
     expect(f.localFetch).toHaveBeenCalledTimes(3);
   } finally {
     events.emit("release");
@@ -1583,7 +1690,12 @@ type Write = (message: string, callback?: (error?: Error) => void) => void;
 const { prototype } = createRequire(
   new URL("../apps/public-mcp-gateway/package.json", import.meta.url),
 )("ws") as {
-  prototype: { send: Write; readonly bufferedAmount: number };
+  prototype: {
+    send: Write;
+    readonly bufferedAmount: number;
+    pause(): void;
+    resume(): void;
+  };
 };
 
 function nativeUploads(

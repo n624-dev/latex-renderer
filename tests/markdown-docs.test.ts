@@ -3,6 +3,7 @@ import { displayLocales } from "@latex-renderer/shared/locale";
 import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { serverArchive } from "../deploy/scripts/release-build-policy.mjs";
+import { escapeHtml } from "../apps/admin-web/src/templates-shared.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
@@ -204,25 +205,32 @@ describe("Markdown public documentation", () => {
       expect(table).toContain("`Claude's OAuth client (CIMD)`");
       expect(table).toContain("`" + gateway + "` | `" + gateway + "`");
       expect(markdown).toContain("`latex.example.com`");
-      const rows = table
+      const cells = table
         .split("\n")
         .filter((_, i) => i !== 1)
         .map((row) =>
           row
             .split("|")
             .slice(1, -1)
-            .map((cell) => cell.trim().replaceAll(/`|\*\*/g, "")),
+            .map((cell) => cell.trim()),
         );
+      const expectedRows = cells.map((row, index) => {
+        const tag = index === 0 ? "th" : "td";
+        return row.map((cell) => {
+          const content = escapeHtml(cell)
+            .replaceAll(/`([^`]+)`/g, "<code>$1</code>")
+            .replaceAll(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+          return `<${tag}>${content}</${tag}>`;
+        });
+      });
       const htmlRows = Array.from(
         markup.matchAll(/<tr>([\s\S]*?)<\/tr>/g),
-        ([, row]) =>
-          Array.from(
-            (row ?? "").matchAll(/<t[hd]>(.*?)<\/t[hd]>/g),
-            ([, cell]) =>
-              (cell ?? "").replaceAll(/<[^>]+>/g, "").replaceAll("&#39;", "'"),
-          ),
+        ([, row]) => (row ?? "").trim().split("\n"),
       );
-      expect(htmlRows).toEqual(rows);
+      expect(htmlRows).toEqual(expectedRows);
+      const rows = cells.map((row) =>
+        row.map((cell) => cell.replaceAll(/`|\*\*/g, "")),
+      );
       const [empty, none] = {
         ja: ["両方とも空欄", "なし"],
         en: ["Leave both empty", "None"],
@@ -363,7 +371,10 @@ describe("Markdown public documentation", () => {
         "GATEWAY_MAX_QUEUED",
         "GATEWAY_MAX_QUEUED_PER_PROFILE",
         "GATEWAY_LARGE_BUDGET_BYTES",
-        "GATEWAY_MAX_LARGE_PER_PROFILE",
+        "GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE",
+        "GATEWAY_REPLY_DELIVERY_MS",
+        "GATEWAY_ORDINARY_RESPONSE_BYTES",
+        "GATEWAY_MAX_RESPONSE_BYTES",
         "GATEWAY_NATIVE_UPLOADS=off",
         "GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS",
       ])
@@ -372,7 +383,10 @@ describe("Markdown public documentation", () => {
         /GATEWAY_MAX_OPERATIONS`.*256.*GATEWAY_MAX_OPERATIONS_PER_PROFILE.*32/,
       );
       expect(gateway).toMatch(/GATEWAY_QUEUE_WAIT_MS.*10000.*gateway_busy/);
-      expect(gateway).toMatch(/GATEWAY_LARGE_BUDGET_BYTES.*48 MiB.*24 MiB/);
+      expect(gateway).not.toContain("GATEWAY_MAX_LARGE_PER_PROFILE");
+      expect(gateway).toMatch(
+        /GATEWAY_ORDINARY_RESPONSE_BYTES.*160 KiB.*GATEWAY_LARGE_BUDGET_BYTES.*48 MiB.*GATEWAY_MAX_RESPONSE_BYTES.*24 MiB.*HTTPS/,
+      );
       expect(gateway).toMatch(
         /GATEWAY_NATIVE_UPLOADS=off.*`test`.*`on`.*`mcp:render`.*74.*77/,
       );

@@ -5597,7 +5597,6 @@ describe("public gateway wire", () => {
           {
             GATEWAY_MAX_OPERATIONS: "2",
             GATEWAY_MAX_OPERATIONS_PER_PROFILE: "2",
-            GATEWAY_MAX_LARGE_PER_PROFILE: "2",
           },
           1024 ** 2,
           60000,
@@ -5661,6 +5660,7 @@ describe("public gateway wire", () => {
       if (scenario.startsWith("resumed"))
         await expect(response?.text()).rejects.toThrow();
       else expect(await response?.text()).toBe(pdf.toString());
+      expect(dispatch.responseBytes).toBe(0);
       releaseSlot();
       await busy;
     } finally {
@@ -5692,6 +5692,10 @@ describe("public gateway wire", () => {
           if (input.operation.name === "check_renderer_availability")
             return probe(input);
           appended = input.operation.name === "upload_source_chunk";
+          if (appended)
+            expect(dispatch.responseBytes).toBe(
+              pdf.length + pdf.toString("base64").length,
+            );
           const upload = {
             uploadId: "source_" + "a".repeat(32),
             expectedBytes: pdf.length,
@@ -5758,6 +5762,7 @@ describe("public gateway wire", () => {
           }),
         );
         expect(probe).toHaveBeenCalledTimes(2);
+        expect(dispatch.responseBytes).toBe(0);
         expect(appended).toBe(scenario !== "resumed");
         expect(response?.status).toBe(scenario === "resumed" ? 503 : 204);
         if (scenario === "resumed")

@@ -6,8 +6,8 @@ description: Wählen Sie eine unterstützte Konfiguration, bereiten Sie den Host
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "270dfcb24050"
-translatedFrom: "5df9d74c31b4"
+revision: "0da30761ab66"
+translatedFrom: "365ee5860db3"
 ---
 
 ## Installationsmöglichkeiten {#現在の提供状況}
@@ -141,9 +141,9 @@ Bearbeiten Sie `/etc/latex-renderer-mcp-gateway/gateway.env`. Pausieren Sie neue
 
 Bei ausgehenden Agenten ruft das Gateway die Dateien ab. Fehlt `GATEWAY_FILE_ORIGINS`, ist nur `https://files.oaiusercontent.com` erlaubt. Ein leerer Wert deaktiviert den Import. Nutzen Sie geprüfte Ursprünge mit Kommatrennung oder für ChatGPT `GATEWAY_FILE_ORIGINS=*`. Es gelten dieselben [Zugriffsregeln und Ausschlüsse](#chatgpt-attachments). Aktualisieren Sie nach dem Neustart die Werkzeuge und testen Sie ZIP und PDF.
 
-- Normale und große Aufrufe teilen sich `GATEWAY_MAX_OPERATIONS` (256 pro Prozess) und `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (meist 32 pro Profil). `0` hebt die jeweilige Grenze auf. Erhöhen oder entfernen Sie ein altes `GATEWAY_MAX_OPERATIONS=2`, sonst bleibt es bei zwei Aufrufen.
+- Reguläre Aufrufe teilen sich `GATEWAY_MAX_OPERATIONS` (256 pro Prozess) und `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (meist 32 pro Profil). `0` hebt die jeweilige Grenze auf. Erhöhen oder entfernen Sie ein altes `GATEWAY_MAX_OPERATIONS=2`, sonst bleibt es bei zwei Aufrufen.
 - `GATEWAY_QUEUE_WAIT_MS` erlaubt normalerweise 10000 ms Wartezeit, `0` lehnt sofort ab. `GATEWAY_MAX_QUEUED` (16 insgesamt) und `GATEWAY_MAX_QUEUED_PER_PROFILE` (meist 4 pro Profil) begrenzen die Warteschlange. Ist die Warteschlange voll oder die Wartezeit abgelaufen, meldet das Gateway `gateway_busy`.
-- `GATEWAY_LARGE_BUDGET_BYTES` gilt auch ohne Eintrag. Bei 48 MiB und 24 MiB pro Antwort sind zwei große Aufrufe gleichzeitig möglich, einer pro Profil (`GATEWAY_MAX_LARGE_PER_PROFILE`). Das zählt nur Übertragungsdaten. Beachten Sie die [Speichergrenzen der Dienste](#service-memory-limits) und die [vollständige Einstellungstabelle](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+- Antworten über `GATEWAY_ORDINARY_RESPONSE_BYTES` (Standard 160 KiB) zählen vollständig zu `GATEWAY_LARGE_BUDGET_BYTES` (Standard 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begrenzt jede Antwort (im Beispiel 24 MiB). Ist das Gesamtlimit oder das Profillimit (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) erreicht, warten neue Aufrufe und Lesevorgänge über HTTPS und den Dateikanal des Agenten. Abbrechen bleibt möglich. Für die Übertragung großer Antworten gelten standardmäßig 60 Sekunden (`GATEWAY_REPLY_DELIVERY_MS`). Beachten Sie die [Speichergrenzen der Dienste](#service-memory-limits) und die [vollständige Einstellungstabelle](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` blendet native Uploads standardmäßig aus. `test` gilt für aufgeführte Profile, `on` für alle. Beide setzen `mcp:render` voraus. Mit allen Rechten sehen Sie standardmäßig 74 Werkzeuge, mit Uploads 77. Downloads und URL-Importe sind unabhängig davon.
 

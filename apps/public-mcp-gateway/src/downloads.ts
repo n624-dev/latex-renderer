@@ -1,3 +1,4 @@
+import type { ReplyAccount } from "./dispatch-capacity.js";
 import { randomUUID } from "node:crypto";
 import {
   attachmentDisposition,
@@ -66,6 +67,7 @@ export function createDownloads(options: {
     transport: ConnectionTransport,
     request: RendererRelayDownloadRequest,
     signal: AbortSignal,
+    account?: ReplyAccount,
   ) => Promise<unknown>;
 }) {
   const now = options.clock ?? Date.now;
@@ -135,10 +137,17 @@ export function createDownloads(options: {
     }
     active++;
     let released = false;
+    const delivery = options.dispatch?.delivery();
+    const output = options.dispatch?.streamBuffer(auth.profileId);
     const transfer = new AbortController();
-    const caller = options.dispatch
-      ? AbortSignal.any([request.signal, options.dispatch.shutdownSignal])
-      : request.signal;
+    const caller =
+      options.dispatch && delivery
+        ? AbortSignal.any([
+            request.signal,
+            options.dispatch.shutdownSignal,
+            delivery.signal,
+          ])
+        : request.signal;
     const signal = AbortSignal.any([caller, transfer.signal]);
     const stream: {
       stopped: boolean;
@@ -159,6 +168,8 @@ export function createDownloads(options: {
     const release = () => {
       if (released) return;
       released = true;
+      delivery?.clear();
+      output?.release();
       transfer.abort();
       watch?.close();
       if (transferStarted) void closeTransfer();
@@ -167,14 +178,17 @@ export function createDownloads(options: {
       clearTimeout(expiryTimer);
     };
     const expiryTimer = setTimeout(
-      release,
+      () => {
+        delivery?.expire();
+        release();
+      },
       Math.max(1, expires - now()),
     ).unref();
     caller.addEventListener("abort", release, { once: true });
 
     async function closeTransfer() {
       try {
-        // Let an aborted pull relinquish this profile's large slot first.
+        // Let an aborted pull relinquish this profile's dispatch slot first.
         await pending?.catch(() => {});
         await requestChunk(0, 0, new AbortController().signal, true);
       } catch {
@@ -210,6 +224,7 @@ export function createDownloads(options: {
         current: ConnectionAuthorization,
         transport: ConnectionTransport,
         signal: AbortSignal,
+        account?: ReplyAccount,
       ) {
         signal.throwIfAborted();
         if (!close && expires <= now())
@@ -230,6 +245,7 @@ export function createDownloads(options: {
               : { transfer: { id: transferId, ...(close ? { close } : {}) } }),
           },
           signal,
+          account,
         );
         if (
           isRecord(result) &&
@@ -324,6 +340,8 @@ export function createDownloads(options: {
             },
             async pull(controller) {
               try {
+                delivery?.clear();
+                output?.resize(0);
                 const length = Math.min(chunkBytes, span.to - offset + 1);
                 const chunk = await pull(offset, length);
                 const bytes = Buffer.from(chunk.data, "base64");
@@ -333,8 +351,11 @@ export function createDownloads(options: {
                   bytes.toString("base64") !== chunk.data
                 )
                   throw new Error("Incomplete renderer download");
+                output?.resize(bytes.length + chunk.data.length);
                 if (offset + length > span.to) await watch?.check();
+                output?.resize(bytes.length);
                 signal.throwIfAborted();
+                delivery?.ready();
                 controller.enqueue(bytes);
                 offset += bytes.length;
                 if (offset > span.to) {
@@ -357,6 +378,7 @@ export function createDownloads(options: {
         ),
         caller,
         release,
+        delivery,
       );
     } catch (error) {
       release();

@@ -6,8 +6,8 @@ description: Välj en konfiguration som stöds, förbered värden och installera
 navOrder: 63
 updated: "2026-12-29"
 since: "v1.2.0"
-revision: "9a20124d5540"
-translatedFrom: "5df9d74c31b4"
+revision: "c12708041cf0"
+translatedFrom: "365ee5860db3"
 ---
 
 ## Installationsalternativ {#現在の提供状況}
@@ -141,9 +141,9 @@ Redigera `/etc/latex-renderer-mcp-gateway/gateway.env`. Pausa nya uppladdningar 
 
 Med en utgående agent hämtar gatewayen filerna. Utan `GATEWAY_FILE_ORIGINS` tillåts bara `https://files.oaiusercontent.com`. Ett tomt värde stänger av importen. Använd verifierade ursprung med kommatecken emellan eller `GATEWAY_FILE_ORIGINS=*` för ChatGPT. Samma [åtkomstregler och undantag](#chatgpt-attachments) gäller. Uppdatera verktygen efter omstart och testa ZIP och PDF.
 
-- Vanliga och stora anrop delar `GATEWAY_MAX_OPERATIONS` (256 per process) och `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normalt 32 per profil). `0` tar bort respektive gräns. Höj eller ta bort en tidigare `GATEWAY_MAX_OPERATIONS=2` för att tillåta fler än två anrop.
+- Anrop delar `GATEWAY_MAX_OPERATIONS` (256 per process) och `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normalt 32 per profil). `0` tar bort respektive gräns. Höj eller ta bort en tidigare `GATEWAY_MAX_OPERATIONS=2` för att tillåta fler än två anrop.
 - `GATEWAY_QUEUE_WAIT_MS` tillåter normalt 10000 ms väntetid. `0` ger avslag direkt. `GATEWAY_MAX_QUEUED` (16 totalt) och `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalt 4 per profil) begränsar kön. Om kön är full eller väntetiden går ut svarar gatewayen med `gateway_busy`.
-- `GATEWAY_LARGE_BUDGET_BYTES` gäller även om du utelämnar inställningen. Med 48 MiB och 24 MiB per svar ryms två stora anrop samtidigt, ett per profil (`GATEWAY_MAX_LARGE_PER_PROFILE`). Bara överförda byte räknas här. Se [tjänsternas minnesgränser](#service-memory-limits) och [alla inställningar](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+- Svar över `GATEWAY_ORDINARY_RESPONSE_BYTES` (normalt 160 KiB) räknas i sin helhet mot `GATEWAY_LARGE_BUDGET_BYTES` (normalt 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begränsar varje svar (24 MiB i exemplet). När den totala gränsen eller profilgränsen (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) nås får nya anrop och läsningar via HTTPS och agentens filkanal vänta. Det går fortfarande att avbryta. Stora svar måste som standard levereras inom 60 sekunder (`GATEWAY_REPLY_DELIVERY_MS`). Se [tjänsternas minnesgränser](#service-memory-limits) och [alla inställningar](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` döljer direktuppladdning som standard. `test` gäller angivna profiler och `on` alla profiler. Båda kräver `mcp:render`. Med alla behörigheter får du normalt 74 verktyg och med uppladdning 77. Hämtningar och URL-import är oberoende av detta.
 

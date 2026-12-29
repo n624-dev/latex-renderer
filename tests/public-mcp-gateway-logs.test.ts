@@ -512,8 +512,32 @@ it("keeps payloads out of gateway logs during requests and failed download strea
           }),
         }),
       );
+    // The threshold starts accounting. The configured response cap still
+    // applies to the entire message, including for check_fonts.
+    const charges: boolean[] = [];
+    httpsRequest.mockImplementationOnce(async ({ reply, signal }) => {
+      if (!reply) throw new Error("Missing response accounting");
+      await reply.read(163840, 163841, signal);
+      charges.push(reply.charged);
+      await reply.read(163841, 163841, signal);
+      charges.push(reply.charged);
+      reply.complete(163841);
+      return {
+        result: {
+          structuredContent: {
+            success: true,
+            operation: "check_fonts",
+            result: { fonts: [{ name: requestBody, available: true }] },
+          },
+        },
+      };
+    });
     const held = await call();
-    expect(httpsRequest.mock.lastCall?.[0].maxResponseBytes).toBe(163840);
+    const sent = httpsRequest.mock.lastCall?.[0];
+    expect(sent?.body?.text).toContain('"check_fonts"');
+    expect(sent?.maxResponseBytes).toBe(1024 ** 2);
+    expect(charges).toEqual([false, true]);
+    expect(sent?.reply?.charged).toBe(true);
     const acquire = Reflect.get(DispatchCapacity.prototype, "acquire");
     let notify!: () => void;
     const queued = new Promise<void>((resolve) => {
@@ -531,7 +555,15 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     expect(admission).toHaveBeenCalledOnce();
     const refused = await call();
     expect(await refused.text()).toContain("gateway_busy");
-    await held.text();
+    expect(held.headers.get("Content-Type")).toMatch(/^text\/event-stream\b/i);
+    expect(httpsJson.parseMcpEventStream(await held.text())).toMatchObject({
+      jsonrpc: "2.0",
+      id: rpcId,
+      result: {
+        structuredContent: { success: true, operation: "check_fonts" },
+      },
+    });
+    expect(sent?.reply?.charged).toBe(false);
     const served = await waiting;
     await served.text();
     const entries = info.mock.calls.map(
