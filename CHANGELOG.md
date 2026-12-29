@@ -6,6 +6,7 @@
 
 - MCP guidance clarifies when to ask which document to use, how to download a PDF for external publication and how to find projects by name. Unknown argument errors suggest accepted fields without echoing input.
 - In compact mode, changing whether to keep older images for previews now leaves the web interface and APIs available after they go idle.
+- Update node-forge to 1.5.0.
 
 ## 1.12.0-rc.1 - 2026-12-28
 
