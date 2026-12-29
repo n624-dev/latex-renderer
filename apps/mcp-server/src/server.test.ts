@@ -532,7 +532,7 @@ describe("local MCP v2", () => {
       /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
     );
     expect(instructions).toMatch(
-      /Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
+      /Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*replacing a draft and discarding its edits.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
     );
     expect(instructions).toContain(
       "The bundled body returned by get_authoring_guide provides workflow guidance.",

@@ -912,7 +912,7 @@ export const documentInstructions =
   "If asked to compile, publish or edit and neither the request nor the conversation identifies the document, ask which document before starting a Job or choosing a saved project, even with just one project. Proceed without asking when the document is clear or the user requests a new one. Renderer cannot publish to other sites. Offer a PDF download and never describe publication as pending.";
 
 export const confirmationInstructions =
-  "Cancel a Job, delete a Job or Project, replace a draft or adopt a revision only when the user explicitly requests it. Before applying revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which revisions or outputs it affects and wait for the user's confirmation.";
+  "Cancel a Job, delete a Job or Project, or adopt a revision only when the user explicitly requests it. Before replacing a draft and discarding its edits, applying revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which draft, revisions or outputs it affects and wait for the user's confirmation.";
 
 export const authoringGuideToolDefinition = {
   _meta: oauthToolMeta("get_authoring_guide"),
