@@ -245,6 +245,8 @@ export function createRemoteMcpHandler(
                     },
                     idempotencyKey,
                     true,
+                    undefined,
+                    callerSignal(signal),
                   )
                 : renders.importSourceAttachment(
                     identity,

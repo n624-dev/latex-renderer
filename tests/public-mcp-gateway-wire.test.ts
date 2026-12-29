@@ -3844,6 +3844,87 @@ describe("public gateway wire", () => {
     ).toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
   });
 
+  it("delivers the completed Job PDF directly from full render status", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, database, renders, storage, store, userId } = fixture;
+    const identity = { userId, scopes: ["mcp:read", "mcp:render"] as const };
+    const job = await renders.createRender(identity, {
+      inlineSource: "Handout",
+    });
+    const timestamp = new Date().toISOString();
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+      .run(timestamp, job.id);
+    const output = join(storage, "jobs", job.id, "output");
+    await mkdir(output, { recursive: true });
+    await writeFile(join(output, target.path), pdf);
+    database.artifacts.insert({
+      id: `artifact_${"a".repeat(32)}`,
+      job_id: job.id,
+      type: "pdf",
+      relative_path: target.path,
+      sha256: target.sha256,
+      size: pdf.length,
+      created_at: timestamp,
+    });
+    const references = new RelayReferences(key);
+    const downloads = createDownloads({
+      origin,
+      store,
+      references,
+      capacity: 1,
+      maxBytes: 1024,
+      pull: (_auth, _transport, request) => {
+        expect(request.target).toEqual({ ...target, jobId: job.id });
+        return renders.relayDownload(
+          identity,
+          request.target,
+          request.offset,
+          request.limit,
+        );
+      },
+    });
+    const mcp = createPublicMcp({
+      version: "test",
+      tokens: gateway.tokens,
+      references,
+      dispatch: new RendererDispatch(
+        store,
+        { https: gateway.forward, agent: gateway.forward },
+        2,
+      ),
+      maxRequestBytes: 1024 * 1024,
+      maxResponseBytes: 24 * 1024 ** 2,
+      maxSourceBytes: 20 * 1024 ** 2,
+      transport: (id) => store.transport(id),
+      download: downloads.link,
+    });
+    const { result } = await publicRequest<ToolReply>(
+      mcp,
+      gateway.token,
+      "tools/call",
+      {
+        name: "get_render_status",
+        arguments: { jobId: gateway.seal(job.id) },
+      },
+    );
+    const status = result.structuredContent.result?.job;
+    if (!isRecord(status) || !Array.isArray(status.artifacts))
+      throw new Error("Missing Job artifacts");
+    const file: unknown = status.artifacts[0];
+    if (!isRecord(file) || typeof file.downloadUrl !== "string")
+      throw new Error("Missing PDF download link");
+    expect(status.status).toBe("succeeded");
+    expect(result.content.map(({ text }) => text).join("\n")).toContain(
+      file.downloadUrl,
+    );
+    const response = await downloads.handle(new Request(file.downloadUrl));
+    if (!response) throw new Error("Missing gateway download route");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/pdf");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(pdf);
+  });
+
   it("shows diagnostics coverage and usable log continuations in gateway text", async () => {
     await using fixture = await rendererFixture();
     const { gateway, database, renders, storage, userId } = fixture;

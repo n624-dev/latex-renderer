@@ -4,7 +4,11 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { AppError } from "@latex-renderer/shared";
 
-export async function validateUploadedPdf(path: string, maxBytes: number) {
+export async function validateUploadedPdf(
+  path: string,
+  maxBytes: number,
+  signal?: AbortSignal,
+) {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const info = await handle.stat();
@@ -32,6 +36,7 @@ export async function validateUploadedPdf(path: string, maxBytes: number) {
       start: 0,
       end: info.size - 1,
       autoClose: false,
+      signal,
     }))
       hash.update(chunk as Buffer);
     return { size: info.size, sha256: hash.digest("hex") };

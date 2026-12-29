@@ -298,6 +298,10 @@ describe("Markdown public documentation", () => {
       };
       linked(host, guide, "アプリを追加する");
       linked(direct, guide, "権限");
+      linked(direct, guide, "接続できないとき");
+      expect(direct.markdown).toMatch(
+        /get_render_status.*nextCheckSeconds.*gateway_busy.*#接続できないとき/,
+      );
       linked(direct, guide, "添付とダウンロード");
       linked(direct, host, "chatgpt-attachments");
       for (const id of [

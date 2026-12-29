@@ -6,8 +6,8 @@ description: Connect Remote MCP with OAuth, or use Local MCP to work directly wi
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "0df90a67b8b1"
-translatedFrom: "fd38db02caa7"
+revision: "cc50bac04078"
+translatedFrom: "604efe4c6957"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -54,7 +54,7 @@ Render the final saved version with `render_project_revision`. Read `get_render_
 
 `delete_project` — Save any revision source ZIPs first. Deletion ends download access.
 
-`get_render_status` can wait up to `waitSeconds` seconds (0–10). While the job runs, check again after `nextCheckSeconds` seconds. Use `compact: true` on `get_render_status` or `get_render_diagnostics` to omit file lists or logs.
+`get_render_status` can wait up to `waitSeconds` seconds (0–10). While the job runs, check again after `nextCheckSeconds` seconds. Use `compact: true` on `get_render_status` or `get_render_diagnostics` to omit file lists or logs. [`gateway_busy` — Troubleshooting](/en/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` records when the status was read. Failures show the first error in context. Use `read_render_log` for more and `includeEarlierPasses: true` for earlier warnings. Check `retryReason` before retrying and `externalProcessing` for package limits.
 

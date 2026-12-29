@@ -6,8 +6,8 @@ description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travaille
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "6451387bed3a"
-translatedFrom: "fd38db02caa7"
+revision: "89af54df546c"
+translatedFrom: "604efe4c6957"
 ---
 
 Suivez ces étapes si vous avez un compte sur ce site. [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/)
@@ -54,7 +54,7 @@ Lancez `render_project_revision` sur la version enregistrée. Même en cas de r�
 
 `delete_project` — Après la suppression, les ZIP des sources des versions seront inaccessibles. Enregistrez ceux dont vous avez besoin avant de supprimer le projet.
 
-`get_render_status` peut attendre jusqu’à `waitSeconds` secondes (0–10). Si le traitement continue, vérifiez à nouveau après `nextCheckSeconds` secondes. Avec `compact: true`, `get_render_status` ou `get_render_diagnostics` omet la liste des fichiers ou le journal.
+`get_render_status` peut attendre jusqu’à `waitSeconds` secondes (0–10). Si le traitement continue, vérifiez à nouveau après `nextCheckSeconds` secondes. Avec `compact: true`, `get_render_status` ou `get_render_diagnostics` omet la liste des fichiers ou le journal. [`gateway_busy` — Dépannage](/fr/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` indique l’heure de lecture de l’état. En cas d’échec, la première erreur apparaît dans son contexte. Utilisez `read_render_log` pour le journal et `includeEarlierPasses: true` pour les avertissements précédents. Consultez `retryReason` avant de réessayer et `externalProcessing` pour les limites des extensions.
 

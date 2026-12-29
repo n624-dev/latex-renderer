@@ -6,8 +6,8 @@ description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일�
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "2a9bac92f365"
-translatedFrom: "fd38db02caa7"
+revision: "cce3002ace84"
+translatedFrom: "604efe4c6957"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -54,7 +54,7 @@ Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따�
 
 `delete_project` — 삭제 후에는 버전별 원본 ZIP을 받을 수 없습니다. 필요한 버전은 먼저 저장하세요.
 
-`get_render_status` 도구는 `waitSeconds` 초(0–10)까지 기다립니다. 작업 중이면 `nextCheckSeconds` 초 후에 다시 확인하세요. `get_render_status` 또는 `get_render_diagnostics` 에서 `compact: true` 를 지정하면 파일 목록이나 로그가 생략됩니다.
+`get_render_status` 도구는 `waitSeconds` 초(0–10)까지 기다립니다. 작업 중이면 `nextCheckSeconds` 초 후에 다시 확인하세요. `get_render_status` 또는 `get_render_diagnostics` 에서 `compact: true` 를 지정하면 파일 목록이나 로그가 생략됩니다. [`gateway_busy` — 문제 해결](/ko/docs/ai-connections/#接続できないとき)
 
 `job.observedAt`은 상태를 읽은 시각입니다. 실패하면 첫 오류와 앞뒤 내용을 표시합니다. 로그는 `read_render_log`로, 이전 경고는 `includeEarlierPasses: true`로 확인하세요. 재시도 전에는 `retryReason`을, 패키지 제한은 `externalProcessing`을 확인하세요.
 

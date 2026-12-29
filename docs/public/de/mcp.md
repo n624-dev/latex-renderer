@@ -6,8 +6,8 @@ description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MC
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "a4248ba570f9"
-translatedFrom: "fd38db02caa7"
+revision: "75dd21bff51b"
+translatedFrom: "604efe4c6957"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -54,7 +54,7 @@ Rendern Sie die gespeicherte Fassung mit `render_project_revision`. Prüfen Sie 
 
 `delete_project` — Nach dem Löschen sind die Quell-ZIPs der Versionen nicht mehr verfügbar. Benötigte ZIPs vorher speichern.
 
-`get_render_status` wartet bis zu `waitSeconds` Sekunden (0–10). Prüfen Sie laufende Aufträge nach `nextCheckSeconds` Sekunden erneut. Mit `compact: true` lassen `get_render_status` und `get_render_diagnostics` die Dateiliste bzw. das Protokoll weg.
+`get_render_status` wartet bis zu `waitSeconds` Sekunden (0–10). Prüfen Sie laufende Aufträge nach `nextCheckSeconds` Sekunden erneut. Mit `compact: true` lassen `get_render_status` und `get_render_diagnostics` die Dateiliste bzw. das Protokoll weg. [`gateway_busy` — Fehler beheben](/de/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` gibt den Zeitpunkt der Statusabfrage an. Bei einem Fehler sehen Sie die erste Meldung im Kontext. Mit `read_render_log` lesen Sie das Protokoll, mit `includeEarlierPasses: true` sehen Sie frühere Warnungen. Prüfen Sie vor einem neuen Versuch `retryReason` und für Pakete `externalProcessing`.
 

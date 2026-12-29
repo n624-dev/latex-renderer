@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  isAttachmentCall,
   rendererMcpToolPolicies,
   type RendererMcpScope,
   type RendererMcpTool,
@@ -89,7 +88,12 @@ export async function dispatchRelayOperation(options: {
         extra: {
           userId: options.userId,
           relay: true,
-          ...(isAttachmentCall(operation) && { signal: options.signal }),
+          // Staged calls also need cancellation, without an attachment channel.
+          ...(operation.method === "tools/call" &&
+            (operation.name === "import_source_attachment" ||
+              operation.name === "request_attached_pdf_inspection") && {
+              signal: options.signal,
+            }),
           attachments: options.attachments,
         },
       },

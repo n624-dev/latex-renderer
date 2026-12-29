@@ -6,8 +6,8 @@ description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğruda
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "e9b59c736ee1"
-translatedFrom: "fd38db02caa7"
+revision: "b5a9e3870760"
+translatedFrom: "604efe4c6957"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -54,7 +54,7 @@ Kayıtlı sürümde `render_project_revision` çalıştırın. Başarılı olsa 
 
 `delete_project` — Silme işleminden sonra sürümlerin kaynak ZIP dosyalarını indiremezsiniz. Gerekenleri önce kaydedin.
 
-`get_render_status` en fazla `waitSeconds` saniye (0–10) bekler. İş sürüyorsa `nextCheckSeconds` saniye sonra tekrar kontrol edin. Dosya listesini veya günlüğü atlamak için `get_render_status` ya da `get_render_diagnostics` ile `compact: true` kullanın.
+`get_render_status` en fazla `waitSeconds` saniye (0–10) bekler. İş sürüyorsa `nextCheckSeconds` saniye sonra tekrar kontrol edin. Dosya listesini veya günlüğü atlamak için `get_render_status` ya da `get_render_diagnostics` ile `compact: true` kullanın. [`gateway_busy` — Sorun giderme](/tr/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` durumun okunduğu zamanı gösterir. İşlem başarısız olursa ilk hata çevresindeki satırlarla gösterilir. Günlük için `read_render_log`, önceki uyarılar için `includeEarlierPasses: true` kullanın. Yeniden denemeden önce `retryReason`, paket kısıtlamaları için `externalProcessing` alanına bakın.
 

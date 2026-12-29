@@ -6,8 +6,8 @@ description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestan
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ab9621efe680"
-translatedFrom: "fd38db02caa7"
+revision: "fa87b3509cce"
+translatedFrom: "604efe4c6957"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -54,7 +54,7 @@ Voer `render_project_revision` uit op de opgeslagen versie. Controleer ook bij s
 
 `delete_project` — Na verwijdering kun je de ZIP-bestanden met bronbestanden van versies niet meer downloaden. Sla de benodigde bestanden eerst op.
 
-`get_render_status` kan maximaal `waitSeconds` seconden wachten (0–10). Controleer een lopende taak na `nextCheckSeconds` seconden opnieuw. Gebruik `compact: true` bij `get_render_status` of `get_render_diagnostics` om de bestandslijst of het logboek weg te laten.
+`get_render_status` kan maximaal `waitSeconds` seconden wachten (0–10). Controleer een lopende taak na `nextCheckSeconds` seconden opnieuw. Gebruik `compact: true` bij `get_render_status` of `get_render_diagnostics` om de bestandslijst of het logboek weg te laten. [`gateway_busy` — Problemen oplossen](/nl/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` geeft aan wanneer de status is gelezen. Bij een fout verschijnt de eerste melding met de omliggende regels. Gebruik `read_render_log` voor het logboek en `includeEarlierPasses: true` voor eerdere waarschuwingen. Bekijk `retryReason` voordat je het opnieuw probeert en `externalProcessing` voor pakketbeperkingen.
 

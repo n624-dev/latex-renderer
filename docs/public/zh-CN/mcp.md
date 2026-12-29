@@ -6,8 +6,8 @@ description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理�
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "915fa208ea26"
-translatedFrom: "fd38db02caa7"
+revision: "26b205bf434c"
+translatedFrom: "604efe4c6957"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -54,7 +54,7 @@ translatedFrom: "fd38db02caa7"
 
 `delete_project` — 删除后将无法下载各版本的源文件 ZIP。请先保存所需的版本。
 
-`get_render_status` 最多等待 `waitSeconds` 秒（0–10）。若尚未完成，请在 `nextCheckSeconds` 秒后再次查询。对 `get_render_status` 或 `get_render_diagnostics` 使用 `compact: true` 可省略文件列表或日志。
+`get_render_status` 最多等待 `waitSeconds` 秒（0–10）。若尚未完成，请在 `nextCheckSeconds` 秒后再次查询。对 `get_render_status` 或 `get_render_diagnostics` 使用 `compact: true` 可省略文件列表或日志。 [`gateway_busy` — 排查问题](/zh-CN/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` 是读取状态的时间。失败时显示首个错误及其上下文。用 `read_render_log` 查看日志，用 `includeEarlierPasses: true` 查看之前各轮的警告。重试前请查看 `retryReason`，宏包限制见 `externalProcessing`。
 

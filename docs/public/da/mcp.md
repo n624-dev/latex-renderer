@@ -6,8 +6,8 @@ description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "39944180e606"
-translatedFrom: "fd38db02caa7"
+revision: "ea0563d1d2cb"
+translatedFrom: "604efe4c6957"
 ---
 
 Følg disse trin, hvis du har en konto på dette websted. [AI-forbindelser (Egen server)](/da/docs/ai-connections/)
@@ -54,7 +54,7 @@ Kør `render_project_revision` på den gemte version. Selv efter en vellykket k�
 
 `delete_project` — Efter sletning kan du ikke hente ZIP-filer med versionernes kildefiler. Gem dem, du har brug for, først.
 
-`get_render_status` kan vente op til `waitSeconds` sekunder (0–10). Hvis jobbet fortsætter, så tjek igen efter `nextCheckSeconds` sekunder. Brug `compact: true` med `get_render_status` eller `get_render_diagnostics` for at udelade fillisten eller loggen.
+`get_render_status` kan vente op til `waitSeconds` sekunder (0–10). Hvis jobbet fortsætter, så tjek igen efter `nextCheckSeconds` sekunder. Brug `compact: true` med `get_render_status` eller `get_render_diagnostics` for at udelade fillisten eller loggen. [`gateway_busy` — Fejlfinding](/da/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` viser, hvornår status blev læst. Hvis jobbet mislykkes, vises den første fejl med linjerne omkring den. Brug `read_render_log` til loggen og `includeEarlierPasses: true` til tidligere advarsler. Tjek `retryReason` før et nyt forsøg og `externalProcessing` for pakkebegrænsninger.
 

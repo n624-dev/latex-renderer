@@ -6,8 +6,8 @@ description: Подключите Remote MCP через OAuth или испол�
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ce464ab3559b"
-translatedFrom: "fd38db02caa7"
+revision: "e7751b85f33a"
+translatedFrom: "604efe4c6957"
 ---
 
 Следуйте этим инструкциям, если у вас есть учётная запись на этом сайте. [Подключения к сервисам ИИ (Свой сервер)](/ru/docs/ai-connections/)
@@ -54,7 +54,7 @@ translatedFrom: "fd38db02caa7"
 
 `delete_project` — После удаления ZIP-архивы исходников версий будут недоступны. Заранее сохраните нужные архивы.
 
-`get_render_status` может ждать до `waitSeconds` секунд (0–10). Если задание ещё выполняется, повторите проверку через `nextCheckSeconds` секунд. Задайте `compact: true` для `get_render_status` или `get_render_diagnostics`, чтобы пропустить список файлов или журнал.
+`get_render_status` может ждать до `waitSeconds` секунд (0–10). Если задание ещё выполняется, повторите проверку через `nextCheckSeconds` секунд. Задайте `compact: true` для `get_render_status` или `get_render_diagnostics`, чтобы пропустить список файлов или журнал. [`gateway_busy` — Устранение неполадок](/ru/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` указывает время чтения статуса. При сбое видна первая ошибка с контекстом. Для чтения журнала используйте `read_render_log`, для просмотра прежних предупреждений — `includeEarlierPasses: true`. Перед повтором проверьте `retryReason`, а ограничения пакетов смотрите в `externalProcessing`.
 

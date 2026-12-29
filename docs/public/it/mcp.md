@@ -6,8 +6,8 @@ description: Collega Remote MCP con OAuth o usa Local MCP per lavorare direttame
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "d4ee8549227c"
-translatedFrom: "fd38db02caa7"
+revision: "7af990e755a5"
+translatedFrom: "604efe4c6957"
 ---
 
 Segui questi passaggi se hai un account su questo sito. [Connessioni ai servizi di IA (Il tuo server)](/it/docs/ai-connections/)
@@ -54,7 +54,7 @@ Esegui `render_project_revision` sulla versione salvata. Anche in caso di succes
 
 `delete_project` — Dopo l’eliminazione non potrai scaricare gli ZIP dei sorgenti delle versioni. Salva prima quelli che ti servono.
 
-`get_render_status` può attendere fino a `waitSeconds` secondi (0–10). Se il lavoro continua, ricontrolla dopo `nextCheckSeconds` secondi. Usa `compact: true` con `get_render_status` o `get_render_diagnostics` per omettere la lista dei file o il registro.
+`get_render_status` può attendere fino a `waitSeconds` secondi (0–10). Se il lavoro continua, ricontrolla dopo `nextCheckSeconds` secondi. Usa `compact: true` con `get_render_status` o `get_render_diagnostics` per omettere la lista dei file o il registro. [`gateway_busy` — Risolvere i problemi](/it/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` indica quando è stato letto lo stato. Se il processo fallisce, viene mostrato il primo errore nel suo contesto. Usa `read_render_log` per il registro e `includeEarlierPasses: true` per gli avvisi precedenti. Controlla `retryReason` prima di riprovare e `externalProcessing` per i limiti dei pacchetti.
 

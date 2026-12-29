@@ -364,8 +364,14 @@ export class RemoteRenderService {
     };
     let result: T;
     try {
-      result = await complete((uploadId, path, maxBytes) =>
-        this.uploads.copyStagedAttachment(identity, uploadId, path, maxBytes),
+      result = await complete((uploadId, path, maxBytes, signal) =>
+        this.uploads.copyStagedAttachment(
+          identity,
+          uploadId,
+          path,
+          maxBytes,
+          signal,
+        ),
       );
     } catch (error) {
       // The gateway keeps the same upload state for retryable failures.

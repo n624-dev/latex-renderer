@@ -6,8 +6,8 @@ description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte p�
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "9ad00fd212d1"
-translatedFrom: "fd38db02caa7"
+revision: "a0babe95770d"
+translatedFrom: "604efe4c6957"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -54,7 +54,7 @@ Spusťte `render_project_revision` pro uloženou verzi. I po úspěchu zkontrolu
 
 `delete_project` — Po smazání nelze stáhnout zdrojové ZIP soubory jednotlivých verzí. Potřebné soubory si nejprve uložte.
 
-`get_render_status` může čekat až `waitSeconds` sekund (0–10). Pokud úloha pokračuje, ověřte stav po `nextCheckSeconds` sekundách. Volba `compact: true` u `get_render_status` nebo `get_render_diagnostics` vynechá seznam souborů nebo protokol.
+`get_render_status` může čekat až `waitSeconds` sekund (0–10). Pokud úloha pokračuje, ověřte stav po `nextCheckSeconds` sekundách. Volba `compact: true` u `get_render_status` nebo `get_render_diagnostics` vynechá seznam souborů nebo protokol. [`gateway_busy` — Řešení potíží](/cs/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` udává čas načtení stavu. Při selhání se zobrazí první chyba s okolními řádky. Protokol otevřete pomocí `read_render_log` a starší varování zobrazíte volbou `includeEarlierPasses: true`. Před opakováním zkontrolujte `retryReason`, omezení balíčků najdete v `externalProcessing`.
 

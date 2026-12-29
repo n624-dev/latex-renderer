@@ -6,8 +6,8 @@ description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedosto
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "c5c9cac0834b"
-translatedFrom: "fd38db02caa7"
+revision: "d0bd160e1e55"
+translatedFrom: "604efe4c6957"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -54,7 +54,7 @@ Suorita `render_project_revision` tallennetulle versiolle. Tarkista myös onnist
 
 `delete_project` — Poiston jälkeen et voi ladata versioiden lähdetiedostoja ZIP-paketteina. Tallenna tarvittavat paketit ensin.
 
-`get_render_status` odottaa enintään `waitSeconds` sekuntia (0–10). Jos työ jatkuu, tarkista tila uudelleen `nextCheckSeconds` sekunnin kuluttua. Valinta `compact: true` jättää tiedostoluettelon pois työkalusta `get_render_status` ja lokin työkalusta `get_render_diagnostics`.
+`get_render_status` odottaa enintään `waitSeconds` sekuntia (0–10). Jos työ jatkuu, tarkista tila uudelleen `nextCheckSeconds` sekunnin kuluttua. Valinta `compact: true` jättää tiedostoluettelon pois työkalusta `get_render_status` ja lokin työkalusta `get_render_diagnostics`. [`gateway_busy` — Vianmääritys](/fi/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` kertoo tilan lukuajan. Jos työ epäonnistuu, näet ensimmäisen virheen ja sitä ympäröivät rivit. Lue loki komennolla `read_render_log` ja näytä aiemmat varoitukset asetuksella `includeEarlierPasses: true`. Tarkista `retryReason` ennen uutta yritystä ja pakettien rajoitukset kohdasta `externalProcessing`.
 

@@ -6,7 +6,7 @@ description: OAuthで接続するRemote MCPと、ローカルファイルを扱�
 navOrder: 45
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "fd38db02caa7"
+revision: "604efe4c6957"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
@@ -53,7 +53,7 @@ Renderer の承認画面で、変換の中止と保存済みプロジェクト�
 
 `delete_project` — 削除後は版の原稿ZIPを取得できません。必要な版は先に保存してください。
 
-`get_render_status` は `waitSeconds` 秒（0〜10）まで待てます。未完了なら `nextCheckSeconds` 秒後に再確認します。`get_render_status` と `get_render_diagnostics` では `compact: true` でファイル一覧やログを省けます。
+`get_render_status` は `waitSeconds` 秒（0〜10）まで待てます。未完了なら `nextCheckSeconds` 秒後に再確認します。`get_render_status` と `get_render_diagnostics` では `compact: true` でファイル一覧やログを省けます。 [`gateway_busy` — 接続できないとき](/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` は状態の取得時刻です。失敗時は最初のエラーの前後を表示します。ログは `read_render_log`、前の処理の警告は `includeEarlierPasses: true` で確認できます。再実行の前に `retryReason`、パッケージの制約は `externalProcessing` を確認します。
 
