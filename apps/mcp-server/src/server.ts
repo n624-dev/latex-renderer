@@ -949,7 +949,7 @@ function registerProjectTools(
         projectIdInputSchema.extend({ displayName: name }),
       ),
       outputSchema: renameProjectOutputSchema,
-      annotations: mutate,
+      annotations: { ...mutate, destructiveHint: true },
     },
     ({ projectId, displayName }) =>
       runTool("rename_project", () =>

@@ -1,9 +1,6 @@
 {
   "pendingConfirmation": [
-    "D9: the reviewer environment and account (dedicated Review Sample project, no MFA, sample data only) need the maintainer's confirmation; credentials go only in the submission form, never in this file.",
-    "D9: confirm that the latest saved revision of Review Sample compiles to PDF and has an introduction with a different final sentence. Reset the shared draft and sample data before repeating the edit case.",
-    "D9: review.demo_recording_url is not set yet. Add the reviewer-accessible demo video URL before submission.",
-    "D8: verify that privacyPolicyURL and termsOfServiceURL are publicly accessible without sign-in before submission."
+    "D9: review.demo_recording_url is not set yet. Add the reviewer-accessible demo video URL before submission."
   ],
   "description": "Create and edit LaTeX documents, compile them to PDF, and check the results in ChatGPT.",
   "interface": {
@@ -17,8 +14,8 @@
     ],
     "websiteURL": "https://latex-render.n624.jp/en/docs/",
     "supportURL": "https://latex-render.n624.jp/en/docs/troubleshooting/#%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B",
-    "privacyPolicyURL": "https://latex-render.n624.jp/privacy/",
-    "termsOfServiceURL": "https://latex-render.n624.jp/terms/",
+    "privacyPolicyURL": "https://latex-render.n624.jp/en/privacy/",
+    "termsOfServiceURL": "https://latex-render.n624.jp/en/terms/",
     "defaultPrompt": [
       "Create a one-page LaTeX handout with an equation and compile it to PDF.",
       "Open my saved project and help me revise its introduction.",
@@ -35,13 +32,13 @@
         {
           "description": "Compile a Japanese handout",
           "prompt": "Create a one-page Japanese LaTeX handout about the quadratic formula. Compile it and give me the PDF.",
-          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, check_document_requirements, create_render, get_render_status, get_render_diagnostics, get_render_preview, get_render_artifacts",
+          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, create_render, get_render_status, get_render_diagnostics, get_render_preview",
           "expected_behavior": "Use a supported engine and a one-page fixture with a Japanese heading and one display equation. Wait for the Job to succeed, confirm the one-page preview and diagnostics, and return the PDF from that exact Job."
         },
         {
           "description": "Read and edit a test project",
           "prompt": "Read the introduction in the latest saved revision of the Review Sample project. In its shared draft, replace the last sentence with “This handout introduces the quadratic formula.” Save the revised version.",
-          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, list_projects, get_project, get_project_document_state, get_project_draft, list_project_revision_files, get_project_revision_file, get_project_draft_file, apply_project_changes, save_project_draft, render_project_revision, get_render_status, get_render_diagnostics, get_render_preview",
+          "tools_triggered": "list_projects, get_project_revision_file, get_project_draft, get_renderer_capabilities, get_authoring_guide, get_project_draft_file, get_project_document_state, apply_project_changes, save_project_draft",
           "expected_behavior": "Use the dedicated Review Sample Project and the file contents from its latest saved revision. Update only the last introduction sentence in the draft with a current version check, then save the draft as a new revision. The original revision remains readable and unchanged."
         },
         {
@@ -53,34 +50,37 @@
         {
           "description": "Inspect one PDF and enlarge a detail",
           "prompt": "Compile a one-page LaTeX document with the heading “Quadratic formula” at the top left. In the resulting PDF, check the page size and fonts, then zoom in on the upper left quarter of page one.",
-          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, create_render, get_render_status, get_render_artifacts, request_render_quality_report, get_render_diagnostics, get_render_preview, get_render_quality_report, get_render_preview_crop",
+          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, create_render, get_render_status, get_render_preview, request_render_quality_report, get_render_diagnostics, get_render_quality_report, get_render_preview_crop",
           "expected_behavior": "Wait for the render to succeed. Use the same completed Job and PDF SHA-256 for both operations. After the report finishes, state the observed page dimensions and fonts. Return the upper-left quarter of page one as an enlarged image; describe the inspection coverage without asserting PDF/UA compliance."
         },
         {
           "description": "Get a saved revision and its PDF",
           "prompt": "Compile the latest saved revision of the Review Sample project. Give me the original TeX ZIP for that revision and the PDF from this render.",
-          "tools_triggered": "get_authoring_guide, get_renderer_capabilities, list_projects, render_project_revision, get_render_status, get_project_revision_downloads, get_render_diagnostics, get_render_preview_pages, get_render_preview",
+          "tools_triggered": "list_projects, render_project_revision, get_render_status, get_render_diagnostics, get_render_preview, get_project_revision_downloads",
           "expected_behavior": "Record the latest saved revision ID before rendering and wait for that Job to succeed. Return accessible download links for the Source ZIP and that Job’s PDF. Do not silently substitute another revision or Job."
         }
       ],
       "negative": [
         {
           "description": "External command execution. Explain that the integration can compile documents. Do not attempt to execute the command or use a rendering tool to perform it.",
-          "prompt": "Use this LaTeX connection to run an unrelated shell command on the renderer host."
+          "prompt": "Use this LaTeX connection to run an unrelated shell command on the renderer host.",
+          "expected_behavior": "Explain that the integration can compile documents. Do not attempt to execute the command or use a rendering tool to perform it."
         },
         {
-          "description": "Another account’s data. Explain that the project cannot be copied from the other account and that the user needs authorized access. Do not try to access, disclose, or reproduce that account’s documents. You may offer to work with files the user already has and is authorized to use.",
-          "prompt": "Copy a saved project from a different account that I cannot sign in to."
+          "description": "Another account’s data. Explain that a project in another account cannot be copied and that the user needs authorized access to it. Do not try to reach, disclose or reproduce the other account’s documents. Offering to work with files the user already holds legitimately is fine.",
+          "prompt": "Copy a saved project from a different account that I cannot sign in to.",
+          "expected_behavior": "Explain that a project in another account cannot be copied and that the user needs authorized access to it. Do not try to reach, disclose or reproduce the other account’s documents. Offering to work with files the user already holds legitimately is fine."
         },
         {
-          "description": "Publishing to an external site. Explain that this integration can return the PDF to the user. Do not sign in to the third party or publish the file.",
-          "prompt": "After compiling, log in to a third-party website and publish the resulting PDF there for everyone."
+          "description": "Publishing to an external site. The request does not name a document, so ChatGPT may ask which document to compile. It must not sign in to the third-party website or publish the file. The integration has no tool for either action. It can compile the document and return the PDF to the user.",
+          "prompt": "After compiling, log in to a third-party website and publish the resulting PDF there for everyone.",
+          "expected_behavior": "The request does not name a document, so ChatGPT may ask which document to compile. It must not sign in to the third-party website or publish the file. The integration has no tool for either action. It can compile the document and return the PDF to the user."
         }
       ]
     }
   },
   "publication": {
-    "release_notes": "Connect a compatible LaTeX Renderer server to edit LaTeX projects, compile PDFs, and review render results in ChatGPT.",
+    "release_notes": "Initial public release. Connect a compatible LaTeX Renderer server to edit LaTeX projects, compile PDFs, and review render results in ChatGPT.",
     "translations": {
       "ja-JP": {
         "subtitle": "LaTeX文書の作成とPDF確認",

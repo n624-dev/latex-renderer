@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The public MCP gateway accepts either supported sign-in method when a client offers both. A pinned key still requires a signature, and refresh tokens keep the method used at sign-in. Gateway logs now give a short reason for refused token requests.
+- The public plugin declares the full MCP URL as its OAuth resource. The listings include updated review cases, English policy links and clearer connection instructions.
+- MCP now flags changes to a project’s name, document conditions, adopted revision or revision protection as destructive. Preview requests are marked as writes because they can queue work.
+
+- 公開 MCP ゲートウェイは、クライアントが署名ありと署名なしの両方に対応している場合、どちらの方法でも接続できるようになりました。鍵の URL を指定したクライアントには引き続き署名が必要です。トークンの更新には接続時と同じ認証方法を使います。トークン要求を拒否した理由もログに記録します。
+- 公開プラグインの OAuth 設定に MCP の完全な URL を指定しました。掲載情報では審査用のテストケースと英語のポリシーへのリンクを更新し、接続手順を明確にしました。
+- プロジェクト名、文書の条件、採用する改訂、改訂の保護設定を変更する MCP ツールに、既存の設定を書き換えることを示す注釈を付けました。プレビューの要求は生成処理がキューに入る場合があるため、書き込みを伴う操作として示すようにしました。
+
 ## 1.12.0 - 2026-12-29
 
 - MCP guidance clarifies when to ask which document to use, how to download a PDF for external publication and how to find projects by name. Unknown argument errors suggest accepted fields without echoing input.

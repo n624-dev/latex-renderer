@@ -42,6 +42,7 @@ import {
   RemoteOAuthService,
   RemoteRenderService,
 } from "../packages/remote-mcp-core/src/index.js";
+import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
 import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollment.js";
 import { createGatewayAgentSockets } from "../apps/public-mcp-gateway/src/agent-sockets.js";
@@ -1896,7 +1897,11 @@ describe("public gateway wire", () => {
         expect(
           listing.result.tools.find((item) => item.name === tool),
         ).toMatchObject({
-          annotations: { readOnlyHint: false, destructiveHint: false },
+          annotations: {
+            readOnlyHint: false,
+            destructiveHint: false,
+            openWorldHint: false,
+          },
         });
       const lookupTool = listing.result.tools.find(
         ({ name }) => name === "get_source_attachment_status",
@@ -4027,7 +4032,12 @@ describe("public gateway wire", () => {
       );
       const ajv = new Ajv2020({ strictSchema: true, strictTypes: false });
       addFormats.default(ajv);
-      for (const { name, inputSchema } of result.tools) {
+      const direct = rendererMcpToolDefinitions(20 * 1024 ** 2);
+      for (const tool of result.tools) {
+        const { name, inputSchema } = tool;
+        expect(tool, name).toMatchObject({
+          annotations: direct[name as keyof typeof direct].annotations,
+        });
         const validate = ajv.compile(inputSchema);
         for (const args of inputs[name] ?? []) {
           fixture.forward.mockClear();

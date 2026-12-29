@@ -2244,7 +2244,7 @@ function rendererMcpRenderToolDefinitions(
           .strict(),
       ),
       annotations: {
-        readOnlyHint: true,
+        readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
         openWorldHint: false,
@@ -3004,7 +3004,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           })
           .strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, destructiveHint: true },
     },
     adopt_project_revision: {
       _meta: oauthToolMeta("adopt_project_revision"),
@@ -3022,7 +3022,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
         "adopt_project_revision",
         z.object({ projectId, adoptedRevisionId }).strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, destructiveHint: true },
     },
     record_project_pdf_review: {
       _meta: oauthToolMeta("record_project_pdf_review"),
@@ -3083,7 +3083,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
         "protect_project_revision",
         z.object({ projectId, revisionId, protected: z.boolean() }).strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, destructiveHint: true },
     },
     plan_project_revision_cleanup: {
       _meta: oauthToolMeta("plan_project_revision_cleanup"),
@@ -3438,7 +3438,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           })
           .strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, destructiveHint: true },
     },
     delete_project: {
       _meta: oauthToolMeta("delete_project"),

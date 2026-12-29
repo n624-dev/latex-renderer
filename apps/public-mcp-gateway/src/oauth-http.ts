@@ -77,6 +77,27 @@ interface OAuthHttpOptions {
 
 type OAuthClient = CimdClient | (DcrClient & { kind: "dcr" });
 
+type OAuthError =
+  | "invalid_request"
+  | "invalid_client"
+  | "invalid_client_metadata"
+  | "invalid_grant"
+  | "unsupported_grant_type"
+  | "temporarily_unavailable";
+
+type OAuthRefusal =
+  | OAuthError
+  | "unsupported_credentials"
+  | "assertion_required"
+  | "invalid_assertion"
+  | "redirect_mismatch"
+  | "code_rejected"
+  | "refresh_rejected";
+
+export interface OAuthRequestLog {
+  oauthReason?: OAuthRefusal;
+}
+
 const bearerMetadataPath = "/.well-known/oauth-protected-resource/mcp";
 
 /** OAuth HTTP entry points. The consent UI supplies its own CSRF and verified-local-approval checks. */
@@ -166,7 +187,27 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
 
   return async function handle(
     request: Request,
+    log: OAuthRequestLog = {},
   ): Promise<Response | undefined> {
+    function oauthError(
+      error: OAuthError,
+      status: number,
+      reason: OAuthRefusal = error,
+    ): Response {
+      log.oauthReason = reason;
+      return json({ error }, status);
+    }
+
+    function clientError(
+      error: unknown,
+      reason: OAuthRefusal = "invalid_client",
+    ): Response {
+      return error instanceof ClientMetadataUnavailable ||
+        error instanceof ClientAssertionCapacityReached
+        ? oauthError("temporarily_unavailable", 503)
+        : oauthError("invalid_client", 400, reason);
+    }
+
     const url = new URL(request.url);
     if (url.origin !== tokens.issuer) return oauthError("invalid_request", 400);
     const { pathname } = url;
@@ -205,8 +246,8 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
           const clientIdHost =
             client.kind === "cimd" ? new URL(client.id).hostname : null;
           if (clientIdHost) options.auditClient?.(clientIdHost);
-          authorization.publicCimd =
-            client.kind === "cimd" && client.verificationKeys === null;
+          if (client.kind === "cimd")
+            authorization.cimdAuth = client.authentication;
           return noStore(
             await options.showConsent(request, authorization, {
               clientIdHost,
@@ -285,19 +326,40 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
       }
       if (grantType !== "authorization_code" && grantType !== "refresh_token")
         return oauthError("unsupported_grant_type", 400);
-      let client: OAuthClient;
+      if (request.headers.has("Authorization") || fields.has("client_secret"))
+        return oauthError("invalid_client", 400, "unsupported_credentials");
+      const allowStale = grantType === "refresh_token";
+      // Even an empty or partial assertion selects signed authentication.
+      const signed =
+        fields.has("client_assertion") || fields.has("client_assertion_type");
+      let client: OAuthClient | undefined;
       try {
-        if (request.headers.has("Authorization"))
-          throw new Error("Unsupported client credentials");
-        client = await authenticateClient(
-          fields,
-          grantType === "refresh_token",
-        );
+        const assertion = one(fields, "client_assertion");
+        let clientId = one(fields, "client_id");
+        if (clientId === null && assertion !== null) {
+          const subject = decodeJwt(assertion).sub;
+          clientId = typeof subject === "string" ? subject : null;
+        }
+        client = await lookupClient(clientId, allowStale);
       } catch (error) {
         return clientError(error);
       }
-      const publicCimd =
-        client.kind === "cimd" && client.verificationKeys === null;
+      if (!client) return oauthError("invalid_client", 400);
+      if (signed) {
+        if (client.kind !== "cimd" || client.authentication === "none")
+          return oauthError("invalid_client", 400, "unsupported_credentials");
+        try {
+          await verifyAssertion(client, fields, allowStale);
+        } catch (error) {
+          return clientError(error, "invalid_assertion");
+        }
+      } else if (
+        client.kind === "cimd" &&
+        client.authentication === "private_key_jwt"
+      ) {
+        return oauthError("invalid_client", 400, "assertion_required");
+      }
+      const publicCimd = client.kind === "cimd" && !signed;
       try {
         if (grantType === "refresh_token")
           return json(tokens.refresh(client.id, fields, publicCimd));
@@ -307,7 +369,7 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
           !callback ||
           !redirectUriRegistered(client.redirectUris, callback, legacy)
         )
-          return oauthError("invalid_grant", 400);
+          return oauthError("invalid_grant", 400, "redirect_mismatch");
         return json(tokens.exchangeCode(client.id, fields, publicCimd));
       } catch (error) {
         if (error instanceof RefreshRateLimit) {
@@ -315,7 +377,11 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
           response.headers.set("Retry-After", String(error.retryAfterSeconds));
           return response;
         }
-        return oauthError("invalid_grant", 400);
+        return oauthError(
+          "invalid_grant",
+          400,
+          grantType === "refresh_token" ? "refresh_rejected" : "code_rejected",
+        );
       }
     }
     return undefined;
@@ -371,64 +437,40 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
     );
   }
 
-  async function authenticateClient(
+  async function verifyAssertion(
+    client: CimdClient,
     fields: URLSearchParams,
     allowStale: boolean,
-  ): Promise<OAuthClient> {
-    if (fields.has("client_secret"))
-      throw new Error("Unsupported client credentials");
-    const assertion = one(fields, "client_assertion");
-    let clientId = one(fields, "client_id");
-    if (clientId === null && assertion !== null) {
-      const subject = decodeJwt(assertion).sub;
-      clientId = typeof subject === "string" ? subject : null;
-    }
-    const client = await lookupClient(clientId, allowStale);
-    if (!client) throw new Error("OAuth client does not exist");
-    if (client.kind === "cimd" && client.verificationKeys !== null) {
-      // The metadata document declared a key set, so a signature is required
-      // whatever method the token request itself presents.
-      await verifyCimdClientAssertion(
-        client,
-        fields,
-        {
-          audience: authorization.token_endpoint,
-          now: tokens.clock(),
-          maxLifetimeSeconds: options.assertionLifetimeSeconds,
-          claimAssertion: (hash, expiresAt, now) =>
-            options.claimAssertion(
-              hash,
-              expiresAt,
-              now,
-              options.cimdClients.has(client.id)
-                ? undefined
-                : new URL(client.id).hostname,
-            ),
-        },
-        (refresh, url) =>
-          metadataOf(client.id).keySets.get(url, parseClientJwks, {
-            clientId: client.id,
-            allowStale,
-            ...(refresh
-              ? {
-                  refreshOlderThanMs: clientMetadataLimits.keyRefreshIntervalMs,
-                }
-              : {}),
-          }),
-      );
-    } else if (assertion !== null || fields.has("client_assertion_type")) {
-      throw new Error("Unsupported public client credentials");
-    }
-    return client;
+  ): Promise<void> {
+    await verifyCimdClientAssertion(
+      client,
+      fields,
+      {
+        audience: authorization.token_endpoint,
+        now: tokens.clock(),
+        maxLifetimeSeconds: options.assertionLifetimeSeconds,
+        claimAssertion: (hash, expiresAt, now) =>
+          options.claimAssertion(
+            hash,
+            expiresAt,
+            now,
+            options.cimdClients.has(client.id)
+              ? undefined
+              : new URL(client.id).hostname,
+          ),
+      },
+      (refresh, url) =>
+        metadataOf(client.id).keySets.get(url, parseClientJwks, {
+          clientId: client.id,
+          allowStale,
+          ...(refresh
+            ? {
+                refreshOlderThanMs: clientMetadataLimits.keyRefreshIntervalMs,
+              }
+            : {}),
+        }),
+    );
   }
-}
-
-/** A metadata read that may succeed later is not reported as an unknown client. */
-function clientError(error: unknown): Response {
-  return error instanceof ClientMetadataUnavailable ||
-    error instanceof ClientAssertionCapacityReached
-    ? oauthError("temporarily_unavailable", 503)
-    : oauthError("invalid_client", 400);
 }
 
 function one(parameters: URLSearchParams, name: string): string | null {
@@ -447,8 +489,4 @@ function noStore(response: Response): Response {
 
 function json(value: unknown, status = 200): Response {
   return noStore(Response.json(value, { status }));
-}
-
-function oauthError(error: string, status: number): Response {
-  return json({ error }, status);
 }

@@ -13,6 +13,7 @@ import { type CimdClientTrust } from "./oauth-clients.js";
 import {
   createGatewayOAuthHandler,
   type OAuthClientMode,
+  type OAuthRequestLog,
 } from "./oauth-http.js";
 import type { ClientMetadataFetcher } from "./client-metadata.js";
 import { GatewayOAuthTokens } from "./oauth-tokens.js";
@@ -237,13 +238,14 @@ export function createGateway(options: {
   ): Promise<Response> {
     const requestId = newGatewayRequestId();
     const startedAt = performance.now();
+    const oauthLog: OAuthRequestLog = {};
     const response = await withGatewayRequestId(requestId, () =>
-      handle(incoming),
+      handle(incoming, oauthLog),
     );
     const headers = new Headers(response.headers);
     headers.set("X-Request-Id", requestId);
     const routeLabel = gatewayRouteLabel(new URL(incoming.url).pathname);
-    // Method, fixed route label, status and timing only: no query, header or body.
+    // Only fixed OAuth reasons. Never include a query, header, body or exception.
     if (routeLabel !== "/health" || !response.ok)
       console.info(
         JSON.stringify({
@@ -256,6 +258,7 @@ export function createGateway(options: {
             : "other",
           route: routeLabel,
           status: response.status,
+          oauthReason: oauthLog.oauthReason,
           durationMs: Math.round(performance.now() - startedAt),
         }),
       );
@@ -267,7 +270,10 @@ export function createGateway(options: {
     );
   }
 
-  async function handle(incoming: Request): Promise<Response> {
+  async function handle(
+    incoming: Request,
+    oauthLog: OAuthRequestLog,
+  ): Promise<Response> {
     const url = new URL(incoming.url);
     if (
       url.host !== new URL(origin).host ||
@@ -285,7 +291,7 @@ export function createGateway(options: {
       const response =
         (await browser.handle(canonical)) ??
         (await enrollment(canonical)) ??
-        (await oauth(canonical)) ??
+        (await oauth(canonical, oauthLog)) ??
         (await downloads.handle(canonical)) ??
         (await uploads.handle(canonical)) ??
         (await mcp(canonical));

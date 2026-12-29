@@ -1623,11 +1623,17 @@ describe("local MCP v2", () => {
         .map(({ name }) => String(name))
         .sort(),
     );
-    expect(
-      listed.find(({ name }) => name === "apply_project_revision_cleanup"),
-    ).toMatchObject({
-      annotations: { destructiveHint: true },
-    });
+    for (const operation of [
+      "apply_project_revision_cleanup",
+      "rename_project",
+    ])
+      expect(listed.find(({ name }) => name === operation)).toMatchObject({
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          openWorldHint: false,
+        },
+      });
     expect(
       listed.find(({ name }) => name === "get_project_revision_diff"),
     ).toMatchObject({

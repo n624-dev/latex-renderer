@@ -126,6 +126,35 @@ describe("public OAuth grants and token rotation", () => {
     expect(() => tokens.beginConsent(authorization, limits)).not.toThrow();
   });
 
+  it("cannot widen single-method consent to both methods", () => {
+    using store = disposableStore();
+    const tokens = new GatewayOAuthTokens(
+      issuer,
+      store.value.oauth,
+      key,
+      300_000,
+      () => start,
+    );
+    const authorization = validateOAuthAuthorizationRequest(
+      request,
+      client,
+      resource,
+    );
+    for (const cimdAuth of ["none", "private_key_jwt"] as const) {
+      const original = { ...authorization, cimdAuth };
+      const session = tokens.beginConsent(original, {
+        lifetimeMs: 500,
+        capacity: 1,
+      });
+      expect(() =>
+        tokens.denyConsent(session, { ...original, cimdAuth: "either" }),
+      ).toThrow();
+      expect(
+        tokens.denyConsent(session, original).searchParams.get("error"),
+      ).toBe("access_denied");
+    }
+  });
+
   it("preserves state and the issuer, and binds one authorization code to client, callback, PKCE and resource", () => {
     using store = disposableStore();
     const { tokens, callback, form } = setup(store.value, () => start);

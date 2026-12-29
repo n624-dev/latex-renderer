@@ -132,6 +132,8 @@ it("keeps payloads out of gateway logs during requests and failed download strea
   const origin = "https://gateway.example.com";
   const host = new URL(origin).host;
   const redirect = "https://client.example.com/callback";
+  const clientId = "https://client.example.com/metadata";
+  const jwksUri = "https://client.example.com/jwks";
   const key = Buffer.alloc(32, 10);
   const https = new HttpsCredentialKeys("current", new Map([["current", key]]));
   const store = new SqliteConnectionStore(":memory:");
@@ -176,14 +178,22 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     },
     dcrRedirectUris: new Set([redirect]),
     cimdClients: new Map([
-      [
-        "https://client.example.com/metadata",
-        {
-          jwksUri: "https://client.example.com/jwks",
-          redirectUris: new Set([redirect]),
-        },
-      ],
+      [clientId, { jwksUri, redirectUris: new Set([redirect]) }],
     ]),
+    fetchClientMetadata: () =>
+      Promise.resolve({
+        json: {
+          client_id: clientId,
+          client_name: "private-client-name",
+          redirect_uris: [redirect],
+          grant_types: ["authorization_code"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "private_key_jwt",
+          token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+          jwks_uri: jwksUri,
+        },
+        cacheControl: "max-age=300",
+      }),
     allowRegistration,
   });
   try {
@@ -360,6 +370,36 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     expect(requestLogs.slice(0, 4).map(({ requestId }) => requestId)).toEqual(
       requestIds.slice(0, 4),
     );
+    expect(requestLogs[0]).not.toHaveProperty("oauthReason");
+    for (const [extra, oauthReason] of [
+      ["", "assertion_required"],
+      ["&client_assertion=private-assertion", "invalid_assertion"],
+      ["&client_secret=private-secret", "unsupported_credentials"],
+    ] as const) {
+      const response = await send(
+        "/oauth/token",
+        new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: clientId,
+          code: "private-code",
+          code_verifier: "private-verifier",
+        }).toString() + extra,
+        { "Content-Type": "application/x-www-form-urlencoded" },
+      );
+      expect(response).toEqual({
+        status: 400,
+        body: '{"error":"invalid_client"}',
+      });
+      expect(JSON.parse(String(info.mock.lastCall?.[0]))).toEqual({
+        event: "public_mcp_gateway.request",
+        requestId: requestIds.at(-1),
+        route: "/oauth/token",
+        method: "POST",
+        status: 400,
+        durationMs: expect.any(Number) as unknown,
+        oauthReason,
+      });
+    }
 
     allowRegistration.mockImplementationOnce(() => {
       throw new Error("registration failed");
@@ -440,6 +480,11 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       "external-untrusted",
       requestBody,
       malformedBody,
+      clientId,
+      "private-assertion",
+      "private-secret",
+      "private-code",
+      "private-verifier",
       rpcId,
       pdf.toString(),
       upstreamBody,

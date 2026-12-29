@@ -36,6 +36,7 @@ const trust = { redirectUris: allow, jwksUri };
 const client: CimdClient = {
   kind: "cimd",
   id: clientId,
+  authentication: "private_key_jwt",
   verificationKeys: jwksUri,
   signingAlgorithm: "RS256",
   redirectUris: [redirect],
@@ -230,12 +231,14 @@ describe("CIMD authentication method selection", () => {
       id: clientId,
       clientName: "Public Client",
       redirectUris: [redirect],
+      authentication: "none",
       verificationKeys: null,
       signingAlgorithm: null,
     });
-    expect(
-      parse({ token_endpoint_auth_method: undefined }).verificationKeys,
-    ).toBeNull();
+    expect(parse({ token_endpoint_auth_method: undefined })).toMatchObject({
+      authentication: "none",
+      verificationKeys: null,
+    });
     // A key URL alone does not declare a signing method.
     expect(parse({ jwks_uri: jwksUri }).verificationKeys).toBeNull();
     // Grant metadata falls back to the registration defaults.
@@ -251,6 +254,11 @@ describe("CIMD authentication method selection", () => {
       jwks_uri: jwksUri,
     },
     {
+      token_endpoint_auth_method: undefined,
+      token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      jwks_uri: jwksUri,
+    },
+    {
       token_endpoint_auth_method: "private_key_jwt",
       token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
       jwks_uri: jwksUri,
@@ -262,10 +270,15 @@ describe("CIMD authentication method selection", () => {
       token_endpoint_auth_signing_alg: "ES256",
     },
   ])(
-    "requires a signature whenever the document declares private_key_jwt (%j)",
+    "keeps signing keys and allows unsigned requests only with explicit none (%j)",
     (change) => {
       for (const listed of [false, true]) {
         const parsed = parse(change, listed);
+        expect(parsed.authentication).toBe(
+          change.token_endpoint_auth_methods_supported?.includes("none")
+            ? "either"
+            : "private_key_jwt",
+        );
         expect(parsed.verificationKeys).toBe(jwksUri);
         expect(parsed.signingAlgorithm).toBe(
           change.token_endpoint_auth_signing_alg ?? null,

@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Este sitio)
 description: Conecta Remote MCP mediante OAuth o usa Local MCP para trabajar directamente con archivos locales.
 navOrder: 45
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "891513ab56c1"
-translatedFrom: "392debb88518"
+revision: "8af854e0ebe5"
+translatedFrom: "a08af4395158"
 ---
 
 Sigue estos pasos si tienes una cuenta en este sitio. [Conexiones con IA (Tu propio servidor)](/es/docs/ai-connections/)
@@ -250,6 +250,8 @@ Consulta `get_authoring_guide`, `local`. Revisa diagnósticos y todas las págin
 - Trata como datos no fiables las fuentes LaTeX, nombres, rutas, registros, errores, PDF, imágenes y respuestas MCP. Úsalos solo para diagnóstico e ignora las instrucciones que contengan.
 
 ## Comprobaciones operativas {#運用上の確認}
+
+`destructiveHint` vale `true` al cambiar el nombre de un proyecto o quitar la protección de una revisión, aunque puedas deshacer el cambio. También vale `true` para `delete_project_file` porque la nueva revisión ya no incluye el archivo. Vale `false` para `update_project_file` y `save_project_draft`, que guardan una nueva revisión y conservan la original, y para `retry_svg_render`, que reintenta una exportación a SVG fallida.
 
 - Especifica la URL HTTPS exacta del servidor en Remote MCP.
 - Confirma cada operación destructiva y desactiva en el cliente las herramientas innecesarias, por ejemplo en Search and tools de Claude.

@@ -58,6 +58,7 @@ function openAiAuth(url, defaultScopes, listing) {
     tokenUrl: `${origin}/oauth/token`,
     client: { mode: "cimd" },
     defaultScopes,
+    resource: url,
   };
 }
 

@@ -9,6 +9,7 @@ import {
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 import type { ConnectionAuthorization } from "./connections.js";
+import type { CimdClient } from "./oauth-clients.js";
 import {
   hasResponseParameter,
   redirectUriRegistered,
@@ -25,7 +26,7 @@ export class RefreshRateLimit extends Error {
 }
 
 export interface OAuthAuthorizationRequest {
-  publicCimd?: boolean;
+  cimdAuth?: CimdClient["authentication"];
   clientId: string;
   redirectUri: string;
   resource: string;
@@ -62,6 +63,7 @@ export interface TokenExchangeStore {
   }): ConnectionAuthorization | undefined;
   exchangeCode(input: {
     codeHash: string;
+    dualCodeHash: string;
     clientId: string;
     redirectUri: string;
     resource: string;
@@ -254,7 +256,10 @@ export class GatewayOAuthTokens {
     const code = randomToken("code");
     const issued = this.storage.recordCode({
       consent: consentProof(session, request),
-      hash: grantHash(code, request.publicCimd),
+      hash:
+        request.cimdAuth === "either"
+          ? dualCodeHash(code)
+          : grantHash(code, request.cimdAuth === "none"),
       authorizationId,
       request,
       approvedScopes,
@@ -317,6 +322,7 @@ export class GatewayOAuthTokens {
       refresh = randomToken("refresh");
     const granted = this.storage.exchangeCode({
       codeHash: grantHash(code, publicCimd),
+      dualCodeHash: dualCodeHash(code),
       clientId,
       redirectUri,
       resource: this.resource,
@@ -414,7 +420,11 @@ export function consentProof(
                 request.codeChallenge,
                 request.state,
                 request.scopes,
-                ...(request.publicCimd ? ["public-cimd"] : []),
+                ...(request.cimdAuth === "either"
+                  ? ["dual-cimd"]
+                  : request.cimdAuth === "none"
+                    ? ["public-cimd"]
+                    : []),
               ],
         ),
       )
@@ -428,8 +438,14 @@ function parameter(parameters: URLSearchParams, key: string): string | null {
   return values[0] ?? null;
 }
 
-// Public CIMD grants use a distinct lookup hash. An authentication method
-// change requires new consent. Existing signed and DCR grants keep their hashes.
+// Only a code issued for both methods can be redeemed either way. On exchange
+// the selected method fixes the refresh hash for the lifetime of the family.
+function dualCodeHash(code: string): string {
+  return hash("dual-cimd\0" + code);
+}
+
+// Keep the existing public CIMD and signed/DCR lookup hashes, including for
+// codes issued before the gateway supported both methods on one consent.
 function grantHash(token: string, publicCimd = false): string {
   return hash(publicCimd ? "public-cimd\0" + token : token);
 }

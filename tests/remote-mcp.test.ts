@@ -451,6 +451,39 @@ describe("Remote MCP HTTP server", () => {
     const catalog = assertCompleteWireCatalog(result);
     expect(catalog.toolCount).toBe(Object.keys(rendererMcpToolPolicies).length);
     expect(catalog.schemaCount).toBe(catalog.toolCount * 2);
+    // Deleting a file removes it from the new revision. Saving a draft and
+    // retrying a failed SVG stage preserve the user's content.
+    const destructive = new Set([
+      "adopt_project_revision",
+      "apply_project_changes",
+      "apply_project_revision_cleanup",
+      "cancel_render",
+      "delete_project",
+      "delete_project_file",
+      "delete_render",
+      "open_project_draft",
+      "protect_project_revision",
+      "rename_project",
+      "update_project_document_conditions",
+      "update_project_final_version",
+      "update_project_output_retention",
+    ]);
+    const definitions = rendererMcpToolDefinitions(1);
+    for (const [name, policy] of Object.entries(rendererMcpToolPolicies)) {
+      const tool = result.tools?.find((item) => item.name === name);
+      const annotations =
+        definitions[name as keyof typeof definitions].annotations;
+      expect(tool, name).toMatchObject({ annotations });
+      // Read scope also allows queued work such as generating a missing preview.
+      expect(annotations, name).toMatchObject({
+        readOnlyHint: policy.replay === "read",
+        destructiveHint: destructive.has(name),
+        openWorldHint: [
+          "import_source_attachment",
+          "request_attached_pdf_inspection",
+        ].includes(name),
+      });
+    }
     const scopesByTool = Object.fromEntries(
       (result.tools ?? []).map(({ name, _meta }) => [
         name,
