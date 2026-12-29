@@ -1365,6 +1365,42 @@ describe("Remote MCP HTTP server", () => {
   });
 
   it.each(["Source", "PDF"])(
+    "applies the 30-second download deadline to a hosted %s attachment",
+    async (kind) => {
+      vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
+      const { renders } = await createFixture();
+      const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+      const file = {
+        file_id: "file-test",
+        file_name: kind === "PDF" ? "test.pdf" : "main.tex",
+        download_url: "https://files.example.test/file",
+      };
+      const deadline = new AbortController();
+      const error = new DOMException("Download timed out", "TimeoutError");
+      using timer = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockReturnValueOnce(deadline.signal);
+      const download = vi
+        .spyOn(attachmentDownload, "downloadAttachment")
+        .mockImplementationOnce(() => {
+          deadline.abort(error);
+          return Promise.reject(error);
+        });
+      const key = "hosted-attachment-timeout";
+      const result =
+        kind === "PDF"
+          ? renders.requestAttachedPdfInspection(identity, file, key)
+          : renders.importSourceAttachment(identity, { files: [file] }, key);
+      await expect(result).rejects.toMatchObject({
+        code: "ATTACHMENT_UNAVAILABLE",
+        status: 409,
+      });
+      expect(timer).toHaveBeenCalledWith(30_000);
+      expect(download.mock.calls[0]?.[5]?.reason).toBe(error);
+    },
+  );
+
+  it.each(["Source", "PDF"])(
     "stops staged %s reads and publication, then retries the same chunks and key",
     async (kind) => {
       const { database, storage, renders } = await createFixture();
@@ -1462,19 +1498,20 @@ describe("Remote MCP HTTP server", () => {
       >;
       await probe.close();
       const write = prototype.writeFile;
-      for (const deadline of [false, true]) {
+      for (const reason of [
+        new DOMException("Caller cancelled", "AbortError"),
+        new DOMException("Caller timed out", "TimeoutError"),
+      ]) {
         const controller = new AbortController();
         using writes = vi
           .spyOn(prototype, "writeFile")
           .mockImplementationOnce(async function (this: FileHandle, ...args) {
             await write.call(this, ...args);
-            controller.abort();
+            controller.abort(reason);
           });
-        using timeout = vi.spyOn(AbortSignal, "timeout");
-        if (deadline) timeout.mockReturnValueOnce(controller.signal);
-        await expect(
-          complete(deadline ? undefined : controller.signal),
-        ).rejects.toMatchObject(cancelled);
+        await expect(complete(controller.signal)).rejects.toMatchObject(
+          cancelled,
+        );
         expect(writes).toHaveBeenCalledTimes(1);
         expect(writes.mock.calls[0]?.[0]).toEqual(
           Buffer.from(pdf ? "%PDF-" : "Hello"),
@@ -1551,7 +1588,9 @@ describe("Remote MCP HTTP server", () => {
       }
 
       // Repeated interruptions would exhaust both import slots if either leaked.
+      using timer = vi.spyOn(AbortSignal, "timeout");
       const accepted = await complete();
+      expect(timer).not.toHaveBeenCalledWith(30_000);
       expect(accepted).toMatchObject(
         pdf ? { state: "queued" } : { source: { status: "ready" } },
       );

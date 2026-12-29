@@ -111,7 +111,7 @@ function looseZipError() {
   );
 }
 
-function attachmentDeadline(caller?: AbortSignal) {
+function downloadDeadline(caller?: AbortSignal) {
   const deadline = AbortSignal.timeout(attachmentTimeoutMs);
   return requestSignal(caller ? AbortSignal.any([deadline, caller]) : deadline);
 }
@@ -311,7 +311,8 @@ export class RemoteAttachments {
       operation: "remote_mcp.import_staged_source_attachment_encoding" as const,
     };
     const actor = projectActor(identity);
-    const stagedSignal = readStaged ? attachmentDeadline(caller) : undefined;
+    // Staged files are already local. Only the caller and maintenance can stop them.
+    const stagedSignal = readStaged ? requestSignal(caller) : undefined;
     const replayStaged = (timestamp = nowIso()) => {
       if (!stagedRequest) return undefined;
       const accepted = findOperationRequestRecord(
@@ -392,7 +393,7 @@ export class RemoteAttachments {
                   delivery,
                   root,
                   archive,
-                  stagedSignal ?? attachmentDeadline(caller),
+                  stagedSignal ?? downloadDeadline(caller),
                   readStaged,
                 )
               : undefined;
@@ -403,7 +404,7 @@ export class RemoteAttachments {
               archive,
               this.resourceLimits.maxUploadBytes,
               "ZIP",
-              attachmentDeadline(caller),
+              downloadDeadline(caller),
               undefined,
               this.holdForLookup,
             );
@@ -695,7 +696,7 @@ export class RemoteAttachments {
         "Attachment import capacity is in use",
         503,
       );
-    const stagedSignal = readStaged ? attachmentDeadline(caller) : undefined;
+    const stagedSignal = readStaged ? requestSignal(caller) : undefined;
     const { upload, existing } = this.database.transaction(() => {
       const reservation = this.database.pdfInspections.reserveUpload(
         identity.userId,
@@ -749,7 +750,7 @@ export class RemoteAttachments {
         path,
         maxBytes,
         "PDF",
-        stagedSignal ?? attachmentDeadline(caller),
+        stagedSignal ?? downloadDeadline(caller),
         readStaged,
         this.holdForLookup,
       );
