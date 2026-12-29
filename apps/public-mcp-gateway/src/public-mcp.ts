@@ -16,6 +16,7 @@ import {
 } from "@modelcontextprotocol/server";
 import {
   compactMcpSchema,
+  listedMcpTool,
   documentInstructions,
   mcpInputError,
   mcpParseOptions,
@@ -151,6 +152,8 @@ export function createPublicMcp(options: {
     for (const tool of options.uploads.tools)
       tools.push({ ...tool, _meta: definitions.finalize_source_upload._meta });
 
+  const catalogue = tools.map(listedMcpTool);
+
   // Reference recognition also matches arbitrary suffixes. Only a field
   // published in the tool schema can be quoted in an input diagnostic.
   const fields = new Map(
@@ -216,7 +219,7 @@ export function createPublicMcp(options: {
           abortSignal(ctx.mcpReq.signal),
         );
         return {
-          tools: tools.filter(({ name }) =>
+          tools: catalogue.filter(({ name }) =>
             options.uploads?.definition(name)
               ? offersUploads(scopes)
               : mayUseRendererTool(name, scopes),

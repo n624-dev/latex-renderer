@@ -6,7 +6,7 @@ export const documentProbeFontFaceSchema = z.strictObject({
   math: z
     .boolean()
     .optional()
-    .describe("Check this exact face for OpenType MATH data in LuaLaTeX."),
+    .describe("Checks this face for OpenType MATH data in LuaLaTeX."),
 });
 
 export const documentProbeFontResultSchema = z.strictObject({

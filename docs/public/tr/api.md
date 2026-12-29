@@ -4,10 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "f39f061294be"
-translatedFrom: "29265f569c35"
+revision: "593b795b5f63"
+translatedFrom: "bc06a7206b60"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -134,7 +134,7 @@ Yürütme ayrıntıları için `Prefer: render-production-v1`, yazı tipi bilgil
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Beklenen sürümde koşulları değiştirme |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Benimsenen revizyonu ayarlama veya kaldırma |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Korunmayan sonuçları sil (`plan.cleanup`). Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Korunmayan sonuçları sil (`plan.cleanup`). Değişiklik için aynı önizlemenin `planHash` değeri gerekir. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Projenin PDF incelemelerini listeleme veya kaydetme |

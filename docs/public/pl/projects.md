@@ -4,10 +4,10 @@ category: Projekty
 title: Przygotowanie plików TeX i ZIP
 description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "207128dcf74b"
-translatedFrom: "b0625e2488c0"
+revision: "91b935d8ee79"
+translatedFrom: "f0e8a4489de0"
 ---
 
 ## Struktura projektu {#構成}
@@ -83,7 +83,7 @@ Opcja **Następna strona bez usuwania** pozostawia tę stronę bez zmian. Przyci
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Przy użyciu `target` sprawdź `plan.job` przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie.
+`hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Dla `target` pole `plan.job` wskazuje zadanie. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Jeśli administrator zablokuje długoterminowe przechowywanie nowych wyników, b
 
 Jeśli serwer lub konto nie pozwala na bezterminowe przechowywanie, wyniki nowych projektów wygasają niezależnie od ustawień domyślnych. Wyniki już zapisane bezterminowo pozostają bez zmian.
 
-Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona.
+Zmiana wymaga `planHash` z jej podglądu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona.
 
 `{"change":"release-all"}` — Przed usunięciem projektu sprawdź w `plan.releaseAll` sumy ze wszystkich stron. Zobaczysz liczbę zadań (`count`), liczbę bajtów (`bytes`) i liczbę zadań wygasających natychmiast (`expireNow`). Tryb pozostaje bez zmian. Jeśli lista się zmieni, ponów podgląd.
 

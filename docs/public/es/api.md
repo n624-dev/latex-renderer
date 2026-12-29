@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envía un ZIP por HTTP, consulta el estado de la conversión y descarga el PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "1dd3ecae7980"
-translatedFrom: "29265f569c35"
+revision: "44ec5736708a"
+translatedFrom: "bc06a7206b60"
 ---
 
 ## Flujo de trabajo {#利用の流れ}
@@ -134,7 +134,7 @@ Usa `Prefer: render-production-v1` para obtener los detalles de ejecución o `Pr
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Sustituir las condiciones en la versión esperada |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Establecer o quitar la revisión adoptada |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Ver la conservación de resultados del proyecto](/es/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Eliminar resultados sin protección (`plan.cleanup`). Revisa y explica el efecto. Repite con `planHash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Eliminar resultados sin protección (`plan.cleanup`). Aplicar un cambio requiere el `planHash` de su vista previa. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Versión final de un proyecto](/es/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Versión final de un proyecto](/es/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Listar o registrar revisiones de PDF del proyecto |

@@ -107,7 +107,7 @@ export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
 export const mcpJobIdSchema = renderRecoverySchema.shape.jobId.unwrap();
 export const renderIdempotencyKeySchema =
   renderRecoverySchema.shape.idempotencyKey.describe(
-    "After a lost reply, reuse the key with the same inputs within 24 hours of submission. Use a new key for a new Job.",
+    "The same key and inputs replay a lost reply for 24 hours from submission. A new Job needs a new key.",
   );
 export const renderProjectInputSchema = z
   .object({

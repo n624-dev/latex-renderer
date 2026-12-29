@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "9a2c2551d428"
-translatedFrom: "29265f569c35"
+revision: "7ee7a6b40f5a"
+translatedFrom: "bc06a7206b60"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -134,7 +134,7 @@ Use `Prefer: render-production-v1` para obter os detalhes da execução ou `Pref
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Substituir as condições na versão esperada |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Definir ou remover a revisão adotada |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Ver a retenção de resultados do projeto](/pt/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Excluir resultados sem proteção (`plan.cleanup`). Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Excluir resultados sem proteção (`plan.cleanup`). A aplicação exige o `planHash` da prévia da mesma alteração. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Listar ou registrar revisões de PDF do projeto |

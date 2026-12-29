@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Este sitio)
 description: Conecta Remote MCP mediante OAuth o usa Local MCP para trabajar directamente con archivos locales.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "575001b34f83"
-translatedFrom: "604efe4c6957"
+revision: "78662c13add0"
+translatedFrom: "e95573ad9be3"
 ---
 
 Sigue estos pasos si tienes una cuenta en este sitio. [Conexiones con IA (Tu propio servidor)](/es/docs/ai-connections/)
@@ -231,7 +231,7 @@ Consulta `get_authoring_guide`, `local`. Revisa diagnósticos y todas las págin
 | `apply_project_revision_cleanup` | Quitar referencias confirmadas y registrar la acción. Revisar motivos de conservación. Repetir selección y `planHash` en 24 h (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consultar retiradas con `projectId` y `planHash` en 24 h (`render:project:read`) |
 | `get_project_output_retention` | [Ver la conservación de resultados del proyecto](/es/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `cleanup` — Eliminar resultados sin protección (`plan.cleanup`). `hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato. Revisa y explica el efecto. Repite con `planHash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Eliminar resultados sin protección (`plan.cleanup`). `hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, `plan.job` muestra el trabajo afectado. Si acortas el plazo, puede caducar de inmediato. Aplicar un cambio requiere el `planHash` de su vista previa. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida. (`render:project:state:write`) |
 | `get_project_final_version` | Consultar la versión final y `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Versión final de un proyecto](/es/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Leer borrador compartido (`render:draft:read`) |

@@ -4,9 +4,9 @@ category: API
 title: 公開API
 description: HTTP リクエストで ZIP を送り、変換の状態を確認して PDF を取得します。
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "29265f569c35"
+revision: "bc06a7206b60"
 ---
 
 ## 利用の流れ
@@ -134,7 +134,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `PATCH`                    | `/api/v1/projects/{projectId}/document-state/conditions`     | 指定版の文書条件を更新 |
 | `POST`                     | `/api/v1/projects/{projectId}/document-state/adoption`       | 採用版を設定または解除 |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [プロジェクトの成果物の保持設定を表示](/docs/projects/#project-output-retention)（`render:project:state:read`） |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 保護されていない結果を削除 (`plan.cleanup`). 先に影響を確認し、了承を得てから `planHash` を付けて再送します。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 保護されていない結果を削除 (`plan.cleanup`). 適用には同じ変更のプレビューで得た `planHash` が必要です。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Project の最終版](/docs/projects/#project-final-version)（`render:project:state:read`） |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Project の最終版](/docs/projects/#project-final-version)（`render:project:state:write`） |
 | `GET` / `POST`             | `/api/v1/projects/{projectId}/pdf-reviews`                   | Project の PDF 確認記録を一覧表示または追加 |

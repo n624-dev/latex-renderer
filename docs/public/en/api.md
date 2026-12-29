@@ -4,10 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "92721d642a88"
-translatedFrom: "29265f569c35"
+revision: "9c301acc9338"
+translatedFrom: "bc06a7206b60"
 ---
 
 ## Workflow {#利用の流れ}
@@ -134,7 +134,7 @@ Use `Prefer: render-production-v1` for execution details or `Prefer: render-prod
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Replace conditions at the expected version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Set or clear the adopted revision |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Delete unprotected results (`plan.cleanup`). Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Delete unprotected results (`plan.cleanup`). Applying a retention change requires the `planHash` from a preview of that change. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | List or record PDF reviews for the project |

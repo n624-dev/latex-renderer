@@ -4,10 +4,10 @@ category: API
 title: Offentlig API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og last ned PDF-filen.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "cabd740fae3f"
-translatedFrom: "29265f569c35"
+revision: "73282dc4b5b7"
+translatedFrom: "bc06a7206b60"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -134,7 +134,7 @@ Bruk `Prefer: render-production-v1` for å få detaljer om kjøringen eller `Pre
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Erstatte vilkårene ved forventet versjon |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Angi eller fjerne godkjent versjon |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Vis hvordan prosjektresultater lagres](/no/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Slett ubeskyttede resultater (`plan.cleanup`). Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Slett ubeskyttede resultater (`plan.cleanup`). Endringen krever `planHash` fra forhåndsvisningen av den. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Sluttversjon av et prosjekt](/no/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Sluttversjon av et prosjekt](/no/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Vise eller registrere PDF-gjennomganger for prosjektet |

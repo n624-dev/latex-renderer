@@ -4,10 +4,10 @@ category: API
 title: API pubblica
 description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scarica il PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "0f3de8fad0fa"
-translatedFrom: "29265f569c35"
+revision: "01c9b78d2ee0"
+translatedFrom: "bc06a7206b60"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -134,7 +134,7 @@ Usa `Prefer: render-production-v1` per i dettagli di esecuzione o `Prefer: rende
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Sostituire le condizioni alla versione prevista |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Impostare o rimuovere la revisione adottata |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Mostra la conservazione dei risultati del progetto](/it/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Elimina risultati non protetti (`plan.cleanup`). Controlla e spiega gli effetti. Ripeti con `planHash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Elimina risultati non protetti (`plan.cleanup`). La modifica richiede il `planHash` della relativa anteprima. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Versione finale di un progetto](/it/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Versione finale di un progetto](/it/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Elencare o registrare i controlli dei PDF del progetto |

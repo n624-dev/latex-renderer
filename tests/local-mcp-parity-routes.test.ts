@@ -47,6 +47,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import legacyManifestSchema from "./fixtures/legacy-local-mcp-render-manifest.schema.json" with { type: "json" };
 import { responseContract } from "./helpers/openapi-response.js";
+import {
+  assertFactualDescriptions,
+  assertToolListingMetadata,
+} from "../apps/remote-mcp/testing/catalog.js";
 import { connectLocalMcp } from "./helpers/local-mcp.js";
 import {
   draftReplyPressureFixture,
@@ -308,6 +312,8 @@ describe("Local MCP parity Internal API routes", () => {
     try {
       const mcp = await connectLocalMcp(server);
       const catalogue = await mcp("tools/list", {});
+      assertToolListingMetadata(catalogue);
+      assertFactualDescriptions(catalogue);
       const call = (name: string, args: Record<string, unknown> = {}) =>
         mcp("tools/call", {
           name,

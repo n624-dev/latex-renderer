@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（本站）
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "26b205bf434c"
-translatedFrom: "604efe4c6957"
+revision: "923a60b0bbf4"
+translatedFrom: "e95573ad9be3"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -231,7 +231,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `apply_project_revision_cleanup` | 移除已确认的引用并写入审计日志。查看保留原因。在 24 小时内用相同选择和 `planHash` 重发可恢复结果 (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | 在 24 小时内用 `projectId` 和 `planHash` 查看移除结果 (`render:project:read`) |
 | `get_project_output_retention` | [查看项目输出保留设置](/zh-CN/docs/projects/#project-output-retention)（`render:project:state:read`） |
-| `update_project_output_retention` | `cleanup` — 删除未受保护的结果 (`plan.cleanup`). `hours` 设置新任务的保留时间，`inherit` 恢复当前默认值。用 `target` 更改单个任务前，请检查 `plan.job`。缩短时间可能导致立即过期。 先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。（`render:project:state:write`） |
+| `update_project_output_retention` | `cleanup` — 删除未受保护的结果 (`plan.cleanup`). `hours` 设置新任务的保留时间，`inherit` 恢复当前默认值。`plan.job` 显示 `target` 指定的任务。缩短时间可能导致立即过期。 应用更改需要同一更改预览中的 `planHash`。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。（`render:project:state:write`） |
 | `get_project_final_version` | 读取最终版本和 `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [项目最终版本](/zh-CN/docs/projects/#project-final-version)（`render:project:state:write`） |
 | `get_project_draft` / `get_project_draft_file` | 读取共享草稿 (`render:draft:read`) |

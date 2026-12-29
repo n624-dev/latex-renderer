@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Dette websted)
 description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "ea0563d1d2cb"
-translatedFrom: "604efe4c6957"
+revision: "76b496c364e9"
+translatedFrom: "e95573ad9be3"
 ---
 
 Følg disse trin, hvis du har en konto på dette websted. [AI-forbindelser (Egen server)](/da/docs/ai-connections/)
@@ -231,7 +231,7 @@ Læs `get_authoring_guide`, `local`. Tjek diagnostik og alle sider (`get_render_
 | `apply_project_revision_cleanup` | Fjern bekræftede referencer og registrer handlingen. Tjek hvorfor data bevares. Gentag valg og `planHash` inden for 24 timer (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Tjek fjernelser med `projectId` og `planHash` inden for 24 timer (`render:project:read`) |
 | `get_project_output_retention` | [Vis hvordan projektresultater gemmes](/da/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `cleanup` — Slet ubeskyttede resultater (`plan.cleanup`). `hours` angiver tiden for nye job. `inherit` gendanner den aktuelle standard. Tjek `plan.job`, før du ændrer et job med `target`. En kortere frist kan udløbe straks. Gennemgå og forklar følgerne. Gentag først med `planHash` efter bekræftelse. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Slet ubeskyttede resultater (`plan.cleanup`). `hours` angiver tiden for nye job. `inherit` gendanner den aktuelle standard. Med `target` viser `plan.job` det berørte job. En kortere frist kan udløbe straks. Ændringen kræver `planHash` fra dens forhåndsvisning. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet. (`render:project:state:write`) |
 | `get_project_final_version` | Læs slutversionen og `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Slutversion af et projekt](/da/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Læs delt kladde (`render:draft:read`) |

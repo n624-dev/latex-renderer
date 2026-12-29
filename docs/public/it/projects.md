@@ -4,10 +4,10 @@ category: Progetti
 title: Preparare i file TeX e ZIP
 description: Scegli i file da inviare, controlla i limiti e configura modelli e bibliografie per ciascun motore.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "72284423b8c0"
-translatedFrom: "b0625e2488c0"
+revision: "d700ee97b51f"
+translatedFrom: "f0e8a4489de0"
 ---
 
 ## Struttura del progetto {#構成}
@@ -83,7 +83,7 @@ Se serve spazio, scegli un progetto e rimuovi le vecchie revisioni. Le revisioni
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito.
+`hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, `plan.job` indica il processo interessato. Ridurre la durata può farlo scadere subito.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Se l’amministratore blocca le nuove conservazioni a lungo termine, la modalit�
 
 Se il server o l’account vieta la conservazione senza scadenza, i risultati dei nuovi progetti scadono indipendentemente dall’opzione predefinita. I risultati già salvati senza scadenza restano tali.
 
-Controlla e spiega gli effetti. Ripeti con `planHash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta.
+La modifica richiede il `planHash` della relativa anteprima. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta.
 
 `{"change":"release-all"}` — Prima di eliminare il progetto, controlla i totali di tutte le pagine in `plan.releaseAll`. Vedrai i lavori (`count`), i byte (`bytes`) e i lavori che scadono subito (`expireNow`). La modalità resta invariata. Se la selezione cambia, ripeti l’anteprima.
 

@@ -38,7 +38,7 @@ describe("authoring guide", () => {
     const description = (name: string) =>
       bundledTools.find((tool) => tool.name === name)?.description;
     expect(description("list_projects")).toMatch(
-      /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+      /^Lists projects with displayName when project and sources are absent\. nextCursor is the next cursor\. sources=true lists owned Sources by fileName, project and UTC date/,
     );
     for (const name of ["list_projects", "get_authoring_guide"])
       expect(description(name)).not.toMatch(/\bask\b/i);
@@ -49,7 +49,7 @@ describe("authoring guide", () => {
       "render_project_draft",
     ])
       expect(description(name)).toMatch(
-        /^(Create|Render|Queue) .*If the document is unclear, ask first\./,
+        /^(Creates|Renders|Queues) (?!.*\bask\b).*\b(Source|project|revision|draft)\b.*\.$/,
       );
   });
 

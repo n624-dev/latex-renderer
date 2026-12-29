@@ -4,10 +4,10 @@ category: Projekty
 title: Příprava souborů TeX a ZIP
 description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "9d756b509c08"
-translatedFrom: "b0625e2488c0"
+revision: "e8f9203bf124"
+translatedFrom: "f0e8a4489de0"
 ---
 
 ## Struktura projektu {#構成}
@@ -83,7 +83,7 @@ Volba **Další stránka bez mazání** ponechá tuto stránku beze změn. Tlač
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení.
+`hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. U `target` uvádí `plan.job` dotčenou úlohu. Zkrácení může způsobit okamžité vypršení.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Pokud správce zakáže nové dlouhodobé uchování výsledků, aktuální rež
 
 Pokud server nebo účet nepovoluje časově neomezené uchování, výsledky nových projektů mají omezenou platnost bez ohledu na výchozí režim. Výsledky již uložené bez omezení zůstanou zachovány.
 
-Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná.
+Změna vyžaduje `planHash` z jejího náhledu. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná.
 
 `{"change":"release-all"}` — Před smazáním projektu zkontrolujte v `plan.releaseAll` součty za všechny stránky. Uvidíte počet úloh (`count`), počet bajtů (`bytes`) a počet úloh, které ihned vyprší (`expireNow`). Režim zůstává stejný. Při změně seznamu zopakujte náhled.
 

@@ -4,10 +4,10 @@ category: Projektit
 title: TeX- ja ZIP-tiedostojen valmisteleminen
 description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määritä mallipohjat ja lähdeluettelot kullekin moottorille.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "1991bb43f64c"
-translatedFrom: "b0625e2488c0"
+revision: "3d29412b1fdc"
+translatedFrom: "f0e8a4489de0"
 ---
 
 ## Projektin rakenne {#構成}
@@ -83,7 +83,7 @@ Valinta **Seuraavalle sivulle poistamatta** jättää tämän sivun ennalleen. P
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti.
+`hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. `plan.job` näyttää `target`-kentän osoittaman työn. Lyhennetty aika voi päättyä heti.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Jos ylläpitäjä estää uusien tulosten pitkäaikaissäilytyksen, nykyinen til
 
 Jos palvelimen tai käyttäjän asetukset estävät pysyvän säilytyksen, uusien projektien tulokset vanhenevat oletusasetuksesta riippumatta. Ilman aikarajaa tallennetut tulokset säilyvät.
 
-Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna.
+Muutos vaatii saman muutoksen esikatselun `planHash`-arvon. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna.
 
 `{"change":"release-all"}` — Tarkista kaikkien sivujen summat kohdasta `plan.releaseAll` ennen projektin poistamista. Näet töiden määrän (`count`), tavumäärän (`bytes`) ja heti vanhenevien töiden määrän (`expireNow`). Tila ei muutu. Jos luettelo muuttuu, avaa esikatselu uudelleen.
 

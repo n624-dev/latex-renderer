@@ -1119,7 +1119,9 @@ describe("local MCP v2", () => {
     );
     expect(
       listing.find((t) => t.name === "delete_project")?.description,
-    ).toContain(notice);
+    ).toBe(
+      "Hides a saved Project and ends access to revision Source ZIP downloads. Source and Job retention is unchanged.",
+    );
     const deny = () =>
       Promise.reject(new AppError("FORBIDDEN", "Permission denied", 403));
     const blocked = await connect({
@@ -1623,6 +1625,19 @@ describe("local MCP v2", () => {
         .map(({ name }) => String(name))
         .sort(),
     );
+    for (const tool of listed) {
+      expect(tool.title).toEqual(expect.any(String));
+      expect(asRecord(tool.annotations).title).toBe(tool.title);
+      const properties = asRecord(asRecord(tool.inputSchema).properties ?? {});
+      for (const [name, field] of Object.entries(properties)) {
+        const property = asRecord(field);
+        const path = `${String(tool.name)}.${name}`;
+        expect(property, path).not.toHaveProperty("$ref");
+        if (property.anyOf || property.oneOf)
+          expect(property, path).not.toHaveProperty("type");
+        else expect(property, path).toHaveProperty("type");
+      }
+    }
     for (const operation of [
       "apply_project_revision_cleanup",
       "rename_project",
@@ -2921,7 +2936,7 @@ describe("local MCP v2", () => {
     expect(
       tools.find((tool) => tool.name === "list_projects")?.description,
     ).toMatch(
-      /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+      /^Lists projects with displayName when project and sources are absent\. nextCursor is the next cursor\. sources=true lists owned Sources by fileName, project and UTC date/,
     );
     expect(tools.map((tool) => tool.name)).toEqual([
       ...MCP_TOOL_NAMES,

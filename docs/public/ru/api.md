@@ -4,10 +4,10 @@ category: API
 title: Публичный API
 description: Отправьте ZIP по HTTP, проверьте состояние преобразования и скачайте PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "863da35b38a2"
-translatedFrom: "29265f569c35"
+revision: "caccd1283595"
+translatedFrom: "bc06a7206b60"
 ---
 
 ## Порядок работы {#利用の流れ}
@@ -134,7 +134,7 @@ translatedFrom: "29265f569c35"
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Заменить условия в ожидаемой версии |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Назначить или снять принятую версию |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Показать настройки хранения результатов проекта](/ru/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Удалить незащищённые результаты (`plan.cleanup`). Проверьте и объясните последствия. Повторите с `planHash` только после подтверждения. При снятии защиты срок может истечь сразу. `release-all` снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Удалить незащищённые результаты (`plan.cleanup`). Для изменения нужен `planHash` его предварительного просмотра. При снятии защиты срок может истечь сразу. `release-all` снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Окончательная версия проекта](/ru/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Окончательная версия проекта](/ru/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Получить список проверок PDF проекта или записать новую |

@@ -4,10 +4,10 @@ category: Projeler
 title: TeX ve ZIP dosyalarını hazırlama
 description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her motor için şablonları ve kaynakçayı ayarlayın.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "39fb8c046532"
-translatedFrom: "b0625e2488c0"
+revision: "a375e2ec2167"
+translatedFrom: "f0e8a4489de0"
 ---
 
 ## Proje yapısı {#構成}
@@ -83,7 +83,7 @@ Gerekirse bir proje seçip eski revizyonları silin. Revizyonlar hemen ve kalıc
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir.
+`hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile seçilen iş `plan.job` içinde görünür. Süreyi kısaltmak işi hemen sona erdirebilir.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Yönetici yeni uzun süreli saklama işlemlerini engellerse geçerli mod görün
 
 Sunucu veya kullanıcı ayarları süresiz saklamayı engelliyorsa varsayılan seçenek ne olursa olsun yeni projelerin sonuçları süreli saklanır. Süresiz saklanan sonuçlar korunur.
 
-Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur.
+Değişiklik için aynı önizlemenin `planHash` değeri gerekir. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur.
 
 `{"change":"release-all"}` — Projeyi silmeden önce `plan.releaseAll` içinde tüm sayfaların toplamlarını kontrol edin. İş sayısı (`count`), bayt sayısı (`bytes`) ve süresi hemen dolacak iş sayısı (`expireNow`) gösterilir. Mod değişmez. Liste değişirse yeniden önizleyin.
 

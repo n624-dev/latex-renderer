@@ -26,6 +26,7 @@ import {
   authoringGuideToolDefinition,
   documentInstructions,
   installMcpInputReplies,
+  installMcpToolList,
   compactDiagnostics,
   statusOptions,
   compactMcpInputJsonSchema,
@@ -119,6 +120,7 @@ export function createLatexRendererMcpServer(
   );
 
   installMcpInputReplies(server.server);
+  installMcpToolList(server.server);
   server.registerTool(
     "upload_source",
     {
@@ -279,7 +281,7 @@ export function createLatexRendererMcpServer(
     {
       title: "Save the Source ZIP for an exact saved revision",
       description:
-        "Save the selected revision's Source ZIP as <revisionId>.zip in outputDirectory (default .render). Use download_render_artifacts to save a Job PDF.",
+        "Saves the revision Source ZIP as <revisionId>.zip in outputDirectory (default .render). Job PDFs are separate downloads.",
       inputSchema: withMcpInputErrors(downloadRevisionSourceInputSchema),
       outputSchema: downloadRevisionSourceOutputSchema,
       annotations: {
@@ -460,7 +462,7 @@ function registerAuthoringTools(
           ? {
               title: "Get preview status for selected pages",
               description:
-                "Request or retrieve up to eight distinct physical pages from the exact PDF, numbered from 1. Returns each page's state without waiting. Use download_render_artifacts with previewPages and the same PNG size to save PNGs locally, or get_render_preview_sheet for an inline contact sheet.",
+                "Requests up to eight distinct physical pages of the exact PDF, numbered from 1, and returns preview status immediately. download_render_artifacts saves PNGs with previewPages and the same size. get_render_preview_sheet returns an inline contact sheet.",
             }
           : {}),
         inputSchema: inputSchema as z.ZodType<Record<string, unknown>>,
@@ -960,10 +962,7 @@ function registerProjectTools(
     "delete_project",
     {
       title: mcpText(locale, "deleteSavedProject"),
-      description:
-        mcpText(locale, "hideASavedProjectOnlyAfter") +
-        " " +
-        operationMessages[locale].revisionZip,
+      description: mcpText(locale, "hideASavedProjectOnlyAfter"),
       inputSchema: withMcpInputErrors(projectIdInputSchema),
       outputSchema: deleteProjectOutputSchema,
       annotations: { ...mutate, destructiveHint: true },

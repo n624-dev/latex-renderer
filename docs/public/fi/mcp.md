@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Tämä sivusto)
 description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedostoja paikallisen MCP:n avulla.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "d0bd160e1e55"
-translatedFrom: "604efe4c6957"
+revision: "345c499388ef"
+translatedFrom: "e95573ad9be3"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -231,7 +231,7 @@ Lue `get_authoring_guide`, `local`. Tarkista diagnostiikka ja kaikki sivut (`get
 | `apply_project_revision_cleanup` | Poista vahvistetut viittaukset ja kirjaa poisto. Tarkista säilytyssyyt. Toista valinta ja `planHash` 24 tunnin kuluessa (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Tarkista poistot arvoilla `projectId` ja `planHash` 24 tunnin kuluessa (`render:project:read`) |
 | `get_project_output_retention` | [Näytä projektin tulosten säilytysasetukset](/fi/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `cleanup` — Poista suojaamattomat tulokset (`plan.cleanup`). `hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti. Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Poista suojaamattomat tulokset (`plan.cleanup`). `hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. `plan.job` näyttää `target`-kentän osoittaman työn. Lyhennetty aika voi päättyä heti. Muutos vaatii saman muutoksen esikatselun `planHash`-arvon. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. (`render:project:state:write`) |
 | `get_project_final_version` | Lue lopullinen versio ja `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Projektin lopullinen versio](/fi/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Lue yhteinen luonnos (`render:draft:read`) |

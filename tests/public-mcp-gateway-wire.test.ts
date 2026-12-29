@@ -96,7 +96,9 @@ import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
 import {
   assertCatalogHeadroom,
+  assertFactualDescriptions,
   assertCompleteWireCatalog,
+  assertToolListingMetadata,
 } from "../apps/remote-mcp/testing/catalog.js";
 import { previewPng } from "./fixtures/preview-png.js";
 
@@ -205,6 +207,7 @@ function catalogFixture(
     "mcp:delete",
   ],
   kind: "https" | "agent" = "https",
+  nativeUploads = false,
 ) {
   const tokens = new GatewayOAuthTokens(origin, store.oauth, key, 300_000);
   const { auth, token } = publicGatewaySession(
@@ -228,10 +231,23 @@ function catalogFixture(
     input.operation.name === "check_renderer_availability"
       ? probe(input)
       : forward(input);
+  const dispatch = new RendererDispatch(store, { https: relay, agent: relay }, 2);
   const mcp = createPublicMcp({
     version: "test",
     tokens,
-    dispatch: new RendererDispatch(store, { https: relay, agent: relay }, 2),
+    dispatch,
+    ...(nativeUploads && {
+      nativeUploadsAllowed: () => true,
+      uploads: createNativeUploads({
+        origin,
+        store,
+        dispatch,
+        maxBytes: maxSourceBytes,
+        maxFrameBytes: 1024 * 1024,
+        pending: 16,
+        concurrency: 2,
+      }),
+    }),
     references,
     maxRequestBytes: 1024 * 1024,
     maxResponseBytes,
@@ -2091,6 +2107,7 @@ describe("public gateway wire", () => {
         result: { tools: { name: string; description?: string }[] };
       }>("tools/list", {}, { capability: false });
       assertCatalogHeadroom(listing);
+      assertToolListingMetadata(listing.result);
       const uploadTool = listing.result.tools.find(
         (tool) => tool.name === name,
       );
@@ -3133,7 +3150,7 @@ describe("public gateway wire", () => {
     expect(
       result.tools.find((tool) => tool.name === "list_projects")?.description,
     ).toMatch(
-      /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+      /^Lists projects with displayName when project and sources are absent\. nextCursor is the next cursor\. sources=true lists owned Sources by fileName, project and UTC date/,
     );
     const owner = { userId, scopes: ["mcp:render"] as const };
     for (const name of ["First", "Second"]) renders.createProject(owner, name);
@@ -4355,6 +4372,26 @@ describe("public gateway wire", () => {
     }
   });
 
+  it("describes all tools and parameters factually with native uploads enabled", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const fixture = catalogFixture(
+        store,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "https",
+        true,
+      );
+      const { result } = await fixture.catalog();
+      expect(result.tools).toHaveLength(77);
+      assertFactualDescriptions(result);
+    } finally {
+      store.close();
+    }
+  });
+
   it("accepts a shared wire input fixture for every published tool at the dispatch boundary", async () => {
     const store = new SqliteConnectionStore(":memory:");
     try {
@@ -5489,6 +5526,15 @@ describe("public gateway wire", () => {
         expect(validate({ ...selection, [key]: "lrref_!" })).toBe(false);
       }
       expect(adoption.inputSchema).toHaveProperty("$defs");
+      expect(adoption.inputSchema).toMatchObject({
+        properties: {
+          projectId: { type: "string" },
+          revisionId: {
+            anyOf: [{ $ref: expect.any(String) }, { type: "null" }],
+          },
+          expectedRevisionId: { anyOf: expect.any(Array) },
+        },
+      });
       expect(adoption.inputSchema).not.toHaveProperty("$schema");
       const protectedId = references.seal(auth, "object", jobId);
       const result = await request(

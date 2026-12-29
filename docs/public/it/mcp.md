@@ -4,10 +4,10 @@ category: IA e MCP
 title: Connessioni ai servizi di IA (Questo sito)
 description: Collega Remote MCP con OAuth o usa Local MCP per lavorare direttamente con i file locali.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "7af990e755a5"
-translatedFrom: "604efe4c6957"
+revision: "3a2a1867be16"
+translatedFrom: "e95573ad9be3"
 ---
 
 Segui questi passaggi se hai un account su questo sito. [Connessioni ai servizi di IA (Il tuo server)](/it/docs/ai-connections/)
@@ -231,7 +231,7 @@ Consulta `get_authoring_guide`, `local`. Controlla diagnostica e tutte le pagine
 | `apply_project_revision_cleanup` | Rimuovere i riferimenti confermati e registrare l’azione. Verificare i motivi della conservazione. Ripetere selezione e `planHash` entro 24 ore (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consultare le rimozioni con `projectId` e `planHash` entro 24 ore (`render:project:read`) |
 | `get_project_output_retention` | [Mostra la conservazione dei risultati del progetto](/it/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `cleanup` — Elimina risultati non protetti (`plan.cleanup`). `hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito. Controlla e spiega gli effetti. Ripeti con `planHash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Elimina risultati non protetti (`plan.cleanup`). `hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, `plan.job` indica il processo interessato. Ridurre la durata può farlo scadere subito. La modifica richiede il `planHash` della relativa anteprima. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta. (`render:project:state:write`) |
 | `get_project_final_version` | Leggere la versione finale e `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Versione finale di un progetto](/it/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Leggere la bozza condivisa (`render:draft:read`) |
