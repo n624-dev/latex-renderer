@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (이 사이트)
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "3b15974f1fee"
-translatedFrom: "e95573ad9be3"
+revision: "cce3002ace84"
+translatedFrom: "604efe4c6957"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -231,7 +231,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `apply_project_revision_cleanup` | 승인한 참조를 제거하고 감사 로그에 기록. 보관 이유 확인 후 같은 선택과 `planHash` 로 24시간 내 결과 복구 가능 (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | 24시간 내 `projectId` 와 `planHash` 로 제거 결과 확인 (`render:project:read`) |
 | `get_project_output_retention` | [프로젝트 결과 보관 설정 보기](/ko/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `cleanup` — 보호되지 않은 결과 삭제 (`plan.cleanup`). `hours`로 새 작업의 보관 시간을 설정하고 `inherit`로 현재 기본값을 복원합니다. `plan.job`에 `target`으로 지정한 작업이 표시됩니다. 시간을 줄이면 즉시 만료될 수 있습니다. 적용하려면 같은 변경의 미리보기에서 받은 `planHash`가 필요합니다. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — 보호되지 않은 결과 삭제 (`plan.cleanup`). `hours`로 새 작업의 보관 시간을 설정하고 `inherit`로 현재 기본값을 복원합니다. `target`으로 작업 하나를 변경하기 전에 `plan.job`을 확인하세요. 시간을 줄이면 즉시 만료될 수 있습니다. 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
 | `get_project_final_version` | 최종 버전과 `selectionRevision` 확인 (`render:project:state:read`) |
 | `update_project_final_version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | 공유 초안 읽기 (`render:draft:read`) |

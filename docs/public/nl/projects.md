@@ -4,10 +4,10 @@ category: Projecten
 title: TeX- en ZIP-bestanden voorbereiden
 description: Kies de bestanden die je verstuurt, controleer de limieten en stel sjablonen en bibliografieën per engine in.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "c93e771c5cda"
-translatedFrom: "f0e8a4489de0"
+revision: "824d9e1bf737"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projectstructuur {#構成}
@@ -83,7 +83,7 @@ Met **Volgende pagina zonder verwijderen** laat je deze pagina ongewijzigd. De v
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Bij `target` toont `plan.job` de betreffende taak. Een kortere termijn kan direct verlopen.
+`hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Als de beheerder het langdurig bewaren van nieuwe resultaten blokkeert, blijft d
 
 Als de server of het account onbeperkte opslag verbiedt, verlopen de resultaten van nieuwe projecten ongeacht de standaardinstelling. Eerder opgeslagen resultaten zonder vervaldatum blijven bewaard.
 
-Een wijziging vereist de `planHash` van het bijbehorende voorbeeld. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd.
+Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd.
 
 `{"change":"release-all"}` — Controleer vóór het verwijderen van het project in `plan.releaseAll` de totalen van alle pagina’s. Je ziet het aantal taken (`count`), het aantal bytes (`bytes`) en het aantal taken dat direct verloopt (`expireNow`). De modus blijft gelijk. Bekijk het voorbeeld opnieuw als de lijst verandert.
 

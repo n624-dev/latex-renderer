@@ -4,10 +4,10 @@ category: Projekter
 title: Klargør TeX- og ZIP-filer
 description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigurer skabeloner og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "21d3dd56e13a"
-translatedFrom: "f0e8a4489de0"
+revision: "8701c148752c"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projektstruktur {#構成}
@@ -83,7 +83,7 @@ Vælg om nødvendigt et projekt og slet gamle versioner. Versioner slettes strak
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` angiver tiden for nye job. `inherit` gendanner den aktuelle standard. Med `target` viser `plan.job` det berørte job. En kortere frist kan udløbe straks.
+`hours` angiver tiden for nye job. `inherit` gendanner den aktuelle standard. Tjek `plan.job`, før du ændrer et job med `target`. En kortere frist kan udløbe straks.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Hvis administratoren blokerer ny langtidsopbevaring, kan du stadig se den aktuel
 
 Hvis serveren eller kontoen ikke tillader lagring uden tidsbegrænsning, udløber resultaterne i nye projekter uanset standardvalget. Resultater, der allerede er gemt uden tidsbegrænsning, bevares.
 
-Ændringen kræver `planHash` fra dens forhåndsvisning. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet.
+Gennemgå og forklar følgerne. Gentag først med `planHash` efter bekræftelse. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet.
 
 `{"change":"release-all"}` — Tjek summerne for alle sider i `plan.releaseAll`, før du sletter projektet. Du ser antal job (`count`), antal byte (`bytes`) og antal job, der udløber straks (`expireNow`). Tilstanden ændres ikke. Se forhåndsvisningen igen, hvis listen ændres.
 

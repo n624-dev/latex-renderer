@@ -4,10 +4,10 @@ category: Proyectos
 title: Preparar archivos TeX y ZIP
 description: Elige los archivos que vas a enviar, comprueba los límites y configura plantillas y bibliografías para cada motor.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "3ecb95ea222b"
-translatedFrom: "f0e8a4489de0"
+revision: "96b0623c0984"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -83,7 +83,7 @@ Si falta espacio, elija un proyecto y quite revisiones antiguas. Las revisiones 
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, `plan.job` muestra el trabajo afectado. Si acortas el plazo, puede caducar de inmediato.
+`hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Si el administrador bloquea las nuevas retenciones de larga duración, el modo a
 
 Si el servidor o la cuenta prohíben guardar sin caducidad, los resultados de los proyectos nuevos caducan sea cual sea el valor predeterminado. Los ya guardados sin caducidad se conservan.
 
-Aplicar un cambio requiere el `planHash` de su vista previa. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida.
+Revisa y explica el efecto. Repite con `planHash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida.
 
 `{"change":"release-all"}` — Antes de borrar el proyecto, revisa en `plan.releaseAll` los totales de todas las páginas. Verás los trabajos (`count`), los bytes (`bytes`) y los trabajos que caducan al instante (`expireNow`). El modo se mantiene. Si cambia la selección, repite la vista previa.
 

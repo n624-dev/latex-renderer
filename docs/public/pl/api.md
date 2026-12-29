@@ -4,10 +4,10 @@ category: API
 title: Publiczne API
 description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e3360ae80060"
-translatedFrom: "bc06a7206b60"
+revision: "3692f06f37fb"
+translatedFrom: "29265f569c35"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -134,7 +134,7 @@ Użyj `Prefer: render-production-v1`, aby uzyskać szczegóły wykonania, lub `P
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Zastąpienie warunków w oczekiwanej wersji |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Ustawienie lub usunięcie przyjętej rewizji |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [Pokaż zasady przechowywania wyników projektu](/pl/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Usuń niechronione wyniki (`plan.cleanup`). Zmiana wymaga `planHash` z jej podglądu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — Usuń niechronione wyniki (`plan.cleanup`). Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [Wersja końcowa projektu](/pl/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Wersja końcowa projektu](/pl/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lista lub zapis sprawdzeń PDF projektu |

@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA (Ce site)
 description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travailler directement sur des fichiers locaux.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "913ebbf083a3"
-translatedFrom: "e95573ad9be3"
+revision: "89af54df546c"
+translatedFrom: "604efe4c6957"
 ---
 
 Suivez ces étapes si vous avez un compte sur ce site. [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/)
@@ -231,7 +231,7 @@ Consultez `get_authoring_guide`, `local`. Vérifiez les diagnostics et toutes le
 | `apply_project_revision_cleanup` | Retirer les références confirmées et journaliser le retrait. Vérifier les motifs de conservation. Rejouer la sélection avec `planHash` sous 24 h (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consulter les retraits avec `projectId` et `planHash` sous 24 h (`render:project:read`) |
 | `get_project_output_retention` | [Voir la conservation des résultats du projet](/fr/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `cleanup` — Supprimer les résultats non protégés (`plan.cleanup`). `hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, `plan.job` indique la tâche concernée. Réduire la durée peut entraîner une expiration immédiate. L’application exige le `planHash` de l’aperçu de cette modification. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Supprimer les résultats non protégés (`plan.cleanup`). `hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate. Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. (`render:project:state:write`) |
 | `get_project_final_version` | Lire la version finale et `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Version finale d’un projet](/fr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Lire le brouillon partagé (`render:draft:read`) |

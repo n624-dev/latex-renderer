@@ -4,10 +4,10 @@ category: 프로젝트
 title: TeX 파일과 ZIP 준비하기
 description: 업로드할 파일과 제한을 확인하고 엔진별 템플릿과 참고문헌을 설정합니다.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "3fce93c048ad"
-translatedFrom: "f0e8a4489de0"
+revision: "503eec95de68"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## 프로젝트 구성 {#構成}
@@ -83,7 +83,7 @@ pLaTeX와 upLaTeX에는 일본어 컬렉션이 필요합니다. `fontspec`은 Lu
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours`로 새 작업의 보관 시간을 설정하고 `inherit`로 현재 기본값을 복원합니다. `plan.job`에 `target`으로 지정한 작업이 표시됩니다. 시간을 줄이면 즉시 만료될 수 있습니다.
+`hours`로 새 작업의 보관 시간을 설정하고 `inherit`로 현재 기본값을 복원합니다. `target`으로 작업 하나를 변경하기 전에 `plan.job`을 확인하세요. 시간을 줄이면 즉시 만료될 수 있습니다.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ pLaTeX와 upLaTeX에는 일본어 컬렉션이 필요합니다. `fontspec`은 Lu
 
 서버나 사용자 설정에서 무기한 보관을 금지하면 기본 설정과 관계없이 새 프로젝트의 변환 결과에 만료일이 적용됩니다. 이미 무기한 보관 중인 결과는 그대로 유지됩니다.
 
-적용하려면 같은 변경의 미리보기에서 받은 `planHash`가 필요합니다. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다.
+먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다.
 
 `{"change":"release-all"}` — 프로젝트를 삭제하기 전에 `plan.releaseAll`에서 전체 페이지의 작업 수(`count`), 바이트 수(`bytes`), 즉시 만료되는 작업 수(`expireNow`)를 확인하세요. 보관 방식은 유지됩니다. 대상이 바뀌면 다시 미리 보세요.
 

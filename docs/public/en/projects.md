@@ -4,10 +4,10 @@ category: Projects
 title: Prepare TeX files and ZIP archives
 description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "2835b69536be"
-translatedFrom: "f0e8a4489de0"
+revision: "d1c0c5fe1062"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Project layout {#構成}
@@ -83,7 +83,7 @@ Still short of space? Choose a project to remove old revisions. Revisions disapp
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, `plan.job` shows the affected Job. A shorter lifetime can expire it immediately.
+`hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ If an administrator blocks new long-term holds, the current mode stays visible. 
 
 If server or user settings block indefinite storage, new projects start with timed results regardless of the default. Existing holds remain.
 
-Applying a retention change requires the `planHash` from a preview of that change. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected.
+Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected.
 
 `{"change":"release-all"}` — Before deleting a Project, check `plan.releaseAll`. Its totals cover every page. They include the number of Jobs (`count`), their output size (`bytes`) and how many expire immediately (`expireNow`). The mode stays the same. If the set changes, preview again.
 

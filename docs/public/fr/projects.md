@@ -4,10 +4,10 @@ category: Projets
 title: Préparer les fichiers TeX et ZIP
 description: Choisissez les fichiers à envoyer, vérifiez les limites et configurez les modèles et bibliographies pour chaque moteur.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "764d607a60a2"
-translatedFrom: "f0e8a4489de0"
+revision: "48901db83386"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Structure du projet {#構成}
@@ -83,7 +83,7 @@ Si nécessaire, choisissez un projet et supprimez ses anciennes révisions. Supp
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, `plan.job` indique la tâche concernée. Réduire la durée peut entraîner une expiration immédiate.
+`hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Si l’administrateur bloque les nouvelles conservations à long terme, le mode 
 
 Si le serveur ou le compte interdit la conservation illimitée, les résultats des nouveaux projets expirent quel que soit le réglage par défaut. Les résultats déjà conservés sans limite de durée le restent.
 
-L’application exige le `planHash` de l’aperçu de cette modification. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée.
+Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée.
 
 `{"change":"release-all"}` — Avant de supprimer le projet, vérifiez les totaux de toutes les pages dans `plan.releaseAll`. Vous y trouverez le nombre de tâches (`count`), le volume en octets (`bytes`) et le nombre de tâches qui expirent aussitôt (`expireNow`). Le mode reste le même. Si la sélection change, relancez l’aperçu.
 

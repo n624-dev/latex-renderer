@@ -4,10 +4,10 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "16f1a1c64bdb"
-translatedFrom: "bc06a7206b60"
+revision: "3f9b604fadbe"
+translatedFrom: "29265f569c35"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -134,7 +134,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 예상한 버전에서 조건 교체 |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 채택한 버전 설정 또는 해제 |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [프로젝트 결과 보관 설정 보기](/ko/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 보호되지 않은 결과 삭제 (`plan.cleanup`). 적용하려면 같은 변경의 미리보기에서 받은 `planHash`가 필요합니다. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 보호되지 않은 결과 삭제 (`plan.cleanup`). 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. (`render:project:state:write`) |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:read`) |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 프로젝트의 PDF 검토 목록 조회 또는 기록 |

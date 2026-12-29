@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-30"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "b2be061eba03"
-translatedFrom: "bc06a7206b60"
+revision: "b4b8b6dabc75"
+translatedFrom: "29265f569c35"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -134,7 +134,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 在预期版本上替换条件 |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 设置或清除已采用的修订版 |
 | `GET` | `/api/v1/projects/{projectId}/output-retention` | [查看项目输出保留设置](/zh-CN/docs/projects/#project-output-retention)（`render:project:state:read`） |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 删除未受保护的结果 (`plan.cleanup`). 应用更改需要同一更改预览中的 `planHash`。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。（`render:project:state:write`） |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | `cleanup` — 删除未受保护的结果 (`plan.cleanup`). 先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。（`render:project:state:write`） |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | [项目最终版本](/zh-CN/docs/projects/#project-final-version)（`render:project:state:read`） |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | [项目最终版本](/zh-CN/docs/projects/#project-final-version)（`render:project:state:write`） |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 列出或记录项目的 PDF 审阅 |

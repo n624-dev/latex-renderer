@@ -4,9 +4,9 @@ category: AIとMCP
 title: AI連携（このサイト）
 description: OAuthで接続するRemote MCPと、ローカルファイルを扱うLocal MCPの使い分けです。
 navOrder: 45
-updated: "2026-12-30"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "e95573ad9be3"
+revision: "604efe4c6957"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
@@ -237,7 +237,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `apply_project_revision_cleanup`                                                                           | 利用者が確認した改訂の参照を外し、監査ログに記録する。 `render:project:delete` が必要。結果には対象の Source ZIP が残っている理由を表示する。計画の変更や保護指定で適用が拒否された場合は、残った改訂とその理由も表示する。同じ選択と `planHash` を24時間以内に再送すると、元の結果を取得できる。 |
 | `get_project_revision_cleanup_status`                                                                      | `projectId` と `planHash` で整理済みの改訂を確認する。 `render:project:read` が必要。結果は整理後24時間取得できる。 |
 | `get_project_output_retention` | [プロジェクトの成果物の保持設定を表示](/docs/projects/#project-output-retention)（`render:project:state:read`） |
-| `update_project_output_retention` | `cleanup` — 保護されていない結果を削除 (`plan.cleanup`). `hours` で新規ジョブの保持時間を設定し、`inherit` で現在の既定値に戻します。`target` で指定したジョブは `plan.job` に表示されます。短縮するとすぐに失効する場合があります。 適用には同じ変更のプレビューで得た `planHash` が必要です。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
+| `update_project_output_retention` | `cleanup` — 保護されていない結果を削除 (`plan.cleanup`). `hours` で新規ジョブの保持時間を設定し、`inherit` で現在の既定値に戻します。`target` で1件を変更する前に `plan.job` を確認してください。短縮するとすぐに失効する場合があります。 先に影響を確認し、了承を得てから `planHash` を付けて再送します。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。（`render:project:state:write`） |
 | `get_project_final_version` | Project の最終版と `selectionRevision` を確認する。 `render:project:state:read` が必要 |
 | `update_project_final_version` | [Project の最終版](/docs/projects/#project-final-version)（`render:project:state:write`） |
 | `get_project_draft` / `get_project_draft_file`                                                             | 共有下書きの版と本文を読む。`render:draft:read` が必要                                                                               |

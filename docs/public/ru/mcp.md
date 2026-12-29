@@ -4,10 +4,10 @@ category: ИИ и MCP
 title: Подключения к сервисам ИИ (Этот сайт)
 description: Подключите Remote MCP через OAuth или используйте Local MCP для работы непосредственно с локальными файлами.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ff9ebdafa6a3"
-translatedFrom: "e95573ad9be3"
+revision: "e7751b85f33a"
+translatedFrom: "604efe4c6957"
 ---
 
 Следуйте этим инструкциям, если у вас есть учётная запись на этом сайте. [Подключения к сервисам ИИ (Свой сервер)](/ru/docs/ai-connections/)
@@ -231,7 +231,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `apply_project_revision_cleanup` | Удаление подтверждённых ссылок с записью в журнал. Проверьте причины сохранения данных. Повторите выбор и `planHash` в течение 24 часов (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Проверка удалений по `projectId` и `planHash` в течение 24 часов (`render:project:read`) |
 | `get_project_output_retention` | [Показать настройки хранения результатов проекта](/ru/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `cleanup` — Удалить незащищённые результаты (`plan.cleanup`). `hours` задаёт срок для новых заданий. `inherit` возвращает текущее значение по умолчанию. При наличии `target` поле `plan.job` показывает задание. При сокращении срока он может истечь сразу. Для изменения нужен `planHash` его предварительного просмотра. При снятии защиты срок может истечь сразу. `release-all` снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Удалить незащищённые результаты (`plan.cleanup`). `hours` задаёт срок для новых заданий. `inherit` возвращает текущее значение по умолчанию. С `target` проверьте `plan.job` перед изменением задания. При сокращении срока он может истечь сразу. Проверьте и объясните последствия. Повторите с `planHash` только после подтверждения. При снятии защиты срок может истечь сразу. `release-all` снимает всю дополнительную защиту. Итоговая версия остаётся под защитой. (`render:project:state:write`) |
 | `get_project_final_version` | Чтение окончательной версии и `selectionRevision` (`render:project:state:read`) |
 | `update_project_final_version` | [Окончательная версия проекта](/ru/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Чтение общего черновика (`render:draft:read`) |

@@ -4,10 +4,10 @@ category: Projetos
 title: Preparar arquivos TeX e ZIP
 description: Selecione os arquivos para envio, confira os limites e configure modelos e bibliografias para cada motor.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "a0003d8a7a8a"
-translatedFrom: "f0e8a4489de0"
+revision: "906bbd09dc3f"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -83,7 +83,7 @@ Se faltar espaço, escolha um projeto e remova revisões antigas. As revisões s
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, `plan.job` mostra a tarefa afetada. Reduzir o prazo pode causar expiração imediata.
+`hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Se o administrador bloquear novas retenções de longo prazo, o modo atual conti
 
 Se o servidor ou a conta não permitir guardar sem prazo, os resultados de novos projetos expiram independentemente da opção predefinida. Os já guardados sem prazo mantêm-se.
 
-A aplicação exige o `planHash` da prévia da mesma alteração. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida.
+Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida.
 
 `{"change":"release-all"}` — Antes de excluir o projeto, confira em `plan.releaseAll` os totais de todas as páginas. Veja as tarefas (`count`), os bytes (`bytes`) e as tarefas que expiram na hora (`expireNow`). O modo continua igual. Se a seleção mudar, repita a prévia.
 

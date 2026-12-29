@@ -4,10 +4,10 @@ category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
 description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "9548806e6f99"
-translatedFrom: "f0e8a4489de0"
+revision: "0ee71ae90c5f"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## Projektstruktur {#構成}
@@ -83,7 +83,7 @@ Mit **Nächste Seite ohne Löschen** bleibt diese Seite unverändert. Die Schalt
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Bei `target` zeigt `plan.job` den betroffenen Auftrag. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen.
+`hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen.
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ Wenn die Administration die langfristige Aufbewahrung neuer Ergebnisse sperrt, b
 
 Ist unbefristetes Speichern für den Server oder das Konto gesperrt, laufen Ergebnisse neuer Projekte unabhängig von der Voreinstellung ab. Bereits unbefristet gespeicherte Ergebnisse bleiben erhalten.
 
-Änderungen erfordern den `planHash` ihrer Vorschau. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt.
+Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt.
 
 `{"change":"release-all"}` — Prüfen Sie vor dem Löschen des Projekts die Summen aller Seiten in `plan.releaseAll`. Sie sehen die Aufträge (`count`), die Bytes (`bytes`) und die sofort ablaufenden Aufträge (`expireNow`). Der Modus bleibt gleich. Bei Änderungen rufen Sie die Vorschau erneut auf.
 

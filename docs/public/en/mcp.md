@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "45bdf9f311e6"
-translatedFrom: "e95573ad9be3"
+revision: "cc50bac04078"
+translatedFrom: "604efe4c6957"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -239,7 +239,7 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 | `apply_project_revision_cleanup`                                                                           | Remove the user-confirmed revision references with `render:project:delete` and record the removal in the audit log. The result reports why affected Source archives remain. A stale or protected selection reports which revisions remained and why. Replay the same selection and `planHash` within 24 hours to recover the original result. |
 | `get_project_revision_cleanup_status`                                                                      | Read which revisions were removed using `projectId` and `planHash` with `render:project:read`. The result is available for 24 hours after cleanup. |
 | `get_project_output_retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) (`render:project:state:read`) |
-| `update_project_output_retention` | `cleanup` — Delete unprotected results (`plan.cleanup`). `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, `plan.job` shows the affected Job. A shorter lifetime can expire it immediately. Applying a retention change requires the `planHash` from a preview of that change. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
+| `update_project_output_retention` | `cleanup` — Delete unprotected results (`plan.cleanup`). `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately. Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
 | `get_project_final_version` | Read the Project final version and `selectionRevision` with `render:project:state:read` |
 | `update_project_final_version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file`                                                             | Read shared draft metadata and text with `render:draft:read`                                                                  |

@@ -4,10 +4,10 @@ category: 项目
 title: 准备 TeX 文件和 ZIP 压缩包
 description: 了解可上传的文件和大小限制，并为各引擎设置模板和参考文献。
 navOrder: 50
-updated: "2026-12-30"
+updated: "2026-12-28"
 since: "v1.0.0"
-revision: "8638ddfd93e5"
-translatedFrom: "f0e8a4489de0"
+revision: "956a22119339"
+translatedFrom: "b0625e2488c0"
 ---
 
 ## 项目目录结构 {#構成}
@@ -83,7 +83,7 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 
 `{"change":"cleanup"}` → `plan.cleanup` → `planHash`: `nextCursor` → `cursor`
 
-`hours` 设置新任务的保留时间，`inherit` 恢复当前默认值。`plan.job` 显示 `target` 指定的任务。缩短时间可能导致立即过期。
+`hours` 设置新任务的保留时间，`inherit` 恢复当前默认值。用 `target` 更改单个任务前，请检查 `plan.job`。缩短时间可能导致立即过期。
 
 ```json
 {"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
@@ -101,7 +101,7 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 
 如果服务器或用户设置不允许无限期保留，无论默认设置如何，新项目的转换结果都会到期。已设为无限期保留的结果不受影响。
 
-应用更改需要同一更改预览中的 `planHash`。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。
+先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。
 
 `{"change":"release-all"}`：删除项目前，请在 `plan.releaseAll` 中查看所有页面的作业数（`count`）、字节数（`bytes`）和立即到期的作业数（`expireNow`）。保留模式不变。若作业有变，请重新预览。
 
