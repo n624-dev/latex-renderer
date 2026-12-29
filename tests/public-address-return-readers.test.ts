@@ -66,6 +66,14 @@ const paths = [
     "public-address-return-store",
     "public-address-return-health",
     "public-address-return-observer",
+    "public-address-return-evidence",
+    "public-address-return-host",
+    "public-address-return-terminal",
+    "authentication-return-terminal",
+    "public-address-session",
+    "oidc-recovery-server",
+    "oidc-confirmation",
+    "server-setup-state",
     "check-remote-mcp",
     "ingress-serving-routes",
     "ingress-route-evidence",
@@ -111,6 +119,8 @@ const paths = [
     "backup-schedule",
   ].map((name) => "packages/server-setup-core/src/" + name + ".mjs"),
   "deploy/scripts/privileged-runtime.py",
+  "deploy/scripts/prepare-legacy-upgrade.py",
+  "deploy/scripts/upgrade-updater.mjs",
   "deploy/systemd/" + service + ".service",
   "packages/auth/src/password-kdf.mjs",
   "packages/shared/src/standalone-probe.mjs",
@@ -164,6 +174,16 @@ async function installed(fault = "") {
       );
     for (const path of [
       "packages/auth/dist/bootstrap-owner.js",
+      "apps/admin-api/dist/server.js",
+      "apps/admin-api/dist/app.js",
+      "apps/admin-api/dist/auth/actor.js",
+      "apps/admin-api/dist/routes/auth.js",
+      "apps/admin-api/dist/routes/index.js",
+      "apps/admin-api/dist/services/oidc-recovery.js",
+      "apps/admin-api/dist/services/hostname-evidence.js",
+      "packages/auth/dist/oidc-recovery-ipc.js",
+      "packages/auth/dist/browser.js",
+      "packages/auth/dist/oidc.js",
       "packages/database/dist/index.js",
     ])
       await put(join(source, path), "// fixture\n");
@@ -190,6 +210,26 @@ async function installed(fault = "") {
         join(source, "deploy/scripts/public-address-return-observer.mjs"),
         "// missing worker verification\n",
       );
+    if (fault === "mixed owner producer" && id === priorId)
+      await put(
+        join(source, "apps/admin-api/dist/services/hostname-evidence.js"),
+        "// stale owner events\n",
+      );
+    if (fault === "old evidence reader" && id === priorId)
+      await put(
+        join(source, "deploy/scripts/public-address-return-evidence.mjs"),
+        "// missing session checks\n",
+      );
+    if (fault === "old hostname terminal" || fault === "old hostname adapter")
+      await put(
+        join(
+          source,
+          "deploy/scripts/public-address-return-" +
+            (fault === "old hostname terminal" ? "terminal" : "host") +
+            ".mjs",
+        ),
+        "// stale confirmation\n",
+      );
     if (fault === "mixed dispatch" && id === priorId)
       await put(
         join(source, "deploy/scripts/server-config-cli.mjs"),
@@ -207,6 +247,10 @@ async function installed(fault = "") {
         join(source, "deploy/scripts/update-manager-helper.mjs"),
         "// old helper\n",
       );
+    if (fault === "changed host preparation" && id === currentId) {
+      const path = join(source, "deploy/scripts/prepare-host.sh");
+      await put(path, (await readFile(path, "utf8")) + "# unreviewed\n");
+    }
     const metadata = { schemaVersion: 1, version, commit };
     await put(join(source, "package.json"), JSON.stringify({ version }));
     await put(
@@ -538,7 +582,12 @@ it.each([
   "old gate",
   "substituted socket verifier",
   "substituted installation observer",
+  "changed host preparation",
   "mixed dispatch",
+  "old hostname terminal",
+  "old hostname adapter",
+  "old evidence reader",
+  "mixed owner producer",
   "schema veto",
   "controller veto",
 ])("rejects %s even in sealed published trees", async (fault) => {
@@ -546,6 +595,36 @@ it.each([
   await expect(f.inspect()).rejects.toThrow(
     "Unverified installation recovery reader",
   );
+});
+
+it("checks the independent packaged guard and refuses retained bootstrap work", async () => {
+  const f = await installed();
+  const packaged = join(f.root, "usr/lib/n624-latex/server/deploy/scripts");
+  const guard = join(packaged, "privileged-runtime.py");
+  for (const name of [
+    "privileged-runtime.py",
+    "prepare-legacy-upgrade.py",
+    "upgrade-updater.mjs",
+    "updater-slot-entry.mjs",
+    "mutation-lock.mjs",
+    "host-mutation-boot.mjs",
+  ])
+    await put(
+      join(packaged, name),
+      await readFile(join(f.release, "deploy/scripts", name)),
+    );
+  const previous = await f.inspect();
+  await writeFile(guard, "old entry");
+  await expect(f.inspect()).rejects.toThrow();
+  const replacement = join(f.root, "replacement");
+  await put(replacement, await readFile(f.guard));
+  await rename(replacement, guard);
+  expect(await f.inspect()).not.toBe(previous);
+  await put(
+    join(f.app, "updater/bootstrap-recovery/privileged-runtime.py"),
+    "retained",
+  );
+  await expect(f.inspect()).rejects.toThrow();
 });
 
 it.each([

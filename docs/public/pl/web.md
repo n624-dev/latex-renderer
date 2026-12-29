@@ -4,10 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "8caa943b4e7e"
-translatedFrom: "c5350b2aeec2"
+revision: "d3475c53124c"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ Do limitu trzech zadań wliczają się też te o nieznanym stanie. Jeśli dokume
 Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF, SVG oraz położenia SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.
 
 **[Dodatkowe czcionki](/app/fonts/)** — Podczas przesyłania podaj wersję, nazwę i pełną treść licencji. Wybierz czcionki w opcjach konwersji lub podczas zapisywania wersji w edytorze. Tylko administratorzy mogą je udostępniać. Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Do 16 plików i łącznie 64 MiB. Zapisz wersję, aby użyć czcionek w następnym podglądzie. Istniejące zadania zachowają tę wersję. Wyłączenie blokuje nowe konwersje. Nie można usunąć czcionki używanej przez zadanie lub zapisaną wersję.
+
+Nowe udostępnienie wymaga zapisania m.in. zgody na udostępnianie i rozpowszechnianie oryginału. Przesyłanie plików i import niepodpisanych pakietów jeszcze tego nie umożliwiają. Wcześniej udostępnione czcionki pozostają dostępne.
 
 ## Edycja dokumentu w przeglądarce {#ブラウザーで文書を編集する}
 

@@ -6,11 +6,12 @@ export async function retainedProvider(
   { issuer, clientId }: { issuer: string; clientId: string },
   retained: string,
   fault = "",
+  publicOrigin = "https://renderer.example.test",
 ) {
   const algorithm = "ES256";
   const { publicKey, privateKey } = await generateKeyPair(algorithm);
   const key = await exportJWK(publicKey);
-  const redirect = "https://renderer.example.test/auth/oidc/callback";
+  const redirect = publicOrigin + "/auth/oidc/callback";
   const code = randomUUID();
   const basic =
     "Basic " + Buffer.from(clientId + ":" + retained).toString("base64");

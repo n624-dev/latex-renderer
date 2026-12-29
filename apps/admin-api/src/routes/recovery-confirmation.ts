@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
 import { html, raw } from "hono/html";
 import { parseAccept } from "hono/utils/accept";
@@ -84,13 +84,34 @@ main { display:grid; gap:var(--space-4); max-inline-size:calc(22rem + 2 * var(--
 main .btn { min-block-size:2.75rem }
 `;
 
-export const recoveryConfirmationPolicy = [
+const recoveryConfirmationPolicy = [
   "default-src 'none'",
   `style-src 'sha256-${createHash("sha256").update(style).digest("base64")}'`,
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
+
+// Run after secureHeaders on the response. Only the successful pairing
+// document needs its fixed stylesheet. Redirects keep the API policy.
+export const recoveryConfirmationHeaders: MiddlewareHandler = async (
+  c,
+  next,
+) => {
+  await next();
+  if (
+    c.req.method === "POST" &&
+    c.res.status === 200 &&
+    c.res.headers.get("Content-Type")?.startsWith("text/html;")
+  ) {
+    c.header("Content-Security-Policy", recoveryConfirmationPolicy);
+    c.header("X-Robots-Tag", "noindex, nofollow");
+    c.res.headers.append(
+      "Vary",
+      "Accept, Sec-Fetch-Mode, Sec-Fetch-Dest, Accept-Language, Cookie",
+    );
+  }
+};
 
 // Some browsers omit Fetch Metadata. Require explicit HTML support and
 // reject contradictory metadata, including fetches and embedded frames.

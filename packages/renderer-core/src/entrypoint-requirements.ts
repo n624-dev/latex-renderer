@@ -65,9 +65,13 @@ const primitiveConditionals = [
 // Saved entrypoint inspection only recognizes a bounded subset of unexpanded
 // TeX. Known branch bodies and deferred declarations cannot supply literal
 // candidates. Report their presence without guessing what TeX would execute.
-export function staticEntrypointRequirements(text: string, hasMore: boolean) {
+export function staticEntrypointRequirements(
+  text: string,
+  hasMore: boolean,
+  scannedTokens?: readonly TexToken[],
+) {
   const source = hasMore ? text.slice(0, text.lastIndexOf("\n") + 1) : text;
-  const tokens = texTokens(source);
+  const tokens = scannedTokens ?? texTokens(source);
   const items: { kind: LiteralKind; name: string; line: number }[] = [];
   const unknownRequirements: {
     state: "unknown";

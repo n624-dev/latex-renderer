@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "9a2c2551d428"
-translatedFrom: "29265f569c35"
+revision: "97081efa2cab"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -503,6 +503,8 @@ Se ainda estiver pendente após 60 consultas, use o `jobId` exibido para consult
 
 As fontes enviadas são privadas. Só administradores podem compartilhar as próprias fontes. Outros usuários podem ler o original pelo TeX. Compartilhe apenas se a redistribuição for permitida.
 
+Para novos compartilhamentos, é preciso registrar, entre outras, as permissões de compartilhamento e distribuição do original. O envio de arquivos e a importação de pacotes sem assinatura ainda não permitem esse registro. As fontes já compartilhadas continuam disponíveis.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Envie um ficheiro TTF/OTF/TTC de até 32 MiB para `POST /api/v1/fonts` no formato `application/octet-stream`. O limite de `licenseText` é 64 KiB.
@@ -521,6 +523,8 @@ Ao tentar salvar o rascunho novamente, a ordem de `fontIds` não importa. Omita 
 Você pode usar arquivos Regular e Bold da mesma família. Use nomes de arquivo e de estilo distintos. O peso, a inclinação ou a largura deve variar. Use uma fonte variável sem outras da mesma família.
 
 Para verificar os tipos de letra, envie `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` ou `{"projectId":"project_…","revisionId":"revision_…"}` para `POST /api/v1/fonts/check`. A resposta inclui `items`, `candidates`, `unavailable`, `truncated`.
+
+Adicione `"diagnosis":{"characters":"A字"}` para obter o diagnóstico local em `diagnosis.items` na mesma ordem. A amostra admite até 32 unidades de código UTF-16. `not_checked` indica que não houve verificação. Nenhuma fonte é baixada ou selecionada.
 
 Envie `GET /api/v1/job-tickets/{jobId}/diagnostics` com `Prefer: diagnostics-fonts` para obter `diagnostics.missingFonts`.
 

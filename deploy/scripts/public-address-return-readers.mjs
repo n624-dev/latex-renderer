@@ -28,6 +28,8 @@ import { installationSnapshotDigest } from "./server-install-transaction.mjs";
 // The format-1 reader, machine verifier and guarded completion must be
 // reviewed together. Hash the ordered sha256sum lines for these paths.
 const protocolFiles = [
+  "n624-latex-server.mjs",
+  "server-config-cli.mjs",
   "server-install-store.mjs",
   "server-install-transaction.mjs",
   "server-install-files.mjs",
@@ -35,6 +37,14 @@ const protocolFiles = [
   "public-address-return-store.mjs",
   "public-address-return-health.mjs",
   "public-address-return-observer.mjs",
+  "public-address-return-evidence.mjs",
+  "public-address-return-host.mjs",
+  "public-address-return-terminal.mjs",
+  "authentication-return-terminal.mjs",
+  "public-address-session.mjs",
+  "oidc-recovery-server.mjs",
+  "oidc-confirmation.mjs",
+  "server-setup-state.mjs",
   "check-remote-mcp.mjs",
   "ingress-serving-routes.mjs",
   "ingress-route-evidence.mjs",
@@ -52,7 +62,7 @@ const protocolFiles = [
   "authentication-owner-readiness.mjs",
 ];
 const protocolDigest =
-  "c002a0c654e0427a1144df911aa4a8e9321c4c972f9a04b68fadf2b0fc129a6f";
+  "d05322e3580aca40b525bbca7631abd3410af41f104df36e91fa7c4968abbc2f";
 // The independently installed helper, not controller state, enforces the
 // schema veto and checks both journals after acquiring its own lock.
 const switchFiles = [
@@ -65,10 +75,8 @@ const switchFiles = [
   "mutation-lock.mjs",
 ];
 const switchDigest =
-  "0abcd1e5e3a41ce0f43270f4fee65835940c76da83f9a55f6c37c6ed850b98e3";
+  "03fae4ab0955d3dceb783b1246a4daf4738e53ca0db7d9cccb4b153fb061d616";
 const dispatchFiles = [
-  "n624-latex-server.mjs",
-  "server-config-cli.mjs",
   "privileged-runtime.py",
   "server-setup-prepare.mjs",
   "mutation-lock.mjs",
@@ -252,6 +260,20 @@ export async function inspectReturnReaders(
       await read(join(path, "deploy/systemd", service + ".service")),
     );
     const dispatch = [];
+    // The sealed Admin producer must agree on every reachable release.
+    for (const file of [
+      "apps/admin-api/dist/server.js",
+      "apps/admin-api/dist/app.js",
+      "apps/admin-api/dist/auth/actor.js",
+      "apps/admin-api/dist/routes/auth.js",
+      "apps/admin-api/dist/routes/index.js",
+      "apps/admin-api/dist/services/oidc-recovery.js",
+      "apps/admin-api/dist/services/hostname-evidence.js",
+      "packages/auth/dist/oidc-recovery-ipc.js",
+      "packages/auth/dist/browser.js",
+      "packages/auth/dist/oidc.js",
+    ])
+      dispatch.push(hash(await read(join(path, file))));
     for (const name of dispatchFiles)
       dispatch.push(hash(await read(join(scripts, name))));
     for (const name of [
@@ -299,6 +321,7 @@ export async function inspectReturnReaders(
     ),
     join(policy, "intent.json"),
     join(policy, "completing"),
+    join(updater, "bootstrap-recovery"),
     retention + ".next",
     join(root, "var/lib/latex-renderer-update-recovery/operation.json"),
     join(root, "etc/latex-renderer/authentication-transaction/journal.json"),
@@ -372,6 +395,27 @@ export async function inspectReturnReaders(
       }
     }
   }
+
+  // The packaged launcher can use its own guard even with current installed.
+  // A retained boot/resume tree is removed only by settled bootstrap cleanup.
+  const packaged = join(root, "usr/lib/n624-latex/server");
+  if (await optionalStat(packaged)) {
+    for (const name of [
+      "privileged-runtime.py",
+      "prepare-legacy-upgrade.py",
+      "upgrade-updater.mjs",
+      "updater-slot-entry.mjs",
+      "mutation-lock.mjs",
+      "host-mutation-boot.mjs",
+    ]) {
+      const script = join("deploy/scripts", name);
+      requireReader(
+        (await read(join(packaged, script))).equals(
+          await read(join(release, script)),
+        ),
+      );
+    }
+  } else pending.push(packaged);
 
   async function settled() {
     for (const path of pending) requireReader(!(await optionalStat(path)));

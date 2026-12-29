@@ -1,9 +1,10 @@
 # Public address return
 
-This is an internal transaction contract. Production dispatch stays disabled
-until the owner evidence path and local confirmation are connected and the
-disposable release checks pass in both directions. The authentication return
-CLI remains separate.
+This is an internal transaction contract. The local root terminal connects
+the installed ingress transaction to gate A. Web status and mandatory
+disposable release acceptance in both directions are pending. Keep this
+out of public guides, help and release notes until B passes. The
+authentication return CLI remains separate.
 
 `deploy/scripts/public-address-return.mjs` only plans a hostname change on
 standalone custom HTTPS. It imports private setup snapshots through
@@ -31,7 +32,7 @@ directory. The file must be a single-link regular file owned by root:root,
 mode 0600, at most 1 KiB. Only a missing file in a verified directory counts
 as absence. The slot is separate from `journal.json`, ingress reload, sign-in
 return and every installation snapshot. Recovery can finish an existing
-intent. Live setup and the CLI still have no path to create one.
+intent. Only the dedicated hostname operation creates one.
 
 Under the shared mutation lock, use `read` with the machine ID and current
 environment. Validate the result with the planner at review. For a new change,
@@ -118,7 +119,7 @@ required keys before handing off. Initial foreground recovery still uses
 ## Reviewed pending journal
 
 The internal `installationConfirmation` adapter accepts a trusted provider
-separately from setup input. Only the isolated fixtures supply one.
+separately from setup input. The dedicated terminal supplies it under lock.
 The ordinary factory omits it and keeps its existing confirmation order.
 Ordinary apply does not consult the slot.
 
@@ -210,9 +211,12 @@ and the independent rollback prohibition below.
 
 Each reachable tree needs matching build and publication receipts. The verifier
 reads their files as data and checks the exact journal codec, machine checks,
-phase transitions, destination gate, serving and MCP probes, completion
-and boot code against the reviewed SHA-256
-digest. It requires matching dispatch and setup dependencies, the installed
+phase transitions, destination gate, owner evidence reader, session digest,
+protected socket, installed dispatch, hostname provider and terminal, shared
+terminal access, serving and MCP probes, completion and boot code against
+the reviewed SHA-256 digest. Reachable releases must agree on the sealed
+Admin and authentication modules that produce the events. The verifier
+also requires matching dispatch and setup dependencies, the installed
 boot policy, guard, recovery overrides and loaded boot command. Protocol 2,
 a release number or a caller's compatibility flags cannot establish support.
 The independent Updater's root state must select the active release's exact
@@ -339,8 +343,10 @@ lock. The initial host driver also guards direct copies on provisioned hosts.
 Clean slot recovery, controller readiness and boot without a bootstrap intent
 need no new lock. Resume cleanup still changes files and needs admission.
 
-Live publication still requires a production observer and installed-host
-review. The v1.12.0-rc.1 package passes lock descriptors but lacks this
+Admission refuses a retained bootstrap recovery tree. When the server
+package is installed, its independent guard, preflight, upgrade entry,
+slot entry, mutation lock and boot module must match the sealed release.
+The v1.12.0-rc.1 package passes lock descriptors but lacks this
 interlock. Its preflight checks only the installation journal of these four
 entries. A new package entry can verify an older guard's inherited lock
 before changing policy. It cannot prevent earlier helper-lock maintenance
@@ -425,13 +431,35 @@ Activation, health, owner interaction, review and the last staged-file read
 all spend that time. Use the earlier limit from wall and monotonic clocks.
 Do not extend the window on activity or persist it across restart.
 
-After these probes, `attest(challenge, signal, "collect")` requests new
+After these probes, `attest(challenge, signal, "collect", ownerProbe)` requests new
 owner actions from the intended network at the exact target. Only the
 locked host can supply this reader. The challenge includes the origin,
 scope, transaction generation, issue and expiry times in Unix milliseconds
 and an opaque digest. A random nonce, those fields, the machine-bound
 transition, phase, owner database snapshot and serving worker identity
-feed that digest. Only isolated fixtures currently implement the reader.
+feed that digest.
+
+Create one `hostnameEvidenceReader` per locked attempt, including a new
+reader on a committed retry. Supply the prepared database path, service
+identity and a check of that lock. The installation observer supplies
+`ownerProbe` from the same pinned HTTPS transport as the server checks.
+Each read uses a fresh 256-bit random value in a request header on the
+fixed `GET /auth/config` probe. The response is the ordinary configuration.
+Admin must present that value and its exact configured origin to the
+root-owned `/run/latex-renderer-oidc-return/hostname.sock` before it can
+receive the challenge digest and deadline. The header alone grants no
+authority. The listener uses the existing directory, ownership, framing,
+peer limits and inode guards of sign-in recovery. Its socket, messages
+and connection budget are separate. Close it after each read and refuse
+an occupied path. Admin never opens the installation journal.
+
+The standalone Admin process keeps one collection in memory until the
+original deadline. Its idle timer respects that deadline. Only requests
+that start and finish in the same collection qualify. Check the exact
+route and method, the Host and forwarded authority and HTTPS scheme
+set by managed ingress, and any supplied Origin. This relies on the
+existing trusted local proxy boundary. It cannot independently establish
+external DNS or the owner's network. No browser input can supply events.
 
 `DestinationEvidence` describes private observations. The reader must
 verify the target, trusted TLS leaf, direct routes and scope. It must
@@ -444,21 +472,37 @@ a browser assertion, a historical audit lookup or a previous session.
   An unused method has a null event. Require a password login for password
   and a completed OIDC callback creating its own session for OIDC. Check
   the exact callback URL and the digest of the configured issuer and client
-  ID. Discovery and redirect registration alone cannot satisfy this.
+  ID. The normal authorization redirect must have started during the
+  collection. Match its state digest on the completed normal callback.
+  Pairing, sign-in recovery and cookie repair supply no events.
 - Each event contains the challenge digest, event time, SHA-256 of the
   active owner ID and an opaque session digest. Both methods must identify
   the same owner with distinct sessions. Use the session creation time for
-  login events. A refreshed or last-seen timestamp cannot supply it.
+  login events. Keep both sessions live in separate browser contexts.
+  An ordinary callback can revoke the old session in its own context.
   The protected SQLite check
   verifies that this owner has every required registration while still
   binding the full owner set. Ordinary authentication readiness is unchanged.
 - Require the same owner to read `GET /admin/api/v1/me` successfully
   with one of these sessions after the sign-ins. Check the exact URL,
   200 response, owner role and configured Admin API publication. The server
-  checks the separate anonymous refusals on both aliases.
+  checks the separate anonymous refusals on both aliases. Exclude bearer
+  keys, background refresh, HEAD, conditional 304 and the legacy alias.
 
-The reader's `"recheck"` operation must return the same events from
-current authoritative state or refuse, including after revocation. It
+Only the protected socket carries the collected report. Each side
+computes a challenge-specific session digest locally from the stored token
+hash, owner, security version, method, creation and absolute expiry times
+and linked identity. No token, token hash, provider subject, callback
+code or cookie crosses this channel. The reader pins the database file,
+uses a fresh protected read-only SQLite snapshot and requires a unique
+match for every login. Creation time only narrows the search. Reject
+revocation, idle or absolute expiry, changed identity or security version,
+disabled accounts and loss of the owner role. The reader consumes its
+collection attempt even on failure.
+
+The reader's `"recheck"` operation requires the identical report from
+the same live collection and repeats the database checks. A replacement
+process cannot reconstruct it from stored sessions or audit times. It
 must never issue another login or extend a session. Check before asking
 the administrator, after confirmation and at the commit rename. Recheck
 the installation, owner, record, lock and worker with those reads.
@@ -498,19 +542,62 @@ to the tested build, host package and configuration for that candidate.
 Repeat on any change. Missing or failing B blocks release. These checks are
 pending and supply no proof for an individual production installation.
 
-## Remaining integration
+## Local root terminal
 
-Keep ordinary Web, CUI and config dispatch disconnected. The future
-integration must supply the same trusted reader to the ingress adapter
-as `attestReturnDestination` and to `installationConfirmation` with its
-availability check. The root CLI owns the local decision. Web is limited
-to status and the command. Production supplies neither reader nor decision.
-The local probes cannot establish DNS or reachability from the intended
-network. Require verified old-name control, DNS, certificates, callback
-registration and recovery before switching. Verify the reachable APT guards,
-worker visibility and protected installation lock without widening access.
-Leave initial setup, same-endpoint repair and unrelated changes outside
-this flow. Keep incompatible records for local review.
+The installed `server config` dispatcher recognizes three internal forms.
+It requires Linux root, a controlling terminal and the current sealed
+application under the existing generation pin. Package continuations,
+redirected input, extra arguments and flags cannot supply an answer.
+The terminal never asks for browser credentials, tokens or TLS files.
+Only the status and any audit warning go to standard output.
+
+- `sudo n624-latex server config hostname change` reads a canonical HTTPS
+  origin from the terminal. Include the existing nondefault port. No path,
+  IP literal, credentials, query or fragment is allowed.
+- `sudo n624-latex server config hostname return` takes its destination
+  exclusively from the protected previous generation.
+- `sudo n624-latex server config hostname recover` requires `RECOVER` and
+  an interrupted hostname journal. It verifies restoration before commit.
+  After commit it repeats foreground destination verification with a new
+  challenge and finishes cleanup. It never accepts another commit decision.
+
+The first two forms use the existing locked `applyConfirmed` adapter.
+Verify control of both names, their DNS, the installed certificate and
+callback registrations for both origins before approving the plan.
+Reuse the installed key and certificate. The server resolver must return
+only addresses on the local listener for both names. A wildcard listener
+requires assigned non-loopback addresses of its own family. Reject changes
+to these answers during review or gate A. External proxies, NAT-only answers
+and ambiguous routes are outside this scope. Local resolution cannot prove
+external ownership, callback registration or reachability. Admission also
+checks the old worker, managed route challenge, trusted TLS leaf, protected
+socket location and installation lock before stopping services.
+
+Review the displayed current and destination origins, scope, generation
+and any existing return record. Type the displayed `CHANGE` or `RETURN`
+phrase including the destination and fresh code. Once the private probe
+arms the destination, the terminal lists the enabled methods and UTC
+deadline. Use independent browser profiles with separate cookie stores
+on the intended network. Two tabs or private windows may share cookies.
+Use the same active owner in each profile and keep both sessions open.
+A normal OIDC callback can revoke a prior session in the same profile.
+
+The managed proxy sends `/login/` to Web and preserves the URI on the
+Admin upstream at 127.0.0.1 port 3102. It replaces Host and forwarded
+authority with the destination including its port and sets forwarded
+protocol to HTTPS. Password submission goes to `/auth/password/login`.
+Start normal OIDC at `/auth/oidc/start` and complete `/auth/oidc/callback`.
+After all enabled logins, open `/admin/api/v1/me` in a fresh authenticated
+profile from this attempt. Only this exact successful GET counts.
+Both the canonical route and the legacy alias must deny anonymous reads.
+
+Match the destination, scope, generation, successful methods and Admin
+read again. Type the new `COMMIT` phrase exactly. The terminal consumes
+the permission once at the guarded rename after the final evidence
+checks and staged-file read. The original five-minute limit includes
+provisional activation. Interrupts, terminal loss and unsolicited input
+cancel the decision. Ordinary setup and sign-in return cannot supply it.
+Future Web work is limited to status and the local command.
 
 ## Strict installation journal readers
 
@@ -534,7 +621,7 @@ initial setup, forward repair, unchanged endpoints and combined policy changes.
 The release reconstructs the intent with `readSetupMachineId` and the
 existing record codec, including after an interrupted rename or unlink.
 Reading the journal alone never reads or modifies the sibling record.
-**Live writers still omit the field.** Inspection for a new apply stops
+Ordinary setup writers omit the field. Inspection for a new apply stops
 on an outstanding intent. Recovery alone may finish that transaction.
 
 - `server-install-transaction.mjs` shares the exact shape check between

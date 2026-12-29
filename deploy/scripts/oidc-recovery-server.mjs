@@ -57,7 +57,7 @@ function prepare(endpoint) {
   return endpoint.folder();
 }
 
-function listen(endpoint, browser, cancel, ready) {
+export function listenForRecovery(endpoint, respond, cancel, ready) {
   const { directory, path, uid, gid } = endpoint;
   const base = prepare(endpoint);
   const peers = new Set();
@@ -74,7 +74,7 @@ function listen(endpoint, browser, cancel, ready) {
         cancel();
         return socket.destroy();
       }
-      socket.end(dispatch(browser, fields));
+      socket.end(respond(fields));
     });
   });
   server.maxConnections = recoveryConnectionLimit;
@@ -165,10 +165,15 @@ export function createOidcRecoveryServer(notify, fixture) {
         const left = review.remainingMs();
         if (!(left > 0 && left <= 300_000)) throw recoverySocketFailure();
         timer = setTimeout(cancel, left);
-        close = listen(endpoint, browser, cancel, () => {
-          if (signal.aborted || !(review.remainingMs() > 0)) return cancel();
-          return notify(pairing, cancel);
-        });
+        close = listenForRecovery(
+          endpoint,
+          (fields) => dispatch(browser, fields),
+          cancel,
+          () => {
+            if (signal.aborted || !(review.remainingMs() > 0)) return cancel();
+            return notify(pairing, cancel);
+          },
+        );
       });
       let reply;
       try {

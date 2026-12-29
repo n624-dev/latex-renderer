@@ -4,10 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "f39f061294be"
-translatedFrom: "29265f569c35"
+revision: "6c055bdb25df"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -503,6 +503,8 @@ Linux’ta Bash için bu uçtan uca örnek yer ayırır, `source.zip` yükler, 2
 
 Yüklenen yazı tipleri özeldir. Yalnızca yöneticiler kendi yazı tiplerini paylaşabilir. Başkaları TeX ile asıl dosyayı okuyabilir. Yalnızca yeniden dağıtıma izin veriliyorsa paylaşın.
 
+Yeni paylaşımlar için paylaşma ve özgün dosyayı dağıtma izinleri de dahil olmak üzere gerekli haklar kayıtlı olmalıdır. Yükleme ve imzasız paketleri içe aktarma sırasında bu izinler henüz kaydedilemiyor. Önceden paylaşılan yazı tipleri kullanılabilir durumda kalır.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 En fazla 32 MiB boyutundaki TTF/OTF/TTC dosyasını `application/octet-stream` biçiminde `POST /api/v1/fonts` ile gönderin. `licenseText` sınırı 64 KiB değeridir.
@@ -521,6 +523,8 @@ Taslağı kaydetmeyi yeniden denerken `fontIds` sırası önemli değildir. Yaz�
 Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve stil adları farklı olmalıdır. Kalınlık, eğim veya genişlik farklı olmalıdır. Değişken yazı tipini ailesinden tek başına seçin.
 
 Yazı tiplerini denetlemek için `POST /api/v1/fonts/check` ile `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` veya `{"projectId":"project_…","revisionId":"revision_…"}` gönderin. Yanıt `items`, `candidates`, `unavailable`, `truncated` alanlarını içerir.
+
+Yerel tanılama sonuçlarını `diagnosis.items` içinde aynı sırayla almak için `"diagnosis":{"characters":"A字"}` ekleyin. Örnek metin en fazla 32 UTF-16 kod birimi içerebilir. `not_checked` doğrulanmadığı anlamına gelir. Yazı tipi indirilmez veya seçilmez.
 
 `diagnostics.missingFonts` almak için `GET /api/v1/job-tickets/{jobId}/diagnostics` isteğine `Prefer: diagnostics-fonts` ekleyin.
 

@@ -1,6 +1,14 @@
+import { allowNextFontShare } from "./helpers/font-evidence.js";
+import { zipSingleTex } from "@latex-renderer/shared/source-preflight";
 import { sha256Hex } from "@latex-renderer/shared";
 import { join } from "node:path";
-import { openAsBlob, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  openAsBlob,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
   pinnedFontIds,
@@ -215,6 +223,7 @@ it("streams through the gateway and keeps cursor, administrator and owner bounda
       });
     }),
   );
+  allowNextFontShare(database, identity.userId);
   const a = await client.uploadFont(declaration, await openAsBlob(file));
   const b = await client.uploadFont(declaration, await openAsBlob(file));
   expect((await outsider.listFonts()).items).toEqual([]);
@@ -227,6 +236,10 @@ it("streams through the gateway and keeps cursor, administrator and owner bounda
   database.raw
     .prepare("UPDATE users SET role='admin' WHERE id=?")
     .run(identity.userId);
+  await expect(client.changeFont(b.id, "share")).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  expect((await outsider.listFonts()).items).toEqual([]);
   await client.changeFont(a.id, "share");
   expect((await outsider.showFont(a.id)).scope).toBe("shared");
   const first = await fetch(f.origin + "/api/v1/fonts?pageSize=1", {
@@ -678,3 +691,53 @@ it.each(["", "/import"])(
     expect(f.database.jobs.storageUsageForUser(identity.userId)).toBe(0);
   },
 );
+
+it("checks Web font samples only for the Source owner with CSRF", async () => {
+  const { app, database, root } = createAppApiFixture();
+  onTestFinished(() => {
+    database.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const sourceId = sourceFixture(database, "user_one");
+  const directory = join(root, "sources", sourceId);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    join(directory, "source.zip"),
+    zipSingleTex(
+      Buffer.from("\\usepackage{fontspec}\n\\setmainfont{PrivateFace}"),
+    ),
+  );
+  const check = (headers: Record<string, string>, diagnosis: object = {}) =>
+    app.request("/app/api/v1/fonts/check", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        sourceId,
+        entrypoint: "main.tex",
+        engine: "xelatex",
+        diagnosis,
+      }),
+    });
+  expect((await check(assertion("user"))).status).toBe(403);
+  const denied = await check(mutation("other"));
+  expect(denied.status).toBe(404);
+  expect(await denied.text()).not.toMatch(/PrivateFace|main\.tex|fontspec/);
+  expect((await check(mutation("user"), { catalogue: [] })).status).toBe(400);
+  expect(
+    await responseContract("app")(
+      "POST /fonts/check",
+      await check(mutation("user")),
+      200,
+    ),
+  ).toMatchObject({
+    diagnosis: {
+      truncated: false,
+      items: [
+        {
+          state: "tex_environment",
+          guidance: { action: "tex_environment", packageId: "fontspec" },
+        },
+      ],
+    },
+  });
+});

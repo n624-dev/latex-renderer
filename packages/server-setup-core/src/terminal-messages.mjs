@@ -1,6 +1,14 @@
 // Construct only the selected catalog, including in single-file client bundles.
 const catalogs = {
   en: () => ({
+    hostnameInput:
+      "Enter the new HTTPS origin including any nondefault port. Input is hidden.",
+    hostnamePlan:
+      "Switch from {current} to {target}. Check DNS, the certificate and any OIDC callbacks for both names.",
+    hostnamePrevious: "Saved origin {origin} will be replaced or removed.",
+    hostnameOwner:
+      "By {time}, open {origin} from the intended network. Sign in as the same owner with each method in separate private sessions. Then open the GET address.",
+    hostnameType: "To approve, type {word}",
     returnSafety:
       "Use a private, unrecorded root terminal. For OIDC, disable edge logging of bodies, queries, headers and responses first.",
     returnChoice:
@@ -364,6 +372,14 @@ const catalogs = {
       "Set {field} to 5–1440 minutes, or 0 to disable it. New jobs are rejected if resource shortages prevent all jobs from starting for that long.",
   }),
   ja: () => ({
+    hostnameInput:
+      "新しい HTTPS オリジンを入力してください。標準以外のポートも含めます。入力は表示されません。",
+    hostnamePlan:
+      "{current} から {target} に切り替えます。両方の DNS、証明書、該当する OIDC コールバックを確認してください。",
+    hostnamePrevious: "保存済みの {origin} は置換または削除されます。",
+    hostnameOwner:
+      "{time} までに対象ネットワークから {origin} を開き、同じ所有者が方式ごとに別のプライベートセッションでログインし、GET のアドレスを開いてください。",
+    hostnameType: "承認するには {word} と入力してください。",
     returnSafety:
       "root 専用の非公開の端末を使い、端末の記録を止めてください。OIDC では事前にエッジでの本文、クエリ、ヘッダー、応答の記録も止めてください。",
     returnChoice:
@@ -757,6 +773,13 @@ const catalogs = {
       "{field} には 5～1440 分を指定します。資源不足でどのジョブも開始できない状態がその時間続くと新規ジョブを拒否しますが、0 を指定するとこの制限を無効にできます。",
   }),
   "zh-CN": () => ({
+    hostnameInput: "输入新的 HTTPS 源地址，包括非默认端口。输入内容不显示。",
+    hostnamePlan:
+      "从 {current} 切换到 {target}。检查两个域名的 DNS、证书及适用的 OIDC 回调。",
+    hostnamePrevious: "已保存的 {origin} 将被替换或删除。",
+    hostnameOwner:
+      "请在 {time} 前从目标网络打开 {origin}。同一所有者须用独立的隐私会话分别以每种方式登录，再打开 GET 地址。",
+    hostnameType: "输入 {word} 确认。",
     returnSafety:
       "请使用私密且不记录会话的 root 终端。使用 OIDC 前，先禁止边缘节点记录正文、查询参数、标头和响应。",
     returnChoice:
@@ -1069,6 +1092,14 @@ const catalogs = {
       "请将 {field} 设为 5 至 1440 分钟，设为 0 可关闭限制。如果资源不足导致所有作业在这段时间内都无法启动，服务器将拒绝新作业。",
   }),
   ko: () => ({
+    hostnameInput:
+      "새 HTTPS 출처와 기본값이 아닌 포트를 입력하세요. 입력은 표시되지 않습니다.",
+    hostnamePlan:
+      "{current}에서 {target}(으)로 전환합니다. 두 이름의 DNS, 인증서 및 해당 OIDC 콜백을 확인하세요.",
+    hostnamePrevious: "저장된 {origin}이 교체되거나 삭제됩니다.",
+    hostnameOwner:
+      "{time}까지 대상 네트워크에서 {origin}을 여세요. 같은 소유자가 각 방식으로 별도의 비공개 세션에서 로그인한 후 GET 주소를 여세요.",
+    hostnameType: "승인하려면 {word} 입력",
     returnSafety:
       "기록되지 않는 비공개 root 터미널을 사용하세요. OIDC를 사용하기 전에 에지에서 본문, 쿼리, 헤더, 응답 기록을 끄세요.",
     returnChoice:
@@ -1442,6 +1473,14 @@ const catalogs = {
       "{field} 값은 5분에서 1440분 사이로 설정하며 0으로 설정하면 제한이 해제됩니다. 자원 부족으로 이 시간 동안 어떤 작업도 시작하지 못하면 새 작업을 거부합니다.",
   }),
   es: () => ({
+    hostnameInput:
+      "Introduzca el nuevo origen HTTPS con el puerto si no es el predeterminado. La entrada se oculta.",
+    hostnamePlan:
+      "Cambio de {current} a {target}. Compruebe el DNS, el certificado y los retornos OIDC de ambos nombres si procede.",
+    hostnamePrevious: "Se sustituirá o eliminará el origen guardado {origin}.",
+    hostnameOwner:
+      "Antes de {time}, abra {origin} desde la red prevista. Acceda como el mismo propietario con cada método en sesiones privadas separadas. Luego abra la dirección GET.",
+    hostnameType: "Para aprobar, escriba {word}",
     returnSafety:
       "Usa una terminal privada de root sin grabación. Para OIDC, desactiva antes el registro de cuerpos, consultas, cabeceras y respuestas en el perímetro.",
     returnChoice:
@@ -1831,6 +1870,14 @@ const catalogs = {
       "Configura {field} entre 5 y 1440 minutos, o usa 0 para desactivarlo. Se rechazan los trabajos nuevos si la falta de recursos impide iniciar cualquier trabajo durante ese tiempo.",
   }),
   pt: () => ({
+    hostnameInput:
+      "Insira a nova origem HTTPS com a porta se não for a padrão. A entrada fica oculta.",
+    hostnamePlan:
+      "Mudar de {current} para {target}. Verifique o DNS, o certificado e os retornos OIDC aplicáveis de ambos os nomes.",
+    hostnamePrevious: "A origem salva {origin} será substituída ou removida.",
+    hostnameOwner:
+      "Até {time}, abra {origin} na rede prevista. Entre como o mesmo proprietário com cada método em sessões privadas separadas. Depois abra o endereço GET.",
+    hostnameType: "Para aprovar, digite {word}",
     returnSafety:
       "Use um terminal privado de root sem gravação. Para OIDC, desative antes o registro de corpos, consultas, cabeçalhos e respostas na borda.",
     returnChoice:
@@ -2214,6 +2261,15 @@ const catalogs = {
       "Defina {field} entre 5 e 1440 minutos ou use 0 para desativar o limite. Novos trabalhos serão recusados se a falta de recursos impedir o início de qualquer trabalho durante esse período.",
   }),
   fr: () => ({
+    hostnameInput:
+      "Saisissez la nouvelle origine HTTPS avec le port si nécessaire. La saisie est masquée.",
+    hostnamePlan:
+      "Passage de {current} à {target}. Vérifiez le DNS, le certificat et les éventuels retours OIDC pour les deux noms.",
+    hostnamePrevious:
+      "L’origine enregistrée {origin} sera remplacée ou supprimée.",
+    hostnameOwner:
+      "Avant {time}, ouvrez {origin} depuis le réseau prévu. Connectez-vous comme même propriétaire avec chaque méthode dans des sessions privées distinctes. Ouvrez ensuite l’adresse GET.",
+    hostnameType: "Pour approuver, tapez {word}",
     returnSafety:
       "Utilisez un terminal root privé sans enregistrement. Pour OIDC, désactivez d’abord la journalisation des corps, paramètres de requête, en-têtes et réponses sur les serveurs en périphérie.",
     returnChoice:
@@ -2622,6 +2678,15 @@ const catalogs = {
       "Réglez {field} entre 5 et 1440 minutes, ou sur 0 pour désactiver la limite. Les nouvelles tâches sont refusées si le manque de ressources empêche toute tâche de démarrer pendant cette durée.",
   }),
   de: () => ({
+    hostnameInput:
+      "Neuen HTTPS-Ursprung mit abweichendem Port eingeben. Die Eingabe bleibt verborgen.",
+    hostnamePlan:
+      "Wechsel von {current} zu {target}. DNS, Zertifikat und ggf. OIDC-Rückrufe für beide Namen prüfen.",
+    hostnamePrevious:
+      "Der gespeicherte Ursprung {origin} wird ersetzt oder entfernt.",
+    hostnameOwner:
+      "Bis {time} im vorgesehenen Netz {origin} öffnen. Als derselbe Eigentümer mit jeder Methode in getrennten privaten Sitzungen anmelden. Danach die GET-Adresse öffnen.",
+    hostnameType: "Zur Bestätigung {word} eingeben",
     returnSafety:
       "Verwenden Sie ein privates Root-Terminal ohne Aufzeichnung. Schalten Sie für OIDC vorab die Protokollierung von Inhalten, Abfrageparametern, Headern und Antworten am Netzrand aus.",
     returnChoice:
@@ -3045,6 +3110,14 @@ const catalogs = {
       "Setzen Sie {field} auf 5 bis 1440 Minuten oder zum Deaktivieren auf 0. Kann wegen Ressourcenmangels so lange kein Auftrag starten, werden neue Aufträge abgelehnt.",
   }),
   it: () => ({
+    hostnameInput:
+      "Inserisci la nuova origine HTTPS con la porta se diversa da quella predefinita. Il testo è nascosto.",
+    hostnamePlan:
+      "Passaggio da {current} a {target}. Verifica DNS, certificato ed eventuali callback OIDC per entrambi i nomi.",
+    hostnamePrevious: "L’origine salvata {origin} verrà sostituita o rimossa.",
+    hostnameOwner:
+      "Entro {time}, apri {origin} dalla rete prevista. Accedi come lo stesso proprietario con ogni metodo in sessioni private separate. Poi apri l’indirizzo GET.",
+    hostnameType: "Per approvare, digita {word}",
     returnSafety:
       "Usa un terminale root privato senza registrazione. Per OIDC, disattiva prima la registrazione di corpi, query, intestazioni e risposte sui proxy perimetrali.",
     returnChoice:
@@ -3431,6 +3504,14 @@ const catalogs = {
       "Imposta {field} tra 5 e 1440 minuti o su 0 per disattivare il limite. Se per tutto questo tempo nessun processo può avviarsi per mancanza di risorse, i nuovi processi vengono rifiutati.",
   }),
   ru: () => ({
+    hostnameInput:
+      "Введите новый HTTPS-адрес с портом, если он нестандартный. Ввод скрыт.",
+    hostnamePlan:
+      "Переход с {current} на {target}. Проверьте DNS, сертификат и адреса возврата OIDC для обоих имён, если используется OIDC.",
+    hostnamePrevious: "Сохранённый адрес {origin} будет заменён или удалён.",
+    hostnameOwner:
+      "До {time} откройте {origin} из нужной сети. Войдите как один и тот же владелец каждым способом в отдельных приватных сеансах. Затем откройте адрес GET.",
+    hostnameType: "Для подтверждения введите {word}",
     returnSafety:
       "Используйте закрытый терминал root без записи сеанса. Для OIDC заранее отключите запись тел запросов, параметров URL, заголовков и ответов на внешних прокси.",
     returnChoice:
@@ -3818,6 +3899,14 @@ const catalogs = {
       "Укажите для {field} от 5 до 1440 минут или 0 для отключения. Если за это время из-за нехватки ресурсов не удастся запустить ни одного задания, новые задания будут отклоняться.",
   }),
   tr: () => ({
+    hostnameInput:
+      "Yeni HTTPS kaynağını ve standart dışıysa bağlantı noktasını girin. Giriş gizlidir.",
+    hostnamePlan:
+      "{current} yerine {target} kullanılacak. İki ad için DNS, sertifika ve varsa OIDC dönüş adreslerini denetleyin.",
+    hostnamePrevious: "Kayıtlı {origin} değiştirilecek veya silinecek.",
+    hostnameOwner:
+      "{time} öncesinde hedef ağdan {origin} adresini açın. Aynı sahip olarak her yöntemle ayrı gizli oturumlarda giriş yapın. Sonra GET adresini açın.",
+    hostnameType: "Onaylamak için {word} yazın",
     returnSafety:
       "Kaydedilmeyen özel bir root terminali kullanın. OIDC için önce uç sunucularda gövde, sorgu, başlık ve yanıt kaydını kapatın.",
     returnChoice:
@@ -4196,6 +4285,15 @@ const catalogs = {
       "{field} değerini 5 ile 1440 dakika arasında ayarlayın veya kapatmak için 0 girin. Kaynak yetersizliği yüzünden bu süre boyunca hiçbir iş başlayamazsa yeni işler reddedilir.",
   }),
   pl: () => ({
+    hostnameInput:
+      "Podaj nowy adres HTTPS z portem, jeśli jest niestandardowy. Wpis jest ukryty.",
+    hostnamePlan:
+      "Zmiana z {current} na {target}. Sprawdź DNS, certyfikat i ewentualne adresy zwrotne OIDC dla obu nazw.",
+    hostnamePrevious:
+      "Zapisany adres {origin} zostanie zastąpiony lub usunięty.",
+    hostnameOwner:
+      "Przed {time} otwórz {origin} w docelowej sieci. Zaloguj się jako ten sam właściciel każdą metodą w osobnych sesjach prywatnych. Następnie otwórz adres GET.",
+    hostnameType: "Aby zatwierdzić, wpisz {word}",
     returnSafety:
       "Użyj prywatnego terminala root bez nagrywania. Dla OIDC najpierw wyłącz rejestrowanie treści żądań, parametrów zapytań, nagłówków i odpowiedzi na serwerach brzegowych.",
     returnChoice:
@@ -4573,6 +4671,14 @@ const catalogs = {
       "Ustaw {field} na 5–1440 minut lub 0, aby wyłączyć limit. Nowe zadania są odrzucane, jeśli przez ten czas z braku zasobów nie można uruchomić żadnego zadania.",
   }),
   cs: () => ({
+    hostnameInput:
+      "Zadejte novou adresu HTTPS včetně nestandardního portu. Vstup je skrytý.",
+    hostnamePlan:
+      "Změna z {current} na {target}. Pro oba názvy zkontrolujte DNS, certifikát a případné návratové adresy OIDC.",
+    hostnamePrevious: "Uložená adresa {origin} bude nahrazena nebo odstraněna.",
+    hostnameOwner:
+      "Do {time} otevřete {origin} z cílové sítě. Přihlaste se jako stejný vlastník každou metodou v samostatných soukromých relacích. Pak otevřete adresu GET.",
+    hostnameType: "Pro schválení zadejte {word}",
     returnSafety:
       "Použijte soukromý terminál uživatele root bez záznamu. Pro OIDC nejdřív vypněte na okrajových serverech záznam těl požadavků, parametrů dotazu, hlaviček a odpovědí.",
     returnChoice:
@@ -4943,6 +5049,15 @@ const catalogs = {
       "Nastavte {field} na 5 až 1440 minut nebo na 0 pro vypnutí limitu. Nové úlohy se odmítnou, pokud kvůli nedostatku prostředků po tuto dobu nelze spustit žádnou úlohu.",
   }),
   nl: () => ({
+    hostnameInput:
+      "Voer de nieuwe HTTPS-oorsprong in met een eventuele afwijkende poort. Invoer blijft verborgen.",
+    hostnamePlan:
+      "Wijziging van {current} naar {target}. Controleer DNS, certificaat en eventuele OIDC-terugkeeradressen voor beide namen.",
+    hostnamePrevious:
+      "De opgeslagen oorsprong {origin} wordt vervangen of verwijderd.",
+    hostnameOwner:
+      "Open vóór {time} vanuit het bedoelde netwerk {origin}. Meld u als dezelfde eigenaar met elke methode aan in aparte privésessies. Open daarna het GET-adres.",
+    hostnameType: "Typ ter goedkeuring {word}",
     returnSafety:
       "Gebruik een afgeschermde rootterminal zonder opname. Schakel voor OIDC eerst de registratie van inhoud, query’s, headers en antwoorden op de randservers uit.",
     returnChoice:
@@ -5336,6 +5451,14 @@ const catalogs = {
       "Stel {field} in op 5 tot 1440 minuten of op 0 om de limiet uit te schakelen. Nieuwe taken worden geweigerd als er door een gebrek aan middelen zo lang geen taak kan starten.",
   }),
   sv: () => ({
+    hostnameInput:
+      "Ange det nya HTTPS-ursprunget med eventuell avvikande port. Inmatningen döljs.",
+    hostnamePlan:
+      "Byte från {current} till {target}. Kontrollera DNS, certifikat och eventuella OIDC-returadresser för båda namnen.",
+    hostnamePrevious: "Sparat ursprung {origin} ersätts eller tas bort.",
+    hostnameOwner:
+      "Öppna {origin} från avsett nätverk före {time}. Logga in som samma ägare med varje metod i separata privata sessioner. Öppna sedan GET-adressen.",
+    hostnameType: "Godkänn genom att skriva {word}",
     returnSafety:
       "Använd en privat rootterminal utan inspelning. För OIDC ska du först stänga av loggning av innehåll, frågeparametrar, rubriker och svar på kantservrarna.",
     returnChoice:
@@ -5715,6 +5838,14 @@ const catalogs = {
       "Ange 5–1440 minuter för {field} eller 0 för att stänga av gränsen. Nya jobb nekas om resursbrist hindrar alla jobb från att starta under hela den tiden.",
   }),
   no: () => ({
+    hostnameInput:
+      "Angi det nye HTTPS-opphavet med eventuell avvikende port. Inndata skjules.",
+    hostnamePlan:
+      "Bytte fra {current} til {target}. Kontroller DNS, sertifikat og eventuelle OIDC-returadresser for begge navnene.",
+    hostnamePrevious: "Lagret opphav {origin} erstattes eller fjernes.",
+    hostnameOwner:
+      "Åpne {origin} fra riktig nettverk før {time}. Logg inn som samme eier med hver metode i separate private økter. Åpne deretter GET-adressen.",
+    hostnameType: "Skriv {word} for å godkjenne",
     returnSafety:
       "Bruk en privat root-terminal uten opptak. For OIDC må du først slå av logging av innhold, spørringer, headere og svar på kantserverne.",
     returnChoice:
@@ -6090,6 +6221,14 @@ const catalogs = {
       "Sett {field} til 5–1440 minutter eller 0 for å slå av grensen. Nye jobber avvises hvis ressursmangel hindrer alle jobber i å starte så lenge.",
   }),
   da: () => ({
+    hostnameInput:
+      "Angiv den nye HTTPS-oprindelse med en eventuel anden port. Indtastningen skjules.",
+    hostnamePlan:
+      "Skift fra {current} til {target}. Kontrollér DNS, certifikat og eventuelle OIDC-returadresser for begge navne.",
+    hostnamePrevious: "Gemt oprindelse {origin} erstattes eller fjernes.",
+    hostnameOwner:
+      "Åbn {origin} fra det tilsigtede netværk før {time}. Log ind som samme ejer med hver metode i separate private sessioner. Åbn derefter GET-adressen.",
+    hostnameType: "Skriv {word} for at godkende",
     returnSafety:
       "Brug en privat root-terminal uden optagelse. For OIDC skal du først slå logning af indhold, forespørgsler, headere og svar fra på kantserverne.",
     returnChoice:
@@ -6462,6 +6601,14 @@ const catalogs = {
       "Sæt {field} til 5–1440 minutter eller 0 for at slå grænsen fra. Nye job afvises, hvis ressourcemangel i hele perioden forhindrer alle job i at starte.",
   }),
   fi: () => ({
+    hostnameInput:
+      "Anna uusi HTTPS-osoite ja mahdollinen poikkeava portti. Syöte piilotetaan.",
+    hostnamePlan:
+      "Vaihto osoitteesta {current} osoitteeseen {target}. Tarkista molempien nimien DNS, varmenne ja mahdolliset OIDC-paluuosoitteet.",
+    hostnamePrevious: "Tallennettu osoite {origin} korvataan tai poistetaan.",
+    hostnameOwner:
+      "Avaa {origin} aiotusta verkosta ennen aikaa {time}. Kirjaudu samana omistajana kaikilla tavoilla erillisissä yksityisissä istunnoissa. Avaa sitten GET-osoite.",
+    hostnameType: "Hyväksy kirjoittamalla {word}",
     returnSafety:
       "Käytä yksityistä root-päätettä, jonka istuntoa ei tallenneta. Poista OIDC:tä varten ensin sisältöjen, kyselyjen, otsakkeiden ja vastausten lokitus reunapalvelimilla.",
     returnChoice:

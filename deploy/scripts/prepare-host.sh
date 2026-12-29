@@ -254,11 +254,40 @@ fi
 for unit in "$source_root"/deploy/systemd/*.service "$source_root"/deploy/systemd/*.timer "$source_root"/deploy/systemd/*.socket; do
   case "${unit##*/}" in
     latex-renderer-sqlite-wal-reader.service) continue ;;
+    latex-renderer-ingress-completion.service|latex-renderer-ingress-completion.timer)
+      if [ "$application_rollback" = 1 ]; then continue; fi
+      target=/etc/systemd/system/${unit##*/}
+      if [ -e "$target" ] || [ -L "$target" ]; then
+        if [ -L "$target" ] || [ ! -f "$target" ] ||
+           [ "$(stat -c '%u:%g:%a:%h' "$target")" != 0:0:644:1 ] || ! cmp -s "$unit" "$target"; then
+          echo "Review the existing HTTPS completion unit before updating." >&2
+          exit 78
+        fi
+        continue
+      fi ;;
     latex-renderer-update-manager.*|latex-renderer-updater-*|latex-renderer-update-refresh.*|latex-renderer-update-recovery-gc.*)
       if [ "$application_rollback" = 1 ]; then continue; fi ;;
   esac
   install -o root -g root -m 0644 "$unit" /etc/systemd/system/
 done
+# Static boot dependency only. Never start completion from deployment or
+# listener recovery. Leave a conflicting local dependency untouched.
+timer=latex-renderer-ingress-completion.timer
+if [ "$application_rollback" != 1 ] && [ -f "$source_root/deploy/systemd/$timer" ]; then
+  wants=/etc/systemd/system/timers.target.wants
+  if [ ! -e "$wants" ]; then mkdir -m 0755 "$wants"; fi
+  [ -d "$wants" ] && [ ! -L "$wants" ] || exit 78
+  case "$(stat -c '%u:%g:%a' "$wants")" in
+    0:0:7[05][05]) ;;
+    *) exit 78 ;;
+  esac
+  if [ -L "$wants/$timer" ]; then
+    [ "$(readlink "$wants/$timer")" = "../$timer" ] || exit 78
+  else
+    ln -sT "../$timer" "$wants/$timer"
+    sync "$wants"
+  fi
+fi
 if ! command -v sudo >/dev/null 2>&1; then
   echo "sudo is required for the non-root Update Manager controller" >&2
   exit 69

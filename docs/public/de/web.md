@@ -4,10 +4,10 @@ category: Webanwendung
 title: Dokumente im Browser umwandeln
 description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie frühere Ergebnisse ab.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "bd796114fab6"
-translatedFrom: "c5350b2aeec2"
+revision: "3d08c30b50ee"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ Aufträge mit unbekanntem Status zählen zum Limit von drei Aufträgen. Wenn Dok
 Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Ziel und Ausgabeoptionen → Engine**. Die [Render-Umgebung](/app/environment/) zeigt verfügbare Motoren und die Prüfergebnisse für PDF, SVG und SVG-Positionen. pLaTeX und upLaTeX erfordern die japanische Sammlung auf dem Server.
 
 **[Zusätzliche Schriften](/app/fonts/)** — Version, Lizenzname und Volltext beim Hochladen angeben. Schriften in den Konvertierungsoptionen oder beim Speichern einer Revision im Editor auswählen. Nur Administratoren dürfen Schriften teilen. Erfordert LuaLaTeX oder XeLaTeX. Variable Schriften nur mit LuaLaTeX. Bis zu 16 Dateien, insgesamt 64 MiB. Revision speichern, um die Schriften in der nächsten Vorschau zu verwenden. Bestehende Jobs behalten diese Version. Deaktivieren sperrt neue Konvertierungen. Verwendete Versionen lassen sich erst löschen, wenn kein Job und keine Revision mehr darauf verweist.
+
+Für neue Freigaben müssen unter anderem die Rechte zur Freigabe und zur Weitergabe des Originals erfasst sein. Beim Hochladen und beim Import unsignierter Pakete ist das derzeit nicht möglich. Bereits freigegebene Schriften bleiben verfügbar.
 
 ## Dokumente im Browser bearbeiten {#ブラウザーで文書を編集する}
 

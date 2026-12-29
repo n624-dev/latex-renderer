@@ -54,6 +54,7 @@ export interface InstallationStore {
   clear(beforeUnlink?: () => void | Promise<void>): Promise<void>;
 }
 export interface InstallationHost {
+  checkReturnConfirmation?: () => void;
   confirmReturnDestination?: import("./public-address-return-store.mjs").ConfirmDestination;
   attestReturnDestination?: import("./public-address-return-store.mjs").DestinationObserver["attest"];
   returnDestination?:

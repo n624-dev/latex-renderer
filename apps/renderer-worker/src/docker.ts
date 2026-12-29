@@ -648,7 +648,7 @@ function outputBind(config: WorkerConfig, directory: string): string {
   return `type=bind,src=${directory},dst=/work/output${config.outputDisk?.scoped ? ",bind-recursive=disabled" : ""}`;
 }
 
-function rendererProcessLimits(fileSize: number): string[] {
+export function rendererProcessLimits(fileSize: number): string[] {
   return [
     "--ulimit",
     `fsize=${fileSize}:${fileSize}`,
@@ -657,8 +657,15 @@ function rendererProcessLimits(fileSize: number): string[] {
   ];
 }
 
-function rendererIsolationArguments(
-  config: WorkerConfig,
+export function rendererIsolationArguments(
+  config: Pick<
+    WorkerConfig,
+    | "containerUid"
+    | "containerGid"
+    | "seccompProfile"
+    | "apparmorProfile"
+    | "outputDisk"
+  >,
   profile?: string,
 ): string[] {
   return [
@@ -1175,7 +1182,7 @@ export function readDockerBaseMetadata(
   );
 }
 
-function dockerEnvironment(): NodeJS.ProcessEnv {
+export function dockerEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "/usr/bin:/bin" };
   for (const name of [
     "DOCKER_HOST",

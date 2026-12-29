@@ -600,6 +600,19 @@ const configContext = {
   },
   installed: (release) =>
     installedModule(release, "server-setup-operations.mjs"),
+  async hostname(release, operation) {
+    if (
+      process.env.LATEX_RENDERER_PREPARED_RELEASE !== undefined ||
+      !release ||
+      release !== (await installedRelease(true))
+    )
+      throw new Error("Expected the current application release");
+    const { runHostnameTerminal } = await installedModule(
+      release,
+      "public-address-return-terminal.mjs",
+    );
+    return runHostnameTerminal(operation);
+  },
   async authenticationReturn(release, messages) {
     // Never use the package's prepared-release continuation for recovery.
     if (

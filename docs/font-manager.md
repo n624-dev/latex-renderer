@@ -22,7 +22,10 @@ SQLite の登録 ID は版ごとに発行する。同じ内容でも登録者、
 
 サーバー内部で `RendererFontStore.upload` に登録者、ファイル名、版、
 ライセンス名・本文、原本を渡す。登録直後は個人用で、登録者自身が
-管理者の場合だけ共有できる。共有した書体は、どの管理者も
+管理者の場合だけ共有を申請できる。新規共有には、登録ごとにサーバー利用、
+第三者向け描画、共有、原本提供、バックアップ、復元の許諾記録が必要。
+現行の登録と署名なしパックの取り込みではこの記録を作れないため、
+新たな共有は拒否する。共有済みの書体は引き続き利用でき、どの管理者も
 無効化・削除できる。共有すると、他の利用者も TeX から原本を
 読める。原本を提供できない条件の書体は共有しない。
 登録時にライセンスの真偽や契約上の利用範囲は確認していない。
@@ -130,6 +133,7 @@ Web アプリのアカウントメニューまたはレンダリング環境か�
 各 API の接頭辞は上記と同じ。Web 画面は未実装。
 
 - `POST /fonts/check` は `sourceId`、`entrypoint`、`engine` と任意の `fontIds`、または `projectId` と `revisionId` を受ける。キーには `render:fonts:read` と `render:project:read` が必要。`fonts check <sourceId> --engine xelatex --font <id>`、`fonts check <projectId> <revisionId>`、MCP の `search_fonts` の `check` からも利用できる。
+- HTTP では `"diagnosis":{}` を加えると、`diagnosis.items` に同じ順序で診断結果が返る。`characters` に最大32 UTF-16コード単位の文字列を指定すると、Runtime の書体を一つに絞れる場合に限り、不足と未確認の符号位置を分けて返す。取得、選択、保存版の変更は行わない。
 - `items[].candidates` は `candidates` の添字（0 始まり）。`available` は一覧に候補があるという意味で、未選択の登録を自動で使うことはない。`missing` は一覧にない、`ambiguous` は競合、`no_permission` は無効などで利用不可、`unsupported_engine` は非対応、`not_checked` は動的指定や証拠不足を示す。第三者の個人用は検索対象外。選択した ID のうち無効、不可視、欠落、破損などは `unavailable` に返し、`selectionIssues` に ID ごとの理由を示す。登録の対応エンジンは詳細と同じくファイル全体で判定する。実行環境と同名の登録は競合時に停止する。
 - UTF-8 のメインファイルから `input`、`include`、`subfile` をたどる。上限は32ファイル、計1 MiB、各ファイル10万トークン、64要求、64候補、登録約1000件。読み取れない参照や上限超過は `truncated` を確認する。条件分岐やマクロを実行しないため未使用の候補も含み得る。通常の一覧再生成から TFM と FD を収録する。旧一覧と復旧専用の走査では未確認になる。
 - 失敗時は `fonts check <jobId>`、App の `GET /jobs/{id}/diagnostics`、公開 API の `GET /job-tickets/{jobId}/diagnostics`（`Prefer: diagnostics-fonts`）、MCP の `get_render_diagnostics` で `missingFonts` を確認する。保存したエラーとログ末尾から最大16件を抽出する。ログは信頼できない入力として扱う。

@@ -5,6 +5,7 @@ export function setupApprovalId(key: Buffer, binding: unknown): string;
 export function assertSetupApproval(expected: string, actual: string): void;
 export function parseServerConfigArgs(args: string[]): {
   action: string;
+  operation?: string;
   values?: Record<string, string | string[] | boolean>;
   name?: string;
 };
@@ -15,6 +16,7 @@ export function runServerConfigCommand(
     invokingUid: number;
     state: () => unknown;
     installed: (release: string) => unknown;
+    hostname?: (release: string, operation: string) => Promise<unknown>;
     authenticationReturn?: (
       release: string,
       messages: AuthenticationReturnMessages,

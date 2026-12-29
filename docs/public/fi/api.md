@@ -4,10 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "b03431ac6a60"
-translatedFrom: "29265f569c35"
+revision: "e3650a7c4802"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -503,6 +503,8 @@ Jos työ on kesken 60 kyselyn jälkeen, käytä näytettyä tunnusta `jobId` sam
 
 Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaan. Muut voivat lukea alkuperäisen tiedoston TeXillä. Jaa vain, jos edelleenjakelu on sallittu.
 
+Uusi jakaminen edellyttää, että muun muassa oikeus jakaa fontti ja levittää alkuperäistä tiedostoa on kirjattu. Näitä oikeuksia ei vielä voi kirjata latauksen tai allekirjoittamattoman paketin tuonnin yhteydessä. Aiemmin jaetut fontit ovat edelleen käytettävissä.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Lähetä enintään 32 MiB kokoinen TTF/OTF/TTC-tiedosto osoitteeseen `POST /api/v1/fonts` muodossa `application/octet-stream`. Kentän `licenseText` raja on 64 KiB.
@@ -521,6 +523,8 @@ Kun yrität tallentaa luonnoksen uudelleen, `fontIds`-kentän järjestyksellä e
 Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto- ja tyylinimiä. Vahvuuden, kallistuksen tai leveyden on erottava. Valitse muuttuva fontti perheensä ainoaksi fontiksi.
 
 Tarkista fontit lähettämällä `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` tai `{"projectId":"project_…","revisionId":"revision_…"}` osoitteeseen `POST /api/v1/fonts/check`. Vastaus sisältää kentät `items`, `candidates`, `unavailable`, `truncated`.
+
+Lisää `"diagnosis":{"characters":"A字"}`, niin saat paikallisen tarkistuksen tulokset kentässä `diagnosis.items` samassa järjestyksessä. Tekstinäytteessä voi olla enintään 32 UTF-16-koodiyksikköä. `not_checked` tarkoittaa, että tietoa ei ole vahvistettu. Fontteja ei ladata eikä valita.
 
 Saat kentän `diagnostics.missingFonts` lisäämällä pyyntöön `GET /api/v1/job-tickets/{jobId}/diagnostics` otsakkeen `Prefer: diagnostics-fonts`.
 

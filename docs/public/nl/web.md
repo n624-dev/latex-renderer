@@ -4,10 +4,10 @@ category: Webapp
 title: Documenten omzetten in de browser
 description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de resultaten van eerdere conversies.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "b564be0f89dc"
-translatedFrom: "c5350b2aeec2"
+revision: "93a7bf405931"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ Taken met een onbekende status tellen mee voor de limiet van drie. Staan er docu
 Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming en uitvoeropties → Engine**. In de [renderomgeving](/app/environment/) zie je welke engines beschikbaar zijn en of de PDF, SVG en SVG-posities zijn gecontroleerd. Voor pLaTeX en upLaTeX moet de Japanse taalcollectie op de server aanwezig zijn.
 
 **[Extra lettertypen](/app/fonts/)** — Geef bij het uploaden de versie, licentienaam en volledige tekst op. Kies lettertypen in de conversieopties of bij het opslaan van een revisie in de editor. Alleen beheerders kunnen ze delen. Vereist LuaLaTeX of XeLaTeX. Variabele lettertypen vereisen LuaLaTeX. Maximaal 16 bestanden en 64 MiB in totaal. Sla de revisie op om de lettertypen in het volgende voorbeeld te gebruiken. Bestaande taken behouden deze versie. Uitschakelen blokkeert nieuwe conversies. Verwijderen kan alleen als geen taak of revisie deze versie gebruikt.
+
+Voor nieuwe deelacties moeten onder meer de rechten om het lettertype te delen en het origineel te verspreiden vastliggen. Bij het uploaden en importeren van niet-ondertekende pakketten kan dat nog niet. Eerder gedeelde lettertypen blijven beschikbaar.
 
 ## Een document bewerken in de browser {#ブラウザーで文書を編集する}
 

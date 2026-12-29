@@ -69,3 +69,19 @@ export function handleAdminError(error: Error, c: Context): Response {
     safe.status as ContentfulStatusCode,
   );
 }
+
+export function handleAdminNotFound(c: Context): Response {
+  return c.json(
+    {
+      error: {
+        code: "NOT_FOUND",
+        message: localizedDiagnostic(
+          "Route not found",
+          c.req.header("Accept-Language"),
+        ),
+        ...errorBodyRequestId(c.get("requestId")),
+      },
+    },
+    404,
+  );
+}

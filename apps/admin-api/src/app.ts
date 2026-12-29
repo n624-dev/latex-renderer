@@ -1,15 +1,14 @@
 import { requestIdOptions } from "@latex-renderer/contracts/request-id";
 import { ADMIN_API_PREFIX } from "@latex-renderer/shared";
-import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
-import {
-  errorBodyRequestId,
-  requestIdHeader,
-} from "@latex-renderer/shared/request-diagnostics";
+import { requestIdHeader } from "@latex-renderer/shared/request-diagnostics";
 import { Hono } from "hono";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { installBodyLimit } from "./middleware/body-limit.js";
-import { handleAdminError } from "./middleware/error-response.js";
+import {
+  handleAdminError,
+  handleAdminNotFound,
+} from "./middleware/error-response.js";
 import {
   installLegacyAdminDeprecation,
   LEGACY_ADMIN_PREFIX,
@@ -18,7 +17,7 @@ import { installRequestPolicy } from "./middleware/request-policy.js";
 import { createAdminV1Router } from "./routes/index.js";
 import { createAppV1Router } from "./routes/app.js";
 import { createAuthenticationRouter } from "./routes/auth.js";
-import { recoveryConfirmationPolicy } from "./routes/recovery-confirmation.js";
+import { recoveryConfirmationHeaders } from "./routes/recovery-confirmation.js";
 import { AdminSystemService } from "./services/system.js";
 import type { AdminDependencies } from "./types.js";
 
@@ -26,29 +25,15 @@ export type { AdminActor, AdminDependencies } from "./types.js";
 
 export function createAdminApp(deps: AdminDependencies): Hono {
   const app = new Hono();
+  if (deps.deploymentMode === "standalone" && deps.hostnameEvidence)
+    app.use("*", deps.hostnameEvidence.middleware);
   app.use("*", requestId(requestIdOptions));
   // Raw Response objects (including downloads) bypass Hono's prepared headers.
   app.use("*", async (c, next) => {
     await next();
     c.res.headers.set(requestIdHeader, c.get("requestId"));
   });
-  // Run after secureHeaders on the response. Only the successful pairing
-  // document needs its fixed stylesheet. Redirects keep the API policy.
-  app.use("/auth/oidc/start", async (c, next) => {
-    await next();
-    if (
-      c.req.method === "POST" &&
-      c.res.status === 200 &&
-      c.res.headers.get("Content-Type")?.startsWith("text/html;")
-    ) {
-      c.header("Content-Security-Policy", recoveryConfirmationPolicy);
-      c.header("X-Robots-Tag", "noindex, nofollow");
-      c.res.headers.append(
-        "Vary",
-        "Accept, Sec-Fetch-Mode, Sec-Fetch-Dest, Accept-Language, Cookie",
-      );
-    }
-  });
+  app.use("/auth/oidc/start", recoveryConfirmationHeaders);
   app.use(
     "*",
     secureHeaders({
@@ -74,20 +59,6 @@ export function createAdminApp(deps: AdminDependencies): Hono {
       : c.json(publicHealth, 503);
   });
   app.onError(handleAdminError);
-  app.notFound((c) =>
-    c.json(
-      {
-        error: {
-          code: "NOT_FOUND",
-          message: localizedDiagnostic(
-            "Route not found",
-            c.req.header("Accept-Language"),
-          ),
-          ...errorBodyRequestId(c.get("requestId")),
-        },
-      },
-      404,
-    ),
-  );
+  app.notFound(handleAdminNotFound);
   return app;
 }

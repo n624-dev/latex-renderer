@@ -4,10 +4,10 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "f0db83f3dde2"
-translatedFrom: "c5350b2aeec2"
+revision: "a73755fd8aa4"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ Durumu bilinmeyen işler de üç iş sınırına dahildir. Bekleyen belgeler var
 LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF, SVG, SVG konumları için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
 
 **[Ek yazı tipleri](/app/fonts/)** — Yüklerken sürümü, lisans adını ve tam metni girin. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. Yalnızca yöneticiler paylaşabilir. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 dosya ve toplam 64 MiB. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez.
+
+Yeni paylaşımlar için paylaşma ve özgün dosyayı dağıtma izinleri de dahil olmak üzere gerekli haklar kayıtlı olmalıdır. Yükleme ve imzasız paketleri içe aktarma sırasında bu izinler henüz kaydedilemiyor. Önceden paylaşılan yazı tipleri kullanılabilir durumda kalır.
 
 ## Belgeyi tarayıcıda düzenleme {#ブラウザーで文書を編集する}
 

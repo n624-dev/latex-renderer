@@ -39,3 +39,5 @@ export function runAuthenticationReturnTerminal(
   messages: AuthenticationReturnMessages,
   host?: AuthenticationReturnTerminalHost,
 ): Promise<boolean>;
+
+export const openTerminal: AuthenticationReturnTerminalHost["openTerminal"];

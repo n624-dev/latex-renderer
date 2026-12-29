@@ -63,6 +63,7 @@ export function ingressReloadObserver(
 
   const now = io.now ?? (() => globalThis.performance.now());
   const pause = io.pause ?? delay;
+  let starting = io.postStart === true;
 
   // The injected command runner must enforce timeout even for sync calls.
   // Share one deadline across both full samples and the final signal guard.
@@ -229,6 +230,23 @@ export function ingressReloadObserver(
     if (beforeStart) {
       await confirm();
       return current;
+    }
+    // Type=simple can be active just before the first worker forks. Only
+    // wait on an empty child list for the already checked service. No retry
+    // of a failed read, changed invocation, route check or reload.
+    if (starting) {
+      starting = false;
+      const { pid } = current.identity;
+      const path = `/proc/${pid}/task/${pid}/children`;
+      for (
+        let attempt = 0;
+        io.proc.readFileSync(path, "utf8") === "";
+        attempt++
+      ) {
+        requireEvidence(attempt < 20 && clock.remaining() > 100);
+        await pause(100);
+      }
+      clock.remaining();
     }
     let generation = await selectWorker(
       current,

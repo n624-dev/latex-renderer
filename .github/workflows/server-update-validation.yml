@@ -24,7 +24,7 @@ on:
           - ubuntu-arm64-classic
           - ubuntu-arm64-compact
       ingress_rehearsal:
-        description: With baseline transition, rehearse restricted ingress instead of restoring the predecessor
+        description: With baseline transition, rehearse restricted ingress and installed boot completion instead of restore
         type: boolean
         default: false
       measure_idle:

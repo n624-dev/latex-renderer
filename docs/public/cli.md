@@ -4,9 +4,9 @@ category: CLI
 title: CLI で変換と結果取得
 description: ターミナルでTeXを変換し、PDF、ログ、プレビューを取得する方法です。
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "1200e0c5d49f"
+revision: "21af4adbbae7"
 ---
 
 `main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -392,6 +392,8 @@ n624-latex doctor --json
 ## 追加フォント
 
 登録直後は本人用です。管理者だけが自分のフォントを共有できます。他の利用者が TeX から原本を読めるため、再配布できるものだけを共有してください。
+
+新たに共有するには、共有や原本提供などの許諾記録が必要です。現在のアップロードや署名なしのパック取り込みではこの記録を作れません。共有済みの書体は引き続き使えます。
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

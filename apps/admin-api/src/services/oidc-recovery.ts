@@ -10,7 +10,7 @@ import {
   validRecoveryStart,
 } from "@latex-renderer/auth";
 
-let active = 0;
+const recoveryConnections = { active: 0 };
 
 export function pairingValue(form: string) {
   // URLSearchParams would also accept a query string as a form.
@@ -64,21 +64,52 @@ export function validateRecoveryRedirect({
 export function createOidcRecoveryClient(
   endpoint = recoveryEndpoint(process.getegid?.() ?? -1),
 ) {
-  function request<T>(
+  const request = protectedRequest(endpoint, recoveryConnections);
+  return {
+    async pair(form: string, signal?: AbortSignal) {
+      const value = pairingValue(form);
+      if (!value) return undefined;
+      return request("pair\n" + value + "\n", paired, signal);
+    },
+    async callback(
+      search: string,
+      header: string | undefined,
+      signal?: AbortSignal,
+    ) {
+      const fields = recoveryCallbackFields(search, header);
+      if (!fields) return false;
+      const { state, cookie, code, iss } = fields;
+      const issuerField = iss === undefined ? "" : `iss=${iss}\n`;
+      return (
+        (await request(
+          `callback\n${state}\n${cookie}\n${code}\n${issuerField}`,
+          (reply) => reply.length === 1 && reply[0] === "received",
+          signal,
+        )) === true
+      );
+    },
+  };
+}
+
+export function protectedRequest(
+  endpoint: ReturnType<typeof recoveryEndpoint>,
+  connections = { active: 0 },
+) {
+  return function request<T>(
     frame: string,
     parse: (fields: string[]) => T,
     signal?: AbortSignal,
   ) {
     return new Promise<T | undefined>((resolve) => {
-      if (signal?.aborted || active >= recoveryConnectionLimit)
+      if (signal?.aborted || connections.active >= recoveryConnectionLimit)
         return resolve(undefined);
       const socket = new Socket({ allowHalfOpen: true });
-      active++;
+      connections.active++;
       const abort = () => {
         socket.destroy();
       };
       socket.once("close", () => {
-        active--;
+        connections.active--;
         signal?.removeEventListener("abort", abort);
         resolve(undefined);
       });
@@ -104,30 +135,5 @@ export function createOidcRecoveryClient(
         abort();
       }
     });
-  }
-
-  return {
-    async pair(form: string, signal?: AbortSignal) {
-      const value = pairingValue(form);
-      if (!value) return undefined;
-      return request("pair\n" + value + "\n", paired, signal);
-    },
-    async callback(
-      search: string,
-      header: string | undefined,
-      signal?: AbortSignal,
-    ) {
-      const fields = recoveryCallbackFields(search, header);
-      if (!fields) return false;
-      const { state, cookie, code, iss } = fields;
-      const issuerField = iss === undefined ? "" : `iss=${iss}\n`;
-      return (
-        (await request(
-          `callback\n${state}\n${cookie}\n${code}\n${issuerField}`,
-          (reply) => reply.length === 1 && reply[0] === "received",
-          signal,
-        )) === true
-      );
-    },
   };
 }

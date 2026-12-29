@@ -218,6 +218,7 @@ export async function prepareIngress(operation, admission) {
   const fd = handle.fd;
   let owner = loan && { fd, release: handle.close };
   let access, online;
+  let invalidContinuity = false;
   let closed = false;
   let lent = false;
   let returned = false;
@@ -256,6 +257,7 @@ export async function prepareIngress(operation, admission) {
 
   return {
     binding: undefined,
+    invalidContinuity: () => invalidContinuity,
     host: {
       handle,
       inherited: Boolean(loan),
@@ -297,7 +299,13 @@ export async function prepareIngress(operation, admission) {
           }
           const reload = ingressReloadStore(gid, setup, {
             fresh: apply || Boolean(health),
-            health: health && { ...health, recheck },
+            health: health && {
+              ...health,
+              recheck,
+              refusedContinuity() {
+                invalidContinuity = true;
+              },
+            },
           });
           if (health && typeof reload.retain !== "function") deny();
           online = await select(gid, setup, reload, generation, verify, lookup);
@@ -381,7 +389,12 @@ export async function prepareIngress(operation, admission) {
           ...(stopped
             ? { run, openStoppedRecovery: open }
             : {
-                ...online.compose(run, verification, runtime.execFileSync),
+                ...online.compose(
+                  run,
+                  verification,
+                  runtime.execFileSync,
+                  Boolean(health),
+                ),
                 ...onlineAccess,
               }),
           euid: () => process.geteuid(),

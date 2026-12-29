@@ -167,7 +167,7 @@ export async function selectOnline(
       )
         deny();
     },
-    compose(run, checks, exec) {
+    compose(run, checks, exec, postStart) {
       const interfaces = () => {
         verify();
         return networkInterfaces();
@@ -197,6 +197,7 @@ export async function selectOnline(
       }
       const transport = {
         proc,
+        postStart,
         interfaces,
         verifyIngressInterface(input, addresses) {
           reviewed(input);

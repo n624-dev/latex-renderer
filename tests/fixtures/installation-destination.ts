@@ -15,6 +15,7 @@ export function installationTransport(
   origin: string,
   configPath: string,
   fault = "",
+  config?: (nonce: string | undefined) => Promise<Response>,
 ) {
   const transport = servingTransport(fault, false, {
     ...custom,
@@ -115,8 +116,11 @@ export function installationTransport(
           wire(options.path, options.method, body);
           controls.onRequest();
           if (fault === "hang") return;
-          void observer
-            .request(origin + options.path, {})
+          const result =
+            options.path === "/auth/config" && config
+              ? config(options.headers["X-Latex-Renderer-Hostname-Probe"])
+              : observer.request(origin + options.path, {});
+          void result
             .then(async (result) => {
               const headers: Record<string, string[]> = {};
               result.headers.forEach((value, name) => {

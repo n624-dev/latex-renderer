@@ -17,10 +17,25 @@ export function recoveryEndpoint(
   gid: number,
   fixture?: { run: string; uid: number },
 ) {
+  return protectedEndpoint("review.sock", gid, fixture);
+}
+
+export function hostnameEvidenceEndpoint(
+  gid: number,
+  fixture?: { run: string; uid: number },
+) {
+  return protectedEndpoint("hostname.sock", gid, fixture);
+}
+
+function protectedEndpoint(
+  name: "review.sock" | "hostname.sock",
+  gid: number,
+  fixture?: { run: string; uid: number },
+) {
   const run = fixture?.run ?? "/run";
   const uid = fixture?.uid ?? 0;
   const directory = run + "/latex-renderer-oidc-return";
-  const path = directory + "/review.sock";
+  const path = directory + "/" + name;
   if (
     process.platform !== "linux" ||
     resolve(run) !== run ||

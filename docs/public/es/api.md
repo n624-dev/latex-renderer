@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envía un ZIP por HTTP, consulta el estado de la conversión y descarga el PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "1dd3ecae7980"
-translatedFrom: "29265f569c35"
+revision: "a77a5a6ca8fa"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Flujo de trabajo {#利用の流れ}
@@ -503,6 +503,8 @@ Si después de 60 consultas sigue pendiente, usa el `jobId` mostrado para consul
 
 Las fuentes son privadas al subirlas. Solo los administradores pueden compartir las suyas. Otros usuarios pueden leer el original con TeX. Comparte solo si se permite redistribuirlo.
 
+Para compartir una fuente por primera vez deben constar los permisos para compartirla y distribuir el original, entre otros. Las cargas y la importación de paquetes sin firma aún no registran estos permisos. Las fuentes ya compartidas siguen disponibles.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Envía un archivo TTF/OTF/TTC de hasta 32 MiB a `POST /api/v1/fonts` como `application/octet-stream`. El límite de `licenseText` es 64 KiB.
@@ -521,6 +523,8 @@ Al reintentar guardar un borrador, el orden de `fontIds` es indiferente. Omite e
 Puedes usar archivos Regular y Bold de la misma familia. Usa nombres de archivo y de estilo distintos. Debe variar el grosor, la inclinación o el ancho. Usa una fuente variable sin otras de su familia.
 
 Para comprobar las fuentes, envía `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` o `{"projectId":"project_…","revisionId":"revision_…"}` a `POST /api/v1/fonts/check`. La respuesta incluye `items`, `candidates`, `unavailable`, `truncated`.
+
+Añade `"diagnosis":{"characters":"A字"}` para recibir el diagnóstico local en `diagnosis.items` en el mismo orden. La muestra admite hasta 32 unidades de código UTF-16. `not_checked` significa que no se ha podido verificar. No se descargan ni se seleccionan fuentes.
 
 Envía `GET /api/v1/job-tickets/{jobId}/diagnostics` con `Prefer: diagnostics-fonts` para obtener `diagnostics.missingFonts`.
 

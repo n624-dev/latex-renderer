@@ -525,4 +525,8 @@ export * from "./repositories/index.js";
 export { latestDatabaseMigration } from "./migrations.js";
 export { schemaSql } from "./schema.js";
 
-export { openStorageDirectory, verifyStorageFile } from "./storage-file.js";
+export {
+  openStorageDirectory,
+  StorageFileMismatchError,
+  verifyStorageFile,
+} from "./storage-file.js";

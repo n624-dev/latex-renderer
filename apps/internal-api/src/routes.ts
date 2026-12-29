@@ -12,7 +12,7 @@ import {
   projectFinalVersionUpdateSchema,
   projectIdSchema,
   projectRevisionIdSchema,
-  fontCheckSchema,
+  fontCheckRequestSchema,
   fontDiagnosisSchema,
   fontExportSchema,
   fontIdsSchema,
@@ -151,7 +151,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     actor(c.req.header("Authorization"), "render:project:read");
     fontStoreForRequest(deps, owner, "read");
     const input = parse(
-      fontCheckSchema,
+      fontCheckRequestSchema,
       await c.req.json().catch(() => undefined),
     );
     return c.json(await checkFonts(deps, sourceStore(), owner, input));

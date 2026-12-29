@@ -1,4 +1,9 @@
 export function terminalMessages(locale: string): Readonly<{
+  hostnameInput: string;
+  hostnamePlan: string;
+  hostnamePrevious: string;
+  hostnameOwner: string;
+  hostnameType: string;
   listOneOffSources: string;
   sourceFileName: string;
   sourceProject: string;

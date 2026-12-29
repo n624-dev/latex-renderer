@@ -230,6 +230,11 @@ export function parseServerConfigArgs(args) {
         .length > 1)
   )
     fail("INVALID_INPUT");
+  if (args[0] === "config" && action === "hostname") {
+    if (args.length !== 3 || !["change", "return", "recover"].includes(args[2]))
+      fail("INVALID_INPUT");
+    return { action, operation: args[2] };
+  }
   const help = helpRequest(args);
   if (help) return help;
   if (
@@ -893,6 +898,44 @@ async function execute(parsed, context, { input, terminal }, phase) {
       ],
     };
   phase.value = "host";
+  if (action === "hostname") {
+    if (!input?.isTTY || input.isRaw || !terminal?.isTTY)
+      fail("RETURN_TERMINAL_REQUIRED");
+    let dispatched = false;
+    try {
+      const state = await context.state();
+      const recovering = parsed.operation === "recover";
+      if (
+        !state.release ||
+        !state.configured ||
+        !state.hasDb ||
+        state.preparation ||
+        state.installationPending !== recovering
+      )
+        fail("OPERATION_FAILED");
+      dispatched = true;
+      const result = await context.hostname(state.release, parsed.operation);
+      const expected = recovering
+        ? ["restored", "completed"]
+        : [parsed.operation === "change" ? "changed" : "returned"];
+      if (!expected.includes(result?.status)) fail("OPERATION_FAILED");
+      return {
+        status: result.status,
+        ...(result.audit === "failed" ? { audit: "failed" } : {}),
+      };
+    } catch {
+      if (dispatched) {
+        let pending;
+        try {
+          pending = (await context.state()).installationPending;
+        } catch {
+          fail("RECOVERY_REQUIRED");
+        }
+        if (pending !== false) fail("RECOVERY_REQUIRED");
+      }
+      fail("OPERATION_FAILED");
+    }
+  }
   if (action === "return")
     return authenticationReturnCommand(context, input, terminal);
   const state = await context.state();
@@ -1392,6 +1435,19 @@ export function publishedInitialResult(result) {
   );
 }
 
+function hostnameError(code) {
+  const { t } = serverLanguage();
+  const status = "server config status";
+  if (code === "RETURN_TERMINAL_REQUIRED")
+    return formatTerminal(t.terminal, { option: status });
+  if (code === "RECOVERY_REQUIRED")
+    return formatTerminal(t.recovery, {
+      status,
+      recover: "server config hostname recover",
+    });
+  return formatTerminal(t.operationFailed, { command: status });
+}
+
 export async function runServerConfigCommand(
   args,
   context,
@@ -1433,20 +1489,23 @@ export async function runServerConfigCommand(
     )
       code = "OPERATION_FAILED";
     const [exit, fallback] = errorClasses[code];
-    const message = returning
-      ? returnError(code)
-      : oidc
-        ? ({
-            INVALID_INPUT:
-              "Check the installed server and run server auth oidc --help.",
-            STALE_APPROVAL:
-              "The retained copy changed. Check server auth oidc status before retrying.",
-            OPERATION_FAILED:
-              "The operation failed. Check server auth oidc status before retrying.",
-          }[code] ?? fallback)
-        : policy
-          ? fallback
-          : (error.publicMessage ?? fallback);
+    const message =
+      args[0] === "config" && args[1] === "hostname"
+        ? hostnameError(code)
+        : returning
+          ? returnError(code)
+          : oidc
+            ? ({
+                INVALID_INPUT:
+                  "Check the installed server and run server auth oidc --help.",
+                STALE_APPROVAL:
+                  "The retained copy changed. Check server auth oidc status before retrying.",
+                OPERATION_FAILED:
+                  "The operation failed. Check server auth oidc status before retrying.",
+              }[code] ?? fallback)
+            : policy
+              ? fallback
+              : (error.publicMessage ?? fallback);
     write({
       format: 1,
       ok: false,

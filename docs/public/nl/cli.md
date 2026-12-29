@@ -4,10 +4,10 @@ category: CLI
 title: Converteren en resultaten downloaden met de CLI
 description: Compileer TeX vanuit de terminal en download PDF's, logboeken en voorbeelden.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "149528dd8325"
-translatedFrom: "1200e0c5d49f"
+revision: "f3b494cc2253"
+translatedFrom: "21af4adbbae7"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -393,6 +393,8 @@ Zie het [JSON-formaat van de CLI](/nl/docs/reference/#cliのjson形式) voor suc
 ## Extra lettertypen {#追加フォント}
 
 Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Anderen kunnen het origineel via TeX lezen. Deel alleen als herdistributie is toegestaan.
+
+Voor nieuwe deelacties moeten onder meer de rechten om het lettertype te delen en het origineel te verspreiden vastliggen. Bij het uploaden en importeren van niet-ondertekende pakketten kan dat nog niet. Eerder gedeelde lettertypen blijven beschikbaar.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

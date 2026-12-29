@@ -3,6 +3,7 @@ import base64
 import fcntl
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import runpy
 import shutil
 import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 
 fixtures = runpy.run_path(str(Path(__file__).with_name("privileged-runtime-fixtures.py")))
@@ -1300,6 +1301,12 @@ class BootHost(PackagedFixture):
         self.inject_stopped()
         self.protected_lock()
         self.guard.BOOT_SETTINGS = str(self.settings)
+        self.guard._BOOT_UNITS = str(self.root / "systemd")
+        for suffix in ("service", "timer"):
+            name = "latex-renderer-ingress-completion." + suffix
+            contents = (scripts.parent / "systemd" / name).read_text()
+            self.write(self.release / "deploy/systemd" / name, contents)
+            self.write("systemd/" + name, contents)
         self.guard.RESTORE_STATE = str(self.root / "restore")
         self.mount = SimpleNamespace(f_fsid=8321)
         self.enterContext(patch.object(self.host, "fstatvfs", return_value=self.mount))
@@ -1318,7 +1325,7 @@ class BootHost(PackagedFixture):
         self.enterContext(patch.object(self.host, "fchdir"))
         self.enterContext(patch.object(self.guard, "active_node", side_effect=AssertionError("Reselected Node")))
 
-    def start(self, fault="", *, refused=False, ordinary=False, change=None, complete=False):
+    def start(self, fault="", *, refused=False, ordinary=False, change=None, complete=False, expired=False):
         if complete:
             self.inject_online()
         else:
@@ -1382,7 +1389,18 @@ class BootHost(PackagedFixture):
                 if pid == 0:
                     try:
                         if complete:
-                            self.guard._complete_boot_ingress()
+                            with patch.object(self.guard, "_completion_owner", return_value=True):
+                                if expired:
+                                    with patch.object(self.guard.sys, "stderr") as errors:
+                                        try:
+                                            self.guard.cli(["ingress-post-start"])
+                                        except SystemExit as exit_status:
+                                            message = str(errors.write.call_args_list)
+                                            self.assertIn("expired or changed", message)
+                                            self.assertNotIn("PRIVATE", message)
+                                            os._exit(exit_status.code)
+                                    os._exit(2)
+                                self.guard.main(["ingress-post-start"])
                         else:
                             self.guard.main(["host-boot", "auth"])
                     except (OSError, ValueError):
@@ -1391,7 +1409,8 @@ class BootHost(PackagedFixture):
                         os._exit(2)
                     os._exit(0)
                 _, status = os.waitpid(pid, 0)
-                self.assertEqual(os.waitstatus_to_exitcode(status), int(refused), "Unexpected boot owner exit")
+                self.assertEqual(os.waitstatus_to_exitcode(status), 78 if expired else int(refused),
+                                 "Unexpected boot owner exit")
         if ordinary:
             self.assertEqual(launched, [[str(self.boot), "auth", str(self.release)]])
         else:
@@ -1655,6 +1674,80 @@ export function createIngressReload(veto, io, fd) {
                 self.assertFalse(set(events).intersection(("unit", "journal", "reload", "route", "cleared")))
                 self.assertEqual(self.state(), before)
 
+    def test_scheduler_only_accepts_the_exact_system_service(self):
+        guard = self.guard
+        args = ["ingress-post-start"]
+        command = ["/usr/bin/python3", "-I", "-B", "-S", guard.LIBEXEC + "/privileged-runtime.py", *args]
+        group = b"0::/system.slice/latex-renderer-ingress-completion.service\n"
+        with (patch.object(guard, "boot_journals", return_value=(False, False, None)) as metadata,
+              patch.object(guard, "_complete_boot_ingress") as complete,
+              patch.object(self.host, "getppid", return_value=1) as parent,
+              patch.object(guard.sys, "orig_argv", command)):
+            with patch("builtins.open", mock_open(read_data=group)):
+                guard.main(args)
+                metadata.assert_called_once_with()
+                metadata.reset_mock()
+                for other in (args + ["apply"], ["recover-online"], ["host-boot", "online"]):
+                    with self.assertRaises(ValueError):
+                        guard.main(other)
+                for invocation in (command + ["extra"], command[1:], ["/usr/local/bin/python3", *command[1:]]):
+                    with patch.object(guard.sys, "orig_argv", invocation), self.assertRaises(ValueError):
+                        guard.main(args)
+                with patch.object(self.host, "geteuid", return_value=900), self.assertRaises(ValueError):
+                    guard.main(args)
+                parent.return_value = 2
+                with self.assertRaises(ValueError):
+                    guard.main(args)
+                parent.return_value = 1
+            for invalid in (b"", group + group, group.replace(b"completion", b"completion-fake")):
+                with patch("builtins.open", mock_open(read_data=invalid)), self.assertRaises(ValueError):
+                    guard.main(args)
+            metadata.assert_not_called()
+            complete.assert_not_called()
+
+    def test_scheduler_rejects_changed_installed_units_before_loading_a_child(self):
+        self.start()
+        before = self.state()
+        for unit in Path(self.guard._BOOT_UNITS).iterdir():
+            original = unit.read_text()
+            unit.write_text(original + "# drift\n")
+            self.assertEqual(self.start(complete=True, refused=True), [])
+            self.assertEqual(self.state(), before)
+            unit.write_text(original)
+
+    def test_schedule_retries_only_busy_admission_and_refuses_changed_work(self):
+        self.start()
+        before = self.state()
+        guard = self.guard
+        args = ["ingress-post-start"]
+        with (patch.object(guard, "_completion_owner", return_value=True),
+              patch.object(guard.time, "sleep") as wait, patch.object(self.host, "fork") as fork):
+            with self.lock.open("rb") as other:
+                fcntl.flock(other, fcntl.LOCK_EX)
+                with self.assertRaises(guard.GenerationBusy):
+                    guard.main(args)
+                self.assertEqual(wait.call_count, 5)
+                wait.reset_mock()
+                wait.side_effect = lambda _: self.write("changed", self.journal.read_text(), 0o600).replace(self.journal)
+                with self.assertRaisesRegex(ValueError, "Changed ingress transaction"):
+                    guard.main(args)
+                wait.assert_called_once_with(1)
+            wait.reset_mock()
+            self.write("restore/pending.json")
+            with self.assertRaises(guard.GenerationBusy):
+                guard.main(args)
+            wait.assert_not_called()
+            fork.assert_not_called()
+        self.assertEqual(self.state(), before)
+
+    def test_scheduled_expiry_has_a_distinct_redacted_exit(self):
+        self.start()
+        self.mount.f_fsid += 1
+        before = self.state()
+        events = self.start(complete=True, expired=True)
+        self.assertNotIn("unit", events)
+        self.assertEqual(self.state(), before)
+
     def test_post_start_is_private_nonblocking_and_requires_the_stopped_owner(self):
         self.assertNotIn("unit", self.start(complete=True, refused=True))
         with patch.object(self.host, "fork") as fork:
@@ -1913,7 +2006,7 @@ export function createIngressReload(veto, io, fd) {
         self.assertTrue(before == self.state(), "Rollback did not restore the original installation")
 
 
-class InheritedHost(ApplyFixture):
+class InheritedFixture(ApplyFixture):
     """The launcher and kernel loan are real. Only the child receives the fixture import."""
 
     def setUp(self):
@@ -1937,7 +2030,7 @@ class InheritedHost(ApplyFixture):
             # Even another shared reader must still be excluded after cleanup.
             fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
 
-    def nested(self, operation, fault="", success=True):
+    def nested(self, operation, fault="", success=True, *, update=None):
         trace = self.write("trace")
         errors = self.write("diagnostics")
         if operation is Operation.STOPPED:
@@ -1976,7 +2069,10 @@ class InheritedHost(ApplyFixture):
 
         with patch.object(self.host, "execve", execute):
             try:
-                runtime._run_nested_ingress(self.pins, operation, str(self.release))
+                if update:
+                    update()
+                else:
+                    runtime._run_nested_ingress(self.pins, operation, str(self.release))
                 ok = True
             except ValueError:
                 ok = False
@@ -1988,6 +2084,8 @@ class InheritedHost(ApplyFixture):
         self.assertEqual(ok, success, events)
         return events
 
+
+class InheritedHost(InheritedFixture):
     def test_inherited_stopped_and_online_use_only_bound_operation(self):
         events = self.nested(Operation.ONLINE)
         self.assertEqual(events.count("route"), 4)
@@ -2063,6 +2161,192 @@ class InheritedHost(ApplyFixture):
                 runtime._run_nested_ingress(self.pins, "apply", str(self.release))
             fork.assert_not_called()
         self.assert_owner()
+
+
+class UpdateHost(InheritedFixture):
+    """Only the controller deployment and host qualification are synthetic."""
+
+    def setUp(self):
+        super().setUp()
+        self.managed(automatic=True)
+        self.journal.parent.chmod(0o700)
+        self.enterContext(patch.multiple(runtime, BOOT_SETTINGS=str(self.settings),
+                                         _BOOT_UNITS=str(self.root / "systemd")))
+        serial = self.enterContext(self.write("helper.lock").open("rb"))
+        fcntl.flock(serial, fcntl.LOCK_EX)
+        self.pins.admission = (self.owner, serial.fileno())
+        self.current = self.root / "current"
+        self.current.symlink_to(self.release)
+        self.target = self.root / "releases/v1.13.0-aaaaaaaaaaaa"
+        self.compatible_release(self.release)
+        helper = ("update-manager-helper.mjs", "updater-slot-entry.mjs", "server-install-store.mjs",
+                  "mutation-lock.mjs", "release-retention.mjs", "prepare-host.sh", "deploy-production-release.sh",
+                  "privileged-runtime.py")
+        files = {"deploy/scripts/" + name: (scripts / name).read_text() for name in helper}
+        self.next_slot = self.slot_fixture(extra={**files, "package.json": '{"version":"1.13.0"}'})
+        self.slot = self.slot_fixture(extra=files)
+        for name in (*helper, *runtime._UPDATE_GUARDS):
+            path = self.entry.with_name(name)
+            if not path.exists():
+                self.write(path, (scripts / name).read_text())
+        for path in self.provider.parent.iterdir():
+            if path.is_file() and not self.entry.with_name(path.name).exists():
+                self.write(self.entry.with_name(path.name), path.read_text())
+        guard = (scripts / "privileged-runtime.py").read_text()
+        self.write(self.provider.with_name("privileged-runtime.py"), guard)
+        self.write("libexec/privileged-runtime.py", guard, 0o755)
+        for suffix in ("service", "timer"):
+            name = "latex-renderer-ingress-completion." + suffix
+            contents = (scripts.parent / "systemd" / name).read_text()
+            self.write(self.release / "deploy/systemd" / name, contents)
+            self.write("systemd/" + name, contents)
+        shutil.copytree(self.release, self.target)
+        self.write(self.target / ".latex-renderer-updater.json", (self.next_slot / "envelope.json").read_text())
+        self.write(self.target / ".latex-renderer-release.json", self.encode(dict(version="1.13.0", commit="a"*40)))
+        fixture = self.root / "ingress-online-host.mjs"
+        fixture.write_text(fixture.read_text().replace("releases/first/", "releases/" + self.target.name + "/"))
+        generation = "node-24.20.0-corepack-0.34.6"
+        self.write("host-runtime/" + generation + "/bin/node", "fixture", 0o755)
+        for name in ("active", "confirmed"):
+            (self.root / "host-runtime" / name).symlink_to(generation)
+        self.request = dict(verb="apply-locked", lockProtocol=2, version="1.13.0", expectedReleaseId="first")
+
+    def deploy(self, result, *, change=None, status=0):
+        data = (self.encode(self.request) + "\n").encode()
+        owner = os.getpid()
+
+        def switch(pins, action):
+            self.assertNotEqual(os.getpid(), owner, "Unexpected unsupervised helper")
+            if action != "helper" or pins is not self.pins or os.read(0, 32769) != data or os.read(0, 1):
+                os._exit(88)
+            state = runtime.updater_state()
+            self.write("updater/state.json", self.encode(dict(state, candidate=self.next_slot.name)))
+            self.current.unlink()
+            self.current.symlink_to(self.target)
+            ledger = dict(format=1, previous=self.release.name, deleting=[],
+                          successful=[dict(id=root.name, verifiedAt=1) for root in (self.target, self.release)])
+            self.write("update-staging/release-retention.json", self.encode(ledger), 0o600)
+            if change:
+                change()
+            os._exit(status)
+
+        diagnostics = io.StringIO()
+        original = os.dup(0)
+        try:
+            with (patch.object(runtime, "_ingress_update_profile", return_value=None),
+                  patch.object(runtime, "launch_updater", switch),
+                  patch.object(runtime.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(data))),
+                  patch.object(runtime.sys, "stderr", diagnostics)):
+                runtime.dispatch(["updater-helper"], self.pins)
+        finally:
+            os.dup2(original, 0)
+            os.close(original)
+        self.assert_owner()
+        self.assertEqual(diagnostics.getvalue(), "ingress-update=" + result + "\n")
+
+    def test_switch_then_candidate_and_verified_commit_lan(self):
+        events = self.nested(Operation.APPLY, update=lambda: self.deploy("verified"))
+        self.assertEqual([e for e in events if e in ("probe", "cleanup", "forward", "committed", "returned")],
+                         ["probe", "cleanup", "forward", "committed", "returned"])
+        self.assertIn("lan", events)
+        self.assertEqual(self.nginx.read_text(), self.snapshot["after"]["nginx"])
+        self.assertEqual(self.record.read_text(), self.snapshot["after"]["ingressManagement"])
+        self.assertFalse(self.journal.exists())
+
+    def test_custom_failure_restores_route_without_an_application_rollback(self):
+        self.managed()
+        before = self.state()
+        events = self.nested(Operation.APPLY, "echo", update=lambda: self.deploy("verification-failed"))
+        self.assertEqual([e for e in events if e in ("forward", "reload")], ["forward", "reload"])
+        self.assertTrue(before == self.state())
+        self.assertEqual(self.current.resolve(), self.target)
+
+    def test_interruption_retains_intent_and_blocks_the_next_update(self):
+        self.managed()
+        events = self.nested(Operation.APPLY, "post-candidate-drift", update=lambda: self.deploy("recovery-required"))
+        self.assertNotIn("forward", events)
+        self.assertEqual(json.loads(self.journal.read_text())["journal"]["phase"], "prepared")
+        with self.assertRaises(ValueError):
+            runtime.require_updater_journals_idle()
+
+    def test_failed_deployment_never_enters_apply_even_after_switch(self):
+        with patch.object(runtime, "_run_nested_ingress") as apply, self.assertRaises(SystemExit) as failure:
+            self.deploy("", status=75)
+        self.assertEqual(failure.exception.code, 75)
+        self.assertEqual(self.current.resolve(), self.target)
+        apply.assert_not_called()
+        self.assert_owner()
+
+    def test_incompatible_rollback_never_borrows_the_new_guard(self):
+        self.entry.with_name("ingress-reload-store.mjs").unlink()
+        with patch.object(runtime, "_run_nested_ingress") as apply:
+            self.deploy("rollback-incompatible")
+            apply.assert_not_called()
+
+    def test_changed_nominated_updater_refuses_before_launch(self):
+        with patch.object(runtime, "_run_nested_ingress") as apply:
+            self.deploy("updater-incompatible", change=lambda: (
+                self.next_slot / "deploy/scripts/mutation-lock.mjs").write_text("// changed"))
+            apply.assert_not_called()
+
+    def test_unverified_switch_preserves_the_pair(self):
+        before = self.state()
+        with patch.object(runtime, "_run_nested_ingress") as apply:
+            self.deploy("retention-unverified", change=lambda: self.write(
+                "update-staging/release-retention.json", "{}", 0o600))
+            apply.assert_not_called()
+        self.assertTrue(before == self.state())
+
+    def test_manual_edit_during_deployment_is_untouched(self):
+        with patch.object(runtime, "_run_nested_ingress") as apply:
+            self.deploy("configuration-changed", change=lambda: self.nginx.write_text("# manual\n"))
+            apply.assert_not_called()
+        self.assertEqual(self.nginx.read_text(), "# manual\n")
+
+    def test_missing_consent_opt_out_and_unproven_profile_cannot_launch(self):
+        record = self.record.read_text()
+        self.record.unlink()
+        self.assertEqual(runtime._update_pair(), "management-unconfirmed")
+        self.write(self.record, self.encode(dict(json.loads(record), disabledId="c"*64)) + "\n", 0o600)
+        self.assertEqual(runtime._update_pair(), "disabled")
+        self.record.write_text(record)
+        self.assertIsInstance(runtime._update_pair(), tuple)
+        with (patch.object(runtime, "_update_request") as request, patch.object(runtime, "launch_updater") as ordinary,
+              patch.object(runtime, "_run_nested_ingress") as apply, patch.object(self.host, "getppid", return_value=2)):
+            runtime.dispatch(["updater-helper"], self.pins)
+            ordinary.assert_called_once_with(self.pins, "helper")
+            request.assert_not_called()
+            apply.assert_not_called()
+
+    def test_even_a_transient_service_with_matching_selectors_is_unproven(self):
+        with (patch.object(self.host, "getppid", return_value=1),
+              patch("builtins.open", mock_open(read_data=b"0::/system.slice/run-123.service\n")),
+              patch.dict(os.environ, INGRESS_REHEARSAL="true")):
+            self.assertEqual(runtime._ingress_update_profile(), "host-unproven")
+
+    def test_conflicting_handoff_or_staging_keeps_both_owners_out(self):
+        with patch.object(runtime, "launch_updater") as ordinary, patch.object(runtime, "_run_nested_ingress") as apply:
+            for name in ("journal.json", "ingress-reload.json"):
+                for suffix in ("", ".server-setup-tmp"):
+                    evidence = self.write(self.journal.parent / (name + suffix), "pending", 0o600)
+                    with self.assertRaises(runtime.GenerationBusy):
+                        runtime.dispatch(["updater-helper"], self.pins)
+                    self.assertEqual(evidence.read_text(), "pending")
+                    evidence.unlink()
+            ordinary.assert_not_called()
+            apply.assert_not_called()
+
+    def test_rollback_and_unlocked_verbs_keep_their_original_request(self):
+        for verb in ("rollback-locked", "apply", "prepare-host-mutation", "bootstrap"):
+            raw = self.encode(dict(self.request, verb=verb)).encode()
+            original = os.dup(0)
+            try:
+                with patch.object(runtime.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(raw))):
+                    self.assertIsNone(runtime._update_request())
+                    self.assertEqual(os.read(0, 32769), raw)
+            finally:
+                os.dup2(original, 0)
+                os.close(original)
 
 
 if __name__ == "__main__":

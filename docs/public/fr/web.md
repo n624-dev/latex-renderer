@@ -4,10 +4,10 @@ category: Application web
 title: Convertir des documents dans le navigateur
 description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP et retrouvez vos conversions précédentes.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "a117a5530c90"
-translatedFrom: "c5350b2aeec2"
+revision: "0735b9554384"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ Les tâches dont l’état est inconnu comptent dans la limite de trois. Si des 
 Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination et options de sortie → Moteur**. L’[environnement de rendu](/app/environment/) indique les moteurs disponibles et les vérifications réalisées pour le PDF, les SVG et leur position. pLaTeX et upLaTeX nécessitent la collection japonaise sur le serveur.
 
 **[Polices supplémentaires](/app/fonts/)** — Indiquez la version, le nom et le texte intégral de la licence à l’importation. Sélectionnez les polices dans les options de conversion ou en enregistrant une révision dans l’éditeur. Seuls les administrateurs peuvent les partager. LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. 16 fichiers et 64 Mio au total maximum. Enregistrez la révision pour utiliser ces polices au prochain aperçu. Les tâches existantes gardent cette version. La désactivation bloque les nouvelles conversions. Toute tâche ou révision qui l’utilise empêche sa suppression.
+
+Tout nouveau partage exige des droits enregistrés, notamment pour le partage et la distribution de l’original. L’envoi de fichiers et l’importation de paquets non signés ne permettent pas encore de les enregistrer. Les polices déjà partagées restent disponibles.
 
 ## Modifier un document dans le navigateur {#ブラウザーで文書を編集する}
 

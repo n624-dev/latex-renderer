@@ -101,7 +101,7 @@ export function installationConfirmation(
   Awaited<ReturnType<typeof createInitialServerSetupHost>>,
   "applyConfirmed"
 >;
-// Only the isolated, explicitly injected adapter exposes this signature.
+// Only the dedicated adapter with the installed provider exposes this signature.
 export function installationConfirmation(
   store: ServerInstallStore,
   adapter: InstallationHost,
@@ -215,3 +215,5 @@ export function preflightIngressRecovery(
   recoverForward: boolean;
   rollback?: Record<string, string | null>;
 }>;
+
+export const runInstalledHostname: import("./public-address-return-terminal.mjs").HostnameTerminalHost["runInstalledHostname"];

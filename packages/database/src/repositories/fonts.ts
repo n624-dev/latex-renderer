@@ -1,6 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { fontEngines } from "@latex-renderer/contracts";
+import type { FontRegistrationEvidence } from "@latex-renderer/contracts/font-supply";
 import { AppError, nowIso } from "@latex-renderer/shared";
+import { prepareFontEvidence, registrationRights } from "../font-evidence.js";
+import { withWriteTransaction } from "../write-transaction.js";
 import type { UserRow } from "./users.js";
 export interface FontFace {
   index: number;
@@ -27,6 +30,15 @@ export interface FontDeclaration {
   version: string;
   licenseName: string;
   licenseText: string;
+}
+export interface FontReservation extends FontDeclaration {
+  id: string;
+  userId: string;
+  faces: string;
+  sha256: string;
+  size: number;
+  origin?: string;
+  charge: number;
 }
 export interface FontVersion extends FontDeclaration {
   id: string;
@@ -63,7 +75,32 @@ export class FontsRepository {
     );
   }
 
-  reserve({
+  reserve(row: FontReservation, evidence?: FontRegistrationEvidence) {
+    if (evidence === undefined) {
+      if (
+        row.origin !== undefined &&
+        row.origin !== "manual" &&
+        row.origin !== "offline-pack"
+      )
+        throw new AppError(
+          "FONT_DECLARATION",
+          "Missing font registration evidence",
+          400,
+        );
+      return this.insert(row);
+    }
+    const { json, extraBytes } = prepareFontEvidence(row, evidence);
+    withWriteTransaction(this.db, () => {
+      this.insert({ ...row, charge: row.charge + extraBytes });
+      this.db
+        .prepare(
+          "INSERT INTO font_registration_evidence(font_id,record_json) VALUES (?,?)",
+        )
+        .run(row.id, json);
+    });
+  }
+
+  private insert({
     id,
     userId,
     version,
@@ -75,15 +112,7 @@ export class FontsRepository {
     size,
     origin = "manual",
     charge,
-  }: FontDeclaration & {
-    id: string;
-    userId: string;
-    faces: string;
-    sha256: string;
-    size: number;
-    origin?: string;
-    charge: number;
-  }) {
+  }: FontReservation) {
     this.db
       .prepare(
         `INSERT INTO font_versions
@@ -105,6 +134,9 @@ export class FontsRepository {
         nowIso(),
         new Date(Date.now() + 600000).toISOString(),
       );
+  }
+  rights(userId: string, id: string) {
+    return registrationRights(this.db, userId, id);
   }
   pendingBytes() {
     const row = this.db
@@ -246,6 +278,12 @@ export class FontsRepository {
       throw new AppError("FORBIDDEN", "Administrator required", 403);
     if (action === "share" && row.state !== "ready")
       throw new AppError("FONT_DISABLED", "Font is disabled", 409);
+    if (
+      action === "share" &&
+      row.scope === "private" &&
+      this.rights(user.id, id).share !== "allow"
+    )
+      throw new AppError("FORBIDDEN", "Font use is not permitted", 403);
     if (
       action === "delete" &&
       this.db

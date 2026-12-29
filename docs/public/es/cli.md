@@ -4,10 +4,10 @@ category: CLI
 title: Convertir documentos y descargar resultados con la CLI
 description: Compila TeX en una terminal y descarga PDF, registros y vistas previas.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ffd17dc73ea3"
-translatedFrom: "1200e0c5d49f"
+revision: "aa351ee4ae05"
+translatedFrom: "21af4adbbae7"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
@@ -393,6 +393,8 @@ Consulta el [formato JSON de la CLI](/es/docs/reference/#cliのjson形式) para 
 ## Fuentes adicionales {#追加フォント}
 
 Las fuentes son privadas al subirlas. Solo los administradores pueden compartir las suyas. Otros usuarios pueden leer el original con TeX. Comparte solo si se permite redistribuirlo.
+
+Para compartir una fuente por primera vez deben constar los permisos para compartirla y distribuir el original, entre otros. Las cargas y la importación de paquetes sin firma aún no registran estos permisos. Las fuentes ya compartidas siguen disponibles.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

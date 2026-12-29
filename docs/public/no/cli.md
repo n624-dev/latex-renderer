@@ -4,10 +4,10 @@ category: CLI
 title: Konverter dokumenter og last ned resultater med CLI
 description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "04fc8edf92b9"
-translatedFrom: "1200e0c5d49f"
+revision: "1ed93d2dc494"
+translatedFrom: "21af4adbbae7"
 ---
 
 I mappen med `main.tex` kjører du `n624-latex main.tex` for å lagre PDF-filen i samme mappe. Ved første gangs bruk, [installer CLI](/no/docs/client/) og sett opp tilkoblingen.
@@ -393,6 +393,8 @@ Se [JSON-formatet for CLI](/no/docs/reference/#cliのjson形式) for skjemaene f
 ## Ekstra skrifter {#追加フォント}
 
 Opplastede skrifter er private. Bare administratorer kan dele sine egne skrifter. Andre kan lese originalen via TeX. Del bare hvis videre distribusjon er tillatt.
+
+Ny deling krever registrerte rettigheter til blant annet å dele og distribuere originalen. Opplasting og import av usignerte pakker kan foreløpig ikke registrere disse rettighetene. Skrifter som allerede er delt, er fortsatt tilgjengelige.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

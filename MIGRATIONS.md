@@ -512,6 +512,10 @@ Upgrade the admin web app and all Admin API instances together. Owners with an o
 
 Migration 063 adds a nullable `jobs.requeued_at` and a queue index. Existing Jobs keep their original queue times. A recovered Job waits from the time it returns to the queue. Earlier Workers ignore the new time. Upgrade Workers together and restore the matching pre-upgrade database and storage to downgrade.
 
+## Migration 064: Font registration evidence
+
+The [font evidence migration](docs/font-supply-contract.md#registration-evidence-and-recovery) adds an empty table and a view. Existing declarations, shares, charges and pins stay in place. Upgrade the services together after a verified backup, restore rehearsal and private-copy preflight. Earlier releases reject this schema. Keep `rollbackCompatible` false and restore the matching pre-upgrade release, database and storage together.
+
 ## Migration 056: Sign-in requests
 
 Migration 056 adds `sign_in_requests` and `sign_in_limits`, both empty, and a

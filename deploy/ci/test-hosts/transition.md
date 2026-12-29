@@ -62,13 +62,17 @@ successful application-only rollback to v1.7.4 remain unproven with this schema.
 
 All cells below still require hosted results. Use the same reviewed branch
 and record its full commit, run ID, attempt and artifact digest. Substitute
-the branch name for `BRANCH`. The first command runs one diagnostic cell.
-The second covers all ten. The third runs the independent hardening
-contracts, four container cells and supplementary KVM job.
+the branch name for `BRANCH`. The `host_test` relay has one ingress flag.
+With `baseline=transition`, `ingress_rehearsal=true` requires the passive
+diagnostics and installed scheduler together. Start with one cell, then
+cover all ten. Use `false` (the default) separately for ordinary restore.
+The last command runs independent hardening contracts, four container
+cells and the supplementary KVM job.
 
 ```sh
 gh workflow run server-update-validation.yml --ref BRANCH -f baseline=transition -f transition_cell=debian-amd64-compact -f ingress_rehearsal=true
 gh workflow run server-update-validation.yml --ref BRANCH -f baseline=transition -f transition_cell=all -f ingress_rehearsal=true
+gh workflow run server-update-validation.yml --ref BRANCH -f baseline=transition -f transition_cell=all -f ingress_rehearsal=false
 gh workflow run test-host-hardening.yml --ref BRANCH
 ```
 
@@ -81,7 +85,7 @@ gh workflow run test-host-hardening.yml --ref BRANCH
 
 Hardening runs `/usr/bin/python3 -I -B -S -m unittest discover -s deploy/ci/test-hosts`
 including the refusal and artifact tests. The PR suite includes
-`pnpm exec vitest run tests/ci-ingress-rehearsal.test.ts tests/ci-test-hosts.test.ts tests/ingress-preload.test.ts tests/ingress-runtime-candidate.test.ts tests/ingress-runtime-commands.test.ts`.
+`pnpm exec vitest run tests/ci-ingress-rehearsal.test.ts tests/ci-test-hosts.test.ts tests/public-address-return-readers.test.ts tests/ingress-boot.test.ts tests/http-boot-order.test.ts tests/ingress-preload.test.ts tests/ingress-reload-host.test.ts tests/ingress-runtime-candidate.test.ts tests/ingress-runtime-commands.test.ts`.
 Neither hardening nor those isolated tests produce installed ingress evidence.
 
 The opt-in branch forks after the usual paused, ready and applied records.
@@ -89,21 +93,27 @@ It replaces the remaining restore exercise on that disposable guest. Use
 the default run separately for recovery and release validation. Inspect each
 `transition-<commit>-<image>-<architecture>-<mode>-<baseline>-<attempt>`
 artifact's `transition.jsonl` against `ingress-evidence.jq`. Require all
-four additional records, in order, and no failure record.
+four additional records, in order, and no failure record. Ordinary
+restore keeps its separate `transition-evidence.jq` contract.
 
 1. **ingress-helper** checks the protected ledger, current release, selected
    slot and installed launcher. The checked current and rollback trees are
    compared with the checkout's refresh, journal, lock and recovery modules.
    The expected historical result is `selected=true` and `rollback=false`.
-   The latter blocks automatic management. Even one different or missing
-   guard file prevents a match. This conservative check applies only to this
-   rehearsal. It cannot certify future rollback targets.
+   Even one different or missing guard file prevents a match. Inside the
+   transient helper, the installed post-update check must independently
+   return `updateRefusal=rollback-incompatible` with both locks held, unchanged
+   file identities and idle journals. A generic failure fails the cell.
+   The fixture installs the managed pair after application deployment, so
+   this checks refusal after the switch. It cannot prove a supervised
+   forward deployment, host eligibility or publication.
 2. The helper record also requires a current-pair no-op through the installed
    nested apply preload. A separate apply runtime in the same transient
    service exercises exclusive candidate creation, syntax and foreground
    launch, listener ownership and cleanup. The callback sends no requests.
    **ingress-observer** repeats the passive service, procfs and cgroup checks
-   in a CI-only unit mirroring the authentication service and drop-ins. Both
+   in a CI-only unit. It copies the installed completion profile for this
+   passive step and records `completion-copy`. This cannot prove dispatch. Both
    probes use the installed command policy. The guest keeps its predecessor
    proxy and uses the CI leaf and key for a dedicated listener on
    `127.0.0.1:8443`. No PEM or raw command output goes into these records.
@@ -116,19 +126,26 @@ four additional records, in order, and no failure record.
    historical bytes. The actual store must accept the retained proof
    with the confirmed selector and the original volatile lock.
 4. **ingress-expired** requires a new PID 1 invocation and lock on fresh
-   tmpfs. The store must reject the retained proof. Stopped retry must
-   fail and the internal online owner must refuse in the mirrored unit.
-   Both the journal and file pair must retain the same bytes and identities.
-   A busy lock, missing selector or missing journal blocks the sequence.
-   The nested child reports only failure. The independent store check
-   establishes expiry, but cannot rule out a concurrent child failure.
+   tmpfs. Stopped retry must fail. Before any diagnostic manager reload,
+   the guest checks the installed fragments, link, effective restrictions,
+   dependency edges and trigger in both directions. The timer can fire
+   while the guest is booting. The service's monotonic start must follow
+   both the trigger and entry into `multi-user.target`. The timer must
+   settle in `elapsed` and the unmodified completion service must report
+   `Result=exit-code` with `ExecMainStatus=78`.
+   The independent store read must signal a continuity mismatch. The
+   copied authentication recovery profile then calls the internal online
+   owner and requires its specific expiry exception (`diagnosticRefused`).
+   A generic nested failure, missing selector or busy lock fails the run.
+   The journal and file pair must keep their bytes and identities across
+   restart and the diagnostic.
    The guest is then discarded.
 
 A container restart preserves the kernel boot ID. The KVM job currently
 checks general reboot infrastructure only. No cell establishes a positive
-same-boot online completion, an installed scheduler, automatic LAN front
+same-boot online completion, automatic LAN front
 visibility, live route verification, publication, guarded reload or rollback.
-Repeat the installed matrix with the final online unit, both TLS paths and
+Repeat the installed matrix with a valid same-boot handoff, both TLS paths and
 a compatible rollback pair before activation. See the
 [restricted runtime review](../../../docs/standalone-ingress.md#restricted-runtime-review-before-activation)
 for the required permissions and exclusions.

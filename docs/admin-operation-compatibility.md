@@ -23,7 +23,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 一覧・詳細 | ○ | ○ | ○ | ○ | `render:fonts:read`。一覧の件数は `pageSize`（CLI は `--page-size`）。詳細の `engines` と face 情報で形式を確認 |
 | 登録・無効化・削除 | ○ | ○ | ○ | ○ | `render:fonts:write`。共有済みの変更は管理者のみ |
-| 自分の登録を全員と共有 | ○ | ○ | ○ | ○ | 管理者の `render:fonts:share` |
+| 自分の登録を全員と共有 | ○ | ○ | ○ | ○ | 管理者の `render:fonts:share`。新規共有には登録ごとの共有・原本提供などの許諾記録が必要 |
 | 変換・保存版の書体選択 | ○ | ○ | ○ | ○ | 変換・保存の権限。Web は変換オプションとエディターで指定。Job 詳細と保存版の履歴で確認 |
 | 依存関係と候補を確認 | ○ | ○ | ○ | × | `render:fonts:read` と `render:project:read` |
 | パック入出力・診断・期限切れ登録の清掃 | ○ | ○ | ○ | × | 管理者の `render:fonts:share` と `render:fonts:write` |

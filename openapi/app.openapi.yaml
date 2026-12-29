@@ -21,7 +21,7 @@ paths:
   /fonts/check:
     post:
       summary: Check Source or revision font requests without downloading or selecting fonts
-      description: Dynamic names and incomplete evidence remain unchecked. Candidate indexes start at zero.
+      description: Dynamic names and incomplete evidence remain unchecked. Candidate indexes start at zero. Include diagnosis for local findings in item order.
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       requestBody:
@@ -136,6 +136,7 @@ paths:
       - { in: path, name: fontId, required: true, schema: { type: string, pattern: "^font_[a-f0-9]{32}$" } }
     post:
       summary: Share your font with all users (administrator only)
+      description: New sharing requires recorded rights for this registration, including shared use and distribution of the original. Uploads and unsigned imports alone cannot establish these rights.
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:

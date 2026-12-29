@@ -1,3 +1,4 @@
+import { allowNextFontShare } from "./helpers/font-evidence.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -380,6 +381,7 @@ it("selects a shared family with four static styles and checks each face on retr
     .run();
   const family = [font];
   for (const style of ["Bold", "Italic", "BoldItalic"]) {
+    allowNextFontShare(db, "pipeline_other");
     const sibling = await store.upload(
       "pipeline_other",
       { ...declaration, filename: style + ".ttf" },

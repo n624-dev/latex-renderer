@@ -167,7 +167,10 @@ export function ingressReloadStore(
           sealed && health && !advanced
             ? retainedBytes(current, health.binding, await identity(slot.path))
             : encode(current);
-        if (expected !== bytes) throw new Error();
+        if (expected !== bytes) {
+          if (completing && sealed && !advanced) health.refusedContinuity?.();
+          throw new Error();
+        }
       } catch {
         throw new Error("Invalid ingress reload journal encoding");
       }

@@ -4,10 +4,10 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "c1da387b969a"
-translatedFrom: "1200e0c5d49f"
+revision: "af17b719fe03"
+translatedFrom: "21af4adbbae7"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -393,6 +393,8 @@ Schémata úspěchu a chyb a návratové kódy popisuje [formát JSON rozhraní 
 ## Další písma {#追加フォント}
 
 Nahraná písma jsou soukromá. Jen správci mohou sdílet svá písma. Ostatní mohou číst originál přes TeX. Sdílejte jen písma s povoleným dalším šířením.
+
+Nové sdílení vyžaduje záznam o právech včetně povolení ke sdílení a distribuci originálu. Při nahrávání ani importu nepodepsaných balíčků zatím nelze tato práva zaznamenat. Dříve sdílená písma zůstávají dostupná.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

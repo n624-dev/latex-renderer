@@ -25,6 +25,7 @@ import {
 } from "@latex-renderer/shared";
 import { createAdminApp, type AdminDependencies } from "./app.js";
 import { createBackupControls } from "./routes/backups.js";
+import { hostnameEvidence } from "./services/hostname-evidence.js";
 import { NotificationDelivery } from "./services/notification-delivery.js";
 import { createNotificationMonitor } from "./services/notification-monitor.js";
 import { ImageManagerClient } from "./services/image-manager.js";
@@ -144,6 +145,11 @@ const deps: AdminDependencies = {
   },
 };
 deps.backupControls = createBackupControls(deps.minFreeStorageBytes);
+if (deps.deploymentMode === "standalone")
+  deps.hostnameEvidence = hostnameEvidence(
+    deps.browserAuth,
+    process.env.ADMIN_API_URL ?? null,
+  );
 const delivery = new NotificationDelivery(
   database,
   authentication.publicOrigin,
@@ -167,6 +173,7 @@ startHttpService(
     busyUntil: () =>
       Math.max(
         authentication.browserAuth.idleBlockedUntil(),
+        deps.hostnameEvidence?.busyUntil() ?? 0,
         delivery.busyUntil(),
         monitor.busyUntil(),
       ),

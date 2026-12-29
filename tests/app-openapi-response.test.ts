@@ -1,3 +1,4 @@
+import { allowNextFontShare } from "./helpers/font-evidence.js";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -625,6 +626,7 @@ it("validates a successful reply from every Browser App operation", async () => 
   }
   // Sharing requires an administrator who owns the registration.
   database.raw.exec("UPDATE users SET role='admin' WHERE id='user_one'");
+  allowNextFontShare(database, "user_one");
   await checkFontResponses(conform, "", sourceId, (method, path, body) =>
     app.request("/app/api/v1" + path, {
       method,

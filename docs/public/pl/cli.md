@@ -4,10 +4,10 @@ category: CLI
 title: Konwersja dokumentów i pobieranie wyników w CLI
 description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "3dc652e688a9"
-translatedFrom: "1200e0c5d49f"
+revision: "1f64f67ca702"
+translatedFrom: "21af4adbbae7"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -393,6 +393,8 @@ Schematy wyników i błędów oraz kody zakończenia znajdziesz w [opisie format
 ## Dodatkowe czcionki {#追加フォント}
 
 Przesłane czcionki są prywatne. Tylko administratorzy mogą udostępniać własne czcionki. Inni użytkownicy mogą odczytać oryginał przez TeX. Udostępniaj tylko wtedy, gdy wolno rozpowszechniać plik.
+
+Nowe udostępnienie wymaga zapisania m.in. zgody na udostępnianie i rozpowszechnianie oryginału. Przesyłanie plików i import niepodpisanych pakietów jeszcze tego nie umożliwiają. Wcześniej udostępnione czcionki pozostają dostępne.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

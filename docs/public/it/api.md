@@ -4,10 +4,10 @@ category: API
 title: API pubblica
 description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scarica il PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "0f3de8fad0fa"
-translatedFrom: "29265f569c35"
+revision: "45019ab86332"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -503,6 +503,8 @@ Se dopo 60 interrogazioni il processo è ancora in sospeso, usa il `jobId` mostr
 
 I font caricati sono privati. Solo gli amministratori possono condividere i propri font. Gli altri utenti possono leggere l’originale tramite TeX. Condividi solo se la ridistribuzione è consentita.
 
+Per nuove condivisioni devono risultare registrati, tra gli altri, i diritti di condivisione e distribuzione dell’originale. Il caricamento e l’importazione di pacchetti non firmati non consentono ancora di registrarli. I font già condivisi restano disponibili.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Invia un file TTF/OTF/TTC di massimo 32 MiB a `POST /api/v1/fonts` come `application/octet-stream`. Il limite di `licenseText` è 64 KiB.
@@ -521,6 +523,8 @@ Quando riprovi a salvare una bozza, l’ordine di `fontIds` è irrilevante. Omet
 Puoi usare file Regular e Bold della stessa famiglia. Usa nomi di file e di stili distinti. Deve cambiare il peso, l’inclinazione o la larghezza. Scegli un font variabile da solo nella sua famiglia.
 
 Per controllare i caratteri, invia `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` o `{"projectId":"project_…","revisionId":"revision_…"}` a `POST /api/v1/fonts/check`. La risposta contiene `items`, `candidates`, `unavailable`, `truncated`.
+
+Aggiungi `"diagnosis":{"characters":"A字"}` per ricevere la diagnosi locale in `diagnosis.items` nello stesso ordine. Il campione può contenere fino a 32 unità di codice UTF-16. `not_checked` indica che la verifica non è stata eseguita. Nessun carattere viene scaricato o selezionato.
 
 Invia `GET /api/v1/job-tickets/{jobId}/diagnostics` con `Prefer: diagnostics-fonts` per ottenere `diagnostics.missingFonts`.
 

@@ -4,10 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "fa82fe59f1bb"
-translatedFrom: "c5350b2aeec2"
+revision: "34adaa84470e"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ The browser counts jobs with unknown status toward the limit of three. If docume
 To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF output, SVG output, and SVG placement. pLaTeX and upLaTeX require the Japanese collection on the server.
 
 **[Additional fonts](/app/fonts/)** — Upload with the version, licence name and full text. Select fonts in conversion options or when saving a revision in the editor. Only administrators can share fonts. Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total. Save the revision to use these fonts in the next preview. Existing Jobs keep this version. Disabling blocks new conversions. Jobs and revisions that use it prevent deletion.
+
+New sharing requires recorded rights, including permission to share and distribute the original. Current uploads and unsigned imports cannot record these rights. Previously shared fonts remain available.
 
 ## Edit a project {#ブラウザーで文書を編集する}
 

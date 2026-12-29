@@ -4,10 +4,10 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "3f9b604fadbe"
-translatedFrom: "29265f569c35"
+revision: "8d49760596e8"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -503,6 +503,8 @@ HTTP API는 요청의 성공 여부와 관계없이 이 헤더를 반환합니�
 
 처음에는 본인만 사용할 수 있습니다. 관리자만 자신의 글꼴을 공유할 수 있습니다. 다른 사용자가 TeX로 원본을 읽을 수 있으므로 재배포가 허용된 글꼴만 공유하세요.
 
+새로 공유하려면 공유 및 원본 배포 등의 허가가 기록되어 있어야 합니다. 현재 업로드나 서명되지 않은 팩 가져오기로는 이 허가를 기록할 수 없습니다. 이미 공유한 글꼴은 계속 사용할 수 있습니다.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 32 MiB 이하의 TTF/OTF/TTC 파일을 `application/octet-stream` 형식으로 `POST /api/v1/fonts`에 보냅니다. `licenseText`의 한도는 64 KiB입니다.
@@ -521,6 +523,8 @@ Source 렌더링과 버전 저장 시 `fontIds`를 지정하세요. 편집과 �
 같은 글꼴 모음의 Regular와 Bold를 별도 파일로 쓸 수 있습니다. 파일 이름과 스타일 이름이 달라야 하며 굵기, 기울기 또는 너비도 달라야 합니다. 가변 글꼴은 같은 글꼴 모음에서 단독으로 선택하세요.
 
 글꼴을 확인하려면 `POST /api/v1/fonts/check`에 `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` 또는 `{"projectId":"project_…","revisionId":"revision_…"}`를 보냅니다. 응답에는 `items`, `candidates`, `unavailable`, `truncated`가 포함됩니다.
+
+`"diagnosis":{"characters":"A字"}`를 추가하면 `diagnosis.items`에 같은 순서로 로컬 진단 결과가 표시됩니다. 예시 문자열은 UTF-16 코드 단위 32개까지 가능합니다. `not_checked`는 미확인을 뜻합니다. 글꼴을 다운로드하거나 선택하지 않습니다.
 
 `GET /api/v1/job-tickets/{jobId}/diagnostics`에 `Prefer: diagnostics-fonts`를 추가하면 `diagnostics.missingFonts`을 받을 수 있습니다.
 

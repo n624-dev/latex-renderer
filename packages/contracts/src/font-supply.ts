@@ -195,6 +195,33 @@ export const fontInspectionSchema = z
       (original.sha256 === output.sha256 && original.size === output.size),
   );
 export type FontInspection = z.infer<typeof fontInspectionSchema>;
+
+// Internal registration record. The immutable declaration and face list stay
+// in font_versions. No upload or transfer format accepts this object.
+export const fontRegistrationEvidenceSchema = z
+  .strictObject({
+    fontId: fontIdSchema,
+    ownerUserId: z.string().min(1),
+    version: label,
+    origin: z.union([
+      z.enum(["manual", "offline-pack"]),
+      fontSourceSchema.shape.source,
+    ]),
+    source: fontSourceSchema.nullable(),
+    original: fontBlobSchema,
+    output: fontBlobSchema,
+    unpack: fontInspectionSchema.shape.unpack,
+    license: fontLicenseEvidenceSchema,
+  })
+  .refine(({ origin, source, license }) =>
+    source === null
+      ? origin === "manual" || origin === "offline-pack"
+      : origin === source.source && license.basis === "review",
+  );
+export type FontRegistrationEvidence = z.infer<
+  typeof fontRegistrationEvidenceSchema
+>;
+
 const registration = {
   id: fontIdSchema,
   output: fontBlobSchema,

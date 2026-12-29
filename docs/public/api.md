@@ -4,9 +4,9 @@ category: API
 title: 公開API
 description: HTTP リクエストで ZIP を送り、変換の状態を確認して PDF を取得します。
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "29265f569c35"
+revision: "e5dd6271ebed"
 ---
 
 ## 利用の流れ
@@ -510,6 +510,8 @@ Linux の Bash で、`source.zip` があるフォルダーから予約、送信�
 
 登録直後は本人用です。管理者だけが自分のフォントを共有できます。他の利用者が TeX から原本を読めるため、再配布できるものだけを共有してください。
 
+新たに共有するには、共有や原本提供などの許諾記録が必要です。現在のアップロードや署名なしのパック取り込みではこの記録を作れません。共有済みの書体は引き続き使えます。
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 32 MiB以下のTTF/OTF/TTCファイルを`application/octet-stream`形式で`POST /api/v1/fonts`に送信します。`licenseText`の上限は64 KiBです。
@@ -528,6 +530,8 @@ Source の描画と改訂の作成に `fontIds` を指定します。編集や�
 同じファミリーの Regular と Bold を別ファイルで使えます。ファイル名とスタイル名を分け、太さと傾き、幅のいずれかが異なるものを選んでください。可変フォントは同じファミリーの他の書体と併用できません。
 
 必要なフォントを調べるには、`POST /api/v1/fonts/check`に`{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}`か`{"projectId":"project_…","revisionId":"revision_…"}`を送信します。応答には`items`、`candidates`、`unavailable`、`truncated`が含まれます。
+
+`"diagnosis":{"characters":"A字"}`を加えると、`diagnosis.items`に同じ順序でローカル診断が返ります。例の文字列は最大32 UTF-16コード単位です。`not_checked`は未確認を示します。フォントの取得や選択は行いません。
 
 `GET /api/v1/job-tickets/{jobId}/diagnostics`に`Prefer: diagnostics-fonts`を付けると、`diagnostics.missingFonts`を取得できます。
 

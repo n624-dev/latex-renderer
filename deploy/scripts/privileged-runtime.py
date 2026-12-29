@@ -1390,6 +1390,7 @@ INGRESS_PRELOAD = """
 // The dedicated preload is the whole operation. Never continue into a
 // second main script, including after a failed import or a revoked call.
 const finish = process.reallyExit.bind(process);
+let completion;
 try {
   const entry = pathToFileURL(releaseEntry).href;
   const releaseRoot = new URL('../../', entry).href;
@@ -1418,7 +1419,9 @@ try {
     if (stoppedLoan && stoppedBootProtocol !== 2) throw new Error('Incompatible ingress provider');
     if (completing && (admitted !== 'recover-online' || onlineBootProtocol !== 2))
       throw new Error('Incompatible post-start provider');
-    return ingressLoan === null ? prepareIngress(admitted) : prepareIngress(admitted, ingressLoan);
+    const context = await (ingressLoan === null ? prepareIngress(admitted) : prepareIngress(admitted, ingressLoan));
+    if (completing) completion = context;
+    return context;
   }, async () => {
     loadingRelease = true;
     return import(entry);
@@ -1435,7 +1438,8 @@ try {
   if (completing && result !== 'committed' && result !== 'restored')
     throw new Error('Unverified post-start recovery');
 } catch {
-  finish(1);
+  // Report a fixed refusal only. Never forward a child error or journal bytes.
+  finish(completion?.invalidContinuity?.() === true ? 78 : 1);
 }
 finish(0);
 """
@@ -1784,7 +1788,7 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                 os.execve(node_fd, argv, environment)
 
 
-def _run_nested_ingress(pins, operation, release, *, boot=None):
+def _run_nested_ingress(pins, operation, release, *, boot=None, update=None):
     """Internal only. The admitting owner waits inside its lock and generation scopes."""
     admission = getattr(pins, "admission", ())
     if (type(pins) is not GenerationPins or type(admission) is not tuple or len(admission) not in (1, 2) or
@@ -1795,7 +1799,13 @@ def _run_nested_ingress(pins, operation, release, *, boot=None):
     pins.pin(release)
     expected_node = None
     health = ()
-    if boot is None:
+    if update is not None:
+        if (type(update) is not _IngressUpdate or operation is not IngressOperation.APPLY or
+                boot is not None or len(admission) != 2 or
+                update.application.root != release):
+            raise ValueError("Invalid ingress update selection")
+        node, digest, expected_node, application = update.node, update.digest, update.expected_node, update.application
+    elif boot is None:
         node, digest = active_node(pins)
         application = check_code_tree(release, release=True)
     else:
@@ -1803,7 +1813,9 @@ def _run_nested_ingress(pins, operation, release, *, boot=None):
                 len(admission) != 1 or boot.application.root != release):
             raise ValueError("Invalid ingress boot selection")
         node, digest, expected_node, application = boot.node, boot.digest, boot.expected_node, boot.application
-    trees = (check_code_tree(SERVER), application)
+    trees = (update.host if update is not None else check_code_tree(SERVER), application)
+    if update is not None:
+        _require_update_selection(update)
     if boot is not None:
         if boot.stamps:
             binding = _boot_binding(boot, trees, mutation)
@@ -1834,8 +1846,11 @@ def _run_nested_ingress(pins, operation, release, *, boot=None):
             finally:
                 os._exit(1)
         _, status = os.waitpid(child, 0)
-        if (pins.admission is not admission or loan != _ingress_identity(mutation, operation, os.getpid(), health)
-                or status != 0):
+        if pins.admission is not admission or loan != _ingress_identity(mutation, operation, os.getpid(), health):
+            raise ValueError("Nested ingress operation failed")
+        if operation is IngressOperation.ONLINE and boot and os.waitstatus_to_exitcode(status) == os.EX_CONFIG:
+            raise _ExpiredIngress("Expired or changed ingress handoff")
+        if status != 0:
             raise ValueError("Nested ingress operation failed")
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, previous)
@@ -2813,17 +2828,46 @@ def _require_health_selection(boot, *, finished=False):
         raise ValueError("Unfinished post-start decision")
 
 
+class _ExpiredIngress(ValueError):
+    """The online store refused the retained continuity proof."""
+
+
+class _IngressAdmissionBusy(GenerationBusy):
+    """No work has started. Only this refusal can be retried."""
+
+
+class _IngressConflict(ValueError):
+    """Conflicting or changing boot evidence cannot authorize completion."""
+
+
+_BOOT_UNITS = "/etc/systemd/system"
+
+
+def _check_completion_units(application):
+    for suffix in ("service", "timer"):
+        name = "latex-renderer-ingress-completion." + suffix
+        expected = application.digests.get(application.root + "/deploy/systemd/" + name)
+        with open_sealed(_BOOT_UNITS + "/" + name) as (_, fd):
+            info = os.fstat(fd)
+            if (info.st_gid or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o644 or
+                    not expected or sha256(fd) != expected or file_version(os.fstat(fd)) != file_version(info)):
+                raise _IngressConflict("Changed HTTPS completion unit")
+
+
 def _complete_boot_ingress():
     """Internal only. Resolve both generations afresh without consulting the journal."""
     _, staged, journal = boot_journals()
     if journal is None and not staged:
         return
     with open_sealed(MUTATION_PATH) as (_, mutation):
-        exclude(mutation, MUTATION_PATH)
+        try:
+            exclude(mutation, MUTATION_PATH)
+        except GenerationBusy as error:
+            raise _IngressAdmissionBusy() from error
         _ingress_identity(mutation, IngressOperation.ONLINE, os.getpid())
         require_restore_complete()
         if journal is None or boot_journals() != (False, False, journal):
-            raise ValueError("Conflicting post-start work")
+            raise _IngressConflict("Conflicting post-start work")
         with GenerationPins() as pins:
             pins.admission = (mutation,)
             with open_sealed(APP + "/host-runtime", stat.S_ISDIR) as (_, root):
@@ -2840,9 +2884,42 @@ def _complete_boot_ingress():
                 application, predecessor = check_recovery_release(release)
                 if predecessor:
                     raise ValueError("Incompatible ingress recovery release")
+                _check_completion_units(application)
                 boot = _IngressBoot(node, digest, expected, application, journal, IngressOperation.ONLINE, stamps)
                 _run_nested_ingress(pins, IngressOperation.ONLINE, release, boot=boot)
                 _require_health_selection(boot, finished=True)
+
+
+def _completion_owner():
+    # This dispatch belongs only to PID 1's dedicated system service. Never
+    # accept an owner, operation, generation or descriptor from the caller.
+    if (os.geteuid() != 0 or os.getppid() != 1 or
+            sys.orig_argv != ["/usr/bin/python3", "-I", "-B", "-S",
+                              LIBEXEC + "/privileged-runtime.py", "ingress-post-start"]):
+        return False
+    with open("/proc/self/cgroup", "rb") as source:
+        return source.read(256) == b"0::/system.slice/latex-renderer-ingress-completion.service\n"
+
+
+def _scheduled_ingress():
+    if not _completion_owner():
+        raise ValueError("Expected the installed ingress completion service")
+    initial = boot_journals()
+    setup, staged, journal = initial
+    if journal is None and not staged:
+        return
+    if setup or staged:
+        raise _IngressConflict("Conflicting setup or staged ingress transaction")
+    for attempt in range(6):
+        if attempt and boot_journals() != initial:
+            raise _IngressConflict("Changed ingress transaction during admission")
+        try:
+            return _complete_boot_ingress()
+        except _IngressAdmissionBusy:
+            if attempt == 5:
+                raise
+        # The failed admission has closed every descriptor before this wait.
+        time.sleep(1)
 
 
 def launch_recovery(args, pins):
@@ -2952,6 +3029,10 @@ def selected_slot(pins):
     with open_sealed(APP + "/updater/state.json") as (_, fd):
         with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
             slot = json.load(source).get("current")
+    return _checked_slot(pins, slot)
+
+
+def _checked_slot(pins, slot):
     if not isinstance(slot, str) or not re.fullmatch("[0-9a-f]{64}", slot):
         raise ValueError("Expected an installed Updater slot")
     root = APP + "/updater/slots/" + slot
@@ -3220,6 +3301,289 @@ def check_bootstrap_host(pins):
     if not os.path.lexists(APP + "/updater/host-policy-bootstrap.json"):
         with open_sealed(LIBEXEC + "/privileged-runtime.py", executable=True):
             pass
+
+
+class _IngressUpdate(NamedTuple):
+    node: str
+    digest: str
+    expected_node: str
+    application: CheckedTree
+    host: CheckedTree
+    rollback: CheckedTree
+    slot: CheckedTree
+    nominated: CheckedTree
+    pair: tuple
+
+
+def _ingress_update_profile():
+    if os.geteuid() != 0 or os.getppid() != 1:
+        return "unsupported-sandbox"
+    if independent_runtime():
+        return "runtime-unconfirmed"
+    with open_sealed(APP + "/host-runtime", stat.S_ISDIR) as (_, root):
+        if not has_entry(root, "confirmed") or managed_runtime(app=APP)[0] != managed_runtime(
+                app=APP, confirmed=True)[0]:
+            return "runtime-unconfirmed"
+    with open("/proc/self/cgroup", "rb") as source:
+        if not re.fullmatch(rb"0::/system\.slice/run-[a-z0-9-]+\.service\n", source.read(256)):
+            return "unsupported-sandbox"
+    # No installed helper + boot + rollback combination has been qualified.
+    # Never authorize from an environment flag, a fixture or a CI artifact.
+    return "host-unproven"
+
+
+def _update_pair():
+    # Veto only. The checked provider validates canonical records, exact
+    # historical templates, settings, TLS and the dedicated live service.
+    stamps = []
+    with open_sealed(BOOT_SETTINGS, stat.S_ISDIR) as (_, directory):
+        if not has_entry(directory, "ingress-nginx.conf"):
+            return "no-dedicated-config"
+        if not has_entry(directory, "ingress-management.json"):
+            return "management-unconfirmed"
+    for name, maximum in (("ingress-nginx.conf", 65536), ("ingress-management.json", 4096)):
+        with open_sealed(BOOT_SETTINGS + "/" + name) as (_, fd):
+            info = os.fstat(fd)
+            if info.st_nlink != 1 or not 0 < info.st_size <= maximum:
+                return "unsafe-files"
+            if name == "ingress-nginx.conf":
+                digest = sha256(fd)
+            else:
+                record = json.loads(os.read(fd, maximum + 1).decode("utf-8"))
+                if not isinstance(record, dict):
+                    return "unsafe-files"
+                if "disabledId" in record:
+                    return "disabled"
+                if record.get("configSha256") != digest:
+                    return "configuration-changed"
+            stamps.append(file_version(info))
+            if file_version(os.fstat(fd)) != stamps[-1]:
+                return "configuration-changed"
+    return tuple(stamps)
+
+
+_UPDATE_GUARDS = ("refresh-host-runtime.mjs", "server-install-files.mjs", "server-install-store.mjs",
+                  "release-retention.mjs", "host-mutation-policy.mjs", "inherited-mutation-lock.mjs",
+                  "mutation-lock.mjs", "host-runtime-generation.mjs", "host-mutation-boot.mjs",
+                  "ingress-reload-entry.mjs", "ingress-reload.mjs", "ingress-reload-store.mjs")
+
+
+def _update_guard_refusal(application, rollback, slot, host):
+    def matches(tree, names):
+        for name in names:
+            path = "/deploy/scripts/" + name
+            expected = application.digests.get(application.root + path)
+            if not expected or tree.digests.get(tree.root + path) != expected:
+                return False
+        return True
+
+    if not matches(rollback, _UPDATE_GUARDS + ("privileged-runtime.py",)):
+        return "rollback-incompatible"
+    for name in ("ingress-management", "ingress-nginx", "public-routing-nginx"):
+        path = "/packages/server-setup-core/src/" + name + ".mjs"
+        expected = application.digests.get(application.root + path)
+        if not expected or any(tree.digests.get(tree.root + path) != expected for tree in (host, rollback)):
+            return "template-incompatible"
+    if not matches(slot, ("privileged-runtime.py", "update-manager-helper.mjs", "updater-slot-entry.mjs",
+                          "server-install-store.mjs", "mutation-lock.mjs", "release-retention.mjs",
+                          "prepare-host.sh", "deploy-production-release.sh")):
+        return "updater-incompatible"
+    if not matches(host, ("privileged-runtime.py", "ingress-preload.mjs", "ingress-runtime-host.mjs",
+                          "ingress-runtime-apply.mjs", "ingress-runtime-online.mjs", "ingress-candidate-probe.mjs",
+                          "ingress-reload-store.mjs", "ingress-runtime-commands.mjs", "ingress-runtime.mjs")):
+        return "host-incompatible"
+    return None
+
+
+def _retained_update(application, rollback):
+    # A failed switch can leave a current link without a verified retention
+    # entry. Never select a path from the ledger. Compare both pinned trees.
+    with open_sealed(APP + "/update-staging/release-retention.json") as (_, fd):
+        info = os.fstat(fd)
+        if info.st_nlink != 1 or info.st_size > 65536 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_gid:
+            return False
+        ledger = json.loads(os.read(fd, 65537).decode("utf-8"))
+        if file_version(os.fstat(fd)) != file_version(info):
+            return False
+    current, previous = os.path.basename(application.root), os.path.basename(rollback.root)
+    return (ledger.get("format") == 1 and ledger.get("previous") == previous and ledger.get("deleting", []) == [] and
+            [item["id"] for item in ledger["successful"][:2]] == [current, previous])
+
+
+def _require_update_selection(update):
+    require_restore_complete()
+    require_updater_journals_idle()
+    require_boot_selection(update.application.root)
+    state = updater_state()
+    if (state["current"] != os.path.basename(update.slot.root) or state["pending"] is not None or
+            state["candidate"] != (None if update.nominated is update.slot else os.path.basename(update.nominated.root)) or
+            not _retained_update(update.application, update.rollback) or _update_pair() != update.pair or
+            managed_runtime(app=APP)[0] != update.node or managed_runtime(app=APP, confirmed=True)[0] != update.node or
+            _ingress_update_profile() is not None):
+        raise ValueError("Changed ingress update selection")
+    _check_completion_units(update.application)
+    with open_sealed(LIBEXEC + "/privileged-runtime.py", executable=True) as (_, fd):
+        if sha256(fd) != update.host.digests[SERVER + "/deploy/scripts/privileged-runtime.py"]:
+            raise ValueError("Incompatible installed guard")
+    update.slot.revalidate()
+    if update.nominated is not update.slot:
+        update.nominated.revalidate()
+    update.rollback.revalidate()
+
+
+def _apply_update_ingress(pins, rollback, version, pair, slot):
+    # The controller treats a failed deployment as a possible application
+    # rollback. A separate HTTPS failure must never initiate that switch.
+    try:
+        if len(pins.admission) != 2 or type(pair) is not tuple or len(pair) != 2:
+            return "unverified-installation"
+        _ingress_identity(pins.admission[0], IngressOperation.APPLY, os.getpid())
+        require_restore_complete()
+        require_updater_journals_idle()
+        with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+            if release == rollback.root or not re.fullmatch("v" + re.escape(version) + "-[0-9a-f]{12}",
+                                                            os.path.basename(release)):
+                return "release-changed"
+            pins.pin(release)
+            application, legacy = check_recovery_release(release)
+            if legacy:
+                return "release-incompatible"
+            host = check_code_tree(SERVER)
+            refusal = _update_guard_refusal(application, rollback, slot, host)
+            if refusal:
+                return refusal
+            manifest = runtime_policy(release + "/.latex-renderer-release.json")
+            if (manifest.get("version") != version or not re.fullmatch("[a-f0-9]{40}", manifest.get("commit", "")) or
+                    not release.endswith("-" + manifest["commit"][:12])):
+                return "release-changed"
+            # Activation cannot begin until this helper releases admission.
+            # The running and nominated controllers must both be compatible.
+            state = updater_state()
+            target = application.digests.get(release + "/.latex-renderer-updater.json")
+            if (state["pending"] is not None or state["current"] != os.path.basename(slot.root) or
+                    target != (state["current"] if state["candidate"] is None else state["candidate"])):
+                return "updater-incompatible"
+            nominated = slot if state["candidate"] is None else _checked_slot(pins, target)
+            if nominated is not slot and _update_guard_refusal(application, rollback, nominated, host):
+                return "updater-incompatible"
+            if not _retained_update(application, rollback):
+                return "retention-unverified"
+            if _update_pair() != pair:
+                return "configuration-changed"
+            refusal = _ingress_update_profile()
+            if refusal:
+                return refusal
+            node = managed_runtime(app=APP, confirmed=True)[0]
+            pins.pin(node)
+            with open_sealed(node, executable=True) as (_, fd):
+                update = _IngressUpdate(node, sha256(fd), ":".join(map(str, identity(os.fstat(fd)))),
+                                        application, host, rollback, slot, nominated, pair)
+            _run_nested_ingress(pins, IngressOperation.APPLY, release, update=update)
+            require_updater_journals_idle()
+            require_boot_selection(release)
+            return "verified"
+    except Exception:
+        try:
+            require_updater_journals_idle()
+        except Exception:
+            return "recovery-required"
+        return "verification-failed"
+
+
+def _update_request():
+    # Preserve the helper's existing bounded stdin protocol byte for byte.
+    # Never let the request specify an ingress action, path or descriptor.
+    try:
+        data = sys.stdin.buffer.read(32769)
+    except OSError as error:
+        raise GenerationBusy("Update helper input unavailable") from error
+    if len(data) > 32768:
+        raise GenerationBusy("Update helper request is too large")
+    try:
+        sender, reader = socket.socketpair()
+        with sender, reader:
+            sender.setblocking(False)
+            sender.sendall(data)
+            os.dup2(reader.fileno(), 0)
+    except OSError as error:
+        raise GenerationBusy("Update helper input unavailable") from error
+    try:
+        request = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+    if (isinstance(request, dict) and request.get("verb") == "apply-locked" and
+            request.get("lockProtocol") == 2 and isinstance(request.get("version"), str) and
+            re.fullmatch("v?" + VERSION + r"(?:-rc\.[1-9][0-9]*)?", request["version"])):
+        return request
+    return None
+
+
+def _wait_for_update(pins):
+    # A failed or interrupted deployment belongs to normal helper recovery.
+    # Never run HTTPS from the rollback helper or a partially switched tree.
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP})
+    try:
+        try:
+            child = os.fork()
+        except OSError as error:
+            raise GenerationBusy("Application update helper unavailable") from error
+        if child == 0:
+            try:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+                launch_updater(pins, "helper")
+            finally:
+                # Exec has not happened. Treat preparation failure as a
+                # refusal, never as a reason to roll back the application.
+                os._exit(os.EX_TEMPFAIL)
+        _, status = os.waitpid(child, 0)
+        if status:
+            code = os.waitstatus_to_exitcode(status)
+            raise SystemExit(code if code > 0 else 128 - code)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+def _report_ingress_update(result):
+    try:
+        print("ingress-update=" + result, file=sys.stderr)
+    except OSError:
+        pass  # A lost diagnostic must not cause application rollback.
+
+
+def _update_helper(pins):
+    if len(pins.admission) != 2:
+        return launch_updater(pins, "helper")
+    try:
+        require_restore_complete()
+        require_updater_journals_idle()
+    except (ValueError, OSError) as error:
+        raise GenerationBusy("Review pending setup or ingress recovery before changing releases") from error
+    try:
+        pair = _update_pair()
+        reason = pair if isinstance(pair, str) else _ingress_update_profile()
+        if reason is None:
+            request = _update_request()
+            if request is None:
+                reason = "not-forward-update"
+            else:
+                version = request["version"].removeprefix("v")
+                with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (root, _):
+                    if request.get("expectedReleaseId") != os.path.basename(root):
+                        raise ValueError("Unexpected current release")
+                    pins.pin(root)
+                    rollback, legacy = check_recovery_release(root)
+                    if legacy:
+                        reason = "rollback-incompatible"
+                    slot = selected_slot(pins)
+    except (OSError, ValueError, RecursionError):
+        reason = "unverified-installation"
+    if reason is not None:
+        if reason not in ("no-dedicated-config", "not-forward-update"):
+            _report_ingress_update(reason)
+        return launch_updater(pins, "helper")
+    _wait_for_update(pins)
+    result = _apply_update_ingress(pins, rollback, version, pair, slot)
+    _report_ingress_update(result)
 
 
 def launch_updater(pins, action, arguments=()):
@@ -3596,6 +3960,8 @@ def run_preflight():
 
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
+    if args == ["ingress-post-start"]:
+        return _scheduled_ingress()
     if args == ["bootstrap-boot"]:
         # With no intent boot has no work. Resume can still have cleanup to do.
         with open_sealed(APP + "/updater", stat.S_ISDIR) as (_, parent):
@@ -3692,8 +4058,10 @@ def dispatch(args, pins):
             launch_updater(pins, "points", args[1:])
         case ["recovery-point", "acknowledge", point] if re.fullmatch(r"rp-[0-9]{13}-[a-f0-9]{12}", point):
             launch_updater(pins, "points", args[1:])
+        case ["updater-helper"]:
+            _update_helper(pins)
         case [verb] if verb in {"updater-" + name for name in (
-                "status", "controller", "helper", "prepare", "resume", "check", "activate", "recover")}:
+                "status", "controller", "prepare", "resume", "check", "activate", "recover")}:
             launch_updater(pins, verb.removeprefix("updater-"))
         case ["install-updater", source]:
             launch_installer(pins, source, False)
@@ -3711,6 +4079,19 @@ def dispatch(args, pins):
 
 
 def cli(args):
+    if args == ["ingress-post-start"]:
+        try:
+            return main(args)
+        except _ExpiredIngress:
+            print("HTTPS recovery handoff expired or changed. Review the retained decision.", file=sys.stderr)
+            sys.exit(os.EX_CONFIG)
+        except _IngressConflict:
+            sys.exit("HTTPS recovery found conflicting or changed files. Review the pending transaction and installed units.")
+        except GenerationBusy:
+            print("HTTPS verification deferred. Host mutation or recovery is busy.", file=sys.stderr)
+            sys.exit(os.EX_TEMPFAIL)
+        except Exception:
+            sys.exit("HTTPS recovery could not verify the owner, transaction or serving generation. Review pending recovery.")
     try:
         main(args)
     except GenerationBusy as error:

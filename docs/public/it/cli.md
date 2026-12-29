@@ -4,10 +4,10 @@ category: CLI
 title: Convertire documenti e scaricare i risultati con la CLI
 description: Compila TeX nel terminale e scarica PDF, log e anteprime.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "de7c62fdbb51"
-translatedFrom: "1200e0c5d49f"
+revision: "50e3f2efdefb"
+translatedFrom: "21af4adbbae7"
 ---
 
 Nella cartella che contiene `main.tex`, esegui `n624-latex main.tex` per salvare il PDF nella stessa cartella. Al primo utilizzo, [installa la CLI](/it/docs/client/) e configura la connessione.
@@ -393,6 +393,8 @@ Consulta il [formato JSON della CLI](/it/docs/reference/#cliのjson形式) per g
 ## Font aggiuntivi {#追加フォント}
 
 I font caricati sono privati. Solo gli amministratori possono condividere i propri font. Gli altri utenti possono leggere l’originale tramite TeX. Condividi solo se la ridistribuzione è consentita.
+
+Per nuove condivisioni devono risultare registrati, tra gli altri, i diritti di condivisione e distribuzione dell’originale. Il caricamento e l’importazione di pacchetti non firmati non consentono ancora di registrarli. I font già condivisi restano disponibili.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

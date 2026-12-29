@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "b4b8b6dabc75"
-translatedFrom: "29265f569c35"
+revision: "9c27740b61dc"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -503,6 +503,8 @@ Content-Length: <ZIP size in bytes>
 
 上传后仅本人可用。只有管理员能共享自己的字体。其他用户可通过 TeX 读取原文件，因此只能共享允许再分发的字体。
 
+新增共享需要有共享、分发原文件等授权记录。目前上传文件或导入未签名的字体包都无法添加这些记录。已共享的字体仍可使用。
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 使用 `POST /api/v1/fonts` 以 `application/octet-stream` 格式发送不超过 32 MiB 的 TTF/OTF/TTC 文件。`licenseText` 的上限为 64 KiB。
@@ -521,6 +523,8 @@ Content-Length: <ZIP size in bytes>
 同一字体系列的 Regular 和 Bold 可使用不同文件。文件名和样式名不能重复，字重、倾斜或宽度至少有一项不同。可变字体不能与同系列其他字体混用。
 
 要检查字体，请向 `POST /api/v1/fonts/check` 发送 `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` 或 `{"projectId":"project_…","revisionId":"revision_…"}`。响应包含 `items`、`candidates`、`unavailable`、`truncated`。
+
+添加 `"diagnosis":{"characters":"A字"}` 后，`diagnosis.items` 将按原顺序返回本地诊断结果。示例文本最多可含 32 个 UTF-16 代码单元。`not_checked` 表示未确认。此操作不会下载或选择字体。
 
 在 `GET /api/v1/job-tickets/{jobId}/diagnostics` 中加入 `Prefer: diagnostics-fonts` 即可获取 `diagnostics.missingFonts`。
 

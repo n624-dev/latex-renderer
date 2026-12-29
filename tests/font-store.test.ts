@@ -1,3 +1,4 @@
+import { allowNextFontShare } from "./helpers/font-evidence.js";
 import { execFileSync } from "node:child_process";
 import {
   mkdtempSync,
@@ -96,6 +97,7 @@ it("reads collection faces with shared tables and rejects malformed directories 
 });
 it("deduplicates concurrent uploads without sharing access or quota, protects disabled files during backup", async () => {
   const { db, root, store, clean } = fixture();
+  allowNextFontShare(db, "admin");
   const [a, b] = await Promise.all([
     store.upload("admin", declaration, bytes),
     store.upload("user", { ...declaration, version: "2" }, bytes),
@@ -152,6 +154,7 @@ it("lets another administrator manage a shared font after its uploader is demote
     createdBy: "test",
     timestamp: new Date().toISOString(),
   });
+  allowNextFontShare(db, "admin");
   const font = await store.upload("admin", declaration, bytes);
   expect(() => store.change("second", font.id, "disable")).toThrow(
     /unavailable/,
@@ -425,6 +428,7 @@ it("bounds full-size exports across stores through verification, delivery, cance
 
 it("rejects hostile pack entries and publishes nothing on late failure", async () => {
   const { db, store, root } = fixture();
+  allowNextFontShare(db, "admin");
   const font = await store.upload("admin", declaration, bytes);
   const file = { ...declaration, size: bytes.length, sha256: font.sha256 };
   const pack = (change: object) =>
@@ -452,6 +456,7 @@ it("rejects hostile pack entries and publishes nothing on late failure", async (
     { filename: "/bad.ttf" },
     { filename: "dir\\bad.ttf" },
     { link: "Regular.ttf" },
+    { rights: { sharedUse: "allow" } },
     { compression: "gzip" },
     { licenseText: "" },
     { licenseName: " " },
@@ -490,6 +495,17 @@ it("rejects hostile pack entries and publishes nothing on late failure", async (
     packRequest(pack({ version: "second" })),
   );
   expect(result.fontIds).toHaveLength(2);
+  expect(db.fonts.rights("admin", font.id).share).toBe("allow");
+  for (const id of result.fontIds) {
+    expect(db.fonts.rights("admin", id)).toMatchObject({
+      record: null,
+      share: "unknown",
+      officialPack: "unknown",
+    });
+    expect(() => store.change("admin", id, "share")).toThrow(
+      expect.objectContaining({ code: "FORBIDDEN" }),
+    );
+  }
   expect(store.inspect("admin", result.fontIds[1] ?? "")).toMatchObject({
     version: "second",
     origin: "offline-pack",

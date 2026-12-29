@@ -19,9 +19,13 @@ it.skipIf(process.platform !== "linux")(
     try {
       const units = join(root, "etc/systemd/system");
       mkdirSync(join(units, "sockets.target.wants"), { recursive: true });
+      mkdirSync(join(units, "timers.target.wants"));
       mkdirSync(join(root, "usr/bin"), { recursive: true });
       writeFileSync(join(root, "usr/bin/true"), "fixture executable\n");
       chmodSync(join(root, "usr/bin/true"), 0o755);
+      symlinkSync("true", join(root, "usr/bin/python3"));
+      const timer = "latex-renderer-ingress-completion.timer";
+      const completion = "latex-renderer-ingress-completion.service";
       const socketDefinition = readFileSync(
         "deploy/systemd/latex-renderer-api.socket",
         "utf8",
@@ -30,7 +34,10 @@ it.skipIf(process.platform !== "linux")(
         "multi-user.target":
           "[Unit]\nRequires=basic.target\nAfter=basic.target\n",
         "basic.target":
-          "[Unit]\nDefaultDependencies=no\nRequires=sysinit.target sockets.target\nAfter=sysinit.target sockets.target\n",
+          "[Unit]\nDefaultDependencies=no\nRequires=sysinit.target sockets.target timers.target\nAfter=sysinit.target sockets.target timers.target\n",
+        "timers.target": "[Unit]\nDefaultDependencies=no\n",
+        [timer]: readFileSync("deploy/systemd/" + timer, "utf8"),
+        [completion]: readFileSync("deploy/systemd/" + completion, "utf8"),
         "sysinit.target": "[Unit]\nDefaultDependencies=no\n",
         "sockets.target": "[Unit]\nDefaultDependencies=no\n",
         "shutdown.target": "[Unit]\nDefaultDependencies=no\n",
@@ -44,6 +51,7 @@ it.skipIf(process.platform !== "linux")(
       };
       for (const [name, text] of Object.entries(contents))
         writeFileSync(join(units, name), text);
+      symlinkSync("../" + timer, join(units, "timers.target.wants", timer));
       symlinkSync(
         "../latex-renderer-api.socket",
         join(units, "sockets.target.wants/latex-renderer-api.socket"),
@@ -51,7 +59,7 @@ it.skipIf(process.platform !== "linux")(
       const verify = () =>
         spawnSync(
           "systemd-analyze",
-          ["--root", root, "verify", "multi-user.target"],
+          ["--root", root, "verify", "multi-user.target", timer, completion],
           { encoding: "utf8", timeout: 10000 },
         );
       const valid = verify();

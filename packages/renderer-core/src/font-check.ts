@@ -1,6 +1,8 @@
 import {
   fontEngines,
-  type FontCheck,
+  type FontCheckRequest,
+  type fontCheckResponseSchema,
+  fontCheckDiagnosisSchema,
   type fontReportSchema,
 } from "@latex-renderer/contracts";
 import {
@@ -13,9 +15,22 @@ import {
 } from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import { readValidatedSourceFile } from "@latex-renderer/zip-validation";
-import { fontFamilyKey as key } from "./document-requirements.js";
+import {
+  fontFaceAliases,
+  fontFamilyKey as key,
+} from "./document-requirements.js";
 import { RendererEnvironment } from "./environment.js";
-import { fontRequests, metricCommand, unsupported } from "./font-requests.js";
+import {
+  fontRequests,
+  metricCommand,
+  specCommand,
+  unsupported,
+} from "./font-requests.js";
+import {
+  localFontDiagnosis,
+  type LocalFontEvidence,
+  type RequestEvidence,
+} from "./local-font-diagnosis.js";
 import { RendererSavedSources } from "./saved-sources.js";
 import type { RendererSourceStore } from "./source-store.js";
 
@@ -29,8 +44,8 @@ export async function checkFonts(
   },
   sources: RendererSourceStore,
   actor: ProjectActor,
-  input: FontCheck,
-): Promise<Report> {
+  input: FontCheckRequest,
+): Promise<ReturnType<typeof fontCheckResponseSchema.parse>> {
   const { database: db } = deps;
   const { userId } = actor;
   const revision = "revisionId" in input;
@@ -59,17 +74,22 @@ export async function checkFonts(
       404,
     );
   const limits = sources.zipLimits();
-  const scan = await fontRequests(entrypoint, paths, async (path) => {
-    const data = await readValidatedSourceFile(
-      sources.sourcePath(source),
-      path,
-      {
-        ...limits,
-        maxFileBytes: Math.min(limits.maxFileBytes, 1024 * 1024),
-      },
-    );
-    return new TextDecoder("utf8", { fatal: true }).decode(data);
-  });
+  const scan = await fontRequests(
+    entrypoint,
+    paths,
+    async (path) => {
+      const data = await readValidatedSourceFile(
+        sources.sourcePath(source),
+        path,
+        {
+          ...limits,
+          maxFileBytes: Math.min(limits.maxFileBytes, 1024 * 1024),
+        },
+      );
+      return new TextDecoder("utf8", { fatal: true }).decode(data);
+    },
+    input.diagnosis !== undefined,
+  );
   const root = deps.environmentRoot ?? "/var/lib/latex-renderer/environment";
   const environment = new RendererEnvironment(
     root,
@@ -85,11 +105,31 @@ export async function checkFonts(
   const names = new Set(
     scan.requests.flatMap((r) => (r.name ? [key(r.name)] : [])),
   );
+  const characters = input.diagnosis?.characters;
+  const imports = scan.requests.map((item) =>
+    relatedPackage(item, entrypoint, scan.packages),
+  );
+  const packages = new Set(imports.filter((name) => name !== undefined));
   const checked = await inventory.check(
-    [...names].map((name) => ({ kind: "font", name })),
+    [
+      ...[...names].map((name) => ({
+        kind: "font" as const,
+        name,
+        ...(characters && { characters }),
+      })),
+      ...[...packages].map((name) => ({ kind: "package" as const, name })),
+    ],
+    { requireUniqueFace: !!characters },
   );
   const runtime = new Map(
-    checked.items.map((item) => [item.name, item.state] as const),
+    checked.items
+      .filter((item) => item.kind === "font")
+      .map((item) => [item.name, item] as const),
+  );
+  const requirements = new Map(
+    checked.items
+      .filter((item) => item.kind === "package")
+      .map((item) => [item.name, item] as const),
   );
   const { metrics, definitions } = await inventory.texFontFiles();
   const ids = revision
@@ -116,14 +156,7 @@ export async function checkFonts(
     )
       incompatible.add(id);
     for (const face of font.faces) {
-      const aliases = new Set(
-        [
-          filename,
-          face.family,
-          face.legacyFamily ?? face.family,
-          face.postScriptName,
-        ].map(key),
-      );
+      const aliases = fontFaceAliases(filename, face);
       const matches = [...aliases].filter((alias) => names.has(alias));
       if (!matches.length) continue;
       if (candidates.length >= 64) return false;
@@ -242,8 +275,12 @@ export async function checkFonts(
         candidates[index]?.face.index === request.faceIndex,
     );
     const matches = indexes.flatMap((i) => candidates[i] ?? []);
-    const state = runtime.get(name);
-    const installed = state === "installed";
+    const observation = runtime.get(name);
+    const state = observation?.state;
+    // A sample can fail even when the family is present in the legacy report.
+    const installed =
+      state === "installed" ||
+      observation?.evidence === "fontconfig_face_and_charset";
     const selected = matches.filter((c) => c.selected);
     const ready = matches.filter((c) => c.state === "ready");
     const usable = ready.filter((c) => !incompatible.has(c.id));
@@ -289,7 +326,7 @@ export async function checkFonts(
           : "not_checked",
     };
   });
-  return {
+  const report: Report = {
     engine,
     items,
     candidates,
@@ -297,4 +334,62 @@ export async function checkFonts(
     selectionIssues,
     truncated: scan.truncated || incomplete,
   };
+  if (!input.diagnosis) return report;
+  const requests = new Map<number, RequestEvidence>();
+  for (const [index, item] of items.entries()) {
+    const name = imports[index];
+    const packageRequirement = name && requirements.get(name);
+    const coverage = characters && item.name && runtime.get(key(item.name));
+    requests.set(index, {
+      ...(packageRequirement && { packageRequirement }),
+      ...(coverage && { coverage }),
+    });
+  }
+  return {
+    ...report,
+    diagnosis: readOnlyDiagnosis(report, {
+      runtimeDigest: inventory.configuredDigest,
+      requests,
+    }),
+  };
+}
+
+function relatedPackage(
+  item: Pick<Report["items"][number], "path" | "command" | "line" | "name">,
+  entrypoint: string,
+  packages: ReadonlyMap<string, number>,
+) {
+  if (!item.name || item.path !== entrypoint) return;
+  const command = item.command.split(".")[0] ?? "";
+  if (!specCommand(command)) return;
+  const name = command.startsWith("\\setmathfont")
+    ? "unicode-math"
+    : command.includes("CJK")
+      ? "xeCJK"
+      : command.includes("j")
+        ? "luatexja-fontspec"
+        : "fontspec";
+  if ((packages.get(name) ?? Infinity) < item.line) return name;
+}
+
+// F1 catalogue and F2 readiness belong only in the server's per-check
+// evidence maps. Neither is available from registration metadata.
+function readOnlyDiagnosis(report: Report, evidence: LocalFontEvidence) {
+  const diagnosis = localFontDiagnosis(report, evidence);
+  return fontCheckDiagnosisSchema.parse({
+    truncated: diagnosis.truncated,
+    items: diagnosis.items.map(({ state, guidance, coverage }) => {
+      if (
+        state === "unselected" ||
+        guidance?.action === "select" ||
+        guidance?.action === "acquire"
+      )
+        return { state: "not_checked", guidance: { action: "not_checked" } };
+      return {
+        state,
+        ...(guidance && { guidance }),
+        ...(coverage && { coverage }),
+      };
+    }),
+  });
 }

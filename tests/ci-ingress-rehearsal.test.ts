@@ -82,6 +82,13 @@ it("keeps fixture execution out of source checkouts and release dispatch", async
   const workflow = (name: string) =>
     readFileSync(".github/workflows/" + name + ".yml", "utf8");
   expect(workflow("server-release")).not.toContain("ingress_rehearsal");
+  for (const name of ["server-update-validation", "installed-transition"])
+    expect(workflow(name).match(/^ {6}ingress_\w+:$/gm)).toEqual([
+      "      ingress_rehearsal:",
+    ]);
+  expect(workflow("installed-transition")).toContain(
+    "INGRESS_REHEARSAL: ${{ inputs.ingress_rehearsal }}",
+  );
   expect(workflow("installed-transition")).toMatch(
     /ingress_rehearsal:\s+type: boolean\s+default: false/,
   );
@@ -90,15 +97,15 @@ it("keeps fixture execution out of source checkouts and release dispatch", async
   );
 });
 
-it("requires two restarts and the separate expiry check on branch validation only", () => {
-  const driver = (workflow: string, refuse = false) =>
+it("requires expiry on branch rehearsal and keeps ordinary restore when false", () => {
+  const driver = (workflow: string, rehearsal = "true", refuse = false) =>
     spawnSync(
       "bash",
       [
         "-euc",
         `
       name=fixture mode=compact label=ubuntu CI_ARCHITECTURE=amd64 RUNNER_TEMP=unused
-      RELEASE_TAG=v1 SOURCE_COMMIT=fake fixture_dir=. INGRESS_REHEARSAL=true
+      RELEASE_TAG=v1 SOURCE_COMMIT=fake fixture_dir=. INGRESS_REHEARSAL=$2
       GITHUB_WORKFLOW_REF=$1 GITHUB_REF=refs/heads/branch
       wait_for_boot() { echo boot; }
       guest() { if [[ $1 == dpkg ]]; then echo amd64; fi; }
@@ -106,15 +113,19 @@ it("requires two restarts and the separate expiry check on branch validation onl
       copy_evidence() { :; }
       jq() { echo "$*"; }
       run_docker() {
+        if [[ $* == *TRANSITION_PHASE=* ]]; then
+          [[ $* == *"INGRESS_REHEARSAL=$INGRESS_REHEARSAL"* ]] || return 2
+        fi
         if [[ $* == *--workdir* ]]; then echo "$stage"
         elif [[ $* == *"ingress_evidence.py expired" ]]; then echo expired; return "$failure"
         fi
       }
-      failure=$2
+      failure=$3
       source deploy/ci/test-hosts/transition-container.sh
     `,
         "fixture",
         workflow,
+        rehearsal,
         refuse ? "1" : "0",
       ],
       { encoding: "utf8", timeout: 5000 },
@@ -133,7 +144,18 @@ it("requires two restarts and the separate expiry check on branch validation onl
   ]);
   expect(success.stdout).toContain("ingress-evidence.jq");
   expect(success.stdout).not.toContain("recovered");
-  for (const result of [driver("release"), driver(branch, true)]) {
+  for (const workflow of [branch, "release"]) {
+    const ordinary = driver(workflow, "false");
+    expect(ordinary.status, ordinary.stderr).toBe(0);
+    expect(ordinary.stdout).toContain("recovered\n");
+    expect(ordinary.stdout).toContain("transition-evidence.jq");
+    expect(ordinary.stdout).not.toMatch(/expired|ingress-evidence/);
+  }
+  for (const result of [
+    driver("release"),
+    driver(branch, "true", true),
+    driver(branch, "invalid"),
+  ]) {
     expect(result.status).toBe(1);
     expect(result.stdout).not.toContain("evidence.jq");
   }

@@ -2148,6 +2148,21 @@ it("rolls back if the final staged journal read reaches the original deadline", 
   expect(await readFile(f.path, "utf8")).toBe(bytes);
 });
 
+it("restores the old address if the local terminal disconnects at the commit rename", async () => {
+  const f = await confirmedHostname("consume");
+  const check = vi.fn(() => {
+    throw new Error("terminal closed");
+  });
+  Object.assign(f.host, { checkReturnConfirmation: check });
+  await expect(f.apply()).rejects.toThrow("PREVIOUS_CONFIGURATION_RESTORED");
+  expect(check).toHaveBeenCalledOnce();
+  expect(f.host.confirmReturnDestination).toHaveBeenCalledOnce();
+  expect(await f.setup.snapshotFiles(f.before)).toEqual(f.before);
+  expect(await readFile(f.path, "utf8")).toBe(f.prior);
+  expect(await f.setup.journal()).toBeNull();
+  f.checkRetired();
+});
+
 it("requires independent evidence even after admission and rolls back without undoing revocations", async () => {
   const f = await confirmedHostname("consume");
   f.edit("UPDATE users SET security_version=77");

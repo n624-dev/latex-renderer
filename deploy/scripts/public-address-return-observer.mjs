@@ -12,7 +12,10 @@ import {
   checkMasterSignals,
   legacyFileIdentity,
 } from "./ingress-legacy-reload.mjs";
-import { requestServingHttps } from "./ingress-serving-routes.mjs";
+import {
+  requestServingHttps,
+  verifyServingRoutes,
+} from "./ingress-serving-routes.mjs";
 import { serving } from "./ingress-worker-evidence.mjs";
 import { installationSnapshotDigest } from "./server-install-transaction.mjs";
 import { setupIngressUnit } from "./server-setup-units.mjs";
@@ -158,6 +161,49 @@ function response(url, { status, headers, body }) {
   );
 }
 
+// Require the same process visibility and managed route proof before
+// stopping the old worker. A replacement during review invalidates the plan.
+export async function baselineWorker(
+  setup,
+  account,
+  files,
+  signal,
+  io = system,
+) {
+  const { ingress } = importServerSetupReview(files.environment).deployment;
+  requireProof(
+    ingress.mode === "standalone" && ingress.tlsProvider === "custom",
+  );
+  const [leaf] = parseCertificateChain(files.certificate);
+  const sample = () => generation(io.proc, account, ingress, setup);
+  const old = sample();
+  const result = await verifyServingRoutes(
+    ingress,
+    standaloneTemplateVersion,
+    {
+      ...io,
+      routeWorker() {
+        requireProof(isDeepStrictEqual(old, sample()));
+        return old;
+      },
+      request(options) {
+        requireProof(
+          options.createConnection().getPeerX509Certificate()
+            ?.fingerprint256 === leaf.fingerprint256,
+        );
+        return io.request(options);
+      },
+    },
+    signal,
+  );
+  requireProof(
+    result.routesVerified &&
+      result.templateVerified &&
+      result.generationSha256 === old.generationSha256,
+  );
+  return old.generationSha256;
+}
+
 // Bound only by the trusted ingress adapter. Each foreground attempt opens
 // a private scope with a new worker pin, including after a committed retry.
 /** @param {object} [io] */
@@ -228,6 +274,25 @@ export function installationDestinationObserver(
         serving(selected) {
           requireProof(selected === origin);
           return transport;
+        },
+        // One private correlation value for the process reached through
+        // this pinned worker. The HTTP response never carries evidence.
+        async ownerProbe(nonce, signal) {
+          requireProof(
+            pinned && typeof nonce === "string" && /^[a-f0-9]{64}$/.test(nonce),
+          );
+          const path = "/auth/config";
+          const result = await requestServingHttps(ingress, transport, signal, {
+            path,
+            headers: { "X-Latex-Renderer-Hostname-Probe": nonce },
+          });
+          const config = response(origin + path, result);
+          requireProof(
+            config.status === 200 &&
+              config.headers.get("x-renderer-access") === "open" &&
+              (await config.json()).publicOrigin === origin,
+          );
+          return leaf.fingerprint256;
         },
         async request(url, options) {
           requireProof(pinned);

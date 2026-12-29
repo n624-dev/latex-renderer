@@ -265,3 +265,8 @@ storage to downgrade.
 Migration 63 records when a recovered Job returns to the queue. Existing
 Jobs retain their original queue times. Upgrade Workers together. Restore
 the matching pre-upgrade database and storage to downgrade.
+
+The [font registration evidence migration](../../docs/font-supply-contract.md#registration-evidence-and-recovery)
+leaves existing registrations and pins unchanged. Earlier releases reject the
+schema. Keep `rollbackCompatible: false` and restore the matching pre-upgrade
+release, database and storage together.

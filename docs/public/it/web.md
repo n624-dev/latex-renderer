@@ -4,10 +4,10 @@ category: Applicazione web
 title: Convertire documenti nel browser
 description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conversioni precedenti.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "813a6cf45bcc"
-translatedFrom: "c5350b2aeec2"
+revision: "8fdd9dcc54dc"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ Il limite di tre processi include quelli con stato sconosciuto. Se ci sono docum
 Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni di output → Motore**. L’[ambiente di rendering](/app/environment/) mostra i motori disponibili e le verifiche di PDF, SVG e posizioni degli SVG. pLaTeX e upLaTeX richiedono la collezione giapponese sul server.
 
 **[Font aggiuntivi](/app/fonts/)** — Indica versione, nome e testo completo della licenza al caricamento. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Solo gli amministratori possono condividerli. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Fino a 16 file e 64 MiB in totale. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa.
+
+Per nuove condivisioni devono risultare registrati, tra gli altri, i diritti di condivisione e distribuzione dell’originale. Il caricamento e l’importazione di pacchetti non firmati non consentono ancora di registrarli. I font già condivisi restano disponibili.
 
 ## Modificare un documento nel browser {#ブラウザーで文書を編集する}
 

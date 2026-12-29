@@ -4,10 +4,10 @@ category: CLI
 title: CLI로 변환하고 결과 받기
 description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보기를 받습니다.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "7693ea629b6b"
-translatedFrom: "1200e0c5d49f"
+revision: "01256201af98"
+translatedFrom: "21af4adbbae7"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -393,6 +393,8 @@ n624-latex doctor --json
 ## 추가 글꼴 {#追加フォント}
 
 처음에는 본인만 사용할 수 있습니다. 관리자만 자신의 글꼴을 공유할 수 있습니다. 다른 사용자가 TeX로 원본을 읽을 수 있으므로 재배포가 허용된 글꼴만 공유하세요.
+
+새로 공유하려면 공유 및 원본 배포 등의 허가가 기록되어 있어야 합니다. 현재 업로드나 서명되지 않은 팩 가져오기로는 이 허가를 기록할 수 없습니다. 이미 공유한 글꼴은 계속 사용할 수 있습니다.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

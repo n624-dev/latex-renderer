@@ -22,3 +22,11 @@ export function installationDestinationObserver<T extends ObservationStore>(
     request: object;
   },
 ): InstallationDestination;
+
+export function baselineWorker(
+  setup: Pick<ObservationStore, "slot">,
+  account: { uid: number; gid: number },
+  files: Record<string, string | null>,
+  signal: AbortSignal,
+  io?: Parameters<typeof installationDestinationObserver>[4],
+): Promise<string>;

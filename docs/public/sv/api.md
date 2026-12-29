@@ -4,10 +4,10 @@ category: API
 title: Publikt API
 description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämta PDF-filen.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "c01397cae536"
-translatedFrom: "29265f569c35"
+revision: "9c70f36d5403"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -503,6 +503,8 @@ Om jobbet fortfarande pågår efter 60 frågor kan du använda visat `jobId` fö
 
 Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. Andra kan läsa originalet via TeX. Dela bara om vidare spridning är tillåten.
 
+Ny delning kräver registrerade rättigheter att bland annat dela och distribuera originalet. Vid uppladdning och import av osignerade paket går det ännu inte att registrera dessa rättigheter. Redan delade teckensnitt är fortfarande tillgängliga.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Skicka en TTF/OTF/TTC-fil på högst 32 MiB till `POST /api/v1/fonts` som `application/octet-stream`. Gränsen för `licenseText` är 64 KiB.
@@ -521,6 +523,8 @@ När du försöker spara ett utkast igen spelar ordningen i `fontIds` ingen roll
 Regular och Bold i samma familj kan ha separata filer. Använd unika filnamn och stilnamn. Vikt, lutning eller bredd måste skilja sig åt. Välj ett variabelt typsnitt som det enda i sin familj.
 
 Kontrollera teckensnitt genom att skicka `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` eller `{"projectId":"project_…","revisionId":"revision_…"}` till `POST /api/v1/fonts/check`. Svaret innehåller `items`, `candidates`, `unavailable`, `truncated`.
+
+Lägg till `"diagnosis":{"characters":"A字"}` för att få lokal diagnostik i `diagnosis.items` i samma ordning. Textprovet får innehålla högst 32 UTF-16-kodenheter. `not_checked` betyder att uppgiften är obekräftad. Inga teckensnitt hämtas eller väljs.
 
 Skicka `GET /api/v1/job-tickets/{jobId}/diagnostics` med `Prefer: diagnostics-fonts` för att få `diagnostics.missingFonts`.
 

@@ -4,10 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "235eb30b1929"
-translatedFrom: "29265f569c35"
+revision: "0147cc1933dc"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -503,6 +503,8 @@ Is de taak na 60 controles nog niet klaar, gebruik dan de weergegeven `jobId` om
 
 Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Anderen kunnen het origineel via TeX lezen. Deel alleen als herdistributie is toegestaan.
 
+Voor nieuwe deelacties moeten onder meer de rechten om het lettertype te delen en het origineel te verspreiden vastliggen. Bij het uploaden en importeren van niet-ondertekende pakketten kan dat nog niet. Eerder gedeelde lettertypen blijven beschikbaar.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Stuur een TTF/OTF/TTC-bestand van maximaal 32 MiB als `application/octet-stream` naar `POST /api/v1/fonts`. De limiet voor `licenseText` is 64 KiB.
@@ -521,6 +523,8 @@ Bij een nieuwe poging om het concept op te slaan maakt de volgorde van `fontIds`
 Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies unieke bestandsnamen en stijlnamen. Gewicht, helling of breedte moet verschillen. Kies een variabel lettertype als enige uit zijn familie.
 
 Stuur `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` of `{"projectId":"project_…","revisionId":"revision_…"}` naar `POST /api/v1/fonts/check` om lettertypen te controleren. Het antwoord bevat `items`, `candidates`, `unavailable`, `truncated`.
+
+Voeg `"diagnosis":{"characters":"A字"}` toe voor lokale resultaten in `diagnosis.items` in dezelfde volgorde. Het tekstvoorbeeld mag maximaal 32 UTF-16-code-eenheden bevatten. `not_checked` betekent dat de controle niet is uitgevoerd. Er worden geen lettertypen gedownload of geselecteerd.
 
 Stuur `GET /api/v1/job-tickets/{jobId}/diagnostics` met `Prefer: diagnostics-fonts` om `diagnostics.missingFonts` te krijgen.
 

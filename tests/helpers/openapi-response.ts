@@ -218,12 +218,17 @@ export async function checkFontResponses(
     );
   };
   const fontIds = [id];
-  await post("/check", {
+  const check = {
     sourceId,
     engine: "lualatex",
     entrypoint: "main.tex",
     fontIds,
-  });
+  };
+  expect(await post("/check", check)).not.toHaveProperty("diagnosis");
+  expect(
+    await post("/check", { ...check, diagnosis: { characters: "A字" } }),
+  ).toHaveProperty("diagnosis.items");
+  await post("/check", { ...check, diagnosis: { readiness: [] } }, 400);
   const pack = await post("/export", { fontIds });
   if (!Buffer.isBuffer(pack)) throw new Error("Expected binary pack");
   await post(

@@ -4,10 +4,10 @@ category: Verkkosovellus
 title: Asiakirjan muuntaminen selaimessa
 description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele aiempien muunnosten tuloksia.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "1d7d7f4489be"
-translatedFrom: "c5350b2aeec2"
+revision: "19349c30eb59"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ Kolmen työn rajaan lasketaan myös työt, joiden tilaa ei tiedetä. Jos asiakir
 Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohdasta **Kohde ja tulostusasetukset → Ladontamoottori**. [Renderöintiympäristöstä](/app/environment/) näet käytettävissä olevat moottorit ja sen, onko PDF, SVG ja SVG-kuvien sijainti tarkistettu. pLaTeX ja upLaTeX tarvitsevat palvelimelle japanin kielikokoelman.
 
 **[Lisäfontit](/app/fonts/)** — Anna lähetyksen yhteydessä versio, lisenssin nimi ja koko lisenssiteksti. Valitse fontit muunnosasetuksissa tai tallentaessasi versiota editorissa. Vain ylläpitäjät voivat jakaa fontteja. Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB. Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa. Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset. Työn tai tallennetun version käyttämää fonttia ei voi poistaa.
+
+Uusi jakaminen edellyttää, että muun muassa oikeus jakaa fontti ja levittää alkuperäistä tiedostoa on kirjattu. Näitä oikeuksia ei vielä voi kirjata latauksen tai allekirjoittamattoman paketin tuonnin yhteydessä. Aiemmin jaetut fontit ovat edelleen käytettävissä.
 
 ## Asiakirjan muokkaaminen selaimessa {#ブラウザーで文書を編集する}
 

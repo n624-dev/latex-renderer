@@ -4,10 +4,10 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "bbc68ac010ec"
-translatedFrom: "1200e0c5d49f"
+revision: "e79e264d7d72"
+translatedFrom: "21af4adbbae7"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -393,6 +393,8 @@ n624-latex doctor --json
 ## 附加字体 {#追加フォント}
 
 上传后仅本人可用。只有管理员能共享自己的字体。其他用户可通过 TeX 读取原文件，因此只能共享允许再分发的字体。
+
+新增共享需要有共享、分发原文件等授权记录。目前上传文件或导入未签名的字体包都无法添加这些记录。已共享的字体仍可使用。
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

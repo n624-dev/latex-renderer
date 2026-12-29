@@ -82,6 +82,10 @@ export type ConfirmDestination = (
   }>,
   signal: AbortSignal,
 ) => Promise<string | null>;
+export type OwnerProbe = (
+  nonce: string,
+  signal: AbortSignal,
+) => Promise<string>;
 export interface DestinationObserver {
   serving(this: void, origin: string): object;
   request(this: void, url: string, options: RequestInit): Promise<Response>;
@@ -90,15 +94,19 @@ export interface DestinationObserver {
     challenge: DestinationChallenge,
     signal: AbortSignal,
     operation: "collect" | "recheck",
+    probe?: OwnerProbe,
   ): Promise<unknown>;
 }
 export interface InstallationDestination {
   serving?: never;
   request?: never;
   attest: DestinationObserver["attest"];
-  open(
-    journal: InstallationJournal,
-  ): Pick<DestinationObserver, "serving" | "request">;
+  open(journal: InstallationJournal): Pick<
+    DestinationObserver,
+    "serving" | "request"
+  > & {
+    ownerProbe: OwnerProbe;
+  };
 }
 interface DestinationBinding {
   installationSha256: string;

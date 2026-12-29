@@ -4,10 +4,10 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "68aeb5072cfa"
-translatedFrom: "1200e0c5d49f"
+revision: "e55c11a06cfa"
+translatedFrom: "21af4adbbae7"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -393,6 +393,8 @@ Katso onnistumisten ja virheiden skeemat sekä paluuarvot kohdasta [komentorivit
 ## Lisäfontit {#追加フォント}
 
 Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaan. Muut voivat lukea alkuperäisen tiedoston TeXillä. Jaa vain, jos edelleenjakelu on sallittu.
+
+Uusi jakaminen edellyttää, että muun muassa oikeus jakaa fontti ja levittää alkuperäistä tiedostoa on kirjattu. Näitä oikeuksia ei vielä voi kirjata latauksen tai allekirjoittamattoman paketin tuonnin yhteydessä. Aiemmin jaetut fontit ovat edelleen käytettävissä.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

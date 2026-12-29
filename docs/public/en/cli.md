@@ -4,10 +4,10 @@ category: CLI
 title: Compile and download results with the CLI
 description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "26cf961d21ca"
-translatedFrom: "1200e0c5d49f"
+revision: "2b8a00451dd9"
+translatedFrom: "21af4adbbae7"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -393,6 +393,8 @@ See [CLI JSON format](/en/docs/reference/#cliのjson形式) for success and fail
 ## Additional fonts {#追加フォント}
 
 Uploads are private. Only administrators can share their own fonts. Share only if redistribution is allowed, because other users can read the original through TeX.
+
+New sharing requires recorded rights, including permission to share and distribute the original. Current uploads and unsigned imports cannot record these rights. Previously shared fonts remain available.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

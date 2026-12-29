@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for pending LaTeX Renderer HTTPS recovery once per boot
+RefuseManualStart=yes
+
+[Timer]
+OnBootSec=15s
+AccuracySec=1s
+RemainAfterElapse=yes
+Unit=latex-renderer-ingress-completion.service

@@ -44,7 +44,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { constants, lstatSync } from "node:fs";
+import { constants, lstatSync, realpathSync } from "node:fs";
 import { readAuditDatabaseId } from "./audit-checkpoint.mjs";
 import { authenticationOwnerBinding } from "./authentication-owner-readiness.mjs";
 import { databaseIdentity } from "./oidc-confirmation.mjs";
@@ -137,6 +137,7 @@ import {
 } from "../../packages/server-setup-core/src/index.mjs";
 
 export {
+  ordinarySetupHost as createInitialServerSetupHost,
   requireInitialRuntimeInventory,
   restoreRuntimeInventory,
   validateInstallationLanFiles,
@@ -523,7 +524,7 @@ export function lockedInstallationHost(adapter, store, lock, identity) {
   }
   const host = { ...adapter, assertReturnLock };
   if (adapter.kind === "ingress") {
-    // Production has no fresh owner evidence reader or local confirmer yet.
+    // Only the dedicated hostname terminal provides a reader.
     if (adapter.attestReturnDestination !== undefined) {
       if (adapter.returnDestination !== undefined)
         throw new Error("Ambiguous installation destination observer");
@@ -1137,6 +1138,16 @@ async function runOwner(release, input) {
   );
 }
 
+// Keep terminal callbacks outside the ordinary factory's options and
+// the Web and CUI setup sessions built from that factory.
+function ordinarySetupHost(kind, options) {
+  return createInitialServerSetupHost(kind, options);
+}
+
+export function runInstalledHostname(command, terminal) {
+  return createInitialServerSetupHost("ingress", {}, { command, terminal });
+}
+
 function preflightInitialRuntime(release, image, confirm = false) {
   // Collect a scratch inventory during preflight and gate the publication
   // separately, immediately before the first renderer.env write.
@@ -1195,9 +1206,10 @@ function restoreRuntimeInventory(release, recoveryArgs) {
 /** Fresh application setup on prepared infrastructure. No OS installer, user
  * creation, Docker reconfiguration, downloads, Cloudflare API or shell input.
  */
-export async function createInitialServerSetupHost(
+async function createInitialServerSetupHost(
   kind = "initial",
   { bootRecovery = false, recoveryRoot } = {},
+  hostname,
 ) {
   if (!["initial", "ingress", "auto"].includes(kind))
     throw new Error("Invalid setup scope");
@@ -2130,6 +2142,45 @@ export async function createInitialServerSetupHost(
     } finally {
       await lock.release();
     }
+  }
+  if (hostname) {
+    const { hostnameOperation } =
+      await import("./public-address-return-host.mjs");
+    const identity = { uid: rendererUid, gid, databasePath, release };
+    const provider = hostnameOperation(store, identity, hostname.terminal);
+    adapter.attestReturnDestination = provider.attest;
+    adapter.confirmReturnDestination = hostname.terminal.confirm;
+    const checkRelease = () => {
+      if (realpathSync("/opt/latex-renderer/current") !== release)
+        throw new Error("Installation release changed");
+    };
+    adapter.checkReturnConfirmation = () => {
+      checkRelease();
+      hostname.terminal.checkCommit();
+    };
+    const { command } = hostname;
+    const bind = (operation, recovery = false) =>
+      locked(async (host) => {
+        checkRelease();
+        hostname.terminal.check();
+        provider.bind(host);
+        return operation(host);
+      }, recovery);
+    if (command.operation === "recover") {
+      return bind(async (host) => {
+        const pending = await store.journal({ forSetup: true });
+        if (!pending?.publicAddressReturn)
+          throw new Error("Expected hostname recovery");
+        await host.assertReturnLock(store);
+        return auditSetupRecovery(kind, () => recoverInstallation(store, host));
+      }, true);
+    }
+    return installationConfirmation(
+      store,
+      adapter,
+      bind,
+      provider,
+    ).applyConfirmed(command, {}, hostname.terminal.approve);
   }
   const { inspect, applyConfirmed } = installationConfirmation(
     store,

@@ -4,10 +4,10 @@ category: Aplicación web
 title: Convertir documentos en el navegador
 description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resultados de conversiones anteriores.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "532156679ba8"
-translatedFrom: "c5350b2aeec2"
+revision: "d5eaf9679b39"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ Los trabajos con estado desconocido cuentan para el límite de tres. Si quedan d
 Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones de salida → Motor**. El [entorno de renderizado](/app/environment/) indica qué motores están disponibles y si se han verificado las salidas PDF, SVG y la posición de los SVG. pLaTeX y upLaTeX requieren la colección de japonés en el servidor.
 
 **[Fuentes adicionales](/app/fonts/)** — Indica la versión, el nombre y el texto completo de la licencia al subir la fuente. Elígela en las opciones de conversión o al guardar una revisión en el editor. Solo los administradores pueden compartir fuentes. Se requiere LuaLaTeX o XeLaTeX. Las fuentes variables requieren LuaLaTeX. Hasta 16 archivos y 64 MiB en total. Guarda la revisión para usar estas fuentes en la próxima vista previa. Los trabajos existentes conservan esta versión. Desactivarla impide nuevas conversiones. No se puede borrar si la usa un trabajo o revisión.
+
+Para compartir una fuente por primera vez deben constar los permisos para compartirla y distribuir el original, entre otros. Las cargas y la importación de paquetes sin firma aún no registran estos permisos. Las fuentes ya compartidas siguen disponibles.
 
 ## Editar un documento en el navegador {#ブラウザーで文書を編集する}
 

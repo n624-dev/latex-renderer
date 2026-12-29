@@ -4,10 +4,10 @@ category: Web
 title: 在浏览器中转换文档
 description: 将 TeX 文件或 ZIP 转换为 PDF，查看结果和以往的转换记录。
 navOrder: 12
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "6fe7a24dd549"
-translatedFrom: "c5350b2aeec2"
+revision: "af30075b5c8b"
+translatedFrom: "ec47bc64b753"
 ---
 
 ## 在浏览器中生成 PDF {#ブラウザでpdfへ変換}
@@ -31,6 +31,8 @@ translatedFrom: "c5350b2aeec2"
 要使用 LuaLaTeX 以外的引擎，请在**保存位置与输出选项**中选择**引擎**。[渲染环境](/app/environment/)会列出可用引擎，以及 PDF、SVG 和 SVG 定位的验证情况。使用 pLaTeX 或 upLaTeX 需要服务器安装日语集合。
 
 **[附加字体](/app/fonts/)**：上传时填写版本、许可证名称和全文。在转换选项中或在编辑器中保存修订版时选择字体。仅管理员可共享字体。 需要 LuaLaTeX 或 XeLaTeX。可变字体仅支持 LuaLaTeX。最多 16 个文件，共 64 MiB。 保存修订版后，下次预览将使用这些字体。 现有任务保留此版本。停用后无法用于新转换。任务或修订版引用的字体无法删除。
+
+新增共享需要有共享、分发原文件等授权记录。目前上传文件或导入未签名的字体包都无法添加这些记录。已共享的字体仍可使用。
 
 ## 在浏览器中编辑文档 {#ブラウザーで文書を編集する}
 

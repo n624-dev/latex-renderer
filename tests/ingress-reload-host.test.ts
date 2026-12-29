@@ -1,4 +1,5 @@
 import { beforeAll, expect, it, vi } from "vitest";
+import { defined } from "./helpers/assert-defined.js";
 import { ingressReloadHost } from "../deploy/scripts/ingress-reload-host.mjs";
 import { ingressReload } from "../deploy/scripts/ingress-reload.mjs";
 import {
@@ -34,6 +35,48 @@ const next = generateManagedIngressFiles(custom);
 function fixture(automatic = false, fault = "") {
   return reloadFixture(tls, automatic, fault);
 }
+
+it("waits only for the initial worker and rejects a changed invocation", async () => {
+  for (const fault of [
+    "ready",
+    "timeout",
+    "changed",
+    "unreadable",
+    "ordinary",
+  ]) {
+    const f = fixture();
+    const host = ingressReloadHost({
+      ...f.source,
+      postStart: fault !== "ordinary",
+    });
+    const read = f.source.proc.readFileSync;
+    const original = defined(read.getMockImplementation());
+    read.mockImplementation((path) => {
+      if (path.endsWith("/children")) {
+        if (fault === "unreadable") throw new Error("unavailable");
+        if (fault === "timeout" || !f.state.now) return "";
+      }
+      return original(path);
+    });
+    if (fault === "changed")
+      f.state.onWait = () => {
+        f.properties.InvocationID = Array<number>(16).fill(8);
+      };
+    if (fault === "ready") {
+      await expect(host.inspect()).resolves.toHaveProperty("generationSha256");
+      read.mockReturnValueOnce("");
+      await expect(host.inspect()).rejects.toThrow();
+    } else await expect(host.inspect()).rejects.toThrow();
+    expect(f.state.now).toBe(
+      fault === "timeout"
+        ? 2000
+        : ["ready", "changed"].includes(fault)
+          ? 100
+          : 0,
+    );
+    expect(f.request).not.toHaveBeenCalled();
+  }
+});
 
 it("binds the generation to both exact start ticks, independently of the file on disk", async () => {
   const f = fixture();

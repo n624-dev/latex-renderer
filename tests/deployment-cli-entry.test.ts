@@ -367,9 +367,9 @@ it("selects pending setup scope with old and current journal slots", async () =>
   }
 });
 
-it.skipIf(process.platform !== "linux")(
-  "loads the return terminal only from the current guarded server release",
-  async () => {
+it.skipIf(process.platform !== "linux").each(["authentication", "hostname"])(
+  "loads the %s return terminal only from the current guarded server release",
+  async (kind) => {
     const { root } = await fixture();
     const hook = join(root, "return-fixture.mjs");
     const entry = "deploy/scripts/n624-latex-server.mjs";
@@ -391,7 +391,7 @@ it.skipIf(process.platform !== "linux")(
         import { registerHooks, syncBuiltinESMExports } from "node:module";
         const scenario = ${JSON.stringify(scenario)};
         const release = "/opt/latex-renderer/releases/v1.13.0-0123456789ab";
-        const terminal = release + "/deploy/scripts/authentication-return-terminal.mjs";
+        const terminal = release + "/deploy/scripts/${kind === "authentication" ? "authentication" : "public-address"}-return-terminal.mjs";
         const current = "/opt/latex-renderer/current";
         const settings = "/etc/latex-renderer";
         const transaction = settings + "/installation-transaction";
@@ -450,7 +450,7 @@ it.skipIf(process.platform !== "linux")(
           resolve(specifier, context, next) {
             if (specifier === url.pathToFileURL(terminal).href) {
               resolvedTerminal = true;
-              return {shortCircuit:true, url:"data:text/javascript,export async function runAuthenticationReturnTerminal(m){return m.choice('POLICY','RETAINED').includes('RETAINED')}"};
+              return {shortCircuit:true, url:"data:text/javascript,export async function runAuthenticationReturnTerminal(m){return m.choice('POLICY','RETAINED').includes('RETAINED')} export async function runHostnameTerminal(action){if(action!=='return')throw Error();return {status:'returned'}}"};
             }
             return next(specifier, context);
           }
@@ -459,7 +459,9 @@ it.skipIf(process.platform !== "linux")(
       );
       const result = invoke(
         entry,
-        ["auth", "return"],
+        kind === "authentication"
+          ? ["auth", "return"]
+          : ["config", "hostname", "return"],
         ["--import", pathToFileURL(hook).href],
       );
       expect(result.stderr, scenario).toBe("");

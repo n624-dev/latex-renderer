@@ -2,9 +2,19 @@
 
 ## Unreleased
 
+- New font sharing requires recorded rights for that registration, including distribution of the original. Current uploads and unsigned imports stay private. Existing shares and saved font selections are unchanged.
+
+- Added an isolated worker reader for TTF, OTF and TTC files. Uploads and unsigned pack imports still follow their existing registration path.
+
+- Added optional local TeX and glyph diagnostics to Web and public API font checks. Existing requests keep their original reports.
+
 - Skipped image and security advisory workflows no longer post failure notices to the Base review issue (#742).
 
-- Added internal contracts for font catalogue records, inspection, licence evidence and official pack manifests. Existing unsigned font transfers are unchanged.
+- Added internal contracts for font catalogue records, inspection, licence evidence and official pack manifests. Internal pack assembly and offline verification now accept reviewed records and an injected verifier. Preparation reuses verified content and keeps the previous cache on failure. Official distribution remains disabled. Existing unsigned font transfers are unchanged.
+
+- Added internal offline diagnosis for missing fonts, visible registrations and TeX environment requirements. Existing font reports are unchanged.
+
+- Added offline font preparation policy and single-use confirmation checks. External acquisition remains disabled.
 
 - Update cleanup now preserves recovery points, release generations and rollback assets while setup or ingress recovery awaits completion. Interrupted deletions resume only after the journal checks pass.
 

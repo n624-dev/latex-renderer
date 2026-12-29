@@ -10,12 +10,15 @@ import shlex
 import stat
 import subprocess
 import sys
+import time
 from platform import freedesktop_os_release
 
 HERE = "/usr/local/lib/ingress_evidence.py"
 GUARD = "/usr/local/libexec/privileged-runtime.py"
 HELPER = "/usr/local/libexec/latex-renderer-update-helper"
 AUTH = "latex-renderer-authentication-recovery.service"
+ONLINE = "latex-renderer-ingress-completion.service"
+TIMER = "latex-renderer-ingress-completion.timer"
 CURRENT = "/opt/latex-renderer/current"
 SETTINGS = "/etc/latex-renderer/"
 JOURNAL = SETTINGS + "installation-transaction/ingress-reload.json"
@@ -87,6 +90,14 @@ def helper_command(text, unset):
     return [*command[:10], *PYTHON, "-c", f"import runpy; runpy.run_path('{HERE}')['helper']()"]
 
 
+def applied_generations(guard):
+    applied = json.loads(EVIDENCE.read_text().splitlines()[-1])
+    require(applied["phase"] == "applied")
+    baseline = applied["baseline"]
+    require(re.fullmatch("v1[.]7[.][48]", baseline["tag"]) and re.fullmatch("[a-f0-9]{40}", baseline["commit"]))
+    return applied, guard.APP + "/releases/" + baseline["tag"] + "-" + baseline["commit"][:12]
+
+
 def helper():
     guard = runtime()
     with ExitStack() as stack:
@@ -95,6 +106,20 @@ def helper():
         pins = stack.enter_context(guard.GenerationPins())
         pins.admission = locks
         with guard.open_sealed(CURRENT, stat.S_ISDIR, links=guard.release_links()) as (release, _):
+            applied, rollback = applied_generations(guard)
+            slot = guard.selected_slot(pins)
+            require(os.path.basename(slot.root) == applied["slot"] and release != rollback)
+            require(release.endswith("-" + applied["commit"][:12]))
+            pins.pin(release, rollback)
+            previous = guard.check_code_tree(rollback, release=True)
+            version = os.path.basename(release).removeprefix("v").rsplit("-", 1)[0]
+            pair = guard._update_pair()
+            require(isinstance(pair, tuple))
+            # Only rehearse refusal. Retain the historical files and never
+            # substitute a qualified host or override the installation veto.
+            require(guard._apply_update_ingress(pins, previous, version, pair, slot) == "rollback-incompatible")
+            require(guard._update_pair() == pair)
+            guard.require_updater_journals_idle()
             # The fixture already installed the current managed pair. Exercise
             # the real nested provider and both snapshots on its no-op path.
             guard._run_nested_ingress(pins, guard.IngressOperation.APPLY, release)
@@ -104,12 +129,13 @@ def helper():
     run(node, "--input-type=module", "-e", f"import {{helperAccess}} from '{ACCESS}'; await helperAccess()")
 
 
-def observer_profile(contents):
-    # There is no online unit yet. Mirror the installed authentication service
-    # and drop-ins, keeping every Service restriction, without its boot edges.
+def observer_profile(contents, profile=AUTH):
+    # Passive diagnostics only. The actual timer must independently run the
+    # unmodified installed service on the next boot.
     service = False
     lines = []
-    start = "ExecStart=" + " ".join([*PYTHON, GUARD, "host-boot", "auth"])
+    action = ["ingress-post-start"] if profile == ONLINE else ["host-boot", "auth"]
+    start = "ExecStart=" + " ".join([*PYTHON, GUARD, *action])
     for line in contents.splitlines():
         if line.startswith("["):
             service = line == "[Service]"
@@ -121,28 +147,66 @@ def observer_profile(contents):
     return lines
 
 
-def sandbox(command):
-    lines = observer_profile(run("/usr/bin/systemctl", "cat", AUTH))
+def sandbox(command, profile=AUTH):
+    lines = observer_profile(run("/usr/bin/systemctl", "cat", profile), profile)
     name = "stage0-ingress-check.service"
     with Path("/run/systemd/system", name).open("x") as unit:
         unit.write("\n".join([*lines, "[Service]", "ExecStart=", "ExecStart=" + command,
-                              "StandardOutput=null", "StandardError=null", ""]))
+                              "RemainAfterExit=yes", "StandardOutput=null", "StandardError=null", ""]))
     run("/usr/bin/systemctl", "daemon-reload")
     run("/usr/bin/systemctl", "start", name)
     for key in ("User", "Group", "ProtectSystem", "ProtectHome", "ReadWritePaths", "PrivateNetwork",
                 "PrivateTmp", "ProtectProc", "ProcSubset", "CapabilityBoundingSet", "NoNewPrivileges"):
         value = show(name, key)
-        require(value and value == show(AUTH, key))
+        require(value and value == show(profile, key))
     require(show(name, "Result") == "success" and show(name, "ActiveState") == "active")
+
+
+def installed_profile(guard):
+    root = "/etc/systemd/system/"
+    for unit in (TIMER, ONLINE):
+        path = root + unit
+        require(show(unit, "FragmentPath") == path and not show(unit, "DropInPaths"))
+        require(show(unit, "NeedDaemonReload") == "no" and show(unit, "LoadState") == "loaded")
+        require(show(unit, "RefuseManualStart") == "yes")
+        with guard.open_sealed(path) as (_, fd):
+            require(guard.sha256(fd) == hashlib.sha256((SOURCE.parent / "systemd" / unit).read_bytes()).hexdigest())
+    require(os.readlink(root + "timers.target.wants/" + TIMER) == "../" + TIMER)
+    for unit in (TIMER, ONLINE):
+        for key in ("Requires", "Wants", "Before"):
+            edges = set(show(unit, key).split())
+            if unit == TIMER and key == "Before":
+                edges.discard(ONLINE)  # implicit timer ordering
+            require(not any(edge.startswith("latex-renderer-") or edge == "multi-user.target" for edge in edges))
+    require(show(ONLINE, "User") == "root" and show(ONLINE, "Group") == "latex-renderer")
+    require(show(ONLINE, "ProtectSystem") == "strict" and show(ONLINE, "NoNewPrivileges") == "yes")
+    require(show(ONLINE, "ReadWritePaths").removeprefix("-") == SETTINGS + "installation-transaction")
+
+
+def scheduled_refusal(guard):
+    # OnBootSec is relative to PID 1 startup in the guest. The timer can
+    # enqueue the job before multi-user.target, but ExecStart must wait.
+    deadline = time.monotonic() + 145
+    while (show(ONLINE, "ActiveState") != "failed" or
+           show(TIMER, "SubState") == "running"):
+        require(time.monotonic() < deadline)
+        time.sleep(1)
+    installed_profile(guard)
+    require(show(TIMER, "ActiveState") == "active" and show(TIMER, "SubState") == "elapsed")
+    require(show(TIMER, "Triggers") == ONLINE and show(ONLINE, "TriggeredBy") == TIMER)
+    require({"multi-user.target", AUTH} <= set(show(ONLINE, "After").split()))
+    trigger = int(show(TIMER, "LastTriggerUSecMonotonic"))
+    ready = int(show("multi-user.target", "ActiveEnterTimestampMonotonic"))
+    start = int(show(ONLINE, "ExecMainStartTimestampMonotonic"))
+    require(0 < trigger <= start and 0 < ready <= start)
+    require(show(ONLINE, "Result") == "exit-code" and show(ONLINE, "ExecMainStatus") == str(os.EX_CONFIG))
+    return dict(timer=TIMER, service=ONLINE, afterTarget=True, status=os.EX_CONFIG)
 
 
 def access(guard, rollback):
     check_controller()
-    applied = json.loads(EVIDENCE.read_text().splitlines()[-1])
-    require(applied["phase"] == "applied")
-    baseline = applied["baseline"]
-    require(re.fullmatch("v1[.]7[.][48]", baseline["tag"]) and re.fullmatch("[a-f0-9]{40}", baseline["commit"]))
-    require(rollback == guard.APP + "/releases/" + baseline["tag"] + "-" + baseline["commit"][:12])
+    applied, expected_rollback = applied_generations(guard)
+    require(rollback == expected_rollback)
     with ExitStack() as stack:
         require(len(guard.admission_locks(stack, ["updater-helper"])) == 2)
         pins = stack.enter_context(guard.GenerationPins())
@@ -155,6 +219,7 @@ def access(guard, rollback):
         require(not legacy and compatible(selected, expected))
         previous = guard.check_code_tree(rollback, release=True)
         rollback_ok = compatible(previous, expected)
+        require(guard._UPDATE_GUARDS == GUARDS and not rollback_ok)
         for path, name in ((GUARD, "privileged-runtime.py"), (HELPER, "update-manager-helper-launcher.sh")):
             with guard.open_sealed(path, executable=True) as (_, fd):
                 require(guard.sha256(fd) == hashlib.sha256((SOURCE / name).read_bytes()).hexdigest())
@@ -166,11 +231,13 @@ def access(guard, rollback):
     Path("/run/transition-stage").write_text("ingress-helper")
     run(*command)
     record("ingress-helper", image=freedesktop_os_release()["ID"], selected=True, rollback=rollback_ok,
-           controller="strict", runtime="registered",
+           controller="strict", runtime="registered", updateRefusal="rollback-incompatible",
            candidate=True, proc=True, cgroup=True)
     Path("/run/transition-stage").write_text("ingress-observer")
-    sandbox(f"""{node} --input-type=module -e "import {{onlineAccess}} from '{ACCESS}'; await onlineAccess()" """)
-    record("ingress-observer", profile="authentication-recovery", proc=True, cgroup=True)
+    installed_profile(guard)
+    sandbox(f"""{node} --input-type=module -e "import {{onlineAccess}} from '{ACCESS}'; await onlineAccess()" """,
+            ONLINE)
+    record("ingress-observer", profile="completion-copy", proc=True, cgroup=True)
 
 
 def verify_seal(guard, lock, journal, expired):
@@ -226,8 +293,7 @@ def refuse_expired():
     guard = runtime()
     try:
         guard._complete_boot_ingress()
-    except ValueError as error:
-        require(str(error) == "Nested ingress operation failed")
+    except guard._ExpiredIngress:
         return
     raise ValueError("Expired ingress completion succeeded")
 
@@ -238,11 +304,13 @@ def expired(guard):
     require(retained["boot"] != show("stage0-record.service", "InvocationID"))
     require(show(AUTH, "Result") == "exit-code" and show(AUTH, "ActiveState") == "failed")
     require(show(AUTH, "ExecMainStatus") == "1")
+    # Observe PID 1's result before the diagnostic unit reloads the manager.
+    result = scheduled_refusal(guard)
     before = handoff(guard, expired=True)
     require(before["lock"] != retained["lock"] and before["files"] == retained["files"])
     sandbox(" ".join(PYTHON) + f""" -c "import runpy; runpy.run_path('{HERE}')['refuse_expired']()" """)
     require(handoff(guard, expired=True) == before)
-    record("ingress-expired", stoppedRefused=True, onlineRefused=True, **before)
+    record("ingress-expired", stoppedRefused=True, onlineRefused=True, diagnosticRefused=True, **before, **result)
 
 
 if __name__ == "__main__":

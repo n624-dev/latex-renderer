@@ -35,7 +35,7 @@ function tty(mode) {
   }
 }
 
-function openTerminal() {
+export function openTerminal() {
   if (
     process.platform !== "linux" ||
     !process.stdin.isTTY ||

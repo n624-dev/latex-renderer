@@ -180,6 +180,7 @@ function requireInstallationStore(setup, journal) {
 async function destinationBinding(setup, host, context, committed = false) {
   const observer = host.returnDestination;
   const { serving, request, attest, open } = observer;
+  const checkCommit = host.checkReturnConfirmation;
   const confirm = committed ? undefined : host.confirmReturnDestination;
   requireEvidence(
     (committed || (typeof confirm === "function" && confirm !== attest)) &&
@@ -203,6 +204,7 @@ async function destinationBinding(setup, host, context, committed = false) {
     requireEvidence(
       host.returnDestination === observer &&
         host.returnOwnerEvidence === readOwner &&
+        host.checkReturnConfirmation === checkCommit &&
         (committed || host.confirmReturnDestination === confirm) &&
         observer.open === open &&
         observer.serving === serving &&
@@ -213,6 +215,7 @@ async function destinationBinding(setup, host, context, committed = false) {
   return {
     installationSha256: context.installationSha256,
     ownerSha256,
+    checkCommit,
     confirm,
     recheck,
     observer: open ? { open, attest } : { serving, request, attest },
@@ -486,7 +489,10 @@ export async function installationReturnRecovery(setup, host, journal) {
             if (retry) return;
             return {
               beforeRename: () => checked(gate.beforeRename),
-              atRename: gate.atRename,
+              atRename() {
+                binding.checkCommit?.();
+                gate.atRename();
+              },
             };
           });
       });

@@ -60,7 +60,8 @@ it.skipIf(process.platform === "win32").each([
   {
     script: "prepare-host.sh",
     from: "# Install the gateway journal policy",
-    to: "if ! command -v sudo",
+    // Stop after unit publication, before the unrelated boot dependency writes to systemd.
+    to: "# Static boot dependency only.",
   },
   {
     script: "deploy-production-release.sh",
@@ -91,7 +92,7 @@ it.skipIf(process.platform === "win32").each([
           install() {
             test "$1 $2 $3 $4 $5 $6" = '-o root -g root -m 0644'
             shift 6
-            if [ "$2" = /etc/systemd/ ]; then
+            if [ "$2" = "$fixture/" ]; then
               command install -m 0644 "$1" "$fixture/"
             else
               cmp -s "$fixture/$journal_name" "$source_root/deploy/systemd/$journal_name"
@@ -99,10 +100,10 @@ it.skipIf(process.platform === "win32").each([
                 command install -m 0644 "$1" "$fixture/system/"
                 shift
               done
-              test "$1" = /etc/systemd/system/
+              test "$1" = "$fixture/system/"
             fi
           }
-          ${source.slice(start, end)}
+          ${source.slice(start, end).replaceAll("/etc/systemd/", '"$fixture"/')}
         `,
         ],
         {

@@ -490,6 +490,20 @@ export const fontCheckSchema = z.union([
   }),
 ]);
 export type FontCheck = z.infer<typeof fontCheckSchema>;
+// HTTP opt-in only. Keep the strict MCP input and legacy report independent.
+const fontCheckOptions = {
+  diagnosis: z
+    .strictObject({
+      characters: documentProbeFontFaceSchema.shape.characters,
+    })
+    .optional(),
+};
+export const fontCheckRequestSchema = z.union([
+  fontCheckSchema.options[0].extend(fontCheckOptions),
+  fontCheckSchema.options[1].extend(fontCheckOptions),
+]);
+export type FontCheckRequest = z.infer<typeof fontCheckRequestSchema>;
+
 export const fontReportSchema = z.object({
   engine: renderEngineSchema,
   truncated: z.boolean(),
@@ -541,6 +555,39 @@ export const fontReportSchema = z.object({
     }),
   ),
 });
+const diagnosisPoints = z.array(z.string().regex(/^U\+[0-9A-F]{4,6}$/)).max(32);
+export const fontCheckDiagnosisSchema = z.strictObject({
+  truncated: z.boolean(),
+  items: z
+    .array(
+      z.strictObject({
+        state: fontReportSchema.shape.items.element.shape.status.or(
+          z.enum(["tex_environment", "missing_glyphs", "missing_style"]),
+        ),
+        guidance: z
+          .union([
+            z.strictObject({ action: z.enum(["choose", "not_checked"]) }),
+            z.strictObject({
+              action: z.literal("tex_environment"),
+              packageId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/),
+            }),
+          ])
+          .optional(),
+        coverage: z
+          .strictObject({
+            checked: z.int().min(0).max(32),
+            missingCodePoints: diagnosisPoints,
+            uncheckedCodePoints: diagnosisPoints,
+          })
+          .optional(),
+      }),
+    )
+    .max(64),
+});
+export const fontCheckResponseSchema = fontReportSchema.extend({
+  diagnosis: fontCheckDiagnosisSchema.optional(),
+});
+
 export function fontSearchResult(report: z.infer<typeof fontReportSchema>) {
   return {
     report,

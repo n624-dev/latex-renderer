@@ -4,10 +4,10 @@ category: API
 title: Offentlig API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og last ned PDF-filen.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "cabd740fae3f"
-translatedFrom: "29265f569c35"
+revision: "48bbaa1d6824"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -503,6 +503,8 @@ Hvis jobben fortsatt pågår etter 60 forespørsler, bruk den viste `jobId` til 
 
 Opplastede skrifter er private. Bare administratorer kan dele sine egne skrifter. Andre kan lese originalen via TeX. Del bare hvis videre distribusjon er tillatt.
 
+Ny deling krever registrerte rettigheter til blant annet å dele og distribuere originalen. Opplasting og import av usignerte pakker kan foreløpig ikke registrere disse rettighetene. Skrifter som allerede er delt, er fortsatt tilgjengelige.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Send en TTF/OTF/TTC-fil på opptil 32 MiB til `POST /api/v1/fonts` som `application/octet-stream`. Grensen for `licenseText` er 64 KiB.
@@ -521,6 +523,8 @@ Når du prøver å lagre et utkast på nytt, spiller rekkefølgen i `fontIds` in
 Regular og Bold i samme familie kan ha egne filer. Bruk unike filnavn og stilnavn. Vekt, helling eller bredde må være forskjellig. Velg en variabel skrift som den eneste i familien.
 
 Send `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` eller `{"projectId":"project_…","revisionId":"revision_…"}` til `POST /api/v1/fonts/check` for å kontrollere skrifter. Svaret inneholder `items`, `candidates`, `unavailable`, `truncated`.
+
+Legg til `"diagnosis":{"characters":"A字"}` for å få lokal diagnostikk i `diagnosis.items` i samme rekkefølge. Tekstprøven kan inneholde opptil 32 UTF-16-kodeenheter. `not_checked` betyr at opplysningen er ubekreftet. Ingen skrifter lastes ned eller velges.
 
 Send `GET /api/v1/job-tickets/{jobId}/diagnostics` med `Prefer: diagnostics-fonts` for å få `diagnostics.missingFonts`.
 

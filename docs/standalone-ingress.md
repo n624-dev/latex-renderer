@@ -148,7 +148,8 @@ and verifies the reviewed public hostname even during the wrong-Host check.
 On completion, interruption or timeout the adapter stops only its child,
 then removes its own files and empty directories. If termination cannot be
 confirmed or an entry was replaced, cleanup reports failure and preserves
-the uncertain paths. The adapter is not connected to setup or updates yet.
+the uncertain paths. The guarded application update path uses this adapter.
+Its live host qualification gate remains closed.
 
 The probes check API health, a 421 for a wrong Host and local 404 responses
 for the three private MCP relay routes. One operation per public Gateway
@@ -180,7 +181,7 @@ a currently valid saved certificate. It checks the local address, protected
 installation files, systemd unit, executable and listener ownership passively.
 
 The internal adapter in `deploy/scripts/ingress-lan-bridge.mjs` now checks
-startup evidence. Setup and updates do not invoke it yet. Only the dedicated
+startup evidence. Guarded apply checks it for automatic LAN. Only the dedicated
 online command policy for automatic LAN admits the exact `systemctl show --all`
 property query listed below. The ordinary recovery filter still denies it. A front without
 evidence remains unverified. The serving lock omits the fallback setting,
@@ -376,9 +377,11 @@ the root helper in a separate transient service. Test the helper's actual
 service properties for candidate access. Neither controller nor stopped
 recovery should create the candidate directory. The authentication
 oneshot has its own strict mount namespace and generation-lock override.
-There is no installed online completion unit. A CI copy of that oneshot's
-service settings can expose missing access, but cannot certify a future
-unit or its job ordering.
+The online oneshot has its own restricted profile. With
+`ingress_rehearsal=true`, the passive check copies that profile to
+diagnose missing access. The same run must also observe the installed
+timer and real completion service after restart. The default `false`
+keeps the ordinary restore exercise.
 
 The rehearsal checks both directions of cgroup v2 membership through
 `/sys/fs/cgroup/system.slice/latex-renderer-ingress.service/cgroup.procs`
@@ -397,8 +400,10 @@ source inventory. Keep these capabilities scoped to the privileged operation.
 
 The `host-boot auth` branch of `privileged-runtime.py` can select only
 `STOPPED` through the dedicated launcher. A separate internal completion
-owner selects only `ONLINE`. It has no scheduler or public dispatch. Apply
-remains isolated to fixtures. There is no ingress operation flag or updater entry.
+owner selects only `ONLINE`. It has a boot timer and no public dispatch.
+The privileged owner of a successful forward application update can select
+only `APPLY` after the checks below. No live profile is qualified. There is
+no ingress operation flag or separate updater command.
 The trusted caller must choose exactly one `IngressOperation` member
 (`STOPPED`, `ONLINE` or `APPLY`) from the admitted action and startup phase.
 Never decode it from a command, module path, environment variable, journal
@@ -701,8 +706,8 @@ only the child's duplicate and never unlocks the shared description.
 CI exercises all three operations with a real isolated flock and injected
 host evidence. A competing reader must remain excluded after success,
 cancellation and failure. The updater's `AsyncLocalStorage` scope cannot
-cross a process boundary. A future caller must use this handoff while the
-trusted launcher still owns admission. No argv or environment field selects
+cross a process boundary. The application update uses this handoff while
+the trusted launcher still owns admission. No argv or environment field selects
 the operation or supplies a descriptor.
 
 `runIngressRuntime` binds the policy before calling the injected loader.
@@ -859,8 +864,7 @@ needed. A host package upgrade alone cannot add this guard to a previously
 selected release. Verify the selected and rollback releases include the
 guard before relying on it for automatic completion.
 
-**Scheduling plan before activation.** The handoff survives process exit.
-There is no scheduler or public completion dispatch. File identity checks
+**Boot scheduling.** The handoff survives process exit. File identity checks
 do not keep a generation installed. Retention must preserve the exact
 release, confirmed runtime, selectors, checked host package and rollback
 assets across the gap between owners. Prevent replacement and collection
@@ -874,17 +878,52 @@ start after it with `DefaultDependencies=no`. Ingress also requires that
 oneshot. The conditional LAN front follows ingress. Waiting for a probe
 from authentication recovery would therefore block its own prerequisites.
 
-For a future integration, use an independent static boot timer to trigger
-a bounded oneshot ordered after `multi-user.target` once the boot jobs
-have finished. Keep the oneshot out of the target's dependencies and out
-of listener start hooks. No listener, socket, update or recovery job may
-wait on completion. Do not pull in an optional LAN service. Both listeners
-use `Type=simple`, so job completion alone cannot establish readiness.
-Use the online proofs and defer a busy admission outside the lock. Leave
-uncertain work pending. Verify the resulting job graph including the
-rollback reload before scheduling it.
+The server release ships `latex-renderer-ingress-completion.timer` and
+its matching service. Forward host preparation installs a static link in
+`timers.target.wants`. It never starts the timer. Both units refuse manual
+starts. Conflicting local files
+require review. Rollback leaves these units alone. The timer fires once
+15 seconds after boot, or immediately if that time has passed. Only its
+oneshot waits for `multi-user.target` and authentication recovery. Neither
+unit requires a listener or starts LAN. No boot target, socket, listener,
+update or recovery job waits for the oneshot. This also keeps a guarded
+rollback reload out of its own startup dependency chain.
 
-The existing pre-start sandbox is not evidence of online visibility.
+PID 1 executes exactly
+`/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py ingress-post-start`.
+The guard requires root, parent PID 1, that original argument vector and
+the dedicated system service's cgroup v2 path in `/proc/self/cgroup`.
+There is no ingress operation argument. A clean check needs no mutation
+lock or package. Pending work requires both installed unit files to match
+the selected release under admission. The service keeps strict filesystem
+protection, a private temporary directory, protected homes and no new
+privileges. The only writable exception is the existing private transaction
+directory. The stopped owner must already have created the generation
+locks. No candidate directory, launcher or unit write is permitted.
+
+Only initial mutation contention is retried, at most five one-second waits
+outside admission. After the unit and installation checks, an empty Nginx
+child list can wait up to two seconds within the first sample budget.
+Missing visibility or failed trust checks abort verification. Route and
+worker proofs remain mandatory. The service has a two-minute start timeout
+and no restart policy. Never retry a signal from the scheduler.
+
+Exit 75 reports busy or deferred work. Exit 78 reports an expired or
+changed continuity proof. Other conflicts, drift or failed verification
+require review of the pending transaction. Diagnostics omit child output
+and file contents. Leave the evidence in place, including any interrupted
+rollback intent. A later boot must not renew an expired decision.
+
+The disposable guest starts PID 1 at `multi-user.target`. Its timer runs
+relative to manager startup and may queue completion before the target
+is active. Require the service to start after both events and exit 78.
+The independent journal check must observe the store's continuity refusal
+and the diagnostic owner must raise the specific expiry exception.
+Generic failures cannot establish expiry. The preserved journal, file
+pair and changed volatile lock distinguish this case from unrelated drift.
+
+**Remaining activation evidence.** The scheduled refusal alone cannot
+establish readiness or successful reload ordering.
 The new owner must see the host interfaces, listeners, system bus and
 cross-user procfs entries including worker descriptors, executable links,
 master I/O and the configuration through the master's root. A restricted
@@ -892,10 +931,61 @@ procfs view or a private network can prevent that proof. Verify the intended
 unit on a disposable host before activation. Do not relax isolation to
 make a probe pass.
 
-Updates still need their own
-checks under the shared lock before changing files or switching releases.
-Updates must retain the matching release and
-rollback snapshots until recovery and any dependent recovery points are done.
+### Application update admission and recovery
+
+The existing root helper owns the host mutation lock and helper lock in
+that order. The controller's strict sandbox cannot create the candidate
+directory. The controller, installer, bootstrap, direct deployment,
+application rollback and updater activation receive no ingress privileges.
+Both installation journals and their staging entries still block a switch,
+including retained or expired boot evidence. The updater never clears or
+renews that evidence.
+
+`_update_helper` checks the dedicated configuration and record under
+admission. The early checks can only veto. A missing record gives
+`management-unconfirmed`. Use the existing policy preview and adopt once
+only if setup reports `confirmation-required`. A matching enabled record
+persists through later updates. Opt-out gives `disabled`, changed bytes
+give `configuration-changed` and an independent proxy needs no action.
+The checked provider still validates the exact template, ownership,
+settings, dedicated unit, credentials and serving generation on every apply.
+
+`_ingress_update_profile` currently refuses every live case. A missing
+confirmed runtime, unsuitable sandbox or missing installed evidence gives
+`runtime-unconfirmed`, `unsupported-sandbox` or `host-unproven`. Refused
+hosts keep the ordinary helper execution path. Neither the rehearsal flag
+nor a successful fixture can grant permission. Qualification requires a
+separate review of the actual installed caller, both TLS modes, working
+rollback generations, candidate ownership and cleanup, reload, serving
+proof and interrupted recovery.
+
+For a qualified profile the owner preserves the existing bounded helper
+request on stdin through a private socket pair. Only protocol 2
+`apply-locked` with the expected current release can enter supervision.
+The owner pins that rollback release and the running updater slot before
+launching the unchanged helper. It waits through backup, deployment,
+application smoke checks, retention and cutover scheduling. A failed or
+interrupted helper never starts a candidate. Its exit goes to the existing
+controller recovery path.
+
+After success, while activation still waits for admission, the owner
+checks the selected release, verified retention order, rollback guards,
+installed package and completion units. The nominated updater can differ
+from the running one. Its envelope must match the selected release and
+both slots must carry compatible guards. Pending activation, an unknown
+rollback reader or a changed file pair prevents publication. In particular
+`rollback-incompatible` leaves the previous configuration in place.
+The owner lends the mutation descriptor only to the checked apply child.
+The existing transaction runs the candidate before changing the pair,
+verifies the serving route and handles guarded rollback.
+
+The update log reports a fixed `ingress-update=` result. `verified` includes a checked
+current pair. `verification-failed` requires review and `recovery-required`
+leaves the journal or staging evidence in place. These results cannot
+turn a completed application deployment into a request for automatic code
+rollback. Retain both release generations and their recovery points until
+the decision is resolved. Admin eligibility and recovery reporting remain
+separate work.
 
 ## Admin status and recovery
 

@@ -4,10 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "92721d642a88"
-translatedFrom: "29265f569c35"
+revision: "2dbad93ae152"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Workflow {#利用の流れ}
@@ -501,6 +501,8 @@ If the job is still pending after 60 checks, use the displayed `jobId` to check 
 
 Uploads are private. Only administrators can share their own fonts. Share only if redistribution is allowed, because other users can read the original through TeX.
 
+New sharing requires recorded rights, including permission to share and distribute the original. Current uploads and unsigned imports cannot record these rights. Previously shared fonts remain available.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Send a TTF/OTF/TTC file of up to 32 MiB to `POST /api/v1/fonts` as `application/octet-stream`. Limit `licenseText` to 64 KiB.
@@ -519,6 +521,8 @@ When retrying a Draft save, `fontIds` can be in any order. Omit the field to inh
 One family can use separate Regular and Bold files. Use unique filenames and style names. Weight, slant or width must differ. Choose a variable font alone within its family.
 
 To check fonts, send `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` or `{"projectId":"project_…","revisionId":"revision_…"}` to `POST /api/v1/fonts/check`. The response includes `items`, `candidates`, `unavailable`, `truncated`.
+
+Add `"diagnosis":{"characters":"A字"}` for local findings in `diagnosis.items` in the same order. The sample can contain up to 32 UTF-16 code units. `not_checked` means unverified. No fonts are fetched or selected.
 
 Send `GET /api/v1/job-tickets/{jobId}/diagnostics` with `Prefer: diagnostics-fonts` to get `diagnostics.missingFonts`.
 

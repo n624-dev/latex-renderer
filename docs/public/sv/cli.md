@@ -4,10 +4,10 @@ category: CLI
 title: Konvertera dokument och hämta resultat med CLI
 description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhandsvisningar.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "b0cd6437e08f"
-translatedFrom: "1200e0c5d49f"
+revision: "cb66144a2d96"
+translatedFrom: "21af4adbbae7"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -393,6 +393,8 @@ Se [CLI:s JSON-format](/sv/docs/reference/#cliのjson形式) för scheman vid fr
 ## Extra teckensnitt {#追加フォント}
 
 Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. Andra kan läsa originalet via TeX. Dela bara om vidare spridning är tillåten.
+
+Ny delning kräver registrerade rättigheter att bland annat dela och distribuera originalet. Vid uppladdning och import av osignerade paket går det ännu inte att registrera dessa rättigheter. Redan delade teckensnitt är fortfarande tillgängliga.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

@@ -64,7 +64,7 @@ import {
   projectRetentionUpdateSchema,
   projectDraftOpenRequestSchema,
   fontIdSchema,
-  fontCheckSchema,
+  fontCheckRequestSchema,
   fontExportSchema,
   fontDiagnosisSchema,
   projectIdSchema,
@@ -313,7 +313,7 @@ function fontBodies(prefix: string): ContractCase[] {
   return [
     [
       `POST ${prefix}/fonts/check`,
-      fontCheckSchema,
+      fontCheckRequestSchema,
       [
         {
           sourceId,
@@ -322,8 +322,17 @@ function fontBodies(prefix: string): ContractCase[] {
           fontIds: [fontId],
         },
         { projectId, revisionId },
+        { projectId, revisionId, diagnosis: {} },
+        {
+          sourceId,
+          entrypoint: "main.tex",
+          engine: "xelatex",
+          diagnosis: { characters: "A字" },
+        },
       ],
       [
+        { projectId, revisionId, diagnosis: { characters: "a".repeat(33) } },
+        { projectId, revisionId, diagnosis: { readiness: [] } },
         { projectId },
         { projectId, revisionId, fontIds: [] },
         { sourceId, engine: "unknown" },

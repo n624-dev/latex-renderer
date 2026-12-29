@@ -10,6 +10,7 @@ import {
 import { AppError } from "@latex-renderer/shared";
 import { z } from "zod";
 import { readBoundedChunks } from "../middleware/body-limit.js";
+import { observeHostnamePrincipal } from "../services/hostname-evidence.js";
 import {
   createOidcRecoveryClient,
   pairingValue,
@@ -74,6 +75,7 @@ export function createAuthenticationRouter(deps: AdminDependencies): Hono {
       ipAddress: clientAddress(deps, c.req.raw),
       request: c.req.raw,
     });
+    observeHostnamePrincipal(c, session.principal);
     appendSetCookies(c.res.headers, session.cookies);
     return c.json(sessionResponse(session.principal, session.csrfToken));
   });
@@ -235,6 +237,7 @@ export function createAuthenticationRouter(deps: AdminDependencies): Hono {
     }
     deps.browserAuth.logout(c.req.raw);
     appendSetCookies(c.res.headers, [...clearState, ...completed.cookies]);
+    observeHostnamePrincipal(c, completed.principal);
     return c.redirect(completed.returnTo, 303);
   });
 

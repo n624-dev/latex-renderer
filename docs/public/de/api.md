@@ -4,10 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "844fda19f2e1"
-translatedFrom: "29265f569c35"
+revision: "e7d66d224a9c"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -503,6 +503,8 @@ Ist der Auftrag nach 60 Abfragen noch offen, verwenden Sie die angezeigte `jobId
 
 Hochgeladene Schriften sind privat. Nur Administratoren können eigene Schriften freigeben. Andere Nutzer können das Original über TeX lesen. Geben Sie nur Schriften frei, deren Weitergabe erlaubt ist.
 
+Für neue Freigaben müssen unter anderem die Rechte zur Freigabe und zur Weitergabe des Originals erfasst sein. Beim Hochladen und beim Import unsignierter Pakete ist das derzeit nicht möglich. Bereits freigegebene Schriften bleiben verfügbar.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Senden Sie eine TTF/OTF/TTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB.
@@ -521,6 +523,8 @@ Beim erneuten Speichern desselben Entwurfs ist die Reihenfolge in `fontIds` egal
 Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- und Stilnamen müssen eindeutig sein. Stärke, Neigung oder Breite müssen sich unterscheiden. Wählen Sie eine variable Schrift als einzige ihrer Familie.
 
 Senden Sie zur Schriftprüfung `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` oder `{"projectId":"project_…","revisionId":"revision_…"}` an `POST /api/v1/fonts/check`. Die Antwort enthält `items`, `candidates`, `unavailable`, `truncated`.
+
+Ergänzen Sie `"diagnosis":{"characters":"A字"}`, um die lokale Diagnose in `diagnosis.items` in derselben Reihenfolge zu erhalten. Die Textprobe darf bis zu 32 UTF-16-Codeeinheiten enthalten. `not_checked` bedeutet ungeprüft. Es werden keine Schriften heruntergeladen oder ausgewählt.
 
 Senden Sie `GET /api/v1/job-tickets/{jobId}/diagnostics` mit `Prefer: diagnostics-fonts`, um `diagnostics.missingFonts` zu erhalten.
 

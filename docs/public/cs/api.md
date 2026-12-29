@@ -4,10 +4,10 @@ category: API
 title: Veřejné API
 description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "0850cfdf1037"
-translatedFrom: "29265f569c35"
+revision: "409997e9fb93"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -503,6 +503,8 @@ Pokud po 60 dotazech úloha ještě neskončila, zkontrolujte ji později pomoc�
 
 Nahraná písma jsou soukromá. Jen správci mohou sdílet svá písma. Ostatní mohou číst originál přes TeX. Sdílejte jen písma s povoleným dalším šířením.
 
+Nové sdílení vyžaduje záznam o právech včetně povolení ke sdílení a distribuci originálu. Při nahrávání ani importu nepodepsaných balíčků zatím nelze tato práva zaznamenat. Dříve sdílená písma zůstávají dostupná.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Na `POST /api/v1/fonts` odešlete soubor TTF/OTF/TTC do 32 MiB jako `application/octet-stream`. Limit pro `licenseText` je 64 KiB.
@@ -521,6 +523,8 @@ Při opakování požadavku na uložení konceptu nezáleží na pořadí `fontI
 V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy souborů a stylů musí být různé. Musí se lišit tloušťka, sklon nebo šířka. Variabilní písmo vyberte jako jediné z dané rodiny.
 
 Pro kontrolu písem odešlete `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` nebo `{"projectId":"project_…","revisionId":"revision_…"}` na `POST /api/v1/fonts/check`. Odpověď obsahuje `items`, `candidates`, `unavailable`, `truncated`.
+
+Přidejte `"diagnosis":{"characters":"A字"}` a získáte výsledky místní diagnostiky v `diagnosis.items` ve stejném pořadí. Vzorek může obsahovat až 32 kódových jednotek UTF-16. `not_checked` znamená neověřeno. Písma se nestahují ani nevybírají.
 
 K požadavku `GET /api/v1/job-tickets/{jobId}/diagnostics` přidejte `Prefer: diagnostics-fonts` a získáte `diagnostics.missingFonts`.
 

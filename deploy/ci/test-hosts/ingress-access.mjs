@@ -197,13 +197,22 @@ export const onlineAccess = () => probe(false);
 export async function verifySeal() {
   const { ingressReloadStore } = await load("ingress-reload-store");
   const { binding, gid, expired } = JSON.parse(fs.readFileSync(0, "utf8"));
+  let refused = false;
   const store = ingressReloadStore(gid, undefined, {
     fresh: true,
-    health: { binding, stopped: false, verify() {} },
+    health: {
+      binding,
+      stopped: false,
+      verify() {},
+      refusedContinuity() {
+        refused = true;
+      },
+    },
   });
-  if (expired)
+  if (expired) {
     await assert.rejects(store.journal(), {
       message: "Invalid ingress reload journal encoding",
     });
-  else assert((await store.journal()).phase === "committed");
+    assert(refused);
+  } else assert((await store.journal()).phase === "committed");
 }

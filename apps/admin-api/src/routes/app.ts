@@ -58,7 +58,7 @@ import {
   projectIdSchema as projectId,
   projectRevisionChangeSchema,
   projectRevisionIdSchema,
-  fontCheckSchema,
+  fontCheckRequestSchema,
   fontDiagnosisSchema,
   fontExportSchema,
   fontIdsSchema,
@@ -198,7 +198,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/fonts/check", async (c) => {
     const owner = await requireAppActor(deps, c);
     fontStoreForRequest(deps, owner, "read");
-    const input = parse(fontCheckSchema, await readJson(c));
+    const input = parse(fontCheckRequestSchema, await readJson(c));
     return c.json(await checkFonts(deps, sources, owner, input));
   });
   router.post("/fonts/import", async (c) => {

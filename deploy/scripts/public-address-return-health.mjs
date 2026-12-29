@@ -302,7 +302,7 @@ export async function verifyReturnDestination(
   const { attest } = observer;
   async function read(operation) {
     const evidence = await wait((signal) =>
-      attest(challenge, signal, operation),
+      attest(challenge, signal, operation, transport.ownerProbe),
     );
     return ownerProof(
       evidence,

@@ -4,10 +4,10 @@ category: API
 title: API publique
 description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et téléchargez le PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "4f8506829449"
-translatedFrom: "29265f569c35"
+revision: "f78441911d22"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -503,6 +503,8 @@ Si la tâche est encore en attente après 60 consultations, utilisez le `jobId` 
 
 Les polices envoyées sont privées. Seuls les administrateurs peuvent partager les leurs. Les autres utilisateurs peuvent lire l’original via TeX. Ne partagez que si la redistribution est autorisée.
 
+Tout nouveau partage exige des droits enregistrés, notamment pour le partage et la distribution de l’original. L’envoi de fichiers et l’importation de paquets non signés ne permettent pas encore de les enregistrer. Les polices déjà partagées restent disponibles.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Envoyez un fichier TTF/OTF/TTC de 32 MiB maximum à `POST /api/v1/fonts` au format `application/octet-stream`. La limite pour `licenseText` est de 64 KiB.
@@ -521,6 +523,8 @@ Lors d’une nouvelle tentative d’enregistrement du brouillon, l’ordre de `f
 Une famille peut avoir des fichiers Regular et Bold séparés. Utilisez des noms de fichiers et de styles distincts. La graisse, l’inclinaison ou la largeur doit différer. Sélectionnez une police variable seule dans sa famille.
 
 Pour vérifier les polices, envoyez `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` ou `{"projectId":"project_…","revisionId":"revision_…"}` à `POST /api/v1/fonts/check`. La réponse contient `items`, `candidates`, `unavailable`, `truncated`.
+
+Ajoutez `"diagnosis":{"characters":"A字"}` pour obtenir le diagnostic local dans `diagnosis.items` dans le même ordre. L’échantillon accepte jusqu’à 32 unités de code UTF-16. `not_checked` signifie que la vérification reste à faire. Aucune police n’est téléchargée ni sélectionnée.
 
 Ajoutez `Prefer: diagnostics-fonts` à `GET /api/v1/job-tickets/{jobId}/diagnostics` pour obtenir `diagnostics.missingFonts`.
 

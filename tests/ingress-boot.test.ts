@@ -1,6 +1,56 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { expect, it } from "vitest";
 import { stageHostMutationBoot } from "../deploy/scripts/host-mutation-policy.mjs";
+
+it("ships one boot trigger with no reverse dependency or listener activation", async () => {
+  const unit = "latex-renderer-ingress-completion.service";
+  const timer = "latex-renderer-ingress-completion.timer";
+  const read = (name: string) => readFile("deploy/systemd/" + name, "utf8");
+  const service = await read(unit);
+  const schedule = await read(timer);
+  const auth = await read("latex-renderer-authentication-recovery.service");
+  expect(service.match(/^Exec.*$/gm)).toEqual([
+    "ExecStart=/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py ingress-post-start",
+  ]);
+  expect(service.match(/^UnsetEnvironment=.*$/gm)).toEqual(
+    auth.match(/^UnsetEnvironment=.*$/gm),
+  );
+  expect(service.match(/^ReadWritePaths=.*$/gm)).toEqual([
+    "ReadWritePaths=-/etc/latex-renderer/installation-transaction",
+  ]);
+  for (const property of [
+    "Type=oneshot",
+    "TimeoutStartSec=2min",
+    "KillMode=control-group",
+    "NoNewPrivileges=true",
+    "PrivateTmp=true",
+    "ProtectHome=true",
+    "ProtectSystem=strict",
+    "User=root",
+    "Group=latex-renderer",
+    "After=multi-user.target latex-renderer-authentication-recovery.service",
+  ])
+    expect(service.split("\n")).toContain(property);
+  expect(schedule.match(/^(?:On\w+|Unit|RemainAfterElapse)=.*$/gm)).toEqual([
+    "OnBootSec=15s",
+    "RemainAfterElapse=yes",
+    "Unit=" + unit,
+  ]);
+  expect(service + schedule).not.toMatch(
+    /^(?:Wants|Requires|Before|PartOf|BindsTo|Restart|WantedBy|RequiredBy|AmbientCapabilities)=|systemctl|systemd-run|lan-https|ingress\.service/m,
+  );
+  for (const name of await readdir("deploy/systemd")) {
+    if (name === timer || !/\.(service|timer|socket|path)$/.test(name))
+      continue;
+    expect(await read(name)).not.toContain(unit);
+    expect(await read(name)).not.toContain(timer);
+  }
+  const install = await readFile("deploy/scripts/prepare-host.sh", "utf8");
+  expect(install).toContain("timer=" + timer);
+  expect(install).toContain("wants=/etc/systemd/system/timers.target.wants");
+  expect(install).toContain('ln -sT "../$timer" "$wants/$timer"');
+  expect(install).not.toMatch(/systemctl .*ingress-completion/);
+});
 
 it("orders protected lock provisioning and stopped recovery before both ingress listeners", async () => {
   const staged = new Map<string, string>();

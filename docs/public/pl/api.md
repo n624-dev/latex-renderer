@@ -4,10 +4,10 @@ category: API
 title: Publiczne API
 description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "3692f06f37fb"
-translatedFrom: "29265f569c35"
+revision: "234f2d6c6967"
+translatedFrom: "e5dd6271ebed"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -503,6 +503,8 @@ Jeśli po 60 zapytaniach zadanie nadal trwa, użyj wyświetlonego `jobId`, aby s
 
 Przesłane czcionki są prywatne. Tylko administratorzy mogą udostępniać własne czcionki. Inni użytkownicy mogą odczytać oryginał przez TeX. Udostępniaj tylko wtedy, gdy wolno rozpowszechniać plik.
 
+Nowe udostępnienie wymaga zapisania m.in. zgody na udostępnianie i rozpowszechnianie oryginału. Przesyłanie plików i import niepodpisanych pakietów jeszcze tego nie umożliwiają. Wcześniej udostępnione czcionki pozostają dostępne.
+
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
 Wyślij plik TTF/OTF/TTC do 32 MiB na `POST /api/v1/fonts` w formacie `application/octet-stream`. Limit dla `licenseText` wynosi 64 KiB.
@@ -521,6 +523,8 @@ Przy ponawianiu zapisu szkicu kolejność `fontIds` nie ma znaczenia. Pomiń pol
 Można użyć osobnych plików Regular i Bold z jednej rodziny. Nazwy plików i stylów muszą być różne. Musi się różnić grubość, pochylenie lub szerokość. Czcionkę zmienną wybierz bez innych czcionek z tej rodziny.
 
 Aby sprawdzić czcionki, wyślij `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` lub `{"projectId":"project_…","revisionId":"revision_…"}` na `POST /api/v1/fonts/check`. Odpowiedź zawiera `items`, `candidates`, `unavailable`, `truncated`.
+
+Dodaj `"diagnosis":{"characters":"A字"}`, aby otrzymać wyniki lokalnej diagnostyki w `diagnosis.items` w tej samej kolejności. Próbka może zawierać do 32 jednostek kodowych UTF-16. `not_checked` oznacza brak weryfikacji. Czcionki nie są pobierane ani wybierane.
 
 Wyślij `GET /api/v1/job-tickets/{jobId}/diagnostics` z nagłówkiem `Prefer: diagnostics-fonts`, aby uzyskać `diagnostics.missingFonts`.
 

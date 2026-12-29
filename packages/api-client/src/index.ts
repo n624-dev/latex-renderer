@@ -9,7 +9,8 @@ import {
   type fontDeclarationSchema,
   fontSearchResult,
   fontCheckSchema,
-  fontReportSchema,
+  fontCheckRequestSchema,
+  fontCheckResponseSchema,
   fontExportSchema,
   fontDiagnosisSchema,
   fontIdSchema,
@@ -364,12 +365,16 @@ export class RendererClient {
   }
 
   async checkFonts(
-    input: z.infer<typeof fontCheckSchema>,
+    input: z.infer<typeof fontCheckRequestSchema>,
     signal?: AbortSignal,
   ) {
-    return fontReportSchema.parse(
+    return fontCheckResponseSchema.parse(
       await responseJson(
-        await this.fontPost("check", fontCheckSchema.parse(input), signal),
+        await this.fontPost(
+          "check",
+          fontCheckRequestSchema.parse(input),
+          signal,
+        ),
       ),
     );
   }
