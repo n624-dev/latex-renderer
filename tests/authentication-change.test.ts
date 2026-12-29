@@ -3,6 +3,7 @@ import {
   mkdtemp,
   rename,
   readFile,
+  readdir,
   writeFile,
   rm,
   chmod,
@@ -20,13 +21,25 @@ import {
   ticketMenu,
 } from "../deploy/scripts/ticket-key-command.mjs";
 import { ServerSetupSecrets } from "../deploy/scripts/server-setup-secrets.mjs";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { format, isDeepStrictEqual } from "node:util";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
+import { readableBackupPath } from "./fixtures/readable-backup.js";
+import { retainedProvider } from "./fixtures/retained-oidc.js";
+import { createOidcRecoveryClient } from "../apps/admin-api/src/services/oidc-recovery.js";
+import { createOidcRecoveryServer } from "../deploy/scripts/oidc-recovery-server.mjs";
+import { readSetupDiagnostics } from "../deploy/scripts/server-setup-diagnostics.mjs";
+import { diagnosticWriter } from "../deploy/scripts/service-diagnostics.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
+import { encodePasswordHash } from "../packages/auth/src/password-kdf.mjs";
 import {
+  BrowserAuthenticationService,
   createBrowserAuthenticationFromEnvironment,
+  createOidcRecoveryInteraction,
+  recoveryEndpoint,
+  OidcClient,
   SESSION_COOKIE,
 } from "@latex-renderer/auth";
 import { createHash, randomUUID } from "node:crypto";
@@ -43,15 +56,29 @@ import {
   authenticationChangeReview,
   authenticationUnits,
   applyAuthenticationChange,
+  applyAuthenticationReturn,
+  applyRetainedOidcReturn,
   applyServerSetupChange,
   applyOwnerPreparation,
+  completeAuthenticationReturn,
+  confirmOidcGeneration,
+  consumeAuthenticationReturnReview,
+  consumeRetainedOidc,
+  discardRetainedOidc,
+  oidcRetentionStatus,
   oidcSecretBinding,
+  planAuthenticationReturn,
+  planRetainedOidcReturn,
   serverSetupChangeReview,
   serverSetupUnits,
   recoverAuthenticationChange,
+  verifyRetainedOidc,
   type AuthenticationChangeHost,
+  type AuthenticationReturnReview,
 } from "../deploy/scripts/authentication-change.mjs";
 import {
+  authenticationChangeStatus,
+  authenticationFailureDiagnostic,
   createAuthenticationChangeHost,
   requireAuthenticationOwner,
 } from "../deploy/scripts/configure-authentication.mjs";
@@ -101,6 +128,12 @@ const review = importServerSetupAuthenticationReview(
   ),
 );
 const fixtureSecret = "fixture-managed-oidc-secret";
+const fixturePepper = Buffer.alloc(32, 83);
+const fixturePasswordHash = encodePasswordHash(
+  17,
+  Buffer.alloc(16),
+  Buffer.alloc(32),
+);
 const managedRuntime = `DATABASE_PATH=/var/lib/latex-renderer/renderer.sqlite3\nRENDERER_IMAGE=sha256:${"1".repeat(64)}\n`;
 if (
   review.authentication.backend !== "native" ||
@@ -116,7 +149,7 @@ async function fixture() {
   directories.push(directory);
   await chmod(directory, 0o700);
   const environmentPath = join(directory, "renderer.env"),
-    root = join(directory, "state");
+    root = join(directory, "authentication-transaction");
   await writeFile(environmentPath, before, { mode: 0o640 });
   await chmod(environmentPath, 0o640);
   const store = new AuthenticationChangeStore(
@@ -130,6 +163,9 @@ async function fixture() {
     undefined,
   );
   await mkdir(join(directory, "secrets"), { mode: 0o700 });
+  const pepperPath = join(directory, "secrets/auth-password-pepper");
+  await writeFile(pepperPath, fixturePepper, { mode: 0o440 });
+  await chmod(pepperPath, 0o440);
   await store.replaceOidcSecret(fixtureSecret);
   await store.replaceOidcSecretBinding(fixtureBinding);
   const active = new Set<string>(authenticationUnits),
@@ -155,6 +191,8 @@ async function fixture() {
   return {
     directory,
     environmentPath,
+    pepperPath,
+    returnPath: join(root, "return.json"),
     root,
     store,
     host,
@@ -427,7 +465,7 @@ describe("reviewed authentication transaction", () => {
       database.browserAuth.upsertCredential({
         user_id: ownerId,
         login_name: "owner",
-        password_hash: "x".repeat(80),
+        password_hash: fixturePasswordHash,
         password_updated_at: timestamp,
       });
       database.browserAuth.insertIdentity({
@@ -737,6 +775,2547 @@ describe("reviewed authentication transaction", () => {
     await recoverAuthenticationChange(f.store, f.host, false, true);
     expect(await f.store.journal()).toBeNull();
   });
+});
+
+describe("private authentication return record", () => {
+  async function replacement() {
+    const f = await fixture();
+    await applyAuthenticationChange(f.store, f.host, f.envelope);
+    const original = await readFile(f.returnPath, "utf8");
+    const next = authenticationChangeReview(
+      f.after,
+      importServerSetupAuthenticationReview(before),
+    );
+    f.events.length = 0;
+    return {
+      ...f,
+      original,
+      next,
+      apply: () => applyAuthenticationChange(f.store, f.host, next.envelope),
+    };
+  }
+
+  it("keeps only the approved sign-in review and required credential evidence", async () => {
+    const f = await replacement();
+    expect((await stat(f.root)).mode & 0o777).toBe(0o700);
+    expect((await stat(f.returnPath)).mode & 0o777).toBe(0o600);
+    const record = JSON.parse(f.original) as {
+      generation: { id: string; activatedAt: string };
+    };
+    expect(record.generation.id).toMatch(/^[a-f0-9-]{36}$/);
+    expect(record.generation.activatedAt).toMatch(/^\d{4}-.*Z$/);
+    expect(record).toEqual({
+      format: 3,
+      generation: {
+        id: record.generation.id,
+        activatedAt: record.generation.activatedAt,
+        binding: fixtureBinding,
+        confirmation: null,
+      },
+      retained: null,
+      approval: {
+        format: 1,
+        baseSha256: f.envelope.baseSha256,
+        candidateSha256: f.envelope.candidateSha256,
+      },
+      previous: importServerSetupAuthenticationReview(before),
+      currentSha256: createHash("sha256")
+        .update(JSON.stringify(review))
+        .digest("hex"),
+      credentials: {
+        pepperSha256: createHash("sha256").update(fixturePepper).digest("hex"),
+        oidc: { binding: fixtureBinding, bound: true },
+      },
+    });
+    expect(f.original).not.toContain(fixtureSecret);
+    await f.apply();
+    const saved = await readFile(f.returnPath, "utf8");
+    expect(JSON.parse(saved)).toMatchObject({
+      previous: review,
+      retained: null,
+    });
+    expect(saved).not.toContain(fixtureSecret);
+    expect(await oidcRetentionStatus(f.store)).toEqual({
+      present: false,
+      since: null,
+      currentConfirmed: false,
+    });
+    expect(saved).not.toMatch(
+      /SECRET_MARKER|never-export|private\/storage|pepper_file/i,
+    );
+    expect(JSON.stringify(f.next.envelope)).not.toContain(fixtureSecret);
+
+    const staged = "second-provider-fixture-secret";
+    await applyOwnerPreparation(
+      f.store,
+      f.host,
+      {
+        before: f.next.after,
+        secretBefore: fixtureSecret,
+        secretBindingBefore: fixtureBinding,
+        secretAfter: staged,
+        secretBindingAfter: oidcSecretBinding(
+          { issuer: "https://another.example.test", clientId: "another" },
+          staged,
+        ),
+      },
+      () => Promise.resolve(),
+    );
+    expect(await f.store.oidcSecret()).toBe(staged);
+    expect(await readFile(f.returnPath, "utf8")).toBe(saved);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("separates a mixed settings change from later unrelated edits and legacy normalization", async () => {
+    const f = await fixture();
+    for (const unit of serverSetupUnits) f.active.add(unit);
+    await f.store.replaceEnvironment(f.after + managedRuntime);
+    await f.store.replaceOidcSecretBinding(null);
+    const apply = async (target: string) => {
+      const change = serverSetupChangeReview(
+        await f.store.environment(),
+        importServerSetupReview(target),
+      );
+      await applyServerSetupChange(f.store, f.host, change.envelope);
+      return change;
+    };
+    const mixed = await apply(
+      before + managedRuntime + "MAX_QUEUE_LENGTH=42\n",
+    );
+    const saved = await readFile(f.returnPath, "utf8");
+    expect(JSON.parse(saved)).toMatchObject({
+      approval: { format: 2, candidateSha256: mixed.envelope.candidateSha256 },
+      previous: review,
+      credentials: { oidc: { binding: fixtureBinding, bound: false } },
+      retained: null,
+    });
+    expect(saved).not.toContain(fixtureSecret);
+    expect(saved).not.toMatch(
+      /maxQueueLength|MAX_QUEUE_LENGTH|RENDERER_IMAGE|sqlite3|never-export/,
+    );
+    await apply(before + managedRuntime + "MAX_QUEUE_LENGTH=43\n");
+    expect(await f.store.environment()).toContain("MAX_QUEUE_LENGTH=43");
+    await f.store.replaceEnvironment(before);
+    await applyAuthenticationChange(
+      f.store,
+      f.host,
+      authenticationChangeReview(
+        before,
+        importServerSetupAuthenticationReview(before),
+      ).envelope,
+    );
+    expect(await readFile(f.returnPath, "utf8")).toBe(saved);
+  });
+
+  it.each(["hard link", "mode", "size"])(
+    "rejects an unsafe return file (%s) before stopping consumers",
+    async (kind) => {
+      const f = await replacement();
+      if (kind === "hard link") await link(f.returnPath, join(f.root, "alias"));
+      if (kind === "mode") await chmod(f.returnPath, 0o640);
+      if (kind === "size")
+        await writeFile(f.returnPath, Buffer.alloc(128 * 1024 + 1));
+      await expect(f.apply()).rejects.toThrow(/Unsafe installation file/);
+      expect(f.events).toEqual([]);
+      expect(await f.store.journal()).toBeNull();
+      expect(await f.store.environment()).toBe(f.after);
+    },
+  );
+
+  it("refuses to attribute a different provider's secret to outgoing OIDC", async () => {
+    const f = await replacement();
+    await f.store.replaceOidcSecretBinding("a".repeat(64));
+    await expect(f.apply()).rejects.toMatchObject({
+      code: "OIDC_SECRET_REQUIRED",
+    });
+    expect(f.events).toEqual([]);
+    expect(await readFile(f.returnPath, "utf8")).toBe(f.original);
+  });
+
+  it.each(["health", "pepper", "binding"])(
+    "preserves the previous return point on %s failure before commit",
+    async (failure) => {
+      const f = await replacement();
+      f.host.health = async (contents) => {
+        if (contents !== f.next.after) return;
+        if (failure === "health") throw new Error("unhealthy candidate");
+        if (failure === "binding") await f.store.replaceOidcSecretBinding(null);
+        else {
+          await chmod(f.pepperPath, 0o600);
+          await writeFile(f.pepperPath, Buffer.alloc(32, 7));
+          await chmod(f.pepperPath, 0o440);
+        }
+      };
+      await expect(f.apply()).rejects.toThrow(/recovery completed/);
+      expect(await f.store.environment()).toBe(f.after);
+      expect(await f.store.journal()).toBeNull();
+      expect(await readFile(f.returnPath, "utf8")).toBe(f.original);
+    },
+  );
+
+  it.each(["before rename", "after rename"])(
+    "resumes an interrupted replacement %s without replaying the cutover",
+    async (failure) => {
+      const f = await replacement();
+      const temporary = f.returnPath + ".server-setup-tmp";
+      if (failure === "before rename")
+        vi.spyOn(f.store, "saveReturn").mockImplementationOnce(async () => {
+          await writeFile(temporary, "partial", { mode: 0o600 });
+          throw new Error("fixture disk full");
+        });
+      else
+        vi.spyOn(ServerInstallStore.prototype, "sync").mockRejectedValueOnce(
+          new Error("fixture directory sync"),
+        );
+      await expect(f.apply()).rejects.toThrow(/fixture/);
+      expect(await f.store.environment()).toBe(f.next.after);
+      const journal = await f.store.journal();
+      expect(journal?.phase).toBe("committed");
+      expect(await f.store.returnHash()).toBe(
+        failure === "before rename"
+          ? journal?.returnChange?.replacesSha256
+          : journal?.returnChange?.recordSha256,
+      );
+      f.events.length = 0;
+      const reopened = new AuthenticationChangeStore(
+        f.environmentPath,
+        f.root,
+        f.store.uid,
+        f.store.gid,
+      );
+      const write = vi.spyOn(reopened, "saveReturn");
+      await expect(
+        recoverAuthenticationChange(reopened, f.host, true),
+      ).resolves.toBe(true);
+      expect(write).toHaveBeenCalledTimes(failure === "before rename" ? 1 : 0);
+      expect(await reopened.returnHash()).toBe(
+        journal?.returnChange?.recordSha256,
+      );
+      expect(await reopened.journal()).toBeNull();
+      expect(await recoverAuthenticationChange(reopened, f.host)).toBe(false);
+      expect(f.events).toEqual([]);
+      await expect(stat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
+    },
+  );
+
+  it.each(["secret", "record", "journal"])(
+    "rejects stale %s evidence during committed recovery",
+    async (kind) => {
+      const f = await replacement();
+      vi.spyOn(f.store, "saveReturn").mockRejectedValueOnce(
+        new Error("fixture interruption"),
+      );
+      await expect(f.apply()).rejects.toThrow(/interruption/);
+      if (kind === "secret") {
+        const different = "another-usable-fixture-secret";
+        await f.store.replaceOidcSecret(different);
+        await f.store.replaceOidcSecretBinding(
+          oidcSecretBinding(
+            {
+              issuer: "https://id.example.test/tenant",
+              clientId: "fixture-client",
+            },
+            different,
+          ),
+        );
+      } else if (kind === "record")
+        await writeFile(f.returnPath, "outside replacement");
+      else {
+        const journal = await f.store.journal();
+        await writeFile(
+          join(f.root, "journal.json"),
+          JSON.stringify({
+            ...journal,
+            before: f.after + "# outside change\n",
+          }),
+        );
+      }
+      await expect(
+        recoverAuthenticationChange(f.store, f.host),
+      ).rejects.toThrow(/return evidence/);
+      expect(await readFile(f.returnPath, "utf8")).toBe(
+        kind === "record" ? "outside replacement" : f.original,
+      );
+      expect(await f.store.environment()).toBe(f.next.after);
+      await expect(stat(join(f.root, "journal.json"))).resolves.toBeDefined();
+    },
+  );
+
+  it.each([1, 2] as const)(
+    "clears an old committed format-%s journal without inventing evidence",
+    async (format) => {
+      const f = await replacement();
+      const prior = format === 1 ? before : before + managedRuntime;
+      const after =
+        format === 1
+          ? f.after
+          : serverSetupChangeReview(
+              prior,
+              importServerSetupReview(f.after + managedRuntime),
+            ).after;
+      await f.store.replaceEnvironment(after);
+      await f.store.saveJournal({
+        format,
+        phase: "committed",
+        before: prior,
+        after,
+      });
+      await recoverAuthenticationChange(f.store, f.host);
+      expect(await f.store.journal()).toBeNull();
+      expect(await readFile(f.returnPath, "utf8")).toBe(f.original);
+      expect(f.events).toEqual([]);
+    },
+  );
+});
+
+describe("one retained OIDC generation", () => {
+  const provider = {
+    issuer: "https://id.example.test/tenant",
+    clientId: "fixture-client",
+  };
+  const second = "second-oidc-generation";
+  const third = "third-oidc-generation";
+  const fourth = "fourth-oidc-generation";
+  const absent = { present: false, since: null, currentConfirmed: false };
+  const databases: RendererDatabase[] = [];
+  afterEach(() => {
+    for (const db of databases.splice(0)) db.close();
+    vi.useRealTimers();
+  });
+
+  function ownerLogins(f: {
+    directory: string;
+    store: AuthenticationChangeStore;
+  }) {
+    const ownerId = "user_" + "1".repeat(32);
+    const databasePath = join(f.directory, "renderer.sqlite3");
+    const database = new RendererDatabase(databasePath);
+    databases.push(database);
+    database.migrate();
+    database.users.insertInvitation({
+      id: ownerId,
+      displayName: "Owner",
+      role: "owner",
+      createdBy: "fixture",
+      timestamp: new Date().toISOString(),
+    });
+    const publicOrigin = "https://renderer.example.test";
+    const subject = "fixture-owner";
+    const timestamp = new Date().toISOString();
+    database.browserAuth.insertIdentity({
+      id: "identity_owner",
+      user_id: ownerId,
+      provider: "oidc",
+      issuer: provider.issuer,
+      subject,
+      linked_at: timestamp,
+      last_seen_at: timestamp,
+      preferred_username: null,
+      email_at_provider: null,
+    });
+    async function login() {
+      const clientSecret = await f.store.oidcSecret();
+      if (!clientSecret) throw new Error("Missing fixture secret");
+      const oidc = new OidcClient({ ...provider, publicOrigin, clientSecret });
+      const browser = new BrowserAuthenticationService({
+        database,
+        mode: "oidc",
+        oidc,
+        publicOrigin,
+      });
+      vi.spyOn(oidc, "callback").mockResolvedValue({
+        identity: {
+          provider: "oidc",
+          issuer: provider.issuer,
+          subject,
+          payload: {},
+        },
+        returnTo: "/app/",
+      });
+      vi.setSystemTime(Date.now() + 1000);
+      await browser.finishOidc({
+        code: "code",
+        state: "state",
+        stateCookie: "state",
+      });
+    }
+    const host = {
+      databasePath,
+      uid: f.store.uid,
+      readHost: vi.fn(() => Promise.resolve("first-host")),
+    };
+    const approve = vi.fn((review: symbol): Promise<symbol | null> =>
+      Promise.resolve(review),
+    );
+    function confirm(waitForSignIn = login) {
+      return confirmOidcGeneration(
+        f.store,
+        ownerId,
+        { waitForSignIn, approve },
+        host,
+      );
+    }
+    return {
+      confirm,
+      login,
+      approve,
+      host,
+      database,
+      db: database.raw,
+      ownerId,
+    };
+  }
+
+  async function confirmed(algorithmRestricted = false) {
+    const f = await active();
+    if (algorithmRestricted)
+      await f.changePolicy(
+        f.after.replace(
+          /^OIDC_ALLOWED_ALGORITHMS=.*$/m,
+          "OIDC_ALLOWED_ALGORITHMS=RS256",
+        ),
+      );
+    await expect(f.signIn.confirm()).resolves.toBe(true);
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual({
+      ...absent,
+      currentConfirmed: true,
+    });
+    return f;
+  }
+
+  async function active() {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = await fixture();
+    await applyAuthenticationChange(f.store, f.host, f.envelope);
+    f.active.add("latex-renderer-authentication-recovery.service");
+    f.host.requireRecoveryOrdering = vi.fn();
+    f.host.ownerUnitStatus = (unit) =>
+      unit.endsWith(".socket")
+        ? null
+        : {
+            active: f.active.has(unit),
+            enabled: "enabled",
+          };
+    f.host.runOwnerUnit = f.host.run;
+    const provision = vi.fn(() => Promise.resolve());
+    const rotate = async (secret: string, target = provider) =>
+      applyOwnerPreparation(
+        f.store,
+        f.host,
+        {
+          before: await f.store.environment(),
+          secretBefore: await f.store.oidcSecret(),
+          secretBindingBefore: await f.store.oidcSecretBinding(),
+          secretAfter: secret,
+          secretBindingAfter: oidcSecretBinding(target, secret),
+        },
+        provision,
+      );
+    const changePolicy = async (target: string) => {
+      const approved = authenticationChangeReview(
+        await f.store.environment(),
+        importServerSetupAuthenticationReview(target),
+      );
+      await applyAuthenticationChange(f.store, f.host, approved.envelope);
+    };
+    f.events.length = 0;
+    return {
+      ...f,
+      signIn: ownerLogins(f),
+      rotate,
+      changePolicy,
+      provision,
+      read: () => readFile(f.returnPath, "utf8"),
+    };
+  }
+
+  const returnRefused = "Authentication return review failed";
+  async function passwordReturn() {
+    const f = await active();
+    f.signIn.database.browserAuth.upsertCredential({
+      user_id: f.signIn.ownerId,
+      login_name: "owner",
+      password_hash: fixturePasswordHash,
+      password_updated_at: new Date().toISOString(),
+    });
+    const offline = vi.fn(() => Promise.reject(new Error("offline")));
+    vi.stubGlobal("fetch", offline);
+    return { ...f, offline };
+  }
+
+  const approveReturn = (review: AuthenticationReturnReview) =>
+    Promise.resolve(review);
+  const failedReturn = "Authentication policy return failed";
+
+  it.each([...authenticationUnits, "Requires", "ordered"])(
+    "checks loaded recovery dependencies before a policy return with active recovery (%s)",
+    async (scenario) => {
+      const f = await passwordReturn();
+      const recovery = "latex-renderer-authentication-recovery.service";
+      expect(f.active.has(recovery)).toBe(true);
+      const check =
+        createAuthenticationChangeHost(false).host.requireRecoveryOrdering;
+      if (!check) throw new Error("Missing recovery ordering check");
+      f.host.requireRecoveryOrdering = check;
+      const plan = await planAuthenticationReturn(f.store, f.signIn.host);
+      const record = await f.store.returnHash();
+      const initialize = vi.spyOn(f.store, "initialize");
+      const save = vi.spyOn(f.store, "saveJournal");
+      const systemctl = vi.mocked(execFileSync).mockClear();
+      systemctl
+        .mockReturnValueOnce(
+          authenticationUnits.filter((unit) => unit !== scenario).join(" "),
+        )
+        .mockReturnValueOnce(
+          scenario === "Requires" ? "network.target" : recovery,
+        );
+      const applied = applyAuthenticationReturn(
+        f.store,
+        f.host,
+        plan,
+        approveReturn,
+      );
+      if (scenario === "ordered") {
+        await expect(applied).resolves.toBe(true);
+      } else {
+        await expect(applied).rejects.toThrow(failedReturn);
+        expect(initialize).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+        expect(f.events).toEqual([]);
+        expect(await f.store.journal()).toBeNull();
+        expect(await f.store.returnHash()).toBe(record);
+        expect((await f.store.environment()) === f.after).toBe(true);
+      }
+      expect(systemctl.mock.calls.map(([, args]) => args)).toEqual([
+        ["show", "--property=Before", "--value", recovery],
+        [
+          "show",
+          "--property=Requires",
+          "--value",
+          "latex-renderer-api.service",
+        ],
+      ]);
+      expect(f.offline).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns to password despite unhealthy current sign-in, preserving later edits and revocations", async () => {
+    const f = await passwordReturn();
+    await f.signIn.login();
+    f.signIn.db.exec("UPDATE web_sessions SET revoked_at=created_at");
+    const sessions = () =>
+      f.signIn.db.prepare("SELECT * FROM web_sessions").all();
+    const revoked = sessions();
+    const live = f.after + "# later edit\nMAX_QUEUE_LENGTH=43\n";
+    await f.store.replaceEnvironment(live);
+    const expected = authenticationChangeReview(
+      live,
+      importServerSetupAuthenticationReview(before),
+    ).after;
+    const ownerPrompt = vi.fn(() =>
+      Promise.reject(new Error("Unexpected OIDC")),
+    );
+    const plan = await planAuthenticationReturn(
+      f.store,
+      f.signIn.host,
+      ownerPrompt,
+    );
+    expect(ownerPrompt).not.toHaveBeenCalled();
+    const apply = (candidate: AuthenticationReturnReview) =>
+      applyAuthenticationReturn(f.store, f.host, candidate, approveReturn);
+    await expect(apply({ ...plan })).rejects.toThrow(failedReturn);
+    f.host.health = (contents) => {
+      if (contents !== expected) throw new Error("Current policy unavailable");
+      f.events.push("health");
+    };
+    await expect(apply(plan)).resolves.toBe(true);
+    await expect(apply(plan)).rejects.toThrow(failedReturn);
+    expect(f.events).toEqual([
+      "preflight",
+      ...authenticationUnits.map((unit) => "stop:" + unit),
+      ...authenticationUnits.map((unit) => "start:" + unit),
+      "health",
+    ]);
+    expect(f.offline).not.toHaveBeenCalled();
+    expect((await f.store.environment()) === expected).toBe(true);
+    expect(isDeepStrictEqual(sessions(), revoked)).toBe(true);
+    expect(await f.store.oidcSecretBinding()).toBe(fixtureBinding);
+    expect(await f.store.journal()).toBeNull();
+    expect(await f.store.readReturn()).toBeNull();
+  });
+
+  it("burns the private plan on rejected approval before any consumer change", async () => {
+    const f = await passwordReturn();
+    const saved = await f.store.returnHash();
+    const plan = await planAuthenticationReturn(f.store, f.signIn.host);
+    expect(
+      await applyAuthenticationReturn(f.store, f.host, plan, (review) =>
+        Promise.resolve({ ...review }),
+      ),
+    ).toBe(false);
+    await expect(
+      applyAuthenticationReturn(f.store, f.host, plan, approveReturn),
+    ).rejects.toThrow(failedReturn);
+    expect(f.events).toEqual([]);
+    expect(await f.store.returnHash()).toBe(saved);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it.each(["pepper", "owner", "record", "host", "address"])(
+    "rechecks %s after the environment temporary has been synced",
+    async (change) => {
+      const f = await passwordReturn();
+      const plan = await planAuthenticationReturn(f.store, f.signIn.host);
+      let record = await f.read();
+      const replace = f.store.replaceEnvironment.bind(f.store);
+      let injected = false;
+      vi.spyOn(f.store, "replaceEnvironment").mockImplementationOnce(
+        (contents, verify) =>
+          replace(contents, async () => {
+            if (change === "pepper") {
+              await chmod(f.pepperPath, 0o600);
+              await writeFile(f.pepperPath, Buffer.alloc(32, 7));
+              await chmod(f.pepperPath, 0o440);
+            }
+            if (change === "owner")
+              f.signIn.db.exec("UPDATE users SET status='disabled'");
+            if (change === "host")
+              f.signIn.host.readHost.mockResolvedValue("other");
+            if (change === "record") {
+              record += "\n";
+              await writeFile(f.returnPath, record);
+            }
+            if (change === "address")
+              await writeFile(
+                f.environmentPath,
+                f.after.replaceAll(
+                  "renderer.example.test",
+                  "changed.example.test",
+                ),
+              );
+            injected = true;
+            await verify?.();
+          }),
+      );
+      await expect(
+        applyAuthenticationReturn(f.store, f.host, plan, approveReturn),
+      ).rejects.toThrow(failedReturn);
+      expect(injected).toBe(true);
+      expect((await f.read()) === record).toBe(true);
+      if (change === "address") {
+        expect(
+          (await f.store.environment()).includes("changed.example.test"),
+        ).toBe(true);
+        expect((await f.store.journal())?.phase).toBe("pending");
+      } else {
+        expect((await f.store.environment()) === f.after).toBe(true);
+        expect(await f.store.journal()).toBeNull();
+      }
+    },
+  );
+
+  it.each(["success", "expired", "changed slot", "removed identity"])(
+    "checks acceptance of the bound OIDC slot through publication (%s)",
+    async (fault) => {
+      const f = await active();
+      await f.changePolicy(before);
+      const live = await f.store.environment();
+      const hash = await f.store.returnHash();
+      const idp = await retainedProvider(provider, fixtureSecret, "short");
+      vi.stubGlobal("fetch", idp.fetchImpl);
+      const plan = await planAuthenticationReturn(f.store, f.signIn.host, {
+        ownerId: f.signIn.ownerId,
+        interact: idp.interact,
+      });
+      f.host.requireOwner = async () => {
+        if (fault === "expired") vi.setSystemTime(Date.now() + 11_000);
+        if (fault === "changed slot") await f.store.replaceOidcSecret(second);
+        if (fault === "removed identity")
+          f.signIn.db.exec("DELETE FROM user_identities");
+      };
+      const applied = applyAuthenticationReturn(
+        f.store,
+        f.host,
+        plan,
+        approveReturn,
+      );
+      if (fault === "success") {
+        await expect(applied).resolves.toBe(true);
+        expect(
+          importServerSetupAuthenticationReview(await f.store.environment()),
+        ).toEqual(review);
+        expect(await f.store.readReturn()).toBeNull();
+      } else {
+        await expect(applied).rejects.toThrow(failedReturn);
+        expect((await f.store.environment()) === live).toBe(true);
+        expect(await f.store.returnHash()).toBe(hash);
+      }
+      expect(idp.requests).toEqual(["discovery", "retained", "keys"]);
+      expect(await f.store.journal()).toBeNull();
+      expect(f.signIn.db.prepare("SELECT * FROM web_sessions").all()).toEqual(
+        [],
+      );
+    },
+  );
+
+  it.each(["rollback", "interrupted"])(
+    "restores the prior policy and leaves the return record on failed readiness (%s)",
+    async (fault) => {
+      const f = await passwordReturn();
+      const plan = await planAuthenticationReturn(f.store, f.signIn.host);
+      const hash = await f.store.returnHash();
+      const health = f.host.health;
+      f.host.health = async (contents) => {
+        if (contents === f.after) return health(contents);
+        if (fault === "interrupted")
+          vi.spyOn(f.host, "run").mockImplementationOnce(() => {
+            throw new Error("interrupted");
+          });
+        throw new Error(fixtureSecret);
+      };
+      await expect(
+        applyAuthenticationReturn(f.store, f.host, plan, approveReturn),
+      ).rejects.toEqual(new Error(failedReturn + ". Check recovery status."));
+      if (fault === "interrupted") {
+        expect((await f.store.journal())?.phase).toBe("pending");
+        expect((await f.store.environment()) === f.after).toBe(false);
+        const reopened = new AuthenticationChangeStore(
+          f.environmentPath,
+          f.root,
+          f.store.uid,
+          f.store.gid,
+        );
+        f.active.clear();
+        await recoverAuthenticationChange(reopened, f.host, true);
+        expect((await reopened.journal())?.phase).toBe("restoring-activation");
+        await recoverAuthenticationChange(reopened, f.host, false, true);
+      }
+      expect((await f.store.environment()) === f.after).toBe(true);
+      expect(await f.store.returnHash()).toBe(hash);
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
+
+  it.each(["before unlink", "after unlink", "replaced"])(
+    "finishes only the committed policy return after interruption (%s)",
+    async (fault) => {
+      const f = await confirmed();
+      await f.rotate(second);
+      await f.changePolicy(f.after.replace("School Account", "Edited"));
+      const saved = await f.read();
+      expect(saved.includes(fixtureSecret)).toBe(true);
+      const idp = await retainedProvider(provider, second);
+      vi.stubGlobal("fetch", idp.fetchImpl);
+      const plan = await planAuthenticationReturn(f.store, f.signIn.host, {
+        ownerId: f.signIn.ownerId,
+        interact: idp.interact,
+      });
+      const save = f.store.saveReturn.bind(f.store);
+      vi.spyOn(f.store, "saveReturn").mockImplementationOnce(
+        async (contents, verify) => {
+          if (fault === "after unlink") await save(contents, verify);
+          if (fault === "replaced") {
+            await writeFile(f.returnPath, saved + "\n");
+            await save(contents, verify);
+          }
+          throw new Error("interrupted");
+        },
+      );
+      await expect(
+        applyAuthenticationReturn(f.store, f.host, plan, approveReturn),
+      ).rejects.toThrow(failedReturn);
+      const reopened = new AuthenticationChangeStore(
+        f.environmentPath,
+        f.root,
+        f.store.uid,
+        f.store.gid,
+      );
+      const journal = await reopened.journal();
+      expect(journal?.phase).toBe("committed");
+      expect(journal?.returnChange).toBeUndefined();
+      expect(JSON.stringify(journal).includes(fixtureSecret)).toBe(false);
+      expect((await reopened.environment()) === f.after).toBe(true);
+      f.events.length = 0;
+      if (fault === "replaced") {
+        await expect(
+          recoverAuthenticationChange(reopened, f.host),
+        ).rejects.toThrow();
+        expect((await f.read()) === saved + "\n").toBe(true);
+        await writeFile(f.returnPath, saved);
+      }
+      expect(await recoverAuthenticationChange(reopened, f.host, true)).toBe(
+        true,
+      );
+      expect(await recoverAuthenticationChange(reopened, f.host)).toBe(false);
+      expect(await reopened.readReturn()).toBeNull();
+      expect(await reopened.journal()).toBeNull();
+      expect((await reopened.oidcSecret()) === second).toBe(true);
+      expect(f.events).toEqual([]);
+    },
+  );
+
+  it("reviews only the previous password policy on today's environment without contacting OIDC", async () => {
+    const f = await passwordReturn();
+    const live = f.after + "# later edit\nMAX_QUEUE_LENGTH=43\n";
+    await f.store.replaceEnvironment(live);
+    const saved = await f.store.returnHash();
+    const pepper = vi.spyOn(f.store, "passwordPepperHash");
+    const plan = await planAuthenticationReturn(f.store, f.signIn.host);
+    expect(plan).toStrictEqual({ kind: "policy", authMode: "password" });
+    const expected = authenticationChangeReview(
+      live,
+      importServerSetupAuthenticationReview(before),
+    );
+    expect(pepper.mock.calls[0]?.[0] === expected.after).toBe(true);
+    await expect(
+      consumeAuthenticationReturnReview(f.store, { ...plan }),
+    ).rejects.toThrow(returnRefused);
+    await consumeAuthenticationReturnReview(f.store, plan);
+    await expect(
+      consumeAuthenticationReturnReview(f.store, plan),
+    ).rejects.toThrow(returnRefused);
+    expect(f.offline).not.toHaveBeenCalled();
+    expect((await f.store.environment()) === live).toBe(true);
+    expect(await f.store.returnHash()).toBe(saved);
+    expect(await f.store.journal()).toBeNull();
+    expect(f.events).toEqual([]);
+  });
+
+  it.each(["pepper", "owner", "record", "environment", "host", "expiry"])(
+    "invalidates the private password review on %s change",
+    async (change) => {
+      const f = await passwordReturn();
+      const plan = await planAuthenticationReturn(f.store, f.signIn.host);
+      if (change === "pepper") {
+        await chmod(f.pepperPath, 0o600);
+        await writeFile(f.pepperPath, Buffer.alloc(32, 7));
+        await chmod(f.pepperPath, 0o440);
+      }
+      if (change === "owner") f.signIn.db.exec("DELETE FROM local_credentials");
+      if (change === "record")
+        await writeFile(f.returnPath, (await f.read()) + "\n");
+      if (change === "environment")
+        await f.store.replaceEnvironment(f.after + "# edited\n");
+      if (change === "host") f.signIn.host.readHost.mockResolvedValue("other");
+      if (change === "expiry") vi.setSystemTime(Date.now() + 300_000);
+      await expect(
+        consumeAuthenticationReturnReview(f.store, plan),
+      ).rejects.toThrow(returnRefused);
+      expect(f.offline).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "accepted",
+    "rejected",
+    "unbound",
+    "restaged",
+    "other client",
+    "origin",
+    "owner",
+    "missing",
+  ])(
+    "requires fresh acceptance of the still-bound slot after OIDC disable (%s)",
+    async (fault) => {
+      const f = await active();
+      await f.changePolicy(
+        f.after.replace(
+          "AUTH_PASSWORD_ENABLED=true",
+          "AUTH_PASSWORD_ENABLED=false",
+        ),
+      );
+      await f.changePolicy(before);
+      const { host, ownerId, db } = f.signIn;
+      const idp = await retainedProvider(provider, fixtureSecret, fault);
+      vi.stubGlobal("fetch", idp.fetchImpl);
+      if (fault === "unbound") await f.store.replaceOidcSecretBinding(null);
+      if (fault === "restaged") await f.rotate(second);
+      if (fault === "other client")
+        await f.store.replaceOidcSecretBinding(
+          oidcSecretBinding({ ...provider, clientId: "other" }, fixtureSecret),
+        );
+      if (fault === "origin")
+        await f.store.replaceEnvironment(
+          (await f.store.environment()).replaceAll(
+            "renderer.example.test",
+            "changed.example.test",
+          ),
+        );
+      if (fault === "owner") db.exec("UPDATE users SET status='disabled'");
+      if (fault === "missing")
+        await f.store.saveReturn(null, () => Promise.resolve());
+      const saved = await f.store.returnHash();
+      const live = await f.store.environment();
+      const request = planAuthenticationReturn(f.store, host, {
+        ownerId,
+        interact: idp.interact,
+      });
+      if (fault === "accepted") {
+        const plan = await request;
+        expect(plan).toStrictEqual({ kind: "policy", authMode: "oidc" });
+        await consumeAuthenticationReturnReview(f.store, plan);
+        expect(idp.requests).toEqual(["discovery", "retained", "keys"]);
+      } else {
+        await expect(request).rejects.toThrow(returnRefused);
+        expect(idp.requests).toEqual(
+          fault === "rejected" ? ["discovery", "retained"] : [],
+        );
+      }
+      expect((await f.store.environment()) === live).toBe(true);
+      expect(await f.store.returnHash()).toBe(saved);
+      expect(db.prepare("SELECT * FROM web_sessions").all()).toEqual([]);
+    },
+  );
+
+  it("uses the managed slot for policy edits even when a different generation is retained", async () => {
+    const f = await confirmed();
+    await f.rotate(second);
+    await f.changePolicy(f.after.replace("School Account", "Edited"));
+    await f.changePolicy(f.after);
+    const idp = await retainedProvider(provider, second);
+    vi.stubGlobal("fetch", idp.fetchImpl);
+    const { host, ownerId } = f.signIn;
+    const hash = await f.store.returnHash();
+    if (!hash) throw new Error("Missing return record");
+    await expect(
+      verifyRetainedOidc(f.store, hash, ownerId, host, idp.interact),
+    ).rejects.toThrow(refused);
+    await expect(planAuthenticationReturn(f.store, host)).rejects.toThrow(
+      returnRefused,
+    );
+    const ownerPrompt = vi.fn(() =>
+      Promise.resolve({
+        ownerId,
+        interact: idp.interact,
+      }),
+    );
+    const plan = await planAuthenticationReturn(f.store, host, ownerPrompt);
+    expect(ownerPrompt).toHaveBeenCalledExactlyOnceWith();
+    expect(plan).toStrictEqual({ kind: "policy", authMode: "native" });
+    await f.store.replaceOidcSecret(third);
+    await expect(
+      consumeAuthenticationReturnReview(f.store, plan),
+    ).rejects.toThrow(returnRefused);
+    expect(idp.requests).toEqual(["discovery", "retained", "keys"]);
+  });
+
+  async function acceptance(fault = "") {
+    const f = await confirmed(fault === "algorithm");
+    if (fault === "policy")
+      await f.changePolicy(f.after.replace("School Account", "Renamed"));
+    await f.rotate(second);
+    f.events.length = 0;
+    const { db, host, ownerId } = f.signIn;
+    db.exec(`UPDATE web_sessions SET revoked_at=created_at;
+      UPDATE users SET email='owner@example.test'`);
+    const snapshot = async () => ({
+      environment: await f.store.environment(),
+      secret: await f.store.oidcSecret(),
+      binding: await f.store.oidcSecretBinding(),
+      record: await f.store.returnHash(),
+      journal: await f.store.journal(),
+      sessions: db.prepare("SELECT * FROM web_sessions").all(),
+      keys: db.prepare("SELECT * FROM api_keys").all(),
+      users: db.prepare("SELECT * FROM users").all(),
+      identities: db.prepare("SELECT * FROM user_identities").all(),
+      audits: db.prepare("SELECT * FROM audit_logs").all(),
+    });
+    const original = await snapshot();
+    const hash = original.record;
+    if (!hash) throw new Error("Missing retained generation");
+    const idp = await retainedProvider(provider, fixtureSecret, fault);
+    vi.stubGlobal("fetch", idp.fetchImpl);
+    const verify = (
+      interact: Parameters<typeof verifyRetainedOidc>[4] = idp.interact,
+    ) => verifyRetainedOidc(f.store, hash, ownerId, host, interact);
+    const consume = (proof: symbol, target = hash) =>
+      consumeRetainedOidc(f.store, target, ownerId, proof);
+    async function unchanged() {
+      expect(f.events).toEqual([]);
+      expect(isDeepStrictEqual(await snapshot(), original)).toBe(true);
+    }
+    return { f, db, host, idp, verify, consume, unchanged, snapshot };
+  }
+
+  const refused = "Retained OIDC verification failed";
+  const swapFailed = "Retained OIDC return failed";
+  async function retainedReturn(fault = "") {
+    const fixture = await acceptance(fault);
+    const { f, host, idp } = fixture;
+    const oidc = { ownerId: f.signIn.ownerId, interact: idp.interact };
+    const readSlot = vi.fn(() => Promise.resolve("original-slot"));
+    const plan = () =>
+      planRetainedOidcReturn(f.store, { ...host, readSlot }, oidc);
+    const apply = (
+      review: AuthenticationReturnReview,
+      approve: Parameters<typeof applyRetainedOidcReturn>[3] = approveReturn,
+    ) => applyRetainedOidcReturn(f.store, f.host, review, approve);
+    const reopen = () =>
+      new AuthenticationChangeStore(
+        f.environmentPath,
+        f.root,
+        f.store.uid,
+        f.store.gid,
+      );
+    return {
+      ...fixture,
+      plan,
+      apply,
+      readSlot,
+      reopen,
+      slot: join(f.directory, "secrets/oidc-client-secret"),
+      binding: join(f.directory, "secrets/oidc-client-secret-binding"),
+    };
+  }
+
+  it("returns only the accepted slot, discarding even a confirmed outgoing generation", async () => {
+    const { f, idp, plan, apply, snapshot, slot, binding } =
+      await retainedReturn();
+    await expect(f.signIn.confirm()).resolves.toBe(true);
+    const original = await snapshot();
+    const prior = JSON.parse(await f.read()) as {
+      generation: { id: string };
+      retained: { generation: { id: string } };
+    };
+    const writes = vi.spyOn(f.store, "replaceEnvironment");
+    f.provision.mockClear();
+    const review = await plan();
+    const approve = vi.fn(approveReturn);
+    await expect(apply({ ...review }, approve)).rejects.toThrow(swapFailed);
+    await expect(apply(review, approve)).resolves.toBe(true);
+    await expect(apply(review, approve)).rejects.toThrow(swapFailed);
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(approve.mock.calls[0]?.[0]).toBe(review);
+    expect(f.host.requireRecoveryOrdering).toHaveBeenCalledWith(
+      authenticationUnits,
+    );
+    expect(f.events).toEqual([
+      "preflight",
+      ...authenticationUnits.map((unit) => "stop:" + unit),
+      ...authenticationUnits.map((unit) => "start:" + unit),
+      "health",
+    ]);
+    expect(writes).not.toHaveBeenCalled();
+    expect(f.provision).not.toHaveBeenCalled();
+    const after = await snapshot();
+    expect(
+      isDeepStrictEqual(after, {
+        ...original,
+        secret: fixtureSecret,
+        binding: fixtureBinding,
+        record: after.record,
+      }),
+    ).toBe(true);
+    const contents = await f.read();
+    expect(
+      [fixtureSecret, second].some((value) => contents.includes(value)),
+    ).toBe(false);
+    const current = JSON.parse(contents) as {
+      format: string;
+      generation: { id: string; confirmation: unknown };
+    };
+    expect(current.format).toBe("tracking");
+    expect(current.generation.confirmation).toBeNull();
+    expect(
+      [prior.generation.id, prior.retained.generation.id].includes(
+        current.generation.id,
+      ),
+    ).toBe(false);
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual(absent);
+    expect(await readdir(f.root)).toEqual(["return.json"]);
+    for (const [path, mode, gid] of [
+      [slot, 0o440, f.store.gid],
+      [binding, 0o600, f.store.uid],
+      [f.returnPath, 0o600, f.store.uid],
+    ] as const) {
+      const info = await stat(path);
+      expect([info.mode & 0o7777, info.uid, info.gid, info.nlink]).toEqual([
+        mode,
+        f.store.uid,
+        gid,
+        1,
+      ]);
+    }
+    await expect(plan()).rejects.toThrow(returnRefused);
+    expect(idp.requests).toEqual(["discovery", "retained", "keys"]);
+    await expect(f.signIn.confirm()).resolves.toBe(true);
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual({
+      ...absent,
+      currentConfirmed: true,
+    });
+  });
+
+  it.each(["rejected", "offline", "subject", "policy"])(
+    "refuses retained return review before mutation (%s)",
+    async (fault) => {
+      const { plan, unchanged } = await retainedReturn(fault);
+      await expect(plan()).rejects.toThrow(returnRefused);
+      await unchanged();
+    },
+  );
+
+  it("rejects policy-only evidence before interaction or retained approval", async () => {
+    const f = await passwordReturn();
+    const interact = vi.fn();
+    await expect(
+      planRetainedOidcReturn(f.store, f.signIn.host, {
+        ownerId: f.signIn.ownerId,
+        interact,
+      }),
+    ).rejects.toThrow(returnRefused);
+    const policyPlan = await planAuthenticationReturn(f.store, f.signIn.host);
+    const approve = vi.fn(approveReturn);
+    await expect(
+      applyRetainedOidcReturn(f.store, f.host, policyPlan, approve),
+    ).rejects.toThrow(swapFailed);
+    expect(interact).not.toHaveBeenCalled();
+    expect(approve).not.toHaveBeenCalled();
+    expect(f.events).toEqual([]);
+  });
+
+  it.each(["cancel", "copy", "ordering", "inactive", "replaced slot"])(
+    "burns refused retained plans without mutation (%s)",
+    async (fault) => {
+      const { f, apply, plan, unchanged, readSlot } = await retainedReturn();
+      const review = await plan();
+      if (fault === "ordering")
+        f.host.requireRecoveryOrdering = () => {
+          throw new Error(second);
+        };
+      if (fault === "inactive")
+        f.active.delete("latex-renderer-authentication-recovery.service");
+      if (fault === "replaced slot") readSlot.mockResolvedValue("replacement");
+      if (fault === "cancel" || fault === "copy")
+        await expect(
+          apply(review, () =>
+            Promise.resolve(fault === "cancel" ? null : { ...review }),
+          ),
+        ).resolves.toBe(false);
+      else await expect(apply(review)).rejects.toThrow(swapFailed);
+      await expect(apply(review)).rejects.toThrow(swapFailed);
+      await unchanged();
+    },
+  );
+
+  it.each(["secret", "binding", "record", "root"])(
+    "refuses unsafe %s permissions after review",
+    async (fault) => {
+      const { f, plan, apply, slot, binding } = await retainedReturn();
+      const review = await plan();
+      const path =
+        fault === "secret"
+          ? slot
+          : fault === "binding"
+            ? binding
+            : fault === "record"
+              ? f.returnPath
+              : f.root;
+      await chmod(path, fault === "root" ? 0o750 : 0o644);
+      await expect(apply(review)).rejects.toThrow(swapFailed);
+      expect(f.events).toEqual([]);
+      expect((await readFile(slot, "utf8")) === second).toBe(true);
+    },
+  );
+
+  it.each([
+    "owner",
+    "pepper",
+    "record",
+    "expired",
+    "host",
+    "staged secret",
+    "binding rename",
+    "health",
+    "readiness",
+    "commit",
+  ])(
+    "guards both renames and rolls back a failed retained return (%s)",
+    async (fault) => {
+      const { f, plan, apply, db, host, slot } = await retainedReturn("short");
+      const review = await plan();
+      let record = await f.read();
+      const replace = f.store.replaceOidcSecret.bind(f.store);
+      let reached = false;
+      vi.spyOn(f.store, "replaceOidcSecret").mockImplementationOnce(
+        (value, guard) =>
+          replace(value, async () => {
+            reached = true;
+            if (fault === "owner")
+              db.exec("UPDATE users SET status='disabled'");
+            if (fault === "pepper") {
+              await chmod(f.pepperPath, 0o600);
+              await writeFile(f.pepperPath, Buffer.alloc(32, 19));
+              await chmod(f.pepperPath, 0o440);
+            }
+            if (fault === "record") {
+              record += "\n";
+              await writeFile(f.returnPath, record);
+            }
+            if (fault === "expired") vi.setSystemTime(Date.now() + 11_000);
+            if (fault === "host") host.readHost.mockResolvedValue("changed");
+            if (fault === "staged secret") {
+              const temporary = slot + ".server-setup-tmp";
+              await chmod(temporary, 0o600);
+              await writeFile(temporary, third);
+              await chmod(temporary, 0o440);
+            }
+            await guard?.();
+          }),
+      );
+      const writeBinding = f.store.replaceOidcSecretBinding.bind(f.store);
+      const binding = vi.spyOn(f.store, "replaceOidcSecretBinding");
+      if (fault === "binding rename")
+        binding.mockImplementationOnce((value, guard) =>
+          writeBinding(value, async () => {
+            db.exec("UPDATE users SET security_version=security_version+1");
+            await guard?.();
+          }),
+        );
+      f.host.health = () => {
+        if (fault === "health") throw new Error(fixtureSecret);
+        if (fault === "readiness")
+          db.exec("UPDATE users SET status='disabled'");
+      };
+      if (fault === "commit") {
+        const save = f.store.saveJournal.bind(f.store);
+        vi.spyOn(f.store, "saveJournal").mockImplementation((journal, guard) =>
+          save(journal, async () => {
+            if (journal.phase === "committed")
+              vi.setSystemTime(Date.now() + 11_000);
+            await guard?.();
+          }),
+        );
+      }
+      const result = await apply(review).catch((error: unknown) =>
+        String(error),
+      );
+      expect(result).toBe(
+        "Error: Retained OIDC return failed. Check recovery status.",
+      );
+      expect(reached).toBe(true);
+      if (!["binding rename", "health", "readiness", "commit"].includes(fault))
+        expect(binding).not.toHaveBeenCalled();
+      expect((await f.store.oidcSecret()) === second).toBe(true);
+      expect(await f.store.oidcSecretBinding()).toBe(
+        oidcSecretBinding(provider, second),
+      );
+      expect((await f.read()) === record).toBe(true);
+      expect(await f.store.journal()).toBeNull();
+      expect(authenticationUnits.every((unit) => f.active.has(unit))).toBe(
+        true,
+      );
+      await expect(apply(review)).rejects.toThrow(swapFailed);
+    },
+  );
+
+  it("preserves a foreign live slot and blocks recovery until the reviewed pair is restored", async () => {
+    const { f, plan, apply } = await retainedReturn();
+    const review = await plan();
+    const hash = await f.store.returnHash();
+    f.host.requireOwner = () => f.store.replaceOidcSecret(third);
+    await expect(apply(review)).rejects.toThrow(swapFailed);
+    expect((await f.store.oidcSecret()) === third).toBe(true);
+    expect(await f.store.returnHash()).toBe(hash);
+    expect((await f.store.journal())?.phase).toBe("pending");
+    await expect(
+      recoverAuthenticationChange(f.store, f.host),
+    ).rejects.toThrow();
+    await f.store.replaceOidcSecret(second);
+    await expect(recoverAuthenticationChange(f.store, f.host)).resolves.toBe(
+      true,
+    );
+    expect(await f.store.journal()).toBeNull();
+    expect(await f.store.returnHash()).toBe(hash);
+  });
+
+  it.each(["before secret", "between files", "after binding"])(
+    "recovers the previous pair and original return record at boot (%s)",
+    async (fault) => {
+      const { f, apply, plan, reopen, slot, binding } = await retainedReturn();
+      const review = await plan();
+      const record = await f.store.returnHash();
+      // Simulate loss of the process, including its in-process rollback.
+      const interrupt = () => {
+        vi.spyOn(f.store, "initialize").mockRejectedValueOnce(
+          new Error("interrupted"),
+        );
+        throw new Error("interrupted");
+      };
+      if (fault === "before secret")
+        vi.spyOn(f.store, "replaceOidcSecret").mockImplementationOnce(
+          interrupt,
+        );
+      if (fault === "between files")
+        vi.spyOn(f.store, "replaceOidcSecretBinding").mockImplementationOnce(
+          interrupt,
+        );
+      if (fault === "after binding") f.host.health = interrupt;
+      await expect(apply(review)).rejects.toThrow(swapFailed);
+      const reopened = reopen();
+      expect((await reopened.journal())?.phase).toBe("pending");
+      const info = await stat(join(f.root, "journal.json"));
+      expect([info.mode & 0o7777, info.uid, info.nlink]).toEqual([
+        0o600,
+        f.store.uid,
+        1,
+      ]);
+      expect(
+        (await reopened.oidcSecret()) ===
+          (fault === "before secret" ? second : fixtureSecret),
+      ).toBe(true);
+      expect(await reopened.oidcSecretBinding()).toBe(
+        fault === "after binding"
+          ? fixtureBinding
+          : oidcSecretBinding(provider, second),
+      );
+      const temporary =
+        (fault === "before secret" ? slot : binding) + ".server-setup-tmp";
+      const mode = fault === "before secret" ? 0o440 : 0o600;
+      await writeFile(
+        temporary,
+        fault === "before secret" ? fixtureSecret : fixtureBinding,
+        { mode },
+      );
+      await chmod(temporary, mode);
+      for (const unit of authenticationUnits) f.active.delete(unit);
+      await expect(
+        recoverAuthenticationChange(reopened, f.host, true),
+      ).resolves.toBe(true);
+      expect((await reopened.journal())?.phase).toBe("restoring-activation");
+      expect(f.host.queueRecoveryActivation).toHaveBeenCalledOnce();
+      expect((await reopened.oidcSecret()) === second).toBe(true);
+      expect(await reopened.oidcSecretBinding()).toBe(
+        oidcSecretBinding(provider, second),
+      );
+      await expect(stat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(
+        recoverAuthenticationChange(reopened, f.host, false, true),
+      ).resolves.toBe(true);
+      expect(await reopened.journal()).toBeNull();
+      expect(await reopened.returnHash()).toBe(record);
+      expect(authenticationUnits.every((unit) => f.active.has(unit))).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each(["before rename", "after rename", "foreign record", "binding drift"])(
+    "finishes the exact committed activation once without keeping either secret (%s)",
+    async (fault) => {
+      const { f, apply, plan, reopen } = await retainedReturn();
+      const review = await plan();
+      const prior = await f.read();
+      const save = f.store.saveReturn.bind(f.store);
+      vi.spyOn(f.store, "saveReturn").mockImplementationOnce(
+        async (contents, guard) => {
+          if (fault === "after rename") await save(contents, guard);
+          if (fault === "foreign record") {
+            await writeFile(f.returnPath, prior + "\n");
+            await save(contents, guard);
+          }
+          throw new Error("interrupted");
+        },
+      );
+      await expect(apply(review)).rejects.toThrow(swapFailed);
+      const reopened = reopen();
+      const journal = await reopened.journal();
+      expect(journal?.phase).toBe("committed");
+      const id = journal?.returnChange?.generation?.id;
+      expect(id).toBeDefined();
+      expect(
+        [fixtureSecret, second].some((value) =>
+          JSON.stringify(journal).includes(value),
+        ),
+      ).toBe(false);
+      expect((await reopened.oidcSecret()) === fixtureSecret).toBe(true);
+      f.events.length = 0;
+      if (fault === "binding drift")
+        await reopened.replaceOidcSecretBinding(
+          oidcSecretBinding(provider, third),
+        );
+      if (fault === "foreign record" || fault === "binding drift") {
+        await expect(
+          recoverAuthenticationChange(reopened, f.host, true),
+        ).rejects.toThrow();
+        expect(
+          (await f.read()) ===
+            (fault === "foreign record" ? prior + "\n" : prior),
+        ).toBe(true);
+        expect((await reopened.journal())?.phase).toBe("committed");
+        if (fault === "foreign record") await writeFile(f.returnPath, prior);
+        else await reopened.replaceOidcSecretBinding(fixtureBinding);
+      }
+      await expect(
+        recoverAuthenticationChange(reopened, f.host, true),
+      ).resolves.toBe(true);
+      await expect(recoverAuthenticationChange(reopened, f.host)).resolves.toBe(
+        false,
+      );
+      expect(await reopened.returnHash()).toBe(
+        journal?.returnChange?.recordSha256,
+      );
+      const tracked = await f.read();
+      expect(
+        [fixtureSecret, second].some((value) => tracked.includes(value)),
+      ).toBe(false);
+      expect(JSON.parse(tracked)).toMatchObject({
+        format: "tracking",
+        generation: { id, confirmation: null },
+      });
+      expect(await oidcRetentionStatus(reopened)).toStrictEqual(absent);
+      expect(f.events).toEqual([]);
+      expect(await readdir(f.root)).toEqual(["return.json"]);
+    },
+  );
+
+  it("rejects secret swaps before interaction and refuses an already reviewed rotation", async () => {
+    const { f, idp, host, unchanged } = await acceptance();
+    const oidc = { ownerId: f.signIn.ownerId, interact: idp.interact };
+    await expect(
+      planAuthenticationReturn(f.store, host, oidc, true),
+    ).rejects.toThrow(returnRefused);
+    expect(idp.requests).toEqual([]);
+    const plan = await planAuthenticationReturn(f.store, host, oidc);
+    const approve = vi.fn(approveReturn);
+    await expect(
+      applyAuthenticationReturn(f.store, f.host, plan, approve),
+    ).rejects.toThrow(failedReturn);
+    expect(approve).not.toHaveBeenCalled();
+    await unchanged();
+  });
+  it.each(["accepted", "policy"])(
+    "keeps the original rotation constraints (%s)",
+    async (fault) => {
+      const { f, host, idp, unchanged } = await acceptance(fault);
+      const request = planAuthenticationReturn(f.store, host, {
+        ownerId: f.signIn.ownerId,
+        interact: idp.interact,
+      });
+      if (fault === "policy") {
+        await expect(request).rejects.toThrow(returnRefused);
+        expect(idp.requests).toEqual([]);
+      } else {
+        const plan = await request;
+        expect(plan).toStrictEqual({
+          kind: "retained-secret",
+          authMode: "native",
+        });
+        await consumeAuthenticationReturnReview(f.store, plan);
+      }
+      await unchanged();
+    },
+  );
+  it.each(["accepted", "rejected", "expired", "wrong issuer"])(
+    "keeps the paired exchange inside the review without signing in (%s)",
+    async (outcome) => {
+      const { verify, consume, idp, unchanged } = await acceptance();
+      if (outcome === "expired") {
+        const delayedDiscovery: typeof fetch = (input, init) => {
+          vi.setSystemTime(Date.now() + 298_500);
+          return idp.fetchImpl(input, init);
+        };
+        vi.stubGlobal("fetch", delayedDiscovery);
+      }
+      let forwarded: boolean | undefined;
+      const interact = createOidcRecoveryInteraction(
+        async (pairing, browser) => {
+          const start = browser.pair("pairing=" + pairing);
+          if (!start) throw new Error("Missing browser pairing");
+          const { code, state } = await idp.interact(start.authorizationUrl);
+          const cookie = start.setCookie.split(";")[0];
+          const iss = provider.issuer + "/";
+          const search = new URLSearchParams(
+            outcome === "wrong issuer" ? { state, code, iss } : { state, code },
+          ).toString();
+          if (outcome === "expired") vi.setSystemTime(Date.now() + 1500);
+          forwarded = browser.callback(
+            search,
+            outcome === "rejected" ? undefined : cookie,
+          );
+        },
+      );
+      if (outcome === "accepted") {
+        await consume(await verify(interact));
+        expect(idp.requests).toEqual(["discovery", "retained", "keys"]);
+      } else {
+        await expect(verify(interact)).rejects.toEqual(new Error(refused));
+        expect(idp.requests).toEqual(["discovery"]);
+      }
+      expect(forwarded).toBe(outcome === "accepted");
+      await unchanged();
+    },
+  );
+
+  it
+    .skipIf(process.platform !== "linux")
+    .each(["absent", "exact", "case change"])(
+    "checks callback iss against the locked target before exchange over IPC (%s)",
+    async (variant) => {
+      const { f, verify, consume, idp, unchanged } = await acceptance();
+      const run = f.directory;
+      const { uid, gid } = await stat(run);
+      const endpoint = recoveryEndpoint(gid, { run, uid });
+      const client = createOidcRecoveryClient(endpoint);
+      let delivered: Promise<boolean> | undefined;
+      const interact = createOidcRecoveryServer(async (pairing) => {
+        const start = await client.pair("pairing=" + pairing);
+        if (!start) throw new Error("Missing browser pairing");
+        const { state, code } = await idp.interact(start.authorizationUrl);
+        const query = new URLSearchParams({ state, code });
+        if (variant !== "absent")
+          query.set(
+            "iss",
+            variant === "exact"
+              ? provider.issuer
+              : provider.issuer.replace("id.", "ID."),
+          );
+        delivered = client.callback(
+          query.toString(),
+          start.setCookie.split(";")[0],
+        );
+        await delivered;
+      }, endpoint);
+      if (variant === "case change") {
+        await expect(verify(interact)).rejects.toEqual(new Error(refused));
+        expect(idp.requests).toEqual(["discovery"]);
+      } else {
+        await consume(await verify(interact));
+        expect(idp.requests).toEqual(["discovery", "retained", "keys"]);
+      }
+      expect(await delivered).toBe(variant !== "case change");
+      await unchanged();
+    },
+  );
+
+  it("exchanges only the retained secret and consumes the proof once without signing in", async () => {
+    const { verify, consume, idp, unchanged } = await acceptance();
+    const proof = await verify();
+    expect(idp.requests).toEqual(["discovery", "retained", "keys"]);
+    expect(JSON.stringify({ proof })).toBe("{}");
+    await expect(consume(Symbol())).rejects.toThrow(refused);
+    const first = consume(proof);
+    await expect(consume(proof)).rejects.toThrow(refused);
+    await expect(first).resolves.toBeUndefined();
+    await unchanged();
+  });
+
+  it.each([
+    "offline",
+    "discovery",
+    "transport",
+    "state",
+    "cookie",
+    "denied",
+    "rejected",
+    "unavailable",
+    "grant",
+    "mixed",
+    "partial",
+    "missing",
+    "signature",
+    "algorithm",
+    "issuer",
+    "audience",
+    "azp",
+    "nonce",
+    "subject",
+  ])(
+    "refuses provider evidence (%s) without exposing private details",
+    async (fault) => {
+      const { verify, idp, unchanged } = await acceptance(fault);
+      const logged = vi.fn();
+      for (const method of ["log", "warn", "error", "info"] as const)
+        vi.spyOn(console, method).mockImplementation(() => {
+          logged();
+        });
+      await expect(verify()).rejects.toEqual(new Error(refused));
+      expect(logged).not.toHaveBeenCalled();
+      const beforeExchange = [
+        "offline",
+        "discovery",
+        "transport",
+        "state",
+        "cookie",
+        "denied",
+      ];
+      expect(idp.requests.includes("retained")).toBe(
+        !beforeExchange.includes(fault),
+      );
+      await unchanged();
+    },
+  );
+
+  it("rejects a callback from a previous review and a changed target before exchange", async () => {
+    const { verify, idp, f } = await acceptance();
+    let replay = idp.interact;
+    await verify(async (url) => {
+      const response = await idp.interact(url);
+      replay = () => Promise.resolve(response);
+      return response;
+    });
+    await expect(verify(replay)).rejects.toThrow(refused);
+    await expect(
+      verify(async (url) => {
+        await f.rotate(third);
+        return idp.interact(url);
+      }),
+    ).rejects.toThrow(refused);
+    expect(idp.requests).toEqual([
+      "discovery",
+      "retained",
+      "keys",
+      "discovery",
+      "discovery",
+    ]);
+  });
+
+  it("expires the interaction before sending a late code to the provider", async () => {
+    const { verify, idp, unchanged } = await acceptance();
+    await expect(
+      verify((url) => {
+        vi.setSystemTime(Date.now() + 300_000);
+        return idp.interact(url);
+      }),
+    ).rejects.toThrow(refused);
+    expect(idp.requests).toEqual(["discovery"]);
+    await unchanged();
+  });
+
+  it.each(["policy", "disabled", "unlinked", "role", "origin"])(
+    "requires the original policy and an active registered owner before discovery (%s)",
+    async (fault) => {
+      const { db, verify, idp, f } = await acceptance(fault);
+      if (fault === "disabled") db.exec("UPDATE users SET status='disabled'");
+      if (fault === "unlinked") db.exec("DELETE FROM user_identities");
+      if (fault === "role") db.exec("UPDATE users SET role='admin'");
+      if (fault === "origin")
+        await f.store.replaceEnvironment(
+          f.after.replaceAll("renderer.example.test", "other.example.test"),
+        );
+      await expect(verify()).rejects.toThrow(refused);
+      expect(idp.requests).toEqual([]);
+    },
+  );
+
+  it.each([
+    "expired",
+    "short",
+    "review",
+    "version",
+    "host",
+    "generation",
+    "environment",
+    "slot",
+  ])("burns a stale proof at consumption (%s)", async (fault) => {
+    const { db, verify, consume, host, f } = await acceptance(fault);
+    const proof = await verify();
+    if (fault === "expired") vi.setSystemTime(Date.now() + 300_000);
+    if (fault === "short") vi.setSystemTime(Date.now() + 11_000);
+    if (fault === "version")
+      db.exec("UPDATE users SET security_version=security_version+1");
+    if (fault === "host") host.readHost.mockResolvedValue("other");
+    if (fault === "generation") {
+      await f.rotate(third);
+      await f.rotate(second);
+    }
+    if (fault === "environment")
+      await f.store.replaceEnvironment(f.after + "# edited\n");
+    if (fault === "slot") await f.store.replaceOidcSecret(third);
+    await expect(
+      consume(proof, fault === "review" ? "0".repeat(64) : undefined),
+    ).rejects.toThrow(refused);
+    await expect(consume(proof)).rejects.toThrow(refused);
+  });
+
+  it("starts tracking an installed slot without trusting earlier login metadata", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = await fixture();
+    await f.store.replaceEnvironment(f.after);
+    const signIn = ownerLogins(f);
+    await signIn.login();
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual(absent);
+    await expect(signIn.confirm(() => Promise.resolve())).rejects.toThrow(
+      /Fresh owner/,
+    );
+    expect(signIn.approve).not.toHaveBeenCalled();
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual(absent);
+    expect(await signIn.confirm()).toBe(true);
+    expect((await oidcRetentionStatus(f.store)).currentConfirmed).toBe(true);
+  });
+
+  it("never promotes two successive secrets without an owner login", async () => {
+    const f = await active();
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual(absent);
+    await f.rotate(second);
+    await f.changePolicy(f.after.replace("School Account", "Updated Account"));
+    await f.rotate(third);
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual(absent);
+    for (const value of [fixtureSecret, second, third])
+      expect(await f.read()).not.toContain(value);
+  });
+
+  it("does not rebind a confirmed generation to a later display name", async () => {
+    const f = await confirmed();
+    const edited = f.after.replace("School Account", "Updated Account");
+    await f.changePolicy(edited);
+    expect((await oidcRetentionStatus(f.store)).currentConfirmed).toBe(true);
+    await f.rotate(second);
+    expect(JSON.parse(await f.read())).toMatchObject({
+      previous: importServerSetupAuthenticationReview(edited),
+      retained: {
+        secret: fixtureSecret,
+        generation: { confirmation: { policy: review } },
+      },
+    });
+  });
+
+  it("cannot bypass generation tracking with an unbound preparation", async () => {
+    const f = await confirmed();
+    await expect(
+      applyOwnerPreparation(
+        f.store,
+        f.host,
+        {
+          before: f.after,
+          secretBefore: fixtureSecret,
+          secretAfter: second,
+        },
+        f.provision,
+      ),
+    ).rejects.toThrow(/provider binding/);
+    expect(f.provision).not.toHaveBeenCalled();
+    expect(await f.store.oidcSecret()).toBe(fixtureSecret);
+    expect((await oidcRetentionStatus(f.store)).currentConfirmed).toBe(true);
+  });
+
+  it("rejects a preactivation login even after reactivating the same secret", async () => {
+    const f = await active();
+    await f.signIn.login();
+    vi.setSystemTime(Date.now() + 1000);
+    await f.rotate(second);
+    await f.rotate(fixtureSecret);
+    const saved = await f.read();
+    await expect(f.signIn.confirm(() => Promise.resolve())).rejects.toThrow(
+      /Fresh owner/,
+    );
+    expect(f.signIn.approve).not.toHaveBeenCalled();
+    expect(await f.read()).toBe(saved);
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual(absent);
+  });
+
+  it.each(["same instant", "future", "multiple logins"])(
+    "rejects ambiguous login timing (%s)",
+    async (kind) => {
+      const f = await active();
+      const { confirm, login, approve } = f.signIn;
+      await expect(
+        confirm(async () => {
+          if (kind === "same instant") vi.setSystemTime(Date.now() - 1000);
+          await login();
+          if (kind === "future") vi.setSystemTime(Date.now() - 500);
+          if (kind === "multiple logins") await login();
+        }),
+      ).rejects.toThrow(/Fresh owner/);
+      expect(approve).not.toHaveBeenCalled();
+      expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+    },
+  );
+
+  it("requires a new sign-in and a one-use local approval for the same review", async () => {
+    const f = await active();
+    const { approve, confirm } = f.signIn;
+    approve.mockResolvedValueOnce(null);
+    expect(await confirm()).toBe(false);
+    const previous = approve.mock.calls[0]?.[0];
+    if (!previous) throw new Error("Missing local approval request");
+    await expect(confirm(() => Promise.resolve())).rejects.toThrow(
+      /Fresh owner/,
+    );
+    approve.mockResolvedValueOnce(previous);
+    expect(await confirm()).toBe(false);
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual(absent);
+    expect(await confirm()).toBe(true);
+    const published = await f.read();
+    const waitForSignIn = vi.fn(f.signIn.login);
+    const save = vi.spyOn(f.store, "saveReturn");
+    expect(await confirm(waitForSignIn)).toBe(true);
+    expect(waitForSignIn).not.toHaveBeenCalled();
+    expect(approve).toHaveBeenCalledTimes(3);
+    expect(save).not.toHaveBeenCalled();
+    expect(await f.read()).toBe(published);
+    expect(await oidcRetentionStatus(f.store)).toStrictEqual({
+      ...absent,
+      currentConfirmed: true,
+    });
+    expect(await f.read()).not.toMatch(
+      /fixture-owner|identity_|user_|audit_|token_hash|csrf_hash/,
+    );
+  });
+
+  it.each([
+    ["role", "UPDATE users SET role='admin'"],
+    ["disabled", "UPDATE users SET status='disabled'"],
+    ["method", "UPDATE web_sessions SET auth_mode='password'"],
+    [
+      "provider",
+      "UPDATE user_identities SET issuer='https://other.example.test'",
+    ],
+    ["version", "UPDATE users SET security_version=security_version+1"],
+    ["revocation", "UPDATE web_sessions SET revoked_at=created_at"],
+    ["expiry", "UPDATE web_sessions SET idle_expires_at=created_at"],
+    ["session repair", "DELETE FROM audit_logs WHERE action='auth.login'"],
+  ])(
+    "rejects mismatched or invalid evidence before approval (%s)",
+    async (_, change) => {
+      const f = await active();
+      const { confirm, login, db, approve } = f.signIn;
+      await expect(
+        confirm(async () => {
+          await login();
+          db.exec(change);
+        }),
+      ).rejects.toThrow(/Fresh owner/);
+      expect(approve).not.toHaveBeenCalled();
+      expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+    },
+  );
+
+  it.each([
+    "actor",
+    "failure",
+    "identityId",
+    "issuer",
+    "clientId",
+    "generationId",
+  ])("refuses login audit evidence with a different %s", async (field) => {
+    const f = await active();
+    const { database, confirm, approve } = f.signIn;
+    const audit = database.audit.bind(database);
+    vi.spyOn(database, "audit").mockImplementationOnce((event) => {
+      if (field === "actor") audit({ ...event, actorId: "other" });
+      else if (field === "failure") audit({ ...event, result: "failure" });
+      else
+        audit({ ...event, metadata: { ...event.metadata, [field]: "other" } });
+    });
+    await expect(confirm()).rejects.toThrow(/Fresh owner/);
+    expect(approve).not.toHaveBeenCalled();
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+  });
+
+  it("refuses a fork that reused the audit sequence after restore", async () => {
+    const f = await active();
+    const { confirm, login, db, approve } = f.signIn;
+    await login();
+    await expect(
+      confirm(async () => {
+        db.exec(
+          "UPDATE audit_export_sequence SET token=lower(hex(randomblob(32)))",
+        );
+        await login();
+      }),
+    ).rejects.toThrow(/checkpoint anchor/);
+    expect(approve).not.toHaveBeenCalled();
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+  });
+
+  it("rechecks the same session at the final return file rename", async () => {
+    const f = await active();
+    const saved = await f.read();
+    const save = f.store.saveReturn.bind(f.store);
+    vi.spyOn(f.store, "saveReturn").mockImplementationOnce(
+      (contents, beforeRename) =>
+        save(contents, async () => {
+          f.signIn.db.exec(
+            "UPDATE web_sessions SET token_hash=lower(hex(randomblob(32)))",
+          );
+          await beforeRename();
+        }),
+    );
+    await expect(f.signIn.confirm()).rejects.toThrow(/Fresh owner/);
+    expect(f.signIn.approve).toHaveBeenCalledOnce();
+    expect(await f.read()).toBe(saved);
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+  });
+
+  it.each([
+    "host",
+    "restore",
+    "rotation",
+    "policy",
+    "client",
+    "expiration",
+    "revocation",
+  ])(
+    "rechecks %s after the administrator reviews the login",
+    async (change) => {
+      const f = await active();
+      const { approve, confirm, host, db } = f.signIn;
+      approve.mockImplementationOnce(async (review) => {
+        if (change === "host") host.readHost.mockResolvedValue("other-host");
+        if (change === "restore") {
+          await rename(host.databasePath, host.databasePath + ".old");
+          await writeFile(host.databasePath, "replacement");
+        }
+        if (change === "rotation") await f.rotate(second);
+        if (change === "policy")
+          await f.changePolicy(f.after.replace("School Account", "Renamed"));
+        if (change === "client")
+          await f.store.replaceEnvironment(
+            f.after.replace("fixture-client", "other-client"),
+          );
+        if (change === "expiration") vi.setSystemTime(Date.now() + 300_000);
+        if (change === "revocation")
+          db.exec("UPDATE web_sessions SET revoked_at=created_at");
+        return review;
+      });
+      await expect(confirm()).rejects.toThrow(
+        /Fresh owner|return evidence|Stage the target/,
+      );
+      expect(approve).toHaveBeenCalledOnce();
+      expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+    },
+  );
+
+  it("cancels an expired login window before requesting approval", async () => {
+    const f = await active();
+    await expect(
+      f.signIn.confirm(async () => {
+        await f.signIn.login();
+        vi.setSystemTime(Date.now() + 300_000);
+      }),
+    ).rejects.toMatchObject({ code: "OIDC_CANCELLED" });
+    expect(f.signIn.approve).not.toHaveBeenCalled();
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+  });
+
+  it("keeps the original confirmed policy across display edits and unconfirmed rotations", async () => {
+    const f = await confirmed();
+    await f.rotate(second);
+    const status = await oidcRetentionStatus(f.store);
+    expect(status.since).toMatch(/^\d{4}-.*Z$/);
+    expect(status).toStrictEqual({
+      present: true,
+      since: status.since,
+      currentConfirmed: false,
+    });
+    const first = {
+      secret: fixtureSecret,
+      generation: {
+        binding: fixtureBinding,
+        confirmation: {
+          policy: review,
+          policySha256: createHash("sha256")
+            .update(JSON.stringify(review))
+            .digest("hex"),
+        },
+      },
+      since: status.since,
+    };
+    expect(JSON.parse(await f.read())).toMatchObject({
+      previous: review,
+      retained: first,
+    });
+    const edited = f.after.replace("School Account", "Updated Account");
+    await f.changePolicy(edited);
+    expect(await oidcRetentionStatus(f.store)).toEqual(status);
+    await f.rotate(third);
+    expect(JSON.parse(await f.read())).toMatchObject({ retained: first });
+    expect(await f.read()).not.toContain(second);
+    expect(await oidcRetentionStatus(f.store)).toEqual(status);
+
+    expect(await f.signIn.confirm()).toBe(true);
+    expect(await oidcRetentionStatus(f.store)).toEqual({
+      ...status,
+      currentConfirmed: true,
+    });
+    await f.rotate(fourth);
+    expect(JSON.parse(await f.read())).toMatchObject({
+      retained: {
+        secret: third,
+        generation: {
+          binding: oidcSecretBinding(provider, third),
+          confirmation: {
+            policy: importServerSetupAuthenticationReview(edited),
+          },
+        },
+      },
+    });
+    expect(await f.read()).not.toContain(fixtureSecret);
+    expect(await f.store.oidcSecret()).toBe(fourth);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("publishes confirmation atomically and rechecks the active slot", async () => {
+    const f = await active();
+    const saved = await f.read();
+    vi.spyOn(f.store, "saveReturn").mockRejectedValueOnce(
+      new Error("interrupted"),
+    );
+    await expect(f.signIn.confirm()).rejects.toThrow(/interrupted/);
+    expect(await f.read()).toBe(saved);
+    await expect(
+      f.signIn.confirm(async () => {
+        await f.signIn.login();
+        await f.store.replaceOidcSecret(second);
+        await f.store.replaceOidcSecretBinding(
+          oidcSecretBinding(provider, second),
+        );
+      }),
+    ).rejects.toThrow(/return evidence/);
+    expect(await f.read()).toBe(saved);
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+  });
+
+  it("retries confirmation after rename without consuming a second login", async () => {
+    const f = await active();
+    const observe = vi.fn(f.signIn.login);
+    vi.spyOn(ServerInstallStore.prototype, "sync").mockRejectedValueOnce(
+      new Error("sync interrupted"),
+    );
+    await expect(f.signIn.confirm(observe)).rejects.toThrow(/sync interrupted/);
+    const published = await f.read();
+    const sync = vi.spyOn(f.store, "sync");
+    expect(await f.signIn.confirm(observe)).toBe(true);
+    expect(sync).toHaveBeenCalledWith(f.root);
+    expect(observe).toHaveBeenCalledOnce();
+    expect(f.signIn.approve).toHaveBeenCalledOnce();
+    expect(await f.read()).toBe(published);
+    expect((await oidcRetentionStatus(f.store)).currentConfirmed).toBe(true);
+  });
+
+  it("removes the retained secret on disable and ignores inactive preparations", async () => {
+    const f = await confirmed();
+    await f.rotate(second);
+    await f.changePolicy(before);
+    const removed = await f.read();
+    expect(removed).not.toContain(fixtureSecret);
+    expect(removed).not.toContain(second);
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+    await f.rotate(third);
+    await f.rotate(fourth, { ...provider, clientId: "other-client" });
+    expect(await f.read()).toBe(removed);
+    expect(await f.store.oidcSecret()).toBe(fourth);
+  });
+
+  it("binds a legacy live secret to its policy and rejects altered retained material", async () => {
+    const f = await confirmed();
+    await f.store.replaceOidcSecretBinding(null);
+    await f.rotate(second);
+    const saved = await f.read();
+    expect(JSON.parse(saved)).toMatchObject({
+      retained: {
+        secret: fixtureSecret,
+        generation: { binding: fixtureBinding },
+      },
+    });
+    for (const changed of [
+      saved.replace("fixture-client", "other-client"),
+      saved.replace("School Account", "Other Account"),
+      saved.replace(fixtureSecret, fourth),
+    ]) {
+      await writeFile(f.returnPath, changed);
+      await expect(oidcRetentionStatus(f.store)).rejects.toThrow(
+        "Invalid authentication return record",
+      );
+      await expect(f.rotate(third)).rejects.toThrow(
+        "Invalid authentication return record",
+      );
+      expect(await f.store.oidcSecret()).toBe(second);
+    }
+  });
+
+  it.each(["issuer", "client", "policy", "slot"])(
+    "refuses a mismatched %s before starting rotation",
+    async (mismatch) => {
+      const f = await confirmed();
+      await f.rotate(second);
+      const saved = await f.read();
+      if (mismatch === "policy")
+        await f.store.replaceEnvironment(
+          f.after.replace("School Account", "Outside Edit"),
+        );
+      if (mismatch === "slot") {
+        await f.store.replaceOidcSecret(fourth);
+        await f.store.replaceOidcSecretBinding(
+          oidcSecretBinding(provider, fourth),
+        );
+      }
+      const target = {
+        issuer:
+          mismatch === "issuer"
+            ? "https://other.example.test"
+            : provider.issuer,
+        clientId: mismatch === "client" ? "other-client" : provider.clientId,
+      };
+      f.events.length = 0;
+      await expect(f.rotate(third, target)).rejects.toThrow(/return evidence/);
+      expect(f.events).toEqual([]);
+      expect(f.provision).toHaveBeenCalledOnce();
+      expect(await f.store.journal()).toBeNull();
+      expect(await f.read()).toBe(saved);
+    },
+  );
+
+  it("rolls back a failed rotation without replacing retained material", async () => {
+    const f = await confirmed();
+    await f.rotate(second);
+    const saved = await f.read();
+    f.provision.mockRejectedValueOnce(new Error("fixture failure"));
+    await expect(f.rotate(third)).rejects.toThrow(/fixture failure/);
+    expect(await f.store.oidcSecret()).toBe(second);
+    expect(await f.read()).toBe(saved);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("discards locally without promoting an unconfirmed credential or deleting the live slot", async () => {
+    const f = await confirmed();
+    await f.rotate(second);
+    const used = await f.store.returnHash();
+    if (!used) throw new Error("Expected a return record");
+    await discardRetainedOidc(f.store);
+    await discardRetainedOidc(f.store);
+    expect(await f.store.oidcSecret()).toBe(second);
+    expect(await f.read()).not.toContain(fixtureSecret);
+    await f.rotate(third);
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+    expect(await f.read()).not.toContain(second);
+    await expect(completeAuthenticationReturn(f.store, used)).rejects.toThrow(
+      /return evidence/,
+    );
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  async function retainedDuringRecovery() {
+    const f = await confirmed();
+    await f.rotate(second);
+    // Interrupt the next rotation between commit and return.json publication.
+    vi.spyOn(f.store, "saveReturn").mockRejectedValueOnce(
+      new Error("interrupted"),
+    );
+    await expect(f.rotate(third)).rejects.toThrow("interrupted");
+    const record = await f.read();
+    const journal = await f.store.journal();
+    expect(journal).toMatchObject({
+      format: 3,
+      phase: "committed",
+      secretBefore: second,
+      secretAfter: third,
+      returnChange: { retained: { secret: fixtureSecret } },
+    });
+    expect(record).toContain(fixtureSecret);
+    expect(record).toContain(fixtureBinding);
+    expect(JSON.stringify(journal)).toContain("never-export-private-value");
+    const { retained } = JSON.parse(record) as {
+      retained: {
+        generation: { id: string; confirmation: { policySha256: string } };
+      };
+    };
+    const markers = [
+      fixtureSecret,
+      second,
+      third,
+      "never-export-private-value",
+      fixtureBinding,
+      retained.generation.id,
+      retained.generation.confirmation.policySha256,
+      "authentication-transaction",
+      "return.json",
+      "journal.json",
+    ];
+    function expectPublic(bytes: Buffer | string) {
+      for (const marker of markers) expect(bytes.includes(marker)).toBe(false);
+    }
+    return { f, record, journal, expectPublic };
+  }
+
+  it.runIf(process.platform === "linux")(
+    "excludes private OIDC recovery files from the snapshot, tar, manifest and backup logs",
+    async () => {
+      const { f, expectPublic } = await retainedDuringRecovery();
+      // Put the protected files inside the candidate storage tree, alongside
+      // the live database containing the actual owner login and audit event.
+      const destination = join(f.directory, "backups");
+      await mkdir(destination);
+      const created = spawnSync(
+        process.execPath,
+        [resolve("deploy/scripts/backup.mjs"), "--create-only"],
+        {
+          cwd: f.directory,
+          encoding: "utf8",
+          timeout: 15_000,
+          env: {
+            PATH: readableBackupPath(f.directory),
+            TMPDIR: f.directory,
+            DATABASE_PATH: f.signIn.host.databasePath,
+            STORAGE_ROOT: f.directory,
+            BACKUP_DIRECTORY: destination,
+            BACKUP_AGE_RECIPIENT_FILE: join(f.directory, "recipient"),
+          },
+        },
+      );
+      expectPublic(created.stdout + created.stderr);
+      expect(created.status, created.stderr).toBe(0);
+      expect(created.stdout).toContain("backup.completed");
+      const files = (await readdir(destination)).filter((name) =>
+        name.endsWith(".tar.age"),
+      );
+      expect(files).toHaveLength(1);
+      const archive = join(destination, files[0] ?? "");
+      expectPublic(await readFile(archive));
+      const entries = spawnSync("tar", ["-tf", archive], { encoding: "utf8" });
+      expect(entries.status).toBe(0);
+      expect(entries.stdout.trim().split("\n").sort()).toEqual([
+        "manifest.json",
+        "renderer.sqlite3",
+      ]);
+      const manifest = spawnSync("tar", ["-xOf", archive, "manifest.json"], {
+        encoding: "utf8",
+      });
+      expect(manifest.status).toBe(0);
+      expectPublic(manifest.stdout);
+      expect(JSON.parse(manifest.stdout)).toMatchObject({
+        format: 2,
+        database: { name: "renderer.sqlite3" },
+      });
+      const snapshot = spawnSync("tar", ["-xOf", archive, "renderer.sqlite3"], {
+        maxBuffer: 32 * 1024 ** 2,
+      });
+      expect(snapshot.status).toBe(0);
+      expect(snapshot.stdout.includes("auth.login")).toBe(true);
+      expectPublic(snapshot.stdout);
+    },
+    25_000,
+  );
+
+  it("publishes only safe recovery status, setup diagnostics and service log fields", async () => {
+    const logs: string[] = [];
+    for (const method of ["log", "warn", "error", "info"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logs.push(format(...args));
+      });
+    }
+    const { f, record, journal, expectPublic } = await retainedDuringRecovery();
+    const privateFailure = new Error(record + JSON.stringify(journal));
+    // Substitute only the fixed /etc store read, retaining the status projection.
+    vi.spyOn(
+      AuthenticationChangeStore.prototype,
+      "journal",
+    ).mockResolvedValueOnce(journal);
+    const status = await authenticationChangeStatus();
+    expect(status).toStrictEqual({ format: 3, phase: "committed" });
+    const current = importServerSetupReview(f.after + managedRuntime);
+    const diagnostics = await readSetupDiagnostics({
+      readHost: () =>
+        Promise.resolve({
+          current,
+          overrides: {},
+          configuredEnvironment: [],
+          record,
+          journal,
+        }),
+      ownerReady: () => {
+        throw privateFailure;
+      },
+      run: () => {
+        throw privateFailure;
+      },
+      readResources: () => {
+        throw privateFailure;
+      },
+      stat: (path) => stat(join(f.directory, "secrets", basename(path))),
+    });
+    expect(diagnostics?.ownerReady).toBeNull();
+    expect(diagnostics?.credentials).toContainEqual({
+      id: "oidc-client-secret",
+      ready: true,
+    });
+    expect(diagnostics?.services).toContainEqual({
+      service: "latex-renderer-api.service",
+      state: "unknown",
+    });
+    const failure = authenticationFailureDiagnostic(privateFailure);
+    expect(failure).toContain("[phase=unknown]");
+    expectPublic(JSON.stringify({ status, diagnostics, failure }));
+    for (const channel of ["remote-mcp", "renderer-worker"] as const) {
+      const write = diagnosticWriter(f.directory, channel);
+      write({
+        event: "fixture.failed",
+        outcome: "failed",
+        record,
+        journal,
+        secret: fixtureSecret,
+        error: privateFailure,
+        message: privateFailure.message,
+      });
+      await write.flush();
+      const line = await readFile(
+        join(f.directory, "diagnostics", channel + ".jsonl"),
+        "utf8",
+      );
+      expectPublic(line);
+      expect(JSON.parse(line)).toStrictEqual({
+        event: "fixture.failed",
+        outcome: "failed",
+        time: expect.any(String) as unknown,
+      });
+    }
+    expectPublic(logs.join("\n"));
+  });
+
+  it("binds discard consent to the exact retained generation before journaling", async () => {
+    const f = await confirmed();
+    await f.rotate(second);
+    const original = await f.read();
+    const { since } = await oidcRetentionStatus(f.store);
+    await expect(
+      discardRetainedOidc(f.store, () => Promise.resolve(false)),
+    ).resolves.toBe("cancelled");
+    expect(await f.read()).toBe(original);
+    await expect(
+      discardRetainedOidc(f.store, async (reviewed) => {
+        expect(reviewed).toBe(since);
+        await f.signIn.confirm();
+        await f.rotate(third);
+        return true;
+      }),
+    ).rejects.toMatchObject({ code: "STALE_APPROVAL" });
+    expect(await f.read()).toContain(second);
+    expect(await f.store.journal()).toBeNull();
+    const approve = vi.fn(() => Promise.resolve(true));
+    expect(await discardRetainedOidc(f.store, approve)).toBe("discarded");
+    expect(await discardRetainedOidc(f.store, approve)).toBe("unchanged");
+    expect(approve).toHaveBeenCalledOnce();
+    expect(await f.read()).not.toContain(second);
+    expect(await f.store.oidcSecret()).toBe(third);
+  });
+
+  const moved = (text: string) =>
+    text.replaceAll("renderer.example.test", "new.example.test");
+
+  it.each(["rotation", "removal", "discard"])(
+    "allows independent %s after an address change without approving an old address return",
+    async (operation) => {
+      const f = await confirmed();
+      await f.rotate(second);
+      const original = await f.store.returnHash();
+      if (!original) throw new Error("Missing return record");
+      await f.store.replaceEnvironment(moved(f.after));
+      await expect(
+        completeAuthenticationReturn(f.store, original),
+      ).rejects.toThrow(/return evidence/);
+      if (operation === "rotation") {
+        await f.rotate(third);
+        expect(JSON.parse(await f.read())).toMatchObject({
+          previous: importServerSetupAuthenticationReview(moved(f.after)),
+          retained: {
+            secret: fixtureSecret,
+            generation: { confirmation: { policy: review } },
+          },
+        });
+        expect(await f.read()).not.toContain(second);
+        const updated = await f.store.returnHash();
+        if (!updated) throw new Error("Missing return record");
+        await expect(
+          completeAuthenticationReturn(f.store, updated),
+        ).rejects.toThrow(/return evidence/);
+      } else {
+        if (operation === "removal") await f.changePolicy(moved(before));
+        else await discardRetainedOidc(f.store);
+        expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+        expect(await f.read()).not.toContain(fixtureSecret);
+      }
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
+
+  it("follows the validated renderer and optional Admin API URLs across address changes", async () => {
+    const f = await confirmed();
+    const published =
+      moved(f.after) + "ADMIN_API_URL=https://new.example.test\n";
+    await f.store.replaceEnvironment(published);
+    expect((await oidcRetentionStatus(f.store)).currentConfirmed).toBe(true);
+    await f.rotate(second);
+    const retained = await oidcRetentionStatus(f.store);
+    expect(retained.present).toBe(true);
+
+    const next = published.replaceAll("new.example.test", "next.example.test");
+    await f.store.replaceEnvironment(next.replace(/^ADMIN_API_URL=.*\n/m, ""));
+    await expect(f.rotate(third)).rejects.toThrow(/return evidence/);
+    await f.store.replaceEnvironment(next);
+    await f.rotate(third);
+    expect(await oidcRetentionStatus(f.store)).toEqual(retained);
+    expect(JSON.parse(await f.read())).toMatchObject({
+      previous: importServerSetupAuthenticationReview(next),
+      retained: { secret: fixtureSecret },
+    });
+  });
+
+  it("rejects a mismatched Admin API URL or deployment mode during an address change", async () => {
+    const f = await confirmed();
+    const original = await f.read();
+    await f.store.replaceEnvironment(
+      moved(f.after) + "ADMIN_API_URL=https://renderer.example.test\n",
+    );
+    await expect(f.rotate(second)).rejects.toThrow(/ADMIN_API_URL/);
+    await f.store.replaceEnvironment(
+      moved(f.after).replace(
+        "DEPLOYMENT_MODE=standalone",
+        "DEPLOYMENT_MODE=cloudflare",
+      ),
+    );
+    await expect(f.rotate(second)).rejects.toThrow(/return evidence/);
+    expect(await f.read()).toBe(original);
+    expect(f.provision).not.toHaveBeenCalled();
+  });
+
+  it("still rejects sign-in policy or credential drift alongside an address change", async () => {
+    const f = await confirmed();
+    await f.store.replaceEnvironment(
+      moved(f.after).replace("School Account", "Outside Edit"),
+    );
+    await expect(f.rotate(second)).rejects.toThrow(/return evidence/);
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+    await f.store.replaceEnvironment(moved(f.after));
+    expect((await oidcRetentionStatus(f.store)).currentConfirmed).toBe(true);
+    await f.store.replaceOidcSecret(third);
+    await f.store.replaceOidcSecretBinding(oidcSecretBinding(provider, third));
+    await expect(f.changePolicy(moved(before))).rejects.toThrow(
+      /return evidence/,
+    );
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+  });
+
+  it.each(["rotate", "remove", "discard", "complete"])(
+    "finishes interrupted %s from a reopened store",
+    async (action) => {
+      const f = await confirmed();
+      if (action !== "rotate") await f.rotate(second);
+      const original = await f.read();
+      const used = await f.store.returnHash();
+      if (!used) throw new Error("Expected a return record");
+      const temporary = f.returnPath + ".server-setup-tmp";
+      vi.spyOn(f.store, "saveReturn").mockImplementationOnce(async () => {
+        await writeFile(temporary, "partial", { mode: 0o600 });
+        throw new Error("fixture interruption");
+      });
+      const operation =
+        action === "rotate"
+          ? f.rotate(second)
+          : action === "remove"
+            ? f.changePolicy(before)
+            : action === "complete"
+              ? completeAuthenticationReturn(f.store, used)
+              : discardRetainedOidc(f.store);
+      await expect(operation).rejects.toThrow(/fixture interruption/);
+      expect(await f.read()).toBe(original);
+      const journal = await f.store.journal();
+      expect(journal).toMatchObject({
+        phase: "committed",
+        format: action === "rotate" ? 3 : action === "remove" ? 1 : 6,
+      });
+      if (action !== "rotate")
+        expect(JSON.stringify(journal)).not.toContain(fixtureSecret);
+      await expect(discardRetainedOidc(f.store)).rejects.toThrow(/Recover/);
+      const reopened = new AuthenticationChangeStore(
+        f.environmentPath,
+        f.root,
+        f.store.uid,
+        f.store.gid,
+      );
+      f.events.length = 0;
+      await recoverAuthenticationChange(reopened, f.host, true);
+      expect(await recoverAuthenticationChange(reopened, f.host)).toBe(false);
+      expect(f.events).toEqual([]);
+      expect(f.provision).toHaveBeenCalledOnce();
+      expect(await reopened.oidcSecret()).toBe(second);
+      expect(await reopened.journal()).toBeNull();
+      await expect(stat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
+      if (action === "rotate") {
+        expect(journal?.returnChange?.generation?.confirmation).toBeNull();
+        expect(JSON.parse(await f.read())).toMatchObject({
+          generation: journal?.returnChange?.generation,
+          retained: { secret: fixtureSecret },
+        });
+        expect((await oidcRetentionStatus(reopened)).currentConfirmed).toBe(
+          false,
+        );
+      } else {
+        expect(await oidcRetentionStatus(reopened)).toEqual(absent);
+        if (action === "complete")
+          expect(await reopened.returnHash()).toBeNull();
+        else expect(await f.read()).not.toContain(fixtureSecret);
+      }
+    },
+  );
+
+  it("resumes discard after rename without rewriting or restoring the old secret", async () => {
+    const f = await confirmed();
+    await f.rotate(second);
+    vi.spyOn(ServerInstallStore.prototype, "sync").mockRejectedValueOnce(
+      new Error("sync interrupted"),
+    );
+    await expect(discardRetainedOidc(f.store)).rejects.toThrow(
+      /sync interrupted/,
+    );
+    expect(await f.read()).not.toContain(fixtureSecret);
+    const write = vi.spyOn(f.store, "saveReturn");
+    await recoverAuthenticationChange(f.store, f.host);
+    expect(write).not.toHaveBeenCalled();
+    expect(await oidcRetentionStatus(f.store)).toEqual(absent);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("refuses to discard a generation that changed after the intent was saved", async () => {
+    const f = await confirmed();
+    await f.rotate(second);
+    const first = await f.read();
+    await f.rotate(third);
+    vi.spyOn(f.store, "saveReturn").mockRejectedValueOnce(
+      new Error("fixture interruption"),
+    );
+    await expect(discardRetainedOidc(f.store)).rejects.toThrow(/interruption/);
+    await writeFile(f.returnPath, first);
+    await expect(recoverAuthenticationChange(f.store, f.host)).rejects.toThrow(
+      /return evidence/,
+    );
+    expect(await f.read()).toBe(first);
+    expect(await f.store.journal()).toMatchObject({
+      format: 6,
+      phase: "committed",
+    });
+  });
+
+  it.each(["mode", "directory", "symlink", "hardlink", "corrupt"])(
+    "rejects unsafe %s on status and discard without disclosure",
+    async (kind) => {
+      const f = await confirmed();
+      await f.rotate(second);
+      const info = await stat(f.returnPath);
+      expect([info.uid, info.gid, info.mode & 0o7777, info.nlink]).toEqual([
+        f.store.uid,
+        f.store.uid,
+        0o600,
+        1,
+      ]);
+      if (kind === "mode") await chmod(f.returnPath, 0o640);
+      if (kind === "directory") await chmod(f.root, 0o750);
+      if (kind === "hardlink")
+        await link(f.returnPath, join(f.directory, "copy"));
+      if (kind === "symlink") {
+        const source = join(f.directory, "outside");
+        await rename(f.returnPath, source);
+        await symlink(source, f.returnPath);
+      }
+      if (kind === "corrupt") await writeFile(f.returnPath, fixtureSecret);
+      await expect(oidcRetentionStatus(f.store)).rejects.toThrow(
+        /Invalid|Unsafe|private|ELOOP/,
+      );
+      await expect(discardRetainedOidc(f.store)).rejects.toThrow(
+        /Invalid|Unsafe|private|ELOOP/,
+      );
+      expect(await f.read()).toContain(fixtureSecret);
+    },
+  );
 });
 
 describe("shared idle and Owner preparation transaction", () => {
@@ -1274,6 +3853,8 @@ describe("shared idle and Owner preparation transaction", () => {
         });
         expect(f.events).toEqual([]);
         if (bootId && journal) {
+          if (journal.format !== 3)
+            throw new Error("Expected Owner preparation");
           states.set(adminSocket, { active: false, enabled: "disabled" });
           states.set(remote, { active: false, enabled: "enabled" });
           await expect(
@@ -1426,7 +4007,7 @@ describe("read-only cutover owner guard", () => {
       database.browserAuth.upsertCredential({
         user_id: "user_owner",
         login_name: "owner",
-        password_hash: "x".repeat(80),
+        password_hash: fixturePasswordHash,
         password_updated_at: new Date().toISOString(),
       });
       expect(() =>

@@ -20,6 +20,7 @@ import {
   captureReleaseRetention,
   collectReleases,
   collectHelperStages,
+  validateLedger,
 } from "../deploy/scripts/release-retention.mjs";
 
 const roots: string[] = [];
@@ -78,11 +79,53 @@ describe.skipIf(process.platform !== "linux")(
         mode: 0o600,
       });
       await symlink(f.releasesRoot, join(managed, "outside"));
+      await expect(
+        collectHelperStages({
+          root: f.root,
+          beforeCollection: () =>
+            Promise.reject(new Error("uncertain metadata")),
+        }),
+      ).rejects.toThrow("uncertain metadata");
+      for (const name of [
+        "privileged-abcdef",
+        ".gc-privileged-rollback-ABCDEF",
+      ])
+        expect(await readFile(join(f.root, name, "data"), "utf8")).toBe(
+          "retained",
+        );
       expect(await collectHelperStages({ root: f.root })).toBe(2);
       expect(
         await readFile(join(f.root, "privileged-legacy", "data"), "utf8"),
       ).toBe("retained");
       expect((await lstat(f.releasesRoot)).isDirectory()).toBe(true);
+    });
+    it("rechecks after moving a helper stage to trash and on retry", async () => {
+      const f = await fixture();
+      const stage = join(f.root, "bootstrap-ABCDEF");
+      const trash = join(f.root, ".gc-bootstrap-ABCDEF");
+      await mkdir(stage, { mode: 0o700 });
+      await writeFile(join(stage, ".helper-stage-v2"), '{"format":2}', {
+        mode: 0o600,
+      });
+      await writeFile(join(stage, "payload"), "keep");
+      let pending = true;
+      const collect = () =>
+        collectHelperStages({
+          root: f.root,
+          beforeCollection: async () => {
+            if (
+              pending &&
+              (await readdir(f.root)).includes(".gc-bootstrap-ABCDEF")
+            )
+              throw new Error("pending setup");
+          },
+        });
+      await expect(collect()).rejects.toThrow("pending setup");
+      await expect(collect()).rejects.toThrow("pending setup");
+      expect(await readFile(join(trash, "payload"), "utf8")).toBe("keep");
+      pending = false;
+      expect(await collect()).toBe(1);
+      expect(await readdir(f.root)).toEqual(["releases"]);
     });
     it("refuses helper-stage mount traversal", async () => {
       const f = await fixture(),
@@ -139,6 +182,19 @@ describe.skipIf(process.platform !== "linux")(
         const entries = await readdir(f.releasesRoot);
         expect(entries.includes(f.id(2))).toBe(phase === "deletion-recorded");
         expect(entries.includes(trash)).toBe(phase === "trashed");
+        const before = await readFile(f.statePath);
+        const next = f.statePath + ".next";
+        await writeFile(next, "interrupted write", { mode: 0o600 });
+        await expect(
+          collectReleases({
+            ...retry,
+            beforeCollection: () =>
+              Promise.reject(new Error("recovery pending")),
+          }),
+        ).rejects.toThrow("recovery pending");
+        expect(await readFile(f.statePath)).toEqual(before);
+        expect(await readFile(next, "utf8")).toBe("interrupted write");
+        expect(await readdir(f.releasesRoot)).toEqual(entries);
         if (busy) {
           // A launcher can obtain the shared lock after the collector dies,
           // before noticing that its previously opened directory is gone.
@@ -157,6 +213,48 @@ describe.skipIf(process.platform !== "linux")(
         expect((await collectReleases(retry)).removed).toBe(1);
         expect(await readdir(f.releasesRoot)).toEqual([f.id(1), f.id(3)]);
         expect(await journal()).toEqual([]);
+      },
+    );
+    it.each(["deletion-recorded", "trashed", "deleted"])(
+      "stops at a late conflict after %s and resumes only the recorded deletion",
+      async (phase) => {
+        const f = await fixture();
+        await f.create(1);
+        await f.activate(1);
+        await captureReleaseRetention(f);
+        await f.create(2);
+        let conflict = false;
+        const options = {
+          ...f,
+          releaseId: f.id(1),
+          markVerified: false,
+          beforeCollection: () => {
+            if (conflict) return Promise.reject(new Error("pending reload"));
+            return Promise.resolve();
+          },
+        };
+        await expect(
+          collectReleases({
+            ...options,
+            checkpoint: (step) => {
+              conflict = step === phase;
+              return Promise.resolve();
+            },
+          }),
+        ).rejects.toThrow("pending reload");
+        const ledger = validateLedger(
+          JSON.parse(await readFile(f.statePath, "utf8")),
+        );
+        const trash = ledger.deleting[0]?.trash;
+        if (!trash) throw new Error("Missing trash name");
+        expect(trash).toEqual(expect.any(String));
+        expect(ledger.deleting).toEqual([{ id: f.id(2), trash }]);
+        const entries = await readdir(f.releasesRoot);
+        expect(entries.includes(f.id(2))).toBe(phase === "deletion-recorded");
+        expect(entries.includes(trash)).toBe(phase === "trashed");
+        conflict = false;
+        expect((await collectReleases(options)).removed).toBe(1);
+        expect(await readdir(f.releasesRoot)).toEqual([f.id(1)]);
       },
     );
     it("periodic GC does not label a failed active candidate as a successful release", async () => {

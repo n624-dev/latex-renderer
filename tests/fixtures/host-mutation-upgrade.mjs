@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
+import { fstatSync } from "node:fs";
 import {
   chmod,
   lstat,
@@ -116,6 +117,9 @@ esac
     ...modules,
     "host-mutation-boot.mjs",
     "host-mutation-policy.mjs",
+    "server-install-store.mjs",
+    "server-install-transaction.mjs",
+    "server-install-files.mjs",
     "github-cli.mjs",
     "privileged-runtime.py",
     "install-github-cli.py",
@@ -127,11 +131,16 @@ esac
     "legacy-mutation-holder.mjs",
   ]) {
     let contents = await readFile(join("deploy/scripts", name), "utf8");
+    if (name === "server-install-store.mjs")
+      contents = contents
+        .replace('parent === "/"', "parent === " + JSON.stringify(root))
+        .replace("gid: this.uid", "gid: process.getgid()");
     // Run the real installer and mount operations against private paths.
     if (
       [
         "host-mutation-boot.mjs",
         "host-mutation-policy.mjs",
+        "server-install-files.mjs",
         "mutation-lock.mjs",
       ].includes(name)
     )
@@ -380,6 +389,9 @@ if (action === "standalone") {
   const helper = await acquireMutationLockOnHandle(
     await open(join(root, "helper.lock"), "a+"),
   );
+  globalThis[Symbol.for("latex-renderer.admission")] = (fd) =>
+    [held, helper].find((lock) => sameInode(fstatSync(fd), fstatSync(lock.fd)))
+      ?.fd;
   try {
     await runBootstrap(slots, ["upgrade", target.version], {
       download: async () => ({ ...target, source: candidate }),
@@ -403,6 +415,7 @@ if (action === "standalone") {
       },
     });
   } finally {
+    delete globalThis[Symbol.for("latex-renderer.admission")];
     await helper.release();
     await held.release();
   }
@@ -794,6 +807,25 @@ if (action === "standalone") {
     await assert.rejects(async () => runInstaller(side), { signal: "SIGKILL" });
     const protectedPath = join(paths.directory, "mutation.lock");
     assert(sameInode(original, await lstat(protectedPath, { bigint: true })));
+    const interrupted = join(root, "host-policy-installer.json");
+    const guard = join(libexec, "privileged-runtime.py");
+    const before = await Promise.all(
+      [interrupted, guard].map((path) => readFile(path)),
+    );
+    const transaction = join(root, "etc/installation-transaction");
+    await mkdir(transaction, { recursive: true, mode: 0o700 });
+    const staging = join(transaction, "ingress-reload.json.server-setup-tmp");
+    await writeFile(staging, "unfinished");
+    assert.throws(
+      () => runInstaller("resume"),
+      /Recover the pending setup transaction/,
+    );
+    assert.deepEqual(
+      await Promise.all([interrupted, guard].map((path) => readFile(path))),
+      before,
+    );
+    assert.equal(await readFile(staging, "utf8"), "unfinished");
+    await rm(staging);
     if (side === "before")
       await assert.rejects(lstat(marker), { code: "ENOENT" });
     else assert.equal(await readFile(marker, "utf8"), "1\n");

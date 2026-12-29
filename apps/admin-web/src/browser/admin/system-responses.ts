@@ -26,6 +26,11 @@ interface SystemStatus {
   worker: string;
   writeEnabled: boolean;
   reverseProxyWarning?: unknown;
+  httpsManagement?: {
+    policy: "unavailable";
+    eligibility: "unavailable";
+    recovery: "unavailable";
+  };
   rendering?:
     | (Partial<Pick<WorkerHealth, "state" | "reason" | "operational">> & {
         output?: RendererOutputStatus;
@@ -160,6 +165,15 @@ export function isOverview(
 export function isSystemStatus(v: unknown): v is SystemStatus {
   return (
     isOverview(v) &&
+    optional(
+      v.httpsManagement,
+      (m) =>
+        record(m) &&
+        Object.keys(m).length === 3 &&
+        m.policy === "unavailable" &&
+        m.eligibility === "unavailable" &&
+        m.recovery === "unavailable",
+    ) &&
     optional(v.revokedTicketKids, strings) &&
     nullable(v.health, health) &&
     optional(

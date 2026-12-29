@@ -336,6 +336,9 @@ func front(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if evidence := startupEvidence(data); evidence != nil {
+		defer evidence.Close()
+	}
 	server := &http.Server{Handler: handler, TLSConfig: manager.TLSConfig(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 65536, ErrorLog: log.New(io.Discard, "", 0)}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(tls.NewListener(guarded, server.TLSConfig)) }()

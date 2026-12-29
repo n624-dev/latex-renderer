@@ -23,6 +23,13 @@ import {
 } from "./host-mutation-boot.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { downloadPublishedRelease } from "./managed-release.mjs";
+import {
+  HOST_MUTATION_DIRECTORY,
+  HOST_SOCKET_DIRECTORY,
+  openHostMutationLockForPath,
+  readMutationIdentity,
+  sameInode,
+} from "./mutation-lock.mjs";
 import { managedRelease } from "./release-build-policy.mjs";
 import {
   compareReleaseVersions,
@@ -231,12 +238,44 @@ async function supervise(slots, systemctl, transport, action) {
   systemctl("daemon-reload");
 }
 
+// The admission map identifies an inherited description by inode. Verify
+// that description still holds the exclusive flock, without taking a second
+// lock. This also covers a new package entry launched by an older guard.
+async function requireBootstrapAdmission() {
+  const handle = await openHostMutationLockForPath(HOST_MUTATION_DIRECTORY, 0);
+  try {
+    const fd = globalThis[Symbol.for("latex-renderer.admission")]?.(handle.fd);
+    const held =
+      Number.isSafeInteger(fd) &&
+      fd >= 3 &&
+      (await readMutationIdentity("self", fd));
+    const compat = await optionalStat(
+      join(HOST_SOCKET_DIRECTORY, "mutation.lock"),
+    );
+    if (
+      !held ||
+      !compat ||
+      !sameInode(held, compat) ||
+      !sameInode(held, await handle.stat({ bigint: true }))
+    )
+      throw new Error("Missing shared Updater mutation lock");
+    const { installationJournal } = await import("./server-install-files.mjs");
+    await installationJournal.checkSetupJournals();
+  } finally {
+    await handle.close();
+  }
+}
+
 async function policy(action) {
+  // Includes collection, arming, first publication and both replay images.
+  await requireBootstrapAdmission();
   return withHostMutationPolicyLock(async () => {
     await checkPolicyVersion();
     const journal = await hostPolicyJournal();
     if (journal.owner && !journal.activation)
       throw new Error("Finish host policy installation first");
+    // Provisioning may have waited behind another publisher.
+    await requireBootstrapAdmission();
     return action(journal);
   });
 }

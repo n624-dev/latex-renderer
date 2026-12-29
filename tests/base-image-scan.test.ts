@@ -20,6 +20,7 @@ import {
 } from "../deploy/ci/debian-base-pair.mjs";
 import {
   activeExceptions,
+  checkInventory,
   checkScanReceipts,
   verifyRemediation,
   debianLayers,
@@ -31,6 +32,7 @@ import {
   scanPublished,
   summarizeReport,
 } from "../deploy/ci/scan-base-vulnerabilities.mjs";
+import type { NativeReceipt } from "../deploy/ci/base-tex-inventory.mjs";
 import type {
   ImageConfig,
   Manifest,
@@ -216,6 +218,227 @@ describe("Base vulnerability reports", () => {
     },
   );
 
+  function nativeEvidence() {
+    const root = temporaryDirectory();
+    const report = join(root, "report.json");
+    const sbom = join(root, "sbom.json");
+    const summary = join(root, "summary.md");
+    const calls = join(root, "calls");
+    const receipt = (arch: string) => join(root, arch + ".json");
+    const inventory = (arch: string) =>
+      join(root, arch + ".tex-inventory.json");
+    writeFileSync(sbom, JSON.stringify({ bomFormat: "CycloneDX" }));
+    writeFileSync(
+      join(root, "docker"),
+      `#!/bin/sh
+echo "$CI_ARCHITECTURE" >> "${calls}"
+cat "${root}/probe"
+`,
+      { mode: 0o755 },
+    );
+    const run = (args: string[], arch = "amd64") =>
+      execFileSync(
+        process.execPath,
+        ["deploy/ci/scan-base-vulnerabilities.mjs", ...args],
+        {
+          env: {
+            ...process.env,
+            PATH: `${root}:${process.env.PATH ?? ""}`,
+            GITHUB_ACTIONS: "true",
+            RUNNER_ENVIRONMENT: "github-hosted",
+            CI_ARCHITECTURE: arch,
+            GITHUB_OUTPUT: join(root, "outputs"),
+            GITHUB_STEP_SUMMARY: summary,
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+    const bind = (architecture: string, probe?: string) => {
+      const amd = architecture === "amd64";
+      const imageId = digest(amd ? 1 : 2);
+      const now = new Date().toISOString();
+      writeFileSync(
+        receipt(architecture),
+        JSON.stringify({
+          schema: 1,
+          validated: true,
+          architecture,
+          imageId,
+          manifest: {
+            mediaType: imageType,
+            size: 123,
+            digest: digest(amd ? 3 : 4),
+          },
+        }),
+      );
+      writeFileSync(
+        report,
+        JSON.stringify({
+          groups: [{ architecture, imageId }],
+          scannedAt: now,
+          databaseUpdatedAt: now,
+          notScanned: [],
+        }),
+      );
+      if (probe !== undefined) writeFileSync(join(root, "probe"), probe);
+      run(["bind", report, root, sbom, "--tex-inventory"], architecture);
+      return JSON.parse(
+        readFileSync(receipt(architecture), "utf8"),
+      ) as NativeReceipt & {
+        scan: { texInventoryDigest?: string };
+      };
+    };
+    const check = () => {
+      writeFileSync(summary, "");
+      run(["check", root]);
+      return readFileSync(summary, "utf8");
+    };
+    return { bind, check, receipt, inventory, calls, root, summary, sbom };
+  }
+
+  it("binds exact native inventory bytes once and reports partial and unavailable coverage on retries", () => {
+    const f = nativeEvidence();
+    const arm = f.bind("arm64"); // No probe file, so the container command fails.
+    const amd = f.bind(
+      "amd64",
+      [
+        "amd64",
+        "",
+        "",
+        "pdftex",
+        "pdfTeX 3.14",
+        ...Array<string>(6).fill(""),
+        "name pdftex.x86_64-linux\nrevision 123\nbinfiles arch=x86_64-linux size=1\n bin/x86_64-linux/pdftex",
+      ].join("\0"),
+    );
+    for (const item of [arm, amd]) {
+      const bytes = readFileSync(f.inventory(item.architecture));
+      expect(item.scan.texInventoryDigest).toBe(
+        "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+      );
+      expect(JSON.parse(bytes.toString())).toMatchObject({
+        architecture: item.architecture,
+        imageId: item.imageId,
+        manifestDigest: item.manifest.digest,
+      });
+      expect(
+        readFileSync(f.receipt(item.architecture)).length,
+      ).toBeLessThanOrEqual(16_384);
+    }
+    const summary = f.check();
+    expect(summary).toContain(
+      "amd64 TeX inventory incomplete (packages 1, unknown revisions 0, incomplete engines lualatex, xelatex, uplatex, platex)",
+    );
+    expect(summary).toContain("arm64 TeX inventory unavailable");
+    expect(summary).toContain("TeX vulnerabilities were not assessed");
+    delete arm.scan.texInventoryDigest;
+    writeFileSync(f.receipt("arm64"), JSON.stringify(arm));
+    writeFileSync(f.inventory("arm64"), "unbound");
+    expect(f.check()).toContain(
+      "arm64 TeX inventory unavailable (no bound inventory)",
+    );
+    expect(readFileSync(f.calls, "utf8")).toBe("arm64\namd64\n");
+  });
+
+  it("rejects missing, oversized, changed and cross-platform bound files even with a recomputed digest", async () => {
+    const f = nativeEvidence();
+    const amd = f.bind("amd64");
+    const arm = f.bind("arm64");
+    const path = f.inventory("amd64");
+    const original = readFileSync(path);
+    rmSync(path);
+    await expect(checkInventory(f.root, amd)).rejects.toThrow();
+    writeFileSync(path, Buffer.alloc(1024 ** 2 + 1));
+    await expect(checkInventory(f.root, amd)).rejects.toThrow(
+      /Invalid native TeX inventory file/,
+    );
+    writeFileSync(path, Buffer.concat([original, Buffer.from("\n")]));
+    await expect(checkInventory(f.root, amd)).rejects.toThrow(
+      /inventory digest/,
+    );
+    writeFileSync(path, readFileSync(f.inventory("arm64")));
+    const swapped = { ...amd, scan: arm.scan };
+    await expect(checkInventory(f.root, swapped)).rejects.toThrow(
+      /native identity/,
+    );
+    writeFileSync(path, original);
+    await expect(
+      checkInventory(f.root, { ...amd, manifest: arm.manifest }),
+    ).rejects.toThrow(/native identity/);
+    writeFileSync(f.receipt("amd64"), JSON.stringify(arm));
+    writeFileSync(f.receipt("arm64"), JSON.stringify(amd));
+    expect(f.check).toThrow(/receipt architecture/);
+  });
+
+  it("keeps required evidence and ignores unbound files after optional binding fails", () => {
+    const f = nativeEvidence();
+    writeFileSync(f.inventory("amd64"), "untrusted existing file");
+    const amd = f.bind("amd64");
+    expect(amd.scan).not.toHaveProperty("texInventoryDigest");
+    expect(readFileSync(f.summary, "utf8")).toContain(
+      "amd64 TeX inventory unusable. Collection or binding failed",
+    );
+    f.bind("arm64");
+    expect(f.check()).toContain(
+      "amd64 TeX inventory unavailable (no bound inventory)",
+    );
+    writeFileSync(f.sbom, "{}");
+    expect(() => f.bind("amd64")).toThrow(/Invalid Base SBOM/);
+  });
+
+  it("warns and continues with valid scans when optional evidence fails verification", () => {
+    const f = nativeEvidence();
+    const amd = f.bind("amd64");
+    const arm = f.bind("arm64");
+    const path = f.inventory("amd64");
+    rmSync(path);
+    expect(f.check()).toContain("amd64 TeX inventory unusable");
+    writeFileSync(path, readFileSync(f.inventory("arm64")));
+    const crossPlatform = {
+      ...amd,
+      scan: { ...amd.scan, texInventoryDigest: arm.scan.texInventoryDigest },
+    };
+    writeFileSync(f.receipt("amd64"), JSON.stringify(crossPlatform));
+    expect(f.check()).toContain("amd64 TeX inventory unusable");
+    const injected = "::error::" + "x".repeat(1024);
+    writeFileSync(
+      f.receipt("amd64"),
+      JSON.stringify({
+        ...amd,
+        scan: { ...amd.scan, texInventoryDigest: injected },
+      }),
+    );
+    const summary = f.check();
+    expect(summary).not.toContain(injected);
+    expect(summary).toContain("amd64 TeX inventory unusable");
+    expect(summary).toContain("arm64 TeX inventory unavailable");
+    expect(readFileSync(join(f.root, "outputs"), "utf8")).toMatch(/^database=/);
+    for (const invalid of [
+      { validated: false },
+      { manifest: { ...amd.manifest, digest: "bad" } },
+      { scan: { ...amd.scan, sbomDigest: "bad" } },
+      { scan: { ...amd.scan, imageId: digest(99) } },
+    ]) {
+      writeFileSync(f.receipt("amd64"), JSON.stringify({ ...amd, ...invalid }));
+      expect(f.check).toThrow();
+    }
+  });
+
+  it("replaces an over-budget extraction with bounded unknown evidence", () => {
+    const f = nativeEvidence();
+    const packages = Array.from(
+      { length: 12000 },
+      (_, i) => `name pkg${i}${"a".repeat(70)}\nrevision 1`,
+    ).join("\n\n");
+    f.bind(
+      "amd64",
+      ["amd64", ...Array<string>(10).fill(""), packages].join("\0"),
+    );
+    const bytes = readFileSync(f.inventory("amd64"));
+    expect(bytes.length).toBeLessThanOrEqual(1024 ** 2);
+    expect(JSON.parse(bytes.toString())).toMatchObject({ packages: null });
+  });
+
   it("requires current scan evidence for both native images on a delayed retry", () => {
     const now = Date.parse("2026-12-25T00:00:00Z");
     const oldest = "2026-12-22T00:00:00.000Z";
@@ -391,8 +614,11 @@ describe("published Base scan", () => {
     const source = join(root, "source");
     for (const [path, contents] of [
       ["etc/debian_version", "12.8\n"],
-      ["usr/lib/os-release", "ID=debian\n"],
-      ["var/lib/dpkg/status", "Package: example\n"],
+      ["usr/lib/os-release", "ID=debian\nVERSION_CODENAME=bookworm\n"],
+      [
+        "var/lib/dpkg/status",
+        "Package: example\nStatus: install ok installed\nVersion: 1.0\n",
+      ],
     ] as const) {
       mkdirSync(join(source, path, ".."), { recursive: true });
       writeFileSync(join(source, path), contents);
@@ -446,6 +672,9 @@ describe("published Base scan", () => {
       report([vulnerability("CVE-2026-1", "HIGH", "1.1")]),
     );
     const result = await scanPublished(root, registry, scan);
+    expect(result).not.toHaveProperty("debianReview");
+    expect(result).not.toHaveProperty("texReview");
+    expect(result.groups[0]?.platforms?.[0]).not.toHaveProperty("configDigest");
     expect(scan).toHaveBeenCalledTimes(1);
     expect(result.groups.map(({ images }) => images)).toEqual([
       ["2026-09-13 (amd64)"],
@@ -483,6 +712,90 @@ describe("published Base scan", () => {
     );
     expect(failed.groups).toEqual([]);
     expect(failed.notScanned).toHaveLength(4);
+
+    // The extra manifest shares the root. Losing the tracker must not
+    // suppress Trivy findings or change the required coverage failure.
+    published.latest = [
+      { ...native(21), layers: [packages, packages, packages] },
+      image("amd64"),
+    ];
+    tags.push("latest");
+    const collect = vi.fn(() =>
+      Promise.reject(new Error("::error::external message")),
+    );
+    scan.mockClear();
+    const reviewed = await scanPublished(temporaryDirectory(), registry, scan, {
+      debianReview: true,
+      collect,
+    });
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(collect).toHaveBeenCalledTimes(1);
+    expect(reviewed.groups[0]?.findings).toEqual(result.groups[0]?.findings);
+    expect(reviewed.notScanned).toEqual(result.notScanned);
+    expect(reviewed.debianReview).toMatchObject({
+      status: "partial",
+      tracker: { status: "missing", reason: "collection" },
+      packageSets: [
+        {
+          packages: result.groups[0]?.packages,
+          installed: [{ binary: "example", coverage: "missing" }],
+          platforms: [
+            { manifestDigest: digest(30) },
+            { manifestDigest: digest(34) },
+          ],
+        },
+      ],
+    });
+    await expect(
+      recordScan(reviewed, { databaseUpdatedAt: "today", output, summary }),
+    ).rejects.toThrow("3 published images");
+    expect(JSON.parse(readFileSync(output, "utf8"))).toHaveProperty(
+      "debianReview",
+      reviewed.debianReview,
+    );
+    for (const path of [output, summary])
+      expect(readFileSync(path, "utf8")).not.toContain("external message");
+
+    const onlyLatest = { ...registry, tags: () => Promise.resolve(["latest"]) };
+    const read = vi.fn(() =>
+      Promise.reject(new Error("::error::reader failed")),
+    );
+    const incomplete = await scanPublished(
+      temporaryDirectory(),
+      onlyLatest,
+      () => report([]),
+      { debianReview: true, collect, texReview: { read } },
+    );
+    expect(read).toHaveBeenCalledExactlyOnceWith({
+      architecture: "amd64",
+      manifestDigest: digest(34),
+    });
+    expect(incomplete.texReview).toMatchObject({
+      status: "partial",
+      platforms: [{ imageId: digest(21), inventoryStatus: "unavailable" }],
+    });
+    expect(incomplete.debianReview?.status).toBe("partial");
+    await expect(
+      recordScan(incomplete, { databaseUpdatedAt: "today", output, summary }),
+    ).resolves.toBeUndefined();
+    expect(JSON.parse(readFileSync(output, "utf8"))).toHaveProperty(
+      "texReview",
+      incomplete.texReview,
+    );
+    for (const path of [output, summary])
+      expect(readFileSync(path, "utf8")).not.toContain("reader failed");
+
+    const scannerFailure = await scanPublished(
+      temporaryDirectory(),
+      onlyLatest,
+      () => ({}),
+      { debianReview: true, collect },
+    );
+    expect(scannerFailure.groups).toEqual([]);
+    expect(scannerFailure.notScanned).toHaveLength(1);
+    expect(scannerFailure.debianReview).toMatchObject({
+      packageSets: [{ inventoryStatus: "ok" }],
+    });
   });
 
   it("visits every retained digest and architecture once", async () => {
@@ -545,6 +858,15 @@ describe("published Base scan", () => {
       tags: () => Promise.resolve(["2026-12-23", "latest"]),
     });
     expect(platforms).toHaveLength(2);
+    expect(platforms[0]).not.toHaveProperty("configDigest");
+    const retained = await retainedPlatforms(registry, { includeConfig: true });
+    expect(
+      retained.platforms.map((p) => [p.manifestDigest, p.configDigest]),
+    ).toEqual([
+      [digest(2), digest(21)],
+      [digest(3), digest(22)],
+      [digest(9), digest(21)],
+    ]);
     expect(notScanned).toEqual([
       {
         tags: ["2026-12-23"],

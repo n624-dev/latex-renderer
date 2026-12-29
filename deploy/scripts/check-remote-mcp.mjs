@@ -1,5 +1,25 @@
 import { isMainModule } from "./is-main-module.mjs";
 
+export function remoteMcpChallenge() {
+  return {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "discovery-check", version: "1" },
+      },
+    }),
+  };
+}
+
 // Read-only public discovery probe. Never sends credentials, follows a login
 // redirect, registers a client or prints response bodies/cookies/URLs.
 export async function checkRemoteMcp(origin, fetcher = globalThis.fetch) {
@@ -99,23 +119,12 @@ export async function checkRemoteMcp(origin, fetcher = globalThis.fetch) {
       ))
   )
     checks.push({ stage: "authorization_identity", ok: false });
-  const challenge = await request("mcp_challenge", "/mcp", 401, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        protocolVersion: "2025-11-25",
-        capabilities: {},
-        clientInfo: { name: "discovery-check", version: "1" },
-      },
-    }),
-  });
+  const challenge = await request(
+    "mcp_challenge",
+    "/mcp",
+    401,
+    remoteMcpChallenge(),
+  );
   if (
     challenge &&
     !challenge.response.headers

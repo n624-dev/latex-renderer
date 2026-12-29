@@ -4,10 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "cd07ef146a52"
-translatedFrom: "2d7dc3f7b833"
+revision: "a4789d264bfa"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -50,6 +50,18 @@ Domyślnie włączone dla Access i wyłączone dla OIDC. `authentication.accessR
 
 Jeśli kreator ostrzega, że nie udało się zapisać wpisu w dzienniku audytu, sprawdź wynik operacji. Błąd zapisu nie cofa wprowadzonych zmian.
 
+Na działającym serwerze autonomicznym otwórz **Aktualizuj konfigurację HTTPS zarządzaną przez kreator** w przeglądzie w przeglądarce lub w menu terminala. Po potwierdzeniu zarządzania konfiguracją dedykowanego Nginx możesz wyłączyć i ponownie włączyć aktualizacje. Starszy plik bez wpisu wymaga pełnej zgodności i jednorazowego potwierdzenia administratora. Jeśli zarządzasz nim samodzielnie, nie potwierdzaj. Wybór dotyczy przyszłych aktualizacji. Aktywna konfiguracja Nginx pozostaje bez zmian.
+
+[Admin Web](/admin/system/) — **Zarządzanie konfiguracją HTTPS**
+
+Panel nie może sprawdzić zasad i warunków automatycznych aktualizacji ani potrzeby odzyskiwania. Nadal zarządzaj własnym serwerem proxy oddzielnie.
+
+- Sprawdź zasady na serwerze — `sudo n624-latex server config ingress-policy status --format text`
+- Sprawdź po przerwaniu konfiguracji — `sudo n624-latex server config status`
+- Tylko gdy trzeba odzyskać konfigurację — `sudo n624-latex server config recover`
+
+Jeśli ponowne wczytanie oczekuje lub zapisy są sprzeczne, przerwij pracę i zachowaj zapisy do lokalnej weryfikacji.
+
 ## Sprawdzenie przerwanej zmiany {#中断した変更を確認する}
 
 - Jeśli po rozpoczęciu stosowania zmian połączenie zostanie zerwane, najpierw sprawdź wynik tej samej operacji.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Domyślny format to JSON. Użyj `--format text`, aby wyświetlić tabele. Kody wyjścia to 0 przy powodzeniu, 2 przy nieprawidłowych danych lub zatwierdzeniu, 3 przy braku uwierzytelnienia lub uprawnień, 4 przy błędzie i 5, gdy potrzebne jest odzyskiwanie. Po przerwaniu sprawdź `server config status` i w razie potrzeby użyj `server config recover`. Przed zmianą metody przygotuj właściciela przez `server auth prepare-owner`. Sekrety podawaj przez standardowe wejście lub prywatne pliki. [Pierwsza instalacja, dane poufne i format JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Interaktywne przywracanie logowania {#interactive-auth-recovery}
+
+Sprawdź stan OIDC poleceniem `server auth oidc status`. W terminalu użyj `server auth oidc confirm --owner-id ID`, aby potwierdzić nowe logowanie właściciela, lub `server auth oidc discard`, aby usunąć poprzednią kopię lokalną. W razie wycieku natychmiast unieważnij sekret u dostawcy. Usuń zachowaną kopię lokalną.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Użyj prywatnego terminala root bez nagrywania. Dla OIDC najpierw wyłącz rejestrowanie treści żądań, parametrów zapytań, nagłówków i odpowiedzi na serwerach brzegowych. Wpisz `POLICY`, aby przywrócić poprzednie zasady logowania, lub `RETAINED`, aby przywrócić potwierdzony poprzedni sekret OIDC. Wpisywane znaki są ukryte. `Ctrl+C` anuluje operację przed zatwierdzeniem.
+
+**OIDC**  W oknie prywatnym otwórz `/login/recovery/` w zaufanej witrynie publicznej. Sprawdź host i port HTTPS przed wpisaniem kodu jednorazowego. Przed logowaniem sprawdź adres dostawcy.
 
 ### Zmiana limitu kolejki na działającym serwerze {#稼働中のキュー上限を変更する}
 

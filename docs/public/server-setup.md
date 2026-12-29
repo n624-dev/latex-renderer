@@ -4,9 +4,9 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザーから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "2d7dc3f7b833"
+revision: "92e2316d6fcf"
 ---
 
 ## どの手順を使うか
@@ -49,6 +49,18 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 監査ログに記録できなかったという警告が出たら、操作の結果を確認してください。記録に失敗しても、適用済みの変更は取り消されません。
 
+既存の Standalone サーバーでは、ブラウザーの設定一覧か端末のメニューで **セットアップ管理の HTTPS 設定を更新する** を開きます。専用の Nginx 設定の管理元を確認できれば、自動更新を無効にしたり再び有効にしたりできます。管理記録のない旧設定は、完全一致を確認できた場合だけ管理者が一度承認します。独自に管理している場合は承認しないでください。今後の更新方針だけを保存します。稼働中の Nginx 設定は変わりません。
+
+[Admin Web](/admin/system/) — **HTTPS 設定の管理**
+
+管理画面では自動更新の方針、対象かどうか、復旧の要否を確認できません。独自のプロキシは引き続き運用者が管理してください。
+
+- サーバーで方針を確認 — `sudo n624-latex server config ingress-policy status --format text`
+- セットアップ中断後の確認 — `sudo n624-latex server config status`
+- セットアップの復旧が必要な場合のみ — `sudo n624-latex server config recover`
+
+再読み込みが未完了の場合や競合がある場合は、記録を削除せず、作業を止めてサーバーで確認してください。
+
 ## 中断した変更を確認する
 
 - 適用開始後にブラウザー等の接続が切れた場合は、まず同じ操作の結果を確認してください。
@@ -78,6 +90,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 既定は JSON です。表で読むには `--format text` を付けます。終了コードは成功 0、入力、承認の不備 2、認証、権限の不足 3、操作失敗 4、復旧が必要 5 です。中断したら `server config status` で確認し、必要に応じて `server config recover` を使います。認証を切り替える前に `server auth prepare-owner` で移行先の認証方法を既存 Owner に準備します。秘密情報は標準入力か権限を制限したファイルで渡します。 [初回設定、秘密情報の渡し方、JSON 仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### 端末でのログイン設定の復旧 {#interactive-auth-recovery}
+
+`server auth oidc status` で OIDC の状態を確認します。端末で `server auth oidc confirm --owner-id ID` を実行し、所有者が新たにログインした後に承認します。`server auth oidc discard` は以前のシークレットのローカルコピーを削除します。 漏えいしたシークレットは直ちにプロバイダーで失効させ、ローカルに保管したコピーを削除してください。
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+root 専用の非公開の端末を使い、端末の記録を止めてください。OIDC では事前にエッジでの本文、クエリ、ヘッダー、応答の記録も止めてください。 以前のログイン設定に戻すには `POLICY`、確認済みの以前の OIDC シークレットに戻すには `RETAINED` を入力します。入力は表示されません。承認前は `Ctrl+C` で中止できます。
+
+**OIDC**  プライベートウィンドウで信頼できる公開サイトの `/login/recovery/` を開きます。HTTPS のホストとポートを照合してから使い捨てコードを入力し、ログイン前にプロバイダーのアドレスを確認してください。
 
 ### 稼働中のキュー上限を変更する
 

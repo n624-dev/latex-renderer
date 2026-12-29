@@ -79,6 +79,16 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
         ? { revokedTicketKids: revoked.map((row) => row.kid) }
         : {}),
       reverseProxyWarning: await service.reverseProxyStatus(),
+      // Neither route probes nor HTTP service health attest to host policy.
+      ...(deps.deploymentMode === "standalone"
+        ? {
+            httpsManagement: {
+              policy: "unavailable",
+              eligibility: "unavailable",
+              recovery: "unavailable",
+            },
+          }
+        : {}),
     });
   });
   r.post("/retention", async (c) => {

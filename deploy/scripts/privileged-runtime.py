@@ -6,6 +6,7 @@ if not (sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_si
     sys.exit("Start with /usr/bin/python3 -I -B -S")
 
 from contextlib import contextmanager, ExitStack
+from enum import Enum
 import base64
 import errno
 import fcntl
@@ -1275,18 +1276,198 @@ def encode_manifest(manifest, *, publication=False):
     return encoded
 
 
+class IngressOperation(Enum):
+    """Internal admission decisions. No CLI or environment decoder."""
+
+    STOPPED = "recover-stopped"
+    ONLINE = "recover-online"
+    APPLY = "apply"
+
+
+_NO_INGRESS = object()
+_INGRESS_SLOT = 3
+
+
+class _IngressLoan(NamedTuple):
+    operation: IngressOperation
+    owner: int
+    device: str
+    inode: str
+    gid: str
+    ctime: str
+    flock: str
+    health: tuple = ()
+
+
+def _ingress_identity(fd, operation, owner, health=()):
+    if health and operation not in (IngressOperation.STOPPED, IngressOperation.ONLINE):
+        raise ValueError("Invalid post-start operation")
+    if type(operation) is not IngressOperation or type(fd) is not int or fd < 3 or os.geteuid() != 0:
+        raise ValueError("Invalid ingress owner")
+    with open_sealed(MUTATION_PATH) as (_, checked):
+        info = os.fstat(fd)
+        flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+        if (not os.path.samestat(info, os.fstat(checked)) or info.st_nlink != 1 or
+                stat.S_IMODE(info.st_mode) != 0o440 or flags & (os.O_PATH | os.O_ACCMODE)):
+            raise ValueError("Unverified ingress descriptor")
+        # fdinfo describes this open file description, even when a short-lived
+        # flock helper acquired it. A second open of the same inode is insufficient.
+        with open(f"/proc/self/fdinfo/{fd}", encoding="ascii") as status:
+            locks = [line for line in status if line.startswith("lock:")]
+        lock = re.fullmatch(r"lock:\s+\d+: FLOCK\s+ADVISORY\s+WRITE\s+-?\d+\s+([\da-fA-F]+):([\da-fA-F]+):(\d+)\s+0\s+EOF\n",
+                            locks[0]) if len(locks) == 1 else None
+        if (not lock or (int(lock[1], 16), int(lock[2], 16), int(lock[3])) !=
+                (os.major(info.st_dev), os.minor(info.st_dev), info.st_ino) or
+                file_version(os.fstat(fd)) != file_version(info)):
+            raise ValueError("Missing exclusive ingress flock")
+        return _IngressLoan(operation, owner, str(info.st_dev), str(info.st_ino), str(info.st_gid),
+                            str(info.st_ctime_ns), locks[0].rstrip("\n"), health)
+
+
+def ingress_snapshot(trees, operation, encoded, loan=_NO_INGRESS):
+    if type(operation) is not IngressOperation or len(trees) != 2:
+        raise ValueError("Expected one admitted ingress operation and two snapshots")
+    host, release = trees
+    if (host.release is not False or host.root != SERVER or release.release is not True or not release.root or
+            release_links(APP)[APP + "/current"](release.root) != release.root):
+        raise ValueError("Expected separate ingress host and release snapshots")
+    for tree in trees:
+        for path in tree.digests:
+            components(path)
+            if not path.startswith(tree.root + "/"):
+                raise ValueError("Module outside ingress snapshot")
+    scripts = SERVER + "/deploy/scripts/"
+    entry = release.root + "/deploy/scripts/ingress-reload-entry.mjs"
+    if (entry not in release.digests or any(scripts + name + ".mjs" not in host.digests for name in (
+            "ingress-preload", "ingress-runtime-host", "ingress-runtime", "ingress-runtime-commands",
+            "ingress-candidate-host", "ingress-runtime-checks", "mutation-lock"))):
+        raise ValueError("Incomplete ingress snapshot")
+    # The ordinary loader transports compressed manifest parts in the
+    # environment. Pin their contents in the preload before opening any file.
+    digest = hashlib.sha256(encoded.encode()).hexdigest()
+    # Unit files are outside the ordinary module manifest. Bind these data
+    # files to the same direct release as the entry, without importing them.
+    assets = {}
+    if operation is IngressOperation.STOPPED and loan is not _NO_INGRESS:
+        unit = release.root + "/deploy/systemd/latex-renderer-ingress.service"
+        if unit not in release.digests:
+            raise ValueError("Missing selected ingress unit")
+        device, inode = release.versions[unit][0]
+        assets["ingress"] = [unit, release.digests[unit], str(device), str(inode)]
+    if operation in (IngressOperation.ONLINE, IngressOperation.APPLY):
+        for key, name in (
+                ("ingress", "systemd/latex-renderer-ingress.service"),
+                ("front", "systemd/latex-renderer-lan-https.service"),
+                ("manifest", "lan-https/binaries.json"),
+                ("amd64", "lan-https/bin/lan-https-linux-amd64"),
+                ("arm64", "lan-https/bin/lan-https-linux-arm64")):
+            path = release.root + "/deploy/" + name
+            if path in release.digests:
+                device, inode = release.versions[path][0]
+                assets[key] = [path, release.digests[path], str(device), str(inode)]
+    inherited = None
+    if loan is not _NO_INGRESS:
+        if (type(loan) is not _IngressLoan or loan.operation is not operation or
+                loan.owner != os.getppid() or
+                loan != _ingress_identity(_INGRESS_SLOT, operation, os.getppid(), loan.health)):
+            raise ValueError("Invalid inherited ingress admission")
+        inherited = dict(loan._asdict(), operation=operation.value, pid=os.getpid())
+    return (f"const admitted = {json.dumps(operation.value)}, hostScripts = {json.dumps(scripts)}, "
+            f"ingressLoan = {json.dumps(inherited)}, "
+            f"selectedAssets = {json.dumps(assets)}, "
+            f"releaseEntry = {json.dumps(entry)}, ingressDigest = '{digest}';\n")
+
+
+INGRESS_MANIFEST = """
+if (new URL(import.meta.url).hash ||
+    createHash('sha256').update(Array.from({length: manifestParts},
+      (_, i) => process.env['LATEX_RENDERER_MANIFEST_' + i]).join('')).digest('hex') !== ingressDigest)
+  throw new Error('Invalid ingress snapshot');
+"""
+
+
+INGRESS_PRELOAD = """
+// The dedicated preload is the whole operation. Never continue into a
+// second main script, including after a failed import or a revoked call.
+const finish = process.reallyExit.bind(process);
+try {
+  const entry = pathToFileURL(releaseEntry).href;
+  const releaseRoot = new URL('../../', entry).href;
+  const host = name => pathToFileURL(hostScripts + name + '.mjs').href;
+  let loadingRelease = false;
+  registerHooks({
+    resolve(specifier, context, next) {
+      const result = next(specifier, context);
+      if (!isBuiltin(result.url) &&
+          (!sources.has(result.url) || !result.url.endsWith('.mjs') ||
+           result.url.startsWith(releaseRoot) !== loadingRelease))
+        throw new Error('Outside active ingress snapshot');
+      return result;
+    }
+  });
+  const {runIngressPreload} = await import(host('ingress-preload'));
+  if (ingressLoan !== null) {
+    for (const stamp of ingressLoan.health) Object.freeze(stamp);
+    Object.freeze(ingressLoan.health);
+    Object.freeze(ingressLoan);
+  }
+  const stoppedLoan = ingressLoan !== null && admitted === 'recover-stopped';
+  const completing = ingressLoan?.health.length > 0 && !stoppedLoan;
+  const result = await runIngressPreload(admitted, async () => {
+    const {prepareIngress, stoppedBootProtocol, onlineBootProtocol} = await import(host('ingress-runtime-host'));
+    if (stoppedLoan && stoppedBootProtocol !== 2) throw new Error('Incompatible ingress provider');
+    if (completing && (admitted !== 'recover-online' || onlineBootProtocol !== 2))
+      throw new Error('Incompatible post-start provider');
+    return ingressLoan === null ? prepareIngress(admitted) : prepareIngress(admitted, ingressLoan);
+  }, async () => {
+    loadingRelease = true;
+    return import(entry);
+  }, {
+    ingressUnit: () => verifiedSource(selectedAssets.ingress).toString('utf8'),
+    frontUnit: () => verifiedSource(selectedAssets.front).toString('utf8'),
+    manifest: selectedAssets.manifest?.[0],
+    manifestBytes: () => verifiedSource(selectedAssets.manifest),
+    amd64: selectedAssets.amd64,
+    arm64: selectedAssets.arm64,
+  }, ingressLoan);
+  if (stoppedLoan && result !== 'pending-health' && result !== 'unchanged')
+    throw new Error('Unverified stopped recovery');
+  if (completing && result !== 'committed' && result !== 'restored')
+    throw new Error('Unverified post-start recovery');
+} catch {
+  finish(1);
+}
+finish(0);
+"""
+
+
 @contextmanager
-def snapshot_option(trees, *, action=None, policy_path=None, guarded_node=None, environment=None, legacy_release=None):
+def snapshot_option(trees, *, action=None, policy_path=None, guarded_node=None, environment=None, legacy_release=None,
+                    ingress=_NO_INGRESS, ingress_loan=_NO_INGRESS):
+    if ingress_loan is not _NO_INGRESS and ingress is _NO_INGRESS:
+        raise ValueError("Missing inherited ingress operation")
+    if ingress is not _NO_INGRESS:
+        if not trees or any(value is not None for value in (action, policy_path, guarded_node, legacy_release)):
+            raise ValueError("Ingress requires an exclusive snapshot dispatch")
+        if environment is None or any(name.startswith(("LD_", "NODE_")) and name != "NODE_USE_SYSTEM_CA"
+                                      for name in environment):
+            raise ValueError("Expected a clean ingress environment")
     manifest = module_manifest(trees)
     if not manifest:
         yield []
         return
     recovery = guarded_node is not None
     encoded = encode_manifest(manifest)
+    admission = ingress_snapshot(trees, ingress, encoded, ingress_loan) if ingress is not _NO_INGRESS else None
     parts = [encoded[i:i + 98304] for i in range(0, len(encoded), 98304)]
     for index, part in enumerate(parts):
         environment[f"LATEX_RENDERER_MANIFEST_{index}"] = part
-    source = f"const manifestParts = {len(parts)}, recovery = {json.dumps(recovery)};\n" + SNAPSHOT_LOADER
+    source = f"const manifestParts = {len(parts)}, recovery = {json.dumps(recovery)};\n"
+    if admission:
+        source += admission + INGRESS_MANIFEST
+    source += SNAPSHOT_LOADER
+    if admission:
+        source += INGRESS_PRELOAD
     if recovery:
         node, node_fd, entry = guarded_node
         refresh = APP + "/host-runtime/" if entry.endswith("/refresh-host-runtime.mjs") else None
@@ -1380,6 +1561,7 @@ class GenerationPins(ExitStack):
     def __init__(self):
         super().__init__()
         self.locks = {}
+        self.admission = ()
 
     def pin(self, *paths):
         for root in generations(paths):
@@ -1514,8 +1696,15 @@ def close_on_exec_except(keep):
 
 def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_fds=(),
               expected_sha256=None, trees=(), controller=False, recovery=False, legacy_release=None,
-              action=None, policy_path=None, settings=None, pins=None, setup=False, expected_node=None, credentials=None):
+              action=None, policy_path=None, settings=None, pins=None, setup=False, expected_node=None, credentials=None,
+              ingress_loan=_NO_INGRESS):
     """Start Node with the checked script and working directory."""
+    nested = ingress_loan is not _NO_INGRESS
+    if nested and (type(ingress_loan) is not _IngressLoan or pins is None or cwd != "/" or args or flags or
+                   preserve_fds or controller or recovery or setup or len(trees) != 2 or
+                   script != trees[1].root + "/deploy/scripts/ingress-reload-entry.mjs" or
+                   any(value is not None for value in (links, legacy_release, action, policy_path, settings, credentials))):
+        raise ValueError("Mixed inherited ingress launch")
     if any(not re.fullmatch(r"--max-old-space-size=[1-9][0-9]*", flag) for flag in flags):
         raise ValueError("Unsupported privileged Node option")
     policy = {"links": release_links() if links is None else links, "selections": {}}
@@ -1536,7 +1725,11 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
             if legacy_release and args and args[0] == "finish":
                 environment["LATEX_RENDERER_RECOVERY_RELEASE"] = legacy_release
             environment.update(settings or {})
-            if not controller:
+            if nested:
+                # Never import socket activation, updater admission or other
+                # caller descriptors. The waiting owner retains generation pins.
+                close_on_exec_except({_INGRESS_SLOT})
+            elif not controller:
                 environment = prepare_exec(environment, preserve_fds)
             identities = [(directory, directory_fd, stat.S_ISDIR), (executable, node_fd, stat.S_ISREG)]
             # Recovery can ask the application account to reclaim ZIP intake.
@@ -1550,7 +1743,7 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                 if pins is None:
                     pins = stack.enter_context(GenerationPins())
                 pins.pin(*roots)
-                if not controller:
+                if not controller and not nested:
                     locks = list(pins.locks.values())
                     for fd in locks:
                         os.set_inheritable(fd, True)
@@ -1561,6 +1754,7 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                             raise ValueError("Selected host path changed during validation")
             guarded_node = (executable, node_fd, entry) if recovery else None
             with snapshot_option(trees, action=action, policy_path=policy_path,
+                                 ingress=ingress_loan.operation if nested else _NO_INGRESS, ingress_loan=ingress_loan,
                                  guarded_node=guarded_node, environment=environment,
                                  legacy_release=legacy_release) as preload:
                 for tree in trees:
@@ -1570,7 +1764,8 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                     if (file_version(os.fstat(entry_fd)) != version
                             or any(tree.versions[entry] != version for tree in trees if entry in tree.versions)):
                         raise ValueError("Privileged script changed during validation")
-                argv = [executable, *flags, *preload, entry, *args]
+                argv = ([executable, *preload, "--eval=process.exitCode=1"] if nested else
+                        [executable, *flags, *preload, entry, *args])
                 if trees:
                     strings = argv + [f"{key}={value}" for key, value in environment.items()]
                     if sum(len(os.fsencode(value)) + 9 for value in strings) > os.sysconf("SC_ARG_MAX") - 16384:
@@ -1587,6 +1782,63 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                     os.setgid(gid)
                     os.setuid(uid)
                 os.execve(node_fd, argv, environment)
+
+
+def _run_nested_ingress(pins, operation, release, *, boot=None):
+    """Internal only. The admitting owner waits inside its lock and generation scopes."""
+    admission = getattr(pins, "admission", ())
+    if (type(pins) is not GenerationPins or type(admission) is not tuple or len(admission) not in (1, 2) or
+            release_links(APP)[APP + "/current"](release) != release):
+        raise ValueError("Expected a trusted ingress owner and direct release")
+    mutation = admission[0]
+    loan = _ingress_identity(mutation, operation, os.getpid())
+    pins.pin(release)
+    expected_node = None
+    health = ()
+    if boot is None:
+        node, digest = active_node(pins)
+        application = check_code_tree(release, release=True)
+    else:
+        if (type(boot) is not _IngressBoot or operation is not boot.operation or
+                len(admission) != 1 or boot.application.root != release):
+            raise ValueError("Invalid ingress boot selection")
+        node, digest, expected_node, application = boot.node, boot.digest, boot.expected_node, boot.application
+    trees = (check_code_tree(SERVER), application)
+    if boot is not None:
+        if boot.stamps:
+            binding = _boot_binding(boot, trees, mutation)
+            health = boot.stamps + ((binding,),)
+            loan = loan._replace(health=health)
+        elif operation is not IngressOperation.STOPPED:
+            raise ValueError("Missing confirmed post-start selection")
+        _require_health_selection(boot)
+    if pins.admission is not admission or loan != _ingress_identity(mutation, operation, os.getpid(), health):
+        raise ValueError("Ingress owner changed during validation")
+
+    # Only the disposable child remaps descriptors. Defer owner termination
+    # through child cleanup, including cancellation of the process group.
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP})
+    try:
+        child = os.fork()
+        if child == 0:
+            try:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+                if mutation != _INGRESS_SLOT:
+                    os.dup2(mutation, _INGRESS_SLOT)
+                os.set_inheritable(_INGRESS_SLOT, True)
+                with open(os.devnull, "r+b", buffering=0) as sink:
+                    for target in (0, 1, 2):
+                        os.dup2(sink.fileno(), target)
+                _run_node(node, release + "/deploy/scripts/ingress-reload-entry.mjs",
+                          pins=pins, trees=trees, expected_node=expected_node, expected_sha256=digest, ingress_loan=loan)
+            finally:
+                os._exit(1)
+        _, status = os.waitpid(child, 0)
+        if (pins.admission is not admission or loan != _ingress_identity(mutation, operation, os.getpid(), health)
+                or status != 0):
+            raise ValueError("Nested ingress operation failed")
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def drop_controller_credentials():
@@ -2000,6 +2252,12 @@ def deployment_driver(pins, driver, root, args):
         return bootstrap_install(root, env)
     direct = args[1:] == ["--direct-mutation-lock-held"] or env.get("LATEX_RENDERER_DIRECT_MUTATION_LOCK") == "true"
     inherited = tuple(fd for fd in (8, 9) if os.path.exists(f"/proc/self/fd/{fd}") and os.get_inheritable(fd)) if direct else ()
+    if driver == "install-host":
+        inherited = admit_host_install(pins)
+    else:
+        # Generation pins can create files. The driver still has to prove
+        # the inherited locks and repeat admission before preparing the host.
+        require_updater_journals_idle()
     pins.pin(*roots)
     with deployment_tools(pins) as (node, _, node_fd):
         trees = {path: deployment_tree(pins, path) for path in roots}
@@ -2460,8 +2718,140 @@ def check_recovery_release(release, *, refresh=False, checked=None):
     return application, predecessor
 
 
+BOOT_SETTINGS = "/etc/latex-renderer"
+
+
+def boot_journals():
+    """Metadata only. Clean startup can be a dependency of the lock owner."""
+    with ExitStack() as stack:
+        directory = os.path.dirname(BOOT_SETTINGS)
+        _, parent = stack.enter_context(open_sealed(directory, stat.S_ISDIR))
+        for name in (os.path.basename(BOOT_SETTINGS), "installation-transaction"):
+            if not has_entry(parent, name):
+                return False, False, None
+            directory = os.path.join(directory, name)
+            _, parent = stack.enter_context(open_sealed(directory, stat.S_ISDIR))
+        root = os.fstat(parent)
+        if root.st_gid != 0 or stat.S_IMODE(root.st_mode) != 0o700:
+            raise ValueError("Unsafe boot transaction directory")
+        setup = has_entry(parent, "journal.json")
+        staged = (has_entry(parent, "journal.json.server-setup-tmp") or
+                  has_entry(parent, "ingress-reload.json.server-setup-tmp"))
+        try:
+            info = os.stat("ingress-reload.json", dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            journal = None
+        else:
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_gid or
+                    info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
+                raise ValueError("Unsafe ingress boot journal")
+            journal = file_version(info)
+        with open_sealed(directory, stat.S_ISDIR) as (_, current):
+            if file_version(os.fstat(current)) != file_version(root):
+                raise ValueError("Boot transaction directory changed")
+        return setup, staged, journal
+
+
+def require_boot_selection(release, journal=None):
+    with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (current, _):
+        setup, staged, observed = boot_journals()
+        if current != release or setup or staged or (journal is not None and observed != journal):
+            raise ValueError("Changed ingress boot selection")
+        return observed
+
+
+class _IngressBoot(NamedTuple):
+    node: str
+    digest: str | None
+    expected_node: str
+    application: CheckedTree
+    journal: tuple
+    operation: IngressOperation
+    stamps: tuple
+
+
+def _boot_binding(boot, trees, mutation):
+    # Hash checked evidence in deterministic order. No descriptor number,
+    # process ID, caller hint or journal field selects a generation.
+    info = os.fstat(mutation)
+    filesystem = getattr(os.fstatvfs(mutation), "f_fsid", None)
+    if not filesystem or info.st_size or info.st_ctime_ns <= 0 or not boot.digest:
+        raise ValueError("Missing boot continuity evidence")
+    digest = hashlib.sha256()
+
+    def include(value):
+        digest.update(json.dumps(value, separators=(",", ":")).encode("ascii") + b"\n")
+
+    include(("ingress-boot-v1", filesystem, file_version(info), info.st_gid,
+             boot.stamps[:-1], boot.node, boot.digest))
+    for tree in trees:
+        include(tree.root)
+        for path in sorted(tree.versions):
+            include((path, tree.versions[path], tree.digests.get(path)))
+    return digest.hexdigest()
+
+
+def _health_stamps(node, journal):
+    def stamp(version):
+        (dev, ino), size, ctime = version
+        return f"{dev}:{ino}:{size}:{ctime}"
+
+    selectors = (APP + "/current", APP + "/host-runtime/confirmed", node)
+    selection = tuple((path, stamp(file_version(os.lstat(path)))) for path in selectors)
+    return selection + ((BOOT_SETTINGS + "/installation-transaction/ingress-reload.json", stamp(journal)),)
+
+
+def _require_health_selection(boot, *, finished=False):
+    require_restore_complete()
+    if boot.stamps and (_health_stamps(boot.node, boot.journal) != boot.stamps or
+                        managed_runtime(confirmed=True, app=APP)[0] != boot.node):
+        raise ValueError("Changed boot runtime selection")
+    observed = require_boot_selection(boot.application.root)
+    if not finished and observed != boot.journal:
+        raise ValueError("Changed boot decision")
+    if finished and boot.operation is IngressOperation.ONLINE and observed is not None:
+        raise ValueError("Unfinished post-start decision")
+
+
+def _complete_boot_ingress():
+    """Internal only. Resolve both generations afresh without consulting the journal."""
+    _, staged, journal = boot_journals()
+    if journal is None and not staged:
+        return
+    with open_sealed(MUTATION_PATH) as (_, mutation):
+        exclude(mutation, MUTATION_PATH)
+        _ingress_identity(mutation, IngressOperation.ONLINE, os.getpid())
+        require_restore_complete()
+        if journal is None or boot_journals() != (False, False, journal):
+            raise ValueError("Conflicting post-start work")
+        with GenerationPins() as pins:
+            pins.admission = (mutation,)
+            with open_sealed(APP + "/host-runtime", stat.S_ISDIR) as (_, root):
+                if not has_entry(root, "confirmed"):
+                    raise ValueError("Missing confirmed post-start runtime")
+            node = managed_runtime(confirmed=True, app=APP)[0]
+            pins.pin(node)
+            stamps = _health_stamps(node, journal)
+            with open_sealed(node, executable=True) as (_, fd):
+                expected = ":".join(map(str, identity(os.fstat(fd))))
+                digest = sha256(fd)
+            with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+                pins.pin(release)
+                application, predecessor = check_recovery_release(release)
+                if predecessor:
+                    raise ValueError("Incompatible ingress recovery release")
+                boot = _IngressBoot(node, digest, expected, application, journal, IngressOperation.ONLINE, stamps)
+                _run_nested_ingress(pins, IngressOperation.ONLINE, release, boot=boot)
+                _require_health_selection(boot, finished=True)
+
+
 def launch_recovery(args, pins):
     refresh = args[0] == "runtime-refresh"
+    stopped = args == ["host-boot", "auth"] and bool(pins.admission)
+    if stopped:
+        setup, staged, journal = boot_journals()
+        if setup or staged or journal is None:
+            raise ValueError("Conflicting or interrupted boot transactions")
     if refresh:
         try:
             os.stat(APP, follow_symlinks=False)
@@ -2469,10 +2859,17 @@ def launch_recovery(args, pins):
             return
     selection = boot_node(pins, refresh=refresh)
     if selection is None:
+        if stopped:
+            raise ValueError("Missing ingress boot runtime")
         return
     node, digest = selection
     policy = APP + "/updater/host-mutation-v1"
     action = None if refresh else args[1]
+    if stopped:
+        with open_sealed(node, executable=True) as (_, fd):
+            expected_node = ":".join(map(str, identity(os.fstat(fd))))
+            if digest is None and node.startswith(APP + "/host-runtime/"):
+                digest = sha256(fd)
     trees = () if refresh else (check_code_tree(policy),)
     if action == "provision":
         return _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=trees, pins=pins,
@@ -2489,6 +2886,20 @@ def launch_recovery(args, pins):
     with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
         pins.pin(release)
         application, predecessor = check_recovery_release(release, refresh=refresh)
+        if stopped:
+            if predecessor:
+                raise ValueError("Incompatible ingress recovery release")
+            # A legacy direct launcher can still recover stopped files, but
+            # cannot attest a confirmed runtime for a later online operation.
+            stamps = ()
+            if node.startswith(APP + "/host-runtime/"):
+                with open_sealed(APP + "/host-runtime", stat.S_ISDIR) as (_, root):
+                    if has_entry(root, "confirmed"):
+                        stamps = _health_stamps(node, journal)
+            boot = _IngressBoot(node, digest, expected_node, application, journal, IngressOperation.STOPPED, stamps)
+            _run_nested_ingress(pins, IngressOperation.STOPPED, release, boot=boot)
+            _require_health_selection(boot, finished=True)
+            return
         legacy_release = release if predecessor else None
         if predecessor:
             trees += (predecessor,)
@@ -2515,6 +2926,9 @@ def launch_recovery(args, pins):
             return _run_node(node, release + "/deploy/scripts/setup-runtime-recovery.mjs",
                              (mode, operation, *image), pins=pins, trees=trees, expected_node=expected_node,
                              expected_sha256=digest, recovery=True, legacy_release=legacy_release)
+        _, staged, journal = boot_journals()
+        if staged or journal is not None:
+            raise ValueError("Ingress recovery required before ordinary boot recovery")
         _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, pins=pins,
                   trees=trees, expected_sha256=digest, recovery=True, legacy_release=legacy_release)
 
@@ -2657,7 +3071,46 @@ def require_restore_complete():
         raise GenerationBusy("Finish backup restore with sudo n624-latex server restore recover")
 
 
+def require_updater_journals_idle(operation="replacing Updater tools"):
+    setup, staged, ingress = boot_journals()
+    if setup or staged or ingress is not None:
+        # This is a durable conflict, not contention for bootstrap-resume to retry.
+        raise ValueError("Review pending setup or ingress recovery before " + operation)
+
+
+def admit_host_install(stack):
+    # install-host copies the guard directly. Only the first installation
+    # can precede provisioning of the mutation lock.
+    try:
+        os.lstat(MUTATION_PATH)
+    except FileNotFoundError:
+        with open_sealed(APP, stat.S_ISDIR) as (_, app):
+            if has_entry(app, "updater"):
+                with open_sealed(APP + "/updater", stat.S_ISDIR) as (_, updater):
+                    if has_entry(updater, "host-mutation-v1"):
+                        raise ValueError("Missing installed host mutation lock")
+        require_updater_journals_idle()
+        return ()
+    _, mutation = stack.enter_context(open_sealed(MUTATION_PATH))
+    info = exclude(mutation, MUTATION_PATH)
+    if stat.S_IMODE(info.st_mode) != 0o440:
+        raise ValueError("Expected the protected host mutation lock")
+    require_updater_journals_idle()
+    # Keep the same description above the guarded shell's reserved slots.
+    held = fcntl.fcntl(mutation, fcntl.F_DUPFD, 10)
+    stack.callback(os.close, held)
+    return (held,)
+
+
 def admission_locks(stack, args):
+    if args == ["host-boot", "auth"]:
+        _, staged, journal = boot_journals()
+        if not staged and journal is None:
+            return ()
+        _, mutation = stack.enter_context(open_sealed(MUTATION_PATH))
+        exclude(mutation, MUTATION_PATH)
+        require_restore_complete()
+        return (mutation,)
     # These dispatches do not take the updater lock below. Leave server
     # restore and the existing terminal wizard available for recovery.
     if (args[:1] in (["backup"], ["update-preflight"]) or args[:2] == ["setup", "agent"]
@@ -2666,9 +3119,8 @@ def admission_locks(stack, args):
 
     # All installed mutators take mutation, then helper (if used), then pins.
     # Clean boot recovery and controller readiness do not require admission.
-    helper = args[:1] in (["updater-helper"], ["recovery-point"])
-    if args in (["bootstrap-boot"], ["bootstrap-resume"]):
-        helper = True
+    bootstrap = args in (["bootstrap-boot"], ["bootstrap-resume"]) or args[:1] == ["updater-bootstrap"]
+    helper = bootstrap or args[:1] in (["updater-helper"], ["recovery-point"])
     if args[:1] == ["updater-bootstrap"]:
         if os.geteuid() != 0:
             raise SystemExit(77)
@@ -2677,7 +3129,6 @@ def admission_locks(stack, args):
                     or not re.fullmatch(r"v?" + VERSION + r"(?:-rc\.[1-9][0-9]*)?", args[2])
                     or any(len(n) > 16 or int(n) > 2**53 - 1 for n in re.findall("[0-9]+", args[2]))):
                 raise SystemExit(64)
-        helper = True
     if args == ["updater-recover"]:
         if updater_state()["pending"] is None:
             return ()
@@ -2685,7 +3136,7 @@ def admission_locks(stack, args):
         return ()
     _, mutation = stack.enter_context(open_sealed(MUTATION_PATH))
     try:
-        exclude(mutation, MUTATION_PATH)
+        info = exclude(mutation, MUTATION_PATH)
     except GenerationBusy:
         if args != ["updater-helper"] or not activation_preparation(mutation):
             raise
@@ -2695,6 +3146,25 @@ def admission_locks(stack, args):
             and os.path.lexists(APP + "/updater/host-policy-bootstrap.json")):
         raise GenerationBusy("Finish Updater bootstrap first.")
     require_restore_complete()
+    collecting = args == ["recovery-point", "gc"]
+    if bootstrap or collecting or (args == ["updater-helper"] and mutation is not None):
+        # Even opening the helper lock can create or chmod it. Check first.
+        if stat.S_IMODE(info.st_mode) != 0o440 or info.st_gid != grp.getgrnam("latex-renderer").gr_gid:
+            raise ValueError("Expected the protected host mutation lock")
+    # A pending controller can request independent host tool preparation.
+    # Its fixed nested request already proved the outer bootstrap owns mutation.
+    if collecting:
+        # The selected slot may predate journal-aware collection.
+        require_updater_journals_idle("collection")
+    elif bootstrap or args == ["updater-recover"] or (args == ["updater-helper"] and updater_state()["pending"] is not None):
+        require_updater_journals_idle()
+    elif args == ["updater-helper"]:
+        # Exit 75 is the controller's preparation refusal. A deployment
+        # failure here would incorrectly request automatic rollback.
+        try:
+            require_updater_journals_idle()
+        except (OSError, ValueError) as error:
+            raise GenerationBusy("Review pending setup or ingress recovery before changing releases") from error
     if not helper:
         return (mutation,)
     serial = lock_helper(stack, APP + "/update-staging/update-helper.lock", grp.getgrnam("latex-renderer").gr_gid)
@@ -2759,6 +3229,8 @@ def launch_updater(pins, action, arguments=()):
     flags = ()
     cwd = LIBEXEC
     if action == "bootstrap":
+        # Recheck after helper admission and any retained-generation handoff.
+        require_updater_journals_idle()
         check_bootstrap_host(pins)
     if action == "helper":
         alias, package, links, digest = build_tools(pins)
@@ -3124,6 +3596,11 @@ def run_preflight():
 
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
+    if args == ["bootstrap-boot"]:
+        # With no intent boot has no work. Resume can still have cleanup to do.
+        with open_sealed(APP + "/updater", stat.S_ISDIR) as (_, parent):
+            if not has_entry(parent, "host-policy-bootstrap.json"):
+                return
     # The transient service starts while the manual owner still holds
     # admission. Drop every descriptor between bounded attempts.
     for attempt in range(120):

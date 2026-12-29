@@ -6,11 +6,16 @@ import {
   closeSync,
   realpathSync,
 } from "node:fs";
-import { fileURLToPath, URL } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { createHash } from "node:crypto";
-import { readLanHttpsConfiguration } from "./configuration.mjs";
+import { readLanHttpsBytes } from "./configuration.mjs";
 
 export function lanHttpsBinary() {
+  return lanHttpsBinaryIdentity().path;
+}
+
+// Capture identity on the same descriptor used for the manifest check.
+export function lanHttpsBinaryIdentity(generation = undefined) {
   const architecture =
     process.arch === "x64"
       ? "amd64"
@@ -19,10 +24,13 @@ export function lanHttpsBinary() {
         : null;
   if (process.platform !== "linux" || !architecture)
     throw new Error("LAN HTTPS supports Linux amd64/arm64");
-  const manifestPath = realpathSync(
-    fileURLToPath(new URL("./binaries.json", import.meta.url)),
-  );
-  const manifest = readLanHttpsConfiguration(manifestPath);
+  const manifestPath = generation
+    ? generation.manifest
+    : realpathSync(fileURLToPath(new URL("./binaries.json", import.meta.url)));
+  const manifestBytes = readLanHttpsBytes(manifestPath);
+  if (generation && !manifestBytes.equals(generation.manifestBytes()))
+    throw new Error("Changed LAN HTTPS manifest");
+  const manifest = JSON.parse(manifestBytes.toString("utf8"));
   const value = manifest?.binaries?.[architecture];
   if (
     manifest.format !== 1 ||
@@ -36,20 +44,31 @@ export function lanHttpsBinary() {
   )
     throw new Error("Invalid LAN HTTPS binary manifest");
   const path = realpathSync(
-    fileURLToPath(new URL(`./${value.path}`, import.meta.url)),
+    fileURLToPath(
+      new URL(
+        `./${value.path}`,
+        generation ? pathToFileURL(manifestPath) : import.meta.url,
+      ),
+    ),
   );
+  const selected = generation?.[architecture];
+  if (generation && (selected?.[0] !== path || selected[1] !== value.sha256))
+    throw new Error("Unexpected LAN HTTPS generation");
   const fd = openSync(
     path,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
   );
   try {
-    const before = fstatSync(fd);
+    const before = fstatSync(fd, { bigint: true });
     if (
       !before.isFile() ||
-      before.nlink !== 1 ||
-      ![0, process.geteuid()].includes(before.uid) ||
-      ![0o750, 0o755].includes(before.mode & 0o7777) ||
-      before.size !== value.bytes
+      (selected &&
+        (before.dev !== BigInt(selected[2]) ||
+          before.ino !== BigInt(selected[3]))) ||
+      before.nlink !== 1n ||
+      ![0n, BigInt(process.geteuid())].includes(before.uid) ||
+      ![0o750n, 0o755n].includes(before.mode & 0o7777n) ||
+      before.size !== BigInt(value.bytes)
     )
       throw new Error("LAN HTTPS executable is unsafe");
     const chunk = Buffer.alloc(65536),
@@ -71,17 +90,18 @@ export function lanHttpsBinary() {
       if (bytes > value.bytes) throw new Error("LAN HTTPS executable changed");
       digest.update(chunk.subarray(0, count));
     }
-    const after = fstatSync(fd);
+    const after = fstatSync(fd, { bigint: true });
     if (
       bytes !== value.bytes ||
       digest.digest("hex") !== value.sha256 ||
       after.size !== before.size ||
-      after.ctimeMs !== before.ctimeMs ||
-      after.mtimeMs !== before.mtimeMs
+      after.ctimeNs !== before.ctimeNs ||
+      after.mtimeNs !== before.mtimeNs
     )
       throw new Error("LAN HTTPS executable checksum mismatch");
+    const { dev, ino, ctimeNs } = after;
+    return { path, dev, ino, ctimeNs };
   } finally {
     closeSync(fd);
   }
-  return path;
 }

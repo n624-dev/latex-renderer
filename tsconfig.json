@@ -70,6 +70,9 @@
       "@latex-renderer/contracts/font-upload": [
         "./packages/contracts/src/font-upload.ts"
       ],
+      "@latex-renderer/contracts/font-supply": [
+        "./packages/contracts/src/font-supply.ts"
+      ],
       "@latex-renderer/contracts/draft-replies": [
         "./packages/contracts/src/draft-replies.ts"
       ],

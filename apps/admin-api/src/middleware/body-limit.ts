@@ -3,12 +3,15 @@ import { AppError } from "@latex-renderer/shared";
 
 export function installBodyLimit(app: Hono, maximum: number): void {
   app.use("*", async (c, next) => {
-    // Upload handlers bound the stream after authentication.
+    // Upload handlers bound the stream after authentication. Pairing checks
+    // origin first and uses a much smaller limit on the original stream.
     if (
       (c.req.method === "POST" &&
-        ["/app/api/v1/fonts", "/app/api/v1/fonts/import"].includes(
-          c.req.path,
-        )) ||
+        [
+          "/auth/oidc/start",
+          "/app/api/v1/fonts",
+          "/app/api/v1/fonts/import",
+        ].includes(c.req.path)) ||
       (c.req.method === "PUT" &&
         /^\/app\/api\/v1\/projects\/project_[a-f0-9]{32}\/draft\/file\/content$/.test(
           c.req.path,
@@ -17,16 +20,20 @@ export function installBodyLimit(app: Hono, maximum: number): void {
       await next();
       return;
     }
-    c.req.raw = await boundedRequest(c.req.raw, maximum);
+    if (c.req.raw.body !== null)
+      c.req.raw = replayableRequest(
+        c.req.raw,
+        await readBoundedChunks(c.req.raw, maximum),
+      );
     await next();
   });
 }
 
-async function boundedRequest(
+export async function readBoundedChunks(
   request: Request,
   maximum: number,
-): Promise<Request> {
-  if (request.body === null) return request;
+): Promise<Uint8Array[]> {
+  if (request.body === null) return [];
   const declared = request.headers.get("Content-Length");
   if (declared !== null && !/^(?:0|[1-9][0-9]{0,9})$/.test(declared))
     throw new AppError(
@@ -45,7 +52,7 @@ async function boundedRequest(
       await reader.cancel();
       throw new AppError("REQUEST_TOO_LARGE", "Request body is too large", 413);
     }
-    chunks.push(value);
+    if (value.byteLength) chunks.push(value);
   }
   if (declared !== null && Number(declared) !== length)
     throw new AppError(
@@ -53,7 +60,7 @@ async function boundedRequest(
       "Content-Length does not match the request body",
       400,
     );
-  return replayableRequest(request, chunks);
+  return chunks;
 }
 
 function replayableRequest(

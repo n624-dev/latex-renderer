@@ -1,0 +1,246 @@
+import fs from "node:fs";
+import { request } from "node:http";
+import { connect } from "node:net";
+import { networkInterfaces } from "node:os";
+import { connect as tlsConnect } from "node:tls";
+import { isDeepStrictEqual } from "node:util";
+import { parseCertificateChain } from "../../packages/server-setup-core/src/ingress-tls.mjs";
+import { standaloneTemplateVersion } from "../../packages/server-setup-core/src/public-routing-nginx.mjs";
+import { importServerSetupReview } from "../../packages/server-setup-core/src/runtime-review.mjs";
+import { remoteMcpChallenge } from "./check-remote-mcp.mjs";
+import {
+  checkMasterSignals,
+  legacyFileIdentity,
+} from "./ingress-legacy-reload.mjs";
+import { requestServingHttps } from "./ingress-serving-routes.mjs";
+import { serving } from "./ingress-worker-evidence.mjs";
+import { installationSnapshotDigest } from "./server-install-transaction.mjs";
+import { setupIngressUnit } from "./server-setup-units.mjs";
+
+const group = "/system.slice/" + setupIngressUnit;
+const cgroup = "/sys/fs/cgroup" + group;
+const system = {
+  proc: fs,
+  interfaces: networkInterfaces,
+  connect,
+  tlsConnect,
+  request,
+};
+const reads = new Set([
+  "/auth/config",
+  "/admin/api/v1/me",
+  "/admin/v1/me",
+  "/.well-known/oauth-protected-resource/mcp",
+  "/.well-known/oauth-authorization-server",
+  "/health/rendering",
+]);
+
+function requireProof(ok) {
+  if (!ok) throw new Error("Unverified installation destination");
+}
+
+// The fixed service cgroup is independent of the service-writable PID file.
+// Installation starts a fresh unit. Never select between overlapping workers.
+function members(proc) {
+  const info = proc.lstatSync(cgroup, { bigint: true });
+  requireProof(
+    info.isDirectory() &&
+      info.uid === 0n &&
+      !(info.mode & 0o022n) &&
+      info.ino > 0n,
+  );
+  const text = proc.readFileSync(cgroup + "/cgroup.procs", "utf8");
+  requireProof(/^[1-9]\d{0,9}\n[1-9]\d{0,9}\n$/.test(text));
+  const ids = text
+    .trim()
+    .split("\n")
+    .map(Number)
+    .sort((a, b) => a - b);
+  requireProof(ids[0] > 1 && ids[0] !== ids[1]);
+  for (const pid of ids)
+    requireProof(
+      proc.readFileSync("/proc/" + pid + "/cgroup", "utf8") ===
+        "0::" + group + "\n",
+    );
+  return { ids, invocation: [info.dev, info.ino].join(":") };
+}
+
+function generation(proc, account, ingress, setup) {
+  const current = members(proc);
+  const { ids, invocation } = current;
+  const masters = ids.filter((pid) => {
+    const stat = proc.readFileSync("/proc/" + pid + "/stat", "utf8");
+    return ["R", "S"].some((state) =>
+      stat.startsWith(pid + " (nginx) " + state + " 1 "),
+    );
+  });
+  requireProof(masters.length === 1);
+  const [pid] = masters;
+  checkMasterSignals(proc, pid, false);
+  const config = setup.slot("nginx");
+  const workers = serving(
+    proc,
+    {
+      evidence: { ingress, rendererGid: account.gid, config },
+      identity: { pid, invocation },
+      account,
+    },
+    false,
+  );
+  requireProof(workers.length === 1 && ids.includes(workers[0].worker));
+  const binary = proc.statSync("/usr/sbin/nginx", { bigint: true });
+  requireProof(binary.isFile() && binary.uid === 0n && !(binary.mode & 0o022n));
+  for (const id of ids) {
+    const exe = proc.statSync("/proc/" + id + "/exe", { bigint: true });
+    requireProof(exe.dev === binary.dev && exe.ino === binary.ino);
+  }
+  const files = ["nginx", "certificate", "privateKey"].map((name) =>
+    legacyFileIdentity(proc, pid, setup.slot(name).path),
+  );
+  requireProof(isDeepStrictEqual(current, members(proc)));
+  checkMasterSignals(proc, pid, false);
+  return {
+    worker: workers[0].worker,
+    uid: account.uid,
+    generationSha256: installationSnapshotDigest({
+      process: workers[0],
+      binary: [binary.dev, binary.ino, binary.ctimeNs].join(":"),
+      files,
+    }),
+  };
+}
+
+// Reconstruct only the fixed anonymous probes. Never forward a caller's
+// headers, credentials, agent, socket, URL authority or arbitrary body.
+function probe(origin, url, options) {
+  const { signal, redirect, credentials, cache, ...input } = options;
+  requireProof(
+    redirect === "manual" && credentials === "omit" && cache === "no-store",
+  );
+  signal.throwIfAborted();
+  requireProof(typeof url === "string");
+  const path = url.slice(origin.length);
+  requireProof(url === origin + path);
+  if (path === "/mcp") {
+    const challenge = remoteMcpChallenge();
+    requireProof(isDeepStrictEqual(input, challenge));
+    return { path, headers: challenge.headers, body: challenge.body };
+  }
+  requireProof(reads.has(path) && isDeepStrictEqual(input, {}));
+  return { path };
+}
+
+function response(url, { status, headers, body }) {
+  const fields = new globalThis.Headers();
+  for (const [name, values] of Object.entries(headers)) {
+    requireProof(values.length === 1 && !fields.has(name));
+    fields.set(name, values[0]);
+  }
+  for (const name of [
+    "location",
+    "set-cookie",
+    "mcp-session-id",
+    "content-encoding",
+  ])
+    requireProof(!fields.has(name));
+  requireProof(
+    [200, 401].includes(status) &&
+      fields.get("content-type")?.split(";", 1)[0] === "application/json",
+  );
+  // No redirects or URL resolution take place on this one checked socket.
+  const text = new globalThis.TextDecoder("utf-8", { fatal: true }).decode(
+    body,
+  );
+  return Object.defineProperty(
+    new globalThis.Response(text, { status, headers: fields }),
+    "url",
+    { value: url },
+  );
+}
+
+// Bound only by the trusted ingress adapter. Each foreground attempt opens
+// a private scope with a new worker pin, including after a committed retry.
+/** @param {object} [io] */
+export function installationDestinationObserver(
+  setup,
+  assertLock,
+  { uid, gid },
+  attest,
+  io = system,
+) {
+  requireProof(
+    typeof attest === "function" && typeof assertLock === "function",
+  );
+  const account = { uid, gid };
+  return Object.freeze({
+    attest,
+    open(journal) {
+      const bytes = JSON.stringify(journal);
+      const { kind, after, phase, publicAddressReturn, units } =
+        JSON.parse(bytes);
+      requireProof(
+        kind === "ingress" &&
+          publicAddressReturn &&
+          ["owner-ready", "committed"].includes(phase) &&
+          units.includes(setupIngressUnit),
+      );
+      const { ingress } = importServerSetupReview(after.environment).deployment;
+      requireProof(
+        ingress.mode === "standalone" && ingress.tlsProvider === "custom",
+      );
+      const origin = ingress.publicOrigin;
+      const [leaf] = parseCertificateChain(after.certificate);
+      const sample = () => generation(io.proc, account, ingress, setup);
+      let pinned;
+      const transport = {
+        proc: io.proc,
+        interfaces: io.interfaces,
+        connect: io.connect,
+        tlsConnect: io.tlsConnect,
+        async routeWorker(review, version) {
+          requireProof(
+            version === standaloneTemplateVersion &&
+              isDeepStrictEqual(review, ingress),
+          );
+          await assertLock(setup);
+          const current = sample();
+          requireProof(!pinned || isDeepStrictEqual(pinned, current));
+          requireProof(
+            JSON.stringify(await setup.journal()) === bytes &&
+              isDeepStrictEqual(await setup.snapshotFiles(after), after),
+          );
+          await assertLock(setup);
+          requireProof(isDeepStrictEqual(current, sample()));
+          pinned ??= Object.freeze(current);
+          return pinned;
+        },
+        request(options) {
+          const socket = options.createConnection();
+          requireProof(
+            socket.authorized === true &&
+              socket.getPeerX509Certificate()?.fingerprint256 ===
+                leaf.fingerprint256,
+          );
+          return io.request(options);
+        },
+      };
+      return {
+        serving(selected) {
+          requireProof(selected === origin);
+          return transport;
+        },
+        async request(url, options) {
+          requireProof(pinned);
+          const target = probe(origin, url, options);
+          const result = await requestServingHttps(
+            ingress,
+            transport,
+            options.signal,
+            target,
+          );
+          return response(url, result);
+        },
+      };
+    },
+  });
+}

@@ -160,6 +160,69 @@ const messages = adminCatalog("ja");
 const refresh = () =>
   page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 
+it("keeps HTTPS policy separate from routing through System refreshes", async () => {
+  const base = {
+    maintenance: "normal",
+    worker: "running",
+    writeEnabled: false,
+  };
+  const standalone = {
+    ...base,
+    httpsManagement: {
+      policy: "unavailable",
+      eligibility: "unavailable",
+      recovery: "unavailable",
+    },
+  };
+  const changes: Record<string, unknown> = {
+    "/system/status": { ...standalone, reverseProxyWarning: null },
+  };
+  const errors = await open("system/", changes);
+  const overview = page.locator("#overview");
+  const panel = overview.locator("section").filter({
+    has: page.getByRole("heading", {
+      name: messages.httpsManagement,
+      exact: true,
+    }),
+  });
+  await panel.waitFor();
+  expect(await panel.textContent()).toContain(messages.httpsDirect);
+  expect(await panel.textContent()).toContain(messages.httpsUnavailable);
+  expect(await panel.textContent()).toContain(messages.httpsConflict);
+  expect(await panel.textContent()).toContain(messages.httpsInspect);
+  expect(await panel.textContent()).toContain(messages.httpsRoot);
+  expect(messages.httpsRoot).toContain("root");
+  expect(await panel.locator("code").allTextContents()).toEqual([
+    "n624-latex server config ingress-policy status --format text",
+    "n624-latex server config status",
+    "n624-latex server config recover",
+  ]);
+  expect(await panel.locator("button,form,details").count()).toBe(0);
+  for (const [code, warning] of [
+    ["REVERSE_PROXY_OUTDATED", messages.reverseProxyOutdated],
+    ["REVERSE_PROXY_UNKNOWN", messages.reverseProxyUnknown],
+  ] as const) {
+    changes["/system/status"] = {
+      ...standalone,
+      reverseProxyWarning: { code },
+    };
+    await refresh();
+    await expect.poll(() => overview.textContent()).toContain(warning);
+    expect(await panel.textContent()).not.toContain(messages.httpsDirect);
+    expect(await panel.textContent()).toContain(messages.httpsUnavailable);
+    expect(await panel.textContent()).toContain(messages.httpsOperator);
+    if (code === "REVERSE_PROXY_OUTDATED")
+      expect(await overview.textContent()).toContain(
+        messages.reverseProxyUpdateGuidance,
+      );
+  }
+  changes["/system/status"] = { ...base, reverseProxyWarning: null };
+  await refresh();
+  await panel.waitFor({ state: "detached" });
+  expect(await overview.textContent()).not.toContain("ingress-policy");
+  expect(errors).toEqual([]);
+});
+
 it.each([
   ["/system/status", { worker: [] }, messages.systemStatusInvalid],
   ["/system/status", brokenJson, messages.systemStatusInvalid],

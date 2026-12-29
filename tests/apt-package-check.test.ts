@@ -1,7 +1,56 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { expect, it } from "vitest";
+import { dpkgDeb, serverArchive } from "./fixtures/apt-server.js";
+
+it.runIf(process.platform === "linux" && existsSync(dpkgDeb))(
+  "rejects unsafe archive entries and substituted ingress dependencies",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "apt-checked-"));
+    try {
+      const { contents, server, check } = await serverArchive(root);
+      for (const [path, from, to] of [
+        ["deploy/scripts/ingress-preload.mjs", "root/root", "user/user"],
+        ["deploy/scripts/ingress-runtime-host.mjs", "-rw-r--r--", "-rwxr-xr-x"],
+        ["deploy/lan-https/", "drwxr-xr-x", "drwxrwxr-x"],
+        [
+          "packages/server-setup-core/src/ingress-management.mjs",
+          "-rw-r--r--",
+          "-rw-rw-r--",
+        ],
+      ] as const) {
+        const altered = contents.map((line) =>
+          line.endsWith("/" + path) ? line.replace(from, to) : line,
+        );
+        await expect(check(altered)).rejects.toThrow(path);
+      }
+      for (const path of [
+        "deploy/scripts/ingress-reload-entry.mjs",
+        "deploy/scripts/ingress-reload-production.mjs",
+        "deploy/lan-https/binaries.json",
+      ]) {
+        const extra = join(server, path);
+        await writeFile(extra, "");
+        await expect(check()).rejects.toThrow(/Unexpected packaged/);
+        await rm(extra);
+      }
+      const probe = join(server, "packages/shared/src/standalone-probe.mjs");
+      const original = join(root, "original.mjs");
+      await rename(probe, original);
+      await expect(check()).rejects.toThrow(/ENOENT/);
+      await symlink(original, probe);
+      await expect(check()).rejects.toThrow("standalone-probe.mjs");
+      await rm(probe);
+      await writeFile(probe, "export {};");
+      await expect(check()).rejects.toThrow("standalone-probe.mjs");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 it.skipIf(process.platform !== "linux")(
   "isolates executable paths from temporary directory overrides and cleans up failed extraction",

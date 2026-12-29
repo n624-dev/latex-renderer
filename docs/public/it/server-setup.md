@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Assistente di configurazione del server
 description: Configura autenticazione, HTTPS e limiti di esecuzione su un server preparato, dal browser o dal terminale.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "d9b2d3ca7b45"
-translatedFrom: "2d7dc3f7b833"
+revision: "469bcc4ae623"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -50,6 +50,18 @@ Attivo per impostazione predefinita su Access, disattivato su OIDC. `authenticat
 
 Se la procedura guidata segnala che non è stato possibile scrivere nel registro di controllo, verifica l’esito dell’operazione. L’errore di scrittura non annulla le modifiche già applicate.
 
+Su un server autonomo già installato, apri **Aggiorna la configurazione HTTPS gestita dalla procedura guidata** nella panoramica del browser o nel menu del terminale. Puoi disattivare o riattivare gli aggiornamenti della configurazione Nginx dedicata se la gestione è verificata. Un file precedente senza registrazione richiede una corrispondenza esatta e una sola conferma dell’amministratore. Se lo gestisci personalmente, non confermare. La scelta vale per gli aggiornamenti futuri. La configurazione attiva di Nginx rimane invariata.
+
+[Admin Web](/admin/system/) — **Gestione della configurazione HTTPS**
+
+Il pannello non può verificare i criteri e i requisiti per gli aggiornamenti automatici né la necessità di un ripristino. Continua a gestire separatamente il tuo proxy.
+
+- Verifica i criteri sul server — `sudo n624-latex server config ingress-policy status --format text`
+- Verifica dopo una configurazione interrotta — `sudo n624-latex server config status`
+- Solo se occorre ripristinare la configurazione — `sudo n624-latex server config recover`
+
+In caso di ricarica in sospeso o registri in conflitto, fermati e conserva i registri per la verifica locale.
+
 ## Verificare una modifica interrotta {#中断した変更を確認する}
 
 - Se perdi la connessione dopo avere iniziato ad applicare le modifiche, controlla prima il risultato della stessa operazione.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Il formato predefinito è JSON. Usa `--format text` per le tabelle. I codici di uscita sono 0 per successo, 2 per input o approvazione non validi, 3 per autenticazione o permessi, 4 per errore operativo e 5 per ripristino necessario. Dopo un’interruzione controlla `server config status` e usa `server config recover` se necessario. Prima di cambiare metodo prepara il proprietario con `server auth prepare-owner`. Passa i segreti tramite lo standard input o file privati. [Prima installazione, input riservati e specifica JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Ripristino interattivo dell’accesso {#interactive-auth-recovery}
+
+Controlla OIDC con `server auth oidc status`. Nel terminale usa `server auth oidc confirm --owner-id ID` per approvare un nuovo accesso del proprietario o `server auth oidc discard` per eliminare la copia locale precedente. Se un segreto viene divulgato, revocalo subito presso il fornitore. Elimina la copia locale conservata.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Usa un terminale root privato senza registrazione. Per OIDC, disattiva prima la registrazione di corpi, query, intestazioni e risposte sui proxy perimetrali. Digita `POLICY` per ripristinare i criteri di accesso precedenti o `RETAINED` per il segreto OIDC precedente confermato. L’input è nascosto. `Ctrl+C` annulla prima dell’approvazione.
+
+**OIDC**  Apri `/login/recovery/` sul sito pubblico attendibile in una finestra privata. Verifica host e porta HTTPS prima di inserire il codice monouso. Controlla l’indirizzo del provider prima di accedere.
 
 ### Modificare il limite della coda su un server attivo {#稼働中のキュー上限を変更する}
 

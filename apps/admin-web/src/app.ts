@@ -9,7 +9,7 @@ import {
   resolveDisplayLocale,
   type DisplayLocale,
 } from "@latex-renderer/shared/locale";
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
 import {
@@ -59,10 +59,12 @@ import {
   homePage,
   loginPage,
   publicPage404,
+  recoveryPage,
   statusPage,
 } from "./templates.js";
 
 const displayLocaleCookie = "latex_renderer_locale";
+const recoveryPath = "/login/recovery/";
 
 function pageLocale(c: Context, routeLocale?: DisplayLocale): DisplayLocale {
   const choice = c.req.query("locale");
@@ -145,22 +147,36 @@ export function createWebApp(
     }
   });
 
-  app.use(
-    "*",
-    secureHeaders({
-      contentSecurityPolicy: {
-        ...sharedContentSecurityPolicy,
-        styleSrc: [
-          "'self'",
-          (c) => {
-            const nonce = editorNonces.get(c.req.raw);
-            return nonce === undefined ? "'self'" : `'nonce-${nonce}'`;
-          },
-        ],
-        workerSrc: ["'self'"],
-      },
-    }),
-  );
+  // A native POST under no-referrer can send Origin: null. Keep the
+  // exact-origin check and restrict this exception to the pairing page.
+  const recoveryHeaders = secureHeaders({
+    referrerPolicy: "strict-origin",
+    contentSecurityPolicy: {
+      ...sharedContentSecurityPolicy,
+      baseUri: ["'none'"],
+      scriptSrc: ["'none'"],
+      connectSrc: ["'none'"],
+      workerSrc: ["'none'"],
+    },
+  });
+  const webHeaders = secureHeaders({
+    contentSecurityPolicy: {
+      ...sharedContentSecurityPolicy,
+      styleSrc: [
+        "'self'",
+        (c) => {
+          const nonce = editorNonces.get(c.req.raw);
+          return nonce === undefined ? "'self'" : `'nonce-${nonce}'`;
+        },
+      ],
+      workerSrc: ["'self'"],
+    },
+  });
+  const applyHeaders: MiddlewareHandler = (c, next) =>
+    c.req.path === recoveryPath && ["GET", "HEAD"].includes(c.req.method)
+      ? recoveryHeaders(c, next)
+      : webHeaders(c, next);
+  app.use("*", applyHeaders);
 
   if (appAvailable)
     app.use("*", async (c: Context, next) => {
@@ -297,6 +313,8 @@ export function createWebApp(
 
   app.get("/", (c) => c.html(homePage(pageLocale(c), origin)));
   app.get("/login", (c) => c.redirect("/login/", 308));
+  app.get("/login/recovery", (c) => c.redirect(recoveryPath, 308));
+  app.get(recoveryPath, (c) => c.html(recoveryPage(pageLocale(c))));
   app.get("/login/", (c) => {
     const locale = pageLocale(c);
     return c.html(

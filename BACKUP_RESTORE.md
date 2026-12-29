@@ -43,8 +43,15 @@ check, the schedule and free space. **Next cleanup** lists the dates of backups
 due for deletion. Open **File name** in a backup's row to copy its name for a
 restore on the host.
 
-Run `n624-latex admin backup status` to check the service results, including
-failed off-host uploads. Run `n624-latex admin backup retention` for the
+The managed verifier logs `restore_test.completed` only after the check and
+cleanup succeed and the server saves the verification receipt. If the check
+fails or the server cannot save the receipt, retention still protects the
+previously verified archive. Running `restore-test.mjs` directly checks the
+archive without updating the server's receipt.
+
+Run `n624-latex admin backup status` to check `latestVerification` and the
+service results, including failed off-host uploads. Run
+`n624-latex admin backup retention` for the
 schedule, free space, archive sizes, limits and last cleanup result. Its
 `latestBackup.modifiedAt` is the encrypted archive's last write time.
 If there are no completed archives, run `n624-latex admin backup
@@ -106,6 +113,12 @@ Use the complete published file name under `BACKUP_DIRECTORY`. The existing
 host's `server setup --cui` menu offers the same review and confirmation.
 There is no remote restore endpoint. Use `recover` only after interruption.
 
+Preview, apply and recovery check for competing setup and ingress reload
+transactions under the host mutation lock. A journal, a staged journal write
+or unsafe directory metadata blocks admission. If an interrupted restore
+also needs recovery, keep the host isolated and preserve all records for
+local review. Retry recovery once the conflict is resolved.
+
 1. **Preview** uses private temporary files. It validates the encrypted file,
    tar inventory, manifest, hashes, SQLite integrity and foreign keys, complete
    migration history, release identity, an active owner, Project revision and
@@ -121,6 +134,12 @@ There is no remote restore endpoint. Use `recover` only after interruption.
    `BACKUP_INPUT_UNAVAILABLE`. Draft previews can use their frozen input files
    even when the Job has no single Source. The same rule applies to older
    snapshots during guided restore.
+   `ownerReadiness` reports a boolean for each sign-in method enabled on the
+   current host. At least one active owner in the backup must have a valid
+   login name and password hash format or an explicit identity for the
+   configured provider and issuer. One ready method suffices when both are
+   enabled. Otherwise restore stops with `OWNER_NOT_READY`. Email addresses
+   never establish a match.
 2. **Review** the timestamp, replacement paths and current rows absent or
    different in the snapshot. `newer` counts those with creation, update or
    selection dates later than the manifest timestamp. `lostOrChanged` also
@@ -132,13 +151,18 @@ There is no remote restore endpoint. Use `recover` only after interruption.
    Host secrets, settings files, external audit checkpoints and backups stay
    in place. Review audit replay under [Operations](OPERATIONS.md).
 3. **Stopping** requires the exact approval from preview. It covers the archive,
-   release, live state and last operation. Apply takes the host mutation lock
+   release, live state, last operation, owner readiness, host authentication
+   settings and required credentials. Apply takes the host mutation lock
    used by updates, checks for pending recovery and repeats verification.
    A running or queued backup, cleanup or export blocks replacement. A durable
    journal records active units before stopping timers, listeners and writers.
    Persistent systemd conditions prevent reactivation across a reboot. A
-   second check after stopping rejects changes. Keep maintenance active until
-   the owner has checked access. The staged database enters `lockdown` with a
+   second check after stopping rejects changes. Apply checks host authentication
+   before stopping and rechecks it alongside staged owner readiness before
+   switching. Restore cannot verify that the current password pepper matches
+   the original pepper used to create the stored hashes. Keep maintenance
+   active until the owner has checked access.
+   The staged database enters `lockdown` with a
    fresh generation, even when the backup was in normal mode. The old
    database retains its original mode for undo. Keep the management network
    isolated too, since administrators can still sign in during lockdown.
@@ -169,7 +193,8 @@ There is no remote restore endpoint. Use `recover` only after interruption.
    `/var/lib/latex-renderer-restore/last.json` and the previous unencrypted files in a private directory named by the
    approval ID under the same parent. These are outside archive retention.
    After sign-off, archive or dispose of them under the site's data policy.
-   Check service health, sign-in, access revocations, a
+   Before reopening, an owner must sign in with a fresh session and verify
+   administration access. Check service health, access revocations, a
    saved Project, final downloads, audit export and a fresh verified backup
    before reopening access.
 

@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+# Keep the deployment locks in this shell. Only the retention reader needs
+# them. The preview directory and status pipe later reuse the same numbers.
+{
 if [ "$(id -u)" -ne 0 ]; then
   echo "prune-production-artifacts.sh must run as root" >&2
   exit 77
@@ -130,7 +133,9 @@ preview_runtimes=$(read_preview_runtimes) || {
 if [ -n "$preview_runtimes" ]; then
   managed_protected=true
 fi
+} 8<&- 9<&-
 "${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/release-retention.mjs" collect "$release_id"
+{
 if [ "$managed_active" = true ] || [ "$managed_protected" = true ]; then
   # Managed-image cleanup is intentionally delegated to the Image Manager,
   # which protects both current and previous runtime/base IDs. This remains
@@ -149,6 +154,9 @@ else
     }
     preview_runtimes=$(read_preview_runtimes --check-directory-fd=8) || exit 78
     if [ -z "$preview_runtimes" ]; then
+      # The parent still holds the verified deployment locks. Hide the
+      # preview directory as well during this last metadata-only check.
+      "${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/release-retention.mjs" check-journal 8<&- || exit 78
       # The output reader also holds fd 8 until the client closes stdout, even
       # if the deployment shell dies. Never give runuser the directory handle.
       # sh reports only the reader's status, so send the client status on fd 9.
@@ -171,3 +179,4 @@ fi
 rootless_docker image inspect "$configured_image" >/dev/null
 echo "Retained production release: $release_id"
 echo "Retained rootless renderer image: $configured_image"
+} 8<&- 9<&-

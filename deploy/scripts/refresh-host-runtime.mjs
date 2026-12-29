@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { lstat, readdir, readlink, realpath, rm } from "node:fs/promises";
+import { lstat, readdir, readlink, realpath, rm, stat } from "node:fs/promises";
 import { tryCollectionLock } from "./updater-slot-entry.mjs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,6 +8,12 @@ import {
   acquireInheritedMutationLock,
   acquireInheritedMutationLockForPath,
 } from "./inherited-mutation-lock.mjs";
+import {
+  HOST_MUTATION_DIRECTORY,
+  openHostMutationLockForPath,
+  readMutationIdentity,
+  sameInode,
+} from "./mutation-lock.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { HTTP_SERVICE_PORTS } from "./http-services.mjs";
 import {
@@ -52,7 +58,12 @@ function run(executable, args) {
 
 async function entry(path) {
   return lstat(path).catch((error) => {
-    if (error.code !== "ENOENT") throw error;
+    if (
+      error.code !== "ENOENT" ||
+      error.syscall !== "lstat" ||
+      error.path !== path
+    )
+      throw error;
   });
 }
 
@@ -241,6 +252,7 @@ export async function cleanGenerations(
   keep,
   root = "/opt/latex-renderer/host-runtime",
   uid = 0,
+  beforeCollection,
 ) {
   const device = (await lstat(root)).dev;
   for (const name of await readdir(root)) {
@@ -259,14 +271,66 @@ export async function cleanGenerations(
       info.mode & 0o022
     )
       throw new Error("Unexpected entry in the managed runtime directory");
+    await beforeCollection?.();
     const lock = await tryCollectionLock(path, dirname(root), uid);
     if (!lock) continue;
     try {
+      await beforeCollection?.();
       await rm(path, { recursive: true });
     } finally {
       await lock.close();
     }
   }
+}
+
+async function requireRefreshIdle(lock) {
+  // Reopen for identity only. The original description owns the flock.
+  const handle = await openHostMutationLockForPath(HOST_MUTATION_DIRECTORY, 0);
+  try {
+    const held = await readMutationIdentity("self", lock.fd);
+    if (!held || !sameInode(held, await handle.stat({ bigint: true })))
+      throw new Error("Missing exclusive runtime refresh lock");
+  } finally {
+    await handle.close();
+  }
+  const { installationJournal } = await import("./server-install-files.mjs");
+  await installationJournal.checkSetupJournals();
+}
+
+// Boot is a prerequisite of setup and authentication recovery. Its only
+// exception to the journal veto is to undo an unfinished active trial.
+async function recoverBootTrial(lock, active, confirmed) {
+  let idle = true;
+  try {
+    await requireRefreshIdle(lock);
+  } catch (error) {
+    if (error.code !== "RECOVERY_REQUIRED") throw error;
+    idle = false;
+  }
+  const node = join(root, confirmed, "bin/node");
+  const metadata = { bigint: true };
+  const selected = await lstat(node, metadata);
+  if (
+    !(await managedLaunchers()) ||
+    (await pointer("active")) !== active ||
+    (await pointer("confirmed")) !== confirmed ||
+    (await realpath(node)) !== node ||
+    !selected.isFile() ||
+    selected.uid !== 0n ||
+    !(selected.mode & 0o111n) ||
+    selected.mode & 0o022n ||
+    !sameInode(selected, await stat("/proc/self/exe", metadata))
+  )
+    throw new Error("Changed confirmed boot runtime");
+  await replaceHostRuntimeLink(join(root, "active"), confirmed);
+  if (idle) {
+    await requireRefreshIdle(lock);
+    await recordHostRuntimeResult(root, {
+      status: "rolled-back",
+      checkedAt: new Date().toISOString(),
+    });
+  }
+  console.log("Restored the previous confirmed Node.js / Corepack generation.");
 }
 
 async function refresh(bootRecovery) {
@@ -276,8 +340,19 @@ async function refresh(bootRecovery) {
     throw new Error("Untrusted managed runtime directory");
   if (!(await managedLaunchers())) return;
   const lock = await acquireInheritedMutationLock();
+  let admitted = false;
+  const check = async () => {
+    admitted = false;
+    await requireRefreshIdle(lock);
+    admitted = true;
+  };
+  const replace = async (path, target) => {
+    await check();
+    await replaceHostRuntimeLink(path, target);
+  };
   let activation;
   try {
+    if (!bootRecovery) await check();
     const confirmed = await pointer("confirmed");
     const active = await pointer("active");
     if (active !== null && confirmed === null)
@@ -288,10 +363,12 @@ async function refresh(bootRecovery) {
         bootRecovery ? null : databasePath,
       );
       if (!activation) return;
-      const trialUnits =
-        bootRecovery || active === null ? [] : await activeNodeUnits();
-      await replaceHostRuntimeLink(join(root, "active"), confirmed);
+      if (bootRecovery) return await recoverBootTrial(lock, active, confirmed);
+      const trialUnits = active === null ? [] : await activeNodeUnits();
+      await replace(join(root, "active"), confirmed);
+      await check();
       await restartAndCheck(trialUnits);
+      await check();
       await recordHostRuntimeResult(root, {
         status: "rolled-back",
         checkedAt: new Date().toISOString(),
@@ -311,47 +388,62 @@ async function refresh(bootRecovery) {
         : run(launchers[0][0], ["--version"]).slice(1),
     });
     if (apt?.status !== "available" || renderBusy(databasePath)) return;
-    await cleanGenerations([confirmed]);
+    await check();
+    await cleanGenerations([confirmed], root, 0, check);
+    await check();
     const generation = await stageHostRuntime({
       root,
       library: "/usr/lib/n624-latex/runtime",
       nodeVersion: apt.nodeVersion,
       corepackVersion: apt.corepackVersion,
+      beforeChange: check,
     });
     activation = await tryAcquireHostRuntimeActivation(root, databasePath);
     if (!activation || !installedAptClient()) return;
     const units = await activeNodeUnits();
     const prior = confirmed ?? ".";
     if (confirmed === null) {
-      await replaceHostRuntimeLink(join(root, "confirmed"), prior);
-      await replaceHostRuntimeLink(join(root, "active"), prior);
+      await replace(join(root, "confirmed"), prior);
+      await replace(join(root, "active"), prior);
     }
     // Interrupted migration may have retargeted just one launcher.
     for (const [launcher, relative] of launchers) {
       if ((await readlink(launcher)) === join(root, relative))
-        await replaceHostRuntimeLink(launcher, join(root, "active", relative));
+        await replace(launcher, join(root, "active", relative));
     }
-    await replaceHostRuntimeLink(join(root, "active"), generation);
+    await replace(join(root, "active"), generation);
+    await check();
     try {
       await restartAndCheck(units);
-      await replaceHostRuntimeLink(join(root, "confirmed"), generation);
+      await replace(join(root, "confirmed"), generation);
     } catch (error) {
-      await replaceHostRuntimeLink(join(root, "confirmed"), prior);
-      await replaceHostRuntimeLink(join(root, "active"), prior);
+      // Losing admission during confirmation is an interruption, not a
+      // failed service check. Leave the trial for a fresh locked owner.
+      if (!admitted) throw error;
+      await replace(join(root, "confirmed"), prior);
+      await replace(join(root, "active"), prior);
+      await check();
       await restartAndCheck(units);
+      await check();
       await recordHostRuntimeResult(root, {
         status: "rolled-back",
         checkedAt: new Date().toISOString(),
       });
       throw error;
     }
+    await check();
     await recordHostRuntimeResult(root, {
       status: "applied",
       checkedAt: new Date().toISOString(),
     });
-    await cleanGenerations([generation, prior]);
+    await cleanGenerations([generation, prior], root, 0, check);
     console.log(
       `Active toolchain updated to Node.js ${apt.nodeVersion}, Corepack ${apt.corepackVersion}.`,
+    );
+  } catch (error) {
+    if (error.code !== "RECOVERY_REQUIRED") throw error;
+    console.log(
+      "Deferring toolchain update until transaction recovery is complete.",
     );
   } finally {
     try {

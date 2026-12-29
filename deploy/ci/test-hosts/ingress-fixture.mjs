@@ -1,0 +1,229 @@
+// Called only after the installed transition's sealed guest and candidate checks.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { lstat, mkdir, readFile, realpath, symlink } from "node:fs/promises";
+import { validateLedger } from "../../scripts/release-retention.mjs";
+import { stageHostRuntime } from "../../scripts/host-runtime-generation.mjs";
+import { managedIngressFixtureEnvironment } from "../retained-ingress-fixture.mjs";
+import { ciCertificate, ciPrivateKey } from "../standalone-fixture.mjs";
+import {
+  generateManagedIngressFiles,
+  matchingIngressRecord,
+} from "../../../packages/server-setup-core/src/ingress-management.mjs";
+import { renderLegacyIngressNginx } from "../../../packages/server-setup-core/src/ingress-nginx.mjs";
+import { validateInstallationLanFiles } from "../../scripts/ingress-lan-configuration.mjs";
+import { validateIngressReloadJournal } from "../../scripts/ingress-reload.mjs";
+import { ingressReloadStore } from "../../scripts/ingress-reload-store.mjs";
+import { ingressRuntimeChecks } from "../../scripts/ingress-runtime-checks.mjs";
+import {
+  applicationRuntimeGroup,
+  acquireMutationLock,
+} from "../../scripts/mutation-lock.mjs";
+import {
+  installationJournalRoot,
+  installationStore,
+} from "../../scripts/server-install-files.mjs";
+import { installationSnapshotDigest } from "../../scripts/server-install-transaction.mjs";
+
+const unit = "latex-renderer-ingress.service";
+const python = "/usr/local/lib/ingress_evidence.py";
+const run = (command, ...args) =>
+  execFileSync(command, args, {
+    timeout: 180000,
+    stdio: "ignore",
+  });
+
+export function rehearsalJournal(
+  original,
+  rendererGid,
+  certificate,
+  privateKey,
+) {
+  assert(original && !/^\s*INGRESS_/m.test(original));
+  const environment = managedIngressFixtureEnvironment(original, ":8443");
+  const ingress = validateInstallationLanFiles({ environment });
+  const nginx = renderLegacyIngressNginx(ingress);
+  const journal = validateIngressReloadJournal({
+    format: 1,
+    kind: "ingress-reload",
+    phase: "committed",
+    rendererGid,
+    ingress,
+    tlsSha256: createHash("sha256")
+      .update(certificate)
+      .update("\0")
+      .update(privateKey)
+      .digest("hex"),
+    previousGeneration: "0".repeat(64),
+    before: { nginx, ingressManagement: matchingIngressRecord(ingress, nginx) },
+    after: generateManagedIngressFiles(ingress),
+  });
+  return { environment, journal };
+}
+
+export async function rehearseIngress(rollback, stage) {
+  try {
+    assert(
+      process.getuid() === 0 &&
+        process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+        process.env.GITHUB_ACTIONS === "true" &&
+        process.env.TRANSITION_PHASE === "apply" &&
+        process.env.INGRESS_REHEARSAL === "true" &&
+        process.argv[1] ===
+          "/home/runner/work/transition/deploy/ci/update-e2e.mjs",
+    );
+    assert((await lstat("/.dockerenv")).isFile());
+    const rendererGid = applicationRuntimeGroup();
+    const setup = installationStore(rendererGid);
+    const locked = async (action) => {
+      const lock = await acquireMutationLock();
+      try {
+        const { checks } = ingressRuntimeChecks(lock);
+        await checks.heldMutationIdentity("self", lock.fd);
+        await checks.authenticationChangeStatus();
+        await setup.checkSetupJournals();
+        await mkdir(installationJournalRoot, { recursive: true, mode: 0o700 });
+        const reload = ingressReloadStore(rendererGid, setup, { fresh: true });
+        assert((await reload.journal()) === null);
+        await action();
+      } finally {
+        await lock.release();
+      }
+    };
+    let journal;
+    await locked(async () => {
+      const ledger = validateLedger(
+        JSON.parse(
+          await setup.read({
+            path: "/opt/latex-renderer/update-staging/release-retention.json",
+            mode: 0o600,
+            gid: 0,
+            maximum: 65536,
+          }),
+        ),
+      );
+      const releases = "/opt/latex-renderer/releases/";
+      assert(
+        ledger.deleting.length === 0 &&
+          releases + ledger.previous === rollback &&
+          ledger.successful[1]?.id === ledger.previous,
+      );
+      assert(
+        releases + ledger.successful[0].id ===
+          (await realpath("/opt/latex-renderer/current")),
+      );
+      const original = await setup.read(setup.slot("environment"));
+      const certificate = await readFile(ciCertificate, "utf8");
+      const privateKey = await setup.read({
+        path: ciPrivateKey,
+        mode: 0o600,
+        gid: 0,
+        maximum: 16384,
+      });
+      assert(privateKey);
+      const fixture = rehearsalJournal(
+        original,
+        rendererGid,
+        certificate,
+        privateKey,
+      );
+      journal = fixture.journal;
+      const files = {
+        certificate,
+        privateKey,
+        ...journal.after,
+        environment: fixture.environment,
+      };
+      async function check(name) {
+        const expected = name === "environment" ? original : null;
+        assert((await setup.read(setup.slot(name))) === expected);
+      }
+      for (const name of [...Object.keys(files), "lanConfig"])
+        await check(name);
+      // The service owns this leaf. The application data parent is group writable.
+      run(
+        "/usr/sbin/runuser",
+        "-u",
+        "latex-renderer",
+        "--",
+        "/usr/bin/mkdir",
+        "-m",
+        "0750",
+        "/var/lib/latex-renderer/ingress",
+      );
+      for (const [name, value] of Object.entries(files))
+        await setup.write(
+          setup.slot(name),
+          value,
+          async () => {
+            await setup.checkSetupJournals();
+            await check(name);
+          },
+          undefined,
+          { exclusive: true },
+        );
+    });
+    await stage("ingress-listener");
+    run("/usr/bin/systemctl", "start", unit);
+    await stage("ingress-access");
+    run("/usr/bin/python3", "-I", "-B", "-S", python, "access", rollback);
+    await stage("ingress-stopped");
+    run("/usr/bin/systemctl", "stop", unit);
+    await locked(async () => {
+      // The historical transition uses registered tools. Give just the boot
+      // fixture confirmed selectors without replacing any installed launcher.
+      const root = "/opt/latex-renderer/host-runtime";
+      await mkdir(root, { mode: 0o755 });
+      const policy = JSON.parse(
+        await readFile("/usr/lib/n624-latex/server/node-runtime.json", "utf8"),
+      );
+      const generation = await stageHostRuntime({
+        root,
+        library: "/usr/lib/n624-latex/runtime",
+        nodeVersion: policy.version,
+        corepackVersion: policy.corepack.version,
+        beforeChange: () => setup.checkSetupJournals(),
+      });
+      for (const name of ["confirmed", "active"])
+        await symlink(generation, root + "/" + name);
+      await setup.checkSetupJournals();
+      const path = installationJournalRoot + "/ingress-reload.json";
+      const slot = { ...setup.journalSlot(), path, maximum: 192 * 1024 };
+      const bytes =
+        JSON.stringify({
+          journal,
+          sha256: installationSnapshotDigest(journal),
+        }) + "\n";
+      // Seed a durable commit directly. No publication, reload or HTTP probe.
+      assert((await setup.read(slot)) === null);
+      for (const [name, value] of Object.entries(journal.after))
+        assert((await setup.read(setup.slot(name))) === value);
+      await setup.write(
+        slot,
+        bytes,
+        async () => {
+          assert((await setup.read(slot)) === null);
+          await assert.rejects(
+            lstat(installationJournalRoot + "/journal.json"),
+            { code: "ENOENT" },
+          );
+          await assert.rejects(
+            lstat(installationJournalRoot + "/journal.json.server-setup-tmp"),
+            { code: "ENOENT" },
+          );
+        },
+        undefined,
+        { exclusive: true },
+      );
+    });
+    run(
+      "/usr/bin/systemctl",
+      "restart",
+      "latex-renderer-authentication-recovery.service",
+    );
+    run("/usr/bin/python3", "-I", "-B", "-S", python, "retained");
+  } catch {
+    throw new Error("Restricted ingress rehearsal failed");
+  }
+}

@@ -1,6 +1,6 @@
 import { displayLocales } from "../packages/shared/src/locale.js";
 import { terminalMessages } from "../packages/server-setup-core/src/terminal-messages.mjs";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import {
   parseServerConfigArgs,
@@ -8,6 +8,7 @@ import {
 } from "../deploy/scripts/server-config-cli.mjs";
 import { readSetupDiagnostics } from "../deploy/scripts/server-setup-diagnostics.mjs";
 import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
+import type { OidcConfirmationPrompts } from "../deploy/scripts/authentication-change.mjs";
 import {
   importServerSetupReview,
   initialServerSetupDefaults,
@@ -34,9 +35,12 @@ const commands = [
     "apply",
     "status",
     "recover",
+    "ingress-policy",
     "backup-retention",
   ].map((name) => ["config", name]),
   ["auth", "prepare-owner"],
+  ["auth", "oidc"],
+  ["auth", "return"],
 ];
 
 function host(api: Record<string, unknown> = {}) {
@@ -69,7 +73,10 @@ function host(api: Record<string, unknown> = {}) {
   };
 }
 
-async function run(args: string[], context = host()) {
+async function run(
+  args: string[],
+  context: Parameters<typeof runServerConfigCommand>[1] = host(),
+) {
   const output =
     vi.fn<(result: Record<string, unknown>, text?: string) => void>();
   const code = await runServerConfigCommand(args, context, {
@@ -80,6 +87,377 @@ async function run(args: string[], context = host()) {
   const [result = {}, text] = output.mock.calls[0] ?? [];
   return { code, result, text };
 }
+
+describe("server auth return", () => {
+  const command = ["auth", "return"];
+  const sensitive = "private-provider-query";
+  const failure = Object.assign(new Error(sensitive), {
+    setupCode: sensitive,
+    publicMessage: sensitive,
+    status: 75,
+  });
+  function fixture() {
+    const input = Object.assign(new PassThrough(), {
+      isTTY: true,
+      isRaw: false,
+    });
+    const terminal = Object.assign(new PassThrough(), { isTTY: true });
+    const state = vi.fn<() => unknown>(host().state);
+    const authenticationReturn = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValue(true);
+    const context = { ...host(), authenticationReturn, state };
+    async function invoke(args = command) {
+      const output =
+        vi.fn<(result: Record<string, unknown>, text?: string) => void>();
+      const code = await runServerConfigCommand(args, context, {
+        input,
+        terminal,
+        output,
+      });
+      expect(terminal.readableLength).toBe(0);
+      expect(output).toHaveBeenCalledOnce();
+      expect(JSON.stringify(output.mock.calls)).not.toContain(sensitive);
+      const [result = {}, text] = output.mock.calls[0] ?? [];
+      return { code, result, text };
+    }
+    return { input, terminal, state, context, authenticationReturn, invoke };
+  }
+
+  it("rejects extra inputs, bypasses and noninteractive use before host access", async () => {
+    const f = fixture();
+    for (const args of [
+      ["config", "return"],
+      ["auth", "oidc", "return"],
+      ...[
+        ["POLICY"],
+        ["RETAINED"],
+        ["RETURN POLICY"],
+        ["--"],
+        ["--owner-id", "user_" + "a".repeat(32)],
+        ["--pairing", sensitive],
+        ["--approval", "v1." + "a".repeat(64)],
+        ["--yes"],
+        ["--secrets-stdin"],
+        ["--file", sensitive],
+        ["--non-interactive"],
+        ["--format=json", "--format=text"],
+        ["--help", "--owner-id", sensitive],
+        ["--format=text", sensitive],
+      ].map((extra) => [...command, ...extra]),
+    ]) {
+      expect((await f.invoke(args)).code).toBe(2);
+    }
+    f.context.authorized = false;
+    expect((await f.invoke()).code).toBe(3);
+    f.context.authorized = true;
+    f.input.isRaw = true;
+    expect((await f.invoke()).code).toBe(2);
+    f.input.isRaw = false;
+    f.input.isTTY = false;
+    expect((await f.invoke()).code).toBe(2);
+    f.input.isTTY = true;
+    f.terminal.isTTY = false;
+    expect((await f.invoke()).code).toBe(2);
+    expect(f.state).not.toHaveBeenCalled();
+    expect(f.authenticationReturn).not.toHaveBeenCalled();
+  });
+
+  it("requires an idle installed host and masks state and terminal errors", async () => {
+    const f = fixture();
+    for (const missing of [
+      { release: undefined },
+      { configured: false },
+      { hasDb: false },
+    ]) {
+      f.state.mockReturnValueOnce({ ...host().state(), ...missing });
+      expect((await f.invoke()).code).toBe(2);
+    }
+    for (const pending of [
+      { installationPending: true },
+      { preparation: {} },
+    ]) {
+      f.state.mockReturnValueOnce({ ...host().state(), ...pending });
+      expect((await f.invoke()).code).toBe(5);
+    }
+    f.state.mockRejectedValueOnce(failure);
+    expect((await f.invoke()).code).toBe(4);
+    expect(f.authenticationReturn).not.toHaveBeenCalled();
+    f.authenticationReturn.mockRejectedValueOnce(failure);
+    const failed = await f.invoke([...command, "--format=text"]);
+    expect(failed.code).toBe(4);
+    expect(failed.text).toContain("server config status");
+    expect(failed.result).toMatchObject({
+      ok: false,
+      error: { code: "OPERATION_FAILED" },
+    });
+    f.authenticationReturn.mockResolvedValueOnce(false);
+    expect(await f.invoke()).toMatchObject({
+      code: 2,
+      result: { ok: false, error: { code: "RETURN_CANCELLED" } },
+    });
+    expect(f.authenticationReturn).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(displayLocales)(
+    "explains the private review and cancellation in %s",
+    async (locale) => {
+      try {
+        vi.stubEnv("N624_SETUP_LOCALE", locale);
+        const t = terminalMessages(locale);
+        const f = fixture();
+        const help = await f.invoke([...command, "--help", "--format=text"]);
+        expect(f.state).not.toHaveBeenCalled();
+        expect(help.text?.replace(/\s/g, "")).toContain(
+          t.returnSafety.replace(/\s/g, ""),
+        );
+        expect(help.text?.replace(/\s/g, "")).toContain("/login/recovery/");
+        expect(help.text).toContain("POLICY");
+        expect(help.text).toContain("RETAINED");
+        f.authenticationReturn.mockResolvedValueOnce(false);
+        expect((await f.invoke([...command, "--format=text"])).text).toContain(
+          t.returnCancelled,
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+});
+
+describe("server auth oidc", () => {
+  const command = ["auth", "oidc"];
+  const owner = "user_" + "a".repeat(32);
+  const confirm = [...command, "confirm", "--owner-id", owner];
+  const discard = [...command, "discard"];
+  const since = "2026-12-28T10:00:00.000Z";
+  const status = { currentConfirmed: false, present: true, since };
+  const privateValue = "never-print-this-session";
+
+  function terminalFixture() {
+    const input = Object.assign(new PassThrough(), { isTTY: true });
+    const terminal = Object.assign(new PassThrough(), { isTTY: true });
+    let prompts = "";
+    terminal.on("data", (chunk: Buffer) => {
+      prompts += chunk.toString();
+    });
+    async function execute(args: string[], api: Record<string, unknown>) {
+      const output = vi.fn();
+      const installed = vi.fn<(release: string) => typeof api>(() => api);
+      const code = await runServerConfigCommand(
+        args,
+        { ...host(), installed },
+        { input, terminal, output },
+      );
+      expect(installed).toHaveBeenCalledWith("release");
+      expect(output).toHaveBeenCalledOnce();
+      expect(input.listenerCount("keypress")).toBe(0);
+      expect(JSON.stringify(output.mock.calls)).not.toContain(privateValue);
+      expect(prompts).not.toContain(privateValue);
+      return { code, output, prompts };
+    }
+    return { input, execute };
+  }
+
+  it.each(displayLocales)(
+    "localizes OIDC help and status without changing JSON in %s",
+    async (locale) => {
+      try {
+        vi.stubEnv("N624_SETUP_LOCALE", locale);
+        const t = terminalMessages(locale);
+        const help = await run([...command, "--help", "--format=text"]);
+        expect(help.text?.replace(/\s+/g, "")).toContain(
+          t.oidcHelp.replace(/\s+/g, ""),
+        );
+        expect(help.text?.replace(/\s+/g, "")).toContain(
+          t.oidcLeak.replace(/\s+/g, ""),
+        );
+        const api = host({
+          setupOidcRetentionStatus: () => ({
+            ...status,
+            secret: privateValue,
+            generationId: "excluded",
+          }),
+        });
+        const args = [...command, "status"];
+        const json = await run(args, api);
+        expect(json.result).toStrictEqual({ format: 1, ok: true, ...status });
+        const text = await run([...args, "--format=text"], api);
+        expect(text.result).toEqual(json.result);
+        expect(text.text).toContain(t.oidcUnconfirmed);
+        expect(text.text).toContain(t.oidcRetained.replace("{since}", since));
+        expect(text.text).not.toContain(privateValue);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it("rejects non-root, non-terminal mutations and unsupported input before reading secrets", async () => {
+    const state = vi.fn();
+    expect(
+      (
+        await run([...command, "status"], {
+          ...host(),
+          state,
+          authorized: false,
+        })
+      ).code,
+    ).toBe(3);
+    for (const args of [
+      command,
+      [...command, "confirm"],
+      [...command, "confirm", "--owner-id", "owner@example.test"],
+      [...confirm, "--owner-id", owner],
+      [...discard, "--owner-id", owner],
+      [...discard, "--yes"],
+      [...confirm, "--approval", "v1." + "a".repeat(64)],
+      [...confirm, "--secrets-stdin"],
+      [...confirm, "--oidc-client-secret-file", privateValue],
+      [...confirm, "--session", privateValue],
+      [...command, "status", privateValue],
+      [...discard, "--"],
+      [...discard, "--format=json", "--format=text"],
+    ]) {
+      const result = await run(args, { ...host(), state });
+      expect(result.code).toBe(2);
+      expect(JSON.stringify(result)).not.toContain(privateValue);
+    }
+    expect(state).not.toHaveBeenCalled();
+    const mutation = vi.fn();
+    for (const args of [confirm, discard]) {
+      const result = await run(
+        args,
+        host({
+          confirmSetupOidcGeneration: mutation,
+          reviewSetupOidcDiscard: mutation,
+        }),
+      );
+      expect(result.result.error).toMatchObject({
+        code: "OIDC_TERMINAL_REQUIRED",
+      });
+    }
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it("requires a guarded installed host and filters malformed results and errors", async () => {
+    const installed = vi.fn();
+    const args = [...command, "status"];
+    const missing = await run(args, {
+      ...host(),
+      state: () => ({ configured: true, hasDb: true }),
+      installed,
+    });
+    expect(missing.code).not.toBe(0);
+    expect(installed).not.toHaveBeenCalled();
+    for (const setupOidcRetentionStatus of [
+      () => ({ ...status, since: privateValue }),
+      () => ({ ...status, present: false }),
+      () => ({ ...status, currentConfirmed: privateValue }),
+      () => {
+        throw Object.assign(new Error(privateValue), {
+          setupCode: privateValue,
+          publicMessage: privateValue,
+        });
+      },
+    ]) {
+      const result = await run(args, host({ setupOidcRetentionStatus }));
+      expect(result.code).toBe(4);
+      expect(JSON.stringify(result)).not.toContain(privateValue);
+    }
+  });
+
+  it("returns the in-process review only after login and deliberate confirmation", async () => {
+    const { input, execute } = terminalFixture();
+    const review = Symbol();
+    const received = vi.fn();
+    const result = await execute(confirm, {
+      async confirmSetupOidcGeneration(
+        id: string,
+        prompts: OidcConfirmationPrompts,
+      ) {
+        const login = prompts.waitForSignIn();
+        input.write("\r");
+        await login;
+        const response = prompts.approve(review);
+        input.write("CONFIRM\r");
+        received(id, await response);
+        return true;
+      },
+    });
+    expect(received).toHaveBeenCalledWith(owner, review);
+    expect(result.prompts).toContain("CONFIRM");
+    expect(result.output).toHaveBeenCalledWith({
+      format: 1,
+      ok: true,
+      status: "confirmed",
+    });
+    const retry = await execute(confirm, {
+      confirmSetupOidcGeneration: () => true,
+    });
+    expect(retry.prompts).toBe(result.prompts);
+    expect(retry.code).toBe(0);
+  });
+
+  it.each(["cancel", "interrupt", "timeout", "wrong final word"])(
+    "closes the pending terminal reader on %s",
+    async (reason) => {
+      const { input, execute } = terminalFixture();
+      const closed = vi.fn();
+      const result = await execute(confirm, {
+        async confirmSetupOidcGeneration(
+          _id: string,
+          prompts: OidcConfirmationPrompts,
+        ) {
+          let pending: Promise<unknown> = prompts.waitForSignIn();
+          if (reason === "wrong final word") {
+            input.write("\r");
+            await pending;
+            pending = prompts.approve(Symbol());
+          }
+          void pending.catch(closed);
+          if (reason === "timeout")
+            throw Object.assign(new Error(privateValue), {
+              code: "OIDC_CANCELLED",
+            });
+          input.write(reason === "interrupt" ? "\u0003" : "cancel\r");
+          await pending;
+          return true;
+        },
+      });
+      expect(result.code).toBe(2);
+      expect(result.output.mock.calls[0]).toMatchObject([
+        { error: { code: "OIDC_CANCELLED" } },
+      ]);
+      expect(closed).toHaveBeenCalledOnce();
+      expect(input.isPaused()).toBe(true);
+    },
+  );
+
+  it("requires DISCARD for the reviewed copy and never calls legacy discard", async () => {
+    const legacy = vi.fn();
+    const { execute } = terminalFixture();
+    expect(
+      (await execute(discard, { discardSetupOidcRetention: legacy })).code,
+    ).toBe(4);
+    expect(legacy).not.toHaveBeenCalled();
+    for (const answer of ["", "CONFIRM", privateValue, "DISCARD"]) {
+      const tty = terminalFixture();
+      const result = await tty.execute(discard, {
+        async reviewSetupOidcDiscard(
+          approve: (since: string) => Promise<boolean>,
+        ) {
+          const response = approve(since);
+          tty.input.write(answer + "\r");
+          return (await response) ? "discarded" : "cancelled";
+        },
+      });
+      expect(result.prompts).toContain(since);
+      expect(result.prompts).toContain("DISCARD");
+      expect(result.code).toBe(answer === "DISCARD" ? 0 : 2);
+    }
+  });
+});
 
 describe("server config help and output", () => {
   it.each([
@@ -169,6 +547,7 @@ describe("server config help and output", () => {
         option.split(/, | \| (?=--)/),
       );
       const samples: Record<string, string> = {
+        "--owner-id": "user_" + "1".repeat(32),
         "--approval": "v1." + "a".repeat(64),
         "--format": "text",
         "--scope": "existing",
@@ -178,6 +557,14 @@ describe("server config help and output", () => {
         expect(() =>
           parseServerConfigArgs([
             ...command,
+            ...(command[1] === "oidc"
+              ? [name === "--owner-id" ? "confirm" : "status"]
+              : []),
+            ...(command[1] === "ingress-policy"
+              ? name === "--approval"
+                ? ["apply", "adopt"]
+                : ["status"]
+              : []),
             ...(command[1] === "get" ? ["NAME"] : []),
             ...(command[1] === "apply" && name !== "--approval"
               ? ["--approval", samples["--approval"] ?? ""]
@@ -677,4 +1064,128 @@ describe("server config status diagnostics", () => {
       "diagnostics",
     );
   });
+});
+
+describe("installed ingress policy command", () => {
+  const command = ["config", "ingress-policy"];
+  const approval = "v1." + "b".repeat(64);
+
+  it.each(displayLocales)(
+    "explains the policy and confirmation in %s",
+    async (locale) => {
+      try {
+        vi.stubEnv("N624_SETUP_LOCALE", locale);
+        const t = terminalMessages(locale);
+        const ingress = () => ({
+          preview: () => ({
+            status: "confirmation-required",
+            templateVersion: "1.10.1",
+            approval,
+          }),
+          status: () => ({ status: "unmanaged" }),
+          apply: () => ({ status: "disabled", audit: "failed" }),
+        });
+        const call = (...args: string[]) =>
+          run([...command, ...args, "--format=text"], { ...host(), ingress });
+        expect((await call("--help")).text).toContain(t.ingressPolicy);
+        expect((await call("status")).text).toContain(t.ingressUnmanaged);
+        const preview = await call("preview", "adopt");
+        expect(preview.text).toContain(t.ingressConfirm);
+        expect(preview.text).toContain("apply adopt --approval " + approval);
+        const applied = await call("apply", "disable", "--approval", approval);
+        expect(applied.text).toContain(t.ingressDisabled);
+        expect(applied.text).not.toContain(approval);
+        expect(applied.result.audit).toBe("failed");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it("rejects malformed and unauthorized requests before release dispatch", async () => {
+    const ingress = vi.fn();
+    const context = { ...host(), ingress };
+    for (const args of [
+      [],
+      ["status", "enable"],
+      ["status", "--approval", approval],
+      ["preview"],
+      ["preview", "adopt", "--approval="],
+      ["apply", "enable"],
+      ["apply", "disable", "--approval", "bad"],
+      ["preview", "enable", "--reason", "test"],
+      ["apply", "adopt", "--approval", approval, "--approval", approval],
+      ["preview", "unknown"],
+      ["preview", "adopt", "--scope", "ingress"],
+      ["status", "--format=text", "--format=json"],
+    ])
+      expect((await run([...command, ...args], context)).code).toBe(2);
+    const status = [...command, "status"];
+    expect((await run(status, { ...context, authorized: false })).code).toBe(3);
+    expect(
+      (await run(status, { ...context, state: () => ({ release: null }) }))
+        .code,
+    ).toBe(2);
+    expect(
+      (
+        await run(status, {
+          ...context,
+          state: () => ({ ...context.state(), installationPending: true }),
+        })
+      ).code,
+    ).toBe(5);
+    expect(ingress).not.toHaveBeenCalled();
+  });
+
+  it.each(["adopt", "disable", "enable"])(
+    "dispatches %s only to the installed policy and filters results",
+    async (action) => {
+      const preview = vi.fn(() => ({
+        status:
+          action === "adopt"
+            ? "confirmation-required"
+            : action === "disable"
+              ? "managed"
+              : "disabled",
+        approval,
+        proof: "private",
+      }));
+      const apply = vi.fn(() => ({
+        status: action === "disable" ? "disabled" : "managed",
+        audit: "recorded",
+        approval,
+        contents: "private",
+      }));
+      const ingress = vi.fn(() => ({ preview, apply }));
+      const context = { ...host(), ingress, installed: vi.fn() };
+      const reviewed = await run([...command, "preview", action], context);
+      expect(ingress).toHaveBeenCalledWith("release");
+      expect(preview).toHaveBeenCalledOnce();
+      expect(reviewed.result.approval).toBe(approval);
+      expect(JSON.stringify(reviewed.result)).not.toContain("private");
+      const args = [...command, "apply", action, "--approval", approval];
+      const applied = await run(args, context);
+      expect(apply).toHaveBeenCalledWith(action, approval);
+      expect(applied.result).toMatchObject({
+        ok: true,
+        action,
+        audit: "recorded",
+      });
+      expect(JSON.stringify(applied.result)).not.toContain("private");
+      expect(applied.result).not.toHaveProperty("approval");
+      apply.mockImplementationOnce(() => {
+        throw Object.assign(new Error("private"), {
+          setupCode: "STALE_APPROVAL",
+          publicMessage: "private",
+        });
+      });
+      const stale = await run(args, context);
+      expect(stale.result).toMatchObject({
+        ok: false,
+        error: { code: "STALE_APPROVAL" },
+      });
+      expect(JSON.stringify(stale.result)).not.toContain("private");
+      expect(context.installed).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -978,6 +978,42 @@ it("keeps two generations, expires after seven days, and leaves unrelated backup
     "keep",
   );
 });
+it("checks capacity cleanup and resumes expired point removal only after recovery clears", async () => {
+  const f = await fixture();
+  const point = await f.store.create(f);
+  const expired = now + 8 * 24 * 3600_000;
+  const original = join(f.store.root, "points", point.id, "recovery.tar.age");
+  const trash = join(f.store.root, "trash", point.id, "recovery.tar.age");
+  const ciphertext = await readFile(original);
+  let blocked = true;
+  let interruptRemoval = true;
+  const store = new RecoveryStore(f.store.root, f.store.policy, async () => {
+    if (
+      blocked ||
+      (interruptRemoval &&
+        (await readdir(join(f.store.root, "trash"))).includes(point.id))
+    )
+      throw new Error("pending setup");
+  });
+  await expect(store.create({ ...f, now: expired })).rejects.toThrow(
+    "pending setup",
+  );
+  expect(await store.points()).toEqual([point]);
+  expect(await readFile(original)).toEqual(ciphertext);
+  blocked = false;
+  await expect(store.collect({ now: expired })).rejects.toThrow(
+    "pending setup",
+  );
+  expect(await readFile(trash)).toEqual(ciphertext);
+  await expect(store.collect({ now: expired })).rejects.toThrow(
+    "pending setup",
+  );
+  expect(await readFile(trash)).toEqual(ciphertext);
+  interruptRemoval = false;
+  expect(await store.collect({ now: expired })).toEqual([]);
+  expect(await readdir(join(store.root, "trash"))).toEqual([]);
+});
+
 it("returns only verified GC survivors, including a protected expired point", async () => {
   const f = await fixture();
   const first = await f.store.create(f);

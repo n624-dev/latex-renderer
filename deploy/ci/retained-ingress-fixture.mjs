@@ -29,8 +29,9 @@ function fixtureReview() {
   };
 }
 
-export function managedIngressFixtureEnvironment(contents) {
+export function managedIngressFixtureEnvironment(contents, port = "") {
   const review = fixtureReview();
+  review.publicOrigin += port;
   const values = serverIngressReviewEnvironment(review);
   for (const name of ["PUBLIC_ORIGIN", "RENDERER_PUBLIC_URL", "ADMIN_API_URL"])
     values.set(name, review.publicOrigin);

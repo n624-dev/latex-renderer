@@ -251,6 +251,8 @@ it.skipIf(!hasPreviousRelease)(
             helperRoot: active.root,
             recordStep: () => {},
             createRootStage: () => stage,
+            helperMutationLock: { fd: 17 },
+            assertInstallationSettled: () => {},
             repository,
             release: { version, tag: `v${version}`, commit },
             source,

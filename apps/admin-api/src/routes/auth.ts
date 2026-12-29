@@ -1,13 +1,26 @@
 import { Hono } from "hono";
 import {
   appendSetCookies,
+  classifyOidcCallback,
   OIDC_STATE_COOKIE,
   oidcStateCookieName,
+  recoveryCallbackFields,
+  recoveryCookieName,
 } from "@latex-renderer/auth";
 import { AppError } from "@latex-renderer/shared";
 import { z } from "zod";
+import { readBoundedChunks } from "../middleware/body-limit.js";
+import {
+  createOidcRecoveryClient,
+  pairingValue,
+  validateRecoveryRedirect,
+} from "../services/oidc-recovery.js";
 import type { AdminDependencies } from "../types.js";
 import { parse } from "./helpers.js";
+import {
+  recoveryConfirmation,
+  wantsRecoveryPage,
+} from "./recovery-confirmation.js";
 
 const passwordLoginSchema = z
   .object({
@@ -91,7 +104,83 @@ export function createAuthenticationRouter(deps: AdminDependencies): Hono {
     return c.redirect(started.authorizationUrl, 302);
   });
 
+  router.post("/oidc/start", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    const request = c.req.raw;
+    try {
+      deps.browserAuth.requireExactOrigin(request);
+      request.signal.throwIfAborted();
+      if (/[?#]/u.test(request.url)) return c.redirect("/", 303);
+      deps.browserAuth.consumeRecoveryStart(clientAddress(deps, request));
+      const pairing = await readPairingForm(request);
+      if (!pairing) return c.redirect("/", 303);
+      request.signal.throwIfAborted();
+      const client = deps.oidcRecovery ?? createOidcRecoveryClient();
+      const reply = await client.pair(pairing.form, request.signal);
+      request.signal.throwIfAborted();
+      const start = reply && validateRecoveryRedirect(reply);
+      if (start) {
+        // The locked operation creates the URL before it generates the
+        // pairing value. Check for that ASCII proof without imposing UTF-8
+        // decoding on unrelated opaque provider parameters.
+        if (
+          start.authorizationUrl
+            .replace(/%[0-7][\da-f]/gi, decodeURIComponent)
+            .includes(pairing.value) ||
+          start.setCookie.includes(pairing.value)
+        )
+          return c.redirect("/", 303);
+        // End the form navigation here. A separate click can leave this
+        // origin without allowing external form submissions.
+        const page = wantsRecoveryPage(request.headers)
+          ? await recoveryConfirmation(c, start.authorizationUrl)
+          : undefined;
+        request.signal.throwIfAborted();
+        c.header("Set-Cookie", start.setCookie);
+        return page === undefined
+          ? c.redirect(start.authorizationUrl, 303)
+          : c.html(page);
+      }
+    } catch {
+      // Stream and transport exceptions may include the proof. Keep them
+      // out of the application error handler and reveal no review status.
+    }
+    return c.redirect("/", 303);
+  });
+
   router.get("/oidc/callback", async (c) => {
+    // Classify every state before even the provider-error lookup. A reserved
+    // state stays outside login whether or not a review is still listening.
+    const url = c.req.raw.url;
+    const start = url.indexOf("?");
+    const search = start < 0 ? "" : url.slice(start);
+    const kind = classifyOidcCallback(search);
+    if (kind !== "login") {
+      c.header("Cache-Control", "private, no-store");
+      c.header("Referrer-Policy", "no-referrer");
+      // Hono also matches HEAD to GET. Only GET may spend a browser proof.
+      if (kind === "recovery" && c.req.method === "GET") {
+        const fields = recoveryCallbackFields(search, c.req.header("Cookie"));
+        const name = fields && recoveryCookieName(fields.state);
+        if (fields && name) {
+          c.header("Set-Cookie", clearOidcCookie(name));
+          try {
+            const client = deps.oidcRecovery ?? createOidcRecoveryClient();
+            await client.callback(
+              search,
+              name + "=" + fields.cookie,
+              c.req.raw.signal,
+            );
+          } catch {
+            // Transport errors can contain private inputs. Never log them or
+            // distinguish unavailable, rejected and delivered callbacks here.
+          }
+        }
+      }
+      return c.redirect("/", 303);
+    }
+
     const providerError = c.req.query("error");
     if (providerError !== undefined)
       throw new AppError(
@@ -112,7 +201,7 @@ export function createAuthenticationRouter(deps: AdminDependencies): Hono {
         401,
       );
     const clearState = [stateCookieName, OIDC_STATE_COOKIE].map(
-      (name) => name + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
+      clearOidcCookie,
     );
     let offer: string | undefined;
     let completed;
@@ -192,6 +281,28 @@ function contentType(value: string | undefined): string {
   return value?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
 }
 
+async function readPairingForm(request: Request) {
+  const { headers } = request;
+  const maximum = 256;
+  const declared = headers.get("Content-Length");
+  const transfer = headers.get("Transfer-Encoding");
+  if (
+    !/^application\/x-www-form-urlencoded(?:[ \t]*;[ \t]*charset=utf-8)?$/iu.test(
+      headers.get("Content-Type") ?? "",
+    ) ||
+    headers.has("Content-Encoding") ||
+    (declared !== null && Number(declared) > maximum) ||
+    (transfer !== null &&
+      (declared !== null || transfer.toLowerCase() !== "chunked"))
+  )
+    return undefined;
+  const chunks = await readBoundedChunks(request, maximum);
+  // Form syntax is ASCII. Preserve every byte for validation, including a BOM.
+  const form = Buffer.concat(chunks).toString("latin1");
+  const value = pairingValue(form);
+  return value ? { form, value } : undefined;
+}
+
 function requiredQuery(value: string | undefined, label: string): string {
   if (value === undefined || value.length < 1 || value.length > 4096)
     throw new AppError("OIDC_CALLBACK_INVALID", `${label} is invalid`, 400);
@@ -203,6 +314,10 @@ function requiredState(value: string | undefined): string {
   if (!/^[A-Za-z0-9_-]{43}$/.test(state))
     throw new AppError("OIDC_CALLBACK_INVALID", "OIDC state is invalid", 400);
   return state;
+}
+
+function clearOidcCookie(name: string): string {
+  return name + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
 }
 
 function singleCookie(

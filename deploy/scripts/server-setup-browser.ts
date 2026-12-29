@@ -40,6 +40,10 @@ import type {
   setupSettingsView,
 } from "../../packages/server-setup-core/src/index.mjs";
 import type { setupTexts } from "./setup-messages.mjs";
+import type {
+  IngressPolicyAction,
+  IngressPolicyView,
+} from "./server-setup-web.mjs";
 import type { RendererOutputStatus } from "./renderer-output-settings.mjs";
 import {
   outputStatusFields,
@@ -91,6 +95,7 @@ type Status = Pick<
 > & {
   prerequisites?: Record<string, number | string | boolean>;
   dashboard?: boolean;
+  canInspectIngressPolicy?: boolean;
   fields?: Field[];
   inventory?: SetupHostSettings["inventory"];
   reuseTls?: boolean;
@@ -171,6 +176,21 @@ type DeliveryReview = Omit<
   versions?: Record<DeliveryChannel, string | null>;
 };
 type SetupApi = {
+  "/api/ingress-policy": [
+    (
+      | { operation: "status" | "cancel" }
+      | { operation: "preview"; action: IngressPolicyAction }
+      | {
+          operation: "apply";
+          action: IngressPolicyAction;
+          confirmation: string;
+        }
+    ),
+    (
+      | (IngressPolicyView & { confirmation?: string })
+      | { audit?: "recorded" | "failed" }
+    ),
+  ];
   "/api/notifications": [
     { action: "status" } | DeliveryRequest,
     DeliveryReview,
@@ -439,7 +459,9 @@ function installSetup() {
       end = Math.min(end, (working ? received : sent) + Number(lifetime));
     const value: unknown = await response.json().catch(requestError);
     if (
-      (path === "/api/apply" || path === "/api/recover") &&
+      (path === "/api/apply" ||
+        path === "/api/recover" ||
+        path === "/api/ingress-policy") &&
       value &&
       typeof value === "object" &&
       "audit" in value &&
@@ -582,6 +604,7 @@ function installSetup() {
     title: string,
     detail: Label | { rows: [Label, Label][]; help?: Label; question?: Label },
     run?: () => unknown,
+    cancel?: () => unknown,
   ) {
     if (dialog.open || expired) return;
     setText(
@@ -613,6 +636,7 @@ function installSetup() {
           !el("confirm").hasAttribute("disabled")
         )
           void run?.();
+        else if (!expired) void cancel?.();
       },
       { once: true },
     );
@@ -948,6 +972,7 @@ function installSetup() {
           page === "agent" ||
           page === "points" ||
           page === "ticketKeys" ||
+          page === "httpsUpdates" ||
           page === "relayHttps"
         )
           el("tools").inert = disconnected;
@@ -1162,6 +1187,13 @@ function installSetup() {
         }
       } else if (!patchReadout(field, value)) ok = false;
     }
+    open(
+      "https-policy",
+      Boolean(state.canInspectIngressPolicy) &&
+        authentication.deployment.mode === "standalone",
+    );
+    (el("open-httpsUpdates") as HTMLButtonElement).disabled =
+      disconnected || pending;
     const hints = {
       relayHttps: origin,
       delivery: "Webhook / SMTP",
@@ -1626,6 +1658,97 @@ function installSetup() {
       status("couldNotVerify");
     }
   });
+  async function httpsUpdates(target: HTMLElement) {
+    const path = "/api/ingress-policy";
+    const retry = () => tools("httpsUpdates");
+    function failed(error: unknown) {
+      if (page !== "httpsUpdates" || expired) return;
+      target.replaceChildren();
+      status(
+        errorMessage(error) === "SETTINGS_CHANGED"
+          ? "SETTINGS_CHANGED"
+          : "couldNotVerify",
+      );
+      button(actions(target), msg("retry"), retry);
+    }
+    const view = await post(path, { operation: "status" }).catch(failed);
+    if (page !== "httpsUpdates" || expired || !view || !("status" in view))
+      return;
+    const rows: [Label, Label][] = [
+      [msg("currentStatus"), msg("httpsPolicy-" + view.status)],
+    ];
+    if (view.templateVersion)
+      rows.push(
+        [msg("httpsTemplate"), view.templateVersion],
+        ["Nginx", "/etc/latex-renderer/ingress-nginx.conf"],
+      );
+    const list = add(target, "dl");
+    for (const [label, value] of rows) labelRow(list, label, value);
+    if (view.actions.length) add(target, "p", msg("httpsPolicyEffect"));
+    const group = actions(target);
+    async function apply(action: IngressPolicyAction, confirmation: string) {
+      foreground(true);
+      open("home", false);
+      target.inert = true;
+      try {
+        const result = await post(path, {
+          operation: "apply",
+          action,
+          confirmation,
+        });
+        await tools("httpsUpdates", "hostDone");
+        if ("audit" in result && result.audit === "failed")
+          setText(el("audit-warning"), msg("auditWriteFailed"));
+      } catch (error) {
+        failed(error);
+      } finally {
+        target.inert = false;
+        open("home");
+        foreground(false);
+      }
+    }
+    async function cancel() {
+      group.inert = true;
+      try {
+        await post(path, { operation: "cancel" });
+      } catch (error) {
+        failed(error);
+      } finally {
+        group.inert = false;
+      }
+    }
+    for (const action of view.actions) {
+      const title = "httpsPolicy-" + action;
+      const trigger = button(group, msg(title), async () => {
+        group.inert = true;
+        try {
+          const plan = await post(path, { operation: "preview", action });
+          if (page !== "httpsUpdates" || expired || !trigger.isConnected)
+            return;
+          if (
+            !("status" in plan) ||
+            !plan.confirmation ||
+            plan.status !== view.status ||
+            plan.templateVersion !== view.templateVersion
+          )
+            return status("SETTINGS_CHANGED");
+          const confirmation = plan.confirmation;
+          ask(
+            title,
+            { rows, help: msg("httpsPolicyEffect") },
+            () => apply(action, confirmation),
+            cancel,
+          );
+        } catch (error) {
+          if (trigger.isConnected) failed(error);
+        } finally {
+          group.inert = false;
+        }
+      });
+    }
+    button(group, msg("retry"), retry);
+    watch("return");
+  }
   async function tools(name: string, notice?: string) {
     screen(name, name === "agent" ? "optionalChatGptConnection" : name);
     if (notice) status(notice);
@@ -1635,6 +1758,10 @@ function installSetup() {
     open("tools");
     toolState = undefined;
     try {
+      if (name === "httpsUpdates") {
+        await httpsUpdates(target);
+        return;
+      }
       if (name === "relayHttps") {
         const path = "/api/relay-https";
         const state = await post(path, { action: "status", approval: "" });
@@ -1899,7 +2026,13 @@ function installSetup() {
       status("couldNotVerify");
     }
   }
-  for (const name of ["agent", "points", "ticketKeys", "relayHttps"])
+  for (const name of [
+    "agent",
+    "points",
+    "ticketKeys",
+    "relayHttps",
+    "httpsUpdates",
+  ])
     onClick("open-" + name, () => tools(name));
   onClick("setup-relay", () => {
     returnToBackup = initial;

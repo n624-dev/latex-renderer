@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "6ee9becfa40b"
-translatedFrom: "2d7dc3f7b833"
+revision: "165d54f6ee0c"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -50,6 +50,18 @@ Standaard aan voor Access en uit voor OIDC. `authentication.accessRequestsEnable
 
 Als de wizard meldt dat schrijven naar het auditlogboek is mislukt, controleer dan het resultaat van de bewerking. Een schrijffout maakt een toegepaste wijziging niet ongedaan.
 
+Open op een bestaande zelfstandige server **De HTTPS-configuratie van de installatiewizard bijwerken** in het browseroverzicht of het terminalmenu. Als het beheer van de aparte Nginx-configuratie is geverifieerd, kunt u updates uit- of weer inschakelen. Een ouder bestand zonder registratie vereist een exacte overeenkomst en eenmalige bevestiging door een beheerder. Bevestig niet als u het bestand zelf beheert. Deze keuze geldt voor toekomstige updates. De actieve Nginx-configuratie blijft gelijk.
+
+[Admin Web](/admin/system/) — **Beheer van HTTPS-configuratie**
+
+Het beheerpaneel kan het beleid en de voorwaarden voor automatische updates en de noodzaak van herstel niet controleren. Blijf uw eigen proxy afzonderlijk beheren.
+
+- Beleid op de server controleren — `sudo n624-latex server config ingress-policy status --format text`
+- Controleren na onderbroken installatie — `sudo n624-latex server config status`
+- Alleen als de installatie herstel vereist — `sudo n624-latex server config recover`
+
+Bij een openstaande herlaadactie of tegenstrijdige gegevens stopt u en bewaart u de gegevens voor lokale controle.
+
 ## Een onderbroken wijziging controleren {#中断した変更を確認する}
 
 - Valt de verbinding weg nadat het toepassen van wijzigingen is gestart, controleer dan eerst het resultaat van dezelfde bewerking.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 De standaarduitvoer is JSON. Gebruik `--format text` voor tabellen. Afsluitcodes zijn 0 bij succes, 2 voor ongeldige invoer of goedkeuring, 3 voor authenticatie of rechten, 4 bij een fout en 5 als herstel nodig is. Controleer na een onderbreking `server config status` en gebruik zo nodig `server config recover`. Bereid de eigenaar voor met `server auth prepare-owner` voordat je van aanmeldmethode wisselt. Geef geheimen door via de standaardinvoer of privébestanden. [Eerste installatie, privé-invoer en JSON-specificatie](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Aanmelding interactief herstellen {#interactive-auth-recovery}
+
+Controleer OIDC met `server auth oidc status`. Gebruik in de terminal `server auth oidc confirm --owner-id ID` om een nieuwe aanmelding van de eigenaar te bevestigen of `server auth oidc discard` om de vorige lokale kopie te verwijderen. Trek een gelekt geheim onmiddellijk in bij de provider. Verwijder de bewaarde lokale kopie.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Gebruik een afgeschermde rootterminal zonder opname. Schakel voor OIDC eerst de registratie van inhoud, query’s, headers en antwoorden op de randservers uit. Typ `POLICY` voor het vorige aanmeldbeleid of `RETAINED` voor het bevestigde vorige OIDC-geheim. De invoer blijft verborgen. Met `Ctrl+C` annuleert u vóór goedkeuring.
+
+**OIDC**  Open `/login/recovery/` op de vertrouwde openbare site in een privévenster. Controleer de HTTPS-host en poort voordat u de eenmalige code invoert. Controleer het adres van de provider voordat u zich aanmeldt.
 
 ### De wachtrijlimiet op een draaiende server wijzigen {#稼働中のキュー上限を変更する}
 

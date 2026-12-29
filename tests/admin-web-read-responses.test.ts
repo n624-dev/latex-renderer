@@ -99,6 +99,22 @@ it("checks services, controls, audit entries and sign-in requests before display
     { jobs: [{ status: "queued", count: "1" }] },
     { health: {} },
     { managementWork: [null] },
+    { httpsManagement: { policy: "managed" } },
+    {
+      httpsManagement: {
+        policy: "disabled",
+        eligibility: "unavailable",
+        recovery: "unavailable",
+      },
+    },
+    {
+      httpsManagement: {
+        policy: "unavailable",
+        eligibility: "unavailable",
+        recovery: "unavailable",
+        error: "/private/record",
+      },
+    },
     { httpServices: { managed: true } },
     { rendering: { output: {} } },
     { rendering: { admission: { reasons: [] } } },

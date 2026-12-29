@@ -1,7 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { expect, it, vi } from "vitest";
 import { ticketCommand } from "../deploy/scripts/ticket-key-command.mjs";
-import { restoreCommand } from "../deploy/scripts/restore-command.mjs";
+import {
+  restoreCommand,
+  restoreMenu,
+} from "../deploy/scripts/restore-command.mjs";
+import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
 import {
   displayLocales,
   terminalDisplayLocale,
@@ -276,6 +280,35 @@ it.each(displayLocales)(
             formatTerminal(t.restore, { command: "server restore recover" }),
           ),
         );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it.each(displayLocales)(
+  "reports owner readiness errors in the restore command and menu in %s",
+  async (locale) => {
+    vi.stubEnv("N624_SETUP_LOCALE", locale);
+    try {
+      const host = {
+        lock() {
+          throw Object.assign(new Error("private detail"), {
+            code: "OWNER_NOT_READY",
+          });
+        },
+      };
+      const print = vi.fn();
+      const message = setupTexts(locale).OWNER_NOT_READY;
+      expect(await restoreCommand(["preview", "archive"], print, host)).toBe(1);
+      expect(print).toHaveBeenCalledWith(
+        JSON.stringify({ code: "OWNER_NOT_READY", message }),
+      );
+      print.mockClear();
+      expect(await restoreMenu({ ask: () => "archive", print }, host)).toEqual({
+        applied: false,
+      });
+      expect(print).toHaveBeenCalledWith(message);
     } finally {
       vi.unstubAllEnvs();
     }

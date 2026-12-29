@@ -18,6 +18,7 @@ import { installRequestPolicy } from "./middleware/request-policy.js";
 import { createAdminV1Router } from "./routes/index.js";
 import { createAppV1Router } from "./routes/app.js";
 import { createAuthenticationRouter } from "./routes/auth.js";
+import { recoveryConfirmationPolicy } from "./routes/recovery-confirmation.js";
 import { AdminSystemService } from "./services/system.js";
 import type { AdminDependencies } from "./types.js";
 
@@ -30,6 +31,23 @@ export function createAdminApp(deps: AdminDependencies): Hono {
   app.use("*", async (c, next) => {
     await next();
     c.res.headers.set(requestIdHeader, c.get("requestId"));
+  });
+  // Run after secureHeaders on the response. Only the successful pairing
+  // document needs its fixed stylesheet. Redirects keep the API policy.
+  app.use("/auth/oidc/start", async (c, next) => {
+    await next();
+    if (
+      c.req.method === "POST" &&
+      c.res.status === 200 &&
+      c.res.headers.get("Content-Type")?.startsWith("text/html;")
+    ) {
+      c.header("Content-Security-Policy", recoveryConfirmationPolicy);
+      c.header("X-Robots-Tag", "noindex, nofollow");
+      c.res.headers.append(
+        "Vary",
+        "Accept, Sec-Fetch-Mode, Sec-Fetch-Dest, Accept-Language, Cookie",
+      );
+    }
   });
   app.use(
     "*",

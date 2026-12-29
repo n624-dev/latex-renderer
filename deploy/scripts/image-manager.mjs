@@ -371,6 +371,17 @@ async function offlineMutationLock() {
   finishBusy(reason, 0);
 }
 const offlineLock = await offlineMutationLock();
+// Only fresh setup owns this lock here. A replacement requested during
+// installation recovery runs inside the parent's guarded transaction.
+if (preparingInitialRuntime && offlineLock) {
+  try {
+    const { installationJournal } = await import("./server-install-files.mjs");
+    await installationJournal.checkSetupJournals();
+  } catch (error) {
+    await offlineLock.release();
+    throw error;
+  }
+}
 await mkdir(stateRoot, { recursive: true, mode: 0o750 });
 const token = (await readFile(tokenFile, "utf8")).trim();
 if (token.length < 32) throw new Error("Image manager token is too short");

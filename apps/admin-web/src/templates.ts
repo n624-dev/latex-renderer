@@ -29,5 +29,6 @@ export {
   homePage,
   loginPage,
   publicPage404,
+  recoveryPage,
   statusPage,
 } from "./templates-pages.js";

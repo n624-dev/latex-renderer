@@ -25,14 +25,6 @@ case "$release_id" in
   *[!A-Za-z0-9._-]*|'') echo "release id must use A-Z, a-z, 0-9, dot, underscore, or hyphen" >&2; exit 64 ;;
 esac
 
-source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
-tools_root=$source_root
-if [ -n "${LATEX_RENDERER_PREPARE_SOURCE:-}" ]; then
-  source_root=$(readlink -f -- "$LATEX_RENDERER_PREPARE_SOURCE")
-  if [ "$source_root" != "$tools_root" ]; then
-    "$LATEX_RENDERER_DEPLOY_NODE" "$tools_root/deploy/scripts/release-assembly.mjs" --assert-sealed-control-tree "$source_root"
-  fi
-fi
 if ! command -v setfacl >/dev/null 2>&1; then
   echo "setfacl is required; install the acl package before preparing the host" >&2
   exit 69
@@ -41,9 +33,33 @@ if [ ! -x /usr/bin/bsdtar ]; then
   echo "libarchive-tools is required; install it before preparing the host" >&2
   exit 69
 fi
+source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+tools_root=$source_root
+if [ -n "${LATEX_RENDERER_PREPARE_SOURCE:-}" ]; then
+  source_root=$(readlink -f -- "$LATEX_RENDERER_PREPARE_SOURCE")
+  if [ "$source_root" != "$tools_root" ]; then
+    "$LATEX_RENDERER_DEPLOY_NODE" "$tools_root/deploy/scripts/release-assembly.mjs" --assert-sealed-control-tree "$source_root"
+  fi
+fi
+retention="$tools_root/deploy/scripts/release-retention.mjs"
+if [ "${LATEX_RENDERER_DIRECT_MUTATION_LOCK:-}" != true ]; then
+  # A source identifies files only. Standalone preparation acquires the
+  # same locks even when the operator supplied a separate source.
+  [ -z "${LATEX_RENDERER_PARENT_MUTATION_LOCK:-}" ] && [ -z "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" ] || exit 78
+  "$LATEX_RENDERER_DEPLOY_NODE" "$retention" check-journal
+  export LATEX_RENDERER_DIRECT_MUTATION_LOCK=true
+  exec "$LATEX_RENDERER_DEPLOY_NODE" "$tools_root/deploy/scripts/direct-mutation-lock.mjs" \
+    /bin/sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"
+fi
+selection_lock=$("$LATEX_RENDERER_DEPLOY_NODE" "$retention" admit)
 id latex-renderer-update >/dev/null 2>&1 || useradd --system --gid latex-renderer \
   --home-dir /var/lib/latex-renderer/update-manager --shell /usr/sbin/nologin \
   latex-renderer-update
+
+# Capture under the deployment lock before even changing the boot policy.
+install -d -o root -g root -m 0755 /opt/latex-renderer/releases
+install -d -o root -g root -m 0711 /opt/latex-renderer/update-staging
+"$LATEX_RENDERER_DEPLOY_NODE" "$tools_root/deploy/scripts/release-retention.mjs" capture
 
 # Stage the independent controller before copying files or moving current.
 application_rollback=${LATEX_RENDERER_APPLICATION_ROLLBACK:-}
@@ -65,10 +81,8 @@ case "$application_rollback" in
     ;;
   *) echo "LATEX_RENDERER_APPLICATION_ROLLBACK is invalid" >&2; exit 64 ;;
 esac
-# The policy installer is the last step that needs the inherited locks.
-if [ "${LATEX_RENDERER_DIRECT_MUTATION_LOCK:-}" = true ]; then
-  exec 8<&- 9<&-
-fi
+# Keep the locks in this shell, hidden from the remaining child commands.
+{
 release_root="/opt/latex-renderer/releases/$release_id"
 previous_release=
 if [ -L /opt/latex-renderer/current ]; then
@@ -85,9 +99,9 @@ rootless_socket="unix://$runtime_dir/docker.sock"
 
 flock /run/lock/latex-renderer-worker-subid.lock "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/worker-subordinate-ids.mjs"
 
-install -d -o root -g root -m 0755 /opt/latex-renderer/releases
-install -d -o root -g root -m 0711 /opt/latex-renderer/update-staging
-"$LATEX_RENDERER_DEPLOY_NODE" "$tools_root/deploy/scripts/release-retention.mjs" capture
+# Publication also collects abandoned copies. Recheck while the outer
+# shell still owns the locks, without passing them to the copy process.
+"$LATEX_RENDERER_DEPLOY_NODE" "$retention" check-journal
 LATEX_RENDERER_PREPARE_SOURCE="$source_root" \
   "$LATEX_RENDERER_DEPLOY_NODE" "$tools_root/deploy/scripts/release-publication.mjs" "$release_id"
 if [ -n "$previous_release" ] && [ "$previous_release" != "$release_root" ]; then
@@ -290,9 +304,11 @@ fi
 "$LATEX_RENDERER_DEPLOY_NODE" "$http_tools/deploy/scripts/http-services.mjs" prepare "$source_root"
 
 sh "$source_root/deploy/scripts/configure-rootless-docker.sh"
+} 8<&- 9<&-
 
 # Activate only after host preparation succeeds. Failure recovery must not
 # start new application code against old service definitions.
+"$LATEX_RENDERER_DEPLOY_NODE" "$retention" verify-selection "$selection_lock"
 ln -sfn "$release_root" /opt/latex-renderer/current
 echo "Host preparation complete."
 echo "Release: $release_root"

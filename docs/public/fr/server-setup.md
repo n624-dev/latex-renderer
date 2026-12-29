@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Assistant de configuration du serveur
 description: Configurez l’authentification, HTTPS et les limites d’exécution sur un serveur préparé depuis un navigateur ou un terminal.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "57f967f0db65"
-translatedFrom: "2d7dc3f7b833"
+revision: "300662d006aa"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -50,6 +50,18 @@ Activé par défaut pour Access, désactivé pour OIDC. `authentication.accessRe
 
 Si l’assistant signale un échec d’écriture dans le journal d’audit, vérifiez le résultat de l’opération. Cet échec n’annule pas une modification déjà appliquée.
 
+Sur un serveur autonome déjà installé, ouvrez **Mettre à jour la configuration HTTPS gérée par l’assistant** dans la vue d’ensemble du navigateur ou le menu du terminal. Vous pouvez désactiver ou réactiver les mises à jour de la configuration Nginx dédiée si sa gestion est vérifiée. Un ancien fichier sans enregistrement doit correspondre exactement au modèle et recevoir une seule confirmation de l’administrateur. Si vous le gérez vous-même, ne confirmez pas. Ce choix vaut pour les futures mises à jour. La configuration active de Nginx reste inchangée.
+
+[Admin Web](/admin/system/) — **Gestion de la configuration HTTPS**
+
+L’interface ne peut vérifier ni la politique de mise à jour automatique, ni l’éligibilité, ni le besoin de récupération. Continuez à gérer votre propre proxy séparément.
+
+- Vérifier la politique sur le serveur — `sudo n624-latex server config ingress-policy status --format text`
+- Vérifier après interruption de la configuration — `sudo n624-latex server config status`
+- Uniquement si la configuration doit être récupérée — `sudo n624-latex server config recover`
+
+Si un rechargement est en attente ou si les enregistrements divergent, arrêtez et conservez-les pour examen local.
+
 ## Examiner une modification interrompue {#中断した変更を確認する}
 
 - Si la connexion est coupée après le début de l’application des changements, vérifiez d’abord le résultat de la même opération.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 La sortie par défaut est en JSON. Utilisez `--format text` pour les tableaux. Les codes de sortie sont 0 pour le succès, 2 pour une saisie ou une approbation invalide, 3 pour l’authentification ou les droits, 4 pour un échec et 5 si une récupération est nécessaire. Après une interruption, consultez `server config status` et utilisez `server config recover` si nécessaire. Préparez le propriétaire avec `server auth prepare-owner` avant de changer de méthode. Transmettez les secrets via l’entrée standard ou des fichiers privés. [Première installation, entrées privées et contrat JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Rétablissement interactif de la connexion {#interactive-auth-recovery}
+
+Consultez l’état OIDC avec `server auth oidc status`. Dans un terminal, utilisez `server auth oidc confirm --owner-id ID` pour valider une nouvelle connexion du propriétaire ou `server auth oidc discard` pour supprimer la copie locale précédente. En cas de fuite, révoquez immédiatement le secret chez le fournisseur. Supprimez la copie locale conservée.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Utilisez un terminal root privé sans enregistrement. Pour OIDC, désactivez d’abord la journalisation des corps, paramètres de requête, en-têtes et réponses sur les serveurs en périphérie. Saisissez `POLICY` pour rétablir la politique de connexion précédente ou `RETAINED` pour rétablir le secret OIDC précédent confirmé. La saisie est masquée. `Ctrl+C` annule avant validation.
+
+**OIDC**  Dans une fenêtre privée, ouvrez `/login/recovery/` sur le site public de confiance. Vérifiez l’hôte et le port HTTPS avant de saisir le code à usage unique. Vérifiez l’adresse du fournisseur avant de vous connecter.
 
 ### Modifier la limite de la file sur un serveur en service {#稼働中のキュー上限を変更する}
 

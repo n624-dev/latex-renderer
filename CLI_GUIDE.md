@@ -100,6 +100,17 @@ Apply repeats the same settings and private inputs. See
 for the JSON and exit-code contract, input types, private channels, Ingress,
 initial installation and the separate `server auth prepare-owner` operation.
 
+Run `sudo n624-latex server auth oidc status` to check secret retention.
+Use [interactive confirmation or discard](docs/server-settings-wizard.md#local-oidc-confirmation-and-discard)
+on the installed server. If a secret leaks, revoke it at the provider immediately
+and discard the retained copy locally.
+
+Use `sudo n624-latex server auth return` on a private, unrecorded root
+terminal to review the previous policy (`POLICY`) or confirmed previous OIDC
+secret (`RETAINED`). Follow the [return runbook](docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+to check edge logging and verify the public origin before pairing.
+Owner selection and approval are interactive in both output formats.
+
 With the default format, the JSON result has `format` and `ok`. Failures include a stable
 `error.code`. Exit classes are success (0), invalid input or approval (2),
 authentication or permission (3), operation failure (4), and recovery

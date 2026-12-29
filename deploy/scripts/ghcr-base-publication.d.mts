@@ -35,6 +35,16 @@ export interface Receipt extends Identity {
   imageId: string;
   manifest: Descriptor;
 }
+export function publicationIdentity(expected: Identity): Identity;
+export function validateBaseReceipt(
+  record: unknown,
+  pin: Partial<Identity>,
+): Descriptor;
+export const maxReceiptBytes: number;
+export function readReceipt(
+  directory: string,
+  arch: Architecture,
+): Promise<Receipt>;
 export interface Registry {
   manifest(reference: string): Promise<{
     manifest: Manifest;
@@ -53,6 +63,17 @@ export interface PeriodPins {
   read(tag: string): Promise<string | null>;
   claim(tag: string, digest: string): Promise<string>;
 }
+export interface PublicationPins extends PeriodPins {
+  claimNew(tag: string, digest: string): Promise<string>;
+}
+type BasePins = PeriodPins & Partial<Pick<PublicationPins, "claimNew">>;
+export class InvalidPublicationPin extends Error {}
+export function publicationPinReaders(options?: {
+  token?: string;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  signal?: AbortSignal;
+}): Record<"daily" | "revision" | "period", Pick<PeriodPins, "read">>;
 export function periodPinStore(options: {
   token?: string;
   commit?: string;
@@ -62,7 +83,7 @@ export function revisionPinStore(options: {
   token?: string;
   commit?: string;
   fetchImpl?: typeof fetch;
-}): PeriodPins;
+}): PublicationPins;
 export function requireCurrentMain(options: {
   token?: string;
   commit: string;
@@ -80,7 +101,19 @@ export function baseBindingArchive(options?: {
   token?: string;
   commit?: string;
   fetchImpl?: typeof fetch;
-}): BaseBindingArchive;
+}): BaseBindingArchive & {
+  readIndex(digest: string): Promise<{
+    bytes: string;
+    platforms: Record<
+      Architecture,
+      {
+        bytes: string;
+        manifestDigest: string;
+        configDigest: string;
+      }
+    >;
+  } | null>;
+};
 export const baseRepository: string;
 export const baseInputsLabel: string;
 export function parseBaseTag(value: unknown): {
@@ -136,12 +169,41 @@ export function verifyBaseConfig(
   expected: Pick<Identity, "canonical" | "installer" | "inputs">,
 ): void;
 export function publicationIndex(records: unknown, expected: Identity): string;
+export const texInventoryPrefix: "jp.n624.latex-renderer.tex-inventory.v1.";
+interface ValidatedChild {
+  readonly bytes: string;
+  readonly manifestDigest: string;
+  readonly configDigest: string;
+  readonly receipt: Uint8Array | undefined;
+}
+export interface TexInventoryAssembly {
+  trustedTexAnnotations: (
+    bytes: string,
+    children: Readonly<Record<Architecture, ValidatedChild>>,
+  ) => Promise<
+    | Partial<Record<`${typeof texInventoryPrefix}${Architecture}`, string>>
+    | undefined
+  >;
+}
+export interface PublicationServices {
+  registry: Registry;
+  archive: BaseBindingArchive;
+  pins: PublicationPins & { daily: PublicationPins };
+}
+export function publishReceipts(
+  directory: string,
+  env: NodeJS.ProcessEnv,
+  services?: PublicationServices,
+  assembly?: TexInventoryAssembly,
+): Promise<void>;
+export function publicationFailed(error: Error): void;
 export function publishBase(
   records: Receipt[],
   expected: Identity,
   registry?: Registry,
   archive?: BaseBindingArchive,
-  pins?: PeriodPins & { daily?: PeriodPins },
+  pins?: BasePins & { daily?: BasePins },
+  options?: TexInventoryAssembly,
 ): Promise<string>;
 export function promoteBase(
   digest: string,

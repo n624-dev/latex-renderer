@@ -120,6 +120,13 @@ describe("public documentation CI validation", () => {
       expect(setup).toMatch(/\(\/admin\/settings\/\).*→.*→/);
       expect(setup).toContain("`--scope initial`");
       expect(setup).toContain("server config preview --scope existing");
+      for (const item of [
+        "sudo n624-latex server auth return",
+        "POLICY",
+        "RETAINED",
+        "/login/recovery/",
+      ])
+        expect(setup).toContain("`" + item + "`");
       const examples = setup.match(/server config apply .*--reason .+/g) ?? [];
       expect(examples.length).toBeGreaterThan(0);
       for (const example of examples)

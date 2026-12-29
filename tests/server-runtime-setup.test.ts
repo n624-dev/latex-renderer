@@ -430,7 +430,9 @@ describe("existing settings with compact socket activation", () => {
         ),
       ).rejects.toThrow("recovery incomplete");
       expect(await f.store.environment()).toBe(compact);
-      expect((await f.store.journal())?.openSockets).toContain(listener);
+      const journal = await f.store.journal();
+      if (journal?.format !== 2) throw new Error("Expected setup journal");
+      expect(journal.openSockets).toContain(listener);
       f.live.add(listener);
       f.broken.clear();
       await recoverAuthenticationChange(f.store, f.host);

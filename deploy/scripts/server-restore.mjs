@@ -13,6 +13,8 @@ import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
 import { withInheritedMutationLock } from "./inherited-mutation-lock.mjs";
 import { restoreInProgress } from "./mutation-lock.mjs";
 import {
+  restoreAuthenticationSnapshot,
+  restoreOwnerMethods,
   inspectCurrent,
   optional,
   previewRestore,
@@ -214,9 +216,11 @@ async function apply(host, work, candidate) {
     units: await host.active(),
     original: [],
   };
+  await host.checkJournals();
   await mkdir(host.state, { mode: 0o700, recursive: true });
   await directory(host.state);
   await syncDirectory(dirname(host.state));
+  await restoreAuthenticationSnapshot(host, candidate.authentication);
   await save(host, entry);
   await host.stop(entry.units);
   await host.assertStopped();
@@ -241,6 +245,11 @@ async function apply(host, work, candidate) {
   const identities = {};
   for (const name of current.original)
     identities[name] = identity(await lstat(join(host.data, name)));
+  const { plan } = await restoreAuthenticationSnapshot(
+    host,
+    candidate.authentication,
+  );
+  restoreOwnerMethods(candidate.backup, plan, candidate.preview.ownerReadiness);
   await save(host, {
     ...entry,
     phase: "switching",
@@ -280,6 +289,9 @@ export async function runRestore(host, { action, name, approval }) {
     return await withInheritedMutationLock(lock, async () => {
       if (await optional(host.state)) await directory(host.state);
       if (action === "recover") {
+        // Recovery still owns its restore records and scratch directory. It
+        // must not require a usable backup or a fresh installation preflight.
+        await host.checkJournals();
         const result = await finish(host);
         // A kill while decrypting can precede the first durable transaction.
         if (result.phase === "idle" && (await optional(workspace(host)))) {
@@ -297,6 +309,7 @@ export async function runRestore(host, { action, name, approval }) {
       const previous = (await record(host, last))?.approval ?? null;
       const work = workspace(host);
       requireRestore(!(await optional(work)), "RESTORE_RECOVER");
+      await host.checkJournals();
       await mkdir(work, { mode: 0o700 });
       try {
         await host.step?.("scratch");

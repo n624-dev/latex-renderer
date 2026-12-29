@@ -105,7 +105,7 @@ export async function syncAuditDirectory(path) {
   }
 }
 
-export function readAuditDatabaseState(database) {
+export function readAuditDatabaseId(database) {
   if (
     !database.prepare("SELECT 1 FROM schema_migrations WHERE version=18").get()
   )
@@ -119,6 +119,11 @@ export function readAuditDatabaseState(database) {
     !digestPattern.test(states[0].database_id)
   )
     throw new Error("Invalid audit export database identity");
+  return states[0].database_id;
+}
+
+export function readAuditDatabaseState(database) {
+  const databaseId = readAuditDatabaseId(database);
   const triggers = database
     .prepare(
       `SELECT name FROM sqlite_master WHERE type='trigger'
@@ -156,7 +161,7 @@ export function readAuditDatabaseState(database) {
       .get(BigInt(highWater))
   )
     throw new Error("Invalid audit export sequence high-water mark");
-  return { databaseId: states[0].database_id, highWater };
+  return { databaseId, highWater };
 }
 
 export function validateAuditCheckpoint(

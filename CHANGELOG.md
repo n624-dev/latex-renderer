@@ -2,6 +2,109 @@
 
 ## Unreleased
 
+- Skipped image and security advisory workflows no longer post failure notices to the Base review issue (#742).
+
+- Added internal contracts for font catalogue records, inspection, licence evidence and official pack manifests. Existing unsigned font transfers are unchanged.
+
+- Update cleanup now preserves recovery points, release generations and rollback assets while setup or ingress recovery awaits completion. Interrupted deletions resume only after the journal checks pass.
+
+- Application updates, automatic and manual rollback, direct deployment and host preparation now check for pending setup and ingress reload journals before host changes and again before switching releases. Interrupted writes and uncertain metadata stop the operation for local review.
+
+- Managed Node.js and Corepack refresh now waits for setup or ingress reload recovery before collecting or switching generations. Boot can still restore an interrupted trial to the confirmed runtime.
+
+- Independent APT Updater upgrades, recovery and host tool replacement now pause for pending setup or ingress reload journals, interrupted writes and uncertain metadata. Conflicting files stay in place for local review.
+
+- Stopped ingress recovery now records its decision in the protected reload journal. A separate internal check rejects copied records and changes to the release, confirmed runtime, host package or boot lock. Automatic scheduling remains disabled.
+
+- Standalone Admin Web now separates HTTPS routing checks from unavailable management and recovery information. System shows local inspection and setup recovery commands.
+
+- Startup can now recover interrupted managed ingress file changes before HTTPS starts. Conflicting transactions block startup. The journal remains available for post-start verification, which is not yet scheduled automatically.
+
+- Standalone HTTP reconciliation and backup restore now stop before changing services or live files when setup or ingress reload has a pending journal, an interrupted journal write or uncertain ownership.
+
+- Server setup and ingress policy changes now stop when an ingress reload or interrupted journal write needs recovery. Conflicting files stay in place for review.
+
+- Managed backup verification now reports success only after cleanup finishes and the server saves the verification receipt.
+
+- Daily Base reviews now count reviewed TeX Live fix statements for exact upstream package revisions and flag changed evidence for investigation. The reviewed list is empty pending verification (#528, #559).
+
+- Published `--daily-review` scans report related library coverage and query GHSA and OSV only for reviewed public releases. No current mapping qualifies, so both readers stay idle (#528, #559).
+
+- Published `--daily-review` scans now include recent CTAN references for manual investigation even without TeX inventories. Only collection gaps affect notices. Ordinary scans and gates are unchanged (#528, #559).
+
+- Scheduled and manual Base scans on the main repository's `main` branch now combine findings and optional investigations in one notice. The notifier skips a repeat only when recent scan fingerprints match continuously back to a verified bot delivery on the open issue. Recurring findings and uncertain history still notify (#528, #559).
+
+- Published `--daily-review` scans now provide count-only summaries, a separate review signal and a SHA-256 state fingerprint. Use `--notice-checkpoint` to prepare a local checkpoint (#528, #559).
+
+- HTTPS hostname return remains limited to isolated internal tests. It is unavailable in the CLI and Web setup.
+
+- Fixed ingress recovery so an interrupted retry cannot roll back a committed configuration on the next retry or boot. Recovery leaves edited files untouched.
+
+- Daily Base publication now includes eligible TeX inventories from the validated receipt directory. A recorded assignment with a missing registry tag requires a fresh plan (#528, #559).
+
+- The internal standalone ingress preload now supports stopped recovery under a fresh mutation lock. It preserves conflicting journals and refuses uncertain authentication changes without reading their contents. Startup and updates remain unchanged.
+- The internal ingress preload now verifies online recovery under a fresh lock. It checks serving routes, TLS and the running LAN front against the selected release.
+- The internal ingress apply provider now checks the managed installation and an unprivileged candidate before guarded publication. It preserves conflicting journals and limits reloads to the dedicated ingress service. Production dispatch, startup and updates remain disconnected.
+- The checked ingress launcher can now lend an existing exclusive mutation lock to one nested operation. A failed loan blocks the operation and leaves the owner's lock intact. No production caller uses this path yet.
+- The APT server package now includes and verifies the host modules for stopped recovery, online recovery and apply. The selected release supplies its own entry and service assets. Startup and updates remain unchanged.
+
+- Published `--daily-review` scans now rank recent CVEProject leads with scan and tracker evidence and report partial discovery and rate limits separately (#528, #559).
+
+- Connected published `--daily-review` scans to anonymous publication pins, signed TeX Live comparisons and CVE lookups from daily evidence (#528, #559).
+
+- Moved TeX inventory assembly into a CI helper to keep scanner dependencies out of the privileged image manager. The ordinary publication CLI remains unchanged (#528, #559).
+- Added a read-only GitHub publication pin reader with shared time and rate limits for optional TeX inventory scans (#528, #559).
+- Added TeX inventory reads from retained OCI indexes verified against independent publication pins (#528, #559).
+- Added `sudo n624-latex server auth return` for root to restore a previous sign-in policy or confirmed retained OIDC secret in a private, unrecorded terminal. OIDC requires a fresh provider check and local approval.
+- Added read-only recovery of exact archived Base index and child manifest bytes against an independent parent pin (#528, #559).
+- Added an offline prototype for carrying bounded TeX inventory bundles in new OCI indexes. Publication remains unchanged (#528, #559).
+- Added offline bundles and an optional trusted loader for reusing native Base TeX inventories against registry identities in published scans (#528, #559).
+- The internal Linux LAN HTTPS check now verifies the running front's startup configuration digest before probing. Setup and updates do not run the check yet.
+- Admin now accepts a single-use OIDC recovery pairing form and handles recovery callbacks separately from sign-in.
+- Added script-free recovery pairing at `/login/recovery/` in all 18 languages. Browsers now show the provider address and a link after pairing so the form stays on the same origin. Non-HTML clients retain the `303` redirect.
+- Newly generated managed standalone Nginx configurations keep OIDC start and callback traffic out of temporary files and location logs, limit request bodies to 256 bytes and allow larger authorization redirects.
+- Added bounded offline decoding of CVE record ZIPs against an independently supplied change list for TeX engine review (#528, #559).
+- OIDC recovery accepts an optional authorization response `iss` and checks it against the exact destination issuer before code exchange. Ordinary sign-in is unchanged.
+- Added offline selection of dated TeX engine CVE leads and tracked changes, with separate review of unmapped products and support for backfill behind newer live records (#528, #559).
+- Added an internal Linux socket for single-use OIDC return pairing and callbacks.
+- Added an offline, single-use browser pairing helper for OIDC returns. Recovery states stay separate from sign-in.
+- Added an optional CVE review queue that resumes deferred lookups and retains validated engine evidence across daily scans (#528, #559).
+- Added an opt-in published Base review that shares KEV priorities across Debian findings and optional TeX engine CVE checks (#528, #559).
+- Added optional TeX engine CVE evidence from one shared batch of prioritized public records across native Base platforms (#528, #559).
+- Added a daily review helper that prioritizes known exploited CVEs and reports Trivy exclusions with review deadlines (#528, #559).
+- Added optional reuse of verified native Base TeX inventories for daily revision comparisons (#528, #559).
+- Added optional Debian tracker evidence for installed Base packages and reviewed libraries (#528, #559).
+- Added separate internal transactions for returning to a previous sign-in policy or a confirmed retained OIDC secret. Both check systemd recovery ordering and recover interrupted cleanup. A secret return requires fresh provider acceptance and starts an unconfirmed activation.
+- Added offline matching of Base TeX engine binaries to CNA product and version evidence for review (#528, #559).
+- Root administrators can use `server auth oidc` to check retention, confirm the current secret after a fresh owner sign-in or discard the previous local copy. Rotation retains at most one confirmed previous secret. Disabling OIDC removes it.
+- Added offline review of Debian PDF, image and font packages with source and release-specific tracker evidence (#528, #559).
+- Guided restore now checks owner sign-in methods before replacing data and rejects changes to approved authentication settings or credentials. Restore cannot verify the original password pepper. An owner must sign in with a fresh session before reopening access.
+- Authentication changes now check that an active owner has a valid login name and password hash format or a registered external identity that matches an enabled provider and issuer.
+- Added offline comparison of each Base platform's TeX inventory with verified upstream revisions and issue-specific fix references (#528, #559).
+- Added offline verification of the TeX Live signer, signed database checksum and release before comparing package revisions (#528, #559).
+- Added a bounded public TeX Live archive reader that verifies one database for both Base platforms and reports stale or unavailable evidence (#528, #559).
+- Added a standalone OSV reader for reviewing advisory evidence about verified public libraries at installed versions (#528, #559).
+- Added a standalone reader for reviewed GitHub advisories about identified library packages (#528, #559).
+- Added a standalone CVEProject reader for reviewing candidate product and version evidence (#528, #559).
+- Added a standalone Debian Security Tracker reader that selects investigation leads by source package and Debian release (#528, #559).
+- Added a standalone CISA Known Exploited Vulnerabilities catalog reader for patch investigation (#528, #559).
+- Base validation now records installed TeX Live revisions and engine binaries for each platform and reports incomplete inventories (#528, #559).
+- Newly generated standalone HTTPS configurations use versioned Nginx rate and connection limit zones to avoid collisions with older configurations.
+- Added internal loopback checks for standalone Nginx health, Gateway routing, separate diagnostic and client rate limits, custom TLS and LAN access rules. Setup and updates do not invoke them yet.
+- The separate LAN bridge check reports public HTTPS as unverified when it cannot rule out certificate enrollment. Current bridge installations provide only passive evidence.
+- Added internal transaction and recovery logic with a separate durable journal for managed standalone HTTPS reloads. Updates and startup do not invoke it yet.
+- Added internal checks for TLS settings, serving Nginx processes and the dedicated service's reload command. Automatic activation remains disabled.
+- Added internal checks of fresh local connections to the serving Nginx worker for current and rollback routes.
+- Internal standalone HTTPS reload and rollback checks now wait for a replacement worker and retain the rollback generation across interruptions.
+- Internal reload checks verify the standalone 1.13 template on the serving worker's existing wrong-Host denial. Automatic reload remains disabled.
+- Internal rollback checks now require a witnessed Nginx worker handoff and fresh routes for recognized historical configurations. Unverified recovery retains the journal.
+- Added an internal adapter for managed standalone HTTPS reloads and recovery under the host mutation lock. Startup and application updates remain unchanged.
+- Added isolated command checks for stopped and online HTTPS recovery and unprivileged Nginx candidates. Live runtime permissions are unchanged.
+- Added an isolated HTTPS runtime adapter that checks the mutation lock and rebuilds command options.
+- The isolated apply operation can now check a private Nginx candidate and stop its own children on cancellation. Startup and update dispatch remain unchanged.
+- Administrators can use `server config ingress-policy` to review and approve management of an older standalone HTTPS configuration or turn automatic updates off and on. These commands leave the running Nginx configuration unchanged.
+- The browser and terminal setup wizards now show verified HTTPS management status and let administrators opt out, re-enable updates or approve an exact historical match once.
+
 ## 1.12.0-rc.2 - 2026-12-29
 
 - MCP guidance clarifies when to ask which document to use, how to download a PDF for external publication and how to find projects by name. Unknown argument errors suggest accepted fields without echoing input.

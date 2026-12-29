@@ -657,6 +657,7 @@ async function collectPending({
   releasesRoot,
   journalRoot,
   uid,
+  beforeCollection,
   protectedRelease = null,
   now = Date.now(),
 }) {
@@ -718,13 +719,18 @@ async function collectPending({
       (index < 2 && now - j.createdAt < 24 * 3600_000)
     )
       continue;
+    await beforeCollection?.();
     await rm(j.stagePath, { recursive: true, force: true });
     await syncDirectory(releasesRoot);
+    await beforeCollection?.();
     await unlink(join(journalRoot, j.name));
     removed++;
   }
   for (const name of await readdir(journalRoot))
-    if (name.endsWith(".json.next")) await unlink(join(journalRoot, name));
+    if (name.endsWith(".json.next")) {
+      await beforeCollection?.();
+      await unlink(join(journalRoot, name));
+    }
   await syncDirectory(journalRoot);
   return removed;
 }
@@ -732,13 +738,21 @@ async function collectPending({
 export async function collectReleasePublications({
   releasesRoot,
   journalRoot,
+  beforeCollection,
   uid = process.getuid(),
   now = Date.now(),
 }) {
+  await beforeCollection?.();
   await directory(releasesRoot, uid);
   const lock = await publicationLock(journalRoot, uid);
   try {
-    return await collectPending({ releasesRoot, journalRoot, uid, now });
+    return await collectPending({
+      releasesRoot,
+      journalRoot,
+      uid,
+      now,
+      beforeCollection,
+    });
   } finally {
     await lock.release();
   }

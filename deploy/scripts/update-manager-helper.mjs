@@ -18,6 +18,7 @@ import { isMainModule } from "./is-main-module.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { withHostRecovery } from "./update-recovery-host.mjs";
+import { assertInstallationSettled } from "./release-retention.mjs";
 import { githubJson as readGitHubJson } from "./github-json.mjs";
 import { applyPreparationExitCode } from "./privileged-process-output.mjs";
 import { createHelperProgress, helperProgressPath } from "./update-manager-state.mjs";
@@ -76,9 +77,16 @@ import {
   assertRollbackPublication,
   verifyPublishedRelease,
 } from "./release-publication.mjs";
-import { acquireMutationLockForPath } from "./mutation-lock.mjs";
 import {
-  acquireRootControllerMutationLock,
+  acquireMutationLockForPath,
+  applicationRuntimeGroup,
+  HOST_MUTATION_DIRECTORY,
+  HOST_SOCKET_DIRECTORY,
+  prepareRuntimeMutationLockForPath,
+} from "./mutation-lock.mjs";
+import { readDirectMutationLayout } from "./legacy-mutation-holder.mjs";
+import {
+  acquireRootControllerMutationLock as lockRootController,
   createUpdaterAccount,
   installHostMutationPolicy,
   preparePendingHostMutation,
@@ -841,7 +849,7 @@ async function deployFromAssembly(
   assembly,
   deployment,
   releaseId,
-  { ownsParentMutationLock = true, applicationRollback = false, onDeploymentStart } = {},
+  { ownsParentMutationLock = true, applicationRollback = false, onDeploymentStart, initialMutation } = {},
 ) {
   // Legacy entry points cannot inherit activation sockets or notify-only units.
   // This runs under the same full-data quiescence as the deployment itself.
@@ -868,12 +876,17 @@ async function deployFromAssembly(
     delete environment.UPDATE_MANAGER_SOCKET;
     delete environment.LATEX_RENDERER_DEPLOY_TOOLS_ROOT;
   }
+  const held = ownsParentMutationLock ? helperMutationLock : initialMutation;
+  await assertInstallationSettled(undefined, { primaryFd: held.fd });
   await withInheritedMutationLock(helperMutationLock, () =>
     withHostRecovery(
-      () => {
+      async () => {
         // Recovery checks can refuse before any application file changes.
         onDeploymentStart?.();
         prepareLegacy();
+        // Keep first-install preparation locked through the last service
+        // change, then let the direct driver acquire its own descriptions.
+        await initialMutation?.release();
         return runLogged(
           "/bin/sh",
           [
@@ -962,6 +975,17 @@ async function prepareApplicationUpdate(request, rootStage) {
   return { ...prepared, assembly };
 }
 
+async function removeRootStage(path, lock = helperMutationLock) {
+  try {
+    await assertInstallationSettled(undefined, { primaryFd: lock.fd });
+  } catch {
+    // Keep the marked stage for a later locked GC. A cleanup refusal must
+    // neither mask a deployment error nor trigger a new rollback.
+    return;
+  }
+  await rm(path, { recursive: true, force: true });
+}
+
 async function apply(request) {
   let deploymentStarted = false;
   try {
@@ -991,10 +1015,10 @@ async function apply(request) {
       await writeOutput(`${JSON.stringify({ ok: true, releaseId })}\n`);
     } catch (error) {
       // Report this failure even if the staging tree cannot be removed.
-      await rm(rootStage, { recursive: true, force: true }).catch(() => {});
+      await removeRootStage(rootStage).catch(() => {});
       throw error;
     }
-    await rm(rootStage, { recursive: true, force: true });
+    await removeRootStage(rootStage);
   } catch (error) {
     if (preparationFailed(error, deploymentStarted))
       throw new ApplyPreparationError(error);
@@ -1023,6 +1047,21 @@ async function initializePublishedHostImagePolicy(gid) {
   );
 }
 
+// An imported first installation may precede the first direct deployment.
+// Never provision over a live or legacy owner.
+async function acquireInitialMutationLock() {
+  const { compat, protectedLock } = await readDirectMutationLayout(
+    HOST_MUTATION_DIRECTORY, HOST_SOCKET_DIRECTORY, 0,
+  );
+  if (!compat && !protectedLock) {
+    await assertInstallationSettled();
+    await prepareRuntimeMutationLockForPath(HOST_MUTATION_DIRECTORY, {
+      rootUid: 0, gid: applicationRuntimeGroup(),
+    });
+  }
+  return acquireInheritedMutationLock();
+}
+
 // Shared after verification only. CI imports this from the signed candidate;
 // stdin dispatch below has no candidate/path/skip-verification verb.
 export async function deploySealedAssembly(
@@ -1039,17 +1078,20 @@ export async function deploySealedAssembly(
   // install-host seals this parent root:root 0711. Initial installations need
   // their own serialization until the driver has created the DB. The normal
   // mutation lock must remain available to first-start Image Manager work.
-  const initialLock = initialInstall
-    ? await acquireMutationLockForPath(
-        join(privilegedStagingRoot, "initial-install.lock"),
-      )
-    : null;
+  let initialLock, initialMutation;
   const importedLock =
     !initialInstall && !helperMutationLock
       ? await acquireInheritedMutationLock()
       : null;
   if (importedLock) helperMutationLock = importedLock;
   try {
+    if (initialInstall) {
+      initialMutation = await acquireInitialMutationLock();
+      await assertInstallationSettled(undefined, { primaryFd: initialMutation.fd });
+      initialLock = await acquireMutationLockForPath(
+        join(privilegedStagingRoot, "initial-install.lock"),
+      );
+    } else await assertInstallationSettled(undefined, { primaryFd: helperMutationLock.fd });
     recordStep("backup");
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     if (initialInstall) {
@@ -1066,10 +1108,12 @@ export async function deploySealedAssembly(
     // to roll back the running release.
     await deployFromAssembly(assembly, deployment, releaseId, {
       ownsParentMutationLock: !initialInstall,
+      initialMutation,
       onDeploymentStart,
     });
     return releaseId;
   } finally {
+    await initialMutation?.release();
     await initialLock?.release();
     if (importedLock) {
       helperMutationLock = null;
@@ -1091,6 +1135,19 @@ async function installedRelease() {
     releaseId: absolute.slice(releaseRoot.length + 1),
     version: packageJson.version,
   };
+}
+
+async function acquireRootControllerMutationLock() {
+  // An older root controller may still need to create its first lock.
+  await assertInstallationSettled();
+  const lock = await lockRootController();
+  try {
+    await assertInstallationSettled(undefined, { primaryFd: lock.fd });
+    return lock;
+  } catch (error) {
+    await lock.release();
+    throw error;
+  }
 }
 
 async function bootstrapPrivilegeSeparatedUpdater(request) {
@@ -1124,13 +1181,13 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
       "Bootstrap target must be newer than the installed release",
     );
 
-  const rootStage = await createRootStage("bootstrap-");
   let managerStopped = false;
   let deploymentSucceeded = false;
-  let mutationLock, serial;
+  let mutationLock, serial, rootStage;
   try {
     mutationLock = await acquireRootControllerMutationLock();
     serial = await acquireInheritedMutationLockForPath("/opt/latex-renderer/update-staging/update-helper.lock");
+    rootStage = await createRootStage("bootstrap-");
     const release = await fetchRelease(requestedVersion);
     const trustedBundle = join(rootStage, release.name);
     await downloadReleaseBundle(release, trustedBundle);
@@ -1218,10 +1275,16 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
         );
       }
     }
-    await rm(rootStage, { recursive: true, force: true });
-    await serial?.release();
-    await mutationLock?.release();
-    helperMutationLock = null;
+    try {
+      if (rootStage) await removeRootStage(rootStage, mutationLock);
+    } finally {
+      helperMutationLock = null;
+      try {
+        await serial?.release();
+      } finally {
+        await mutationLock?.release();
+      }
+    }
   }
 }
 
@@ -1294,10 +1357,10 @@ async function rollbackPublishedRelease(request, onDeploymentStart) {
       `${JSON.stringify({ ok: true, previousReleaseId: current.releaseId })}\n`,
     );
   } catch (error) {
-    await rm(rootStage, { recursive: true, force: true }).catch(() => {});
+    await removeRootStage(rootStage).catch(() => {});
     throw error;
   }
-  await rm(rootStage, { recursive: true, force: true });
+  await removeRootStage(rootStage);
 }
 
 async function scheduleManagerRestart() {
@@ -1333,6 +1396,9 @@ if (
             "Update helper requires lock protocol 2; restart the matching controller before retrying",
           );
         helperMutationLock = await acquireInheritedMutationLock();
+        // Includes automatic rollback after a failed deployment. Recheck
+        // inside this lock, even when the controller already checked current.
+        await assertInstallationSettled(undefined, { primaryFd: helperMutationLock.fd });
         recordStep = createHelperProgress(request.operationId, helperProgressPath, {
           appendFileSync, rmSync, writeFileSync,
         });

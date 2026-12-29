@@ -60,6 +60,25 @@ it.skipIf(process.platform !== "linux")(
     expect(
       (await readdir(f.releasesRoot)).filter((n) => n.startsWith(".pending-")),
     ).toHaveLength(2);
+    const residue = join(f.journalRoot, "fixture.json.next");
+    await writeFile(residue, "unfinished", { mode: 0o600 });
+    const files = await readdir(f.journalRoot);
+    const stages = await readdir(f.releasesRoot);
+    let admitted = false;
+    await expect(
+      collectReleasePublications({
+        ...options,
+        now: Date.now() + 25 * 3600_000,
+        beforeCollection: () => {
+          if (admitted) return Promise.reject(new Error("late conflict"));
+          admitted = true;
+          return Promise.resolve();
+        },
+      }),
+    ).rejects.toThrow("late conflict");
+    expect(await readdir(f.journalRoot)).toEqual(files);
+    expect(await readdir(f.releasesRoot)).toEqual(stages);
+    expect(await readFile(residue, "utf8")).toBe("unfinished");
     expect(
       await collectReleasePublications({
         ...options,
@@ -67,6 +86,7 @@ it.skipIf(process.platform !== "linux")(
       }),
     ).toBe(2);
     expect(await readdir(f.releasesRoot)).toEqual([]);
+    expect(await readdir(f.journalRoot)).toEqual(["publication.lock"]);
   },
 );
 it.skipIf(process.platform !== "linux")(

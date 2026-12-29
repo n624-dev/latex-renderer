@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "a99bbb826c82"
-translatedFrom: "2d7dc3f7b833"
+revision: "8b08d736c2d2"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -50,6 +50,18 @@ On by default for Access, off for OIDC. `authentication.accessRequestsEnabled` (
 
 If the wizard warns that it could not write to the audit log, check the operation result. A missing log entry does not undo an applied change.
 
+On an existing standalone server, open **Update setup-managed HTTPS configuration** in the browser overview or terminal menu. You can turn updates off or back on for verified dedicated Nginx settings. An older file without a record needs an exact match and one administrator confirmation. Leave it unconfirmed if you manage it yourself. Any change you approve applies to future updates. The running Nginx configuration stays the same.
+
+[Admin Web](/admin/system/) — **HTTPS configuration management**
+
+Admin cannot verify the automatic update policy, eligibility or whether recovery is needed. Keep managing your own proxy separately.
+
+- Check policy on the server — `sudo n624-latex server config ingress-policy status --format text`
+- Check after setup stops unexpectedly — `sudo n624-latex server config status`
+- Only if setup needs recovery — `sudo n624-latex server config recover`
+
+If a reload is pending or records conflict, stop and keep the records for local review.
+
 ## Review an interrupted change {#中断した変更を確認する}
 
 - If the browser or another connection drops after you start applying settings, first check the result of the same operation.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 JSON is the default. Use `--format text` for tables. Exit codes are 0 for success, 2 for invalid input or approval, 3 for authentication or permission, 4 for operation failure and 5 when recovery is required. After an interruption, check `server config status` and use `server config recover` if needed. Use `server auth prepare-owner` to prepare the Owner before switching methods. Supply secrets through stdin or private files. [Initial setup, private input and JSON reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Interactive sign-in recovery {#interactive-auth-recovery}
+
+Use `server auth oidc status` to check OIDC secrets. In a terminal, start `server auth oidc confirm --owner-id ID` before signing in again as owner. Use `server auth oidc discard` to delete the previous local copy. If a secret leaks, revoke it at the provider immediately. Discard the retained copy locally.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Use a private, unrecorded root terminal. For OIDC, disable edge logging of bodies, queries, headers and responses first. Type `POLICY` for the previous sign-in policy or `RETAINED` for the confirmed previous OIDC secret. Input is hidden. `Ctrl+C` cancels before approval.
+
+**OIDC**  In a private window, open `/login/recovery/` on the trusted public site. Verify the HTTPS host and port before entering the one-time code. Check the provider address before signing in.
 
 ### Change the queue limit on a running server {#稼働中のキュー上限を変更する}
 

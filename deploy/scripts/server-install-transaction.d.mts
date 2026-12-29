@@ -1,33 +1,72 @@
 import type { ServerSetupReview } from "../../packages/server-setup-core/src/index.mjs";
+import type {
+  InstallationReturnRequest,
+  ReturnTransition,
+} from "./public-address-return-store.mjs";
 export type InstallationFiles = Record<string, string | null>;
 export function installationUnitActive(
   loadState: unknown,
   activeState: unknown,
 ): boolean;
-export interface InstallationJournal {
+export type InstallationJournal = {
   format: 1;
-  kind: "initial" | "ingress";
   id: string;
-  phase: "pending" | "owner-ready" | "committed" | "restoring-activation";
-  recoverForward?: true;
   before: InstallationFiles;
   after: InstallationFiles;
-  rollback?: InstallationFiles;
   units: string[];
-}
+} & (
+  | {
+      kind: "initial";
+      phase: "pending" | "owner-ready" | "committed";
+      recoverForward?: never;
+      rollback?: never;
+      publicAddressReturn?: never;
+    }
+  | ({
+      kind: "ingress";
+      phase: "pending" | "owner-ready" | "committed" | "restoring-activation";
+    } & (
+      | { recoverForward: true; rollback?: never; publicAddressReturn?: never }
+      | {
+          recoverForward?: never;
+          rollback?: InstallationFiles;
+          publicAddressReturn?: ReturnTransition;
+        }
+    ))
+);
 export interface InstallationStore {
-  journal(): Promise<InstallationJournal | null>;
+  journal(options?: {
+    forSetup?: boolean;
+  }): Promise<InstallationJournal | null>;
   snapshot(candidate: ServerSetupReview): Promise<InstallationFiles>;
   snapshotFiles(entries: InstallationFiles): Promise<InstallationFiles>;
   assertCompatible(journal: InstallationJournal): Promise<void>;
   replace(
     entries: InstallationFiles,
     beforeRename?: (name: string) => void | Promise<void>,
+    beforeUnlink?: (name: string) => void | Promise<void>,
   ): Promise<void>;
-  saveJournal(value: InstallationJournal): Promise<void>;
-  clear(): Promise<void>;
+  saveJournal(
+    value: InstallationJournal,
+    beforeRename?: () => void | Promise<void>,
+    atRename?: () => void,
+  ): Promise<void>;
+  clear(beforeUnlink?: () => void | Promise<void>): Promise<void>;
 }
 export interface InstallationHost {
+  confirmReturnDestination?: import("./public-address-return-store.mjs").ConfirmDestination;
+  attestReturnDestination?: import("./public-address-return-store.mjs").DestinationObserver["attest"];
+  returnDestination?:
+    | import("./public-address-return-store.mjs").DestinationObserver
+    | import("./public-address-return-store.mjs").InstallationDestination;
+  assertReturnLock?(store: InstallationStore): void | Promise<void>;
+  returnReaderEvidence?(store: InstallationStore): Promise<string>;
+  returnOwnerEvidence?(
+    store: InstallationStore,
+    before: string,
+    after: string,
+    ownerIdSha256?: string,
+  ): Promise<string>;
   refreshTimers?: ReturnType<
     typeof import("./http-services.mjs").refreshTimerGuard
   >;
@@ -123,6 +162,9 @@ export function installationSnapshotDigest(files: InstallationFiles): string;
 export function validateInstallationJournal(
   value: unknown,
 ): InstallationJournal;
+export function validateStoredInstallationJournal(
+  value: unknown,
+): Promise<InstallationJournal>;
 export function reviewInstallation(
   store: InstallationStore,
   host: InstallationHost,
@@ -149,6 +191,7 @@ export function applyInstallation(
   envelope: unknown,
   credentials: unknown,
   verifyQuiesced?: (before: InstallationFiles) => void | Promise<void>,
+  returnRequest?: InstallationReturnRequest,
 ): Promise<{ installed: boolean; unchanged?: boolean }>;
 export function recoverInstallation(
   store: InstallationStore,

@@ -90,9 +90,10 @@ describe("managed TeX Live image pipeline", () => {
     expect(read("deploy/scripts/ci-validate-texlive-base.sh")).toContain(
       "collection-langenglish collection-langjapanese",
     );
-    expect(workflow).toContain(
-      'ghcr-base-publication.mjs publish "$RUNNER_TEMP/receipts"',
+    expect(workflow.split("\n")).toContain(
+      '        run: node deploy/ci/publish-base-with-tex.mjs publish "$RUNNER_TEMP/receipts"',
     );
+    expect(workflow).not.toContain("ghcr-base-publication.mjs publish");
     expect(workflow).not.toContain('docker push "$runtime_ref"');
     expect(workflow).toContain("Verify anonymous pull");
     expect(workflow).toContain(

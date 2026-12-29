@@ -6,6 +6,8 @@ HTTPS リレーの状態確認と有効化、無効化は、サーバーの設�
 
 チケット署名鍵の交換と削除はサーバーの設定ウィザードか `server ticket-keys` で行います。鍵の失効を含め、MCP には公開しません。
 
+[以前のログイン設定や保管済み OIDC シークレットへの復帰](authentication-cutover.md#return-to-a-previous-sign-in-method)は、サーバーの root が非公開の端末で `server auth return` を使って承認します。MCP からは開始も承認もできません。
+
 管理画面と `admin audit list --format text` で MCP の操作と結果を確認できます。監査ログの検索は管理 API 専用で、MCP からは利用できません。
 
 バックアップ、検証、システム整理の次回日時と待機状態は管理Web、管理CLI（端末メニューを含む）、管理APIで確認できます。MCPには公開しません。

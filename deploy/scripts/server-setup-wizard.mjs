@@ -3,6 +3,7 @@ import {
   retentionWord,
 } from "../../packages/server-setup-core/src/retention-options.mjs";
 import {
+  ServerSetupSessionError,
   setupSettingsDiff,
   setupSettingsView,
   serverRuntimeReviewEnvironment,
@@ -227,6 +228,59 @@ function conditions(name) {
 
 export function wizardScope(scope) {
   return scope.split("-")[0];
+}
+
+// Only the CLI adapter sees installation evidence. Keep its approval private
+// and pass it unchanged to apply, even if another preview could now succeed.
+export async function wizardIngressPolicy(run) {
+  const { ingressPolicy: status, templateVersion } = await run("status");
+  const choices = {
+    managed: ["disable"],
+    disabled: ["enable"],
+    "confirmation-required": ["adopt", "disable"],
+    unmanaged: [],
+  };
+  if (
+    typeof status !== "string" ||
+    !Object.hasOwn(choices, status) ||
+    (status !== "unmanaged" && !templateVersion)
+  )
+    throw new ServerSetupSessionError("REQUEST_FAILED");
+  const view = { status, templateVersion, actions: choices[status] };
+  return {
+    view,
+    async preview(action) {
+      if (!view.actions.includes(action))
+        throw new ServerSetupSessionError("INVALID_REQUEST");
+      const {
+        ingressPolicy,
+        templateVersion: version,
+        action: reviewed,
+        approval,
+      } = await run("preview", action);
+      if (
+        ingressPolicy !== status ||
+        version !== templateVersion ||
+        reviewed !== action ||
+        !approval
+      )
+        throw new ServerSetupSessionError("SETTINGS_CHANGED");
+      return async () => {
+        try {
+          const result = await run("apply", action, approval);
+          return { audit: result.audit };
+        } catch (error) {
+          throw new ServerSetupSessionError(
+            error.setupCode === "STALE_APPROVAL"
+              ? "SETTINGS_CHANGED"
+              : "REQUEST_FAILED",
+            undefined,
+            error,
+          );
+        }
+      };
+    },
+  };
 }
 
 export function wizardSettings(state) {

@@ -297,15 +297,30 @@ describe("retained PDF Runtime lifetime", () => {
         source.indexOf("read_preview_runtimes()"),
         source.indexOf("preview_runtimes=$(read_preview_runtimes)"),
       );
-      const prune = source.slice(
-        source.indexOf("  preview_dir=$("),
-        source.indexOf('  ) 8< "$preview_dir"') +
-          '  ) 8< "$preview_dir"'.length,
+      const check = f.path + ".check.mjs";
+      await writeFile(
+        check,
+        `
+        import { existsSync } from "node:fs";
+        if (process.argv[2] !== "check-journal" || existsSync(process.env.renderer_env + ".pending"))
+          process.exit(78);
+      `,
       );
+      const prune = source
+        .slice(
+          source.indexOf("  preview_dir=$("),
+          source.indexOf('  ) 8< "$preview_dir"') +
+            '  ) 8< "$preview_dir"'.length,
+        )
+        .replace(
+          '"$tools_root/deploy/scripts/release-retention.mjs"',
+          '"$fixture_check"',
+        );
       expect(prune).toContain("rootless_docker image prune");
       const environment = {
         PATH: process.env.PATH,
         LATEX_RENDERER_DEPLOY_NODE: process.execPath,
+        fixture_check: check,
         tools_root: process.cwd(),
         renderer_env: env,
         DATABASE_PATH: f.path + ".wrong",
@@ -341,6 +356,9 @@ describe("retained PDF Runtime lifetime", () => {
       } finally {
         await lock?.release();
       }
+      await writeFile(env + ".pending", "unresolved");
+      expect(() => run()).toThrow();
+      await rm(env + ".pending");
       expect(run()).toBe("pruned");
       expect(() => run(1)).toThrow();
 

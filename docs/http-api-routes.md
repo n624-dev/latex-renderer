@@ -27,6 +27,8 @@ use the Gateway paths and the existing render-key authorization.
 | Internal      | `GET /health`                                                                                                                                | Service liveness probe on the private origin.                                    |
 | Admin service | `GET /health`, `GET /health/rendering`                                                                                                       | Operational health probes.                                                       |
 | Admin service | `GET /auth/request`, `POST /auth/request`, `GET /auth/config`, `GET /auth/session`, `POST /auth/password/login`, `GET /auth/oidc/start`, `GET /auth/oidc/callback`, `POST /auth/logout` | Same-origin browser sign-in, session, and redirect endpoints used by the Web UI. |
+| Admin service | `POST /auth/oidc/start` | Same-origin browser pairing for a local recovery review. It does not create a login session. |
+| Admin service | `ALL /auth/oidc/start` | Hono response middleware only. It sets the confirmation page headers on successful HTML POST responses and accepts no additional methods. |
 
 Hono supplies implicit `HEAD` for `GET`. Admin serves CORS preflight through
 shared `OPTIONS` middleware. The Gateway registers its health `HEAD` explicitly.

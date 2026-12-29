@@ -67,12 +67,19 @@ lock and checks for active work again. New work can still be queued and waits
 for the switch and service checks to finish. The daily retry in
 `latex-renderer-host-runtime-refresh.timer` covers deferred updates.
 
+Pending setup or ingress reload work also defers refresh, including removal
+of old generations. This includes interrupted journal writes and cases where
+the server cannot verify that the journals are absent. Leave the files in
+place for recovery. The daily timer retries after recovery finishes.
+
 The refresh switches to the staged copy and restarts and validates the running
 services that used the previous managed Node.js. If those checks fail, it restores
 the previous confirmed copy and restarts and verifies the services again. If an
 interrupted switch leaves the active copy unconfirmed, the Worker leaves work
 queued until a later refresh or the boot unit
 `latex-renderer-host-runtime-recovery.service` restores the confirmed copy.
+At boot this service can reset the active link before setup and authentication
+recovery without changing the confirmed link or restarting services.
 
 Open **Application update → Status → Node.js / Corepack** in `/admin/updates/`
 for the current versions, an APT candidate when applicable and the last recorded

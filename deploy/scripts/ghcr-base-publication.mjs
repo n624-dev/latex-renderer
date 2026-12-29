@@ -359,14 +359,16 @@ export function registryClient({
   };
 }
 
+const maxMetadataBytes = 2 * 1024 ** 2;
+
 async function boundedBody(response) {
-  if (Number(response.headers.get("content-length")) > 2 * 1024 ** 2)
+  if (Number(response.headers.get("content-length")) > maxMetadataBytes)
     throw new Error("Oversized registry metadata");
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body ?? []) {
     size += chunk.byteLength;
-    if (size > 2 * 1024 ** 2) throw new Error("Oversized registry metadata");
+    if (size > maxMetadataBytes) throw new Error("Oversized registry metadata");
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -384,8 +386,11 @@ function revisionPinTagName(tag) {
   return `ghcr-revision/${tag}`;
 }
 
+const dailyPinTagName = (tag) => `ghcr-daily/${dateTag(tag)}`;
+
 export function periodPinStore(options) {
-  return digestPinStore(periodPinTagName, options);
+  const { read, claim } = digestPinStore(periodPinTagName, options);
+  return { read, claim };
 }
 
 // A revision number keeps its digest after GHCR retention removes the tag, so
@@ -398,12 +403,17 @@ export function revisionPinStore(options) {
 function publicationPinStore(options) {
   return {
     ...revisionPinStore(options),
-    daily: digestPinStore((tag) => `ghcr-daily/${dateTag(tag)}`, options),
+    daily: digestPinStore(dailyPinTagName, options),
   };
 }
 
 function digestPinStore(name, { token, commit, fetchImpl = globalThis.fetch }) {
   const tags = publicationTags({ token, commit, fetchImpl });
+  function assign(tag, digest, createOnly) {
+    if (!digestPattern.test(digest))
+      throw new Error("Invalid period pin identity");
+    return tags.claim(name(tag), digest, createOnly);
+  }
   return {
     async read(tag) {
       const digest = await tags.read(name(tag));
@@ -411,11 +421,131 @@ function digestPinStore(name, { token, commit, fetchImpl = globalThis.fetch }) {
         throw new Error(`Invalid period pin object for ${tag}`);
       return digest;
     },
-    claim(tag, digest) {
-      if (!digestPattern.test(digest))
-        throw new Error("Invalid period pin identity");
-      return tags.claim(name(tag), digest);
-    },
+    claim: (tag, digest) => assign(tag, digest, false),
+    claimNew: (tag, digest) => assign(tag, digest, true),
+  };
+}
+
+export class InvalidPublicationPin extends Error {}
+
+// One instance per scan. Start the shared deadline lazily, after Trivy.
+export function publicationPinReaders({
+  token,
+  fetchImpl = globalThis.fetch,
+  now = () => globalThis.performance.now(),
+  signal,
+} = {}) {
+  let deadline;
+  let stopped = false;
+  const unavailable = new Error("Publication pin unavailable");
+  const invalid = () => new InvalidPublicationPin("Invalid publication pin");
+
+  async function read(name, tag) {
+    let tagName;
+    try {
+      if (typeof tag !== "string") throw invalid();
+      tagName = name(tag);
+    } catch {
+      throw invalid();
+    }
+    const start = now();
+    deadline ??= start + 30_000;
+    const end = Math.min(deadline, start + 5_000);
+    if (stopped || signal?.aborted || !(end > start)) {
+      stopped = true;
+      throw unavailable;
+    }
+    const controller = new globalThis.AbortController();
+    const abort = () => {
+      stopped = true;
+      controller.abort();
+    };
+    const timer = globalThis.setTimeout(abort, Math.ceil(end - start));
+    signal?.addEventListener("abort", abort, { once: true });
+    let body;
+    const interrupted = new Promise((_, reject) => {
+      controller.signal.addEventListener("abort", () => reject(unavailable), {
+        once: true,
+      });
+    });
+    function checkTime() {
+      if (!(now() < end)) abort();
+      if (controller.signal.aborted) throw unavailable;
+    }
+    async function get(url, init) {
+      checkTime();
+      if (stopped || init.method !== "GET") throw unavailable;
+      let response;
+      try {
+        response = await fetchImpl(url, init);
+      } catch {
+        throw unavailable;
+      }
+      const { status, headers } = response;
+      if (
+        status === 429 ||
+        status === 403 ||
+        headers.has("retry-after") ||
+        headers.get("x-ratelimit-remaining") === "0"
+      )
+        stopped = true;
+      if (status !== 200 || controller.signal.aborted || !(now() < end))
+        response.body?.cancel().catch(() => {});
+      checkTime();
+      if (status !== 200 && status !== 404) throw unavailable;
+      return response;
+    }
+    async function pinJson(response) {
+      checkTime();
+      const limit = 64 * 1024;
+      body = response.body?.getReader();
+      if (!body || Number(response.headers.get("content-length")) > limit)
+        throw invalid();
+      const bytes = Buffer.alloc(limit);
+      let size = 0;
+      for (;;) {
+        const { done, value } = await body.read().catch(() => {
+          throw unavailable;
+        });
+        checkTime();
+        if (done) break;
+        if (value.byteLength > limit - size) throw invalid();
+        bytes.set(value, size);
+        size += value.byteLength;
+      }
+      body.releaseLock();
+      body = undefined;
+      return JSON.parse(
+        new globalThis.TextDecoder("utf-8", { fatal: true }).decode(
+          bytes.subarray(0, size),
+        ),
+      );
+    }
+    try {
+      const tags = publicationTags({
+        token,
+        fetchImpl: get,
+        pinJson,
+        signal: controller.signal,
+      });
+      const digest = await Promise.race([tags.read(tagName), interrupted]);
+      checkTime();
+      if (digest !== null && !digestPattern.test(digest)) throw invalid();
+      return digest;
+    } catch (error) {
+      if (controller.signal.aborted || error === unavailable) throw unavailable;
+      throw invalid();
+    } finally {
+      globalThis.clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      body?.cancel().catch(() => {});
+    }
+  }
+  const reader = (name) => ({ read: (tag) => read(name, tag) });
+  return {
+    daily: reader(dailyPinTagName),
+    revision: reader(revisionPinTagName),
+    period: reader(periodPinTagName),
   };
 }
 
@@ -433,7 +563,7 @@ export async function requireCurrentMain({
     );
 }
 
-function publicationTags({ token, commit, fetchImpl }) {
+function publicationTags({ token, commit, fetchImpl, pinJson, signal }) {
   const gitSha = /^[a-f0-9]{40}$/;
   function request(path, body) {
     return fetchImpl(
@@ -448,7 +578,7 @@ function publicationTags({ token, commit, fetchImpl }) {
           "X-GitHub-Api-Version": "2022-11-28",
         },
         redirect: "error",
-        signal: globalThis.AbortSignal.timeout(30_000),
+        signal: signal ?? globalThis.AbortSignal.timeout(30_000),
       },
     );
   }
@@ -470,28 +600,36 @@ function publicationTags({ token, commit, fetchImpl }) {
     if (response.status === 404) return null;
     if (!response.ok)
       throw new Error(`Period pin lookup failed: HTTP ${response.status}`);
-    const ref = JSON.parse(await boundedBody(response));
+    const ref = pinJson
+      ? await pinJson(response)
+      : JSON.parse(await boundedBody(response));
     if (
       ref?.ref !== `refs/tags/${tagName}` ||
       ref.object?.type !== "tag" ||
+      (pinJson && typeof ref.object.sha !== "string") ||
       !gitSha.test(ref.object.sha ?? "")
     )
       throw new Error(`Invalid period pin reference for ${tagName}`);
     const record = await request(`tags/${ref.object.sha}`);
     if (!record.ok)
       throw new Error(`Period pin object lookup failed: HTTP ${record.status}`);
-    const annotation = JSON.parse(await boundedBody(record));
+    const annotation = pinJson
+      ? await pinJson(record)
+      : JSON.parse(await boundedBody(record));
     const message = annotation?.message;
     if (
       annotation?.sha !== ref.object.sha ||
       annotation.tag !== tagName ||
       annotation.object?.type !== "commit" ||
+      (pinJson &&
+        (typeof annotation.object.sha !== "string" ||
+          !gitSha.test(annotation.object.sha))) ||
       typeof message !== "string"
     )
       throw new Error(`Invalid period pin object for ${tagName}`);
     return message.trim();
   }
-  async function claim(tagName, message) {
+  async function claim(tagName, message, createOnly = false) {
     if (!gitSha.test(commit ?? "") || !token)
       throw new Error("Invalid period pin identity");
     const response = await request("tags", {
@@ -521,7 +659,7 @@ function publicationTags({ token, commit, fetchImpl }) {
     }
     // A stale missing-ref read or lost creation reply can lead to a conflict.
     // Proceed only if the existing choice can now be read.
-    if ([409, 422].includes(created.status)) {
+    if (!createOnly && [409, 422].includes(created.status)) {
       const existing = await read(tagName);
       if (existing) return existing;
     }
@@ -575,15 +713,54 @@ export function baseBindingArchive({
         ];
       }),
     );
-    return baseDigestIdentities(digest, {
+    const identities = await baseDigestIdentities(digest, {
       manifest: (reference) => manifests.get(reference),
     });
+    return { identities, manifests };
+  }
+  async function lookup(digest) {
+    return (await tags.read(name(digest))) ?? (await readHistorical?.(digest));
   }
   return {
     async read(digest) {
-      const contents =
-        (await tags.read(name(digest))) ?? (await readHistorical?.(digest));
-      return contents == null ? null : verify(digest, contents);
+      const contents = await lookup(digest);
+      return contents == null
+        ? null
+        : (await verify(digest, contents)).identities;
+    },
+    // The caller supplies an independent parent pin. Recovery of its bytes
+    // grants no authority to recreate a missing registry tag.
+    async readIndex(digest) {
+      if (typeof digest !== "string")
+        throw new Error("Invalid archived Base digest");
+      const contents = await lookup(digest);
+      if (contents == null) return null;
+      if (
+        typeof contents !== "string" ||
+        Buffer.byteLength(contents) > maxMetadataBytes
+      )
+        throw new Error("Invalid archived Base metadata");
+      const { identities, manifests } = await verify(digest, contents);
+      const parent = manifests.get(digest);
+      const descriptors = basePlatforms(parent.manifest);
+      // The two native manifests and their architecture-specific configs
+      // must yield four distinct identities in the verified binding.
+      if (!parent.bytes.isWellFormed() || identities.length !== 4)
+        throw new Error("Invalid archived Base index identities");
+      const platforms = {};
+      for (const architecture of architectures) {
+        const manifestDigest = descriptors[architecture].digest;
+        const { bytes, manifest } = manifests.get(manifestDigest);
+        const configDigest = manifest.config.digest;
+        if (
+          !bytes.isWellFormed() ||
+          manifest.schemaVersion !== 2 ||
+          typeof configDigest !== "string"
+        )
+          throw new Error("Invalid archived Base child manifest");
+        platforms[architecture] = { bytes, manifestDigest, configDigest };
+      }
+      return { bytes: parent.bytes, platforms };
     },
     async save(manifestBytes, registry) {
       const digest = hash(manifestBytes);
@@ -828,6 +1005,11 @@ export function publicationIndex(records, expected) {
   return JSON.stringify(result);
 }
 
+export {
+  validateReceipt as validateBaseReceipt,
+  identity as publicationIdentity,
+};
+
 function validateReceipt(record, pin) {
   if (
     record?.schema !== 1 ||
@@ -840,15 +1022,55 @@ function validateReceipt(record, pin) {
   return descriptor(record.manifest);
 }
 
+export const texInventoryPrefix = "jp.n624.latex-renderer.tex-inventory.v1.";
+
+// Only the publisher constructs the index. CI can supply two annotation
+// strings, never replacement descriptors or other index fields.
+async function withTexAnnotations(bytes, children, collect) {
+  try {
+    const values = await collect(bytes, children);
+    const annotations = {};
+    for (const architecture of architectures) {
+      const key = texInventoryPrefix + architecture;
+      const value = values?.[key];
+      if (typeof value === "string" && value) annotations[key] = value;
+    }
+    if (Object.keys(annotations).length)
+      return JSON.stringify({ ...JSON.parse(bytes), annotations });
+  } catch {
+    // Only optional collection may fall back to the plain candidate.
+  }
+  return bytes;
+}
+
 export async function publishBase(
   records,
   expected,
   registry = registryClient(),
   archive,
   pins,
+  { trustedTexAnnotations, trustedReceiptDirectory } = {},
 ) {
-  const bytes = publicationIndex(records, expected),
-    digest = hash(bytes);
+  let bytes = publicationIndex(records, expected);
+  // A legacy caller must never silently downgrade to an ordinary claim.
+  if (trustedReceiptDirectory !== undefined)
+    throw new Error("Use the CI TeX inventory assembly helper");
+  const assemble = trustedTexAnnotations !== undefined;
+  const receipts = new Map();
+  if (assemble) {
+    if (typeof trustedTexAnnotations !== "function")
+      throw new Error("A trusted TeX annotation collector is required");
+    // Snapshot the validated bind output before any asynchronous registry work.
+    for (const record of records) {
+      try {
+        const raw = JSON.stringify(record) + "\n";
+        if (Buffer.byteLength(raw) <= maxReceiptBytes)
+          receipts.set(record.architecture, Buffer.from(raw));
+      } catch {
+        // An unrepresentable optional proof cannot be included.
+      }
+    }
+  }
   const tag = expected.tag ?? expected.date;
   const revision = isBaseRevisionTag(tag);
   if (revision && !pins)
@@ -879,10 +1101,12 @@ export async function publishBase(
     await archive?.save(before.bytes, registry);
     return before.digest;
   }
+  const children = {};
   for (const record of records) {
     const remote = await registry.manifest(record.manifest.digest);
     if (
       !remote ||
+      remote.digest !== record.manifest.digest ||
       remote.size !== record.manifest.size ||
       remote.manifest.mediaType !== record.manifest.mediaType ||
       remote.manifest.config?.digest !== record.imageId
@@ -893,15 +1117,45 @@ export async function publishBase(
       record.architecture,
       expected,
     );
+    if (assemble)
+      children[record.architecture] = {
+        bytes: remote.bytes,
+        manifestDigest: remote.digest,
+        configDigest: remote.manifest.config.digest,
+        receipt: receipts.get(record.architecture),
+      };
   }
   if (await registry.manifest(tag))
     throw new Error(
       "Immutable date appeared during publication; retry validation",
     );
-  await archive?.save(bytes, registry);
   const assignments = revision ? pins : pins?.daily;
-  if (assignments && (await assignments.claim(tag, digest)) !== digest)
-    throw new Error(`${tag} is already recorded for another Base`);
+  if (assemble) {
+    if (typeof archive?.save !== "function")
+      throw new Error("New index assembly requires an archive with save");
+    if (typeof assignments?.claimNew !== "function")
+      throw new Error("New index assembly requires a create-only pin store");
+    if ((await assignments.read(tag)) !== null)
+      throw new Error(`A new unclaimed assignment is required for ${tag}`);
+    bytes = await withTexAnnotations(bytes, children, trustedTexAnnotations);
+  }
+  const digest = hash(bytes);
+  if (assemble) await archive.save(bytes, registry);
+  else await archive?.save(bytes, registry);
+  if (assemble && (await registry.manifest(tag)))
+    throw new Error(
+      "Immutable date appeared during assembly; retry validation",
+    );
+  if (assignments) {
+    // Even a matching conflict cannot authorize a retry of an annotated index.
+    const claimed = assemble
+      ? await assignments.claimNew(tag, digest)
+      : await assignments.claim(tag, digest);
+    if (claimed !== digest)
+      throw new Error(`${tag} is already recorded for another Base`);
+  }
+  if (assemble && (await registry.manifest(tag)))
+    throw new Error("Immutable date appeared during claim; retry validation");
   await registry.put(tag, bytes);
   await confirmTag(tag, digest, registry, sleep);
   return digest;
@@ -1052,12 +1306,14 @@ export async function uploadBase(
     throw new Error("Digest-only Base upload not confirmed");
 }
 
-async function readReceipt(directory, arch) {
+export const maxReceiptBytes = 16_384;
+
+export async function readReceipt(directory, arch) {
   if (!architectures.includes(arch))
     throw new Error("Unsupported native Base architecture");
   const path = join(directory, `${arch}.json`);
   const info = await lstat(path);
-  if (!info.isFile() || info.size > 16_384 || info.nlink !== 1)
+  if (!info.isFile() || info.size > maxReceiptBytes || info.nlink !== 1)
     throw new Error("Invalid validation receipt file");
   return JSON.parse(await readFile(path, "utf8"));
 }
@@ -1141,23 +1397,55 @@ export async function promoteBase(
   }
 }
 
-async function main() {
+function publicationEnvironment(env) {
   if (
-    process.env.GITHUB_ACTIONS !== "true" ||
-    process.env.RUNNER_ENVIRONMENT !== "github-hosted"
+    env.GITHUB_ACTIONS !== "true" ||
+    env.RUNNER_ENVIRONMENT !== "github-hosted"
   )
     throw new Error("Publication entry requires a disposable hosted runner");
-  const [verb, argument, directory, transferDirectory] = process.argv.slice(2);
-  const expected = {
-    date: process.env.SNAPSHOT_DATE,
-    installer: process.env.TEXLIVE_INSTALLER_SHA512,
-    canonical: process.env.TEXLIVE_REPOSITORY,
-    commit: process.env.GITHUB_SHA,
-    runId: process.env.GITHUB_RUN_ID,
-    attempt: process.env.BASE_VALIDATION_ATTEMPT,
-    tag: process.env.BASE_TAG || undefined,
-    inputs: process.env.BASE_INPUTS || undefined,
+  return {
+    date: env.SNAPSHOT_DATE,
+    installer: env.TEXLIVE_INSTALLER_SHA512,
+    canonical: env.TEXLIVE_REPOSITORY,
+    commit: env.GITHUB_SHA,
+    runId: env.GITHUB_RUN_ID,
+    attempt: env.BASE_VALIDATION_ATTEMPT,
+    tag: env.BASE_TAG || undefined,
+    inputs: env.BASE_INPUTS || undefined,
   };
+}
+
+export async function publishReceipts(directory, env, services, assembly) {
+  const expected = publicationEnvironment(env);
+  const records = await Promise.all(
+    architectures.map((arch) => readReceipt(directory, arch)),
+  );
+  const { registry, archive, pins } = services ?? {
+    registry: registryClient({ actor: env.GHCR_ACTOR, token: env.GHCR_TOKEN }),
+    archive: baseBindingArchive({
+      token: env.GHCR_TOKEN,
+      commit: expected.commit,
+    }),
+    pins: publicationPinStore({
+      token: env.GHCR_TOKEN,
+      commit: expected.commit,
+    }),
+  };
+  const digest = await publishBase(
+    records,
+    expected,
+    registry,
+    archive,
+    pins,
+    assembly,
+  );
+  await appendFile(env.GITHUB_OUTPUT, `digest=${digest}\n`);
+}
+
+async function main() {
+  const [verb, argument, directory, transferDirectory] = process.argv.slice(2);
+  if (verb === "publish") return publishReceipts(argument, process.env);
+  const expected = publicationEnvironment(process.env);
   if (verb === "plan") {
     const validationAttempt = process.env.GITHUB_RUN_ATTEMPT;
     if (!/^[1-9]\d*$/.test(validationAttempt ?? ""))
@@ -1211,27 +1499,6 @@ async function main() {
       expected,
       registryClient(),
     );
-  } else if (verb === "publish") {
-    const records = await Promise.all(
-      architectures.map((arch) => readReceipt(argument, arch)),
-    );
-    const digest = await publishBase(
-      records,
-      expected,
-      registryClient({
-        actor: process.env.GHCR_ACTOR,
-        token: process.env.GHCR_TOKEN,
-      }),
-      baseBindingArchive({
-        token: process.env.GHCR_TOKEN,
-        commit: expected.commit,
-      }),
-      publicationPinStore({
-        token: process.env.GHCR_TOKEN,
-        commit: expected.commit,
-      }),
-    );
-    await appendFile(process.env.GITHUB_OUTPUT, `digest=${digest}\n`);
   } else if (verb === "promote") {
     await promoteBase(
       argument,
@@ -1251,8 +1518,9 @@ async function main() {
     );
 }
 
-if (isMainModule(import.meta.url))
-  main().catch((error) => {
-    console.error(error.message);
-    process.exitCode = 1;
-  });
+export function publicationFailed(error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
+
+if (isMainModule(import.meta.url)) main().catch(publicationFailed);

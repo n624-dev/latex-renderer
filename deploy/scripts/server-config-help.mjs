@@ -11,6 +11,32 @@ import {
   wrapTerminal,
 } from "../../packages/server-setup-core/src/text-view.mjs";
 
+function returnHelp(t) {
+  return [
+    t.returnSafety,
+    format(t.returnChoice, { policy: "POLICY", retained: "RETAINED" }),
+    "OIDC — " + t.returnPairing,
+  ].join("\n");
+}
+
+export function returnError(code, t = terminalMessages("en")) {
+  const status = "server config status";
+  switch (code) {
+    case "INVALID_INPUT":
+      return format(t.run, { command: "server auth return --help" });
+    case "PERMISSION_DENIED":
+      return format(t.sudo, { command: "n624-latex server auth return" });
+    case "RECOVERY_REQUIRED":
+      return format(t.recovery, { status, recover: "server config recover" });
+    case "RETURN_TERMINAL_REQUIRED":
+      return t.returnSafety;
+    case "RETURN_CANCELLED":
+      return t.returnCancelled;
+    default:
+      return [t.beforeRetry, format(t.run, { command: status })].join(" ");
+  }
+}
+
 const scope = [
   "--scope initial|existing|ingress",
   "Part of the setup to use. The default is existing on an installed host and initial otherwise.",
@@ -127,6 +153,19 @@ const commands = [
     example: "server config recover",
   },
   {
+    command: "server config ingress-policy",
+    arguments:
+      "status | preview adopt|disable|enable | apply adopt|disable|enable --approval ID",
+    description: terminalMessages("en").ingressPolicy,
+    options: [
+      [
+        "--approval ID",
+        "Use the approval ID from the matching ingress-policy preview.",
+      ],
+    ],
+    example: "server config ingress-policy preview adopt --format text",
+  },
+  {
     command: "server config backup-retention",
     description:
       "Review and confirm the first backup deletion policy after installation.",
@@ -170,6 +209,22 @@ const commands = [
     ],
     example:
       "server auth prepare-owner --owner-id ID --method password --owner-login admin --owner-password-file owner-password",
+  },
+  {
+    command: "server auth oidc",
+    arguments: "status | confirm --owner-id ID | discard",
+    description: [
+      terminalMessages("en").oidcHelp,
+      terminalMessages("en").oidcLeak,
+    ].join(" "),
+    options: [["--owner-id ID", setupTexts("en").prepareOwnerId]],
+    example: "server auth oidc status --format text",
+  },
+  {
+    command: "server auth return",
+    description: returnHelp(terminalMessages("en")),
+    options: [],
+    example: "server auth return",
   },
 ];
 
@@ -244,10 +299,13 @@ function readableCommands(entries, { t, setup: s }) {
     "server config apply": [t.applySettings, t.samePreview].join("\n"),
     "server config status": t.serverStatus,
     "server config recover": t.recover,
+    "server config ingress-policy": t.ingressPolicy,
     "server config backup-retention": t.backupPolicy,
     "server auth prepare-owner": format(t.prepareOwner, {
       approval: "--approval",
     }),
+    "server auth oidc": [t.oidcHelp, t.oidcLeak].join(" "),
+    "server auth return": returnHelp(t),
   };
   const flags = {
     "--scope": t.scopeDefault,
@@ -288,7 +346,10 @@ function readableCommands(entries, { t, setup: s }) {
     description: descriptions[entry.command] ?? entry.description,
     options: entry.options.map(({ option, description }) => {
       const flag = option.split(" ")[0];
-      const text = flags[flag] ?? description;
+      const text =
+        entry.command === "server auth oidc" && flag === "--owner-id"
+          ? s.prepareOwnerId
+          : (flags[flag] ?? description);
       return {
         option,
         description:
@@ -465,9 +526,108 @@ const pick = (rows, names) =>
 
 /** The readable form leaves out columns that do not fit a terminal. The JSON
  * result stays the complete form. */
-export function serverConfigText(result) {
+export function serverConfigText(
+  result,
+  policy = false,
+  oidc = false,
+  returning = false,
+) {
   const language = serverLanguage();
   if (result.commands) return helpText(result, language);
+  if (returning) {
+    if (result.ok) return language.t.returnDone + "\n";
+    return (
+      result.error.code +
+      "\n" +
+      returnError(result.error.code, language.t) +
+      "\n"
+    );
+  }
+  if (oidc) {
+    const { t, setup } = language;
+    if (result.ok) {
+      if (result.status)
+        return (
+          (result.status === "confirmed" ? t.oidcConfirmed : t.oidcEmpty) + "\n"
+        );
+      return [
+        result.currentConfirmed ? t.oidcConfirmed : t.oidcUnconfirmed,
+        result.present
+          ? format(t.oidcRetained, { since: result.since })
+          : t.oidcEmpty,
+        "",
+      ].join("\n");
+    }
+    const message = {
+      OIDC_TERMINAL_REQUIRED: format(t.terminal, {
+        option: "server auth oidc status",
+      }),
+      OIDC_CANCELLED: setup.cancelledNoSettingsApplied,
+      INVALID_INPUT: format(t.run, { command: "server auth oidc --help" }),
+      STALE_APPROVAL: [
+        t.beforeRetry,
+        format(t.run, { command: "server auth oidc status" }),
+      ].join("\n"),
+      OPERATION_FAILED: format(t.operationFailed, {
+        command: "server auth oidc status",
+      }),
+    }[result.error.code];
+    if (message) return result.error.code + "\n" + message + "\n";
+  }
+  if (
+    policy &&
+    result.error &&
+    ["STALE_APPROVAL", "INVALID_INPUT", "OPERATION_FAILED"].includes(
+      result.error.code,
+    )
+  ) {
+    const { t, setup } = language;
+    const message = {
+      STALE_APPROVAL: setup.restoreChanged,
+      INVALID_INPUT: setup.invalidSettings,
+      OPERATION_FAILED: setup.hostFailure,
+    }[result.error.code];
+    return [
+      result.error.code,
+      message,
+      format(t.run, { command: "server config ingress-policy --help" }),
+      ...(result.audit === "failed" ? [setup.auditWriteFailed] : []),
+      "",
+    ].join("\n");
+  }
+  if (result.ok && result.ingressPolicy) {
+    const { t, setup } = language;
+    const state = {
+      managed: t.ingressManaged,
+      disabled: t.ingressDisabled,
+      "confirmation-required": t.ingressConfirm,
+      unmanaged: t.ingressUnmanaged,
+    }[result.ingressPolicy];
+    return [
+      t.ingressPolicy,
+      setup.currentStatus + "  " + state,
+      ...(result.templateVersion
+        ? [t.version + " " + result.templateVersion]
+        : []),
+      ...(result.operation === "preview"
+        ? [
+            setup.change +
+              "  " +
+              result.action +
+              " (" +
+              (result.action === "disable" ? setup.disabled : setup.enabled) +
+              ")",
+            format(t.approval, { option: "--approval" }),
+            "sudo n624-latex server config ingress-policy apply " +
+              result.action +
+              " --approval " +
+              result.approval,
+          ]
+        : []),
+      ...(result.audit === "failed" ? [setup.auditWriteFailed] : []),
+      "",
+    ].join("\n");
+  }
   const view = { ...result };
   delete view.format;
   delete view.ok;

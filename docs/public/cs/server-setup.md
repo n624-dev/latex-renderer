@@ -4,10 +4,10 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "ad93a11da919"
-translatedFrom: "2d7dc3f7b833"
+revision: "1857e1971128"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -50,6 +50,18 @@ Ve výchozím stavu zapnuto pro Access a vypnuto pro OIDC. `authentication.acces
 
 Pokud průvodce upozorní na chybu zápisu do protokolu auditu, zkontrolujte výsledek operace. Chyba zápisu nevrátí již provedené změny.
 
+Na již nainstalovaném samostatném serveru otevřete v přehledu v prohlížeči nebo v nabídce terminálu **Aktualizovat konfiguraci HTTPS spravovanou průvodcem**. Po ověření správy konfigurace vyhrazeného Nginx můžete aktualizace vypnout nebo znovu zapnout. Starší soubor bez záznamu vyžaduje přesnou shodu a jednorázové potvrzení správce. Pokud soubor spravujete sami, nepotvrzujte. Volba platí pro budoucí aktualizace. Aktivní konfigurace Nginx se nezmění.
+
+[Admin Web](/admin/system/) — **Správa konfigurace HTTPS**
+
+Správa nemůže ověřit zásady a podmínky automatických aktualizací ani potřebu obnovy. Vlastní proxy nadále spravujte samostatně.
+
+- Ověřit zásady na serveru — `sudo n624-latex server config ingress-policy status --format text`
+- Kontrola po přerušení nastavení — `sudo n624-latex server config status`
+- Pouze pokud nastavení vyžaduje obnovu — `sudo n624-latex server config recover`
+
+Pokud čeká opětovné načtení nebo jsou záznamy v rozporu, zastavte se a uchovejte je pro místní kontrolu.
+
 ## Kontrola přerušené změny {#中断した変更を確認する}
 
 - Při výpadku spojení po zahájení změn zkontrolujte nejprve výsledek stejné operace.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Výchozí formát je JSON. Pro tabulky použijte `--format text`. Návratové kódy jsou 0 pro úspěch, 2 pro neplatný vstup nebo schválení, 3 pro ověření či oprávnění, 4 pro selhání a 5 pro nutnou obnovu. Po přerušení zkontrolujte `server config status` a podle potřeby použijte `server config recover`. Před změnou ověřování připravte vlastníka příkazem `server auth prepare-owner`. Tajné údaje předávejte přes standardní vstup nebo soukromé soubory. [První instalace, soukromý vstup a formát JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Interaktivní obnovení přihlášení {#interactive-auth-recovery}
+
+Stav OIDC zjistíte příkazem `server auth oidc status`. V terminálu použijte `server auth oidc confirm --owner-id ID` k potvrzení nového přihlášení vlastníka nebo `server auth oidc discard` ke smazání předchozí místní kopie. Při úniku tajný klíč okamžitě zneplatněte u poskytovatele. Smažte uloženou místní kopii.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Použijte soukromý terminál uživatele root bez záznamu. Pro OIDC nejdřív vypněte na okrajových serverech záznam těl požadavků, parametrů dotazu, hlaviček a odpovědí. Pro návrat k předchozím pravidlům přihlášení zadejte `POLICY`, pro návrat k potvrzenému předchozímu tajnému klíči OIDC zadejte `RETAINED`. Vstup je skrytý. Před schválením lze akci zrušit pomocí `Ctrl+C`.
+
+**OIDC**  V soukromém okně otevřete `/login/recovery/` na důvěryhodném veřejném webu. Před zadáním jednorázového kódu ověřte hostitele a port HTTPS. Před přihlášením zkontrolujte adresu poskytovatele.
 
 ### Změna limitu fronty za provozu {#稼働中のキュー上限を変更する}
 

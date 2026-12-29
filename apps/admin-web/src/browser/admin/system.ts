@@ -769,6 +769,19 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       .join("")}</tbody></table>
     ${health === undefined ? "" : healthStatus(view, health)}
     ${httpServices ? `<details data-service-list${serviceProblem ? " open" : ""}><summary>${label("httpServices")}</summary>${httpServices}</details>` : ""}</section>
+    ${
+      status.httpsManagement
+        ? panel(
+            "httpsManagement",
+            `<p>${status.reverseProxyWarning === null ? label("httpsDirect") + " " : ""}${label("httpsUnavailable")} ${label("httpsOperator")}</p>
+      <p>${label("httpsRoot")}</p>
+      <dl class="defs"><dt>${label("httpsInspect")}</dt><dd><code>n624-latex server config ingress-policy status --format text</code></dd>
+      <dt>${label("httpsInterrupted")}</dt><dd><code>n624-latex server config status</code></dd>
+      <dt>${label("httpsRecover")}</dt><dd><code>n624-latex server config recover</code></dd></dl>
+      <p class="small muted">${label("httpsConflict")}</p>`,
+          )
+        : ""
+    }
     ${admission === undefined ? "" : panel("resourceStatus", resourceStatus(view, admission, status.rendering?.shortageLimit))}
     ${status.managementWork?.length ? panel("managementWorkWaiting", managementWork(view, status.managementWork)) : ""}
     ${

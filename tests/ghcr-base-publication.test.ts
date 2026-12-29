@@ -283,6 +283,65 @@ describe("advisory publication", () => {
     await expect(archive.read(affected)).rejects.toThrow(
       "Cannot verify advisory Base platform manifest",
     );
+    const fallback = vi.fn(() =>
+      JSON.stringify([index, firstChild, secondChild]),
+    );
+    await expect(
+      baseBindingArchive({ fetchImpl, readHistorical: fallback }).readIndex(
+        affected,
+      ),
+    ).rejects.toThrow("Cannot verify advisory Base platform manifest");
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it("recovers historical index strings exactly and rejects missing or conflicting child proof", async () => {
+    const { documents } = fixture();
+    const parent = publicationIndex(receipts(), pin) + "\n";
+    const digest = hash(parent);
+    const amd = documents.get(receipt("amd64").manifest.digest);
+    const arm = documents.get(receipt("arm64").manifest.digest);
+    if (!amd || !arm) throw new Error("Missing child fixture");
+    const archive = (contents: string | null) =>
+      baseBindingArchive({
+        fetchImpl: () => Promise.resolve(new Response(null, { status: 404 })),
+        readHistorical: () => contents,
+      });
+    expect(await archive(null).readIndex(digest)).toBeNull();
+    const historical = archive(JSON.stringify([parent, amd, arm]));
+    expect((await historical.readIndex(digest))?.bytes).toBe(parent);
+    expect(await historical.read(digest)).toEqual(
+      receipts()
+        .flatMap((r) => [r.imageId, r.manifest.digest])
+        .sort(),
+    );
+    const single = archive(JSON.stringify([amd]));
+    expect(await single.read(hash(amd))).toEqual([receipt("amd64").imageId]);
+    await expect(single.readIndex(hash(amd))).rejects.toThrow();
+    for (const contents of [
+      JSON.stringify([parent.trim(), amd, arm]),
+      JSON.stringify([parent, amd]),
+      JSON.stringify([parent, amd, amd]),
+      JSON.stringify([parent, amd, arm + " "]),
+      " ".repeat(2 * 1024 ** 2) + JSON.stringify([parent, amd, arm]),
+    ])
+      await expect(archive(contents).readIndex(digest)).rejects.toThrow();
+
+    const changed = arm.replace(
+      receipt("arm64").imageId,
+      receipt("amd64").imageId,
+    );
+    const conflict = parent.replace(hash(arm), hash(changed));
+    const wrongSize = parent.replace(
+      '"size":' + String(amd.length),
+      '"size":1',
+    );
+    for (const [index, child] of [
+      [conflict, changed],
+      [wrongSize, arm],
+    ] as const)
+      await expect(
+        archive(JSON.stringify([index, amd, child])).readIndex(hash(index)),
+      ).rejects.toThrow();
   });
 
   it("verifies legacy-compatible keep tags before publishing and releases superseded and expired holds", async () => {

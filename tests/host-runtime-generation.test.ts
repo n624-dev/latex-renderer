@@ -58,6 +58,21 @@ it.skipIf(process.getuid === undefined)(
       expect(await readdir(root)).toEqual(["active"]);
       expect(await readlink(join(root, "active"))).toBe(".");
 
+      let pending = false;
+      await expect(
+        stageHostRuntime({
+          ...options,
+          beforeChange() {
+            if (pending) throw new Error("transaction pending");
+            return Promise.resolve();
+          },
+          verify() {
+            pending = true;
+          },
+        }),
+      ).rejects.toThrow("transaction pending");
+      expect(await readdir(root)).toEqual(["active"]);
+
       const generation = await stageHostRuntime({
         ...options,
         async verify(files) {

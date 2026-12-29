@@ -39,6 +39,7 @@ import {
 } from "../../packages/server-setup-core/src/index.mjs";
 import {
   canReuseWizardTls,
+  wizardIngressPolicy,
   wizardConfirmation,
   wizardSettings,
   wizardSource,
@@ -454,7 +455,17 @@ async function runSession(host, io, operations) {
         item.when.every(([key, value]) => draft[key] === value);
       const existing = !initial && !ingress;
       const choices = existing && operations ? hostChoices() : [];
+      const policy =
+        existing &&
+        state.review.deployment.authentication.deployment.mode === "standalone"
+          ? operations?.ingressPolicy
+          : undefined;
       const hostStart = categories.length + 4;
+      const policyIndex =
+        hostStart +
+        choices.length +
+        1 +
+        Number(Boolean(operations?.notifications));
       for (;;) {
         const selected = await choose(
           io,
@@ -467,6 +478,7 @@ async function runSession(host, io, operations) {
             ...choices,
             ...(existing ? [t("restoreMenu")] : []),
             ...(existing && operations?.notifications ? [t("delivery")] : []),
+            ...(policy ? [t("httpsUpdates")] : []),
           ],
           t("selectCategory"),
         );
@@ -474,6 +486,10 @@ async function runSession(host, io, operations) {
           return { applied: false };
         if (existing && selected === hostStart + choices.length)
           return { restore: true };
+        if (policy && selected === policyIndex) {
+          await runIngressPolicyCui(policy, io);
+          continue;
+        }
         if (
           existing &&
           operations?.notifications &&
@@ -673,6 +689,42 @@ async function runSession(host, io, operations) {
     }
   } finally {
     session.close();
+  }
+}
+
+async function runIngressPolicyCui(run, io) {
+  try {
+    const { view, preview } = await wizardIngressPolicy(run);
+    const { status, templateVersion, actions } = view;
+    io.print(t("httpsPolicy-" + status));
+    if (!actions.length) return;
+    io.print("/etc/latex-renderer/ingress-nginx.conf");
+    io.print(t("httpsTemplate") + " " + templateVersion);
+    const action =
+      actions[
+        await choose(
+          io,
+          actions.map((item) => t("httpsPolicy-" + item)),
+          t("selectSetting"),
+        )
+      ];
+    if (!action) return;
+    const apply = await preview(action);
+    io.print(t("httpsPolicy-" + action));
+    io.print(t("httpsPolicyEffect"));
+    if ((await io.ask(t("typeApplyToApplyAnythingElse") + " ")) !== "APPLY") {
+      io.print(t("cancelledNoSettingsApplied"));
+      return;
+    }
+    const result = await apply();
+    io.print(t("hostDone"));
+    if (result.audit === "failed") io.print(t("auditWriteFailed"));
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    io.print(
+      t(error.code === "SETTINGS_CHANGED" ? error.code : "couldNotVerify"),
+    );
+    if (error.audit === "failed") io.print(t("auditWriteFailed"));
   }
 }
 

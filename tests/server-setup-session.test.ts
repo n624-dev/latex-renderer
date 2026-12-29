@@ -1051,6 +1051,8 @@ describe("short-lived loopback Web adapter", () => {
       const factory = source.slice(
         source.indexOf("async function createInitialServerSetupHost("),
       );
+      const { lockedInstallationHost, installationConfirmation } =
+        await import("../deploy/scripts/server-setup-initial-host.mjs");
       const host = await (new Script(`(${factory})()`).runInNewContext({
         process: { geteuid: () => 0, env: {} },
         command: () => "group:x:42:",
@@ -1060,6 +1062,9 @@ describe("short-lived loopback Web adapter", () => {
         prepareServerSetupDirectory: vi.fn(),
         journalRoot: "/fixture",
         secretRoot: "/fixture",
+        databasePath: "/fixture/renderer.sqlite3",
+        lockedInstallationHost,
+        installationConfirmation,
         ServerSetupSecrets: vi.fn(),
         installationStore: () => ({
           journal: () =>
@@ -1406,6 +1411,223 @@ describe("short-lived loopback Web adapter", () => {
     await f.web.closed;
     expect(f.apply).not.toHaveBeenCalled();
   });
+});
+
+describe("standalone HTTPS update policy", () => {
+  const path = "/api/ingress-policy";
+  const approval = "v1." + "a".repeat(64);
+  const read = { operation: "status" };
+  const adopt = { operation: "preview", action: "adopt" };
+  const eligible = {
+    ingressPolicy: "confirmation-required",
+    templateVersion: "1.10.1",
+  } as const;
+  const preview = { ...eligible, action: "adopt", approval };
+
+  it("requires the foreground existing-host session and refuses caller-supplied evidence", async () => {
+    const ingressPolicy = vi.fn();
+    for (const host of [
+      { ...fixture().host, scope: "initial-prepared-host" as const },
+      { ...fixture().host, scope: "ingress-prepared-host" as const },
+      {
+        ...fixture().host,
+        current: () =>
+          importServerSetupReview(
+            env.replace(
+              "DEPLOYMENT_MODE=standalone",
+              "DEPLOYMENT_MODE=cloudflare\nINGRESS_ACCESS_SCOPE=internet\nINGRESS_TLS_PROVIDER=cloudflare",
+            ),
+          ),
+      },
+    ]) {
+      const f = await webFixture({ ingressPolicy }, host);
+      expect((await f.post(path, read, f.headers)).status).toBe(403);
+    }
+    const f = await webFixture({ ingressPolicy });
+    for (const headers of [
+      { ...f.headers, Origin: "https://other.example" },
+      { ...f.headers, Authorization: "" },
+      { ...f.headers, "X-CSRF-Token": "" },
+      { ...f.headers, "X-Background-Refresh": "1" },
+    ])
+      expect((await f.post(path, read, headers)).status).toBe(403);
+    for (const body of [
+      adopt,
+      { ...read, status: "managed" },
+      { ...read, path: "/tmp/other" },
+      { operation: "apply", action: "adopt", approval },
+    ])
+      expect((await f.post(path, body, f.headers)).ok).toBe(false);
+    expect(ingressPolicy).not.toHaveBeenCalled();
+  });
+
+  it("offers no transition when a standalone host lacks management proof", async () => {
+    const ingressPolicy = vi
+      .fn()
+      .mockResolvedValue({ ingressPolicy: "unmanaged" });
+    const f = await webFixture({ ingressPolicy });
+    const send = (body: unknown) => f.post(path, body, f.headers);
+    expect(await (await send(read)).json()).toEqual({
+      status: "unmanaged",
+      actions: [],
+    });
+    for (const action of ["adopt", "disable", "enable"])
+      expect((await send({ ...adopt, action })).ok).toBe(false);
+    expect(ingressPolicy).toHaveBeenCalledOnce();
+    ingressPolicy.mockResolvedValueOnce({ ingressPolicy: "managed" });
+    expect((await send(read)).ok).toBe(false);
+    expect((await send({ ...adopt, action: "disable" })).ok).toBe(false);
+    expect(ingressPolicy).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the exact approval private, cancels and replaces reviews, and consumes each confirmation once", async () => {
+    const ingressPolicy = vi.fn((operation: string) =>
+      Promise.resolve(
+        operation === "apply"
+          ? { audit: "failed", ingressPolicy: "managed", proof: "private" }
+          : { ...preview, proof: "private" },
+      ),
+    );
+    const f = await webFixture({ ingressPolicy });
+    const send = (body: unknown) => f.post(path, body, f.headers);
+    const view = {
+      status: "confirmation-required",
+      templateVersion: "1.10.1",
+      actions: ["adopt", "disable"],
+    };
+    expect(await (await send(read)).json()).toEqual(view);
+    for (const body of [
+      { ...adopt, action: "enable" },
+      { ...adopt, approval },
+      { ...adopt, action: "reload" },
+    ])
+      expect((await send(body)).ok).toBe(false);
+    expect(ingressPolicy).toHaveBeenCalledTimes(1);
+    async function review() {
+      const plan = (await (await send(adopt)).json()) as {
+        confirmation: string;
+      };
+      expect(plan.confirmation).toMatch(/^[\w-]{43}$/);
+      expect(plan).toEqual({
+        ...view,
+        confirmation: plan.confirmation,
+      });
+      return {
+        operation: "apply",
+        action: "adopt",
+        confirmation: plan.confirmation,
+      };
+    }
+    const cancelled = await review();
+    await send({ operation: "cancel" });
+    expect((await send(cancelled)).ok).toBe(false);
+    const old = await review();
+    const next = await review();
+    expect(next.confirmation).not.toBe(old.confirmation);
+    expect((await send(old)).ok).toBe(false);
+    expect((await send({ ...(await review()), action: "disable" })).ok).toBe(
+      false,
+    );
+    const other = await webFixture({ ingressPolicy });
+    const current = await review();
+    expect((await other.post(path, current, other.headers)).ok).toBe(false);
+    expect(ingressPolicy.mock.calls.flat()).not.toContain("apply");
+    expect(await (await send(current)).json()).toEqual({ audit: "failed" });
+    expect(ingressPolicy).toHaveBeenLastCalledWith("apply", "adopt", approval);
+    expect((await send(current)).ok).toBe(false);
+    expect(f.apply).not.toHaveBeenCalled();
+    expect(f.preview).not.toHaveBeenCalled();
+  });
+
+  it("rejects changed previews, stale host approvals and reviews left behind by navigation", async () => {
+    const ingressPolicy = vi
+      .fn()
+      .mockResolvedValueOnce(eligible)
+      .mockResolvedValueOnce({ ...preview, templateVersion: "1.7.2" })
+      .mockResolvedValueOnce(preview)
+      .mockRejectedValueOnce(
+        Object.assign(new Error("private"), { setupCode: "STALE_APPROVAL" }),
+      )
+      .mockResolvedValueOnce(eligible)
+      .mockResolvedValueOnce(preview);
+    const f = await webFixture({ ingressPolicy });
+    const send = (body: unknown) => f.post(path, body, f.headers);
+    await send(read);
+    expect(await (await send(adopt)).json()).toEqual({
+      code: "SETTINGS_CHANGED",
+    });
+    const review = async () => ({
+      operation: "apply",
+      action: "adopt",
+      confirmation: (
+        (await (await send(adopt)).json()) as { confirmation: string }
+      ).confirmation,
+    });
+    const stale = await review();
+    expect(await (await send(stale)).json()).toEqual({
+      code: "SETTINGS_CHANGED",
+    });
+    expect((await send(stale)).ok).toBe(false);
+    await send(read);
+    const abandoned = await review();
+    await f.post("/api/section", { section: "home" }, f.headers);
+    expect((await send(abandoned)).ok).toBe(false);
+    expect(
+      ingressPolicy.mock.calls.filter(([operation]) => operation === "apply"),
+    ).toEqual([["apply", "adopt", approval]]);
+  });
+
+  it.each(["", "apply", "APPLY"])(
+    "requires explicit terminal approval (%j) without applying ordinary settings",
+    async (answer) => {
+      const f = fixture();
+      const lines: string[] = [];
+      const ingressPolicy = vi
+        .fn()
+        .mockResolvedValueOnce(eligible)
+        .mockResolvedValueOnce(preview)
+        .mockResolvedValueOnce({ audit: "failed" });
+      const answers = ["httpsUpdates", "httpsPolicy-adopt", answer, ""];
+      const finish = vi.fn();
+      await runServerSetupCui(
+        f.host,
+        {
+          print: (line) => lines.push(line),
+          ask: () => {
+            const key = answers.shift() ?? "";
+            if (!key.startsWith("https")) return Promise.resolve(key);
+            const item = lines.find((line) =>
+              line.endsWith(". " + terminalSetupText(key)),
+            );
+            if (!item) throw new Error("Missing menu entry " + key);
+            return Promise.resolve(item.split(".")[0] ?? "");
+          },
+        },
+        {
+          ingressPolicy,
+          notifications: vi.fn(),
+          diagnostics: vi.fn(),
+          recovery: vi.fn(),
+          local: vi.fn(),
+          agent: vi.fn(),
+        },
+        finish,
+      );
+      expect(lines.join("\n")).toContain(eligible.templateVersion);
+      expect(lines.join("\n")).not.toContain(approval);
+      expect(lines).toContain(terminalSetupText("httpsPolicyEffect"));
+      expect(ingressPolicy.mock.calls).toEqual([
+        ["status"],
+        ["preview", "adopt"],
+        ...(answer === "APPLY" ? [["apply", "adopt", approval]] : []),
+      ]);
+      expect(lines.includes(terminalSetupText("auditWriteFailed"))).toBe(
+        answer === "APPLY",
+      );
+      expect(f.apply).not.toHaveBeenCalled();
+      expect(finish).not.toHaveBeenCalled();
+    },
+  );
 });
 
 it("limits relay checks to the installed host and consumes each foreground approval once", async () => {

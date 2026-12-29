@@ -4,6 +4,7 @@ import { lstat, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { downloadPublishedRelease } from "./managed-release.mjs";
+import { acquireDirectMutationLocks } from "./direct-mutation-lock.mjs";
 
 // Administrator-only first installation, after install-host.sh and private
 // host configuration. Existing hosts must use the application update operation.
@@ -27,8 +28,10 @@ if (
   !/^[a-z_][a-z0-9_-]{0,31}$/.test(deployUser)
 )
   throw new Error("Use sudo from the non-root deployment user");
-const stage = await mkdtemp("/opt/latex-renderer/update-staging/initial-");
+let locks = await acquireDirectMutationLocks();
+let stage;
 try {
+  stage = await mkdtemp("/opt/latex-renderer/update-staging/initial-");
   const release = await downloadPublishedRelease(process.argv[2], stage);
   const helper = await import(
     pathToFileURL(
@@ -54,7 +57,11 @@ try {
       artifact: join(stage, serverArchive(release.version)),
     },
   );
+  // The verified release and its deployment driver take their own locks.
+  await locks.release();
+  locks = null;
   await helper.deploySealedAssembly(assembly, stage, release, manifest, true);
 } finally {
-  await rm(stage, { recursive: true, force: true });
+  await locks?.release();
+  if (stage) await rm(stage, { recursive: true, force: true });
 }

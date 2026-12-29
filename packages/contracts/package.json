@@ -23,6 +23,10 @@
       "types": "./dist/font-upload.d.ts",
       "import": "./dist/font-upload.js"
     },
+    "./font-supply": {
+      "types": "./dist/font-supply.d.ts",
+      "import": "./dist/font-supply.js"
+    },
     "./draft-replies": {
       "types": "./dist/draft-replies.d.ts",
       "import": "./dist/draft-replies.js"

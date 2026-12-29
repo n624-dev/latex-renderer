@@ -23,6 +23,7 @@ import {
   withInheritedMutationLock,
 } from "./inherited-mutation-lock.mjs";
 import {
+  assertRecoveryCollection,
   collectHostReleaseArtifacts,
   collectHelperStages,
 } from "./release-retention.mjs";
@@ -151,7 +152,13 @@ async function storeForHost() {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  return new RecoveryStore(root, recoveryPolicy(settings));
+  // Both capacity passes inside create() and successful postflight GC can
+  // discard older points. Status and interrupted recovery only read them.
+  return new RecoveryStore(
+    root,
+    recoveryPolicy(settings),
+    assertRecoveryCollection,
+  );
 }
 async function ownerIdentity(pid = process.pid) {
   const stat = await readFile(`/proc/${pid}/stat`, "utf8");
@@ -449,9 +456,11 @@ export async function withHostRecovery(
           identity,
           release: { version: release.version, commit: release.commit },
         }),
-      preflight: requireNormalMaintenance
-        ? () => assertNormalMaintenanceForDeployment()
-        : undefined,
+      preflight: async () => {
+        await assertRecoveryCollection();
+        if (requireNormalMaintenance)
+          await assertNormalMaintenanceForDeployment();
+      },
       zipIntake: { releasePath: source, storage: applicationStorage },
       holdAgent: holdStoppedAgent,
     },
@@ -487,6 +496,8 @@ if (isMainModule(import.meta.url)) {
   let helperLock;
   try {
     lock = await acquireInheritedMutationLock();
+    if (verb === "gc")
+      await withInheritedMutationLock(lock, assertRecoveryCollection);
     helperLock = await acquireInheritedMutationLockForPath(
       "/opt/latex-renderer/update-staging/update-helper.lock",
     );
@@ -502,6 +513,7 @@ if (isMainModule(import.meta.url)) {
     await withInheritedMutationLock(lock, async () => {
       if (verb === "create") await withHostRecovery(() => {});
       else {
+        if (verb === "gc") await assertRecoveryCollection();
         const store = await storeForHost();
         await store.initialize();
         // A live or interrupted deployment journal protects its recovery point.

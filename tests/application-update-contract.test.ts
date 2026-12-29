@@ -66,8 +66,8 @@ describe("Base-only package and local Runtime delivery", () => {
     expect(validation).toContain(
       'smoke-test-renderer-svg.sh" "$validation_runtime"',
     );
-    expect(workflow).toContain(
-      'ghcr-base-publication.mjs publish "$RUNNER_TEMP/receipts"',
+    expect(workflow.split("\n")).toContain(
+      '        run: node deploy/ci/publish-base-with-tex.mjs publish "$RUNNER_TEMP/receipts"',
     );
     expect(workflow).not.toContain('docker push "$runtime_ref"');
     expect(workflow).not.toContain("validated-runtime-tags");
@@ -94,13 +94,17 @@ describe("Base-only package and local Runtime delivery", () => {
       "sh deploy/scripts/ci-validate-texlive-base.sh",
     );
     const datedPush = workflow.indexOf(
-      'ghcr-base-publication.mjs publish "$RUNNER_TEMP/receipts"',
+      'node deploy/ci/publish-base-with-tex.mjs publish "$RUNNER_TEMP/receipts"',
     );
     const latestPromotion = workflow.indexOf(
       'ghcr-base-publication.mjs promote "$IMAGE_DIGEST"',
     );
     expect(languageSmoke).toBeGreaterThan(baseSmoke);
+    expect(validationCall).toBeGreaterThan(-1);
     expect(datedPush).toBeGreaterThan(validationCall);
+    expect(workflow.indexOf("Verify anonymous pull")).toBeGreaterThan(
+      datedPush,
+    );
     expect(latestPromotion).toBeGreaterThan(
       workflow.indexOf("Verify anonymous pull"),
     );

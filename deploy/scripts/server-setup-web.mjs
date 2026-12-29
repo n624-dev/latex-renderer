@@ -26,6 +26,7 @@ import { browserSetupLocale } from "./setup-messages.mjs";
 
 import {
   canReuseWizardTls,
+  wizardIngressPolicy,
   wizardConfirmation,
   wizardSettings,
 } from "./server-setup-wizard.mjs";
@@ -120,6 +121,8 @@ export async function startServerSetupWeb(host, options = {}) {
   const absoluteUntil = performance.now() + lifetimeMs;
   const { dashboard, openHost } = options;
   const initial = host.scope === "initial-prepared-host";
+  const ingressPolicy = !lan && !initial && options.ingressPolicy;
+  let policy, policyReview;
   let section,
     failure,
     reviews = 0,
@@ -339,6 +342,7 @@ export async function startServerSetupWeb(host, options = {}) {
           "/api/action",
           "/api/ticket-keys",
           "/api/relay-https",
+          "/api/ingress-policy",
           "/api/notifications",
           "/api/backup-status",
           "/api/network",
@@ -421,6 +425,12 @@ export async function startServerSetupWeb(host, options = {}) {
       if (background && !statusRead && path !== "/api/status")
         throw new ServerSetupSessionError("FORBIDDEN");
       const installed = !initial || completed;
+      if (
+        path !== "/api/ingress-policy" &&
+        !statusRead &&
+        path !== "/api/status"
+      )
+        policy = policyReview = undefined;
       if (path === "/api/overview" || path === "/api/backup-status") {
         record(body, []);
         let snapshot;
@@ -491,6 +501,51 @@ export async function startServerSetupWeb(host, options = {}) {
             ? await dashboard.setupOwners()
             : await dashboard.setupPoints(),
         );
+        return;
+      } else if (path === "/api/ingress-policy") {
+        if (!ingressPolicy || (section && section !== "home"))
+          throw new ServerSetupSessionError("FORBIDDEN");
+        const reviewed = policyReview;
+        policyReview = undefined;
+        changing = true;
+        try {
+          if (body?.operation === "status") {
+            record(body, ["operation"]);
+            policy = undefined;
+            const state = await session.status();
+            if (
+              state.phase !== "editing" ||
+              state.scope !== "existing-prepared-host" ||
+              state.review.deployment.authentication.deployment.mode !==
+                "standalone"
+            )
+              throw new ServerSetupSessionError("FORBIDDEN");
+            policy = await wizardIngressPolicy(ingressPolicy);
+            send(response, 200, policy.view);
+          } else if (body?.operation === "preview" && policy) {
+            record(body, ["operation", "action"]);
+            if (++reviews > 128)
+              throw new ServerSetupSessionError("REVIEW_LIMIT");
+            const apply = await policy.preview(body.action);
+            const confirmation = token();
+            policyReview = { action: body.action, confirmation, apply };
+            send(response, 200, { ...policy.view, confirmation });
+          } else if (body?.operation === "apply" && reviewed) {
+            record(body, ["operation", "action", "confirmation"]);
+            if (
+              body.action !== reviewed.action ||
+              !equal(body.confirmation, reviewed.confirmation)
+            )
+              throw new ServerSetupSessionError("INVALID_REQUEST");
+            policy = undefined;
+            send(response, 200, await reviewed.apply());
+          } else if (body?.operation === "cancel") {
+            record(body, ["operation"]);
+            send(response, 200, {});
+          } else throw new ServerSetupSessionError("INVALID_REQUEST");
+        } finally {
+          changing = false;
+        }
         return;
       } else if (path === "/api/relay-https") {
         record(body, ["action", "approval"]);
@@ -616,6 +671,11 @@ export async function startServerSetupWeb(host, options = {}) {
           scope,
           ...(initial ? { prerequisites: options.prerequisites } : {}),
           ...(dashboard ? { dashboard: true } : {}),
+          ...(ingressPolicy &&
+          scope === "existing-prepared-host" &&
+          review.deployment.authentication.deployment.mode === "standalone"
+            ? { canInspectIngressPolicy: true }
+            : {}),
           review,
           reuseTls: canReuseWizardTls(state),
           fields: wizardSettings(state),

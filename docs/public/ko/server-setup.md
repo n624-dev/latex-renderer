@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "1fcb026aa24e"
-translatedFrom: "2d7dc3f7b833"
+revision: "229bb5d95dd6"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -50,6 +50,18 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 감사 로그를 기록하지 못했다는 경고가 표시되면 작업 결과를 확인하세요. 기록에 실패해도 이미 적용된 변경 사항은 취소되지 않습니다.
 
+기존 독립 실행형 서버의 브라우저 개요나 터미널 메뉴에서 **설치 마법사가 관리하는 HTTPS 설정 업데이트** 항목을 엽니다. 관리 주체가 확인된 전용 Nginx 설정은 업데이트를 끄거나 다시 켤 수 있습니다. 관리 기록이 없는 이전 파일은 정확히 일치해야 하며 관리자가 한 번 확인해야 합니다. 직접 관리하는 파일은 승인하지 마세요. 향후 업데이트 정책만 저장합니다. 실행 중인 Nginx 설정은 그대로 유지됩니다.
+
+[Admin Web](/admin/system/) — **HTTPS 설정 관리**
+
+관리 화면에서는 자동 업데이트 정책과 적용 대상 여부, 복구 필요 여부를 확인할 수 없습니다. 직접 운영하는 프록시는 계속 별도로 관리하세요.
+
+- 서버에서 정책 확인 — `sudo n624-latex server config ingress-policy status --format text`
+- 설정 중단 후 확인 — `sudo n624-latex server config status`
+- 설정 복구가 필요한 경우에만 실행 — `sudo n624-latex server config recover`
+
+다시 불러오기가 끝나지 않았거나 기록이 충돌하면 작업을 멈추고 서버에서 검토할 수 있도록 기록을 보존하세요.
+
 ## 중단된 변경 확인 {#中断した変更を確認する}
 
 - 적용 시작 후 브라우저 등의 연결이 끊기면 먼저 같은 작업의 결과를 확인합니다.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 기본 출력은 JSON입니다. 표로 보려면 `--format text`를 사용하세요. 종료 코드는 성공 0, 잘못된 입력 또는 승인 2, 인증 또는 권한 문제 3, 작업 실패 4, 복구 필요 5입니다. 중단된 경우 `server config status`를 확인하고 필요하면 `server config recover`를 실행하세요. 인증 방식을 바꾸기 전에 `server auth prepare-owner`로 소유자를 준비합니다. 비밀 값은 표준 입력 또는 비공개 파일로 전달하세요. [초기 설치, 비공개 입력 및 JSON 명세](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### 터미널에서 로그인 설정 복구 {#interactive-auth-recovery}
+
+`server auth oidc status` 로 OIDC 상태를 확인하세요. 터미널에서 `server auth oidc confirm --owner-id ID` 을 실행하고 소유자가 새로 로그인한 후 승인하세요. `server auth oidc discard` 는 이전 보안 비밀의 로컬 복사본을 삭제합니다. 보안 비밀이 유출되면 즉시 공급자에서 폐기하고 로컬에 보관된 복사본을 삭제하세요.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+기록되지 않는 비공개 root 터미널을 사용하세요. OIDC를 사용하기 전에 에지에서 본문, 쿼리, 헤더, 응답 기록을 끄세요. 이전 로그인 정책으로 돌아가려면 `POLICY`, 확인된 이전 OIDC 보안 비밀로 돌아가려면 `RETAINED`를 입력하세요. 입력은 표시되지 않습니다. 승인 전에는 `Ctrl+C`로 취소할 수 있습니다.
+
+**OIDC**  비공개 창에서 신뢰할 수 있는 공개 사이트의 `/login/recovery/` 를 여세요. HTTPS 호스트와 포트를 확인한 후 일회용 코드를 입력하세요. 로그인 전에 공급자 주소를 확인하세요.
 
 ### 실행 중인 서버의 대기열 상한 변경 {#稼働中のキュー上限を変更する}
 

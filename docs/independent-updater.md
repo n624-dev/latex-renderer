@@ -362,6 +362,13 @@ authenticated controller state. Wait for the ready target slot with no
 pending activation before applying the same application version. Application
 data and migrations are separate from this command.
 
+Upgrade and recovery pause if setup or ingress reload has a journal, an
+unfinished journal write or uncertain file metadata. Keep both transactions,
+the retained recovery directory and the installed tools intact for local
+review. Resolve the conflict on the host before retrying. A package upgrade
+leaves previously retained recovery code in place. See the
+[replacement checks and older package limits](public-address-return.md#independent-updater-replacement).
+
 Before recording a manual cutover, the package checks authenticated readiness
 again after staging. Resolve any outstanding application error first. A failed
 readiness check leaves no new activation or recovery job.
@@ -512,6 +519,11 @@ script paths. Bootstrap protocol or Node-major changes require an explicit,
 tested bootstrap/OS migration. Installation accepts exact matches and explicitly supported predecessor
 modules, identified by their content hashes. The normal application update
 installs those migrations before switching the independent controller slot.
+
+The shared lock module now also reads the held descriptor's flock evidence.
+The installer recognizes the exact preceding `mutation-lock.mjs` digest.
+The legacy holder keeps its existing interface. The bootstrap file list
+and the 64-entry envelope are unchanged.
 
 Verify the selected tools before starting the service. Boot and runtime refresh
 require isolated system Python 3.11 or newer and a root-owned Node executable.

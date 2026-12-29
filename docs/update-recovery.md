@@ -25,6 +25,13 @@ application is supported; the two version cards need not match.
 凍結Bootstrap-v1のファイルは変更しません。移行直前の旧Helperによる処理まで
 遡って新方式で保護できるわけではありません。
 
+直接デプロイ、ホスト準備、更新、自動・手動のロールバックは、共通ロックの取得後と
+`current` の切替直前に `/etc/latex-renderer/installation-transaction/` を確認します。
+`journal.json`、`ingress-reload.json`、それぞれの末尾に `.server-setup-tmp` が付く
+作業ファイルのいずれかが残っている場合や、安全に確認できない場合は停止します。
+ファイルを消さずに現地で確認し、対応する版で復旧を終えてから再試行してください。
+切替直前の停止では、すでに完了した準備作業も確認してください。
+
 root Helperは開いた同一file descriptionをflockし、変更を行う子コマンドと復旧用
 systemctl・暗号化処理へfd 3を引き継ぎます。親のSIGKILLや解放だけでは子の参照は
 解放されません。変更ツールやラッパーにfd 3を閉じる処理を追加しないでください。
@@ -48,7 +55,7 @@ mountは自動で修復・削除しません。保持したコードがあって
 既存backupやGHCR、TeXミラーsnapshotの保持処理は変更しません。
 
 Helperの非公開build領域には、作成直後に永続化した `.helper-stage-v2` を付けます。
-周期GCはHelper専用lock→共通mutation lockの順で取得してから、停止済みの識別済み領域だけを
+周期GCは共通mutation lock→Helper専用lockの順で取得してから、停止済みの識別済み領域だけを
 回収します。削除途中の専用名も次回に再開します。旧方式の未識別領域は自動削除しません。
 Controller側の期限切れstagingも、共通lockの取得後に周期回収します。
 
@@ -123,6 +130,15 @@ The GC service takes the same mutation lock and defers while an update is active
 Its root-only shim resolves the verified independent Updater slot, not the
 application's `current` link. During migration, an old slot without this feature
 defers GC. No CI or controller credential gains a deletion or restore verb.
+
+Setup and ingress reload recovery can leave a journal between stopped
+recovery and online verification. Either journal, either `.server-setup-tmp`
+entry or uncertain metadata stops collection under the shared lock. This
+includes space reclamation for a new point, postflight pruning and retries
+of interrupted deletions. The helper leaves marked work for a later GC
+when it cannot verify that cleanup is safe. Status and acknowledgement
+remain available. Finish the pending recovery before retrying creation
+or collection. Keep the evidence in place for local review.
 
 An existing controller from before this feature cannot acquire these points
 automatically when updating to the first new release. For that first transition,

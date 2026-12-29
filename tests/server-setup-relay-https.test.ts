@@ -185,11 +185,15 @@ describe("public HTTPS relay setup", () => {
     >().toEqualTypeOf<void | Promise<void>>();
 
     type Status = Awaited<ReturnType<typeof authenticationChangeStatus>>;
-    expectTypeOf<Status>().toEqualTypeOf<Pick<
+    expectTypeOf<Exclude<Status, { format: 6 }>>().toEqualTypeOf<Pick<
       AuthenticationJournal,
       "format" | "phase"
     > | null>();
     expectTypeOf<{ format: 5; phase: "pending" }>().toExtend<Status>();
+    expectTypeOf<Extract<Status, { format: 6 }>>().toEqualTypeOf<{
+      format: 6;
+      phase: "committed";
+    }>();
 
     type Menu = Parameters<typeof relayMenu>;
     expectTypeOf<Menu[0]>().toEqualTypeOf<Parameters<typeof choose>[0]>();

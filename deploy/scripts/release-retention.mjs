@@ -11,9 +11,24 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isMainModule } from "./is-main-module.mjs";
+import { inheritedMutationStdio } from "./inherited-mutation-lock.mjs";
 import { collectReleasePublications } from "./release-publication.mjs";
+import {
+  installationJournalSlots,
+  ServerInstallStore,
+} from "./server-install-store.mjs";
 import { RecoveryStore } from "./update-recovery.mjs";
 import { tryCollectionLock } from "./updater-slot-entry.mjs";
+import {
+  heldMutationIdentity,
+  verifyDirectMutationLocks,
+} from "./legacy-mutation-holder.mjs";
+import {
+  HOST_MUTATION_DIRECTORY,
+  HOST_SOCKET_DIRECTORY,
+  openHostMutationLockForPath,
+  sameInode,
+} from "./mutation-lock.mjs";
 import { randomUUID } from "node:crypto";
 
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
@@ -62,10 +77,11 @@ async function sync(path) {
     await f.close();
   }
 }
-async function atomic(path, value, uid) {
+async function atomic(path, value, uid, beforeCollection) {
   await sealed(dirname(path), uid, true);
   const next = `${path}.next`;
   const previous = await optional(next, (p) => sealed(p, uid));
+  await beforeCollection?.();
   if (previous) await rm(next);
   const f = await open(next, "wx", 0o600);
   try {
@@ -74,6 +90,7 @@ async function atomic(path, value, uid) {
   } finally {
     await f.close();
   }
+  await beforeCollection?.();
   await rename(next, path);
   await sync(dirname(path));
 }
@@ -97,7 +114,7 @@ async function releaseIdentity(root, id, uid) {
     throw new Error("Release metadata identity mismatch");
   return id;
 }
-function validateLedger(value) {
+export function validateLedger(value) {
   if (
     value?.format !== 1 ||
     !Array.isArray(value.successful) ||
@@ -130,6 +147,85 @@ function validateLedger(value) {
   return value;
 }
 
+// Older tools cannot interpret newer recovery evidence. Inspect only the
+// directory chain and the four fixed entries, including interrupted writes.
+export async function assertInstallationSettled(
+  journal = "/etc/latex-renderer/installation-transaction/journal.json",
+  held,
+) {
+  if (held)
+    await verifyDirectMutationLocks(
+      HOST_MUTATION_DIRECTORY,
+      HOST_SOCKET_DIRECTORY,
+      held,
+    );
+  const store = new ServerInstallStore(
+    dirname(journal),
+    installationJournalSlots,
+  );
+  try {
+    if (journal !== store.journalSlot().path) throw new Error();
+    await store.checkSetupJournals();
+  } catch {
+    throw new Error(
+      "Recover installation before changing releases. Review setup and ingress reload journals locally.",
+    );
+  }
+}
+
+// GC and recovery-point creation already own mutation. Use the actual
+// inherited description, never a second flock or a caller's phase flag.
+export async function assertRecoveryCollection() {
+  const [primaryFd] = inheritedMutationStdio([]);
+  if (primaryFd === undefined)
+    throw new Error("Missing recovery mutation lock");
+  await assertInstallationSettled(undefined, { primaryFd });
+}
+
+function lockIdentity(primary, secondary) {
+  if (!primary) throw new Error("Missing deployment lock");
+  return [primary, secondary]
+    .filter(Boolean)
+    .map(({ dev, ino }) => `${dev}:${ino}`)
+    .join(",");
+}
+
+async function admitPreparation() {
+  const { protectedLock, legacy } = await verifyDirectMutationLocks(
+    HOST_MUTATION_DIRECTORY,
+    HOST_SOCKET_DIRECTORY,
+  );
+  await assertInstallationSettled();
+  return lockIdentity(protectedLock ?? legacy, protectedLock && legacy);
+}
+
+// Policy installation can adopt the legacy inode on 8. Both original
+// descriptions must remain locked and the installed names must now agree.
+async function verifySelection(expected) {
+  const primary = await heldMutationIdentity("self", 9);
+  const secondary = await heldMutationIdentity("self", 8);
+  const identity = lockIdentity(primary, secondary);
+  if (expected !== undefined && identity !== expected)
+    throw new Error("Deployment lock changed during preparation");
+  const handle = await openHostMutationLockForPath(HOST_MUTATION_DIRECTORY, 0);
+  try {
+    const installed = await handle.stat({ bigint: true });
+    const compatibility = await lstat(
+      join(HOST_SOCKET_DIRECTORY, "mutation.lock"),
+      { bigint: true },
+    );
+    if (
+      !sameInode(installed, secondary ?? primary) ||
+      !sameInode(installed, compatibility)
+    )
+      throw new Error("Deployment lock no longer selected");
+    await assertInstallationSettled();
+    return identity;
+  } finally {
+    await handle.close();
+  }
+}
+
 // Must be called under the host mutation lock / deployment quiescence. The
 // root ledger is written BEFORE moving current and is independent of the
 // controller's late previousReleaseId update. Failed candidates never enter
@@ -140,7 +236,12 @@ export async function captureReleaseRetention({
   statePath,
   uid = process.getuid(),
   now = Date.now(),
+  installationJournal,
 }) {
+  if (releasesRoot === "/opt/latex-renderer/releases")
+    await assertInstallationSettled();
+  else if (installationJournal)
+    await assertInstallationSettled(installationJournal);
   await sealed(releasesRoot, uid, true);
   let ledger = await optional(statePath, (p) => json(p, uid));
   const current = await activeRelease(releasesRoot, currentLink, uid);
@@ -191,8 +292,12 @@ export async function collectReleases({
   now = Date.now(),
   mountPaths,
   markVerified = true,
+  beforeCollection = releasesRoot === "/opt/latex-renderer/releases"
+    ? assertRecoveryCollection
+    : undefined,
   checkpoint = async () => {},
 }) {
+  await beforeCollection?.();
   await sealed(releasesRoot, uid, true);
   const ledger = validateLedger(await json(statePath, uid));
   const active = await activeRelease(releasesRoot, currentLink, uid);
@@ -264,13 +369,14 @@ export async function collectReleases({
   }
   // Persist the new successful identity before any destructive operation.
   const nextLedger = { ...ledger, successful, deleting: remove };
-  await atomic(statePath, nextLedger, uid);
+  await atomic(statePath, nextLedger, uid, beforeCollection);
   await checkpoint("deletion-recorded");
   let removed = 0;
   for (const entry of [...remove]) {
     // The original name identifies the lock even after rename or removal.
     const original = join(releasesRoot, entry.id),
       trash = join(releasesRoot, entry.trash);
+    await beforeCollection?.();
     const lock = await tryCollectionLock(original, dirname(releasesRoot), uid);
     if (!lock) {
       keep.add(entry.id);
@@ -281,24 +387,26 @@ export async function collectReleases({
       nextLedger.deleting = nextLedger.deleting.filter(
         (e) => e.id !== entry.id,
       );
-      await atomic(statePath, nextLedger, uid);
+      await atomic(statePath, nextLedger, uid, beforeCollection);
       continue;
     }
     try {
       if (await optional(original, lstat)) {
         if (await optional(trash, lstat))
           throw new Error("Ambiguous release deletion state");
+        await beforeCollection?.();
         await rename(original, trash);
         await sync(releasesRoot);
       }
       await checkpoint("trashed");
+      await beforeCollection?.();
       await rm(trash, { recursive: true, force: true });
       await sync(releasesRoot);
       await checkpoint("deleted");
       nextLedger.deleting = nextLedger.deleting.filter(
         (e) => e.id !== entry.id,
       );
-      await atomic(statePath, nextLedger, uid);
+      await atomic(statePath, nextLedger, uid, beforeCollection);
       removed++;
     } finally {
       await lock.close();
@@ -363,6 +471,14 @@ async function hostProtectedReleases() {
 }
 
 export async function collectHostReleaseArtifacts(releaseId = null) {
+  // Postflight inherits the deployment's descriptions, including a possible
+  // legacy adoption. Periodic collection runs inside the recovery host.
+  let beforeCollection = assertRecoveryCollection;
+  if (releaseId === null) await beforeCollection();
+  else {
+    const selection = await verifySelection();
+    beforeCollection = () => verifySelection(selection);
+  }
   const options = {
     releasesRoot: "/opt/latex-renderer/releases",
     currentLink: "/opt/latex-renderer/current",
@@ -379,22 +495,29 @@ export async function collectHostReleaseArtifacts(releaseId = null) {
       (await activeRelease(options.releasesRoot, options.currentLink, 0)),
     protectedIds,
     markVerified: releaseId !== null,
+    beforeCollection,
   });
   const pendingRemoved = await collectReleasePublications({
     releasesRoot: options.releasesRoot,
     journalRoot: "/opt/latex-renderer/update-staging/release-publications",
+    beforeCollection,
   });
+  await beforeCollection();
   return { ...result, pendingRemoved };
 }
 
-// Caller owns helper.lock THEN mutation.lock. This is only the periodic GC,
+// Caller owns mutation.lock THEN the helper lock. This is only the periodic GC,
 // never the deployment's postflight (which still uses its own root stage).
 // Legacy/unidentified nonempty stages are not imported or deleted.
 export async function collectHelperStages({
   root,
   uid = process.getuid(),
   mountPaths,
+  beforeCollection = root === "/opt/latex-renderer/update-staging"
+    ? assertRecoveryCollection
+    : undefined,
 }) {
+  await beforeCollection?.();
   const base = await sealed(root, uid, true);
   const mounts =
     mountPaths ??
@@ -448,9 +571,11 @@ export async function collectHelperStages({
     if (trash !== path) {
       if (await optional(trash, lstat))
         throw new Error("Ambiguous helper stage trash");
+      await beforeCollection?.();
       await rename(path, trash);
       await sync(root);
     }
+    await beforeCollection?.();
     await rm(trash, { recursive: true });
     await sync(root);
     removed++;
@@ -463,12 +588,14 @@ if (isMainModule(import.meta.url)) {
   if (
     process.getuid() !== 0 ||
     !(
-      (verb === "capture" && process.argv.length === 3) ||
+      (["capture", "check-journal", "admit"].includes(verb) &&
+        process.argv.length === 3) ||
+      (verb === "verify-selection" && process.argv.length === 4) ||
       (verb === "collect" && process.argv.length === 4)
     )
   )
     throw new Error(
-      "usage (root): release-retention.mjs capture|collect RELEASE_ID",
+      "usage (root): release-retention.mjs check-journal|admit|verify-selection LOCK|capture|collect RELEASE_ID",
     );
   const options = {
     releasesRoot: "/opt/latex-renderer/releases",
@@ -476,8 +603,16 @@ if (isMainModule(import.meta.url)) {
     statePath: "/opt/latex-renderer/update-staging/release-retention.json",
     uid: 0,
   };
-  if (verb === "capture") await captureReleaseRetention(options);
-  else {
+  if (verb === "check-journal") await assertInstallationSettled();
+  else if (verb === "admit") console.log(await admitPreparation());
+  else if (verb === "verify-selection") await verifySelection(releaseId);
+  else if (verb === "capture") {
+    await verifyDirectMutationLocks(
+      HOST_MUTATION_DIRECTORY,
+      HOST_SOCKET_DIRECTORY,
+    );
+    await captureReleaseRetention(options);
+  } else {
     const result = await collectHostReleaseArtifacts(releaseId);
     console.log(
       JSON.stringify({

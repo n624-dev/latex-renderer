@@ -1,0 +1,230 @@
+import { expect, it, vi } from "vitest";
+import { installationDestinationObserver } from "../deploy/scripts/public-address-return-observer.mjs";
+import { verifyServingRoutes } from "../deploy/scripts/ingress-serving-routes.mjs";
+import { remoteMcpChallenge } from "../deploy/scripts/check-remote-mcp.mjs";
+import { standaloneTemplateVersion } from "../packages/server-setup-core/src/public-routing-nginx.mjs";
+import { generateManagedIngressFiles } from "../packages/server-setup-core/src/ingress-management.mjs";
+import { installation, pendingReturn } from "./fixtures/installation-return.js";
+import {
+  account,
+  installationTransport,
+} from "./fixtures/installation-destination.js";
+import { custom } from "./fixtures/online-ingress.js";
+import { certificate } from "./fixtures/return-destination.js";
+
+const origin = "https://new.example.test:8443";
+const review = { ...custom, publicOrigin: origin };
+
+async function fixture(fault = "") {
+  const base = installation();
+  Object.assign(base.after, generateManagedIngressFiles(review), {
+    certificate,
+  });
+  Object.assign(base.before, { certificate });
+  const journal = {
+    ...(await pendingReturn(base)),
+    phase: "committed" as const,
+  };
+  const setup = {
+    journal: vi.fn(() => Promise.resolve(journal)),
+    snapshotFiles: vi.fn(() => Promise.resolve(journal.after)),
+    slot: (name: string) => ({
+      path: "/fixture/" + name,
+      mode: 0o640,
+      gid: 901,
+      maximum: 65536,
+    }),
+  };
+  const lock = vi.fn<() => Promise<void>>(() => Promise.resolve());
+  const t = installationTransport(origin, setup.slot("nginx").path, fault);
+  const observer = installationDestinationObserver(
+    setup,
+    lock,
+    account,
+    t.attest,
+    t.io,
+  );
+  const scope = observer.open(journal);
+  const verify = () =>
+    verifyServingRoutes(
+      review,
+      standaloneTemplateVersion,
+      scope.serving(origin),
+    );
+  const abort = new AbortController();
+  const read = (path = "/auth/config", options: RequestInit = {}) =>
+    scope.request(origin + path, {
+      signal: abort.signal,
+      redirect: "manual",
+      credentials: "omit",
+      cache: "no-store",
+      ...options,
+    });
+  function closed() {
+    for (const socket of t.sockets) expect(socket.destroy).toHaveBeenCalled();
+    expect(t.io.proc.closeSync).toHaveBeenCalledTimes(
+      t.opened.mock.calls.length,
+    );
+  }
+  return {
+    ...t,
+    setup,
+    journal,
+    observer,
+    scope,
+    read,
+    verify,
+    abort,
+    closed,
+    lock,
+  };
+}
+
+it("uses the selected listener with verified destination SNI for every fresh request", async () => {
+  const f = await fixture();
+  await expect(f.read()).rejects.toThrow();
+  expect(() => f.scope.serving("https://other.example")).toThrow();
+  await f.verify();
+  const response = await f.read();
+  expect(response.status).toBe(200);
+  expect(response.url).toBe(origin + "/auth/config");
+  expect(await response.json()).toMatchObject({ publicOrigin: origin });
+  const challenge = remoteMcpChallenge();
+  expect((await f.read("/mcp", challenge)).status).toBe(401);
+  expect(f.wire).toHaveBeenCalledWith("/mcp", "POST", challenge.body);
+  expect(f.io.connect).toHaveBeenCalledTimes(6);
+  expect(f.io.tlsConnect).toHaveBeenCalledTimes(6);
+  for (const [options] of f.io.connect.mock.calls)
+    expect(options).toMatchObject({
+      host: "127.0.0.1",
+      localAddress: "127.0.0.1",
+      port: 8443,
+    });
+  for (const [options] of f.io.tlsConnect.mock.calls)
+    expect(options).toMatchObject({
+      host: "new.example.test",
+      servername: "new.example.test",
+      rejectUnauthorized: true,
+      minVersion: "TLSv1.2",
+    });
+  expect(f.attest).not.toHaveBeenCalled();
+  f.closed();
+});
+
+it("refuses arbitrary requests, redirects, credentials and changed MCP messages before connecting", async () => {
+  const f = await fixture();
+  await f.verify();
+  for (const path of [
+    "/auth/config?token=x",
+    "/auth/oidc/start",
+    "/login/",
+    "/oauth/register",
+    "/admin/v1/../v1/me",
+  ])
+    await expect(f.read(path)).rejects.toThrow();
+  for (const options of [
+    { headers: { Cookie: "private" } },
+    { headers: { Authorization: "private" } },
+    { credentials: "include" },
+    { redirect: "follow" },
+    { method: "POST" },
+  ] satisfies RequestInit[])
+    await expect(f.read("/auth/config", options)).rejects.toThrow();
+  await expect(
+    f.read("/mcp", { ...remoteMcpChallenge(), body: "{}" }),
+  ).rejects.toThrow();
+  await expect(
+    f.scope.request("https://other.example/auth/config", {
+      redirect: "manual",
+      credentials: "omit",
+      cache: "no-store",
+      signal: f.abort.signal,
+    }),
+  ).rejects.toThrow();
+  expect(f.io.connect).toHaveBeenCalledTimes(4);
+  f.closed();
+});
+
+it.each([
+  "overlap",
+  "reload",
+  "group",
+  "binary",
+  "duplicate",
+  "uid",
+  "mount",
+  "title",
+  "interface",
+  "peer",
+  "descriptor",
+  "tls",
+])(
+  "rejects uncertain %s evidence before sending an application request",
+  async (fault) => {
+    const f = await fixture(fault);
+    if (fault === "overlap") f.controls.members += "125\n";
+    if (fault === "reload") f.state.busy = true;
+    if (fault === "group") f.controls.group = "/other.service";
+    if (fault === "binary") f.controls.binary++;
+    if (fault === "duplicate") f.state.duplicate = true;
+    if (fault === "uid") f.state.uid++;
+    if (fault === "mount") f.state.privateMount = true;
+    if (fault === "title") f.state.title = "worker process is shutting down";
+    await expect(f.verify()).rejects.toThrow();
+    expect(f.wire).not.toHaveBeenCalled();
+    f.closed();
+  },
+);
+
+it.each(["lock", "journal", "files", "worker", "master", "group", "inode"])(
+  "pins %s across the route and application probes",
+  async (fault) => {
+    const f = await fixture();
+    await f.verify();
+    if (fault === "lock") f.lock.mockRejectedValueOnce(new Error("lost"));
+    if (fault === "journal") f.journal.id = "b".repeat(47) + "c";
+    if (fault === "files")
+      f.setup.snapshotFiles.mockResolvedValueOnce({
+        ...f.journal.after,
+        privateKey: "edited",
+      });
+    if (fault === "worker") f.state.workerStart = "9007199254740994";
+    if (fault === "master") f.state.masterStart = "9007199254740991";
+    if (fault === "group") f.controls.directory++;
+    if (fault === "inode") f.state.file.ino++;
+    await expect(f.read()).rejects.toThrow();
+    expect(f.io.connect).toHaveBeenCalledTimes(4);
+    f.closed();
+  },
+);
+
+it.each([
+  "later leaf",
+  "cookie",
+  "session",
+  "duplicate",
+  "encoding",
+  "utf8",
+  "oversize",
+  "partial",
+  "trailer",
+  "hang",
+  "change",
+])(
+  "closes the checked sockets on %s during HTTPS observation",
+  async (fault) => {
+    const f = await fixture(fault);
+    await f.verify();
+    if (fault === "hang")
+      f.controls.onRequest.mockImplementationOnce(() => f.abort.abort());
+    if (fault === "change")
+      f.controls.onRequest.mockImplementationOnce(() => {
+        f.state.workerStart = "9007199254740994";
+      });
+    await expect(f.read()).rejects.toThrow();
+    if (fault === "later leaf") expect(f.wire).not.toHaveBeenCalled();
+    if (fault === "hang" || fault === "oversize")
+      expect(f.destroy).toHaveBeenCalledOnce();
+    f.closed();
+  },
+);

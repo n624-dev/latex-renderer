@@ -360,8 +360,9 @@ async function verifyLatest() {
   const archive = names.at(-1);
   if (!archive) throw new Error("Create a completed backup first");
   const handle = await openBackupFile(directory, archive);
+  let report;
   try {
-    execFileSync(
+    report = execFileSync(
       "/proc/self/exe",
       [
         join(process.cwd(), "deploy/scripts/restore-test.mjs"),
@@ -372,9 +373,13 @@ async function verifyLatest() {
           PATH: "/usr/bin:/bin",
           BACKUP_AGE_IDENTITY_FILE: join(credentials, "age-identity"),
         },
-        stdio: "inherit",
+        stdio: ["inherit", "pipe", "inherit"],
+        maxBuffer: 1024 * 1024,
       },
     );
+  } catch {
+    // execFileSync errors carry stdout, even if the child failed during cleanup.
+    throw new Error("Backup verification failed");
   } finally {
     await handle.close();
   }
@@ -382,6 +387,7 @@ async function verifyLatest() {
     archive,
     verifiedAt: new Date().toISOString(),
   });
+  process.stdout.write(report);
 }
 
 if (

@@ -1,3 +1,8 @@
+export function remoteMcpChallenge(): {
+  method: "POST";
+  headers: { "Content-Type": string; Accept: string };
+  body: string;
+};
 export function checkRemoteMcp(
   origin: string,
   fetcher?: typeof fetch,

@@ -577,6 +577,88 @@ it
 );
 
 it.skipIf(process.platform !== "linux")(
+  "checks bootstrap admission and the clean startup path under the real mutation lock",
+  () => {
+    execFileSync(
+      "/usr/bin/python3",
+      ["-I", "-B", "-S", "tests/updater-bootstrap-interlock.py"],
+      { timeout: 15_000 },
+    );
+  },
+  20_000,
+);
+
+it.skipIf(process.platform !== "linux")(
+  "preserves a partially published guard image until setup and ingress evidence is clear",
+  async () => {
+    const root = await temporary();
+    const execute = (phase: string) =>
+      spawnSync(
+        process.execPath,
+        ["tests/fixtures/bootstrap-interruption.mjs", root, phase],
+        { encoding: "utf8", timeout: 15_000 },
+      );
+    const interrupted = execute("partial");
+    expect(interrupted.signal, interrupted.stderr).toBe("SIGKILL");
+    const files = [
+      "host-policy-bootstrap.json",
+      "host-policy-verified.json",
+      "state.json",
+      "units.json",
+      "tools/privileged-runtime.py",
+      "tools/install-github-cli.py",
+      "tools/latex-renderer-updater-slot-entry.mjs",
+      "tools/latex-renderer-updater-activation.mjs",
+      "tools/latex-renderer-updater-transport.mjs",
+    ];
+    const snapshot = () =>
+      Promise.all(
+        files.map(async (file) => {
+          const path = join(root, file);
+          return [
+            (await stat(path, { bigint: true })).ctimeNs,
+            await readFile(path, "utf8"),
+          ];
+        }),
+      );
+    const before = await snapshot();
+    const unlocked = execute("bootstrap-unlocked");
+    expect(unlocked.status).toBe(1);
+    expect(unlocked.stderr).toContain("Missing shared Updater mutation lock");
+    expect(await snapshot()).toEqual(before);
+    const store = join(root, "settings/installation-transaction");
+    await mkdir(store, { recursive: true, mode: 0o700 });
+    for (const [phase, name] of [
+      ["upgrade", "journal.json"],
+      ["recover", "ingress-reload.json"],
+      ["bootstrap-boot", "journal.json.server-setup-tmp"],
+      ["bootstrap-resume", "ingress-reload.json.server-setup-tmp"],
+    ] as const) {
+      const path = join(store, name);
+      await writeFile(path, "local evidence", { mode: 0o600 });
+      const blocked = execute(phase);
+      expect(blocked.status, blocked.stderr).toBe(1);
+      expect(blocked.stderr).toContain("Recover the pending setup transaction");
+      expect(await readFile(path, "utf8")).toBe("local evidence");
+      expect(await snapshot()).toEqual(before);
+      await rm(path);
+    }
+    const resumed = execute("bootstrap-resume");
+    expect(resumed.status, resumed.stderr).toBe(0);
+    expect(
+      await readFile(
+        join(root, "tools/latex-renderer-updater-slot-entry.mjs"),
+        "utf8",
+      ),
+    ).toBe("previous");
+    await expect(
+      stat(join(root, "host-policy-bootstrap.json")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  },
+  45_000,
+);
+
+it.skipIf(process.platform !== "linux")(
   "checks the complete policy inventory and pending selection before recovery",
   async () => {
     const root = await temporary();

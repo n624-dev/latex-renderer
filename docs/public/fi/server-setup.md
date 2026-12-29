@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "1b63b4bae650"
-translatedFrom: "2d7dc3f7b833"
+revision: "83e9354da31f"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -50,6 +50,18 @@ Oletuksena käytössä Accessissa ja pois käytöstä OIDC:ssä. `authentication
 
 Jos ohjattu toiminto varoittaa, että tarkastuslokiin kirjoittaminen epäonnistui, tarkista toiminnon tulos. Kirjoitusvirhe ei kumoa jo tehtyjä muutoksia.
 
+Avaa aiemmin asennetulla erillispalvelimella **Päivitä ohjatun asennuksen hallitsemat HTTPS-asetukset** selaimen yleisnäkymästä tai päätteen valikosta. Kun erillisen Nginx-palvelun asetusten hallinta on vahvistettu, voit poistaa päivitykset käytöstä ja ottaa ne uudelleen käyttöön. Vanhan tiedoston on vastattava mallia täsmälleen. Jos hallintamerkintä puuttuu, tarvitaan ylläpitäjän kertavahvistus. Älä vahvista, jos hallitset tiedostoa itse. Valinta koskee tulevia päivityksiä. Käytössä olevat Nginx-asetukset eivät muutu.
+
+[Admin Web](/admin/system/) — **HTTPS-asetusten hallinta**
+
+Hallintanäkymä ei voi tarkistaa automaattisten päivitysten käytäntöä ja edellytyksiä eikä palautustarvetta. Hallitse omaa välityspalvelinta edelleen erikseen.
+
+- Tarkista käytäntö palvelimella — `sudo n624-latex server config ingress-policy status --format text`
+- Tarkista keskeytyneen määrityksen jälkeen — `sudo n624-latex server config status`
+- Vain jos määritys vaatii palautuksen — `sudo n624-latex server config recover`
+
+Jos uudelleenlataus on kesken tai tiedot ovat ristiriidassa, keskeytä ja säilytä tiedot paikallista tarkistusta varten.
+
 ## Keskeytyneen muutoksen tarkistaminen {#中断した変更を確認する}
 
 - Jos yhteys katkeaa muutosten käyttöönoton alkamisen jälkeen, tarkista ensin saman toiminnon tulos.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Oletusmuoto on JSON. Käytä taulukoihin valintaa `--format text`. Paluukoodit ovat 0 onnistumiselle, 2 virheelliselle syötteelle tai hyväksynnälle, 3 tunnistautumis- tai käyttöoikeusvirheelle, 4 toimintavirheelle ja 5 palautuksen tarpeelle. Tarkista keskeytyksen jälkeen `server config status` ja käytä tarvittaessa `server config recover` -komentoa. Valmistele omistaja komennolla `server auth prepare-owner` ennen tunnistustavan vaihtoa. Anna salaisuudet vakiosyötteessä tai yksityisissä tiedostoissa. [Ensiasennus, yksityinen syöte ja JSON-määritys](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Kirjautumisen palauttaminen päätteessä {#interactive-auth-recovery}
+
+Tarkista OIDC-tila komennolla `server auth oidc status`. Vahvista omistajan uusi kirjautuminen päätteen komennolla `server auth oidc confirm --owner-id ID` tai poista edellinen paikallinen kopio komennolla `server auth oidc discard`. Jos salaisuus vuotaa, mitätöi se heti palveluntarjoajalla. Poista tallennettu paikallinen kopio.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Käytä yksityistä root-päätettä, jonka istuntoa ei tallenneta. Poista OIDC:tä varten ensin sisältöjen, kyselyjen, otsakkeiden ja vastausten lokitus reunapalvelimilla. Palauta aiempi kirjautumiskäytäntö kirjoittamalla `POLICY` tai aiempi vahvistettu OIDC-salaisuus kirjoittamalla `RETAINED`. Syöte on piilotettu. `Ctrl+C` peruuttaa ennen hyväksyntää.
+
+**OIDC**  Avaa luotetun julkisen sivuston `/login/recovery/` yksityisessä ikkunassa. Tarkista HTTPS-palvelimen nimi ja portti ennen kertakäyttökoodin syöttämistä. Tarkista palveluntarjoajan osoite ennen kirjautumista.
 
 ### Jonorajan muuttaminen käynnissä olevalla palvelimella {#稼働中のキュー上限を変更する}
 

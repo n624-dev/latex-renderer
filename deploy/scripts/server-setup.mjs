@@ -254,8 +254,13 @@ async function main() {
           scope === "--initial" ? "initial" : "ingress",
           { readOnly: scope === "--ingress" },
         );
+  const ingressPolicy =
+    scope === "--initial" || recoveringRestore || webOptions.listenAddress
+      ? undefined
+      : (await import("./n624-latex-server.mjs")).setupIngressPolicy;
   if (mode === "--cui") {
     const operations = {
+      ingressPolicy,
       notifications: (await import("./setup-notifications.mjs"))
         .setupNotifications,
       agent: setupAgent,
@@ -360,6 +365,7 @@ async function main() {
       });
     }
     const web = await startServerSetupWeb(host, {
+      ingressPolicy,
       dashboard,
       prerequisites,
       openHost: (section) =>

@@ -260,7 +260,9 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   const proxy = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.pathname === comparePath && failure === "tls")
-      return Promise.reject(new Error("fixture offline route"));
+      return Promise.reject(
+        new Error("fixture offline route /private/tls.key token=fixture"),
+      );
     if (url.pathname === comparePath && failure === "method")
       return Promise.resolve(new Response(null, { status: 405 }));
     const headers = new Headers();
@@ -630,7 +632,13 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     check("GET", "/system/status", 200),
   ]);
   expect(concurrentStatus).toEqual(outdatedStatus);
+  const httpsManagement = {
+    policy: "unavailable",
+    eligibility: "unavailable",
+    recovery: "unavailable",
+  };
   expect(outdatedStatus).toMatchObject({
+    httpsManagement,
     managementWork,
     reverseProxyWarning: {
       code: "REVERSE_PROXY_OUTDATED",
@@ -683,12 +691,17 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "rewritten-path",
     "rewritten-query",
     "rewritten-method",
-  ] as const)
-    await expect(refreshStatus()).resolves.toMatchObject({
+  ] as const) {
+    const result = await refreshStatus();
+    expect(result).toMatchObject({
+      httpsManagement,
       reverseProxyWarning: { code: "REVERSE_PROXY_UNKNOWN" },
     });
+    expect(JSON.stringify(result)).not.toMatch(/private\/tls|token=fixture/);
+  }
   failure = undefined;
   await expect(refreshStatus()).resolves.toMatchObject({
+    httpsManagement,
     reverseProxyWarning: null,
   });
   failure = "tls";

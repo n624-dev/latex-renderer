@@ -1,25 +1,40 @@
+import { createHash, randomBytes } from "node:crypto";
 import { validateServerIngressReview } from "./ingress-review.mjs";
 import { URL } from "node:url";
 import { validateLanHttpsProvider } from "./lan-https.mjs";
 import {
   renderGatewayRateZones,
   renderPublicLocations,
+  zoneSuffix,
 } from "./public-routing-nginx.mjs";
 
 export const LAN_HTTPS_BACKEND_PORT = 3180;
 
 export function wrapManagedIngressNginx(server) {
+  return wrapIngress(server);
+}
+
+function wrapIngress(server, directory = null) {
+  const runtime = directory ?? "/run/latex-renderer-ingress";
+  const temp = directory ?? "/var/lib/latex-renderer/ingress";
   return `# Managed LaTeX Renderer HTTPS; independent of co-hosted nginx.service.
 # systemd sets the same non-root master/worker identity.
 worker_processes 1;
-pid /run/latex-renderer-ingress/nginx.pid;
+pid ${runtime}/nginx.pid;
 error_log stderr warn;
 events { worker_connections 256; }
 http {
 access_log off;
 include /etc/nginx/mime.types;
-client_body_temp_path /var/lib/latex-renderer/ingress/client;
-proxy_temp_path /var/lib/latex-renderer/ingress/proxy;
+client_body_temp_path ${temp}/client;
+proxy_temp_path ${temp}/proxy;${
+    directory
+      ? `
+fastcgi_temp_path ${temp}/fastcgi;
+uwsgi_temp_path ${temp}/uwsgi;
+scgi_temp_path ${temp}/scgi;`
+      : ""
+  }
 ${server}
 }
 `;
@@ -36,7 +51,7 @@ export function renderServerIngressNginx(input) {
   const review = validateServerIngressReview(input);
   if (review.mode !== "standalone" || review.tlsProvider !== "custom")
     throw new Error("Nginx rendering requires standalone/custom ingress");
-  return renderIngress(review, false);
+  return renderIngress(review);
 }
 
 // The TLS bridge is the only public listener. The existing route policy runs
@@ -54,18 +69,121 @@ export function renderLanHttpsBackendNginx(input, provider) {
     throw new Error(
       "LAN backend requires matching automatic LAN ingress and provider settings",
     );
-  return renderIngress(review, true);
+  return renderIngress(review);
 }
 
-function renderIngress(review, lanBackend) {
+// Only the management recognizer needs the pre-versioned standalone bytes.
+export function renderLegacyIngressNginx(input) {
+  const review = validateServerIngressReview(input);
+  if (review.mode !== "standalone")
+    throw new Error("Standalone ingress required");
+  return wrapIngress(renderIngress(review, { versioned: false }));
+}
+
+// The caller will reserve the port and create an exclusive private directory.
+// No caller-supplied path or Nginx text enters the candidate.
+export function renderIngressCandidate(input, port) {
+  return planIngressCandidate(input, port).nginx;
+}
+
+export function planIngressCandidate(input, port) {
+  const review = validateServerIngressReview(input);
+  if (
+    review.mode !== "standalone" ||
+    !Number.isInteger(port) ||
+    port < 49152 ||
+    port > 65535 ||
+    port === Number(new URL(review.publicOrigin).port)
+  )
+    throw new Error(
+      "Candidate requires standalone ingress and a distinct high port",
+    );
+  const directory = `/run/latex-renderer-ingress-candidate-${port}`;
+  // A custom LAN probe needs the same family as its reviewed source address.
+  const host =
+    review.tlsProvider === "custom" &&
+    review.accessScope === "lan" &&
+    review.listenAddress.includes(":")
+      ? "::1"
+      : "127.0.0.1";
+  const endpoint = `${host === "::1" ? "[::1]" : host}:${port}`;
+  return {
+    directory,
+    host,
+    port,
+    nginx: wrapIngress(renderIngress(review, { endpoint }), directory),
+  };
+}
+
+export function ingressProbeAddress(address) {
+  const numeric = address.includes(":")
+    ? new URL("http://[" + address + "]").hostname.slice(1, -1)
+    : address;
+  return numeric === "0.0.0.0"
+    ? "127.0.0.1"
+    : numeric === "::"
+      ? "::1"
+      : numeric;
+}
+
+// Hash the complete production template before adding any proof directives.
+// Candidate endpoints and temporary paths never enter this calculation.
+function templateMarker(review) {
+  return createHash("sha256")
+    .update(wrapIngress(renderTemplate(review)))
+    .digest("hex");
+}
+
+const proofHeader = "X-Latex-Renderer-Template";
+
+// One response from boundedIngressRequest, using its distinct header values.
+// The caller must independently verify the local denial and serving worker.
+export function ingressTemplateChallenge(input) {
+  const review = validateServerIngressReview(input);
+  if (review.mode !== "standalone")
+    throw new Error("Standalone ingress required");
+  const marker = templateMarker(review);
+  const nonce = randomBytes(16).toString("hex");
+  const until = globalThis.performance.now() + 12000;
+  let used = false;
+  return {
+    headers: { [proofHeader]: marker + ":" + nonce },
+    matches(response) {
+      if (used) return false;
+      used = true;
+      const values = response?.headers?.[proofHeader.toLowerCase()];
+      return (
+        globalThis.performance.now() < until &&
+        response?.status === 421 &&
+        Array.isArray(values) &&
+        values.length === 1 &&
+        values[0] === nonce
+      );
+    },
+  };
+}
+
+function renderIngress(review, { versioned = true, endpoint = null } = {}) {
+  return renderTemplate(review, {
+    versioned,
+    endpoint,
+    marker: versioned ? templateMarker(review) : null,
+  });
+}
+
+function renderTemplate(
+  review,
+  { versioned = true, endpoint = null, marker = null } = {},
+) {
+  const lanBackend = review.tlsProvider === "automatic";
+  const suffix = zoneSuffix(versioned);
   const origin = new URL(review.publicOrigin);
   const hostname = origin.hostname;
   // URL allows unusual DNS spellings; restrict the configuration grammar.
   if (!/^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])$/i.test(hostname))
     throw new Error("Ingress hostname cannot be represented safely in Nginx");
-  const address = review.listenAddress.includes(":")
-    ? `[${review.listenAddress}]`
-    : review.listenAddress;
+  const ipv6 = review.listenAddress.includes(":");
+  const address = ipv6 ? `[${review.listenAddress}]` : review.listenAddress;
   const networks =
     review.accessScope === "internet"
       ? ["0.0.0.0/0", "::/0"]
@@ -73,9 +191,30 @@ function renderIngress(review, lanBackend) {
         ? ["127.0.0.0/8", "::1/128"]
         : review.allowedNetworks;
   const peer = lanBackend ? "$remote_addr" : "$realip_remote_addr";
-  const listener = lanBackend
+  endpoint ??= lanBackend
     ? `127.0.0.1:${LAN_HTTPS_BACKEND_PORT}`
-    : `${address}:${origin.port || 443} ssl http2`;
+    : `${address}:${origin.port || 443}`;
+  const listener = lanBackend ? endpoint : `${endpoint} ssl http2`;
+  const proofMap = marker
+    ? `geo ${peer} $latex_renderer_local_probe {
+  default 0;
+  ${ingressProbeAddress(review.listenAddress)} 1;
+}
+map "$latex_renderer_local_probe:$http_x_latex_renderer_template" $latex_renderer_nonce {
+  default "";
+  "~^1:${marker}:([0-9a-f]{32})$" $1;
+}
+`
+    : "";
+  const denial = marker
+    ? `if ($host != ${hostname}) {
+    set $latex_renderer_proof $latex_renderer_nonce;
+    return 421;
+  }
+  add_header ${proofHeader} $latex_renderer_proof always;
+  proxy_set_header ${proofHeader} "";
+  proxy_hide_header ${proofHeader};`
+    : `if ($host != ${hostname}) { return 421; }`;
   const tls = lanBackend
     ? `  set_real_ip_from 127.0.0.1;
   real_ip_header X-Latex-Renderer-Lan-Peer;
@@ -92,23 +231,23 @@ geo ${peer} $latex_renderer_ingress_allowed {
   default 0;
 ${networks.map((network) => `  ${network} 1;`).join("\n")}
 }
-limit_conn_zone ${peer} zone=latex_renderer_connections:10m;
-limit_req_zone ${peer} zone=latex_renderer_login:10m rate=5r/m;
-${renderGatewayRateZones(peer)}
+limit_conn_zone ${peer} zone=latex_renderer_connections${suffix}:10m;
+limit_req_zone ${peer} zone=latex_renderer_login${suffix}:10m rate=5r/m;
+${renderGatewayRateZones(peer, versioned)}
 
-server {
+${proofMap}server {
   listen ${listener};
   server_name ${hostname};
 ${tls}
-  if ($latex_renderer_ingress_allowed = 0) { return 403; }
-  if ($host != ${hostname}) { return 421; }
+  ${marker ? 'set $latex_renderer_proof "";\n  ' : ""}if ($latex_renderer_ingress_allowed = 0) { return 403; }
+  ${denial}
   add_header Strict-Transport-Security "max-age=63072000" always;
   client_max_body_size 220m;
   client_body_timeout 60s;
   client_header_timeout 20s;
   keepalive_timeout 30s;
   send_timeout 360s;
-  limit_conn latex_renderer_connections 20;
+  limit_conn latex_renderer_connections${suffix} 20;
   limit_conn_status 429;
   limit_req_status 429;
   proxy_set_header Host ${origin.host};
@@ -124,7 +263,7 @@ ${tls}
   proxy_connect_timeout 5s;
   proxy_send_timeout 120s;
   proxy_read_timeout 360s;
-${renderPublicLocations()}
+${renderPublicLocations(versioned)}
 }
 `;
 }

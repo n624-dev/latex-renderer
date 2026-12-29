@@ -1,6 +1,31 @@
 // Construct only the selected catalog, including in single-file client bundles.
 const catalogs = {
   en: () => ({
+    returnSafety:
+      "Use a private, unrecorded root terminal. For OIDC, disable edge logging of bodies, queries, headers and responses first.",
+    returnChoice:
+      "Type {policy} for the previous sign-in policy or {retained} for the confirmed previous OIDC secret. Input is hidden. Ctrl+C cancels before approval.",
+    returnOwner:
+      "Enter the ID of an active owner registered with the destination OIDC provider.",
+    returnPairing:
+      "In a private window, open /login/recovery/ on the trusted public site. Verify the HTTPS host and port before entering the one-time code. Check the provider address before signing in.",
+    returnApprove:
+      "{choice} will use {mode} for sign-in. To approve, type exactly {word}",
+    returnCancelled: "Cancelled or timed out. Start a new review to retry.",
+    returnDone:
+      "Return complete. Test a fresh owner sign-in in a private window.",
+    oidcHelp:
+      "Use status to check OIDC secrets. In a terminal, start confirm before signing in again as owner. Use discard to delete the previous local copy.",
+    oidcSignIn:
+      "Sign in now as {owner} with OIDC in a private window. Press Enter within five minutes.",
+    oidcApprove: "Confirm this sign-in for the current OIDC secret?",
+    oidcDiscard: "Delete the previous local copy only?",
+    oidcLeak:
+      "If a secret leaks, revoke it at the provider immediately. Discard the retained copy locally.",
+    oidcConfirmed: "Current OIDC secret confirmed.",
+    oidcUnconfirmed: "Current OIDC secret unconfirmed.",
+    oidcRetained: "Previous secret retained since {since}.",
+    oidcEmpty: "No previous secret retained.",
     listOneOffSources: "List one-off Sources, newest first.",
     sourceFileName: "Search by file name or path.",
     sourceProject: "Search by project name or ID.",
@@ -205,6 +230,12 @@ const catalogs = {
     serverStatus:
       "Inspect pending work, services, missing credentials, warnings and output mode without starting services.",
     recover: "Finish or undo an interrupted setup change.",
+    ingressPolicy:
+      "Set the policy for automatic HTTPS updates. This command leaves Nginx unchanged.",
+    ingressManaged: "Setup manages HTTPS. Updates are enabled.",
+    ingressDisabled: "Automatic HTTPS updates are disabled.",
+    ingressConfirm: "Confirm once with adopt to let setup manage HTTPS.",
+    ingressUnmanaged: "HTTPS is ineligible or ownership could not be verified.",
     backupPolicy: "Review and confirm the initial backup deletion policy.",
     prepareOwner:
       "Prepare an existing owner for a new sign-in method. Without {approval}, only a preview is shown.",
@@ -333,6 +364,33 @@ const catalogs = {
       "Set {field} to 5–1440 minutes, or 0 to disable it. New jobs are rejected if resource shortages prevent all jobs from starting for that long.",
   }),
   ja: () => ({
+    returnSafety:
+      "root 専用の非公開の端末を使い、端末の記録を止めてください。OIDC では事前にエッジでの本文、クエリ、ヘッダー、応答の記録も止めてください。",
+    returnChoice:
+      "以前のログイン設定に戻すには {policy}、確認済みの以前の OIDC シークレットに戻すには {retained} を入力します。入力は表示されません。承認前は Ctrl+C で中止できます。",
+    returnOwner:
+      "復帰先の OIDC プロバイダーに登録済みの有効な所有者の ID を入力してください。",
+    returnPairing:
+      "プライベートウィンドウで信頼できる公開サイトの /login/recovery/ を開きます。HTTPS のホストとポートを照合してから使い捨てコードを入力し、ログイン前にプロバイダーのアドレスを確認してください。",
+    returnApprove:
+      "{choice} の復帰後のログイン方法は {mode} です。承認する場合は次のとおり入力してください。 {word}",
+    returnCancelled:
+      "中止または時間切れです。再試行するには最初から確認してください。",
+    returnDone:
+      "復帰しました。プライベートウィンドウで所有者として新たにログインできるか確認してください。",
+    oidcHelp:
+      "status で OIDC の状態を確認します。端末で confirm を実行し、所有者が新たにログインした後に承認します。discard は以前のシークレットのローカルコピーを削除します。",
+    oidcSignIn:
+      "プライベートウィンドウで {owner} として OIDC にログインし、5 分以内に Enter を押してください。",
+    oidcApprove:
+      "今回のログインで現在の OIDC シークレットを確認済みにしますか？",
+    oidcDiscard: "以前のローカルコピーだけを削除しますか？",
+    oidcLeak:
+      "漏えいしたシークレットは直ちにプロバイダーで失効させ、ローカルに保管したコピーを削除してください。",
+    oidcConfirmed: "現在の OIDC シークレットは確認済みです。",
+    oidcUnconfirmed: "現在の OIDC シークレットは未確認です。",
+    oidcRetained: "以前のシークレットの保管開始日時は {since} です。",
+    oidcEmpty: "以前のシークレットは保管されていません。",
     listOneOffSources: "単発変換の入力を新しい順に表示します。",
     sourceFileName: "ファイル名またはパスで検索します。",
     sourceProject: "プロジェクト名またはIDで検索します。",
@@ -552,6 +610,14 @@ const catalogs = {
     serverStatus:
       "サービスを起動せずに、保留中の作業、サービスの状態、不足している認証情報、警告、出力モードを確認します。",
     recover: "中断された設定変更を完了するか、元に戻します。",
+    ingressPolicy:
+      "HTTPS 設定の自動更新方針を選びます。この操作では Nginx の設定は変わりません。",
+    ingressManaged:
+      "セットアップが HTTPS を管理しています。自動更新は有効です。",
+    ingressDisabled: "HTTPS 設定の自動更新は無効です。",
+    ingressConfirm:
+      "セットアップに HTTPS の管理を任せるには、初回のみ adopt で確認してください。",
+    ingressUnmanaged: "対象外か、HTTPS の管理元を確認できません。",
     backupPolicy: "初回のバックアップ削除方針を確認して承認します。",
     prepareOwner:
       "既存の所有者が新しい方法でログインできるようにします。{approval} を省略するとプレビューだけを表示します。",
@@ -691,6 +757,29 @@ const catalogs = {
       "{field} には 5～1440 分を指定します。資源不足でどのジョブも開始できない状態がその時間続くと新規ジョブを拒否しますが、0 を指定するとこの制限を無効にできます。",
   }),
   "zh-CN": () => ({
+    returnSafety:
+      "请使用私密且不记录会话的 root 终端。使用 OIDC 前，先禁止边缘节点记录正文、查询参数、标头和响应。",
+    returnChoice:
+      "输入 {policy} 恢复先前的登录策略，或输入 {retained} 恢复已确认的上一个 OIDC 密钥。输入内容不可见。批准前可按 Ctrl+C 取消。",
+    returnOwner: "输入已在目标 OIDC 提供商注册的有效所有者 ID。",
+    returnPairing:
+      "在隐私窗口中打开可信公共站点的 /login/recovery/。核对 HTTPS 主机和端口后再输入一次性代码。登录前请核对提供商地址。",
+    returnApprove:
+      "{choice} 恢复后的登录方式为 {mode}。如要批准，请准确输入 {word}",
+    returnCancelled: "已取消或超时。请重新审核后再试。",
+    returnDone: "已恢复。请在隐私窗口中以所有者身份重新登录进行验证。",
+    oidcHelp:
+      "用 status 查看 OIDC 状态。在终端运行 confirm，所有者重新登录后再确认。用 discard 删除上一个密钥的本地副本。",
+    oidcSignIn:
+      "请立即在隐私窗口中以 {owner} 身份通过 OIDC 登录，并在五分钟内按 Enter。",
+    oidcApprove: "用这次登录确认当前 OIDC 密钥吗？",
+    oidcDiscard: "仅删除上一个本地副本吗？",
+    oidcLeak:
+      "如果密钥泄露，请立即在提供商处撤销该密钥，并删除本地保留的副本。",
+    oidcConfirmed: "已确认当前 OIDC 密钥。",
+    oidcUnconfirmed: "尚未确认当前 OIDC 密钥。",
+    oidcRetained: "从 {since} 起保留了上一个密钥。",
+    oidcEmpty: "未保留上一个密钥。",
     listOneOffSources: "按从新到旧的顺序列出单次渲染的输入。",
     sourceFileName: "按文件名或路径搜索。",
     sourceProject: "按项目名称或 ID 搜索。",
@@ -872,6 +961,11 @@ const catalogs = {
     serverStatus:
       "无需启动服务即可查看待办任务、服务状态、缺失的凭据、警告和输出模式。",
     recover: "完成或撤销中断的设置更改。",
+    ingressPolicy: "设置 HTTPS 配置自动更新策略。此命令不会更改 Nginx。",
+    ingressManaged: "安装程序管理 HTTPS，已启用自动更新。",
+    ingressDisabled: "已停用 HTTPS 配置自动更新。",
+    ingressConfirm: "首次使用 adopt 确认将 HTTPS 交给安装程序管理。",
+    ingressUnmanaged: "HTTPS 不符合条件或无法验证管理方。",
     backupPolicy: "检查并确认初始备份删除策略。",
     prepareOwner:
       "为现有所有者准备新的登录方式。不指定 {approval} 时只显示预览。",
@@ -975,6 +1069,31 @@ const catalogs = {
       "请将 {field} 设为 5 至 1440 分钟，设为 0 可关闭限制。如果资源不足导致所有作业在这段时间内都无法启动，服务器将拒绝新作业。",
   }),
   ko: () => ({
+    returnSafety:
+      "기록되지 않는 비공개 root 터미널을 사용하세요. OIDC를 사용하기 전에 에지에서 본문, 쿼리, 헤더, 응답 기록을 끄세요.",
+    returnChoice:
+      "이전 로그인 정책으로 돌아가려면 {policy}, 확인된 이전 OIDC 보안 비밀로 돌아가려면 {retained}를 입력하세요. 입력은 표시되지 않습니다. 승인 전에는 Ctrl+C로 취소할 수 있습니다.",
+    returnOwner: "대상 OIDC 공급자에 등록된 활성 소유자의 ID를 입력하세요.",
+    returnPairing:
+      "비공개 창에서 신뢰할 수 있는 공개 사이트의 /login/recovery/ 를 여세요. HTTPS 호스트와 포트를 확인한 후 일회용 코드를 입력하세요. 로그인 전에 공급자 주소를 확인하세요.",
+    returnApprove:
+      "{choice} 복구 후 로그인 방식은 {mode}입니다. 승인하려면 다음을 정확히 입력하세요. {word}",
+    returnCancelled:
+      "취소되었거나 시간이 초과되었습니다. 다시 시도하려면 새로 검토하세요.",
+    returnDone:
+      "복구했습니다. 비공개 창에서 소유자로 다시 로그인해 확인하세요.",
+    oidcHelp:
+      "status 로 OIDC 상태를 확인하세요. 터미널에서 confirm 을 실행하고 소유자가 새로 로그인한 후 승인하세요. discard 는 이전 보안 비밀의 로컬 복사본을 삭제합니다.",
+    oidcSignIn:
+      "지금 비공개 창에서 {owner} 계정으로 OIDC에 로그인하고 5분 이내에 Enter를 누르세요.",
+    oidcApprove: "이번 로그인으로 현재 OIDC 보안 비밀을 확인하시겠습니까?",
+    oidcDiscard: "이전 로컬 복사본만 삭제하시겠습니까?",
+    oidcLeak:
+      "보안 비밀이 유출되면 즉시 공급자에서 폐기하고 로컬에 보관된 복사본을 삭제하세요.",
+    oidcConfirmed: "현재 OIDC 보안 비밀이 확인되었습니다.",
+    oidcUnconfirmed: "현재 OIDC 보안 비밀이 확인되지 않았습니다.",
+    oidcRetained: "{since}부터 이전 보안 비밀을 보관 중입니다.",
+    oidcEmpty: "보관된 이전 보안 비밀이 없습니다.",
     listOneOffSources: "일회성 변환의 입력을 최신순으로 표시합니다.",
     sourceFileName: "파일 이름이나 경로로 검색합니다.",
     sourceProject: "프로젝트 이름이나 ID로 검색합니다.",
@@ -1183,6 +1302,14 @@ const catalogs = {
     serverStatus:
       "서비스를 시작하지 않고 대기 작업, 서비스 상태, 누락된 인증 정보, 경고와 출력 모드를 확인합니다.",
     recover: "중단된 설정 변경을 완료하거나 되돌립니다.",
+    ingressPolicy:
+      "HTTPS 설정 자동 업데이트 정책을 선택합니다. 이 명령은 Nginx를 변경하지 않습니다.",
+    ingressManaged:
+      "설치 프로그램이 HTTPS를 관리합니다. 자동 업데이트가 켜져 있습니다.",
+    ingressDisabled: "HTTPS 설정 자동 업데이트가 꺼져 있습니다.",
+    ingressConfirm:
+      "설치 프로그램에 HTTPS 관리를 맡기려면 처음 한 번 adopt로 확인하세요.",
+    ingressUnmanaged: "HTTPS가 대상이 아니거나 관리 주체를 확인할 수 없습니다.",
     backupPolicy: "초기 백업 삭제 정책을 검토하고 확인합니다.",
     prepareOwner:
       "기존 소유자의 새 로그인 방법을 준비합니다. {approval} 옵션을 생략하면 미리보기만 표시합니다.",
@@ -1315,6 +1442,32 @@ const catalogs = {
       "{field} 값은 5분에서 1440분 사이로 설정하며 0으로 설정하면 제한이 해제됩니다. 자원 부족으로 이 시간 동안 어떤 작업도 시작하지 못하면 새 작업을 거부합니다.",
   }),
   es: () => ({
+    returnSafety:
+      "Usa una terminal privada de root sin grabación. Para OIDC, desactiva antes el registro de cuerpos, consultas, cabeceras y respuestas en el perímetro.",
+    returnChoice:
+      "Escribe {policy} para recuperar la política de acceso anterior o {retained} para recuperar el secreto OIDC anterior confirmado. La entrada está oculta. Ctrl+C cancela antes de aprobar.",
+    returnOwner:
+      "Introduce el ID de un propietario activo registrado con el proveedor OIDC de destino.",
+    returnPairing:
+      "En una ventana privada, abre /login/recovery/ en el sitio público de confianza. Verifica el host y el puerto HTTPS antes de introducir el código de un solo uso. Comprueba la dirección del proveedor antes de iniciar sesión.",
+    returnApprove:
+      "Tras {choice}, el método de acceso será {mode}. Para aprobar, escribe exactamente {word}",
+    returnCancelled:
+      "Se canceló o se agotó el tiempo. Inicia una nueva revisión para reintentar.",
+    returnDone:
+      "Restauración completada. Prueba un nuevo inicio de sesión como propietario en una ventana privada.",
+    oidcHelp:
+      "Consulta OIDC con status. En la terminal, usa confirm para aprobar un nuevo inicio de sesión del propietario o discard para borrar la copia local anterior.",
+    oidcSignIn:
+      "Inicia sesión ahora como {owner} con OIDC en una ventana privada y pulsa Enter en cinco minutos.",
+    oidcApprove: "¿Confirmar el secreto OIDC actual con este inicio de sesión?",
+    oidcDiscard: "¿Borrar solo la copia local anterior?",
+    oidcLeak:
+      "Si se filtra un secreto, revócalo de inmediato en el proveedor. Elimina la copia local guardada.",
+    oidcConfirmed: "Secreto OIDC actual confirmado.",
+    oidcUnconfirmed: "Secreto OIDC actual sin confirmar.",
+    oidcRetained: "Se guarda el secreto anterior desde {since}.",
+    oidcEmpty: "No se guarda ningún secreto anterior.",
     listOneOffSources:
       "Muestra las fuentes de conversiones individuales, primero las más recientes.",
     sourceFileName: "Busca por nombre o ruta de archivo.",
@@ -1533,6 +1686,16 @@ const catalogs = {
     serverStatus:
       "Consulta tareas pendientes, servicios, credenciales ausentes, avisos y modo de salida sin iniciar servicios.",
     recover: "Completa o deshaz un cambio de configuración interrumpido.",
+    ingressPolicy:
+      "Define la política de actualización automática de HTTPS. Este comando no modifica Nginx.",
+    ingressManaged:
+      "El instalador gestiona HTTPS. Las actualizaciones automáticas están activadas.",
+    ingressDisabled:
+      "Las actualizaciones automáticas de HTTPS están desactivadas.",
+    ingressConfirm:
+      "Confirma una vez con adopt para que el instalador gestione HTTPS.",
+    ingressUnmanaged:
+      "HTTPS no cumple los requisitos o no se pudo verificar quién lo gestiona.",
     backupPolicy:
       "Revisa y confirma la política inicial de eliminación de copias.",
     prepareOwner:
@@ -1668,6 +1831,32 @@ const catalogs = {
       "Configura {field} entre 5 y 1440 minutos, o usa 0 para desactivarlo. Se rechazan los trabajos nuevos si la falta de recursos impide iniciar cualquier trabajo durante ese tiempo.",
   }),
   pt: () => ({
+    returnSafety:
+      "Use um terminal privado de root sem gravação. Para OIDC, desative antes o registro de corpos, consultas, cabeçalhos e respostas na borda.",
+    returnChoice:
+      "Digite {policy} para restaurar a política de login anterior ou {retained} para restaurar o segredo OIDC anterior confirmado. A entrada fica oculta. Ctrl+C cancela antes da aprovação.",
+    returnOwner:
+      "Digite o ID de um proprietário ativo registrado no provedor OIDC de destino.",
+    returnPairing:
+      "Em uma janela privada, abra /login/recovery/ no site público confiável. Confira o host e a porta HTTPS antes de inserir o código de uso único. Confira o endereço do provedor antes de entrar.",
+    returnApprove:
+      "Após {choice}, o login será por {mode}. Para aprovar, digite exatamente {word}",
+    returnCancelled:
+      "Operação cancelada ou tempo esgotado. Inicie uma nova revisão para tentar de novo.",
+    returnDone:
+      "Restauração concluída. Teste um novo login como proprietário em uma janela privada.",
+    oidcHelp:
+      "Consulte o OIDC com status. No terminal, use confirm para aprovar um novo login do proprietário ou discard para excluir a cópia local anterior.",
+    oidcSignIn:
+      "Entre agora como {owner} com OIDC em uma janela privativa e pressione Enter em até cinco minutos.",
+    oidcApprove: "Confirmar o segredo OIDC atual com este login?",
+    oidcDiscard: "Excluir apenas a cópia local anterior?",
+    oidcLeak:
+      "Se um segredo vazar, revogue-o imediatamente no provedor. Exclua a cópia local armazenada.",
+    oidcConfirmed: "Segredo OIDC atual confirmado.",
+    oidcUnconfirmed: "Segredo OIDC atual não confirmado.",
+    oidcRetained: "Segredo anterior guardado desde {since}.",
+    oidcEmpty: "Nenhum segredo anterior guardado.",
     listOneOffSources:
       "Liste as fontes de conversões avulsas, das mais recentes para as mais antigas.",
     sourceFileName: "Pesquise pelo nome ou caminho do arquivo.",
@@ -1882,6 +2071,15 @@ const catalogs = {
     serverStatus:
       "Confira pendências, serviços, credenciais ausentes, alertas e modo de saída sem iniciar serviços.",
     recover: "Conclua ou desfaça uma alteração de configuração interrompida.",
+    ingressPolicy:
+      "Defina a política de atualização automática do HTTPS. Este comando não altera o Nginx.",
+    ingressManaged:
+      "O instalador gerencia o HTTPS. As atualizações automáticas estão ativadas.",
+    ingressDisabled: "As atualizações automáticas do HTTPS estão desativadas.",
+    ingressConfirm:
+      "Confirme uma vez com adopt para permitir que o instalador gerencie o HTTPS.",
+    ingressUnmanaged:
+      "O HTTPS não atende aos requisitos ou não foi possível verificar quem o gerencia.",
     backupPolicy:
       "Revise e confirme a política inicial de exclusão de backups.",
     prepareOwner:
@@ -2016,6 +2214,32 @@ const catalogs = {
       "Defina {field} entre 5 e 1440 minutos ou use 0 para desativar o limite. Novos trabalhos serão recusados se a falta de recursos impedir o início de qualquer trabalho durante esse período.",
   }),
   fr: () => ({
+    returnSafety:
+      "Utilisez un terminal root privé sans enregistrement. Pour OIDC, désactivez d’abord la journalisation des corps, paramètres de requête, en-têtes et réponses sur les serveurs en périphérie.",
+    returnChoice:
+      "Saisissez {policy} pour rétablir la politique de connexion précédente ou {retained} pour rétablir le secret OIDC précédent confirmé. La saisie est masquée. Ctrl+C annule avant validation.",
+    returnOwner:
+      "Saisissez l’ID d’un propriétaire actif inscrit auprès du fournisseur OIDC cible.",
+    returnPairing:
+      "Dans une fenêtre privée, ouvrez /login/recovery/ sur le site public de confiance. Vérifiez l’hôte et le port HTTPS avant de saisir le code à usage unique. Vérifiez l’adresse du fournisseur avant de vous connecter.",
+    returnApprove:
+      "Après {choice}, la connexion se fera par {mode}. Pour valider, saisissez exactement {word}",
+    returnCancelled:
+      "Annulation ou délai dépassé. Recommencez la vérification pour réessayer.",
+    returnDone:
+      "Rétablissement terminé. Testez une nouvelle connexion du propriétaire dans une fenêtre privée.",
+    oidcHelp:
+      "Consultez l’état OIDC avec status. Dans un terminal, utilisez confirm pour valider une nouvelle connexion du propriétaire ou discard pour supprimer la copie locale précédente.",
+    oidcSignIn:
+      "Connectez-vous maintenant via OIDC en tant que {owner} dans une fenêtre privée et appuyez sur Entrée sous cinq minutes.",
+    oidcApprove: "Confirmer le secret OIDC actuel avec cette connexion ?",
+    oidcDiscard: "Supprimer uniquement la copie locale précédente ?",
+    oidcLeak:
+      "En cas de fuite, révoquez immédiatement le secret chez le fournisseur. Supprimez la copie locale conservée.",
+    oidcConfirmed: "Secret OIDC actuel confirmé.",
+    oidcUnconfirmed: "Secret OIDC actuel non confirmé.",
+    oidcRetained: "Secret précédent conservé depuis {since}.",
+    oidcEmpty: "Aucun secret précédent conservé.",
     listOneOffSources:
       "Affichez les sources des conversions ponctuelles, les plus récentes en premier.",
     sourceFileName: "Recherchez par nom ou chemin de fichier.",
@@ -2246,6 +2470,15 @@ const catalogs = {
       "Consultez les tâches en attente, les services, les identifiants manquants, les alertes et le mode de sortie sans démarrer les services.",
     recover:
       "Terminez ou annulez une modification de configuration interrompue.",
+    ingressPolicy:
+      "Définissez la politique de mise à jour automatique de HTTPS. Cette commande ne modifie pas Nginx.",
+    ingressManaged:
+      "Le programme d’installation gère HTTPS. Les mises à jour automatiques sont activées.",
+    ingressDisabled: "Les mises à jour automatiques de HTTPS sont désactivées.",
+    ingressConfirm:
+      "Confirmez une fois avec adopt pour confier HTTPS au programme d’installation.",
+    ingressUnmanaged:
+      "HTTPS ne remplit pas les conditions ou sa gestion n’a pas pu être vérifiée.",
     backupPolicy:
       "Vérifiez et confirmez la règle initiale de suppression des sauvegardes.",
     prepareOwner:
@@ -2389,6 +2622,32 @@ const catalogs = {
       "Réglez {field} entre 5 et 1440 minutes, ou sur 0 pour désactiver la limite. Les nouvelles tâches sont refusées si le manque de ressources empêche toute tâche de démarrer pendant cette durée.",
   }),
   de: () => ({
+    returnSafety:
+      "Verwenden Sie ein privates Root-Terminal ohne Aufzeichnung. Schalten Sie für OIDC vorab die Protokollierung von Inhalten, Abfrageparametern, Headern und Antworten am Netzrand aus.",
+    returnChoice:
+      "Geben Sie {policy} für die vorherige Anmelderichtlinie oder {retained} für das bestätigte vorherige OIDC-Geheimnis ein. Die Eingabe bleibt verborgen. Vor der Freigabe bricht Ctrl+C ab.",
+    returnOwner:
+      "Geben Sie die ID eines aktiven Inhabers ein, der beim Zielanbieter für OIDC registriert ist.",
+    returnPairing:
+      "Öffnen Sie /login/recovery/ auf der vertrauenswürdigen öffentlichen Website in einem privaten Fenster. Prüfen Sie HTTPS-Host und Port vor Eingabe des Einmalcodes und die Anbieteradresse vor der Anmeldung.",
+    returnApprove:
+      "Nach {choice} erfolgt die Anmeldung über {mode}. Geben Sie zur Freigabe genau Folgendes ein. {word}",
+    returnCancelled:
+      "Abbruch oder Zeitüberschreitung. Starten Sie die Prüfung erneut.",
+    returnDone:
+      "Wiederherstellung abgeschlossen. Testen Sie eine neue Anmeldung als Inhaber in einem privaten Fenster.",
+    oidcHelp:
+      "Mit status prüfen Sie den OIDC-Status. Im Terminal bestätigt confirm eine neue Anmeldung des Inhabers. Mit discard löschen Sie die vorherige lokale Kopie.",
+    oidcSignIn:
+      "Melden Sie sich jetzt im privaten Fenster als {owner} über OIDC an und drücken Sie innerhalb von fünf Minuten die Eingabetaste.",
+    oidcApprove: "Das aktuelle OIDC-Geheimnis mit dieser Anmeldung bestätigen?",
+    oidcDiscard: "Nur die vorherige lokale Kopie löschen?",
+    oidcLeak:
+      "Widerrufen Sie ein offengelegtes Geheimnis sofort beim Anbieter. Löschen Sie die gespeicherte lokale Kopie.",
+    oidcConfirmed: "Aktuelles OIDC-Geheimnis bestätigt.",
+    oidcUnconfirmed: "Aktuelles OIDC-Geheimnis unbestätigt.",
+    oidcRetained: "Vorheriges Geheimnis seit {since} gespeichert.",
+    oidcEmpty: "Kein vorheriges Geheimnis gespeichert.",
     listOneOffSources:
       "Listen Sie die Quellen einzelner Konvertierungen auf, die neuesten zuerst.",
     sourceFileName: "Suchen Sie nach Dateiname oder Pfad.",
@@ -2628,6 +2887,15 @@ const catalogs = {
       "Prüfen Sie offene Aufgaben, Dienste, fehlende Zugangsdaten, Warnungen und Ausgabemodus, ohne Dienste zu starten.",
     recover:
       "Schließen Sie eine unterbrochene Änderung ab oder machen Sie sie rückgängig.",
+    ingressPolicy:
+      "Automatische Updates der HTTPS-Konfiguration festlegen. Dieser Befehl ändert Nginx nicht.",
+    ingressManaged:
+      "Das Setup verwaltet HTTPS. Automatische Updates sind aktiviert.",
+    ingressDisabled: "Automatische HTTPS-Updates sind deaktiviert.",
+    ingressConfirm:
+      "Bestätigen Sie einmal mit adopt, dass das Setup HTTPS verwalten darf.",
+    ingressUnmanaged:
+      "HTTPS ist ungeeignet oder die Verwaltung konnte nicht geprüft werden.",
     backupPolicy:
       "Prüfen und bestätigen Sie die anfänglichen Löschregeln für Sicherungen.",
     prepareOwner:
@@ -2777,6 +3045,32 @@ const catalogs = {
       "Setzen Sie {field} auf 5 bis 1440 Minuten oder zum Deaktivieren auf 0. Kann wegen Ressourcenmangels so lange kein Auftrag starten, werden neue Aufträge abgelehnt.",
   }),
   it: () => ({
+    returnSafety:
+      "Usa un terminale root privato senza registrazione. Per OIDC, disattiva prima la registrazione di corpi, query, intestazioni e risposte sui proxy perimetrali.",
+    returnChoice:
+      "Digita {policy} per ripristinare i criteri di accesso precedenti o {retained} per il segreto OIDC precedente confermato. L’input è nascosto. Ctrl+C annulla prima dell’approvazione.",
+    returnOwner:
+      "Inserisci l’ID di un proprietario attivo registrato presso il provider OIDC di destinazione.",
+    returnPairing:
+      "Apri /login/recovery/ sul sito pubblico attendibile in una finestra privata. Verifica host e porta HTTPS prima di inserire il codice monouso. Controlla l’indirizzo del provider prima di accedere.",
+    returnApprove:
+      "Dopo {choice}, l’accesso avverrà tramite {mode}. Per approvare, digita esattamente {word}",
+    returnCancelled:
+      "Operazione annullata o tempo scaduto. Ripeti la verifica per riprovare.",
+    returnDone:
+      "Ripristino completato. Prova un nuovo accesso come proprietario in una finestra privata.",
+    oidcHelp:
+      "Controlla OIDC con status. Nel terminale usa confirm per approvare un nuovo accesso del proprietario o discard per eliminare la copia locale precedente.",
+    oidcSignIn:
+      "Accedi ora come {owner} tramite OIDC in una finestra privata e premi Invio entro cinque minuti.",
+    oidcApprove: "Confermare il segreto OIDC attuale con questo accesso?",
+    oidcDiscard: "Eliminare solo la copia locale precedente?",
+    oidcLeak:
+      "Se un segreto viene divulgato, revocalo subito presso il fornitore. Elimina la copia locale conservata.",
+    oidcConfirmed: "Segreto OIDC attuale confermato.",
+    oidcUnconfirmed: "Segreto OIDC attuale non confermato.",
+    oidcRetained: "Segreto precedente conservato dal {since}.",
+    oidcEmpty: "Nessun segreto precedente conservato.",
     listOneOffSources:
       "Elenca le sorgenti delle conversioni singole, dalle più recenti.",
     sourceFileName: "Cerca per nome o percorso del file.",
@@ -2992,6 +3286,15 @@ const catalogs = {
     serverStatus:
       "Verifica attività in sospeso, servizi, credenziali mancanti, avvisi e modalità di output senza avviare servizi.",
     recover: "Completa o annulla una modifica di configurazione interrotta.",
+    ingressPolicy:
+      "Imposta la regola per gli aggiornamenti automatici HTTPS. Questo comando non modifica Nginx.",
+    ingressManaged:
+      "Il programma di installazione gestisce HTTPS. Gli aggiornamenti automatici sono attivi.",
+    ingressDisabled: "Gli aggiornamenti automatici HTTPS sono disattivati.",
+    ingressConfirm:
+      "Conferma una volta con adopt per affidare HTTPS al programma di installazione.",
+    ingressUnmanaged:
+      "HTTPS non soddisfa i requisiti o non è stato possibile verificarne la gestione.",
     backupPolicy:
       "Verifica e conferma i criteri iniziali di eliminazione dei backup.",
     prepareOwner:
@@ -3128,6 +3431,31 @@ const catalogs = {
       "Imposta {field} tra 5 e 1440 minuti o su 0 per disattivare il limite. Se per tutto questo tempo nessun processo può avviarsi per mancanza di risorse, i nuovi processi vengono rifiutati.",
   }),
   ru: () => ({
+    returnSafety:
+      "Используйте закрытый терминал root без записи сеанса. Для OIDC заранее отключите запись тел запросов, параметров URL, заголовков и ответов на внешних прокси.",
+    returnChoice:
+      "Введите {policy} для возврата прежней политики входа или {retained} для возврата подтверждённого прежнего секрета OIDC. Ввод скрыт. До подтверждения отмените действие с помощью Ctrl+C.",
+    returnOwner:
+      "Введите ID активного владельца, зарегистрированного у целевого провайдера OIDC.",
+    returnPairing:
+      "В приватном окне откройте /login/recovery/ на доверенном публичном сайте. Проверьте хост и порт HTTPS до ввода одноразового кода. Перед входом сверьте адрес провайдера.",
+    returnApprove:
+      "После {choice} вход будет выполняться через {mode}. Для подтверждения введите в точности {word}",
+    returnCancelled: "Отмена или истечение времени. Начните проверку заново.",
+    returnDone:
+      "Возврат завершён. Проверьте новый вход владельца в приватном окне.",
+    oidcHelp:
+      "Проверяйте состояние OIDC командой status. В терминале используйте confirm для подтверждения нового входа владельца или discard для удаления предыдущей локальной копии.",
+    oidcSignIn:
+      "Войдите сейчас через OIDC как {owner} в приватном окне и нажмите Enter в течение пяти минут.",
+    oidcApprove: "Подтвердить текущий секрет OIDC по этому входу?",
+    oidcDiscard: "Удалить только предыдущую локальную копию?",
+    oidcLeak:
+      "При утечке немедленно отзовите секрет у провайдера. Удалите сохранённую локальную копию.",
+    oidcConfirmed: "Текущий секрет OIDC подтверждён.",
+    oidcUnconfirmed: "Текущий секрет OIDC не подтверждён.",
+    oidcRetained: "Предыдущий секрет хранится с {since}.",
+    oidcEmpty: "Предыдущий секрет не хранится.",
     listOneOffSources:
       "Покажите исходники разовых преобразований, начиная с новых.",
     sourceFileName: "Ищите по имени файла или пути.",
@@ -3345,6 +3673,14 @@ const catalogs = {
     serverStatus:
       "Проверьте задачи, службы, недостающие учётные данные, предупреждения и режим вывода без запуска служб.",
     recover: "Завершите или отмените прерванное изменение настроек.",
+    ingressPolicy:
+      "Настройте автоматическое обновление параметров HTTPS. Эта команда не меняет Nginx.",
+    ingressManaged: "Установщик управляет HTTPS. Автообновления включены.",
+    ingressDisabled: "Автообновления настроек HTTPS отключены.",
+    ingressConfirm:
+      "Один раз подтвердите передачу управления HTTPS установщику с помощью adopt.",
+    ingressUnmanaged:
+      "HTTPS не соответствует требованиям или не удалось проверить, кто им управляет.",
     backupPolicy:
       "Проверьте и подтвердите начальные правила удаления резервных копий.",
     prepareOwner:
@@ -3482,6 +3818,32 @@ const catalogs = {
       "Укажите для {field} от 5 до 1440 минут или 0 для отключения. Если за это время из-за нехватки ресурсов не удастся запустить ни одного задания, новые задания будут отклоняться.",
   }),
   tr: () => ({
+    returnSafety:
+      "Kaydedilmeyen özel bir root terminali kullanın. OIDC için önce uç sunucularda gövde, sorgu, başlık ve yanıt kaydını kapatın.",
+    returnChoice:
+      "Önceki giriş ilkesi için {policy}, onaylanmış önceki OIDC gizli anahtarı için {retained} yazın. Giriş gizlidir. Onaydan önce Ctrl+C ile iptal edebilirsiniz.",
+    returnOwner:
+      "Hedef OIDC sağlayıcısına kayıtlı etkin bir sahibin kimliğini girin.",
+    returnPairing:
+      "Özel pencerede güvenilir genel sitenin /login/recovery/ yolunu açın. Tek kullanımlık kodu girmeden önce HTTPS ana bilgisayarını ve bağlantı noktasını doğrulayın. Oturum açmadan önce sağlayıcının adresini kontrol edin.",
+    returnApprove:
+      "{choice} sonrasında giriş yöntemi {mode} olacak. Onaylamak için aynen şunu yazın. {word}",
+    returnCancelled:
+      "İptal edildi veya süre doldu. Yeniden denemek için yeni bir inceleme başlatın.",
+    returnDone:
+      "Geri dönüş tamamlandı. Özel pencerede sahip olarak yeniden oturum açmayı deneyin.",
+    oidcHelp:
+      "OIDC durumunu status ile kontrol edin. Terminalde, sahibin yeni oturumunu onaylamak için confirm veya önceki yerel kopyayı silmek için discard kullanın.",
+    oidcSignIn:
+      "Şimdi gizli pencerede {owner} olarak OIDC ile oturum açın ve beş dakika içinde Enter tuşuna basın.",
+    oidcApprove: "Bu oturumla geçerli OIDC gizli anahtarı onaylansın mı?",
+    oidcDiscard: "Yalnızca önceki yerel kopya silinsin mi?",
+    oidcLeak:
+      "Gizli anahtar sızarsa sağlayıcıda hemen iptal edin. Saklanan yerel kopyayı silin.",
+    oidcConfirmed: "Geçerli OIDC gizli anahtarı onaylandı.",
+    oidcUnconfirmed: "Geçerli OIDC gizli anahtarı onaylanmadı.",
+    oidcRetained: "Önceki gizli anahtar {since} tarihinden beri saklanıyor.",
+    oidcEmpty: "Önceki gizli anahtar saklanmıyor.",
     listOneOffSources:
       "Tek seferlik dönüşümlerin girdilerini en yeniden başlayarak listeleyin.",
     sourceFileName: "Dosya adına veya yoluna göre arayın.",
@@ -3696,6 +4058,14 @@ const catalogs = {
     serverStatus:
       "Hizmetleri başlatmadan bekleyen işleri, hizmetleri, eksik kimlik bilgilerini, uyarıları ve çıktı modunu inceleyin.",
     recover: "Yarıda kalan ayar değişikliğini tamamlayın veya geri alın.",
+    ingressPolicy:
+      "HTTPS ayarlarının otomatik güncelleme ilkesini belirleyin. Bu komut Nginx’i değiştirmez.",
+    ingressManaged:
+      "HTTPS ayarlarını kurulum programı yönetiyor. Otomatik güncellemeler açık.",
+    ingressDisabled: "HTTPS ayarlarının otomatik güncellemeleri kapalı.",
+    ingressConfirm:
+      "HTTPS yönetimini kurulum programına bırakmak için adopt ile bir kez onaylayın.",
+    ingressUnmanaged: "HTTPS uygun değil veya kimin yönettiği doğrulanamadı.",
     backupPolicy: "İlk yedek silme ilkesini inceleyip onaylayın.",
     prepareOwner:
       "Mevcut sahibi yeni giriş yöntemine hazırlayın. {approval} olmadan yalnızca önizleme gösterilir.",
@@ -3826,6 +4196,32 @@ const catalogs = {
       "{field} değerini 5 ile 1440 dakika arasında ayarlayın veya kapatmak için 0 girin. Kaynak yetersizliği yüzünden bu süre boyunca hiçbir iş başlayamazsa yeni işler reddedilir.",
   }),
   pl: () => ({
+    returnSafety:
+      "Użyj prywatnego terminala root bez nagrywania. Dla OIDC najpierw wyłącz rejestrowanie treści żądań, parametrów zapytań, nagłówków i odpowiedzi na serwerach brzegowych.",
+    returnChoice:
+      "Wpisz {policy}, aby przywrócić poprzednie zasady logowania, lub {retained}, aby przywrócić potwierdzony poprzedni sekret OIDC. Wpisywane znaki są ukryte. Ctrl+C anuluje operację przed zatwierdzeniem.",
+    returnOwner:
+      "Wpisz ID aktywnego właściciela zarejestrowanego u docelowego dostawcy OIDC.",
+    returnPairing:
+      "W oknie prywatnym otwórz /login/recovery/ w zaufanej witrynie publicznej. Sprawdź host i port HTTPS przed wpisaniem kodu jednorazowego. Przed logowaniem sprawdź adres dostawcy.",
+    returnApprove:
+      "Po operacji {choice} metodą logowania będzie {mode}. Aby zatwierdzić, wpisz dokładnie {word}",
+    returnCancelled:
+      "Anulowano lub upłynął czas. Rozpocznij weryfikację od nowa.",
+    returnDone:
+      "Przywracanie zakończone. Sprawdź ponowne logowanie właściciela w oknie prywatnym.",
+    oidcHelp:
+      "Sprawdź stan OIDC poleceniem status. W terminalu użyj confirm, aby potwierdzić nowe logowanie właściciela, lub discard, aby usunąć poprzednią kopię lokalną.",
+    oidcSignIn:
+      "Zaloguj się teraz przez OIDC jako {owner} w oknie prywatnym i naciśnij Enter w ciągu pięciu minut.",
+    oidcApprove: "Potwierdzić bieżący sekret OIDC na podstawie tego logowania?",
+    oidcDiscard: "Usunąć tylko poprzednią kopię lokalną?",
+    oidcLeak:
+      "W razie wycieku natychmiast unieważnij sekret u dostawcy. Usuń zachowaną kopię lokalną.",
+    oidcConfirmed: "Bieżący sekret OIDC potwierdzony.",
+    oidcUnconfirmed: "Bieżący sekret OIDC niepotwierdzony.",
+    oidcRetained: "Poprzedni sekret jest przechowywany od {since}.",
+    oidcEmpty: "Nie zachowano poprzedniego sekretu.",
     listOneOffSources: "Wyświetl źródła pojedynczych konwersji od najnowszych.",
     sourceFileName: "Szukaj według nazwy lub ścieżki pliku.",
     sourceProject: "Szukaj według nazwy lub ID projektu.",
@@ -4037,6 +4433,15 @@ const catalogs = {
     serverStatus:
       "Sprawdź zaległe zadania, usługi, brakujące dane logowania, ostrzeżenia i tryb wyjścia bez uruchamiania usług.",
     recover: "Dokończ lub cofnij przerwaną zmianę ustawień.",
+    ingressPolicy:
+      "Ustaw zasady automatycznej aktualizacji HTTPS. To polecenie nie zmienia konfiguracji Nginx.",
+    ingressManaged:
+      "Instalator zarządza HTTPS. Automatyczne aktualizacje są włączone.",
+    ingressDisabled: "Automatyczne aktualizacje HTTPS są wyłączone.",
+    ingressConfirm:
+      "Potwierdź raz za pomocą adopt, aby powierzyć instalatorowi zarządzanie HTTPS.",
+    ingressUnmanaged:
+      "HTTPS nie spełnia wymagań lub nie można ustalić, kto nim zarządza.",
     backupPolicy:
       "Sprawdź i zatwierdź początkowe zasady usuwania kopii zapasowych.",
     prepareOwner:
@@ -4168,6 +4573,32 @@ const catalogs = {
       "Ustaw {field} na 5–1440 minut lub 0, aby wyłączyć limit. Nowe zadania są odrzucane, jeśli przez ten czas z braku zasobów nie można uruchomić żadnego zadania.",
   }),
   cs: () => ({
+    returnSafety:
+      "Použijte soukromý terminál uživatele root bez záznamu. Pro OIDC nejdřív vypněte na okrajových serverech záznam těl požadavků, parametrů dotazu, hlaviček a odpovědí.",
+    returnChoice:
+      "Pro návrat k předchozím pravidlům přihlášení zadejte {policy}, pro návrat k potvrzenému předchozímu tajnému klíči OIDC zadejte {retained}. Vstup je skrytý. Před schválením lze akci zrušit pomocí Ctrl+C.",
+    returnOwner:
+      "Zadejte ID aktivního vlastníka registrovaného u cílového poskytovatele OIDC.",
+    returnPairing:
+      "V soukromém okně otevřete /login/recovery/ na důvěryhodném veřejném webu. Před zadáním jednorázového kódu ověřte hostitele a port HTTPS. Před přihlášením zkontrolujte adresu poskytovatele.",
+    returnApprove:
+      "Po volbě {choice} bude přihlášení probíhat přes {mode}. Pro schválení zadejte přesně {word}",
+    returnCancelled:
+      "Akce byla zrušena nebo vypršel čas. Začněte novou kontrolu.",
+    returnDone:
+      "Návrat dokončen. Vyzkoušejte nové přihlášení vlastníka v soukromém okně.",
+    oidcHelp:
+      "Stav OIDC zjistíte příkazem status. V terminálu použijte confirm k potvrzení nového přihlášení vlastníka nebo discard ke smazání předchozí místní kopie.",
+    oidcSignIn:
+      "Přihlaste se nyní přes OIDC jako {owner} v soukromém okně a do pěti minut stiskněte Enter.",
+    oidcApprove: "Potvrdit aktuální tajný klíč OIDC tímto přihlášením?",
+    oidcDiscard: "Smazat pouze předchozí místní kopii?",
+    oidcLeak:
+      "Při úniku tajný klíč okamžitě zneplatněte u poskytovatele. Smažte uloženou místní kopii.",
+    oidcConfirmed: "Aktuální tajný klíč OIDC je potvrzen.",
+    oidcUnconfirmed: "Aktuální tajný klíč OIDC není potvrzen.",
+    oidcRetained: "Předchozí tajný klíč je uložen od {since}.",
+    oidcEmpty: "Předchozí tajný klíč není uložen.",
     listOneOffSources: "Zobrazte zdroje jednorázových převodů od nejnovějších.",
     sourceFileName: "Hledejte podle názvu nebo cesty souboru.",
     sourceProject: "Hledejte podle názvu nebo ID projektu.",
@@ -4373,6 +4804,15 @@ const catalogs = {
     serverStatus:
       "Ověřte čekající úlohy, služby, chybějící údaje, upozornění a režim výstupu bez spouštění služeb.",
     recover: "Dokončete nebo vraťte přerušenou změnu nastavení.",
+    ingressPolicy:
+      "Nastavte automatické aktualizace HTTPS. Tento příkaz nemění konfiguraci Nginx.",
+    ingressManaged:
+      "HTTPS spravuje instalační program. Automatické aktualizace jsou zapnuté.",
+    ingressDisabled: "Automatické aktualizace HTTPS jsou vypnuté.",
+    ingressConfirm:
+      "Jednou potvrďte pomocí adopt, že má HTTPS spravovat instalační program.",
+    ingressUnmanaged:
+      "HTTPS nesplňuje podmínky nebo nelze ověřit, kdo ho spravuje.",
     backupPolicy: "Ověřte a potvrďte počáteční pravidla mazání záloh.",
     prepareOwner:
       "Připravte stávajícího vlastníka na nový způsob přihlášení. Bez {approval} se zobrazí pouze náhled.",
@@ -4503,6 +4943,32 @@ const catalogs = {
       "Nastavte {field} na 5 až 1440 minut nebo na 0 pro vypnutí limitu. Nové úlohy se odmítnou, pokud kvůli nedostatku prostředků po tuto dobu nelze spustit žádnou úlohu.",
   }),
   nl: () => ({
+    returnSafety:
+      "Gebruik een afgeschermde rootterminal zonder opname. Schakel voor OIDC eerst de registratie van inhoud, query’s, headers en antwoorden op de randservers uit.",
+    returnChoice:
+      "Typ {policy} voor het vorige aanmeldbeleid of {retained} voor het bevestigde vorige OIDC-geheim. De invoer blijft verborgen. Met Ctrl+C annuleert u vóór goedkeuring.",
+    returnOwner:
+      "Voer de ID in van een actieve eigenaar die bij de beoogde OIDC-provider is geregistreerd.",
+    returnPairing:
+      "Open /login/recovery/ op de vertrouwde openbare site in een privévenster. Controleer de HTTPS-host en poort voordat u de eenmalige code invoert. Controleer het adres van de provider voordat u zich aanmeldt.",
+    returnApprove:
+      "Na {choice} meldt u zich aan via {mode}. Typ ter goedkeuring exact {word}",
+    returnCancelled:
+      "Geannuleerd of tijd verstreken. Start een nieuwe controle om het opnieuw te proberen.",
+    returnDone:
+      "Herstel voltooid. Test een nieuwe aanmelding als eigenaar in een privévenster.",
+    oidcHelp:
+      "Controleer OIDC met status. Gebruik in de terminal confirm om een nieuwe aanmelding van de eigenaar te bevestigen of discard om de vorige lokale kopie te verwijderen.",
+    oidcSignIn:
+      "Meld u nu in een privévenster via OIDC aan als {owner} en druk binnen vijf minuten op Enter.",
+    oidcApprove: "Het huidige OIDC-geheim met deze aanmelding bevestigen?",
+    oidcDiscard: "Alleen de vorige lokale kopie verwijderen?",
+    oidcLeak:
+      "Trek een gelekt geheim onmiddellijk in bij de provider. Verwijder de bewaarde lokale kopie.",
+    oidcConfirmed: "Huidig OIDC-geheim bevestigd.",
+    oidcUnconfirmed: "Huidig OIDC-geheim niet bevestigd.",
+    oidcRetained: "Vorig geheim bewaard sinds {since}.",
+    oidcEmpty: "Geen vorig geheim bewaard.",
     listOneOffSources:
       "Toon de bronnen van eenmalige conversies, de nieuwste eerst.",
     sourceFileName: "Zoek op bestandsnaam of pad.",
@@ -4723,6 +5189,15 @@ const catalogs = {
     serverStatus:
       "Bekijk open taken, services, ontbrekende aanmeldgegevens, waarschuwingen en uitvoermodus zonder services te starten.",
     recover: "Voltooi een onderbroken wijziging of draai die terug.",
+    ingressPolicy:
+      "Stel het beleid voor automatische HTTPS-updates in. Deze opdracht wijzigt Nginx niet.",
+    ingressManaged:
+      "Het installatieprogramma beheert HTTPS. Automatische updates staan aan.",
+    ingressDisabled: "Automatische HTTPS-updates staan uit.",
+    ingressConfirm:
+      "Bevestig eenmalig met adopt dat het installatieprogramma HTTPS mag beheren.",
+    ingressUnmanaged:
+      "HTTPS voldoet niet aan de eisen of het beheer kon niet worden geverifieerd.",
     backupPolicy:
       "Controleer en bevestig de eerste verwijderregels voor back-ups.",
     prepareOwner:
@@ -4861,6 +5336,33 @@ const catalogs = {
       "Stel {field} in op 5 tot 1440 minuten of op 0 om de limiet uit te schakelen. Nieuwe taken worden geweigerd als er door een gebrek aan middelen zo lang geen taak kan starten.",
   }),
   sv: () => ({
+    returnSafety:
+      "Använd en privat rootterminal utan inspelning. För OIDC ska du först stänga av loggning av innehåll, frågeparametrar, rubriker och svar på kantservrarna.",
+    returnChoice:
+      "Skriv {policy} för den tidigare inloggningspolicyn eller {retained} för den bekräftade tidigare OIDC-hemligheten. Inmatningen döljs. Ctrl+C avbryter före godkännandet.",
+    returnOwner:
+      "Ange ID för en aktiv ägare som är registrerad hos den avsedda OIDC-leverantören.",
+    returnPairing:
+      "Öppna /login/recovery/ på den betrodda offentliga webbplatsen i ett privat fönster. Kontrollera HTTPS-värd och port innan du anger engångskoden. Kontrollera leverantörens adress innan du loggar in.",
+    returnApprove:
+      "Efter {choice} sker inloggning med {mode}. Godkänn genom att skriva exakt {word}",
+    returnCancelled:
+      "Avbrutet eller tidsgränsen nådd. Starta en ny granskning för att försöka igen.",
+    returnDone:
+      "Återställningen är klar. Testa en ny inloggning som ägare i ett privat fönster.",
+    oidcHelp:
+      "Kontrollera OIDC med status. Använd confirm i terminalen för att bekräfta en ny inloggning av ägaren eller discard för att ta bort den tidigare lokala kopian.",
+    oidcSignIn:
+      "Logga in nu med OIDC som {owner} i ett privat fönster och tryck på Enter inom fem minuter.",
+    oidcApprove:
+      "Bekräfta den aktuella OIDC-hemligheten med den här inloggningen?",
+    oidcDiscard: "Ta bara bort den tidigare lokala kopian?",
+    oidcLeak:
+      "Spärra en läckt hemlighet omedelbart hos leverantören. Ta bort den sparade lokala kopian.",
+    oidcConfirmed: "Aktuell OIDC-hemlighet bekräftad.",
+    oidcUnconfirmed: "Aktuell OIDC-hemlighet är inte bekräftad.",
+    oidcRetained: "Tidigare hemlighet sparad sedan {since}.",
+    oidcEmpty: "Ingen tidigare hemlighet sparad.",
     listOneOffSources:
       "Visa underlag för enstaka konverteringar med de senaste först.",
     sourceFileName: "Sök efter filnamn eller sökväg.",
@@ -5071,6 +5573,15 @@ const catalogs = {
     serverStatus:
       "Kontrollera väntande arbete, tjänster, saknade inloggningsuppgifter, varningar och utdataläge utan att starta tjänster.",
     recover: "Slutför eller ångra en avbruten inställningsändring.",
+    ingressPolicy:
+      "Ange hur HTTPS ska uppdateras automatiskt. Kommandot ändrar inte Nginx.",
+    ingressManaged:
+      "Installationsprogrammet hanterar HTTPS. Automatiska uppdateringar är aktiverade.",
+    ingressDisabled: "Automatiska HTTPS-uppdateringar är avstängda.",
+    ingressConfirm:
+      "Bekräfta en gång med adopt att installationsprogrammet får hantera HTTPS.",
+    ingressUnmanaged:
+      "HTTPS uppfyller inte kraven eller så kunde hanteringen inte verifieras.",
     backupPolicy:
       "Granska och bekräfta den första regeln för radering av säkerhetskopior.",
     prepareOwner:
@@ -5204,6 +5715,32 @@ const catalogs = {
       "Ange 5–1440 minuter för {field} eller 0 för att stänga av gränsen. Nya jobb nekas om resursbrist hindrar alla jobb från att starta under hela den tiden.",
   }),
   no: () => ({
+    returnSafety:
+      "Bruk en privat root-terminal uten opptak. For OIDC må du først slå av logging av innhold, spørringer, headere og svar på kantserverne.",
+    returnChoice:
+      "Skriv {policy} for den forrige innloggingsregelen eller {retained} for den bekreftede forrige OIDC-hemmeligheten. Inndata er skjult. Ctrl+C avbryter før godkjenning.",
+    returnOwner:
+      "Skriv inn ID-en til en aktiv eier som er registrert hos den aktuelle OIDC-leverandøren.",
+    returnPairing:
+      "Åpne /login/recovery/ på det betrodde offentlige nettstedet i et privat vindu. Kontroller HTTPS-vert og port før du skriver inn engangskoden. Kontroller leverandørens adresse før du logger inn.",
+    returnApprove:
+      "Etter {choice} skjer innlogging med {mode}. For å godkjenne må du skrive nøyaktig {word}",
+    returnCancelled:
+      "Avbrutt eller tidsavbrudd. Start en ny gjennomgang for å prøve igjen.",
+    returnDone:
+      "Tilbakestillingen er fullført. Test en ny innlogging som eier i et privat vindu.",
+    oidcHelp:
+      "Kontroller OIDC med status. Bruk confirm i terminalen for å bekrefte en ny innlogging fra eieren eller discard for å slette den forrige lokale kopien.",
+    oidcSignIn:
+      "Logg inn nå med OIDC som {owner} i et privat vindu og trykk Enter innen fem minutter.",
+    oidcApprove: "Bekreft gjeldende OIDC-hemmelighet med denne innloggingen?",
+    oidcDiscard: "Slett bare den forrige lokale kopien?",
+    oidcLeak:
+      "Tilbakekall en lekket hemmelighet hos leverandøren umiddelbart. Slett den lagrede lokale kopien.",
+    oidcConfirmed: "Gjeldende OIDC-hemmelighet er bekreftet.",
+    oidcUnconfirmed: "Gjeldende OIDC-hemmelighet er ikke bekreftet.",
+    oidcRetained: "Forrige hemmelighet lagret siden {since}.",
+    oidcEmpty: "Ingen tidligere hemmelighet lagret.",
     listOneOffSources:
       "Vis kilder for enkeltkonverteringer med de nyeste først.",
     sourceFileName: "Søk etter filnavn eller sti.",
@@ -5413,6 +5950,15 @@ const catalogs = {
     serverStatus:
       "Sjekk ventende arbeid, tjenester, manglende påloggingsdata, varsler og utdatamodus uten å starte tjenester.",
     recover: "Fullfør eller angre en avbrutt endring av innstillingene.",
+    ingressPolicy:
+      "Angi hvordan HTTPS skal oppdateres automatisk. Kommandoen endrer ikke Nginx.",
+    ingressManaged:
+      "Installasjonsprogrammet styrer HTTPS. Automatiske oppdateringer er på.",
+    ingressDisabled: "Automatiske HTTPS-oppdateringer er av.",
+    ingressConfirm:
+      "Bekreft én gang med adopt at installasjonsprogrammet kan styre HTTPS.",
+    ingressUnmanaged:
+      "HTTPS oppfyller ikke kravene, eller det er uklart hvem som styrer det.",
     backupPolicy:
       "Se gjennom og bekreft første regel for sletting av sikkerhetskopier.",
     prepareOwner:
@@ -5544,6 +6090,32 @@ const catalogs = {
       "Sett {field} til 5–1440 minutter eller 0 for å slå av grensen. Nye jobber avvises hvis ressursmangel hindrer alle jobber i å starte så lenge.",
   }),
   da: () => ({
+    returnSafety:
+      "Brug en privat root-terminal uden optagelse. For OIDC skal du først slå logning af indhold, forespørgsler, headere og svar fra på kantserverne.",
+    returnChoice:
+      "Skriv {policy} for den tidligere loginpolitik eller {retained} for den bekræftede tidligere OIDC-hemmelighed. Indtastningen er skjult. Ctrl+C annullerer før godkendelse.",
+    returnOwner:
+      "Indtast ID for en aktiv ejer, der er registreret hos den ønskede OIDC-udbyder.",
+    returnPairing:
+      "Åbn /login/recovery/ på det betroede offentlige websted i et privat vindue. Kontrollér HTTPS-vært og port, før du indtaster engangskoden. Kontrollér udbyderens adresse, før du logger ind.",
+    returnApprove:
+      "Efter {choice} sker login med {mode}. For at godkende skal du skrive nøjagtigt {word}",
+    returnCancelled:
+      "Annulleret eller tidsfristen er udløbet. Start en ny gennemgang for at prøve igen.",
+    returnDone:
+      "Gendannelsen er fuldført. Test et nyt login som ejer i et privat vindue.",
+    oidcHelp:
+      "Kontrollér OIDC med status. Brug confirm i terminalen til at bekræfte et nyt login fra ejeren eller discard til at slette den tidligere lokale kopi.",
+    oidcSignIn:
+      "Log ind nu med OIDC som {owner} i et privat vindue, og tryk på Enter inden for fem minutter.",
+    oidcApprove: "Bekræft den nuværende OIDC-hemmelighed med dette login?",
+    oidcDiscard: "Slet kun den tidligere lokale kopi?",
+    oidcLeak:
+      "Tilbagekald straks en lækket hemmelighed hos udbyderen. Slet den gemte lokale kopi.",
+    oidcConfirmed: "Nuværende OIDC-hemmelighed bekræftet.",
+    oidcUnconfirmed: "Nuværende OIDC-hemmelighed er ikke bekræftet.",
+    oidcRetained: "Tidligere hemmelighed gemt siden {since}.",
+    oidcEmpty: "Ingen tidligere hemmelighed gemt.",
     listOneOffSources:
       "Vis kilder til enkeltstående konverteringer med de nyeste først.",
     sourceFileName: "Søg efter filnavn eller sti.",
@@ -5749,6 +6321,15 @@ const catalogs = {
     serverStatus:
       "Tjek ventende arbejde, tjenester, manglende loginoplysninger, advarsler og outputtilstand uden at starte tjenester.",
     recover: "Fuldfør eller fortryd en afbrudt ændring af indstillingerne.",
+    ingressPolicy:
+      "Vælg, hvordan HTTPS skal opdateres automatisk. Kommandoen ændrer ikke Nginx.",
+    ingressManaged:
+      "Installationsprogrammet styrer HTTPS. Automatiske opdateringer er slået til.",
+    ingressDisabled: "Automatiske HTTPS-opdateringer er slået fra.",
+    ingressConfirm:
+      "Bekræft én gang med adopt, at installationsprogrammet må styre HTTPS.",
+    ingressUnmanaged:
+      "HTTPS opfylder ikke kravene, eller det er uklart, hvem der styrer det.",
     backupPolicy:
       "Gennemgå og bekræft den første regel for sletning af sikkerhedskopier.",
     prepareOwner:
@@ -5881,6 +6462,34 @@ const catalogs = {
       "Sæt {field} til 5–1440 minutter eller 0 for at slå grænsen fra. Nye job afvises, hvis ressourcemangel i hele perioden forhindrer alle job i at starte.",
   }),
   fi: () => ({
+    returnSafety:
+      "Käytä yksityistä root-päätettä, jonka istuntoa ei tallenneta. Poista OIDC:tä varten ensin sisältöjen, kyselyjen, otsakkeiden ja vastausten lokitus reunapalvelimilla.",
+    returnChoice:
+      "Palauta aiempi kirjautumiskäytäntö kirjoittamalla {policy} tai aiempi vahvistettu OIDC-salaisuus kirjoittamalla {retained}. Syöte on piilotettu. Ctrl+C peruuttaa ennen hyväksyntää.",
+    returnOwner:
+      "Anna kohteena olevalle OIDC-palveluntarjoajalle rekisteröidyn aktiivisen omistajan tunnus.",
+    returnPairing:
+      "Avaa luotetun julkisen sivuston /login/recovery/ yksityisessä ikkunassa. Tarkista HTTPS-palvelimen nimi ja portti ennen kertakäyttökoodin syöttämistä. Tarkista palveluntarjoajan osoite ennen kirjautumista.",
+    returnApprove:
+      "Valinnan {choice} jälkeen kirjautumistapa on {mode}. Hyväksy kirjoittamalla täsmälleen {word}",
+    returnCancelled:
+      "Toiminto peruttiin tai aikaraja ylittyi. Aloita uusi tarkistus ja yritä uudelleen.",
+    returnDone:
+      "Palautus on valmis. Kokeile kirjautua uudelleen omistajana yksityisessä ikkunassa.",
+    oidcHelp:
+      "Tarkista OIDC-tila komennolla status. Vahvista omistajan uusi kirjautuminen päätteen komennolla confirm tai poista edellinen paikallinen kopio komennolla discard.",
+    oidcSignIn:
+      "Kirjaudu nyt yksityisessä ikkunassa OIDC:n kautta käyttäjänä {owner} ja paina Enter viiden minuutin kuluessa.",
+    oidcApprove:
+      "Vahvistetaanko nykyinen OIDC-salaisuus tällä kirjautumisella?",
+    oidcDiscard: "Poistetaanko vain edellinen paikallinen kopio?",
+    oidcLeak:
+      "Jos salaisuus vuotaa, mitätöi se heti palveluntarjoajalla. Poista tallennettu paikallinen kopio.",
+    oidcConfirmed: "Nykyinen OIDC-salaisuus on vahvistettu.",
+    oidcUnconfirmed: "Nykyistä OIDC-salaisuutta ei ole vahvistettu.",
+    oidcRetained:
+      "Edellinen salaisuus on tallennettu ajankohdasta {since} alkaen.",
+    oidcEmpty: "Edellistä salaisuutta ei ole tallennettu.",
     listOneOffSources: "Näytä kertamuunnosten lähteet uusimmasta alkaen.",
     sourceFileName: "Hae tiedostonimen tai polun perusteella.",
     sourceProject: "Hae projektin nimellä tai tunnuksella.",
@@ -6094,6 +6703,16 @@ const catalogs = {
     serverStatus:
       "Tarkista odottavat työt, palvelut, puuttuvat tunnukset, varoitukset ja tulostila käynnistämättä palveluja.",
     recover: "Viimeistele tai peru keskeytynyt asetusmuutos.",
+    ingressPolicy:
+      "Valitse HTTPS-asetusten automaattinen päivityskäytäntö. Komento ei muuta Nginx-asetuksia.",
+    ingressManaged:
+      "Asennusohjelma hallitsee HTTPS-asetuksia. Automaattiset päivitykset ovat käytössä.",
+    ingressDisabled:
+      "HTTPS-asetusten automaattiset päivitykset eivät ole käytössä.",
+    ingressConfirm:
+      "Vahvista kerran komennolla adopt, että asennusohjelma saa hallita HTTPS-asetuksia.",
+    ingressUnmanaged:
+      "HTTPS ei täytä ehtoja tai sen hallintaa ei voitu vahvistaa.",
     backupPolicy:
       "Tarkista ja vahvista varmuuskopioiden alkuperäiset poistosäännöt.",
     prepareOwner:

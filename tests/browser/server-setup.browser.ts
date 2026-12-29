@@ -15,7 +15,10 @@ import {
   changeDelivery,
 } from "../../deploy/scripts/setup-notifications.mjs";
 import type { DeliverySettings } from "../../deploy/scripts/notification-settings.mjs";
-import { startServerSetupWeb } from "../../deploy/scripts/server-setup-web.mjs";
+import {
+  startServerSetupWeb,
+  type SetupIngressPolicy,
+} from "../../deploy/scripts/server-setup-web.mjs";
 import type { SetupBackupRetention } from "../../deploy/scripts/server-setup-backup.mjs";
 import { runServerSetupCui } from "../../deploy/scripts/server-setup-cui.mjs";
 import { createIngressSetupWizard } from "../../deploy/scripts/server-setup-initial-host.mjs";
@@ -2466,6 +2469,114 @@ it.each([
       action: enabled ? "disable" : "enable",
       approval: "approved",
     });
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each([
+  { before: "managed", actions: ["disable"], action: "disable" },
+  { before: "disabled", actions: ["enable"], action: "enable" },
+  {
+    before: "confirmation-required",
+    actions: ["adopt", "disable"],
+    action: "adopt",
+  },
+  {
+    before: "confirmation-required",
+    actions: ["adopt", "disable"],
+    action: "disable",
+  },
+  { before: "unmanaged", actions: [], action: null },
+] as const)(
+  "offers only verified HTTPS choices for $before and reviews $action",
+  async ({ before, actions, action }) => {
+    const approval = "v1." + "a".repeat(64);
+    const templateVersion = "1.10.1";
+    const after = action === "disable" ? "disabled" : "managed";
+    let saved = false;
+    const ingressPolicy = vi.fn<SetupIngressPolicy>(
+      (operation, requested, id) => {
+        if (operation === "apply") {
+          if (requested !== action || id !== approval)
+            throw new Error("Wrong review");
+          saved = true;
+          return Promise.resolve({
+            ingressPolicy: after,
+            audit: "failed",
+          } as const);
+        }
+        return Promise.resolve({
+          ingressPolicy: saved ? after : before,
+          ...(before === "unmanaged" ? {} : { templateVersion }),
+          ...(requested ? { action: requested, approval } : {}),
+        });
+      },
+    );
+    const { page, web, apply, preview, errors } = await fixture(
+      true,
+      undefined,
+      {
+        ingressPolicy,
+      },
+    );
+    await page.locator("#home").click();
+    await page.locator("#open-httpsUpdates").click();
+    const tools = page.locator("#tools");
+    await tools.locator("dl").waitFor();
+    expect(await tools.innerText()).toContain(
+      setupText("ja")("httpsPolicy-" + before),
+    );
+    await changeLanguage(page, "en");
+    const t = setupText("en");
+    const label = (name: string) => t("httpsPolicy-" + name);
+    expect(await tools.locator("button").allTextContents()).toEqual([
+      ...actions.map(label),
+      t("retry"),
+    ]);
+    expect(await tools.locator("details").count()).toBe(0);
+    expect(ingressPolicy.mock.calls).toEqual([["status"]]);
+    if (action) {
+      const trigger = tools.getByRole("button", {
+        name: label(action),
+        exact: true,
+      });
+      await trigger.click();
+      await page.locator("#decision[open]").waitFor();
+      expect(await page.locator("#impact dl dd").allTextContents()).toEqual([
+        label(before),
+        templateVersion,
+        "/etc/latex-renderer/ingress-nginx.conf",
+      ]);
+      expect(await page.locator("#impact").textContent()).toContain(
+        t("httpsPolicyEffect"),
+      );
+      expect(await page.locator("#confirm").textContent()).toBe(label(action));
+      expect(await page.locator("#decision").textContent()).not.toContain(
+        approval,
+      );
+      const [cancelled] = await Promise.all([
+        page.waitForResponse(web.origin + "/api/ingress-policy"),
+        page.locator('#decision [value="cancel"]').click(),
+      ]);
+      expect(cancelled.ok()).toBe(true);
+      await page.locator("#decision").waitFor({ state: "hidden" });
+      expect(saved).toBe(false);
+      await trigger.click();
+      await page.locator("#confirm").click();
+      await tools.getByText(label(after), { exact: true }).waitFor();
+      expect(await page.locator("#audit-warning").innerText()).toBe(
+        t("auditWriteFailed"),
+      );
+      expect(ingressPolicy.mock.calls).toEqual([
+        ["status"],
+        ["preview", action],
+        ["preview", action],
+        ["apply", action, approval],
+        ["status"],
+      ]);
+    }
+    expect(preview).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
     expect(errors).toEqual([]);
   },
 );

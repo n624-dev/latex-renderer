@@ -14,6 +14,7 @@ import type {
   WorkerHealth,
 } from "../../../deploy/scripts/worker-health.mjs";
 import type { ImageManagerClient } from "./services/image-manager.js";
+import type { createOidcRecoveryClient } from "./services/oidc-recovery.js";
 import type { createBackupControls } from "./routes/backups.js";
 import type { UpdateManagerClient } from "./services/update-manager.js";
 
@@ -47,6 +48,7 @@ export interface AdminDependencies extends RenderStorageLimits {
   database: RendererDatabase;
   apiKeys: ApiKeyService;
   browserAuth: BrowserAuthenticationService;
+  oidcRecovery?: ReturnType<typeof createOidcRecoveryClient>;
   deploymentMode: DeploymentMode;
   publicOrigin: string;
   allowedOrigins: ReadonlySet<string>;

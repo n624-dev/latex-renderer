@@ -9,6 +9,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,8 +17,87 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
+import { encodePasswordHash } from "../packages/auth/src/password-kdf.mjs";
+import { restoreOwnerMethods } from "../deploy/scripts/restore-preview.mjs";
+import {
+  productionAuthenticationPlan,
+  parseEnvironmentFile,
+} from "../packages/server-setup-core/src/index.mjs";
 import { guardHostMutation } from "../deploy/scripts/mutation-lock.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
+
+const ownerCredential = {
+  user_id: "user_owner",
+  login_name: "owner",
+  password_hash: encodePasswordHash(17, Buffer.alloc(16), Buffer.alloc(32)),
+  password_updated_at: "2026-01-01T00:00:00.000Z",
+};
+
+it("checks the candidate against enabled methods and rejects a changed readiness report", () => {
+  const root = mkdtempSync(join(tmpdir(), "restore-owner-"));
+  const path = join(root, "candidate.sqlite3");
+  const db = new RendererDatabase(path);
+  const values = parseEnvironmentFile(
+    [
+      "PUBLIC_ORIGIN=https://renderer.example.test",
+      "RENDERER_PUBLIC_URL=https://renderer.example.test",
+      "DEPLOYMENT_MODE=standalone",
+      "AUTH_BACKEND=native",
+      "AUTH_PASSWORD_ENABLED=false",
+      "AUTH_OIDC_ENABLED=true",
+      "OIDC_ISSUER=https://issuer.example.test",
+      "OIDC_CLIENT_ID=fixture",
+    ].join("\n"),
+  );
+  const oidc = productionAuthenticationPlan(values);
+  values.set("AUTH_PASSWORD_ENABLED", "true");
+  const dual = productionAuthenticationPlan(values);
+  const unavailable = { code: "OWNER_NOT_READY" };
+  try {
+    db.migrate();
+    const timestamp = ownerCredential.password_updated_at;
+    db.users.insertInvitation({
+      id: ownerCredential.user_id,
+      displayName: "Owner",
+      role: "owner",
+      createdBy: "fixture",
+      timestamp,
+    });
+    expect(() => restoreOwnerMethods(path, dual)).toThrow(
+      expect.objectContaining(unavailable),
+    );
+    db.browserAuth.upsertCredential(ownerCredential);
+    expect(() => restoreOwnerMethods(path, oidc)).toThrow(
+      expect.objectContaining(unavailable),
+    );
+    db.browserAuth.insertIdentity({
+      id: "identity_owner",
+      user_id: ownerCredential.user_id,
+      provider: "oidc",
+      issuer: "https://other.example.test",
+      subject: "registered",
+      preferred_username: null,
+      email_at_provider: null,
+      linked_at: timestamp,
+      last_seen_at: timestamp,
+    });
+    expect(() => restoreOwnerMethods(path, oidc)).toThrow(
+      expect.objectContaining(unavailable),
+    );
+    const approved = { password: true, oidc: false };
+    expect(restoreOwnerMethods(path, dual)).toStrictEqual(approved);
+    db.raw
+      .prepare("UPDATE user_identities SET issuer=?")
+      .run(oidc.externalIssuer);
+    expect(restoreOwnerMethods(path, oidc)).toStrictEqual({ oidc: true });
+    expect(() => restoreOwnerMethods(path, dual, approved)).toThrow(
+      expect.objectContaining({ code: "RESTORE_CHANGED" }),
+    );
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 const enabled =
   process.platform === "linux" &&
@@ -71,6 +151,7 @@ describe.skipIf(!enabled)(
         createdBy: "test",
         timestamp: time,
       });
+      db.browserAuth.upsertCredential(ownerCredential);
       db.raw
         .prepare(
           "INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at) VALUES(?,'user_owner',?,?,?,'ready',?,?,?)",
@@ -239,8 +320,8 @@ describe.skipIf(!enabled)(
       else expect(child.status, child.stderr).toBe(0);
       return child.stdout;
     }
-    function preview() {
-      return JSON.parse(run("preview")) as {
+    function preview(scenario = "preview") {
+      return JSON.parse(run(scenario)) as {
         approval: string;
         projectInputs: number;
         replace: string[];
@@ -301,6 +382,7 @@ describe.skipIf(!enabled)(
       const plan = preview();
       expect(plan.replace).toContain("storage/fonts");
       expect(plan).toMatchObject({
+        ownerReadiness: { password: true, oidc: false },
         projectInputs: 1,
         finalFiles: 1,
         restoreFonts: true,
@@ -438,6 +520,33 @@ describe.skipIf(!enabled)(
       run("stale", approval);
       expect(existsSync(join(dir, "stopped"))).toBe(false);
     });
+    it.each([
+      "authSettings",
+      "authSecret",
+      "authBeforeStop",
+      "authMissing",
+      "authOverride",
+      "authNoEvidence",
+    ])("rejects %s without stopping writers", (scenario) => {
+      const plan = preview();
+      expect(JSON.stringify(plan)).not.toMatch(
+        /authentication|binding|fixture-oidc-secret|issuer\.example/,
+      );
+      run(scenario, plan.approval);
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+      check(false);
+    });
+    it.each(["authAfterStage", "authMissingAfterStage"])(
+      "resumes unchanged live data on %s",
+      (scenario) => {
+        run(scenario, preview().approval);
+        check(false);
+      },
+    );
+    it("accepts unchanged dual credentials after runtime OIDC trimming", () => {
+      run("authUnchanged", preview().approval);
+      check(true);
+    });
     it.each(["space", "fontSpace", "version", "schema", "busy"])(
       "fails closed for %s",
       (scenario) => {
@@ -493,21 +602,15 @@ describe.skipIf(!enabled)(
         tar,
       ]);
     }
-    it("also reconciles Jobs in archives published before snapshot cancellation", () => {
+    function editDatabase(edit: (db: DatabaseSync) => void) {
       editArchive((contents) => {
         const path = join(contents, database);
         const db = new DatabaseSync(path);
-        expect(
-          db
-            .prepare(
-              "SELECT count(*) AS n FROM jobs WHERE error_code='BACKUP_INPUT_UNAVAILABLE'",
-            )
-            .get()?.n,
-        ).toBe(2);
-        db.exec(
-          "UPDATE jobs SET status='queued',render_status=NULL,error_code=NULL,error_message=NULL,completed_at=NULL WHERE status='canceled'",
-        );
-        db.close();
+        try {
+          edit(db);
+        } finally {
+          db.close();
+        }
         const file = join(contents, "manifest.json");
         const manifest = JSON.parse(readFileSync(file, "utf8")) as {
           database: { size: number; sha256: string };
@@ -518,6 +621,35 @@ describe.skipIf(!enabled)(
           .update(bytes)
           .digest("hex");
         writeFileSync(file, JSON.stringify(manifest));
+      });
+    }
+    it("refuses an archive with an active owner but no credentials even when the live owner is ready", () => {
+      editDatabase((db) => db.exec("DELETE FROM local_credentials"));
+      run("ownerMissing");
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+      check(false);
+    });
+    it("rejects a credential for a disabled method before stopping", () => {
+      run("ownerDisabledMethod");
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+      check(false);
+    });
+    it("rejects a staged candidate that loses its only owner credential before replacement", () => {
+      run("ownerLost", preview().approval);
+      check(false);
+    });
+    it("also reconciles Jobs in archives published before snapshot cancellation", () => {
+      editDatabase((db) => {
+        expect(
+          db
+            .prepare(
+              "SELECT count(*) AS n FROM jobs WHERE error_code='BACKUP_INPUT_UNAVAILABLE'",
+            )
+            .get()?.n,
+        ).toBe(2);
+        db.exec(
+          "UPDATE jobs SET status='queued',render_status=NULL,error_code=NULL,error_message=NULL,completed_at=NULL WHERE status='canceled'",
+        );
       });
       const plan = preview();
       expect(plan.lostOrChanged.jobs).toBe(2);
@@ -588,6 +720,169 @@ describe.skipIf(!enabled)(
       "storage/jobs",
       "storage/fonts",
     ];
+    function targetInodes(root: string) {
+      return paths.map((path) => statSync(join(root, path)).ino);
+    }
+    function liveSnapshot() {
+      return {
+        inodes: targetInodes(data()),
+        bytes: [
+          database,
+          database + "-wal",
+          database + "-shm",
+          join("storage", key),
+          join("storage", pdf),
+          "storage/fonts/current",
+        ].map((path) =>
+          createHash("sha256")
+            .update(readFileSync(join(data(), path)))
+            .digest("hex"),
+        ),
+      };
+    }
+    const journals = () =>
+      join(dir, "host/etc/latex-renderer/installation-transaction");
+    it("blocks restore preview on either transaction or staging file and releases the lock for retry", () => {
+      const original = liveSnapshot();
+      expect(preview("admission").approval).toMatch(/^[0-9a-f]{64}$/);
+      expect(liveSnapshot()).toEqual(original);
+      expect(existsSync(join(dir, "state.stage"))).toBe(false);
+      expect(existsSync(join(dir, "state"))).toBe(false);
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+    }, 30000);
+    it("refuses a reload appearing during the final unit probe and retries the same approval", () => {
+      const { approval } = preview();
+      const original = liveSnapshot();
+      run("late", approval);
+      expect(liveSnapshot()).toEqual(original);
+      expect(readdirSync(journals())).toEqual(["ingress-reload.json"]);
+      rmSync(join(journals(), "ingress-reload.json"));
+      expect(JSON.parse(run("apply", approval))).toEqual({
+        approval,
+        phase: "committed",
+      });
+      check(true);
+    }, 30000);
+    it.each(["scratch", "stopped", "release"])(
+      "keeps conflicting journals and an interrupted restore at %s intact until retry",
+      (step) => {
+        const { approval } = preview();
+        run(step, approval, true);
+        const transaction = journals();
+        mkdirSync(transaction, { mode: 0o700 });
+        const entries = [
+          "journal.json",
+          "ingress-reload.json.server-setup-tmp",
+        ].map((file) => join(transaction, file));
+        for (const entry of entries)
+          writeFileSync(entry, "private transaction", { mode: 0o600 });
+        const work = join(dir, "state.stage");
+        const files = [...entries];
+        if (step !== "scratch") {
+          files.push(
+            join(
+              dir,
+              "state",
+              step === "release" ? "resume.json" : "pending.json",
+            ),
+            join(dir, "stopped"),
+          );
+        }
+        const snapshot = () => ({
+          files: files.map((file) => [statSync(file).ino, readFileSync(file)]),
+          scratch: [statSync(work).ino, readdirSync(work)],
+          // A committed switch can already have retired both WAL sidecars.
+          data: paths.map(
+            (path) =>
+              statSync(join(data(), path), { throwIfNoEntry: false })?.ino,
+          ),
+        });
+        const original = snapshot();
+        run("conflict");
+        expect(snapshot()).toEqual(original);
+        for (const entry of entries) rmSync(entry);
+        expect(JSON.parse(run("recover"))).toMatchObject({
+          phase:
+            step === "scratch"
+              ? "idle"
+              : step === "release"
+                ? "committed"
+                : "rolledBack",
+        });
+        expect(existsSync(work)).toBe(false);
+        check(step === "release");
+      },
+      30000,
+    );
+    it("keeps writers stopped when ENOSPC prevents both commit and rollback records", async () => {
+      const { approval } = preview();
+      const pending = join(dir, "state/pending.json");
+      const original = targetInodes(data());
+      run("commitFull", approval);
+      expect(JSON.parse(readFileSync(pending, "utf8"))).toMatchObject({
+        approval,
+        phase: "switching",
+      });
+      expect(existsSync(join(dir, "state/last.json"))).toBe(false);
+      expect(JSON.parse(run("recover"))).toEqual({
+        approval,
+        phase: "rolledBack",
+      });
+      expect(targetInodes(data())).toEqual(original);
+      expect(readFileSync(join(dir, "stopped"), "utf8")).toBe("resumed");
+      await checkAdmission(false);
+      check(false);
+    }, 30000);
+    it.each([
+      ["verified", "rolledBack"],
+      ["committed", "committed"],
+    ] as const)(
+      "survives repeated restarts during recovery from %s",
+      async (step, phase) => {
+        const { approval } = preview();
+        const restored = phase === "committed";
+        const state = join(dir, "state");
+        const previous = join(state, approval);
+        const original = targetInodes(data());
+        run(step, approval, true);
+        // Recovery must work even if the encrypted input is no longer available.
+        rmSync(join(dir, "backups", name));
+        if (!restored) {
+          run("recover:reject:storage/fonts", "", true);
+          run("recover:undo:storage/jobs", "", true);
+          expect(readFileSync(join(dir, "stopped"), "utf8")).toBe("stopped");
+        }
+        run("recover:release", "", true);
+        await checkAdmission(true);
+        const decision = readFileSync(join(state, "resume.json"), "utf8");
+        expect(JSON.parse(decision)).toMatchObject({
+          approval,
+          phase,
+          archive: name,
+        });
+        expect(existsSync(join(state, "pending.json"))).toBe(false);
+        expect(targetInodes(restored ? previous : data())).toEqual(original);
+        run("recover:resumed", "", true);
+        await checkAdmission(true);
+        expect(readFileSync(join(dir, "stopped"), "utf8")).toBe("resumed");
+        // A resumed writer's work must survive another restart.
+        const afterResume = join(data(), "storage/sources/after-resume");
+        writeFileSync(afterResume, "new input");
+        expect(JSON.parse(run("recover"))).toEqual({ approval, phase });
+        const checkResult = async () => {
+          await checkAdmission(false);
+          expect(readFileSync(join(state, "last.json"), "utf8")).toBe(decision);
+          expect(existsSync(previous)).toBe(restored);
+          expect(existsSync(join(dir, "state.stage"))).toBe(false);
+          expect(readFileSync(afterResume, "utf8")).toBe("new input");
+          check(restored);
+        };
+        await checkResult();
+        expect(JSON.parse(run("recover"))).toEqual({ phase: "idle" });
+        await checkResult();
+      },
+      30000,
+    );
     it.each(["scratch", "previewed"])(
       "reclaims private scratch after SIGKILL at %s",
       (step) => {

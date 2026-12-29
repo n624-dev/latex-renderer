@@ -4,10 +4,10 @@ category: Egen server
 title: Guiden för serverkonfiguration
 description: Ställ in autentisering, HTTPS och körningsgränser på en förberedd server via webbläsaren eller terminalen.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "be12cc4ca939"
-translatedFrom: "2d7dc3f7b833"
+revision: "6fe55a814002"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -50,6 +50,18 @@ På som standard för Access och av för OIDC. `authentication.accessRequestsEna
 
 Kontrollera resultatet av åtgärden om guiden varnar för att det inte gick att skriva till granskningsloggen. Skrivfelet återställer inte ändringar som redan har genomförts.
 
+På en befintlig fristående server öppnar du **Uppdatera HTTPS-konfigurationen som guiden hanterar** i webbläsarens översikt eller terminalmenyn. När hanteringen av den separata Nginx-konfigurationen har verifierats kan du stänga av och återaktivera uppdateringar. En äldre fil utan hanteringspost kräver en exakt matchning och en engångsbekräftelse av administratören. Bekräfta inte om du hanterar filen själv. Valet gäller framtida uppdateringar. Den aktiva Nginx-konfigurationen ändras inte.
+
+[Admin Web](/admin/system/) — **Hantering av HTTPS-inställningar**
+
+Admin kan inte kontrollera policyn och kraven för automatiska uppdateringar eller behovet av återställning. Fortsätt att hantera din egen proxy separat.
+
+- Kontrollera policyn på servern — `sudo n624-latex server config ingress-policy status --format text`
+- Kontrollera efter avbruten konfiguration — `sudo n624-latex server config status`
+- Endast om konfigurationen kräver återställning — `sudo n624-latex server config recover`
+
+Om en omladdning väntar eller uppgifterna inte stämmer överens ska du avbryta och spara dem för lokal granskning.
+
 ## Granska en avbruten ändring {#中断した変更を確認する}
 
 - Om anslutningen bryts när inställningar redan börjat tillämpas, kontrollera först resultatet för samma åtgärd.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Standardformatet är JSON. Använd `--format text` för tabeller. Returkoderna är 0 för framgång, 2 för ogiltiga indata eller godkännande, 3 för autentisering eller behörighet, 4 vid fel och 5 när återställning krävs. Efter ett avbrott, kontrollera `server config status` och använd vid behov `server config recover`. Förbered ägaren med `server auth prepare-owner` före metodbytet. Ange hemligheter via standardindata eller privata filer. [Första installationen, privata indata och JSON-format](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Interaktiv återställning av inloggning {#interactive-auth-recovery}
+
+Kontrollera OIDC med `server auth oidc status`. Använd `server auth oidc confirm --owner-id ID` i terminalen för att bekräfta en ny inloggning av ägaren eller `server auth oidc discard` för att ta bort den tidigare lokala kopian. Spärra en läckt hemlighet omedelbart hos leverantören. Ta bort den sparade lokala kopian.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Använd en privat rootterminal utan inspelning. För OIDC ska du först stänga av loggning av innehåll, frågeparametrar, rubriker och svar på kantservrarna. Skriv `POLICY` för den tidigare inloggningspolicyn eller `RETAINED` för den bekräftade tidigare OIDC-hemligheten. Inmatningen döljs. `Ctrl+C` avbryter före godkännandet.
+
+**OIDC**  Öppna `/login/recovery/` på den betrodda offentliga webbplatsen i ett privat fönster. Kontrollera HTTPS-värd och port innan du anger engångskoden. Kontrollera leverantörens adress innan du loggar in.
 
 ### Ändra kögränsen på en server i drift {#稼働中のキュー上限を変更する}
 

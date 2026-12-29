@@ -79,6 +79,7 @@ const operationController = [
 const preparationFailures = [
   ["lock-protocol", "Update helper requires lock protocol 2"],
   ["lock", "Host mutation lock is busy"],
+  ["installation", "Recover installation before changing releases"],
   ["installed-release", "Installed release changed before helper acquired"],
   ["expected-release", "Invalid release identifier"],
   ["version", "Apply version is required"],
@@ -100,6 +101,8 @@ type FailurePoint =
   | "recovery-check"
   | "recovery-review"
   | "rollback-schema"
+  | "late-installation"
+  | "rollback-installation"
   | "automatic-rollback";
 
 function fixture({
@@ -189,7 +192,11 @@ function fixture({
     }),
   };
   const operation = { mutationLock: { release: vi.fn() } };
-  const helperLock = { release: vi.fn() };
+  const helperLock = { fd: 17, release: vi.fn() };
+  const createRootStage = vi.fn(() => {
+    failIf("root-stage", "ENOSPC creating root stage");
+    return "/root-stage";
+  });
   const journal = new Map<string, string>();
   let background: Promise<void> = Promise.resolve();
   let installed = before;
@@ -223,7 +230,7 @@ function fixture({
     installed = after;
     driverSteps("preflight", "switch", "health");
     failIf("deployment", "Deployment check failed");
-    if (failAt === "automatic-rollback")
+    if (failAt === "automatic-rollback" || failAt === "rollback-installation")
       throw new Error("Deployment check failed");
     driverSteps("finalize");
     return after.releaseId;
@@ -352,6 +359,18 @@ function fixture({
             if (guarded?.pendingAtHelper) guarded.status.pending = true;
             return helperLock;
           },
+          assertInstallationSettled: (
+            _journal: undefined,
+            { primaryFd }: { primaryFd: number },
+          ) => {
+            expect(primaryFd).toBe(helperLock.fd);
+            const message = "Recover installation before changing releases";
+            failIf("installation", message);
+            if (createRootStage.mock.calls.length)
+              failIf("late-installation", message);
+            if (request.verb === "rollback-locked")
+              failIf("rollback-installation", message);
+          },
           validReleaseId: (id: string) => {
             failIf("expected-release", "Invalid release identifier");
             return id;
@@ -377,10 +396,7 @@ function fixture({
                 }),
           join,
           helperRoot: "/updater",
-          createRootStage: () => {
-            failIf("root-stage", "ENOSPC creating root stage");
-            return "/root-stage";
-          },
+          createRootStage,
           prepareTrustedSource: () => {
             failIf("source", "Release verification failed");
             return prepared;
@@ -523,6 +539,7 @@ ${privilegedController}\n${applyController}\n${operationController}
     withHostRecovery,
     prepareHttpActivation,
     helperLock,
+    createRootStage,
     readers,
     runLogged,
     readRequest,
@@ -730,7 +747,13 @@ it.each(preparationFailures)(
   },
 );
 
-it.each(["lock", "installed-release", "backup-restart"] as const)(
+it.each([
+  "lock",
+  "installation",
+  "late-installation",
+  "installed-release",
+  "backup-restart",
+] as const)(
   "records an apply refused at %s as a failed preparation that a later attempt completes",
   async (failAt) => {
     const f = fixture({ failAt, failTimes: 1 });
@@ -748,6 +771,14 @@ it.each(["lock", "installed-release", "backup-restart"] as const)(
     expect(refused.finishedAt).toBeTruthy();
     expect(f.withHostRecovery).not.toHaveBeenCalled();
     expect(f.prepareHttpActivation).not.toHaveBeenCalled();
+    if (failAt === "installation") {
+      expect(f.createRootStage).not.toHaveBeenCalled();
+      expect(f.stepFile()).toBeUndefined();
+    }
+    if (failAt === "late-installation") {
+      expect(f.createRootStage).toHaveBeenCalledTimes(1);
+      expect(f.runLogged).not.toHaveBeenCalled();
+    }
     expect(f.managerState.current).toMatchObject({ lastError: refused.error });
     expect(f.managerState.current).not.toHaveProperty("previousReleaseId");
     expect(f.installed()).toEqual(f.before);
@@ -1139,6 +1170,137 @@ it.each([
   },
 );
 
+it("refuses a new journal at automatic rollback admission before touching the fallback", async () => {
+  const f = fixture({ failAt: "rollback-installation" });
+  const failed = await f.operate();
+  expect(failed).toMatchObject({ status: "failed", expectedUpdater: {} });
+  expect(failed.error).toMatch(
+    /automatic rollback also failed: .*Application rollback preparation failed: .*Recover installation/,
+  );
+  expect(f.readRequest).toHaveBeenCalledTimes(2);
+  expect(f.helperLock.release).toHaveBeenCalledTimes(2);
+  expect(f.rollback).not.toHaveBeenCalled();
+  expect(f.createRootStage).toHaveBeenCalledTimes(1);
+  expect(f.installed()).not.toEqual(f.before);
+});
+
+it("retries explicit rollback after journal review without preparing the refused target", async () => {
+  const running = {
+    version: managedStable,
+    commit: "b".repeat(40),
+    slotId: "a".repeat(64),
+  };
+  const f = fixture({
+    failAt: "rollback-installation",
+    failTimes: 1,
+    guarded: {
+      source: "/source",
+      status: {
+        status: "ready",
+        running,
+        selectedSlotId: running.slotId,
+        pending: false,
+        candidateSlotId: null,
+      },
+      pendingAtHelper: false,
+    },
+  });
+  f.managerState.current = {
+    previousReleaseId: f.before.releaseId,
+    previousRollbackCompatible: true,
+  };
+  const failed = await f.operate("rollback");
+  expect(failed).toMatchObject({ status: "failed", expectedUpdater: null });
+  expect(failed.error).toContain("Recover installation");
+  expect(f.rollback).not.toHaveBeenCalled();
+  expect(f.helperLock.release).toHaveBeenCalledTimes(1);
+  expect(f.stepFile()).toBeUndefined();
+  expect(await f.operate("rollback")).toMatchObject({ status: "succeeded" });
+  expect(f.rollback).toHaveBeenCalledTimes(1);
+});
+
+it("checks the root controller lock before creating the helper lock or bootstrap stage", async () => {
+  const entry = helper.slice(
+    helper.indexOf("async function acquireRootControllerMutationLock()"),
+    helper.indexOf("async function rollback(request)"),
+  );
+  const events: string[] = [];
+  let conflict = "before";
+  const run = runInNewContext(
+    `let helperMutationLock; ${entry}; bootstrapPrivilegeSeparatedUpdater`,
+    {
+      process: { env: { LATEX_RENDERER_LEGACY_BOOTSTRAP: "1" } },
+      helperRoot: "/source",
+      join,
+      validReleaseVersion,
+      compareVersions: compareReleaseVersions,
+      readFile: () => JSON.stringify({ version: "1.7.4" }),
+      runCapture: () => "root",
+      installedRelease: () => ({ version: "1.7.3" }),
+      lockRootController: () => {
+        events.push("lock");
+        return { fd: 20, release: () => events.push("release") };
+      },
+      assertInstallationSettled: (
+        _journal: undefined,
+        held?: { primaryFd: number },
+      ) => {
+        if (conflict === "before") throw new Error("pending");
+        if (!held) return;
+        expect(held.primaryFd).toBe(20);
+        events.push("inspect");
+        if (conflict === "locked") throw new Error("pending");
+      },
+      acquireInheritedMutationLockForPath: () => {
+        events.push("serial");
+        return { release: () => events.push("close") };
+      },
+      createRootStage: () => {
+        events.push("stage");
+        throw new Error("interrupted");
+      },
+      rm: () => events.push("remove"),
+    },
+  ) as (request: { version: string }) => Promise<void>;
+  const attempt = () => run({ version: "1.7.4" });
+  await expect(attempt()).rejects.toThrow("pending");
+  expect(events).toEqual([]);
+  conflict = "locked";
+  await expect(attempt()).rejects.toThrow("pending");
+  expect(events.splice(0)).toEqual(["lock", "inspect", "release"]);
+  conflict = "";
+  await expect(attempt()).rejects.toThrow("interrupted");
+  expect(events).toEqual([
+    "lock",
+    "inspect",
+    "serial",
+    "stage",
+    "close",
+    "release",
+  ]);
+});
+
+it("leaves active helper stages for periodic collection on a late conflict", async () => {
+  const rm = vi.fn();
+  let pending = true;
+  const inspect = vi.fn(() => {
+    if (pending) throw new Error("pending reload");
+  });
+  const remove = runInNewContext(`${applyHelper}; removeRootStage`, {
+    helperMutationLock: { fd: 17 },
+    assertInstallationSettled: inspect,
+    rm,
+  }) as (path: string, lock?: { fd: number }) => Promise<void>;
+  await remove("/stage");
+  await remove("/bootstrap", { fd: 21 });
+  expect(inspect).toHaveBeenNthCalledWith(1, undefined, { primaryFd: 17 });
+  expect(inspect).toHaveBeenNthCalledWith(2, undefined, { primaryFd: 21 });
+  expect(rm).not.toHaveBeenCalled();
+  pending = false;
+  await remove("/stage");
+  expect(rm).toHaveBeenCalledWith("/stage", { recursive: true, force: true });
+});
+
 it("keeps the target and recovery guidance when an automatic rollback cannot begin", async () => {
   const f = fixture({ failAt: "automatic-rollback" });
   const result = await f.operate();
@@ -1183,6 +1345,8 @@ it.each([
       verifyPublishedRelease: noop,
       requireRollbackVerifier: noop,
       createRootStage: () => "/stage",
+      helperMutationLock: { fd: 17 },
+      assertInstallationSettled: noop,
       mkdir: noop,
       runLogged: noop,
       assertContainedSymlinks: noop,

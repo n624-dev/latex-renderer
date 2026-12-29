@@ -568,7 +568,10 @@ describe("admin API cleanup", () => {
       headers: { "Cf-Access-Jwt-Assertion": "test" },
     });
     expect(status.status).toBe(200);
-    expect(await status.json()).toMatchObject({
+    const body: unknown = await status.json();
+    expect(body).not.toHaveProperty("httpsManagement");
+    expect(body).toMatchObject({
+      reverseProxyWarning: null,
       rendering: { operational: true, state: "idle" },
       httpServices: services,
     });

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { readSetupDatabase } from "./server-setup-state.mjs";
+import { authenticationOwnerReadiness } from "./authentication-owner-readiness.mjs";
 import { archivePattern } from "./backup-retention.mjs";
 import {
   assertBackupDatabase,
@@ -291,13 +292,6 @@ function inputs(path, createdAt) {
       );
     }
     requireRestore(
-      db
-        .prepare(
-          "SELECT 1 FROM users WHERE status='active' AND role='owner' LIMIT 1",
-        )
-        .get(),
-    );
-    requireRestore(
       !db
         .prepare(
           `SELECT 1 FROM (
@@ -325,8 +319,41 @@ function inputs(path, createdAt) {
   }
 }
 
+// Use the same read-only check after snapshot normalization and after staging.
+export function restoreOwnerMethods(backup, plan, approved) {
+  const { ready, methods } = readSetupDatabase(backup, (db) =>
+    authenticationOwnerReadiness(db, plan),
+  );
+  requireRestore(ready, "OWNER_NOT_READY");
+  if (approved !== undefined)
+    requireRestore(isDeepStrictEqual(methods, approved), "RESTORE_CHANGED");
+  return methods;
+}
+
+// Keep protected file errors and the private binding out of operator output.
+export async function restoreAuthenticationSnapshot(host, expected) {
+  try {
+    const evidence = await host.readAuthentication();
+    if (
+      evidence?.plan &&
+      typeof evidence.binding === "string" &&
+      /^[a-f0-9]{64}$/.test(evidence.binding) &&
+      (expected === undefined || expected === evidence.binding)
+    )
+      return evidence;
+  } catch {
+    // Missing or unreadable evidence invalidates the approval too.
+  }
+  requireRestore(
+    false,
+    expected === undefined ? "RESTORE_INVALID" : "RESTORE_CHANGED",
+  );
+}
+
 export async function previewRestore(host, name, work, previous) {
   requireRestore(typeof name === "string" && archivePattern.test(name));
+  const { plan: authPlan, binding: authentication } =
+    await restoreAuthenticationSnapshot(host);
   const archive = join(host.backups, name);
   const info = await lstat(archive);
   requireRestore(
@@ -387,6 +414,7 @@ export async function previewRestore(host, name, work, previous) {
   );
   const plan = {
     archive: name,
+    ownerReadiness: restoreOwnerMethods(backup, authPlan),
     sha256,
     createdAt: manifest.createdAt,
     application: report.application,
@@ -409,6 +437,7 @@ export async function previewRestore(host, name, work, previous) {
   // writing the approval to disk can change the available block count.
   const approval = hash([
     plan,
+    authentication,
     fingerprint,
     previous,
     host.data,
@@ -416,6 +445,7 @@ export async function previewRestore(host, name, work, previous) {
     host.reserve,
   ]);
   return {
+    authentication,
     preview: {
       ...plan,
       requiredBytes,

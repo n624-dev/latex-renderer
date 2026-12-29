@@ -855,6 +855,17 @@ export async function resumeTransition({
   maintenance.resume();
   await evidence(target, "applied", slot, { data: true, render: true });
   await maintenance.pause();
+  if (process.env.INGRESS_REHEARSAL === "true") {
+    assert(
+      target.sourceRef &&
+        process.env.GITHUB_WORKFLOW_REF?.includes(
+          "/server-update-validation.yml@refs/heads/",
+        ),
+    );
+    await stage("ingress-fixture");
+    const { rehearseIngress } = await import("./ingress-fixture.mjs");
+    return rehearseIngress(baselineRoot, stage);
+  }
   if (idleBackup) await verifyIdleBackup(run);
   await stage("recovery-point");
   const store = new RecoveryStore("/var/lib/latex-renderer-update-recovery");

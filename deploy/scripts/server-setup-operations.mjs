@@ -11,8 +11,15 @@ import {
 } from "./configure-authentication.mjs";
 import {
   applyOwnerPreparation,
+  applyAuthenticationReturn,
+  applyRetainedOidcReturn,
+  planAuthenticationReturn,
+  planRetainedOidcReturn,
   applyServerSetupChange,
   authenticationUnits,
+  confirmOidcGeneration,
+  discardRetainedOidc,
+  oidcRetentionStatus,
   needsOidcSecret,
   oidcSecretBinding,
   ownerPreparationFailure,
@@ -35,8 +42,12 @@ import {
   isBrowserAuthenticationMethodEnabled,
   validateSetupOwnerRequest,
 } from "../../packages/server-setup-core/src/index.mjs";
-import { ServerInstallStore } from "./server-install-store.mjs";
 import { withHostMutationLock } from "./mutation-lock.mjs";
+import {
+  installationJournal,
+  oidcSecretSlot,
+  readSetupMachineId,
+} from "./server-install-files.mjs";
 import { prepareServerSetupMutationLock } from "./server-setup-prepare.mjs";
 import {
   readSetupDatabase,
@@ -74,24 +85,132 @@ export async function setupHostOutputStatus() {
     : setupOutputStatus(importServerRuntimeReview(contents));
 }
 
-const slots = [
-  "environment",
-  "certificate",
-  "privateKey",
-  "nginx",
-  "oidcSecret",
-  "updateEnv",
-  "lanConfig",
-  "lanInvitation",
-];
-const installationJournal = new ServerInstallStore(
-  "/etc/latex-renderer/installation-transaction",
-  Object.fromEntries(slots.map((name) => [name, null])),
-);
 const secrets = "/etc/latex-renderer/secrets";
 
+export async function setupOidcRetentionStatus() {
+  if (process.geteuid?.() !== 0) throw new Error("Root required");
+  return oidcRetentionStatus(createAuthenticationChangeHost(false).store);
+}
+
+function authenticationReviewHost(store, gid, returning = false) {
+  const { uid } = applicationDatabaseIdentity();
+  const secretPath = oidcSecretSlot(store.environmentPath, gid).path;
+  const swapping = returning === "retained-secret";
+  async function fileIdentity(path) {
+    const info = await lstat(path, { bigint: true });
+    return [info.dev, info.ino, info.ctimeNs].join(":");
+  }
+  // Only these two files acquire new identities during a retained return.
+  // Pin their original identities up to the first guarded rename.
+  async function readSlot() {
+    return (
+      await Promise.all([
+        fileIdentity(secretPath),
+        fileIdentity(store.oidcSecretBindingSlot().path),
+      ])
+    ).join("/");
+  }
+  async function readHost() {
+    // During return the planner checks its own exact pending journal.
+    if (!returning) await requireSetupIdle();
+    else await installationJournal.checkSetupJournals();
+    const release = await controlledServerSetupRelease();
+    if (
+      !uid ||
+      (await realpath("/opt/latex-renderer/current")) !== release ||
+      import.meta.filename !==
+        join(release, "deploy/scripts/server-setup-operations.mjs") ||
+      importServerRuntimeReview(await store.environment()).databasePath !==
+        setupDatabasePath
+    )
+      throw new Error("Managed setup required");
+    // Also detect replacement followed by a switch back to identical bytes.
+    const files = [store.environmentPath];
+    if (!swapping) files.push(secretPath);
+    if (returning) files.push(store.returnSlot().path);
+    const identity = [await readSetupMachineId()];
+    for (const path of files) {
+      const id = await fileIdentity(path).catch((error) => {
+        if (returning && error.code === "ENOENT" && path === secretPath)
+          return "absent";
+        throw error;
+      });
+      identity.push(id);
+    }
+    return identity.join("/");
+  }
+  return {
+    databasePath: setupDatabasePath,
+    uid,
+    readHost,
+    ...(swapping ? { readSlot } : {}),
+  };
+}
+
+// The terminal supplies only the owner ID and the two local prompts. Keep
+// setup, restore and rotation excluded until the final evidence check.
+export async function confirmSetupOidcGeneration(ownerId, prompts) {
+  if (process.geteuid?.() !== 0) throw new Error("Root required");
+  return withHostMutationLock(async () => {
+    await requireSetupIdle();
+    const { store, gid } = createAuthenticationChangeHost(false);
+    const host = authenticationReviewHost(store, gid);
+    await host.readHost();
+    return confirmOidcGeneration(store, ownerId, prompts, host);
+  });
+}
+
+// Internal only. Keep the lock across the provider exchange, local approval,
+// publication and cleanup. No caller-supplied environment or secret slot.
+export async function returnSetupAuthentication(approve, oidc) {
+  if (process.geteuid?.() !== 0) throw new Error("Root required");
+  return withHostMutationLock(async () => {
+    await requireSetupIdle();
+    const { store, host, gid } = createAuthenticationChangeHost(false);
+    const review = await planAuthenticationReturn(
+      store,
+      authenticationReviewHost(store, gid, true),
+      oidc,
+      true,
+    );
+    return applyAuthenticationReturn(store, host, review, approve);
+  });
+}
+
+export async function returnSetupRetainedOidc(approve, oidc) {
+  if (process.geteuid?.() !== 0) throw new Error("Root required");
+  return withHostMutationLock(async () => {
+    await requireSetupIdle();
+    const { store, host, gid } = createAuthenticationChangeHost(false);
+    const review = await planRetainedOidcReturn(
+      store,
+      authenticationReviewHost(store, gid, "retained-secret"),
+      oidc,
+    );
+    return applyRetainedOidcReturn(store, host, review, approve);
+  });
+}
+
+// A distinct entry point prevents the CLI from calling an older release's
+// unconditional discard operation with a prompt it would ignore.
+export async function reviewSetupOidcDiscard(approve) {
+  if (typeof approve !== "function") throw new Error("Approval required");
+  return discardSetupOidcRetention(approve);
+}
+
+export async function discardSetupOidcRetention(approve) {
+  if (process.geteuid?.() !== 0) throw new Error("Root required");
+  return withHostMutationLock(async () => {
+    await requireSetupIdle();
+    return discardRetainedOidc(
+      createAuthenticationChangeHost(false).store,
+      approve,
+    );
+  });
+}
+
 export async function setupOperationStatus() {
-  const install = await installationJournal.journal();
+  const install = await installationJournal.journal({ forSetup: true });
   const authentication = await authenticationChangeStatus();
   return {
     installation: install
@@ -102,15 +221,15 @@ export async function setupOperationStatus() {
 }
 
 export async function requireSetupIdle({ allowInitialRetry = false } = {}) {
-  const { installation, authentication } = await setupOperationStatus();
+  if (!allowInitialRetry) await installationJournal.checkSetupJournals();
+  const installation = allowInitialRetry
+    ? await installationJournal.journal({ forSetup: true })
+    : null;
+  const authentication = await authenticationChangeStatus();
   if (
     authentication ||
     (installation &&
-      !(
-        allowInitialRetry &&
-        installation.kind === "initial" &&
-        installation.phase === "pending"
-      ))
+      (installation.kind !== "initial" || installation.phase !== "pending"))
   )
     throw Object.assign(
       new Error("Recover the pending setup transaction first"),
@@ -126,6 +245,7 @@ export async function recoverSetupOperation() {
   }
   if (authentication)
     return withHostMutationLock(async () => {
+      await installationJournal.checkSetupJournals();
       const { store, host } = createAuthenticationChangeHost(
         authentication.format === 2,
       );
@@ -287,6 +407,7 @@ export async function applySetupOperation(
       const { host, store } = createAuthenticationChangeHost();
       const reviewed = await reviewExisting(candidate, store);
       await confirm(reviewed);
+      await requireSetupIdle();
       return auditSetupChange(
         { scope, candidate, reviewed, reason },
         async () => {
@@ -568,6 +689,7 @@ export async function prepareSetupOwner(candidate, request, confirm, release) {
     const { host, store } = createAuthenticationChangeHost(false);
     const reviewed = await reviewOwner(candidate, request, store);
     await confirm(reviewed);
+    await requireSetupIdle();
     requireOwnerPreparation(reviewed, request);
     if (!reviewed.unchanged) {
       await applyOwnerPreparation(store, host, reviewed.plan, async () => {
@@ -687,14 +809,14 @@ export async function provisionSetupOwner(
 }
 
 export async function setupInstallationResumeCandidate() {
-  const journal = await installationJournal.journal();
+  const journal = await installationJournal.journal({ forSetup: true });
   return journal?.kind === "initial" && journal.phase === "pending"
     ? importServerSetupReview(journal.after.environment)
     : null;
 }
 
 export async function readPendingInitialSetupInventory() {
-  const journal = await installationJournal.journal();
+  const journal = await installationJournal.journal({ forSetup: true });
   if (journal?.kind !== "initial") return undefined;
   const { gid } = createAuthenticationChangeHost();
   return readSettingsInventory(journal.after.environment, gid);

@@ -69,6 +69,13 @@ it.each([
           expect(releaseId).toBe("v1.2.3-aaaaaaaaaaaa");
         },
         acquireMutationLockForPath: () => ({ release: () => {} }),
+        HOST_MUTATION_DIRECTORY: "/locks",
+        HOST_SOCKET_DIRECTORY: "/sockets",
+        readDirectMutationLayout: () => ({ protectedLock: {} }),
+        acquireInheritedMutationLock: () => ({ fd: 4, release: () => {} }),
+        assertInstallationSettled: (_journal: undefined, held: unknown) => {
+          expect(held).toEqual({ primaryFd: 4 });
+        },
         prepareDeploymentTrees: () => ({}),
         applicationDatabaseIdentity: () => ({ uid: 101, gid: 102 }),
         prepareInitialDeploymentDatabase: () => {},

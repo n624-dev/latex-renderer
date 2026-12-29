@@ -67,6 +67,10 @@ export const english = {
   homeFailure:
     "If compilation fails, you can inspect the logs and structured error details.",
   signIn: "Sign in",
+  recoveryTitle: "Restore sign-in settings",
+  pairingCode: "One-time pairing code",
+  pairingHelp: "Enter the code shown in your server terminal.",
+  pairingSubmit: "Continue to provider",
   checkingSignIn: "Checking sign-in methods…",
   signInJavascript: "Enable JavaScript to sign in.",
   clientVersion: "Client {version}",

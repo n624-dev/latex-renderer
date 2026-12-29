@@ -31,19 +31,77 @@ const retentionStatus = {
   lastRun: null,
 };
 
+async function renderBackups(request: (path: string) => Promise<unknown>) {
+  const root = {
+    innerHTML: "",
+    isConnected: true,
+    querySelector: () => ({}),
+    onclick: null,
+  };
+  const out = {
+    insertAdjacentHTML: vi.fn(),
+    querySelector: vi.fn(() => root),
+  } as unknown as HTMLElement;
+  const input = {
+    adminMessage: createAdminMessage(adminCatalog("en")),
+    out,
+    err: out,
+    ok: out,
+    me: { role: "owner" as const },
+    request,
+  };
+
+  await createBackups({
+    ...input,
+    ...createControls({ ...input, refreshPage: () => Promise.resolve() }),
+    fmt: (value) => value ?? "",
+  }).backups();
+  return root;
+}
+
+it.each([
+  ["backup", "backupCreateFailed"],
+  ["verification", "backupCheckFailed"],
+] as const)(
+  "shows a failed %s separately from the prior successful check",
+  async (operation, message) => {
+    const previous = {
+      archive: "latex-renderer-2025-01-01T00-00-00.000Z.tar.age",
+      verifiedAt: "2025-01-01T00:05:00.000Z",
+    };
+    const idle = { active: "inactive", result: "success" };
+    const root = await renderBackups((path) =>
+      Promise.resolve(
+        path === "/backups/status"
+          ? {
+              backup: idle,
+              verification: idle,
+              [operation]: { active: "failed", result: "exit-code" },
+              latestVerification: previous,
+            }
+          : {
+              ...retentionStatus,
+              latestBackup: {
+                archive: "latex-renderer-2025-01-02T00-00-00.000Z.tar.age",
+                modifiedAt: "2025-01-02T00:00:00.000Z",
+              },
+            },
+      ),
+    );
+    const labels = adminCatalog("en");
+    expect(root.innerHTML).toContain(labels[message]);
+    expect(root.innerHTML).toContain('data-icon="failure"');
+    expect(root.innerHTML).not.toContain('data-icon="success"');
+    expect(root.innerHTML).toContain(previous.verifiedAt);
+    expect(root.innerHTML).toContain(labels.backupOther);
+    expect(root.innerHTML).toContain(labels.backupNotVerified);
+    expect(root.innerHTML).not.toContain(labels.latestVerified);
+  },
+);
+
 it.each([false, true])(
   "keeps backup actions usable without suggested limits (retention unavailable=%s)",
   async (unavailable) => {
-    const root = {
-      innerHTML: "",
-      isConnected: true,
-      querySelector: () => ({}),
-      onclick: null,
-    };
-    const out = {
-      insertAdjacentHTML: vi.fn(),
-      querySelector: vi.fn(() => root),
-    } as unknown as HTMLElement;
     const request = vi.fn((path: string) => {
       if (path === "/backups/status")
         return Promise.resolve({
@@ -55,19 +113,7 @@ it.each([false, true])(
         ? Promise.reject(new Error("Backup control unavailable"))
         : Promise.resolve(retentionStatus);
     });
-    const input = {
-      adminMessage: createAdminMessage(adminCatalog("en")),
-      out,
-      err: out,
-      ok: out,
-      me: { role: "owner" as const },
-      request,
-    };
-
-    await createBackups({
-      ...input,
-      ...createControls({ ...input, refreshPage: () => Promise.resolve() }),
-    }).backups();
+    const root = await renderBackups(request);
 
     expect(request.mock.calls).toEqual([
       ["/backups/status"],

@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { readControllerState } from "../../deploy/scripts/updater-activation.mjs";
 import process from "node:process";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { fstatSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { join } from "node:path";
 import {
@@ -16,6 +16,8 @@ import { manualTransport } from "../../deploy/scripts/updater-slot-entry.mjs";
 process.umask(0o022);
 const [root, phase, pid] = process.argv.slice(2);
 const policy = join(root, "host-mutation-v1");
+const mutation = join(root, "mutation");
+const settings = join(root, "settings");
 const tools = join(root, "tools");
 const commit = "a".repeat(40);
 const source = join(root, "source");
@@ -34,8 +36,30 @@ registerHooks({
     if (url.endsWith("/upgrade-updater.mjs"))
       result.source = result.source
         .toString()
+        .replace(
+          "HOST_MUTATION_DIRECTORY, 0",
+          "HOST_MUTATION_DIRECTORY, process.getuid()",
+        )
         .replace("/opt/latex-renderer/updater", root)
         .replace("/etc/systemd/system", join(root, "system"));
+    if (url.endsWith("/mutation-lock.mjs"))
+      result.source = result.source
+        .toString()
+        .replace("/run/latex-renderer-mutation", mutation)
+        .replace("/run/latex-renderer", mutation);
+    if (url.endsWith("/server-install-files.mjs"))
+      result.source = result.source
+        .toString()
+        .replace("/etc/latex-renderer", settings)
+        .replace(
+          "installationJournalSlots)",
+          "installationJournalSlots, process.getuid())",
+        );
+    if (url.endsWith("/server-install-store.mjs"))
+      result.source = result.source
+        .toString()
+        .replace('parent === "/"', "parent === " + JSON.stringify(root))
+        .replace("gid: this.uid", "gid: process.getgid()");
     if (url.endsWith("/host-mutation-boot.mjs"))
       result.source = result.source
         .toString()
@@ -56,9 +80,11 @@ const { controller, runBootstrap } =
   await import("../../deploy/scripts/upgrade-updater.mjs");
 const { hostPolicyJournal } =
   await import("../../deploy/scripts/host-mutation-boot.mjs");
-const retry = phase.startsWith("bootstrap-");
-if (!retry && !pid) {
+const retry = phase.startsWith("bootstrap-") || phase === "recover";
+if (!retry && !pid && phase !== "upgrade") {
   await slots.initialize();
+  await mkdir(mutation, { mode: 0o750 });
+  await writeFile(join(mutation, "mutation.lock"), "", { mode: 0o440 });
   await mkdir(policy);
   await mkdir(tools);
   const journal = await hostPolicyJournal();
@@ -126,6 +152,17 @@ if (!retry && !pid) {
   );
 }
 if (phase === "historical") process.exit(0);
+// Same kernel lock and inherited-description lookup as the package, with
+// both runtime names mapped to the private fixture's protected entry.
+const { acquireMutationLockOnHandle, sameInode } =
+  await import("../../deploy/scripts/mutation-lock.mjs");
+const lockPath = join(mutation, "mutation.lock");
+const held = await acquireMutationLockOnHandle(await open(lockPath, "r"));
+const unlocked = phase === "bootstrap-unlocked" && (await open(lockPath, "r"));
+globalThis[Symbol.for("latex-renderer.admission")] = (fd) =>
+  sameInode(fstatSync(fd), fstatSync(held.fd))
+    ? (unlocked || held).fd
+    : undefined;
 if (phase === "cleanup") {
   await mkdir(join(root, "system"));
   const retained = join(root, "bootstrap-recovery");
@@ -197,8 +234,11 @@ if (pid) {
     ).status === 0;
   globalThis[Symbol.for("latex-renderer.transport")] = transport;
 }
+const args = retry
+  ? [unlocked ? "bootstrap-resume" : phase]
+  : ["upgrade", version];
 const activation = () =>
-  runBootstrap(slots, retry ? [phase] : ["upgrade", version], {
+  runBootstrap(slots, args, {
     transport,
     watch: async () => {},
     systemctl(verb) {
@@ -304,3 +344,4 @@ if (phase === "cold") {
   assert.equal(await readFile(join(policy, "policy-version"), "utf8"), "2\n");
   assert.deepEqual(units, { socket: true, service: true });
 } else await activation();
+await held.release();

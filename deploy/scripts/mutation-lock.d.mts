@@ -2,6 +2,11 @@ export interface MutationLock {
   release(): Promise<void>;
 }
 
+export function readMutationIdentity(
+  pid: number | string,
+  fd: number | string,
+): Promise<import("node:fs").BigIntStats | null>;
+
 export function acquireMutationLockForPath(
   lockPath: string,
 ): Promise<MutationLock>;

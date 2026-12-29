@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "350c6250fd2a"
-translatedFrom: "2d7dc3f7b833"
+revision: "e73e78866415"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -50,6 +50,18 @@ Access 默认开启，OIDC 默认关闭。 `authentication.accessRequestsEnabled
 
 如果向导提示无法写入审计日志，请检查操作结果。写入失败不会撤销已应用的更改。
 
+在现有独立服务器上，从浏览器概览或终端菜单打开**更新由安装程序管理的 HTTPS 配置**。对于管理方已验证的专用 Nginx 配置，可以关闭或重新开启更新。没有管理记录的旧文件必须完全匹配，并由管理员确认一次。如果自行管理，请勿确认。只保存今后的更新策略。运行中的 Nginx 配置保持不变。
+
+[Admin Web](/admin/system/) — **HTTPS 配置管理**
+
+管理界面无法核实自动更新策略、是否符合更新条件以及是否需要恢复。请继续单独管理自有代理。
+
+- 在服务器上检查策略 — `sudo n624-latex server config ingress-policy status --format text`
+- 设置中断后检查 — `sudo n624-latex server config status`
+- 仅在需要恢复设置时执行 — `sudo n624-latex server config recover`
+
+如果重新加载尚未完成或记录冲突，请停止操作并保留记录以供本地检查。
+
 ## 检查中断的变更 {#中断した変更を確認する}
 
 - 若开始应用设置后浏览器等连接中断，请先检查同一操作的结果。
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 默认输出 JSON。使用 `--format text` 查看表格。退出代码为 0 成功，2 输入或审批无效，3 身份验证或权限不足，4 操作失败，5 需要恢复。中断后先检查 `server config status`，必要时运行 `server config recover`。切换身份验证方式前，用 `server auth prepare-owner` 为现有所有者准备新方式。通过标准输入或私有文件传递机密。 [首次安装、机密输入和 JSON 说明](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### 交互式登录恢复 {#interactive-auth-recovery}
+
+用 `server auth oidc status` 查看 OIDC 状态。在终端运行 `server auth oidc confirm --owner-id ID`，所有者重新登录后再确认。用 `server auth oidc discard` 删除上一个密钥的本地副本。 如果密钥泄露，请立即在提供商处撤销该密钥，并删除本地保留的副本。
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+请使用私密且不记录会话的 root 终端。使用 OIDC 前，先禁止边缘节点记录正文、查询参数、标头和响应。 输入 `POLICY` 恢复先前的登录策略，或输入 `RETAINED` 恢复已确认的上一个 OIDC 密钥。输入内容不可见。批准前可按 `Ctrl+C` 取消。
+
+**OIDC**  在隐私窗口中打开可信公共站点的 `/login/recovery/`。核对 HTTPS 主机和端口后再输入一次性代码。登录前请核对提供商地址。
 
 ### 更改运行中服务器的队列上限 {#稼働中のキュー上限を変更する}
 

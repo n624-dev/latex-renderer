@@ -16,6 +16,7 @@ const usage = [
   "server restore recover",
 ].join("\n");
 const messages = new Map([
+  ["OWNER_NOT_READY", "OWNER_NOT_READY"],
   ["RESTORE_RECOVER", "restoreRequired"],
   ["RESTORE_SPACE", "restoreSpace"],
   ["RESTORE_CHANGED", "restoreChanged"],

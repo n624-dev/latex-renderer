@@ -53,14 +53,18 @@ export function siteLanguagePicker(
   locale: DisplayLocale,
   url: (locale: DisplayLocale) => string,
   languages: readonly DisplayLocale[] = displayLocales,
+  standalone = false,
 ): string {
   const label = siteText(locale)("language");
-  return `<details class="language-picker langs"><summary class="item">${icon("expand")}<span>${escapeHtml(label)}</span><span class="muted">${escapeHtml(languageName(locale))}</span></summary><ul class="langlist">${languages
+  const list = `<ul class="langlist">${languages
     .map(
       (choice) =>
         `<li><a class="item" href="${escapeHtml(url(choice))}" lang="${choice}" hreflang="${choice}"${choice === locale ? ' aria-current="true"' : ""}>${escapeHtml(languageName(choice))}</a></li>`,
     )
-    .join("")}</ul></details>`;
+    .join("")}</ul>`;
+  if (standalone)
+    return `<details class="menu language-picker"><summary class="btn"><span class="sr">${escapeHtml(label)}</span>${escapeHtml(languageName(locale))}${icon("expand")}</summary><div>${list}</div></details>`;
+  return `<details class="language-picker langs"><summary class="item">${icon("expand")}<span>${escapeHtml(label)}</span><span class="muted">${escapeHtml(languageName(locale))}</span></summary>${list}</details>`;
 }
 
 export function brand(home: string, suffix = "") {
@@ -106,7 +110,7 @@ export function shell(
   language: DisplayLocale = "ja",
   options?: {
     docsRoot?: string;
-    login?: boolean;
+    login?: boolean | "recovery";
     current?: "downloads" | "status";
     languages?: readonly DisplayLocale[];
     languageUrl?: (locale: DisplayLocale) => string;
@@ -139,12 +143,20 @@ export function shell(
   const nav = (kind: "tabs" | "links" | "phone") =>
     `<nav class="${kind}" aria-label="${escapeHtml(t("navigation"))}">${links.map(([href, label, current]) => `<a href="${escapeHtml(href)}"${kind === "phone" ? ' class="item"' : ""}${current ? ' aria-current="page"' : ""}>${escapeHtml(label)}</a>`).join("")}</nav>`;
   const login = options?.login;
-  const menu = preferences(language, {
-    phone: login ? "" : nav("phone"),
-    languageUrl: options?.languageUrl ?? ((choice) => `/${choice}/`),
-    languages: options?.languages,
-  });
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title>${search}<link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}"><script data-cfasync="false" src="${publicAssetUrl("/assets/site.js", readBrowserAsset("site"))}"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="top ${login ? "full" : "public"}">${brand(`/${language}/`)}${login ? "" : nav("tabs")}<div class="top-end">${menu}</div></header><main id="main-content" class="${login ? "auth" : "page"}">${login ? `<div>${body}${nav("links")}</div>` : body}</main></body></html>`;
+  const recovery = login === "recovery";
+  const languageUrl =
+    options?.languageUrl ?? ((choice: DisplayLocale) => `/${choice}/`);
+  const menu = recovery
+    ? siteLanguagePicker(language, languageUrl, options?.languages, true)
+    : preferences(language, {
+        phone: login ? "" : nav("phone"),
+        languageUrl,
+        languages: options?.languages,
+      });
+  const script = recovery
+    ? ""
+    : `<script data-cfasync="false" src="${publicAssetUrl("/assets/site.js", readBrowserAsset("site"))}"></script>`;
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${recovery ? siteAssets(language) : siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title>${search}<link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}">${script}</head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="top ${login ? "full" : "public"}">${brand(`/${language}/`)}${login ? "" : nav("tabs")}<div class="top-end">${menu}</div></header><main id="main-content" class="${login ? "auth" : "page"}">${login ? `<div>${body}${nav("links")}</div>` : body}</main></body></html>`;
 }
 
 function searchMetadata(
@@ -175,6 +187,18 @@ export function siteMessageMetadata(
   const messages = Object.fromEntries(
     browserKeys.map((key) => [key, catalog[key]]),
   );
+  return siteAssets(
+    language,
+    `<meta name="site-messages" content="${escapeHtml(JSON.stringify(messages))}">`,
+    liveLocale,
+  );
+}
+
+function siteAssets(
+  language: DisplayLocale,
+  metadata = "",
+  liveLocale = false,
+) {
   const href =
     language === "ja" || language === "zh-CN" || language === "ko"
       ? regionalFontStylesheets[language]
@@ -185,7 +209,7 @@ export function siteMessageMetadata(
   const switcher = liveLocale
     ? `<meta name="regional-web-fonts" content="${escapeHtml(JSON.stringify(regionalFontStylesheets))}">`
     : "";
-  return `<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg"><meta name="site-messages" content="${escapeHtml(JSON.stringify(messages))}"><link rel="stylesheet" href="${escapeHtml(fontStylesheet)}">${regional}${switcher}`;
+  return `<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg">${metadata}<link rel="stylesheet" href="${escapeHtml(fontStylesheet)}">${regional}${switcher}`;
 }
 
 export function escapeHtml(value: string): string {

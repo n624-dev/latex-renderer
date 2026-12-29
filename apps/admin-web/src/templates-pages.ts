@@ -57,6 +57,24 @@ export function loginPage(
   );
 }
 
+export function recoveryPage(locale: DisplayLocale): string {
+  const label = siteText(locale, escapeHtml);
+  return shell(
+    siteText(locale)("recoveryTitle"),
+    `<section class="login-panel"><h1>${label("recoveryTitle")}</h1>
+    <form method="post" action="/auth/oidc/start" enctype="application/x-www-form-urlencoded" autocomplete="off">
+      <div class="field">
+        <label for="pairing">${label("pairingCode")}</label>
+        <input class="input" id="pairing" name="pairing" type="password" required minlength="43" maxlength="43" pattern="[A-Za-z0-9_\\-]{43}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="pairing-help">
+        <small id="pairing-help">${label("pairingHelp")}</small>
+      </div>
+      <button class="primary" type="submit">${label("pairingSubmit")}</button>
+    </form></section>`,
+    locale,
+    { login: "recovery", languageUrl: (choice) => `?locale=${choice}` },
+  );
+}
+
 export function downloadsPage(
   version: string,
   archiveName: string,

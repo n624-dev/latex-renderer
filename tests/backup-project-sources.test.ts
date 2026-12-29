@@ -3,6 +3,7 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -37,6 +38,7 @@ import {
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import { TicketService } from "@latex-renderer/ticket";
 import { readZipBytes } from "./fixtures/zip-text-files.mjs";
+import { readableBackupPath } from "./fixtures/readable-backup.js";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
@@ -49,14 +51,20 @@ import {
   protectBackupSources,
 } from "../deploy/scripts/backup-source-protection.mjs";
 import {
+  applyBackupRetention,
+  readVerificationReceipt,
+} from "../deploy/scripts/backup-retention.mjs";
+import {
   backupRecords,
   readWorkRecords,
 } from "../deploy/scripts/management-work.mjs";
 import { gatewayRoute } from "../packages/gateway-core/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
+import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 import { previewPng } from "./fixtures/preview-png.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
+import { fontDeclaration, fontFile } from "./helpers/fonts.js";
 
 const roots: string[] = [];
 const backupActor = {
@@ -353,19 +361,7 @@ it.runIf(linuxDescriptorAccess)(
   "records the creating release in the backup manifest",
   () => {
     const fixture = backupFixture({ generateAgeKeys: false });
-    const bin = join(fixture.root, "bin");
-    mkdirSync(bin);
-    // Keep the archive readable by tar while exercising the production backup script.
-    writeFileSync(
-      join(bin, "age"),
-      `#!/bin/sh
-case "$1" in
-  -R) exec cp -- "$5" "$4" ;;
-  *) exit 64 ;;
-esac
-`,
-      { mode: 0o700 },
-    );
+    const environment = { PATH: readableBackupPath(fixture.root) };
     const application = {
       version: "1.7.2-rc.6",
       commit: "a".repeat(40),
@@ -375,7 +371,6 @@ esac
       join(fixture.root, ".latex-renderer-release.json"),
       JSON.stringify(application),
     );
-    const environment = { PATH: `${bin}:${process.env.PATH ?? ""}` };
     const created = runBackup(fixture, environment, fixture.root);
     expect(created.status, created.stderr).toBe(0);
     const archive = backupArchive(fixture);
@@ -534,31 +529,36 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       expect(leaseFiles(coordination)).toEqual(["snapshot.lock"]);
     }, 30_000);
 
-    it("collects only the Sources released by a stopped backup while another backup copies", async () => {
-      const fixture = backupFixture();
-      const coordination = join(fixture.root, "coordination");
-      mkdirSync(coordination);
-      const firstOnly = `source_${"4".repeat(32)}`;
-      const firstOnlyKey = `sources/${firstOnly}/source.zip`;
-      const firstOnlyPath = join(fixture.storageRoot, firstOnlyKey);
-      const firstOnlyRevision = `revision_${"4".repeat(32)}`;
-      mkdirSync(join(firstOnlyPath, ".."), { recursive: true });
-      writeFileSync(firstOnlyPath, readFileSync(fixture.sourcePath));
+    // No Job independently prevents cleanup of this revision's Source.
+    function addUnrenderedRevision(fixture: ReturnType<typeof backupFixture>) {
+      const sourceId = `source_${"4".repeat(32)}`;
+      const key = `sources/${sourceId}/source.zip`;
+      const path = join(fixture.storageRoot, key);
+      const revisionId = `revision_${"4".repeat(32)}`;
+      const bytes = Buffer.from("unrendered revision archive\n");
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, bytes);
       const db = new RendererDatabase(fixture.databasePath);
       try {
         db.raw
           .prepare(
             `INSERT INTO sources
               (id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
-             SELECT ?,owner_user_id,size,sha256,?,status,created_at,updated_at,expires_at
+             SELECT ?,owner_user_id,?,?,?,status,created_at,updated_at,expires_at
              FROM sources WHERE id=?`,
           )
-          .run(firstOnly, firstOnlyKey, fixture.sourceId);
+          .run(
+            sourceId,
+            bytes.length,
+            createHash("sha256").update(bytes).digest("hex"),
+            key,
+            fixture.sourceId,
+          );
         db.projects.insertRevision({
-          id: firstOnlyRevision,
+          id: revisionId,
           projectId: fixture.projectId,
-          sourceId: firstOnly,
-          displayName: "First backup only",
+          sourceId,
+          displayName: "Unrendered revision",
           originalFilename: "main.tex",
           entrypoint: "main.tex",
           timestamp: new Date().toISOString(),
@@ -566,7 +566,15 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       } finally {
         db.close();
       }
+      return { sourceId, path, revisionId, bytes };
+    }
 
+    it("collects only the Sources released by a stopped backup while another backup copies", async () => {
+      const fixture = backupFixture();
+      const coordination = join(fixture.root, "coordination");
+      mkdirSync(coordination);
+      const { path: firstOnlyPath, revisionId: firstOnlyRevision } =
+        addUnrenderedRevision(fixture);
       const first = startPausedBackup(fixture, coordination);
       let second: ReturnType<typeof startPausedBackup> | undefined;
       try {
@@ -870,9 +878,11 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       }
     }, 30000);
 
-    it("copies exact final output generations and protects them from cleanup after a live unmark", async () => {
+    it("protects revision inputs, exact final output generations and registered fonts during cleanup after a live unmark", async () => {
       const fixture = backupFixture();
       const { projectId, revisionId, sourceId, storageRoot } = fixture;
+      const extra = addUnrenderedRevision(fixture);
+      const input = readFileSync(fixture.sourcePath);
       const actor = {
         userId: "user_backup_owner",
         type: "user",
@@ -895,6 +905,10 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       const database = new RendererDatabase(fixture.databasePath);
       const projects = new ProjectOperations(database);
       try {
+        const fonts = new RendererFontStore(database, storageRoot, 2 ** 24, 0);
+        const bytes = readFileSync(fontFile);
+        const font = await fonts.upload(actor.userId, fontDeclaration, bytes);
+        const fontPath = join("fonts", font.sha256);
         const principal = database.webPrincipals.ensure(actor.userId);
         database.jobs.insertQueued({
           id: jobId,
@@ -967,21 +981,50 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
             },
             storageRoot,
           );
-          runCleanup(fixture, coordination);
+          fonts.change(actor.userId, font.id, "delete");
+          database.raw.exec(`
+            UPDATE projects SET deleted_at='2025-01-01';
+            UPDATE sources SET expires_at='2025-01-01';
+          `);
+          expect(runCleanup(fixture, coordination)).toMatchObject({
+            result: "success",
+            deletedProjectsScrubbed: 1,
+            cleanupBacklog: { count: 2 },
+          });
+          expect(readFileSync(extra.path)).toEqual(extra.bytes);
+          expect(readFileSync(fixture.sourcePath)).toEqual(input);
+          expect(readFileSync(join(storageRoot, fontPath)).equals(bytes)).toBe(
+            true,
+          );
           expect(database.jobs.get(jobId)?.status).toBe("succeeded");
           await paused.finish();
         } finally {
           await paused.stop();
         }
 
-        runCleanup(fixture, coordination);
+        expect(runCleanup(fixture, coordination)).toMatchObject({
+          result: "success",
+          artifactsDeleted: 1,
+          sourcesDeleted: 2,
+        });
+        expect(existsSync(extra.path)).toBe(false);
+        expect(existsSync(fixture.sourcePath)).toBe(false);
+        expect(existsSync(join(storageRoot, fontPath))).toBe(false);
+        expect(existsSync(join(storageRoot, storage))).toBe(false);
         expect(database.jobs.get(jobId)?.status).toBe("deleted");
         const restored = runRestore(fixture, backupArchive(fixture));
         expect(restored.status, restored.stderr).toBe(0);
         expect(JSON.parse(restored.stdout)).toMatchObject({
+          projectSourceCount: 2,
+          projectRevisionCount: 2,
           projectFinalArtifactCount: 3,
         });
         const work = decryptBackup(fixture);
+        const recoveredSource = (id: string) =>
+          readFileSync(join(work, "project-sources", id, "source.zip"));
+        expect(recoveredSource(sourceId)).toEqual(input);
+        expect(recoveredSource(extra.sourceId)).toEqual(extra.bytes);
+        expect(readFileSync(join(work, fontPath)).equals(bytes)).toBe(true);
         for (const [type, generation, relativePath] of outputs)
           expect(
             readFileSync(
@@ -995,6 +1038,12 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           ).toBe(false);
         const copy = new RendererDatabase(join(work, "renderer.sqlite3"));
         try {
+          expect(
+            new RendererFontStore(copy, work, 2 ** 24, 0).inspect(
+              actor.userId,
+              font.id,
+            ),
+          ).toEqual(font);
           expect(
             new ProjectOperations(copy).finalVersion(actor, projectId)
               .finalVersion,
@@ -1946,8 +1995,7 @@ syncBuiltinESMExports();
       }
     }, 20_000);
 
-    it("does not publish or retain partially encrypted backups on encryption failure", () => {
-      const fixture = backupFixture();
+    function failedEncryptionPath(fixture: ReturnType<typeof backupFixture>) {
       const bin = join(fixture.root, "failure-bin");
       mkdirSync(bin);
       const executable = join(bin, "age");
@@ -1956,10 +2004,15 @@ syncBuiltinESMExports();
         '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = -o ]; then shift; printf partial > "$1"; exit 1; fi; shift; done\nexit 1\n',
         { mode: 0o700 },
       );
+      return `${bin}:${process.env.PATH ?? ""}`;
+    }
+
+    it("does not publish or retain partially encrypted backups on encryption failure", () => {
+      const fixture = backupFixture();
       const retained = join(fixture.backupDirectory, "existing.tar.age");
       writeFileSync(retained, "existing-valid-backup");
       const result = runBackup(fixture, {
-        PATH: `${bin}:${process.env.PATH ?? ""}`,
+        PATH: failedEncryptionPath(fixture),
       });
       expect(result.status).not.toBe(0);
       expect(readdirSync(fixture.backupDirectory)).toEqual([
@@ -1967,6 +2020,175 @@ syncBuiltinESMExports();
       ]);
       expect(readFileSync(retained, "utf8")).toBe("existing-valid-backup");
     });
+
+    function verifiedGeneration() {
+      const fixture = backupFixture();
+      const { root, backupDirectory } = fixture;
+      const work = join(root, "work");
+      const state = join(root, "verification");
+      mkdirSync(work);
+      mkdirSync(state);
+      copyFileSync(fixture.identity, join(state, "age-identity"));
+      const receipt = join(state, "latest.json");
+      const environment = {
+        TMPDIR: work,
+        CREDENTIALS_DIRECTORY: state,
+        BACKUP_SOURCE_COORDINATION_DIR: "",
+        BACKUP_PREFLIGHT_PROFILE: "",
+        NODE_OPTIONS: "--import=./tests/fixtures/backup-verification.mjs",
+      };
+      const verify = (overrides: NodeJS.ProcessEnv = {}) =>
+        spawnSync(
+          process.execPath,
+          ["deploy/scripts/backup-control.mjs", "verify-latest"],
+          {
+            encoding: "utf8",
+            timeout: 15000,
+            env: {
+              ...environment,
+              BACKUP_DIRECTORY: backupDirectory,
+              ...overrides,
+            },
+          },
+        );
+      const created = runBackup(fixture, environment);
+      expect(created.status, created.stderr).toBe(0);
+      // Fix the order of generations independently of the clock.
+      const name = "latex-renderer-2025-01-01T00-00-00.000Z.tar.age";
+      const archive = join(backupDirectory, name);
+      renameSync(backupArchive(fixture), archive);
+      const bytes = readFileSync(archive);
+      const verified = verify();
+      expect(verified.status, verified.stderr).toBe(0);
+      expect(verified.stdout.match(/restore_test\.completed/g)).toHaveLength(1);
+      expect(verified.stderr).not.toContain("restore_test.completed");
+      expect(JSON.parse(verified.stdout)).toMatchObject({
+        event: "restore_test.completed",
+        projectSourceCount: 1,
+      });
+      const record = readFileSync(receipt, "utf8");
+      expect(JSON.parse(record)).toMatchObject({ archive: name });
+      function checkPrevious() {
+        expect(readFileSync(receipt, "utf8")).toBe(record);
+        expect(readdirSync(state).sort()).toEqual([
+          "age-identity",
+          "latest.json",
+        ]);
+        expect(readFileSync(archive).equals(bytes)).toBe(true);
+        expect(readdirSync(work)).toEqual([]);
+        const restored = runRestore(fixture, archive, { TMPDIR: work });
+        expect(restored.status, restored.stderr).toBe(0);
+        expect(verified.stdout).toBe(restored.stdout);
+        expect(JSON.parse(restored.stdout)).toMatchObject({
+          event: "restore_test.completed",
+          projectSourceCount: 1,
+        });
+      }
+      return { fixture, environment, name, receipt, verify, checkPrevious };
+    }
+
+    it.each([
+      ["creation", "Could not back up Project Source"],
+      ["encryption", "age failed"],
+      ["publication", "ENOSPC publishing backup"],
+    ])(
+      "reports %s failure and keeps the last verified generation",
+      (stage, error) => {
+        const { fixture, environment, name, checkPrevious } =
+          verifiedGeneration();
+        const coordination = join(fixture.root, "coordination");
+        mkdirSync(coordination);
+        if (stage === "creation") rmSync(fixture.sourcePath);
+        const result = runBackup(fixture, {
+          ...environment,
+          BACKUP_SOURCE_COORDINATION_DIR: coordination,
+          ...(stage === "encryption" && {
+            PATH: failedEncryptionPath(fixture),
+          }),
+          ...(stage === "publication" && { FAIL_BACKUP_LINK: "1" }),
+        });
+        expect(result.status, result.stderr).toBe(1);
+        expect(result.stderr).toContain(error);
+        expect(result.stdout).not.toMatch(
+          /backup\.completed|backup\.retention/,
+        );
+        expect(leaseFiles(coordination)).toEqual(["snapshot.lock"]);
+        expect(readdirSync(fixture.backupDirectory)).toEqual([name]);
+        checkPrevious();
+      },
+      30000,
+    );
+
+    it("fails verify-latest when the check passes but ENOSPC prevents recording it", () => {
+      const { fixture, name, verify, checkPrevious } = verifiedGeneration();
+      const newer = "latex-renderer-2025-01-02T00-00-00.000Z.tar.age";
+      copyFileSync(
+        join(fixture.backupDirectory, name),
+        join(fixture.backupDirectory, newer),
+      );
+      const failed = verify({ FAIL_RECEIPT_RENAME: "1" });
+      expect(failed.status, failed.stderr).toBe(1);
+      expect(failed.stderr).toContain("ENOSPC publishing verification receipt");
+      expect(failed.stdout).not.toContain("restore_test.completed");
+      expect(failed.stderr).not.toContain("restore_test.completed");
+      checkPrevious();
+    }, 30000);
+
+    it.each([
+      ["FAIL_CHILD_AFTER_REPORT", "Injected verifier cleanup failure"],
+      ["FAIL_ARCHIVE_CLOSE", "Injected archive close failure"],
+    ])(
+      "discards the buffered report on %s",
+      (fault, diagnostic) => {
+        const { verify, checkPrevious } = verifiedGeneration();
+        const failed = verify({ [fault]: "1" });
+        expect(failed.status, failed.stderr).toBe(1);
+        expect(failed.stderr).toContain(diagnostic);
+        if (fault === "FAIL_CHILD_AFTER_REPORT")
+          expect(failed.stderr).toContain("Backup verification failed");
+        expect(failed.stdout).toBe("");
+        expect(failed.stderr).not.toContain("restore_test.completed");
+        checkPrevious();
+      },
+      30000,
+    );
+
+    it("keeps the last verified receipt and archive through failed verification and pruning", async () => {
+      const { fixture, name, receipt, verify, checkPrevious } =
+        verifiedGeneration();
+      const directory = fixture.backupDirectory;
+      const work = decryptBackup(fixture);
+      const source = join(
+        work,
+        "project-sources",
+        fixture.sourceId,
+        "source.zip",
+      );
+      writeFileSync(source, Buffer.alloc(statSync(source).size, 42));
+      const bad = "latex-renderer-2025-01-03T00-00-00.000Z.tar.age";
+      const middle = "latex-renderer-2025-01-02T00-00-00.000Z.tar.age";
+      renameSync(encryptBackup(fixture, work), join(directory, bad));
+      writeFileSync(join(directory, middle), "unverified");
+      const failed = verify();
+      expect(failed.status, failed.stderr).toBe(1);
+      expect(failed.stderr).toContain("Project Source backup file is invalid");
+      expect(failed.stdout).not.toContain("restore_test.completed");
+      expect(failed.stderr).not.toContain("restore_test.completed");
+      const last = await readVerificationReceipt(receipt, {
+        expectedUid: process.getuid?.(),
+      });
+      expect(last?.archive).toBe(name);
+      const result = await applyBackupRetention({
+        directory,
+        latestVerifiedArchive: last?.archive,
+        policy: { maxAgeDays: 1, maxGenerations: 1, maxTotalBytes: 0 },
+        now: new Date("2025-01-04T00:00:00Z"),
+      });
+      expect(result.protected).toEqual([bad, name]);
+      expect(result.deleted).toEqual([middle]);
+      expect(readdirSync(directory).sort()).toEqual([name, bad]);
+      checkPrevious();
+    }, 30000);
 
     it("reclaims only recognizable staging before preflight, leaving a linked archive intact", () => {
       const fixture = backupFixture();

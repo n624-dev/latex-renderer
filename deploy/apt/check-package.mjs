@@ -3,8 +3,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pathToFileURL, URL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { parseReleaseVersion } from "../scripts/release-version.mjs";
+import { checkServerFiles } from "./server-files.mjs";
 
 const [archive, tag] = process.argv.slice(2);
 if (!archive || !tag?.startsWith("v") || process.argv.length !== 4)
@@ -47,7 +48,7 @@ try {
   await access(launcher, constants.X_OK);
   await access(runtime, constants.X_OK);
   const contents = command(dpkgDeb, ["--contents", deb]).split("\n");
-  for (const tool of [
+  await checkServerFiles(join(library, "server"), contents, [
     "privileged-runtime.py",
     "install-github-cli.py",
     "updater-slot-entry.mjs",
@@ -63,21 +64,7 @@ try {
     "update-manager-helper-launcher.sh",
     "updater-activation.mjs",
     "updater-transport.mjs",
-    "mutation-lock.mjs",
-  ]) {
-    const mode = tool.endsWith(".py") ? "-rwxr-xr-x" : "-rw-r--r--";
-    const path = `./usr/lib/n624-latex/server/deploy/scripts/${tool}`;
-    if (
-      !contents.some(
-        (line) =>
-          line.startsWith(mode + " root/root ") && line.endsWith(" " + path),
-      )
-    )
-      throw new Error(`Expected root-owned host tool ${tool}`);
-    const source = new URL(`../scripts/${tool}`, import.meta.url);
-    if (!(await readFile(join(server, tool))).equals(await readFile(source)))
-      throw new Error(`Unexpected package contents for ${tool}`);
-  }
+  ]);
   command("/bin/sh", ["-n", join(server, "upgrade-updater.sh")]);
   for (const args of [
     ["upgrade", "latest"],

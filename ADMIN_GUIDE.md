@@ -280,6 +280,12 @@ stop. A render that waits for host resources starts by itself and is not a
 fault. Optional Prometheus metrics are off by default and only available to
 administrators of the host. See [operating states and metrics](docs/health-and-metrics.md).
 
+On standalone servers, **System → HTTPS configuration management** shows
+how to check automatic updates locally. Direct Gateway routes only confirm
+the paths tested. Admin cannot tell who manages the proxy or whether a
+reload needs recovery. Follow the [local checks](docs/standalone-ingress.md#admin-status-and-recovery)
+before changing setup. Continue managing independent proxies separately.
+
 ## Backups
 
 Owners can use `backup status`, `backup create`, and `backup verify` in

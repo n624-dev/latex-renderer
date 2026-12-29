@@ -7,4 +7,10 @@ export interface ServerConfigCommandHelp {
   example: string;
 }
 export function serverConfigHelp(name?: string): ServerConfigCommandHelp[];
-export function serverConfigText(result: Record<string, unknown>): string;
+export function returnError(code: string): string;
+export function serverConfigText(
+  result: Record<string, unknown>,
+  policy?: boolean,
+  oidc?: boolean,
+  returning?: boolean,
+): string;

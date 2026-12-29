@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Asistente de configuración del servidor
 description: Configura la autenticación, HTTPS y los límites de ejecución en un servidor preparado desde un navegador o una terminal.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "3f94a87f0fcd"
-translatedFrom: "2d7dc3f7b833"
+revision: "84749fe6dff8"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -50,6 +50,18 @@ Activado por defecto en Access y desactivado en OIDC. `authentication.accessRequ
 
 Si el asistente indica que no se pudo escribir en el registro de auditoría, compruebe el resultado de la operación. El fallo del registro no revierte los cambios ya aplicados.
 
+En un servidor independiente ya instalado, abre **Actualizar la configuración HTTPS que gestiona el asistente** en la vista general del navegador o en el menú del terminal. Puedes desactivar o reactivar las actualizaciones de la configuración de Nginx dedicado si se verifica su gestión. Un archivo antiguo sin registro requiere una coincidencia exacta y una única confirmación del administrador. Si lo gestionas tú, no confirmes. Se guarda la política para futuras actualizaciones. La configuración activa de Nginx no cambia.
+
+[Admin Web](/admin/system/) — **Gestión de la configuración HTTPS**
+
+El panel no puede verificar la política ni los requisitos de actualización automática ni si hace falta una recuperación. Siga gestionando su propio proxy por separado.
+
+- Consultar la política en el servidor — `sudo n624-latex server config ingress-policy status --format text`
+- Comprobar tras una configuración interrumpida — `sudo n624-latex server config status`
+- Solo si hay que recuperar la configuración — `sudo n624-latex server config recover`
+
+Si hay una recarga pendiente o registros en conflicto, deténgase y conserve los registros para revisarlos localmente.
+
 ## Revisar un cambio interrumpido {#中断した変更を確認する}
 
 - Si se pierde la conexión después de empezar a aplicar cambios, comprueba primero el resultado de la misma operación.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 La salida predeterminada es JSON. Usa `--format text` para ver tablas. Los códigos de salida son 0 para éxito, 2 para entrada o aprobación no válida, 3 para autenticación o permisos, 4 para error y 5 si se requiere recuperación. Tras una interrupción, consulta `server config status` y usa `server config recover` si es necesario. Prepara al propietario con `server auth prepare-owner` antes de cambiar de método. Proporciona los secretos por la entrada estándar o en archivos privados. [Primera instalación, entradas privadas y referencia JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Recuperación interactiva del acceso {#interactive-auth-recovery}
+
+Consulta OIDC con `server auth oidc status`. En la terminal, usa `server auth oidc confirm --owner-id ID` para aprobar un nuevo inicio de sesión del propietario o `server auth oidc discard` para borrar la copia local anterior. Si se filtra un secreto, revócalo de inmediato en el proveedor. Elimina la copia local guardada.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Usa una terminal privada de root sin grabación. Para OIDC, desactiva antes el registro de cuerpos, consultas, cabeceras y respuestas en el perímetro. Escribe `POLICY` para recuperar la política de acceso anterior o `RETAINED` para recuperar el secreto OIDC anterior confirmado. La entrada está oculta. `Ctrl+C` cancela antes de aprobar.
+
+**OIDC**  En una ventana privada, abre `/login/recovery/` en el sitio público de confianza. Verifica el host y el puerto HTTPS antes de introducir el código de un solo uso. Comprueba la dirección del proveedor antes de iniciar sesión.
 
 ### Cambiar el límite de la cola en un servidor en marcha {#稼働中のキュー上限を変更する}
 

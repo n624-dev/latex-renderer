@@ -729,6 +729,12 @@ console.log(JSON.stringify(process.argv.slice(1)));
              ["config", "get", "--", "--file", "a"]),
             ("server", ["auth", "prepare-owner", "--help"], "n624-latex-server",
              ["auth", "prepare-owner", "--help"]),
+            ("server", ["auth", "oidc", "status"], "n624-latex-server",
+             ["auth", "oidc", "status"]),
+            ("server", ["auth", "oidc", "confirm", "--owner-id", "user_" + "1" * 32],
+             "n624-latex-server", ["auth", "oidc", "confirm", "--owner-id", "user_" + "1" * 32]),
+            ("server", ["auth", "oidc", "discard"], "n624-latex-server",
+             ["auth", "oidc", "discard"]),
             ("prepare", [], "server-setup-prepare", []),
             ("wizard", ["--web", "--initial"], "server-setup", ["--web", "--initial"]),
             ("wizard", ["--cui", "--existing"], "server-setup", ["--cui", "--existing"]),
@@ -4303,7 +4309,7 @@ assert.equal(process.env.NODE_USE_SYSTEM_CA, '1');
 """)
         # Exercise the real ingress argument builder without touching systemd.
         host = (SCRIPTS / "server-setup-initial-host.mjs").read_text()
-        builder = host[host.index("export function serverSetupIngressCheckArgs"):host.index("function lanConfiguration")]
+        builder = host[host.index("export function serverSetupIngressCheckArgs"):host.index("export function lanConfiguration")]
         self.write(scripts / "nginx.mjs", builder)
         stub = self.write("system-tools.mjs", """
 import cp from 'node:child_process';

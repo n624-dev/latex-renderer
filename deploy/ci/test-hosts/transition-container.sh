@@ -43,6 +43,15 @@ ref=()
 if [[ $GITHUB_WORKFLOW_REF == */server-update-validation.yml@refs/heads/* ]]; then
     ref=("$GITHUB_REF")
 fi
+ingress=${INGRESS_REHEARSAL:-false}
+if [[ $ingress == true ]]; then
+    [[ ${#ref[@]} == 1 ]]
+    for script in ingress_evidence.py ingress-access.mjs; do
+        run_docker 10s cp "$fixture_dir/$script" "$name:/usr/local/lib/$script"
+    done
+else
+    [[ $ingress == false ]]
+fi
 # Only the first phase downloads published releases. The later phases resume from
 # the saved state in update-e2e.mjs before it reaches any download. Restarting
 # the container keeps the kernel boot ID that provisioning recorded.
@@ -53,7 +62,7 @@ for phase in pause apply recovered; do
     if [[ $phase == recovered ]]; then limit=$((15 * 60 + spare)); fi
     started=$SECONDS
     run_docker "${limit}s" "${driver[@]}" -e CI_UPDATE_BASELINE=transition \
-        -e "TRANSITION_PHASE_SECONDS=$limit" \
+        -e "TRANSITION_PHASE_SECONDS=$limit" -e "INGRESS_REHEARSAL=$ingress" \
         -e "TRANSITION_PHASE=$phase" -e "TRANSITION_MODE=$mode" \
         -e "TRANSITION_BASELINE=${TRANSITION_BASELINE:-earliest}" \
         "$name" /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \
@@ -71,7 +80,19 @@ for phase in pause apply recovered; do
     for dir in opt etc var/lib; do
         test "$(guest cat "/$dir/stage0-host/marker")" = "$marker"
     done
+    if [[ $ingress == true && $phase == apply ]]; then
+        stage=ingress-expiry
+        run_docker 180s exec "$name" /usr/bin/python3 -I -B -S /usr/local/lib/ingress_evidence.py expired
+        copy_evidence
+        break
+    fi
 done
 stage=evidence
-jq -se --arg sha "$SOURCE_COMMIT" --arg digest "sha256:${digest%% *}" --arg mode "$mode" \
-    --arg arch "$CI_ARCHITECTURE" --arg baseline "${TRANSITION_BASELINE:-earliest}" -f "$fixture_dir/transition-evidence.jq" "$evidence"
+if [[ $ingress == true ]]; then
+    jq -se --arg sha "$SOURCE_COMMIT" --arg digest "sha256:${digest%% *}" --arg mode "$mode" \
+        --arg arch "$CI_ARCHITECTURE" --arg baseline "${TRANSITION_BASELINE:-earliest}" \
+        --arg image "$label" -f "$fixture_dir/ingress-evidence.jq" "$evidence"
+else
+    jq -se --arg sha "$SOURCE_COMMIT" --arg digest "sha256:${digest%% *}" --arg mode "$mode" \
+        --arg arch "$CI_ARCHITECTURE" --arg baseline "${TRANSITION_BASELINE:-earliest}" -f "$fixture_dir/transition-evidence.jq" "$evidence"
+fi

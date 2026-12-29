@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "49655028dc53"
-translatedFrom: "2d7dc3f7b833"
+revision: "28b3d040e4fd"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -50,6 +50,18 @@ Standardmäßig für Access aktiviert und für OIDC deaktiviert. `authentication
 
 Wenn der Assistent meldet, dass er nicht ins Auditprotokoll schreiben konnte, prüfen Sie das Ergebnis des Vorgangs. Eine bereits angewendete Änderung bleibt wirksam.
 
+Öffnen Sie auf einem bestehenden Standalone-Server **Vom Assistenten verwaltete HTTPS-Konfiguration aktualisieren** in der Browserübersicht oder im Terminalmenü. Für eine nachweislich verwaltete, dedizierte Nginx-Konfiguration können Sie Updates aus- und wieder einschalten. Eine ältere Datei ohne Verwaltungseintrag erfordert eine exakte Übereinstimmung und eine einmalige Bestätigung durch den Administrator. Bestätigen Sie nur, wenn Sie die Datei nicht selbst verwalten. Die Einstellung gilt für künftige Updates. Die aktive Nginx-Konfiguration bleibt unverändert.
+
+[Admin Web](/admin/system/) — **HTTPS-Konfiguration verwalten**
+
+Die Verwaltung kann weder die Richtlinie und Voraussetzungen für automatische Updates noch den Wiederherstellungsbedarf prüfen. Verwalten Sie eigene Proxys weiterhin separat.
+
+- Richtlinie auf dem Server prüfen — `sudo n624-latex server config ingress-policy status --format text`
+- Nach abgebrochener Einrichtung prüfen — `sudo n624-latex server config status`
+- Nur bei nötiger Wiederherstellung der Einrichtung — `sudo n624-latex server config recover`
+
+Bei ausstehendem Neuladen oder widersprüchlichen Einträgen halten Sie an und bewahren Sie die Daten zur lokalen Prüfung auf.
+
 ## Unterbrochene Änderungen prüfen {#中断した変更を確認する}
 
 - Bricht die Verbindung nach Beginn der Anwendung ab, prüfen Sie zuerst das Ergebnis desselben Vorgangs.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Standard ist JSON. Für Tabellen verwenden Sie `--format text`. Die Exitcodes sind 0 für Erfolg, 2 für ungültige Eingaben oder Freigabe, 3 für Authentifizierung oder Berechtigung, 4 für einen Fehler und 5 für erforderliche Wiederherstellung. Prüfen Sie nach einer Unterbrechung `server config status` und nutzen Sie bei Bedarf `server config recover`. Bereiten Sie den Eigentümer vor einem Anmeldewechsel mit `server auth prepare-owner` vor. Geben Sie Geheimnisse über die Standardeingabe oder private Dateien ein. [Ersteinrichtung, private Eingaben und JSON-Referenz](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Anmeldung interaktiv wiederherstellen {#interactive-auth-recovery}
+
+Mit `server auth oidc status` prüfen Sie den OIDC-Status. Im Terminal bestätigt `server auth oidc confirm --owner-id ID` eine neue Anmeldung des Inhabers. Mit `server auth oidc discard` löschen Sie die vorherige lokale Kopie. Widerrufen Sie ein offengelegtes Geheimnis sofort beim Anbieter. Löschen Sie die gespeicherte lokale Kopie.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Verwenden Sie ein privates Root-Terminal ohne Aufzeichnung. Schalten Sie für OIDC vorab die Protokollierung von Inhalten, Abfrageparametern, Headern und Antworten am Netzrand aus. Geben Sie `POLICY` für die vorherige Anmelderichtlinie oder `RETAINED` für das bestätigte vorherige OIDC-Geheimnis ein. Die Eingabe bleibt verborgen. Vor der Freigabe bricht `Ctrl+C` ab.
+
+**OIDC**  Öffnen Sie `/login/recovery/` auf der vertrauenswürdigen öffentlichen Website in einem privaten Fenster. Prüfen Sie HTTPS-Host und Port vor Eingabe des Einmalcodes und die Anbieteradresse vor der Anmeldung.
 
 ### Warteschlangengrenze im laufenden Betrieb ändern {#稼働中のキュー上限を変更する}
 

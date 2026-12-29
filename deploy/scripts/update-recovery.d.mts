@@ -22,7 +22,11 @@ export function recoveryPolicy(value?: unknown): RecoveryPolicy;
 export class RecoveryStore {
   root: string;
   policy: RecoveryPolicy;
-  constructor(root: string, policy?: RecoveryPolicy);
+  constructor(
+    root: string,
+    policy?: RecoveryPolicy,
+    beforeCollection?: () => Promise<void>,
+  );
   initialize(): Promise<void>;
   atomic(name: string, value: unknown): Promise<void>;
   sync(): Promise<void>;

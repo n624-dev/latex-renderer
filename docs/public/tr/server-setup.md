@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.4.0"
-revision: "24f269ea6f09"
-translatedFrom: "2d7dc3f7b833"
+revision: "7045d0a8299b"
+translatedFrom: "92e2316d6fcf"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -50,6 +50,18 @@ Varsayılan olarak Access için açık, OIDC için kapalıdır. `authentication.
 
 Sihirbaz denetim günlüğüne yazılamadığı uyarısını verirse işlemin sonucunu kontrol edin. Kayıt hatası uygulanmış değişiklikleri geri almaz.
 
+Kurulu bağımsız sunucuda tarayıcının genel bakış sayfasından veya terminal menüsünden **Kurulum sihirbazının yönettiği HTTPS yapılandırmasını güncelle** seçeneğini açın. Özel Nginx yapılandırmasının yönetimi doğrulanırsa güncellemeleri kapatıp yeniden açabilirsiniz. Kaydı olmayan eski dosyalar için tam eşleşme ve bir defalık yönetici onayı gerekir. Dosyayı kendiniz yönetiyorsanız onaylamayın. Seçiminiz gelecek güncellemeler için kaydedilir. Çalışan Nginx yapılandırması değişmez.
+
+[Admin Web](/admin/system/) — **HTTPS yapılandırma yönetimi**
+
+Yönetim paneli otomatik güncelleme ilkesini, uygunluğu veya kurtarma gerekip gerekmediğini doğrulayamıyor. Kendi proxy sunucunuzu ayrı yönetmeye devam edin.
+
+- Sunucuda ilkeyi kontrol edin — `sudo n624-latex server config ingress-policy status --format text`
+- Kurulum kesildiyse kontrol edin — `sudo n624-latex server config status`
+- Yalnızca kurulum kurtarma gerektiriyorsa — `sudo n624-latex server config recover`
+
+Yeniden yükleme bekliyorsa veya kayıtlar çakışıyorsa durun ve kayıtları yerel inceleme için saklayın.
+
 ## Kesilen bir değişikliği inceleme {#中断した変更を確認する}
 
 - Değişiklikler uygulanmaya başladıktan sonra bağlantı kesilirse önce aynı işlemin sonucunu kontrol edin.
@@ -79,6 +91,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Varsayılan biçim JSON’dur. Tablolar için `--format text` kullanın. Çıkış kodları başarı için 0, hatalı girdi veya onay için 2, kimlik doğrulama veya izin sorunlarında 3, işlem hatasında 4, kurtarma gerektiğinde 5’tir. Kesintiden sonra `server config status` ile kontrol edin ve gerekirse `server config recover` kullanın. Yöntemi değiştirmeden önce sahibi `server auth prepare-owner` ile hazırlayın. Gizli değerleri standart girdi ya da özel dosyalarla aktarın. [İlk kurulum, gizli girdiler ve JSON sözleşmesi](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Etkileşimli oturum açma kurtarma {#interactive-auth-recovery}
+
+OIDC durumunu `server auth oidc status` ile kontrol edin. Terminalde, sahibin yeni oturumunu onaylamak için `server auth oidc confirm --owner-id ID` veya önceki yerel kopyayı silmek için `server auth oidc discard` kullanın. Gizli anahtar sızarsa sağlayıcıda hemen iptal edin. Saklanan yerel kopyayı silin.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Kaydedilmeyen özel bir root terminali kullanın. OIDC için önce uç sunucularda gövde, sorgu, başlık ve yanıt kaydını kapatın. Önceki giriş ilkesi için `POLICY`, onaylanmış önceki OIDC gizli anahtarı için `RETAINED` yazın. Giriş gizlidir. Onaydan önce `Ctrl+C` ile iptal edebilirsiniz.
+
+**OIDC**  Özel pencerede güvenilir genel sitenin `/login/recovery/` yolunu açın. Tek kullanımlık kodu girmeden önce HTTPS ana bilgisayarını ve bağlantı noktasını doğrulayın. Oturum açmadan önce sağlayıcının adresini kontrol edin.
 
 ### Çalışan sunucuda kuyruk sınırını değiştirme {#稼働中のキュー上限を変更する}
 

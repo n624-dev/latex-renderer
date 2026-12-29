@@ -23,6 +23,14 @@ globalThis.recordDownload = (path, target) => {
 registerHooks({
   resolve(specifier, context, next) {
     if (
+      context.parentURL === script("bootstrap-published-host") &&
+      specifier === "./direct-mutation-lock.mjs"
+    )
+      return {
+        url: "data:text/javascript,export function acquireDirectMutationLocks(){return {release(){}}}",
+        shortCircuit: true,
+      };
+    if (
       specifier ===
       "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs"
     )

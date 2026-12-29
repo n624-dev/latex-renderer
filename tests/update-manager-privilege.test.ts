@@ -12,6 +12,8 @@ describe("application updater privilege boundary", () => {
     "stale",
     "activating",
     "stale-rollback",
+    "pending-apply",
+    "pending-rollback",
     "valid",
   ] as const)(
     "executes the real helper dispatch without an unlocked mutation: %s",
@@ -28,11 +30,12 @@ describe("application updater privilege boundary", () => {
       const helperProcess = { exitCode: 0, stderr: { write: () => true } };
       const current = "v1.0.0-aaaaaaaaaaaa";
       const stale = scenario === "stale" || scenario === "stale-rollback";
+      const pending = scenario.startsWith("pending-");
       const request = {
         verb:
           scenario === "legacy"
             ? "apply"
-            : scenario === "stale-rollback"
+            : scenario === "stale-rollback" || scenario === "pending-rollback"
               ? "rollback-locked"
               : "apply-locked",
         lockProtocol: scenario === "old-protocol" ? 1 : 2,
@@ -55,6 +58,11 @@ describe("application updater privilege boundary", () => {
           rmSync: () => {},
           writeFileSync: () => {},
           hasPendingUpdaterActivation: () => scenario === "activating",
+          assertInstallationSettled: () => {
+            expect(events).toEqual(["locked"]);
+            if (pending)
+              throw new Error("Recover installation before changing releases");
+          },
           acquireInheritedMutationLock: () => {
             events.push("locked");
             return Promise.resolve({
@@ -94,7 +102,9 @@ describe("application updater privilege boundary", () => {
         await run;
         expect(helperProcess.exitCode).toBe(applyPreparationExitCode);
         expect(events).toEqual(
-          stale || scenario === "activating" ? ["locked", "released"] : [],
+          stale || pending || scenario === "activating"
+            ? ["locked", "released"]
+            : [],
         );
       }
     },
@@ -137,6 +147,16 @@ describe("application updater privilege boundary", () => {
       expect(files).toContain(`deploy/scripts/${name}`);
     const driver = read("deploy/scripts/deploy-production-release.sh");
     expect(driver).toContain('sh "$tools_root/deploy/scripts/prepare-host.sh"');
+    const prepare = read("deploy/scripts/prepare-host.sh");
+    const capture = prepare.indexOf('release-retention.mjs" capture');
+    expect(prepare.indexOf('direct-mutation-lock.mjs"')).toBeGreaterThan(0);
+    expect(capture).toBeGreaterThan(
+      prepare.indexOf('direct-mutation-lock.mjs"'),
+    );
+    expect(capture).toBeLessThan(
+      prepare.indexOf('install-updater "$source_root"'),
+    );
+    expect(capture).toBeLessThan(prepare.indexOf('ln -sfn "$release_root"'));
     expect(driver).toContain(
       'sh "$tools_root/deploy/scripts/prune-production-artifacts.sh"',
     );

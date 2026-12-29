@@ -1474,6 +1474,8 @@ paths:
         any moved Gateway operation through the Renderer, or REVERSE_PROXY_UNKNOWN
         when routing could not be verified. It is null when every moved operation
         is confirmed to reach the Gateway directly or for Cloudflare deployments.
+        Only standalone servers include httpsManagement. Routing does not establish
+        ownership, automatic update policy, eligibility or pending recovery.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
@@ -1484,7 +1486,7 @@ paths:
              jobs, cleanupBacklog, httpServices, health, managementWork, reverseProxyWarning], properties: { writeEnabled: { type: boolean }, maintenance: { type: string },
              worker: { type: string }, rendering: { type: object, properties: { admission: { oneOf: [{ $ref: "#/components/schemas/ResourceAdmission" }, { type: "null" }] }, shortageLimit: { $ref: "#/components/schemas/ResourceShortageLimit" } } }, jobs: { type: array, items: { type: object, required: [status,
              count], properties: { status: { type: string }, count: { type: integer, minimum: 0 } } } }, cleanupBacklog: { type: object },
-             httpServices: { type: object }, health: { oneOf: [{ $ref: "#/components/schemas/HealthComponents" }, { type: "null" }] }, managementWork: { type: array, items: { $ref: "#/components/schemas/WaitingManagementWork" } }, revokedTicketKids: { type: array, description: "Recorded ticket key revocations. Owners only.", items: { type: string } }, reverseProxyWarning: { $ref: "#/components/schemas/ReverseProxyWarning" } } } } }
+             httpServices: { type: object }, health: { oneOf: [{ $ref: "#/components/schemas/HealthComponents" }, { type: "null" }] }, managementWork: { type: array, items: { $ref: "#/components/schemas/WaitingManagementWork" } }, revokedTicketKids: { type: array, description: "Recorded ticket key revocations. Owners only.", items: { type: string } }, httpsManagement: { $ref: "#/components/schemas/HttpsManagement" }, reverseProxyWarning: { $ref: "#/components/schemas/ReverseProxyWarning" } } } } }
         default: { $ref: "#/components/responses/Error" }
   /system/config:
     get:
@@ -2207,6 +2209,15 @@ components:
         sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
         createdAt: { type: string, format: date-time }
         downloadUrl: { type: string }
+    HttpsManagement:
+      type: object
+      description: Host evidence is unavailable to Admin. Inspect locally on the server.
+      additionalProperties: false
+      required: [policy, eligibility, recovery]
+      properties:
+        policy: { type: string, enum: [unavailable] }
+        eligibility: { type: string, enum: [unavailable] }
+        recovery: { type: string, enum: [unavailable] }
     ReverseProxyWarning:
       oneOf:
         - type: "null"

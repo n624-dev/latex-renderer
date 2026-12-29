@@ -549,6 +549,24 @@ it("reports the running operation and its log at the test deadline", async () =>
   );
 });
 
+it("refuses interrupted ingress work before staging an initial Runtime", async () => {
+  const f = await fixture();
+  const directory = join(f.root, "installation-transaction");
+  await mkdir(directory, { mode: 0o700 });
+  const path = join(directory, "ingress-reload.json.server-setup-tmp");
+  await writeFile(path, "private staging evidence", { mode: 0o600 });
+  const result = f.run("--prepare-initial-runtime");
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain(
+    "Recover the pending setup transaction first",
+  );
+  expect(result.stderr).not.toContain("private staging evidence");
+  expect(await readFile(path, "utf8")).toBe("private staging evidence");
+  await expect(readFile(f.statePath)).rejects.toMatchObject({ code: "ENOENT" });
+  const lock = await acquireMutationLockForPath(join(f.root, "mutation.lock"));
+  await lock.release();
+});
+
 it("carries the Base through first install and runs the default weekly check", async () => {
   const f = await fixture();
   const preparation = f.run("--prepare-initial-runtime");
@@ -1828,6 +1846,7 @@ it("refreshes the classic host toolchain while Image Manager starts under its lo
     managedLaunchers: () => true,
     acquireInheritedMutationLock: () =>
       acquireMutationLockForPath(join(f.root, "mutation.lock")),
+    requireRefreshIdle() {},
     pointer: () => "previous",
     installedAptClient: () => true,
     renderBusy: () => false,

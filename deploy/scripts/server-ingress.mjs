@@ -9,9 +9,7 @@ import {
   readSync,
 } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { networkInterfaces } from "node:os";
 import { request } from "node:https";
-import { isIP } from "node:net";
 import { duplexPair } from "node:stream";
 import { connect, createSecureContext, TLSSocket } from "node:tls";
 import { URL } from "node:url";
@@ -25,6 +23,18 @@ import {
   renderLanHttpsBackendNginx,
   SERVER_INGRESS_TLS_PATHS,
 } from "../../packages/server-setup-core/src/index.mjs";
+import {
+  ingressTlsClientOptions,
+  ingressTlsHost,
+  verifyIngressInterface,
+} from "./ingress-transport.mjs";
+
+export {
+  boundedIngressRequest,
+  ingressTlsClientOptions,
+  ingressTlsHost,
+  verifyIngressInterface,
+} from "./ingress-transport.mjs";
 
 // Open once without following a final symlink; check/read the same descriptor.
 // Nonblocking open also prevents a substituted FIFO from hanging preflight.
@@ -110,37 +120,6 @@ export function verifyProductionIngressTls(review, rendererGid) {
   } finally {
     key.fill(0);
   }
-}
-
-export function verifyIngressInterface(review, interfaces) {
-  if (review === null || review.mode === "cloudflare") return;
-  if (["0.0.0.0", "::"].includes(review.listenAddress)) return;
-  const expected = new URL(
-    `http://${review.listenAddress.includes(":") ? `[${review.listenAddress}]` : review.listenAddress}/`,
-  ).hostname;
-  const found = Object.values(interfaces ?? networkInterfaces())
-    .flat()
-    .some(
-      (item) =>
-        item &&
-        new URL(
-          `http://${item.address.includes(":") ? `[${item.address.split("%")[0]}]` : item.address}/`,
-        ).hostname === expected,
-    );
-  if (!found)
-    throw new Error(
-      "Selected ingress interface address is not assigned on this host",
-    );
-}
-
-const ingressTlsClientOptions = {
-  minVersion: "TLSv1.2",
-  rejectUnauthorized: true,
-};
-
-export function ingressTlsHost(url) {
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  return { host, servername: isIP(host) ? undefined : host };
 }
 
 // Use the same Node TLS client and default CA trust as the public health
