@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.13",
+    "@hono/node-server": "^2.2.0",
     "@latex-renderer/auth": "workspace:*",
     "@latex-renderer/contracts": "workspace:*",
     "@latex-renderer/database": "workspace:*",
